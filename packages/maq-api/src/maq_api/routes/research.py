@@ -530,7 +530,7 @@ class CampaignAction(Reauth):
 
 @router.get("/research/campaigns")
 def campaigns_list(db: Db, ctx: Ctx, response: Response) -> Any:
-    from maq_api.research import campaigns, qualification
+    from maq_api.research import campaigns, qualification, styles
 
     response.headers["Cache-Control"] = "no-store"
     store = _ApiStore(ctx.settings.research_store_dir)
@@ -545,9 +545,19 @@ def campaigns_list(db: Db, ctx: Ctx, response: Response) -> Any:
         "defaults": campaigns.resolved_defaults(store.index()),
         "generation": {"available": available, "reason": reason, "models": research_lab.research_models(),
                        "templates": templates},
-        "limits_max": campaigns.HARD_LIMITS,
+        "limits_max": campaigns.HARD_LIMITS, "styles": styles.availability(db, templates=templates, index=store.index()),
         "trial_accounting": campaigns.trial_view(db), "exploratory_label": qualification.EXPLORATORY_LABEL,
         "statuses": list(campaigns.STATUSES), "actions": list(campaigns.ACTIONS)})  # fmt: skip
+
+
+@router.get("/research/styles")
+def trading_styles(db: Db, ctx: Ctx, response: Response) -> Any:
+    """v03.10.2 (C): the trading style profiles (``techi-style-profile/1``) with their computed availability (datasets,
+    templates, cost profiles, engine features) and the exact missing capability of an unavailable one. Read only."""
+    from maq_api.research import styles
+
+    response.headers["Cache-Control"] = "no-store"
+    return jsonable_encoder(styles.availability(db, index=_ApiStore(ctx.settings.research_store_dir).index()))
 
 
 @router.get("/research/campaigns/{key}")

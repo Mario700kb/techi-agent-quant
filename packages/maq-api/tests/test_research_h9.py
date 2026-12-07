@@ -53,6 +53,11 @@ def _robustness_incompatible(monkeypatch: pytest.MonkeyPatch, lab: dict[str, Any
     monkeypatch.setattr(campaigns, "_compatibility", fake)
 
 
+def _ack(lab: dict[str, Any]) -> dict[str, Any]:  # noqa: F811
+    """v03.10.2 (B): robustness enabled on a dataset that cannot run the strategies, declared explicitly."""
+    return {"enabled": True, "dataset": lab["rob"], "acknowledge_unavailable": True}
+
+
 def _jobs(client: TestClient) -> int:
     with _ctx(client).database.session() as db:
         return int(db.scalar(select(func.count()).select_from(ResearchJob)) or 0)
@@ -91,7 +96,7 @@ def test_an_incompatible_robustness_stage_is_unavailable_and_never_submitted(
         client: TestClient, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  # fmt: skip
     _all_pass(monkeypatch)
     _robustness_incompatible(monkeypatch, lab)
-    key = _start(client, lab)
+    key = _start(client, lab, robustness=_ack(lab))  # B: the development-only intent is explicit
     state = _drive(client, lab, key)
     assert state["status"] == "completed"
     assert _jobs(client) == 4  # development only: no job known to fail was created
@@ -115,13 +120,15 @@ def test_an_incompatible_robustness_stage_is_unavailable_and_never_submitted(
 
 
 def test_an_incompatible_development_stage_with_the_real_rule_creates_no_job(
-        client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811  # fmt: skip
+        client: TestClient, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  # fmt: skip
     from maq_api.factory import registry
 
     gated = {**_gated(spread_gate="above_hour_p95"), "strategy_id": "SF-T-GATED"}
     with _ctx(client).database.session() as db:
         row, _ = registry.register_spec(db, gated, "test", lab["actor"])
         version = row.id
+    # a campaign recorded before v03.10.2 (never re-validated): the creation check is not applied to it
+    monkeypatch.setattr(campaigns, "capability_problem", lambda *a, **k: None)
     key = _start(client, lab, strategies=[version], roles={version: {"kind": "independent_hypothesis"}})
     state = _drive(client, lab, key)
     assert state["status"] == "completed" and _jobs(client) == 0  # both datasets are third-party
@@ -180,7 +187,7 @@ def test_the_robustness_resumption_runs_only_the_missing_stage_on_a_recorded_sub
         client: TestClient, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  # fmt: skip
     _all_pass(monkeypatch)
     _robustness_incompatible(monkeypatch, lab)
-    key = _start(client, lab)
+    key = _start(client, lab, robustness=_ack(lab))
     parent = _drive(client, lab, key)
     candidates = sorted(c["strategy_version"] for c in parent["outcome"]["candidates"])
     substitute = _register_substitute(client, lab)

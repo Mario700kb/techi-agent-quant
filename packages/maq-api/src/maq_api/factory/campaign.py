@@ -401,6 +401,11 @@ class Preregistration(_Model):
     # Claude profiles only, ``generator.prompt_cache_enabled``). Absent: the earlier body and prompt, byte for byte.
     prompt_layout: Literal["techi-prompt-layout/2"] | None = None
     prompt_cache: bool | None = None
+    # v03.10.2: the planned datasets' capabilities (``research.campaigns.capability_block``) and the operator's trading
+    # style (``research.styles.block``) of a techi-generator/6 research campaign, rendered in the stable part of the
+    # prompt. Absent: the earlier body and prompt, byte for byte (never serialized as null).
+    dataset_capabilities: dict[str, Any] | None = None
+    style: dict[str, Any] | None = None
     holdout_selection: Literal[
         "<=2 candidates passing all six gate runs, by corrected DSR, then OOS net / max DD; chosen before any hold-out result"
     ] = (  # fmt: skip
@@ -445,6 +450,17 @@ class Preregistration(_Model):
                              "campaign (parent_campaign)")  # fmt: skip
         if self.prompt_cache and self.prompt_layout is None:
             raise ValueError("a prompt cache needs the research prompt layout (techi-prompt-layout/2)")
+        return self
+
+    @model_validator(mode="after")
+    def _research_blocks(self) -> Preregistration:
+        if (self.dataset_capabilities is not None or self.style is not None) and (
+                self.generator not in ("techi-generator/6", "techi-generator/7") or self.parent_campaign is None
+                or self.prompt_layout is None):  # fmt: skip
+            raise ValueError("dataset capabilities and a trading style belong to a techi-generator/6 research "
+                             "campaign with the research prompt layout (parent_campaign)")
+        if self.style is not None and not isinstance(self.style.get("id"), str):
+            raise ValueError("style: a trading style block carries its id")
         return self
 
     @model_validator(mode="after")
@@ -628,6 +644,9 @@ def create(session: Session, raw: bytes, operator: str | None, *, approved_budge
     for block in ("improvement", "history"):  # v03.9.9 (H5): no shared part = the earlier block, byte for byte
         if body.get(block) is not None and body[block].get("shared") is None:
             body[block].pop("shared", None)
+    for optional in ("dataset_capabilities", "style"):  # v03.10.2: absent = the earlier body, byte for byte
+        if body.get(optional) is None:
+            body.pop(optional, None)
     for optional in ("prompt_layout", "prompt_cache"):  # v03.9.9 (H5): absent = the earlier body
         if body.get(optional) is None:
             body.pop(optional, None)

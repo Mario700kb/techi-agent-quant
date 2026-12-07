@@ -15,7 +15,7 @@ import copy
 import hashlib
 import json
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -468,6 +468,25 @@ def _filters(template: dict[str, Any], f: AiFilters) -> tuple[dict[str, Any] | N
         else:
             base["weekend_close_buffer_minutes"] = f.weekend_close_buffer_minutes
     return (base or None), problems
+
+
+def dataset_problems(readers: Sequence[str], block: Mapping[str, Any] | None) -> list[str]:
+    """v03.10.2 (B3), techi-generator/6 and /7 with a ``dataset_capabilities`` block: the assembled specification's
+    bar-spread readers (``StrategySpec.bar_spread_readers()``, the ONE rule of ``research.resolution``) refused while
+    a planned dataset lacks ``broker_bar_spread`` and its stage was not acknowledged as unavailable. A candidate
+    cannot choose such an element (they are inherited from the template: ``TEMPLATE_KEYS`` copies ``filters`` and
+    ``costs``), so this only refuses a template that the campaign creation check would already have refused."""
+    from maq_api.research import resolution
+
+    if not block or not readers:
+        return []
+    lacking = [d for d in block.get("datasets") or []
+               if resolution.BAR_SPREAD_CAPABILITY not in (d.get("capabilities") or []) and not d.get("acknowledged_unavailable")]  # fmt: skip
+    if not lacking:
+        return []
+    stages = ", ".join(f"{d['stage']} ({d.get('source_kind')})" for d in lacking)
+    return [f"the specification reads the bar spread ({', '.join(readers)}) but the {stages} dataset has no "
+            f"{resolution.BAR_SPREAD_CAPABILITY}: it could not run there"]
 
 
 def assemble(template: dict[str, Any], c: AiCandidate, *, strategy_id: str, parity: dict[str, Any],

@@ -108,6 +108,8 @@ SPEC_KEYS: Final = frozenset({"format", "name", "mode", "strategies", "roles", "
                               "recovery", "continuation"})  # fmt: skip
 #: H9: the recorded dataset substitution of a robustness resumption (``robustness_body``)
 SUBSTITUTION_KEYS: Final = frozenset({"of", "from", "to", "reason", "versions", "dataset", "experiment", "note"})
+#: v03.10.2 (B): the operator's explicit development-only intent for a robustness stage that cannot run on its dataset
+ACKNOWLEDGE_KEY: Final = "acknowledge_unavailable"
 #: v03.9.6: a linked continuation of a finished campaign (``continuation_body``)
 CONTINUATION_KEYS: Final = frozenset({"of", "parent", "selection", "improved_before", "depths", "experiment", "note"})
 PLANNER: Final = 2  # new campaigns; an absent planner is version 1 (v03.9.3-rc1)
@@ -138,7 +140,8 @@ TECHNICAL_REASONS: Final = {
     "cancelled_by_campaign": "Withdrawn by the campaign before it ran (not evaluated).",
 }  # fmt: skip
 STATE_KEYS: Final = frozenset(
-    {"status", "events", "generated", "iterations", "outcome", "experiment", "ai", "optimization"}  # v03.9.9 (H4)
+    {"status", "events", "generated", "iterations", "outcome", "experiment", "ai", "optimization",  # v03.9.9 (H4)
+     "dataset_capabilities"}  # v03.10.2 (B): the capability view recorded at creation (new campaigns only)
 )
 AI_OPEN: Final = (
     "pending",
@@ -266,8 +269,9 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
             "development",
         )
     rob = content.get("robustness")
-    if not isinstance(rob, dict) or not {"enabled", "dataset"} <= set(rob) <= {"enabled", "dataset", "substitution"} \
-            or not isinstance(rob["enabled"], bool) or (rob["enabled"] and not SHA.match(str(rob["dataset"]))) \
+    if not isinstance(rob, dict) or not {"enabled", "dataset"} <= set(rob) <= {"enabled", "dataset", "substitution",
+                                                                                ACKNOWLEDGE_KEY} \
+            or not isinstance(rob["enabled"], bool) or not isinstance(rob.get(ACKNOWLEDGE_KEY, False), bool) or (rob["enabled"] and not SHA.match(str(rob["dataset"]))) \
             or (rob["enabled"] and rob["dataset"] == dev["dataset"]):  # fmt: skip
         raise _bad("robustness: {enabled, dataset}: a second, independent D dataset", "robustness")
     sub = rob.get("substitution")
@@ -336,7 +340,8 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
     return content
 
 
-GENERATION_KEYS: Final = frozenset({"model", "effort", "objective", "templates", "retry_on_truncation", "hybrid"})
+GENERATION_KEYS: Final = frozenset({"model", "effort", "objective", "templates", "retry_on_truncation", "hybrid",
+                                    "style"})  # v03.10.2 (C): the optional trading style profile
 #: v03.9.5-rc2: the error text a cut-off answer is recorded with (factory.generator.record)
 TRUNCATED: Final = "stop_reason: max_tokens"
 
@@ -364,6 +369,11 @@ def _validate_generation(generation: Mapping[str, Any], session: Session) -> Non
         raise _bad("generation.retry_on_truncation: true or false", "generation")
     if "hybrid" in generation and not isinstance(generation["hybrid"], bool):  # v03.9.9 (H4)
         raise _bad("generation.hybrid: true or false", "generation")
+    if "style" in generation:  # v03.10.2 (C): an optional trading style profile (research.styles)
+        from maq_api.research import styles
+
+        if generation["style"] not in styles.PROFILES:
+            raise _bad(f"generation.style: one of {', '.join(styles.PROFILES)}", "generation")
     objective = generation.get("objective")
     if objective is not None:
         if (
@@ -433,9 +443,23 @@ def create(session: Session, actor: str, body: Mapping[str, Any]) -> dict[str, A
                 raise _bad("limits: a hybrid campaign needs at least one version for Python exploration beyond the "
                            "initial generation and the configured AI rounds (max_generated - initial_generated - "
                            "max_iterations x max_variants_per_round >= 1)", "limits")  # fmt: skip
+    linked = bool(spec.get("recovery") or spec.get("continuation") or (spec.get("robustness") or {}).get("substitution"))
+    if not linked and isinstance(spec.get("development"), Mapping) and isinstance(spec.get("robustness"), Mapping):
+        problem = capability_problem(session, spec)  # v03.10.2 (B): a fresh campaign must be able to run its stages
+        if problem:
+            raise _bad(problem, "robustness")
+        if isinstance(spec.get("generation"), Mapping) and spec["generation"].get("style") is not None:
+            from maq_api.research import styles
+
+            problem = styles.campaign_problem(session, spec)  # v03.10.2 (C): the style needs what it needs
+            if problem:
+                raise _bad(problem, "generation")
     content = {"format": FORMAT, **spec, "roles": spec.get("roles") or {}, "generation": spec.get("generation"),
                "status": "draft", "events": [{"at": _iso(_now()), "event": "created"}], "generated": [],
                "iterations": [], "outcome": None, "experiment": None}  # fmt: skip
+    if isinstance(spec.get("development"), Mapping) and isinstance(spec.get("robustness"), Mapping):
+        with contextlib.suppress(KeyError, TypeError, ValueError):  # a malformed body is refused by the validation
+            content["dataset_capabilities"] = recorded_capabilities(session, content)
     if "planner" not in spec:
         content["planner"] = PLANNER
     elif spec["planner"] is None:
@@ -711,6 +735,194 @@ def _compatibility(manifest: Mapping[str, Any], spec: Mapping[str, Any]) -> dict
 def executable(planned: Iterable[Planned]) -> list[Planned]:
     """H9: the planned runs that can be submitted (a run whose dataset lacks a capability never is)."""
     return [p for p in planned if p.unavailable is None]
+
+
+# ---------------------------------------------------------------------------- dataset capabilities (v03.10.2, B)
+CAPABILITIES_FORMAT: Final = "techi-campaign-capabilities/1"
+CAPABILITY_RULE: Final = (
+    "A strategy runs on a dataset only when the dataset supplies what the strategy reads: the bar spread "
+    "(filters.spread_gate, the hourly-median rollover rule, costs.spread_stress) needs the broker_bar_spread "
+    "capability of an MT5 export, and the strategy timeframe must be the dataset's own or a supported aggregation "
+    "(strategy_timeframes). Such elements are inherited from the template and never chosen by a candidate: a "
+    "candidate that would read them on a dataset without the capability cannot run there.")
+
+
+def _members(session: Session, content: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The versions whose specification a planned dataset must be able to run: the campaign's registered strategies,
+    its generated versions and (generation) its templates, whose filters and costs every candidate inherits."""
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for role, versions in (("strategy", content.get("strategies") or []),
+                           ("generated", [g["version"] for g in content.get("generated") or []]),
+                           ("template", (content.get("generation") or {}).get("templates") or [])):
+        for v in versions:
+            spec = _spec_of(session, str(v)) if v not in seen else None
+            if spec is not None:
+                seen.add(str(v))
+                out.append({"version": str(v), "role": role, "spec": spec})
+    return out
+
+
+def _unrunnable(manifest: Mapping[str, Any], spec: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Why a registered dataset cannot run ``spec``: the timeframe (``resolution.resolve``) or a missing capability
+    (``_compatibility``, the one H9 rule). None when it can, or when the dataset's own timeframe is unreadable (the
+    planner reports that separately)."""
+    from maq_api.research import resolution
+
+    if manifest.get("timeframe") is not None:
+        try:
+            resolution.resolve(str(manifest.get("source_kind") or "mt5_export"), manifest.get("timeframe"),
+                               str(spec.get("timeframe")))  # fmt: skip
+        except resolution.ResolutionError as error:
+            return {"format": resolution.COMPATIBILITY_FORMAT, "code": "timeframe_mismatch", "detail": str(error)}
+    return _compatibility(manifest, spec)
+
+
+def planned_stages(content: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """``[(stage, dataset sha256)]`` of the stages the campaign plans (robustness only when enabled)."""
+    rob = content.get("robustness") or {}
+    return [("development", content["development"]["dataset"]),
+            *([("robustness", rob["dataset"])] if rob.get("enabled") else [])]  # fmt: skip
+
+
+def acknowledged(content: Mapping[str, Any], stage: str) -> str | None:
+    """Who accepted that ``stage`` may be unavailable: ``operator`` (explicit ``robustness.acknowledge_unavailable``),
+    ``inherited`` (a recovery, continuation or robustness resumption keeps its parent's recorded configuration) or
+    None. The development stage is never acknowledged: a campaign that cannot run its own screen has no purpose."""
+    if stage != "robustness":
+        return None
+    rob = content.get("robustness") or {}
+    if rob.get(ACKNOWLEDGE_KEY) is True:
+        return "operator"
+    return "inherited" if content.get("recovery") or content.get("continuation") or rob.get("substitution") else None
+
+
+def capability_view(session: Session, content: Mapping[str, Any], index: Mapping[str, Any] | None = None,
+                    ) -> dict[str, Any]:  # fmt: skip
+    """``techi-campaign-capabilities/1``: for each planned dataset its source kind, capabilities and supported
+    strategy timeframes (``resolution.view``), for each member version what it reads and whether each planned
+    stage can run it (the SAME rules the planner applies), the development cost model's facts, and the list of
+    ``unavailable`` (stage, version, reason) with who acknowledged each. Read only; recorded campaigns are never
+    changed by it."""
+    from maq_api.research import resolution
+
+    members = _members(session, content)
+    datasets: list[dict[str, Any]] = []
+    unavailable: list[dict[str, Any]] = []
+    stage_status: dict[str, dict[str, Any]] = {m["version"]: {} for m in members}
+    for stage, sha in planned_stages(content):
+        manifest = dataset_manifest(session, sha)
+        who = acknowledged(content, stage)
+        if manifest is None:
+            datasets.append({"stage": stage, "dataset": sha, "registered": False, "acknowledged_unavailable": who})
+            continue
+        kind = str(manifest.get("source_kind") or "mt5_export")
+        datasets.append({"stage": stage, "dataset": sha, "registered": True, "source": manifest.get("source"),
+                         **resolution.view(kind, manifest.get("timeframe")), "acknowledged_unavailable": who})
+        for m in members:
+            why = _unrunnable(manifest, m["spec"])
+            stage_status[m["version"]][stage] = "ok" if why is None else {k: v for k, v in why.items() if k != "format"}
+            if why is not None:
+                unavailable.append({"stage": stage, "version": m["version"], "role": m["role"],
+                                    "strategy_id": m["spec"].get("strategy_id"), "acknowledged": who,
+                                    **{k: v for k, v in why.items() if k != "format"}})
+    rob = content.get("robustness") or {}
+    for m in members:
+        if not rob.get("enabled"):
+            stage_status[m["version"]]["robustness"] = "disabled"
+    cost = cost_facts(session, content["development"]["cost_profile"], index)
+    return {"format": CAPABILITIES_FORMAT, "rule": CAPABILITY_RULE, "datasets": datasets, "cost_model": cost,
+            "strategies": [{"version": m["version"], "role": m["role"], "strategy_id": m["spec"].get("strategy_id"),
+                            "timeframe": m["spec"].get("timeframe"), "reads_bar_spread": _readers(m["spec"]),
+                            "stages": stage_status[m["version"]]} for m in members],
+            "unavailable": unavailable,
+            "refused_at_creation": [u for u in unavailable if u["acknowledged"] is None]}  # fmt: skip
+
+
+def _readers(spec: Mapping[str, Any]) -> list[str]:
+    from maq_api.factory import spec as spec_mod
+
+    try:
+        return spec_mod.load(dict(spec)).bar_spread_readers()
+    except ValueError:
+        return []
+
+
+def cost_facts(session: Session, profile: str, index: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """What the registered cost profile (``techi-cost-profile/3``) and its staged scenarios provide: the session
+    spread model, the swap (financing) basis, the commission basis and the scenarios. Read from the registered
+    profile (the document every staged ``techi-research-costs/2`` file is built from); never estimated: an absent
+    or unavailable component says so."""
+    from maq_api.factory.market_research import BUCKETS
+    from maq_api.services import research_costs
+
+    known = {d["key"]: d for d in cv.documents(session, research_costs.KIND)}
+    staged = sorted({str(c.get("scenario")) for c in ((index or {}).get("costs") or {}).values()
+                     if c.get("profile") == profile})  # fmt: skip
+    if profile not in known:
+        return {"profile": profile, "registered": False, "staged_scenarios": staged}
+    doc = cv.get_version(session, research_costs.KIND, profile, known[profile]["latest_version"]).content
+    comps, spreads = doc.get("components") or {}, doc.get("spread_by_session") or {}
+    swaps = [comps.get(k) or {} for k in ("swap_long_points", "swap_short_points")]
+    swap_ok = all(c.get("value") is not None and c.get("basis") not in (None, "unavailable") for c in swaps)
+    bases = sorted({str((spreads.get(b) or {}).get("basis")) for b in BUCKETS if (spreads.get(b) or {}).get("value") is not None})
+    modeled = all((spreads.get(b) or {}).get("value") is not None for b in BUCKETS)
+    return {"profile": profile, "registered": True, "account_type": (doc.get("account") or {}).get("type"),
+            "spread_model": "session_buckets" if modeled else "unavailable", "spread_bases": bases,
+            "swap_modelled": swap_ok, "swap_basis": "unavailable" if not swap_ok else str(swaps[0].get("basis")),
+            "commission_basis": (comps.get("commission_per_lot_round_turn") or {}).get("basis"),
+            "scenarios": ["base", *sorted(doc.get("scenarios") or {})], "staged_scenarios": staged,
+            "latency_simulated": False}  # fmt: skip
+
+
+def capability_problem(session: Session, spec: Mapping[str, Any]) -> str | None:
+    """v03.10.2 (B), at creation of a NEW campaign only (recorded campaigns are never re-validated): why the planned
+    datasets cannot run the campaign's strategies or templates, or None. A development-stage problem is always a
+    refusal; a robustness-stage problem is a refusal unless the body declares its development-only intent
+    (``robustness.enabled`` false, or ``robustness.acknowledge_unavailable`` true: the stage is then recorded and shown
+    ``unavailable``). Filters and specifications are never removed or changed to make a run possible."""
+    content = {k: spec[k] for k in ("strategies", "generation", "development", "robustness", "recovery",
+                                    "continuation") if k in spec}
+    try:
+        view = capability_view(session, {"generated": [], **content})
+    except (KeyError, TypeError, ValueError):
+        return None  # a malformed body is reported by the validation, not here
+    bad = [u for u in view["unavailable"] if u["acknowledged"] is None]
+    if not bad:
+        return None
+    first = bad[0]
+    ds = next(d for d in view["datasets"] if d["stage"] == first["stage"])
+    more = f" (+{len(bad) - 1} more)" if len(bad) > 1 else ""
+    hint = ("choose a dataset that can run it" if first["stage"] == "development" else
+            f"choose a compatible robustness dataset, disable the stage (robustness.enabled false) or declare the "
+            f"development-only intent (robustness.{ACKNOWLEDGE_KEY} true: the stage is then recorded as unavailable)")
+    return (f"{first['stage']} dataset {str(ds['dataset'])[:12]} ({ds.get('source_kind')} {ds.get('timeframe')}, "
+            f"capabilities: {', '.join(ds.get('capabilities') or []) or 'none'}) cannot run {first['role']} "
+            f"{first.get('strategy_id')} ({first['code']}{', missing ' + first['capability'] if first.get('capability') else ''}: "
+            f"{first['detail']}){more}; filters and specifications are "
+            f"never changed to make it run: {hint}")
+
+
+def recorded_capabilities(session: Session, content: Mapping[str, Any]) -> dict[str, Any]:
+    """The compact record kept in the new campaign's document (``dataset_capabilities``): the planned datasets with
+    their capabilities and supported timeframes, the elements that cannot run and who acknowledged them. It is also the
+    source of the generator's DATASET_CAPABILITIES block (``capability_block``)."""
+    view = capability_view(session, content)
+    return {"format": CAPABILITIES_FORMAT, "datasets": view["datasets"], "unavailable": view["unavailable"],
+            "rule": CAPABILITY_RULE}  # fmt: skip
+
+
+def capability_block(content: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The generator-facing block (firewall-safe: no hashes, scores or dates) built from the RECORDED capabilities;
+    None for a campaign without them (an earlier campaign's prompt stays byte for byte). ``acknowledged_unavailable``
+    marks a planned stage the operator accepted as unavailable."""
+    rec = content.get("dataset_capabilities")
+    if not isinstance(rec, Mapping):
+        return None
+    keys = ("stage", "source_kind", "timeframe", "capabilities", "strategy_timeframes", "acknowledged_unavailable")
+    return {"format": CAPABILITIES_FORMAT,
+            "datasets": [{k: d.get(k) for k in keys if k in d} for d in rec.get("datasets") or [] if d.get("registered")],
+            "rule": rec.get("rule")}  # fmt: skip
 
 
 def _recovery_job(session: Session, job: dict[str, Any], rec: Mapping[str, Any], problems: list[dict[str, Any]],
@@ -1380,6 +1592,8 @@ def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, m
         gen["effort"] = effort
     if retry_on_truncation:
         gen["retry_on_truncation"] = True
+    if (prev.get("generation") or {}).get("style"):  # v03.10.2 (C): a continuation keeps its style
+        gen["style"] = prev["generation"]["style"]
     optimization: dict[str, int] = {}
     if hybrid:  # v03.9.9 (H6): a hybrid continuation (legacy versions without a space are improved by AI first)
         gen["hybrid"] = True
@@ -1747,6 +1961,8 @@ def lineage(content: Mapping[str, Any], evaluations: Mapping[str, Any],
         row = {"version": g["version"], "parent": parent, "generation": generation,
                "mechanism": (g.get("mechanism") or {}).get("key"), "lineage": g.get("lineage"),
                "execution": g.get("execution"), "parent_merit": pm, "child_merit": cm, "improved": _dominates(cm, pm)}  # fmt: skip
+        if g.get("style"):  # v03.10.2 (C): absent for every earlier campaign
+            row["style"] = g["style"]
         if session is not None:  # v03.9.7 (D3): read from the rules (recorded labels before v03.9.7 are not rewritten)
             row.update(_variation(session, str(g["version"]), str(parent) if parent else None))
         out.append(row)
@@ -2346,8 +2562,11 @@ def _point_key(point: Mapping[str, float]) -> str:
 
 
 def select_points(space: Sequence[Mapping[str, Any]], parent_point: Mapping[str, float], tried: Sequence[Mapping[str, float]],
-                  k: int, seed: str) -> list[dict[str, float]]:  # fmt: skip
-    """``OPTIMIZATION_POLICY["selection"]``: up to ``k`` untried grid points, deterministic."""
+                  k: int, seed: str, accept: Callable[[Mapping[str, float]], bool] | None = None
+                  ) -> list[dict[str, float]]:  # fmt: skip
+    """``OPTIMIZATION_POLICY["selection"]``: up to ``k`` untried grid points, deterministic. ``accept`` (v03.10.2) drops
+    the points the campaign cannot evaluate (planned datasets, trading style) BEFORE the sampling, so the selection
+    among the remaining points is the same deterministic rule."""
     import itertools
 
     paths = [str(p["path"]) for p in space]
@@ -2360,7 +2579,7 @@ def select_points(space: Sequence[Mapping[str, Any]], parent_point: Mapping[str,
     seen = {_point_key(parent_point), *(_point_key(t) for t in tried)}
     grid = [dict(zip(paths, combo, strict=True))
             for combo in itertools.product(*[[float(v) for v in p["values"]] for p in space])]  # fmt: skip
-    pool = [g for g in grid if _point_key(g) not in seen]
+    pool = [g for g in grid if _point_key(g) not in seen and (accept is None or accept(g))]
     anchors = [norm(parent_point), *(norm(t) for t in tried)]
     chosen: list[dict[str, float]] = []
     while pool and len(chosen) < k:
@@ -2376,6 +2595,30 @@ def select_points(space: Sequence[Mapping[str, Any]], parent_point: Mapping[str,
     return chosen
 
 
+def variant_problems(session: Session, content: Mapping[str, Any], spec: Mapping[str, Any]) -> list[str]:
+    """v03.10.2 (B4, C): why a parameter point's resulting specification may not be explored: a planned dataset
+    (not acknowledged as unavailable) cannot run it (``_unrunnable``: the ONE dataset rule) or it leaves the campaign's
+    trading style (``styles.spec_problems``). Empty = explorable. Never changes the specification."""
+    out: list[str] = []
+    try:
+        stages = planned_stages(content)
+    except (KeyError, TypeError):  # a document without its datasets plans nothing to check
+        stages = []
+    for stage, sha in stages:
+        manifest = dataset_manifest(session, sha)
+        if manifest is None or acknowledged(content, stage):
+            continue
+        why = _unrunnable(manifest, spec)
+        if why is not None:
+            out.append(f"{stage} dataset: {why['detail']}")
+    style = (content.get("generation") or {}).get("style")
+    if style:
+        from maq_api.research import styles
+
+        out += styles.spec_problems(str(style), spec)
+    return out
+
+
 def _space_of(content: Mapping[str, Any], version: str) -> list[dict[str, Any]] | None:
     entry = next((g for g in content.get("generated") or [] if g["version"] == version), None)
     space = (entry or {}).get("parameter_space")
@@ -2389,9 +2632,16 @@ def optimization_state(session: Session, content: Mapping[str, Any], evaluations
     front = {r["version"] for r in pareto_front(ancestry(session, content, evaluations))} if cycles else set()
     for c in cycles:
         pm = run_merit(evaluations, c["parent"])
-        merits = [run_merit(evaluations, v) for v in c.get("versions") or []]
-        c["improved"] = (None if not c.get("versions") or pm is None or any(m is None for m in merits)
-                         else any(bool(_dominates(m, pm)) for m in merits))  # fmt: skip
+        merits = {v: run_merit(evaluations, v) for v in c.get("versions") or []}
+        # v03.10.2 (D): a variant whose run FAILED technically (infrastructure: no evidence, a recorded technical
+        # failure) is not an unsuccessful strategy and never an improvement: it is reported (``technical``) and the
+        # cycle is judged on its evaluated variants; a variant still running keeps the cycle undecided
+        technical = sorted(v for v, m in merits.items() if m is None and
+                           ((evaluations.get(v) or {}).get("stages", {}).get("development") or {}).get("technical"))
+        c["technical"] = technical
+        judged = [m for v, m in merits.items() if v not in technical]
+        c["improved"] = (None if not merits or pm is None or not judged or any(m is None for m in judged)
+                         else any(bool(_dominates(m, pm)) for m in judged))  # fmt: skip
         # v03.9.9 (H6): a variant that enters the lineage's Pareto front is research progress too (Evolution v2):
         # a D2 failure never makes an eligible Pareto candidate count as stagnation
         c["pareto"] = None if c["improved"] is None else sorted(v for v in c.get("versions") or [] if v in front)
@@ -2478,6 +2728,7 @@ def optimization_plan(session: Session, content: Mapping[str, Any], evaluations:
         if state["per_parent"].get(v, 0) >= caps["optimization_variants_per_parent"]:
             continue
         rows.append((0 if best and best["version"] == v else 1, front.get(v, 10**6), *_merit_key(m, v), v, root, space))
+    blocked: list[str] = []  # v03.10.2: why parameter points were not explorable (datasets, trading style)
     for row in sorted(rows):
         v, root, space = row[-3], row[-2], row[-1]
         spec = _spec_of(session, v) or {}
@@ -2487,13 +2738,21 @@ def optimization_plan(session: Session, content: Mapping[str, Any], evaluations:
             continue
         k = min(caps["optimization_variants_per_parent"] - state["per_parent"].get(v, 0), room)
         seed = hashlib.sha256(f"{content.get('name')}|{root}|{json.dumps(space, sort_keys=True)}".encode()).hexdigest()
-        points = select_points(space, parent_point, tried_by_root.get(root, []), k, seed)
+        def explorable(pt: Mapping[str, float], spec: dict[str, Any] = spec) -> bool:
+            found = variant_problems(session, content, apply_parameters(spec, pt))
+            if found:
+                blocked.append(found[0])
+            return not found
+
+        points = select_points(space, parent_point, tried_by_root.get(root, []), k, seed, explorable)
         if points:
             ok, why = storage_ok()
             if not ok:
                 return {"none": why}
             return {"parent": v, "space_root": root, "space": space, "k": k, "points": points, "seed": seed,
                     "parent_point": parent_point}
+    if blocked:
+        return {"none": f"every untried parameter point is outside what the campaign can evaluate: {blocked[0]}"}
     return {"none": "no parent-eligible version has an untried parameter space"}
 
 
@@ -2522,6 +2781,10 @@ def optimization_cycle(session: Session, key: str, content: dict[str, Any], plan
             spec = load(data)
         except ValidationError as error:  # the grammar refuses: the point is recorded as skipped
             skipped.append({"point": point, "reason": f"invalid: {str(error)[:160]}"})
+            continue
+        found = variant_problems(session, content, data)  # v03.10.2: the plan already filtered; defence in depth
+        if found:
+            skipped.append({"point": point, "reason": f"not explorable: {found[0]}"[:160]})
             continue
         fp = cands.rule_fingerprint(spec)
         data["strategy_id"] = f"{base_id}-O{fp[:6].upper()}"
@@ -2555,7 +2818,8 @@ def optimization_cycle(session: Session, key: str, content: dict[str, Any], plan
             "optimization": {"policy": OPTIMIZATION_FORMAT, "space_root": root, "seed": plan["seed"],
                              "point": point, "changes": changes},
             "mechanism": {"signature": pmech["signature"], "key": pmech["key"], "context": pmech["context"]},
-            "lineage": "parameter_variant", "execution": cands.mql5_parity(data, {})["capability"]})  # fmt: skip
+            "lineage": "parameter_variant", "execution": cands.mql5_parity(data, {})["capability"],
+            **({"style": content["generation"]["style"]} if (content.get("generation") or {}).get("style") else {})})  # fmt: skip
     opt = content.setdefault("optimization", {"format": OPTIMIZATION_FORMAT, "cycles": [], "escalations": []})
     opt["cycles"].append({"at": _iso(now), "parent": parent, "space_root": root, "seed": plan["seed"],
                           "requested": len(plan["points"]), "points": points, "versions": versions,
@@ -3298,6 +3562,17 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
                 if req["kind"] == "improve" and not req.get("retry_of") and \
                         allocation(content["limits"], content["mode"])["rounds_possible"] >= 2:  # fmt: skip
                     pre["prompt_cache"] = True
+                # v03.10.2: the recorded dataset capabilities and the trading style (only when the campaign has them:
+                # an earlier campaign's request is byte for byte the earlier one)
+                caps = capability_block(content)
+                if caps is not None:
+                    pre["dataset_capabilities"] = caps
+                if gen.get("style"):
+                    from maq_api.research import styles
+
+                    tf = str(tpl["timeframe"])
+                    pre["style"] = styles.block(str(gen["style"]), tf)
+                    pre["exit_bounds"] = styles.exit_bounds(str(gen["style"]), tf)
                 if req.get("improvement"):
                     pre["improvement"] = req["improvement"]
                 if req.get("history"):
@@ -3418,6 +3693,8 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
                 if lessons_used:
                     entry["lessons"] = lessons_used
                 entry.update(spaces.get(v, {}))
+                if (content.get("generation") or {}).get("style"):  # v03.10.2 (C): the style the version was made for
+                    entry["style"] = content["generation"]["style"]
                 lineage = _mechanism_lineage(s, v, seen)
                 if lineage is not None:  # v03.9.5: new mechanism or parameter variant; MQL5 parity or research only
                     entry.update(lineage)
@@ -3709,7 +3986,15 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
             "stop": (content.get("outcome") or {}).get("stop") if content["status"] in TERMINAL else (
                 improvement_stop(session, key, content, evaluations) if content.get("generation") else None),
             "continued_by": _open_continuation(session, key),
+            "capability_view": capability_view(session, content, index),  # v03.10.2 (B)
+            "style": styles_view(session, content),  # v03.10.2 (C): None without a style
             "robustness_resumption": _resumption_view(session, key, content, evaluations)}  # fmt: skip
+
+
+def styles_view(session: Session, content: Mapping[str, Any]) -> dict[str, Any] | None:
+    from maq_api.research import styles
+
+    return styles.campaign_view(session, content)
 
 
 def _resumption_view(session: Session, key: str, content: Mapping[str, Any],

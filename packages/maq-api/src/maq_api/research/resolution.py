@@ -91,3 +91,28 @@ def compatibility(source_kind: str, spec: _ReadsBarSpread) -> dict[str, Any] | N
             "source_kind": source_kind, "features": readers,
             "detail": f"the strategy reads the bar spread ({', '.join(readers)}); a {source_kind} dataset has no "
                       "broker bar spread (a third-party spread column is never read): it needs a broker MT5 export"}  # fmt: skip
+
+
+#: techi-dataset-capabilities/1: the capability view of ONE dataset (what it can supply, which strategy timeframes
+#: resolve on it). Read from the same two tables as the planner and the engine (``CAPABILITIES`` / ``AGGREGATIONS``):
+#: never a second rule.
+VIEW_FORMAT: Final = "techi-dataset-capabilities/1"
+
+
+def supported_timeframes(source_kind: str, dataset_timeframe: str | None) -> list[str]:
+    """The strategy timeframes ``resolve`` accepts on a dataset: its own (native) plus every supported aggregation
+    target, shortest first. Unknown or unreadable timeframe: none (fail closed)."""
+    try:
+        source = normalize(dataset_timeframe)
+    except ResolutionError:
+        return []
+    found = {source, *AGGREGATIONS.get((source_kind, source), {})}
+    return sorted(found, key=lambda tf: MINUTES[tf])
+
+
+def view(source_kind: str, dataset_timeframe: str | None) -> dict[str, Any]:
+    """``{format, source_kind, timeframe, capabilities, strategy_timeframes}`` of a dataset of ``source_kind``."""
+    return {"format": VIEW_FORMAT, "source_kind": source_kind, "timeframe": dataset_timeframe,
+            "capabilities": sorted(CAPABILITIES.get(source_kind, frozenset())),
+            "strategy_timeframes": supported_timeframes(source_kind, dataset_timeframe)}  # fmt: skip
+
