@@ -90,7 +90,7 @@ def _allowlist(ctx: Ctx) -> frozenset[str]:
         raise HTTPException(
             503, detail="research EX5 allow-list not configured (MAQ_RESEARCH_EX5_ALLOWLIST)"
         )
-    return ex5_allowlist.hashes(path, role="research")
+    return ex5_allowlist.research_package_hashes(path)  # research + research_executor; never pending
 
 
 def _decode(content: str) -> bytes:
