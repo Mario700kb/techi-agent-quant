@@ -1,0 +1,100 @@
+"""H8: native research integration (capability, plan, comparison, summary); synthetic fixtures only."""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from maq_api.research import native
+from maq_api.research import windows_package as wp
+
+PARITY = {"ema20": {"kind": "ema", "period": 20, "source": "close", "exclude_current": False}}
+V1 = {"format": "techi-strategy/1", "indicators": {"ema20": dict(PARITY["ema20"])}}
+V2_WINDOW = {"format": "techi-strategy/2", "indicators": {"ema20": dict(PARITY["ema20"])},
+             "filters": {"time_window": [{"start": "08:00", "end": "12:00"}]}}  # fmt: skip
+V2_H1 = {"format": "techi-strategy/2", "indicators": {"ema50_h1": {"kind": "ema", "period": 50, "timeframe": "H1"}}}
+EX5 = "c" * 64
+ALLOW = {EX5: {"name": "Synthetic.ex5", "role": "research"}}
+EXEC = native.Executor("synthetic", EX5, "TechiSynth\\Synthetic.ex5", ("techi-strategy/1",),
+                       lambda spec: {"InpFast": 20, "InpEnabled": True})  # fmt: skip
+ARGS = {"version_id": "a" * 64, "executor": EXEC, "allowlist": ALLOW, "package_id": "h8-synth-001", "symbol": "XAUUSD",
+            "period": "M15", "d_window": (date(2025, 1, 1), date(2025, 12, 31)), "from_date": date(2025, 2, 3),
+            "to_date": date(2025, 6, 30)}  # fmt: skip
+
+
+def cap(spec, **kw):
+    return native.capability_report(spec, parity=PARITY, **kw)
+
+
+def test_gaps_are_structured():
+    r = cap(V2_WINDOW)
+    assert r["status"] == native.RESEARCH_ENGINE_ONLY and not r["native_package"]
+    assert {g["code"] for g in r["gaps"]} >= {"format_not_verified", "time_window_not_mql5_verified"}
+    r = cap(V2_H1)
+    assert any(g["code"] == "h1_indicator_not_mql5_verified" for g in r["gaps"])
+    assert r["reasons"]
+
+
+def test_verified_without_executor_and_with():
+    assert cap(V1)["status"] == native.NO_EXECUTOR
+    assert cap(V1, executors={"s": EXEC})["status"] == native.ELIGIBLE
+    assert native.NATIVE_EXECUTORS == {}
+
+
+def test_plan_deterministic_and_refusals():
+    s1, p1 = native.plan(V1, **ARGS)
+    _s2, p2 = native.plan(V1, **ARGS)
+    assert p1 == p2 and p1["ex5_sha256"] == EX5 and p1["tester"]["spread_mode"] == native.SPREAD_MODE
+    assert isinstance(s1, wp.PackageSpec) and s1.to_date <= wp.LATEST_TO_DATE
+    with pytest.raises(native.NativeError) as e:
+        native.plan(V2_WINDOW, **ARGS)
+    assert e.value.code == native.RESEARCH_ENGINE_ONLY
+    with pytest.raises(native.NativeError) as e:
+        native.plan(V1, **{**ARGS, "to_date": date(2026, 8, 9), "d_window": (date(2025, 1, 1), date(2026, 12, 31))})
+    assert e.value.code == "invalid_package_spec"
+    with pytest.raises(native.NativeError) as e:
+        native.plan(V1, **{**ARGS, "from_date": date(2024, 12, 1)})
+    assert e.value.code == "window_outside_d"
+    with pytest.raises(native.NativeError) as e:
+        native.plan(V1, **{**ARGS, "allowlist": {EX5: {"name": "x", "role": "execution_reference"}}})
+    assert e.value.code == "ex5_not_allow_listed"
+
+
+def test_real_allowlist_has_no_spec_executor():
+    path = Path(__file__).parents[3] / "config" / "research" / "ex5_allowlist.json"
+    entries = native.load_allowlist(path)
+    assert entries and not native.NATIVE_EXECUTORS
+
+
+def manifest(source, net=100.0, trades=50, dd=20.0, version="a" * 64):
+    return {"source": source, "evidence_id": source[:3] * 21 + "x", "identity": {"strategy_version": version},
+            "dataset": {"instrument": "XAUUSD", "timeframe": "M15", "window_start": "w0", "window_end": "w1"},
+            "metrics": {"trades": trades, "net": net, "max_drawdown": dd}}  # fmt: skip
+
+
+def test_compare_verdicts():
+    py = manifest("docker_engine")
+    ok = native.compare(py, manifest("mt5_native_tester", net=105, trades=51, dd=21))
+    assert ok["verdict"] == "within_tolerance" and ok["gate_effect"] == "none"
+    bad = native.compare(py, manifest("mt5_native_tester", net=10))
+    assert bad["verdict"] == "outside_tolerance" and bad["metrics"]["net"]["status"] == "outside"
+    other = native.compare(py, manifest("mt5_native_tester", version="b" * 64))
+    assert other["verdict"] == "not_comparable"
+    assert native.compare(py, manifest("docker_engine"))["verdict"] == "not_comparable"
+    assert ok == native.compare(py, manifest("mt5_native_tester", net=105, trades=51, dd=21))
+
+
+def test_validate_native_evidence_refuses_garbage():
+    r = native.validate_native_evidence(b"not a zip", issued_nonces=frozenset(), used_nonces=frozenset(),
+                                        ex5_allowlist=frozenset())  # fmt: skip
+    assert not r["ok"] and r["code"]
+
+
+def test_summary_shape():
+    s = native.summary(V2_H1, version_id="v" * 64)
+    assert s["qualification"] == "none" and s["native_execution_claimed"] is False
+    assert s["stages"]["capability"] == native.RESEARCH_ENGINE_ONLY and s["plan"] is None
+    assert set(s) == {"format", "version_id", "capability", "plan", "comparison", "stages", "qualification",
+                      "native_execution_claimed"}  # fmt: skip
