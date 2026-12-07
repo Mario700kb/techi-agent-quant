@@ -239,7 +239,18 @@ def dossier(db: Db, ctx: Ctx, response: Response, strategy_version: SHA) -> Any:
         "qualification": next(iter(_qualification(db, ledger, _all_returns(db), only=strategy_version)), None),
         "generator_context": {"preview": generator_context, "firewall": check, "sent": False},
         "refused": corpus["refused"],
+        "lifecycle_trace": _trace(db, strategy_version),
     })  # fmt: skip
+
+
+def _trace(db: Any, version: str) -> dict[str, Any] | None:
+    """Priority G: the read-only lifecycle trace; a failure of the trace never hides the dossier."""
+    from maq_api.research import lifecycle_trace
+
+    try:
+        return lifecycle_trace.trace(db, version)
+    except Exception:
+        return None
 
 
 def _qualification(db: Any, ledger: Mapping[str, Any], returns: Mapping[str, Any],
