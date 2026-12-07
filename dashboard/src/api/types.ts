@@ -3108,8 +3108,10 @@ export interface CampaignsView {
   lifecycle_policy?: LifecyclePolicy;
 }
 export interface StyleReason { code: string; capability?: string; detail: string }
+/** H7: a stated limitation of a cost profile the style relies on (e.g. swap from one current broker specification) */
+export interface StyleLimitation { code: string; cost_profile: string; detail: string; historical_rates?: string | null; spec?: unknown }
 export interface StyleProfile { id: string; label: string; description: string; timeframes: string[]; holding: { min_minutes: number; max_minutes: number };
-  time_exit?: unknown; requires?: unknown; diagnostics?: unknown; day_exit?: unknown; status: "available" | "unavailable"; reasons: StyleReason[]; cost_profiles?: string[];
+  time_exit?: unknown; requires?: unknown; diagnostics?: unknown; day_exit?: unknown; status: "available" | "unavailable"; reasons: StyleReason[]; cost_profiles?: string[]; limitations?: StyleLimitation[];
   timeframe_status?: Record<string, { available: boolean; reasons: StyleReason[]; datasets?: unknown; templates?: unknown; exit_bounds?: { max_bars: [number, number] } }> }
 export interface StyleAvailability { format: string; engine?: string; rule?: string; profiles: StyleProfile[] }
 export interface CapabilityView {

@@ -1036,6 +1036,18 @@ it("the creation forms offer the explicit acknowledgement (unchecked) and the st
   expect(screen.getByLabelText(/Accept: robustness unavailable/)).not.toBeChecked();
 });
 
+it("the chosen style lists the stated limitation of its cost profile (H7 swap from one current specification)", async () => {
+  const view = ackView();
+  const profiles = (view.styles as { profiles: Array<Record<string, unknown>> }).profiles;
+  profiles[0] = { ...profiles[0], limitations: [{ code: "swap_constant_current_specification", cost_profile: "cp-0002", detail: "constant current-specification assumption" }] };
+  mockApi(scenarios.loaded, { ...research, "research/campaigns": view });
+  renderApp("/research");
+  fireEvent.click(await screen.findByText("New campaign"));
+  expect(screen.queryByText(/Limitation \(cp-0002\)/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Research style"), { target: { value: "intraday" } });
+  expect(screen.getByText("Limitation (cp-0002): constant current-specification assumption")).toBeInTheDocument();
+});
+
 it("the campaign detail shows datasets & capabilities, the style and the technical badge of an optimization cycle", async () => {
   const A = "a".repeat(64);
   const campaign = {

@@ -4244,6 +4244,7 @@ export const SQ: Record<string, string> = {
   "Combined stress": "Stres i kombinuar",
   "done": "kryer",
   "Research style": "Stili i kërkimit",
+  "Limitation": "Kufizim",
   "minutes": "minuta",
   "unmet": "të paplotësuara",
   "Datasets & capabilities": "Datasetet dhe aftësitë",

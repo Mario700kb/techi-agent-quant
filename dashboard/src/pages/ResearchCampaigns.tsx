@@ -776,6 +776,7 @@ export function StyleSelect({ styles, value, onChange }: { styles: StyleAvailabi
           <li key={x.id}>{x.label}: {t("unavailable")} · {x.reasons.map((r) => `${r.code}${r.detail ? ` (${r.detail})` : ""}`).join("; ")}</li>
         ))}
         {chosen && <li>{chosen.description} · {chosen.timeframes.join(", ")} · {chosen.holding.min_minutes}–{chosen.holding.max_minutes} {t("minutes")}</li>}
+        {(chosen?.limitations ?? []).map((l, i) => <li key={`lim-${i}`} className="text-amber-500">{t("Limitation")} ({l.cost_profile}): {l.detail}</li>)}
       </ul>
     </div>
   );
