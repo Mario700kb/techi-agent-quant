@@ -341,6 +341,30 @@ def test_a_job_withdrawn_by_another_campaigns_cancel_is_queued_again_unchanged(
         assert campaigns.requeue_withdrawn(db, next(iter(before))) is False
 
 
+def test_a_job_withdrawn_by_another_campaign_is_recoverable_but_never_after_its_own_cancel(
+    client: TestClient, lab: dict[str, Any]
+) -> None:
+    """rc-0023 completed with jobs that rc-0022's cancel withdrew: recovery may run them (attempt N of the same
+    evaluation); a campaign that withdrew its own jobs (cancel or limit) keeps that decision final."""
+    key = _start(client, lab)
+    assert _tick(client, lab, key).submitted == 4
+    with _ctx(client).database.session() as db:
+        campaigns.act(db, lab["actor"], key, "cancel")
+        content = campaigns.latest(db, key)[1]
+        planned, _, state = campaigns._planned_state(db, content, lab["store"].index())
+        assert campaigns._recoverable(planned, state, content) == []  # its own cancel: final
+        assert (
+            campaigns._recoverable(planned, state) == []
+        )  # no campaign context: unchanged (conservative)
+        other = {
+            **content,
+            "events": [{"event": "created"}, {"event": "start"}, {"event": "completed"}],
+        }
+        assert (
+            len(campaigns._recoverable(planned, state, other)) == 4
+        )  # withdrawn by another campaign
+
+
 def test_pause_resume_and_restart_recovery_from_derived_state(
     client: TestClient, lab: dict[str, Any]
 ) -> None:

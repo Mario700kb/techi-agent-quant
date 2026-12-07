@@ -1381,9 +1381,20 @@ def _planned_state(session: Session, content: Mapping[str, Any], index: Mapping[
     return planned, problems, state
 
 
-def _recoverable(planned: list[Planned], state: Mapping[str, Mapping[str, Any]]) -> list[Planned]:
+def _self_withdrawn(content: Mapping[str, Any] | None) -> bool:
+    """Did the campaign withdraw its own queued jobs (its cancel or its limit)? Then that decision is final."""
+    return content is None or any(e.get("event") in ("cancel", "limit_reached") for e in content.get("events") or [])
+
+
+def _recoverable(planned: list[Planned], state: Mapping[str, Mapping[str, Any]],
+                 content: Mapping[str, Any] | None = None) -> list[Planned]:  # fmt: skip
+    """Failed jobs without evidence. A job withdrawn before it ran (``cancelled_by_campaign``) is recoverable only
+    when ANOTHER campaign withdrew it (jobs are shared by spec hash; rc-0022 / rc-0023), never after this campaign's
+    own cancel or limit."""
+    withdrawn_ok = not _self_withdrawn(content)
     return [p for p in executable(planned) if state[p.spec_sha256]["state"] == "failed"  # H9: never an incompatible run
-            and not state[p.spec_sha256]["evidence"] and _code(state[p.spec_sha256]["error"]) != "cancelled_by_campaign"]  # fmt: skip
+            and not state[p.spec_sha256]["evidence"]
+            and (withdrawn_ok or _code(state[p.spec_sha256]["error"]) != "cancelled_by_campaign")]  # fmt: skip
 
 
 def _base_sha(spec: Mapping[str, Any]) -> str:
@@ -1410,7 +1421,7 @@ def recovery_body(session: Session, key: str, index: Mapping[str, Any]) -> dict[
     if existing:
         raise cv.VersionError(409, "recovery_exists", f"{existing} already recovers {key}")
     planned, _, state = _planned_state(session, parent, index)
-    failed = _recoverable(planned, state)
+    failed = _recoverable(planned, state, parent)
     if not failed:
         raise cv.VersionError(409, "nothing_to_recover", f"{key} has no technically failed job")
     versions = [v for v in strategies(parent) if any(p.strategy_version == v for p in failed)]
@@ -4020,7 +4031,7 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
                                          content.get("ai") or []),
             "generation_summary": generation_summary(content),  # v03.9.8
             "recoverable": 0 if recovered_by or content["status"] not in ("completed", "stopped_limit")
-            else len(_recoverable(planned, state)), "recovered_by": recovered_by,
+            else len(_recoverable(planned, state, content)), "recovered_by": recovered_by,
             # v03.9.6: allocation, budget, next request, lineage, live stop reason, continuation links
             "allocation": allocation(content["limits"], content["mode"]),
             "budget": {"max_ai_usd": float(content["limits"]["max_ai_usd"]), "spent_usd": round(spent, 4),

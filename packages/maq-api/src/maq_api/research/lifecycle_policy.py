@@ -245,7 +245,7 @@ def advance(session: Session, key: str, *, store: Any, now: datetime | None = No
     try:
         with session.begin_nested():
             planned, _, state = campaigns._planned_state(session, content, index)
-            recoverable = campaigns._recoverable(planned, state)
+            recoverable = campaigns._recoverable(planned, state, content)
             if recoverable:
                 if campaigns._open_recovery(session, key) or _did(content, "recovery"):
                     pass  # recovered already (automatically or by the operator); an operator cancellation is final
