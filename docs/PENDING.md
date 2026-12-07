@@ -16,6 +16,39 @@
   - REAL locked;
   - autonomous DEMO locked.
 
+## 00. Weekend audit backlog (recorded 2026-12-07; not approved for implementation)
+
+### WA-1. Aggregated bars: separate signal aggregation from execution-price evaluation (rc-0021 / rc-0023 / rc-0024)
+
+- **Observed.**
+  - Both rc-0021 candidates (0773f5bd, 989f6590) fail robustness on `ds-0722d296b781cbef` with `gap_open_position`
+    at 2019-05-01 13:45Z→14:30Z.
+  - The IC Markets M5 export lacks the bars 17:10, 17:15 and 17:20 (server time). That is 15 minutes, and the gap is
+    present in the source `6d7b2db1` too.
+  - `techi-aggregate/1` keeps complete M15 buckets only, so the buckets 17:00 and 17:15 are dropped. That leaves 30
+    missing open-market minutes, which reaches `UNSUPPORTED_GAP_MINUTES`.
+  - The same hole on M5 counts as 15 minutes and stays under the threshold.
+  - The dropped buckets also hide the real prices of the bars that exist. The 17:00 bar has a range of about 4.6 USD,
+    where a stop could have triggered.
+- **Option 2, as proposed, not implemented:**
+  - Build signals on complete aggregated bars only (unchanged).
+  - Evaluate open positions (stops, targets, gap fills) on the native M5 bars that exist, including those of an
+    incomplete bucket.
+  - Measure missing market time on the native data.
+  - The 30-minute threshold and every gate stay unchanged.
+- **Implications to settle:**
+  - Partial-bar semantics: a bucket marked partial is never a signal bar.
+  - Whether a stop can trigger inside a partial bucket.
+  - A new aggregation format and a new engine identity. Earlier evidence keeps its own identity.
+  - The effect on native-parity comparisons (the MT5 tester uses native M15 bars).
+  - The trial accounting of any re-run.
+- **Decision 2026-12-07 (operator): Option 1.**
+  - Both candidates and all their evidence are preserved.
+  - Robustness is recorded as **incomplete due to historical data quality** (rc-0023, recovery rc-0024: both
+    `gap_open_position` at the same undocumented broker data hole). Evidence of rc-0021, rc-0023 and rc-0024 is
+    unchanged.
+  - No aggregation, gate or dataset change. No further recovery.
+
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 
 Closed:
