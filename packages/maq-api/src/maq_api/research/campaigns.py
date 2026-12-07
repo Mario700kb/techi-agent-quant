@@ -372,7 +372,7 @@ def _validate_generation(generation: Mapping[str, Any], session: Session) -> Non
     if "style" in generation:  # v03.10.2 (C): an optional trading style profile (research.styles)
         from maq_api.research import styles
 
-        if generation["style"] not in styles.PROFILES:
+        if not isinstance(generation["style"], str) or generation["style"] not in styles.PROFILES:
             raise _bad(f"generation.style: one of {', '.join(styles.PROFILES)}", "generation")
     objective = generation.get("objective")
     if objective is not None:
@@ -431,7 +431,7 @@ SPEC = cv.register(cv.KindSpec(KIND, mode="library", validate=_validate, label="
 
 
 # ---------------------------------------------------------------------------- documents
-def create(session: Session, actor: str, body: Mapping[str, Any]) -> dict[str, Any]:
+def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: bool = False) -> dict[str, Any]:
     spec = {k: v for k, v in body.items() if k in SPEC_KEYS and k != "format"}
     if isinstance(spec.get("limits"), Mapping) and spec.get("mode") in MODES:  # v03.9.9 (H2): new campaigns only
         problem = round_capacity_problem(spec["limits"], str(spec["mode"]))
@@ -443,7 +443,12 @@ def create(session: Session, actor: str, body: Mapping[str, Any]) -> dict[str, A
                 raise _bad("limits: a hybrid campaign needs at least one version for Python exploration beyond the "
                            "initial generation and the configured AI rounds (max_generated - initial_generated - "
                            "max_iterations x max_variants_per_round >= 1)", "limits")  # fmt: skip
-    linked = bool(spec.get("recovery") or spec.get("continuation") or (spec.get("robustness") or {}).get("substitution"))
+    # a linked body (recovery / continuation / robustness resumption) is built by the server only (``linked=True``):
+    # a caller can never declare one and so never skips the capability check or claims an "inherited" acknowledgement
+    claims = bool(spec.get("recovery") or spec.get("continuation") or (spec.get("robustness") or {}).get("substitution"))
+    if claims and not linked:
+        raise _bad("recovery / continuation / robustness.substitution are set only by the server's linked-campaign "
+                   "actions (recovery, Continue Research, robustness resumption)", "robustness")  # fmt: skip
     if not linked and isinstance(spec.get("development"), Mapping) and isinstance(spec.get("robustness"), Mapping):
         problem = capability_problem(session, spec)  # v03.10.2 (B): a fresh campaign must be able to run its stages
         if problem:
@@ -1408,7 +1413,7 @@ def recovery_body(session: Session, key: str, index: Mapping[str, Any]) -> dict[
 def create_recovery(
     session: Session, actor: str, key: str, index: Mapping[str, Any]
 ) -> dict[str, Any]:
-    return create(session, actor, recovery_body(session, key, index))
+    return create(session, actor, recovery_body(session, key, index), linked=True)
 
 
 def _open_robustness(session: Session, key: str) -> str | None:
@@ -1521,7 +1526,7 @@ def robustness_body(session: Session, key: str, index: Mapping[str, Any], datase
 
 def create_robustness(session: Session, actor: str, key: str, index: Mapping[str, Any],
                       dataset: str) -> dict[str, Any]:  # fmt: skip
-    return create(session, actor, robustness_body(session, key, index, dataset))
+    return create(session, actor, robustness_body(session, key, index, dataset), linked=True)
 
 
 def _open_continuation(session: Session, key: str) -> str | None:
@@ -1617,7 +1622,7 @@ def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, m
 
 def create_continuation(session: Session, actor: str, key: str, index: Mapping[str, Any],
                         **choice: Any) -> dict[str, Any]:  # fmt: skip
-    return create(session, actor, continuation_body(session, key, index, **choice))
+    return create(session, actor, continuation_body(session, key, index, **choice), linked=True)
 
 
 def next_call(session: Session, key: str, content: Mapping[str, Any]) -> dict[str, Any] | None:

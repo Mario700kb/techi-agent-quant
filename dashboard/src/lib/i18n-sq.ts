@@ -4256,4 +4256,6 @@ export const SQ: Record<string, string> = {
   "Technical": "Teknike",
   "technical failures": "dështime teknike",
   "Accept: robustness unavailable for strategies that read the bar spread (development-only research)": "Pranoj: robustness-i nuk është i disponueshëm për strategjitë që lexojnë spread-in e bar-it (kërkim vetëm në zhvillim)",
+  "by the operator": "nga operatori",
+  "inherited from the parent campaign": "e trashëguar nga fushata mëmë",
 };

@@ -763,7 +763,7 @@ export function CapabilitiesPanel({ c, name }: { c: CampaignSummary; name: (v: s
           { key: "source", header: "Dataset", wrap: true, cell: (d) => `${d.source ?? dsShort(d.dataset)}${d.registered ? "" : ` (${t("not registered")})`}` },
           { key: "tf", header: "TF", cell: (d) => d.timeframe ?? DASH },
           { key: "caps", header: "Capabilities", wrap: true, cell: (d) => d.capabilities.map((x) => t(CAPABILITY[x] ?? x)).join(", ") || DASH },
-          { key: "ack", header: "Accepted unavailable", cell: (d) => (d.acknowledged_unavailable ? t("yes") : DASH) },
+          { key: "ack", header: "Accepted unavailable", cell: (d) => (d.acknowledged_unavailable ? t(d.acknowledged_unavailable === "operator" ? "by the operator" : "inherited from the parent campaign") : DASH) },
         ]} />}
         {cv?.cost_model && <p>{t("Cost model")}: {cv.cost_model.profile} · {t("spread")} {cv.cost_model.spread_model ?? DASH} · {t("swap modelled")}: {t(cv.cost_model.swap_modelled ? "yes" : "no")} · {t("latency simulated")}: {t(cv.cost_model.latency_simulated ? "yes" : "no")}</p>}
         {cv && cv.strategies.length > 0 && <DataTable rows={cv.strategies} rowKey={(x) => x.version} dense columns={[

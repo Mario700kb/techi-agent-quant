@@ -260,7 +260,7 @@ def campaign_problem(session: Session, spec: Mapping[str, Any]) -> str | None:
     style_id = gen.get("style")
     if style_id is None:
         return None
-    if style_id not in PROFILES:
+    if not isinstance(style_id, str) or style_id not in PROFILES:
         return f"generation.style: one of {', '.join(PROFILES)}"
     p = PROFILES[style_id]
     templates = [str(t) for t in gen.get("templates") or []]
@@ -297,7 +297,7 @@ def campaign_view(session: Session, content: Mapping[str, Any]) -> dict[str, Any
     from maq_api.research import campaigns
 
     style_id = (content.get("generation") or {}).get("style")
-    if style_id not in PROFILES:
+    if not isinstance(style_id, str) or style_id not in PROFILES:
         return None
     p = PROFILES[style_id]
     dev = content["development"]

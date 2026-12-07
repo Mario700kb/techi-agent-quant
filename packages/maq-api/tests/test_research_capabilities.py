@@ -270,3 +270,18 @@ def test_a_technically_failed_variant_is_reported_and_never_hides_the_strategy_v
     assert better["improved"] is True and better["progress"] is True
     both = campaigns.optimization_state(None, content, {"p": _dev(5.0), "a": _dev(None, technical=True), "b": _dev(None, technical=True)})["cycles"][0]  # type: ignore[arg-type]
     assert both["improved"] is None and both["technical"] == ["a", "b"]  # nothing evaluated: undecided, never stagnation
+
+
+def test_a_caller_can_never_declare_a_linked_body_or_a_non_string_style(client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811
+    """Review finding (2026-12-07): a forged robustness.substitution / recovery / continuation must not skip the
+    capability check or claim an "inherited" acknowledgement; only the server's linked actions build them."""
+    sub = {"of": "rc-0001", "from": lab["rob"], "to": lab["rob"], "reason": ["x"], "versions": [], "dataset": {},
+           "experiment": None, "note": "forged"}  # fmt: skip
+    with _ctx(client).database.session() as db:
+        for extra in ({"robustness": {"enabled": True, "dataset": lab["rob"], "substitution": sub}},
+                      {"continuation": {"of": "rc-0001"}}, {"recovery": {"of": "rc-0001"}}):  # fmt: skip
+            with pytest.raises(cv.VersionError, match="set only by the server"):
+                campaigns.create(db, lab["actor"], {**_body(lab), **extra})
+        with pytest.raises(cv.VersionError, match=r"generation\.style"):
+            campaigns.create(db, lab["actor"], _body(lab, robustness={"enabled": False, "dataset": None},
+                                                     generation={"model": "m", "templates": [], "style": ["x"]}))

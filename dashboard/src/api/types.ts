@@ -3097,7 +3097,7 @@ export interface StyleProfile { id: string; label: string; description: string; 
 export interface StyleAvailability { format: string; engine?: string; rule?: string; profiles: StyleProfile[] }
 export interface CapabilityView {
   datasets: Array<{ stage: string; dataset: string; registered: boolean; source: string | null; source_kind: string | null; timeframe: string | null;
-    capabilities: string[]; strategy_timeframes: string[]; acknowledged_unavailable: boolean }>;
+    capabilities: string[]; strategy_timeframes: string[]; acknowledged_unavailable: "operator" | "inherited" | null }>;
   cost_model: { profile: string; registered: boolean; account_type: string | null; spread_model: string | null; spread_bases?: string[]; swap_modelled: boolean;
     swap_basis: string | null; commission_basis: string | null; scenarios?: string[]; staged_scenarios?: string[]; latency_simulated: boolean } | null;
   strategies: Array<{ version: string; role: string; strategy_id: string; timeframe: string; reads_bar_spread: boolean;
