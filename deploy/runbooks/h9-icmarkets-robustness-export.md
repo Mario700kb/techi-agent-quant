@@ -19,9 +19,9 @@ A6 recorded on 2026-12-03 that the operator's MT5 tick exports (IC Markets, Meta
 Bars were not recorded separately. In an MT5 desktop terminal logged in to the ICMarketsSC-Demo DEMO account:
 
 1. Copy `tools/mt5/TechiFactoryExport.mq5` to `MQL5/Scripts`, compile, run on any XAUUSD chart with
-   `InpTimeframe=PERIOD_M5`, `InpFrom=2018.01.01 00:00`, `InpTo=2018.02.01 00:00`,
+   `InpTimeframe=PERIOD_M5`, `InpFrom=2018.01.01 00:00:00`, `InpTo=2018.01.31 23:59:59` (CopyRates includes both ends),
    `InpFile=techi_probe_XAUUSD_M5_2018-01.csv`.
-2. Report only the header lines (`first_bar`, `last_bar`, row count) and whether `spread_points` varies.
+2. Return the CSV (January 2018 only). Windows package: `~/TECHI-Dev/tasks/h9-probe-package/TECHI_H9_PROBE_2018-01.zip`.
 
 Outcomes:
 - no rows, or `first_bar` later than 2018-02: no IC Markets broker spread for the D window. Stop and decide (below).
@@ -50,8 +50,11 @@ Expected: about 290 000 M5 rows, 30-40 MB CSV. Record the file's sha256 (`certut
     identity).
   - Without them, the data-gap policy refuses entries across the undocumented gaps, and a position open across one
     rejects the run.
-- The spread column is a bar minimum. It is a filter input for `spread_gate` only and never a cost (costs/2 always
-  pays the modeled session spread).
+- `spread_points` is `MqlRates.spread`, documented by MetaQuotes only as "Spread" (points). It matched the bar's minimum tick
+  spread on IC Markets 2024 bars (SF-2C, 99.94 % of 1 581 bars), but for 2018-2021 there is no tick history to check that:
+  it is the same broker field, not a verified minimum and never a tick spread. Non-zero, varying values prove neither
+  authenticity nor equivalence. It is a filter input for `spread_gate` only and never a cost (costs/2 always pays the
+  modeled session spread).
 
 ## 4. Robustness resumption (after registration)
 
