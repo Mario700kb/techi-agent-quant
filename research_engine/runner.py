@@ -154,6 +154,10 @@ _SCENARIO = re.compile(r"^[a-z][a-z0-9_.]{0,31}$")
 STANDARD_ZERO_REASON: Final = "standard_account_cost_in_spread"
 V2_KEYS: Final = frozenset({"format", "timezone_rule", "cost_profile", "spread_model", "execution", "swap",
                             "scenario", "contract"})  # fmt: skip
+#: H7: a profile's ``financing`` (``techi-financing-model/1``, the swap of one documented broker specification applied as
+#: a constant current-specification assumption) adds these to the swap block; absent = the earlier bytes
+FINANCING_APPLICATION: Final = "constant_current_specification"
+FINANCING_KEYS: Final = ("application", "spec_sha256", "cost_multiplier")
 CONTRACT_KEYS: Final = (
     "point",
     "tick_size",
@@ -213,6 +217,8 @@ class CostsV2:
                 "commission_status": d["execution"]["commission_per_lot_round_turn"]["status"],
                 "latency_ms": d["execution"]["latency_ms"]["value"], "latency_simulated": False,
                 "swap_modelled": d["swap"]["basis"] != "unavailable", "timezone_rule": self.timezone_rule,
+                **({"swap_application": d["swap"]["application"], "swap_spec_sha256": d["swap"]["spec_sha256"],
+                    "swap_cost_multiplier": d["swap"]["cost_multiplier"]} if "application" in d["swap"] else {}),
                 **({"commission_zero_reason": d["execution"]["commission_per_lot_round_turn"]["zero_reason"]}
                    if "zero_reason" in d["execution"]["commission_per_lot_round_turn"] else {})}  # fmt: skip
 
@@ -301,7 +307,17 @@ def validate_costs_v2(doc: Any) -> dict[str, Any]:
     ):
         raise RunError("invalid_costs", "execution.latency_ms: recorded only (simulated false), 0..60000 or "
                                         "unavailable null")  # fmt: skip
-    swap = _closed(d["swap"], {"long_points", "short_points", "basis"}, "swap")
+    swap_keys = {"long_points", "short_points", "basis"}
+    if isinstance(d["swap"], dict) and "application" in d["swap"]:
+        swap_keys |= set(FINANCING_KEYS)  # H7: only a profile's documented financing model carries them (below)
+    swap = _closed(d["swap"], swap_keys, "swap")
+    if "application" in swap and (
+        swap["application"] != FINANCING_APPLICATION or swap["basis"] != "modeled"
+        or not (isinstance(swap["spec_sha256"], str) and _SHA.match(swap["spec_sha256"]))
+        or not _num(swap["cost_multiplier"], 1, 100)
+    ):  # fmt: skip
+        raise RunError("invalid_costs", f"swap: a modeled {FINANCING_APPLICATION} with its specification sha256 and "
+                                        "a cost multiplier >= 1")  # fmt: skip
     if swap["basis"] == "unavailable":
         if swap["long_points"] is not None or swap["short_points"] is not None:
             raise RunError("invalid_costs", "swap: unavailable values are null (never estimated)")
@@ -374,6 +390,19 @@ def build_costs_v2(profile: dict[str, Any], *, key: str, version: int, profile_s
         com["value"] == 0 and com.get("basis") == "modeled" and account_type == "standard"
     )
     swap_ok = longs.get("value") is not None and shorts.get("value") is not None
+    swap: dict[str, Any] = {"long_points": longs.get("value") if swap_ok else None,
+                            "short_points": shorts.get("value") if swap_ok else None,
+                            "basis": (longs.get("basis") if swap_ok else "unavailable")}  # fmt: skip
+    financing = profile.get("financing")
+    if isinstance(financing, dict) and swap_ok:  # H7: the documented financing model, labelled and optionally stressed
+        spec_point = ((financing.get("spec") or {}).get("contract") or {}).get("point")
+        if spec_point != contract["point"]:
+            raise RunError("swap_point_mismatch", f"the swap specification's point {spec_point} is not the contract "
+                                                  f"point {contract['point']}: its swap points would be misapplied")  # fmt: skip
+        m = float(stress.get("swap_cost_multiplier", 1))
+        swap = {"long_points": _stressed(float(longs["value"]), m), "short_points": _stressed(float(shorts["value"]), m),
+                "basis": "modeled", "application": financing.get("application"),
+                "spec_sha256": financing.get("spec_sha256"), "cost_multiplier": m}  # fmt: skip
     doc = {
         "format": COSTS_FORMAT_V2, "timezone_rule": timezone_rule,
         "cost_profile": {"format": COST_PROFILE_FORMAT, "key": key, "version": version, "sha256": profile_sha256},
@@ -388,9 +417,7 @@ def build_costs_v2(profile: dict[str, Any], *, key: str, version: int, profile_s
                 **({"zero_reason": STANDARD_ZERO_REASON} if standard_zero else {})},
             "latency_ms": {"value": lat.get("value"), "basis": lat.get("basis", "unavailable"), "simulated": False},
         },
-        "swap": {"long_points": longs.get("value") if swap_ok else None,
-                 "short_points": shorts.get("value") if swap_ok else None,
-                 "basis": (longs.get("basis") if swap_ok else "unavailable")},
+        "swap": swap,
         "scenario": {"id": scenario, "spread_multiplier": stress.get("spread_multiplier", 1),
                      "slippage_add_points": stress.get("slippage_add_points", 0),
                      "commission_multiplier": stress.get("commission_multiplier", 1)},
@@ -398,6 +425,14 @@ def build_costs_v2(profile: dict[str, Any], *, key: str, version: int, profile_s
     }  # fmt: skip
     validate_costs_v2(doc)
     return canonical(doc)
+
+
+def _stressed(value: float, multiplier: float) -> float:
+    """H7 ``swap_cost_multiplier``: a swap cost (negative) grows by the factor, a credit (positive) shrinks by it (never
+    lowers a cost); 1 = the captured value unchanged."""
+    if multiplier == 1:
+        return value
+    return round(value * multiplier if value < 0 else value / multiplier, 6)
 
 
 def _cost_format(raw: bytes) -> str:

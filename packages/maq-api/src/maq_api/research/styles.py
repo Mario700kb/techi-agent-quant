@@ -9,8 +9,11 @@ of a research campaign; absent = the earlier behaviour, byte for byte.
 * Availability is COMPUTED, never declared: the registered datasets (``research.resolution``), the generator-ready
   templates of the timeframe, the registered cost profiles (``campaigns.cost_facts``) and the engine's recorded
   features (``ENGINE``). A missing capability makes the profile ``unavailable`` with the exact missing capability; nothing
-  is estimated or assumed (the current cost profiles record swap as unavailable, so swing is unavailable until a
-  profile really models it).
+  is estimated or assumed. A timeframe also needs a registered dataset that can RUN one of its templates (the one
+  compatibility rule, ``resolution.compatibility``: a template that reads the bar spread needs a broker MT5 export).
+  Swing needs a cost profile whose swap is modeled from a documented broker specification (``financing``,
+  ``services.research_financing``: one captured current specification applied to the whole history, historical rates
+  unavailable; that limitation is listed in the record) or observed, and its ``swap_stress`` scenario.
 * Integration points reuse existing mechanisms: the style narrows the campaign's ``exit_bounds`` (so the generator's
   ALLOWED_VALUES, schema and validator all follow), a style block in the stable part of the research prompt, the
   candidate validation (``spec_problems``) and the deterministic optimizer's explorable points
@@ -69,7 +72,7 @@ PROFILES: Final[dict[str, dict[str, Any]]] = {
         "timeframes": ["H1", "H4"],
         "holding": {"min_minutes": 1440, "max_minutes": 10080},
         "time_exit": "max_bars",
-        "requires": {"cost": ["swap_financing"], "stress_scenarios": [],
+        "requires": {"cost": ["swap_financing"], "stress_scenarios": ["swap_stress"],
                      "engine": ["swap_financing", "gap_fills_at_open"]},
         "diagnostics": {},
     },
@@ -78,8 +81,8 @@ PROFILES: Final[dict[str, dict[str, Any]]] = {
 #: how each required capability reads in a record ({code, capability, detail})
 _CAPABILITY_TEXT: Final = {
     "session_spread_model": "a registered cost profile with a modeled or observed spread for every session bucket",
-    "swap_financing": "a registered cost profile whose swap (financing) long and short are modeled or observed (the "
-                      "current profiles record swap as unavailable: it is never estimated)",
+    "swap_financing": "a registered cost profile whose swap (financing) long and short are observed or modeled from a "
+                      "documented broker symbol specification (techi-financing-model/1); never estimated",
     "gap_fills_at_open": "the engine fills a stop that a gap jumps over at the reopening bar's open",
 }  # fmt: skip
 
@@ -173,7 +176,8 @@ def cost_problems(style_id: str, facts: Mapping[str, Any] | None, stress: Sequen
         out.append(_missing("session_spread_model", f"{facts['profile']}: no spread for every session bucket"))
     if "swap_financing" in need and not facts.get("swap_modelled"):
         out.append(_missing("swap_financing", f"{facts['profile']}: swap is {facts.get('swap_basis')} (long and short "
-                            "are not modeled or observed): financing would be invented"))
+                            "are neither observed nor modeled from a documented broker symbol specification): financing "
+                            "would be invented"))
     for scenario in p["requires"]["stress_scenarios"]:
         have = list(stress) if stress is not None else list(facts.get("scenarios") or [])
         if scenario not in have:
@@ -205,9 +209,11 @@ def availability(session: Session, *, templates: Sequence[Mapping[str, Any]] | N
         templates = [t for v in session.scalars(select(FactoryStrategyVersion).order_by(
             FactoryStrategyVersion.registered_at)) if (t := campaigns.ai_template(session, v.id)) is not None]
     reachable: dict[str, list[str]] = {}
+    kinds: dict[str, str] = {}
     for d in cv.documents(session, research_datasets.KIND):
         manifest = cv.get_version(session, research_datasets.KIND, d["key"], d["latest_version"]).content
         kind = str(manifest.get("source_kind") or "mt5_export")
+        kinds[str(d["key"])] = kind
         for tf in resolution.supported_timeframes(kind, manifest.get("timeframe")):
             reachable.setdefault(tf, []).append(str(d["key"]))
     by_tf: dict[str, list[str]] = {}
@@ -230,6 +236,12 @@ def availability(session: Session, *, templates: Sequence[Mapping[str, Any]] | N
             if tf not in by_tf:
                 why.append({"code": "no_template", "capability": f"template_{tf}",
                             "detail": f"no generator-ready template of timeframe {tf}"})
+            elif tf in reachable:
+                found = _incompatible(session, by_tf[tf], [kinds[k] for k in reachable[tf]])
+                if found is not None:
+                    why.append({"code": "dataset_incompatible", "capability": str(found["capability"]),
+                                "detail": f"no registered dataset that provides {tf} bars can run a generator-ready {tf} "
+                                          f"template: {found['detail']}"})
             timeframes[tf] = {"available": not why, "reasons": why, "datasets": reachable.get(tf, []),
                               "templates": by_tf.get(tf, []), "exit_bounds": exit_bounds(style_id, tf)}
         cost_ok = [c for c in costs if not cost_problems(style_id, c)]
@@ -244,10 +256,38 @@ def availability(session: Session, *, templates: Sequence[Mapping[str, Any]] | N
                                           "time_exit", "requires", "diagnostics")},
                     **({"day_exit": p["day_exit"]} if p.get("day_exit") else {}),
                     "status": status, "reasons": reasons, "timeframe_status": timeframes,
-                    "cost_profiles": [c["profile"] for c in cost_ok]})  # fmt: skip
+                    "cost_profiles": [c["profile"] for c in cost_ok], "limitations": limitations(cost_ok)})  # fmt: skip
     return {"format": LISTING_FORMAT, "engine": ENGINE, "profiles": out,
             "rule": "a profile only adds requirements: gates, benchmarks, trial accounting, the firewall and the "
                     "qualification eligibility are unchanged"}  # fmt: skip
+
+
+def _incompatible(session: Session, templates: Sequence[str], source_kinds: Sequence[str]) -> dict[str, Any] | None:
+    """None when at least one (template, dataset kind) pair can run, else the first missing capability (the ONE
+    compatibility rule, ``resolution.compatibility``; an unreadable template counts as not runnable)."""
+    from maq_api.factory import spec as spec_mod
+    from maq_api.research import campaigns, resolution
+
+    first: dict[str, Any] | None = None
+    for tpl in templates:
+        try:
+            spec = spec_mod.load(dict(campaigns._spec_of(session, tpl) or {}))
+        except ValueError:
+            continue
+        for kind in source_kinds:
+            why = resolution.compatibility(kind, spec)
+            if why is None:
+                return None
+            first = first or why
+    return first or {"capability": "template_spec", "detail": "no readable template specification"}
+
+
+def limitations(facts: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The stated limitations of the cost profiles a record relies on (today: a swap modeled from one current broker
+    specification, applied to the whole history; historical swap rates unavailable). Empty without one."""
+    return [{"code": "swap_constant_current_specification", "cost_profile": f["profile"],
+             "detail": f["swap_limitation"], "historical_rates": f.get("swap_historical_rates"),
+             "spec": f.get("swap_spec")} for f in facts if f.get("swap_limitation")]  # fmt: skip
 
 
 def campaign_problem(session: Session, spec: Mapping[str, Any]) -> str | None:
@@ -308,4 +348,5 @@ def campaign_view(session: Session, content: Mapping[str, Any]) -> dict[str, Any
         spec = campaigns._spec_of(session, g["version"])
         versions[g["version"]] = {"style": g.get("style"), "problems": spec_problems(style_id, spec) if spec else ["unreadable"]}
     return {"format": FORMAT, "id": style_id, "label": p["label"], "holding": p["holding"], "timeframes": p["timeframes"],
-            "requires": p["requires"], "diagnostics": p["diagnostics"], "unmet": unmet, "versions": versions}  # fmt: skip
+            "requires": p["requires"], "diagnostics": p["diagnostics"], "unmet": unmet, "versions": versions,
+            "limitations": limitations([facts]) if facts.get("registered") else []}  # fmt: skip

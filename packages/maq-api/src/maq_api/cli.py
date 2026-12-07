@@ -136,6 +136,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     a7.add_argument("--key", help="record-experiment: the experiment's document key (e.g. exp1)")
     a7.add_argument("--operator", help="record-experiment: the operator recording it (audited)")
     a7.add_argument("--out", type=Path, help="write the report here instead of stdout")
+    rfin = sub.add_parser(
+        "research-financing",
+        help="H7 swap/financing model: inspect a captured MT5 symbol specification (stdin: the # header of a "
+             "TechiFactoryExport file, read up to the first bar row) or build a NEW cost profile with its financing "
+             "model (dry run unless --execute --approve-sha256)",
+    )  # fmt: skip
+    rfin.add_argument("action", choices=["inspect", "build-profile"])
+    rfin.add_argument("--profile", help="build-profile: the registered techi-cost-profile/3 key the new one extends")
+    rfin.add_argument("--dataset", help="build-profile: a registered MT5-export research dataset key whose recorded "
+                                        "symbol_spec_at_export is the specification (instead of stdin)")  # fmt: skip
+    rfin.add_argument("--name", help="build-profile: the new profile's name (default: the source's + financing)")
+    rfin.add_argument("--operator", help="build-profile --execute: the operator registering it (audited)")
+    rfin.add_argument("--approve-sha256", help="build-profile --execute: the EXACT content sha256 of the dry run")
+    rfin.add_argument("--execute", action="store_true", help="build-profile: register the new profile")
     rnative = sub.add_parser(
         "research", help="H8 native MT5 research chain (offline, no DB): research native capability|plan|compare"
     )
@@ -300,6 +314,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _research_native(args)
     if args.command == "research-data" and args.action == "inspect":  # offline: no settings, no DB
         return _research_data(args, None)
+    if args.command == "research-financing" and args.action == "inspect":  # offline: no settings, no DB
+        return _research_financing(args, None)
 
     from maq_api import logging_setup
 
@@ -371,6 +387,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _a7_record(args, settings)
     if args.command == "research-data":
         return _research_data(args, settings)
+    if args.command == "research-financing":
+        return _research_financing(args, settings)
 
     from maq_api.context import AppContext
 
@@ -1307,6 +1325,85 @@ def _research_data(args: argparse.Namespace, settings: ApiSettings | None) -> in
     except VersionError as error:
         print(f"maq-api research-data: REFUSED: {error.message}", file=sys.stderr)
         return 2
+    print(json.dumps(row, indent=2, default=str))
+    return 0
+
+
+def _research_financing(args: argparse.Namespace, settings: ApiSettings | None) -> int:
+    """H7 host command: the techi-symbol-spec/1 of a captured specification and its techi-financing-model/1 (inspect,
+    no DB), or a NEW techi-cost-profile/3 = a registered profile + the financing model + its swap components + the
+    swap_stress scenario (build-profile: dry run; --execute registers it under a new key only with the operator's
+    approval of the exact content sha256). The source profile is never changed; exit 3 = refused."""
+    from maq_api.services import research_financing as fin
+
+    try:
+        if args.action == "build-profile" and args.dataset:
+            spec = None  # read from the registered dataset below
+        else:
+            header, raw = fin.read_header(sys.stdin.buffer)
+            spec = fin.spec_from_header(header, raw)
+        if spec is not None and args.action == "inspect":
+            problems = fin.spec_problems(spec)
+            out = {"spec": spec, "spec_sha256": fin.sha256(spec), "problems": problems,
+                   "financing": fin.model(spec) if not problems else None}  # fmt: skip
+            print(json.dumps(out, indent=2, default=str))
+            return 0 if not problems else 3
+    except fin.FinancingError as error:
+        print(f"maq-api research-financing: REFUSED {error.code}: {error}", file=sys.stderr)
+        return 3
+    if settings is None or not args.profile:
+        print("maq-api research-financing build-profile: --profile is required", file=sys.stderr)
+        return 2
+    from sqlalchemy import select
+
+    from maq_api.db.models import Operator
+    from maq_api.db.session import Database
+    from maq_api.services import config_versions as cv
+    from maq_api.services import research_costs, research_datasets
+
+    database = Database(settings.database_url)
+    try:
+        with database.session() as session:
+            docs = {d["key"]: d for d in cv.documents(session, research_costs.KIND)}
+            if args.profile not in docs:
+                print(f"maq-api research-financing: no cost profile {args.profile}", file=sys.stderr)
+                return 2
+            source = cv.get_version(session, research_costs.KIND, args.profile, docs[args.profile]["latest_version"])
+            if spec is None:
+                found = {d["key"]: d for d in cv.documents(session, research_datasets.KIND)}.get(args.dataset)
+                if found is None:
+                    print(f"maq-api research-financing: no research dataset {args.dataset}", file=sys.stderr)
+                    return 2
+                manifest = cv.get_version(session, research_datasets.KIND, args.dataset,
+                                          found["latest_version"]).content  # fmt: skip
+                spec = fin.spec_from_manifest(manifest, key=args.dataset)
+            block = fin.model(spec)
+            name = args.name or f"{source.content.get('name')} + financing"[:80]
+            body = fin.with_financing(source.content, block, name=name)
+            content = {**body, "format": research_costs.FORMAT}
+            research_costs._validate(content, session)  # the register's own validation, before any approval
+            digest = cv.sha256(content)
+            if not args.execute:
+                print(json.dumps({"dry_run": True, "source_profile": {"key": args.profile, "version": source.version},
+                                  "sha256": digest, "content": content}, indent=2, default=str))  # fmt: skip
+                return 0
+            if args.approve_sha256 != digest or not args.operator:
+                print(f"maq-api research-financing: the operator approves the exact content: --operator NAME "
+                      f"--approve-sha256 {digest}", file=sys.stderr)  # fmt: skip
+                return 2
+            actor = session.scalar(select(Operator.id).where(Operator.username == args.operator))
+            if actor is None:
+                print(f"maq-api research-financing: unknown operator {args.operator}", file=sys.stderr)
+                return 2
+            row = research_costs.create(session, str(actor), body)
+    except fin.FinancingError as error:
+        print(f"maq-api research-financing: REFUSED {error.code}: {error}", file=sys.stderr)
+        return 3
+    except cv.VersionError as error:
+        print(f"maq-api research-financing: REFUSED: {error.message}", file=sys.stderr)
+        return 3
+    finally:
+        database.dispose()
     print(json.dumps(row, indent=2, default=str))
     return 0
 

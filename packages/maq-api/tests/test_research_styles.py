@@ -78,8 +78,10 @@ def test_cost_requirements_only_add_to_the_campaign() -> None:
     assert styles.cost_problems("scalping", ok, ["combined_stress"]) == []
     assert styles.cost_problems("scalping", ok, ["spread_x2"])[0]["code"] == "missing_stress_scenario"
     swing = styles.cost_problems("swing", ok, ["combined_stress"])
-    assert [r["capability"] for r in swing] == ["swap_financing"] and "invented" in swing[0]["detail"]
-    assert styles.cost_problems("swing", {**ok, "swap_modelled": True}, None) == []
+    assert [r["capability"] for r in swing] == ["swap_financing", "swap_stress"] and "invented" in swing[0]["detail"]
+    # H7 (2026-12-07): swing also needs the financing stress among the profile's (or the campaign's) scenarios
+    assert [r["capability"] for r in styles.cost_problems("swing", {**ok, "swap_modelled": True}, None)] == ["swap_stress"]
+    assert styles.cost_problems("swing", {**ok, "swap_modelled": True, "scenarios": [*ok["scenarios"], "swap_stress"]}, None) == []
     assert styles.cost_problems("scalping", {**ok, "spread_model": "unavailable"}, None)[0]["capability"] == "session_spread_model"
     assert styles.cost_problems("intraday", None)[0]["capability"] == "cost_profile"
 
@@ -106,17 +108,23 @@ def test_availability_is_computed_and_swing_is_unavailable_for_the_missing_swap(
 
 
 def test_a_swap_is_available_only_when_a_cost_profile_really_models_it(world: dict[str, Any]) -> None:  # noqa: F811
+    from .test_research_h7_completion import financed_profile
+
     swapped = json.loads(json.dumps({k: v for k, v in PROFILE.items() if k != "format"}))
     modeled = {"value": -5.0, "unit": "points", "basis": "modeled", "assumption": "an assumed financing, for the test only"}
     swapped["components"]["swap_long_points"] = modeled
     swapped["components"]["swap_short_points"] = {**modeled, "value": 2.0}
     with _db(world["client"]).session() as db:
-        research_costs.create(db, world["actor"], swapped)
+        # H7 (2026-12-07): a bare assumption invents financing: refused; only a documented specification models it
+        with pytest.raises(cv.VersionError, match="documented broker symbol specification"):
+            research_costs.create(db, world["actor"], swapped)
+        research_costs.create(db, world["actor"], financed_profile())
         facts = campaigns.cost_facts(db, "cp-0001")
         assert facts["swap_modelled"] is True and facts["swap_basis"] == "modeled"
         swing = next(p for p in styles.availability(db)["profiles"] if p["id"] == "swing")
-    assert not any(r["capability"] == "swap_financing" for r in swing["reasons"])  # swap is no longer the reason
+    assert not any(r["capability"] in ("swap_financing", "swap_stress") for r in swing["reasons"])  # no longer the reason
     assert swing["status"] == "unavailable" and all(r["code"] in ("no_template", "no_dataset", "generator_timeframe") for r in swing["reasons"])
+    assert swing["limitations"][0]["code"] == "swap_constant_current_specification"
 
 
 # ---------------------------------------------------------------------------- campaign creation and generation

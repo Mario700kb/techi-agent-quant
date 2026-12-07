@@ -959,6 +959,16 @@ code reads, add it to the schema too.
   cost profiles and engine facts (swing unavailable while swap is not modelled). Optional `generation.style` narrows
   exit bounds, adds a stable `TRADING_STYLE` block, refuses out-of-style candidates and bounds the optimizer; entries
   and lineage carry `style`. Absent = earlier behaviour.
+- H7 completion: a timeframe is available only when a registered dataset can RUN one of its generator-ready templates
+  (`resolution.compatibility`). `config/strategies/SF-XAU-M5-MOM-001.v0.5.yaml` = the M5 scalping research template
+  (v0.3.1 with a 6-bar time limit; same program and DSR family); generator-ready only through the existing path
+  (register, its own evidence rows, `factory market-research --research-format 2`). Swap: `services/research_financing`
+  (`techi-symbol-spec/1` from an export `#` header or a registered dataset's `symbol_spec_at_export`, MT5 field names;
+  `techi-financing-model/1` = the profile's `financing`: constant current-specification assumption, historical rates
+  unavailable, swap modes points/disabled only, Wednesday triple swap, same server). A modeled swap without it is
+  refused by the cost register; `swap_cost_multiplier` (scenario `swap_stress`) stresses it in the staged costs/2
+  (runner; profiles without financing keep their bytes). Swing needs `swap_stress`. Host command
+  `maq-api research-financing inspect|build-profile` (dry run; `--execute --approve-sha256`; a NEW profile key).
 - Hybrid: an optimization variant whose run failed technically is listed in the cycle's `technical` field and the
   cycle is judged on its evaluated variants (a technical failure never stalls stagnation or escalation).
 - H8 native chain: `research/native.py` (capability `techi-native-capability/1` via `candidates.mql5_parity`,

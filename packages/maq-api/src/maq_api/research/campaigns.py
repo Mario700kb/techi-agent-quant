@@ -873,7 +873,7 @@ def cost_facts(session: Session, profile: str, index: Mapping[str, Any] | None =
     profile (the document every staged ``techi-research-costs/2`` file is built from); never estimated: an absent
     or unavailable component says so."""
     from maq_api.factory.market_research import BUCKETS
-    from maq_api.services import research_costs
+    from maq_api.services import research_costs, research_financing
 
     known = {d["key"]: d for d in cv.documents(session, research_costs.KIND)}
     staged = sorted({str(c.get("scenario")) for c in ((index or {}).get("costs") or {}).values()
@@ -884,6 +884,8 @@ def cost_facts(session: Session, profile: str, index: Mapping[str, Any] | None =
     comps, spreads = doc.get("components") or {}, doc.get("spread_by_session") or {}
     swaps = [comps.get(k) or {} for k in ("swap_long_points", "swap_short_points")]
     swap_ok = all(c.get("value") is not None and c.get("basis") not in (None, "unavailable") for c in swaps)
+    # H7: a modeled swap counts only with its documented broker specification (services.research_financing)
+    swap_ok = swap_ok and (swaps[0].get("basis") != "modeled" or isinstance(doc.get("financing"), Mapping))
     bases = sorted({str((spreads.get(b) or {}).get("basis")) for b in BUCKETS if (spreads.get(b) or {}).get("value") is not None})
     modeled = all((spreads.get(b) or {}).get("value") is not None for b in BUCKETS)
     return {"profile": profile, "registered": True, "account_type": (doc.get("account") or {}).get("type"),
@@ -891,7 +893,7 @@ def cost_facts(session: Session, profile: str, index: Mapping[str, Any] | None =
             "swap_modelled": swap_ok, "swap_basis": "unavailable" if not swap_ok else str(swaps[0].get("basis")),
             "commission_basis": (comps.get("commission_per_lot_round_turn") or {}).get("basis"),
             "scenarios": ["base", *sorted(doc.get("scenarios") or {})], "staged_scenarios": staged,
-            "latency_simulated": False}  # fmt: skip
+            "latency_simulated": False, **research_financing.facts(doc)}  # fmt: skip
 
 
 def capability_problem(session: Session, spec: Mapping[str, Any]) -> str | None:

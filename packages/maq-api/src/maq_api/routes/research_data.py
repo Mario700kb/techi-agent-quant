@@ -98,6 +98,8 @@ class CostBody(Reauth):
     components: dict[str, Any]
     scenarios: dict[str, Any] = Field(default_factory=lambda: dict(costs.STANDARD_SCENARIOS))
     note: str | None = Field(default=None, max_length=500)
+    # H7: the techi-financing-model/1 of a documented broker symbol specification (absent = the earlier body)
+    financing: dict[str, Any] | None = None
 
 
 @router.post("/research/cost-profiles")

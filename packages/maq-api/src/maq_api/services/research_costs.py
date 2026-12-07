@@ -13,6 +13,9 @@ plus the account specification and stress scenarios. Stress scenarios are MODELE
 top of a profile; they never replace an observed value. The recorded factory profiles (``factory/cost_models.py``,
 ``techi-cost-profile/1`` Standard and ``/2`` Raw) stay as they are; this register adds historical profiles beside them.
 Observed spreads come only from tick data (bid/ask); bar spreads are broker-reported bar fields (techi-bar-spread/2), never an execution cost.
+H7: a modeled swap needs ``financing`` (``services.research_financing``, ``techi-financing-model/1``): the swap of ONE
+documented broker specification of the account's server, applied as a constant current-specification assumption
+(historical rates unavailable); a scenario may then stress it (``swap_cost_multiplier``).
 """
 
 from __future__ import annotations
@@ -109,7 +112,7 @@ def _component(name: str, c: Any, restricted: dict[str, str] | None = None, acco
 
 
 def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
-    allowed = {"format", "name", "account", "spread_by_session", "components", "scenarios", "note"}
+    allowed = {"format", "name", "account", "spread_by_session", "components", "scenarios", "note", "financing"}
     extra = set(content) - allowed
     if extra:
         raise _bad(f"unknown field {sorted(extra)[0]}", sorted(extra)[0])
@@ -137,6 +140,7 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
         # OD-33 C (2026-12-03): a Standard account carries no per-lot commission (its cost is in the wider spread), so a
         # MODELED zero commission with a stated assumption is accepted for account type standard only
         _component(name, c, restricted, str(account["type"]))
+    financed = _financing(content, account, components)
     scenarios = content.get("scenarios")
     if not isinstance(scenarios, dict):
         raise _bad("scenarios: modeled stress scenarios", "scenarios")
@@ -145,17 +149,41 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
             "spread_multiplier",
             "slippage_add_points",
             "commission_multiplier",
+            "swap_cost_multiplier",
         }:
             raise _bad(
-                f"scenario {name}: spread_multiplier / slippage_add_points / commission_multiplier",
+                f"scenario {name}: spread_multiplier / slippage_add_points / commission_multiplier"
+                " / swap_cost_multiplier",
                 "scenarios",
             )
+        if "swap_cost_multiplier" in s and not financed:  # H7: a financing stress needs a modeled financing
+            raise _bad(f"scenario {name}: swap_cost_multiplier needs a financing model (financing)", "scenarios")
         if any(
             not isinstance(v, int | float) or v < (1 if k.endswith("multiplier") else 0)
             for k, v in s.items()
         ):
             raise _bad(f"scenario {name}: a stress never lowers a cost", "scenarios")
     return content
+
+
+def _financing(content: dict[str, Any], account: dict[str, Any], components: dict[str, Any]) -> bool:
+    """H7: a MODELED swap exists only with its documented broker specification (``financing``,
+    ``techi-financing-model/1``: the constant current-specification assumption, historical rates unavailable); a bare
+    assumption is refused (it would invent financing). An observed swap names its source as before. True = financed."""
+    from maq_api.services import research_financing as fin
+
+    block = content.get("financing")
+    swaps = [components.get(k) or {} for k in fin.SWAP_KEYS]
+    if block is None:
+        if any(c.get("basis") == "modeled" for c in swaps):
+            raise _bad("a modeled swap needs its documented broker symbol specification (financing, "
+                       f"{fin.MODEL_FORMAT}); historical swap rates are never estimated", "financing")  # fmt: skip
+        return False
+    try:
+        fin.validate(block, server=account.get("server"), comps=components)
+    except fin.FinancingError as error:
+        raise _bad(str(error), "financing") from None
+    return True
 
 
 SPEC = cv.register(cv.KindSpec(KIND, mode="library", validate=_validate, label="Trading cost profiles",
