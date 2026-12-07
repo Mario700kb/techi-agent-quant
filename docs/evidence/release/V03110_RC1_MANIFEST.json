@@ -1,0 +1,74 @@
+{
+ "format": "techi-release-record/1",
+ "release": "v03.11.0-rc1",
+ "commit": "3548c7931709c9f4ad0013f45629c87d1bd0c14d",
+ "status": "DEPLOYED 2026-12-07 03:23 UTC (api + worker + sandbox); docs/evidence/deploy/V03110_RC1_DEPLOYMENT.json",
+ "base": "v03.10.1-rc1 + overnight sprint 2026-12-07 (bcb7458..3548c79)",
+ "contents": [
+  "MqlRates.spread contract techi-bar-spread/2 (no numeric change)",
+  "dataset-aware research (creation capability check with explicit acknowledgement, capability view, generator capability block, optimizer filter)",
+  "H7 trading style profiles (scalping / intraday / swing; availability computed; only add requirements)",
+  "hybrid: technically failed optimization variants listed per cycle",
+  "H8 native chain (capability, plan, evidence validation, parity comparison; host CLI; no research executor yet)",
+  "read-only lifecycle trace in the strategy dossier",
+  "dashboard: campaign phase, cost vs budget, operator actions, qualification/gates, Strategy Manager lifecycle + eligibility, overview actions, capability panel, style selector, acknowledgement checkbox",
+  "review fix: linked campaign bodies only from server actions; style type check"
+ ],
+ "api": {
+  "manifest": {
+   "archive": "techi-api-3548c7931709-linux-amd64.tar",
+   "archive_bytes": 106391040,
+   "archive_sha256": "120a5fac42d2636a7ea64778e9b580515afb8c52ef9a519b79b0a3d8e055b56b",
+   "base_images": {
+    "NODE_IMAGE": "node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9",
+    "PYTHON_IMAGE": "python:3.13-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50",
+    "UV_IMAGE": "ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490"
+   },
+   "branch": "HEAD",
+   "built_at": "2026-12-07T03:17:03Z",
+   "commit": "3548c7931709c9f4ad0013f45629c87d1bd0c14d",
+   "dirty": false,
+   "format": "techi-release/1",
+   "image": "api",
+   "image_id": "sha256:be0cb415636054409700bd4eb02ded9dc0668720498e2f6a99640b6377703d85",
+   "platform": "linux/amd64",
+   "release": "v03.11.0-rc1",
+   "repository": "techi-api",
+   "scan": {
+    "critical": 0,
+    "high": 82,
+    "image_id": "sha256:be0cb415636054409700bd4eb02ded9dc0668720498e2f6a99640b6377703d85",
+    "passed": true,
+    "tool": "grype",
+    "version": "Version:             0.121.2"
+   },
+   "tag": "techi-api:3548c7931709",
+   "tools": {
+    "buildx": "github.com/docker/buildx v0.35.0-desktop.2 b554ce1decd8b509893b1e7c6227eabfb923d094",
+    "docker": "29.6.2"
+   },
+   "user": "10001:10001"
+  }
+ },
+ "research_images": {
+  "worker": {
+   "image_id": "sha256:0a9ca6e88666430947182e0b9990153f523b7f2665108a2744f3d199263f800d",
+   "archive": "techi-research-worker-3548c79-linux-amd64.tar",
+   "archive_sha256": "e496529e46fe4fe7de95f9baa91552cfdfdd0725b0c8b32294ee433699b9cb29",
+   "scan": "0 Critical, 82 High"
+  },
+  "sandbox": {
+   "image_id": "sha256:53624f2b0d67a14dba2593936ee4f80a9527b407ef7419f2b48e1c6cfe002fc9",
+   "archive": "techi-research-engine-3548c79-linux-amd64.tar",
+   "archive_sha256": "8f0b45cb16cd99fd9333dda9587b91d166ef8fa46ee0147af3834ac4f717a5e7",
+   "scan": "0 Critical, 82 High",
+   "engine_sha256": "eee07309087e69e4d6a7866f6e7827c98b3df216b9259cdcff4a40b63cb66377",
+   "note": "engine identity changed by comment/docstring edits only (engine.py, backtest.py)"
+  }
+ },
+ "superseded_build": "54af5a0 (built and loaded, never deployed; removed from techi-bot after the review fix)",
+ "migrations": "none (schema 0021)",
+ "tests": "backend research + factory + spread contract + api contract + server messages + api security + a7 + db pool + delivery: 1335 passed, 36 skipped (before the review fix); review-fix suites 112 passed; dashboard 360 passed",
+ "review": "independent review: 1 confirmed defect (forged linked body skipped the creation check) + 1 operator-only 500 (style type) fixed in 3548c79; plausible risks recorded (old unfinished hybrid campaigns with unacknowledged incompatible robustness get no optimizer points)",
+ "rollback": "stop the worker; launcher /etc/techi/research-launcher.json.pre-v03110-rc1 (30fec9d8) + restart techi-research-launcher; worker env /etc/techi/research-worker.env.pre-v03110-rc1 (worker 1ad9b586, engine 30fec9d8) + compose up; api techi-deploy apply --label v03110-rc1-rollback --api-image sha256:fcf89dd5d39f85f2a507355179d13dcf3220674583f1caced33c6e5d108f6ff2 --execute; no schema step"
+}

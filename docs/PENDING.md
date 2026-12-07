@@ -38,6 +38,10 @@ Closed:
 - v03.10.1-rc1 H9 dataset compatibility deployed 2026-12-07 01:29 UTC (api `fcf89dd5`, worker `1ad9b586`, sandbox
   `30fec9d8`). rc-0021 (hybrid pilot) robustness unavailable for its 2 candidates. Next: the operator's IC Markets January
   2018 depth probe (deploy/runbooks/h9-icmarkets-robustness-export.md); full export, registration and robustness need approval.
+- v03.11.0-rc1 overnight sprint deployed 2026-12-07 03:23 UTC (api `be0cb415`, worker `0a9ca6e8`, sandbox `53624f2b`).
+  Next (operator): H9 full TechiFactoryExport 2018-2021 (tasks/overnight-sprint-20261207/h9-full-export-package), calendar
+  evidence and spread comparability decision before any registration; new campaigns with the spread-gated template
+  need the explicit robustness-unavailable acknowledgement; Gold Bot r642 (N1) and Phase A authorization.
 - Operator decision open: the lineage elite is C68-06 (stress net -372, normalized excess 0.593) because the merit order
   puts the normalized random-median excess first and a replacement must beat both metrics; C74-01 (stress net +401)
   does not replace it. Keep, or order the elite by stress net / require a positive stress net (a reviewed change).

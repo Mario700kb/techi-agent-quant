@@ -13,7 +13,7 @@ Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC; rc-0002 ran 15:44; v03.
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.10.1-rc1** (2026-12-07 01:29 UTC): `e4c5cc1` / api `fcf89dd5`, worker `1ad9b586`, sandbox `30fec9d8` (engine 98fcf289), schema 0021; H9 dataset compatibility + robustness resumption on top of v03.10.0 (hybrid research); N_raw 407, N_sel 87; rollback api `70121676`, worker `0c6d0a79`, sandbox `7a27f51b` ([record](evidence/deploy/V03101_RC1_DEPLOYMENT.json)) | §6t–§6ze |
+| Production | API **v03.11.0-rc1** (2026-12-07 03:23 UTC): `3548c79` / api `be0cb415`, worker `0a9ca6e8`, sandbox `53624f2b` (engine eee07309), schema 0021; overnight sprint (spread contract, dataset-aware research, H7 styles, H8 native chain, lifecycle trace, dashboard consolidation); N_raw 407, N_sel 87; rollback api `fcf89dd5`, worker `1ad9b586`, sandbox `30fec9d8` ([record](evidence/deploy/V03110_RC1_DEPLOYMENT.json)) | §6t–§6zf |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
 | Candidate | none | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
@@ -1398,3 +1398,15 @@ compatible D dataset (none registered yet). Images: api
 `sha256:1ad9b5860f85a4ce098e33b2cc76e7358763b06662f18bd14998eb9199a7f519`, sandbox
 `sha256:30fec9d828c6652fa39aaee1183e87b0f74b0a43b789f8a737f14cad916f0e57` (engine 98fcf289). History, evidence and
 N_raw 407 / N_sel 87 unchanged. Rollback: api `70121676`, worker `0c6d0a79`, sandbox `7a27f51b`.
+
+## 6zf. Release v03.11.0-rc1: overnight sprint consolidation (built and DEPLOYED 2026-12-07 03:23 UTC, [deployment](evidence/deploy/V03110_RC1_DEPLOYMENT.json): [release](evidence/release/V03110_RC1_MANIFEST.json))
+
+MqlRates.spread contract `techi-bar-spread/2` (no numeric change); dataset-aware research (a NEW campaign whose
+template or strategy cannot run a planned stage is refused unless the operator explicitly acknowledges an unavailable
+robustness stage; capability view; generator capability block; optimizer filter); H7 trading style profiles
+(intraday available on M15; scalping and swing unavailable with exact reasons); hybrid technical-cycle fix; H8 native
+chain (no research executor EX5 yet); read-only lifecycle trace; dashboard consolidation. Independent review: one
+confirmed defect fixed before the build. Images: api `sha256:be0cb415636054409700bd4eb02ded9dc0668720498e2f6a99640b6377703d85`,
+worker `sha256:0a9ca6e88666430947182e0b9990153f523b7f2665108a2744f3d199263f800d`, sandbox
+`sha256:53624f2b0d67a14dba2593936ee4f80a9527b407ef7419f2b48e1c6cfe002fc9`. History and N_raw 407 / N_sel 87
+unchanged. Rollback: api `fcf89dd5`, worker `1ad9b586`, sandbox `30fec9d8`.
