@@ -235,7 +235,9 @@ def test_planner_2_counts_an_indicators_own_timeframe_and_planner_1_is_unchanged
 # ---------------------------------------------------------------------------- 2. holiday closures
 def test_the_holiday_calendar_matches_the_published_ic_markets_times() -> None:
     doc = holidays.document()
-    assert doc["format"] == "techi-xau-holiday-closures/1" and len(doc["entries"]) == 18
+    assert (
+        doc["format"] == "techi-xau-holiday-closures/2" and len(doc["entries"]) == 35
+    )  # 17 (2019-2020) + 18
     assert holidays.sha256() == holidays.sha256()
     for e in doc["entries"]:
         lo = datetime.fromisoformat(e["closed_from_utc"].replace("Z", "+00:00"))
@@ -253,6 +255,43 @@ def test_the_holiday_calendar_matches_the_published_ic_markets_times() -> None:
             assert lo.hour * 60 + lo.minute == close, e
     assert holidays.applies_to("ICMarketsSC-Demo") and not holidays.applies_to("Test-Demo")
     assert holidays.closures(None) == [] and holidays.closures("HistData") == []
+
+
+def test_calendar_v2_adds_the_documented_2019_2020_closures_only() -> None:
+    """Version 2 (H9 derivative 2019-01-10 .. 2020-12-01): the 2024-2025 entries are unchanged, every 2019-2020 entry
+    cites its IC Markets notice, and the closure the data contradict (2020-01-20) stays an unsupported gap."""
+    step = timedelta(minutes=5)
+    closures = holidays.closures("ICMarketsSC-Demo")
+    dates = [e[0] for e in holidays.ENTRIES]
+    assert (
+        len([d for d in dates if d.startswith(("2019", "2020"))]) == 17
+        and "2020-01-20" not in dates
+    )
+    assert [d for d in dates if d >= "2024"][:1] == ["2024-01-15"] and len(
+        [d for d in dates if d >= "2024"]
+    ) == 18
+    assert holidays.COVERS == ("2019-01-10", "2020-12-01", "2024-01-01", "2025-09-30")
+    # 2019-07-04 (a "Metals" group notice): the last bar opens at the published 20:00 close; reopen 18:00 New York
+    last = datetime(2019, 7, 4, 17, 0, tzinfo=UTC)
+    assert (
+        engine.missing_open_minutes(last, datetime(2019, 7, 4, 22, 0, tzinfo=UTC), step, closures)
+        == 0
+    )
+    # day after Thanksgiving 2019: an early close on Friday reopens at the weekly open
+    fri = datetime(2019, 11, 29, 18, 40, tzinfo=UTC)
+    assert (
+        engine.missing_open_minutes(fri, datetime(2019, 12, 1, 23, 0, tzinfo=UTC), step, closures)
+        == 0
+    )
+    # 2020-01-20: the bars run to 20:10 server although the notice says 20:00 -> not listed, still missing open time
+    mlk = datetime(2020, 1, 20, 18, 10, tzinfo=UTC)
+    assert (
+        engine.missing_open_minutes(mlk, datetime(2020, 1, 20, 23, 0, tzinfo=UTC), step, closures)
+        == 225
+    )
+    assert all(
+        "[metals group]" in e[3] or "XAUUSD" in e[3] for e in holidays.ENTRIES if e[0] < "2024"
+    )
 
 
 def test_a_documented_closure_is_closed_time_and_a_genuine_gap_is_not() -> None:

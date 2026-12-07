@@ -1,4 +1,4 @@
-"""Documented holiday closures of IC Markets XAUUSD (``techi-xau-holiday-closures/1``), one reviewed constant.
+"""Documented holiday closures of IC Markets XAUUSD (``techi-xau-holiday-closures/2``), one reviewed constant.
 
 The research engine's data-gap rule (``engine.UNSUPPORTED_GAP_MINUTES``) knows the CME daily break and the weekend
 closure only. A broker's scheduled holiday closures (an early close on a US holiday, Good Friday, Christmas, New
@@ -21,6 +21,19 @@ period of the registered IS development dataset (``XAUUSD_M5_ICMarketsSC-Demo_IS
   through fills at that open, ``stop_gap``).
 * A change is a new calendar version (new ``FORMAT``); the calendar's sha256 is recorded in every result that used it,
   and this file is part of the engine identity (``runner.ENGINE_FILES``).
+
+Version 2 (operator authorization 2026-12-07, H9 derivative ``XAUUSD_M5_ICMarketsSC-Demo_D_2019-01-10_2020-12-01``)
+adds the closures of 2019-01-10 .. 2020-12-01; the 2024-2025 entries are unchanged. Every 2019-2020 entry was read on
+IC Markets' own notice (the page, or the table image it carries) and checked against the derivative's bars
+(docs/evidence/h9/HOLIDAY_CLOSURES_ICMARKETS_2019_2020.json). Two recorded differences from version 1:
+
+* Some 2019 notices name the "Metals" / "Precious Metals" group, not the XAU/USD row (``scope`` "metals_group");
+  IC Markets lists XAU/USD among its precious metals, and the bars confirm each closure.
+* On five early closes (2019-01-21, 2019-02-18, 2019-05-27, 2019-07-04, 2020-07-03) the last bar OPENS at the published
+  close time (one bar more than on the other dates): the published time is kept as ``closed_from_utc`` (the gap rule
+  counts missing time from the end of the last bar, so this bar is never excused and nothing is invented).
+* Not listed (stays an unsupported gap, fail closed): 2020-01-20 (Martin Luther King Jr. Day): the notice says
+  "Early Close at 20:00" but the bars continue to 20:10; the data contradict the notice.
 """
 
 from __future__ import annotations
@@ -31,15 +44,59 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, Final
 
-FORMAT: Final = "techi-xau-holiday-closures/1"
+FORMAT: Final = "techi-xau-holiday-closures/2"
 VENUE: Final = "IC Markets (ICMarketsSC) XAUUSD"
 SERVER_PREFIX: Final = "ICMarketsSC"
 SOURCE: Final = "IC Markets holiday trading notices (https://www.ic.com/blog/), precious metals table, row XAU/USD"
-COVERS: Final = ("2024-01-01", "2025-09-30")
+COVERS: Final = (
+    "2019-01-10",
+    "2020-12-01",
+    "2024-01-01",
+    "2025-09-30",
+)  # two periods: (from, to) pairs
 _IC = "https://www.ic.com/blog/"
 
 #: (session date, holiday, kind, published XAU/USD platform time, platform offset, closed_from UTC, reopen UTC, notice)
 ENTRIES: Final[tuple[tuple[str, str, str, str, str, str, str, str], ...]] = (
+    # version 2: 2019-01-10 .. 2020-12-01 (H9 derivative period); "[metals group]" marks a notice row naming the group
+    ("2019-01-21", "Martin Luther King Jr. Day", "early_close", "XAUUSD: Early Close at 20:00", "GMT+2",
+     "2019-01-21T18:00:00Z", "2019-01-21T23:00:00Z", "martin-luther-king-day-schedule-2019"),
+    ("2019-02-18", "Presidents' Day", "early_close", "[metals group] Precious Metals: Early Close 20:00", "GMT+2",
+     "2019-02-18T18:00:00Z", "2019-02-18T23:00:00Z", "presidents-day-schedule-2019"),
+    ("2019-04-19", "Good Friday", "closed", "[metals group] Metals: Trading Closed", "GMT+3",
+     "2019-04-18T21:00:00Z", "2019-04-21T22:00:00Z", "easter-holidays-schedule-2019"),
+    ("2019-05-27", "Memorial Day", "early_close", "[metals group] Metals: Early Close at 20:00", "GMT+3",
+     "2019-05-27T17:00:00Z", "2019-05-27T22:00:00Z", "uk-spring-bank-us-memorial-day-schedule-holidays-2019"),
+    ("2019-07-04", "Independence Day", "early_close", "[metals group] Metals: Early Close at 20:00", "GMT+3",
+     "2019-07-04T17:00:00Z", "2019-07-04T22:00:00Z", "us-independence-day-holiday-schedule-2019"),
+    ("2019-09-02", "Labor Day", "early_close", "[metals group] Precious Metals: Early Close at 20:00", "GMT+3",
+     "2019-09-02T17:00:00Z", "2019-09-02T22:00:00Z", "us-labour-day-trading-schedule-2019"),
+    ("2019-11-28", "Thanksgiving Day", "early_close", "XAUUSD: Early Close at 20:00", "GMT+2",
+     "2019-11-28T18:00:00Z", "2019-11-28T23:00:00Z", "us-thanksgiving-holiday-schedule-2019"),
+    ("2019-11-29", "Day after Thanksgiving", "early_close", "XAUUSD: Early Close at 20:45", "GMT+2",
+     "2019-11-29T18:45:00Z", "2019-12-01T23:00:00Z", "us-thanksgiving-holiday-schedule-2019"),
+    ("2019-12-24", "Christmas Eve / Christmas Day", "early_close",
+     "XAUUSD: Early Close at 20:45 (24 Dec); No Trading (25 Dec)", "GMT+2",
+     "2019-12-24T18:45:00Z", "2019-12-25T23:00:00Z", "holiday-trading-schedule-dec-2019-jan-2020"),
+    ("2020-01-01", "New Year's Eve / New Year's Day", "early_close",
+     "XAUUSD: Early Close at 21:00 (31 Dec); No Trading (1 Jan)", "GMT+2",
+     "2019-12-31T19:00:00Z", "2020-01-01T23:00:00Z", "holiday-trading-schedule-dec-2019-jan-2020"),
+    ("2020-02-17", "Presidents' Day", "early_close", "XAUUSD (Precious Metals row): Early Close at 20:00", "GMT+2",
+     "2020-02-17T18:00:00Z", "2020-02-17T23:00:00Z", "presidents-day-trading-hours-2020"),
+    ("2020-04-10", "Good Friday", "closed", "XAUUSD: No Trading", "GMT+3",
+     "2020-04-09T21:00:00Z", "2020-04-12T22:00:00Z", "easter-holidays-trading-schedule-2020"),
+    ("2020-05-25", "Memorial Day", "early_close", "XAUUSD: Early Close 20:00", "GMT+3",
+     "2020-05-25T17:00:00Z", "2020-05-25T22:00:00Z", "us-memorial-day-holiday-schedule-2020"),
+    ("2020-07-03", "Independence Day (observed)", "early_close", "XAUUSD: Early close 20:00", "GMT+3",
+     "2020-07-03T17:00:00Z", "2020-07-05T22:00:00Z",
+     "hong-kong-sar-establishment-day-us-independence-day-holiday-trading-schedule"),
+    ("2020-09-07", "Labor Day", "early_close", "XAUUSD: Early Close at 20:00", "GMT+3",
+     "2020-09-07T17:00:00Z", "2020-09-07T22:00:00Z", "us-labour-day-trading-schedule-2020"),
+    ("2020-11-26", "Thanksgiving Day", "early_close", "XAUUSD: Early Close at 20:00", "GMT+2",
+     "2020-11-26T18:00:00Z", "2020-11-26T23:00:00Z", "us-thanksgiving-holiday-trading-schedule-2020"),
+    ("2020-11-27", "Day after Thanksgiving", "early_close", "XAUUSD: Early Close at 20:45", "GMT+2",
+     "2020-11-27T18:45:00Z", "2020-11-29T23:00:00Z", "us-thanksgiving-holiday-trading-schedule-2020"),
+    # version 1: 2024-01 .. 2025-09 (unchanged)
     ("2024-01-15", "Martin Luther King Jr. Day", "early_close", "Early Close 21:30", "GMT+2",
      "2024-01-15T19:30:00Z", "2024-01-15T23:00:00Z", "martin-luther-king-jr-day-trading-schedule-2024"),
     ("2024-02-19", "Presidents' Day", "early_close", "Early close at 21:30", "GMT+2",
