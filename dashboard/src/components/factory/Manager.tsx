@@ -167,6 +167,7 @@ export function ManagerPanel() {
                     {header("timeframe", "TF")}
                     {header("campaign", "Campaign")}
                     <th scope="col" className="sticky top-0 z-10 border-b border-line bg-surface px-2 py-1.5 font-medium">{t("Research stage")}</th>
+                    <th scope="col" className="sticky top-0 z-10 border-b border-line bg-surface px-2 py-1.5 font-medium">{t("Eligibility")}</th>
                     {header("trials", "Trials", "right")}
                     {header("dsr", "Max DSR", "right")}
                     {header("registered", "Registered")}
@@ -195,6 +196,7 @@ export function ManagerPanel() {
                           <td className="whitespace-nowrap px-2 py-1 text-ink-2">{r.timeframe}</td>
                           <td className="whitespace-nowrap px-2 py-1 text-ink-2">{r.campaign ?? r.research?.campaigns.join(", ") ?? DASH}</td>
                           <td className="whitespace-nowrap px-2 py-1">{r.research?.stage ? <Badge tone={r.research.development === "pass" ? "info" : r.research.development === "fail" ? "bad" : "neutral"}>{t(r.research.stage)}</Badge> : <span className="text-ink-3">{DASH}</span>}</td>
+                          <td className="whitespace-nowrap px-2 py-1"><EligibilityCell row={r} /></td>
                           <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums text-ink-2">{r.trials}</td>
                           <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums text-ink-2">{dsrNum(r.dsr_max)}</td>
                           <td className="whitespace-nowrap px-2 py-1 text-ink-3"><Timestamp iso={r.registered_at} relative={false} /></td>
@@ -203,7 +205,8 @@ export function ManagerPanel() {
                           </td>
                         </tr>
                         {open && (
-                          <tr><td colSpan={12} className="space-y-3 bg-canvas px-3 py-3">
+                          <tr><td colSpan={13} className="space-y-3 bg-canvas px-3 py-3">
+                            <LifecycleTrack row={r} />
                             {r.research && <ResearchResult res={r.research} state={r.state} />}
                             <VersionLifecycle id={r.version_id} ask={reauth.ask} />
                           </td></tr>
@@ -218,6 +221,68 @@ export function ManagerPanel() {
         )}
       {cloneOf && <CloneDialog source={cloneOf} ask={reauth.ask} onClose={() => setCloneOf(null)} />}
       {reauth.dialog}
+    </div>
+  );
+}
+
+/** The lifecycle track of one version, from existing fields only: a step is "reached", "blocked" (with the server's
+ * reason), "pending" (not yet evaluated) or "unavailable" (the data is missing; never guessed). Eligibility only: it is
+ * never permission to trade (execution stays disabled; DEMO is locked). */
+function EligibilityCell({ row }: { row: ManagerRow }) {
+  const t = useT();
+  const steps = lifecycleTrack(row);
+  const get = (id: string) => steps.find((x) => x.id === id)!;
+  const paper = get("paper"), demo = get("demo");
+  const word = (x: TrackStep) => (x.status === "reached" ? "eligible" : x.status === "unavailable" ? "unavailable" : x.status === "blocked" ? "blocked" : "not reached");
+  return (
+    <span className="flex flex-col gap-0.5" title={paper.reason}>
+      <Badge tone={TRACK_TONE[paper.status]}>{`${t("PAPER")}: ${t(word(paper))}`}</Badge>
+      <Badge tone={TRACK_TONE[demo.status]}>{`${t("DEMO")}: ${t(word(demo))}`}</Badge>
+    </span>
+  );
+}
+export type TrackStatus = "reached" | "blocked" | "pending" | "unavailable";
+export interface TrackStep { id: string; label: string; status: TrackStatus; reason?: string }
+const FORMAL: LifecycleState[] = ["qualified_paper_eligible", "paper_active", "paper_paused", "paper_completed", "demo_eligible"];
+export function lifecycleTrack(row: Pick<ManagerRow, "state" | "research">): TrackStep[] {
+  const res = row.research;
+  const formal = FORMAL.includes(row.state);
+  if (!res) {
+    const na = (id: string, label: string): TrackStep => ({ id, label, status: "unavailable" });
+    return [na("research", "Research"), na("development", "Development screen"), na("robustness", "Robustness"), na("candidate", "Candidate"),
+      { id: "qualification", label: "Qualification", status: formal ? "reached" : row.state === "qualification_failed" ? "blocked" : "pending" },
+      { id: "paper", label: "PAPER eligible", status: formal ? "reached" : "unavailable" },
+      { id: "demo", label: "DEMO eligible", status: row.state === "demo_eligible" ? "reached" : "pending" }];
+  }
+  const reached = res.stage ?? "";
+  const rank = ["research_eligible", "development_candidate", "robustness_candidate", "exploratory_paper_eligible", "formally_qualified_paper", "controlled_demo_eligible"].indexOf(reached);
+  const dev: TrackStatus = res.development === "pass" ? "reached" : res.development === "fail" || res.development === "incomplete" ? "blocked" : "pending";
+  const rob: TrackStatus = res.robustness === "pass" ? "reached" : res.robustness === "unavailable" ? "unavailable" : res.robustness === "fail" ? "blocked" : "pending";
+  const why = res.next_blocked_by ?? undefined;
+  return [
+    { id: "research", label: "Research", status: rank >= 0 ? "reached" : "pending" },
+    { id: "development", label: "Development screen", status: dev, reason: dev === "blocked" ? why : undefined },
+    { id: "robustness", label: "Robustness", status: dev === "reached" ? rob : "pending", reason: dev === "reached" && rob !== "reached" ? why : undefined },
+    { id: "candidate", label: "Candidate", status: rank >= 1 ? "reached" : dev === "blocked" ? "blocked" : "pending", reason: rank < 1 ? why : undefined },
+    { id: "qualification", label: "Qualification", status: formal ? "reached" : row.state === "qualification_failed" ? "blocked" : "pending",
+      reason: formal ? undefined : "formal qualification is a separate lifecycle step; a development candidate is not qualified" },
+    { id: "paper", label: "PAPER eligible", status: formal || rank >= 3 ? "reached" : why ? "blocked" : "pending",
+      reason: formal || rank >= 3 ? undefined : why ?? res.paper?.ea_compatible.reason ?? undefined },
+    { id: "demo", label: "DEMO eligible", status: row.state === "demo_eligible" ? "reached" : "pending" },
+  ];
+}
+const TRACK_TONE: Record<TrackStatus, "ok" | "bad" | "neutral" | "warn"> = { reached: "ok", blocked: "bad", pending: "neutral", unavailable: "warn" };
+export function LifecycleTrack({ row }: { row: Pick<ManagerRow, "state" | "research"> }) {
+  const t = useT();
+  const steps = lifecycleTrack(row);
+  const blocked = steps.find((x) => x.status === "blocked" && x.reason);
+  return (
+    <div data-testid="lifecycle-track" className="space-y-1">
+      <div className="flex flex-wrap items-center gap-1">
+        {steps.map((x) => <Badge key={x.id} tone={TRACK_TONE[x.status]} title={x.reason}>{`${t(x.label)}: ${t(x.status)}`}</Badge>)}
+      </div>
+      {blocked && <p className="text-ink-3">{t("Blocked at")} {t(blocked.label)}: {blocked.reason}</p>}
+      <p className="text-ink-3">{t("PAPER and DEMO eligibility is eligibility only, never permission to trade: execution is disabled and DEMO is locked.")}</p>
     </div>
   );
 }
@@ -250,7 +315,6 @@ export function ResearchResult({ res, state }: { res: NonNullable<ManagerRow["re
         [t("Robustness"), t(res.robustness ?? "not run")],
         [t("Next stage blocked by"), res.next_blocked_by ?? DASH],
         [t("Research evidence"), String(res.evidence)],
-        [t("Research campaigns"), res.campaigns.join(", ") || DASH],
         [t("Lineage"), res.lineage ? `${res.lineage.campaign}${res.lineage.parent ? ` · ${t("improves")} ${res.lineage.parent.slice(0, 8)}` : ` · ${t("generated")}`}${res.lineage.hypothesis ? ` · ${res.lineage.hypothesis}` : ""}${res.lineage.lessons ? ` · ${res.lineage.lessons} ${t("lessons")}` : ""}` : DASH],
       ]} />
       <p className="mt-2 font-medium">{t("Path to execution")}</p>

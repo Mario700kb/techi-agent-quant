@@ -1,6 +1,9 @@
 import { Lock, Play } from "lucide-react";
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
+import { api } from "../api/client";
+import { listActions } from "./ResearchCampaigns";
 import { useAnalysisConfig, useAnalysisRequests, useEvents, useLiveTick, useLiveTicks, useMarket, useOverview, useRisk, useSignalPaper, useSignals } from "../api/hooks";
 import { isActive } from "../components/Analysis";
 import { T, TN, useT, useTr } from "../lib/i18n";
@@ -76,6 +79,26 @@ function paperStats(sp: SignalPaperView | undefined, ticks?: LiveTicksView) {
   return { has, openPnl, equity, curve, live };
 }
 
+/** Campaigns that wait for the operator (drafts, paused, incomplete evaluations), from the campaign list already served. */
+export function ResearchActions() {
+  const t = useT();
+  const q = useQuery({ queryKey: ["research-campaigns"], queryFn: api.researchCampaigns, retry: false });
+  const items = listActions(q.data?.campaigns ?? []);
+  if (items.length === 0) return null;
+  return (
+    <Notice tone="warn" title={t("Needs your action")}>
+      <ul className="space-y-1">
+        {items.map((x) => (
+          <li key={x.key}>
+            <Link className="underline" to={`/research?campaign=${x.key}`}>{x.name}</Link>
+            {`: ${t(x.why === "start" ? "draft, not started" : x.why === "resume" ? "paused" : "evaluation incomplete, review the failed jobs")}`}
+          </li>
+        ))}
+      </ul>
+    </Notice>
+  );
+}
+
 function OverviewBody({ data }: { data: Overview }) {
   const st = useServerText();
   const signalPaper = useSignalPaper();
@@ -113,6 +136,8 @@ function OverviewBody({ data }: { data: Overview }) {
           <T>It is shown read-only. Only DEMO accounts are ever eligible for execution, and execution is disabled in Phase 1.</T>
         </Notice>
       )}
+
+      <ResearchActions />
 
       {/* status ribbon: the safety and link states first */}
       <section aria-label={t("System status")} className="grid grid-cols-2 divide-line overflow-hidden rounded-xl border border-line bg-surface sm:grid-cols-3 xl:grid-cols-6 [&>div]:border-line [&>div]:p-3 [&>div:nth-child(n+3)]:border-t sm:[&>div:nth-child(n+3)]:border-t-0 sm:[&>div:nth-child(n+4)]:border-t xl:[&>div:nth-child(n+4)]:border-t-0 [&>div:not(:first-child)]:border-l">

@@ -10,6 +10,7 @@
 // under Advanced Configuration. Existing-strategy evaluation is separate and groups versions by their recorded organisation.
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ChangeEvent } from "react";
+import { useSearchParams } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
 import type { CampaignActionName, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignTemplate, CampaignsView, LabPreview, ResearchInputs } from "../api/types";
@@ -60,7 +61,8 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
   const [mode, setMode] = useState<"generate" | "existing" | null>(null);
   const [showCancelled, setShowCancelled] = useState(false);
   const [choice, setChoice] = useState<GenerationChoice | null>(null);
-  const [selected, setSelected] = useState("");
+  const [params] = useSearchParams();
+  const [selected, setSelected] = useState(params.get("campaign") ?? "");
   const [message, setMessage] = useState<string | null>(null);
   const act = (key: string, action: CampaignActionName) => {
     if (action === "start" || action === "resume") {

@@ -178,3 +178,48 @@ it("Learning monitors the development lessons and the improvement rounds (tier D
   expect(screen.getByText(/restricted observations: diagnostics only/)).toBeInTheDocument();
   expect(screen.queryByRole("form", { name: "Propose hypothesis" })).toBeNull(); // no manual improvement workflow here
 });
+
+it("Strategy Manager shows the lifecycle track, PAPER/DEMO eligibility only, the blocking reason and marks missing data unavailable", async () => {
+  const mk = (n: string, research: ManagerList["versions"][number]["research"], state: ManagerList["versions"][number]["state"] = "registered") => ({
+    version_id: n.repeat(64), strategy_id: `S-${n}`, version: "1.0", program: "p", program_family: "x", family: null, campaign: null, instrument: "XAUUSD",
+    timeframe: "M15", engine: "gold_bot", source: "bundled" as const, registered_at: "2026-12-04T00:00:00Z", state, state_source: "evidence" as const,
+    archived: false, trials: 0, verdict: null, trial_row: null, dsr_max: null, research });
+  const paper = { exploratory: null, ea: [], exploratory_eligible: false, ea_compatible: { compatible: true, reason: null } };
+  const list: ManagerList = {
+    view: "active", total: 3, archived: 0, reauth_expires_at: null, drafts: [],
+    facets: { state: [], family: [], timeframe: [], campaign: [], verdict: [] },
+    versions: [
+      mk("a", { stage: "research_eligible", next_blocked_by: "development: fail", development: "fail", robustness: null, preregistered: [], evidence: 1, campaigns: ["rc-1"], qualification: null, lineage: null, paper }),
+      mk("b", { stage: "exploratory_paper_eligible", next_blocked_by: null, development: "pass", robustness: "pass", preregistered: [], evidence: 2, campaigns: ["rc-2"], qualification: null, lineage: null, paper }),
+      mk("c", undefined),
+    ],
+  };
+  mockApi(scenarios.loaded, { "factory/manager": list });
+  renderApp("/strategies");
+  const rowOf = async (n: string) => (await screen.findByText(`S-${n} v1.0`)).closest("tr")!;
+  expect(within(await rowOf("a")).getByText("PAPER: blocked")).toBeInTheDocument();
+  expect(within(await rowOf("b")).getByText("PAPER: eligible")).toBeInTheDocument();
+  expect(within(await rowOf("b")).getByText("DEMO: not reached")).toBeInTheDocument();
+  expect(within(await rowOf("c")).getByText("PAPER: unavailable")).toBeInTheDocument();
+  fireEvent.click(within(await rowOf("a")).getByRole("button", { name: /S-a v1.0/ }));
+  const track = await screen.findByTestId("lifecycle-track");
+  expect(within(track).getByText("Development screen: blocked")).toBeInTheDocument();
+  expect(within(track).getByText(/Blocked at Development screen: development: fail/)).toBeInTheDocument();
+  expect(within(track).getByText(/never permission to trade/)).toBeInTheDocument();
+  // the duplicated campaign list was removed from the expanded result; the Campaign column keeps it
+  expect(within(await rowOf("a")).getByText("rc-1")).toBeInTheDocument();
+  expect(screen.queryByText("Research campaigns")).toBeNull();
+});
+
+it("the overview lists campaigns that need the operator and links to them; Strategy Research opens the linked campaign", async () => {
+  const view = { campaigns: [
+    { key: "rc-0040", version: 1, name: "DRAFT-X", mode: "existing", status: "draft", strategies: 1, outcome: null, evaluation: null, recovery_of: null, created_at: "2026-12-07T00:00:00Z" },
+    { key: "rc-0041", version: 1, name: "DONE-X", mode: "existing", status: "completed", strategies: 1, outcome: "CANDIDATES", evaluation: "complete", recovery_of: null, created_at: "2026-12-07T00:00:00Z" }],
+    preset: null, generation: { available: false, reason: "x" }, limits_max: {}, trial_accounting: { n_raw: 0, n_sel: 0, binding: "N_sel", format: "f" }, exploratory_label: "x", statuses: [], actions: [] };
+  mockApi(scenarios.loaded, { "research/campaigns": view });
+  renderApp("/");
+  const link = await screen.findByRole("link", { name: "DRAFT-X" });
+  expect(link).toHaveAttribute("href", "/research?campaign=rc-0040");
+  expect(screen.getByText(/draft, not started/)).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "DONE-X" })).toBeNull();
+});

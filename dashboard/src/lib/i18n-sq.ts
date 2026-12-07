@@ -4227,4 +4227,9 @@ export const SQ: Record<string, string> = {
   "Failed gates": "Pragjet e dështuara",
   "qualified": "i kualifikuar",
   "AI budget left": "Buxheti AI i mbetur",
+  "PAPER eligible": "I përshtatshëm për PAPER",
+  "Blocked at": "Bllokuar te",
+  "Eligibility": "Përshtatshmëria",
+  "formal qualification is a separate lifecycle step; a development candidate is not qualified": "kualifikimi formal është hap i veçantë i ciklit; një kandidat zhvillimi nuk është i kualifikuar",
+  "PAPER and DEMO eligibility is eligibility only, never permission to trade: execution is disabled and DEMO is locked.": "Përshtatshmëria PAPER dhe DEMO është vetëm përshtatshmëri, kurrë leje për të tregtuar: ekzekutimi është çaktivizuar dhe DEMO është i kyçur.",
 };
