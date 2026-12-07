@@ -8,7 +8,7 @@ after realistic execution costs: entry on the paying side of the spread, exit on
 adverse slippage on every fill and a round-trip commission, all in price units.
 
 Bars are BID bars (as MT5 reports them); the ask is bid + the spread the caller supplies. The MT5
-bar spread column is a bar MINIMUM and is never used as a cost (CLAUDE.md SF-2C): the caller passes
+bar spread column (broker-reported, techi-bar-spread/2; not a tick spread) is never used as a cost (CLAUDE.md SF-2C): the caller passes
 the spread of the signal moment or of a frozen spread profile.
 
 Data gate (OD-06 A, OD-07 open, GOVERNANCE §3): ``check_data_access`` must pass before any bars

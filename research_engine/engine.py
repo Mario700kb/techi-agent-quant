@@ -20,8 +20,10 @@ Execution, as decided in v0.2 (C-08..C-16):
 
 SF-2C (v0.3, ``costs.execution_spread``): with a ``SpreadModel`` the fill pays the frozen
 profile of the server and account type at the fill instant (server clock by the recorded D-SF-9
-rule), never the fill bar's own spread column (that column is the bar MINIMUM, known only after the
-bar); inside the windows around the daily break every scenario pays at least the window's p95; an
+rule), never the fill bar's own spread column (the broker-reported bar spread field MqlRates.spread: known only
+after the bar, not a tick-level spread and not an observed execution cost; equality with the bar's minimum tick spread
+was observed only on an IC Markets 2024-2025 sample, "techi-bar-spread/2", and is unverified for 2018-2021);
+inside the windows around the daily break every scenario pays at least the window's p95; an
 hour missing from the profile pays the larger p95 of its nearest neighbours (counted in
 ``skipped["missing_bucket_fills"]``). Swap is charged at server midnight by the same rule; the
 margin check uses a conservative leverage. Results carry ``modeled_execution_spread``.

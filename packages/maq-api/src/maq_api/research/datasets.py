@@ -10,8 +10,11 @@ records, without filling, dropping or guessing anything:
   non-increasing times and impossible OHLC rows (``factory.mt5_export.quality``);
 * time: bar times are broker server time; a UTC normalization exists only with a VERIFIED D-SF-9 rule supplied by the
   operator; otherwise ``TIMEZONE_UNVERIFIED`` and no UTC window is claimed;
-* prices: bar exports carry bid-based OHLC and the bar MINIMUM spread (never an execution cost, SF-2C); ask prices and
-  execution spreads are ``unavailable`` unless a tick dataset supplies them;
+* prices: bar exports carry bid-based OHLC and the broker-reported bar spread field (``MqlRates.spread``, documented
+  by MetaQuotes only as "Spread"; never a tick-level bid/ask spread, never an observed or execution cost, SF-2C);
+  ask prices and execution spreads are ``unavailable`` unless a tick dataset supplies them. The meaning is versioned
+  (``BAR_SPREAD_SEMANTICS``): manifests registered before ``techi-bar-spread/2`` described the field as the "bar
+  MINIMUM" (``techi-bar-spread/1``, legacy wording, immutable and still readable);
 * a classification PROPOSAL (OD-18): never an assignment. Overlap with a registered span gives that class; data used
   by any recorded trial or evidence are previously exposed (C); data the program never used are only a V CANDIDATE
   (``llm_exposure: pretraining_possible`` for every pre-cutoff period). Assigning V or D is an operator decision that
@@ -38,6 +41,16 @@ from maq_api.research.jobs import PROTECTED_FROM
 
 FORMAT: Final = "techi-dataset/1"
 BUILDER: Final = "a6-datasets/1"
+#: Meaning of the MT5 bar spread column in NEW manifests (H9). Manifests registered earlier call the column the "bar
+#: MINIMUM" (``techi-bar-spread/1``: wording only, they carry no ``semantics`` key); they are immutable and stay valid.
+BAR_SPREAD_SEMANTICS: Final = "techi-bar-spread/2"
+BAR_SPREAD_LEGACY_SEMANTICS: Final = "techi-bar-spread/1"
+BAR_SPREAD_MEANING: Final = (
+    "broker-reported bar spread field (MqlRates.spread; MetaQuotes documents it only as 'Spread'): not a tick-level "
+    "bid/ask spread, never an observed spread and never an execution cost. Equality with the bar's minimum tick spread was "
+    "observed only on an IC Markets 2024-2025 sample (SF-2C review: 99.94 % of 1 581 bars); it is not established "
+    "universally and is unverified for 2018-2021"
+)
 MAX_LISTED_GAPS: Final = 20
 _HEADER = re.compile(r"^#\s*([a-z_0-9]+)=(.*)$")
 _FILE_DATE = re.compile(r"(20\d{2})[-_.]?(\d{2})[-_.]?(\d{2})")
@@ -217,7 +230,7 @@ def build(data: bytes, *, source: str, provenance: str, timezone_rule: str | Non
     m = export.meta
     prices: dict[str, Any] = {
         "ohlc_basis": "bid (MT5 bars)", "ask": "unavailable (bars carry no ask)",
-        "bar_spread_points": {**q["spread_points"], "meaning": "bar MINIMUM spread: never an execution cost"},
+        "bar_spread_points": {**q["spread_points"], **bar_spread_semantics(export.meta)},
         "execution_spread": "unavailable without a tick dataset of the same period"}  # fmt: skip
     if third_party:
         prices = {"ohlc_basis": m.get("price_basis"), "ask": m.get("ask_basis", "unavailable"),
@@ -244,6 +257,25 @@ def build(data: bytes, *, source: str, provenance: str, timezone_rule: str | Non
         json.dumps(body, sort_keys=True, default=str).encode()
     ).hexdigest()
     return body
+
+
+def bar_spread_semantics(meta: Mapping[str, str]) -> dict[str, Any]:
+    """The ``techi-bar-spread/2`` block of a NEW MT5-export manifest (the numeric summary is unchanged).
+
+    The unit is "symbol points" only when the export header carries both ``digits`` and ``point`` (the unit the source
+    metadata establishes); otherwise it is stated as unverified. Minimum-spread equivalence is never claimed.
+    """
+    has_unit = bool(meta.get("digits")) and bool(meta.get("point"))
+    return {
+        "semantics": BAR_SPREAD_SEMANTICS,
+        "supersedes_wording": BAR_SPREAD_LEGACY_SEMANTICS,
+        "meaning": BAR_SPREAD_MEANING,
+        "unit": f"symbol points (export header digits={meta.get('digits')} point={meta.get('point')})"
+        if has_unit else "unverified: the export header carries no digits/point",
+        "minimum_equivalence": {"status": "observed_sample_only",
+                                "sample": "IC Markets 2024-2025, SF-2C review: 99.94 % of 1 581 bars",
+                                "2018_2021": "unverified"},
+    }
 
 
 def _rules() -> tuple[str, ...]:

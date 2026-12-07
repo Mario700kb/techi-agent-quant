@@ -6,6 +6,11 @@ first/last bar, export interval, symbol specification, time-zone provenance). It
 caller asks for it (``parse(data, formats=FORMATS)``): ``parse(data)`` accepts format 1 only, so the
 registered evidence path (``evidence-mt5``, market research, backtests) is unchanged.
 
+The ``spread_points`` column is ``MqlRates.spread`` as the broker reports it for the bar (MetaQuotes documents it only
+as "Spread"; points of the symbol where the header's digits/point establish the unit). It is NOT a tick-level bid/ask
+spread and NOT an observed execution cost; its equality with the bar's minimum tick spread was observed on an IC Markets
+2024-2025 sample only (SF-2C review) and is unverified for other periods (``techi-bar-spread/2``, ``research.datasets``).
+
 The file holds closed bars in broker server time, the bar spread in points, the terminal's own
 iMA(20/50 EMA), iRSI(14) and iATR(14) values and the symbol specification. This module only
 reads and checks it: the quality report of the dataset register, the indicator evidence of

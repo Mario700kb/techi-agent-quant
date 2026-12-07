@@ -20,7 +20,8 @@ Rules (docs/phase-3/SF_MTF_MULTI_TIMEFRAME.md):
   bucket that would contain bars on both sides of ``end``, or that contains a boundary instant of
   ``boundaries_utc`` strictly inside it, is dropped (``dropped_boundary``).
 * OHLC: first open, max high, min low, last close (bid prices, as the M5 bars).
-* Spread: the M5 column is the bar MINIMUM spread (points), never an execution cost. The bucket keeps
+* Spread: the M5 column is the broker-reported bar spread (techi-bar-spread/2; its minimum equivalence is verified
+  only for the IC 2024-25 sample), never an execution cost. The bucket keeps
   ``spread_points`` = the minimum of its M5 minimums (the same meaning: the bucket's minimum spread)
   and ``spread_points_max_of_minimums`` (a conservative companion). Execution costs still come from
   the frozen spread profile (``engine.SpreadModel``), never from either column.
@@ -60,7 +61,7 @@ class AggregationError(ValueError):
 
 @dataclass(frozen=True)
 class SourceBar:
-    """One verified M5 bar in UTC (the open time), bid OHLC and the bar MINIMUM spread (points)."""
+    """One verified M5 bar in UTC (the open time), bid OHLC and the broker-reported bar spread (points)."""
 
     time: datetime
     open: float

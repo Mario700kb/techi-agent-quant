@@ -12,7 +12,7 @@ Components: spread by session, commission per lot round turn, slippage, executio
 plus the account specification and stress scenarios. Stress scenarios are MODELED multipliers or additions applied on
 top of a profile; they never replace an observed value. The recorded factory profiles (``factory/cost_models.py``,
 ``techi-cost-profile/1`` Standard and ``/2`` Raw) stay as they are; this register adds historical profiles beside them.
-Observed spreads come only from tick data (bid/ask); bar spreads are bar minimums and never an execution cost.
+Observed spreads come only from tick data (bid/ask); bar spreads are broker-reported bar fields (techi-bar-spread/2), never an execution cost.
 """
 
 from __future__ import annotations

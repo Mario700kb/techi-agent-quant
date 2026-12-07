@@ -85,7 +85,7 @@ class Ref:
     close: float
     tick_volume: int | None
     real_volume: int | None
-    spread_points: int  # min of the M5 bar minimum spreads
+    spread_points: int  # min of the M5 bar spread fields (recorded wording kept in reports)
     m5_bars: int
     needed: int
 

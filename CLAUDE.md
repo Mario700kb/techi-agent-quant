@@ -403,7 +403,8 @@ code reads, add it to the schema too.
 - IC-2a: evidence is per broker server (`evidence.status(version, server)`, `by_server`); never count
   one broker's evidence, quotes or swap for another. C-07 uses only quotes of the export's own server
   (gateway quotes when the active account is on it, else an MT5 tick export of that server).
-- SF-2C (v0.3): the MT5 bar spread column is the bar MINIMUM, never an execution cost; fills pay the
+- SF-2C (v0.3): the MT5 bar spread column is the broker-reported `MqlRates.spread` (`techi-bar-spread/2`; minimum-spread
+  equivalence observed only on an IC Markets 2024-2025 sample, unverified for 2018-2021), never an execution cost; fills pay the
   frozen `evidence_spread_profile` of the server and account type (`factory/spread_profile.py`, streamed;
   `engine.SpreadModel`); server time only via `factory/timezone.py` and the recorded D-SF-9 rule.
 
@@ -712,8 +713,9 @@ code reads, add it to the schema too.
 ### A6 Historical Data Infrastructure (2026-12-02, techi/development; not deployed; docs/phase-3/A6_HISTORICAL_DATA.md)
 - `maq_api.research.datasets` (`techi-dataset/1`): the hold-out is refused from the export HEADER (`last_bar`,
   `requested_to`, 3 h margin; a missing `last_bar` refuses) BEFORE any row is parsed; `guard_filename` refuses files
-  named in H without opening them. UTC windows only with a VERIFIED D-SF-9 rule (else TIMEZONE_UNVERIFIED); bar spreads
-  are bar minimums, never execution costs; the classification is a PROPOSAL (U / registered class / C if previously
+  named in H without opening them. UTC windows only with a VERIFIED D-SF-9 rule (else TIMEZONE_UNVERIFIED); the bar spread
+  is the broker-reported `MqlRates.spread` (`techi-bar-spread/2` in new manifests; older manifests keep the legacy "bar
+  MINIMUM" wording, `/1`), never an execution cost; the classification is a PROPOSAL (U / registered class / C if previously
   used / V_candidate); V or D is an operator decision + span-register commit, never automatic.
 - Datasets are registered only by the host command `maq-api research-data inspect|register` (dry run unless
   `--execute`); `services.research_datasets` (kind `research_dataset`) is immutable; bytes go to the evidence store

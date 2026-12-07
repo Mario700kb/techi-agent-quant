@@ -4,7 +4,7 @@ Pure functions; nothing here reads a database, writes a record or runs on its ow
 
 * ``load_bars``: an MT5 export (server clock) -> ``engine.Bar`` in UTC by the server's recorded
   D-SF-9 rule, per bar (never the offset measured at the export); the bar spread column is kept as
-  the observed bar MINIMUM (filters only).
+  the broker-reported bar spread (filters only; minimum equivalence observed on IC 2024-25 only, H9).
 * ``contract_from``: the symbol specification of the export header.
 * ``aggregate_m1``: complete M5 / M15 / H1 buckets of third-party M1 bars (``techi-aggregate-m1/1``).
 * ``spread_model``: a recorded ``evidence_spread_profile`` result + one scenario of the version.
