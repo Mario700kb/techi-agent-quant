@@ -1,0 +1,74 @@
+{
+ "format": "techi-release-record/1",
+ "release": "v03.12.0-rc1",
+ "commit": "cb14040a8a5dcd5bfb7dedcc68cff78f6385deb0",
+ "status": "BUILT AND SCANNED 2026-12-07 (local); NOT loaded on techi-bot, NOT deployed: deployment needs the operator's authorization",
+ "base": "v03.11.0-rc1 (3548c79) + post-sprint continuation 2026-12-07 (bff9490..cb14040)",
+ "contents": [
+  "datasets: bar spread regime diagnostic techi-bar-spread-regimes/1 in new MT5-export manifests (diagnostic only)",
+  "automatic strategy lifecycle techi-lifecycle-policy/1 inside the existing orchestrator (new campaigns opt-in by default; existing campaigns unchanged; recovery and robustness resumption automatic and zero-AI; continuation, hold-out, promotion, PAPER/DEMO stay gated)",
+  "H7: generator-ready M5 scalping template SF-XAU-M5-MOM-001 v0.5 and H1 swing template SF-XAU-H1-MOM-001 v0.5; techi-symbol-spec/1 + techi-financing-model/1 (constant current specification, historical rates unavailable) + swap_stress; maq-api research-financing",
+  "H8: native spec interpreter EA techi-spec-interpreter/1 (tester-only; spread gate and both rollover forms), executor registered pending Windows acceptance, allow-list role research_executor (pending, unusable for evidence)",
+  "dashboard: automatic lifecycle pipeline and creation toggle, style limitation display, research package roles in upload"
+ ],
+ "api": {
+  "manifest": {
+   "archive": "techi-api-cb14040a8a5d-linux-amd64.tar",
+   "archive_bytes": 106510336,
+   "archive_sha256": "50b51adc8c9671fb7d5ac8fbde6753272ef756c32e830fe3384651e6ad1f0e9e",
+   "base_images": {
+    "NODE_IMAGE": "node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9",
+    "PYTHON_IMAGE": "python:3.13-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50",
+    "UV_IMAGE": "ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490"
+   },
+   "branch": "HEAD",
+   "built_at": "2026-12-07T11:19:23Z",
+   "commit": "cb14040a8a5dcd5bfb7dedcc68cff78f6385deb0",
+   "dirty": false,
+   "format": "techi-release/1",
+   "image": "api",
+   "image_id": "sha256:e4b779cacdeac43336915dba4088f82867ee41fe639acab0179eba46075d89fd",
+   "platform": "linux/amd64",
+   "release": "v03.12.0-rc1",
+   "repository": "techi-api",
+   "scan": {
+    "critical": 0,
+    "high": 82,
+    "image_id": "sha256:e4b779cacdeac43336915dba4088f82867ee41fe639acab0179eba46075d89fd",
+    "passed": true,
+    "tool": "grype",
+    "version": "Version:             0.121.2"
+   },
+   "tag": "techi-api:cb14040a8a5d",
+   "tools": {
+    "buildx": "github.com/docker/buildx v0.35.0-desktop.2 b554ce1decd8b509893b1e7c6227eabfb923d094",
+    "docker": "29.6.2"
+   },
+   "user": "10001:10001"
+  }
+ },
+ "research_images": {
+  "worker": {
+   "image_id": "sha256:2b7d5e08fe0a1722c02c5560e26d313ff5612dca0d0dc2fbdd2118a17ee197a6",
+   "archive": "techi-research-worker-cb14040-linux-amd64.tar",
+   "archive_sha256": "6a3f7f5f642aaab5b533d0cb3c6f7193ae42a476feb4b3abd2502e1b18db4e92",
+   "scan": "0 Critical, 82 High"
+  },
+  "sandbox": {
+   "image_id": "sha256:5e731db50d7bba4021e48992235edb9ee24e8bf56d02acb0e8c0fdd1f31c7f6b",
+   "archive": "techi-research-engine-cb14040-linux-amd64.tar",
+   "archive_sha256": "47c9ec9ed381a2db652247f8d874799d2c112fed4bc03d1963577bd8fa2c51af",
+   "scan": "0 Critical, 82 High",
+   "engine_sha256": "6cb55f91f10836d3cbbabd90fbba4072b53e813cb5d39d68403b94536e791d9c",
+   "note": "engine identity changed by runner.py (financing block of costs/2); profiles without financing produce byte-identical cost inputs (pinned by test)"
+  }
+ },
+ "migrations": "none (schema 0021)",
+ "tests": "full backend suite 4412 passed, 106 skipped, 0 failed (43 min under load); dashboard 364 passed; tsc clean; ruff/mypy findings only in untouched files (docs/evidence scripts, deploy/techi_ops, research_engine/exploratory.py)",
+ "production_steps_after_deploy": [
+  "new templates: register the bundled v0.5 files and their evidence through the existing factory commands (no migration)",
+  "swing: research-financing build-profile (dry run, then --execute --approve-sha256) from the export header spec da751015...",
+  "H8: Windows acceptance package h8-native-acceptance-6a985a16e431.zip; acceptance is a reviewed allow-list + executor change"
+ ],
+ "rollback": "to v03.11.0-rc1: api sha256:be0cb415636054409700bd4eb02ded9dc0668720498e2f6a99640b6377703d85, worker sha256:0a9ca6e88666430947182e0b9990153f523b7f2665108a2744f3d199263f800d, sandbox sha256:53624f2b0d67a14dba2593936ee4f80a9527b407ef7419f2b48e1c6cfe002fc9 via the .pre-<label> launcher/worker env copies; no schema step"
+}
