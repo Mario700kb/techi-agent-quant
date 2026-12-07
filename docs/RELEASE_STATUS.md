@@ -13,7 +13,7 @@ Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC; rc-0002 ran 15:44; v03.
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.10.0-rc1** (2026-12-06 23:48 UTC): `730cff1` / api `70121676`, worker `0c6d0a79`, sandbox `7a27f51b` (unchanged), schema 0021; hybrid research H2+H3+H5+H4+H6 on top of v03.9.8; campaign AI ceiling 25 USD, per call 8 USD; N_raw 379, N_sel 73; rollback api `ec12faf8`, worker `b49e0d9a` (only while no hybrid campaign runs) ([record](evidence/deploy/V03100_RC1_DEPLOYMENT.json)) | §6t–§6zd |
+| Production | API **v03.10.1-rc1** (2026-12-07 01:29 UTC): `e4c5cc1` / api `fcf89dd5`, worker `1ad9b586`, sandbox `30fec9d8` (engine 98fcf289), schema 0021; H9 dataset compatibility + robustness resumption on top of v03.10.0 (hybrid research); N_raw 407, N_sel 87; rollback api `70121676`, worker `0c6d0a79`, sandbox `7a27f51b` ([record](evidence/deploy/V03101_RC1_DEPLOYMENT.json)) | §6t–§6ze |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
 | Candidate | none | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
@@ -1385,3 +1385,16 @@ accounting, budgets, locks and schema 0021 are unchanged; no migration. Images: 
 82 High each. Tests: backend 1246 passed, dashboard 350 passed. Rollback: api `ec12faf8`, worker `b49e0d9a` (only
 while no hybrid campaign runs: v03.9.8 cannot continue one). Pilot (prepared, not started): hybrid continuation of
 rc-0020 from C89-01 ([plan](evidence/hybrid/H6_PILOT_PLAN.json)).
+
+## 6ze. Release v03.10.1-rc1: H9 dataset compatibility (built and DEPLOYED 2026-12-07 01:29 UTC, [deployment](evidence/deploy/V03101_RC1_DEPLOYMENT.json): [release](evidence/release/V03101_RC1_MANIFEST.json))
+
+rc-0021 (first hybrid campaign) produced 2 development candidates whose robustness runs were refused by the engine
+(`bar_spread_unsupported`): their spread gate needs a broker bar spread, the robustness dataset is third-party. H9: one
+compatibility rule (`StrategySpec.bar_spread_readers` -> `resolution.compatibility`) used by the spec, the planner and
+the engine; incompatible runs are never submitted, the stage reads `unavailable`, recovery never schedules them; the
+robustness resumption (`POST /research/campaigns/{key}/robustness`) runs only the missing stage on a registered,
+compatible D dataset (none registered yet). Images: api
+`sha256:fcf89dd5d39f85f2a507355179d13dcf3220674583f1caced33c6e5d108f6ff2`, worker
+`sha256:1ad9b5860f85a4ce098e33b2cc76e7358763b06662f18bd14998eb9199a7f519`, sandbox
+`sha256:30fec9d828c6652fa39aaee1183e87b0f74b0a43b789f8a737f14cad916f0e57` (engine 98fcf289). History, evidence and
+N_raw 407 / N_sel 87 unchanged. Rollback: api `70121676`, worker `0c6d0a79`, sandbox `7a27f51b`.

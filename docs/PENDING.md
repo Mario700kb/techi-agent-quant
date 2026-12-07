@@ -35,6 +35,9 @@ Closed:
 - v03.10.0-rc1 hybrid research H2-H6 deployed 2026-12-06 23:48 UTC (api `70121676`, worker `0c6d0a79`, sandbox
   unchanged; no migration; observation clean). Next: the operator's hybrid pilot (continuation of rc-0020 from C89-01,
   docs/evidence/hybrid/H6_PILOT_PLAN.json) started from the dashboard.
+- v03.10.1-rc1 H9 dataset compatibility deployed 2026-12-07 01:29 UTC (api `fcf89dd5`, worker `1ad9b586`, sandbox
+  `30fec9d8`). rc-0021 (hybrid pilot) robustness unavailable for its 2 candidates. Next: the operator's IC Markets January
+  2018 depth probe (deploy/runbooks/h9-icmarkets-robustness-export.md); full export, registration and robustness need approval.
 - Operator decision open: the lineage elite is C68-06 (stress net -372, normalized excess 0.593) because the merit order
   puts the normalized random-median excess first and a replacement must beat both metrics; C74-01 (stress net +401)
   does not replace it. Keep, or order the elite by stress net / require a positive stress net (a reviewed change).

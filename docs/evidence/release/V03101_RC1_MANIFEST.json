@@ -1,0 +1,64 @@
+{
+ "format": "techi-release-record/1",
+ "release": "v03.10.1-rc1",
+ "commit": "e4c5cc10aa5fa2013f827ed1b1bea9821deddb70",
+ "status": "DEPLOYED 2026-12-07 01:29 UTC (api + worker + sandbox); docs/evidence/deploy/V03101_RC1_DEPLOYMENT.json",
+ "base": "v03.10.0-rc1 (production) + H9 dataset compatibility and robustness resumption (e4c5cc1)",
+ "api": {
+  "manifest": {
+   "archive": "techi-api-e4c5cc10aa5f-linux-amd64.tar",
+   "archive_bytes": 106318336,
+   "archive_sha256": "cbe932bbb6799994fef605c65944031101a59e57739cd969fa5d64c69d4bfba6",
+   "base_images": {
+    "NODE_IMAGE": "node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9",
+    "PYTHON_IMAGE": "python:3.13-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50",
+    "UV_IMAGE": "ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490"
+   },
+   "branch": "HEAD",
+   "built_at": "2026-12-07T01:23:23Z",
+   "commit": "e4c5cc10aa5fa2013f827ed1b1bea9821deddb70",
+   "dirty": false,
+   "format": "techi-release/1",
+   "image": "api",
+   "image_id": "sha256:fcf89dd5d39f85f2a507355179d13dcf3220674583f1caced33c6e5d108f6ff2",
+   "platform": "linux/amd64",
+   "release": "v03.10.1-rc1",
+   "repository": "techi-api",
+   "scan": {
+    "critical": 0,
+    "high": 82,
+    "image_id": "sha256:fcf89dd5d39f85f2a507355179d13dcf3220674583f1caced33c6e5d108f6ff2",
+    "passed": true,
+    "tool": "grype",
+    "version": "Version:             0.121.2"
+   },
+   "tag": "techi-api:e4c5cc10aa5f",
+   "tools": {
+    "buildx": "github.com/docker/buildx v0.35.0-desktop.2 b554ce1decd8b509893b1e7c6227eabfb923d094",
+    "docker": "29.6.2"
+   },
+   "user": "10001:10001"
+  }
+ },
+ "research_images": {
+  "worker": {
+   "image_id": "sha256:1ad9b5860f85a4ce098e33b2cc76e7358763b06662f18bd14998eb9199a7f519",
+   "archive": "techi-research-worker-e4c5cc1-linux-amd64.tar",
+   "archive_sha256": "cd2f8a3330a5fffcf666417c3e2a1f29623a753f8daf78aac23e227154dfddfc",
+   "scan": "0 Critical, 82 High"
+  },
+  "sandbox": {
+   "image_id": "sha256:30fec9d828c6652fa39aaee1183e87b0f74b0a43b789f8a737f14cad916f0e57",
+   "archive": "techi-research-engine-e4c5cc1-linux-amd64.tar",
+   "archive_sha256": "bfebb227295406754ba123145cb7257673c15f96aa7e5678fb6457d617cfd6d2",
+   "scan": "0 Critical, 82 High",
+   "engine_sha256": "98fcf289fed180603cf821d9c96c5f6e155ceb6a776f203cb59bed8d92f18382",
+   "previous_engine_sha256": "e04d1413bac761f4 (7a27f51b)",
+   "note": "runner.py now delegates reads_bar_spread to StrategySpec.bar_spread_readers (behaviour identical); the engine identity changes, recorded evidence keeps its own engine_sha256"
+  }
+ },
+ "migrations": "none (schema 0021)",
+ "verification": "api, worker and sandbox offline (--network none): identical campaigns.py 3855ba53, resolution.py db980284, spec.py 0c435040; engine 98fcf289 in worker and sandbox; locks True/False/False; release.py verify rc 0",
+ "tests": "H9 7 new tests; backend research + factory + api contract + server messages + api security + a7 + delivery 1290 passed, 36 skipped; dashboard 351 passed",
+ "rollback": "stop the worker; launcher /etc/techi/research-launcher.json.pre-v03101-rc1 (7a27f51b) + restart techi-research-launcher; worker env /etc/techi/research-worker.env.pre-v03101-rc1 (worker 0c6d0a79, engine 7a27f51b) + compose up; api techi-deploy apply --label v03101-rc1-rollback --api-image sha256:70121676a46b0919554af0cf444ad2761a1b31f0e1852858246d795dd4b2addd --execute; no schema step"
+}

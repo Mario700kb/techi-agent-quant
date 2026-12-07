@@ -1,0 +1,36 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.10.1-rc1",
+ "commit": "e4c5cc1",
+ "approval": "operator approval 2026-12-07: build and deploy H9 (api, worker, research sandbox)",
+ "deployed_at": "2026-12-07T01:29:39Z",
+ "images": {
+  "api": "sha256:fcf89dd5d39f85f2a507355179d13dcf3220674583f1caced33c6e5d108f6ff2",
+  "worker": "sha256:1ad9b5860f85a4ce098e33b2cc76e7358763b06662f18bd14998eb9199a7f519",
+  "sandbox": "sha256:30fec9d828c6652fa39aaee1183e87b0f74b0a43b789f8a737f14cad916f0e57"
+ },
+ "preflight": "no running campaign (15 completed / 6 cancelled), 0 queued/leased jobs, ai_pending empty; N_raw 407, N_sel 87; evidence 142 (digest eb6f9077); disk 31 GB free",
+ "backups": [
+  "techi-backup-20261207T012825Z (BEFORE any change; techi-backupctl verify rc 0, 2 entries)",
+  "techi-backup-20261207T012846Z (techi-deploy apply, verified)"
+ ],
+ "sequence_utc": {
+  "worker_stopped": "01:28:41",
+  "launcher": "image 7a27f51b -> 30fec9d8 (copy research-launcher.json.pre-v03101-rc1), check ok, restarted, active",
+  "worker_env": "WORKER 0c6d0a79 -> 1ad9b586, ENGINE 7a27f51b -> 30fec9d8 (copy research-worker.env.pre-v03101-rc1)",
+  "api": "techi-deploy apply --label v03101-rc1 (backup verified, dbroles ok, techi.env.pre-v03101-rc1 kept)",
+  "worker_started": "01:29:39 (sandbox 30fec9d8)"
+ },
+ "verification": {
+  "running": "api fcf89dd5 healthy, worker 1ad9b586 ready on sandbox 30fec9d8, launcher active; postgres, mt5, mt5-ea, proxy untouched (started 2026-12-05 17:04, restarts 0)",
+  "history": "21 campaign records identical before/after (version, status, outcome sha256); 142 evidence rows identical (ids, config and engine identities; digest eb6f9077); jobs 141 succeeded / 12 failed unchanged; all 21 summaries render",
+  "engine_identity": "new evidence will record 98fcf289; existing rows keep their recorded engine_sha256 (7 historical identities, rc-0021 e04d1413): nothing rewritten or invalidated",
+  "rc_0021": "robustness unavailable (broker_bar_spread) for O93E4CC and OD80B9D, the 4 failed runs kept as history; recorded outcome unchanged (completed_with_technical_errors, 34/38); recoverable 0; recovery_body refused ('no technically failed job'); resumption datasets: none compatible",
+  "candidates": "989f6590 (O93E4CC) and 0773f5bd (OD80B9D): specification sha256 unchanged, version id recomputes, bar_spread_readers ['filters.spread_gate']",
+  "unchanged": "N_raw 407, N_sel 87, schema 0021, locks True/False/False, ai_pending empty"
+ },
+ "observation": "techi-deploy observe 5 min clean (01:30:03-01:35:03; api/mt5/proxy/postgres healthy, restarts 0); api and worker errors 0",
+ "disk_after": "30 GB free (50 %); rollback images kept: api 70121676, worker 0c6d0a79, sandbox 7a27f51b",
+ "rollback": "stop the worker; launcher /etc/techi/research-launcher.json.pre-v03101-rc1 (7a27f51b) + restart techi-research-launcher; worker env /etc/techi/research-worker.env.pre-v03101-rc1 (worker 0c6d0a79, engine 7a27f51b) + compose up; api techi-deploy apply --label v03101-rc1-rollback --api-image sha256:70121676a46b0919554af0cf444ad2761a1b31f0e1852858246d795dd4b2addd --execute; no schema step",
+ "not_done": "no dataset registered, no robustness run, no paid AI request, no PAPER/DEMO/REAL, main unchanged"
+}
