@@ -1,0 +1,25 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.12.3-rc1 (api + worker; sandbox v03.12.1-rc1 unchanged)",
+ "commits": [
+  "6551e8f",
+  "ffa1d64"
+ ],
+ "incident": "rc-0023 (robustness resumption of rc-0021): 0773f5bd robustness base+stress failed gap_open_position at 2019-05-01T13:45Z->14:30Z (genuine unexplained M5 hole 17:10-17:20 server; techi-aggregate/1 drops the two incomplete M15 buckets -> 30 open minutes, the fail-closed threshold); 989f6590 robustness jobs cancelled_by_campaign: withdrawn at 21:43:56 by the operator's cancel of the identical rc-0022 (jobs shared by spec hash), adopted by rc-0023 (idempotent submit), excluded from recovery and the infra retry, so no path could run them",
+ "fix": "tick re-queues a never-leased withdrawn job with the same spec (budget-neutral); _recoverable counts a job another campaign withdrew (never after the campaign's own cancel/limit)",
+ "images": {
+  "api": "sha256:b3bfaf8e05bd4adaf3d13330808d166967199120d3d5fde500b0cf43f8340040",
+  "worker": "sha256:b9045c83764b19dcf7e80db34711f34e92b27169add3e059f895ba89d46c744d",
+  "sandbox": "sha256:9694c83db0d8551ac6198702aa365f774592c0ccb249bc836233a28de4605f43 (unchanged, engine 57dbbb23)"
+ },
+ "scans": "api and worker grype 0 Critical, 82 High",
+ "backups": [
+  "techi-backup-20261207T221054Z",
+  "techi-backup-20261207T222339Z (techi-deploy apply)"
+ ],
+ "rollback": "worker env /etc/techi/research-worker.env.pre-v03123-rc1 (worker b5e39250) or .pre-v03122-rc1 (2b7d5e08) + compose up; api techi-deploy apply --label v03123-rc1-rollback --api-image sha256:e4b779cacdeac43336915dba4088f82867ee41fe639acab0179eba46075d89fd --execute; no schema step",
+ "verification": "rc-0023 recoverable 4; recovery draft (read-only): both versions, attempt 2, 4 jobs, max_ai_usd 0, max_backtests 8, robustness dataset 0722d296; rc-0022 recoverable 0 (own cancel final); trials/evidence/candidates/ai_pending/locks/schema identical; dashboard 200, livez 200",
+ "observation": "techi-deploy observe 5 min clean (to 22:30:15 UTC); api/worker errors 0",
+ "tests": "targeted: campaigns, H9, lifecycle, api contract, paper isolation (57 + 44) passed",
+ "not_done": "no recovery executed, no campaign created or started, no AI, no gate change"
+}
