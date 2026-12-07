@@ -1,0 +1,46 @@
+{
+ "format": "techi-operation-record/1",
+ "operation": "FINAL OPERATIONAL UNBLOCKING (operator authorization 2026-12-07): swing financing, H9 derivative dataset, holiday calendar v2 (sandbox-only release v03.12.1-rc1)",
+ "swing_financing": {
+  "profile": "cp-0003",
+  "sha256": "67b9ebf48f8cb91ee9899b69de6ce078d9210eb6e12acee4515dfe297815ceef",
+  "source_profile": "cp-0001 v1",
+  "registered_by": "mario (operator ba2e521f)",
+  "assumption": "constant current-specification swap (long -48.617 / short 33.066 points, ICMarketsSC-Demo 2026-11-23) for the whole history; historical rates unavailable and never estimated; swap_stress x2 kept"
+ },
+ "h9_derivative": {
+  "key": "ds-0722d296b781cbef",
+  "sha256": "0722d296b781cbefa9012dacefb2dd3c2c0096e29bfd2c4eacc996045b07bdd3",
+  "bars": 134507,
+  "interval": "broker server days 2019-01-10..2020-12-01 (first bar 2019-01-10 01:00, last 2020-12-01 23:55 server) = the days strictly between the techi-bar-spread-regimes/1 regimes (2018-12-17..2019-01-09, 2020-12-02..2021-12-30; rule fixed in bff9490 before any evaluation)",
+  "source": "6d7b2db1959867061aaa345e89f6197b72980c319166e64d972466c3e4a02097 (283252 bars), preserved unchanged (mtime/size checked)",
+  "method": "docs/evidence/h9/extract_interval.py: data rows are one contiguous byte range of the source (CRLF kept); only requested_from/first_bar/requested_to/last_bar header values set to the kept rows; no OHLC/spread/indicator change, no interpolation",
+  "admission": "research-data inspect (api image e4b779ca, --network none): quality ok (0 duplicates, 0 non-increasing, 0 bad OHLC), time VERIFIED_RULE_SUPPLIED gmt2_gmt3_us_dst; spread regimes none_found (zero share 0.12 %)",
+  "classification": "registered span class D (xauusd-histdata-d, authorized development); exposure proposal C (the same calendar period was read by earlier HistData robustness evidence): never validation, usable for robustness",
+  "registered_by": "mario (research-data register --execute --operator mario), stored datasets/07/0722d296....zip; staged into the worker store by stage_inputs.py --extra"
+ },
+ "calendar": {
+  "format": "techi-xau-holiday-closures/2",
+  "sha256": "b4f1c8862277f213293dba69f1edadd003af6374be95ec816eda39cb8efa7442",
+  "added": 17,
+  "excluded": "2020-01-20 MLK (bars continue past the published 20:00 close: contradicted by the data, stays an unsupported gap)",
+  "unsupported_gaps_in_derivative": "18 -> 1",
+  "evidence": "docs/evidence/h9/HOLIDAY_CLOSURES_ICMARKETS_2019_2020.json, docs/evidence/h9/ICMARKETS_NOTICES_2019_2020.json",
+  "commit": "5f29166",
+  "tests": "targeted: calendar/gap/engine (217) + evidence/importer/H7 (57) passed"
+ },
+ "deployment": {
+  "release": "v03.12.1-rc1 (sandbox only)",
+  "sandbox_image": "sha256:9694c83db0d8551ac6198702aa365f774592c0ccb249bc836233a28de4605f43",
+  "archive_sha256": "67ddcfddd29b5b14e71065b43860fe393064dcbe5d553c52b4ce4193668f428a",
+  "scan": "grype 0 Critical, 82 High",
+  "engine_sha256": "57dbbb23f9a749e3226c1967fcb67b3220c9c6cb5799a33486da1e4b59d6e0e6 (was 6cb55f91...; earlier evidence keeps its own identity; no cross-stage engine pin)",
+  "backup": "techi-backup-20261207T212228Z (verify rc 0)",
+  "changed": "launcher image 5e731db5 -> 9694c83d (restarted), worker env ENGINE image (worker recreated, same image 2b7d5e08); api, postgres, mt5, mt5-ea, proxy untouched",
+  "rollback": "stop the worker; /etc/techi/research-launcher.json.pre-v03121-rc1 + restart techi-research-launcher; /etc/techi/research-worker.env.pre-v03121-rc1 + compose up; no schema step",
+  "observation": "techi-deploy observe 5 min clean (21:23:14-21:28:15 UTC; api/mt5/proxy/postgres healthy, restarts 0); api and worker log errors 0; launcher active"
+ },
+ "rc_0021": "robustness resumption lists ds-0722d296b781cbef; draft verified read-only: versions 0773f5bd33e8 + 989f6590dcd9, mode existing, no generation, max_ai_usd 0, max_backtests 8, development dataset 1a6e3a55 / cp-0001 / combined_stress reused; substitution de3dd4a1 -> 0722d296 (broker_bar_spread). Not created: the operator prepares and starts it in the dashboard (reauthentication)",
+ "invariants": "campaigns, trial accounting (407/87), research evidence, jobs, candidate specs, ai_pending, locks True/False/False, schema identical before/after; no campaign, no backtest, no AI call",
+ "elapsed": "22:02:24-22:28:22 CET (26 min)"
+}
