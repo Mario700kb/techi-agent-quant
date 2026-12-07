@@ -895,3 +895,63 @@ it("H9: an unavailable robustness stage names the missing capability and the res
   const body = calls.find((x) => x.url === "/api/v1/research/campaigns/rc-0022/robustness")!.body as Record<string, unknown>;
   expect(body).toEqual({ dataset: S, password: "operator-password-1", code: "123456" });
 });
+
+it("shows the campaign phase, cost against budget, the operator-action panel and per-strategy qualification", async () => {
+  const A = "a".repeat(64), B = "b".repeat(64);
+  const runOf = (job_state: string) => ({ role: "gating", scenario: "base", job_state, error: null, evidence: null, trades: 12, gates: { g2: "fail" } });
+  const campaign = {
+    key: "rc-0030", version: 1, name: "PHASE-01", mode: "generate", status: "running", strategies: [A, B], roles: {},
+    generation: null, development: { dataset: "d".repeat(64), cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: [] },
+    robustness: { enabled: true, dataset: "r".repeat(64) },
+    limits: { max_generated: 4, max_iterations: 0, max_backtests: 8, max_duration_hours: 72, max_ai_usd: 5 },
+    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null, events: [], experiment: null, generated: [], iterations: [],
+    names: { [A]: { strategy_id: "S-A", version: "1.0" }, [B]: { strategy_id: "S-B", version: "1.0" } },
+    progress: { planned: 6, by_state: { succeeded: 3, leased: 1 }, problems: [] },
+    evaluations: {
+      [A]: { strategy_version: A, stages: { development: { status: "pass", cost_sensitivity: 0, reasons: [], runs: [{ ...runOf("succeeded"), gates: {} }] }, robustness: { status: "running", cost_sensitivity: null, reasons: [], runs: [runOf("leased")] } } },
+      [B]: { strategy_version: B, stages: { development: { status: "fail", cost_sensitivity: 0, reasons: [], runs: [runOf("succeeded")] } } },
+    },
+    outcome: { result: "CANDIDATES", candidates: [{ strategy_version: A, robustness: null, worst_expectancy_r: 0.1, worst_profit_factor: 1.2, cost_sensitivity: 0 }], rejected: [{ strategy_version: B, reasons: ["G2 failed"] }], incomplete: [] },
+    outcome_view: null, recoverable: 2, recovered_by: null, ai: [], stop: null, continued_by: null,
+    budget: { max_ai_usd: 5, spent_usd: 1.25, remaining_usd: 3.75, ceiling_usd: 25, next_call: null },
+    robustness_resumption: { versions: [A], missing_capabilities: ["broker_bar_spread"], open: null, datasets: [] },
+  };
+  mockApi(scenarios.loaded, {
+    ...research,
+    "research/campaigns": {
+      campaigns: [
+        { key: "rc-0030", version: 1, name: "PHASE-01", mode: "generate", status: "running", strategies: 2, outcome: null, evaluation: null, recovery_of: null, created_at: "2026-12-07T00:00:00Z" },
+        { key: "rc-0031", version: 1, name: "DRAFT-01", mode: "existing", status: "draft", strategies: 1, outcome: null, evaluation: null, recovery_of: null, created_at: "2026-12-07T00:00:00Z" },
+      ],
+      preset: null, generation: { available: true, reason: "ok", models: [], templates: [] },
+      limits_max: { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 25 },
+      trial_accounting: { n_raw: 1, n_sel: 1, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
+    },
+    "research/campaigns/rc-0030": campaign,
+  });
+  renderApp("/research");
+  expect(await screen.findByText("DRAFT-01: draft, not started")).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("button", { name: "PHASE-01" }));
+  const header = await screen.findByTestId("campaign-progress");
+  expect(within(header).getByText("1.2500 / 5.00")).toBeInTheDocument();
+  expect(within(header).getByText("AI budget left: 3.75")).toBeInTheDocument();
+  expect(within(header).getByText("3 / 6")).toBeInTheDocument();
+  expect(within(header).getByText("Robustness").className).toMatch(/./); // the robustness job is leased: that phase is current
+  expect(screen.getAllByText("Needs your action").length).toBe(2);
+  expect(screen.getAllByText(/2 technically failed jobs can be retried/).length).toBeGreaterThan(0);
+  expect(screen.getByText(/Dataset capability missing/)).toBeInTheDocument();
+  expect(screen.getByText("qualified")).toBeInTheDocument();
+  expect(screen.getByText("rejected", { selector: "span" })).toBeInTheDocument();
+  expect(screen.getByText("g2")).toBeInTheDocument();
+});
+
+it("derives the campaign phase from existing fields only", async () => {
+  const { campaignPhase, operatorActions } = await import("../pages/ResearchCampaigns");
+  const base = { status: "running", ai: [{ status: "running" }], progress: { by_state: {} }, evaluations: {}, generated: [], recoverable: 0 } as never;
+  expect(campaignPhase(base)).toBe("generation");
+  expect(campaignPhase({ ...(base as object), ai: [], progress: { by_state: { queued: 2 } } } as never)).toBe("backtesting");
+  expect(campaignPhase({ ...(base as object), ai: [] } as never)).toBe("evaluating");
+  expect(campaignPhase({ ...(base as object), status: "completed" } as never)).toBe("completed");
+  expect(campaignPhase({ ...(base as object), status: "paused" } as never)).toBeNull();
+  expect(operatorActions({ ...(base as object), status: "draft", recoverable: 0 } as never, (s) => s).map((a) => a.id)).toEqual(["start"]);
+});

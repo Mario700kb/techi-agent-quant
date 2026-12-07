@@ -88,6 +88,18 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
               {t("Campaigns evaluate existing strategies only: no AI request is answered until the operator releases paid generation.")} <span className="text-ink-3">({data.generation.reason})</span>
             </Notice>
           )}
+          {listActions(data.campaigns).length > 0 && (
+            <Notice tone="warn" title={t("Needs your action")}>
+              <ul className="space-y-1">
+                {listActions(data.campaigns).map((x) => (
+                  <li key={x.key} className="flex flex-wrap items-center gap-2">
+                    <span>{x.name}: {t(x.why === "start" ? "draft, not started" : x.why === "resume" ? "paused" : "evaluation incomplete, review the failed jobs")}</span>
+                    <button type="button" className="underline" aria-label={`${t("Open")} ${x.name}`} onClick={() => setSelected(x.key)}>{t("Open")}</button>
+                  </li>
+                ))}
+              </ul>
+            </Notice>
+          )}
           {data.campaigns.some((c) => c.status === "cancelled") && (
             <label className="flex items-center gap-2 text-xs text-ink-3">
               <input type="checkbox" checked={showCancelled} onChange={(e) => setShowCancelled(e.target.checked)} />
@@ -597,6 +609,97 @@ export function RobustnessResumption({ c, ask, name }: { c: CampaignSummary; ask
   );
 }
 
+/** The campaign phase, derived only from fields the server already returns. */
+export type CampaignPhase = "generation" | "python" | "backtesting" | "robustness" | "evaluating" | "completed";
+export const PHASES: CampaignPhase[] = ["generation", "python", "backtesting", "robustness", "evaluating", "completed"];
+const PHASE_LABEL: Record<CampaignPhase, string> = { generation: "AI generation", python: "Python exploration", backtesting: "Backtesting", robustness: "Robustness", evaluating: "Evaluating", completed: "Completed" };
+export function campaignPhase(c: CampaignSummary): CampaignPhase | null {
+  if (["completed", "stopped_limit"].includes(c.status)) return "completed";
+  if (c.status !== "running") return null;
+  if ((c.ai ?? []).some((r) => r.status === "pending" || r.status === "running")) return "generation";
+  const evals = Object.values(c.evaluations);
+  const open = (j: string) => j === "queued" || j === "leased" || j === "running";
+  if (evals.some((e) => (e.stages.robustness?.runs ?? []).some((r) => open(r.job_state)))) return "robustness";
+  const pending = (c.progress.by_state.queued ?? 0) + (c.progress.by_state.leased ?? 0) > 0;
+  if (pending && c.optimization?.mode === "hybrid"
+    && c.generated.some((g) => g.origin === "python_optimizer" && !c.evaluations[g.version]?.stages.development?.runs.some((r) => !open(r.job_state)))) return "python";
+  return pending ? "backtesting" : "evaluating";
+}
+
+/** Phase, backtest progress, actual AI cost against the budget, and the candidates so far. */
+export function CampaignProgressHeader({ c }: { c: CampaignSummary }) {
+  const t = useT();
+  const phase = campaignPhase(c);
+  const spent = c.budget?.spent_usd ?? (c.ai ?? []).reduce((sum, r) => sum + (r.cost_usd ?? 0), 0);
+  const done = (c.progress.by_state.succeeded ?? 0) + (c.progress.by_state.failed ?? 0);
+  const out = c.outcome;
+  const opt = c.optimization;
+  return (
+    <div className="space-y-2" data-testid="campaign-progress">
+      <div className="flex flex-wrap items-center gap-1 text-xs">
+        {phase ? PHASES.map((p) => <Badge key={p} tone={p === phase ? (p === "completed" ? "ok" : "info") : "neutral"}>{t(PHASE_LABEL[p])}</Badge>)
+          : <Badge tone="warn">{t(c.status)}</Badge>}
+      </div>
+      <KpiRow>
+        <KpiTile label="Backtests done" value={`${done} / ${c.progress.planned}`} />
+        <KpiTile label="AI cost / budget (USD)" value={`${formatNumber(spent, 4)} / ${formatNumber(c.limits.max_ai_usd, 2)}`}
+          hint={c.budget ? `${t("AI budget left")}: ${formatNumber(c.budget.remaining_usd, 2)}` : undefined} />
+        <KpiTile label="Python exploration" value={opt && opt.mode === "hybrid" ? `${opt.versions.python} ${t("versions")}` : DASH} hint={opt && opt.mode === "hybrid" ? `0 USD ${t("API cost")}` : undefined} />
+        <KpiTile label="Qualified candidates" value={out ? out.candidates.length : DASH} hint={out ? `${out.rejected.length} ${t("rejected")} · ${out.incomplete.length} ${t("incomplete")}` : undefined} />
+      </KpiRow>
+    </div>
+  );
+}
+
+export interface OperatorAction { id: string; text: string }
+/** What the operator must do next, from the fields the server already returns. */
+export function operatorActions(c: CampaignSummary, t: (s: string) => string): OperatorAction[] {
+  const a: OperatorAction[] = [];
+  if (c.status === "draft") a.push({ id: "start", text: t("This campaign is a draft: start it from the campaign list; nothing runs until you do.") });
+  if (c.status === "paused") a.push({ id: "resume", text: t("This campaign is paused: resume it from the campaign list.") });
+  if (c.recoverable > 0 && !c.recovered_by) a.push({ id: "recover", text: `${c.recoverable} ${t("technically failed jobs can be retried: prepare a recovery campaign.")}` });
+  const r = c.robustness_resumption;
+  if (r && !r.open) a.push(r.datasets.length > 0
+    ? { id: "robustness", text: `${t("Robustness can resume on a compatible registered dataset for")} ${r.versions.length} ${t("development candidate(s): prepare the robustness campaign.")}` }
+    : { id: "capability", text: t("Dataset capability missing: register a broker MT5 export of an authorized development span to run robustness.") });
+  if (r?.open) a.push({ id: "open", text: `${t("A robustness resumption is already open")}: ${r.open}` });
+  if (["completed", "stopped_limit"].includes(c.status) && !c.continued_by && c.generation) a.push({ id: "continue", text: t("Research can be continued from this campaign (Continue Research).") });
+  if (c.outcome_view && c.outcome_view.evaluation !== "complete") a.push({ id: "incomplete", text: t("The evaluation is incomplete: there is no financial conclusion until the failed jobs are resolved.") });
+  return a;
+}
+
+export function NeedsAction({ items }: { items: OperatorAction[] }) {
+  const t = useT();
+  if (items.length === 0) return null;
+  return (
+    <Notice tone="warn" title={t("Needs your action")}>
+      <ul className="list-disc space-y-1 pl-4">{items.map((i) => <li key={i.id}>{i.text}</li>)}</ul>
+    </Notice>
+  );
+}
+
+/** Across the campaign list: drafts to start, paused to resume, incomplete evaluations to review. */
+export function listActions(rows: CampaignsView["campaigns"]): Array<{ key: string; name: string; why: string }> {
+  return rows.flatMap((c) => c.status === "draft" ? [{ key: c.key, name: c.name, why: "start" }]
+    : c.status === "paused" ? [{ key: c.key, name: c.name, why: "resume" }]
+    : c.evaluation && c.evaluation !== "complete" && c.status !== "cancelled" ? [{ key: c.key, name: c.name, why: "review" }] : []);
+}
+
+/** Result of one strategy in the campaign outcome, with the gates that failed. */
+export function qualification(c: CampaignSummary, v: string): "qualified" | "rejected" | "incomplete" | "pending" {
+  const o = c.outcome;
+  if (!o) return "pending";
+  if (o.candidates.some((x) => x.strategy_version === v)) return "qualified";
+  if (o.rejected.some((x) => x.strategy_version === v)) return "rejected";
+  return o.incomplete.some((x) => x.strategy_version === v) ? "incomplete" : "pending";
+}
+export function failedGates(c: CampaignSummary, v: string): string[] {
+  const gates = Object.entries(c.evaluations[v]?.stages.development?.runs.find((r) => r.role === "gating")?.gates ?? {}).filter(([, val]) => !/^(pass|ok|passed)/i.test(String(val))).map(([k]) => k);
+  const o = c.outcome;
+  const rej = o?.rejected.find((x) => x.strategy_version === v);
+  return gates.length ? gates : rej ? rej.reasons.filter((r) => !r.includes(": job ")).slice(0, 2) : [];
+}
+
 function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask }) {
   const t = useT();
   const st = useServerText();
@@ -626,6 +729,8 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
         .filter((r) => r.benchmark_v2).map((r) => ({ version: e.strategy_version, run: r })));
       return (
         <div className="space-y-3 rounded border border-line p-3">
+          <NeedsAction items={operatorActions(c, t)} />
+          <CampaignProgressHeader c={c} />
           <KeyValue items={[
             [t("Campaign"), `${c.key} · ${c.name}`], [t("Status"), t(c.status)],
             ...(c.generation ? [[t("Research mode"), c.generation.hybrid ? t("Hybrid (AI structure + Python parameter exploration)") : t("AI only")] as [string, string]] : []),
@@ -787,6 +892,8 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
             { key: "rob", header: "Robustness", cell: (e) => stageText(t, e.stages.robustness, "not run") },
             { key: "trades", header: "Trades (gating)", align: "right", cell: (e) => e.stages.development?.runs.find((r) => r.role === "gating")?.trades ?? DASH },
             { key: "r", header: "Expectancy R (gating)", align: "right", cell: (e) => formatNumber(e.stages.development?.runs.find((r) => r.role === "gating")?.expectancy_r ?? null, 3) },
+            { key: "qual", header: "Qualification", cell: (e) => { const q = qualification(c, e.strategy_version); return <Badge tone={q === "qualified" ? "ok" : q === "rejected" ? "bad" : q === "incomplete" ? "warn" : "info"}>{t(q)}</Badge>; } },
+            { key: "gates", header: "Failed gates", wrap: true, cell: (e) => failedGates(c, e.strategy_version).join("; ") || DASH },
             { key: "g2", header: "G2", cell: (e) => { const g = e.stages.development?.runs.find((r) => r.role === "gating")?.g2_pass; return g == null ? DASH : t(g ? "pass" : "fail"); } },
           ]} />
           {outcome && (
