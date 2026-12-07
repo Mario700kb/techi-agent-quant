@@ -1,0 +1,30 @@
+{
+ "format": "techi-operation-record/1",
+ "operation": "H7 activation: M5 scalping and H1 swing templates registered and made generator-ready (production v03.12.0-rc1)",
+ "approval": "operator authorization 2026-12-07 'OPERATIONAL ACTIVATION AND STRATEGY RESEARCH' section 1 (registration of the implemented M5 and H1 templates)",
+ "at_utc": "2026-12-07T21:00Z..21:20Z",
+ "method": "the existing operator path, identical to SF-XAU-M15-MOM-001 v0.4 (~/incoming/c4prereq.sh, 2026-11-25): registry.register (idempotent) of the bundled files, then per template on ICMarketsSC-Demo the SAME verified inputs and sources: evidence-mt5 (export 1b8fb2df + tick export a48ffabf), timezone gmt2_gmt3_us_dst, broker-costs 0 (Standard), spread-profile (base 52947c81, live de411a92, history 54e4b4d8), then market-research techi-market-research/2 (dry run first; same window as v0.4: last bar 2026-08-11T01:25Z < hold-out 01:30Z). Script ~/incoming/h7activate.sh, outputs ~/incoming/h7-activate/ on techi-bot",
+ "templates": {
+  "SF-XAU-M5-MOM-001 v0.5": {
+   "version": "d000408ce4ac194f3c7c0a7714949da1490fe3b2bf81f00939eec4a99962b30c",
+   "file_sha256": "7b319d034ada0540c72873a168181ca883519f628d61dd8e3180e41c371130ce",
+   "backtest_ready": true,
+   "snapshot_sha256": "696b436f59fe9c8e68ff43fe5c52515da9a2a517a1ecb15dc920043fa302aaf5",
+   "snapshot_row": 418
+  },
+  "SF-XAU-H1-MOM-001 v0.5": {
+   "version": "638d3b80bb19d129a12216a1ca6ca0530cdd153c29c3fee21126c26990af07a8",
+   "file_sha256": "a9ce90c8dab7e09d4b6a61aa22b8f07057125ff9b1d60dba3f44068ebc38a1f7",
+   "backtest_ready": true,
+   "snapshot_sha256": "a8ad644e58acd5a323f10654d8b273d9eb94d952ba204f52b10bfc4ba62c3f0a",
+   "snapshot_row": 419
+  }
+ },
+ "availability_after": {
+  "scalping": "available (M5)",
+  "intraday": "available (M5, M15, H1)",
+  "swing": "unavailable: missing_swap_financing, missing_stress_scenario (H1 template ready)"
+ },
+ "swing_financing": "not registered: needs the operator's approval of the exact content sha256 (research-financing build-profile --execute --approve-sha256). Dry runs: cp-0001 (Raw, intended execution account) + financing 67b9ebf48f8cb91ee9899b69de6ce078d9210eb6e12acee4515dfe297815ceef; cp-0002 (Standard, comparison) + financing 37dfb1174956f95c7b4649476dbd5c71915fe26d3df83923ac97eeda6474c4e7. Both: constant current-specification swap (long -48.617, short 33.066 points, captured 2026.11.23 ICMarketsSC-Demo) applied to the whole history; historical rates unavailable and never estimated; swap_stress x2",
+ "invariants": "campaigns, trial accounting (N_raw 407 / N_sel 87), evidence rows (research_evidence digest), jobs, rc-0021 candidate specs, ai_pending, locks True/False/False and schema identical before/after; no backtest, no campaign, no AI call, no rebuild, no restart"
+}
