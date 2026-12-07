@@ -3025,7 +3025,8 @@ export interface CampaignEvolution { policy: string; parent_sample: number;
 /** v03.9.9 (H4) */
 export interface CampaignOptimizationCycle { at: string; parent: string; space_root: string; seed: string; requested?: number;
   points: Array<Record<string, number>>; versions: string[]; skipped?: Array<{ point: Record<string, number>; reason: string }>; improved: boolean | null;
-  /** v03.9.9 (H6) */ pareto?: string[] | null; progress?: boolean | null }
+  /** v03.9.9 (H6) */ pareto?: string[] | null; progress?: boolean | null;
+  /** variants whose runs failed technically */ technical?: string[] }
 export interface CampaignOptimization { mode: "hybrid" | "ai_only"; policy: Record<string, string>;
   limits: { optimization_variants_per_parent: number; max_optimization_variants: number; stagnation_cycles: number };
   used: number; stagnation: number; cycles: CampaignOptimizationCycle[]; versions: { ai: number; python: number };
@@ -3039,7 +3040,8 @@ export interface BenchmarkV2View { method: string | null; gating: false; eligibl
 export interface CampaignContinuationInput { parent: string | null; model: string; effort: string | null; max_ai_usd: number;
   max_generated: number; max_iterations: number; max_variants_per_round: number; retry_on_truncation: boolean;
   /** v03.9.9 (H6): sent only for a hybrid continuation */
-  hybrid?: boolean; optimization_variants_per_parent?: number; max_optimization_variants?: number }
+  hybrid?: boolean; optimization_variants_per_parent?: number; max_optimization_variants?: number;
+  /** research style id; absent = none */ style?: string }
 /** a verified research model (factory/research_models.yaml: the single pricing source of research generation) */
 export interface CampaignModel { id: string; display_name: string; input_per_mtok: number; output_per_mtok: number; default: boolean;
   effort_levels: string[]; default_effort: string | null; max_output_tokens: number;
@@ -3055,7 +3057,7 @@ export interface CampaignDefaults {
   problems: string[];
 }
 export interface CampaignGeneration { model: string; effort?: string | null; objective?: string | null; templates: string[];
-  retry_on_truncation?: boolean; /** v03.9.9 (H4) */ hybrid?: boolean }
+  retry_on_truncation?: boolean; /** v03.9.9 (H4) */ hybrid?: boolean; /** research style id (scalping/intraday/swing); absent = none */ style?: string }
 export interface CampaignAiRequest { id: string; kind: "generate" | "improve"; template: string; source: string | null; candidates: number;
   status: string; child?: string; cost_usd?: number; versions?: string[]; refused_candidates?: number; error?: string;
   /** v03.9.8: the bounded recovery of a cut-off answer */
@@ -3074,7 +3076,8 @@ export interface CampaignInput {
   name: string; mode: "existing" | "generate"; strategies: string[]; roles: Record<string, { kind: string; parent?: string }>;
   generation: CampaignGeneration | null;
   development: { dataset: string; cost_profile: string; gating_scenario: string; stress_scenarios: string[] };
-  robustness: { enabled: boolean; dataset: string | null; /** H9 */ substitution?: RobustnessSubstitution }; limits: CampaignLimits;
+  robustness: { enabled: boolean; dataset: string | null; /** H9 */ substitution?: RobustnessSubstitution;
+    /** the operator accepts that robustness cannot run for strategies that read the bar spread (never set silently) */ acknowledge_unavailable?: boolean }; limits: CampaignLimits;
   exploratory_paper: { auto_enroll: boolean; max_strategies: number }; seed: number; note: string | null;
 }
 export type CampaignEvaluationState = "complete" | "completed_with_technical_errors" | "incomplete";
@@ -3085,7 +3088,24 @@ export interface CampaignsView {
   generation: { available: boolean; reason: string; models?: CampaignModel[]; templates?: CampaignTemplate[] };
   limits_max: CampaignLimits; trial_accounting: { n_raw: number; n_sel: number; binding: string; format: string };
   exploratory_label: string; statuses: string[]; actions: CampaignActionName[];
+  styles?: StyleAvailability | null;
 }
+export interface StyleReason { code: string; capability?: string; detail: string }
+export interface StyleProfile { id: string; label: string; description: string; timeframes: string[]; holding: { min_minutes: number; max_minutes: number };
+  time_exit?: unknown; requires?: unknown; diagnostics?: unknown; day_exit?: unknown; status: "available" | "unavailable"; reasons: StyleReason[]; cost_profiles?: string[];
+  timeframe_status?: Record<string, { available: boolean; reasons: StyleReason[]; datasets?: unknown; templates?: unknown; exit_bounds?: { max_bars: [number, number] } }> }
+export interface StyleAvailability { format: string; engine?: string; rule?: string; profiles: StyleProfile[] }
+export interface CapabilityView {
+  datasets: Array<{ stage: string; dataset: string; registered: boolean; source: string | null; source_kind: string | null; timeframe: string | null;
+    capabilities: string[]; strategy_timeframes: string[]; acknowledged_unavailable: boolean }>;
+  cost_model: { profile: string; registered: boolean; account_type: string | null; spread_model: string | null; spread_bases?: string[]; swap_modelled: boolean;
+    swap_basis: string | null; commission_basis: string | null; scenarios?: string[]; staged_scenarios?: string[]; latency_simulated: boolean } | null;
+  strategies: Array<{ version: string; role: string; strategy_id: string; timeframe: string; reads_bar_spread: boolean;
+    stages: Record<string, "ok" | "disabled" | { code: string; detail: string; capability?: string }> }>;
+  refused_at_creation?: unknown;
+}
+export interface CampaignStyleView { format: string; id: string; label: string; holding: { min_minutes: number; max_minutes: number }; timeframes: string[];
+  requires?: unknown; diagnostics?: unknown; unmet?: string[]; versions?: Record<string, { style: string | null; problems: string[] }> }
 export interface CampaignRun { role: string; scenario: string; job_state: string; error: string | null; evidence: string | null;
   trades?: number; net?: number; profit_factor?: number | null; expectancy_r?: number | null; max_drawdown?: number | null;
   benchmark_p95?: number | null; benchmark_median?: number | null; g2_pass?: boolean | null; gates?: Record<string, string>;
@@ -3146,6 +3166,10 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   stop?: { reason: string; detail: string } | null;
   continued_by?: string | null;
   /** H9: development candidates without robustness, the missing capability and the compatible registered datasets */
+  capability_view?: CapabilityView | null;
+  dataset_capabilities?: { unavailable?: Array<{ stage: string; version: string; role: string; strategy_id: string; acknowledged: boolean; code: string;
+    capability?: string; features?: string[]; detail: string }> } | null;
+  style?: CampaignStyleView | null;
   robustness_resumption?: { versions: string[]; missing_capabilities: string[]; datasets: RobustnessDataset[]; open: string | null } | null;
 }
 export interface ExploratoryPaperView { released: boolean; label: string; broker_orders: string;

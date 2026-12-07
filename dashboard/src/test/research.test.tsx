@@ -993,3 +993,73 @@ it("the dossier hides the lifecycle trace when the server returns null", async (
   await screen.findByText("Lifecycle state");
   expect(screen.queryByTestId("lifecycle-trace")).toBeNull();
 });
+
+const ackView = (extra: Record<string, unknown> = {}) => ({
+  campaigns: [{ key: "rc-0050", version: 1, name: "CAP-01", mode: "generate", status: "completed", strategies: 1, outcome: "NONE", evaluation: "complete", recovery_of: null, created_at: "2026-12-07T00:00:00Z" }],
+  preset: null, generation: { available: true, reason: "ok", models: [{ id: "m1", display_name: "M1", input_per_mtok: 1, output_per_mtok: 5, default: true, effort_levels: [], default_effort: null, max_output_tokens: 8000 }],
+    templates: [{ template: "t".repeat(64), strategy_id: "SF-XAU-M15-MOM-001", timeframe: "M15", instrument: "XAUUSD", server: "S", snapshot: "s".repeat(64) }] },
+  limits_max: { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 25 },
+  trial_accounting: { n_raw: 1, n_sel: 1, binding: "N_sel", format: "f" }, exploratory_label: "x", statuses: [], actions: [],
+  styles: { format: "techi-style-availability/1", profiles: [
+    { id: "intraday", label: "Intraday", description: "same-day", timeframes: ["M15"], holding: { min_minutes: 60, max_minutes: 480 }, status: "available", reasons: [] },
+    { id: "swing", label: "Swing", description: "multi-day", timeframes: ["H4"], holding: { min_minutes: 480, max_minutes: 7200 }, status: "unavailable", reasons: [{ code: "missing_swap_financing", capability: "swap", detail: "no swap model" }] }] },
+  ...extra,
+});
+
+it("resolveGeneration adds acknowledge_unavailable and the style only when the operator chose them", () => {
+  const models = [{ id: "m1", display_name: "M1", input_per_mtok: 1, output_per_mtok: 5, default: true, effort_levels: [], default_effort: null, max_output_tokens: 8000 }];
+  const templates = [{ template: "t".repeat(64), strategy_id: "X", timeframe: "M15", instrument: "XAUUSD", server: "S", snapshot: "s" }];
+  const defaults = { development: { dataset: "d", cost_profile: "cp", gating_scenario: "base", stress_scenarios: [] }, robustness: { enabled: true, dataset: "r" },
+    limits: { max_iterations: 0, max_duration_hours: 72, backtests_per_version: 4 }, problems: [] };
+  const limitsMax = { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 25 };
+  const choice = { name: "n", instrument: "XAUUSD", timeframe: "M15", model: "m1", objective: "", max_generated: 4, max_ai_usd: 5, effort: null, max_iterations: 0, max_backtests: null, max_duration_hours: null, evaluation: null };
+  const plain = resolveGeneration(choice, defaults, templates, models, limitsMax).body!;
+  expect(plain.robustness).toEqual({ enabled: true, dataset: "r" });
+  expect(plain.generation).not.toHaveProperty("style");
+  const chosen = resolveGeneration({ ...choice, acknowledge_unavailable: true, style: "intraday" }, defaults, templates, models, limitsMax).body!;
+  expect(chosen.robustness.acknowledge_unavailable).toBe(true);
+  expect(chosen.generation?.style).toBe("intraday");
+});
+
+it("the creation forms offer the explicit acknowledgement (unchecked) and the style selector with unavailable profiles disabled and explained", async () => {
+  mockApi(scenarios.loaded, { ...research, "research/campaigns": ackView() });
+  renderApp("/research");
+  fireEvent.click(await screen.findByText("New campaign"));
+  const ack = await screen.findAllByLabelText(/Accept: robustness unavailable for strategies that read the bar spread/);
+  expect(ack.length).toBeGreaterThan(0);
+  expect(ack[0]).not.toBeChecked();
+  const select = screen.getByLabelText("Research style");
+  expect(within(select).getByRole("option", { name: "Swing (unavailable)" })).toBeDisabled();
+  expect(within(select).getByRole("option", { name: "Intraday" })).not.toBeDisabled();
+  expect(screen.getByText(/Swing: unavailable · missing_swap_financing \(no swap model\)/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Evaluate existing strategies/ }));
+  expect(screen.getByLabelText(/Accept: robustness unavailable/)).not.toBeChecked();
+});
+
+it("the campaign detail shows datasets & capabilities, the style and the technical badge of an optimization cycle", async () => {
+  const A = "a".repeat(64);
+  const campaign = {
+    key: "rc-0050", version: 1, name: "CAP-01", mode: "generate", status: "completed", strategies: [A], roles: {}, generation: null,
+    development: { dataset: "d".repeat(64), cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: [] }, robustness: { enabled: true, dataset: "r".repeat(64) },
+    limits: { max_generated: 1, max_iterations: 0, max_backtests: 4, max_duration_hours: 72, max_ai_usd: 1 }, exploratory_paper: { auto_enroll: false, max_strategies: 0 },
+    seed: 1, note: null, events: [], experiment: null, generated: [], iterations: [], names: { [A]: { strategy_id: "SF-XAU-M15-MOM-001", version: "1.0" } },
+    progress: { planned: 1, by_state: { succeeded: 1 }, problems: [] }, evaluations: {}, outcome: null, outcome_view: null, recoverable: 0, recovered_by: null, ai: [],
+    capability_view: { datasets: [{ stage: "robustness", dataset: "r".repeat(64), registered: true, source: "HistData", source_kind: "third_party", timeframe: "M1", capabilities: ["ohlc"], strategy_timeframes: ["M15"], acknowledged_unavailable: true }],
+      cost_model: { profile: "cp-0001", registered: true, account_type: "demo", spread_model: "fixed", swap_modelled: false, swap_basis: null, commission_basis: null, latency_simulated: false },
+      strategies: [{ version: A, role: "base", strategy_id: "SF-XAU-M15-MOM-001", timeframe: "M15", reads_bar_spread: true, stages: { development: "ok", robustness: { code: "dataset_incompatible", detail: "reads spread", capability: "broker_bar_spread" } } }] },
+    dataset_capabilities: { unavailable: [{ stage: "robustness", version: A, role: "base", strategy_id: "SF-XAU-M15-MOM-001", acknowledged: true, code: "dataset_incompatible", detail: "the strategy reads the bar spread" }] },
+    style: { format: "techi-style/1", id: "intraday", label: "Intraday", holding: { min_minutes: 60, max_minutes: 480 }, timeframes: ["M15"], unmet: [] },
+    optimization: { mode: "hybrid", policy: {}, versions: { python: 2, ai: 1 }, used: 2, limits: { max_optimization_variants: 4 }, capacity: null, escalations: [],
+      cycles: [{ at: "2026-12-07T00:00:00Z", parent: A, space_root: "x", seed: "1", points: [], versions: [], improved: false, technical: ["v1", "v2"] }] },
+  };
+  mockApi(scenarios.loaded, { ...research, "research/campaigns": ackView(), "research/campaigns/rc-0050": campaign });
+  renderApp("/research");
+  fireEvent.click(await screen.findByRole("button", { name: "CAP-01" }));
+  fireEvent.click(await screen.findByText(/Datasets & capabilities/));
+  expect(await screen.findByText("HistData")).toBeInTheDocument();
+  expect(screen.getByText(/unavailable: broker bar spread \(MT5 export\)/)).toBeInTheDocument();
+  expect(screen.getByText(/the strategy reads the bar spread \(accepted by the operator\)/)).toBeInTheDocument();
+  expect(screen.getAllByText(/Intraday/).length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByText(/Python parameter exploration · 1 cycles/));
+  expect(await screen.findByText("2 technical failures")).toBeInTheDocument();
+});

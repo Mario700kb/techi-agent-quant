@@ -13,7 +13,7 @@ import { useEffect, useState, type ChangeEvent } from "react";
 import { useSearchParams } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { CampaignActionName, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignTemplate, CampaignsView, LabPreview, ResearchInputs } from "../api/types";
+import type { StyleAvailability, CapabilityView, CampaignActionName, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignTemplate, CampaignsView, LabPreview, ResearchInputs } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { FIELD, errorText, type Ask } from "../components/reauth";
 import { Badge, Button, Card, DataTable, EmptyState, KeyValue, Notice, QueryView } from "../components/ui";
@@ -232,6 +232,8 @@ export interface GenerationChoice {
   initial_generated?: number | null; max_variants_per_round?: number | null;
   /** v03.9.9 (H6): hybrid research (Python parameter exploration before AI); null limits = the server defaults */
   hybrid?: boolean; optimization_variants_per_parent?: number | null; max_optimization_variants?: number | null;
+  /** research style id (null = none) and the explicit robustness-unavailable acknowledgement */
+  style?: string | null; acknowledge_unavailable?: boolean;
 }
 
 /** v03.9.9 (H6): the server defaults and bounds of Python exploration (research.campaigns.OPTIMIZATION_DEFAULTS) */
@@ -290,8 +292,9 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
   const body: CampaignInput = {
     name: choice.name.trim(), mode: "generate", strategies: [], roles: {},
     generation: { model: choice.model, effort: choice.effort, objective: choice.objective.trim() || null, templates: matching.map((x) => x.template),
-      ...(choice.retry_on_truncation ? { retry_on_truncation: true } : {}), ...(choice.hybrid ? { hybrid: true } : {}) },
-    development: evaluation.development, robustness: evaluation.robustness,
+      ...(choice.retry_on_truncation ? { retry_on_truncation: true } : {}), ...(choice.hybrid ? { hybrid: true } : {}), ...(choice.style ? { style: choice.style } : {}) },
+    development: evaluation.development,
+    robustness: choice.acknowledge_unavailable ? { ...evaluation.robustness, acknowledge_unavailable: true } : evaluation.robustness,
     limits: { max_generated: choice.max_generated, initial_generated: alloc.initial, max_variants_per_round: alloc.perRound,
       max_iterations: choice.max_iterations ?? defaults.limits.max_iterations,
       max_backtests: choice.max_backtests ?? Math.min(limitsMax.max_backtests, choice.max_generated * perVersion),
@@ -432,6 +435,8 @@ function GenerationForm({ choice, setChoice, view, inputs, resolved }: {
             perCampaign={choice.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign}
             onChange={(perParent, perCampaign) => set({ optimization_variants_per_parent: perParent, max_optimization_variants: perCampaign })} />}
           {b && <EvaluationInputs value={choice.evaluation ?? { development: b.development, robustness: b.robustness }} onChange={(v) => set({ evaluation: v })} inputs={inputs} />}
+          <StyleSelect styles={view.styles} value={choice.style} onChange={(v) => set({ style: v })} />
+          <AcknowledgeUnavailable checked={Boolean(choice.acknowledge_unavailable)} onChange={(v) => set({ acknowledge_unavailable: v })} />
         </div>
       </details>
     </div>
@@ -479,7 +484,9 @@ function ExistingForm({ form, setForm, inputs, preset, limitsMax }: {
           );
         })}
       </div>
-      <EvaluationInputs value={form} onChange={(v) => setForm({ ...form, ...v })} inputs={inputs} />
+      <EvaluationInputs value={form} onChange={(v) => setForm({ ...form, ...v, robustness: { ...v.robustness, ...(form.robustness.acknowledge_unavailable ? { acknowledge_unavailable: true } : {}) } })} inputs={inputs} />
+      <AcknowledgeUnavailable checked={Boolean(form.robustness.acknowledge_unavailable)}
+        onChange={(v) => setForm({ ...form, robustness: v ? { ...form.robustness, acknowledge_unavailable: true } : { enabled: form.robustness.enabled, dataset: form.robustness.dataset } })} />
       <label className="text-xs text-ink-3"><T>Maximum backtests</T><input type="number" min={1} max={limitsMax.max_backtests} className={FIELD} value={form.limits.max_backtests} onChange={limit("max_backtests")} /></label>
       <label className="text-xs text-ink-3"><T>Maximum duration (hours)</T><input type="number" min={1} max={limitsMax.max_duration_hours} className={FIELD} value={form.limits.max_duration_hours} onChange={limit("max_duration_hours")} /></label>
     </div>
@@ -512,6 +519,7 @@ function ContinueResearch({ c, ask, name }: { c: CampaignSummary; ask: Ask; name
   });
   return (
     <div className="grid gap-3 text-xs text-ink-3 md:grid-cols-2">
+      <StyleSelect styles={view.data?.styles} value={f.style} onChange={(v) => setF((prev) => { const { style: _s, ...rest } = prev; return v ? { ...rest, style: v } : rest; })} />
       <label><T>Starting parent</T>
         <select className={FIELD} value={f.parent ?? ""} onChange={(e) => set({ parent: e.target.value || null })}>
           <option value="">{t("automatic (merit-based)")}</option>
@@ -702,6 +710,75 @@ export function failedGates(c: CampaignSummary, v: string): string[] {
   return gates.length ? gates : rej ? rej.reasons.filter((r) => !r.includes(": job ")).slice(0, 2) : [];
 }
 
+export const ACK_LABEL = "Accept: robustness unavailable for strategies that read the bar spread (development-only research)";
+/** Explicit, never silent: the server refuses a campaign whose strategies cannot run a planned stage unless this is accepted. */
+export function AcknowledgeUnavailable({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  const t = useT();
+  return (
+    <label className="flex items-start gap-2 text-xs text-ink-2">
+      <input type="checkbox" className="mt-0.5" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>{t(ACK_LABEL)}</span>
+    </label>
+  );
+}
+
+/** Optional research style (scalping / intraday / swing); an unavailable profile is disabled with the server's reasons. */
+export function StyleSelect({ styles, value, onChange }: { styles: StyleAvailability | null | undefined; value: string | null | undefined; onChange: (v: string | null) => void }) {
+  const t = useT();
+  if (!styles || styles.profiles.length === 0) return null;
+  const chosen = styles.profiles.find((x) => x.id === value);
+  return (
+    <div className="text-xs text-ink-3">
+      <label><T>Research style</T>
+        <select className={FIELD} value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+          <option value="">{t("none")}</option>
+          {styles.profiles.map((x) => <option key={x.id} value={x.id} disabled={x.status !== "available"}>{`${x.label}${x.status !== "available" ? ` (${t("unavailable")})` : ""}`}</option>)}
+        </select>
+      </label>
+      <ul className="mt-1 space-y-0.5">
+        {styles.profiles.filter((x) => x.status !== "available").map((x) => (
+          <li key={x.id}>{x.label}: {t("unavailable")} · {x.reasons.map((r) => `${r.code}${r.detail ? ` (${r.detail})` : ""}`).join("; ")}</li>
+        ))}
+        {chosen && <li>{chosen.description} · {chosen.timeframes.join(", ")} · {chosen.holding.min_minutes}–{chosen.holding.max_minutes} {t("minutes")}</li>}
+      </ul>
+    </div>
+  );
+}
+
+/** The datasets, the cost model and what each strategy can run, as the server resolved them at creation. */
+export function CapabilitiesPanel({ c, name }: { c: CampaignSummary; name: (v: string) => string }) {
+  const t = useT();
+  const cv: CapabilityView | null | undefined = c.capability_view;
+  const un = c.dataset_capabilities?.unavailable ?? [];
+  const style = c.style;
+  if (!cv && un.length === 0 && !style) return null;
+  const stageText = (x: CapabilityView["strategies"][number]["stages"][string] | undefined) => (x == null ? DASH : typeof x === "string" ? t(x) : `${t("unavailable")}: ${x.capability ? t(CAPABILITY[x.capability] ?? x.capability) : x.code}`);
+  return (
+    <TechDetails summary={`${t("Datasets & capabilities")}${un.length ? ` · ${un.length} ${t("unavailable")}` : ""}${style ? ` · ${style.label}` : ""}`}>
+      <div className="space-y-2 text-xs">
+        {style && <p><b>{t("Research style")}</b>: {style.label} · {style.timeframes.join(", ")} · {style.holding.min_minutes}–{style.holding.max_minutes} {t("minutes")}
+          {(style.unmet ?? []).length > 0 && ` · ${t("unmet")}: ${(style.unmet ?? []).join("; ")}`}</p>}
+        {cv && <DataTable rows={cv.datasets} rowKey={(d) => `${d.stage}-${d.dataset}`} dense columns={[
+          { key: "stage", header: "Stage", cell: (d) => t(d.stage) },
+          { key: "source", header: "Dataset", wrap: true, cell: (d) => `${d.source ?? dsShort(d.dataset)}${d.registered ? "" : ` (${t("not registered")})`}` },
+          { key: "tf", header: "TF", cell: (d) => d.timeframe ?? DASH },
+          { key: "caps", header: "Capabilities", wrap: true, cell: (d) => d.capabilities.map((x) => t(CAPABILITY[x] ?? x)).join(", ") || DASH },
+          { key: "ack", header: "Accepted unavailable", cell: (d) => (d.acknowledged_unavailable ? t("yes") : DASH) },
+        ]} />}
+        {cv?.cost_model && <p>{t("Cost model")}: {cv.cost_model.profile} · {t("spread")} {cv.cost_model.spread_model ?? DASH} · {t("swap modelled")}: {t(cv.cost_model.swap_modelled ? "yes" : "no")} · {t("latency simulated")}: {t(cv.cost_model.latency_simulated ? "yes" : "no")}</p>}
+        {cv && cv.strategies.length > 0 && <DataTable rows={cv.strategies} rowKey={(x) => x.version} dense columns={[
+          { key: "s", header: "Strategy", cell: (x) => name(x.version) },
+          { key: "tf", header: "TF", cell: (x) => x.timeframe },
+          { key: "spread", header: "Reads bar spread", cell: (x) => t(x.reads_bar_spread ? "yes" : "no") },
+          { key: "dev", header: "Development screen", cell: (x) => stageText(x.stages.development) },
+          { key: "rob", header: "Robustness", wrap: true, cell: (x) => stageText(x.stages.robustness) },
+        ]} />}
+        {un.length > 0 && <ul className="list-disc pl-4">{un.map((x, i) => <li key={`${x.version}-${i}`}>{`${x.strategy_id} · ${t(x.stage)}: ${x.detail}${x.acknowledged ? ` (${t("accepted by the operator")})` : ""}`}</li>)}</ul>}
+      </div>
+    </TechDetails>
+  );
+}
+
 function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask }) {
   const t = useT();
   const st = useServerText();
@@ -855,6 +932,7 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
               ]} />
               {opt.cycles.length > 0 && (
                 <DataTable rows={opt.cycles} rowKey={(x) => `${x.at}-${x.parent}`} dense columns={[
+                  { key: "tech", header: "Technical", cell: (x) => ((x.technical ?? []).length ? <Badge tone="warn">{`${(x.technical ?? []).length} ${t("technical failures")}`}</Badge> : DASH) },
                   { key: "at", header: "Time", cell: (x) => x.at.slice(0, 16) },
                   { key: "parent", header: "Parent", cell: (x) => name(x.parent) },
                   { key: "variants", header: "Variants", align: "right", cell: (x) => `${x.versions.length} / ${x.requested ?? x.points.length}` },
@@ -880,6 +958,7 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
               <span className="text-xs text-ink-3">{c.recoverable} {t("technically failed jobs can be retried after the correction.")}</span>
             </div>
           )}
+          <CapabilitiesPanel c={c} name={name} />
           {c.robustness_resumption && <RobustnessResumption c={c} ask={ask} name={name} />}
           {c.robustness.substitution && (
             <Notice tone="info" title={t("Robustness dataset substituted")}>
