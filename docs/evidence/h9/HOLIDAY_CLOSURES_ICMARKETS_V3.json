@@ -1,0 +1,23 @@
+{
+ "format": "techi-holiday-calendar-evidence/1",
+ "calendar": "techi-xau-holiday-closures/3",
+ "calendar_sha256": "64305baed42fc83927512bb157805a98799f19de834abeff9165a09521141e29",
+ "supersedes": "techi-xau-holiday-closures/2 (calendar_sha256 b4f1c886..., docs/evidence/h9/HOLIDAY_CLOSURES_ICMARKETS_2019_2020.json, kept unchanged as history)",
+ "decision": "operator, 2026-12-08, option A (docs/PENDING.md, WA-1 block): add 2020-01-20 as a documented early close at the PUBLISHED time, keeping the recorded data difference visible",
+ "added_entry": {
+  "session_date": "2020-01-20",
+  "holiday": "Martin Luther King Jr. Day",
+  "kind": "early_close",
+  "published": "XAUUSD 20-JAN-2020 (GMT+2): Early Close at 20:00 (IC Markets notice, table image)",
+  "notice": "https://www.ic.com/blog/martin-luther-king-day-trading-schedule-2020/",
+  "closed_from_utc": "2020-01-20T18:00:00Z",
+  "reopen_utc": "2020-01-20T23:00:00Z",
+  "recorded_difference": "the bars continue to 20:10 server (first missing 20:15): two bars after the published close; they stay data, nothing is invented"
+ },
+ "unchanged_entries": 35,
+ "dataset": "ds-0722d296b781cbef (XAUUSD M5 ICMarketsSC-Demo, 134507 bars, 2019-01-09T23:00Z .. 2020-12-01T21:55Z)",
+ "unsupported_gaps_with_calendar_v2_under_source_minutes_1": [{"after_utc": "2020-01-20T18:10:00Z", "next_utc": "2020-01-20T23:00:00Z", "open_minutes": 225}],
+ "unsupported_gaps_with_calendar_v3_under_source_minutes_1": [],
+ "method": "engine.unsupported_gaps over the native M5 bars (gmt2_gmt3_us_dst), step 5 min, documented closures; read-only check on the production research worker, 2026-12-08 (no backtest)",
+ "issues": ["AQ #29"]
+}

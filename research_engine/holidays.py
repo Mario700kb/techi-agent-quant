@@ -1,4 +1,4 @@
-"""Documented holiday closures of IC Markets XAUUSD (``techi-xau-holiday-closures/2``), one reviewed constant.
+"""Documented holiday closures of IC Markets XAUUSD (``techi-xau-holiday-closures/3``), one reviewed constant.
 
 The research engine's data-gap rule (``engine.UNSUPPORTED_GAP_MINUTES``) knows the CME daily break and the weekend
 closure only. A broker's scheduled holiday closures (an early close on a US holiday, Good Friday, Christmas, New
@@ -32,8 +32,15 @@ IC Markets' own notice (the page, or the table image it carries) and checked aga
 * On five early closes (2019-01-21, 2019-02-18, 2019-05-27, 2019-07-04, 2020-07-03) the last bar OPENS at the published
   close time (one bar more than on the other dates): the published time is kept as ``closed_from_utc`` (the gap rule
   counts missing time from the end of the last bar, so this bar is never excused and nothing is invented).
-* Not listed (stays an unsupported gap, fail closed): 2020-01-20 (Martin Luther King Jr. Day): the notice says
+* (version 2 only) Not listed (stayed an unsupported gap, fail closed): 2020-01-20 (Martin Luther King Jr. Day): the notice says
   "Early Close at 20:00" but the bars continue to 20:10; the data contradict the notice.
+
+Version 3 (operator decision 2026-12-08, full-system audit F-02 / AQ #29 follow-up) adds 2020-01-20 (Martin Luther
+King Jr. Day) as a documented early close: IC Markets' notice names XAU/USD ("Early Close at 20:00", GMT+2), the
+reopen is the normal 18:00 New York open, and the recorded data difference is kept visible: the bars continue to
+20:10 server (two bars after the published close; the five version-2 early closes above have one). As for every
+entry, ``closed_from_utc`` is the PUBLISHED time; the gap rule counts missing time from the end of the last bar, so
+the two observed bars are kept as data and nothing is invented. Every other entry is unchanged.
 """
 
 from __future__ import annotations
@@ -44,7 +51,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, Final
 
-FORMAT: Final = "techi-xau-holiday-closures/2"
+FORMAT: Final = "techi-xau-holiday-closures/3"
 VENUE: Final = "IC Markets (ICMarketsSC) XAUUSD"
 SERVER_PREFIX: Final = "ICMarketsSC"
 SOURCE: Final = "IC Markets holiday trading notices (https://www.ic.com/blog/), precious metals table, row XAU/USD"
@@ -81,6 +88,9 @@ ENTRIES: Final[tuple[tuple[str, str, str, str, str, str, str, str], ...]] = (
     ("2020-01-01", "New Year's Eve / New Year's Day", "early_close",
      "XAUUSD: Early Close at 21:00 (31 Dec); No Trading (1 Jan)", "GMT+2",
      "2019-12-31T19:00:00Z", "2020-01-01T23:00:00Z", "holiday-trading-schedule-dec-2019-jan-2020"),
+    ("2020-01-20", "Martin Luther King Jr. Day", "early_close",
+     "XAUUSD: Early Close at 20:00 (version 3; bars observed to 20:10 server)", "GMT+2",
+     "2020-01-20T18:00:00Z", "2020-01-20T23:00:00Z", "martin-luther-king-day-trading-schedule-2020"),
     ("2020-02-17", "Presidents' Day", "early_close", "XAUUSD (Precious Metals row): Early Close at 20:00", "GMT+2",
      "2020-02-17T18:00:00Z", "2020-02-17T23:00:00Z", "presidents-day-trading-hours-2020"),
     ("2020-04-10", "Good Friday", "closed", "XAUUSD: No Trading", "GMT+3",

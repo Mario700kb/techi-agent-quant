@@ -69,6 +69,14 @@
       `source_minutes/1`;
     - an existing N_sel unit keeps its recorded Sharpe; `methodology_reevaluation` is accepted only when two
       records differ in `gap_policy` alone.
+  - Deployed as v03.12.5-rc1 (2026-12-08). Methodology recovery rc-0026 (of rc-0024): 0773f5bd development PASS
+    under `source_minutes/1` (unchanged numbers); 989f6590 development FAIL (G2 base, like-for-like benchmark);
+    0773f5bd robustness stopped at 2020-01-20 18:10Z→23:00Z (225 min, Martin Luther King Jr. Day), the only
+    unsupported gap left in `ds-0722d296` under the new policy.
+  - **Decision 2026-12-08 (operator): option A.** Holiday calendar version 3 (`techi-xau-holiday-closures/3`) adds
+    2020-01-20 as a documented early close at the PUBLISHED time (IC Markets notice "XAUUSD Early Close at 20:00",
+    GMT+2), with the recorded difference that the bars continue to 20:10 server. Every other entry unchanged; the
+    calendar is part of the engine identity (new sandbox image). Next: operator recovery of rc-0026.
 
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 
