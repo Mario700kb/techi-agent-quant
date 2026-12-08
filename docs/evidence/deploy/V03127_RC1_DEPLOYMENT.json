@@ -1,0 +1,31 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.12.7-rc1 (api + worker; sandbox v03.12.6-rc1 unchanged)",
+ "commits": [
+  "2c1c5e9"
+ ],
+ "issues": ["AQ #29"],
+ "approval": "operator, 2026-12-08 (chat): 'miratoj deploy' for the robustness-recovery fix (api + worker), given before independent QA; deployed after QA PASS; digests below produced from a clean clone of 2c1c5e9",
+ "incident": "rc-0027 (recovery of rc-0026) submitted 0 jobs and completed: plan() applied recoveries to development jobs only, so failed robustness jobs were re-planned with their old spec and the idempotent submit returned the old failed job (pre-existing; likely also rc-0024 for 0773f5bd)",
+ "fix": "recovery_body records recovery.scope = all_stages; with it plan() re-plans a failed robustness job as attempt N; recoveries recorded without scope (rc-0024, rc-0027) re-plan exactly as they ran (their failures stay recoverable); OD-39 unchanged",
+ "images": {
+  "api": "sha256:8a4e5310b4dfac2533a548093a9b8d98600af787a2aac5362b3e7eca5a9fd37c (techi-api:2c1c5e9535cf)",
+  "worker": "sha256:c7c04a174298f774f93b1814cde3eab7248d174c9843ca79d5c930c773cce458 (techi-research-worker:v03.12.7-rc1; worker code sha256 3c900640, unchanged)",
+  "sandbox": "sha256:4cbb0e72d45268e25933f3ba7426d6e8b0cc3c525e0c419077ae27d078478c6b (unchanged, engine 2901c506)"
+ },
+ "archives": {
+  "techi-api-2c1c5e9535cf-linux-amd64.tar": "ef9fa5d35bc8fbd56846e1a3e1bc90778d94657960fff5d08317e4069f51e555",
+  "techi-research-worker-v03127-rc1-linux-amd64.tar": "7f4861d99fa716d30592a1f9c10c8fc035100adbc6a673d65a14971608987fdb"
+ },
+ "scans": "grype 0.121.2 with security/grype-waivers.yaml: api and worker 0 Critical / 82 High",
+ "build": "clean clone of 2c1c5e9, linux/amd64: api build + scan and worker build + scan + archives 72 s (warm cache); transfer + load and deploy about 2 min",
+ "backups": [
+  "techi-backup-20261208T143509Z (techi-deploy apply, verified)"
+ ],
+ "deploy": "api: techi-deploy apply --label v03127-rc1 --execute; worker: research-worker.env TECHI_RESEARCH_WORKER_IMAGE changed only (other keys verified unchanged; previous kept as .pre-v03127-rc1), compose up -d; worker idle and no sandbox running at the switch",
+ "rollback": "api: techi-deploy apply --label v03127-rc1-rollback --api-image <the v03.12.5-rc1 api digest c7b2ada1, full value in V03125_RC1_DEPLOYMENT.json> --execute; worker: restore research-worker.env.pre-v03127-rc1 + compose up -d (worker b3874198); no schema step",
+ "verification": "worker: no mount at /opt/research-worker, code sha = label (verify-worker equivalent PASS), worker on sandbox 4cbb0e72; RECOVERY_SCOPE_ALL importable in api and worker; locks True/False/False; MAQ_BUILD_RELEASE=v03.12.7-rc1; healthcheck Result=success; no migration",
+ "observation": "techi-deploy observe 5 min clean; api errors 0, worker errors 0",
+ "tests": "independent QA PASS: 107 targeted tests (h9, rc2_corrective, campaigns, lifecycle_automation, trial_accounting_v2), synthetic probe of the rc-0027 shape; tsc 0",
+ "not_done": "no campaign created or started (the recovery of rc-0027 is an operator action with reauth); no AI; no gate change"
+}
