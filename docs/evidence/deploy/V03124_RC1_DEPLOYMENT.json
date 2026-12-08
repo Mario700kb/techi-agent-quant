@@ -1,0 +1,32 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.12.4-rc1 (api + worker; sandbox v03.12.1-rc1 unchanged)",
+ "commits": [
+  "8ea9aa5",
+  "e9c12e8"
+ ],
+ "issues": ["AQ #27", "AQ #28"],
+ "approval": "operator, 2026-12-08 (chat): 'miratoj deploy e worker dhe api, vazhdo' (approve the worker and api deploy) for the step-1 commits; digests below were produced after the approval from a clean clone of e9c12e8",
+ "incident": "full-system audit 2026-12-08 F-01: the production worker ran research_worker.py from a host bind-mount at the 57d790d version (sha 70fbe039), while v03.12.3-rc1 (ffa1d64) expected the af1612a version (sha 3c900640) with lifecycle_policy.advance; automatic lifecycle had never run in production (0 lifecycle log lines in 48 h)",
+ "fix": "worker code baked into the worker image (docker/research-engine target worker, label org.techi.worker-code.sha256), host bind-mount removed from compose.research-worker.yaml; candidate verdict (F-09): 'qualified' only with robustness pass and a formal lifecycle state",
+ "images": {
+  "api": "sha256:d4ee6ac5f0de7dd518fc498e1b42312ff447b158dc7434902ce310c6757ccd99 (techi-api:e9c12e829581)",
+  "worker": "sha256:1cd301e08fd29697e32f31710265188fff9144b41342ce291523e976bbd4d440 (techi-research-worker:v03.12.4-rc1; worker code sha256 3c900640ce7a11240cd4375df64afa90fea8b9a856c9083dd61db07f43ef7aa3)",
+  "sandbox": "sha256:9694c83db0d8551ac6198702aa365f774592c0ccb249bc836233a28de4605f43 (unchanged, engine 57dbbb23)"
+ },
+ "archives": {
+  "techi-api-e9c12e829581-linux-amd64.tar": "1f56834ca6b3d196d4b363dec010f2cec32392eb0381791c9f8589ffc02d9ba1",
+  "techi-research-worker-v03124-rc1-linux-amd64.tar": "08c48e56b5f82144ec7f0ac977aa829e8146709b24d8ad12d6f5981d852aa9bb"
+ },
+ "scans": "grype 0.121.2 with security/grype-waivers.yaml: api 0 Critical / 82 High (release.py manifest, passed); worker 0 Critical / 82 High",
+ "build": "clean clone of e9c12e8, linux/amd64 on the operator workstation: api build + scan 2 min 28 s (release.py), worker build 21 s (warm cache); transfer + checksum + docker load 49 s",
+ "backups": [
+  "techi-backup-20261208T105706Z (techi-deploy apply, verified)"
+ ],
+ "deploy": "api: techi-deploy apply --label v03124-rc1 --api-image sha256:d4ee6ac5… --execute (58 s incl. backup; api created 10:57:21Z, started 10:57:52Z); worker: compose.research-worker.yaml and research-worker.env kept as .pre-v03124-rc1, new compose installed, only TECHI_RESEARCH_WORKER_IMAGE changed (other keys verified unchanged), docker compose -p techi-research up -d (worker started 10:58:14Z)",
+ "rollback": "api: techi-deploy apply --label v03124-rc1-rollback --api-image sha256:b3bfaf8e05bd4adaf3d13330808d166967199120d3d5fde500b0cf43f8340040 --execute; worker: restore BOTH compose.research-worker.yaml.pre-v03124-rc1 (with the host bind-mount) and research-worker.env.pre-v03124-rc1 (worker b9045c83), then compose up -d; a pre-P0-01 worker image does not start with the new compose; no schema step",
+ "verification": "worker code identity: no mount at /opt/research-worker, in-container sha256 of research_worker.py = image label 3c900640 (manual equivalent of techi-deploy verify-worker; the host techi_ops tooling was not updated); worker log 10:58:36Z 'campaign rc-0025: lifecycle settled' (first lifecycle activity in production); locks at runtime BROKER_WRITES_LOCKED=True, MANUAL_DEMO_WRITES_ENABLED=False, AUTO_DEMO_WRITES_ENABLED=False, PHASE=phase-1; MAQ_BUILD_RELEASE=v03.12.4-rc1; techi-dbroles check-api ok; livez 200; no migration (schema head unchanged)",
+ "observation": "techi-deploy observe 5 min clean (to 11:03:58 UTC); api errors 0, worker errors 0",
+ "tests": "targeted + independent QA: infra 256 passed / 1 skipped, campaigns 71, other summary() callers 127, vitest 70, tsc/ruff/gitleaks clean",
+ "not_done": "host healthcheck (sandbox_image check) and techi_ops tooling not installed on the host; image tagging per deploy/runbooks/image-tags.md not executed (not in this approval); no campaign, no AI, no gate change; release archives left in the deploying user's home on the host"
+}
