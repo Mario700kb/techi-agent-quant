@@ -3208,6 +3208,7 @@ export const SQ: Record<string, string> = {
   "API errors": "Gabimet e API-së",
   "Market data (gateway)": "Të dhënat e tregut (gateway)",
   "AI scheduler": "Planifikuesi i AI-së",
+  "Sandbox image": "Imazhi i sandbox-it",
   "The host health report is not connected.": "Raporti i shëndetit të host-it nuk është i lidhur.",
   "No host health report is available.": "Nuk ka raport të shëndetit të host-it.",
   "Check": "Kontrolli",

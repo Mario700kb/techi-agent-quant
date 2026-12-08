@@ -13,6 +13,7 @@ it("shows the real host health report with its checks (AQ #14)", async () => {
       checks: [
         { name: "gateway_data", status: "ok", detail: "newest market snapshot 1 s old" },
         { name: "disk", status: "warn", detail: "max 72.0 % used" },
+        { name: "sandbox_image", status: "crit", detail: "pinned sandbox image sha256:9694c83d is missing locally" },
       ],
     },
   });
@@ -21,6 +22,7 @@ it("shows the real host health report with its checks (AQ #14)", async () => {
   expect(await within(section).findByText("Market data (gateway)")).toBeInTheDocument();
   expect(within(section).getByText("newest market snapshot 1 s old")).toBeInTheDocument();
   expect(within(section).getAllByText("Warning").length).toBeGreaterThan(0);
+  expect(within(section).getByText("Sandbox image")).toBeInTheDocument();
 });
 
 it("says not configured instead of inventing data", async () => {

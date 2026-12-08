@@ -42,7 +42,8 @@ COMPONENTS: list[tuple[str, tuple[str, ...]]] = [
     ("tests", ("tests/*", "packages/*/tests/*", "services/*/tests/*", "dashboard/src/test/*")),
     ("migration", ("packages/maq-api/src/maq_api/db/migrations/versions/*",)),
     ("frontend", ("dashboard/*",)),
-    ("research_engine", ("research_engine/*", "docker/research-engine/*")),
+    ("research_engine", ("research_engine/*", "docker/research-engine/*", "deploy/research-worker/*",
+                         "compose.research-worker.yaml")),
     ("gateway", ("services/mt5-gateway/*", "docker/mt5/*")),
     ("backup_image", ("docker/backup/*",)),
     ("host_tooling", ("deploy/*",)),
@@ -178,7 +179,8 @@ class Plan:
             steps.append("build: backup image")
         if "research_engine" in c:
             steps.append(
-                "build: research-engine image (development only; never deployed with the API)"
+                "build: research-engine images: worker (`--target worker`, carries deploy/research-worker/*; deployed "
+                "ONLY by a new worker image, never by copying files) and sandbox only if the engine changed"
             )
         steps.append("deploy: fresh verified backup")
         if "host_tooling" in c:

@@ -16,6 +16,8 @@ Run by ``techi-healthcheck.timer`` every few minutes. Each check reports ``ok`` 
                 is closed): warn > 5 min, crit > 15 min (AQ #14)
 ``scheduler``   scheduled analysis: OFF or dry run is the operator's choice (ok); ON without a scheduled
                 real run within twice its interval is warn, except in the XAUUSD weekend closure (AQ #14)
+``sandbox_image`` the execution sandbox image ID pinned in the research launcher config exists locally
+                (``docker image inspect``); missing = crit, because the worker could not start any job (P0-02)
 
 The compose overlay set comes from ``--overlay`` or ``TECHI_COMPOSE_OVERLAYS`` (as in
 ``techi-backup-run``; default ``compose.linode.yaml``), and ``--env-file`` may be repeated, so the
@@ -57,6 +59,10 @@ OPS_QUERY = (
     " AND provenance->'trigger'->>'kind' = 'schedule')))"
 )
 OPTIONAL_SERVICES = ("mt5", "proxy")
+LAUNCHER_CONFIG = Path(
+    "/etc/techi/research-launcher.json"
+)  # root-owned launcher config (not a secret)
+IMAGE_ID = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
 def weekend_closure(now: datetime) -> bool:
@@ -88,6 +94,7 @@ class Monitor:
     meminfo: Path = Path("/proc/meminfo")
     pressure: Path = Path("/proc/pressure/memory")
     now: Callable[[], datetime] = lambda: datetime.now(UTC)
+    launcher_config: Path = LAUNCHER_CONFIG
 
     # ------------------------------------------------------------------ containers
     def containers(self) -> Check:
@@ -150,6 +157,23 @@ class Monitor:
         failed = [f"{name}: {c.get('detail')}" for name, c in (report.get("checks") or {}).items()
                   if not c.get("ok")]  # fmt: skip
         return Check("readiness", "crit", "; ".join(failed) or "not ready", data)
+
+    def sandbox_image(self) -> Check:
+        """The sandbox image ID pinned in the launcher config must exist locally (a prune removes untagged ones)."""
+        if not self.launcher_config.is_file():
+            return Check("sandbox_image", "ok", "no research launcher configured on this host")
+        try:
+            pinned = json.loads(self.launcher_config.read_text(encoding="utf-8")).get("image")
+        except (OSError, ValueError, AttributeError):
+            return Check("sandbox_image", "crit", "launcher config unreadable")
+        if not isinstance(pinned, str) or not IMAGE_ID.fullmatch(pinned):
+            return Check("sandbox_image", "crit", "launcher config has no pinned sha256 image ID")
+        result = self.run(["docker", "image", "inspect", pinned, "--format", "{{.Id}}"])
+        if result.returncode != 0:
+            return Check("sandbox_image", "crit", f"pinned sandbox image {pinned[:19]} is missing locally",
+                         {"image": pinned[:19]})  # fmt: skip
+        return Check("sandbox_image", "ok", f"pinned sandbox image {pinned[:19]} present",
+                     {"image": pinned[:19]})  # fmt: skip
 
     # ------------------------------------------------------------------ application data
     def ops_data(self) -> dict[str, Any] | None:
@@ -396,6 +420,8 @@ def main(argv: list[str] | None = None, monitor: Monitor | None = None) -> int:
     parser.add_argument("--overlay", action="append", default=None,
                         help="compose overlay of the running stack (repeat; default TECHI_COMPOSE_OVERLAYS "
                              "or compose.linode.yaml)")  # fmt: skip
+    parser.add_argument("--launcher-config", default=str(LAUNCHER_CONFIG),
+                        help="research launcher config that pins the sandbox image ID")  # fmt: skip
     parser.add_argument("--backup-dir", default="/var/backups/techi")
     parser.add_argument("--backup-max-age-hours", type=float)
     parser.add_argument(
@@ -426,7 +452,7 @@ def main(argv: list[str] | None = None, monitor: Monitor | None = None) -> int:
     except Blocked as error:
         print(f"techi-healthcheck: BLOCKED: {error}", file=sys.stderr)
         return 3
-    monitor = monitor or Monitor(compose)
+    monitor = monitor or Monitor(compose, launcher_config=Path(args.launcher_config))
     collectors: dict[str, Callable[[], Check]] = {
         "containers": monitor.containers,
         "postgres": monitor.postgres,
@@ -439,6 +465,7 @@ def main(argv: list[str] | None = None, monitor: Monitor | None = None) -> int:
         "disk": lambda: monitor.disk(args.disk or ["/", "/var/lib/docker"]),
         "memory": monitor.memory,
         "app_errors": lambda: monitor.app_errors(args.log_window),
+        "sandbox_image": monitor.sandbox_image,
     }
     if not {"gateway_data", "scheduler"} <= set(args.skip):
         ops = monitor.ops_data()

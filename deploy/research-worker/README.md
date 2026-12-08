@@ -5,8 +5,8 @@ starting, stopping or updating it never touches the main stack (api, postgres, p
 
 | Part | What it is |
 |---|---|
-| `compose.research-worker.yaml` | the control plane `research-worker`: image `TECHI_RESEARCH_WORKER_IMAGE` (research-engine build with `UV_EXTRAS=--extra postgres`), `restart: unless-stopped`, user 10001, **no Docker socket, no docker group**, read-only root, all capabilities dropped, 0.5 CPU / 512 MiB / 128 pids, network `techi_backend` only, DB role `techi_app` from its secret file |
-| `research_worker.py` | the loop: `jobs.lease` (concurrency 1) → `broker.execute` (staging) → request to the host launcher → `jobs.complete` / `jobs.fail` → seal + import the evidence into the API store |
+| `compose.research-worker.yaml` | the control plane `research-worker`: image `TECHI_RESEARCH_WORKER_IMAGE` (Dockerfile target `worker`: PostgreSQL driver and the control-plane code below), `restart: unless-stopped`, user 10001, **no Docker socket, no docker group**, read-only root, all capabilities dropped, 0.5 CPU / 512 MiB / 128 pids, network `techi_backend` only, DB role `techi_app` from its secret file |
+| `research_worker.py`, `limits.json`, `stage_inputs.py`, `merge_histdata.py` | baked into the worker image at `/opt/research-worker` (root-owned, read-only to uid 10001); NOT mounted from the host. The loop of `research_worker.py`: `jobs.lease` (concurrency 1) → `broker.execute` (staging) → request to the host launcher → `jobs.complete` / `jobs.fail` → seal + import the evidence into the API store |
 | `../host/techi-research-launcher` (+ `.service`) | root systemd service, standard library only: validates each request (worker uid, strict keys, the ONE approved image of `/etc/techi/research-launcher.json`, the job's own real `in`/`out` directories under `/srv/techi/research-work`, exactly the four input files, an empty output) and runs ONE fixed `docker run`; never `--privileged`, a host network, a device, a capability or another mount; kills a run at the wall limit |
 | sandbox (per job) | image `TECHI_RESEARCH_ENGINE_IMAGE` (no database driver): `--network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 10001:10001`, no Docker socket, no credential, inputs read-only, one output dir; limits from the launcher config (2 CPU, 3 GiB, no swap, 64 pids, 900 s wall, 900 s CPU) |
 | `stage_inputs.py` | fills `/srv/techi/research-store` from registered records only (strategy versions, class-D datasets with matching sha256, `techi-research-costs/2` per published cost profile and scenario); idempotent, never overwrites; writes `index.json` |
@@ -17,6 +17,42 @@ Host folders (owner 10001, 0750): `/srv/techi/research-store` (read-only in the 
 `/srv/techi/research-launch/{requests,results}` (worker ↔ launcher),
 `/srv/techi/research-outbox` (a bundle stays here only if its import was refused). Evidence lands in the API's
 existing store (`research-evidence` subpath of the `techi_api_state` volume).
+
+## How the worker code is deployed (P0-01)
+
+The control-plane code is deployed **only by a new worker image**. Never copy files to the host, never bind-mount
+this directory into the container (a host copy once drifted from the shipped image, so a release did not take
+effect). The image carries the label `org.techi.worker-code.sha256` = sha256 of `research_worker.py`; the build
+fails if the build arg does not match the copied file.
+
+```sh
+# build (operator-approved release build; the sandbox image is NOT rebuilt and its pinned ID does not change)
+docker buildx build -f docker/research-engine/Dockerfile --target worker \
+  --build-arg UV_EXTRAS="--extra postgres" --build-arg MAQ_BUILD_COMMIT=<commit> \
+  --build-arg TECHI_WORKER_CODE_SHA256=$(sha256sum deploy/research-worker/research_worker.py | cut -d' ' -f1) \
+  -t techi-research-worker:<label> .
+```
+
+Deploy order (each step needs the operator's written approval):
+
+1. Build the worker image and load it on the host (`docker load`); note its ID.
+2. Keep a copy of the CURRENT compose file and worker env file (rollback needs them).
+3. Install the new `compose.research-worker.yaml` (no bind-mount) and set `TECHI_RESEARCH_WORKER_IMAGE` in the worker
+   env file to the new ID. Never install the new compose before the image is loaded.
+4. `$P up -d` (see Operate).
+5. `techi-deploy verify-worker` (read-only; exit 1 on a mount at /opt/research-worker or a code hash different from
+   the image label). Repeat after every worker start.
+6. Tag the images (`deploy/runbooks/image-tags.md`) so a prune cannot delete them.
+
+**Rollback:** an image built before P0-01 (for example the v03.12.3-rc1 worker and every earlier one) has no
+`/opt/research-worker`, so the new compose cannot start it. Rolling back to such an image requires restoring the
+PREVIOUS compose file (the copy from step 2, with the bind-mount) together with the previous env file; after that the
+worker runs the host file again and `verify-worker` fails by design (no mount allowed, no label). Rolling back to a
+worker image built by this change needs only the previous env file.
+
+**Host health report:** the `sandbox_image` check is a new name in the host report. Deploy the API image that knows it
+before, or together with, the new `techi-healthcheck`; an API that does not know the name rejects the whole report
+and the dashboard Host Health panel stays empty.
 
 ## Operate
 
@@ -35,7 +71,7 @@ sudo docker run --rm --user 10001:10001 --network techi_backend --read-only --ca
   --security-opt no-new-privileges --memory 1g --cpus 1 --tmpfs /tmp:size=64m --entrypoint python -e PYTHONPATH=/app \
   -e TECHI_WORKER_DATABASE_URL=postgresql+psycopg://techi_app@postgres:5432/techi \
   -e TECHI_WORKER_DB_PASSWORD_FILE=/run/secrets/db -v /etc/techi/secrets/techi_db_app_password:/run/secrets/db:ro \
-  -v /opt/techi/deploy/research-worker:/opt/research-worker:ro -v /srv/techi/research-store:/store \
+  -v /srv/techi/research-store:/store \
   -v /srv/techi/research-acquisition:/acq:ro "$TECHI_RESEARCH_WORKER_IMAGE" \
   /opt/research-worker/stage_inputs.py --store /store --acquisition /acq
 ```
@@ -69,7 +105,7 @@ dataset, then stage it):
 ```sh
 . /etc/techi/research-worker.env
 sudo docker run --rm --user 10001:10001 --read-only --network none --cap-drop ALL --entrypoint python \
-  -v /opt/techi/deploy/research-worker:/opt/research-worker:ro -v /srv/techi/research-store:/store:ro \
+  -v /srv/techi/research-store:/store:ro \
   -v /srv/techi/research-datasets:/out "$TECHI_RESEARCH_WORKER_IMAGE" /opt/research-worker/merge_histdata.py \
   --index /store/index.json --datasets /store/datasets --first 2018-01 --last 2021-11 \
   --out /out/XAUUSD_M1_HISTDATA_D_2018-01_2021-11.csv

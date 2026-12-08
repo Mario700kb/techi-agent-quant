@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
+import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -212,3 +215,124 @@ def test_a_reviewed_overlay_may_add_only_its_own_keys(
     )
     with pytest.raises(deploy.Refused, match="already part of the stack"):
         deploy.apply(argparse.Namespace(**ns, add_overlay="compose.onprem.research.yaml"))
+
+
+# ---------------------------------------------------------------------- P0-01 worker code provenance
+WORKER_SHA = "a" * 64
+
+
+def _worker_runner(
+    mounts: list[dict[str, str]], label: str = WORKER_SHA, running: str = WORKER_SHA
+) -> Any:
+    def runner(command: Any) -> Result:
+        text = " ".join(command)
+        if "{{json .Mounts}}" in text:
+            return Result(0, json.dumps(mounts), "")
+        if "{{.Image}}" in text:
+            return Result(0, "sha256:" + "b" * 64 + "\n", "")
+        if "image inspect" in text:
+            return Result(0, label + "\n", "")
+        if "sha256sum" in text:
+            return Result(0, f"{running}  /opt/research-worker/research_worker.py\n", "")
+        return Result(1, "", "unexpected")
+
+    return runner
+
+
+def _verify(runner: Any) -> tuple[int, str]:
+    lines: list[str] = []
+    code = deploy.verify_worker(
+        argparse.Namespace(container="worker-1"), runner=runner, out=lines.append
+    )
+    return code, "\n".join(lines)
+
+
+def test_verify_worker_passes_when_the_image_code_runs_and_nothing_is_mounted_over_it() -> None:
+    other = [{"Type": "bind", "Destination": "/srv/techi/research-store"}]
+    code, text = _verify(_worker_runner(other))
+    assert code == 0 and text.startswith("OK")
+
+
+@pytest.mark.parametrize(
+    "destination", ["/opt/research-worker", "/opt/research-worker/limits.json"]
+)
+def test_verify_worker_fails_on_a_mount_at_the_code_path(destination: str) -> None:
+    code, text = _verify(_worker_runner([{"Type": "bind", "Destination": destination}]))
+    assert code == 1 and "mount shadows" in text
+
+
+def test_verify_worker_fails_when_the_running_code_differs_from_the_image_label() -> None:
+    code, text = _verify(_worker_runner([], running="c" * 64))
+    assert code == 1 and "differs from the image label" in text
+
+
+@pytest.mark.parametrize("label", ["", "<no value>", "unknown"])
+def test_verify_worker_fails_without_a_valid_code_label(label: str) -> None:
+    code, text = _verify(_worker_runner([], label=label))
+    assert code == 1 and "label" in text
+
+
+@pytest.mark.parametrize("payload", ['"text"', "[1, 2]", '{"Destination": "/x"}', "not json"])
+def test_verify_worker_fails_cleanly_on_a_malformed_mount_list(payload: str) -> None:
+    def runner(command: Any) -> Result:
+        return Result(0, payload if "{{json .Mounts}}" in " ".join(command) else "", "")
+
+    code, text = _verify(runner)
+    assert code == 1 and "unreadable mount list" in text
+
+
+def test_worker_deploy_files_are_planned_as_a_worker_image_rebuild_not_host_tooling() -> None:
+    p = plan("deploy/research-worker/research_worker.py")
+    assert p["components"] == {"research_engine": 1}
+    assert any("worker" in s and "build" in s for s in p["steps"])
+    assert not any("host tooling" in s for s in p["steps"])
+    assert plan("compose.research-worker.yaml")["components"] == {"research_engine": 1}
+    assert plan("deploy/research-worker/README.md")["components"] == {"docs": 1}
+    assert "host_tooling" in plan("deploy/techi_ops/monitor.py")["components"]
+
+
+def test_verify_worker_fails_when_the_container_cannot_be_inspected() -> None:
+    code, text = _verify(lambda _command: Result(1, "", "no such container"))
+    assert code == 1 and "cannot inspect" in text
+
+
+def test_the_worker_compose_file_binds_no_host_code_and_the_dockerfile_keeps_the_sandbox_last() -> (
+    None
+):
+    compose = (ROOT / "compose.research-worker.yaml").read_text()
+    assert "target: /opt/research-worker" not in compose  # P0-01: no host bind-mount over the code
+    assert 'entrypoint: ["python", "/opt/research-worker/research_worker.py"]' in compose
+    dockerfile = (ROOT / "docker/research-engine/Dockerfile").read_text()
+    stages = re.findall(r"^FROM .* AS (\w+)$", dockerfile, re.M)
+    assert stages[-1] == "sandbox" and "worker" in stages  # no --target = the sandbox, as before
+    assert "org.techi.worker-code.sha256" in dockerfile
+
+
+# ---------------------------------------------------------------------- P0-02 release record
+def test_release_record_is_small_atomic_and_has_the_required_fields(tmp_path: Path) -> None:
+    compose = tmp_path / "compose.yaml"
+    compose.write_text("services: {}\n")
+    record = deploy.release_record(
+        "v03.12.3-rc1",
+        {"api": NEW},
+        {"api": OLD},
+        [compose, tmp_path / "compose.absent.yaml"],
+        "2026-12-08T10:00:00Z",
+    )
+    path = deploy.write_release_record(tmp_path, record)
+    assert path.name == "release-v03.12.3-rc1.json" and not list(tmp_path.glob("*.tmp"))
+    saved = json.loads(path.read_text())
+    assert saved["label"] == "v03.12.3-rc1" and saved["applied_at"] == "2026-12-08T10:00:00Z"
+    assert saved["images"] == {"api": NEW} and saved["previous_images"] == {"api": OLD}
+    assert (
+        saved["compose_files_sha256"]["compose.yaml"]
+        == hashlib.sha256(compose.read_bytes()).hexdigest()
+    )
+    assert saved["compose_files_sha256"]["compose.absent.yaml"] == "missing"
+    deploy.write_release_record(tmp_path, record)  # a repeat replaces the record, no leftovers
+    assert [p.name for p in tmp_path.glob("release-*")] == [path.name]
+
+
+def test_env_value_reads_the_previous_api_image() -> None:
+    assert deploy.env_value(f"A=1\nTECHI_API_IMAGE={OLD}\n", "TECHI_API_IMAGE") == OLD
+    assert deploy.env_value("A=1\n", "TECHI_API_IMAGE") is None

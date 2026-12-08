@@ -46,6 +46,17 @@ def test_real_report_is_returned_with_age(tmp_path: Path) -> None:
     assert view.checks[0].name == "gateway_data"
 
 
+def test_the_sandbox_image_check_is_accepted(tmp_path: Path) -> None:
+    path = tmp_path / "health.json"
+    checks = [
+        {"name": "sandbox_image", "status": "crit", "detail": "pinned sandbox image is missing"},
+        {"name": "gateway_data", "status": "ok", "detail": "newest market snapshot 1 s old"},
+    ]
+    path.write_text(report(NOW, status="crit", checks=checks))
+    view = read_report(path, NOW)
+    assert view.available and [c.name for c in view.checks] == ["sandbox_image", "gateway_data"]
+
+
 def test_stale_future_and_untrusted_reports(tmp_path: Path) -> None:
     path = tmp_path / "health.json"
     path.write_text(report(NOW - timedelta(minutes=20)))

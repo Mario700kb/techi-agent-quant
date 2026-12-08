@@ -264,3 +264,44 @@ def test_report_file_is_sanitized_and_atomic(tmp_path: Path) -> None:
         oct(report.stat().st_mode & 0o777) == "0o644"
         and not (tmp_path / "health.json.tmp").exists()
     )
+
+
+# ---------------------------------------------------------------------- P0-02 sandbox image
+SANDBOX_ID = "sha256:" + "9" * 64
+
+
+def _launcher(tmp_path: Path, image: object = SANDBOX_ID) -> Path:
+    path = tmp_path / "research-launcher.json"
+    path.write_text(json.dumps({"image": image}))
+    return path
+
+
+def test_sandbox_image_present_is_ok(tmp_path: Path) -> None:
+    m = make(tmp_path, {"image inspect": Result(0, SANDBOX_ID, "")})
+    m.launcher_config = _launcher(tmp_path)
+    check = m.sandbox_image()
+    assert check.status == "ok" and SANDBOX_ID[:19] in check.detail
+    assert m.run.calls == [f"docker image inspect {SANDBOX_ID} --format {{{{.Id}}}}"]  # type: ignore[attr-defined]
+
+
+def test_sandbox_image_missing_is_critical(tmp_path: Path) -> None:
+    m = make(tmp_path, {"image inspect": Result(1, "", "No such image")})
+    m.launcher_config = _launcher(tmp_path)
+    check = m.sandbox_image()
+    assert check.status == "crit" and "missing locally" in check.detail
+
+
+@pytest.mark.parametrize("image", ["latest", None, 5])
+def test_sandbox_image_needs_a_pinned_id_in_the_config(tmp_path: Path, image: object) -> None:
+    m = make(tmp_path, {})
+    m.launcher_config = _launcher(tmp_path, image)
+    assert m.sandbox_image().status == "crit"
+    assert m.run.calls == []  # type: ignore[attr-defined]
+
+
+def test_sandbox_image_without_a_launcher_config_is_not_an_alert(tmp_path: Path) -> None:
+    m = make(tmp_path, {})
+    m.launcher_config = tmp_path / "absent.json"
+    assert m.sandbox_image().status == "ok"
+    m.launcher_config.write_text("not json")
+    assert m.sandbox_image().status == "crit"

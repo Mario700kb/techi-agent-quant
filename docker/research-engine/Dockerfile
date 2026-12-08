@@ -1,9 +1,24 @@
-# TECHI research-engine image (IRE-1, A3 Integrated Research Engine; development line).
+# TECHI research-engine images (IRE-1, A3 Integrated Research Engine; development line).
 #
-#   docker buildx build -f docker/research-engine/Dockerfile -t techi-research-engine:dev .
+# Two images from one Dockerfile; the LAST stage (`sandbox`) is the default target, so a build without --target is
+# the execution sandbox exactly as before:
 #
-# Runs ONE research job per container: `python -m research_engine.runner` reads read-only inputs and writes one
-# result file. Started by research_engine/broker.py with --network none, --read-only, --cap-drop ALL,
+#   SANDBOX (default target; no database driver; pinned by image ID in the host launcher config, never changes
+#   because of a worker release):
+#     docker buildx build -f docker/research-engine/Dockerfile --build-arg MAQ_BUILD_COMMIT=<commit> \
+#       -t techi-research-engine:<label> .
+#
+#   WORKER (control plane; PostgreSQL driver; carries its own control-plane code at /opt/research-worker, P0-01):
+#     docker buildx build -f docker/research-engine/Dockerfile --target worker \
+#       --build-arg UV_EXTRAS="--extra postgres" --build-arg MAQ_BUILD_COMMIT=<commit> \
+#       --build-arg TECHI_WORKER_CODE_SHA256=$(sha256sum deploy/research-worker/research_worker.py | cut -d' ' -f1) \
+#       -t techi-research-worker:<label> .
+#   (macOS: `shasum -a 256` instead of `sha256sum`.) The build fails when the build arg does not match the file it
+#   copied, so the label org.techi.worker-code.sha256 always names the code in the image. The worker code is deployed
+#   ONLY by a new worker image, never by copying files to the host (deploy/research-worker/README.md).
+#
+# The sandbox runs ONE research job per container: `python -m research_engine.runner` reads read-only inputs and
+# writes one result file. Started by research_engine/broker.py with --network none, --read-only, --cap-drop ALL,
 # no-new-privileges, CPU / memory / pids limits and a non-root user. It holds no broker path, no DEMO key, no MT5
 # password and no database credential. Same pinned bases as the API image.
 
@@ -50,3 +65,27 @@ LABEL org.opencontainers.image.title="techi-research-engine" \
       org.opencontainers.image.revision="${MAQ_BUILD_COMMIT}"
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "research_engine.runner"]
+
+# P0-01: the worker (control plane) image. The control-plane code is part of the image (root-owned, read-only to
+# uid 10001), so the running worker always matches the image it was started from; compose binds no host code over it.
+FROM runtime AS worker
+ARG TECHI_WORKER_CODE_SHA256=unknown
+ARG MAQ_BUILD_COMMIT=unknown
+USER root
+COPY --chown=root:root --chmod=0644 \
+    deploy/research-worker/research_worker.py \
+    deploy/research-worker/limits.json \
+    deploy/research-worker/stage_inputs.py \
+    deploy/research-worker/merge_histdata.py \
+    /opt/research-worker/
+RUN chown root:root /opt/research-worker && chmod 0755 /opt/research-worker \
+ && echo "${TECHI_WORKER_CODE_SHA256}  /opt/research-worker/research_worker.py" | sha256sum --check --strict -
+LABEL org.opencontainers.image.title="techi-research-worker" \
+      org.opencontainers.image.description="TECHI research worker: control plane with its own code at /opt/research-worker" \
+      org.opencontainers.image.revision="${MAQ_BUILD_COMMIT}" \
+      org.techi.worker-code.sha256="${TECHI_WORKER_CODE_SHA256}"
+USER 10001:10001
+ENTRYPOINT ["python", "/opt/research-worker/research_worker.py"]
+
+# The default target: the execution sandbox, identical to the `runtime` stage (no added instruction). Keep it LAST.
+FROM runtime AS sandbox

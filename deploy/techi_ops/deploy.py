@@ -4,6 +4,7 @@
     techi-deploy apply --label cfg-1 --set MAQ_API_PASSKEYS=0 [--execute]        # configuration only, no image
     techi-deploy apply --label a4-store --add-overlay compose.onprem.research.yaml [--execute]   # reviewed overlay
     techi-deploy observe [--minutes 5]
+    techi-deploy verify-worker [--container techi-research-research-worker-1]
 
 Host tool, standard library only. Steps (each refuses on failure; nothing after a refusal runs):
 
@@ -15,13 +16,20 @@ Host tool, standard library only. Steps (each refuses on failure; nothing after 
    ``techi-dbroles apply`` + ``verify``;
 5. ``up -d --no-deps --no-build --pull never --wait`` of the affected services only (api for an API image or an
    ``MAQ_API_*`` key): PostgreSQL, the edge proxy and the MT5 gateway are never recreated by an API release;
-6. ``techi-dbroles check-api``; the previous env file is kept as ``techi.env.pre-<label>`` (rollback).
+6. ``techi-dbroles check-api``; the previous env file is kept as ``techi.env.pre-<label>`` (rollback);
+7. a small release record ``release-<label>.json`` in the ops state directory (label, time, the API image ID as
+   deployed, the previous API image ID, sha256 of the compose files; the worker and sandbox are not applied here), written atomically (P0-02).
+
+``verify-worker`` (P0-01, read-only) fails when the running research worker has a mount at /opt/research-worker or
+when the sha256 of its research_worker.py differs from the ``org.techi.worker-code.sha256`` label of its image.
 """
 
 from __future__ import annotations
 
 import argparse
 import difflib
+import json
+import os
 import re
 import subprocess
 import sys
@@ -30,11 +38,19 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from deploy.techi_ops.common import Result
+from deploy.techi_ops.common import Result, sha256_file
 
 TECHI = Path("/opt/techi")
 ENV = TECHI / "techi.env"
 STACK_ENV = Path("/etc/techi/compose-stack.env")
+OPS_STATE = Path(
+    "/var/lib/techi-ops"
+)  # the ops state directory (health.json, alerts.jsonl live here)
+WORKER_CONTAINER = "techi-research-research-worker-1"
+WORKER_CODE_DIR = "/opt/research-worker"
+WORKER_CODE_FILE = f"{WORKER_CODE_DIR}/research_worker.py"
+WORKER_CODE_LABEL = "org.techi.worker-code.sha256"
+SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 LABEL = re.compile(r"^[a-z0-9][a-z0-9.-]{1,40}$")
 KEY = re.compile(r"^(MAQ_API_[A-Z0-9_]+|TECHI_[A-Z0-9_]+)$")
@@ -134,7 +150,9 @@ def unexpected_changes(
             return True
         if line in exact:
             return True
-        names = [API_STACK_KEYS.get(k, k) for k in sets] + [k for k in overlay_keys if k not in exact]
+        names = [API_STACK_KEYS.get(k, k) for k in sets] + [
+            k for k in overlay_keys if k not in exact
+        ]
         return any(line.startswith((f"{k}:", f"{k}=")) for k in names)
 
     return [line for line in changed if not expected(line)]
@@ -150,6 +168,54 @@ def services_for(image: str | None, sets: dict[str, str]) -> list[str]:
             "TECHI_* stack keys can affect several services: change them with a reviewed compose plan"
         )
     return sorted(services)
+
+
+def compose_files(stack: Stack) -> list[Path]:
+    return [TECHI / "compose.yaml", *(TECHI / overlay for overlay in stack.overlays)]
+
+
+def release_record(
+    label: str,
+    deployed: dict[str, str],
+    previous: dict[str, str],
+    files: Sequence[Path],
+    now: str,
+) -> dict[str, object]:
+    """The small, secret-free record of one applied release: what runs now, what it replaced, which compose files."""
+    return {
+        "version": 1,
+        "label": label,
+        "applied_at": now,
+        "images": dict(sorted(deployed.items())),
+        "previous_images": dict(sorted(previous.items())),
+        "compose_files_sha256": {
+            path.name: sha256_file(path) if path.is_file() else "missing" for path in files
+        },
+    }
+
+
+def write_release_record(directory: Path, record: dict[str, object]) -> Path:
+    """Atomic write (temporary file + rename) of ``release-<label>.json``, mode 0600."""
+    target = directory / f"release-{record['label']}.json"
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, indent=2, sort_keys=True) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp, target)
+    dir_fd = os.open(directory, os.O_RDONLY)  # make the rename itself durable
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
+    return target
+
+
+def env_value(text: str, key: str) -> str | None:
+    match = re.search(rf"^{re.escape(key)}=(.*)$", text, re.M)
+    return match.group(1).strip().strip('"') if match else None
 
 
 def apply(
@@ -198,6 +264,7 @@ def apply(
         ]
     plan += [f"recreate: {' '.join(services)} (--no-deps --no-build --pull never --wait); postgres, proxy, mt5 untouched",
              "check: techi-dbroles check-api", f"persist: {ENV} (previous kept as techi.env.pre-{args.label})",
+             f"record: {OPS_STATE / ('release-' + args.label + '.json')} (images, previous images, compose sha256)",
              f"rollback: techi-deploy apply --label {args.label}-rollback --api-image <previous digest>"
              + (" after `maq-api db downgrade` with the new image" if args.migrate else "")]  # fmt: skip
     for step in plan:
@@ -277,6 +344,19 @@ def apply(
                                     STACK_ENV.read_text(), count=1, flags=re.M))  # fmt: skip
         out(f"overlay {overlay} added to {STACK_ENV}")
     out(f"deployed {' '.join(services)}; previous env kept as {backup_env.name}")
+    previous_api = env_value(current, "TECHI_API_IMAGE")
+    api_now = image or previous_api
+    record = release_record(
+        args.label,
+        {"api": api_now} if api_now else {},
+        {"api": previous_api} if previous_api else {},
+        compose_files(new_stack),
+        time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    )
+    try:
+        out(f"release record: {write_release_record(OPS_STATE, record)}")
+    except OSError as error:  # the deployment itself succeeded; do not report it as failed
+        out(f"WARNING: release record not written: {error}")
     return 0
 
 
@@ -306,6 +386,67 @@ def observe(
     return 0 if not bad else 1
 
 
+def verify_worker(
+    args: argparse.Namespace, runner: Runner = run, out: Callable[[str], None] = print
+) -> int:
+    """P0-01: the running worker must run the code of its image (read-only; exit 1 on any failure)."""
+    container = args.container
+    problems: list[str] = []
+    inspected = runner(["docker", "inspect", container, "--format", "{{json .Mounts}}"])
+    if inspected.returncode != 0:
+        out(f"FAIL {container}: cannot inspect the container")
+        return 1
+    try:
+        mounts = json.loads(inspected.stdout)
+    except ValueError:
+        out(f"FAIL {container}: unreadable mount list")
+        return 1
+    if mounts is None:
+        mounts = []
+    if not isinstance(mounts, list) or not all(isinstance(m, dict) for m in mounts):
+        out(f"FAIL {container}: unreadable mount list")
+        return 1
+    for mount in mounts:
+        destination = str(mount.get("Destination", "")).rstrip("/")
+        if destination == WORKER_CODE_DIR or destination.startswith(WORKER_CODE_DIR + "/"):
+            problems.append(
+                f"a {mount.get('Type', 'unknown')} mount shadows {destination} (host code)"
+            )
+    image = runner(["docker", "inspect", container, "--format", "{{.Image}}"]).stdout.strip()
+    label = (
+        runner(
+            [
+                "docker",
+                "image",
+                "inspect",
+                image,
+                "--format",
+                f'{{{{index .Config.Labels "{WORKER_CODE_LABEL}"}}}}',
+            ]
+        ).stdout.strip()
+        if image
+        else ""
+    )
+    if not SHA256_HEX.fullmatch(label):
+        problems.append(f"image {image[:19] or '?'} has no valid {WORKER_CODE_LABEL} label")
+    hashed = runner(["docker", "exec", container, "sha256sum", WORKER_CODE_FILE])
+    running = hashed.stdout.split()[0] if hashed.returncode == 0 and hashed.stdout.split() else ""
+    if not SHA256_HEX.fullmatch(running):
+        problems.append(f"cannot hash {WORKER_CODE_FILE} in the running container")
+    elif label and running != label:
+        problems.append(
+            f"{WORKER_CODE_FILE} sha256 {running[:12]} differs from the image label {label[:12]}"
+        )
+    if problems:
+        for problem in problems:
+            out(f"FAIL {container}: {problem}")
+        return 1
+    out(
+        f"OK {container}: no mount at {WORKER_CODE_DIR}; code sha256 {running[:12]} matches the image label"
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="techi-deploy", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -318,8 +459,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     a.add_argument("--execute", action="store_true")
     o = sub.add_parser("observe")
     o.add_argument("--minutes", type=float, default=5.0)
+    w = sub.add_parser("verify-worker")
+    w.add_argument("--container", default=WORKER_CONTAINER)
     args = parser.parse_args(argv)
     try:
+        if args.command == "verify-worker":
+            return verify_worker(args)
         return apply(args) if args.command == "apply" else observe(args)
     except Refused as error:
         print(f"techi-deploy: refused: {error}", file=sys.stderr)

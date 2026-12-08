@@ -22,6 +22,7 @@ const NAMES: Record<string, string> = {
   app_errors: "API errors",
   gateway_data: "Market data (gateway)",
   scheduler: "AI scheduler",
+  sandbox_image: "Sandbox image",
 };
 
 export function HostHealth() {

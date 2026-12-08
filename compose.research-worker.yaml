@@ -4,7 +4,11 @@
 #   docker compose -p techi-research --env-file /etc/techi/research-worker.env -f /opt/techi/compose.research-worker.yaml up -d
 #
 # Two layers:
-# 1. research-worker (control plane, this service): leases ONE queued backtest at a time from research_jobs as the
+# 1. research-worker (control plane, this service): its code (research_worker.py, limits.json) is part of the worker
+#    image at /opt/research-worker (docker/research-engine/Dockerfile, target `worker`); NOTHING from the host is
+#    mounted there (P0-01: a host bind-mount let the code drift from the image). Update the worker only by a new
+#    worker image; `techi-deploy verify-worker` fails on a mount at that path or a code hash that differs from the
+#    image label. It leases ONE queued backtest at a time from research_jobs as the
 #    least-privilege role techi_app (the API's role; secret file, never on a command line), on the internal backend
 #    network only (no egress, no edge). It has NO Docker socket and no docker group: it asks the host launcher
 #    (deploy/host/techi-research-launcher, root, systemd) through request files in /srv/techi/research-launch. It gets
@@ -12,7 +16,7 @@
 # 2. the execution SANDBOX (started per job by the launcher, which accepts only its own approved image, the job's
 #    staged in/out directories under /srv/techi/research-work and ONE fixed command): --network none, --read-only,
 #    --cap-drop ALL, no-new-privileges, user 10001, no Docker socket, no credential, no database, inputs read-only,
-#    one empty output directory, limits from deploy/research-worker/limits.json (2 CPU, 3 GiB without swap,
+#    one empty output directory, limits from the worker image's limits.json (2 CPU, 3 GiB without swap,
 #    64 pids, 900 s wall + 900 s CPU, killed on expiry; the launcher's /etc/techi/research-launcher.json).
 #
 # The input store is read-only here (populated by deploy/research-worker/stage_inputs.py). The work directory is
@@ -22,7 +26,7 @@ name: techi-research
 
 services:
   research-worker:
-    # the control-plane image: the research-engine build with the PostgreSQL driver (UV_EXTRAS=--extra postgres)
+    # the control-plane image: Dockerfile target `worker` (PostgreSQL driver, control-plane code, code-identity label)
     image: ${TECHI_RESEARCH_WORKER_IMAGE:?set TECHI_RESEARCH_WORKER_IMAGE (sha256 image id)}
     entrypoint: ["python", "/opt/research-worker/research_worker.py"]
     restart: unless-stopped
@@ -53,7 +57,6 @@ services:
       PYTHONPATH: /app
     secrets: [techi_db_app_password]
     volumes:
-      - {type: bind, source: /opt/techi/deploy/research-worker, target: /opt/research-worker, read_only: true}
       - {type: bind, source: /srv/techi/research-store, target: /srv/techi/research-store, read_only: true}
       # the campaign orchestrator writes a registered version's own spec here (nothing else in the store is writable)
       - {type: bind, source: /srv/techi/research-store/strategies, target: /srv/techi/research-store/strategies}

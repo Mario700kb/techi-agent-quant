@@ -22,7 +22,7 @@ router = APIRouter(tags=["system"])
 Level = Literal["ok", "warn", "crit"]
 CheckName = Literal[
     "containers", "postgres", "readiness", "backup", "disk", "memory", "app_errors",
-    "gateway_data", "scheduler",
+    "gateway_data", "scheduler", "sandbox_image",
 ]  # fmt: skip
 MAX_REPORT = 32 * 1024
 STALE_AFTER = timedelta(minutes=15)  # the timer runs every 5 minutes
