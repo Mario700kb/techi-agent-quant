@@ -1023,10 +1023,12 @@ def test_h4_a_hybrid_campaign_explores_in_python_counts_every_variant_and_escala
     w = world
     with _db(w["client"]).session() as db:
         before = campaigns.trial_view(db)
+    # the H4 workflow as recorded before techi-allocation-policy/1 (an explicit null: the earlier behaviour; the
+    # synthetic proposals have a negative execution-adjusted gross, so P1-01 would never explore them in Python)
     key = _start(w, name="hybrid pilot", generation={"model": MODEL, "templates": [w["m15"]], "hybrid": True},
                  limits=_limits(max_generated=12, initial_generated=2, max_iterations=1, max_variants_per_round=1,
                                 max_backtests=40, max_ai_usd=20.0, optimization_variants_per_parent=3,
-                                max_optimization_variants=6))  # fmt: skip
+                                max_optimization_variants=6), allocation_policy=None)  # fmt: skip
     model = _Seq(answer(_hybrid_proposal(1), _hybrid_proposal(12)), answer(_variant(20)))
     lab = {"store": w["store"], "ev": w["ev"]}
     for _ in range(90):
@@ -1079,7 +1081,8 @@ def test_h4_paused_or_cancelled_campaigns_never_explore_and_ai_only_campaigns_ar
     monkeypatch.setattr(campaigns, "storage_ok", lambda: (True, "ok"))
     w = world
     key = _start(w, name="hybrid paused", generation={"model": MODEL, "templates": [w["m15"]], "hybrid": True},
-                 limits=_limits(max_generated=8, initial_generated=2, max_iterations=1, max_variants_per_round=1, max_ai_usd=20.0))  # fmt: skip
+                 limits=_limits(max_generated=8, initial_generated=2, max_iterations=1, max_variants_per_round=1, max_ai_usd=20.0),
+                 allocation_policy=None)  # fmt: skip  # the H4 workflow before techi-allocation-policy/1
     model = _Seq(answer(_hybrid_proposal(2), _hybrid_proposal(14)))
     from .test_research_campaigns import _work
 
@@ -1158,6 +1161,16 @@ def test_h6_a_new_hybrid_campaign_without_room_for_exploration_is_refused(world:
                                                               max_variants_per_round=1)))  # fmt: skip
 
 
+def _finished_legacy(w: dict[str, Any]) -> str:
+    """``_finished_generation`` recorded before techi-allocation-policy/1 (its continuation keeps the earlier policy)."""
+    from .test_research_factory_integration import _limits, _start
+
+    key = _start(w, limits=_limits(max_generated=2, initial_generated=2, max_iterations=0), allocation_policy=None)
+    state = _drive(w, key, FakeModel(answer(_variant(0), _variant(9))))
+    assert state["status"] == "completed" and len(state["generated"]) == 2 and "allocation_policy" not in state
+    return key
+
+
 def test_h6_a_legacy_version_enters_a_hybrid_continuation_through_ai_then_python(world: dict[str, Any],
                                                                                 monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
     from .test_research_campaigns import _work
@@ -1165,7 +1178,7 @@ def test_h6_a_legacy_version_enters_a_hybrid_continuation_through_ai_then_python
     monkeypatch.setitem(dev_lessons.POLICY, "min_trades", 20)
     monkeypatch.setattr(campaigns, "storage_ok", lambda: (True, "ok"))
     w = world
-    first = _finished_generation(w)  # AI-only (techi-generator/6): no parameter space anywhere
+    first = _finished_legacy(w)  # AI-only (techi-generator/6): no parameter space anywhere
     with _db(w["client"]).session() as db:
         _, prev = campaigns.latest(db, first)
         start = prev["generated"][0]["version"]
@@ -1203,3 +1216,308 @@ def test_h6_a_legacy_version_enters_a_hybrid_continuation_through_ai_then_python
         new_jobs = {j.spec_sha256 for j in db.scalars(select(ResearchJob))} - jobs_before
     assert len(new_jobs) == 2 * len(state["generated"])  # inherited evidence reused: only new versions ran
     assert not any(g.get("parameter_space") for g in state["generated"] if g["version"] == start)  # no fabricated space
+
+
+# ---------------------------------------------------------------------------- P1-01 / P1-02 techi-allocation-policy/1
+# The rc-0025 (M5 scalping, hybrid) and rc-0029 (H1 intraday, hybrid) development numbers as recorded in production
+# (trades, net, execution-adjusted gross from the evidence diagnostics, random median, random p95, max drawdown, R).
+# The rules below are synthetic stand-ins with the recorded MECHANISMS (entry triggers + exit style), never the records.
+R25_F919, R25_8C2A, R25_39FE = "f9" * 32, "8c" * 32, "39" * 32
+R29_88D2, R29_65D7, R29_7DA6 = "88" * 32, "65" * 32, "7d" * 32
+_EXITS = {"atr": "atr14", "stop_loss_atr": 1.0, "take_profit_atr": 1.5, "max_bars": 6}
+_BREAKOUT_CANDLE = [{"op": "gt", "left": "close", "right": "hh20"}, {"op": "gt", "left": "close", "right": "open"}]
+_RSI = {"op": "ge", "left": "rsi14", "right": 55.0}
+P1_SPECS = {
+    R25_F919: _spec(_BREAKOUT_CANDLE, _EXITS, None),  # breakout_level+candle_structure|target
+    R25_8C2A: _spec([*_BREAKOUT_CANDLE, _RSI], _EXITS, None),  # breakout_level+candle_structure+oscillator|target
+    R25_39FE: _spec([_BREAKOUT_CANDLE[1], _RSI], _EXITS, None),  # candle_structure+oscillator|target
+    R29_88D2: _spec(_BREAKOUT_CANDLE, _EXITS, None),
+    R29_7DA6: _spec([*_BREAKOUT_CANDLE, {"op": "gt", "left": "ema20", "right": "ema50"}], _EXITS, None),
+    R29_65D7: _spec([_BREAKOUT_CANDLE[1], _RSI], _EXITS, None),
+}  # fmt: skip
+P1_SPACE = [{"path": "exits.stop_loss_atr", "values": [0.8, 1.0, 1.4]},
+            {"path": "exits.take_profit_atr", "values": [1.2, 1.5, 2.0]}]  # fmt: skip
+
+
+def _p1_run(role: str, trades: int, net: float, gross: float | None, median: float, p95: float, dd: float,
+            r: float) -> dict[str, Any]:  # fmt: skip
+    return {**_run20(role, trades, net, median, p95, dd, r), "gross": gross}
+
+
+def _p1_eval(gating: tuple[Any, ...], stress: tuple[Any, ...]) -> dict[str, Any]:
+    return {"stages": {"development": {"status": "fail", "runs": [_p1_run("gating", *gating), _p1_run("stress", *stress)]}}}
+
+
+P1_EVALS = {
+    R25_F919: _p1_eval((539, -913.704991, -723.724991, -1202.63, -128.73, 1627.417491, -0.07399),
+                       (543, -1632.90628, -1413.83428, -2035.034, -1163.952, 2200.091851, -0.14635)),
+    R25_8C2A: _p1_eval((1233, -2970.777871, -2444.237871, -3671.77, -2041.65, 3030.040012, -0.125387),
+                       (1234, -4455.627146, -3904.587146, -5381.76, -3727.646, 4455.627146, -0.21747)),
+    R25_39FE: _p1_eval((25, -202.528216, -192.238216, -44.05, 166.92, 235.470359, -0.348318),
+                       (25, -243.604644, -231.424644, -110.552, 74.856, 275.998787, -0.445768)),
+    R29_88D2: _p1_eval((123, 127.852855, 138.562855, 33.175, 399.72, 163.472856, 0.067878),
+                       (123, 114.67057, 127.43857, -19.161, 336.766, 165.444856, 0.056443)),
+    R29_7DA6: _p1_eval((235, 65.036071, 109.276071, -104.125, 643.11, 346.609643, 0.035756),
+                       (237, -341.870502, -289.622502, -292.198, 441.318, 609.328215, -0.044882)),
+    R29_65D7: _p1_eval((170, -74.928568, -49.868568, -80.255, 448.3, 252.602856, -0.019315),
+                       (170, -131.000068, -101.096068, -201.247, 325.29, 256.912856, -0.028272)),
+}  # fmt: skip
+
+
+@pytest.fixture
+def p1(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(campaigns, "_spec_of", lambda _s, v: P1_SPECS.get(str(v)) if v else None)
+    monkeypatch.setattr(campaigns, "parent_sample", _real_parent_sample)
+    monkeypatch.setattr(campaigns, "storage_ok", lambda: (True, "ok"))
+
+
+def _p1_content(roots: list[str], policy: bool = True, **limits: Any) -> dict[str, Any]:
+    space = {"format": cands.PARAMETER_SPACE_FORMAT, "parameters": P1_SPACE}
+    content: dict[str, Any] = {
+        "name": "p1 fixture", "mode": "generate", "strategies": [], "iterations": [], "ai": [],
+        "generated": [{"version": v, "parent": None, "parameter_space": space} for v in roots],
+        "generation": {"hybrid": True, "templates": ["t"], "model": MODEL},
+        "development": {"stress_scenarios": ["combined_stress"]}, "robustness": {"enabled": False},
+        "limits": {"max_generated": 20, "max_backtests": 300, "max_iterations": 0, "max_ai_usd": 20.0, **limits}}  # fmt: skip
+    if policy:
+        content["allocation_policy"] = campaigns.ALLOCATION_POLICY
+    return content
+
+
+def test_p1_rc0025_replay_no_python_cycle_on_negative_gross_parents(p1: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    roots = [R25_F919, R25_8C2A, R25_39FE]
+    evals = {v: P1_EVALS[v] for v in roots}
+    legacy = campaigns.optimization_plan(None, _p1_content(roots, policy=False), evals, 6)  # type: ignore[arg-type]
+    assert legacy["parent"] in (R25_F919, R25_8C2A)  # recorded campaigns: the earlier plan, unchanged (the rc-0025 waste)
+    plan = campaigns.optimization_plan(None, _p1_content(roots), evals, 6)  # type: ignore[arg-type]
+    assert "parent" not in plan and "no parent shows promise" in plan["none"] and "structural (AI)" in plan["none"]
+    assert {x["version"] for x in plan["excluded"]} == {R25_F919, R25_8C2A}  # 39fe: below the G5 sample anyway
+    assert all(x["rule"] == "python_parent" and "at or below zero" in x["reason"] for x in plan["excluded"])
+    assert plan == campaigns.optimization_plan(None, _p1_content(roots), evals, 6)  # type: ignore[arg-type]  # deterministic
+    good = {R29_88D2: P1_EVALS[R29_88D2]}
+    monkeypatch.setattr(campaigns, "storage_ok", lambda: (False, "1.0 GiB free: below the storage reserve"))
+    assert "storage" in campaigns.optimization_plan(None, _p1_content([R29_88D2]), good, 6)["none"]  # type: ignore[arg-type]
+    recorded = campaigns.optimization_plan(None, _p1_content([R29_88D2]), good, 6, check_storage=False)  # type: ignore[arg-type]
+    assert recorded["parent"] == R29_88D2  # an outcome never records the host's disk state
+    for v in roots:  # the gate verdicts and the merit stay exactly as recorded (research allocation only)
+        assert campaigns.run_merit(evals, v) == campaigns.run_merit({v: _eval20(*(
+            tuple(r[k] for k in ("trades", "net", "benchmark_median", "benchmark_p95", "max_drawdown", "expectancy_r"))
+            for r in P1_EVALS[v]["stages"]["development"]["runs"]))}, v)  # fmt: skip
+
+
+def test_p1_promising_parents_still_explore_and_missing_gross_fails_closed(p1: None) -> None:
+    roots = [R29_88D2, R29_7DA6, R29_65D7]
+    evals = {v: P1_EVALS[v] for v in roots}
+    plan = campaigns.optimization_plan(None, _p1_content(roots), evals, 6)  # type: ignore[arg-type]
+    assert plan["parent"] == R29_88D2 and plan["points"]  # gross > 0 on base AND stress: exploration preserved
+    assert campaigns.promise(evals, R29_88D2)["promising"] is True
+    assert "combined_stress" in campaigns.promise(evals, R29_7DA6)["reason"]  # base > 0 but stress <= 0: no promise
+    assert campaigns.promise(evals, R29_65D7)["promising"] is False
+    unknown = {R29_88D2: json.loads(json.dumps(P1_EVALS[R29_88D2]))}
+    unknown[R29_88D2]["stages"]["development"]["runs"][1]["gross"] = None  # diagnostics unavailable
+    assert campaigns.promise(unknown, R29_88D2)["reason"] == "execution-adjusted gross unavailable"
+    assert "parent" not in campaigns.optimization_plan(None, _p1_content([R29_88D2]), unknown, 6)  # type: ignore[arg-type]
+
+
+def test_p1_a_mechanism_whose_python_cycles_keep_failing_is_not_re_optimized(p1: None,
+                                                                            monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    roots = [R29_88D2]
+    content = _p1_content(roots)
+    evals = {R29_88D2: P1_EVALS[R29_88D2]}
+    worse = _p1_eval((120, 100.0, 110.0, 30.0, 400.0, 170.0, 0.05), (120, 90.0, 100.0, -20.0, 340.0, 170.0, 0.04))
+    cycles = []
+    for i, v in enumerate(("e1" * 32, "e2" * 32)):
+        evals[v] = worse
+        monkeypatch.setitem(P1_SPECS, v, P1_SPECS[R29_88D2])
+        content["generated"].append({"version": v, "parent": R29_88D2, "origin": campaigns.OPTIMIZATION_ORIGIN,
+                                     "optimization": {"space_root": R29_88D2}})  # fmt: skip
+        cycles.append({"at": f"2026-12-08T0{i + 1}:00:00Z", "parent": R29_88D2, "space_root": R29_88D2, "seed": "s",
+                       "points": [], "versions": [v]})  # fmt: skip
+    content["optimization"] = {"cycles": cycles}
+    content["ai"] = [{"kind": "improve", "at": "2026-12-08T03:00:00Z", "status": "done"}]  # resets the stagnation
+    assert campaigns.optimization_state(None, content, evals)["stagnation"] == 0  # type: ignore[arg-type]
+    legacy = {k: v for k, v in content.items() if k != "allocation_policy"}
+    assert campaigns.optimization_plan(None, legacy, evals, 6)["parent"] == R29_88D2  # type: ignore[arg-type]
+    anc = campaigns.ancestry(None, content, evals)  # type: ignore[arg-type]
+    exhausted = campaigns.mechanism_exhaustion(None, content, evals, anc)  # type: ignore[arg-type]
+    [(sig, why)] = exhausted.items()
+    assert why["cycles_without_progress"] == 2 and why["parents"] == [R29_88D2] and "no progress" in why["reason"]
+    plan = campaigns.optimization_plan(None, content, evals, 6)  # type: ignore[arg-type]
+    assert "parent" not in plan and plan["excluded"][0]["rule"] == "mechanism_exhaustion"
+    other = "a1" * 32  # another mechanism with promise still explores (exploration preserved)
+    monkeypatch.setitem(P1_SPECS, other, _spec([*_BREAKOUT_CANDLE, _RSI], {**_EXITS, "max_bars": 8}, None))  # + RSI
+    evals[other] = P1_EVALS[R29_88D2]
+    content["generated"].append({"version": other, "parent": None,
+                                 "parameter_space": {"format": cands.PARAMETER_SPACE_FORMAT, "parameters": P1_SPACE}})  # fmt: skip
+    assert cands.mechanism_signature(P1_SPECS[other])["signature"] != sig
+    assert campaigns.optimization_plan(None, content, evals, 6)["parent"] == other  # type: ignore[arg-type]
+    content["generated"].pop()  # the other mechanism leaves again
+
+
+def test_p1_new_promising_ai_evidence_reopens_an_exhausted_mechanism(p1: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    content = _p1_content([R29_88D2])
+    evals = {R29_88D2: P1_EVALS[R29_88D2]}
+    worse = _p1_eval((120, 100.0, 110.0, 30.0, 400.0, 170.0, 0.05), (120, 90.0, 100.0, -20.0, 340.0, 170.0, 0.04))
+    space = {"format": cands.PARAMETER_SPACE_FORMAT, "parameters": P1_SPACE}
+
+    def cycle(parent: str, variant: str, at: str) -> None:
+        evals[variant] = worse
+        monkeypatch.setitem(P1_SPECS, variant, P1_SPECS[R29_88D2])
+        content["generated"].append({"version": variant, "parent": parent, "origin": campaigns.OPTIMIZATION_ORIGIN,
+                                     "optimization": {"space_root": parent}})  # fmt: skip
+        content.setdefault("optimization", {"cycles": []})["cycles"].append(
+            {"at": at, "parent": parent, "space_root": parent, "seed": "s", "points": [], "versions": [variant]})
+
+    cycle(R29_88D2, "e1" * 32, "2026-12-08T01:00:00Z")
+    cycle(R29_88D2, "e2" * 32, "2026-12-08T02:00:00Z")
+    anc = campaigns.ancestry(None, content, evals)  # type: ignore[arg-type]
+    assert campaigns.mechanism_exhaustion(None, content, evals, anc)  # type: ignore[arg-type]  # exhausted
+    child = "c3" * 32  # an AI improvement: the same trigger + exit, new positive-gross evidence and its own space
+    monkeypatch.setitem(P1_SPECS, child, {**P1_SPECS[R29_88D2], "exits": {**_EXITS, "max_bars": 9}})
+    evals[child] = _p1_eval((140, 160.0, 175.0, 30.0, 400.0, 150.0, 0.08), (140, 140.0, 150.0, -20.0, 340.0, 150.0, 0.07))
+    content["generated"].append({"version": child, "parent": R29_88D2, "parameter_space": space})
+    content["ai"] = [{"kind": "improve", "at": "2026-12-08T03:00:00Z", "status": "done"}]  # the round that made it
+    anc = campaigns.ancestry(None, content, evals)  # type: ignore[arg-type]
+    assert campaigns.mechanism_exhaustion(None, content, evals, anc) == {}  # type: ignore[arg-type]  # re-opened
+    plan = campaigns.optimization_plan(None, content, evals, 6)  # type: ignore[arg-type]
+    assert "parent" in plan and plan["parent"] in (child, R29_88D2)
+    weak = "c4" * 32  # a NEGATIVE-gross AI version of the mechanism never re-opens it
+    content["generated"].pop()
+    monkeypatch.setitem(P1_SPECS, weak, P1_SPECS[child])
+    evals[weak] = P1_EVALS[R29_7DA6]
+    content["generated"].append({"version": weak, "parent": R29_88D2, "parameter_space": space})
+    anc = campaigns.ancestry(None, content, evals)  # type: ignore[arg-type]
+    assert campaigns.mechanism_exhaustion(None, content, evals, anc)  # type: ignore[arg-type]
+    content["generated"][-1] = {"version": child, "parent": R29_88D2, "parameter_space": space}
+    cycle(child, "e5" * 32, "2026-12-08T05:00:00Z")  # the re-opened mechanism fails twice more: exhausted again
+    cycle(child, "e6" * 32, "2026-12-08T06:00:00Z")
+    anc = campaigns.ancestry(None, content, evals)  # type: ignore[arg-type]
+    [why] = campaigns.mechanism_exhaustion(None, content, evals, anc).values()  # type: ignore[arg-type]
+    assert why["since"] == child and why["cycles_without_progress"] == 2 and "since its latest promising AI" in why["reason"]
+
+
+def test_p1_ai_parents_with_promise_go_first_inside_their_class(p1: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    weak, strong = "a2" * 32, "b2" * 32  # weak: the better merit, a non-positive stress gross; strong: promise
+    for v in (weak, strong):
+        monkeypatch.setitem(P1_SPECS, v, P1_SPECS[R29_7DA6])
+    evals = {R29_88D2: P1_EVALS[R29_88D2],
+             weak: _p1_eval((150, 40.0, 60.0, -150.0, 450.0, 200.0, 0.02), (150, -5.0, -1.0, -200.0, 400.0, 220.0, 0.0)),
+             strong: _p1_eval((150, 70.0, 90.0, -10.0, 450.0, 200.0, 0.04), (150, 50.0, 60.0, 0.0, 400.0, 210.0, 0.03))}  # fmt: skip
+    content = _p1_content([R29_88D2, weak, strong])
+    legacy = {k: v for k, v in content.items() if k != "allocation_policy"}
+    before = [r for r in campaigns.parent_candidates(None, legacy, evals) if r["selectable"]]  # type: ignore[arg-type]
+    after = [r for r in campaigns.parent_candidates(None, content, evals) if r["selectable"]]  # type: ignore[arg-type]
+    assert [(r["version"], r["kind"]) for r in before] == [(R29_88D2, "elite"), (weak, "root"), (strong, "root")]
+    assert all("promise" not in r for r in before)  # recorded campaigns: the earlier rows and order
+    assert [(r["version"], r["kind"]) for r in after] == [(R29_88D2, "elite"), (strong, "root"), (weak, "root")]
+    assert after[1]["promise"]["promising"] is True and "combined_stress" in after[2]["promise"]["reason"]
+
+
+def test_p2_diversity_facts_and_refusal_rule() -> None:
+    spec = P1_SPECS[R25_F919]
+    mech = cands.mechanism_signature(spec)
+    tested = {"signature": mech["signature"], "mechanism": mech["key"],
+              **cands.diversity_facts(3, 0, [mech["variant_signature"]])}  # fmt: skip
+    assert tested["repeated_failure"] is True and tested["non_positive_execution_adjusted_gross"] == 3
+    history = {"tested_mechanisms": [tested], "retrieval": {"structural_diversity": dict(cands.DIVERSITY)}}
+    [problem] = cands.diversity_problems(mech, history)
+    assert problem.startswith(cands.DIVERSITY_PROBLEM) and mech["variant_key"] in problem
+    retuned = cands.mechanism_signature({**spec, "exits": {**spec["exits"], "stop_loss_atr": 2.0}})
+    assert cands.diversity_problems(retuned, history)  # only numbers changed: the same tested variant
+    contextual = cands.mechanism_signature(_spec([*_BREAKOUT_CANDLE, {"op": "gt", "left": "ema20", "right": "ema50"}],
+                                                 _EXITS, None))  # fmt: skip
+    assert contextual["signature"] == mech["signature"] and not cands.diversity_problems(contextual, history)
+    assert not cands.diversity_problems(mech, {**history, "retrieval": {}})  # an earlier block: no rule
+    assert not cands.diversity_problems(mech, {**history, "tested_mechanisms": [
+        {**tested, **cands.diversity_facts(3, 1, [mech["variant_signature"]])}]})  # one positive version: not repeated
+    assert cands.diversity_facts(1, 0, [])["repeated_failure"] is False  # a single version is never a repetition
+    firewall.check({"history": history}, "generator")  # generator-facing: no gate, DSR, verdict or validation key
+
+
+def test_p1_a_new_hybrid_campaign_spends_no_version_on_negative_gross_parents_and_escalates_to_ai(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from .test_research_campaigns import _work
+    from .test_research_factory_integration import _body, _limits, _start
+
+    monkeypatch.setitem(dev_lessons.POLICY, "min_trades", 20)
+    monkeypatch.setattr(campaigns, "storage_ok", lambda: (True, "ok"))
+    w = world
+    # the policy is recorded at creation; only the recorded value is accepted
+    with _db(w["client"]).session() as db, pytest.raises(cv.VersionError, match="allocation_policy"):
+        campaigns.create(db, w["actor"], _body(w, allocation_policy="techi-allocation-policy/0"))
+    key = _start(w, name="hybrid p1", generation={"model": MODEL, "templates": [w["m15"]], "hybrid": True},
+                 limits=_limits(max_generated=12, initial_generated=2, max_iterations=1, max_variants_per_round=1,
+                                max_backtests=40, max_ai_usd=20.0, optimization_variants_per_parent=3,
+                                max_optimization_variants=6))  # fmt: skip
+    assert _state(w, key)["allocation_policy"] == campaigns.ALLOCATION_POLICY
+    model = _Seq(answer(_hybrid_proposal(1), _hybrid_proposal(12)), answer(_variant(20)))
+    for _ in range(90):
+        _tick(w, key)
+        _ai_once(w, key, model)
+        _work(w["client"], {"store": w["store"], "ev": w["ev"]}, authorization="authorized_dev")
+        if _state(w, key)["status"] in campaigns.TERMINAL:
+            break
+    state = _state(w, key)
+    assert state["status"] == "completed", (state["status"], (state.get("outcome") or {}).get("stop"))
+    evals = state["outcome"]["evaluations"]
+    roots = [g["version"] for g in state["generated"] if g.get("parent") is None]
+    assert all(r.get("gross") is not None for v in roots for r in evals[v]["stages"]["development"]["runs"])
+    assert not any(campaigns.promise(evals, v)["promising"] for v in roots)  # the synthetic proposals lose gross
+    assert not [g for g in state["generated"] if g.get("origin") == campaigns.OPTIMIZATION_ORIGIN]  # no Python version
+    assert not (state.get("optimization") or {}).get("cycles")
+    [esc] = state["optimization"]["escalations"]  # the structural AI round instead, with every exclusion explained
+    assert "no parent shows promise" in esc["reason"] and esc["excluded"]
+    assert {x["rule"] for x in esc["excluded"]} == {"python_parent"} and esc["parent"] in roots
+    assert model.calls == 2
+    exploration = state["outcome"]["exploration"]
+    assert exploration["policy"] == campaigns.ALLOCATION_POLICY and exploration["excluded"]
+    with _db(w["client"]).session() as db:
+        view = campaigns.summary(db, key, w["store"].index())["optimization"]
+        assert view["allocation"]["format"] == campaigns.ALLOCATION_POLICY and view["versions"]["python"] == 0
+        made = campaigns.create_continuation(db, w["actor"], key, w["store"].index(), model=MODEL, max_ai_usd=5.0,
+                                             max_generated=2, max_iterations=1, max_variants_per_round=1)  # fmt: skip
+        assert campaigns.latest(db, str(made["key"]))[1]["allocation_policy"] == campaigns.ALLOCATION_POLICY
+
+
+def _contextual(i: int) -> dict[str, Any]:
+    """``_variant`` with a trend context (EMA20 vs EMA50): the same trigger and exit, another contextual condition."""
+    body = _variant(i)
+    body["indicators"] = ["atr14", "ema20", "ema50"]
+    body["entries"] = [{"side": "buy", "all": [*body["entries"][0]["all"], {"op": "gt", "left": "ema20", "right": "ema50"}]},
+                       {"side": "sell", "all": [*body["entries"][1]["all"], {"op": "lt", "left": "ema20", "right": "ema50"}]}]  # fmt: skip
+    return body
+
+
+def test_p2_an_initial_generation_refuses_a_repeated_failed_variant_and_logs_it(world: dict[str, Any],
+                                                                               monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    from maq_api.db.models import FactoryCandidate
+
+    from .test_research_factory_integration import _limits, _start
+
+    monkeypatch.setitem(dev_lessons.POLICY, "min_trades", 20)
+    w = world
+    _finished_legacy(w)  # an earlier campaign: two versions of one variant, both with a non-positive gross
+    key = _start(w, limits=_limits(max_generated=2, initial_generated=2, max_iterations=0))
+    state = _drive(w, key, FakeModel(answer(_variant(3), _contextual(4))))
+    [req] = state["ai"]
+    [tested] = [m for m in req["history"]["tested_mechanisms"] if m.get("repeated_failure")]
+    assert tested["non_positive_execution_adjusted_gross"] == 2 and len(tested["tested_variants"]) == 1
+    assert req["history"]["retrieval"]["structural_diversity"]["format"] == cands.DIVERSITY_FORMAT
+    [refusal] = req["diversity_refusals"]  # logged on the campaign, never silent
+    assert refusal["reason"].startswith(cands.DIVERSITY_PROBLEM) and refusal["position"] == 1
+    assert len(state["generated"]) == 1 and req["refused_candidates"] == 0  # the contextual variant is tested
+    assert req["refusals"] == {"registration": 0, "structural_diversity": 1, "other_validation": 0}
+    with _db(w["client"]).session() as db:
+        row = db.get(FactoryCandidate, refusal["candidate"])
+        assert row is not None and row.status == "refused" and row.problems[0] == refusal["reason"]
+    legacy = _start(w, limits=_limits(max_generated=2, initial_generated=2, max_iterations=0), allocation_policy=None)
+    before = _drive(w, legacy, FakeModel(answer(_variant(5))))
+    [old] = before["ai"]  # a campaign without the policy: the earlier history block and no refusal
+    assert "structural_diversity" not in old["history"]["retrieval"] and "diversity_refusals" not in old
+    assert "refusals" not in old  # the earlier request record, unchanged
+    with _db(w["client"]).session() as db:  # the summary stays additive: no allocation_policy key on such a campaign
+        assert "allocation_policy" not in campaigns.summary(db, legacy, w["store"].index())
+        assert campaigns.summary(db, key, w["store"].index())["allocation_policy"] == campaigns.ALLOCATION_POLICY
+    assert not any("repeated_failure" in m for m in old["history"]["tested_mechanisms"])
+    assert len(before["generated"]) == 1

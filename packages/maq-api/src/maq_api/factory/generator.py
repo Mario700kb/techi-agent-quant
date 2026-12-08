@@ -1241,6 +1241,9 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
 
                     problems += styles.spec_problems(str(pre["style"]["id"]), spec_json)
                     research_meta["style"] = pre["style"]["id"]
+                # P1-02: a repeated, repeatedly failed tested variant of the HISTORY block (only when the block carries
+                # the structural-diversity rule: techi-allocation-policy/1 campaigns; every earlier body is unchanged)
+                problems += cands.diversity_problems(research_meta["mechanism"], pre.get("history"))
             if v7 and spec is not None and isinstance(cand, cands.AiCandidateV7) and cand.parameter_space:
                 # v03.9.9 (H4): a valid space is kept on the specification's paths; an invalid one is refused WHOLE
                 # (the structural candidate stays: a numeric space never decides whether a hypothesis is tested)

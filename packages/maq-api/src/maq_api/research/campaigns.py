@@ -107,7 +107,8 @@ SPEC_KEYS: Final = frozenset({"format", "name", "mode", "strategies", "roles", "
                               "robustness", "limits", "exploratory_paper", "seed", "note", "planner",
                               "recovery", "continuation",
                               "lifecycle",  # Workstream 3: the automatic lifecycle opt-in (lifecycle_policy)
-                              "evaluation", "methodology_change"})  # WA-1 design R (AQ #29): the gap policy  # fmt: skip
+                              "evaluation", "methodology_change",  # WA-1 design R (AQ #29): the gap policy
+                              "allocation_policy"})  # P1-01 / P1-02: the evidence-based AI / Python allocation  # fmt: skip
 #: H9: the recorded dataset substitution of a robustness resumption (``robustness_body``)
 SUBSTITUTION_KEYS: Final = frozenset({"of", "from", "to", "reason", "versions", "dataset", "experiment", "note"})
 #: v03.10.2 (B): the operator's explicit development-only intent for a robustness stage that cannot run on its dataset
@@ -115,6 +116,10 @@ ACKNOWLEDGE_KEY: Final = "acknowledge_unavailable"
 #: v03.9.6: a linked continuation of a finished campaign (``continuation_body``)
 CONTINUATION_KEYS: Final = frozenset({"of", "parent", "selection", "improved_before", "depths", "experiment", "note"})
 PLANNER: Final = 2  # new campaigns; an absent planner is version 1 (v03.9.3-rc1)
+#: P1-01 / P1-02 (operator direction 2026-12-08): the evidence-based AI / Python allocation and structural diversity of
+#: NEW campaigns (``ALLOCATION``). Recorded at creation; ABSENT (every campaign recorded before) = the earlier behaviour,
+#: byte for byte. A linked campaign (recovery / continuation / robustness resumption) keeps its parent's value.
+ALLOCATION_POLICY: Final = "techi-allocation-policy/1"
 RECOVERY_KEYS: Final = frozenset({"of", "attempt", "failed", "experiment", "note"})
 #: 2026-12-08 (rc-0027): a recovery created from now on records ``scope: "all_stages"``: its failed ROBUSTNESS jobs are
 #: re-planned as attempt N too. Absent = a recovery recorded before, which re-plans exactly as it was recorded
@@ -328,6 +333,8 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
         raise _bad("seed: 0..2^31-1", "seed")
     if content.get("planner") not in (None, 1, PLANNER):
         raise _bad(f"planner: 1 or {PLANNER}", "planner")
+    if content.get("allocation_policy") not in (None, ALLOCATION_POLICY):  # P1-01 / P1-02 (absent = the earlier)
+        raise _bad(f"allocation_policy: {ALLOCATION_POLICY}", "allocation_policy")
     cont = content.get("continuation")
     if cont is not None and (
         not isinstance(cont, dict) or set(cont) != CONTINUATION_KEYS
@@ -554,6 +561,12 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
     if isinstance(spec.get("development"), Mapping) and isinstance(spec.get("robustness"), Mapping):
         with contextlib.suppress(KeyError, TypeError, ValueError):  # a malformed body is refused by the validation
             content["dataset_capabilities"] = recorded_capabilities(session, content)
+    # P1-01 / P1-02: a new campaign records the current allocation policy; a linked one keeps its parent's (absent stays
+    # absent). An explicit null (code callers only: the route forbids the field) records the earlier behaviour.
+    if not linked and "allocation_policy" not in spec:
+        content["allocation_policy"] = ALLOCATION_POLICY
+    elif content.get("allocation_policy") is None:
+        content.pop("allocation_policy", None)
     if "planner" not in spec:
         content["planner"] = PLANNER
     elif spec["planner"] is None:
@@ -1168,10 +1181,14 @@ def _diag(session: Session, row: ResearchEvidence) -> dict[str, Any] | None:
     }
 
 
-def _metrics(row: ResearchEvidence, diag: Mapping[str, Any] | None) -> dict[str, Any]:
+def _metrics(row: ResearchEvidence, diag: Mapping[str, Any] | None, gross: bool = False) -> dict[str, Any]:
+    """One run's evaluation metrics. ``gross`` (P1-01, ``techi-allocation-policy/1`` campaigns only): the run's
+    execution-adjusted gross (``diagnostics`` summary: spread and slippage paid in the fills, before commission; None
+    when the diagnostics are unavailable). Absent for every campaign without the policy (the earlier dictionary)."""
     m = row.metrics or {}
     bench = m.get("benchmark") or {}
-    return {"evidence": row.evidence_id, "trades": row.trades, "net": row.net, "profit_factor": m.get("profit_factor"),
+    extra = {"gross": (((diag or {}).get("diagnostics") or {}).get("summary") or {}).get("gross")} if gross else {}
+    return {**extra, "evidence": row.evidence_id, "trades": row.trades, "net": row.net, "profit_factor": m.get("profit_factor"),
             "expectancy": m.get("expectancy"), "max_drawdown": m.get("max_drawdown"),
             "expectancy_r": ((diag or {}).get("diagnostics") or {}).get("r", {}).get("mean"),
             "benchmark_p95": bench.get("p95"), "benchmark_median": bench.get("median"), "g2_pass": bench.get("g2_pass"),
@@ -1211,7 +1228,7 @@ def evaluate(session: Session, content: Mapping[str, Any], planned: list[Planned
                 row = rows.get(s["evidence"]) if s["evidence"] else None
                 diag = _diag(session, row) if row is not None else None
                 run = {"role": p.role, "scenario": p.scenario, "job_state": s["state"], "error": s["error"],
-                       **(_metrics(row, diag) if row is not None else {"evidence": None}),
+                       **(_metrics(row, diag, allocation_policy(content)) if row is not None else {"evidence": None}),
                        **({"unavailable": dict(p.unavailable)} if p.unavailable is not None else {})}  # fmt: skip
                 if (
                     preds and p.role == "gating" and diag is not None
@@ -1609,6 +1626,7 @@ def recovery_body(session: Session, key: str, index: Mapping[str, Any],
                        "max_duration_hours": parent["limits"]["max_duration_hours"]},
             "exploratory_paper": parent["exploratory_paper"], "seed": parent["seed"],
             "planner": parent.get("planner"), "evaluation": evaluation, "methodology_change": change,
+            "allocation_policy": parent.get("allocation_policy"),  # P1-01 / P1-02: the parent's (absent stays absent)
             "note": note,
             "recovery": {"of": key, "attempt": attempt, "failed": sorted({_base_sha(p.spec) for p in failed}),
                          "experiment": parent.get("experiment"), "note": rec_note,
@@ -1735,6 +1753,7 @@ def robustness_body(session: Session, key: str, index: Mapping[str, Any], datase
                        "max_duration_hours": parent["limits"]["max_duration_hours"]},
             "exploratory_paper": parent["exploratory_paper"], "seed": parent["seed"], "planner": parent.get("planner"),
             "evaluation": evaluation, "methodology_change": change,
+            "allocation_policy": parent.get("allocation_policy"),  # P1-01 / P1-02: the parent's (absent stays absent)
             "note": f"Robustness resumption of {key} for {len(versions)} development candidate(s): the same immutable "
                     + ("versions, development evidence reused, only the robustness stage runs." if change is None
                        else f"versions; the development stage runs again under gap_policy {gap_policy}, then "
@@ -1831,6 +1850,7 @@ def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, m
                        "initial_generated": 0, "max_variants_per_round": int(max_variants_per_round), **optimization},
             "exploratory_paper": prev["exploratory_paper"], "seed": prev["seed"], "planner": prev.get("planner"),
             "evaluation": prev.get("evaluation"),  # WA-1 design R: the continued evaluation (absent = legacy)
+            "allocation_policy": prev.get("allocation_policy"),  # P1-01 / P1-02: the continued policy (absent = earlier)
             "note": f"Continuation of {key}: improvement only; the continued versions' evidence is reused, never re-run.",
             "continuation": {"of": key, "parent": parent, "selection": "manual" if parent else "merit",
                              "improved_before": sorted(v for v in _improved_sources(prev) if v in chosen),
@@ -2478,7 +2498,14 @@ def parent_candidates(session: Session, content: Mapping[str, Any], evaluations:
     sequence = ["manual", "elite", *(["pareto"] if pareto_turn else []), "improved_child",
                 *([] if pareto_turn else ["pareto"]), "elite_retry", "root", "exploration"]  # fmt: skip
     order = {k: i for i, k in enumerate(sequence)}
-    rows.sort(key=lambda r: (order.get(r["kind"], len(order)), *_merit_key(r, r["version"])))
+    if allocation_policy(content):  # P1-01 (ALLOCATION["ai_parent_order"]): promise first inside each class
+        for r in rows:
+            found = promise(everything, r["version"])
+            r["promise"] = {"promising": found["promising"], "reason": found["reason"]}
+        rows.sort(key=lambda r: (order.get(r["kind"], len(order)), not r["promise"]["promising"],
+                                 *_merit_key(r, r["version"])))  # fmt: skip
+    else:
+        rows.sort(key=lambda r: (order.get(r["kind"], len(order)), *_merit_key(r, r["version"])))
     for i, r in enumerate(rows, 1):
         r["rank"] = i
     return rows
@@ -2741,6 +2768,142 @@ OPTIMIZATION_POLICY: Final = {
 }  # fmt: skip
 
 
+#: P1-01 / P1-02 (``ALLOCATION_POLICY``): what a campaign recorded with ``allocation_policy`` does differently. Research
+#: allocation only: G1-G5, the benchmark, DSR, N_sel / N_raw, qualification and every operator limit are unchanged.
+ALLOCATION: Final = {
+    "format": ALLOCATION_POLICY,
+    "python_parent": "Python parameter exploration starts only from a parent whose evidence shows promise: an "
+                     "execution-adjusted gross (the modeled spread and slippage are paid in the fill prices; before "
+                     "commission) above zero in the base run AND in every stress run, on at least the development "
+                     "stage's G5 sample, besides every H4 / H6 rule (space, complete evidence, per-parent cap)",
+    "mechanism_exhaustion": f"a mechanism (entry trigger + exit style) whose last {OPTIMIZATION_STAGNATION} judged Python "
+                            "cycles in the lineage made no progress (no D2-improving variant and none entering the Pareto "
+                            "front) is not explored in Python again, recorded with its reason; only the cycles after the "
+                            "latest AI-generated version of that mechanism that is itself a promising Python parent "
+                            "(promise rule, with a parameter space) count, so new structural evidence re-opens it",
+    "escalation": "when no parent qualifies, no version is spent on Python: the next step is a structural AI improvement "
+                  "round within the configured rounds, versions and budget, recorded with every exclusion and its reason",
+    "ai_parent_order": "inside each evolution class, parents with promise before the others, then the merit order; the "
+                       "classes, the elite, the Pareto rules and every stop rule are unchanged; an unknown gross is no "
+                       "promise (fail closed)",
+    "structural_diversity": "an initial generation's HISTORY marks a tested mechanism whose versions all had a "
+                            "non-positive execution-adjusted gross (at least 2 versions, eligible development evidence); "
+                            "a candidate repeating one of its tested variants (same trigger, exit style, contextual "
+                            "conditions and sides) is refused with a recorded reason; a candidate with an executable "
+                            "difference (another trigger, exit style, contextual condition or side) is accepted. A "
+                            "version counts as positive when none of its eligible runs has a negative-gross lesson (an "
+                            "unknown gross is never counted as a failure: fewer refusals, never more)",
+    "limits": "no fixed share of versions: every limit stays the operator's (versions, rounds, versions per round, "
+              "optimization caps, backtests, budget)",
+}  # fmt: skip
+
+
+def allocation_policy(content: Mapping[str, Any]) -> bool:
+    """P1-01 / P1-02: the campaign was recorded with ``techi-allocation-policy/1`` (absent = the earlier behaviour)."""
+    return content.get("allocation_policy") == ALLOCATION_POLICY
+
+
+def promise(evaluations: Mapping[str, Any], version: str | None) -> dict[str, Any]:
+    """P1-01: whether a version's recorded development runs show promise for parameter exploration
+    (``ALLOCATION["python_parent"]``): every run succeeded with evidence, has the development stage's G5 sample and an
+    execution-adjusted gross above zero in the base run and in every stress run. Missing gross = no promise (fail
+    closed). Reads the evaluation only; never a gate or a qualification."""
+    m = run_merit(evaluations, version)
+    if m is None:
+        return {"promising": False, "reason": "not evaluated (or a technical failure)"}
+    if not _parent_eligible(m):
+        return {"promising": False, "reason": f"{m['trades_min']} trades: below the development stage's G5 sample "
+                                              f"of {parent_sample()}"}  # fmt: skip
+    runs = ((evaluations.get(str(version)) or {}).get("stages", {}).get("development") or {}).get("runs") or []
+    gross = {str(r.get("scenario")): r.get("gross") for r in runs if r.get("role") in ("gating", "stress")}
+    if not {"gating", "stress"} <= {str(r.get("role")) for r in runs}:
+        return {"promising": False, "reason": "no complete base and stress evidence", "gross": gross}
+    if any(g is None for g in gross.values()):
+        return {"promising": False, "reason": "execution-adjusted gross unavailable", "gross": gross}
+    weak = {k: round(float(g), 2) for k, g in gross.items() if float(g) <= 0}
+    if weak:
+        detail = ", ".join(f"{k} {g}" for k, g in sorted(weak.items()))
+        return {"promising": False, "reason": f"execution-adjusted gross at or below zero ({detail})", "gross": gross}
+    return {"promising": True, "reason": "execution-adjusted gross above zero in the base and every stress run",
+            "gross": gross}  # fmt: skip
+
+
+def _judge_cycle(c: dict[str, Any], evaluations: Mapping[str, Any], front: set[str]) -> dict[str, Any]:
+    """One recorded optimization cycle with its evaluated outcome (``technical``, ``improved``, ``pareto``,
+    ``progress``; None = still undecided)."""
+    pm = run_merit(evaluations, c["parent"])
+    merits = {v: run_merit(evaluations, v) for v in c.get("versions") or []}
+    # v03.10.2 (D): a variant whose run FAILED technically (infrastructure: no evidence, a recorded technical
+    # failure) is not an unsuccessful strategy and never an improvement: it is reported (``technical``) and the
+    # cycle is judged on its evaluated variants; a variant still running keeps the cycle undecided
+    technical = sorted(v for v, m in merits.items() if m is None and
+                       ((evaluations.get(v) or {}).get("stages", {}).get("development") or {}).get("technical"))
+    c["technical"] = technical
+    judged = [m for v, m in merits.items() if v not in technical]
+    c["improved"] = (None if not merits or pm is None or not judged or any(m is None for m in judged)
+                     else any(bool(_dominates(m, pm)) for m in judged))  # fmt: skip
+    # v03.9.9 (H6): a variant that enters the lineage's Pareto front is research progress too (Evolution v2):
+    # a D2 failure never makes an eligible Pareto candidate count as stagnation
+    c["pareto"] = None if c["improved"] is None else sorted(v for v in c.get("versions") or [] if v in front)
+    c["progress"] = None if c["improved"] is None else bool(c["improved"] or c["pareto"])
+    return c
+
+
+def mechanism_exhaustion(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any],
+                         anc: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:  # fmt: skip
+    """P1-01 (``ALLOCATION["mechanism_exhaustion"]``): the mechanisms whose last ``OPTIMIZATION_STAGNATION`` judged
+    Python cycles of the lineage (this campaign and every campaign it continues, oldest first) made no progress, with
+    the cycles' parents and the reason. Only the cycles AFTER the latest AI-generated version of the mechanism that is
+    itself a promising Python parent (``promise``, with a parameter space) count: new structural evidence re-opens the
+    mechanism. Restart safe: read from the recorded documents and evaluations only."""
+    from maq_api.factory import candidates as cands
+
+    everything = {**_evals_of(anc), **evaluations}
+    front = {r["version"] for r in pareto_front(anc)}
+    order = {v: int(i.get("order", 0)) for v, i in anc.items()}
+    chain = list(reversed(_chain(session, content)))  # oldest first
+    seq: dict[str, list[tuple[bool, str, int]]] = {}
+    keys: dict[str, str] = {}
+    for doc in chain:
+        for raw in (doc.get("optimization") or {}).get("cycles") or []:
+            c = _judge_cycle(dict(raw), everything, front)
+            spec = _spec_of(session, str(c["parent"]))
+            if c["progress"] is None or spec is None:
+                continue
+            mech = cands.mechanism_signature(spec)
+            keys[mech["signature"]] = mech["key"]
+            at = min((order.get(str(v), 10**9) for v in c.get("versions") or []), default=10**9)
+            seq.setdefault(mech["signature"], []).append((bool(c["progress"]), str(c["parent"]), at))
+    fresh: dict[str, tuple[int, str]] = {}  # mechanism -> (position, version) of its latest promising AI version
+    for doc in chain:
+        for g in doc.get("generated") or []:
+            v = str(g["version"])
+            if g.get("origin") == OPTIMIZATION_ORIGIN or not _space_of(doc, v) or v not in order:
+                continue
+            spec = _spec_of(session, v)
+            if spec is None or not promise(everything, v)["promising"]:
+                continue
+            sig = cands.mechanism_signature(spec)["signature"]
+            if order[v] >= fresh.get(sig, (-1, ""))[0]:
+                fresh[sig] = (order[v], v)
+    out: dict[str, dict[str, Any]] = {}
+    for sig, cycles in seq.items():
+        since = fresh.get(sig, (-1, ""))[0]
+        tail: list[str] = []
+        for progressed, parent, at in reversed(cycles):
+            if progressed or at <= since:
+                break
+            tail.append(parent)
+        if len(tail) >= OPTIMIZATION_STAGNATION:
+            out[sig] = {"mechanism": keys[sig], "cycles_without_progress": len(tail),
+                        "parents": sorted(set(tail)), "since": fresh[sig][1] if sig in fresh else None,
+                        "reason": f"its last {len(tail)} Python cycles made no progress (no variant beat its parent on "
+                                  "stress net and random-median excess, none entered the Pareto front)"
+                                  + (f" since its latest promising AI version {fresh[sig][1][:12]}" if sig in fresh
+                                     else "")}  # fmt: skip
+    return out
+
+
 def hybrid(content: Mapping[str, Any]) -> bool:
     return (content.get("generation") or {}).get("hybrid") is True
 
@@ -2856,21 +3019,7 @@ def optimization_state(session: Session, content: Mapping[str, Any], evaluations
     cycles = [dict(c) for c in ((content.get("optimization") or {}).get("cycles") or [])]
     front = {r["version"] for r in pareto_front(ancestry(session, content, evaluations))} if cycles else set()
     for c in cycles:
-        pm = run_merit(evaluations, c["parent"])
-        merits = {v: run_merit(evaluations, v) for v in c.get("versions") or []}
-        # v03.10.2 (D): a variant whose run FAILED technically (infrastructure: no evidence, a recorded technical
-        # failure) is not an unsuccessful strategy and never an improvement: it is reported (``technical``) and the
-        # cycle is judged on its evaluated variants; a variant still running keeps the cycle undecided
-        technical = sorted(v for v, m in merits.items() if m is None and
-                           ((evaluations.get(v) or {}).get("stages", {}).get("development") or {}).get("technical"))
-        c["technical"] = technical
-        judged = [m for v, m in merits.items() if v not in technical]
-        c["improved"] = (None if not merits or pm is None or not judged or any(m is None for m in judged)
-                         else any(bool(_dominates(m, pm)) for m in judged))  # fmt: skip
-        # v03.9.9 (H6): a variant that enters the lineage's Pareto front is research progress too (Evolution v2):
-        # a D2 failure never makes an eligible Pareto candidate count as stagnation
-        c["pareto"] = None if c["improved"] is None else sorted(v for v in c.get("versions") or [] if v in front)
-        c["progress"] = None if c["improved"] is None else bool(c["improved"] or c["pareto"])
+        _judge_cycle(c, evaluations, front)
     last_ai = max((str(r.get("at") or "") for r in content.get("ai") or [] if r.get("kind") == "improve"), default="")
     stagnation = 0
     for c in reversed(cycles):
@@ -2885,6 +3034,8 @@ def optimization_state(session: Session, content: Mapping[str, Any], evaluations
     used = sum(len(c.get("versions") or []) for c in cycles)
     return {"cycles": cycles, "stagnation": stagnation, "per_parent": per_parent, "used": used}
 
+
+MAX_EXCLUSIONS: Final = 12  # P1-01: the excluded Python parents recorded with an escalation (the rest are counted)
 
 #: improvement_stop reasons after which no configured AI round can run any more (its reserve is released)
 AI_RESERVE_RELEASED: Final = ("generation_unavailable", "budget_exhausted", "technical_failures", "development_candidate",
@@ -2907,9 +3058,10 @@ def ai_reserve(session: Session, key: str, content: Mapping[str, Any], evaluatio
 
 
 def optimization_plan(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any],
-                      planned_jobs: int, key: str = "") -> dict[str, Any]:  # fmt: skip
+                      planned_jobs: int, key: str = "", *, check_storage: bool = True) -> dict[str, Any]:  # fmt: skip
     """The next exploration cycle (``{"parent", "space", "k", "points", "seed"}``) or why there is none
-    (``{"none": reason}``): limits, stagnation, storage, no space left. Deterministic; reads only."""
+    (``{"none": reason}``): limits, stagnation, storage, no space left. Deterministic; reads only.
+    ``check_storage=False`` (P1-01: a recorded outcome) leaves the host's free storage out: never recorded."""
     if not hybrid(content):
         return {"none": "not a hybrid campaign"}
     state = optimization_state(session, content, evaluations)
@@ -2938,6 +3090,9 @@ def optimization_plan(session: Session, content: Mapping[str, Any], evaluations:
             [*(c.get("points") or []), *(s["point"] for s in c.get("skipped") or [] if s.get("point"))])
     rows = []
     parents = {g["version"]: g for g in content.get("generated") or []}
+    policy = allocation_policy(content)  # P1-01: evidence of promise and mechanism exhaustion (absent = earlier)
+    exhausted = mechanism_exhaustion(session, content, evaluations, anc) if policy else {}
+    excluded: list[dict[str, Any]] = []
     for v in evaluations:
         space = _space_of(content, v)
         m = run_merit(evaluations, v)
@@ -2952,6 +3107,18 @@ def optimization_plan(session: Session, content: Mapping[str, Any], evaluations:
                 continue
         if state["per_parent"].get(v, 0) >= caps["optimization_variants_per_parent"]:
             continue
+        if policy:
+            found = promise(evaluations, v)
+            if not found["promising"]:
+                excluded.append({"version": v, "rule": "python_parent", "reason": found["reason"]})
+                continue
+            from maq_api.factory import candidates as cands
+
+            sig = cands.mechanism_signature(_spec_of(session, v) or {})["signature"]
+            if sig in exhausted:
+                excluded.append({"version": v, "rule": "mechanism_exhaustion",
+                                 "reason": f"mechanism {exhausted[sig]['mechanism']}: {exhausted[sig]['reason']}"})  # fmt: skip
+                continue
         rows.append((0 if best and best["version"] == v else 1, front.get(v, 10**6), *_merit_key(m, v), v, root, space))
     blocked: list[str] = []  # v03.10.2: why parameter points were not explorable (datasets, trading style)
     for row in sorted(rows):
@@ -2971,14 +3138,23 @@ def optimization_plan(session: Session, content: Mapping[str, Any], evaluations:
 
         points = select_points(space, parent_point, tried_by_root.get(root, []), k, seed, explorable)
         if points:
-            ok, why = storage_ok()
+            ok, why = storage_ok() if check_storage else (True, "not checked")
             if not ok:
                 return {"none": why}
             return {"parent": v, "space_root": root, "space": space, "k": k, "points": points, "seed": seed,
                     "parent_point": parent_point}
     if blocked:
         return {"none": f"every untried parameter point is outside what the campaign can evaluate: {blocked[0]}"}
-    return {"none": "no parent-eligible version has an untried parameter space"}
+    excluded.sort(key=lambda x: (x["rule"], x["version"]))
+    if excluded and not rows:  # P1-01: no version is spent on Python; the next step is a structural AI round
+        first = excluded[0]
+        return {"none": f"no parent shows promise for parameter exploration ({ALLOCATION_POLICY}): {len(excluded)} "
+                        f"excluded, e.g. {first['version'][:12]}: {first['reason']}; structural (AI) improvement",
+                "excluded": excluded[:MAX_EXCLUSIONS]}  # fmt: skip
+    none: dict[str, Any] = {"none": "no parent-eligible version has an untried parameter space"}
+    if excluded:
+        none["excluded"] = excluded[:MAX_EXCLUSIONS]
+    return none
 
 
 def optimization_cycle(session: Session, key: str, content: dict[str, Any], plan: Mapping[str, Any], actor: str,
@@ -3068,8 +3244,9 @@ def optimization_view(session: Session, content: Mapping[str, Any], evaluations:
             "versions": {"ai": sum(1 for g in generated if g.get("origin") != OPTIMIZATION_ORIGIN),
                          "python": sum(1 for g in generated if g.get("origin") == OPTIMIZATION_ORIGIN)},
             "next": {k: v for k, v in optimization_plan(session, content, evaluations, planned_jobs, key).items()
-                     if k in ("parent", "k", "points", "none")} if hybrid(content) else None,
-            "escalations": list((content.get("optimization") or {}).get("escalations") or [])}  # fmt: skip
+                     if k in ("parent", "k", "points", "none", "excluded")} if hybrid(content) else None,
+            "escalations": list((content.get("optimization") or {}).get("escalations") or []),
+            **({"allocation": ALLOCATION} if allocation_policy(content) else {})}  # fmt: skip  # P1-01 (absent before)
 
 
 #: v03.9.6 deterministic stopping of the improvement loop (checked in this order before every round)
@@ -3149,12 +3326,16 @@ HISTORY_MECHANISMS: Final = 30
 HISTORY_PER_VERSION: Final = 3
 
 
-def history_block(session: Session, key: str, template_id: str) -> dict[str, Any] | None:
+def history_block(session: Session, key: str, template_id: str, *, diversity: bool = False) -> dict[str, Any] | None:
     """Development lessons of EARLIER research campaigns relevant to a new generation: same instrument and timeframe
     as the template, every evaluated version contributing (newest campaign first, failure categories in
     ``LESSON_PRIORITY`` order), plus the mechanisms they tested with lesson-level observations (never a gate or a
     verdict; a mechanism is never blacklisted). Computed from the persisted evidence under the CURRENT lesson policy;
-    firewall-checked; None when nothing relevant exists."""
+    firewall-checked; None when nothing relevant exists.
+
+    ``diversity`` (P1-02, ``techi-allocation-policy/1`` campaigns only; absent = the earlier block, byte for byte): each
+    tested mechanism also carries its versions with a non-positive execution-adjusted gross, its tested variants and
+    ``repeated_failure`` (``candidates.DIVERSITY``), and the retrieval names the rule the generator enforces."""
     from maq_api.factory import candidates as cands
     from maq_api.research import dev_lessons
 
@@ -3176,8 +3357,10 @@ def history_block(session: Session, key: str, template_id: str) -> dict[str, Any
     if not found:
         return None
     mechanisms: dict[str, dict[str, Any]] = {}
+    variants: dict[str, set[str]] = {}
     for _camp, spec, items in found.values():
         m = cands.mechanism_signature(spec)
+        variants.setdefault(m["signature"], set()).add(str(m["variant_signature"]))
         agg = mechanisms.setdefault(m["signature"], {"signature": m["signature"], "mechanism": m["key"],
                                                      "tags": m["tags"], "families": [], "versions": 0,
                                                      "above_random_median": 0, "survives_stress": 0,
@@ -3193,10 +3376,13 @@ def history_block(session: Session, key: str, template_id: str) -> dict[str, Any
         agg["positive_execution_adjusted_gross"] += int("negative_execution_adjusted_gross" not in kinds
                                                         and "negative_expectancy_before_costs" not in kinds)  # fmt: skip
         agg["lesson_ids"] = sorted({*agg["lesson_ids"], *(str(x["lesson_id"]) for x in items)})[:10]
+    if diversity:  # P1-02: the structural-diversity facts of every tested mechanism (``candidates.DIVERSITY``)
+        for sig, agg in mechanisms.items():
+            agg.update(cands.diversity_facts(agg["versions"], agg["positive_execution_adjusted_gross"], variants[sig]))
     picked = _trim(_round_robin([items for (_c, _s, items) in found.values()], HISTORY_LESSONS, HISTORY_PER_VERSION,
                                 set(), rotate=True), MAX_HISTORY_BYTES)  # fmt: skip
     picked, shared = compact_lessons(picked, MAX_HISTORY_LESSON_BYTES)  # v03.9.9 (H5)
-    block = {"format": "techi-history/1", "lessons": picked, "lesson_ids": [str(x["lesson_id"]) for x in picked],
+    block: dict[str, Any] = {"format": "techi-history/1", "lessons": picked, "lesson_ids": [str(x["lesson_id"]) for x in picked],
              **({"shared": shared} if shared else {}),
              "tested_mechanisms": sorted(mechanisms.values(), key=lambda m: (-m["versions"], m["signature"]))[
                  :HISTORY_MECHANISMS],
@@ -3206,6 +3392,8 @@ def history_block(session: Session, key: str, template_id: str) -> dict[str, Any
                            "rule": "same instrument and timeframe; every evaluated version contributes up to "
                                    f"{HISTORY_PER_VERSION} lessons, newest campaign first, failure categories by "
                                    "priority; development evidence only (techi-dev-lesson/1 policy)"}}  # fmt: skip
+    if diversity:
+        block["retrieval"]["structural_diversity"] = dict(cands.DIVERSITY)
     firewall.check(block, "generator")
     return block
 
@@ -3409,7 +3597,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
             if share > 0:
                 request = _ai_request(key, "generate", tpl, share, now)
                 try:  # v03.9.5: lessons of earlier campaigns of this instrument and timeframe (fail closed: none)
-                    history = history_block(session, key, tpl)
+                    history = history_block(session, key, tpl, diversity=allocation_policy(content))
                 except firewall.FirewallRefused:
                     history = None
                 if history is not None:
@@ -3490,6 +3678,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
     # v03.9.9 (H4): a hybrid campaign explores parameter spaces in Python first (no AI call); AI is asked only when no
     # exploration is possible (OPTIMIZATION_POLICY["escalation"]), within the existing AI limits below
     escalation: str | None = None
+    excluded: list[dict[str, Any]] | None = None  # P1-01: the Python parents refused for lack of evidence (recorded)
     if not pending and not over_time and not limit_hit and hybrid(content):
         nxt = optimization_plan(session, content, evaluations, len(executable(planned)), key)
         if "parent" in nxt:
@@ -3500,6 +3689,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                 result.events.append(f"optimization:{len(made)}")
         else:
             escalation = str(nxt["none"])
+            excluded = nxt.get("excluded")
     if not pending and not over_time and limits["max_iterations"] > _iterations_used(content):
         # v03.9.6: deterministic stopping (budget, limits, stagnation, duplicates, technical failures, no parent)
         if ai_ok and improvement_stop(session, key, content, evaluations) is None:
@@ -3589,7 +3779,8 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                 if escalation is not None:  # v03.9.9 (H4): why the hybrid campaign asks AI now (explainable)
                     content.setdefault("optimization", {"format": OPTIMIZATION_FORMAT, "cycles": [], "escalations": []})
                     content["optimization"].setdefault("escalations", []).append(
-                        {"at": _iso(now), "reason": escalation, "request": request["id"], "parent": version_id})
+                        {"at": _iso(now), "reason": escalation, "request": request["id"], "parent": version_id,
+                         **({"excluded": excluded} if excluded else {})})  # fmt: skip
                 content.setdefault("iterations", []).append({"at": _iso(now), "source": version_id,
                                                              "request": request["id"], "lessons": used,
                                                              "lesson_sources": context.get("lesson_sources", []),
@@ -3640,6 +3831,13 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                            "duration limit was reached"} if limit_hit else {"reason": "evaluation_complete",
                            "detail": "every planned evaluation finished"})  # fmt: skip
         outcome["allocation"] = allocation(limits, content["mode"])
+        if allocation_policy(content) and hybrid(content):  # P1-01: why Python stopped, with every exclusion
+            last = optimization_plan(session, content, evaluations, len(executable(planned)), key,
+                                     check_storage=False)  # host disk state never enters a recorded outcome
+            outcome["exploration"] = {"policy": ALLOCATION_POLICY, "python": last.get("none"),
+                                      "excluded": last.get("excluded") or [],
+                                      "exhausted_mechanisms": mechanism_exhaustion(
+                                          session, content, evaluations, ancestry(session, content, evaluations))}  # fmt: skip
         outcome["lineage"] = lineage(content, evaluations)
         outcome["exploratory_paper"] = _paper_eligibility(session, content, evaluations)
         outcome["executions"] = sum(1 for s in state.values() if s["evidence"])
@@ -3973,6 +4171,13 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
                         seen.add("variant:" + str(cands.mechanism_signature(sp)["variant_signature"]))
                 content.setdefault("generated", []).append(entry)
         req.update(status="done", versions=versions, refused_candidates=len(refused))
+        if allocation_policy(content):  # P1-02: every refusal by reason (``refused_candidates`` stays the recorded
+            # count of registration refusals); the structural-diversity ones logged with their reasons
+            diverse = _diversity_refusals(s, child) if req.get("history") else []
+            if req.get("history"):
+                req["diversity_refusals"] = diverse
+            req["refusals"] = {"registration": len(refused), "structural_diversity": len(diverse),
+                               "other_validation": _generator_refusals(s, child) - len(diverse)}  # fmt: skip
         for it in content.get("iterations") or []:
             if it.get("request") in (request_id, req.get("retry_of")):  # v03.9.8: or the recovery of its request
                 it.update(version=versions[0] if versions else None, versions=versions, hypothesis=hyp_key,
@@ -3984,6 +4189,38 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
     _write(s, _owner(s, key), key, content, f"AI request {request_id} {req['status']}", version)
     return {"key": key, "request": request_id, "status": req["status"], "versions": req.get("versions", []),
             "cost_usd": req["cost_usd"], "error": req.get("error")}  # fmt: skip
+
+
+def _generator_refusals(session: Session, child: str) -> int:
+    """P1-02: the candidates of a child factory campaign the generator refused (any validation reason)."""
+    from maq_api.db.models import FactoryCampaign, FactoryCandidate
+
+    camp = session.scalars(select(FactoryCampaign).where(FactoryCampaign.name == child)).first()
+    if camp is None:
+        return 0
+    return len(session.scalars(select(FactoryCandidate.id).where(FactoryCandidate.campaign_id == camp.id,
+                                                                 FactoryCandidate.status == "refused")).all())  # fmt: skip
+
+
+def _diversity_refusals(session: Session, child: str) -> list[dict[str, Any]]:
+    """P1-02: the candidates of a child factory campaign the generator refused for structural diversity
+    (``candidates.DIVERSITY``), with their mechanism and the recorded reason (never silent)."""
+    from maq_api.db.models import FactoryCampaign, FactoryCandidate
+    from maq_api.factory import candidates as cands
+
+    camp = session.scalars(select(FactoryCampaign).where(FactoryCampaign.name == child)).first()
+    if camp is None:
+        return []
+    out = []
+    for row in session.scalars(select(FactoryCandidate).where(FactoryCandidate.campaign_id == camp.id,
+                                                              FactoryCandidate.status == "refused")
+                               .order_by(FactoryCandidate.id)):  # fmt: skip
+        found = [str(p) for p in row.problems or [] if str(p).startswith(cands.DIVERSITY_PROBLEM)]
+        if found:
+            mech = (row.research or {}).get("mechanism") or {}
+            out.append({"candidate": row.id, "position": row.position, "mechanism": mech.get("key"),
+                        "variant": mech.get("variant_key"), "reason": found[0][:400]})  # fmt: skip
+    return out
 
 
 def _recovered(content: Mapping[str, Any], request: Mapping[str, Any]) -> bool:
@@ -4299,7 +4536,8 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
     evaluations = evaluate(session, content, planned, state)
     verdicts = candidate_verdicts(session, evaluations, content.get("outcome"))
     spent = ai_spent(session, key)
-    view = {"key": key, "version": version, **{k: content.get(k) for k in SPEC_KEYS | STATE_KEYS if k != "outcome"},
+    view = {"key": key, "version": version, **{k: content.get(k) for k in SPEC_KEYS | STATE_KEYS if k != "outcome"
+                                                and (k != "allocation_policy" or k in content)},  # P1-01: additive
             "names": {v: {"strategy_id": n[0], "version": n[1]} for v, n in names.items()},
             "progress": {"planned": len(executable(planned)), "by_state": counts, "problems": problems,
                          "unavailable": len(planned) - len(executable(planned))},  # H9

@@ -15,7 +15,7 @@ import copy
 import hashlib
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -948,3 +948,54 @@ def mechanism_signature(spec: Mapping[str, Any]) -> dict[str, Any]:
             "variant_signature": hashlib.sha256(variant_key.encode()).hexdigest()[:16],
             "variant_key": variant_key}  # fmt: skip
 
+
+#: P1-02 (techi-allocation-policy/1 research campaigns only): structural diversity of an initial generation. A tested
+#: mechanism of the HISTORY block is a ``repeated_failure`` when every one of at least ``min_versions`` versions with
+#: eligible development evidence had a non-positive execution-adjusted gross. A candidate repeating one of its tested
+#: VARIANTS (same entry trigger, exit style, contextual conditions and sides: only numbers differ) is refused, with the
+#: reason recorded on the refused candidate; an executable difference (another trigger, exit style, contextual condition
+#: or side) is the falsifiable difference a re-test evaluates, and is accepted. Never a gate, never a blacklist of a
+#: trigger or a family.
+DIVERSITY_FORMAT: Final = "techi-structural-diversity/1"
+DIVERSITY_MIN_VERSIONS: Final = 2
+#: the tested variants listed per mechanism (the refusal checks the listed ones only)
+DIVERSITY_MAX_VARIANTS: Final = 20
+#: the prefix of a refusal (recorded on the refused candidate)
+DIVERSITY_PROBLEM: Final = "structural diversity"
+DIVERSITY: Final = {
+    "format": DIVERSITY_FORMAT,
+    "min_versions": DIVERSITY_MIN_VERSIONS,
+    "rule": "a candidate repeating a tested variant (the same entry trigger, exit style, contextual conditions and "
+            "sides; only numbers differ) of a mechanism marked repeated_failure is refused; another trigger, exit "
+            "style, contextual condition or side is an executable, falsifiable difference and is accepted",
+    "counting": "a version is positive when none of its eligible runs has a negative-gross lesson; a version without "
+                "that evidence is never counted as a failure (fewer refusals, never more)",
+}  # fmt: skip
+
+
+def diversity_facts(versions: int, positive: int, tested_variants: Iterable[str]) -> dict[str, Any]:
+    """P1-02: the structural-diversity facts of one tested mechanism of a HISTORY block (``DIVERSITY``)."""
+    negative = max(int(versions) - int(positive), 0)
+    return {"non_positive_execution_adjusted_gross": negative,
+            "repeated_failure": negative >= DIVERSITY_MIN_VERSIONS and int(positive) == 0,
+            "tested_variants": sorted(set(tested_variants))[:DIVERSITY_MAX_VARIANTS]}  # fmt: skip
+
+
+def diversity_problems(
+    mechanism: Mapping[str, Any], history: Mapping[str, Any] | None
+) -> list[str]:
+    """P1-02: why a candidate (its ``mechanism_signature``) repeats a repeatedly failed, tested variant of the
+    pre-registered HISTORY block; empty when the block carries no ``structural_diversity`` rule (every earlier
+    campaign) or the candidate differs executably."""
+    rule = (history or {}).get("retrieval") or {}
+    if not history or not isinstance(rule.get("structural_diversity"), Mapping):
+        return []
+    for tested in history.get("tested_mechanisms") or []:
+        if (tested.get("repeated_failure") is True and tested.get("signature") == mechanism.get("signature")
+                and mechanism.get("variant_signature") in (tested.get("tested_variants") or [])):  # fmt: skip
+            return [f"{DIVERSITY_PROBLEM} ({DIVERSITY_FORMAT}): mechanism {mechanism.get('key')} had a non-positive "
+                    f"execution-adjusted gross on {tested.get('non_positive_execution_adjusted_gross')} earlier "
+                    f"version(s) and this candidate repeats a tested variant ({mechanism.get('variant_key')}); change "
+                    "the trigger, the exit style, a contextual condition or the sides (an executable, falsifiable "
+                    "difference)"]  # fmt: skip
+    return []

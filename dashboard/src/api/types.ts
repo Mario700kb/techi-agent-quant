@@ -3084,7 +3084,9 @@ export interface CampaignLineage { version: string; parent: string | null; gener
 /** v03.9.7 (D1-D4): the evolution policy techi-evolution/1 */
 export interface CampaignParentCandidate { version: string; parent: string | null; kind: string; reason: string; selectable: boolean;
   elite: boolean; attempts: number; technical_attempts?: number; trades_min: number; pareto_front?: boolean; pareto_rank?: number | null; random_median_excess: number | null; stress_net: number | null;
-  max_drawdown: number | null; rank: number }
+  max_drawdown: number | null; rank: number;
+  /** P1-01 (techi-allocation-policy/1 campaigns only): promise for exploration; ranks first inside a class */
+  promise?: { promising: boolean; reason: string } }
 export interface CampaignEvolution { policy: string; parent_sample: number;
   elite: { version: string; merit: CampaignMerit | null; replaced: Array<{ from: string; to: string }> } | null;
   candidates: CampaignParentCandidate[];
@@ -3103,9 +3105,19 @@ export interface CampaignOptimizationCycle { at: string; parent: string; space_r
 export interface CampaignOptimization { mode: "hybrid" | "ai_only"; policy: Record<string, string>;
   limits: { optimization_variants_per_parent: number; max_optimization_variants: number; stagnation_cycles: number };
   used: number; stagnation: number; cycles: CampaignOptimizationCycle[]; versions: { ai: number; python: number };
-  next: { parent?: string; k?: number; points?: Array<Record<string, number>>; none?: string } | null;
+  next: { parent?: string; k?: number; points?: Array<Record<string, number>>; none?: string;
+    /** P1-01: Python parents refused for lack of evidence (techi-allocation-policy/1 campaigns only) */
+    excluded?: CampaignExplorationExclusion[] } | null;
   capacity?: { versions_left: number; ai_reserve: number | null; backtests_left: number; optimization_left: number };
-  escalations: Array<{ at: string; reason: string; request: string; parent: string }> }
+  escalations: Array<{ at: string; reason: string; request: string; parent: string; /** P1-01 */ excluded?: CampaignExplorationExclusion[] }>;
+  /** P1-01 / P1-02: the recorded allocation policy's rules (absent on campaigns recorded before it) */
+  allocation?: Record<string, string> }
+/** P1-01: one Python parent refused by techi-allocation-policy/1 (rule python_parent or mechanism_exhaustion) */
+export interface CampaignExplorationExclusion { version: string; rule: string; reason: string }
+/** P1-01: why Python exploration stopped, recorded in the outcome of a techi-allocation-policy/1 hybrid campaign */
+export interface CampaignExploration { policy: string; python: string | null; excluded: CampaignExplorationExclusion[];
+  exhausted_mechanisms: Record<string, { mechanism: string; cycles_without_progress: number; parents: string[];
+    since?: string | null; reason: string }> }
 /** v03.9.7 (D5): techi-random-benchmark/2, a NON-GATING diagnostic (G2 reads benchmark v1) */
 export interface BenchmarkV2Part { median: number | null; p95: number | null; strategy_above_p95: boolean | null }
 export interface BenchmarkV2View { method: string | null; gating: false; eligible_entry_bars: number | null; skipped_trades: number | null;
@@ -3132,7 +3144,12 @@ export interface CampaignDefaults {
 export interface CampaignGeneration { model: string; effort?: string | null; objective?: string | null; templates: string[];
   retry_on_truncation?: boolean; /** v03.9.9 (H4) */ hybrid?: boolean; /** research style id (scalping/intraday/swing); absent = none */ style?: string }
 export interface CampaignAiRequest { id: string; kind: "generate" | "improve"; template: string; source: string | null; candidates: number;
-  status: string; child?: string; cost_usd?: number; versions?: string[]; refused_candidates?: number; error?: string;
+  status: string; child?: string; cost_usd?: number; versions?: string[];
+  /** candidates the registry refused at registration (the recorded count; generator refusals are in ``refusals``) */
+  refused_candidates?: number; error?: string;
+  /** P1-02 (techi-allocation-policy/1 campaigns only): every refusal by reason, and the structural-diversity ones */
+  refusals?: { registration: number; structural_diversity: number; other_validation: number };
+  diversity_refusals?: Array<{ candidate: number; position: number; mechanism: string | null; variant: string | null; reason: string }>;
   /** v03.9.8: the bounded recovery of a cut-off answer */
   retry_of?: string; effort?: string; retry?: { queued: boolean; request?: string; mode?: string; reason?: string };
   recovery?: { format: string; of: string; reason: string; effort: [string, string]; candidates: [number, number]; max_output_tokens: number };
@@ -3197,7 +3214,9 @@ export interface CampaignStyleView { format: string; id: string; label: string; 
 export interface CampaignRun { role: string; scenario: string; job_state: string; error: string | null; evidence: string | null;
   trades?: number; net?: number; profit_factor?: number | null; expectancy_r?: number | null; max_drawdown?: number | null;
   benchmark_p95?: number | null; benchmark_median?: number | null; g2_pass?: boolean | null; gates?: Record<string, string>;
-  benchmark_v2?: BenchmarkV2View; /** H9 */ unavailable?: CampaignUnavailable }
+  benchmark_v2?: BenchmarkV2View; /** H9 */ unavailable?: CampaignUnavailable;
+  /** P1-01: execution-adjusted gross (techi-allocation-policy/1 campaigns only; null = diagnostics unavailable) */
+  gross?: number | null }
 /** H9: a stage the dataset cannot run (a missing capability; never submitted, never a technical failure). */
 export interface CampaignUnavailable { code: string; capability: string; source_kind: string; features: string[]; detail: string;
   stage?: string; dataset?: string; strategy_version?: string }
@@ -3227,9 +3246,13 @@ export interface CampaignOutcome {
   evaluation?: CampaignEvaluationState; technical_failures?: CampaignTechnicalFailure[];
   exploratory_paper?: Array<{ strategy_version: string; eligible: boolean; label: string; auto_enroll: boolean; reason: string }>;
   executions?: number;
+  /** P1-01 (techi-allocation-policy/1 hybrid campaigns only) */
+  exploration?: CampaignExploration;
 }
 export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   key: string; version: number; status: string; limits: CampaignLimits;
+  /** P1-01 / P1-02: present only on campaigns recorded with the allocation policy (techi-allocation-policy/1) */
+  allocation_policy?: string;
   events: Array<{ at: string; event: string; [k: string]: unknown }>;
   generated: Array<{ version: string; parent: string | null; hypothesis: string | null; cost_usd: number;
     /** v03.9.9 (H4) */ origin?: string; optimization?: { space_root: string; seed: string; point: Record<string, number>;
