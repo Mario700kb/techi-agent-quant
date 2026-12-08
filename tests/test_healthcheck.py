@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections import namedtuple
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -13,7 +13,7 @@ import pytest
 from deploy.techi_ops import monitor
 from deploy.techi_ops.common import Blocked, Result
 from deploy.techi_ops.monitor import Check, Monitor, transitions
-from tests.markers import POSIX
+from tests.markers import POSIX, posix_only
 
 Usage = namedtuple("Usage", "total used free")
 NOW = datetime(2026, 11, 16, 4, 0, tzinfo=UTC)
@@ -305,3 +305,131 @@ def test_sandbox_image_without_a_launcher_config_is_not_an_alert(tmp_path: Path)
     assert m.sandbox_image().status == "ok"
     m.launcher_config.write_text("not json")
     assert m.sandbox_image().status == "crit"
+
+
+# ---------------------------------------------------------------------- P0-08 off-VM copy
+@pytest.fixture
+def offsite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
+    """A disposable share stand-in: ``mount`` counts as an nfs4 mount, ``target/<stamp>/`` holds one
+    sealed synthetic set (fake age), the identity marker is in place."""
+    from deploy.techi_ops import backup
+    from tests.test_backupctl import OFFSITE_ID, RECIPIENT, STAMP, fake_age, stage, via_python
+
+    root = tmp_path.resolve()
+    mount, staging = root / "qnapbackup", root / "staging"
+    target = mount / "techi"
+    for path in (mount, target, staging, target / STAMP, root / "run"):
+        path.mkdir(mode=0o700)
+    marker = target / backup.OFFSITE_MARKER
+    marker.write_text(OFFSITE_ID + "\n")
+    marker.chmod(0o600)
+    recipients = root / "recipients"
+    recipients.write_text(RECIPIENT + "\n")
+    stage(staging)
+    backup.Ctl(run=via_python, now=NOW).seal(staging, target / STAMP, recipients, fake_age(root))
+    table = root / "mounts"
+    table.write_text(f"qnap.invalid:/techi {mount} nfs4 rw,soft 0 0\n")
+    state = {"mounted": True}
+    original = Path.is_mount
+    monkeypatch.setattr(
+        Path, "is_mount", lambda p: (state["mounted"] and p == mount) or original(p)
+    )
+    return {"mount": mount, "target": target, "state": state, "table": table, "id": OFFSITE_ID,
+            "defer": root / "run" / "offsite-deferred.json", "stamp": STAMP}  # fmt: skip
+
+
+def _offsite_monitor(tmp_path: Path, offsite: dict, hours_later: float = 0) -> Monitor:
+    m = make(tmp_path, {})
+    m.now = lambda: NOW + timedelta(hours=hours_later)
+    m.mounts, m.defer_file = offsite["table"], offsite["defer"]
+    return m
+
+
+def _check(m: Monitor, offsite: dict) -> Check:
+    return m.backup_offsite(offsite["target"], offsite["mount"], offsite["id"], "nfs4", 7)
+
+
+@posix_only
+def test_backup_offsite_fresh_stale_broken_and_unavailable(tmp_path: Path, offsite: dict) -> None:
+    ok = _check(_offsite_monitor(tmp_path, offsite), offsite)
+    assert ok.status == "ok" and ok.data["newest"] == offsite["stamp"] and ok.data["age_hours"] == 1
+    assert _check(_offsite_monitor(tmp_path, offsite, 10), offsite).status == "warn"  # stale
+    offsite["state"]["mounted"] = False
+    missing = _check(_offsite_monitor(tmp_path, offsite), offsite)
+    assert missing.status == "crit" and "mount is unavailable" in missing.detail
+    offsite["state"]["mounted"] = True
+    wrong = _offsite_monitor(tmp_path, offsite).backup_offsite(
+        offsite["target"], offsite["mount"], "another-share-0002", None, 7
+    )
+    assert wrong.status == "crit" and "different share" in wrong.detail
+    next((offsite["target"] / offsite["stamp"]).glob("*.dump.age")).open("ab").write(b"x")
+    broken = _check(_offsite_monitor(tmp_path, offsite), offsite)
+    assert broken.status == "crit" and "fails verification" in broken.detail
+
+
+@posix_only
+def test_backup_offsite_deferral_lowers_crit_to_warn_and_is_named(
+    tmp_path: Path, offsite: dict
+) -> None:
+    from deploy.techi_ops import backup
+
+    backup.defer_offsite(offsite["defer"], 4, "QNAP firmware update", NOW)
+    offsite["state"]["mounted"] = False
+    deferred = _check(_offsite_monitor(tmp_path, offsite, 1), offsite)
+    assert deferred.status == "warn" and "deferred by the operator" in deferred.detail
+    expired = _check(_offsite_monitor(tmp_path, offsite, 5), offsite)
+    assert expired.status == "crit"
+
+
+@posix_only
+def test_backup_offsite_runs_only_when_configured(
+    tmp_path: Path, offsite: dict, capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    m = _offsite_monitor(tmp_path, offsite)
+    skip = [arg for name in ("containers", "postgres", "readiness", "backup", "disk", "memory",
+                             "app_errors", "sandbox_image", "gateway_data", "scheduler")
+            for arg in ("--skip", name)]  # fmt: skip
+    for name in ("DIR", "MOUNT", "ID", "FSTYPE"):
+        monkeypatch.delenv(f"TECHI_OFFSITE_{name}", raising=False)
+    assert monitor.main(["--json", *skip], m) == 0
+    assert json.loads(capsys.readouterr().out)["checks"] == []
+    monkeypatch.setenv("TECHI_OFFSITE_DIR", str(offsite["target"]))
+    monkeypatch.setenv("TECHI_OFFSITE_MOUNT", str(offsite["mount"]))
+    monkeypatch.setenv("TECHI_OFFSITE_ID", offsite["id"])
+    assert monitor.main(["--json", *skip], m) == 0
+    (check,) = json.loads(capsys.readouterr().out)["checks"]
+    assert check["name"] == "backup_offsite" and check["status"] == "ok"
+    offsite["state"]["mounted"] = False
+    assert monitor.main(["--json", *skip], m) == 2
+
+
+@posix_only
+def test_backup_offsite_quarantine_warns_and_the_limit_follows_the_mode(
+    tmp_path: Path, offsite: dict, capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """QA L1: a quarantined set is shown until inspected; QA M1: one set a day in full/local mode."""
+    m = _offsite_monitor(tmp_path, offsite, 10)  # 11 h after the set
+    skip = [arg for name in ("containers", "postgres", "readiness", "backup", "disk", "memory",
+                             "app_errors", "sandbox_image", "gateway_data", "scheduler")
+            for arg in ("--skip", name)]  # fmt: skip
+    for name in ("MOUNT", "ID", "FSTYPE", "MAX_AGE_HOURS"):
+        monkeypatch.delenv(f"TECHI_OFFSITE_{name}", raising=False)
+    monkeypatch.delenv("TECHI_BACKUP_MODE", raising=False)
+    monkeypatch.setenv("TECHI_OFFSITE_DIR", str(offsite["target"]))
+    monkeypatch.setenv("TECHI_OFFSITE_MOUNT", str(offsite["mount"]))
+    monkeypatch.setenv("TECHI_OFFSITE_ID", offsite["id"])
+    assert monitor.main(["--json", *skip], m) == 1  # legacy: 7 h, so stale
+    capsys.readouterr()
+    monkeypatch.setenv("TECHI_OFFSITE_MAX_AGE_HOURS", "26")
+    assert monitor.main(["--json", *skip], m) == 0
+    capsys.readouterr()
+    monkeypatch.setenv("TECHI_OFFSITE_MAX_AGE_HOURS", "never")
+    assert monitor.main(["--json", *skip], m) == 2  # a malformed limit is crit, not a crash
+    capsys.readouterr()
+    monkeypatch.setenv("TECHI_OFFSITE_MAX_AGE_HOURS", "26")
+    (offsite["target"] / f".quarantine-{offsite['stamp']}-0a1b2c3d").mkdir(mode=0o700)
+    assert monitor.main(["--json", *skip], m) == 1
+    (check,) = json.loads(capsys.readouterr().out)["checks"]
+    assert "1 quarantined set(s)" in check["detail"] and check["quarantined"] == 1

@@ -1,4 +1,12 @@
-"""Host-only orchestration for the OD-02 full application backup."""
+"""Host-only orchestration for the OD-02 full application backup.
+
+Off-VM copy (P0-08): with ``TECHI_OFFSITE_DIR`` / ``TECHI_OFFSITE_MOUNT`` / ``TECHI_OFFSITE_ID``
+(optional ``TECHI_OFFSITE_FSTYPE``) the sealed, verified and locally published set is shipped
+with ``Ctl.upload``, the same path as the legacy cycle: mount identity (``OffsiteGuard``),
+re-hash after copy, set verification, one atomic rename, verification after publication. A
+failed off-VM step fails the run (exit 1) and skips the local retention, unless the operator
+set a deferral (``techi-backupctl offsite-defer``); the local set is never touched by it.
+"""
 
 from __future__ import annotations
 
@@ -19,7 +27,15 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from deploy.techi_ops.backup import Ctl, load_set, local_space, require_backup_mount, set_files
+from deploy.techi_ops.backup import (
+    DEFER_FILE,
+    Ctl,
+    load_set,
+    local_space,
+    offsite_deferral,
+    require_backup_mount,
+    set_files,
+)
 from deploy.techi_ops.common import (
     OpsError,
     Refused,
@@ -264,6 +280,7 @@ class Status:
         self.data.setdefault("history", [])
         self.data.setdefault("backup", {"status": "NEVER_RUN"})
         self.data.setdefault("cleanup", {"status": "NEVER_RUN"})
+        self.data.setdefault("offsite", {"status": "NEVER_RUN"})
 
     def write(self) -> None:
         self.data["updated_at"] = utcnow().isoformat()
@@ -284,6 +301,8 @@ class Status:
             self.data[kind].update(
                 integrity=None, encrypted=None, size_bytes=None, duration_seconds=None
             )
+        elif kind == "offsite":
+            self.data[kind].update(stamp=None, deferred_until=None)
         else:
             self.data[kind].update(removed_sets=None, reclaimed_bytes=None)
         self.write()
@@ -363,10 +382,12 @@ def run_full(ctl: Ctl, *, execute: bool) -> int:
     status_dir = Path(env.get("TECHI_BACKUP_STATUS_DIR", "/var/lib/techi-backup-status"))
     input_inventory = Path(env.get("TECHI_BACKUP_INVENTORY", "/etc/techi/backup/inventory.json"))
     stage = "preflight"
-    if env.get("TECHI_OFFSITE_DIR") or env.get("TECHI_OFFSITE_MOUNT"):
-        raise Refused("full local mode requires empty off-VM settings")
+    offsite = offsite_settings(env)
     if not execute:
         preflight(ctl, env, project, env_file, out, recipients, input_inventory)
+        if offsite is not None:
+            ctl.guard(offsite["mount"], offsite["id"], offsite["fstype"]).check(offsite["dir"])
+            print("Off-VM target checked: mounted, expected filesystem and identity marker.")
         print("Full backup dry run passed capacity and inventory checks. Nothing was written.")
         return 0
 
@@ -487,7 +508,62 @@ def run_full(ctl: Ctl, *, execute: bool) -> int:
 
         status.data["next_at"] = next_schedule()
         status.finish("backup", "SUCCESS", integrity="VERIFIED", encrypted=True, size_bytes=size)
-        return cleanup(ctl, status, out, apply=env.get("TECHI_BACKUP_PRUNE") == "1")
+        shipped = ship_offsite(ctl, status, offsite, target / result["manifest"])
+        if shipped in {"SUCCESS", "NOT_CONFIGURED"}:
+            return cleanup(ctl, status, out, apply=env.get("TECHI_BACKUP_PRUNE") == "1")
+        # Never thin out local sets while the newest one has no verified off-VM copy. The
+        # dashboard's reason vocabulary (routes/backup_status.py) is fixed: a failed off-VM copy
+        # fails the run ("backup-failed"); a deferred one has no reason there. `cause` (ignored by
+        # the API) names the off-VM outcome exactly.
+        status.data["cleanup"]["attempted_at"] = utcnow().isoformat()
+        status.finish("cleanup", "SKIPPED", reason="backup-failed" if shipped == "FAILED" else None,
+                      cause=f"offsite-{shipped.lower()}", removed_sets=0, reclaimed_bytes=0)  # fmt: skip
+        print(f"Backup retention skipped: off-VM copy {shipped.lower()}")
+        return 0 if shipped == "DEFERRED" else 1
+
+
+def offsite_settings(env: Mapping[str, str]) -> dict[str, Any] | None:
+    """The off-VM target of the backup service environment, or None when none is configured."""
+    directory, mount = env.get("TECHI_OFFSITE_DIR", ""), env.get("TECHI_OFFSITE_MOUNT", "")
+    if not directory and not mount:
+        return None
+    if not directory:
+        raise Refused("TECHI_OFFSITE_MOUNT is set without TECHI_OFFSITE_DIR")
+    mount = mount or directory  # as in techi-backup-run: the directory itself is the mount
+    return {"dir": Path(directory), "mount": Path(mount), "id": env.get("TECHI_OFFSITE_ID", ""),
+            "fstype": env.get("TECHI_OFFSITE_FSTYPE") or None}  # fmt: skip
+
+
+def ship_offsite(
+    ctl: Ctl, status: Status, offsite: dict[str, Any] | None, manifest_path: Path
+) -> str:
+    """Copy the published local set off-VM with the upload guarantees; returns the outcome:
+    NOT_CONFIGURED, SUCCESS, DEFERRED or FAILED. Only a refused target (share unavailable,
+    foreign, wrong type, full: ``Refused``) can be deferred by the operator; a transfer or
+    integrity failure and an interruption (SIGTERM) always fail."""
+    if offsite is None:
+        status.data["offsite"] = {"status": "NOT_CONFIGURED"}
+        status.write()
+        return "NOT_CONFIGURED"
+    status.start("offsite")
+    try:
+        with interrupted():
+            ctl.upload(manifest_path, "local-dir", offsite["dir"], offsite["mount"],
+                       expected_id=offsite["id"], fstype=offsite["fstype"])  # fmt: skip
+    except (OSError, OpsError, ValueError, KeyError) as error:
+        reason = "offsite-unavailable" if isinstance(error, Refused) else "offsite-transfer"
+        detail = str(error) if isinstance(error, OpsError) else type(error).__name__
+        print(f"techi-backup-run: FAILED step=offsite-upload ({detail[:200]})", file=sys.stderr)
+        deferral = offsite_deferral(DEFER_FILE, utcnow()) if isinstance(error, Refused) else None
+        if deferral is not None:
+            print(f"techi-backup-run: OFFSITE DEFERRED by the operator until {deferral['until']} "
+                  f"({deferral['reason']}); the local set is sealed and verified", file=sys.stderr)  # fmt: skip
+            status.finish("offsite", "DEFERRED", reason=reason, deferred_until=deferral["until"])
+            return "DEFERRED"
+        status.finish("offsite", "FAILED", reason=reason)
+        return "FAILED"
+    status.finish("offsite", "SUCCESS", stamp=manifest_path.parent.name)
+    return "SUCCESS"
 
 
 def preflight(

@@ -36,23 +36,26 @@ deploy/bin/techi-backupctl prune --dir /var/backups/techi            # dry run
 ```
 
 For OD-02, choose a separate failure domain and mount the approved filesystem (the QNAP design, installation steps,
-capacity and failure behaviour are in section 3a). Set
-`TECHI_OFFSITE_DIR` to its private backup directory in the backup service environment.
-If the directory is below the mount point, set `TECHI_OFFSITE_MOUNT` to that mount point.
-The runner seals locally first. It reports a failed off-VM step if the mount is absent or
-the copy cannot be verified. Inspect the unit's journal and the destination status.
+capacity and failure behaviour are in section 3a). In the backup service environment set `TECHI_OFFSITE_DIR` (a 0700
+directory below the mount point), `TECHI_OFFSITE_MOUNT` (the mount point), `TECHI_OFFSITE_ID` (the content of the
+identity marker `<OFFSITE_DIR>/.techi-offsite-id`) and `TECHI_OFFSITE_FSTYPE` (`nfs4`). This works in every backup mode
+(`legacy`, `local`, `full`). The runner seals and verifies locally first; the off-VM step then refuses an unmounted,
+unlisted, wrong-type or foreign share (nothing is written), re-hashes the copy, verifies the set, publishes it with one
+atomic rename and verifies it again under its final name. A failed off-VM step fails the cycle (section 3a,
+"Behaviour"). Inspect the unit's journal and the destination status.
 
 ```bash
-deploy/bin/techi-backupctl status --offsite --dir "$OFFSITE_DIR" --mount "$OFFSITE_MOUNT"
-deploy/bin/techi-backupctl prune --offsite --dir "$OFFSITE_DIR" --mount "$OFFSITE_MOUNT" \
-  --keep-last "$APPROVED_KEEP_LAST" --keep-days "$APPROVED_KEEP_DAYS"
+G="--mount $OFFSITE_MOUNT --expect-id $OFFSITE_ID --expect-fstype nfs4"
+deploy/bin/techi-backupctl status --offsite --dir "$OFFSITE_DIR" $G      # newest set, its age, newest_manifest
+deploy/bin/techi-backupctl prune --offsite --dir "$OFFSITE_DIR" $G \
+  --keep-last "$APPROVED_KEEP_LAST" --keep-days "$APPROVED_KEEP_DAYS"     # dry run
 ```
 
 After reviewing the plan, add `--apply --confirm PRUNE` with the operator's approval for
 that deletion. Retention keeps the newest approved count of verified sets plus every
 verified set within the age window. Inspect `invalid_kept` for sets that failed verification.
 If upload failed after seal, retry the reported local manifest with `upload --backend
-local-dir --target "$OFFSITE_DIR" --mount "$OFFSITE_MOUNT"`.
+local-dir --target "$OFFSITE_DIR" $G` (or the catch-up loop in section 3a).
 
 ## 3a. Off-VM destination: QNAP (OD-02, P0-08)
 
@@ -69,11 +72,12 @@ names and any password stay outside Git.
 |---|---|
 | Backup mode and timer | legacy mode (no `TECHI_BACKUP_MODE`), `techi-backup.timer` every 6 h (00/06/12/18:15 UTC) plus one extra run per deployment; local retention `techi-backup-prune.timer` daily keep-last 14 / keep-days 3 (unchanged) |
 | Installed `backup.py` / `techi-backup-run` (sha256 `cb48bb9a` / `c2ac4b8a`) | `upload --backend local-dir` only: **no `--mount` guard, no `--offsite` status or prune** (the word "offsite" does not occur in the host file). Setting `TECHI_OFFSITE_DIR` with this tooling would copy to a plain directory, and an unmounted share would silently fill the local disk. **Install the Tier 2 tooling first** (host-tooling-install.md section 4) |
-| Git `backup.py` (`b393b320`) | mount guard (`require_backup_mount`: must be a mount point, destination inside it, different filesystem, private 0700 directory, stat identity re-checked before and after the atomic publish), set-directory layout `<dir>/<stamp>/`, `status --offsite` (exit 0 fresh, 1 stale), `prune --offsite` (verified sets only, invalid sets kept) |
-| Full mode and offsite | **mutually exclusive in code**: `full_backup.py` refuses when `TECHI_OFFSITE_DIR` or `TECHI_OFFSITE_MOUNT` is set. The offsite design here is therefore legacy mode plus offsite. Full-application coverage with an offsite copy is a gap (needs a reviewed change) |
+| Git `backup.py` (Tier 2, sha256 in host-tooling-install.md section 4) | mount identity guard `OffsiteGuard` (mount point; `/proc/mounts` lists it with the expected type, never tmpfs/overlay/untriggered autofs; destination on the mounted filesystem itself; identity marker `.techi-offsite-id` equal to `TECHI_OFFSITE_ID`), re-checked before the copy, before and after the atomic publish and before every off-VM deletion; free-space check; re-hash after copy with page-cache eviction; verification after publication; set-directory layout `<dir>/<stamp>/`; `status --offsite [--quick]` (exit 0 fresh, 1 stale, 2 share unavailable; prints `newest`, `age_hours`, `newest_manifest`); `prune --offsite` (verified sets only, invalid sets and upload leftovers kept; `--apply` needs `--mount` + `--expect-id`); `offsite-defer` (operator override, below) |
+| Full mode and offsite | **Resolved in git (2026-12-08, Tier 2)**: the former refusal in `full_backup.py` is replaced by the same upload path (`ship_offsite`): the sealed, verified, locally published full set is shipped with every guarantee above; a failure fails the run and skips the local full-set retention; `status.json` gains an `offsite` section (the dashboard ignores it, no API change). The host runs legacy mode; the offsite design applies to every mode |
 | Network client | `nfs-common` and `cifs-utils` are **not installed**; both are in the distribution archive (Ubuntu 26.04); the kernel has the `nfs` and `smb` modules; no network filesystem is mounted; the host firewall allows outgoing traffic (default allow outgoing) |
 | Service sandbox | `techi-backup.service` runs as root with `ProtectSystem=full`, `NoNewPrivileges`, `PrivateTmp`, `ProtectHome`, `TimeoutStartSec=30min`; a mount below `/mnt` needs no `ReadWritePaths` entry |
-| Alerts | `techi-healthcheck` checks **local** backup freshness only; there is no offsite check and no e-mail sender (OD-12/OD-27 open): alerts go to the journal and the local outbox |
+| Alerts | installed `techi-healthcheck` checks **local** backup freshness only. Git (Tier 2) adds the `backup_offsite` check, enabled by the drop-in `92-offsite-healthcheck.conf`; there is no e-mail sender (OD-12/OD-27 open): alerts go to the journal and the local outbox |
+| Local retention (re-read 2026-12-08 about 22:37 UTC, `systemctl show techi-backup-prune.service -p ExecStart`) | `prune --dir /var/backups/techi --keep-last 14 --keep-days 3 --apply --confirm PRUNE`, equal to `deploy/systemd/techi-backup-prune.service`; only the `onprem.conf` drop-in on `techi-backup.service`; `/mnt` empty, no network mount. Nothing in this section changes it |
 
 ### Share design (what the operator asks the QNAP administrator for)
 
@@ -115,6 +119,10 @@ names and any password stay outside Git.
   the service uid); do not use no-root-squash.
 - Create the directory once from the VM, after mounting: `sudo install -d -m 0700 <OFFSITE_DIR>`, then
   `stat -c '%a %u:%g' <OFFSITE_DIR>` must print `700` and the mapped ids.
+- **Identity marker** (once, step 4): `<OFFSITE_ID>` is an identifier the operator chooses (8 to 64 characters
+  `[A-Za-z0-9._-]`, for example `techi-qnap-` plus 8 random hex characters); it is not a secret, but like the share
+  path it stays out of Git. The marker binds the directory to this VM's configuration: a different share mounted at the
+  same place, the wrong export, or an empty local mount point never carries it, so the tool refuses before writing.
 
 ### Installation (operator, maintenance window right after a successful backup cycle)
 
@@ -123,25 +131,38 @@ names and any password stay outside Git.
 | 0 | QNAP side ready: folder, quota, account, export or ACL, snapshot schedule, read-only export for the drill | QNAP administrator confirms in writing; the VM's address is the only allowed client |
 | 1 | Tier 2 backup tooling (host-tooling-install.md section 4) | sha256 lines OK; `techi-backup-run` dry run lists the legacy steps and no offsite line; healthcheck `Result=success` |
 | 2 | `sudo apt-get install nfs-common` (variant B: `cifs-utils`) | `ls /sbin/mount.nfs4` exists (B: `/sbin/mount.cifs`); no running unit is restarted |
-| 3 | Place `mnt-qnapbackup.mount` (placeholders replaced) in the unit directory; `systemd-analyze verify mnt-qnapbackup.mount`; `sudo systemctl daemon-reload && sudo systemctl start mnt-qnapbackup.mount` | `verify` prints nothing; `findmnt /mnt/qnapbackup -o TARGET,FSTYPE,OPTIONS` shows `nfs4` with `soft` and `vers=4.1`; `df -B1 /mnt/qnapbackup` shows the share |
-| 4 | `sudo install -d -m 0700 <OFFSITE_DIR>`; `stat -c '%a %u:%g' <OFFSITE_DIR>`; `sudo sh -c 'umask 077; echo ok > <OFFSITE_DIR>/.probe && cat <OFFSITE_DIR>/.probe && rm <OFFSITE_DIR>/.probe'` | `700` and the mapped ids; prints `ok` |
-| 5 | First upload of the newest existing local set: `m=$(sudo ls -1 /var/backups/techi/techi-backup-*.manifest.json \| tail -1)`; `sudo <ops-dir>/deploy/bin/techi-backupctl upload --manifest "$m" --backend local-dir --target <OFFSITE_DIR> --mount /mnt/qnapbackup`; then `sudo <ops-dir>/deploy/bin/techi-backupctl status --offsite --dir <OFFSITE_DIR> --mount /mnt/qnapbackup` | upload prints JSON with the stamp and four file names, exit 0, about 10 to 60 s for a 160 MB set (estimate, NOT MEASURED); status prints `"fresh": true, "sets": 1, "intact": true` |
-| 6 | Install `92-offsite.conf` as `techi-backup.service.d/92-offsite.conf`; `sudo systemctl daemon-reload`; `systemctl show techi-backup.service -p DropInPaths`; dry run `sudo env TECHI_OFFSITE_MOUNT=/mnt/qnapbackup TECHI_OFFSITE_DIR=<OFFSITE_DIR> <ops-dir>/deploy/bin/techi-backup-run` | both drop-ins listed; the plan ends with `upload ... --target <OFFSITE_DIR> --mount ...` and `status --offsite ...` before the local status |
+| 3 | `sudo install -d -m 0755 /mnt/qnapbackup && sudo chattr +i /mnt/qnapbackup` (the empty mount point can hold nothing while unmounted; `lsattr -d /mnt/qnapbackup` shows `i`; support on the host's root filesystem type NOT VERIFIED, skip if refused: the tool's guard does not depend on it); place `mnt-qnapbackup.mount` (placeholders replaced) in the unit directory; `systemd-analyze verify mnt-qnapbackup.mount`; `sudo systemctl daemon-reload && sudo systemctl start mnt-qnapbackup.mount` | `verify` prints nothing; `findmnt /mnt/qnapbackup -o TARGET,FSTYPE,OPTIONS` shows `nfs4` with `soft` and `vers=4.1`; `df -B1 /mnt/qnapbackup` shows the share |
+| 4 | `sudo install -d -m 0700 <OFFSITE_DIR>`; `stat -c '%a %u:%g' <OFFSITE_DIR>`; `sudo sh -c 'umask 077; echo ok > <OFFSITE_DIR>/.probe && cat <OFFSITE_DIR>/.probe && rm <OFFSITE_DIR>/.probe'`; identity marker: `sudo sh -c 'umask 077; printf "%s\n" "<OFFSITE_ID>" > <OFFSITE_DIR>/.techi-offsite-id'`; `stat -c '%a %F' <OFFSITE_DIR>/.techi-offsite-id` | `700` and the mapped ids; prints `ok`; `600 regular file` |
+| 5 | First upload of the newest existing local set: `G="--mount /mnt/qnapbackup --expect-id <OFFSITE_ID> --expect-fstype nfs4"`; `m=$(sudo ls -1 /var/backups/techi/techi-backup-*.manifest.json \| tail -1)`; `sudo <ops-dir>/deploy/bin/techi-backupctl upload --manifest "$m" --backend local-dir --target <OFFSITE_DIR> $G`; then `sudo <ops-dir>/deploy/bin/techi-backupctl status --offsite --dir <OFFSITE_DIR> $G` | upload prints JSON with the stamp, four file names and `"verified_after_publication": true`, exit 0, about 10 to 60 s for a 160 MB set (estimate, NOT MEASURED); status prints `"fresh": true, "sets": 1, "intact": true`, `"verification": "sha256"` and `newest_manifest` |
+| 6 | Install `92-offsite.conf` (placeholders replaced) as `techi-backup.service.d/92-offsite.conf`; `sudo systemctl daemon-reload`; `systemctl show techi-backup.service -p DropInPaths`; dry run `sudo env TECHI_OFFSITE_MOUNT=/mnt/qnapbackup TECHI_OFFSITE_DIR=<OFFSITE_DIR> TECHI_OFFSITE_ID=<OFFSITE_ID> TECHI_OFFSITE_FSTYPE=nfs4 <ops-dir>/deploy/bin/techi-backup-run` | both drop-ins listed; the plan ends with `upload ... --target <OFFSITE_DIR> --mount /mnt/qnapbackup --expect-id <OFFSITE_ID> --expect-fstype nfs4` and `status --offsite --quick ...` before the local status |
 | 7 | `sudo systemctl start techi-backup.service`; `journalctl -u techi-backup.service -n 40 --no-pager`; `systemctl show techi-backup.service -p Result` | the sealed manifest, the upload JSON, `"fresh": true` twice (off-VM then local); `Result=success`; the cycle is 10 to 60 s longer than the 15 to 30 s measured today |
-| 8 | Failure rehearsal A (no firewall change): `sudo systemctl stop mnt-qnapbackup.mount`; `sudo <ops-dir>/deploy/bin/techi-backupctl status --offsite --dir <OFFSITE_DIR> --mount /mnt/qnapbackup; echo $?` | `REFUSED: configured off-VM mount is unavailable`, exit `2` (nothing was written anywhere); then `sudo systemctl start mnt-qnapbackup.mount` |
-| 9 | Failure rehearsal B: the QNAP administrator disables the export for 10 minutes; `sudo systemctl start techi-backup.service` | the mount attempt fails within 30 s; the local set is sealed and verified; the unit ends `failed` with `techi-backup-run: FAILED step=offsite-upload`; `techi-backupctl status --dir /var/backups/techi --max-age-hours 7` is fresh; re-enable the export and run the catch-up below |
-| 10 | Install `techi-backup-offsite-prune.service` and `.timer` (dry run as shipped), `daemon-reload`, `systemctl enable --now techi-backup-offsite-prune.timer`, start the service once | journal shows `"dry_run": true`, `"invalid_kept": []`, `would_delete` empty or old sets only; the status line prints `"fresh": true` |
+| 8 | Failure rehearsal A (no firewall change): `sudo systemctl stop mnt-qnapbackup.mount`; `sudo <ops-dir>/deploy/bin/techi-backupctl status --offsite --dir <OFFSITE_DIR> $G; echo $?`; `ls -A /mnt/qnapbackup`; then `sudo <ops-dir>/deploy/bin/techi-backupctl status --offsite --dir <OFFSITE_DIR> --mount /mnt/qnapbackup --expect-id wrong-id-0000; echo $?` after `sudo systemctl start mnt-qnapbackup.mount` | `REFUSED: configured off-VM mount is unavailable`, exit `2`; `ls` prints nothing (nothing was written to the local disk); with the wrong id `REFUSED: off-VM identity marker does not match`, exit `2` |
+| 9 | Failure rehearsal B: the QNAP administrator disables the export for 10 minutes; `sudo systemctl start techi-backup.service` | the mount attempt fails within 30 s; the local set is sealed and verified; the unit ends `failed` with `techi-backup-run: FAILED step=offsite-upload exit=2`; `techi-backupctl status --dir /var/backups/techi --max-age-hours 7` is fresh |
+| 9b | Override rehearsal, export still disabled (a refused share, exit 2, is the only deferrable failure): `sudo <ops-dir>/deploy/bin/techi-backupctl offsite-defer --hours 1 --reason "P0-08 rehearsal" --confirm DEFER`; `sudo systemctl start techi-backup.service`; `systemctl show techi-backup.service -p Result`; then `sudo <ops-dir>/deploy/bin/techi-backupctl offsite-defer --clear` | the journal shows `FAILED step=offsite-upload` followed by `OFFSITE DEFERRED by the operator ...`; `Result=success`; after `--clear`, `offsite-defer --status` exits 1. Re-enable the export and run the catch-up below |
+| 10 | Install `techi-backup-offsite-prune.service` and `.timer` (placeholders replaced; dry run as shipped), `daemon-reload`, `systemctl enable --now techi-backup-offsite-prune.timer`, start the service once | journal shows `"dry_run": true`, `"invalid_kept": []`, `"incomplete_uploads": []`, `"quarantined": []`, `would_delete` empty or old sets only; the status line prints `"fresh": true` |
+| 11 | Install `92-offsite-healthcheck.conf` (placeholders replaced) as `techi-healthcheck.service.d/92-offsite.conf`; `daemon-reload`; `sudo systemctl start techi-healthcheck.service`; `journalctl -u techi-healthcheck.service -n 15 --no-pager \| grep backup_offsite` | `OK    backup_offsite newest off-VM set <stamp> is <n> h old`; `Result=success` (ExecStart unchanged) |
 
 Behaviour to know before step 7 (read from `techi-backup-run` and `deploy.py`):
 
 - **Local data are safe on every offsite failure.** The set is sealed and verified locally before the off-VM step; the
   mount, directory and filesystem checks run only inside the upload; a failed upload leaves the local set in place.
-- **The service result is still `failed`**, the following local-status line is skipped, and `techi-healthcheck` (local
-  freshness only) stays green. `techi-deploy` starts `techi-backup.service` before every deployment and **stops the
-  deployment when that start fails**, so an unreachable QNAP blocks a release until the QNAP is back or the drop-in is
-  moved away (`sudo mv <unit-dir>/techi-backup.service.d/92-offsite.conf <private-dir>/ && sudo systemctl daemon-reload`).
-  This is deliberate fail-closed behaviour; the operator can instead accept "deploy with a failed offsite copy" by
-  keeping a copy of the drop-in to move away. Decision: **OD-02 sub-decision, recommended: keep fail-closed.**
+- **The service result is `failed`** (exit status of the off-VM step: 2 for an unavailable or foreign share, 1 for a
+  failed copy or verification), the following local-status line and the local-mode retention are skipped, and
+  `techi-healthcheck` reports `backup_offsite` crit (once step 11 is installed). `techi-deploy` starts
+  `techi-backup.service` before every deployment and **stops the deployment when that start fails**, so an unreachable
+  QNAP blocks a release. This is deliberate fail-closed behaviour.
+- **Explicit operator override for a deployment during an outage** (no unit or drop-in change, nothing to remember to
+  undo): `sudo <ops-dir>/deploy/bin/techi-backupctl offsite-defer --hours <1-24> --reason "<why>" --confirm DEFER`,
+  then run the deployment; afterwards `offsite-defer --clear`. Setting and clearing are written to the journal (tag
+  `techi-backup`, with the reason and the sudo operator). While it is active, a **refused** off-VM step (exit 2: share
+  unavailable, foreign, wrong type, not enough space) is journaled (`FAILED step=offsite-upload` + `OFFSITE DEFERRED by
+  the operator until ...`) and the cycle succeeds. A failed copy or verification (exit 1) and an interrupted upload
+  are **never** deferred: they still fail the cycle. Nothing else is relaxed (the local set is still sealed and
+  verified first, the share guard still refuses a wrong target, local retention is skipped while the newest set has no
+  off-VM copy), and `backup_offsite` shows warn with the deferral named. The file lives on tmpfs (`/run/techi`), is
+  root-only, expires by itself and is gone after a reboot.
+  Permanent switch-off remains moving `92-offsite.conf` away. Decision: **OD-02 sub-decision, recommended: keep
+  fail-closed, with this override for approved deployments.**
 - **A set missed during an outage is not retried automatically** (each cycle uploads only the set it just sealed).
   Catch-up, after the QNAP is back (idempotent: it skips sets that already exist off-VM):
 
@@ -149,15 +170,37 @@ Behaviour to know before step 7 (read from `techi-backup-run` and `deploy.py`):
   for m in /var/backups/techi/techi-backup-*.manifest.json; do
     s=${m##*techi-backup-}; s=${s%.manifest.json}
     [ -d "<OFFSITE_DIR>/$s" ] || sudo <ops-dir>/deploy/bin/techi-backupctl upload --manifest "$m" \
-      --backend local-dir --target <OFFSITE_DIR> --mount /mnt/qnapbackup
+      --backend local-dir --target <OFFSITE_DIR> --mount /mnt/qnapbackup --expect-id <OFFSITE_ID> --expect-fstype nfs4
   done
   ```
 
 - A hung server cannot hang the backup longer than the soft-mount timeout (about 45 s per operation) plus the
   `TimeoutStartSec=30min` ceiling.
-- The copy is hashed after writing, but a read-back on the same host can be served from its page cache. The proof that
-  the QNAP holds the bytes is a read on another host (the drill below) and the daily off-VM prune, which re-reads and
-  re-verifies every older set.
+- The copy is hashed after writing; before that re-hash the tool asks the kernel to drop the written pages
+  (`posix_fadvise DONTNEED`, best effort), so the read normally comes from the QNAP. The definitive proof that the QNAP
+  holds the bytes is a read on another host (the drill below) and the daily off-VM prune, which re-hashes every held
+  set. The backup cycle's own status line and the health check compare recorded sizes only (`--quick`), so they never
+  re-read a whole set over the network.
+- A set that fails the verification **after** its atomic publication is renamed to `.quarantine-<stamp>-<random>` in
+  `<OFFSITE_DIR>` (the cycle fails). It is no longer a set: `status` and the health check never count it as the newest
+  good copy, `prune` never deletes it and reports it under `quarantined`, `status --offsite` prints a `quarantined`
+  count and `backup_offsite` stays at warn until the operator has inspected and removed it (removal is a backup
+  deletion: operator approval).
+- Full mode (`TECHI_BACKUP_MODE=full`): the same drop-in applies. `techi-backupctl full-run` ships the published full
+  set with the same guard and checks; its dry run (`techi-backup-run` without `--execute`) also checks the share
+  identity. A failure or deferral is recorded in `/var/lib/techi-backup-status/status.json` (`offsite`) and the
+  full-set retention is skipped for that run: `cleanup` is `SKIPPED` with a fresh `attempted_at`, reason
+  `backup-failed` after a failed off-VM copy (the dashboard's fixed vocabulary; none after a deferral) and `cause`
+  `offsite-failed` / `offsite-deferred` (read by operators, ignored by the API). The full-mode drop-in
+  `91-full-policy.conf` (section "Temporary local backup") sets `TECHI_OFFSITE_DIR=` and `TECHI_OFFSITE_MOUNT=` empty;
+  `92-offsite.conf` sorts after it and its values win. Its dry-run command line also clears both variables: drop those
+  two assignments from it once the off-VM copy is configured.
+- **Freshness limit per mode** (`TECHI_OFFSITE_MAX_AGE_HOURS` in the health check drop-in and the off-VM prune unit):
+  7 for the 6-hourly legacy cycle, **26 when `TECHI_BACKUP_MODE` is `full` or `local`** (one set a day); without it the
+  off-VM prune unit would fail every day in those modes. Unset, `techi-backupctl status` and the health check use 26
+  with `--full`/`--backup-full` or `TECHI_BACKUP_MODE=full|local` in their environment, else 7.
+- Restore from the QNAP needs no copy back: `techi-backupctl verify` and `decrypt` take the off-VM manifest path
+  directly (`status --offsite` prints it as `newest_manifest`), for example on the drill VM over the read-only export.
 
 ### Retention
 
@@ -200,14 +243,19 @@ set once (9 to 25 GB, NOT MEASURED over the network; the local equivalent takes 
 
 ### Monitoring
 
-- `techi-backupctl status --offsite --dir <OFFSITE_DIR> --mount /mnt/qnapbackup` prints JSON (`fresh`, `intact`, `sets`,
-  `newest`, `age_hours`) and exits 0 when the newest set is intact and at most 7 h old (the 6-hourly timer plus its
-  random delay), 1 when stale, 2 when the mount is missing. It is run by the timer unit (`ExecStartPost`) daily and
-  after every backup cycle by `techi-backup-run`.
-- **Gap, not closed here:** `techi-healthcheck` does not evaluate the off-VM copy, and there is no mail sender. Until a
-  `--backup-offsite` check exists in `monitor.py` (a small reviewed change, feature freeze applies), the operator reads
-  `systemctl --failed` and `journalctl -u techi-backup.service -u techi-backup-offsite-prune.service` daily, and the QNAP
-  quota alerts cover the destination.
+- `techi-backupctl status --offsite --dir <OFFSITE_DIR> $G` prints JSON (`fresh`, `intact`, `sets`, `newest`,
+  `age_hours`, `newest_manifest`, `verification`, `quarantined`) and exits 0 when the newest set is intact and at most
+  `TECHI_OFFSITE_MAX_AGE_HOURS` old (7 h: the 6-hourly timer plus its random delay; 26 h in full or local mode), 1 when
+  stale, 2 when the share is unavailable or not the expected one. It is
+  run by the timer unit (`ExecStartPost`, full re-hash) daily and after every backup cycle by `techi-backup-run`
+  (`--quick`).
+- `techi-healthcheck` (Tier 2) evaluates the off-VM copy every 5 minutes when `TECHI_OFFSITE_DIR` is set in its
+  environment (drop-in `92-offsite-healthcheck.conf`, step 11) or `--backup-offsite DIR` is passed: check
+  `backup_offsite`, crit when the share is unavailable, foreign or the newest set is incomplete, warn when older than
+  `--offsite-max-age-hours` (default `TECHI_OFFSITE_MAX_AGE_HOURS`, else 26 in full or local mode, else 7), when a
+  quarantined set exists, or while an operator deferral is active. It reads the
+  manifest and each file's first 64 KiB only. Alerts go to the journal and the outbox (no mail sender, OD-12/OD-27), and
+  the dashboard health report shows the check by name. The QNAP quota alerts cover the destination.
 
 ## 4. Isolated off-VM restore drill
 

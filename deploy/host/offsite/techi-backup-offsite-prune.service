@@ -2,8 +2,14 @@
 # Off-VM retention. DRY RUN as shipped: it lists what would be deleted. Deleting off-VM sets needs the operator's written
 # approval (AGENTS.md: pruning backups): after the first dry runs look right, add `--apply --confirm PRUNE` to ExecStart.
 # Only VERIFIED sets are ever deleted, invalid sets are kept and reported (`invalid_kept`), and at least keep-last verified
-# sets always remain (techi-backupctl prune). The final status line makes the unit FAIL (exit 1) when the newest off-VM set
-# is older than 7 h or fails verification, so `systemctl --failed` and the journal show a stale off-VM copy.
+# sets always remain (techi-backupctl prune; the newest verified sets are never candidates). The mount identity (mount
+# table, nfs4, the <OFFSITE_DIR>/.techi-offsite-id marker) is checked before listing and before every deletion; with
+# --apply the tool refuses to run without --mount/--expect-id. Unpublished upload leftovers are reported
+# (`incomplete_uploads`), never deleted. Every held set is re-hashed here daily (the backup cycle's own check and the
+# health check compare sizes only). The final status line makes the unit FAIL (exit 1) when the newest off-VM set
+# is older than TECHI_OFFSITE_MAX_AGE_HOURS or fails verification, exit 2 when the share is unavailable or not the
+# expected one. TECHI_OFFSITE_MAX_AGE_HOURS: 7 for the 6-hourly legacy cycle; set 26 when TECHI_BACKUP_MODE is full or
+# local (one set a day), otherwise this unit fails every day in those modes.
 [Unit]
 Description=TECHI off-VM backup retention and freshness (keep-last 28, keep-days 14)
 Wants=mnt-qnapbackup.mount
@@ -11,8 +17,9 @@ After=mnt-qnapbackup.mount techi-backup.service
 
 [Service]
 Type=oneshot
-ExecStart=/opt/techi/deploy/bin/techi-backupctl prune --offsite --dir /mnt/qnapbackup/<OFFSITE_SUBDIR> --mount /mnt/qnapbackup --keep-last 28 --keep-days 14
-ExecStartPost=/opt/techi/deploy/bin/techi-backupctl status --offsite --dir /mnt/qnapbackup/<OFFSITE_SUBDIR> --mount /mnt/qnapbackup --max-age-hours 7
+Environment="TECHI_OFFSITE_MAX_AGE_HOURS=7"
+ExecStart=/opt/techi/deploy/bin/techi-backupctl prune --offsite --dir /mnt/qnapbackup/<OFFSITE_SUBDIR> --mount /mnt/qnapbackup --expect-id <OFFSITE_ID> --expect-fstype nfs4 --keep-last 28 --keep-days 14
+ExecStartPost=/opt/techi/deploy/bin/techi-backupctl status --offsite --dir /mnt/qnapbackup/<OFFSITE_SUBDIR> --mount /mnt/qnapbackup --expect-id <OFFSITE_ID> --expect-fstype nfs4
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectHome=yes

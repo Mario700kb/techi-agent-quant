@@ -10,6 +10,16 @@
 #   4. off-VM copy and status, if configured (mounted local-dir backend)
 #   5. local freshness report           (techi-backupctl status)
 #
+# Off-VM (P0-08): TECHI_OFFSITE_DIR (0700, below the mount), TECHI_OFFSITE_MOUNT (the mount point),
+# TECHI_OFFSITE_ID (the id in <dir>/.techi-offsite-id), optional TECHI_OFFSITE_FSTYPE (e.g. nfs4).
+# The local set is sealed and verified BEFORE the off-VM step. A failed off-VM step fails the
+# cycle (fail closed: techi-deploy then stops) and skips the local-mode retention. Only a refused
+# target (exit 2: share missing or not the expected one) can be accepted by the operator's
+# explicit, time-bounded deferral: techi-backupctl offsite-defer --hours N --reason TEXT
+# --confirm DEFER (then the failure is journaled and the cycle succeeds). Integrity failures
+# (exit 1) and interruptions are never deferred.
+# Mode `full` ships its sealed set itself (techi-backupctl full-run, same guarantees).
+#
 # TECHI_COMPOSE_OVERLAYS (C-6): the overlay file names of the RUNNING stack, space-separated,
 # inside the project dir (default compose.linode.yaml). It must be exactly the set the stack was
 # started with, otherwise `compose run` may recreate the running services.
@@ -32,6 +42,8 @@ OUT="${TECHI_SEALED_DIR:-/var/backups/techi}"
 RECIPIENTS="${TECHI_AGE_RECIPIENTS:-/etc/techi/backup/age-recipients.txt}"
 OFFSITE="${TECHI_OFFSITE_DIR:-}"
 OFFSITE_MOUNT="${TECHI_OFFSITE_MOUNT:-$OFFSITE}"
+OFFSITE_ID="${TECHI_OFFSITE_ID:-}"
+OFFSITE_FSTYPE="${TECHI_OFFSITE_FSTYPE:-}"
 MODE="${TECHI_BACKUP_MODE:-legacy}"
 case "$MODE" in
   legacy) ;;
@@ -42,8 +54,8 @@ case "$MODE" in
     exec "$HERE/techi-backupctl" full-run
     ;;
   local)
-    if [ -z "${TECHI_SEALED_DIR:-}" ] || [ -n "$OFFSITE" ] || [ -n "$OFFSITE_MOUNT" ]; then
-      echo "techi-backup-run: REFUSED: local mode requires an explicit local destination and empty off-VM settings" >&2
+    if [ -z "${TECHI_SEALED_DIR:-}" ]; then
+      echo "techi-backup-run: REFUSED: local mode requires an explicit local destination" >&2
       exit 2
     fi
     ;;
@@ -105,14 +117,18 @@ if [ "$MODE" = local ]; then
   steps+=("$CTL local-config --staging $STAGING --env-file $ENV_FILE")
 fi
 steps+=("$CTL seal --staging $STAGING --out $OUT --recipients $RECIPIENTS $seal_option")
+offsite_guard=(--mount "$OFFSITE_MOUNT" --expect-id "$OFFSITE_ID")
+if [ -n "$OFFSITE_FSTYPE" ]; then
+  offsite_guard+=(--expect-fstype "$OFFSITE_FSTYPE")
+fi
 if [ -n "$OFFSITE" ]; then
-  steps+=("$CTL upload --manifest <sealed-set> --backend local-dir --target $OFFSITE --mount $OFFSITE_MOUNT")
-  steps+=("$CTL status --offsite --dir $OFFSITE --mount $OFFSITE_MOUNT")
+  steps+=("$CTL upload --manifest <sealed-set> --backend local-dir --target $OFFSITE ${offsite_guard[*]}")
+  steps+=("$CTL status --offsite --quick --dir $OFFSITE --max-age-hours $max_age_hours ${offsite_guard[*]}")
 fi
 steps+=("$CTL status --dir $OUT --max-age-hours $max_age_hours")
 if [ "$MODE" = local ]; then
   steps+=("$CTL verify --manifest <sealed-set>")
-  steps+=("$CTL prune --dir $OUT --keep-days 5 --keep-last 2 --apply --confirm PRUNE")
+  steps+=("$CTL prune --dir $OUT --keep-days 5 --keep-last 2 --apply --confirm PRUNE  (skipped while an off-VM failure is deferred)")
 fi
 if [ "$EXECUTE" -ne 1 ]; then
   echo "techi-backup-run: DRY RUN (nothing executed). Plan:"
@@ -138,12 +154,35 @@ fi
 step=seal
 sealed="$("$CTL" seal --staging "$STAGING" --out "$OUT" --recipients "$RECIPIENTS" ${seal_option:+"$seal_option"})"
 printf '%s\n' "$sealed"
+# A failed off-VM step ends the cycle with its exit status (fail closed). Only a REFUSED target
+# (exit 2: share unavailable, foreign, wrong type, full) can be deferred, and only while
+# `offsite-defer --status` exits 0 AND reports "deferred": true. A failed copy or verification
+# (exit 1) or a killed upload (signal) always fails the cycle.
+offsite_deferred=0
+offsite_failed() {
+  printf 'techi-backup-run: FAILED step=%s exit=%s\n' "$step" "$1" >&2
+  local deferral
+  if [ "$1" -eq 2 ] && deferral="$("$CTL" offsite-defer --status 2>/dev/null)" \
+    && printf '%s' "$deferral" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("deferred") is True else 1)' 2>/dev/null; then
+    printf 'techi-backup-run: OFFSITE DEFERRED by the operator, the local set is sealed and verified: %s\n' \
+      "$(printf '%s' "$deferral" | tr -d '\n')" >&2
+    offsite_deferred=1
+    return 0
+  fi
+  exit "$1"
+}
 if [ -n "$OFFSITE" ]; then
   step=offsite-upload
   manifest="$(printf '%s' "$sealed" | python3 -c 'import json,sys; print(json.load(sys.stdin)["manifest"])')"
-  "$CTL" upload --manifest "$OUT/$manifest" --backend local-dir --target "$OFFSITE" --mount "$OFFSITE_MOUNT"
-  step=offsite-status
-  "$CTL" status --offsite --dir "$OFFSITE" --mount "$OFFSITE_MOUNT"
+  rc=0
+  "$CTL" upload --manifest "$OUT/$manifest" --backend local-dir --target "$OFFSITE" "${offsite_guard[@]}" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    offsite_failed "$rc"
+  else
+    step=offsite-status
+    "$CTL" status --offsite --quick --dir "$OFFSITE" --max-age-hours "$max_age_hours" "${offsite_guard[@]}" || rc=$?
+    if [ "$rc" -ne 0 ]; then offsite_failed "$rc"; fi
+  fi
 fi
 step=local-status
 "$CTL" status --dir "$OUT" --max-age-hours "$max_age_hours"
@@ -151,6 +190,10 @@ if [ "$MODE" = local ]; then
   step=verify-new-local-set
   manifest="$(printf '%s' "$sealed" | python3 -c 'import json,sys; print(json.load(sys.stdin)["manifest"])')"
   "$CTL" verify --manifest "$OUT/$manifest"
-  step=local-retention
-  "$CTL" prune --dir "$OUT" --keep-days 5 --keep-last 2 --apply --confirm PRUNE
+  if [ "$offsite_deferred" = 1 ]; then
+    echo "techi-backup-run: local retention skipped: the newest set has no verified off-VM copy" >&2
+  else
+    step=local-retention
+    "$CTL" prune --dir "$OUT" --keep-days 5 --keep-last 2 --apply --confirm PRUNE
+  fi
 fi

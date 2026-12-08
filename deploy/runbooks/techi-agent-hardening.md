@@ -6,6 +6,62 @@ True throughout and nothing here touches a trading lock). Agents never run these
 The templates were checked against the live unit's properties (`systemctl show`, file mode, process option NAMES only)
 on 2026-12-08; no token value was read or printed.
 
+## Execution card (one page; the numbered sections below hold the exact commands)
+
+Readiness re-checked 2026-12-08 (documentation and templates only; nothing was executed, no unit was read).
+**H** = the operator's host shell, **W** = the operator workstation, **P** = the provider console.
+
+**Preconditions (all true before step 1, otherwise do not start)**
+
+| # | Precondition |
+|---|---|
+| P1 | Written operator approval naming steps 1-7 (and "Re-enrolment" if it becomes necessary). BROKER_WRITES_LOCKED stays True; no trading lock, container or database is touched |
+| P2 | P access: the device is visible online and the enrolment token can be revoked there |
+| P3 | A second SSH session to the VM is open and stays open until step 7; the hypervisor console is reachable as the last way in |
+| P4 | Window: no release running, no backup cycle within 20 minutes (`systemctl list-timers 'techi-backup*'`) |
+| P5 | `agent-check.sh` saved on W; the section 1 baseline recorded (gate values, exposure score) |
+| P6 | The new unit prepared on W from `deploy/host/techi-agent/techi-agent.service`, placeholders replaced, the section 3 grep prints `0`, its sha256 recorded |
+| P7 | The "Known effects of Phase 1" below accepted by the operator |
+
+**Sequence**
+
+| Step | Where | Action (section) | Continue only if |
+|---|---|---|---|
+| 1 | H + W | read-only baseline (1) | output recorded, no value printed |
+| 2 | H | private 0600 backup of the unit (2) | `600 root` |
+| 3 | W then H | install the new unit, `systemd-analyze verify`, `daemon-reload` (3); no restart yet | verify prints nothing |
+| 4 | H then W | restart; gates at +90 s (G1-G3) and +5 min (G4-G5) (4) | all of G1-G5 pass |
+| 5 | - | decide (5) | G1-G5 passed: go to 6; else Rollback A |
+| 6 | P then H + W | revoke the old token; after 10 min a cold-start restart; G1-G5 again (6) | all of G1-G5 pass |
+| 7 | H | verify, record the score, `shred` the backup (7); evidence record under `docs/evidence/deploy/` | score below baseline, counts `0` |
+
+**Stop criteria (stop at once; do not continue to the next step)**
+
+- S1 step 3: `systemd-analyze verify` prints anything: do not reload; nothing has changed yet (reinstall the backup copy).
+- S2 step 4: G1 fails (not `active`/`running`, `NRestarts` > 0) or G2 shows no `operational` within 90 s: Rollback A.
+- S3 step 4: G3 ends on `disconnected`, G5 shows auth or enrolment errors > 0, or the device is offline in P: Rollback A.
+- S4 step 6: any gate fails after the revocation: Re-enrolment (variant B). Never reinstall the old unit.
+- S5 any step: a command prints a token value: stop, treat it as an incident (AGENTS.md "Secret handling"), recommend
+  rotation to the operator; do not continue with step 6 on a leaked token's evidence.
+- S6 any step: the second SSH session is lost: stop where you are and restore access first.
+
+**Rollback**
+
+- A (before step 6, under 2 minutes): restore the 0600 backup over the unit (keep it 0600), `daemon-reload`, restart,
+  G1-G3 (`startup flag: enrollment_token=present` again).
+- B (after step 6): "Re-enrolment" with a new short-lived token and the Phase 1 unit.
+- One Phase 1 directive breaks a needed remote function: remove that single line, `daemon-reload`, restart, G1-G5.
+
+**Known effects of Phase 1 (accept or adjust the template before P7)**
+
+- `ProtectSystem=full`: remote commands that install packages or write `/usr`, `/boot` or `/etc` (outside the state
+  directory) fail. `NoNewPrivileges` / `RestrictSUIDSGID`: set-uid helpers started by the agent do not gain privileges.
+- `ProtectClock=yes` (per systemd.exec) implies `DeviceAllow=char-rtc r`, and any `DeviceAllow=` limits the service to the
+  listed devices plus the standard pseudo-devices: a remote command that reads block devices (disk inventory, SMART)
+  fails, and setting the clock is blocked. `ProtectKernelTunables` makes `/proc/sys` read-only (sysctl through the agent
+  fails). Whether the agent uses any of these is **NOT VERIFIED** (add it to the vendor questions). After step 3,
+  `systemctl show techi-agent.service -p DevicePolicy -p DeviceAllow` shows the effective device policy.
+
 Scope: the service that gives the operator remote management of the production VM (decision OD-04: retention approved
 2026-11-29, risk acceptance pending; findings A1-01 and A2-05 of the 2026-12-08 audit). The unit currently carries the
 enrolment token in its command line, is world-readable, runs as root and replaces its own binary.
@@ -94,8 +150,9 @@ Do not print the unit or its `ExecStart` value at any step (never `systemctl cat
 `ps`: all of them show the token). To learn `<AGENT_BINARY>` and `<AGENT_CONFIG_FILE>`, read them with a filter that prints only those two
 arguments, for example
 `systemctl show techi-agent.service -p ExecStart --value | grep -oE 'path=[^ ;]+'` for the binary and, for the
-configuration file, `tr '\0' '\n' </proc/<MainPID>/cmdline | awk 'p=="--config"{print} {p=$0}'` (prints the value after
-the configuration option only). `<AGENT_BINARY_DIR>` is the binary's directory; `<AGENT_STATE_DIR>` is the directory of
+configuration file, `tr '\0' '\n' </proc/<MainPID>/cmdline | awk 'p ~ /^--?config$/ {print} {p=$0}'` (prints the value
+after the configuration option only; the live unit spells it `-config`, which the agent treats like `--config`; the
+`-config=<file>` form is not used today, NOT VERIFIED for future units). `<AGENT_BINARY_DIR>` is the binary's directory; `<AGENT_STATE_DIR>` is the directory of
 the configuration file (list it by name, owner and mode only).
 
 ## 2. Back up the current unit, privately
@@ -202,9 +259,11 @@ gate outputs, the time; no token, no address).
 ## Rollback
 
 - **Variant A (before the old token is revoked):**
-  `sudo install -m 0600 <UNIT_FILE>.pre-<STAMP> <UNIT_FILE>`
-  `&& sudo chmod 0644 <UNIT_FILE> && sudo systemctl daemon-reload && sudo systemctl restart techi-agent.service`,
+  `sudo install -m 0600 -o root -g root <UNIT_FILE>.pre-<STAMP> <UNIT_FILE>`
+  `&& sudo systemctl daemon-reload && sudo systemctl restart techi-agent.service`,
   then `agent-check.sh -3min` shows G1-G3 (and `startup flag: enrollment_token=present` again). Time: under 2 minutes.
+  The restored unit carries the old token, so it stays 0600 (systemd reads units as root; the former world-readable
+  0644 mode was finding A1-01 and is not restored).
 - **Variant B (after revocation):** the old unit is useless; use "Re-enrolment" with a new token and the Phase 1 unit.
 - A change that breaks a remote command is removed by deleting the Phase 2 drop-in (or the single line), then
   `systemctl daemon-reload && systemctl restart techi-agent.service`.

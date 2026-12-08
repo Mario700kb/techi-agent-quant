@@ -9,6 +9,12 @@ Run by ``techi-healthcheck.timer`` every few minutes. Each check reports ``ok`` 
 ``readiness``   ``maq-api ready --json`` inside the api container: database, schema at head
                 (migration revision), auth
 ``backup``      the newest sealed backup set is intact and younger than ``--backup-max-age-hours``
+``backup_offsite`` (only with ``--backup-offsite DIR`` or ``TECHI_OFFSITE_DIR``) the off-VM share is
+                the expected mount (mount table, filesystem, identity marker) and its newest set is
+                complete (recorded sizes, age structure; the daily off-VM prune re-hashes) and younger
+                than ``--offsite-max-age-hours`` (default ``TECHI_OFFSITE_MAX_AGE_HOURS``, else 26 h in full or
+                local mode, else 7 h). Unavailable or broken = crit, stale or a quarantined set = warn; an active
+                operator deferral (``techi-backupctl offsite-defer``) lowers crit to warn and is named
 ``disk``        used space per path (warn ≥ 70 %, crit ≥ 85 %; LINODE_DEPLOYMENT_DESIGN §4)
 ``memory``      MemAvailable (warn < 30 %, crit < 10 %) and PSI ``some avg60`` (warn ≥ 10)
 ``app_errors``  ERROR / CRITICAL lines in the api's JSON log for the last ``--log-window``
@@ -43,8 +49,16 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from deploy.techi_ops.backup import DEFER_FILE, default_max_age_hours, offsite_deferral
 from deploy.techi_ops.backup import Ctl as BackupCtl
-from deploy.techi_ops.common import Blocked, Runner, dump_json, run_command, write_exclusive
+from deploy.techi_ops.common import (
+    Blocked,
+    OpsError,
+    Runner,
+    dump_json,
+    run_command,
+    write_exclusive,
+)
 
 LEVELS = {"ok": 0, "warn": 1, "crit": 2}
 OVERLAY = re.compile(r"^compose\.[a-z0-9.-]+\.yaml$")
@@ -95,6 +109,8 @@ class Monitor:
     pressure: Path = Path("/proc/pressure/memory")
     now: Callable[[], datetime] = lambda: datetime.now(UTC)
     launcher_config: Path = LAUNCHER_CONFIG
+    mounts: Path = Path("/proc/mounts")
+    defer_file: Path = DEFER_FILE
 
     # ------------------------------------------------------------------ containers
     def containers(self) -> Check:
@@ -242,6 +258,34 @@ class Monitor:
             "intact", True) else "warn")  # fmt: skip
         return Check("backup", status, str(report["detail"]),
                      {k: report.get(k) for k in ("newest", "age_hours", "sets")})  # fmt: skip
+
+    def backup_offsite(self, directory: Path, mount: Path, expected_id: str | None,
+                       fstype: str | None, max_age_hours: float, *, full: bool = False) -> Check:  # fmt: skip
+        """The off-VM copy (P0-08): mount identity first, then the newest set (sizes only: this runs
+        every few minutes over the network; upload and the daily prune re-hash every set)."""
+        ctl = BackupCtl(now=self.now(), mounts=self.mounts)
+        data: dict[str, Any] = {}
+        try:
+            ctl.guard(mount, expected_id, fstype).check(directory)
+            report = ctl.status(directory, max_age_hours, offsite=True, full_only=full, quick=True)
+        except (OpsError, OSError) as error:
+            reason = str(error) if isinstance(error, OpsError) else type(error).__name__
+            status, detail = "crit", f"off-VM target unavailable: {reason[:150]}"
+        else:
+            data = {k: report.get(k) for k in ("newest", "age_hours", "sets")}
+            status = "ok" if report["fresh"] else ("crit" if not report.get("sets") or not report.get(
+                "intact", True) else "warn")  # fmt: skip
+            detail = (f"newest off-VM set {report['newest']} is {report['age_hours']} h old"
+                      if report["fresh"] else f"off-VM: {report['detail']}")  # fmt: skip
+            if report.get("quarantined"):  # a set that failed verification after publication
+                status = "warn" if status == "ok" else status
+                detail += f"; {report['quarantined']} quarantined set(s) to inspect"
+                data["quarantined"] = report["quarantined"]
+        deferral = offsite_deferral(self.defer_file, self.now())
+        if deferral is not None and status != "ok":
+            status = "warn" if status == "crit" else status
+            detail += f" (deferred by the operator until {deferral['until']})"
+        return Check("backup_offsite", status, detail, data)
 
     # ------------------------------------------------------------------ host
     def disk(self, paths: list[str], warn: float = 70.0, crit: float = 85.0) -> Check:
@@ -427,6 +471,16 @@ def main(argv: list[str] | None = None, monitor: Monitor | None = None) -> int:
     parser.add_argument(
         "--backup-full", action="store_true", help="monitor full application backup sets"
     )
+    parser.add_argument("--backup-offsite", default=os.environ.get("TECHI_OFFSITE_DIR", ""),
+                        help="off-VM set directory to check (default $TECHI_OFFSITE_DIR; empty = "
+                             "no off-VM check)")  # fmt: skip
+    parser.add_argument("--offsite-mount", default=os.environ.get("TECHI_OFFSITE_MOUNT", ""),
+                        help="its mount point (default $TECHI_OFFSITE_MOUNT, else the directory)")  # fmt: skip
+    parser.add_argument("--offsite-id", default=os.environ.get("TECHI_OFFSITE_ID", ""),
+                        help="expected identity marker (default $TECHI_OFFSITE_ID)")  # fmt: skip
+    parser.add_argument("--offsite-fstype", default=os.environ.get("TECHI_OFFSITE_FSTYPE", ""),
+                        help="expected filesystem type (default $TECHI_OFFSITE_FSTYPE)")  # fmt: skip
+    parser.add_argument("--offsite-max-age-hours", type=float)
     parser.add_argument("--disk", action="append", default=None, help="path to watch (repeat)")
     parser.add_argument("--log-window", default="15m")
     parser.add_argument("--state", help="state file for change-only alerts")
@@ -467,6 +521,25 @@ def main(argv: list[str] | None = None, monitor: Monitor | None = None) -> int:
         "app_errors": lambda: monitor.app_errors(args.log_window),
         "sandbox_image": monitor.sandbox_image,
     }
+    if args.backup_offsite:
+
+        def offsite_check() -> Check:
+            try:
+                limit = args.offsite_max_age_hours or default_max_age_hours(
+                    full=args.backup_full, offsite=True
+                )
+            except OpsError as error:
+                return Check("backup_offsite", "crit", str(error))
+            return monitor.backup_offsite(
+                Path(args.backup_offsite),
+                Path(args.offsite_mount or args.backup_offsite),
+                args.offsite_id or None,
+                args.offsite_fstype or None,
+                limit,
+                full=args.backup_full,
+            )
+
+        collectors["backup_offsite"] = offsite_check
     if not {"gateway_data", "scheduler"} <= set(args.skip):
         ops = monitor.ops_data()
         collectors["gateway_data"] = lambda: monitor.gateway_data(ops)

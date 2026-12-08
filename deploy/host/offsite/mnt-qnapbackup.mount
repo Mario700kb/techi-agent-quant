@@ -6,7 +6,11 @@
 # Runbook: deploy/runbooks/disaster-recovery.md section "Off-VM destination: QNAP (OD-02)".
 #
 # SOFT DEPENDENCY ON PURPOSE: nothing Requires= this mount. techi-backup.service only Wants= it (see 92-offsite.conf),
-# so an unavailable QNAP delays a backup run by at most TimeoutSec and never stops the local backup.
+# so an unavailable QNAP delays a backup run by at most TimeoutSec and never stops the local backup from being sealed
+# (the off-VM step then fails closed). Defence in depth for the empty mount point on the local root filesystem, after
+# creating it and BEFORE the first mount: `sudo chattr +i /mnt/qnapbackup` (nothing can be created in it while the
+# share is not mounted; the mounted share is unaffected). The tool refuses an unmounted, unlisted, non-nfs4 or foreign
+# share anyway (mount point, /proc/mounts entry, same st_dev, identity marker).
 [Unit]
 Description=TECHI off-VM backup share (QNAP, OD-02)
 After=network-online.target

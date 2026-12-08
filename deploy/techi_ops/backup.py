@@ -16,13 +16,20 @@ tool is the one place where encryption happens:
               ``docker compose --profile backup run --rm restore <dump>`` (a NEW database).
               Plugin identities (``AGE-PLUGIN-…``) and passphrase-encrypted identity files
               (uninspectable) are refused before age runs (R5-G, H1).
-``upload``    copy a sealed set off-VM and publish it after verification. ``--mount`` guards
-              the mounted ``local-dir`` target. ``s3`` is BLOCKED (D-06, 3.2b).
+``upload``    copy a sealed set off-VM and publish it after verification. ``--mount`` with
+              ``--expect-id`` guards the mounted ``local-dir`` target (mount point, mount table,
+              same filesystem, identity marker; see ``OffsiteGuard``). The copy is re-hashed,
+              the set verified, published by one atomic rename and verified again after it.
+              ``s3`` is BLOCKED (D-06, 3.2b).
 ``prune``     retention over VERIFIED sets: invalid sets never count and are never deleted;
               dry run unless ``--apply --confirm PRUNE``; never the newest ``--keep-last``
               valid sets or one younger than ``--keep-days``; only the set's own files.
 ``status``    freshness of the newest sealed set, for monitoring (exit 1 when stale/missing).
               ``--offsite`` selects the timestamp-directory layout for ``prune`` and ``status``.
+``offsite-defer``  the operator's explicit, time-bounded (<= 24 h, tmpfs file) acceptance that a
+              failed off-VM step does not fail the backup cycle (for example to deploy during a
+              QNAP outage). The local set is always sealed and verified first; nothing else
+              is relaxed, and the health check keeps reporting the off-VM copy.
 
 ``age`` itself is not installed or approved yet (D-06): ``seal``/``decrypt``/``verify
 --identity`` exit 3 (BLOCKED) until the operator approves and installs it.
@@ -31,10 +38,14 @@ tool is the one place where encryption happens:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import errno
+import json
 import os
 import re
+import secrets
 import shutil
+import stat
 import sys
 import tarfile
 import tempfile
@@ -74,6 +85,15 @@ RECIPIENT = re.compile(r"^(age1[02-9ac-hj-np-z]{58}|ssh-(ed25519|rsa) [A-Za-z0-9
 IDENTITY_LINE = re.compile(r"^AGE-SECRET-KEY-1[0-9A-Z]+$")  # X25519 identity; age checks the key
 SSH_PRIVATE = ("-----BEGIN OPENSSH PRIVATE KEY-----", "-----BEGIN RSA PRIVATE KEY-----")
 ENCRYPTED_IDENTITY = (AGE_HEADER, b"-----BEGIN AGE ENCRYPTED FILE-----")
+OFFSITE_MARKER = ".techi-offsite-id"  # written once by the operator into the off-VM directory
+OFFSITE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{7,63}$")
+# A mount of one of these types is never an off-VM target (autofs: the real mount did not happen).
+LOCAL_FSTYPES = frozenset({"tmpfs", "ramfs", "devtmpfs", "overlay", "autofs", "proc", "sysfs"})
+PARTIAL_UPLOAD = re.compile(r"^\.\d{8}T\d{6}Z-")
+QUARANTINE = re.compile(r"^\.quarantine-\d{8}T\d{6}Z-")  # published, then failed verification
+DEFER_FILE = Path("/run/techi/offsite-deferred.json")  # tmpfs: a reboot ends every deferral
+DEFER_FORMAT = "techi-offsite-deferral/1"
+DEFER_MAX = timedelta(hours=24)
 
 
 def stamp_time(stamp: str) -> datetime:
@@ -261,11 +281,13 @@ class Ctl:
     # ------------------------------------------------------------------ verify / decrypt
     def verify(self, manifest_path: Path, identity: Path | None = None,
                age_path: str | None = None, work_dir: Path | None = None,
-               allow_disk: bool = False) -> dict[str, Any]:  # fmt: skip
+               allow_disk: bool = False, *, quick: bool = False) -> dict[str, Any]:  # fmt: skip
         """Ciphertext SHA-256 + age structure + anchor; files must be regular, never links.
 
         With ``identity`` the set is also decrypted, into ``work_dir`` only: a private,
         tmpfs directory (R5-D P2-4), never the default temp directory.
+        ``quick`` (frequent monitoring of a network target only) compares the recorded sizes
+        instead of re-hashing; upload, prune and restore always hash.
         """
         manifest = load_set(manifest_path)
         directory = manifest_path.parent
@@ -275,7 +297,11 @@ class Ctl:
                 raise OpsError(f"{name} is missing or not a regular file")
         for entry in manifest["entries"]:
             target = directory / entry["ciphertext"]
-            if sha256_file(target) != entry["ciphertext_sha256"]:
+            if quick:
+                recorded = entry.get("ciphertext_bytes")
+                if not isinstance(recorded, int) or target.stat().st_size != recorded:
+                    raise OpsError(f"ciphertext size mismatch for {target.name}")
+            elif sha256_file(target) != entry["ciphertext_sha256"]:
                 raise OpsError(f"ciphertext SHA-256 mismatch for {target.name}")
             problems = ciphertext_problems(read_head(target))
             if problems:
@@ -339,8 +365,19 @@ class Ctl:
                 "identity": identity_kind}  # fmt: skip
 
     # ------------------------------------------------------------------ upload
+    def guard(self, mount: Path, expected_id: str | None,
+              fstype: str | None = None) -> OffsiteGuard:  # fmt: skip
+        return OffsiteGuard(mount, expected_id or "", fstype or None, self.mounts)
+
     def upload(
-        self, manifest_path: Path, backend: str, target: Path | None, mount: Path | None = None
+        self,
+        manifest_path: Path,
+        backend: str,
+        target: Path | None,
+        mount: Path | None = None,
+        *,
+        expected_id: str | None = None,
+        fstype: str | None = None,
     ) -> dict[str, Any]:
         manifest = load_set(manifest_path)
         self.verify(manifest_path)
@@ -349,14 +386,17 @@ class Ctl:
                           "no Object Storage bucket exists (3.2b approval)")  # fmt: skip
         if backend != "local-dir" or target is None:
             raise Refused("backend must be local-dir with --target, or s3 (blocked)")
+        guard = self.guard(mount, expected_id, fstype) if mount is not None else None
         store = LocalDirBackend(target)
         files = set_files(manifest, manifest_path.name)  # verified: age structure, own names
-        shipped = store.put_set(manifest["stamp"], manifest_path.parent, files, self.verify, mount)
-        return {"backend": backend, "stamp": manifest["stamp"], "files": shipped}
+        shipped = store.put_set(manifest["stamp"], manifest_path.parent, files, self.verify, guard)
+        return {"backend": backend, "stamp": manifest["stamp"], "files": shipped,
+                "verified_after_publication": True}  # fmt: skip
 
     # ------------------------------------------------------------------ prune
     def prune(self, directory: Path, keep_last: int, keep_days: int, apply: bool = False,
-              confirm: str | None = None, *, offsite: bool = False, full_only: bool = False) -> dict[str, Any]:  # fmt: skip
+              confirm: str | None = None, *, offsite: bool = False, full_only: bool = False,
+              guard: OffsiteGuard | None = None) -> dict[str, Any]:  # fmt: skip
         """Retention over VERIFIED sets only (R5-D P1-2).
 
         * Every set is verified (``verify``: SHA-256, age structure, anchor, own file names,
@@ -367,9 +407,13 @@ class Ctl:
         * A file claimed by two manifests makes the run refuse to delete anything.
         * Dry run unless ``--apply --confirm PRUNE``; on apply each candidate is verified
           again right before deletion, and any error stops the run (fail closed).
+        * ``guard`` (off-VM target): the mount identity is checked before listing and again
+          before every deletion. Unpublished upload directories are reported, never deleted.
         """
         if keep_last < 2 or keep_days < 1:
             raise Refused("retention must keep at least 2 sets and 1 day")
+        if guard is not None:
+            guard.check(directory)
         valid: list[tuple[datetime, Path, dict[str, Any]]] = []
         invalid: list[dict[str, str]] = []
         owners: dict[Path, list[str]] = {}
@@ -398,6 +442,11 @@ class Ctl:
         plan = [{"set": m["stamp"], "files": set_files(m, p.name)} for p, m in candidates]
         report = {"sets": len(valid) + len(invalid), "valid": len(valid),
                   "invalid_kept": invalid, "shared_files": shared}  # fmt: skip
+        if offsite:
+            report["incomplete_uploads"] = sorted(
+                p.name for p in directory.iterdir() if PARTIAL_UPLOAD.match(p.name)
+            )
+            report["quarantined"] = quarantined(directory)
         if not apply:
             return {"dry_run": True, **report, "would_delete": plan}
         if confirm != "PRUNE":
@@ -411,9 +460,12 @@ class Ctl:
         deleted = []
         reclaimed = 0
         for path, manifest in candidates:
+            if guard is not None:
+                guard.check(directory)  # the share is still the expected one
             self.verify(path)  # again, right before deleting: any doubt stops the run
-            size = sum((path.parent / name).stat().st_size
-                       for name in set_files(manifest, path.name))
+            size = sum(
+                (path.parent / name).stat().st_size for name in set_files(manifest, path.name)
+            )
             if full_only:
                 names = set_files(manifest, path.name)
                 if {p.name for p in path.parent.iterdir()} != set(names):
@@ -439,13 +491,22 @@ class Ctl:
 
     # ------------------------------------------------------------------ status
     def status(
-        self, directory: Path, max_age_hours: float, *, offsite: bool = False, full_only: bool = False
+        self,
+        directory: Path,
+        max_age_hours: float,
+        *,
+        offsite: bool = False,
+        full_only: bool = False,
+        quick: bool = False,
     ) -> dict[str, Any]:
         manifests = list_manifests(directory, offsite) if directory.is_dir() else []
+        extra = (
+            {"quarantined": len(quarantined(directory))} if offsite and directory.is_dir() else {}
+        )
         if full_only:
             manifests = [p for p in manifests if p.is_file() and not p.is_symlink()]
         if not manifests:
-            return {"fresh": False, "sets": 0, "detail": "no sealed backup set"}
+            return {"fresh": False, "sets": 0, "detail": "no sealed backup set", **extra}
         newest = manifests[-1]
         stamp = MANIFEST.match(newest.name).group(1)  # type: ignore[union-attr]
         try:
@@ -453,7 +514,7 @@ class Ctl:
         except ValueError:
             age_hours = None
         try:
-            self.verify(newest)
+            self.verify(newest, quick=quick)
             intact = not full_only or load_set(newest).get("backup_type") == "full-application"
         except (OpsError, OSError, ValueError):
             intact = False
@@ -467,7 +528,9 @@ class Ctl:
             detail = "newest set is older than allowed"
         return {"fresh": fresh, "sets": len(manifests), "newest": stamp, "intact": intact,
                 "age_hours": round(age_hours, 2) if age_hours is not None else None,
-                "max_age_hours": max_age_hours, "detail": detail}  # fmt: skip
+                "max_age_hours": max_age_hours, "detail": detail,
+                "newest_manifest": str(newest), "verification": "size" if quick else "sha256",
+                **extra}  # fmt: skip
 
 
 def local_space(staging: Path, out: Path, staging_bytes: int, out_bytes: int,
@@ -528,6 +591,147 @@ def require_backup_mount(directory: Path, mount: Path) -> os.stat_result:
     return directory.stat()
 
 
+def quarantined(directory: Path) -> list[str]:
+    return sorted(p.name for p in directory.iterdir() if QUARANTINE.match(p.name))
+
+
+def default_max_age_hours(*, full: bool = False, offsite: bool = False) -> float:
+    """Freshness limit when none is given: TECHI_OFFSITE_MAX_AGE_HOURS for an off-VM target if
+    set, else 26 h for one set a day (``--full`` or TECHI_BACKUP_MODE full/local), else 7 h
+    (the 6-hourly legacy cycle plus its random delay)."""
+    configured = os.environ.get("TECHI_OFFSITE_MAX_AGE_HOURS", "") if offsite else ""
+    if configured:
+        try:
+            value = float(configured)
+        except ValueError:
+            raise Refused("TECHI_OFFSITE_MAX_AGE_HOURS is not a number") from None
+        if not 0 < value <= 24 * 7:
+            raise Refused("TECHI_OFFSITE_MAX_AGE_HOURS must be more than 0 and at most 168")
+        return value
+    daily = full or os.environ.get("TECHI_BACKUP_MODE", "legacy") in {"full", "local"}
+    return 26.0 if daily else 7.0
+
+
+def mount_entry(mount: Path, mounts: Path) -> tuple[str, str] | None:
+    """(source, fstype) of the LAST mount-table entry for exactly this mount point (an automount
+    lists autofs first and the real mount after it); None when it is not listed."""
+    try:
+        lines = mounts.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    found = None
+    for line in lines:
+        parts = line.split()
+        if len(parts) >= 3 and Path(parts[1].replace("\\040", " ")) == mount:
+            found = (parts[0], parts[2])
+    return found
+
+
+@dataclass(frozen=True)
+class OffsiteGuard:
+    """Proof that an off-VM directory is the expected share, checked before every write or delete.
+
+    1. the mount point is a mount (``require_backup_mount``: mount point, destination inside it,
+       private 0700 directory); an unmounted share is never written to (its empty mount point
+       lies on the local root filesystem);
+    2. the mount table lists exactly this mount point with a network type (``fstype``, if
+       given, must match; tmpfs, overlay and an untriggered autofs are refused);
+    3. the destination directory is on the mounted filesystem itself (same ``st_dev`` as the
+       mount point: no nested mount, no symlink out of it);
+    4. the destination holds ``.techi-offsite-id``, a regular file (not a link, not writable by
+       group/other, owned by the same numeric id as the destination directory: the share's
+       mapped service id under NFS squash) on the same filesystem, whose content equals
+       ``expected_id``: a different share mounted at the same place (or the wrong export) is
+       refused.
+    """
+
+    mount: Path
+    expected_id: str
+    fstype: str | None = None
+    mounts: Path = Path("/proc/mounts")
+
+    def check(self, directory: Path) -> os.stat_result:
+        if not OFFSITE_ID.fullmatch(self.expected_id):
+            raise Refused("the off-VM identity (--expect-id / TECHI_OFFSITE_ID) is missing or "
+                          "malformed: 8-64 characters [A-Za-z0-9._-]")  # fmt: skip
+        info = require_backup_mount(directory, self.mount)
+        entry = mount_entry(self.mount.resolve(), self.mounts)
+        if entry is None:
+            raise Refused("configured off-VM mount is not listed in the mount table")
+        if entry[1] in LOCAL_FSTYPES or (self.fstype and entry[1] != self.fstype):
+            raise Refused(f"configured off-VM mount has filesystem type {entry[1]!r}"
+                          + (f", expected {self.fstype!r}" if self.fstype else ""))  # fmt: skip
+        if os.stat(self.mount).st_dev != info.st_dev:
+            raise Refused("off-VM directory is not on the mounted filesystem")
+        marker = directory / OFFSITE_MARKER
+        try:
+            marker_info = marker.lstat()
+        except OSError:
+            raise Refused(f"off-VM identity marker {OFFSITE_MARKER} is missing") from None
+        if (
+            not stat.S_ISREG(marker_info.st_mode)
+            or marker_info.st_dev != info.st_dev
+            or marker_info.st_uid != info.st_uid
+            or stat.S_IMODE(marker_info.st_mode) & 0o022
+            or marker_info.st_size > 256
+        ):
+            raise Refused(f"off-VM identity marker {OFFSITE_MARKER} is not a private regular file")
+        if marker.read_text(encoding="utf-8", errors="replace").strip() != self.expected_id:
+            raise Refused("off-VM identity marker does not match: a different share is mounted")
+        return info
+
+
+def drop_cache(fd: int) -> None:
+    """Best effort: evict a written file's pages so a re-read comes from the server."""
+    advise = getattr(os, "posix_fadvise", None)
+    if advise is not None:
+        with contextlib.suppress(OSError):
+            advise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+
+
+def defer_offsite(path: Path, hours: float, reason: str, now: datetime) -> dict[str, Any]:
+    """Write the operator's time-bounded deferral of the off-VM step (fail-closed otherwise)."""
+    if not 0 < hours <= DEFER_MAX.total_seconds() / 3600:
+        raise Refused("a deferral lasts more than 0 and at most 24 hours")
+    reason = reason.strip()
+    if not 8 <= len(reason) <= 200 or not reason.isprintable():
+        raise Refused("give a printable reason of 8 to 200 characters (it is shown in the journal)")
+    require_private_dir(path.parent, "deferral directory")
+    record = {"format": DEFER_FORMAT, "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "until": (now + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "reason": reason}  # fmt: skip
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.unlink(missing_ok=True)
+    write_exclusive(temporary, (dump_json(record) + "\n").encode())
+    os.replace(temporary, path)
+    return record
+
+
+def offsite_deferral(path: Path, now: datetime) -> dict[str, Any] | None:
+    """The active deferral, or None (absent, expired, foreign, unsafe or malformed: fail closed)."""
+    try:
+        info = path.lstat()
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or stat.S_IMODE(info.st_mode) & 0o077
+            or (hasattr(os, "geteuid") and info.st_uid != os.geteuid())
+            or info.st_size > 4096
+        ):
+            return None
+        record = json.loads(path.read_text(encoding="utf-8"))
+        created, until = (
+            datetime.strptime(record[key], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+            for key in ("created_at", "until")
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if record.get("format") != DEFER_FORMAT or not created <= now < until:
+        return None
+    if until - created > DEFER_MAX:
+        return None
+    return {"until": record["until"], "reason": str(record.get("reason", ""))[:200]}
+
+
 def sync_directory(fd: int) -> None:
     try:
         os.fsync(fd)
@@ -559,14 +763,18 @@ class LocalDirBackend:
         source: Path,
         files: list[str],
         verify: Callable[[Path], dict[str, Any]],
-        mount: Path | None = None,
+        guard: OffsiteGuard | None = None,
     ) -> list[str]:
-        root_info = require_backup_mount(self.root, mount) if mount is not None else None
+        root_info = guard.check(self.root) if guard is not None else None
         if root_info is not None and root_info.st_dev == source.stat().st_dev:
             raise Refused("off-VM destination must be on a different filesystem")
         target = self.root / stamp
         if os.path.lexists(target):
             raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), target)
+        needed = sum((source / name).stat().st_size for name in files)
+        if shutil.disk_usage(self.root).free < needed + needed // 10:
+            raise Refused(f"off-VM target has less free space than the set needs ({needed} bytes "
+                          "plus 10 %); nothing was written")  # fmt: skip
         staging = Path(tempfile.mkdtemp(prefix=f".{stamp}-", dir=self.root))
         try:
             staged_info = staging.stat()
@@ -579,25 +787,47 @@ class LocalDirBackend:
                     shutil.copyfileobj(reader, writer)
                     writer.flush()
                     os.fsync(writer.fileno())
+                    drop_cache(writer.fileno())  # the re-hash below reads from the server
                 if sha256_file(copy) != sha256_file(origin):
                     raise OpsError(f"verification after upload failed for {name}")
             verify(staging / files[0])
             if os.path.lexists(target):
                 raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), target)
-            if mount is not None and root_info is not None:
-                self._publish_mounted(staging, target, mount, root_info, staged_info)
+            if guard is not None and root_info is not None:
+                self._publish_mounted(staging, target, guard, root_info, staged_info)
             else:
                 staging.rename(target)  # same filesystem; the complete set appears together
         finally:
             if staging.exists():
                 shutil.rmtree(staging)
+        # The published set, read again under its final name: exactly its own files, verified.
+        # A failure moves it out of the set layout (never counted as a set, kept for inspection).
+        try:
+            if {p.name for p in target.iterdir()} != set(files):
+                raise OpsError("published off-VM set holds unexpected files")
+            verify(target / files[0])
+        except (OpsError, OSError) as error:
+            reason = str(error) if isinstance(error, OpsError) else type(error).__name__
+            raise OpsError(f"{reason}; {self._quarantine(target, stamp, guard)}") from None
         return files
+
+    def _quarantine(self, target: Path, stamp: str, guard: OffsiteGuard | None) -> str:
+        name = f".quarantine-{stamp}-{secrets.token_hex(4)}"
+        try:
+            if guard is not None:
+                guard.check(self.root)  # rename only on the verified share
+            os.rename(target, self.root / name)
+        except (OpsError, OSError):
+            return (
+                f"quarantine failed: {target.name} stays in place (a full check reports it invalid)"
+            )
+        return f"the set was quarantined as {name} (kept for inspection, never counted)"
 
     def _publish_mounted(
         self,
         staging: Path,
         target: Path,
-        mount: Path,
+        guard: OffsiteGuard,
         expected_root: os.stat_result,
         expected_staging: os.stat_result,
     ) -> None:
@@ -614,14 +844,14 @@ class LocalDirBackend:
                 sync_directory(staging_fd)
             finally:
                 os.close(staging_fd)
-            if not os.path.samestat(expected_root, require_backup_mount(self.root, mount)):
+            if not os.path.samestat(expected_root, guard.check(self.root)):
                 raise OpsError("off-VM filesystem changed before publication")
             # Relative descriptors stay on the verified filesystem if the mount is detached.
             os.rename(staging.name, target.name, src_dir_fd=root_fd, dst_dir_fd=root_fd)
             sync_directory(root_fd)
         finally:
             os.close(root_fd)
-        if not os.path.samestat(expected_root, require_backup_mount(self.root, mount)):
+        if not os.path.samestat(expected_root, guard.check(self.root)):
             raise OpsError("off-VM filesystem changed after publication")
 
 
@@ -677,8 +907,6 @@ def load_set(path: Path) -> dict[str, Any]:
     names any other file (another set's, a plaintext, a path) is invalid, so verification,
     upload and retention can never act outside their own set.
     """
-    import json
-
     match = MANIFEST.match(path.name)
     if not match:
         raise Refused(f"{path.name} is not a techi-backup-<stamp>.manifest.json")
@@ -742,6 +970,49 @@ def _fingerprint(recipient: str) -> str:
     return "sha256:" + hashlib.sha256(recipient.encode()).hexdigest()[:16]
 
 
+def _identity_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--expect-id", default=os.environ.get("TECHI_OFFSITE_ID") or None,
+                        help="with --mount: the id in <dir>/.techi-offsite-id (default "
+                             "$TECHI_OFFSITE_ID)")  # fmt: skip
+    parser.add_argument("--expect-fstype", default=os.environ.get("TECHI_OFFSITE_FSTYPE") or None,
+                        help="with --mount: required filesystem type, e.g. nfs4 (default "
+                             "$TECHI_OFFSITE_FSTYPE)")  # fmt: skip
+
+
+def journal(ctl: Ctl, message: str) -> None:
+    """An operator action, recorded in the journal (``logger``, tag techi-backup) and on stderr.
+    Who: the invoking operator from sudo (``SUDO_USER``) and the effective uid."""
+    who = os.environ.get("SUDO_USER") or "-"
+    uid = os.geteuid() if hasattr(os, "geteuid") else -1
+    line = f"{message} (operator {who}, uid {uid})"
+    print(f"techi-backupctl: {line}", file=sys.stderr)
+    logger = shutil.which("logger")
+    if logger:
+        with contextlib.suppress(OSError):
+            ctl.run([logger, "-t", "techi-backup", "-p", "auth.notice", "--", line])
+
+
+def _offsite_defer(args: argparse.Namespace, ctl: Ctl) -> int:
+    path = Path(args.file)
+    if args.status:
+        active = offsite_deferral(path, ctl.clock())
+        print(dump_json({"deferred": active is not None, **(active or {})}))
+        return EXIT_OK if active else 1
+    if args.clear:
+        existed = os.path.lexists(path)
+        path.unlink(missing_ok=True)
+        if existed:
+            journal(ctl, "off-VM deferral cleared")
+        print(dump_json({"deferred": False}))
+        return EXIT_OK
+    if args.confirm != "DEFER":
+        raise Refused("a deferral needs --reason and --confirm DEFER")
+    record = defer_offsite(path, args.hours, args.reason or "", ctl.clock())
+    journal(ctl, f"off-VM deferral set until {record['until']}: {record['reason']}")
+    print(dump_json({"deferred": True, **record}))
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None, ctl: Ctl | None = None) -> int:
     parser = argparse.ArgumentParser(prog="techi-backupctl", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
@@ -786,6 +1057,7 @@ def main(argv: list[str] | None = None, ctl: Ctl | None = None) -> int:
     u.add_argument("--backend", choices=["local-dir", "s3"], required=True)
     u.add_argument("--target")
     u.add_argument("--mount", help="refuse if this off-VM filesystem is not mounted")
+    _identity_arguments(u)
     p = sub.add_parser("prune")
     p.add_argument("--dir", required=True)
     p.add_argument("--keep-last", type=int, default=7)
@@ -794,12 +1066,26 @@ def main(argv: list[str] | None = None, ctl: Ctl | None = None) -> int:
     p.add_argument("--confirm")
     p.add_argument("--offsite", action="store_true", help="use the off-VM set directory layout")
     p.add_argument("--mount", help="refuse if this off-VM filesystem is not mounted")
+    _identity_arguments(p)
     st = sub.add_parser("status")
     st.add_argument("--dir", required=True)
-    st.add_argument("--max-age-hours", type=float)
+    st.add_argument("--max-age-hours", type=float,
+                    help="default: $TECHI_OFFSITE_MAX_AGE_HOURS (with --offsite), else 26 with "
+                         "--full or TECHI_BACKUP_MODE=full|local, else 7")  # fmt: skip
     st.add_argument("--full", action="store_true", help="check full application sets")
     st.add_argument("--offsite", action="store_true", help="use the off-VM set directory layout")
     st.add_argument("--mount", help="refuse if this off-VM filesystem is not mounted")
+    st.add_argument("--quick", action="store_true",
+                    help="compare recorded sizes instead of re-hashing (frequent monitoring)")  # fmt: skip
+    _identity_arguments(st)
+    df = sub.add_parser("offsite-defer", help="operator: accept a failed off-VM step for a while")
+    df.add_argument("--file", default=str(DEFER_FILE))
+    action = df.add_mutually_exclusive_group(required=True)
+    action.add_argument("--hours", type=float, help="set a deferral (needs --reason, --confirm)")
+    action.add_argument("--status", action="store_true", help="exit 0 if a deferral is active")
+    action.add_argument("--clear", action="store_true", help="end the deferral now")
+    df.add_argument("--reason")
+    df.add_argument("--confirm")
     args = parser.parse_args(argv)
     ctl = ctl or Ctl()
     try:
@@ -834,19 +1120,30 @@ def main(argv: list[str] | None = None, ctl: Ctl | None = None) -> int:
         elif args.command == "upload":
             result = ctl.upload(Path(args.manifest), args.backend,
                                 Path(args.target) if args.target else None,
-                                Path(args.mount) if args.mount else None)  # fmt: skip
+                                Path(args.mount) if args.mount else None,
+                                expected_id=args.expect_id, fstype=args.expect_fstype)  # fmt: skip
+        elif args.command == "offsite-defer":
+            return _offsite_defer(args, ctl)
         elif args.command == "prune":
             directory = Path(args.dir)
-            if args.mount:
-                require_backup_mount(directory, Path(args.mount))
+            if args.offsite and args.apply and not args.mount:
+                raise Refused("deleting off-VM sets needs --mount and --expect-id (mount identity)")
+            guard = (
+                ctl.guard(Path(args.mount), args.expect_id, args.expect_fstype)
+                if args.mount
+                else None
+            )
             result = ctl.prune(directory, args.keep_last, args.keep_days, args.apply,
-                               args.confirm, offsite=args.offsite)  # fmt: skip
+                               args.confirm, offsite=args.offsite, guard=guard)  # fmt: skip
         else:
             directory = Path(args.dir)
             if args.mount:
-                require_backup_mount(directory, Path(args.mount))
-            result = ctl.status(directory, args.max_age_hours or (26 if args.full else 7),
-                                offsite=args.offsite or args.full, full_only=args.full)  # fmt: skip
+                ctl.guard(Path(args.mount), args.expect_id, args.expect_fstype).check(directory)
+            limit = args.max_age_hours or default_max_age_hours(
+                full=args.full, offsite=args.offsite
+            )
+            result = ctl.status(directory, limit, offsite=args.offsite or args.full,
+                                full_only=args.full, quick=args.quick)  # fmt: skip
             print(dump_json(result))
             return EXIT_OK if result["fresh"] else 1
     except OpsError as error:

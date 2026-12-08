@@ -54,7 +54,9 @@ def test_nothing_in_the_kit_installs_or_enables_anything() -> None:
                           "curl ", "wget ", "docker network connect", "ssh "):  # fmt: skip
             assert forbidden not in text, (path.name, forbidden)
     deploy = (DEPLOY / "techi_ops" / "deploy.py").read_text()
-    assert '["systemctl", "start", "techi-backup.service"]' in deploy  # the only unit it ever starts
+    assert (
+        '["systemctl", "start", "techi-backup.service"]' in deploy
+    )  # the only unit it ever starts
 
 
 def test_systemd_units_never_pull_or_build_and_run_the_preflight() -> None:
@@ -179,10 +181,24 @@ def test_backup_run_overlays_default_to_the_cloud_file() -> None:
 
 
 @posix_shell
-@pytest.mark.parametrize("upload_status", [0, 1])
+@pytest.mark.parametrize(
+    ("upload_status", "defer_mode", "deferred"),
+    [
+        (0, "none", False),
+        (1, "none", False),
+        (2, "none", False),
+        (2, "json", True),  # a refused share, operator deferral active
+        (1, "json", False),  # QA L2: an integrity failure is never deferred
+        (143, "json", False),  # QA L2: a killed upload (SIGTERM) is never deferred
+        (2, "exit0-false", False),  # QA L3: exit 0 alone is not a deferral
+    ],
+)
 def test_backup_run_uses_current_manifest_and_reports_upload_failure(
-    fake_path: dict[str, str], tmp_path: Path, upload_status: int
+    fake_path: dict[str, str], tmp_path: Path, upload_status: int, defer_mode: str, deferred: bool
 ) -> None:
+    """P0-08: the off-VM step is fail closed (the unit fails, so techi-deploy stops) unless the
+    share was refused (exit 2) and the operator's explicit, time-bounded deferral reports
+    "deferred": true; the mount identity is always passed."""
     kit = tmp_path / "kit"
     kit.mkdir()
     script = kit / "techi-backup-run"
@@ -195,6 +211,12 @@ case "$1" in
   staging) printf '%s\n' '{"staging":"synthetic staging"}' ;;
   seal) printf '%s\n' '{"manifest":"techi-backup-20261116T030000Z.manifest.json"}' ;;
   upload) exit "$UPLOAD_STATUS" ;;
+  offsite-defer)
+    case "$DEFER_MODE" in
+      json) printf '%s\n' '{"deferred": true, "until": "2026-11-16T08:00:00Z"}' ;;
+      exit0-false) printf '%s\n' '{"deferred": false}' ;;
+      *) exit 1 ;;
+    esac ;;
 esac
 """
     )
@@ -211,7 +233,10 @@ esac
         "TECHI_SEALED_DIR": str(local),
         "TECHI_OFFSITE_DIR": str(tmp_path / "mount" / "backups"),
         "TECHI_OFFSITE_MOUNT": str(tmp_path / "mount"),
+        "TECHI_OFFSITE_ID": "qnap-techi-0001",
+        "TECHI_OFFSITE_FSTYPE": "nfs4",
         "UPLOAD_STATUS": str(upload_status),
+        "DEFER_MODE": defer_mode,
     }
 
     result = subprocess.run(
@@ -221,9 +246,59 @@ esac
     upload = next(line for line in calls.read_text().splitlines() if line.startswith("upload "))
     assert f"--manifest {local}/techi-backup-20261116T030000Z.manifest.json" in upload
     assert f"--target {env['TECHI_OFFSITE_DIR']} --mount {env['TECHI_OFFSITE_MOUNT']}" in upload
-    assert result.returncode == upload_status
-    assert ("FAILED step=offsite-upload exit=1" in result.stderr) is bool(upload_status)
-    assert ("status --offsite" in calls.read_text()) is not bool(upload_status)
+    assert upload.endswith("--expect-id qnap-techi-0001 --expect-fstype nfs4")
+    assert result.returncode == (0 if deferred else upload_status)
+    failed = f"FAILED step=offsite-upload exit={upload_status}"
+    assert (failed in result.stderr) is bool(upload_status)
+    assert ("OFFSITE DEFERRED" in result.stderr) is deferred
+    assert ("status --offsite --quick" in calls.read_text()) is not bool(upload_status)
+    # the local freshness report runs after a successful or deferred off-VM step only
+    assert ("status --dir" in calls.read_text()) is (not upload_status or deferred)
+
+
+@posix_shell
+@pytest.mark.parametrize("offsite", ["", "ok", "fail", "deferred"])
+def test_local_mode_ships_off_vm_and_prunes_only_after_a_verified_copy(
+    tmp_path: Path, offsite: str
+) -> None:
+    """P0-08: local mode and the off-VM copy are no longer exclusive. Local retention runs only
+    after the off-VM copy is verified (or when none is configured)."""
+    script = tmp_path / "techi-backup-run"
+    shutil.copy(DEPLOY / "bin" / script.name, script)
+    ctl = tmp_path / "techi-backupctl"
+    ctl.write_text("""#!/bin/sh
+printf '%s\n' "$*" >> "$CALLS"
+case "$1" in
+  staging) printf '%s\n' '{"staging":"synthetic staging"}' ;;
+  seal) printf '%s\n' '{"manifest":"techi-backup-20261116T030000Z.manifest.json"}' ;;
+  upload) [ "$FAKE_OFFSITE" = ok ] || exit 2 ;;
+  offsite-defer) [ "$FAKE_OFFSITE" = deferred ] || exit 1; printf '%s\n' '{"deferred": true}' ;;
+esac
+""")
+    for name in ("docker", "flock"):
+        tool = tmp_path / name
+        tool.write_text("#!/bin/sh\nexit 0\n")
+        tool.chmod(0o755)
+    ctl.chmod(0o755)
+    calls = tmp_path / "calls"
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "TECHI_BACKUP_MODE": "local",
+        "TECHI_SEALED_DIR": str(tmp_path),
+        "TECHI_OFFSITE_DIR": str(tmp_path / "share" / "techi") if offsite else "",
+        "TECHI_OFFSITE_MOUNT": str(tmp_path / "share") if offsite else "",
+        "TECHI_OFFSITE_ID": "qnap-techi-0001",
+        "CALLS": str(calls),
+        "FAKE_OFFSITE": offsite,
+    }
+    result = subprocess.run(
+        ["bash", str(script), "--execute"], env=env, capture_output=True, text=True, check=False
+    )
+    lines = calls.read_text().splitlines()
+    assert result.returncode == (2 if offsite == "fail" else 0), result.stderr
+    assert any(line.startswith("upload ") for line in lines) is bool(offsite)
+    assert any(line.startswith("prune ") for line in lines) is (offsite in {"", "ok"})
 
 
 @posix_shell
@@ -300,12 +375,18 @@ def test_backup_retention_keeps_verified_sets_and_runs_apart_from_the_backup_cyc
     unit = (DEPLOY / "systemd" / "techi-backup-prune.service").read_text()
     [exec_line] = [x for x in unit.splitlines() if x.startswith("ExecStart=")]
     assert "techi-backupctl prune --dir /var/backups/techi" in exec_line
-    assert "--keep-last 14" in exec_line and "--keep-days 3" in exec_line and "--confirm PRUNE" in exec_line
+    assert (
+        "--keep-last 14" in exec_line
+        and "--keep-days 3" in exec_line
+        and "--confirm PRUNE" in exec_line
+    )
     assert "ReadWritePaths=/var/backups/techi\n" in unit and "NoNewPrivileges=yes" in unit
     timer = (DEPLOY / "systemd" / "techi-backup-prune.timer").read_text()
     assert "OnCalendar=*-*-* 03:45:00 UTC" in timer and "Persistent=true" in timer
     backup = (DEPLOY / "systemd" / "techi-backup.timer").read_text()
-    assert "00/6:15:00" in backup  # the prune hour never meets a backup cycle (00:15, 06:15, 12:15, 18:15)
+    assert (
+        "00/6:15:00" in backup
+    )  # the prune hour never meets a backup cycle (00:15, 06:15, 12:15, 18:15)
 
 
 # Files the deployment kit cannot work without. R5-E shipped a commit without the env template
@@ -387,7 +468,9 @@ def test_backup_run_refuses_bad_extra_env_files(fake_path: dict[str, str], tmp_p
 
 
 @posix_shell
-def test_backup_run_passes_extra_env_files_in_order(fake_path: dict[str, str], tmp_path: Path) -> None:
+def test_backup_run_passes_extra_env_files_in_order(
+    fake_path: dict[str, str], tmp_path: Path
+) -> None:
     kit = tmp_path / "kit"
     kit.mkdir()
     script = kit / "techi-backup-run"
@@ -412,21 +495,62 @@ esac
     two.write_text("X=1\n")
     local = tmp_path / "local"
     local.mkdir()
-    env = {**fake_path, "CALLS": str(calls), "TECHI_SEALED_DIR": str(local),
-           "TECHI_EXTRA_ENV_FILES": f"{one} {two}", "TECHI_COMPOSE_OVERLAYS": "compose.onprem.yaml"}
+    env = {
+        **fake_path,
+        "CALLS": str(calls),
+        "TECHI_SEALED_DIR": str(local),
+        "TECHI_EXTRA_ENV_FILES": f"{one} {two}",
+        "TECHI_COMPOSE_OVERLAYS": "compose.onprem.yaml",
+    }
     Path(env["TECHI_ENV_FILE"]).write_text("TECHI_BACKUP_DIR=/run/x\n")
-    subprocess.run(["bash", str(script), "--execute"], env=env, capture_output=True, text=True, check=False)
+    subprocess.run(
+        ["bash", str(script), "--execute"], env=env, capture_output=True, text=True, check=False
+    )
     docker_calls = [line for line in calls.read_text().splitlines() if line.startswith("docker ")]
     assert docker_calls, calls.read_text()
     first = docker_calls[0]
     expected = f"--env-file {env['TECHI_ENV_FILE']} --env-file {one} --env-file {two} -f"
     assert expected in first and "compose.onprem.yaml" in first
-    staging_calls = [line for line in calls.read_text().splitlines() if line.startswith("ctl staging")]
+    staging_calls = [
+        line for line in calls.read_text().splitlines() if line.startswith("ctl staging")
+    ]
     assert staging_calls == [f"ctl staging --env-file {env['TECHI_ENV_FILE']}"]
 
 
 @posix_shell
-def test_backup_run_without_extra_env_files_is_unchanged(fake_path: dict[str, str], tmp_path: Path) -> None:
+def test_backup_run_without_extra_env_files_is_unchanged(
+    fake_path: dict[str, str], tmp_path: Path
+) -> None:
     script = (DEPLOY / "bin" / "techi-backup-run").read_text()
     assert 'ENV_FILE="${TECHI_ENV_FILE:-$PROJECT/techi.env}"' in script
     assert '"$CTL" staging --env-file "$ENV_FILE"' in script
+
+
+def test_offsite_templates_guard_the_mount_identity_and_hold_placeholders_only() -> None:
+    """P0-08: every off-VM consumer checks the mount identity; the prune ships as a dry run; the
+    health check observes without mounting; no address, user or secret path is in Git."""
+    import re
+
+    offsite = DEPLOY / "host" / "offsite"
+    backup_dropin = (offsite / "92-offsite.conf").read_text()
+    for line in ("TECHI_OFFSITE_MOUNT=/mnt/qnapbackup", "TECHI_OFFSITE_DIR=/mnt/qnapbackup/<OFFSITE_SUBDIR>",
+                 "TECHI_OFFSITE_ID=<OFFSITE_ID>", "TECHI_OFFSITE_FSTYPE=nfs4"):  # fmt: skip
+        assert f'Environment="{line}"' in backup_dropin
+    health = (offsite / "92-offsite-healthcheck.conf").read_text()
+    assert 'Environment="TECHI_OFFSITE_ID=<OFFSITE_ID>"' in health
+    directives = [ln for ln in health.splitlines() if ln and not ln.startswith("#")]
+    assert not any(ln.startswith(("ExecStart", "Wants=", "Requires=")) for ln in directives)
+    assert 'Environment="TECHI_OFFSITE_MAX_AGE_HOURS=7"' in health  # QA M1: 26 in full/local mode
+    prune = (offsite / "techi-backup-offsite-prune.service").read_text()
+    assert 'Environment="TECHI_OFFSITE_MAX_AGE_HOURS=7"' in prune
+    assert "TECHI_BACKUP_MODE is full" in prune and "TECHI_BACKUP_MODE is full" in backup_dropin
+    for line in (ln for ln in prune.splitlines() if ln.startswith("ExecStart")):
+        assert "--mount /mnt/qnapbackup --expect-id <OFFSITE_ID> --expect-fstype nfs4" in line
+        assert "--apply" not in line  # deleting off-VM sets needs the operator's approval
+        assert "--max-age-hours" not in line  # the limit follows TECHI_OFFSITE_MAX_AGE_HOURS
+    mount = (offsite / "mnt-qnapbackup.mount").read_text()
+    assert "What=<QNAP_HOST>:<EXPORT_PATH>" in mount and "vers=4.1" in mount and ",soft," in mount
+    for path in offsite.iterdir():
+        text = path.read_text()
+        assert not re.search(r"\b\d{1,3}(\.\d{1,3}){3}\b", text), path.name  # no address
+        assert "password=" not in text.lower(), path.name
