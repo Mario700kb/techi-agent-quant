@@ -77,6 +77,14 @@
     2020-01-20 as a documented early close at the PUBLISHED time (IC Markets notice "XAUUSD Early Close at 20:00",
     GMT+2), with the recorded difference that the bars continue to 20:10 server. Every other entry unchanged; the
     calendar is part of the engine identity (new sandbox image). Next: operator recovery of rc-0026.
+  - Recovery rc-0027 (of rc-0026) submitted no job (planner defect: robustness failures were never re-run);
+    fixed in v03.12.7-rc1 (recovery scope `all_stages`). Recovery rc-0028 (of rc-0027, attempt 2, 2026-12-08):
+    both robustness jobs of 0773f5bd succeeded on `ds-0722d296` with no unsupported gap. **Robustness FAIL**:
+    base net -173.19 (320 trades, PF 0.94, G1 + G2 fail), combined stress net -503.68 (323 trades, PF 0.82,
+    G1 + G2 fail); development PASS unchanged (base 1415.32, stress 1196.56). Evaluation complete, no technical
+    failure. 0773f5bd is not robust on 2019–2020 and is not eligible for exploratory PAPER. WA-1 is closed: both
+    rc-0021 candidates are fully evaluated (989f6590 development FAIL, 0773f5bd robustness FAIL). No eligible
+    candidate exists; the next step is new research (operator decision).
 
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 
