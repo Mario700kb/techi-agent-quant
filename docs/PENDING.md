@@ -93,6 +93,13 @@
     NO_QUALIFIED_CANDIDATE; all evidence is preserved. Paid strategy research is paused temporarily: no continuation
     and no new paid campaign until the operator decides again. Next: implementation wave P1-01..P1-04, H1
     methodology review, P0-02/P0-03 preparation and P0-09 independent QA.
+  - **Decision 2026-12-08 (operator): Wave 2 (v03.12.8-rc1) and Wave 3 (v03.12.9-rc1) accepted operationally.**
+    The /research/learning acceptance target (< 10 s) is met; the sub-second interactive target is a future UI/UX
+    improvement (no additional caching or precomputation now; AQ #30). Paid research and M5 research stay paused;
+    c07-06 is not reactivated. H1-D1 option A is the proposed validation span (2022-01-03T00:00Z to
+    2024-01-01T00:00Z, existing `xauusd-histdata-v-candidate`); no export, registration or evaluation yet. Next:
+    Wave 4 (Tier 2 backup tooling and QNAP preparation, dataset-isolation gaps G1..G13, Gold Bot R6.4.3 QA-1/QA-2
+    only with D-DUR-1 separate, Quant / Gold Bot fusion plan).
 
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 
