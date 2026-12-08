@@ -292,6 +292,15 @@ def test_worker_deploy_files_are_planned_as_a_worker_image_rebuild_not_host_tool
     assert "host_tooling" in plan("deploy/techi_ops/monitor.py")["components"]
 
 
+def test_maq_api_code_the_worker_imports_plans_a_worker_rebuild() -> None:
+    p = plan("packages/maq-api/src/maq_api/research/campaigns.py")
+    assert any("research worker image" in s for s in p["steps"])
+    assert any("recreate the research worker" in s for s in p["steps"])
+    assert p["recreate"] == ["api"]
+    q = plan("packages/maq-api/src/maq_api/routes/research_learning.py")
+    assert not any("worker" in s for s in q["steps"])
+
+
 def test_verify_worker_fails_when_the_container_cannot_be_inspected() -> None:
     code, text = _verify(lambda _command: Result(1, "", "no such container"))
     assert code == 1 and "cannot inspect" in text

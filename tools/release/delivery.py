@@ -53,6 +53,11 @@ COMPONENTS: list[tuple[str, tuple[str, ...]]] = [
                  "uv.lock", "docker/api/*")),
 ]  # fmt: skip
 GATEWAY_SHARED = ("packages/maq-core/src/*", "packages/maq-brokers/src/*")
+# The research worker image carries the maq-api package and runs the campaign tick, the lifecycle automation and the
+# evidence importer from it (deploy/research-worker/research_worker.py): a change here needs a new worker image.
+WORKER_SHARED = ("packages/maq-api/src/maq_api/research/*", "packages/maq-api/src/maq_api/factory/*",
+                 "packages/maq-api/src/maq_api/services/*", "packages/maq-api/src/maq_api/db/*",
+                 "packages/maq-core/src/*")
 
 CRITICAL: tuple[str, ...] = (
     "packages/maq-api/src/maq_api/security/*", "packages/maq-api/src/maq_api/routes/auth.py",
@@ -177,6 +182,12 @@ class Plan:
             steps.append("build: MT5 gateway image (its own inputs changed)")
         if "backup_image" in c:
             steps.append("build: backup image")
+        worker_shared = [f for f in self.files.get("backend", []) if match(f, WORKER_SHARED)]
+        if worker_shared and "research_engine" not in c:
+            steps.append(
+                "build: research worker image (`--target worker`): it imports changed maq-api code (campaign tick, "
+                "lifecycle automation, importer); the sandbox keeps its image unless the engine changed"
+            )
         if "research_engine" in c:
             steps.append(
                 "build: research-engine images: worker (`--target worker`, carries deploy/research-worker/*; deployed "
@@ -194,6 +205,8 @@ class Plan:
             steps.append(
                 "deploy: compose/edge configuration changed: render diff and review before any recreate"
             )
+        if worker_shared or "research_engine" in c:
+            steps.append("deploy: recreate the research worker (TECHI_RESEARCH_WORKER_IMAGE) and run verify-worker")
         if recreate:
             steps.append(
                 f"deploy: recreate only {', '.join(recreate)} (--no-deps); 5-minute observation"
