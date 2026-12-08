@@ -310,11 +310,19 @@ def canonical(obj: Any) -> bytes:
     ).encode()
 
 
-def build(record: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    """Diagnostics of one evidence record (``record``: the stored evidence summary + ``eligibility``/``manifest``)."""
+def build(
+    record: Mapping[str, Any],
+    rows: Iterable[Mapping[str, Any]],
+    *,
+    prepared: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Diagnostics of one evidence record (``record``: the stored evidence summary + ``eligibility``/``manifest``).
+
+    ``prepared``: ``_prepare(rows)`` already computed for the same rows (AQ #30: one request builds it once; it is
+    only read here); given, ``rows`` is not read."""
     eligibility = record.get("eligibility") or {}
     limitations = list(eligibility.get("limitations") or [])
-    trades = _prepare(rows)
+    trades = _prepare(rows) if prepared is None else prepared
     source = str(record.get("source") or "")
     summary = _summary(trades)
     r_block = _r_block(trades)

@@ -162,6 +162,58 @@ def test_session_buckets_follow_the_local_trading_hours_through_dst() -> None:
     assert at(2024, 1, 13, 12, 0) == "off_hours"  # Saturday
 
 
+def test_dst_boundaries_once_per_year_equal_the_per_call_computation() -> None:
+    """AQ #30: the per-year memoized boundaries give exactly the per-call result of the former implementation at every
+    hour of 2018-2027 and around every transition (one second / minute either side of each switch instant)."""
+    from datetime import timezone
+
+    from maq_api.factory.timezone import _last_sunday, _nth_sunday
+
+    def eu_reference(utc: datetime) -> bool:  # the former per-call implementation, verbatim
+        start, end = _last_sunday(utc.year, 3), _last_sunday(utc.year, 10)
+        lo = datetime(start.year, start.month, start.day, 1, tzinfo=UTC)
+        hi = datetime(end.year, end.month, end.day, 1, tzinfo=UTC)
+        return lo <= utc < hi
+
+    def us_reference(utc: datetime) -> bool:
+        start, end = _nth_sunday(utc.year, 3, 2), _nth_sunday(utc.year, 11, 1)
+        lo = datetime(start.year, start.month, start.day, 7, tzinfo=UTC)
+        hi = datetime(end.year, end.month, end.day, 6, tzinfo=UTC)
+        return lo <= utc < hi
+
+    def bucket_reference(utc: datetime) -> str:
+        def within(local: datetime, a: int, b: int) -> bool:
+            return local.weekday() < 5 and a <= local.hour < b
+
+        tokyo = within(utc + timedelta(hours=9), 9, 18)
+        london = within(utc + timedelta(hours=1 if eu_reference(utc) else 0), 8, 17)
+        new_york = within(utc - timedelta(hours=4 if us_reference(utc) else 5), 8, 17)
+        return ("london_new_york" if london and new_york else "asia_london" if tokyo and london else "london"
+                if london else "new_york" if new_york else "asia" if tokyo else "off_hours")  # fmt: skip
+
+    instants = []
+    t, end = datetime(2018, 1, 1, tzinfo=UTC), datetime(2028, 1, 1, tzinfo=UTC)
+    while t < end:
+        instants.append(t)
+        t += timedelta(hours=1)
+    for year in range(2018, 2028):
+        for lo, hi in (mr._eu_summer_bounds(year), mr._us_summer_bounds(year)):
+            for edge in (lo, hi):
+                instants += [edge + timedelta(seconds=s) for s in (-60, -1, 0, 1, 60)]
+    assert len(instants) > 87_000
+    flips = 0
+    for utc in instants:
+        assert mr._eu_summer(utc) is eu_reference(utc), utc
+        assert mr._us_summer(utc) is us_reference(utc), utc
+        assert mr.session_bucket(utc) == bucket_reference(utc), utc
+        flips += mr._eu_summer(utc) != mr._eu_summer(utc - timedelta(hours=1))
+    assert flips >= 2 * 10  # both EU transitions of every year were crossed
+    # an offset-aware instant outside UTC compares as the same instant (the year is still read from the value)
+    plus2 = datetime(2024, 10, 27, 0, 59, tzinfo=UTC).astimezone(timezone(timedelta(hours=2)))
+    assert mr._eu_summer(plus2) is eu_reference(plus2)
+    assert mr._eu_summer_bounds.cache_info().currsize <= 256
+
+
 def test_horizon_statistics_match_independent_values_and_never_cross_a_closure() -> None:
     n = 1000
     closes, times = linear(n)

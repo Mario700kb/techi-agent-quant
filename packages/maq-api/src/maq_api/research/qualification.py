@@ -104,13 +104,17 @@ PREDICTION_METRICS: Final = {"r.mean": ("r", "mean"), "summary.win_rate": ("summ
 ABSOLUTE: Final = ("at_least", "at_most")
 
 
-def predictions(session: Any, version: str) -> list[dict[str, Any]]:
+def predictions(
+    session: Any, version: str, hypotheses: Sequence[Mapping[str, Any]] | None = None
+) -> list[dict[str, Any]]:
     """The absolute predictions of every registered hypothesis that applies to ``version`` (a relative prediction,
-    or a campaign improvement hypothesis about a NEW version, is never a criterion of this one)."""
+    or a campaign improvement hypothesis about a NEW version, is never a criterion of this one).
+
+    ``hypotheses``: ``research_hypotheses.listing(session)`` already read by the same request (AQ #30; only read)."""
     from maq_api.services import research_hypotheses as hyp
 
     out = []
-    for h in hyp.listing(session):
+    for h in hyp.listing(session) if hypotheses is None else hypotheses:
         c = h["content"]
         p = c.get("prediction") or {}
         if version in (c.get("applies_to") or []) and c.get("source") != "campaign_ai" and \
@@ -136,19 +140,28 @@ def check_prediction(
     return {**prediction, "value": value, "result": result}
 
 
-def preregistered_results(session: Any, version: str) -> list[dict[str, Any]]:
+def preregistered_results(
+    session: Any,
+    version: str,
+    *,
+    hypotheses: Sequence[Mapping[str, Any]] | None = None,
+    stress: set[str] | None = None,
+) -> list[dict[str, Any]]:
     """The predictions checked on the version's development gating evidence (non-synthetic, D development span, not
-    a registered stress scenario), computed on read from the evidence's own trades."""
+    a registered stress scenario), computed on read from the evidence's own trades.
+
+    ``hypotheses`` / ``stress``: ``research_hypotheses.listing`` / ``research_experiments.stress_scenarios`` already
+    read by the same request (AQ #30; only read); absent, they are read here."""
     from sqlalchemy import select
 
     from maq_api.db.models import ResearchEvidence, ResearchEvidenceTrade
     from maq_api.research import diagnostics, evidence, spans
     from maq_api.services import research_experiments as exps
 
-    preds = predictions(session, version)
+    preds = predictions(session, version, hypotheses)
     if not preds:
         return []
-    stress = exps.stress_scenarios(session)
+    stress = exps.stress_scenarios(session) if stress is None else stress
     out = []
     for row in session.scalars(
         select(ResearchEvidence).where(ResearchEvidence.strategy_version == version)

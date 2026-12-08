@@ -478,3 +478,87 @@ def test_stress_pairs_follow_the_per_evaluation_rule_of_the_lesson_builder() -> 
     # the first stress run with a net of each evaluation; distinct pairs kept in campaign order
     assert found == {"g" * 64: [{"scenario": "combined_stress", "net": -2.0},
                                 {"scenario": "combined_stress", "net": -3.0}]}  # fmt: skip
+
+
+def test_the_learning_route_builds_each_record_once_and_answers_as_separate_builds(
+    lab: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AQ #30: one GET /research/learning reads each record's trades once, prepares them once and diagnoses them once
+    (shared by the comparison, the lessons, the daily returns and the learning monitor), and its answer equals the
+    pieces built separately without any sharing."""
+    from fastapi.encoders import jsonable_encoder
+
+    from maq_api.research import lessons
+    from maq_api.routes import research_learning as rl
+
+    from . import test_research_engine_external as ext
+
+    out, dataset = _engine_run("base")
+    i = ext.job_for(dataset, ext.costs_v2("base"))
+    output = {"result": out, "result_sha256": runner.result_sha256(out)}
+    data = evidence.build_docker_bundle(i["job"], output, image=IMAGE, instrument="XAUUSD", timeframe="M5",
+                                        authorization="authorized_dev", generated_at=AT)  # fmt: skip
+    second = lab.post(f"{API}/evidence/import", json={"filename": "c.zip", **reauth(lab),
+                                                      "content_b64": base64.b64encode(data).decode()})  # fmt: skip
+    assert second.status_code in (200, 201), second.text
+    ids = [imported(lab, "synthetic")["evidence_id"], second.json()["evidence_id"]]
+    calls: dict[str, list[str]] = {"rows": [], "prepare": [], "build": []}
+    rows_of, prepare_of, build_of = rl._rows, diagnostics._prepare, diagnostics.build
+
+    def counted_rows(db: Any, evidence_id: str) -> list[dict[str, Any]]:
+        calls["rows"].append(evidence_id)
+        return rows_of(db, evidence_id)
+
+    def counted_prepare(items: Any) -> list[dict[str, Any]]:
+        calls["prepare"].append("x")
+        return prepare_of(items)
+
+    def counted_build(record: Any, items: Any, **kw: Any) -> dict[str, Any]:
+        calls["build"].append(str(record["evidence_id"]))
+        return build_of(record, items, **kw)
+
+    listings: list[str] = []
+
+    def counted(name: str, function: Any) -> Any:
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            listings.append(name)
+            return function(*args, **kwargs)
+
+        return wrapper
+
+    originals = [(rl, "_rows", rows_of), (diagnostics, "_prepare", prepare_of), (diagnostics, "build", build_of),
+                 (rl.hyp, "listing", rl.hyp.listing), (rl.exps, "listing", rl.exps.listing),
+                 (rl.exps, "stress_scenarios", rl.exps.stress_scenarios)]  # fmt: skip
+    monkeypatch.setattr(rl, "_rows", counted_rows)
+    monkeypatch.setattr(diagnostics, "_prepare", counted_prepare)
+    monkeypatch.setattr(diagnostics, "build", counted_build)
+    monkeypatch.setattr(rl.hyp, "listing", counted("hypotheses", rl.hyp.listing))
+    monkeypatch.setattr(rl.exps, "listing", counted("experiments", rl.exps.listing))
+    monkeypatch.setattr(rl.exps, "stress_scenarios", counted("stress", rl.exps.stress_scenarios))
+    response = lab.get(f"{API}/learning")
+    assert response.status_code == 200, response.text
+    assert sorted(calls["rows"]) == sorted(calls["build"]) == sorted(ids)  # each record once
+    assert calls["prepare"] == ["x"] * len(ids)
+    # the hypotheses, experiments and stress scenarios are read once per request (also for every version's
+    # pre-registered predictions in the qualification)
+    assert sorted(listings) == ["experiments", "hypotheses", "stress"]
+    body = response.json()
+    for target, name, original in originals:
+        monkeypatch.setattr(target, name, original)
+    ctx = lab.app.state.context  # type: ignore[attr-defined]
+    with ctx.database.session() as db:  # every piece rebuilt on its own (no shared reads)
+        corpus, monitor = rl._corpus(db), rl.campaigns_monitor(db)
+        separate = {"comparison": diagnostics.compare(corpus["diagnostics"]), "refused": corpus["refused"],
+                    "lessons": corpus["lessons"], "development": monitor}  # fmt: skip
+        standalone = [
+            x
+            for e in ids
+            for x in lessons.build(rl._record(db.get(rl.ResearchEvidence, e)), rl._rows(db, e))
+        ]
+    assert {k: body[k] for k in separate} == jsonable_encoder(separate)
+    assert sorted(x["lesson_id"] for x in corpus["lessons"]) == sorted(
+        x["lesson_id"] for x in standalone
+    )
+    assert sorted(r["evidence_id"] for r in body["development"]["records"]) == sorted(ids)
+    # daily returns of the non-synthetic record only, from the shared trades
+    assert set(corpus["returns"]) == {ids[1]}

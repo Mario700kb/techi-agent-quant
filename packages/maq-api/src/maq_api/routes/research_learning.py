@@ -61,7 +61,21 @@ MAX_COMPARED: Final = 200  # the newest accepted records in the comparison
 MAX_MONITORED: Final = 1000
 
 
-def _record(row: ResearchEvidence) -> dict[str, Any]:
+#: AQ #30: the evidence columns the learning reads use, read as column tuples (never ORM instances; the stored
+#: ``manifest`` is not needed here)
+_EVIDENCE: Final = (
+    ResearchEvidence.evidence_id, ResearchEvidence.source, ResearchEvidence.strategy_version,
+    ResearchEvidence.instrument, ResearchEvidence.timeframe, ResearchEvidence.dataset_sha256,
+    ResearchEvidence.window_start, ResearchEvidence.window_end, ResearchEvidence.data_authorization,
+    ResearchEvidence.engineering_verdict, ResearchEvidence.financial_verdict, ResearchEvidence.learning_eligible,
+    ResearchEvidence.eligibility, ResearchEvidence.trades, ResearchEvidence.net, ResearchEvidence.metrics,
+    ResearchEvidence.cost_model_sha256,
+)  # fmt: skip
+#: AQ #30: the trade columns, in ``evidence.TRADE_COLUMNS`` order
+_TRADE: Final = tuple(getattr(ResearchEvidenceTrade, c) for c in evidence.TRADE_COLUMNS)
+
+
+def _record(row: Any) -> dict[str, Any]:
     return {
         "evidence_id": row.evidence_id, "source": row.source, "strategy_version": row.strategy_version,
         "instrument": row.instrument, "timeframe": row.timeframe, "dataset_sha256": row.dataset_sha256,
@@ -73,10 +87,7 @@ def _record(row: ResearchEvidence) -> dict[str, Any]:
 
 
 def _diagnose(db: Any, row: ResearchEvidence) -> dict[str, Any]:
-    trades = db.scalars(select(ResearchEvidenceTrade).where(ResearchEvidenceTrade.evidence_id == row.evidence_id)
-                        .order_by(ResearchEvidenceTrade.seq))  # fmt: skip
-    rows = [{c: getattr(t, c) for c in evidence.TRADE_COLUMNS} for t in trades]
-    return diagnostics.build(_record(row), rows)
+    return diagnostics.build(_record(row), _rows(db, row.evidence_id))
 
 
 @router.get("/research/evidence/{evidence_id}/diagnostics")
@@ -92,32 +103,76 @@ def evidence_diagnostics(db: Db, response: Response, evidence_id: SHA) -> Any:
 
 
 def _rows(db: Any, evidence_id: str) -> list[dict[str, Any]]:
-    trades = db.scalars(select(ResearchEvidenceTrade).where(ResearchEvidenceTrade.evidence_id == evidence_id)
-                        .order_by(ResearchEvidenceTrade.seq))  # fmt: skip
-    return [{c: getattr(t, c) for c in evidence.TRADE_COLUMNS} for t in trades]
+    """The stored trade rows of one record, in ``seq`` order (AQ #30: a column query, no ORM instances)."""
+    found = db.execute(select(*_TRADE).where(ResearchEvidenceTrade.evidence_id == evidence_id)
+                       .order_by(ResearchEvidenceTrade.seq))  # fmt: skip
+    return [dict(zip(evidence.TRADE_COLUMNS, t, strict=True)) for t in found]
 
 
-def _corpus(db: Any, strategy_version: str | None = None) -> dict[str, Any]:
+class _Reads:
+    """AQ #30: one request's trade rows, prepared trades and diagnostics per evidence record, built ONCE and shared by
+    every reader of the same request (``_corpus``, ``campaigns_monitor``). Request-scoped (one per request, on the
+    request's session): nothing is kept between requests. The shared values are only read by their consumers; a
+    refusal (``DiagnosticsError``) is remembered and raised again, exactly as a rebuild would raise it."""
+
+    def __init__(self, db: Any) -> None:
+        self.db = db
+        self._rows: dict[str, list[dict[str, Any]]] = {}
+        self._prepared: dict[str, list[dict[str, Any]] | diagnostics.DiagnosticsError] = {}
+        self._built: dict[str, dict[str, Any] | diagnostics.DiagnosticsError] = {}
+
+    def rows(self, evidence_id: str) -> list[dict[str, Any]]:
+        if evidence_id not in self._rows:
+            self._rows[evidence_id] = _rows(self.db, evidence_id)
+        return self._rows[evidence_id]
+
+    def prepared(self, evidence_id: str) -> list[dict[str, Any]]:
+        if evidence_id not in self._prepared:
+            try:
+                self._prepared[evidence_id] = diagnostics._prepare(self.rows(evidence_id))
+            except diagnostics.DiagnosticsError as error:
+                self._prepared[evidence_id] = error
+        found = self._prepared[evidence_id]
+        if isinstance(found, diagnostics.DiagnosticsError):
+            raise found
+        return found
+
+    def diagnostics(self, row: Any) -> dict[str, Any]:
+        """``diagnostics.build(_record(row), rows)`` of one record (the record is the same row in every reader)."""
+        key = str(row.evidence_id)
+        if key not in self._built:
+            try:
+                self._built[key] = diagnostics.build(_record(row), (), prepared=self.prepared(key))
+            except diagnostics.DiagnosticsError as error:
+                self._built[key] = error
+        found = self._built[key]
+        if isinstance(found, diagnostics.DiagnosticsError):
+            raise found
+        return found
+
+
+def _corpus(
+    db: Any, strategy_version: str | None = None, reads: _Reads | None = None
+) -> dict[str, Any]:
     """Diagnostics, lessons and daily returns of the newest accepted records (refusals listed, never hidden)."""
-    query = (
-        select(ResearchEvidence).order_by(ResearchEvidence.imported_at.desc()).limit(MAX_COMPARED)
-    )
+    reads = _Reads(db) if reads is None else reads
+    query = select(*_EVIDENCE).order_by(ResearchEvidence.imported_at.desc()).limit(MAX_COMPARED)
     if strategy_version:
         query = query.where(ResearchEvidence.strategy_version == strategy_version)
     validations = vals.latest(db)
     built, lesson_list, refused, returns = [], [], [], {}
-    for row in db.scalars(query):
-        rows = _rows(db, row.evidence_id)
+    for row in db.execute(query):
         try:
-            d = diagnostics.build(_record(row), rows)
-            lesson_list += lessons.build(_record(row), rows, validations.get(row.evidence_id))
+            d = reads.diagnostics(row)
+            lesson_list += lessons.build(_record(row), (), validations.get(row.evidence_id), diagnosed=d,
+                                         prepared=reads.prepared(row.evidence_id))  # fmt: skip
         except diagnostics.DiagnosticsError as error:
             refused.append({"evidence_id": row.evidence_id, "code": error.code})
             continue
         built.append(d)
         if row.data_authorization != "synthetic":
             returns[row.evidence_id] = trial_ledger.daily_returns(
-                diagnostics._prepare(rows), window=(row.window_start, row.window_end)
+                reads.prepared(row.evidence_id), window=(row.window_start, row.window_end)
             )
     return {"diagnostics": built, "lessons": lesson_list, "refused": refused, "returns": returns,
             "validations": validations}  # fmt: skip
@@ -134,26 +189,32 @@ def _agent_gates(db: Any, ctx: Any) -> dict[str, Any]:
 @router.get("/research/learning")
 def learning(db: Db, ctx: Ctx, response: Response) -> Any:
     response.headers["Cache-Control"] = "no-store"
-    corpus = _corpus(db)
+    # AQ #30: every record's rows and diagnostics are built once for this request
+    reads = _Reads(db)
+    corpus = _corpus(db, reads=reads)
+    # AQ #30: the hypotheses, the experiments and the stress scenarios are read once and shared within the request
+    hypotheses, experiments, stress = hyp.listing(db), exps.listing(db), exps.stress_scenarios(db)
     ledger = trial_ledger.accounting(
         db,
         corpus["returns"],
         exps.reruns(db),
-        exps.stress_scenarios(db),
+        stress,
         exps.reevaluations(db),
     )
     return jsonable_encoder({
         "comparison": diagnostics.compare(corpus["diagnostics"]), "refused": corpus["refused"],
-        "lessons": corpus["lessons"], "hypotheses": hyp.listing(db), "experiments": exps.listing(db),
+        "lessons": corpus["lessons"], "hypotheses": hypotheses, "experiments": experiments,
         "validations": corpus["validations"], "trial_accounting": trial_ledger.public(ledger),
         "qualification": {"policy": qualification.POLICY, "stages": list(qualification.STAGES),
-                          "format": qualification.FORMAT, "versions": _qualification(db, ledger, corpus["returns"])},
+                          "format": qualification.FORMAT,
+                          "versions": _qualification(db, ledger, corpus["returns"], hypotheses=hypotheses,
+                                                     experiments=experiments, stress=stress)},
         "spans": spans.register(), "profiles": {"limits": profiles.PARITY_LIMITS, "notice": profiles.NOTICE},
         "agents": {"roles": list(agents.ROLES), "gates": _agent_gates(db, ctx)},
         "taxonomy": {"format": diagnostics.TAXONOMY, "thresholds": diagnostics.THRESHOLDS},
         "hypothesis_statuses": list(hyp.STATUSES), "hypothesis_edges": {k: sorted(v) for k, v in hyp.EDGES.items()},
         "trial_kinds": list(exps.TRIAL_KINDS),
-        "development": campaigns_monitor(db),
+        "development": campaigns_monitor(db, reads, hypotheses),
         "blocked": {
             "validation_data": "no independent validation span is registered: the 2018-2023 data (A6) are not authorized",
             "validator_production": "the Docker validator is prepared and tested in development; production needs a "
@@ -166,7 +227,9 @@ def learning(db: Db, ctx: Ctx, response: Response) -> Any:
     })  # fmt: skip
 
 
-def campaigns_monitor(db: Any) -> dict[str, Any]:
+def campaigns_monitor(
+    db: Any, reads: _Reads | None = None, hypotheses: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
     """C2: the learning monitor of the campaigns (read only): development lessons (techi-dev-lesson/1, tier D) per
     evidence record with their eligibility, and every improvement round (request, lessons used, hypothesis, versions
     produced, refused proposals, cost). Tier-G / Tier-X observations stay in ``lessons``; nothing is reclassified.
@@ -175,18 +238,19 @@ def campaigns_monitor(db: Any) -> dict[str, Any]:
     cross-timeframe mechanism preview (never sent anywhere)."""
     from maq_api.research import campaigns, dev_lessons
 
+    reads = _Reads(db) if reads is None else reads
     contents = sorted(((d["key"], cv.get_version(db, campaigns.KIND, d["key"], d["latest_version"]).content)
                        for d in cv.documents(db, campaigns.KIND)), key=lambda x: str(x[0]))  # fmt: skip
     pairs = _stress_pairs(contents)
     assumptions = _cost_assumptions(db)
     rows, metrics, current, eligible, costs, values = [], {}, set(), set(), {}, {}
     total = int(db.scalar(select(func.count()).select_from(ResearchEvidence)) or 0)
-    newest = db.scalars(select(ResearchEvidence).order_by(ResearchEvidence.imported_at.desc(),
-                                                          ResearchEvidence.evidence_id.desc()).limit(MAX_MONITORED))  # fmt: skip
+    newest = db.execute(select(*_EVIDENCE).order_by(ResearchEvidence.imported_at.desc(),
+                                                    ResearchEvidence.evidence_id.desc()).limit(MAX_MONITORED))  # fmt: skip
     for row in reversed(list(newest)):  # oldest first, as before
-        trades = _rows(db, row.evidence_id)
+        trades = reads.rows(row.evidence_id)
         try:
-            diag = diagnostics.build(_record(row), trades)
+            diag = reads.diagnostics(row)
         except diagnostics.DiagnosticsError:
             continue
         record = _record(row)
@@ -236,7 +300,8 @@ def campaigns_monitor(db: Any) -> dict[str, Any]:
                 rounds.append({"campaign": key, "id": None, "kind": "improve", "status": "skipped",
                                "source": it.get("source"), "lessons": 0, "versions": [], "refused_proposals": 0,
                                "cost_usd": 0.0, "error": it.get("result")})  # fmt: skip
-    hypotheses = {str(h["key"]): h.get("content") or {} for h in hyp.listing(db)}
+    listed = hyp.listing(db) if hypotheses is None else hypotheses
+    by_key = {str(h["key"]): h.get("content") or {} for h in listed}
     versions = _version_facts(db, contents, dev_lessons.outcomes(contents, metrics), metrics, costs)
     preview = dev_lessons.cross_timeframe_mechanisms(versions, eligible)
     try:
@@ -248,7 +313,7 @@ def campaigns_monitor(db: Any) -> dict[str, Any]:
                                         "G": "reproduced observations: generator-visible (techi-trial-lesson/2)",
                                         "X": "restricted observations: diagnostics only, never in a generator payload"},
             "limits": {"max_records": MAX_MONITORED, "records_total": total, "truncated": total > MAX_MONITORED},
-            "attribution": dev_lessons.attribution(contents, metrics, hypotheses, current, values),
+            "attribution": dev_lessons.attribution(contents, metrics, by_key, current, values),
             "weaknesses": dev_lessons.weaknesses(versions),
             "cross_timeframe": {"preview": preview, "firewall": check, "sent": False,
                                 "notice": dev_lessons.INFORMATIONAL}}  # fmt: skip
@@ -461,14 +526,23 @@ def _trace(db: Any, version: str) -> dict[str, Any] | None:
 
 
 def _qualification(db: Any, ledger: Mapping[str, Any], returns: Mapping[str, Any],
-                   only: str | None = None) -> list[dict[str, Any]]:  # fmt: skip
-    """OD-40: the stage of every strategy version with evidence or a factory trial (computed on read)."""
+                   only: str | None = None, *, hypotheses: list[dict[str, Any]] | None = None,
+                   experiments: list[dict[str, Any]] | None = None,
+                   stress: set[str] | None = None) -> list[dict[str, Any]]:  # fmt: skip
+    """OD-40: the stage of every strategy version with evidence or a factory trial (computed on read).
+
+    ``hypotheses`` / ``experiments`` / ``stress``: ``hyp.listing`` / ``exps.listing`` / ``exps.stress_scenarios`` of
+    the same request (AQ #30: read once, only read here); absent, they are read here."""
     from maq_api.factory import lifecycle
 
-    parents = {t["evidence_id"]: t.get("parent") for x in exps.listing(db) for t in x["content"]["trials"]
+    listed = exps.listing(db) if experiments is None else experiments
+    parents = {t["evidence_id"]: t.get("parent") for x in listed for t in x["content"]["trials"]
                if t.get("kind") == "stress_scenario"}  # fmt: skip
     records: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for row in db.scalars(select(ResearchEvidence)):
+    # AQ #30: a deterministic order, equal to the physical (insertion) order of the append-only table the query relied on
+    for row in db.execute(
+        select(*_EVIDENCE).order_by(ResearchEvidence.imported_at, ResearchEvidence.evidence_id)
+    ):
         try:
             span_ids = list(spans.classify(row.window_start, row.window_end)["spans"])
         except ValueError:
@@ -506,7 +580,8 @@ def _qualification(db: Any, ledger: Mapping[str, Any], returns: Mapping[str, Any
         assessed = qualification.assess(version, records.get(version, []), lifecycle_state=state,
                                         stress=set(parents), executions=len(records.get(version, []))
                                         + factory_runs.get(version, 0), selection_trials=selection.get(version, 0),
-                                        dsr=dsr, preregistered=qualification.preregistered_results(db, version))  # fmt: skip
+                                        dsr=dsr, preregistered=qualification.preregistered_results(
+                                            db, version, hypotheses=hypotheses, stress=stress))  # fmt: skip
         strategy_id, label = names.get(version, (None, None))
         out.append({**assessed, "strategy_id": strategy_id, "version_label": label})
     return out

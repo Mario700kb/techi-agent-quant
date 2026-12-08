@@ -31,6 +31,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from functools import lru_cache
 from typing import Any
 
 from maq_api.factory import indicators as ind
@@ -273,17 +274,29 @@ def sha256(snapshot: dict[str, Any]) -> str:
     return hashlib.sha256(body.encode()).hexdigest()
 
 
+@lru_cache(maxsize=256)
+def _eu_summer_bounds(year: int) -> tuple[datetime, datetime]:
+    """[lo, hi) in UTC of EU summer time in ``year`` (pure; computed once per year, AQ #30)."""
+    start, end = _last_sunday(year, 3), _last_sunday(year, 10)
+    return (datetime(start.year, start.month, start.day, 1, tzinfo=UTC),
+            datetime(end.year, end.month, end.day, 1, tzinfo=UTC))  # fmt: skip
+
+
+@lru_cache(maxsize=256)
+def _us_summer_bounds(year: int) -> tuple[datetime, datetime]:
+    """[lo, hi) in UTC of US daylight time in ``year`` (pure; computed once per year, AQ #30)."""
+    start, end = _nth_sunday(year, 3, 2), _nth_sunday(year, 11, 1)
+    return (datetime(start.year, start.month, start.day, 7, tzinfo=UTC),
+            datetime(end.year, end.month, end.day, 6, tzinfo=UTC))  # fmt: skip
+
+
 def _eu_summer(utc: datetime) -> bool:
-    start, end = _last_sunday(utc.year, 3), _last_sunday(utc.year, 10)
-    lo = datetime(start.year, start.month, start.day, 1, tzinfo=UTC)
-    hi = datetime(end.year, end.month, end.day, 1, tzinfo=UTC)
+    lo, hi = _eu_summer_bounds(utc.year)
     return lo <= utc < hi
 
 
 def _us_summer(utc: datetime) -> bool:
-    start, end = _nth_sunday(utc.year, 3, 2), _nth_sunday(utc.year, 11, 1)
-    lo = datetime(start.year, start.month, start.day, 7, tzinfo=UTC)
-    hi = datetime(end.year, end.month, end.day, 6, tzinfo=UTC)
+    lo, hi = _us_summer_bounds(utc.year)
     return lo <= utc < hi
 
 

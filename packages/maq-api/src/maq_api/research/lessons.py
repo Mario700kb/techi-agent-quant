@@ -87,10 +87,13 @@ def _tier(
 
 
 def build(record: Mapping[str, Any], rows: Iterable[Mapping[str, Any]],
-          validation: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:  # fmt: skip
+          validation: Mapping[str, Any] | None = None, *, diagnosed: Mapping[str, Any] | None = None,
+          prepared: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:  # fmt: skip
+    """``diagnosed`` / ``prepared``: ``diagnostics.build(record, rows)`` / ``diagnostics._prepare(rows)`` already
+    computed for the same record and rows (AQ #30: built once per request, only read here)."""
     rows = list(rows)
-    d = diagnostics.build(record, rows)
-    trades = diagnostics._prepare(rows)
+    trades = diagnostics._prepare(rows) if prepared is None else prepared
+    d = diagnostics.build(record, rows, prepared=trades) if diagnosed is None else diagnosed
     tier, visible, why = _tier(d, validation)
     limits = [*d["limitations"], OBSERVATIONAL, f"span: {d['span'].get('label', 'unclassified')}",
               f"excursions: {(d['excursions'] or {}).get('granularity', 'not recorded')}",
