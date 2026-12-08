@@ -1,0 +1,33 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.12.4-rc1 host operations (image tags + healthcheck sandbox_image check)",
+ "issues": ["AQ #27"],
+ "approval": "operator, 2026-12-08 (chat): 'miratoj tag-et dhe healthceck, vazhdo hapin' (approve the tags and the healthcheck)",
+ "healthcheck": {
+  "change": "sandbox_image check (commit 8ea9aa5) added to the production VM's deploy/techi_ops/monitor.py",
+  "method": "the host copy was NOT a git version (sha 47b2616c matches no commit: it lacks the --backup-full option of ee4b7d3/fad3846 and its newer backup.py signature); installing the repository file would have changed the backup check. Only the sandbox_image hunk of fad3846..8ea9aa5 was applied to the host copy (29 added lines, 1 replaced line: Monitor(compose) -> Monitor(compose, launcher_config=...)), tested offline against a copy of the host techi_ops directory (ok / missing / no-config cases, --help)",
+  "installed_sha256_prefix": "de46274c4fb6ccf2",
+  "previous_kept_as": "monitor.py.pre-v03124-rc1",
+  "verification": "techi-healthcheck.service run once: Result=success; 10 checks ok incl. sandbox_image (pinned sandbox present); the deployed api (v03.12.4-rc1) validates the host report with sandbox_image (HostReport.model_validate_json)",
+  "open": "host techi_ops drift: the production monitor.py differs from every repository version; deploy.py (verify-worker, release record) not installed on the host"
+ },
+ "tags": {
+  "current_v03.12.4-rc1": {
+   "techi-api:v03.12.4-rc1": "sha256:d4ee6ac5f0de",
+   "techi-research-worker:v03.12.4-rc1": "sha256:1cd301e08fd2",
+   "techi-research-engine:v03.12.4-rc1-sandbox": "sha256:9694c83db0d8"
+  },
+  "n-1_v03.12.3-rc1": {
+   "techi-api:v03.12.3-rc1": "sha256:b3bfaf8e05bd",
+   "techi-research-worker:v03.12.3-rc1": "sha256:b9045c83764b"
+  },
+  "rollback_pre_v03.12.3-rc1": {
+   "techi-api:rollback-pre-v03.12.3-rc1": "sha256:e4b779cacdea",
+   "techi-research-worker:rollback-pre-v03.12.3-rc1": "sha256:b5e39250118d",
+   "techi-research-engine:rollback-pre-v03.12.3-rc1-sandbox": "sha256:5e731db50d7b"
+  },
+  "still_untagged": "worker 2b7d5e08fe0a (N-2, optional per deploy/runbooks/image-tags.md)",
+  "note": "tagging adds names only: no container, config or image ID changed; nothing pruned or removed"
+ },
+ "locks": "unchanged (BROKER_WRITES_LOCKED=True, MANUAL_DEMO_WRITES_ENABLED=False, AUTO_DEMO_WRITES_ENABLED=False)"
+}
