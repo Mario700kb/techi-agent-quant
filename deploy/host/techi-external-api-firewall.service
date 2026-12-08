@@ -1,0 +1,14 @@
+# Install only before the approved external API listener is published.
+[Unit]
+Description=TECHI external NPM source filter for the API
+After=network-pre.target ufw.service
+Before=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/techi/deploy/host/techi-external-api-firewall apply /etc/techi/external-npm.env
+
+[Install]
+RequiredBy=docker.service

@@ -18,7 +18,9 @@ Host tool, standard library only. Steps (each refuses on failure; nothing after 
    ``MAQ_API_*`` key): PostgreSQL, the edge proxy and the MT5 gateway are never recreated by an API release;
 6. ``techi-dbroles check-api``; the previous env file is kept as ``techi.env.pre-<label>`` (rollback);
 7. a small release record ``release-<label>.json`` in the ops state directory (label, time, the API image ID as
-   deployed, the previous API image ID, sha256 of the compose files; the worker and sandbox are not applied here), written atomically (P0-02).
+   deployed, the previous API image ID, sha256 of the compose files and of the installed host tooling under
+   ``deploy/bin``, ``deploy/techi_ops`` and ``deploy/host``; the worker and sandbox are not applied here), written
+   atomically (P0-02). The same record is also written as ``release.json`` (the current release identity).
 
 ``verify-worker`` (P0-01, read-only) fails when the running research worker has a mount at /opt/research-worker or
 when the sha256 of its research_worker.py differs from the ``org.techi.worker-code.sha256`` label of its image.
@@ -174,12 +176,29 @@ def compose_files(stack: Stack) -> list[Path]:
     return [TECHI / "compose.yaml", *(TECHI / overlay for overlay in stack.overlays)]
 
 
+TOOLING_DIRS = ("bin", "techi_ops", "host")
+
+
+def tooling_hashes(root: Path) -> dict[str, str]:
+    """sha256 of the installed host tooling (``bin``, ``techi_ops``, ``host``), keyed by relative path.
+
+    Operator backups (``*.pre-*``), compiled caches and ``__pycache__`` are not tooling and are skipped.
+    """
+    found: dict[str, str] = {}
+    for name in TOOLING_DIRS:
+        for path in sorted((root / name).glob("*")):
+            if path.is_file() and ".pre-" not in path.name and path.suffix != ".pyc":
+                found[f"{name}/{path.name}"] = sha256_file(path)
+    return found
+
+
 def release_record(
     label: str,
     deployed: dict[str, str],
     previous: dict[str, str],
     files: Sequence[Path],
     now: str,
+    tooling: dict[str, str] | None = None,
 ) -> dict[str, object]:
     """The small, secret-free record of one applied release: what runs now, what it replaced, which compose files."""
     return {
@@ -191,12 +210,15 @@ def release_record(
         "compose_files_sha256": {
             path.name: sha256_file(path) if path.is_file() else "missing" for path in files
         },
+        "tooling_sha256": dict(sorted((tooling or {}).items())),
     }
 
 
-def write_release_record(directory: Path, record: dict[str, object]) -> Path:
-    """Atomic write (temporary file + rename) of ``release-<label>.json``, mode 0600."""
-    target = directory / f"release-{record['label']}.json"
+def write_release_record(
+    directory: Path, record: dict[str, object], name: str | None = None
+) -> Path:
+    """Atomic write (temporary file + rename) of ``release-<label>.json`` (or ``name``), mode 0600."""
+    target = directory / (name or f"release-{record['label']}.json")
     tmp = target.with_name(target.name + ".tmp")
     tmp.unlink(missing_ok=True)
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -352,9 +374,11 @@ def apply(
         {"api": previous_api} if previous_api else {},
         compose_files(new_stack),
         time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        tooling_hashes(TECHI / "deploy"),
     )
     try:
         out(f"release record: {write_release_record(OPS_STATE, record)}")
+        write_release_record(OPS_STATE, record, "release.json")  # the current release identity
     except OSError as error:  # the deployment itself succeeded; do not report it as failed
         out(f"WARNING: release record not written: {error}")
     return 0

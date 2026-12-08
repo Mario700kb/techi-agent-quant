@@ -1,0 +1,31 @@
+# TEMPLATE, OPTIONAL (P0-03): one-shot RE-ENROLMENT with a freshly issued token. Needed only when the agent cannot
+# connect without a token after the Phase 1 unit is installed. Never installed as part of the normal procedure.
+#
+# The token is NEVER in this file. It comes from a root-only credential file (mode 0600, owner root) that the
+# operator creates, uses and DELETES (`shred -u`) in the same maintenance window:
+#   install -m 0600 -o root -g root /dev/null <ENROLLMENT_CREDENTIAL_FILE>
+#   (type or paste the token into the file with an editor; never on a command line, never in shell history)
+#   systemctl start techi-agent-enroll.service ; shred -u <ENROLLMENT_CREDENTIAL_FILE>
+#
+# LIMIT (NOT VERIFIED which options the agent has besides -config / -enrollment-token / -once): the agent takes the
+# token only as a command-line option, so for the seconds this one-shot runs it is visible in the process arguments of
+# the host. That is why the token must be short-lived (expire it at the provider right after) and why the unit stays
+# out of the normal service set. LoadCredential keeps the file out of the unit and out of the service's environment.
+[Unit]
+Description=TECHI Agent one-shot re-enrolment (operator started, token from a root-only credential)
+After=network-online.target
+Wants=network-online.target
+Conflicts=techi-agent.service
+Before=techi-agent.service
+
+[Service]
+Type=oneshot
+LoadCredential=enrollment-token:<ENROLLMENT_CREDENTIAL_FILE>
+# $$ keeps the dollar signs for the shell (systemd would expand a single $ itself).
+ExecStart=/bin/sh -c 'exec <AGENT_BINARY> -config <AGENT_CONFIG_FILE> -enrollment-token "$$(cat "$$CREDENTIALS_DIRECTORY/enrollment-token")" -once'
+NoNewPrivileges=yes
+ProtectSystem=full
+ReadWritePaths=<AGENT_STATE_DIR>
+PrivateTmp=yes
+UMask=0077
+TimeoutStartSec=120

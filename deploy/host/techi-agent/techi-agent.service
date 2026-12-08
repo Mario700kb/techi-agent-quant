@@ -1,0 +1,38 @@
+# TEMPLATE (P0-03, OD-04 retention approved). Placeholders only: nothing here is a secret, and no secret may ever be
+# written into this unit. Install and rotation procedure: deploy/runbooks/techi-agent-hardening.md (operator only,
+# written approval required). Replace every angle-bracket placeholder from the CURRENT unit's ExecStart, WITHOUT the
+# enrollment-token option (the agent enrolled once; its own configuration file holds what it needs at run time).
+#
+# Phase 1 below keeps the agent's functionality (root, command channel, self-update) and removes the plaintext
+# token and the cheap, behaviour-neutral exposure. Phase 2 (a dedicated user, a capability bounding set, a stricter
+# file-system view) is in techi-agent.hardening-phase2.conf and needs a functional test with the vendor first.
+[Unit]
+Description=TECHI Agent (host remote management, OD-04)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Same type and restart policy as the running unit (copy Type= from it if it is not "simple").
+ExecStart=<AGENT_BINARY> -config <AGENT_CONFIG_FILE>
+Restart=always
+RestartSec=5
+
+# --- Phase 1 hardening: no behaviour change expected ---------------------------------------------------------
+NoNewPrivileges=yes
+# /usr, /boot and /etc become read-only for the service, except what the agent itself must write:
+# its own binary directory (self-update replaces the binary) and its configuration/state directory.
+ProtectSystem=full
+ReadWritePaths=<AGENT_BINARY_DIR> <AGENT_STATE_DIR>
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+# Files the agent creates are private to its user.
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

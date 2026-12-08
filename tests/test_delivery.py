@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -331,6 +332,48 @@ def test_release_record_is_small_atomic_and_has_the_required_fields(tmp_path: Pa
     assert saved["compose_files_sha256"]["compose.absent.yaml"] == "missing"
     deploy.write_release_record(tmp_path, record)  # a repeat replaces the record, no leftovers
     assert [p.name for p in tmp_path.glob("release-*")] == [path.name]
+
+
+def test_tooling_hashes_cover_the_installed_scripts_and_skip_backups_and_caches(
+    tmp_path: Path,
+) -> None:
+    for name, files in {
+        "bin": ["techi-deploy", "techi-deploy.pre-ops2"],
+        "techi_ops": ["deploy.py", "deploy.py.pre-v0391-rc1", "deploy.cpython-314.pyc"],
+        "host": ["techi-external-api-firewall"],
+        "runbooks": ["rollback.md"],
+    }.items():
+        (tmp_path / name).mkdir()
+        for file in files:
+            (tmp_path / name / file).write_text(f"{name}/{file}\n")
+    (tmp_path / "techi_ops" / "__pycache__").mkdir()
+    hashes = deploy.tooling_hashes(tmp_path)
+    assert sorted(hashes) == [
+        "bin/techi-deploy",
+        "host/techi-external-api-firewall",
+        "techi_ops/deploy.py",
+    ]
+    script = tmp_path / "techi_ops" / "deploy.py"
+    assert hashes["techi_ops/deploy.py"] == hashlib.sha256(script.read_bytes()).hexdigest()
+    assert deploy.tooling_hashes(tmp_path / "absent") == {}
+
+
+def test_release_record_carries_the_tooling_hashes_and_the_current_identity_file(
+    tmp_path: Path,
+) -> None:
+    tooling = {"techi_ops/deploy.py": "a" * 64, "bin/techi-deploy": "b" * 64}
+    record = deploy.release_record(
+        "v03.12.8-rc1", {"api": NEW}, {}, [], "2026-12-08T10:00:00Z", tooling
+    )
+    assert record["tooling_sha256"] == dict(sorted(tooling.items()))
+    assert deploy.release_record("x1", {}, {}, [], "now")["tooling_sha256"] == {}
+    deploy.write_release_record(tmp_path, record)
+    current = deploy.write_release_record(tmp_path, record, "release.json")
+    assert current.name == "release.json" and not list(tmp_path.glob("*.tmp"))
+    assert json.loads(current.read_text()) == json.loads(
+        (tmp_path / "release-v03.12.8-rc1.json").read_text()
+    )
+    assert current.stat().st_mode & 0o777 == 0o600 or os.name != "posix"
 
 
 def test_env_value_reads_the_previous_api_image() -> None:
