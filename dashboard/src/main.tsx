@@ -1,22 +1,13 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ApiError } from "./api/client";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import { App } from "./App";
+import { createQueryClient } from "./lib/queryClient";
 import "./index.css";
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      // AQ #16: a 503 "database busy" is retried a little later (the server said so); other errors once
-      retry: (failures, error) => failures < (error instanceof ApiError && error.status === 503 ? 3 : 1),
-      retryDelay: (attempt, error) => (error instanceof ApiError && error.status === 503 ? 2_000 * (attempt + 1) : 1_000),
-      refetchOnWindowFocus: true,
-      staleTime: 5_000,
-    },
-  },
-});
+// Query defaults and the polling policy: lib/queryClient.ts, lib/queryPolicy.ts.
+const queryClient = createQueryClient();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

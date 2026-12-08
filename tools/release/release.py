@@ -3,7 +3,7 @@
 
 Python standard library only (it also runs on the VM host). Nothing is pushed anywhere:
 
-    python3 tools/release/release.py build  --out DIR [--image api|backup] [--platform linux/amd64]
+    python3 tools/release/release.py build  --out DIR [--image api|backup|worker|sandbox] [--platform linux/amd64]
                                             [--release VERSION] [--postgres-image REF] [--allow-dirty]
                                             [--scan-with GRYPE --grype-config FILE]
     python3 tools/release/release.py verify --manifest FILE [--load] [--expect-platform P]
@@ -33,6 +33,14 @@ OPTIONAL since operator decision OD-38 of 2026-12-04: release signing is no long
 loaded image id, architecture, user (10001:10001) and revision label match the manifest, and
 prints the immutable reference to put in ``TECHI_API_IMAGE`` (``sha256:<image id>``).
 
+Images (P1-05, 2026-12-09): ``api`` and ``backup`` as before; ``worker`` (the research worker control plane,
+``docker/research-engine/Dockerfile --target worker`` with the PostgreSQL driver and the build-time check of
+``TECHI_WORKER_CODE_SHA256`` = the SHA-256 of ``deploy/research-worker/research_worker.py`` at the built commit,
+recorded in the manifest and re-checked against the image label by ``verify --load``) and ``sandbox`` (the research
+engine sandbox, the default target, no database driver; pinned by image id in the launcher configuration, so a new
+sandbox is a separate decision). The MT5 gateway image (``docker/mt5``) and the research validator are not built
+here.
+
 Rollback = point ``TECHI_API_IMAGE`` at an earlier verified image id (deploy/runbooks/rollback.md).
 A private registry (GHCR, OD-10) would replace the archive transport; it is not chosen here.
 """
@@ -58,12 +66,22 @@ DIGEST_REF = re.compile(r"@sha256:[0-9a-f]{64}$")
 IMAGE_ID = re.compile(r"^sha256:[0-9a-f]{64}$")
 RELEASE = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+(?:[-.][A-Za-z0-9]+)*")
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
-IMAGES = {
+IMAGES: dict[str, dict[str, Any]] = {
     "api": {"dockerfile": "docker/api/Dockerfile", "repository": "techi-api",
             "user": "10001:10001"},
     "backup": {"dockerfile": "docker/backup/Dockerfile", "repository": "techi-backup",
                "user": "postgres"},
+    # docker/research-engine/Dockerfile: worker = control plane (PostgreSQL driver, its code at /opt/research-worker),
+    # sandbox = the default target (one job per container, no database driver)
+    "worker": {"dockerfile": "docker/research-engine/Dockerfile", "repository": "techi-research-worker",
+               "user": "10001:10001", "target": "worker", "build_args": {"UV_EXTRAS": "--extra postgres"},
+               "code_file": "deploy/research-worker/research_worker.py"},
+    "sandbox": {"dockerfile": "docker/research-engine/Dockerfile", "repository": "techi-research-engine",
+                "user": "10001:10001", "target": "sandbox"},
 }  # fmt: skip
+#: images whose Dockerfile labels org.opencontainers.image.revision with MAQ_BUILD_COMMIT (checked by verify --load)
+REVISION_LABELLED = frozenset({"api", "worker", "sandbox"})
+WORKER_CODE_LABEL = "org.techi.worker-code.sha256"
 
 
 class ReleaseError(RuntimeError):
@@ -120,6 +138,14 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
                "--build-arg", f"MAQ_BUILD_BRANCH={branch}"]  # fmt: skip
     if release is not None:
         command += ["--build-arg", f"MAQ_BUILD_RELEASE={release}"]
+    if "target" in spec:
+        command += ["--target", spec["target"]]
+    for key, value in sorted(spec.get("build_args", {}).items()):
+        command += ["--build-arg", f"{key}={value}"]
+    code_sha256 = None
+    if "code_file" in spec:  # the Dockerfile refuses a build whose code does not match this hash
+        code_sha256 = sha256_file(ROOT / spec["code_file"])
+        command += ["--build-arg", f"TECHI_WORKER_CODE_SHA256={code_sha256}"]
     bases = base_images(ROOT / spec["dockerfile"])
     if args.image == "backup":
         if not args.postgres_image or not DIGEST_REF.search(args.postgres_image):
@@ -131,6 +157,11 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     image = json.loads(run(["docker", "image", "inspect", tag]))[0]
     if image.get("Architecture") != arch:
         raise ReleaseError(f"built {image.get('Architecture')}, expected {arch}")
+    if (
+        code_sha256 is not None
+        and ((image.get("Config") or {}).get("Labels") or {}).get(WORKER_CODE_LABEL) != code_sha256
+    ):
+        raise ReleaseError(f"built image does not carry {WORKER_CODE_LABEL}={code_sha256}")
     scan = scan_image(args, tag, image["Id"]) if args.scan_with else None
     run(["docker", "save", "-o", str(archive), tag])
     os.chmod(archive, 0o644)
@@ -156,6 +187,10 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     }  # fmt: skip
     if release is not None:
         manifest["release"] = release
+    if "target" in spec:
+        manifest["target"] = spec["target"]
+    if code_sha256 is not None:
+        manifest["worker_code_sha256"] = code_sha256
     manifest_path = out / f"{name}.manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     sums = out / f"{name}.sha256"
@@ -200,6 +235,10 @@ def load_manifest(path: Path) -> dict[str, Any]:
         raise ReleaseError(f"unknown manifest format {manifest['format']!r}")
     if not COMMIT.match(str(manifest["commit"])) or not IMAGE_ID.match(str(manifest["image_id"])):
         raise ReleaseError("manifest commit or image id is malformed")
+    if manifest["image"] == "worker" and not re.fullmatch(
+        r"[0-9a-f]{64}", str(manifest.get("worker_code_sha256"))
+    ):
+        raise ReleaseError("manifest worker_code_sha256 is missing or malformed")
     if "release" in manifest and (manifest["image"] != "api"
                                   or not RELEASE.fullmatch(str(manifest["release"]))):  # fmt: skip
         raise ReleaseError("manifest release is malformed")
@@ -267,10 +306,15 @@ def verify(args: argparse.Namespace) -> dict[str, Any]:
             problems.append(f"user {(image.get('Config') or {}).get('User')}")
         labels = (image.get("Config") or {}).get("Labels") or {}
         if (
-            manifest["image"] == "api"
+            manifest["image"] in REVISION_LABELLED
             and labels.get("org.opencontainers.image.revision") != (manifest["commit"])
         ):
             problems.append("revision label")
+        if (
+            manifest["image"] == "worker"
+            and labels.get(WORKER_CODE_LABEL) != manifest["worker_code_sha256"]
+        ):
+            problems.append("worker code label")
         if (
             "release" in manifest
             and labels.get("org.opencontainers.image.version") != manifest["release"]

@@ -31,9 +31,13 @@ if args[:2] == ["buildx", "build"]:
                                  "Labels": {"org.opencontainers.image.revision":
                                             build_args.get("MAQ_BUILD_COMMIT"),
                                             "org.opencontainers.image.version":
-                                            build_args.get("MAQ_BUILD_RELEASE")}},
+                                            build_args.get("MAQ_BUILD_RELEASE"),
+                                            "org.techi.worker-code.sha256":
+                                            None if os.environ.get("FAKE_DROP_CODE_LABEL")
+                                            else build_args.get("TECHI_WORKER_CODE_SHA256")}},
                       "tag": tag}
     state["build_args"] = build_args
+    state["target"] = args[args.index("--target") + 1] if "--target" in args else None
     save()
 elif args[:1] == ["save"]:
     open(args[args.index("-o") + 1], "wb").write(b"fake image archive " + json.dumps(state["image"]).encode())
@@ -66,6 +70,15 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "repo"
     (root / "docker" / "api").mkdir(parents=True)
     (root / "docker" / "backup").mkdir(parents=True)
+    (root / "docker" / "research-engine").mkdir(parents=True)
+    (root / "deploy" / "research-worker").mkdir(parents=True)
+    shutil.copy(
+        REPO / "docker" / "research-engine" / "Dockerfile",
+        root / "docker" / "research-engine" / "Dockerfile",
+    )
+    (root / "deploy" / "research-worker" / "research_worker.py").write_text(
+        "# synthetic worker code\n"
+    )
     shutil.copy(REPO / "docker" / "api" / "Dockerfile", root / "docker" / "api" / "Dockerfile")
     shutil.copy(
         REPO / "docker" / "backup" / "Dockerfile", root / "docker" / "backup" / "Dockerfile"
@@ -288,3 +301,78 @@ class TestR5DReleaseGates:
         base = ["verify", "--manifest", str(manifest), "--allow-unsigned"]
         assert release.main(base) == 1
         assert release.main([*base, "--expect-platform", "linux/arm64"]) == 0
+
+
+def test_worker_image_builds_the_worker_target_with_its_code_hash_and_verifies(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    code, manifest = build(out, "--image", "worker")
+    assert code == 0
+    code_sha = release.sha256_file(repo / "deploy" / "research-worker" / "research_worker.py")
+    assert manifest["image"] == "worker" and manifest["repository"] == "techi-research-worker"
+    assert manifest["target"] == "worker" and manifest["worker_code_sha256"] == code_sha
+    assert manifest["user"] == "10001:10001" and manifest["archive"].startswith(
+        "techi-research-worker-"
+    )
+    assert manifest["base_images"]["PYTHON_IMAGE"].startswith("python:3.13-slim-trixie@sha256:")
+    state = json.loads((tmp_path / "docker-state.json").read_text())
+    assert state["target"] == "worker"
+    assert state["build_args"]["UV_EXTRAS"] == "--extra postgres"
+    assert state["build_args"]["TECHI_WORKER_CODE_SHA256"] == code_sha
+    manifest_path = next(out.glob("*.manifest.json"))
+    verify = ["verify", "--manifest", str(manifest_path), "--load"]
+    assert release.main(verify) == 0
+    # a manifest naming other worker code than the image's label fails closed
+    manifest["worker_code_sha256"] = "0" * 64
+    manifest_path.write_text(json.dumps(manifest))
+    assert release.main(verify) == 1
+    assert "worker code label" in capsys.readouterr().err
+    del manifest["worker_code_sha256"]
+    manifest_path.write_text(json.dumps(manifest))
+    assert release.main(verify) == 1
+    assert "worker_code_sha256" in capsys.readouterr().err
+
+
+def test_worker_build_refuses_an_image_without_the_code_label(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_DROP_CODE_LABEL", "1")
+    code, manifest = build(tmp_path / "out", "--image", "worker")
+    assert code == 1 and manifest == {}
+
+
+def test_sandbox_image_is_the_default_target_without_a_database_driver(
+    repo: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / "out"
+    code, manifest = build(out, "--image", "sandbox")
+    assert (
+        code == 0
+        and manifest["repository"] == "techi-research-engine"
+        and manifest["target"] == "sandbox"
+    )
+    assert "worker_code_sha256" not in manifest
+    state = json.loads((tmp_path / "docker-state.json").read_text())
+    assert state["target"] == "sandbox"
+    assert (
+        "UV_EXTRAS" not in state["build_args"]
+        and "TECHI_WORKER_CODE_SHA256" not in state["build_args"]
+    )
+    assert (
+        release.main(["verify", "--manifest", str(next(out.glob("*.manifest.json"))), "--load"])
+        == 0
+    )
+
+
+def test_release_identity_stays_api_only(repo: Path, tmp_path: Path) -> None:
+    assert build(tmp_path / "out", "--image", "worker", "--release", "v03.5.0")[0] == 1
+
+
+def test_the_worker_target_and_its_code_check_exist_in_the_dockerfile() -> None:
+    dockerfile = (REPO / "docker" / "research-engine" / "Dockerfile").read_text()
+    assert "FROM runtime AS worker" in dockerfile and "FROM runtime AS sandbox" in dockerfile
+    assert "ARG TECHI_WORKER_CODE_SHA256" in dockerfile and release.WORKER_CODE_LABEL in dockerfile
+    assert 'ARG UV_EXTRAS=""' in dockerfile
+    assert release.IMAGES["worker"]["code_file"] == "deploy/research-worker/research_worker.py"
+    assert (REPO / release.IMAGES["worker"]["code_file"]).is_file()

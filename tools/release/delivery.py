@@ -55,9 +55,24 @@ COMPONENTS: list[tuple[str, tuple[str, ...]]] = [
 GATEWAY_SHARED = ("packages/maq-core/src/*", "packages/maq-brokers/src/*")
 # The research worker image carries the maq-api package and runs the campaign tick, the lifecycle automation and the
 # evidence importer from it (deploy/research-worker/research_worker.py): a change here needs a new worker image.
+# 2026-12-09: + what that code imports outside those folders (measured: import closure of
+# deploy/research-worker/research_worker.py and of research/ + factory/: maq_markets.sessions and backtest.metrics,
+# maq_api.messages, redaction, market_provenance, permissions, security.audit) and the dependency lock (the worker's
+# virtual environment is built from it).
 WORKER_SHARED = ("packages/maq-api/src/maq_api/research/*", "packages/maq-api/src/maq_api/factory/*",
                  "packages/maq-api/src/maq_api/services/*", "packages/maq-api/src/maq_api/db/*",
-                 "packages/maq-core/src/*")
+                 "packages/maq-core/src/*", "packages/maq-markets/src/*",
+                 "packages/maq-api/src/maq_api/__init__.py", "packages/maq-api/src/maq_api/messages.py",
+                 "packages/maq-api/src/maq_api/redaction.py", "packages/maq-api/src/maq_api/market_provenance.py",
+                 "packages/maq-api/src/maq_api/permissions.py", "packages/maq-api/src/maq_api/security/__init__.py",
+                 "packages/maq-api/src/maq_api/security/audit.py",
+                 "uv.lock", "pyproject.toml", "packages/*/pyproject.toml")  # fmt: skip
+# Files of the research_engine component that are inputs of the worker image (compose.research-worker.yaml is
+# deployment configuration: recreate, no build) and of the sandbox image (the engine only: the sandbox imports no
+# workspace package).
+WORKER_IMAGE_INPUTS = ("research_engine/*", "docker/research-engine/*", "deploy/research-worker/*")
+SANDBOX_IMAGE_INPUTS = ("research_engine/*", "docker/research-engine/*")
+DEPENDENCY_FILES = ("uv.lock", "pyproject.toml", "packages/*/pyproject.toml")
 
 CRITICAL: tuple[str, ...] = (
     "packages/maq-api/src/maq_api/security/*", "packages/maq-api/src/maq_api/routes/auth.py",
@@ -174,6 +189,16 @@ class Plan:
         c = self.components
         api_image = bool(c & {"frontend", "backend", "migration"})
         steps: list[str] = []
+        engine_files = self.files.get("research_engine", [])
+        worker_shared = [f for f in self.files.get("backend", []) if match(f, WORKER_SHARED)]
+        worker_build = bool(worker_shared) or any(
+            match(f, WORKER_IMAGE_INPUTS) for f in engine_files
+        )
+        sandbox_build = any(match(f, SANDBOX_IMAGE_INPUTS) for f in engine_files)
+        worker_recreate = worker_build or bool(engine_files)
+        images = ((["api"] if api_image else []) + (["gateway"] if "gateway" in c else [])
+                  + (["backup"] if "backup_image" in c else []) + (["worker"] if worker_build else [])
+                  + (["sandbox"] if sandbox_build else []))  # fmt: skip
         if api_image:
             steps.append(
                 "build: API image only (release.py build --image api; cached layers reused)"
@@ -181,17 +206,17 @@ class Plan:
         if "gateway" in c:
             steps.append("build: MT5 gateway image (its own inputs changed)")
         if "backup_image" in c:
-            steps.append("build: backup image")
-        worker_shared = [f for f in self.files.get("backend", []) if match(f, WORKER_SHARED)]
-        if worker_shared and "research_engine" not in c:
+            steps.append("build: backup image (release.py build --image backup)")
+        if worker_build:
             steps.append(
-                "build: research worker image (`--target worker`): it imports changed maq-api code (campaign tick, "
-                "lifecycle automation, importer); the sandbox keeps its image unless the engine changed"
+                "build: research worker image (release.py build --image worker): it carries the changed code "
+                "(maq-api campaign tick, lifecycle automation, importer, deploy/research-worker/*); deployed ONLY by "
+                "a new worker image, never by copying files"
             )
-        if "research_engine" in c:
+        if sandbox_build:
             steps.append(
-                "build: research-engine images: worker (`--target worker`, carries deploy/research-worker/*; deployed "
-                "ONLY by a new worker image, never by copying files) and sandbox only if the engine changed"
+                "build: research sandbox image (release.py build --image sandbox): the engine changed; the launcher "
+                "pins the sandbox by image id, so switching to it is a separate decision"
             )
         steps.append("deploy: fresh verified backup")
         if "host_tooling" in c:
@@ -205,8 +230,10 @@ class Plan:
             steps.append(
                 "deploy: compose/edge configuration changed: render diff and review before any recreate"
             )
-        if worker_shared or "research_engine" in c:
-            steps.append("deploy: recreate the research worker (TECHI_RESEARCH_WORKER_IMAGE) and run verify-worker")
+        if worker_recreate:
+            steps.append(
+                "deploy: recreate the research worker (TECHI_RESEARCH_WORKER_IMAGE) and run verify-worker"
+            )
         if recreate:
             steps.append(
                 f"deploy: recreate only {', '.join(recreate)} (--no-deps); 5-minute observation"
@@ -217,12 +244,18 @@ class Plan:
         if shared and "gateway" not in c:
             warnings.append("maq-core / maq-brokers changed: they are also MT5 gateway inputs; the gateway keeps its "
                             "image unless its behaviour must change (decision)")  # fmt: skip
+        if (
+            any(match(f, DEPENDENCY_FILES) for f in self.files.get("backend", []))
+            and not sandbox_build
+        ):
+            warnings.append("the dependency lock changed: the research sandbox keeps its pinned image unless a "
+                            "rebuild (release.py build --image sandbox) is decided")  # fmt: skip
         if c <= {"docs", "tests", "dev"}:
-            steps = ["nothing to build or deploy"]
+            steps, images = ["nothing to build or deploy"], []
             recreate, untouched = [], ["postgres", "mt5", "proxy", "api"]
         return {"components": {k: len(v) for k, v in sorted(self.files.items())}, "qa_level": self.level,
-                "qa_reasons": self.reasons[:12], "recreate": recreate, "untouched": untouched, "steps": steps,
-                "warnings": warnings}  # fmt: skip
+                "qa_reasons": self.reasons[:12], "images": images, "recreate": recreate, "untouched": untouched,
+                "steps": steps, "warnings": warnings}  # fmt: skip
 
 
 def make_plan(files: list[str]) -> Plan:

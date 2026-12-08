@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { usePreferences } from "../lib/preferences";
+import { followsLiveUpdates } from "../lib/queryPolicy";
 import { API_BASE, aiConfig, aiRegistry, api, eaApi, managerApi, mt5Config, routerApi, schedulerApi } from "./client";
 import type { ManagerFilters, RunFilters, SignalFilters } from "./types";
 
@@ -137,8 +138,10 @@ export const useResearchExport = (key: string | null) =>
 
 export type LiveState = "live" | "polling";
 
-/** Queries that show the broker link; they follow its 2 s poll (the "market" counter). */
-const MARKET_KEYS = new Set(["broker", "market", "positions", "deals", "overview", "crypto-instruments", "crypto-health"]);
+/** Queries that show the broker link; they follow its 2 s poll (the "market" counter). "crypto-health" is not
+ * one of them since 2026-12-09: the Binance pill asks for 10 s (the crypto page for 5 s) and the shared market
+ * counter moved it every 2 s on every page (measured: 29 reads/min instead of 6, pollingBudget.test.tsx). */
+const MARKET_KEYS = new Set(["broker", "market", "positions", "deals", "overview", "crypto-instruments"]);
 
 export const isMarketQuery = (key: readonly unknown[]) => MARKET_KEYS.has(String(key[0]));
 
@@ -149,10 +152,14 @@ export function refetchFor(last: number | null, lastMarket: number | null, tick:
   return null;
 }
 
+/** The stream refetches only while the operator can see the page; the window-focus refetch catches up. */
+export const documentVisible = (): boolean => typeof document === "undefined" || document.visibilityState !== "hidden";
+
 /**
- * Server-sent events from /api/v1/stream: when the data changes every query is refetched; when
- * only the broker link was polled, only the broker views are. Without the stream the dashboard
- * keeps polling on its interval.
+ * Server-sent events from /api/v1/stream: when the data changes every query is refetched (except the
+ * heavy ones the polling policy exempts, lib/queryPolicy.ts); when only the broker link was polled,
+ * only the broker views are. Nothing is refetched while the document is hidden. Without the stream
+ * the dashboard keeps polling on its interval.
  */
 export function useLiveUpdates(): LiveState {
   const client = useQueryClient();
@@ -166,8 +173,9 @@ export function useLiveUpdates(): LiveState {
       setState("live");
       try {
         const data = JSON.parse((event as MessageEvent<string>).data) as { version: number; market?: number };
-        const what = refetchFor(last, lastMarket, data);
-        if (what === "all") void client.invalidateQueries(); // the data changed: refetch everything
+        const what = documentVisible() ? refetchFor(last, lastMarket, data) : null; // hidden: focus refetch catches up
+        // the data changed: refetch everything the stream follows
+        if (what === "all") void client.invalidateQueries({ predicate: (query) => followsLiveUpdates(query.queryKey) });
         // a broker-link poll: refetch only the broker views, not every query on the page
         else if (what === "market") void client.invalidateQueries({ predicate: (query) => isMarketQuery(query.queryKey) });
         last = data.version;

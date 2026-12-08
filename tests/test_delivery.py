@@ -388,3 +388,80 @@ def test_release_record_carries_the_tooling_hashes_and_the_current_identity_file
 def test_env_value_reads_the_previous_api_image() -> None:
     assert deploy.env_value(f"A=1\nTECHI_API_IMAGE={OLD}\n", "TECHI_API_IMAGE") == OLD
     assert deploy.env_value("A=1\n", "TECHI_API_IMAGE") is None
+
+
+# ---------------------------------------------------------------- images per typical change set (2026-12-09)
+@pytest.mark.parametrize(
+    ("files", "images"),
+    [
+        (("dashboard/src/pages/Research.tsx",), ["api"]),
+        (("packages/maq-api/src/maq_api/routes/research_learning.py",), ["api"]),
+        (("packages/maq-api/src/maq_api/research/campaigns.py",), ["api", "worker"]),
+        (("packages/maq-markets/src/maq_markets/sessions.py",), ["api", "worker"]),
+        (("packages/maq-api/src/maq_api/messages.py",), ["api", "worker"]),
+        (("uv.lock",), ["api", "worker"]),
+        (("research_engine/engine.py",), ["worker", "sandbox"]),
+        (("docker/research-engine/Dockerfile",), ["worker", "sandbox"]),
+        (("deploy/research-worker/research_worker.py",), ["worker"]),
+        (("compose.research-worker.yaml",), []),
+        (("docker/backup/Dockerfile",), ["backup"]),
+        (("services/mt5-gateway/src/maq_mt5_gateway/app.py",), ["gateway"]),
+        (
+            (
+                "docs/PENDING.md",
+                "tests/test_release.py",
+                "dashboard/src/test/pollingBudget.test.tsx",
+            ),
+            [],
+        ),
+        (("dashboard/src/api/hooks.ts", "research_engine/runner.py"), ["api", "worker", "sandbox"]),
+    ],
+)
+def test_the_plan_builds_only_the_affected_images(
+    files: tuple[str, ...], images: list[str]
+) -> None:
+    assert plan(*files)["images"] == images
+
+
+def test_worker_recreate_and_sandbox_decision_follow_the_images() -> None:
+    compose_only = plan("compose.research-worker.yaml")
+    assert any("recreate the research worker" in s for s in compose_only["steps"])
+    assert not any(s.startswith("build:") for s in compose_only["steps"])
+    engine = plan("research_engine/engine.py")
+    assert any("--image sandbox" in s and "separate decision" in s for s in engine["steps"])
+    assert any("--image worker" in s for s in engine["steps"]) and engine["recreate"] == []
+    lock = plan("uv.lock")
+    assert any("research sandbox keeps its pinned image" in w for w in lock["warnings"])
+    assert not any("worker" in s for s in plan("dashboard/src/pages/Research.tsx")["steps"])
+
+
+def test_every_workspace_module_the_worker_imports_plans_a_worker_rebuild() -> None:
+    """Measured, not listed by hand: import what deploy/research-worker/research_worker.py imports (module level and
+    the campaign tick's lazy imports) in a clean interpreter and plan every workspace file it loaded."""
+    import subprocess
+
+    modules = ["maq_api.db.session", "maq_api.research.jobs", "maq_api.research.importer", "maq_api.factory.spec",
+               "maq_api.research.campaigns", "maq_api.research.lifecycle_policy", "maq_api.services.config_versions",
+               "research_engine.broker", "research_engine.runner", "research_engine.exploratory"]  # fmt: skip
+    worker = (ROOT / "deploy/research-worker/research_worker.py").read_text()
+    for name in (
+        "maq_api.db.session",
+        "maq_api.research",
+        "maq_api.factory.spec",
+        "research_engine",
+    ):
+        assert name in worker  # the list above follows the worker's own imports
+    code = (
+        "import importlib, json, os, sys\n"
+        f"for m in {modules!r}: importlib.import_module(m)\n"
+        "print(json.dumps(sorted({os.path.realpath(f) for f in (getattr(m, '__file__', None) "
+        "for m in list(sys.modules.values())) if f})))"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True
+    )
+    loaded = [os.path.relpath(f, ROOT) for f in json.loads(out.stdout)]
+    workspace = [f for f in loaded if not f.startswith(("..", ".venv")) and f.endswith(".py")]
+    assert any(f.startswith("packages/maq-api/src/maq_api/research/") for f in workspace)
+    missing = [f for f in workspace if "worker" not in plan(f)["images"]]
+    assert missing == []
