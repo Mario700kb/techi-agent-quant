@@ -59,16 +59,23 @@ def load_bars(export: mt5_export.Export, rule: str) -> list[engine.Bar]:
 #: market time) then decides whether that stretch is an unsupported gap. The CME daily break (17:00 New York) and
 #: the weekend open (18:00) are whole UTC hours, so no M5 / M15 / H1 bucket straddles open and closed time.
 M1_METHOD: Final = "techi-aggregate-m1/1"
+#: WA-1 design R (gap policy source_minutes/1): complete buckets as m1/1 plus PARTIAL buckets (exits only)
+M1_METHOD_V2: Final = "techi-aggregate-m1/2"
 M1_TARGETS: Final = {"M5": 5, "M15": 15, "H1": 60}
 M1_GAP_EXAMPLES: Final = 20
 
 
 def aggregate_m1(
-    bars: Sequence[engine.Bar], target: str
+    bars: Sequence[engine.Bar], target: str, *, partial: bool = False
 ) -> tuple[list[engine.Bar], dict[str, Any]]:
     """Complete ``target`` buckets of UTC M1 ``bars`` and the provenance of the aggregation. Point in time: a
     bucket reads only its own minutes (it is a closed bar at its end), so appending later M1 bars never changes
-    an earlier bucket, and a trailing bucket that is not complete yet is dropped, never emitted partially."""
+    an earlier bucket, and a trailing bucket that is not complete yet is dropped, never emitted partially.
+
+    ``partial`` (gap policy source_minutes/1, ``techi-aggregate-m1/2``): the complete buckets are the same; an
+    incomplete bucket inside the data is emitted as a PARTIAL engine bar (the OHLC of the M1 bars present, never
+    filled; ``source`` = those M1 bars), read by the engine for exits only. The trailing bucket that may still be
+    filling (the last M1 bar inside it) stays dropped (point in time)."""
     if target not in M1_TARGETS:
         raise BacktestError(f"no M1 aggregation to {target} (M5, M15 or H1)")
     minutes = M1_TARGETS[target]
@@ -86,6 +93,7 @@ def aggregate_m1(
     out: list[engine.Bar] = []
     dropped_by_hour: dict[str, int] = {}
     first_dropped: list[dict[str, Any]] = []
+    partial_count = present_minutes = missing_minutes = 0
     i = 0
     while i < len(bars):
         start = bucket_start(bars[i].time, minutes)
@@ -98,6 +106,19 @@ def aggregate_m1(
         ):  # on the minute grid and strictly increasing: every minute is present
             out.append(engine.Bar(start, group[0].open, max(b.high for b in group),
                                   min(b.low for b in group), group[-1].close, min(b.spread for b in group)))  # fmt: skip
+        elif (
+            partial
+            and j < len(bars)  # a later M1 bar exists: the bucket is closed, not still filling
+            and 0 < len(group) < minutes
+            and all(bucket_start(b.time, minutes) == start and not b.time.second for b in group)
+            and all(group[n].time < group[n + 1].time for n in range(len(group) - 1))
+        ):  # only a genuine incomplete-but-valid bucket becomes partial; anything else is dropped as before
+            partial_count += 1
+            present_minutes += len(group)
+            missing_minutes += minutes - len(group)
+            out.append(engine.Bar(start, group[0].open, max(b.high for b in group), min(b.low for b in group),
+                                  group[-1].close, min(b.spread for b in group), partial=True,
+                                  source=tuple(group)))  # fmt: skip
         else:
             hour = f"{start.astimezone(UTC).hour:02d}"
             dropped_by_hour[hour] = dropped_by_hour.get(hour, 0) + 1
@@ -106,9 +127,10 @@ def aggregate_m1(
                     {"bucket_utc": start.isoformat(), "m1_bars": len(group), "needed": minutes}
                 )
         i = j
-    rows = [[b.time.isoformat(), b.open, b.high, b.low, b.close] for b in out]
+    rows: list[list[Any]] = [[b.time.isoformat(), b.open, b.high, b.low, b.close] + (
+        ["partial", [s.time.isoformat() for s in b.source or ()]] if b.partial else []) for b in out]  # fmt: skip
     provenance: dict[str, Any] = {
-        "method": M1_METHOD, "source_timeframe": "M1", "target": target, "minutes": minutes,
+        "method": M1_METHOD_V2 if partial else M1_METHOD, "source_timeframe": "M1", "target": target, "minutes": minutes,
         "m1_bars_per_bucket": minutes,
         "alignment": f"UTC buckets of {minutes} minutes from 00:00 UTC (timeframes.bucket_start, as techi-aggregate/1)",
         "rules": {"open": "first M1 open", "high": "max M1 high", "low": "min M1 low", "close": "last M1 close"},
@@ -120,6 +142,15 @@ def aggregate_m1(
         "last_bucket_utc": out[-1].time.isoformat() if out else None,
         "bars_sha256": hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest(),
     }  # fmt: skip
+    if partial:
+        provenance["completeness"] = (
+            "a complete bucket has every M1 minute present (as techi-aggregate-m1/1); an incomplete bucket inside the "
+            "data is emitted as a PARTIAL bucket of the M1 bars present (never filled): never a signal bar, exits only; "
+            "a trailing bucket still filling is dropped"
+        )
+        provenance.update({"partial_buckets": partial_count, "aggregation_dropped_minutes": present_minutes,
+                           "source_gap_minutes": missing_minutes,
+                           "complete_buckets": len(out) - partial_count})  # fmt: skip
     return out, provenance
 
 

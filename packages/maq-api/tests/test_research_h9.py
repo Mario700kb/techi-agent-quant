@@ -5,6 +5,7 @@ Synthetic data and mocked gates only; no paid call, no production write. The com
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -12,15 +13,24 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from maq_api.db.models import ResearchJob
+from maq_api.db.models import ResearchEvidence, ResearchJob
 from maq_api.factory.spec import StrategySpec
-from maq_api.research import campaigns, datasets, jobs, qualification, resolution
+from maq_api.research import (
+    campaigns,
+    datasets,
+    evidence,
+    importer,
+    jobs,
+    qualification,
+    resolution,
+    trial_ledger,
+)
 from maq_api.services import config_versions as cv
 from maq_api.services import research_datasets
 from maq_api.services import research_experiments as exps
-from research_engine import runner
+from research_engine import broker, runner
 
-from .test_research_campaigns import _body, _ctx, _drive, _start, _state, _tick, _work, lab  # noqa: F401
+from .test_research_campaigns import IMAGE, _body, _ctx, _drive, _start, _state, _tick, _work, lab  # noqa: F401
 from .test_research_engine_engine import simple_spec
 from .test_research_engine_external import thirdparty_bytes
 
@@ -239,3 +249,308 @@ def test_a_substitution_is_validated_and_recorded_whole(client: TestClient, lab:
             body = _body(lab, robustness={"enabled": True, "dataset": "c" * 64, "substitution": sub})
             with pytest.raises(cv.VersionError, match="robustness"):
                 campaigns.create(db, lab["actor"], body)
+
+
+# ---------------------------------------------------------------------------- WA-1 design R (AQ #29): T7 + T8
+CURRENT = jobs.GAP_POLICY_CURRENT
+GAP_FAIL = (
+    "gap_open_position: a position was open across an unsupported gap (synthetic, as rc-0021)"
+)
+
+
+def _legacy(
+    client: TestClient,
+    lab: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    **change: Any,
+) -> str:
+    """A campaign recorded before WA-1 (no ``evaluation``: the legacy gap semantics), started."""
+    with monkeypatch.context() as m:
+        m.setattr(campaigns, "recorded_evaluation", lambda spec, linked: None)
+        key = _start(client, lab, **change)
+    assert "evaluation" not in _state(client, key)
+    return key
+
+
+def _work_legacy_robustness_failing(client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811
+    """The in-process worker; a LEGACY robustness job ends with a non-infrastructure gap failure (rc-0021), a job
+    under the new gap policy runs."""
+    while True:
+        with _ctx(client).database.session() as db:
+            leased = jobs.lease(db, "test-worker", kinds=("backtest",))
+            if leased is None:
+                return
+            job_id, raw, spec = leased.id, dict(leased.spec), jobs.parse_spec(leased.spec)
+            if spec.dataset == lab["rob"] and "gap_policy" not in raw:
+                jobs.fail(db, job_id, "test-worker", reason=GAP_FAIL)
+                continue
+        document = broker.execute(spec, lab["store"].root, image=None)
+        with _ctx(client).database.session() as db:
+            jobs.complete(db, job_id, "test-worker", result_sha256=document["result_sha256"],
+                          result=document["result"])  # fmt: skip
+            bundle = evidence.build_docker_bundle(raw, document, image=IMAGE, instrument="XAUUSD", timeframe="M5",
+                                                  authorization="synthetic")  # fmt: skip
+            importer.import_bundle(
+                db, bundle, store=lab["ev"], ex5_allowlist=frozenset(), actor=None
+            )
+
+
+def _snapshot(client: TestClient) -> tuple[dict[str, Any], set[str]]:
+    with _ctx(client).database.session() as db:
+        found = {j.id: (j.spec_sha256, j.state, j.error) for j in db.scalars(select(ResearchJob))}
+        return found, set(db.scalars(select(ResearchEvidence.evidence_id)))
+
+
+def _trials(client: TestClient, experiment: str) -> list[dict[str, Any]]:
+    with _ctx(client).database.session() as db:
+        return list(cv.get_version(db, exps.KIND, experiment,
+                                   cv.latest_version(db, exps.KIND, experiment)).content["trials"])  # fmt: skip
+
+
+def _ledger(client: TestClient) -> dict[str, Any]:
+    """N_raw / N_sel with every evidence record counted (synthetic returns; the registered kinds as recorded)."""
+    with _ctx(client).database.session() as db:
+        returns = {i: {datetime(2024, 3, d, tzinfo=UTC).date(): 0.001 * d for d in range(4, 9)}
+                   for i in db.scalars(select(ResearchEvidence.evidence_id))}  # fmt: skip
+        return trial_ledger.accounting(db, returns, exps.reruns(db), exps.stress_scenarios(db),
+                                       exps.reevaluations(db))  # fmt: skip
+
+
+def test_a_recovery_may_change_only_the_gap_policy_and_reruns_the_development_stage(
+        client: TestClient, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  # fmt: skip
+    """rc-0021: robustness failed technically (gap_open_position) under the legacy policy. The operator's explicit
+    recovery under gap_policy source_minutes/1 re-runs the development stage of the same versions (new specs), decides
+    the screen from the new runs, then runs robustness; the earlier records stay untouched."""
+    _all_pass(monkeypatch)
+    key = _legacy(client, lab, monkeypatch)
+    for _ in range(8):
+        _tick(client, lab, key)
+        _work_legacy_robustness_failing(client, lab)
+        if _state(client, key)["status"] in campaigns.TERMINAL:
+            break
+    parent = _state(client, key)
+    assert (
+        parent["status"] == "completed"
+        and parent["outcome"]["evaluation"] == "completed_with_technical_errors"
+    )
+    jobs_before, evidence_before = _snapshot(client)
+    led_before = _ledger(client)
+    index = lab["store"].index()
+    with _ctx(client).database.session() as db:
+        plain = campaigns.recovery_body(
+            db, key, index
+        )  # the automatic / plain recovery: the evaluation unchanged
+        assert plain["evaluation"] is None and plain["methodology_change"] is None
+        with pytest.raises(cv.VersionError) as unknown:
+            campaigns.recovery_body(db, key, index, "other/1")
+        assert unknown.value.code == "invalid_gap_policy"
+        child_key = str(campaigns.create_recovery(db, lab["actor"], key, index, CURRENT)["key"])
+    child = _state(client, child_key)
+    assert child["evaluation"] == {"gap_policy": CURRENT}
+    change = child["methodology_change"]
+    assert change["of"] == key and change["gap_policy"] == {"from": None, "to": CURRENT}
+    assert (
+        change["reason"]
+        == campaigns.METHODOLOGY_REASON
+        == "WA-1 design R, operator decision 2026-12-08 (AQ #29)"
+    )
+    assert (
+        sorted(child["strategies"]) == sorted(lab["versions"])
+        and child["experiment"] == parent["experiment"]
+    )
+    assert child["recovery"]["of"] == key and child["limits"]["max_ai_usd"] == 0.0
+    with _ctx(
+        client
+    ).database.session() as db:  # every other change of the recorded evaluation is still refused
+        version, content = campaigns.latest(db, child_key)
+        for bad in ({**change, "of": "rc-0999"}, {**change, "gap_policy": {"from": CURRENT, "to": CURRENT}},
+                    {**change, "reason": ""}, {k: v for k, v in change.items() if k != "note"}):  # fmt: skip
+            with pytest.raises(cv.VersionError, match="methodology_change"):
+                campaigns._write(
+                    db,
+                    lab["actor"],
+                    child_key,
+                    {**content, "methodology_change": bad},
+                    "x",
+                    version,
+                )
+        with pytest.raises(cv.VersionError, match="methodology_change"):
+            campaigns._write(
+                db, lab["actor"], key, {**parent, "methodology_change": change}, "x"
+            )  # no link
+        with pytest.raises(cv.VersionError) as again:
+            campaigns._methodology(child, child_key, CURRENT, "development stage")
+        assert again.value.code == "methodology_unchanged"
+        campaigns.act(db, lab["actor"], child_key, "start")
+    done = _drive(client, lab, child_key)
+    assert done["status"] == "completed" and done["outcome"]["evaluation"] == "complete"
+    jobs_after, evidence_after = _snapshot(client)
+    assert {
+        j: jobs_after[j] for j in jobs_before
+    } == jobs_before  # every earlier job record, failures included
+    assert evidence_before <= evidence_after and len(evidence_after - evidence_before) == 8
+    with _ctx(client).database.session() as db:
+        new = [j.spec for j in db.scalars(select(ResearchJob)) if j.id not in jobs_before]
+    assert len(new) == 8 and all(s["gap_policy"] == CURRENT and "attempt" not in s for s in new)
+    for v in lab[
+        "versions"
+    ]:  # the development screen is decided from the NEW runs, then robustness ran
+        stages = done["outcome"]["evaluations"][v]["stages"]
+        assert (
+            stages["development"]["status"] == "pass" and stages["robustness"]["status"] == "pass"
+        )
+        assert all(
+            r["evidence"] not in evidence_before for st in stages.values() for r in st["runs"]
+        )
+    trials = _trials(client, parent["experiment"])
+    added = [t for t in trials if t["evidence_id"] in evidence_after - evidence_before]
+    assert sorted(t["kind"] for t in added) == ["correlated", "correlated", "methodology_reevaluation",
+                                                "methodology_reevaluation", *["stress_scenario"] * 4]  # fmt: skip
+    for t in added:
+        if t["kind"] == "methodology_reevaluation":
+            assert (
+                t["parent"] in evidence_before
+            )  # the legacy development record of the SAME evaluation
+    led = _ledger(client)
+    assert led["n_raw"] == led_before["n_raw"] + 8  # every execution counts
+    assert (
+        led["n_sel"] == led_before["n_sel"] + 2
+    )  # the first robustness evidence only (OD-39, current rule)
+    assert led["selection"]["methodology_reevaluations_not_counted"] == 2
+    assert _state(client, key)["outcome"] == parent["outcome"]  # the parent is never rewritten
+
+
+def _clone(db: Any, row: ResearchEvidence, tag: str, **change: Any) -> ResearchEvidence:
+    """A copy of an accepted record (test only) with its own ids and the given columns changed."""
+    copy = ResearchEvidence(
+        **{c.name: getattr(row, c.name) for c in ResearchEvidence.__table__.columns}
+    )
+    copy.evidence_id, copy.duplicate_key, copy.bundle_sha256 = (
+        tag * 64,
+        tag[::-1] * 64,
+        (tag + "0") * 32,
+    )
+    for k, v in change.items():
+        setattr(copy, k, v)
+    db.add(copy)
+    db.flush()
+    return copy
+
+
+def test_a_methodology_reevaluation_is_validated_against_its_earlier_trial(
+    client: TestClient,
+    lab: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only a re-run of the SAME job spec with the gap policy changed (legacy -> current) may carry the label;
+    a forged label (same spec, engine-only change, another field changed, another cost model) is refused."""
+    key = _legacy(client, lab, monkeypatch, robustness={"enabled": False, "dataset": None})
+    _drive(client, lab, key)
+
+    def doc(parent: str, child: str, with_parent: bool = True) -> dict[str, Any]:
+        trials = [{"evidence_id": parent, "kind": "independent_hypothesis"}] if with_parent else []
+        trials.append({"evidence_id": child, "kind": "methodology_reevaluation", "parent": parent})
+        return {"format": exps.FORMAT, "title": "t", "purpose": "development", "profile": "RESEARCH",
+                "trials": trials}  # fmt: skip
+
+    with _ctx(client).database.session() as db:
+        rows = list(db.scalars(select(ResearchEvidence)))
+        gating = rows[0]
+        stress = next(
+            r for r in rows if r.strategy_version == gating.strategy_version and r is not gating
+        )
+        spec = dict(
+            db.scalars(select(ResearchJob).where(ResearchJob.spec_sha256 == gating.job_spec_sha256))
+            .one()
+            .spec
+        )
+        assert "gap_policy" not in spec and gating.cost_model_sha256 != stress.cost_model_sha256
+        good_job = jobs.submit(db, {**spec, "gap_policy": CURRENT}, operator_id=None)
+        good = _clone(db, gating, "1", job_spec_sha256=good_job.spec_sha256, engine_sha256="9" * 64)
+        exps._validate(doc(gating.evidence_id, good.evidence_id), db)  # the accepted case
+        other_job = jobs.submit(
+            db, {**spec, "gap_policy": CURRENT, "seed": spec["seed"] + 1}, operator_id=None
+        )
+        forged = {
+            "same spec re-run": _clone(db, gating, "2"),
+            "engine-only change": _clone(db, gating, "3", engine_sha256="8" * 64),
+            "another field changed": _clone(db, gating, "4", job_spec_sha256=other_job.spec_sha256),
+        }
+        for label, row in forged.items():
+            with pytest.raises(cv.VersionError, match="only the gap policy changed"):
+                exps._validate(doc(gating.evidence_id, row.evidence_id), db)
+            assert label
+        with pytest.raises(cv.VersionError, match="cost model of its earlier trial"):
+            exps._validate(doc(gating.evidence_id, stress.evidence_id), db)
+        with pytest.raises(cv.VersionError, match="names its earlier trial"):
+            exps._validate(doc(gating.evidence_id, good.evidence_id, with_parent=False), db)
+        db.rollback()
+
+
+def test_a_robustness_resumption_with_a_methodology_change_re_decides_the_development_screen(
+        client: TestClient, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  # fmt: skip
+    _all_pass(monkeypatch)
+    _robustness_incompatible(monkeypatch, lab)
+    key = _legacy(client, lab, monkeypatch, robustness=_ack(lab))
+    parent = _drive(client, lab, key)
+    assert parent["status"] == "completed"
+    substitute = _register_substitute(client, lab)
+    jobs_before, evidence_before = _snapshot(client)
+    led_before = _ledger(client)
+    good, bad = lab["versions"]
+    real_record = campaigns._record
+
+    def record(row: Any, parent_id: str | None = None) -> dict[str, Any]:
+        return {
+            **real_record(row, parent_id),
+            "_version": row.strategy_version,
+            "_dataset": row.dataset_sha256,
+        }
+
+    def gates(
+        r: Mapping[str, Any],
+    ) -> dict[str, str]:  # the new development run of ``bad`` fails its screen
+        failing = (
+            r["evidence_id"] not in evidence_before
+            and r["_version"] == bad
+            and r["_dataset"] == lab["dev"]
+        )
+        return {"G1": "fail" if failing else "pass", "G2": "pass", "G3": "pass", "G5": "pass"}
+
+    monkeypatch.setattr(campaigns, "_record", record)
+    monkeypatch.setattr(qualification, "gates", gates)
+    index = lab["store"].index()
+    with _ctx(client).database.session() as db:
+        child_key = str(
+            campaigns.create_robustness(db, lab["actor"], key, index, substitute, CURRENT)["key"]
+        )
+    child = _state(client, child_key)
+    assert (
+        child["evaluation"] == {"gap_policy": CURRENT} and child["methodology_change"]["of"] == key
+    )
+    assert child["robustness"]["substitution"]["to"] == substitute
+    assert "re-run under gap_policy" in child["robustness"]["substitution"]["note"]
+    with _ctx(client).database.session() as db:
+        campaigns.act(db, lab["actor"], child_key, "start")
+    done = _drive(client, lab, child_key)
+    assert done["status"] == "completed"
+    with _ctx(client).database.session() as db:
+        new = [j.spec for j in db.scalars(select(ResearchJob)) if j.id not in jobs_before]
+    assert len(new) == 6 and all(
+        s["gap_policy"] == CURRENT for s in new
+    )  # dev 2 x 2, robustness for ``good`` only
+    assert {s["strategy_version"] for s in new if s["dataset"] == substitute} == {good}
+    ev = done["outcome"]["evaluations"]
+    assert ev[good]["stages"]["robustness"]["status"] == "pass"
+    assert (
+        ev[bad]["stages"]["development"]["status"] == "fail"
+        and "robustness" not in ev[bad]["stages"]
+    )
+    added = [
+        t for t in _trials(client, parent["experiment"]) if t["evidence_id"] not in evidence_before
+    ]
+    assert sorted(t["kind"] for t in added) == ["correlated", "methodology_reevaluation", "methodology_reevaluation",
+                                                *["stress_scenario"] * 3]  # fmt: skip
+    led = _ledger(client)
+    assert led["n_raw"] == led_before["n_raw"] + 6 and led["n_sel"] == led_before["n_sel"] + 1
+    assert _state(client, key)["outcome"] == parent["outcome"]

@@ -45,6 +45,12 @@ FORMAT: Final = "techi-research-job/1"
 LEASE: Final = timedelta(minutes=30)
 STATES: Final = ("queued", "leased", "succeeded", "failed")
 _WORKER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+#: WA-1 design R (AQ #29, operator approval 2026-12-08, a general rule for future evaluations): signals and indicators
+#: on complete aggregated buckets only, gap minutes measured on the SOURCE M5 timeline, exits of an open position
+#: evaluated on the M5 bars of a partial bucket and a conservative bound across missing source minutes
+#: (``techi-aggregate/2``). A backtest job without ``gap_policy`` keeps the legacy ``techi-aggregate/1`` semantics.
+GAP_POLICY_CURRENT: Final = "source_minutes/1"
+GAP_POLICIES: Final = (GAP_POLICY_CURRENT,)
 
 
 class JobError(ValueError):
@@ -96,6 +102,10 @@ class BacktestJob(_Spec):
     #: attempt ended with a technical failure and produced no evidence (campaign recovery). Absent = the first attempt:
     #: existing specifications and their hashes are unchanged (None is never serialized). The engine ignores it.
     attempt: int | None = Field(default=None, ge=2, le=20)
+    #: the gap policy of this evaluation (WA-1 design R): ``"source_minutes/1"`` selects ``techi-aggregate/2`` and the
+    #: source-timeline gap semantics; absent = the legacy ``techi-aggregate/1`` semantics. None is never serialized, so
+    #: every existing specification and its hash are unchanged.
+    gap_policy: Literal["source_minutes/1"] | None = None
 
 
 class EaBuildJob(_Spec):

@@ -9,7 +9,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from maq_api.db.models import FactoryStrategyVersion, FactoryTrial
+from maq_api.db.models import FactoryStrategyVersion, FactoryTrial, ResearchEvidence
 from maq_api.research import qualification, trial_ledger
 from maq_markets import sessions
 from maq_markets.backtest.metrics import expected_max_sharpe
@@ -123,6 +123,57 @@ def test_stress_scenarios_and_reruns_are_executions_not_selection_trials(
         and dsr["n_sel"] == 2
         and dsr["methodology"] == "techi-trial-accounting/2"
     )
+
+
+def _evidence(db: Any, eid: str, version: str) -> None:
+    """A minimal accepted research record (only the ledger's columns matter here)."""
+    when = datetime(2024, 3, 4, tzinfo=UTC)
+    db.add(ResearchEvidence(evidence_id=eid, format="techi-research-evidence/1", source="docker_engine", duplicate_key=eid,
+                            strategy_version=version, config_sha256="0" * 64, engine_kind="python",
+                            instrument="XAUUSD", timeframe="M5", dataset_sha256="1" * 64, window_start=when,
+                            window_end=when + timedelta(days=30), data_authorization="authorized_dev",
+                            holdout_boundary=datetime(2026, 8, 10, tzinfo=UTC), trades=40, net=1.0, metrics={},
+                            eligibility={}, eligibility_status="research_trial", engineering_verdict="PASS",
+                            financial_verdict="positive", learning_eligible=False, manifest={},
+                            job_spec_sha256=eid, engine_image="sha256:" + "e" * 64, engine_sha256="f" * 64,
+                            bundle_sha256=eid[::-1], bundle_bytes=1, storage_ref=eid[:16],
+                            generated_at=when))  # fmt: skip
+    db.flush()
+
+
+def test_a_methodology_reevaluation_counts_in_n_raw_and_is_never_a_new_unit_of_a_selected_version(
+    client: TestClient,
+) -> None:
+    """WA-1 (T7): every methodology re-evaluation is an execution (N_raw); it is never a new N_sel unit when the
+    version already has a gating unit (a research unit or a factory trial); a version without one gets exactly one."""
+    factory_version = f"{0:064x}"
+    gating_a, reeval_a, reeval_b1, reeval_b2, reeval_f = ("a" * 64, "b" * 64, "c" * 64, "d" * 64,
+                                                          "e" * 64)  # fmt: skip
+    research = {gating_a: _returns(1), reeval_a: _returns(2), reeval_b1: _returns(3), reeval_b2: _returns(4),
+                reeval_f: _returns(5)}  # fmt: skip
+    reevaluations = {reeval_a, reeval_b1, reeval_b2, reeval_f}
+    with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        _factory(db, 1)  # version 0: one factory trial (15 runs)
+        for eid, version in ((gating_a, "1" * 64), (reeval_a, "1" * 64), (reeval_b1, "2" * 64),
+                             (reeval_b2, "2" * 64), (reeval_f, factory_version)):  # fmt: skip
+            _evidence(db, eid, version)
+        # the kind not registered: every record is its own unit
+        without = trial_ledger.accounting(db, research, set(), set())
+        ledger = trial_ledger.accounting(db, research, set(), set(), reevaluations)
+        db.rollback()
+    # N_raw is the same with and without the new kind
+    assert without["n_raw"] == ledger["n_raw"] == 15 + 5
+    assert without["n_sel"] == 1 + 5 and without["components"]["methodology_reevaluations"] == 0
+    assert (
+        ledger["components"]["research_trials"] == 5
+        and ledger["components"]["methodology_reevaluations"] == 4
+    )
+    # N_sel: the factory trial, gating_a, and ONE unit for version 2 (the first re-evaluation by evidence id)
+    assert ledger["n_sel"] == 3 and ledger["selection"]["research_units"] == 2
+    assert ledger["selection"]["methodology_reevaluations_not_counted"] == 3
+    refs = {u["ref"] for u in ledger["selection"]["units"] if u["kind"] == "research_evidence"}
+    assert refs == {gating_a, reeval_b1}
+    assert trial_ledger.dsr_at_bases(_returns(6), ledger)["n_sel"] == 3
 
 
 def test_sessions_close_at_17_new_york_and_sunday_opens_count_for_monday() -> None:

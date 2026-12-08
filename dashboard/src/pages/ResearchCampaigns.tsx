@@ -13,7 +13,7 @@ import { useEffect, useState, type ChangeEvent } from "react";
 import { useSearchParams } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { CampaignLifecycleView, StyleAvailability, CapabilityView, CampaignActionName, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, LabPreview, ResearchInputs } from "../api/types";
+import type { CampaignLifecycleView, StyleAvailability, CapabilityView, CampaignActionName, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { LifecycleNextText, LifecyclePipeline } from "../components/LifecyclePipeline";
 import { FIELD, errorText, type Ask } from "../components/reauth";
@@ -840,13 +840,19 @@ export function CapabilitiesPanel({ c, name }: { c: CampaignSummary; name: (v: s
   );
 }
 
+/** WA-1 design R (AQ #29): the current gap policy an operator may apply to the recovery of a legacy campaign. */
+export const CURRENT_GAP_POLICY: GapPolicy = "source_minutes/1";
+
 function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask }) {
   const t = useT();
   const st = useServerText();
-  const recover = (key: string, count: number) => ask({
+  const [reevaluate, setReevaluate] = useState(false);
+  const recover = (key: string, count: number, gapPolicy?: GapPolicy) => ask({
     title: t("Prepare recovery campaign"),
-    detail: `${t("A linked draft campaign is created for the technically failed jobs only")} (${count}). ${t("Successful jobs and their evidence are kept and never re-run; nothing runs until you start the recovery campaign.")}`,
-    confirmLabel: t("Prepare"), run: (reauth) => researchApi.campaignRecovery(key, reauth),
+    detail: gapPolicy
+      ? `${t("A linked draft campaign is created for the versions with technically failed jobs")} (${count}). ${t("Development is re-run under the new rule before robustness; old evidence is kept.")}`
+      : `${t("A linked draft campaign is created for the technically failed jobs only")} (${count}). ${t("Successful jobs and their evidence are kept and never re-run; nothing runs until you start the recovery campaign.")}`,
+    confirmLabel: t("Prepare"), run: (reauth) => researchApi.campaignRecovery(key, reauth, gapPolicy),
   });
   const detail = useQuery({ queryKey: ["research-campaign", campaignKey], queryFn: () => api.researchCampaign(campaignKey), refetchInterval: useRefresh() });
   return (
@@ -905,6 +911,7 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
               + ` · ${t("failed calls cost")} ${formatNumber(c.generation_summary.failed_cost_usd, 4)} USD · ${c.generation_summary.improvement_rounds} ${t("improvement rounds")} · ${c.generation_summary.technical_attempts} ${t("technical attempts")}`] as [string, string]] : []),
             ...(c.recovery ? [[t("Recovery of"), `${c.recovery.of} · ${t("attempt")} ${c.recovery.attempt} · ${c.recovery.failed.length} ${t("failed jobs")}`] as [string, string]] : []),
             ...(c.recovered_by ? [[t("Recovered by"), c.recovered_by] as [string, string]] : []),
+            ...(c.methodology_change ? [[t("Methodology change"), `${t("gap policy")} ${c.methodology_change.gap_policy.from ?? t("legacy")} → ${c.methodology_change.gap_policy.to} · ${c.methodology_change.reason}`] as [string, string]] : []),
           ]} />
           {view && view.evaluation !== "complete" && (
             <Notice tone="warn" title={t("No financial conclusion")}>
@@ -1015,9 +1022,17 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
             <TechDetails summary={t("Continue Research")}><ContinueResearch c={c} ask={ask} name={name} /></TechDetails>
           )}
           {c.recoverable > 0 && (
-            <div className="flex items-center gap-3">
-              <Button tone="primary" onClick={() => recover(c.key, c.recoverable)}><T>Prepare recovery campaign</T></Button>
-              <span className="text-xs text-ink-3">{c.recoverable} {t("technically failed jobs can be retried after the correction.")}</span>
+            <div className="space-y-2">
+              <div className="flex items-center gap-3">
+                <Button tone="primary" onClick={() => recover(c.key, c.recoverable, !c.evaluation?.gap_policy && reevaluate ? CURRENT_GAP_POLICY : undefined)}><T>Prepare recovery campaign</T></Button>
+                <span className="text-xs text-ink-3">{c.recoverable} {t("technically failed jobs can be retried after the correction.")}</span>
+              </div>
+              {!c.evaluation?.gap_policy && (
+                <label className="flex items-start gap-2 text-xs">
+                  <input type="checkbox" checked={reevaluate} onChange={(e) => setReevaluate(e.target.checked)} aria-label={t("Re-evaluate under the current gap policy (WA-1, source_minutes/1)")} />
+                  <span><b>{t("Re-evaluate under the current gap policy (WA-1, source_minutes/1)")}</b> · {t("Development is re-run under the new rule before robustness; old evidence is kept.")}</span>
+                </label>
+              )}
             </div>
           )}
           <CapabilitiesPanel c={c} name={name} />

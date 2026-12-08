@@ -3138,6 +3138,10 @@ export interface RobustnessSubstitution { of: string; from: string; to: string; 
   experiment: string | null; note: string }
 export interface RobustnessDataset { key: string; sha256: string; source: string; source_kind: string; timeframe: string;
   server: string | null; first_utc: string; last_utc: string }
+/** WA-1 design R (AQ #29): the gap policy of an evaluation (absent = legacy techi-aggregate/1) and the optional
+ * `gap_policy` of the recovery / robustness creation routes (an explicit operator methodology change of a legacy parent). */
+export type GapPolicy = "source_minutes/1";
+export interface CampaignMethodologyChange { of: string; gap_policy: { from: GapPolicy | null; to: GapPolicy }; reason: string; note: string }
 /** v03.9.3-rc2: a failed run in readable form (technical: no evidence exists; never a financial reason or a lesson). */
 export interface CampaignTechnicalFailure { scenario: string; code: string; reason: string; detail: string; kind: "technical"; strategy_version?: string; stage?: string }
 export interface CampaignStage { status: string; runs: CampaignRun[]; cost_sensitivity: number | null; reasons: string[]; technical?: CampaignTechnicalFailure[];
@@ -3176,6 +3180,9 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   recoverable: number; recovered_by?: string | null;
   ai?: CampaignAiRequest[] | null;
   recovery?: { of: string; attempt: number; failed: string[]; experiment: string | null; note: string } | null;
+  /** WA-1 design R: absent / null = legacy gap semantics (campaigns recorded before) */
+  evaluation?: { gap_policy: GapPolicy } | null;
+  methodology_change?: CampaignMethodologyChange | null;
   /** v03.9.6 */
   continuation?: { of: string; parent: string | null; selection: "merit" | "manual"; improved_before: string[]; depths: Record<string, number>;
     experiment: string | null; note: string } | null;

@@ -15,7 +15,9 @@ same store); everything it does goes through the existing campaign functions and
 append-only campaign events (actor ``research-orchestrator``, the operator who opted in at creation as the writer).
 
 Never automatic: a continuation (a NEW paid AI budget and model), protected validation (hold-out / V data),
-promotion (``mark_paper_eligible`` / ``mark_demo_eligible``), PAPER / DEMO activation and every lock. Opt-in per
+promotion (``mark_paper_eligible`` / ``mark_demo_eligible``), PAPER / DEMO activation, every lock, and a methodology
+change (WA-1 design R: the bodies are built without ``gap_policy``, so a linked child keeps its parent's evaluation;
+only the operator-created recovery / robustness body records a ``methodology_change``). Opt-in per
 campaign (``lifecycle`` recorded at creation, default ON for new campaigns); a campaign WITHOUT the field (every
 campaign recorded before this policy, rc-0021 included) behaves exactly as before and is never advanced.
 """

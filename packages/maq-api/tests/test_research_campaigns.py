@@ -734,3 +734,66 @@ def test_the_mt5_candle_recorder_stores_closed_bars_once(client: TestClient) -> 
         assert mt5_candles.store(db, "XAUUSD", "M5", closed, 5) == 0  # idempotent
         rows = list(db.scalars(select(MarketCandle).where(MarketCandle.engine == "mt5")))
     assert len(rows) == 3 and all(r.source == "rest" for r in rows)
+
+
+# ---------------------------------------------------------------------------- WA-1 design R (AQ #29): the gap policy
+def test_new_campaigns_record_and_plan_every_job_with_the_current_gap_policy(client: TestClient,
+                                                                            lab: dict[str, Any]) -> None:  # fmt: skip
+    key = _start(client, lab)
+    content = _state(client, key)
+    assert content["evaluation"] == {"gap_policy": jobs.GAP_POLICY_CURRENT}
+    assert "methodology_change" not in content
+    assert _tick(client, lab, key).submitted == 4
+    with _ctx(client).database.session() as db:
+        specs = [j.spec for j in db.scalars(select(ResearchJob))]
+        planned, _ = campaigns.plan(db, content, lab["store"].index())
+    assert len(specs) == 4 and all(s["gap_policy"] == jobs.GAP_POLICY_CURRENT for s in specs)
+    assert planned and all(p.spec["gap_policy"] == jobs.GAP_POLICY_CURRENT for p in planned)
+
+
+def test_a_campaign_recorded_before_wa1_re_plans_to_its_legacy_jobs(client: TestClient, lab: dict[str, Any],
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    """``evaluation`` absent (every campaign recorded before WA-1) = the legacy semantics: the planned specs and their
+    hashes are exactly the pre-WA-1 ones (the absent field is never serialized)."""
+    with monkeypatch.context() as m:
+        m.setattr(campaigns, "recorded_evaluation", lambda spec, linked: None)
+        key = _start(client, lab)
+    legacy = _state(client, key)
+    assert "evaluation" not in legacy
+    index = lab["store"].index()
+    with _ctx(client).database.session() as db:
+        old, _ = campaigns.plan(db, legacy, index)
+        new, _ = campaigns.plan(
+            db, {**legacy, "evaluation": {"gap_policy": jobs.GAP_POLICY_CURRENT}}, index
+        )
+    assert len(old) == len(new) == 4
+    for a, b in zip(old, new, strict=True):
+        assert "gap_policy" not in a.spec and '"gap_policy"' not in jobs.canonical(
+            jobs.parse_spec(a.spec)
+        )
+        assert (
+            b.spec == {**a.spec, "gap_policy": jobs.GAP_POLICY_CURRENT}
+            and a.spec_sha256 != b.spec_sha256
+        )
+        legacy = {k: v for k, v in b.spec.items() if k != "gap_policy"}
+        assert a.spec_sha256 == jobs.spec_sha256(jobs.parse_spec(legacy))
+    _tick(client, lab, key)
+    with _ctx(client).database.session() as db:
+        submitted = {j.spec_sha256: j.spec for j in db.scalars(select(ResearchJob))}
+    assert set(submitted) == {p.spec_sha256 for p in old} and all(
+        "gap_policy" not in s for s in submitted.values()
+    )
+
+
+@pytest.mark.parametrize("forged", [
+    {"evaluation": {"gap_policy": "other/1"}},
+    {"evaluation": {"gap_policy": "source_minutes/1", "engine": "x"}},
+    {"evaluation": "source_minutes/1"},
+    {"methodology_change": {"of": "rc-0001", "gap_policy": {"from": None, "to": "source_minutes/1"},
+                            "reason": "x", "note": "x"}},
+])  # fmt: skip
+def test_a_fresh_campaign_cannot_choose_another_evaluation_or_claim_a_methodology_change(
+        client: TestClient, lab: dict[str, Any], forged: dict[str, Any]) -> None:  # fmt: skip
+    with _ctx(client).database.session() as db, pytest.raises(cv.VersionError) as refused:
+        campaigns.create(db, lab["actor"], _body(lab, **forged))
+    assert refused.value.code == "invalid_campaign"

@@ -16,6 +16,11 @@ Trial kinds (every selection-relevant trial counts in N_raw, ``research.trial_le
   (the SAME strategy version, dataset and window, ANOTHER cost model). The claim must pass at every such scenario
   (conjunctive), so it adds no selection opportunity: counted in N_raw (an execution), not in N_sel. Its Sharpe is
   never the representative one (the parent's, the gating scenario, is).
+* ``methodology_reevaluation`` (WA-1 design R, AQ #29, operator decision 2026-12-08): the SAME evaluation as its
+  parent in this experiment (strategy version, dataset, window and cost model) re-run under an explicitly recorded
+  methodology change (``campaigns`` ``methodology_change``, e.g. the gap policy). Every execution counts in N_raw;
+  it is NEVER a new N_sel unit when the version already has a gating unit (it adds no selection opportunity: the
+  version was already selected for the test); a version without one gets exactly one unit.
 A record belongs to at most one experiment. RESEARCH-profile experiments are uncapped by declaration and never
 promotion-eligible; DEPLOYMENT_PARITY experiments are judged with the live latch replay.
 """
@@ -42,6 +47,7 @@ TRIAL_KINDS: Final = (
     "correlated",
     "technical_rerun",
     "stress_scenario",
+    "methodology_reevaluation",
 )
 PURPOSES: Final = ("development", "validation")
 SHA = re.compile(r"^[0-9a-f]{64}$")
@@ -129,9 +135,46 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
             if not same or a.cost_model_sha256 == b.cost_model_sha256:
                 raise _bad("a stress scenario has the strategy, dataset and window of its gating trial and another "
                            "cost model", "trials")  # fmt: skip
+        elif kind == "methodology_reevaluation":
+            if parent not in ids or parent == ev:
+                raise _bad(
+                    "a methodology re-evaluation names its earlier trial in this experiment",
+                    "trials",
+                )
+            a, b = rows[ev], rows[parent]
+            if (a.strategy_version, a.dataset_sha256, a.window_start, a.window_end, a.cost_model_sha256) != (
+                    b.strategy_version, b.dataset_sha256, b.window_start, b.window_end, b.cost_model_sha256):  # fmt: skip
+                raise _bad("a methodology re-evaluation has the strategy, dataset, window and cost model of its "
+                           "earlier trial", "trials")  # fmt: skip
+            if not _only_gap_policy_changed(session, a, b):
+                raise _bad("a methodology re-evaluation re-runs the SAME job specification of its earlier trial "
+                           "with only the gap policy changed (legacy -> current)", "trials")  # fmt: skip
         elif parent is not None and (not isinstance(parent, str) or parent not in ids):
             raise _bad("parent: a trial of this experiment", "trials")
     return content
+
+
+def _only_gap_policy_changed(
+    session: Session, child: ResearchEvidence, parent: ResearchEvidence
+) -> bool:
+    """WA-1 (T7): the two records' job specifications (``research_jobs`` by ``job_spec_sha256``) differ ONLY in the
+    gap policy: the parent's is legacy (no ``gap_policy``; any ``attempt``), the child's carries the CURRENT policy
+    (no ``attempt``) and is otherwise identical. Anything else (the same spec re-run, an engine-only change, another
+    field changed, a record without a job spec) is not a methodology re-evaluation."""
+    from maq_api.db.models import ResearchJob
+    from maq_api.research import jobs
+
+    if not child.job_spec_sha256 or not parent.job_spec_sha256:
+        return False
+    specs = {r.spec_sha256: dict(r.spec or {}) for r in session.scalars(select(ResearchJob).where(
+        ResearchJob.spec_sha256.in_([child.job_spec_sha256, parent.job_spec_sha256])))}  # fmt: skip
+    c, p = specs.get(child.job_spec_sha256), specs.get(parent.job_spec_sha256)
+    if c is None or p is None or "gap_policy" in p or "attempt" in c:
+        return False
+    if c.get("gap_policy") != jobs.GAP_POLICY_CURRENT:
+        return False
+    child_rest = {k: v for k, v in c.items() if k != "gap_policy"}
+    return child_rest == {k: v for k, v in p.items() if k != "attempt"}
 
 
 SPEC = cv.register(cv.KindSpec(KIND, mode="library", validate=_validate, label="Research experiments",
@@ -208,6 +251,12 @@ def _of_kind(session: Session, kind: str) -> set[str]:
 def reruns(session: Session) -> set[str]:
     """Evidence registered as technical reruns (counted once, through their parent)."""
     return _of_kind(session, "technical_rerun")
+
+
+def reevaluations(session: Session) -> set[str]:
+    """Evidence registered as methodology re-evaluations (N_raw executions; never a new N_sel unit for a version that
+    already has one)."""
+    return _of_kind(session, "methodology_reevaluation")
 
 
 def stress_scenarios(session: Session) -> set[str]:

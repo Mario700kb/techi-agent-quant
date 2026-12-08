@@ -25,6 +25,18 @@ Rules (docs/phase-3/SF_MTF_MULTI_TIMEFRAME.md):
   ``spread_points`` = the minimum of its M5 minimums (the same meaning: the bucket's minimum spread)
   and ``spread_points_max_of_minimums`` (a conservative companion). Execution costs still come from
   the frozen spread profile (``engine.SpreadModel``), never from either column.
+* ``techi-aggregate/2`` (WA-1 design R, AQ #29; selected only by a research job's ``gap_policy``
+  ``source_minutes/1``): the complete buckets are exactly those of ``techi-aggregate/1`` (same fields,
+  same ``bars_sha256`` on data without an incomplete bucket); an incomplete bucket (a constituent M5 bar
+  missing, a market closure excluded) is emitted as a PARTIAL bucket (``partial=True``, the OHLC of the
+  M5 bars present, ``source_bars`` < the bucket width, ``source_times`` = their open times), never filled
+  or interpolated. A partial bucket is never a signal bar: the research engine reads it for the exits of
+  an open position only (on its M5 bars). Boundary drops are unchanged. The provenance adds
+  ``partial_buckets``, ``aggregation_dropped_minutes`` (the minutes of PRESENT M5 bars a complete-only
+  method would discard; reported, never gated) and ``source_gap_minutes`` (the grid minutes missing
+  inside partial buckets; the gap rule itself measures open-market minutes on the M5 timeline in the
+  engine). The trailing incomplete bucket of the data (no later bar) stays dropped, as in /1.
+  ``techi-aggregate/1`` stays intact and selectable for replay.
 * Tick volume: omitted by ``techi-aggregate/1`` (its pinned provenance text says the parsed export keeps
   none, which was true when the method was fixed; ``Export.tick_volume`` exists since the native-parity
   tooling, which sums it itself and never through this method).
@@ -43,6 +55,9 @@ from maq_api.factory import mt5_export
 from maq_api.factory import timezone as tz
 
 METHOD = "techi-aggregate/1"
+#: WA-1 design R (AQ #29): complete buckets as /1 plus PARTIAL buckets (exits only; never a signal bar)
+METHOD_V2 = "techi-aggregate/2"
+METHODS = (METHOD, METHOD_V2)
 SOURCE_TIMEFRAME = "M5"
 SOURCE_MINUTES = 5
 TARGET_MINUTES = {"M15": 15, "H1": 60}
@@ -50,6 +65,11 @@ GAP_EXAMPLES = 20  # the first dropped buckets listed by time (all of them are c
 LABEL = "derived_from_m5_not_broker_verified"
 NOT_CLAIMED = (
     "Not broker-verified M15/H1 data: derived from the M5 export by techi-aggregate/1. No MT5 M15/H1 "
+    "export, MT5 indicator parity (C-01..C-03) or bid-basis evidence (C-07) exists for these timeframes."
+)
+NOT_CLAIMED_V2 = (
+    "Not broker-verified M15/H1 data: derived from the M5 export by techi-aggregate/2 (complete buckets as "
+    "techi-aggregate/1, plus partial buckets of the M5 bars present, read for exits only). No MT5 M15/H1 "
     "export, MT5 indicator parity (C-01..C-03) or bid-basis evidence (C-07) exists for these timeframes."
 )
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -73,7 +93,9 @@ class SourceBar:
 
 @dataclass(frozen=True)
 class AggBar:
-    """A complete derived bucket. ``time`` = the bucket's UTC open time."""
+    """A derived bucket. ``time`` = the bucket's UTC open time. ``techi-aggregate/1`` emits complete buckets only;
+    ``techi-aggregate/2`` also emits partial ones (``partial=True``, ``source_times`` = the open times of the M5
+    bars present; a complete bucket's M5 times are implied: ``time`` + 5 x k)."""
 
     time: datetime
     open: float
@@ -83,7 +105,11 @@ class AggBar:
     spread_points: int  # min of the M5 minimums (the bucket's minimum spread)
     spread_points_max_of_minimums: int  # conservative companion (not an execution cost)
     source_first: int  # index of the first constituent M5 bar
-    source_bars: int  # always minutes // 5 (complete buckets only)
+    source_bars: (
+        int  # minutes // 5 for a complete bucket; fewer for a partial one (techi-aggregate/2)
+    )
+    partial: bool = False
+    source_times: tuple[datetime, ...] = ()  # partial buckets only (techi-aggregate/2)
 
 
 @dataclass(frozen=True)
@@ -145,15 +171,25 @@ def _whole_hour_offset(rule: str, utc: datetime) -> bool:
 
 
 def bars_sha256(bars: Sequence[AggBar]) -> str:
-    """The identity of an aggregated series (canonical JSON of every field)."""
-    rows = [[b.time.isoformat(), b.open, b.high, b.low, b.close, b.spread_points,
-             b.spread_points_max_of_minimums, b.source_first, b.source_bars] for b in bars]  # fmt: skip
+    """The identity of an aggregated series (canonical JSON of every field). A complete bucket's row is the
+    ``techi-aggregate/1`` row; a partial bucket's row appends ``"partial"`` and its M5 times."""
+    rows: list[list[Any]] = []
+    for b in bars:
+        row: list[Any] = [b.time.isoformat(), b.open, b.high, b.low, b.close, b.spread_points,
+                          b.spread_points_max_of_minimums, b.source_first, b.source_bars]  # fmt: skip
+        if b.partial:
+            row += ["partial", [t.isoformat() for t in b.source_times]]
+        rows.append(row)
     return hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
 
 
 def aggregate(bars: Sequence[SourceBar], target: str, *, dataset_sha256: str, rule: str,
-              end: int | None = None, boundaries_utc: Sequence[datetime] = ()) -> Aggregation:  # fmt: skip
-    """Complete ``target`` buckets of the M5 ``bars[:end]`` (see the module rules)."""
+              end: int | None = None, boundaries_utc: Sequence[datetime] = (),
+              method: str = METHOD) -> Aggregation:  # fmt: skip
+    """Complete ``target`` buckets of the M5 ``bars[:end]`` (see the module rules); with ``method``
+    ``techi-aggregate/2`` the incomplete buckets too, as partial buckets."""
+    if method not in METHODS:
+        raise AggregationError(f"unknown aggregation method {method!r} ({', '.join(METHODS)})")
     minutes = minutes_of(target)
     if minutes == SOURCE_MINUTES:
         raise AggregationError("M5 is the source timeframe: nothing to aggregate")
@@ -169,6 +205,9 @@ def aggregate(bars: Sequence[SourceBar], target: str, *, dataset_sha256: str, ru
     gaps: list[dict[str, Any]] = []
     gap_hours: dict[str, int] = {}
     dropped_boundary: list[str] = []
+    partial_hours: dict[str, int] = {}
+    partials: list[dict[str, Any]] = []
+    present_minutes = missing_minutes = 0
     i = 0
     while i < end:
         start = bucket_start(bars[i].time, minutes)
@@ -182,6 +221,24 @@ def aggregate(bars: Sequence[SourceBar], target: str, *, dataset_sha256: str, ru
         cut_inside = any(start < c < start + span for c in cuts)
         if straddles_end or cut_inside:
             dropped_boundary.append(start.isoformat())
+        elif len(group) != width and method == METHOD_V2 and (j < end or next_time is not None):
+            # a partial bucket (techi-aggregate/2); the trailing bucket of the data (nothing after it) stays dropped
+            if not _whole_hour_offset(rule, start):
+                raise AggregationError(f"{rule} is not a whole-hour offset at {start.isoformat()}")
+            hour = f"{start.hour:02d}"
+            partial_hours[hour] = partial_hours.get(hour, 0) + 1
+            if len(partials) < GAP_EXAMPLES:
+                partials.append(
+                    {"bucket_utc": start.isoformat(), "m5_bars": len(group), "needed": width}
+                )
+            present_minutes += len(group) * SOURCE_MINUTES
+            missing_minutes += (width - len(group)) * SOURCE_MINUTES
+            spreads = [b.spread_points for b in group]
+            out.append(AggBar(time=start, open=group[0].open, high=max(b.high for b in group),
+                              low=min(b.low for b in group), close=group[-1].close,
+                              spread_points=min(spreads), spread_points_max_of_minimums=max(spreads),
+                              source_first=i, source_bars=len(group), partial=True,
+                              source_times=tuple(b.time for b in group)))  # fmt: skip
         elif len(group) != width:
             hour = f"{start.hour:02d}"
             gap_hours[hour] = gap_hours.get(hour, 0) + 1
@@ -199,8 +256,10 @@ def aggregate(bars: Sequence[SourceBar], target: str, *, dataset_sha256: str, ru
                               source_first=i, source_bars=len(group)))  # fmt: skip
         i = j
     dropped_gap = sum(gap_hours.values())
+    complete = [b for b in out if not b.partial]
     provenance: dict[str, Any] = {
-        "method": METHOD, "label": LABEL, "broker_verified": False, "not_claimed": NOT_CLAIMED,
+        "method": method, "label": LABEL, "broker_verified": False,
+        "not_claimed": NOT_CLAIMED if method == METHOD else NOT_CLAIMED_V2,
         "source": {"dataset_sha256": dataset_sha256, "timeframe": SOURCE_TIMEFRAME, "rule": rule,
                    "m5_bars_read": end, "m5_first_bar_utc": bars[0].time.isoformat(),
                    "m5_last_bar_utc": bars[end - 1].time.isoformat()},
@@ -213,18 +272,36 @@ def aggregate(bars: Sequence[SourceBar], target: str, *, dataset_sha256: str, ru
                   "tick_volume": "omitted: the parsed export keeps no tick volume"},
         "completeness": "a bucket is emitted only with every constituent M5 bar present; never filled",
         "end_index": end, "boundaries_utc": [c.isoformat() for c in cuts],
-        "complete_buckets": len(out), "dropped_gap": dropped_gap, "dropped_boundary": len(dropped_boundary),
+        "complete_buckets": len(complete), "dropped_gap": dropped_gap, "dropped_boundary": len(dropped_boundary),
         "first_bucket_utc": out[0].time.isoformat() if out else None,
         "last_bucket_utc": out[-1].time.isoformat() if out else None,
         "gap_report": {"dropped_by_utc_hour": dict(sorted(gap_hours.items())),
                        "first_dropped": gaps, "boundary_dropped": dropped_boundary},
         "bars_sha256": bars_sha256(out),
     }  # fmt: skip
+    if method == METHOD_V2:
+        provenance["completeness"] = (
+            "a complete bucket has every constituent M5 bar present (as techi-aggregate/1); an incomplete bucket is "
+            "emitted as a PARTIAL bucket of the M5 bars present (never filled): never a signal bar, exits only"
+        )
+        provenance.update({
+            "partial_buckets": len(out) - len(complete),
+            "aggregation_dropped_minutes": present_minutes,
+            "source_gap_minutes": missing_minutes,
+            "partial_report": {"partial_by_utc_hour": dict(sorted(partial_hours.items())),
+                               "first_partial": partials},
+            "complete_bars_sha256": bars_sha256(complete),
+            "minutes_rules": {
+                "aggregation_dropped_minutes": "minutes of PRESENT M5 bars inside partial buckets (the prices a "
+                                               "complete-only method would discard); reported, never gated",
+                "source_gap_minutes": "M5 grid minutes missing inside partial buckets (clock minutes); the gap rule "
+                                      "measures open-market minutes on the M5 timeline in the engine"},
+        })  # fmt: skip
     return Aggregation(target=target, minutes=minutes, bars=out, provenance=provenance)
 
 
 def aggregate_export(export: mt5_export.Export, rule: str, target: str, *, end: int | None = None,
-                     boundaries_utc: Sequence[datetime] = ()) -> Aggregation:  # fmt: skip
+                     boundaries_utc: Sequence[datetime] = (), method: str = METHOD) -> Aggregation:  # fmt: skip
     """``aggregate`` of a registered M5 export (identity = its sha256)."""
     return aggregate(source_bars(export, rule), target, dataset_sha256=export.sha256, rule=rule,
-                     end=end, boundaries_utc=boundaries_utc)  # fmt: skip
+                     end=end, boundaries_utc=boundaries_utc, method=method)  # fmt: skip

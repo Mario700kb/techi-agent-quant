@@ -138,14 +138,40 @@ def series(result: engine.Result, bars: Sequence[engine.Bar], contract: engine.C
 
 
 # --------------------------------------------------------------------------- random benchmark
+def _complete_counts(bars: Sequence[engine.Bar]) -> list[int] | None:
+    """Gap policy source_minutes/1 (WA-1 design R): ``counts[i]`` = the complete bars before bar i (i in
+    0..len(bars)), or None when no bar is a partial bucket (every benchmark then runs exactly as before)."""
+    if not any(b.partial for b in bars):
+        return None
+    counts, seen = [], 0
+    for b in bars:
+        counts.append(seen)
+        seen += 0 if b.partial else 1
+    counts.append(seen)
+    return counts
+
+
 def benchmark(bars: Sequence[engine.Bar], result: engine.Result, contract: engine.Contract,
               costs: engine.Costs, *, start: int, end: int, seeds: int = BENCHMARK_SEEDS) -> list[float]:  # fmt: skip
     """Net results of ``seeds`` random strategies with the same trades count, side mix, holding
-    times and volumes as ``result`` (same costs; entry at a bar open, exit at a later open)."""
+    times and volumes as ``result`` (same costs; entry at a bar open, exit at a later open).
+
+    With partial buckets (gap policy source_minutes/1) the random strategies live on the COMPLETE bars, like the
+    strategy's entries and time exits: entries and exits at complete bar opens only, holding times counted in
+    complete bars (an exit inside a partial bucket counts up to the next complete bar). The G2 rule is unchanged."""
     closed = [t for t in result.trades if t.exit_index is not None]
     if not closed:
         return [0.0] * seeds
-    holds = [max(1, (t.exit_index or t.entry_index) - t.entry_index) for t in closed]
+    counts = _complete_counts(bars)
+    allowed: list[int] | None = None  # complete-bar entries not preceded by a partial bucket (complete indices)
+    if counts is not None:
+        holds = [
+            max(1, counts[t.exit_index or t.entry_index] - counts[t.entry_index]) for t in closed
+        ]
+        allowed = [counts[i] for i, b in enumerate(bars) if not b.partial and not (i and bars[i - 1].partial)]
+        bars, start, end = [b for b in bars if not b.partial], counts[start], counts[end]
+    else:
+        holds = [max(1, (t.exit_index or t.entry_index) - t.entry_index) for t in closed]
     sides = [t.side for t in closed]
     volumes = [t.volume for t in closed]
     vpp = contract.value_per_price
@@ -157,7 +183,13 @@ def benchmark(bars: Sequence[engine.Bar], result: engine.Result, contract: engin
             hold = holds[rng.randrange(len(holds))]
             if end - start <= hold + 1:
                 continue
-            e = rng.randrange(start, end - hold)
+            if allowed is None:
+                e = rng.randrange(start, end - hold)
+            else:  # gap policy source_minutes/1: never an entry right after a partial bucket (as the strategy)
+                lo, hi = bisect.bisect_left(allowed, start), bisect.bisect_left(allowed, end - hold)
+                if hi <= lo:
+                    continue
+                e = allowed[lo + rng.randrange(hi - lo)]
             side, volume = sides[rng.randrange(len(sides))], volumes[rng.randrange(len(volumes))]
             entry_bar, exit_bar = bars[e], bars[e + hold]
             # the same spread function as the strategy (SF-2C: the execution profile)
@@ -200,33 +232,20 @@ def _random_trade(bars: Sequence[engine.Bar], costs: engine.Costs, vpp: float, s
                   volume: float, stop: float | None, target: float | None) -> float:  # fmt: skip
     """The net of one random trade entered at the open of bar k: with a bracket (``stop``), the engine's exit order
     (gap stop, gap target, stop first inside a bar, target) until the time exit at the open of k + hold; without one,
-    the v1 exit at that open."""
+    the v1 exit at that open. ``k + hold`` is the exit bar's index; a partial bucket on the way (gap policy
+    source_minutes/1) is evaluated on its source bars in order, as the engine does (never an entry or a time exit)."""
     spread_k = engine.fill_spread(bars, k, costs)
     fill = bars[k].open + spread_k + costs.slippage if side == "buy" else bars[k].open - costs.slippage
     exit_price = None
     if stop is not None:
         for j in range(k, k + hold):
             bar = bars[j]
-            if side == "buy":
-                if bar.open <= stop:
-                    exit_price = bar.open - costs.slippage
-                elif target is not None and bar.open >= target:
-                    exit_price = target
-                elif bar.low <= stop:
-                    exit_price = stop - costs.slippage
-                elif target is not None and bar.high >= target:
-                    exit_price = target
-            else:
-                spread = engine.fill_spread(bars, j, costs)
-                ask_open, ask_high, ask_low = bar.open + spread, bar.high + spread, bar.low + spread
-                if ask_open >= stop:
-                    exit_price = ask_open + costs.slippage
-                elif target is not None and ask_open <= target:
-                    exit_price = target
-                elif ask_high >= stop:
-                    exit_price = stop + costs.slippage
-                elif target is not None and ask_low <= target:
-                    exit_price = target
+            for piece in bar.source if bar.partial and bar.source else (bar,):
+                spread = 0.0 if side == "buy" else engine.bar_spread(piece, costs)
+                hit = engine.level_exit(side, stop, target, piece, spread, costs.slippage)
+                if hit is not None:
+                    exit_price = hit[0]
+                    break
             if exit_price is not None:
                 break
     if exit_price is None:
@@ -252,7 +271,20 @@ def benchmark_v2(bars: Sequence[engine.Bar], result: engine.Result, contract: en
     closed = [t for t in result.trades if t.exit_index is not None]
     if not closed or ctx is None:
         return [0.0] * seeds, 0
-    pairs = [(t.side, max(1, (t.exit_index or t.entry_index) - t.entry_index)) for t in closed]
+    # gap policy source_minutes/1: holding times in complete bars, entries (``ctx``) and time exits at complete bars
+    # only; a partial bucket on the way is evaluated for the bracket exits on its source bars (``_random_trade``)
+    counts = _complete_counts(bars)
+    complete = [i for i, b in enumerate(bars) if not b.partial] if counts is not None else []
+
+    def exit_bar(k: int, hold: int) -> int:
+        if counts is None:
+            return k + hold
+        c = counts[k] + hold
+        return complete[c] if c < len(complete) else len(bars) + c
+
+    pairs = [(t.side, max(1, (t.exit_index or t.entry_index) - t.entry_index)) if counts is None
+             else (t.side, max(1, counts[t.exit_index or t.entry_index] - counts[t.entry_index]))
+             for t in closed]  # fmt: skip
     entries = ctx["entries"]
     eligible = sorted(k for k in entries if start <= k < end)
     gaps = list(ctx["gaps"])
@@ -271,14 +303,15 @@ def benchmark_v2(bars: Sequence[engine.Bar], result: engine.Result, contract: en
             for _try in range(V2_MAX_TRIES if eligible else 0):
                 k = eligible[rng.randrange(len(eligible))]
                 levels = entries[k].get(side)
-                if k + hold >= end or levels is None or _gap_inside(gaps, k, k + hold):
+                last = exit_bar(k, hold)
+                if last >= end or levels is None or _gap_inside(gaps, k, last):
                     continue
                 stop_dist, stop, target = levels
                 per_lot = stop_dist * vpp + costs.commission_per_lot
                 volume = engine._floor(risk_per_trade * balance / per_lot, contract.volume_step) if per_lot > 0 else 0.0
                 if volume + 1e-12 < contract.volume_min:
                     continue
-                net += _random_trade(bars, costs, vpp, side, k, hold, round(volume, 8),
+                net += _random_trade(bars, costs, vpp, side, k, last - k, round(volume, 8),
                                      stop if bracket else None, target if bracket else None)  # fmt: skip
                 placed = True
                 break

@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
+import type { GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
   BackupView, TerminalsView, TerminalDetail, ResearchDashboardOverview, ResearchInputs, ResearchJob, ResearchBacktestSpec, ResearchEquity, ResearchComparison, ResearchPackages, ResearchWriteResult, ResearchEvidenceList, ResearchEvidenceDetail, ResearchTrades, ResearchLegacyList, ResearchResults, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
@@ -512,8 +512,10 @@ export const researchApi = {
   campaignAction: (key: string, action: CampaignActionName, reauth?: Reauth) =>
     request<{ key: string }>("POST", `/research/campaigns/${encodeURIComponent(key)}/actions`, undefined, { action, ...(reauth ?? {}) }),
   /** v03.9.3-rc2: prepare (draft, reauth) the linked recovery campaign of a finished campaign's technically failed jobs. */
-  campaignRecovery: (key: string, reauth: Reauth) =>
-    request<{ key: string }>("POST", `/research/campaigns/${encodeURIComponent(key)}/recovery`, undefined, { ...reauth }),
+  /** WA-1 design R: `gapPolicy` = the operator's explicit methodology change of a legacy parent (absent: unchanged). */
+  campaignRecovery: (key: string, reauth: Reauth, gapPolicy?: GapPolicy) =>
+    request<{ key: string }>("POST", `/research/campaigns/${encodeURIComponent(key)}/recovery`, undefined,
+      { ...(gapPolicy ? { gap_policy: gapPolicy } : {}), ...reauth }),
   /** H9: a linked campaign (draft) that runs only the missing robustness stage on a compatible dataset */
   campaignRobustness: (key: string, dataset: string, reauth: Reauth) =>
     request<{ key: string }>("POST", `/research/campaigns/${encodeURIComponent(key)}/robustness`, undefined, { dataset, ...reauth }),

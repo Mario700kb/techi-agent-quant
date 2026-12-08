@@ -1195,3 +1195,73 @@ it("W3: the lifecycle trace marks gated steps and says who takes the next step",
   expect(within(trace).getByTestId("lifecycle-next")).toHaveTextContent("waiting for a gate: protected validation (hold-out) · Qualification");
   expect(within(trace).getByText("on")).toBeInTheDocument();
 });
+
+// WA-1 design R (AQ #29): the explicit, recorded methodology change of a legacy campaign's recovery
+function wa1Campaign(extra: Record<string, unknown>) {
+  const V = "a".repeat(64);
+  return {
+    key: "rc-0021", version: 5, name: "rc-0021 robustness", mode: "existing", status: "completed", strategies: [V], roles: {}, generation: null,
+    development: { dataset: "d".repeat(64), cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+    robustness: { enabled: true, dataset: "r".repeat(64) },
+    limits: { max_generated: 0, max_iterations: 0, max_backtests: 8, max_duration_hours: 72, max_ai_usd: 0 },
+    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null, events: [], generated: [], iterations: [], experiment: "x-0021",
+    names: { [V]: { strategy_id: "SF-XAU-T", version: "0.1" } },
+    progress: { planned: 4, by_state: { succeeded: 2, failed: 2 }, problems: [] },
+    evaluations: { [V]: { strategy_version: V, stages: { development: { status: "pass", cost_sensitivity: null, reasons: [], technical: [], runs: [] } } } },
+    outcome: { result: "INCONCLUSIVE", candidates: [], rejected: [], incomplete: [] },
+    outcome_view: { result: "INCONCLUSIVE", recorded_result: "INCONCLUSIVE", evaluation: "completed_with_technical_errors", derived_at_read: false,
+      technical_failures: [], runs: 4, runs_with_evidence: 2, summary: "Inconclusive." },
+    recoverable: 2, recovery: null, ...extra,
+  };
+}
+
+function mockWa1(campaign: Record<string, unknown>) {
+  return mockApi(scenarios.loaded, {
+    ...research,
+    "research/campaigns": {
+      campaigns: [{ key: "rc-0021", version: 5, name: "rc-0021 robustness", mode: "existing", status: "completed", strategies: 1,
+        outcome: "INCONCLUSIVE", evaluation: "completed_with_technical_errors", recovery_of: null, created_at: "2026-12-06T10:00:00Z" }],
+      preset: null, generation: { available: false, reason: "paid AI generation is not released" },
+      limits_max: { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 8 },
+      trial_accounting: { n_raw: 275, n_sel: 21, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
+    },
+    "research/campaigns/rc-0021": campaign,
+  });
+}
+
+const GAP_LABEL = "Re-evaluate under the current gap policy (WA-1, source_minutes/1)";
+
+it("WA-1: a legacy campaign's recovery may be re-evaluated under the current gap policy (sent only when checked)", async () => {
+  const { calls } = mockWa1(wa1Campaign({}));
+  renderApp("/research");
+  fireEvent.click(await screen.findByRole("button", { name: "rc-0021 robustness" }));
+  const box = await screen.findByRole("checkbox", { name: GAP_LABEL });
+  expect(screen.getAllByText(/Development is re-run under the new rule before robustness; old evidence is kept\./).length).toBeGreaterThan(0);
+  fireEvent.click(box);
+  fireEvent.click(screen.getByRole("button", { name: "Prepare recovery campaign" }));
+  const dialog = await waitFor(() => {
+    const found = screen.getAllByRole("dialog").find((d) => within(d).queryByLabelText("Password"));
+    if (!found) throw new Error("no reauth dialog yet");
+    return found;
+  });
+  fireEvent.change(within(dialog).getByLabelText("Password"), { target: { value: "operator-password-1" } });
+  fireEvent.change(within(dialog).getByLabelText("Authenticator code"), { target: { value: "123456" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Prepare" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/research/campaigns/rc-0021/recovery")).toBe(true));
+  const posted = calls.find((c) => c.url === "/api/v1/research/campaigns/rc-0021/recovery")!.body as Record<string, string>;
+  expect(posted).toEqual({ gap_policy: "source_minutes/1", password: "operator-password-1", code: "123456" });
+});
+
+it("WA-1: a campaign under the current gap policy offers no re-evaluation and shows a recorded methodology change", async () => {
+  mockWa1(wa1Campaign({
+    evaluation: { gap_policy: "source_minutes/1" },
+    methodology_change: { of: "rc-0021", gap_policy: { from: null, to: "source_minutes/1" },
+      reason: "WA-1 design R, operator decision 2026-12-08 (AQ #29)", note: "x" },
+  }));
+  renderApp("/research");
+  fireEvent.click(await screen.findByRole("button", { name: "rc-0021 robustness" }));
+  expect(await screen.findByRole("button", { name: "Prepare recovery campaign" })).toBeInTheDocument();
+  expect(screen.queryByRole("checkbox", { name: GAP_LABEL })).not.toBeInTheDocument();
+  expect(screen.getByText("Methodology change")).toBeInTheDocument();
+  expect(screen.getByText(/gap policy legacy → source_minutes\/1 · WA-1 design R, operator decision 2026-12-08 \(AQ #29\)/)).toBeInTheDocument();
+});

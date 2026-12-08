@@ -631,6 +631,9 @@ def campaign_action(key: Annotated[str, PathParam(pattern=r"^rc-[0-9]{4,6}$")], 
 
 class CampaignRecovery(Reauth):
     model_config = ConfigDict(extra="forbid")
+    # WA-1 design R (AQ #29): the operator's explicit, recorded methodology change of a legacy parent; absent = the
+    # parent's evaluation unchanged (the only accepted value is the current gap policy, re-checked by the campaign)
+    gap_policy: Literal["source_minutes/1"] | None = None
 
 
 @router.post("/research/campaigns/{key}/recovery")
@@ -642,7 +645,8 @@ def campaign_recovery(key: Annotated[str, PathParam(pattern=r"^rc-[0-9]{4,6}$")]
 
     index = _ApiStore(ctx.settings.research_store_dir).index()
     return _campaign_write(ctx, request, body,
-                           lambda db, actor: campaigns.create_recovery(db, actor, key, index), reauth=True)  # fmt: skip
+                           lambda db, actor: campaigns.create_recovery(db, actor, key, index, body.gap_policy),
+                           reauth=True)  # fmt: skip
 
 
 class CampaignRobustness(Reauth):
@@ -650,6 +654,8 @@ class CampaignRobustness(Reauth):
 
     model_config = ConfigDict(extra="forbid")
     dataset: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    # WA-1 design R: as CampaignRecovery.gap_policy
+    gap_policy: Literal["source_minutes/1"] | None = None
 
 
 @router.post("/research/campaigns/{key}/robustness")
@@ -661,7 +667,8 @@ def campaign_robustness(key: Annotated[str, PathParam(pattern=r"^rc-[0-9]{4,6}$"
 
     index = _ApiStore(ctx.settings.research_store_dir).index()
     return _campaign_write(ctx, request, body,
-                           lambda db, actor: campaigns.create_robustness(db, actor, key, index, body.dataset),
+                           lambda db, actor: campaigns.create_robustness(db, actor, key, index, body.dataset,
+                                                                         body.gap_policy),
                            reauth=True)  # fmt: skip
 
 

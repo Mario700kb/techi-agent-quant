@@ -54,6 +54,32 @@ never resized; ``entries[].once_per`` allows one entry per side and leg anchor
 (``primitives.leg_anchors`` at the signal bar; the anchor is used only when a trade is opened; a
 signal without an anchor is skipped as ``once_per_no_anchor``).
 
+Gap policy ``source_minutes/1`` (WA-1 design R, AQ #29; operator approval 2026-12-08; ``run(gap_policy=...)``, set by
+the runner only for a job whose spec carries ``gap_policy``; absent = everything above, byte for byte):
+
+* bars may include PARTIAL buckets (``Bar.partial``, ``Bar.source`` = the M5 source bars present; built by
+  ``techi-aggregate/2``). A partial bucket is never a signal bar: indicators (the bracket ATR included), the decision,
+  ``history()`` (trailing spreads, the last Friday close), the benchmark context and entry fills read the COMPLETE
+  bars only, so their values equal the ``techi-aggregate/1`` run's. Entries keep the legacy behaviour: a pending
+  entry fills only at the open of the complete bar right after its signal bar; a partial bucket in between DROPS it
+  (``skipped["partial_bucket_blocked"]``), never a late fill; ``max_bars`` and ``cooldown_bars`` count complete bars;
+  ``exits.at_time`` is evaluated at complete bar opens only (inside a partial bucket it defers to the next complete
+  bar, as with ``techi-aggregate/1``).
+* data gaps are measured on the SOURCE timeline (``source_holes``: the source bars of a partial bucket, the implied
+  ``source_minutes`` grid of a complete bar; the same closed intervals, holidays and threshold). Aggregation-dropped
+  minutes are never gated.
+* a position open across a partial bucket is evaluated on each of its source bars in order with the same rules (gap
+  through a level first, stop first inside a bar; a SELL on the ask = bid + the spread at the source bar's time).
+* across truly missing open-market source minutes below the threshold, bound (d): from the last known close C0 to the
+  next source open O1 (the trigger side: bid for a BUY, ask for a SELL), if [min(C0, O1), max(C0, O1)] holds the stop
+  the position exits at worse(stop, O1) with the adverse slippage of every stop fill (reason
+  ``stop_gap_missing_data``); a target is credited only when O1 is beyond it (filled at the target) or on observed
+  bars; nothing is ever interpolated. Because the position survived the bar of C0, C0 lies on the safe side of the
+  stop, so the containment test holds exactly when O1 is at or through the stop and the price equals the ``stop_gap``
+  fill (O1 -/+ slippage): on native M5 data (no partial bucket) the change is a label only (``stop_gap`` ->
+  ``stop_gap_missing_data``) after missing open-market minutes. An unsupported gap (>= ``UNSUPPORTED_GAP_MINUTES``
+  source minutes) is unchanged: ``GapRejected`` with a position open, the pending entry dropped.
+
 This module never reads a database, a broker or a file: SF-2B runs on synthetic data only.
 """
 
@@ -87,6 +113,11 @@ PRICE_FIELDS = ("open", "high", "low", "close")
 #: the indicator kinds of techi-strategy/1 handled here; any other kind is delegated (techi-strategy/2)
 V1_KINDS: Final = frozenset({"atr", "ema", "rsi", "sma", "highest", "lowest"})
 SESSION_BUCKET: Final = "session_bucket"
+#: WA-1 design R (``maq_api.research.jobs.GAP_POLICY_CURRENT``): gaps on the source timeline, partial buckets exits only
+GAP_POLICY_SOURCE: Final = "source_minutes/1"
+#: the exit reason of bound (d): a stop crossed between the last known close and the next source open across
+#: missing (open-market) source minutes below the unsupported-gap threshold
+MISSING_DATA_STOP: Final = "stop_gap_missing_data"
 
 
 @dataclass(frozen=True)
@@ -97,6 +128,10 @@ class Bar:
     low: float
     close: float
     spread: float  # price units (MT5 bar spread x point)
+    #: gap policy source_minutes/1: a PARTIAL bucket (techi-aggregate/2): never a signal bar, read for exits only
+    partial: bool = False
+    #: the source bars present in a partial bucket (in time order); None for a complete or native bar
+    source: tuple[Bar, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -320,11 +355,87 @@ def unsupported_gaps(bars: Sequence[Bar], step: timedelta,
     return out
 
 
+def source_times(bar: Bar, bar_minutes: int, source_minutes: int) -> list[datetime]:
+    """The source timeline of one bar: a partial bucket's source bar times, else the implied ``source_minutes`` grid
+    of a complete bar (a native bar: its own time)."""
+    if bar.source is not None:
+        return [b.time for b in bar.source]
+    width = max(bar_minutes, source_minutes)
+    return [bar.time + timedelta(minutes=m) for m in range(0, width, source_minutes)]
+
+
+def source_holes(bars: Sequence[Bar], bar_minutes: int, source_minutes: int,
+                 holidays: Sequence[tuple[datetime, datetime]] = ()) -> dict[tuple[int, int], float]:  # fmt: skip
+    """Gap policy source_minutes/1: ``{(i, p): open minutes}`` for every stretch of missing open-market SOURCE minutes
+    (> 0) that lies before source bar p of bar i (p = 0: between bar i-1's last source bar and bar i's first). The
+    measurement is ``missing_open_minutes`` with the source step (closed time and documented holidays excluded)."""
+    step = timedelta(minutes=source_minutes)
+    out: dict[tuple[int, int], float] = {}
+    last: datetime | None = None
+    for i, bar in enumerate(bars):
+        for p, t in enumerate(source_times(bar, bar_minutes, source_minutes)):
+            if last is not None and t - last > step:
+                minutes = missing_open_minutes(last, t, step, holidays)
+                if minutes > 0:
+                    out[(i, p)] = minutes
+            last = t
+    return out
+
+
+def source_gaps(bars: Sequence[Bar], bar_minutes: int, source_minutes: int,
+                holidays: Sequence[tuple[datetime, datetime]] = ()) -> dict[int, float]:  # fmt: skip
+    """``{i: open minutes}`` for every bar i with an UNSUPPORTED source gap before or inside it (the first one), the
+    source-timeline counterpart of ``unsupported_gaps`` (equal to it on data without a partial bucket)."""
+    out: dict[int, float] = {}
+    holes = source_holes(bars, bar_minutes, source_minutes, holidays)
+    for (i, _p), minutes in sorted(holes.items()):
+        if minutes >= UNSUPPORTED_GAP_MINUTES and i not in out:
+            out[i] = minutes
+    return out
+
+
+def bar_spread(bar: Bar, costs: Costs) -> float:
+    """The spread a fill at the open of ``bar`` pays (no stress): the modeled spread at its time, else its column."""
+    if costs.spread_model is not None:
+        return costs.spread_model.at(bar.time)[0]
+    return bar.spread
+
+
 def fill_spread(bars: Sequence[Bar], i: int, costs: Costs) -> float:
     """The spread a fill at the open of bar i pays (no stress; the random benchmark uses it)."""
-    if costs.spread_model is not None:
-        return costs.spread_model.at(bars[i].time)[0]
-    return bars[i].spread
+    return bar_spread(bars[i], costs)
+
+
+def level_exit(side: str, stop: float, target: float | None, bar: Bar, spread: float, slippage: float,
+               before: float | None = None) -> tuple[float, str] | None:  # fmt: skip
+    """The stop / target exit of one bar (the engine's order: a gap through the stop at the open, a target gap at the
+    open, the stop inside the bar first, then the target). ``before`` (gap policy source_minutes/1 only): the last
+    known close on the trigger side (bid for a BUY, ask for a SELL) when missing source minutes precede the bar: bound
+    (d) exits at worse(stop, open) with the stop slippage when the jump C0 -> O1 holds the stop."""
+    if side == "buy":
+        if before is not None and min(before, bar.open) <= stop <= max(before, bar.open):
+            return min(stop, bar.open) - slippage, MISSING_DATA_STOP
+        if bar.open <= stop:
+            return bar.open - slippage, "stop_gap"
+        if target is not None and bar.open >= target:
+            return target, "target"
+        if bar.low <= stop:
+            return stop - slippage, "stop"  # SL first when both are inside the bar
+        if target is not None and bar.high >= target:
+            return target, "target"
+        return None
+    ask_open, ask_high, ask_low = bar.open + spread, bar.high + spread, bar.low + spread
+    if before is not None and min(before, ask_open) <= stop <= max(before, ask_open):
+        return max(stop, ask_open) + slippage, MISSING_DATA_STOP
+    if ask_open >= stop:
+        return ask_open + slippage, "stop_gap"
+    if target is not None and ask_open <= target:
+        return target, "target"
+    if ask_high >= stop:
+        return stop + slippage, "stop"
+    if target is not None and ask_low <= target:
+        return target, "target"
+    return None
 
 
 @dataclass
@@ -515,21 +626,70 @@ def _floor(volume: float, step: float) -> float:
 def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Costs, *,
         balance: float = 10_000.0, start: int = 0, end: int | None = None,
         reject_unsupported_gaps: bool = False, clock_rule: str | None = None,
-        holiday_closures: Sequence[tuple[datetime, datetime]] = (), benchmark_context: bool = False) -> Result:  # fmt: skip
+        holiday_closures: Sequence[tuple[datetime, datetime]] = (), benchmark_context: bool = False,
+        gap_policy: str | None = None, source_minutes: int | None = None) -> Result:  # fmt: skip
     """Trade ``bars[start:end]`` (indicators read from bar 0); a position open at ``end`` is
     closed at the last bar's close at the exit-side price (reason ``boundary``).
 
     ``reject_unsupported_gaps``: the data-gap policy (module docstring); ``clock_rule``: the clock the
     techi-strategy/2 primitives read (defaults to ``costs.timezone_rule``, then the spread model's rule);
-    ``holiday_closures``: documented closed time for the gap policy (``research_engine.holidays``)."""
+    ``holiday_closures``: documented closed time for the gap policy (``research_engine.holidays``);
+    ``gap_policy`` ``source_minutes/1`` (WA-1 design R): partial buckets and the source-timeline gap rule, with
+    ``source_minutes`` the source bar length (default: the template's bar length). None = the legacy semantics, byte
+    for byte; a partial bar is refused without the policy."""
     end = len(bars) if end is None else end
     check_supported(spec)
+    if gap_policy not in (None, GAP_POLICY_SOURCE):
+        raise ValueError(f"unknown gap policy {gap_policy!r}")
+    source_policy = gap_policy is not None
+    partial_any = any(b.partial for b in bars)
+    if partial_any and not source_policy:
+        raise ValueError(f"partial bars need the gap policy {GAP_POLICY_SOURCE}")
+    if any(b.partial and not b.source for b in bars):
+        raise ValueError("a partial bar carries its source bars")
     clock = (
         clock_rule
         or costs.timezone_rule
         or (costs.spread_model.rule if costs.spread_model else None)
     )
-    values, ready = compute_indicators(spec, bars, clock)
+    # complete-bar index maps (identity without a partial bar): indicators, decisions, max_bars and cooldown read the
+    # complete bars only, so their values equal those of the run on the complete buckets alone (techi-aggregate/1)
+    cidx = [i for i, b in enumerate(bars) if not b.partial] if partial_any else []
+    ccount: list[int] = []  # ccount[i] = complete bars before i (i in 0..len(bars))
+    nxt_c: list[int] = []  # the next complete bar after i (len(bars) if none)
+    prv_c: list[int] = []  # the previous complete bar before i (-1 if none)
+    if partial_any:
+        n_all, seen, last_c = len(bars), 0, -1
+        for i in range(n_all):
+            ccount.append(seen)
+            prv_c.append(last_c)
+            if not bars[i].partial:
+                seen, last_c = seen + 1, i
+        ccount.append(seen)
+        nxt_c = [n_all] * n_all
+        upcoming = n_all
+        for i in range(n_all - 1, -1, -1):
+            nxt_c[i] = upcoming
+            if not bars[i].partial:
+                upcoming = i
+        cbars = [bars[i] for i in cidx]
+        cvalues, cready = compute_indicators(spec, cbars, clock)
+        values: dict[str, list[float | None]] = {}
+        for name, series in cvalues.items():
+            full: list[float | None] = [None] * n_all
+            for k, i in enumerate(cidx):
+                full[i] = series[k]
+            values[name] = full
+        ready = cidx[cready] if cready < len(cidx) else n_all
+    else:
+        values, ready = compute_indicators(spec, bars, clock)
+
+    def next_complete(i: int) -> int:
+        return nxt_c[i] if partial_any else i + 1
+
+    def prev_complete(i: int) -> int:
+        return prv_c[i] if partial_any else i - 1
+
     entries: dict[str, Any] = {e.side: e for e in spec.entries}
     risk, exits, filters = spec.risk, spec.exits, spec.filters
     stats_days = spec.costs.spread_statistics.trailing_days if spec.costs.spread_statistics else 28
@@ -544,7 +704,16 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
     day, day_start_balance, day_realised, day_entries = None, balance, 0.0, 0
     last_friday_close: time | None = None
     step = timedelta(minutes=bar_step_minutes(spec))
-    gaps = unsupported_gaps(bars[:end], step, holiday_closures) if reject_unsupported_gaps else {}
+    src_minutes = source_minutes or bar_step_minutes(spec)
+    holes: dict[tuple[int, int], float] = {}
+    if source_policy:  # WA-1 design R: missing minutes on the source timeline
+        holes = source_holes(bars[:end], bar_step_minutes(spec), src_minutes, holiday_closures)
+        gaps = source_gaps(bars[:end], bar_step_minutes(spec), src_minutes, holiday_closures) if (
+            reject_unsupported_gaps) else {}  # fmt: skip
+    elif reject_unsupported_gaps:
+        gaps = unsupported_gaps(bars[:end], step, holiday_closures)
+    else:
+        gaps = {}
     at_time = getattr(exits, "at_time", None)
     uses_bracket = any(getattr(exits, f, None) is not None for f in BRACKET_FIELDS)
     once_per: dict[str, str] = {
@@ -557,9 +726,17 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
     # techi-strategy/2 once_per: the leg anchor (HH / LL bar) of every bar; one entry per side and anchor
     anchors: dict[str, list[int | None]] = {}
     if once_per:
-        prices = {f: [getattr(b, f) for b in bars] for f in PRICE_FIELDS}
+        anchor_bars = [bars[i] for i in cidx] if partial_any else bars
+        prices = {f: [getattr(b, f) for b in anchor_bars] for f in PRICE_FIELDS}
         anchors = {side: list(primitives.leg_anchors(spec.indicators[name], prices))
                    for side, name in once_per.items()}  # fmt: skip
+        # complete-bar anchors at their full index (a partial bar never anchors an entry)
+        if partial_any:
+            for side, by_complete in list(anchors.items()):
+                full_anchor: list[int | None] = [None] * len(bars)
+                for k, i in enumerate(cidx):
+                    full_anchor[i] = by_complete[k]
+                anchors[side] = full_anchor
     used_anchors: dict[str, set[int]] = {side: set() for side in once_per}
     context: dict[str, Any] | None = {"entries": {}, "gaps": sorted(gaps)} if benchmark_context else None
     scratch: Counter[str] = Counter()  # the context's filter checks never touch the run's own ``skipped`` counts
@@ -568,48 +745,61 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
         """Bar j becomes known history (after its close): trailing spreads, the weekend close."""
         nonlocal last_friday_close
         trailing.add(bars[j])
+        q = prev_complete(j)  # the previous COMPLETE bar (a partial bucket never enters this logic)
         if (
-            j > 0
-            and bars[j].time - bars[j - 1].time >= timedelta(hours=24)
-            and bars[j - 1].time.weekday() == 4
+            q >= 0
+            and bars[j].time - bars[q].time >= timedelta(hours=24)
+            and bars[q].time.weekday() == 4
         ):
-            last_friday_close = (
-                bars[j - 1].time + step
-            ).time()  # seen only once the next week opened
+            last_friday_close = (bars[q].time + step).time()  # seen only once the next week opened
 
     for j in range(start):  # the warm-up bars before the segment are history too
+        if bars[j].partial:
+            continue
         trailing.advance(bars[j].time)
         history(j)
 
-    def spread_at(i: int) -> float:
+    def spread_of(b: Bar) -> float:
         if costs.spread_model is not None:
-            value, flagged = costs.spread_model.at(bars[i].time)
+            value, flagged = costs.spread_model.at(b.time)
             if flagged:
                 skipped["missing_bucket_fills"] += 1
             return value
-        s = bars[i].spread
+        s = b.spread
         if costs.spread_mode == "hour_p95":
-            p95 = trailing.hour_p95(bars[i].time.hour)
+            p95 = trailing.hour_p95(b.time.hour)
             s = max(s, p95) if p95 is not None else s
         return s
 
-    def close(trade: Trade, i: int, price: float, reason: str) -> None:
+    def spread_at(i: int) -> float:
+        return spread_of(bars[i])
+
+    def close(
+        trade: Trade, i: int, price: float, reason: str, when: datetime | None = None
+    ) -> None:
         nonlocal balance, position, cooldown_until, day_realised
         sign = 1.0 if trade.side == "buy" else -1.0
+        # ``when``: the time of the source bar of a partial bucket the exit happened on
+        exit_at = bars[i].time if when is None else when
         trade.exit_index, trade.exit_time, trade.exit_price, trade.reason = (
             i,
-            bars[i].time.isoformat(),
+            exit_at.isoformat(),
             price,
             reason,
         )
         trade.gross = sign * (price - trade.entry_price) * vpp * trade.volume
         trade.commission = costs.commission_per_lot * trade.volume
-        trade.swap = _swap(trade, bars[trade.entry_index].time, bars[i].time)
+        trade.swap = _swap(trade, bars[trade.entry_index].time, exit_at)
         trade.net = trade.gross - trade.commission + trade.swap
         balance += trade.net
         day_realised += trade.net
         position = None
-        cooldown_until = i + risk.cooldown_bars
+        # cooldown in complete bars from the exit (the next complete bar for a partial bucket)
+        if partial_any:
+            target_c = ccount[i] + risk.cooldown_bars
+            cooldown_until = cidx[target_c] if target_c < len(cidx) else len(bars) + target_c
+        else:
+            cooldown_until = i + risk.cooldown_bars
 
     def _swap(trade: Trade, opened: datetime, closed: datetime) -> float:
         points = costs.swap_long_points if trade.side == "buy" else costs.swap_short_points
@@ -629,20 +819,67 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
             d += timedelta(days=1)
         return total * contract.point * vpp * trade.volume
 
+    # source_minutes/1: the open position's last known close (on its trigger side)
+    last_trigger: float | None = None
+
+    def last_source_time(j: int) -> datetime:
+        if not source_policy:
+            return bars[j].time
+        return source_times(bars[j], bar_step_minutes(spec), src_minutes)[-1]
+
     for i in range(start, end):
         bar = bars[i]
-        trailing.advance(bar.time)
-        if (
-            i > 0
-            and bar.time - bars[i - 1].time >= timedelta(hours=24)
-            and bars[i - 1].time.weekday() == 4
-        ):
-            last_friday_close = (bars[i - 1].time + step).time()
         if day != bar.time.date():
             day, day_start_balance, day_realised, day_entries = bar.time.date(), balance, 0.0, 0
+        # WA-1 design R: a partial bucket is exits only, on its source bars in order; never a signal bar
+        if bar.partial:
+            assert bar.source is not None
+            for q, sb in enumerate(bar.source):
+                missing = holes.get((i, q), 0.0)
+                unsupported = missing >= UNSUPPORTED_GAP_MINUTES and reject_unsupported_gaps
+                if unsupported and (i, q) != (start, 0):
+                    previous = bar.source[q - 1].time if q else last_source_time(i - 1)
+                    if position is not None:
+                        raise GapRejected(previous, sb.time, missing)
+                    if pending is not None:
+                        skipped["gap_blocked_entries"] += 1
+                        pending = None
+                if pending is not None:  # entries keep the legacy rule: never filled late across a partial bucket
+                    skipped["partial_bucket_blocked"] += 1
+                    pending = None
+                if position is not None:
+                    p = position
+                    spread = spread_of(sb)
+                    hit = level_exit(p.side, p.stop, p.target, sb, spread, costs.slippage,
+                                     last_trigger if missing > 0 else None)  # fmt: skip
+                    if hit is not None:
+                        close(p, i, hit[0], hit[1], when=sb.time)
+                    else:
+                        last_trigger = sb.close if p.side == "buy" else sb.close + spread
+            last_spread = spread_of(bar.source[-1]) if position is not None else 0.0
+            if position is not None and i == end - 1:
+                p = position
+                close(p, i, bar.close - costs.slippage if p.side == "buy"
+                      else bar.close + last_spread + costs.slippage, "boundary")  # fmt: skip
+            unrealised = 0.0
+            if position is not None:
+                p = position
+                mark = bar.close if p.side == "buy" else bar.close + last_spread
+                sign = 1.0 if p.side == "buy" else -1.0
+                unrealised = sign * (mark - p.entry_price) * vpp * p.volume
+            equity.append((bar.time.isoformat(), round(balance + unrealised, 8)))
+            continue
+        trailing.advance(bar.time)
+        prev = prev_complete(i)  # the previous COMPLETE bar
+        if (
+            prev >= 0
+            and bar.time - bars[prev].time >= timedelta(hours=24)
+            and bars[prev].time.weekday() == 4
+        ):
+            last_friday_close = (bars[prev].time + step).time()
         if i in gaps and i > start:  # an unsupported gap lies between bars i-1 and i
             if position is not None:
-                raise GapRejected(bars[i - 1].time, bar.time, gaps[i])
+                raise GapRejected(last_source_time(i - 1), bar.time, gaps[i])
             if pending is not None:  # the fill bar is not the bar after the signal: no entry
                 skipped["gap_blocked_entries"] += 1
                 pending = None
@@ -692,7 +929,8 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
         if position is not None:
             p = position
             spread = spread_at(i)
-            if exits.max_bars is not None and i - p.entry_index >= exits.max_bars:
+            held = ccount[i] - ccount[p.entry_index] if partial_any else i - p.entry_index
+            if exits.max_bars is not None and held >= exits.max_bars:
                 close(
                     p,
                     i,
@@ -706,27 +944,16 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
             ):  # techi-strategy/2: at the open of the first bar at which the exit is due
                 close(p, i, bar.open - costs.slippage if p.side == "buy"
                       else bar.open + spread + costs.slippage, "at_time")  # fmt: skip
-            elif p.side == "buy":
-                if bar.open <= p.stop:
-                    close(p, i, bar.open - costs.slippage, "stop_gap")
-                elif p.target is not None and bar.open >= p.target:
-                    close(p, i, p.target, "target")
-                elif bar.low <= p.stop:
-                    close(
-                        p, i, p.stop - costs.slippage, "stop"
-                    )  # SL first when both are inside the bar
-                elif p.target is not None and bar.high >= p.target:
-                    close(p, i, p.target, "target")
             else:
-                ask_open, ask_high, ask_low = bar.open + spread, bar.high + spread, bar.low + spread
-                if ask_open >= p.stop:
-                    close(p, i, ask_open + costs.slippage, "stop_gap")
-                elif p.target is not None and ask_open <= p.target:
-                    close(p, i, p.target, "target")
-                elif ask_high >= p.stop:
-                    close(p, i, p.stop + costs.slippage, "stop")
-                elif p.target is not None and ask_low <= p.target:
-                    close(p, i, p.target, "target")
+                # source_minutes/1, bound (d): missing open-market source minutes before bar i while the position
+                # was open (never for a position entered at this bar's open)
+                before = (last_trigger if source_policy and p.entry_index < i and holes.get((i, 0), 0.0) > 0
+                          else None)  # fmt: skip
+                hit = level_exit(p.side, p.stop, p.target, bar, spread, costs.slippage, before)
+                if hit is not None:
+                    close(p, i, hit[0], hit[1])
+            if position is not None:
+                last_trigger = bar.close if p.side == "buy" else bar.close + spread
         if position is not None and i == end - 1:
             p = position
             close(
@@ -746,12 +973,14 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
                 (1.0 if p.side == "buy" else -1.0) * (mark - p.entry_price) * vpp * p.volume
             )
         equity.append((bar.time.isoformat(), round(balance + unrealised, 8)))
-        # v03.9.7: the exogenous entry permission of bar i+1 (never the signal; the same state the decision reads)
-        if context is not None and i + 1 < end and i >= ready and (i + 1) not in gaps and not _filters_block(
-                i, bar, bars, filters, trailing, last_friday_close, scratch, costs.spread_model, clock, primitives):  # fmt: skip
+        # the next complete bar (i + 1 without a partial bar): the fill bar of a decision at i
+        k = next_complete(i)
+        # v03.9.7: the exogenous entry permission of bar k (never the signal; the same state the decision reads)
+        if context is not None and k == i + 1 and k < end and i >= ready and k not in gaps and (
+                not _filters_block(i, bar, bars, filters, trailing, last_friday_close, scratch, costs.spread_model,
+                                   clock, primitives, nxt=bars[k])):  # fmt: skip
             a = values[exits.atr][i]
             if a is not None:
-                k = i + 1
                 permitted: dict[str, tuple[float, float, float | None] | None] = {}
                 for side in ("buy", "sell"):
                     fill = (bars[k].open + fill_spread(bars, k, costs) + costs.slippage if side == "buy"
@@ -760,11 +989,11 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
                                else _atr_levels(exits, side, fill, a))  # fmt: skip
                     permitted[side] = None if isinstance(bracket, str) else bracket
                 context["entries"][k] = permitted
-        # 4. the decision at the close of i (for the open of i+1)
-        if i + 1 < end and position is None:
+        # 4. the decision at the close of i (for the open of k)
+        if k < end and position is None:
             pending = _decide(i, bar, bars, values, ready, entries, filters, trailing, last_friday_close,
                               cooldown_until, day_entries, risk, day_realised + unrealised, day_start_balance,
-                              skipped, costs.spread_model, clock, primitives)  # fmt: skip
+                              skipped, costs.spread_model, clock, primitives, nxt=bars[k])  # fmt: skip
             if pending is not None and pending[0] in anchors:  # techi-strategy/2 once_per
                 anchor = anchors[pending[0]][i]
                 if anchor is None or anchor in used_anchors[pending[0]]:
@@ -778,9 +1007,16 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
                             "spread_model": None if model is None else {
                                 "scenario": model.scenario, "rule": model.rule,
                                 "profile_sha256": model.profile_sha256},
-                            "gap_policy": None if not reject_unsupported_gaps else {
+                            "gap_policy": None if not reject_unsupported_gaps and not source_policy else {
                                 "unsupported_gap_minutes": UNSUPPORTED_GAP_MINUTES, "gaps": len(gaps),
-                                "open_position_across_gap": "simulation_rejected"},
+                                "open_position_across_gap": "simulation_rejected",
+                                **({} if not source_policy else {
+                                    "policy": gap_policy, "measured_on": "source_timeline",
+                                    "source_minutes": src_minutes, "rejects_unsupported_gaps": reject_unsupported_gaps,
+                                    "partial_bars": sum(1 for b in bars[start:end] if b.partial),
+                                    "missing_source_stretches": len(holes),
+                                    "partial_bucket": "never_a_signal_bar; exits_on_source_bars",
+                                    "missing_data_exit": MISSING_DATA_STOP})},
                             # without a verified rollover time the swap is not modelled (never invented)
                             "swap_modelled": costs.rollover_utc is not None or costs.timezone_rule is not None})  # fmt: skip
 
@@ -826,13 +1062,14 @@ def _bracket(exits: Any, side: str, fill: float, a: float, signal_index: int, ba
 
 def _filters_block(i: int, bar: Bar, bars: Sequence[Bar], filters: Any, trailing: TrailingSpreads,
                    last_friday_close: time | None, skipped: Counter[str], model: SpreadModel | None = None,
-                   clock: str | None = None, primitives: Any = None) -> bool:  # fmt: skip
+                   clock: str | None = None, primitives: Any = None, nxt: Bar | None = None) -> bool:  # fmt: skip
     """True when the strategy's filters forbid an entry at the open of bar i+1 (decided at the close of i): time
     window, session / rollover, weekend buffer, spread gate. Exogenous: never the entry signal. ``_decide`` and the
     v03.9.7 benchmark context read it (the context with a scratch counter)."""
     if filters is None:
         return False
-    nxt = bars[i + 1]
+    # the fill bar (source_minutes/1: the next COMPLETE bar)
+    nxt = bars[i + 1] if nxt is None else nxt
     window = getattr(filters, "time_window", None)
     if window is not None and not primitives.time_window_open(window, nxt.time, clock or ""):
         skipped["time_window"] += 1  # techi-strategy/2: no entry while the window is closed
@@ -879,7 +1116,7 @@ def _decide(i: int, bar: Bar, bars: Sequence[Bar], values: dict[str, list[float 
             entries: dict[str, Any], filters: Any, trailing: TrailingSpreads, last_friday_close: time | None,
             cooldown_until: int, day_entries: int, risk: Any, day_pnl: float, day_start: float,
             skipped: Counter[str], model: SpreadModel | None = None, clock: str | None = None,
-            primitives: Any = None) -> tuple[str, int] | None:  # fmt: skip
+            primitives: Any = None, nxt: Bar | None = None) -> tuple[str, int] | None:  # fmt: skip
     if i < ready:
         return None
     side = next(
@@ -888,7 +1125,8 @@ def _decide(i: int, bar: Bar, bars: Sequence[Bar], values: dict[str, list[float 
     )
     if side is None:
         return None
-    nxt = bars[i + 1]
+    # the fill bar (source_minutes/1: the next COMPLETE bar)
+    nxt = bars[i + 1] if nxt is None else nxt
     if i <= cooldown_until:
         skipped["cooldown"] += 1
         return None
@@ -902,6 +1140,8 @@ def _decide(i: int, bar: Bar, bars: Sequence[Bar], values: dict[str, list[float 
     if risk.max_daily_loss is not None and day_pnl <= -risk.max_daily_loss * day_start:
         skipped["daily_loss"] += 1
         return None
-    if _filters_block(i, bar, bars, filters, trailing, last_friday_close, skipped, model, clock, primitives):
+    if _filters_block(
+        i, bar, bars, filters, trailing, last_friday_close, skipped, model, clock, primitives, nxt
+    ):
         return None
     return side, i

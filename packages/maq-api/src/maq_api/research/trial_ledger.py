@@ -8,13 +8,19 @@ Binding basis ``N_sel`` = statistical selection trials (OD-39):
 * every accepted, non-synthetic research evidence record, except a registered ``technical_rerun`` and a registered
   ``stress_scenario`` (conjunctive cost stress of a gating record: same strategy, dataset and window, another cost
   model); an unregistered record is always its own unit (no grouping without a declaration);
+* a registered ``methodology_reevaluation`` (WA-1 design R, AQ #29, operator decision 2026-12-08: the same evaluation
+  re-run under an explicitly recorded methodology change, e.g. the gap policy ``source_minutes/1``) is NEVER a new
+  unit when its strategy version already has a gating unit (a factory trial or a research unit): the version was
+  already selected for the test. A version without one gets exactly one unit (its first re-evaluation, by evidence
+  id); the existing unit keeps its recorded representative Sharpe (history is never rewritten);
 * every hold-out evaluation claim.
 The selection bar uses the variance of the units' representative Sharpe ratios.
 
 Reported, immutable and never reset (the execution history, formerly binding under OD-17 A): ``N_raw`` =
 * every recorded factory backtest RUN (``factory_trials`` kind ``backtest``, all programs, failures included);
 * every accepted research evidence record on market data (synthetic data say nothing about a market and are not
-  counted), except a registered ``technical_rerun`` of an already counted record;
+  counted), except a registered ``technical_rerun`` of an already counted record; every ``methodology_reevaluation``
+  counts (an execution under another methodology is a new execution);
 * every hold-out evaluation claim (its count only; nothing protected is read).
 
 Reported beside it (never binding): N per family, and ``N_eff`` = N / (1 + (N - 1) * mean pairwise correlation) of the
@@ -162,9 +168,11 @@ def _holdout_looks(session: Session) -> int | None:
 
 
 def accounting(session: Session, research: Mapping[str, Mapping[date, float]], reruns: set[str],
-               stress: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:  # fmt: skip
+               stress: set[str] | frozenset[str] = frozenset(),
+               reevaluations: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:  # fmt: skip
     """``research``: evidence id -> daily returns of every accepted, non-synthetic record; ``reruns``: registered
-    technical reruns (not counted again); ``stress``: registered stress scenarios (N_raw only, never N_sel)."""
+    technical reruns (not counted again); ``stress``: registered stress scenarios (N_raw only, never N_sel);
+    ``reevaluations``: registered methodology re-evaluations (N_raw; N_sel only for a version without a unit)."""
     factory_sharpes, families, factory_units = _factory(session)
     counted = {k: v for k, v in research.items() if k not in reruns}
     looks = _holdout_looks(session)
@@ -180,7 +188,15 @@ def accounting(session: Session, research: Mapping[str, Mapping[date, float]], r
         if row.evidence_id in counted:
             by_strategy[row.strategy_version] += 1
     n_raw = len(factory_sharpes) + len(counted) + (looks or 0)
-    selected = {k: v for k, v in counted.items() if k not in stress}
+    reeval = (set(reevaluations) & set(counted)) - set(stress)
+    selected = {k: v for k, v in counted.items() if k not in stress and k not in reeval}
+    # WA-1 (T7): a re-evaluation becomes a unit only for a version without any gating unit (once per version)
+    gated: set[str | None] = {u["strategy_version"] for u in factory_units}
+    gated |= {version_of.get(k) for k in selected}
+    for k in sorted(reeval):
+        if version_of.get(k) not in gated:
+            gated.add(version_of.get(k))
+            selected[k] = counted[k]
     research_units = [{"kind": "research_evidence", "ref": k, "strategy_version": version_of.get(k),
                        "sharpe": s["daily_sharpe"] if s else None,
                        "calendar": sessions.SESSION_CALENDAR}
@@ -192,14 +208,17 @@ def accounting(session: Session, research: Mapping[str, Mapping[date, float]], r
         "format": FORMAT, "binding": "N_sel", "superseded": SUPERSEDED,
         "n_raw": n_raw, "components": {"factory_runs": len(factory_sharpes), "research_trials": len(counted),
                                        "technical_reruns_not_counted": len(reruns & set(research)),
+                                       "methodology_reevaluations": len(reeval),
                                        "holdout_looks": looks},
         "n_sel": n_sel, "selection": {
             "factory_trials": len(factory_units), "research_units": len(research_units), "holdout_looks": looks,
             "stress_scenarios_not_counted": len(stress & set(counted)),
             "technical_reruns_not_counted": len(reruns & set(research)),
+            "methodology_reevaluations_not_counted": len(reeval - set(selected)),
             "representative": {"factory": "the pre-registered base run (profile_base, slippage 0.0), never the best "
                                           "scenario", "research": "the gating record (its registered stress "
-                                          "scenarios and technical reruns are not selection trials)"},
+                                          "scenarios and technical reruns are not selection trials; nor is a "
+                                          "methodology re-evaluation of a version that has a unit)"},
             "calendars": {"factory_recorded": sessions.LEGACY_CALENDAR, "research": sessions.SESSION_CALENDAR,
                           "new_factory_runs": sessions.SESSION_CALENDAR},
             "annualization": f"sqrt({sessions.ANNUALIZATION_SESSIONS}) sessions per year (reporting only)",

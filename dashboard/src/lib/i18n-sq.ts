@@ -4288,4 +4288,11 @@ export const SQ: Record<string, string> = {
   "promotion approval": "miratim promovimi",
   "trading activation (locks stay)": "aktivizim tregtimi (bllokimet mbeten)",
   "authorized zero-AI research stages proceed automatically after the campaign (recovery of technical failures, robustness on a compatible registered dataset). Continuation (new AI budget), protected validation, promotion and trading activation always wait for you.": "fazat e autorizuara të kërkimit pa AI vazhdojnë automatikisht pas fushatës (rikuperimi i dështimeve teknike, robustness-i në një dataset të regjistruar të përputhshëm). Vazhdimi (buxhet i ri AI), validimi i mbrojtur, promovimi dhe aktivizimi i tregtimit presin gjithmonë për ju.",
+  // WA-1 design R (AQ #29): methodology change of a legacy recovery
+  "Re-evaluate under the current gap policy (WA-1, source_minutes/1)": "Rivlerëso sipas politikës aktuale të boshllëqeve (WA-1, source_minutes/1)",
+  "Development is re-run under the new rule before robustness; old evidence is kept.": "Zhvillimi riekzekutohet sipas rregullit të ri para robustness-it; evidenca e vjetër ruhet.",
+  "A linked draft campaign is created for the versions with technically failed jobs": "Krijohet një fushatë draft e lidhur për versionet me punë të dështuara teknikisht",
+  "Methodology change": "Ndryshim metodologjie",
+  "gap policy": "politika e boshllëqeve",
+  "legacy": "e vjetër",
 };

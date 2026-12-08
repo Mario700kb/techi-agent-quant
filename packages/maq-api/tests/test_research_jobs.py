@@ -105,6 +105,38 @@ def test_an_ea_build_names_a_file_never_a_path() -> None:
                              "entry": entry, "metaeditor_build": 6328})  # fmt: skip
 
 
+def test_gap_policy_is_optional_closed_and_absent_keeps_every_spec_hash() -> None:
+    """WA-1 design R (AQ #29): ``gap_policy`` absent = the legacy semantics and the earlier hash, byte for byte."""
+    import hashlib
+    import json
+
+    legacy = jobs.parse_spec(backtest())
+    assert isinstance(legacy, jobs.BacktestJob) and legacy.gap_policy is None
+    assert "gap_policy" not in jobs.canonical(legacy)
+    earlier = json.dumps(backtest(), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    assert jobs.spec_sha256(legacy) == hashlib.sha256(earlier.encode()).hexdigest()
+    assert (
+        jobs.spec_sha256(legacy)
+        == "0f605735910bdf87b3bd7bfea6e2af2bd6b107c232992707cd27dd96920a7da2"
+    )
+    assert jobs.GAP_POLICY_CURRENT == "source_minutes/1" and jobs.GAP_POLICIES == (
+        "source_minutes/1",
+    )
+    new = jobs.parse_spec(backtest(gap_policy=jobs.GAP_POLICY_CURRENT))
+    assert isinstance(new, jobs.BacktestJob) and new.gap_policy == "source_minutes/1"
+    assert '"gap_policy":"source_minutes/1"' in jobs.canonical(new)
+    assert jobs.spec_sha256(new) != jobs.spec_sha256(legacy)
+    assert jobs.spec_sha256(jobs.parse_spec(backtest(gap_policy=None))) == jobs.spec_sha256(legacy)
+    for bad in ("source_minutes/2", "aggregate", 1, ""):
+        with pytest.raises(JobError) as refused:
+            jobs.parse_spec(backtest(gap_policy=bad))
+        assert refused.value.code == "invalid_spec"
+    with pytest.raises(JobError) as refused:
+        jobs.parse_spec({"format": "techi-research-job/1", "kind": "ea_build", "source_tree": H,
+                         "entry": "TechiScalp.mq5", "metaeditor_build": 6328, "gap_policy": "source_minutes/1"})  # fmt: skip
+    assert refused.value.code == "unknown_field"
+
+
 # ---------------------------------------------------------------------------- queue
 POSTGRES_URL = os.environ.get("MAQ_TEST_POSTGRES_URL", "")
 

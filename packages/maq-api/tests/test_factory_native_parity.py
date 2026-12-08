@@ -362,3 +362,41 @@ def test_a_format1_file_without_the_native_is_only_header_is_refused(
     data = _as_format1(syn.native_export(syn.native_bars(HISTORY, "M15")), **kwargs)
     with pytest.raises(npar.ParityError, match=message):
         npar.load(syn.m5_export(HISTORY), data)
+
+
+# --------------------------------------------------------------------------- WA-1 design R (techi-aggregate/2)
+@pytest.mark.parametrize("tf", ["M15", "H1"])
+def test_native_parity_is_unchanged_and_aggregate_v2_matches_its_reference_candles(tf: str) -> None:
+    """Acceptance 10: the parity reference stays ``techi-aggregate/1``; the complete buckets of
+    ``techi-aggregate/2`` equal it, and its partial buckets equal the parity tool's classification candles."""
+    from maq_api.factory import timeframes
+
+    target = _in_sample_native("H1", datetime(2024, 3, 12, 10))
+    bucket = [b for b in HISTORY if target.server <= b.server < target.server + timedelta(hours=1)]
+    m5_data = syn.m5_export(
+        [b for b in HISTORY if b.server not in (bucket[4].server, bucket[5].server)]
+    )
+    rep = _report(syn.native_export(syn.native_bars(HISTORY, tf)), m5_data)
+    assert rep["candles"]["reference"]["method"] == timeframes.METHOD == "techi-aggregate/1"
+    m5 = mt5_export.parse(m5_data)
+    win = npar.window(m5, syn.RULE)
+    refs, boundary, provenance = npar.reference(m5, syn.RULE, tf, win)
+    assert provenance is not None and provenance["method"] == timeframes.METHOD
+    src = timeframes.source_bars(m5, syn.RULE)
+    v1 = timeframes.aggregate(src, tf, dataset_sha256=m5.sha256, rule=syn.RULE, end=win.is_end)
+    v2 = timeframes.aggregate(src, tf, dataset_sha256=m5.sha256, rule=syn.RULE, end=win.is_end,
+                              method=timeframes.METHOD_V2)  # fmt: skip
+    assert [b for b in v2.bars if not b.partial] == v1.bars
+    assert (
+        v2.provenance["complete_bars_sha256"]
+        == v1.provenance["bars_sha256"]
+        == provenance["bars_sha256"]
+    )
+    partial = [b for b in v2.bars if b.partial]
+    assert partial
+    for b in v2.bars:
+        ref = refs[b.time]
+        assert (ref.open, ref.high, ref.low, ref.close, ref.spread_points) == (
+            b.open, b.high, b.low, b.close, b.spread_points)  # fmt: skip
+        assert ref.m5_bars == b.source_bars and (ref.m5_bars < ref.needed) is b.partial
+    assert not ({b.time for b in v2.bars} & boundary)

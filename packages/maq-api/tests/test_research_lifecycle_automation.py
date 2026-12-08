@@ -200,6 +200,49 @@ def test_recovery_is_created_and_started_once_and_bounded(client: TestClient, la
         assert all(not (campaigns.latest(db, k)[1].get("ai")) for k in _keys(client))  # no AI request anywhere
 
 
+def test_the_automation_never_changes_the_methodology(client: TestClient, lab: dict[str, Any],  # noqa: F811
+                                                     monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    """WA-1 design R: an opted-in campaign recorded before the gap policy (legacy evaluation) is recovered
+    automatically with its OWN evaluation; only the operator-created body carries a ``methodology_change``."""
+    from maq_api.research import jobs
+
+    bad = lab["versions"][1]
+    with monkeypatch.context() as m:
+        m.setattr(campaigns, "recorded_evaluation", lambda spec, linked: None)
+        key = _start(client, lab, robustness=NO_ROBUSTNESS)
+    assert "evaluation" not in _state(client, key) and lifecycle_policy.automatic(
+        _state(client, key)
+    )
+    _finish_failing(client, lab, key, bad)
+    done = _advance(client, lab, key)
+    assert len(done) == 1 and done[0].startswith("recovery:")
+    child = done[0].split(":", 1)[1]
+    c = _state(client, child)
+    assert "evaluation" not in c and "methodology_change" not in c and c["status"] == "running"
+    with _ctx(client).database.session() as db:
+        before = {j.id for j in db.scalars(select(ResearchJob))}
+    _tick(client, lab, child)
+    with _ctx(client).database.session() as db:
+        new = [j.spec for j in db.scalars(select(ResearchJob)) if j.id not in before]
+    assert len(new) == 2 and all(s["attempt"] == 2 and "gap_policy" not in s for s in new)
+    # a new campaign's automatic child keeps the current policy (inherited, never changed)
+    key2 = _start(client, lab, robustness=NO_ROBUSTNESS)
+    _finish_failing(client, lab, key2, bad)
+    child2 = _advance(client, lab, key2)[0].split(":", 1)[1]
+    c2 = _state(client, child2)
+    assert (
+        c2["evaluation"] == {"gap_policy": jobs.GAP_POLICY_CURRENT}
+        and "methodology_change" not in c2
+    )
+    # structurally: the policy builds the linked bodies without a gap policy (positional arguments only)
+    tree = ast.parse(inspect.getsource(lifecycle_policy))
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+             and n.func.attr in ("recovery_body", "robustness_body", "create_recovery", "create_robustness")]  # fmt: skip
+    assert {n.func.attr for n in calls} == {"recovery_body", "robustness_body"}  # type: ignore[attr-defined]
+    for n in calls:
+        assert not n.keywords and len(n.args) == (3 if n.func.attr == "recovery_body" else 4)  # type: ignore[attr-defined]
+
+
 def test_a_conflict_rolls_back_the_child_and_the_next_call_retries(client: TestClient, lab: dict[str, Any],  # noqa: F811
                                                                    monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
     key = _start(client, lab, robustness=NO_ROBUSTNESS)

@@ -25,7 +25,7 @@ from maq_api.factory.registry import read_file
 from maq_api.factory.spec import StrategySpec
 from maq_api.research import jobs
 from maq_api.research.acquisition import clock
-from research_engine import backtest, broker, engine, runner, validator
+from research_engine import backtest, broker, engine, protocol, runner, validator
 
 from .test_factory_evidence import export_bytes
 from .test_research_engine_engine import FLAT, GOLD, UP, bars_from, simple_spec, warm
@@ -1006,3 +1006,465 @@ def test_m1_gaps_reach_the_engine_as_missing_time_and_spans_are_checked_first(
     early = thirdparty_bytes(datetime(2017, 11, 6, tzinfo=UTC), n=7000, minutes=1)
     u_window = {"start": "2017-11-08T00:00:00+00:00", "end": "2017-11-09T00:00:00+00:00"}
     assert refused(job_for(early, costs_v2(), u_window)) == "unclassified_refused"
+
+
+# ---------------------------------------------------------------------------- WA-1 design R: gap policy source_minutes/1
+GP = jobs.GAP_POLICY_CURRENT
+M5F = (100.0, 100.5, 99.5, 100.0)  # an M5 bar: TR 1.0, close == open
+QUIET = (100.0, 100.3, 99.95, 100.0)  # touches neither the stop nor the target of the trades below
+FLATB = [M5F, M5F, M5F]  # an M15 bucket of three M5 bars: (100.0, 100.5, 99.5, 100.0), no signal
+UPB = [M5F, M5F, (100.0, 100.5, 99.5, 100.2)]  # a BUY signal at the bucket close
+QUIETB = [QUIET, QUIET, QUIET]
+CHEAP = engine.Costs(slippage=0.05)
+
+
+def m5_series(buckets: Sequence[Sequence[tuple[float, float, float, float] | None]],
+              start: datetime = NY_MONDAY_10) -> list[engine.Bar]:  # fmt: skip
+    """M5 bars, three per M15 bucket from ``start`` (open market); None = a missing source bar."""
+    return [engine.Bar(start + timedelta(minutes=15 * k + 5 * m), *leg, 0.2)
+            for k, legs in enumerate(buckets) for m, leg in enumerate(legs) if leg is not None]  # fmt: skip
+
+
+def derive(m5: Sequence[engine.Bar], target: str = "M15", *, partial: bool) -> list[engine.Bar]:
+    """``techi-aggregate/1`` (complete buckets) or ``/2`` (plus partial buckets carrying their M5 bars) as engine bars,
+    converted as ``runner.aggregate_export`` does (point 0.01)."""
+    from maq_api.factory import timeframes as tfs
+
+    src = [
+        tfs.SourceBar(b.time, b.open, b.high, b.low, b.close, round(b.spread / 0.01)) for b in m5
+    ]
+    agg = tfs.aggregate(src, target, dataset_sha256="d" * 64, rule="fixed_+02",
+                        method=tfs.METHOD_V2 if partial else tfs.METHOD)  # fmt: skip
+    out = []
+    for b in agg.bars:
+        part = tuple(m5[b.source_first : b.source_first + b.source_bars]) if b.partial else None
+        out.append(
+            engine.Bar(
+                b.time, b.open, b.high, b.low, b.close, b.spread_points * 0.01, b.partial, part
+            )
+        )
+    return out
+
+
+def run_gp(bars: Sequence[engine.Bar], spec: StrategySpec | None = None, costs: engine.Costs = CHEAP,
+           **kw: Any) -> engine.Result:  # fmt: skip
+    return engine.run(spec or spec_on("M15"), bars, GOLD, costs, reject_unsupported_gaps=True, gap_policy=GP,
+                      source_minutes=5, **kw)  # fmt: skip
+
+
+def at(minutes: int) -> str:
+    return (NY_MONDAY_10 + timedelta(minutes=minutes)).isoformat()
+
+
+def _walk_m5(days: int = 3, seed: int = 5) -> list[engine.Bar]:
+    """A hole-free M5 random walk on open-market minutes (the CME daily break is closed time, no weekend)."""
+    rng, out, price = random.Random(seed), [], 2000.0
+    t = datetime(2019, 2, 4, 0, 0, tzinfo=UTC)
+    while t < datetime(2019, 2, 4, tzinfo=UTC) + timedelta(days=days):
+        if _open(t):
+            o, price = price, round(price + rng.uniform(-1.5, 1.5), 2)
+            out.append(engine.Bar(t, o, round(max(o, price) + rng.uniform(0, 0.8), 2),
+                                  round(min(o, price) - rng.uniform(0, 0.8), 2), price, 0.25))  # fmt: skip
+        t += timedelta(minutes=5)
+    return out
+
+
+@pytest.mark.parametrize(("target", "side"), [("M15", "buy"), ("M15", "sell"), ("H1", "buy")])
+def test_gap_policy_identity_replay_on_hole_free_data(target: str, side: str) -> None:
+    """Acceptance 1: hole-free M5 -> /2 == /1 buckets; the engine gives byte-identical trades, equity, skips and
+    benchmark context under both policies; the random benchmarks are identical."""
+    m5 = _walk_m5()
+    v1, v2 = derive(m5, target, partial=False), derive(m5, target, partial=True)
+    assert v1 == v2
+    spec = StrategySpec.model_validate({**spec_on(target).model_dump(mode="json", exclude_none=True),
+                                        "entries": simple_spec(side=side).model_dump(mode="json")["entries"]})  # fmt: skip
+    legacy = engine.run(
+        spec, v1, GOLD, CHEAP, start=50, reject_unsupported_gaps=True, benchmark_context=True
+    )
+    source = engine.run(spec, v2, GOLD, CHEAP, start=50, reject_unsupported_gaps=True, benchmark_context=True,
+                        gap_policy=GP, source_minutes=5)  # fmt: skip
+    assert legacy.trades and legacy.digest() == source.digest()
+    assert (legacy.trades, legacy.equity, legacy.skipped, legacy.context) == (
+        source.trades, source.equity, source.skipped, source.context)  # fmt: skip
+    assert (
+        source.settings["gap_policy"]["policy"] == GP
+        and "policy" not in legacy.settings["gap_policy"]
+    )
+    assert protocol.benchmark(v1, legacy, GOLD, CHEAP, start=50, end=len(v1)) == protocol.benchmark(
+        v2, source, GOLD, CHEAP, start=50, end=len(v2))  # fmt: skip
+    for bracket in (False, True):
+        assert protocol.benchmark_v2(v1, legacy, GOLD, CHEAP, start=50, end=len(v1), risk_per_trade=0.01,
+                                     bracket=bracket) == protocol.benchmark_v2(
+            v2, source, GOLD, CHEAP, start=50, end=len(v2), risk_per_trade=0.01, bracket=bracket)  # fmt: skip
+    assert engine.unsupported_gaps(v1, timedelta(minutes=engine.TIMEFRAME_MINUTES[target])) == engine.source_gaps(
+        v2, engine.TIMEFRAME_MINUTES[target], 5)  # fmt: skip
+
+
+def test_gap_policy_measures_a_15_minute_source_hole_and_never_signals_on_a_partial_bucket() -> (
+    None
+):
+    """Acceptance 2: the rc-0023 shape (three M5 bars missing across two M15 buckets), no position across it."""
+    partial_up = [
+        (100.0, 100.5, 99.5, 100.4),
+        (100.4, 100.6, 100.3, 100.5),
+        None,
+    ]  # close > open: never a signal
+    m5 = m5_series(
+        [FLATB, FLATB, FLATB, FLATB, UPB, partial_up, [None, None, QUIET], QUIETB, QUIETB]
+    )
+    v1, v2 = derive(m5, partial=False), derive(m5, partial=True)
+    p5, p6 = (i for i, b in enumerate(v2) if b.partial)
+    assert engine.unsupported_gaps(v1, timedelta(minutes=15)) == {
+        5: 30.0
+    }  # /1: 15 minutes inflated to 30
+    assert engine.source_gaps(v2, 15, 5) == {} and list(
+        engine.source_holes(v2, 15, 5).values()
+    ) == [15.0]
+    out = run_gp(v2, benchmark_context=True)
+    assert "gap_blocked_entries" not in out.skipped
+    # entries keep the legacy rule: the signal of bucket 4 is DROPPED (a partial bucket follows it), never filled late
+    assert out.trades == [] and out.skipped["partial_bucket_blocked"] == 1
+    entries = set((out.context or {})["entries"])
+    assert not (
+        {p5, p6, 7} & entries
+    )  # no permitted entry inside, or right after, a partial bucket
+    # the same signal with no partial bucket after it fills at the next open
+    clean = run_gp(
+        derive(m5_series([FLATB, FLATB, FLATB, FLATB, UPB, QUIETB, QUIETB]), partial=True)
+    )
+    (trade,) = clean.trades
+    assert (trade.signal_index, trade.entry_index, trade.entry_time) == (4, 5, at(75))
+    legacy = engine.run(spec_on("M15"), v1, GOLD, CHEAP, reject_unsupported_gaps=True)
+    assert (
+        legacy.trades == [] and legacy.skipped["gap_blocked_entries"] == 1
+    )  # /1: the inflated gap blocks it
+    complete = [b for b in v2 if not b.partial]
+    assert engine.compute_indicators(spec_on("M15"), complete) == engine.compute_indicators(
+        spec_on("M15"), v1
+    )
+    signals = [i for i, b in enumerate(complete) if b.close > b.open]
+    assert signals == [i for i, b in enumerate(v1) if b.close > b.open]
+
+
+def _held(b5: list[Any], b6: list[Any], *tail: list[Any]) -> list[engine.Bar]:
+    """A BUY signal at bucket 3, entry at the open of bucket 4 (fill 100.25, stop 99.25, target 101.25), then the
+    buckets 5 and 6 (partial when a leg is None) and the tail."""
+    return derive(
+        m5_series([FLATB, FLATB, FLATB, UPB, QUIETB, b5, b6, *(tail or [QUIETB] * 4)]), partial=True
+    )
+
+
+def test_gap_policy_a_stop_inside_a_present_m5_bar_of_a_partial_bucket() -> None:
+    """Acceptance 3: the stop is hit on the second M5 bar of partial bucket 5: stop - slippage at that bar time."""
+    bars = _held([QUIET, (100.0, 100.3, 99.0, 99.5), None], [None, None, QUIET])
+    (t,) = run_gp(bars).trades
+    assert (t.entry_price, t.stop, t.target) == pytest.approx((100.25, 99.25, 101.25))
+    assert t.reason == "stop" and t.exit_price == pytest.approx(99.20) and t.exit_time == at(80)
+    assert bars[t.exit_index].partial
+    with pytest.raises(
+        engine.GapRejected
+    ):  # /1: the same data rejects the whole simulation (15 -> 30 minutes)
+        engine.run(
+            spec_on("M15"),
+            [b for b in bars if not b.partial],
+            GOLD,
+            CHEAP,
+            reject_unsupported_gaps=True,
+        )
+    # a SELL on the ask: the stop sits above; the M5 bar's high + its spread reaches it
+    sell = StrategySpec.model_validate({**spec_on("M15").model_dump(mode="json", exclude_none=True),
+                                        "entries": simple_spec(side="sell").model_dump(mode="json")["entries"]})  # fmt: skip
+    down = [M5F, M5F, (100.0, 100.5, 99.5, 99.8)]
+    sbars = derive(m5_series([FLATB, FLATB, FLATB, down, QUIETB, [QUIET, (100.0, 100.85, 99.9, 100.0), None],
+                              [None, None, QUIET], QUIETB, QUIETB, QUIETB]), partial=True)  # fmt: skip
+    (s,) = run_gp(sbars, sell).trades
+    assert (s.entry_price, s.stop) == pytest.approx(
+        (99.95, 100.95)
+    )  # bid open - slippage; + ATR 1.0
+    assert s.reason == "stop" and s.exit_price == pytest.approx(101.0) and s.exit_time == at(80)
+
+
+def test_gap_policy_bound_d_a_stop_crossed_only_by_the_jump_across_missing_minutes() -> None:
+    """Acceptance 4: C0 = 100.0 (the 14:05 bar's close), O1 = 98.5 after three missing M5 bars: worse(stop, O1)."""
+    bars = _held([QUIET, QUIET, None], [None, None, (98.5, 98.8, 98.3, 98.6)])
+    (t,) = run_gp(bars).trades
+    assert t.reason == engine.MISSING_DATA_STOP == "stop_gap_missing_data"
+    assert t.exit_price == pytest.approx(min(99.25, 98.5) - 0.05) and t.exit_time == at(100)
+    # a whole bucket missing (15 minutes, no partial bucket): the complete bucket after it, same bound
+    whole = _held([None, None, None], [(98.5, 98.8, 98.3, 98.6)] * 3)
+    (w,) = run_gp(whole).trades
+    assert (
+        w.reason == "stop_gap_missing_data"
+        and w.exit_price == pytest.approx(98.45)
+        and w.exit_time == at(90)
+    )
+    legacy = engine.run(spec_on("M15"), whole, GOLD, CHEAP, reject_unsupported_gaps=True).trades[0]
+    assert (legacy.reason, legacy.exit_price) == (
+        "stop_gap",
+        pytest.approx(98.45),
+    )  # the legacy label
+    # a SELL: the trigger side is the ask (bid + spread) of C0 and O1
+    sell = StrategySpec.model_validate({**spec_on("M15").model_dump(mode="json", exclude_none=True),
+                                        "entries": simple_spec(side="sell").model_dump(mode="json")["entries"]})  # fmt: skip
+    down = [M5F, M5F, (100.0, 100.5, 99.5, 99.8)]
+    jump = (101.5, 101.6, 101.2, 101.4)
+    sbars = derive(m5_series([FLATB, FLATB, FLATB, down, QUIETB, [QUIET, QUIET, None], [None, None, jump],
+                              QUIETB, QUIETB, QUIETB]), partial=True)  # fmt: skip
+    (s,) = run_gp(sbars, sell).trades
+    assert s.reason == "stop_gap_missing_data" and s.exit_price == pytest.approx(101.5 + 0.2 + 0.05)
+
+
+def test_gap_policy_a_target_inside_the_missing_interval_only_is_never_credited() -> None:
+    """Acceptance 5: the target would only have been reached in the missing minutes: the position continues;
+    ``max_bars`` counts complete buckets (the time exit is at the third COMPLETE bucket after the entry)."""
+    bars = _held([QUIET, QUIET, None], [None, None, (100.1, 100.4, 99.9, 100.1)])
+    (t,) = run_gp(bars).trades
+    assert t.reason == "time" and t.exit_time == at(135)  # buckets 7, 8, 9: the open of bucket 9
+    assert t.exit_price == pytest.approx(100.0 - 0.05)
+    # observed: the same M5 bar present with its high through the target -> credited at the target
+    seen = _held(
+        [QUIET, QUIET, (100.0, 101.5, 99.9, 100.0)], [None, None, (100.1, 100.4, 99.9, 100.1)]
+    )
+    (s,) = run_gp(seen).trades
+    assert s.reason == "target" and s.exit_price == pytest.approx(101.25) and s.exit_time == at(75)
+    # O1 beyond the target after missing minutes -> filled at the target (never better)
+    beyond = _held([QUIET, QUIET, None], [None, None, (102.0, 102.2, 101.8, 102.0)])
+    (b,) = run_gp(beyond).trades
+    assert b.reason == "target" and b.exit_price == pytest.approx(101.25) and b.exit_time == at(100)
+
+
+def test_gap_policy_an_unsupported_source_gap_with_an_open_position_still_rejects() -> None:
+    """Acceptance 6: 30 source minutes missing (14:05 .. 14:30) while a position is open: GapRejected."""
+    bars = _held([QUIET, None, None], [None, None, None], [None, QUIET, QUIET], QUIETB, QUIETB)
+    with pytest.raises(engine.GapRejected) as rejected:
+        run_gp(bars)
+    assert rejected.value.open_minutes == 30
+    assert rejected.value.before == NY_MONDAY_10 + timedelta(minutes=75)
+    assert rejected.value.after == NY_MONDAY_10 + timedelta(minutes=110)
+    # a pending entry across an unsupported gap is dropped (unchanged) ...
+    whole = derive(
+        m5_series([FLATB, FLATB, FLATB, UPB, [None] * 3, [None] * 3, QUIETB, QUIETB]), partial=True
+    )
+    out = run_gp(whole)
+    assert out.trades == [] and out.skipped["gap_blocked_entries"] == 1
+    # ... and one followed by a partial bucket is dropped too (never a late fill)
+    pend = derive(m5_series([FLATB, FLATB, FLATB, UPB, [QUIET, None, None], [None, None, None],
+                             [None, QUIET, QUIET], QUIETB, QUIETB]), partial=True)  # fmt: skip
+    out = run_gp(pend)
+    assert out.trades == [] and out.skipped == {"partial_bucket_blocked": 1}
+    # a partial bar is refused without the policy (never silently read as a signal bar)
+    with pytest.raises(ValueError):
+        engine.run(spec_on("M15"), bars, GOLD, CHEAP, reject_unsupported_gaps=True)
+
+
+def _holey_m5(seed: int = 9) -> list[engine.Bar]:
+    m5 = _walk_m5(days=3, seed=seed)
+    return [
+        b for k, b in enumerate(m5) if k % 37 not in (4, 5, 6) and k % 53 != 11
+    ]  # many partial buckets
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3, 4, 5])
+def test_gap_policy_no_look_ahead_partial_prices_never_reach_an_indicator(seed: int) -> None:
+    """Acceptance 7 (property): perturbing every price of every partial bucket leaves every complete bucket's
+    indicator (the ATR bracket of the benchmark context) and entry permission unchanged."""
+    bars = derive(_holey_m5(), partial=True)
+    assert sum(b.partial for b in bars) > 20
+    rng = random.Random(seed)
+
+    def shake(b: engine.Bar) -> engine.Bar:
+        d = rng.uniform(-30, 30)
+        return engine.Bar(b.time, b.open + d, b.high + d + rng.uniform(0, 9), b.low + d - rng.uniform(0, 9),
+                          b.close + d, b.spread)  # fmt: skip
+
+    shaken = [b if not b.partial else engine.Bar(b.time, b.open + 50, b.high + 99, b.low - 99, b.close - 50,
+                                                 b.spread, True, tuple(shake(s) for s in b.source or ()))
+              for b in bars]  # fmt: skip
+    a = run_gp(bars, start=60, benchmark_context=True)
+    b = run_gp(shaken, start=60, benchmark_context=True)
+    assert a.context == b.context and a.context and a.context["entries"]
+    complete = [x for x in bars if not x.partial]
+    assert engine.compute_indicators(spec_on("M15"), complete) == engine.compute_indicators(
+        spec_on("M15"), [x for x in shaken if not x.partial])  # fmt: skip
+    assert all(
+        not bars[t.signal_index].partial and not bars[t.entry_index].partial
+        for t in a.trades + b.trades
+    )
+
+
+def test_gap_policy_benchmarks_use_the_same_partial_bar_semantics() -> None:
+    """Acceptance 8: random entries only at complete bars (v1 and v2); a bracketed random trade across a partial
+    bucket is evaluated on its M5 bars in order; v1 never reads a partial price."""
+    bars = derive(_holey_m5(), partial=True)
+    result = run_gp(bars, start=60, benchmark_context=True)
+    assert result.trades and all(not bars[k].partial for k in (result.context or {})["entries"])
+    shaken = [b if not b.partial else engine.Bar(b.time, b.open + 7, b.high + 9, b.low - 9, b.close + 3, b.spread,
+                                                 True, b.source) for b in bars]  # fmt: skip
+    v1 = protocol.benchmark(bars, result, GOLD, CHEAP, start=60, end=len(bars))
+    assert v1 == protocol.benchmark(shaken, result, GOLD, CHEAP, start=60, end=len(bars))
+    nets, _skipped = protocol.benchmark_v2(
+        bars, result, GOLD, CHEAP, start=60, end=len(bars), risk_per_trade=0.01
+    )
+    assert nets == protocol.benchmark_v2(shaken, result, GOLD, CHEAP, start=60, end=len(bars),
+                                         risk_per_trade=0.01)[0]  # fmt: skip
+    # the bracket: the target on the first M5 bar of the partial bucket, the stop on the second one; the
+    # aggregated bar holds both (stop first) but the source bars come in order: the target
+    held = _held(
+        [(100.0, 101.5, 99.9, 100.0), (100.0, 100.3, 99.0, 99.5), None], [None, None, QUIET]
+    )
+    k, exit_k = 4, next(i for i, b in enumerate(held) if i > 6 and not b.partial)
+    vpp = GOLD.value_per_price
+    net = protocol._random_trade(held, CHEAP, vpp, "buy", k, exit_k - k, 1.0, 99.25, 101.25)
+    assert net == pytest.approx((101.25 - 100.25) * vpp)
+    (t,) = run_gp(held).trades
+    assert t.reason == "target" and t.exit_time == at(75)  # the strategy sees the same order
+
+
+def test_gap_policy_engine_identity_includes_the_aggregation_module(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Acceptance 9 (identity): ``engine_sha256`` covers ``maq_api/factory/timeframes.py``."""
+    import hashlib
+
+    from maq_api.factory import timeframes as tfs
+
+    root = Path(runner.__file__).resolve().parent
+    expected = hashlib.sha256()
+    for name in runner.ENGINE_FILES:
+        expected.update(name.encode() + b"\0" + (root / name).read_bytes() + b"\0")
+    engine_only = expected.copy().hexdigest()
+    expected.update(b"maq_api/factory/timeframes.py\0" + Path(tfs.__file__).read_bytes() + b"\0")
+    assert runner.AGGREGATION_FILES == ("factory/timeframes.py",)
+    assert runner.engine_source_sha256() == expected.hexdigest() != engine_only
+    monkeypatch.setattr(runner, "AGGREGATION_FILES", ())
+    assert runner.engine_source_sha256() == engine_only
+
+
+def _m5_export_without(data: bytes, drop_utc: Collection[datetime]) -> bytes:
+    """The synthetic MT5 export (server = UTC + 2 h) without the rows at the given UTC times."""
+    stamps = {(t + timedelta(hours=2)).strftime(FMT) for t in drop_utc}
+    return b"\n".join(
+        ln for ln in data.split(b"\n") if ln[:19].decode(errors="replace") not in stamps
+    )
+
+
+def test_gap_policy_through_the_runner_selects_aggregate_v2_only_when_the_job_says_so() -> None:
+    """Acceptance 9 (runner): without ``gap_policy`` the job runs techi-aggregate/1 and its result has no new key;
+    with it techi-aggregate/2 and the source-timeline gap rule (a 15-minute hole never rejects)."""
+    end = datetime(2026, 8, 7, 20, 0, tzinfo=UTC)
+    data, _ = export_bytes(n=1500, end_utc=end)
+    window = {"start": "2026-08-05T00:00:00+00:00", "end": "2026-08-07T12:00:00+00:00"}
+    costs = costs_v2(rule="fixed_+02")
+    outcomes: dict[str, set[str]] = {"legacy": set(), "source": set()}
+    for shift in range(0, 12):
+        first = datetime(2026, 8, 6, 9, 10, tzinfo=UTC) + timedelta(minutes=15 * shift)
+        holey = _m5_export_without(data, [first + timedelta(minutes=5 * m) for m in range(3)])
+        legacy_job = job_for(holey, costs, window, spec=spec_on("M15"))
+        try:
+            legacy = run(legacy_job)
+            assert "gap_policy" not in legacy and legacy["dataset_provenance"]["aggregation"]["method"] == (
+                "techi-aggregate/1")  # fmt: skip
+            assert (
+                legacy["dataset_provenance"]["aggregation"]["resolution"]["method"]
+                == "techi-aggregate/1"
+            )
+            assert "rule_method" not in legacy["dataset_provenance"]["aggregation"]["resolution"]
+            outcomes["legacy"].add("blocked" if legacy["data_gaps"]["entries_blocked"] else "clean")
+        except runner.RunError as error:
+            assert error.code == "gap_open_position"
+            outcomes["legacy"].add("rejected")
+        source_job = {**legacy_job, "job": {**legacy_job["job"], "gap_policy": GP}}
+        out = run(source_job)  # never rejected: 15 source minutes < 30
+        agg = out["dataset_provenance"]["aggregation"]
+        assert out["gap_policy"] == GP and agg["method"] == "techi-aggregate/2"
+        assert (agg["resolution"]["method"], agg["resolution"]["rule_method"]) == (
+            "techi-aggregate/2", "techi-aggregate/1")  # fmt: skip
+        assert (
+            agg["partial_buckets"],
+            agg["aggregation_dropped_minutes"],
+            agg["source_gap_minutes"],
+        ) == (2, 15, 15)
+        gaps = out["data_gaps"]
+        assert (
+            gaps["gap_policy"] == GP
+            and gaps["unsupported_gaps_read"] == 0
+            and gaps["partial_bars_read"] == 2
+        )
+        assert (
+            gaps["aggregation_dropped_minutes"] == 15
+            and gaps["missing_source_stretches_in_window"] == 1
+        )
+        assert out["job_sha256"] == jobs.spec_sha256(jobs.parse_spec(source_job["job"]))
+        assert out["engine_sha256"] == runner.engine_source_sha256()
+        outcomes["source"].add("traded" if out["trades"] else "flat")
+    assert "rejected" in outcomes["legacy"] and "traded" in outcomes["source"]
+    # the costs/1 path has no gap rule: the policy is refused, never silently ignored
+    v1 = inputs(simple=True)
+    v1["job"] = {**v1["job"], "gap_policy": GP}
+    assert refused(v1) == "gap_policy_unsupported"
+
+
+def test_gap_policy_on_third_party_m1_uses_aggregate_m1_v2() -> None:
+    """Third-party M1 under the policy: complete buckets as m1/1 plus partial buckets (exits only)."""
+    bars = m1_bars(NY_MONDAY_10, 30, skip={7, 8})
+    v1, p1 = backtest.aggregate_m1(bars, "M5")
+    v2, p2 = backtest.aggregate_m1(bars, "M5", partial=True)
+    assert [b for b in v2 if not b.partial] == v1 and p1["method"] == backtest.M1_METHOD
+    (part,) = [b for b in v2 if b.partial]
+    assert part.time == NY_MONDAY_10 + timedelta(minutes=5) and [s.time.minute for s in part.source or ()] == [
+        5, 6, 9]  # fmt: skip
+    assert p2["method"] == backtest.M1_METHOD_V2 and (p2["partial_buckets"], p2["aggregation_dropped_minutes"],
+                                                       p2["source_gap_minutes"]) == (1, 3, 2)  # fmt: skip
+    full, _ = backtest.aggregate_m1(m1_bars(NY_MONDAY_10, 60), "M15", partial=True)
+    assert full == backtest.aggregate_m1(m1_bars(NY_MONDAY_10, 60), "M15")[0]
+    data = thirdparty_bytes(START, n=7000, minutes=1, constant=False, skip={3001, 3002, 3003})
+    i = job_for(data, costs_v2(), spec=spec_on("M15"))
+    out = run({**i, "job": {**i["job"], "gap_policy": GP}})
+    assert out["dataset_provenance"]["aggregation"]["method"] == backtest.M1_METHOD_V2
+    assert out["data_gaps"]["source_minutes"] == 1 and out["gap_policy"] == GP
+
+
+def test_gap_policy_random_entries_never_follow_a_partial_bucket(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """QA 1: random entries (v1 and v2) only at complete bars whose previous bar is complete, like the strategy."""
+    bars = derive(_holey_m5(), partial=True)
+    result = run_gp(
+        bars, start=60, benchmark_context=True
+    )  # BUY trades only: v1 calls fill_spread at entries only
+    assert result.trades and {t.side for t in result.trades} == {"buy"}
+    after_partial = {i for i in range(1, len(bars)) if not bars[i].partial and bars[i - 1].partial}
+    assert after_partial and not (after_partial & set((result.context or {})["entries"]))
+    complete = [i for i, b in enumerate(bars) if not b.partial]
+    entered: list[int] = []
+    real = engine.fill_spread
+
+    def spy(bs: Sequence[engine.Bar], i: int, costs: engine.Costs) -> float:
+        entered.append(complete[i])  # v1 walks the complete bars: map back to the full index
+        return real(bs, i, costs)
+
+    monkeypatch.setattr(engine, "fill_spread", spy)
+    protocol.benchmark(bars, result, GOLD, CHEAP, start=60, end=len(bars), seeds=30)
+    assert len(entered) > 100 and not (set(entered) & after_partial)
+
+
+def test_gap_policy_aggregate_m1_partial_only_for_valid_incomplete_buckets() -> None:
+    """QA 3: ``partial=True`` never relaxes the M1 input checks: an off-grid or non-increasing series is refused as
+    before; only a genuine incomplete bucket on the minute grid becomes partial (the trailing one stays dropped)."""
+    good = m1_bars(NY_MONDAY_10, 20, skip={3})
+    for partial in (False, True):
+        off = [
+            *good[:5],
+            engine.Bar(good[5].time + timedelta(seconds=30), 1.0, 1.0, 1.0, 1.0, 0.0),
+            *good[6:],
+        ]
+        with pytest.raises(backtest.BacktestError):
+            backtest.aggregate_m1(off, "M5", partial=partial)
+        back = [*good[:6], good[4], *good[7:]]
+        with pytest.raises(backtest.BacktestError):
+            backtest.aggregate_m1(back, "M5", partial=partial)
+    out, prov = backtest.aggregate_m1(m1_bars(NY_MONDAY_10, 18, skip={3}), "M5", partial=True)
+    assert [(b.time.minute, b.partial) for b in out] == [(0, True), (5, False), (10, False)]
+    assert (
+        prov["partial_buckets"] == 1 and prov["dropped_incomplete"] == 1
+    )  # 15:15..15:17: still filling, dropped

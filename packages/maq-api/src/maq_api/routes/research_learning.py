@@ -132,7 +132,11 @@ def learning(db: Db, ctx: Ctx, response: Response) -> Any:
     response.headers["Cache-Control"] = "no-store"
     corpus = _corpus(db)
     ledger = trial_ledger.accounting(
-        db, corpus["returns"], exps.reruns(db), exps.stress_scenarios(db)
+        db,
+        corpus["returns"],
+        exps.reruns(db),
+        exps.stress_scenarios(db),
+        exps.reevaluations(db),
     )
     return jsonable_encoder({
         "comparison": diagnostics.compare(corpus["diagnostics"]), "refused": corpus["refused"],
@@ -215,7 +219,11 @@ def dossier(db: Db, ctx: Ctx, response: Response, strategy_version: SHA) -> Any:
     except Exception:  # not a registered factory version (fail closed: unknown, never "eligible")
         state = None
     ledger = trial_ledger.accounting(
-        db, _all_returns(db), exps.reruns(db), exps.stress_scenarios(db)
+        db,
+        _all_returns(db),
+        exps.reruns(db),
+        exps.stress_scenarios(db),
+        exps.reevaluations(db),
     )
     dsr = {eid: trial_ledger.dsr_at_bases(r, ledger) for eid, r in corpus["returns"].items()}
     tier_g = lessons.tier_g(corpus["lessons"])

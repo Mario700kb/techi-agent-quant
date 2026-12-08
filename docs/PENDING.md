@@ -48,6 +48,27 @@
     `gap_open_position` at the same undocumented broker data hole). Evidence of rc-0021, rc-0023 and rc-0024 is
     unchanged.
   - No aggregation, gate or dataset change. No further recovery.
+- **Decision 2026-12-08 (operator): WA-1 reopened; design R approved** (supersedes Option 1 above; full-system
+  audit `tasks/full-system-audit-20261208`, finding F-02; issue AQ #29).
+  - Design R is a GENERAL methodology rule for every future evaluation: no candidate exception, no date exclusion;
+    `UNSUPPORTED_GAP_MINUTES` (30) and every gate unchanged.
+  - Signals and indicators on complete buckets only (a partial bucket is never a signal bar); unsupported gaps
+    measured on the source M5 timeline; open positions evaluated on the available M5 bars of a partial bucket;
+    conservative bound for truly missing minutes (`stop_gap_missing_data`); targets only on observed prices.
+  - New aggregation method `techi-aggregate/2` selected by the job field `gap_policy`; specs without it replay
+    unchanged; the aggregation module joins the engine identity; trial kind `methodology_reevaluation`.
+  - The rc-0021 development evidence is re-run under the new policy before robustness; a robustness pass on the
+    class-D 2019–2020 dataset is not validation. Status: in progress (not deployed).
+  - Implementation details (lead decisions after independent QA, for operator review):
+    - entries keep the legacy behaviour: a pending entry is dropped when a partial bucket lies between its signal
+      and the next complete bucket (never filled late); only exits change;
+    - bound (d) also pays the stop slippage; on native M5 data it gives the stop_gap price, so the change there is
+      the exit label only (`stop_gap_missing_data`);
+    - a continuation of a campaign recorded under the legacy policy stays legacy (evidence reuse needs identical
+      job specs): an explicit exception to "every future evaluation"; new campaigns and methodology recoveries use
+      `source_minutes/1`;
+    - an existing N_sel unit keeps its recorded Sharpe; `methodology_reevaluation` is accepted only when two
+      records differ in `gap_policy` alone.
 
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 

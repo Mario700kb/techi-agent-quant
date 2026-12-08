@@ -177,6 +177,86 @@ def test_aggregation_is_point_in_time_over_every_prefix() -> None:
                 )  # never a bar at/after end
 
 
+# --------------------------------------------------------------------------- techi-aggregate/2 (WA-1 design R)
+def test_aggregate_v2_equals_v1_on_complete_data() -> None:
+    """Acceptance 1 (aggregation): without an incomplete bucket /2 emits exactly /1 (bars and bars_sha256)."""
+    closes, times = walk(
+        2000
+    )  # weekdays with a daily break hour: closures, never an incomplete bucket
+    bars = src(times, closes)
+    for target in ("M15", "H1"):
+        v1 = tfs.aggregate(bars, target, dataset_sha256=DS, rule=RULE)
+        v2 = tfs.aggregate(bars, target, dataset_sha256=DS, rule=RULE, method=tfs.METHOD_V2)
+        assert v2.bars == v1.bars and not any(b.partial for b in v2.bars)
+        assert v2.provenance["bars_sha256"] == v1.provenance["bars_sha256"]
+        assert v2.provenance["complete_bars_sha256"] == v1.provenance["bars_sha256"]
+        assert (
+            v2.provenance["method"] == "techi-aggregate/2" and v1.provenance["method"] == tfs.METHOD
+        )
+        assert (v2.provenance["partial_buckets"], v2.provenance["aggregation_dropped_minutes"],
+                v2.provenance["source_gap_minutes"]) == (0, 0, 0)  # fmt: skip
+        assert "partial_buckets" not in v1.provenance  # /1 provenance keys are unchanged
+    with pytest.raises(tfs.AggregationError):
+        tfs.aggregate(bars, "M15", dataset_sha256=DS, rule=RULE, method="techi-aggregate/9")
+
+
+def test_aggregate_v2_emits_partial_buckets_of_the_bars_present_never_filled() -> None:
+    times = continuous(48)
+    hole = [
+        MONDAY + timedelta(minutes=m) for m in (70, 75, 80)
+    ]  # 01:10..01:20: a 15-minute source hole
+    times = [t for t in times if t not in hole]
+    bars = src(times)
+    v1 = tfs.aggregate(bars, "M15", dataset_sha256=DS, rule=RULE)
+    v2 = tfs.aggregate(bars, "M15", dataset_sha256=DS, rule=RULE, method=tfs.METHOD_V2)
+    complete = [b for b in v2.bars if not b.partial]
+    assert (
+        complete == v1.bars
+        and v2.provenance["complete_bars_sha256"] == v1.provenance["bars_sha256"]
+    )
+    first, second = (b for b in v2.bars if b.partial)
+    assert (first.time, second.time) == (
+        MONDAY + timedelta(minutes=60),
+        MONDAY + timedelta(minutes=75),
+    )
+    assert first.source_times == (MONDAY + timedelta(minutes=60), MONDAY + timedelta(minutes=65))
+    assert second.source_times == (MONDAY + timedelta(minutes=85),) and second.source_bars == 1
+    group = bars[first.source_first : first.source_first + first.source_bars]
+    assert [g.time for g in group] == list(first.source_times)
+    assert (first.open, first.close) == (group[0].open, group[-1].close)
+    assert first.high == max(g.high for g in group) and first.low == min(g.low for g in group)
+    p = v2.provenance
+    assert (p["partial_buckets"], p["complete_buckets"], p["dropped_gap"]) == (2, 14, 0)
+    assert p["aggregation_dropped_minutes"] == 15 and p["source_gap_minutes"] == 15
+    assert p["partial_report"]["first_partial"][1] == {"bucket_utc": second.time.isoformat(), "m5_bars": 1,
+                                                       "needed": 3}  # fmt: skip
+    assert p["bars_sha256"] == tfs.bars_sha256(v2.bars) != v1.provenance["bars_sha256"]
+    assert v1.provenance["dropped_gap"] == 2  # /1 unchanged: the same buckets dropped
+    # the trailing bucket of the data (nothing after it) stays dropped, as in /1; boundary drops are unchanged
+    tail = tfs.aggregate(
+        src(continuous(47)), "M15", dataset_sha256=DS, rule=RULE, method=tfs.METHOD_V2
+    )
+    assert not any(b.partial for b in tail.bars) and tail.provenance["dropped_gap"] == 1
+    cut = tfs.aggregate(bars, "H1", dataset_sha256=DS, rule=RULE, end=30, method=tfs.METHOD_V2)
+    assert cut.provenance["dropped_boundary"] == 1
+
+
+def test_aggregate_v2_is_point_in_time_over_every_prefix() -> None:
+    closes, times = walk(900, break_hour=None)
+    times = [t for k, t in enumerate(times) if k % 41 not in (5, 6)]  # recurring source holes
+    bars = src(times, closes[: len(times)])
+    for target in ("M15", "H1"):
+        full = tfs.aggregate(bars, target, dataset_sha256=DS, rule=RULE, method=tfs.METHOD_V2).bars
+        assert any(b.partial for b in full)
+        for end in range(1, len(bars), 7):
+            part = tfs.aggregate(
+                bars, target, dataset_sha256=DS, rule=RULE, end=end, method=tfs.METHOD_V2
+            ).bars
+            assert part == full[: len(part)]
+            if part:
+                assert part[-1].source_first + part[-1].source_bars <= end
+
+
 @pytest.mark.parametrize("rule", ["gmt2_gmt3_us_dst", "gmt2_gmt3_eu_dst", "fixed_+02", "fixed_utc"])
 def test_utc_buckets_are_aligned_on_the_server_clock_across_dst(rule: str) -> None:
     # 2024-03-04 .. 2024-04-05: the US (03-10) and EU (03-31) switches; the market is closed then

@@ -116,7 +116,11 @@ def protocols(db: Db, response: Response) -> Any:
     from maq_api.services import research_experiments as exps
 
     ledger = trial_ledger.accounting(
-        db, _all_returns(db), exps.reruns(db), exps.stress_scenarios(db)
+        db,
+        _all_returns(db),
+        exps.reruns(db),
+        exps.stress_scenarios(db),
+        exps.reevaluations(db),
     )
     drafts = []
     for d in cv.documents(db, prereg.KIND):

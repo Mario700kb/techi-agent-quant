@@ -51,6 +51,14 @@ refuses the whole dataset.
   ``backtest.aggregate_m1`` (``techi-aggregate-m1/1``). An incomplete bucket is dropped (missing time for the gap
   rule), never filled. Anything else is refused (``timeframe_mismatch``). The aggregation (source dataset sha256,
   method, derived ``bars_sha256``, dropped buckets, the resolution) is recorded in ``dataset_provenance.aggregation``.
+* Gap policy (WA-1 design R, AQ #29): a job spec with ``gap_policy`` ``source_minutes/1`` (costs/2 only, else
+  ``gap_policy_unsupported``) derives with ``techi-aggregate/2`` (MT5 M5 -> M15 / H1) or ``techi-aggregate-m1/2``
+  (third-party M1): partial buckets reach the engine as exits-only bars, and the engine measures gaps on the source
+  timeline (``engine.run(gap_policy=...)``). The result adds ``gap_policy`` and the source-timeline gap counts in
+  ``data_gaps``; without the field every result is the earlier one, byte for byte (only ``engine_sha256`` moves
+  with the engine identity).
+* Engine identity (``engine_sha256``): the research_engine sources (``ENGINE_FILES``) AND the aggregation module
+  ``maq_api/factory/timeframes.py`` (``AGGREGATION_FILES``): a change of the derivation changes the recorded identity.
 * A strategy that ``requires_session_clock()`` (techi-strategy/2) needs a verified clock (``clock_unverified``
   otherwise): third-party bars by an approved rule, an MT5 export by a recorded D-SF-9 rule.
 
@@ -96,6 +104,9 @@ SESSION_BUCKETS: Final = (
 PURPOSES: Final = ("development", "validation")
 EXIT_REFUSED: Final = 3
 ENGINE_FILES: Final = ("engine.py", "backtest.py", "protocol.py", "runner.py", "holidays.py")
+#: WA-1 / A4-03 (AQ #29): the aggregation the runner derives M15 / H1 with is part of the engine identity (paths relative
+#: to the ``maq_api`` package; hashed after ``ENGINE_FILES`` under their package path)
+AGGREGATION_FILES: Final = ("factory/timeframes.py",)
 
 
 class RunError(ValueError):
@@ -113,11 +124,17 @@ def canonical(obj: Any) -> bytes:
 
 
 def engine_source_sha256() -> str:
-    """The engine identity recorded with every result (the four research_engine sources, in a fixed order)."""
+    """The engine identity recorded with every result: the research_engine sources (``ENGINE_FILES``) and the
+    aggregation module (``AGGREGATION_FILES``, under ``maq_api/``), in a fixed order."""
+    import maq_api
+
     root = Path(__file__).resolve().parent
+    package = Path(maq_api.__file__).resolve().parent
     digest = hashlib.sha256()
     for name in ENGINE_FILES:
         digest.update(name.encode() + b"\0" + (root / name).read_bytes() + b"\0")
+    for name in AGGREGATION_FILES:
+        digest.update(f"maq_api/{name}".encode() + b"\0" + (package / name).read_bytes() + b"\0")
     return digest.hexdigest()
 
 
@@ -541,6 +558,10 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
     except engine.UnsupportedFeature as error:
         raise RunError("unsupported_strategy_feature", str(error)) from error
     v2 = load_costs_v2(costs_raw) if _cost_format(costs_raw) == COSTS_FORMAT_V2 else None
+    gap_policy = job.gap_policy  # WA-1 design R; None = the legacy techi-aggregate/1 semantics
+    if gap_policy is not None and v2 is None:
+        raise RunError("gap_policy_unsupported",
+                       f"gap_policy {gap_policy} needs {COSTS_FORMAT_V2} (the costs/1 path has no gap rule)")  # fmt: skip
     if v2 is None:
         costs, rule = load_costs(costs_raw)
     else:
@@ -594,6 +615,7 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
     dataset_span = _span(bars[0].time, bars[-1].time + data_step, purpose, "dataset")
     # timeframe resolution: after the clock and span checks, before warm-up and window slicing
     aggregation: dict[str, Any] | None = None
+    source_minutes = export.timeframe_minutes  # the source bar length (gap policy source_minutes/1)
     if v2 is not None and data_step != step:
         try:
             found = resolution.resolve("third_party" if third_party else "mt5_export",
@@ -601,10 +623,16 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
         except resolution.ResolutionError as error:
             raise RunError("timeframe_mismatch", str(error)) from error
         if found["method"] == backtest.M1_METHOD:
-            bars, aggregation = backtest.aggregate_m1(bars, strategy.timeframe)
+            bars, aggregation = backtest.aggregate_m1(
+                bars, strategy.timeframe, partial=gap_policy is not None
+            )
+            source_minutes = 1
         else:
-            bars, aggregation = aggregate_export(export, rule, strategy.timeframe)
-            aggregation["resolution"] = found
+            bars, aggregation = aggregate_export(export, rule, strategy.timeframe,
+                                                 partial=gap_policy is not None)  # fmt: skip
+            # the EFFECTIVE method (gap policy: techi-aggregate/2); the legacy record is unchanged without it
+            aggregation["resolution"] = found if gap_policy is None else {
+                **found, "method": aggregation["method"], "rule_method": found["method"]}  # fmt: skip
         if not bars:
             raise RunError(
                 "empty_dataset", f"no complete bucket after the {found['method']} aggregation"
@@ -624,7 +652,8 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
     try:
         result = engine.run(strategy, used, contract, costs, start=start,
                             reject_unsupported_gaps=v2 is not None, clock_rule=rule,
-                            holiday_closures=closures, benchmark_context=v2 is not None)  # fmt: skip
+                            holiday_closures=closures, benchmark_context=v2 is not None,
+                            gap_policy=gap_policy, source_minutes=source_minutes if gap_policy else None)  # fmt: skip
     except engine.GapRejected as error:
         raise RunError("gap_open_position", str(error)) from error
     except engine.UnsupportedFeature as error:
@@ -663,7 +692,10 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
     }
     if v2 is None:
         return out  # techi-research-result/1: the costs/1 document, byte for byte as before
-    gaps = engine.unsupported_gaps(used, step, closures)
+    if gap_policy is None:
+        gaps = engine.unsupported_gaps(used, step, closures)
+    else:
+        gaps = engine.source_gaps(used, engine.bar_step_minutes(strategy), source_minutes, closures)
     in_window = sorted(i for i in gaps if i >= start)
     calendar = holidays.summary(
         server, [c for c in closures if used[0].time <= c[0] <= used[-1].time]
@@ -683,6 +715,22 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
                       "entries_blocked": int(result.skipped.get("gap_blocked_entries", 0)),
                       "first_in_window": [_iso(used[i].time) for i in in_window[:10]]},
     })  # fmt: skip
+    if gap_policy is not None:  # WA-1 design R (absent: the earlier keys, byte for byte)
+        out["gap_policy"] = gap_policy
+        holes = engine.source_holes(
+            used, engine.bar_step_minutes(strategy), source_minutes, closures
+        )
+        out["data_gaps"].update({
+            "policy": "no_entry_across_gap; open_position_across_gap_rejects_simulation; gaps measured on the source "
+                      "timeline; partial buckets never signal (exits on their source bars); missing source minutes "
+                      "below the threshold: stop at worse(stop, next open), target only when observed",
+            "gap_policy": gap_policy, "measured_on": "source_timeline", "source_minutes": source_minutes,
+            "partial_bars_read": sum(1 for b in used if b.partial),
+            "partial_bars_in_window": sum(1 for b in used[start:] if b.partial),
+            "missing_source_stretches_in_window": sum(1 for (i, _p) in holes if i >= start),
+            "missing_data_exits": sum(1 for t in result.trades if t.reason == engine.MISSING_DATA_STOP),
+            "aggregation_dropped_minutes": None if aggregation is None else aggregation.get("aggregation_dropped_minutes"),
+        })  # fmt: skip
     if (
         calendar is not None
     ):  # only for the documented broker (other v2 results keep their keys byte for byte)
@@ -694,24 +742,36 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
 
 
 def aggregate_export(
-    export: mt5_export.Export, rule: str, target: str
+    export: mt5_export.Export, rule: str, target: str, *, partial: bool = False
 ) -> tuple[list[engine.Bar], dict[str, Any]]:
-    """An MT5 M5 export -> ``target`` (M15 / H1) by ``techi-aggregate/1`` (complete buckets only), as engine bars.
+    """An MT5 M5 export -> ``target`` (M15 / H1) by ``techi-aggregate/1`` (complete buckets only), as engine bars;
+    ``partial`` (gap policy source_minutes/1): ``techi-aggregate/2``, a partial bucket becomes a ``partial`` engine bar
+    carrying its M5 source bars (the same price and spread conversion).
 
     The spread column stays the bucket's MINIMUM spread (a filter input; costs/2 always pays the modeled spread).
     Tick volume is the sum of the constituent M5 tick volumes, recorded for provenance only (the engine reads no
     volume); a bucket with an unreported volume makes the sum unavailable, never estimated."""
     from maq_api.factory import timeframes
 
+    method = timeframes.METHOD_V2 if partial else timeframes.METHOD
     try:
-        agg = timeframes.aggregate_export(export, rule, target)
+        source = timeframes.source_bars(export, rule)
+        agg = timeframes.aggregate(
+            source, target, dataset_sha256=export.sha256, rule=rule, method=method
+        )
     except timeframes.AggregationError as error:
         raise RunError("timeframe_mismatch", f"aggregation refused: {error}") from error
     point = float(export.meta["point"])
-    bars = [
-        engine.Bar(b.time, b.open, b.high, b.low, b.close, b.spread_points * point)
-        for b in agg.bars
-    ]
+
+    def m5(s: timeframes.SourceBar) -> engine.Bar:
+        return engine.Bar(s.time, s.open, s.high, s.low, s.close, s.spread_points * point)
+
+    bars: list[engine.Bar] = []
+    for b in agg.bars:
+        present = source[b.source_first : b.source_first + b.source_bars]
+        m5_bars = tuple(m5(s) for s in present) if b.partial else None
+        spread = b.spread_points * point
+        bars.append(engine.Bar(b.time, b.open, b.high, b.low, b.close, spread, b.partial, m5_bars))
     volumes: list[int | None] = []
     for b in agg.bars:
         part = (

@@ -106,7 +106,8 @@ SHA = re.compile(r"^[0-9a-f]{64}$")
 SPEC_KEYS: Final = frozenset({"format", "name", "mode", "strategies", "roles", "generation", "development",
                               "robustness", "limits", "exploratory_paper", "seed", "note", "planner",
                               "recovery", "continuation",
-                              "lifecycle"})  # Workstream 3: the automatic lifecycle opt-in (lifecycle_policy)  # fmt: skip
+                              "lifecycle",  # Workstream 3: the automatic lifecycle opt-in (lifecycle_policy)
+                              "evaluation", "methodology_change"})  # WA-1 design R (AQ #29): the gap policy  # fmt: skip
 #: H9: the recorded dataset substitution of a robustness resumption (``robustness_body``)
 SUBSTITUTION_KEYS: Final = frozenset({"of", "from", "to", "reason", "versions", "dataset", "experiment", "note"})
 #: v03.10.2 (B): the operator's explicit development-only intent for a robustness stage that cannot run on its dataset
@@ -115,6 +116,17 @@ ACKNOWLEDGE_KEY: Final = "acknowledge_unavailable"
 CONTINUATION_KEYS: Final = frozenset({"of", "parent", "selection", "improved_before", "depths", "experiment", "note"})
 PLANNER: Final = 2  # new campaigns; an absent planner is version 1 (v03.9.3-rc1)
 RECOVERY_KEYS: Final = frozenset({"of", "attempt", "failed", "experiment", "note"})
+#: WA-1 design R (AQ #29; operator decision 2026-12-08: a GENERAL methodology rule for every future evaluation, no
+#: candidate exception, no date exclusion, every gate unchanged). New campaigns record ``evaluation.gap_policy`` and
+#: plan every job with it; ABSENT = the legacy ``techi-aggregate/1`` semantics (every campaign recorded before keeps
+#: its job specs and hashes). A linked recovery / robustness resumption of a legacy parent may change it only by the
+#: operator's explicit, recorded ``methodology_change`` (``recovery_body`` / ``robustness_body``, never automatic).
+#: Explicit exception (coordinator decision 2026-12-08): a CONTINUATION of a legacy parent stays legacy
+#: (``continuation_body`` copies the parent's evaluation), because reusing the continued versions' evidence needs
+#: identical job specs and parent-versus-child merit must compare one methodology.
+EVALUATION_KEYS: Final = frozenset({"gap_policy"})
+METHODOLOGY_KEYS: Final = frozenset({"of", "gap_policy", "reason", "note"})
+METHODOLOGY_REASON: Final = "WA-1 design R, operator decision 2026-12-08 (AQ #29)"
 INCONCLUSIVE: Final = "INCONCLUSIVE"
 EVALUATIONS: Final = ("complete", "completed_with_technical_errors", "incomplete")
 #: technical failure codes -> readable reason (never a financial reason, never a lesson)
@@ -336,6 +348,10 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
         raise _bad(
             "recovery: {of, attempt 2..20, failed: [spec sha256], experiment, note}", "recovery"
         )
+    # WA-1 design R: absent = legacy (every campaign recorded before)
+    problem = _methodology_problem(content)
+    if problem:
+        raise _bad(problem, "evaluation")
     from maq_api.research import lifecycle_policy
 
     lifecycle_problem = lifecycle_policy.problem(content.get("lifecycle"))  # absent = the behaviour before W3
@@ -344,6 +360,51 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
     if content.get("status") not in STATUSES:
         raise _bad(f"status: one of {', '.join(STATUSES)}", "status")
     return content
+
+
+def gap_policy(content: Mapping[str, Any]) -> str | None:
+    """WA-1 design R: the recorded gap policy of the campaign's evaluation; None = legacy ``techi-aggregate/1``."""
+    value = (content.get("evaluation") or {}).get("gap_policy")
+    return str(value) if value is not None else None
+
+
+def _methodology_problem(content: Mapping[str, Any]) -> str | None:
+    """WA-1 design R: ``evaluation`` = {gap_policy} with a known policy; ``methodology_change`` only on a linked
+    recovery / robustness resumption of the parent it names, from the legacy policy to the recorded one."""
+    ev = content.get("evaluation")
+    if ev is not None and (not isinstance(ev, dict) or set(ev) != EVALUATION_KEYS
+                           or ev["gap_policy"] not in jobs.GAP_POLICIES):  # fmt: skip
+        return f"evaluation: {{gap_policy: {' | '.join(jobs.GAP_POLICIES)}}}"
+    change = content.get("methodology_change")
+    if change is None:
+        return None
+    link = (content.get("recovery") or {}).get("of") or \
+        ((content.get("robustness") or {}).get("substitution") or {}).get("of")  # fmt: skip
+    gp = change.get("gap_policy") if isinstance(change, dict) else None
+    if not isinstance(change, dict) or set(change) != METHODOLOGY_KEYS or link is None or change["of"] != link \
+            or gp != {"from": None, "to": gap_policy(content)} or gp["to"] is None \
+            or not isinstance(change["reason"], str) or not 1 <= len(change["reason"]) <= 200 \
+            or not isinstance(change["note"], str):  # fmt: skip
+        return (
+            "methodology_change: {of, gap_policy: {from: null, to: evaluation.gap_policy}, reason, "
+            "note}, only on the linked recovery / robustness resumption of the parent it names"
+        )
+    return None
+
+
+def recorded_evaluation(spec: Mapping[str, Any], linked: bool) -> dict[str, Any] | None:
+    """WA-1 design R: the evaluation a new campaign records. A fresh campaign always uses the current gap policy (the
+    rule applies to every future evaluation); a linked body (built by the server) keeps what it carries: its parent's
+    evaluation, or the operator's explicit methodology change."""
+    if linked:
+        return dict(spec["evaluation"]) if isinstance(spec.get("evaluation"), Mapping) else None
+    current = {"gap_policy": jobs.GAP_POLICY_CURRENT}
+    if spec.get("evaluation") not in (None, current):
+        raise _bad(
+            f"evaluation: new campaigns use gap_policy {jobs.GAP_POLICY_CURRENT} (WA-1 design R)",
+            "evaluation",
+        )
+    return current
 
 
 GENERATION_KEYS: Final = frozenset({"model", "effort", "objective", "templates", "retry_on_truncation", "hybrid",
@@ -451,10 +512,19 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
                            "max_iterations x max_variants_per_round >= 1)", "limits")  # fmt: skip
     # a linked body (recovery / continuation / robustness resumption) is built by the server only (``linked=True``):
     # a caller can never declare one and so never skips the capability check or claims an "inherited" acknowledgement
-    claims = bool(spec.get("recovery") or spec.get("continuation") or (spec.get("robustness") or {}).get("substitution"))
+    claims = bool(spec.get("recovery") or spec.get("continuation") or (spec.get("robustness") or {}).get("substitution")
+                  or spec.get("methodology_change"))  # fmt: skip
     if claims and not linked:
-        raise _bad("recovery / continuation / robustness.substitution are set only by the server's linked-campaign "
-                   "actions (recovery, Continue Research, robustness resumption)", "robustness")  # fmt: skip
+        raise _bad("recovery / continuation / robustness.substitution / methodology_change are set only by the "
+                   "server's linked-campaign actions (recovery, Continue Research, robustness resumption)",
+                   "robustness")  # fmt: skip
+    # WA-1 design R: every new campaign uses the current gap policy
+    evaluation = recorded_evaluation(spec, linked)
+    spec.pop("evaluation", None)
+    if evaluation is not None:
+        spec["evaluation"] = evaluation
+    if not spec.get("methodology_change"):
+        spec.pop("methodology_change", None)
     if not linked and isinstance(spec.get("development"), Mapping) and isinstance(spec.get("robustness"), Mapping):
         problem = capability_problem(session, spec)  # v03.10.2 (B): a fresh campaign must be able to run its stages
         if problem:
@@ -665,10 +735,18 @@ def _spec_of(session: Session, version: str) -> dict[str, Any] | None:
 
 
 def _job(
-    version: str, dataset: str, cost: str, win: tuple[datetime, datetime], seed: int
+    version: str,
+    dataset: str,
+    cost: str,
+    win: tuple[datetime, datetime],
+    seed: int,
+    gap: str | None = None,
 ) -> dict[str, Any]:
-    return {"format": "techi-research-job/1", "kind": "backtest", "strategy_version": version, "dataset": dataset,
-            "cost_model": cost, "seed": seed, "window": {"start": _iso(win[0]), "end": _iso(win[1])}}  # fmt: skip
+    job = {"format": "techi-research-job/1", "kind": "backtest", "strategy_version": version, "dataset": dataset,
+           "cost_model": cost, "seed": seed, "window": {"start": _iso(win[0]), "end": _iso(win[1])}}  # fmt: skip
+    if gap is not None:  # WA-1 design R; absent = legacy (recorded specs and hashes unchanged)
+        job["gap_policy"] = gap
+    return job
 
 
 def plan(session: Session, content: Mapping[str, Any], index: Mapping[str, Any],
@@ -681,7 +759,10 @@ def plan(session: Session, content: Mapping[str, Any], index: Mapping[str, Any],
     problems: list[dict[str, Any]] = []
     out: list[Planned] = []
     planner = int(content.get("planner") or 1)
+    # WA-1 design R: None = legacy (campaigns recorded before re-plan to their jobs)
+    gap = gap_policy(content)
     rec = content.get("recovery")
+    change = content.get("methodology_change")
     stages = [("development", dev["dataset"], set(strategies(content)))]
     if rob["enabled"]:
         stages.append(("robustness", rob["dataset"], set(robust_for)))
@@ -725,9 +806,11 @@ def plan(session: Session, content: Mapping[str, Any], index: Mapping[str, Any],
                     problems.append({"stage": stage, "strategy": version, "scenario": scenario,
                                      "problem": "cost document not staged"})  # fmt: skip
                     continue
-                job: dict[str, Any] | None = _job(version, dataset, cost, win, int(content["seed"]))
+                job: dict[str, Any] | None = _job(
+                    version, dataset, cost, win, int(content["seed"]), gap
+                )
                 if rec is not None and stage == "development" and job is not None:
-                    job = _recovery_job(session, job, rec, problems, version, scenario)
+                    job = _recovery_job(session, job, rec, problems, version, scenario, change)
                 if job is None:
                     continue
                 out.append(
@@ -946,10 +1029,36 @@ def capability_block(content: Mapping[str, Any]) -> dict[str, Any] | None:
             "rule": rec.get("rule")}  # fmt: skip
 
 
+def _attempt_shas(job: Mapping[str, Any]) -> list[str]:
+    """The spec hashes of every attempt (1, 2..20) of the same evaluation (``job`` without ``attempt``)."""
+    base = {k: v for k, v in job.items() if k != "attempt"}
+    return [jobs.spec_sha256(jobs.parse_spec(base)),
+            *(jobs.spec_sha256(jobs.parse_spec({**base, "attempt": n})) for n in range(2, 21))]  # fmt: skip
+
+
 def _recovery_job(session: Session, job: dict[str, Any], rec: Mapping[str, Any], problems: list[dict[str, Any]],
-                  version: str, scenario: str) -> dict[str, Any] | None:  # fmt: skip
+                  version: str, scenario: str,
+                  change: Mapping[str, Any] | None = None) -> dict[str, Any] | None:  # fmt: skip
     """In a recovery campaign: a failed job of the parent becomes attempt N of the SAME evaluation; a job that
-    already has evidence is reused as it is (never re-run); anything else would be a different evaluation."""
+    already has evidence is reused as it is (never re-run); anything else would be a different evaluation.
+
+    WA-1 design R: with the recorded ``methodology_change`` (gap policy legacy -> current), every development job of
+    the parent's evaluation (failed, or with evidence) is RE-RUN as a NEW first-attempt spec under the new policy
+    (the earlier evidence stays untouched); the gap policy is the ONLY difference accepted (anything else is still
+    ``not_a_recovery``)."""
+    if change is not None and "gap_policy" in job:
+        legacy = {k: v for k, v in job.items() if k != "gap_policy"}
+        shas = _attempt_shas(legacy)
+        if shas[0] in set(rec["failed"]) or session.scalar(
+            select(ResearchEvidence.evidence_id)
+            .where(ResearchEvidence.job_spec_sha256.in_(shas))
+            .limit(1)
+        ):
+            return job
+        problems.append({"stage": "development", "strategy": version, "scenario": scenario, "code": "not_a_recovery",
+                         "problem": "this job is not an evaluation of the parent campaign (a methodology change "
+                                    "changes the gap policy only)"})  # fmt: skip
+        return None
     base = jobs.spec_sha256(jobs.parse_spec(job))
     if base in set(rec["failed"]):
         return {**job, "attempt": int(rec["attempt"])}
@@ -1410,8 +1519,33 @@ def _open_recovery(session: Session, key: str) -> str | None:
     return None
 
 
-def recovery_body(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, Any]:
-    """A linked recovery campaign for the technically failed jobs of finished campaign ``key`` (nothing else)."""
+def _methodology(parent: Mapping[str, Any], key: str, requested: str | None, rerun: str
+                 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:  # fmt: skip
+    """WA-1 design R: (the linked body's ``evaluation``, its ``methodology_change``). Without a request: the parent's
+    evaluation unchanged (absent = legacy), no change. A request is the operator's explicit methodology change of a
+    LEGACY parent to a known gap policy (recorded; never automatic: ``lifecycle_policy.advance`` never passes one)."""
+    current = parent.get("evaluation")
+    if requested is None:
+        return (dict(current) if isinstance(current, Mapping) else None), None
+    if requested not in jobs.GAP_POLICIES:
+        raise cv.VersionError(422, "invalid_gap_policy", f"gap_policy: one of {', '.join(jobs.GAP_POLICIES)}",
+                              "gap_policy")  # fmt: skip
+    if gap_policy(parent) is not None:
+        raise cv.VersionError(409, "methodology_unchanged", f"{key} already uses gap_policy {gap_policy(parent)}: "
+                              "only a legacy evaluation changes its gap policy", "gap_policy")  # fmt: skip
+    return {"gap_policy": requested}, {
+        "of": key, "gap_policy": {"from": None, "to": requested}, "reason": METHODOLOGY_REASON,
+        "note": f"explicit operator methodology change: the {rerun} of the same immutable versions runs again under "
+                f"gap_policy {requested} (new job specs; the earlier runs and their evidence stay recorded) and the "
+                "development screen is decided again from the new runs; every gate unchanged"}  # fmt: skip
+
+
+def recovery_body(session: Session, key: str, index: Mapping[str, Any],
+                  gap_policy: str | None = None) -> dict[str, Any]:  # fmt: skip
+    """A linked recovery campaign for the technically failed jobs of finished campaign ``key`` (nothing else).
+
+    WA-1 design R: ``gap_policy`` = the operator's explicit methodology change of a legacy parent; the development
+    jobs of the versions with failed jobs are then re-run under the new policy (``_recovery_job``)."""
     _, parent = latest(session, key)
     if parent["status"] not in ("completed", "stopped_limit"):
         raise cv.VersionError(
@@ -1433,26 +1567,43 @@ def recovery_body(session: Session, key: str, index: Mapping[str, Any]) -> dict[
     per_version = 1 + len(dev["stress_scenarios"])
     backtests = len(versions) * per_version * (2 if rob["enabled"] else 1)
     attempt = max(int(p.spec.get("attempt") or 1) for p in failed) + 1
+    evaluation, change = _methodology(parent, key, gap_policy, "development stage (and robustness)")
+    note = (
+        f"Recovery of the {len(failed)} technically failed job(s) of {key} after the v03.9.3-rc2 "
+        "engine corrections; successful jobs are reused, never re-run."
+    )
+    rec_note = (
+        "same evaluation (strategy, dataset, costs, window, seed) as attempt "
+        f"{attempt}; the failed attempts left no evidence and count nothing (OD-39); "
+        "each recovered evaluation counts once when its evidence exists"
+    )
+    if change is not None:
+        note = (
+            f"Recovery of {key} under the recorded methodology change (gap_policy {gap_policy}): "
+            f"the development stage of the {len(versions)} version(s) with technically failed jobs "
+            "runs again under the new policy."
+        )
+        rec_note = (
+            "same strategy, dataset, costs, window and seed under the new gap policy (new "
+            "first-attempt specs); a re-run of an evaluation that already has evidence is a "
+            "methodology_reevaluation (OD-39 / WA-1 T7)"
+        )
     return {"name": f"Recovery of {key}: {parent['name']}"[:80], "mode": "existing", "strategies": versions,
             "roles": roles, "generation": None, "development": dev, "robustness": rob,
             "limits": {"max_generated": 0, "max_iterations": 0, "max_ai_usd": 0.0,
                        "max_backtests": min(backtests, HARD_LIMITS["max_backtests"]),
                        "max_duration_hours": parent["limits"]["max_duration_hours"]},
             "exploratory_paper": parent["exploratory_paper"], "seed": parent["seed"],
-            "planner": parent.get("planner"),
-            "note": f"Recovery of the {len(failed)} technically failed job(s) of {key} after the v03.9.3-rc2 "
-                    "engine corrections; successful jobs are reused, never re-run.",
+            "planner": parent.get("planner"), "evaluation": evaluation, "methodology_change": change,
+            "note": note,
             "recovery": {"of": key, "attempt": attempt, "failed": sorted({_base_sha(p.spec) for p in failed}),
-                         "experiment": parent.get("experiment"),
-                         "note": "same evaluation (strategy, dataset, costs, window, seed) as attempt "
-                                 f"{attempt}; the failed attempts left no evidence and count nothing (OD-39); "
-                                 "each recovered evaluation counts once when its evidence exists"}}  # fmt: skip
+                         "experiment": parent.get("experiment"), "note": rec_note}}  # fmt: skip
 
 
 def create_recovery(
-    session: Session, actor: str, key: str, index: Mapping[str, Any]
+    session: Session, actor: str, key: str, index: Mapping[str, Any], gap_policy: str | None = None
 ) -> dict[str, Any]:
-    return create(session, actor, recovery_body(session, key, index), linked=True)
+    return create(session, actor, recovery_body(session, key, index, gap_policy), linked=True)
 
 
 def _open_robustness(session: Session, key: str) -> str | None:
@@ -1513,13 +1664,18 @@ def robustness_datasets(session: Session, content: Mapping[str, Any], versions: 
     return out
 
 
-def robustness_body(session: Session, key: str, index: Mapping[str, Any], dataset: str) -> dict[str, Any]:
+def robustness_body(session: Session, key: str, index: Mapping[str, Any], dataset: str,
+                    gap_policy: str | None = None) -> dict[str, Any]:  # fmt: skip
     """H9: a linked campaign that runs ONLY the missing robustness stage of finished campaign ``key``'s development
     candidates on a substituted, compatible dataset. The candidates are the same immutable versions; their
     development jobs are identical (evidence reused, never re-run); no generation, no AI budget; the parent's
     experiment (development evidence counted once, the robustness evidence as its correlated trial, OD-39). The
     substitution (from / to / reason / dataset provenance) is recorded in ``robustness.substitution``; the gates and
-    the qualification workflow are unchanged."""
+    the qualification workflow are unchanged.
+
+    WA-1 design R: ``gap_policy`` = the operator's explicit methodology change of a legacy parent (recorded in
+    ``methodology_change``): the development stage of the same versions is then RE-RUN under the new policy (new job
+    specs; the earlier evidence stays untouched) and the development screen is decided again before robustness."""
     _, parent = latest(session, key)
     if parent["status"] not in ("completed", "stopped_limit"):
         raise cv.VersionError(409, "not_finished", f"{key} is {parent['status']}: resume a finished campaign")
@@ -1543,6 +1699,10 @@ def robustness_body(session: Session, key: str, index: Mapping[str, Any], datase
         roles.setdefault(v, {"kind": "variant"})
     dev = parent["development"]
     per_version = 1 + len(dev["stress_scenarios"])
+    evaluation, change = _methodology(parent, key, gap_policy, "development stage")
+    reused = "development evidence reused, never re-run"
+    if change is not None:
+        reused = f"development stage re-run under gap_policy {gap_policy} (methodology change)"
     return {"name": f"Robustness of {key}: {parent['name']}"[:80], "mode": "existing", "strategies": versions,
             "roles": roles, "generation": None, "development": dev,
             "robustness": {"enabled": True, "dataset": dataset,
@@ -1553,19 +1713,24 @@ def robustness_body(session: Session, key: str, index: Mapping[str, Any], datase
                                                                                "last_utc")},
                                             "experiment": parent.get("experiment"),
                                             "note": "robustness resumption on a substituted dataset (operator "
-                                                    "choice); development evidence reused, never re-run; the "
+                                                    f"choice); {reused}; the "
                                                     "earlier robustness dataset and its failures stay recorded"}},
             "limits": {"max_generated": 0, "max_iterations": 0, "max_ai_usd": 0.0,
                        "max_backtests": min(len(versions) * per_version * 2, HARD_LIMITS["max_backtests"]),
                        "max_duration_hours": parent["limits"]["max_duration_hours"]},
             "exploratory_paper": parent["exploratory_paper"], "seed": parent["seed"], "planner": parent.get("planner"),
+            "evaluation": evaluation, "methodology_change": change,
             "note": f"Robustness resumption of {key} for {len(versions)} development candidate(s): the same immutable "
-                    "versions, development evidence reused, only the robustness stage runs."}  # fmt: skip
+                    + ("versions, development evidence reused, only the robustness stage runs." if change is None
+                       else f"versions; the development stage runs again under gap_policy {gap_policy}, then "
+                            "robustness for the versions that pass.")}  # fmt: skip
 
 
 def create_robustness(session: Session, actor: str, key: str, index: Mapping[str, Any],
-                      dataset: str) -> dict[str, Any]:  # fmt: skip
-    return create(session, actor, robustness_body(session, key, index, dataset), linked=True)
+                      dataset: str, gap_policy: str | None = None) -> dict[str, Any]:  # fmt: skip
+    return create(
+        session, actor, robustness_body(session, key, index, dataset, gap_policy), linked=True
+    )
 
 
 def _open_continuation(session: Session, key: str) -> str | None:
@@ -1650,6 +1815,7 @@ def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, m
                        "max_duration_hours": prev["limits"]["max_duration_hours"], "max_ai_usd": float(max_ai_usd),
                        "initial_generated": 0, "max_variants_per_round": int(max_variants_per_round), **optimization},
             "exploratory_paper": prev["exploratory_paper"], "seed": prev["seed"], "planner": prev.get("planner"),
+            "evaluation": prev.get("evaluation"),  # WA-1 design R: the continued evaluation (absent = legacy)
             "note": f"Continuation of {key}: improvement only; the continued versions' evidence is reused, never re-run.",
             "continuation": {"of": key, "parent": parent, "selection": "manual" if parent else "merit",
                              "improved_before": sorted(v for v in _improved_sources(prev) if v in chosen),
@@ -3081,7 +3247,11 @@ class TickResult:
 
 def _experiment(session: Session, actor: str, content: dict[str, Any], key: str, planned: list[Planned],
                 state: Mapping[str, Mapping[str, Any]]) -> str | None:  # fmt: skip
-    """Register every new campaign evidence record in the campaign's experiment with its trial kind (OD-39)."""
+    """Register every new campaign evidence record in the campaign's experiment with its trial kind (OD-39).
+
+    WA-1 (T7): a gating record of a linked campaign whose job re-runs, under another gap policy, an evaluation that
+    already has evidence in the same experiment is a ``methodology_reevaluation`` of that record (N_raw, never a new
+    N_sel unit). A first robustness run keeps the current rule (``correlated``)."""
     from maq_api.services import research_experiments as exps
 
     gating_ev = {
@@ -3089,6 +3259,15 @@ def _experiment(session: Session, actor: str, content: dict[str, Any], key: str,
         for p in planned
         if p.role == "gating"
     }
+    existing = content.get("experiment")
+    have: set[str] = set()
+    version = 0
+    if existing is not None:
+        version = cv.latest_version(session, exps.KIND, existing)
+        have = {
+            t["evidence_id"]
+            for t in cv.get_version(session, exps.KIND, existing, version).content["trials"]
+        }
     roles = content.get("roles") or {}
     trials: list[dict[str, Any]] = []
     for p in planned:
@@ -3096,7 +3275,12 @@ def _experiment(session: Session, actor: str, content: dict[str, Any], key: str,
         if not ev:
             continue
         parent_gating = gating_ev.get((p.stage, p.strategy_version))
-        if p.role == "stress":
+        prior = _reevaluated(session, content, p, have) if ev not in have else None
+        if prior is not None:
+            trials.append({"evidence_id": ev, "kind": "methodology_reevaluation", "parent": prior,
+                           "note": f"the same evaluation re-run under gap_policy {p.spec['gap_policy']} "
+                                   "(WA-1 design R; an execution, never a new selection unit)"})  # fmt: skip
+        elif p.role == "stress":
             if not parent_gating:
                 continue  # registered once its gating record exists
             trials.append({"evidence_id": ev, "kind": "stress_scenario", "parent": parent_gating})
@@ -3122,7 +3306,6 @@ def _experiment(session: Session, actor: str, content: dict[str, Any], key: str,
             trials.append({"evidence_id": ev, "kind": kind, "parent": parent})
     if not trials:
         return content.get("experiment")
-    existing = content.get("experiment")
     if existing is None:
         made = exps.create(session, actor, {"title": f"Campaign {key}: {content['name']}"[:120],
                                             "purpose": "development", "profile": "RESEARCH", "hypotheses": [],
@@ -3130,11 +3313,6 @@ def _experiment(session: Session, actor: str, content: dict[str, Any], key: str,
                                                        or t["parent"] in {x["evidence_id"] for x in trials}],
                                             "note": f"automated campaign {key}"})  # fmt: skip
         return str(made["key"])
-    version = cv.latest_version(session, exps.KIND, existing)
-    have = {
-        t["evidence_id"]
-        for t in cv.get_version(session, exps.KIND, existing, version).content["trials"]
-    }
     new = [t for t in trials if t["evidence_id"] not in have]
     new = [
         t
@@ -3146,6 +3324,23 @@ def _experiment(session: Session, actor: str, content: dict[str, Any], key: str,
             session, actor, existing, new, base_version=version, note="campaign evidence"
         )
     return str(existing)
+
+
+def _reevaluated(
+    session: Session, content: Mapping[str, Any], p: Planned, have: set[str]
+) -> str | None:
+    """WA-1 (T7): the evidence id of the SAME evaluation (strategy, dataset, costs, window, seed; any attempt) under
+    the legacy gap policy, when this gating run of a linked campaign (recovery / robustness resumption) carries a gap
+    policy and that record is already a trial of the campaign's experiment; else None."""
+    linked = content.get("recovery") or content.get("methodology_change") or \
+        (content.get("robustness") or {}).get("substitution")  # fmt: skip
+    if p.role != "gating" or not linked or not have or "gap_policy" not in p.spec:
+        return None
+    legacy = {k: v for k, v in p.spec.items() if k != "gap_policy"}
+    found = session.scalars(select(ResearchEvidence.evidence_id)
+                            .where(ResearchEvidence.job_spec_sha256.in_(_attempt_shas(legacy)))
+                            .order_by(ResearchEvidence.evidence_id)).all()  # fmt: skip
+    return next((str(e) for e in found if e in have), None)
 
 
 def tick(session: Session, key: str, *, store: Store, now: datetime | None = None) -> TickResult:
@@ -4147,7 +4342,11 @@ def trial_view(session: Session) -> dict[str, Any]:
     from maq_api.services import research_experiments as exps
 
     led = trial_ledger.accounting(
-        session, _all_returns(session), exps.reruns(session), exps.stress_scenarios(session)
+        session,
+        _all_returns(session),
+        exps.reruns(session),
+        exps.stress_scenarios(session),
+        exps.reevaluations(session),
     )
     return {
         "n_raw": led["n_raw"],
