@@ -264,7 +264,7 @@ it("operates automated campaigns from the jobs tab: preset, status actions, no-q
   expect(screen.getByText(/paid AI generation is not released/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Start" })).toBeInTheDocument(); // the draft can start; the completed one has no action
   fireEvent.click(screen.getByRole("button", { name: "B3 wave 1 (preregistered)" }));
-  expect(await screen.findByText("No qualified candidate")).toBeInTheDocument();
+  expect(await screen.findByText("No candidate")).toBeInTheDocument();
   expect(screen.getAllByText(/SF-XAU-B3-H5-VEX v0.1/).length).toBeGreaterThan(0);
   expect(screen.getAllByText(/base: G1 fail/).length).toBeGreaterThan(0);
   expect(screen.getByRole("button", { name: "Use the prepared B3 wave 1 campaign" })).toBeInTheDocument();
@@ -912,6 +912,7 @@ it("shows the campaign phase, cost against budget, the operator-action panel and
       [B]: { strategy_version: B, stages: { development: { status: "fail", cost_sensitivity: 0, reasons: [], runs: [runOf("succeeded")] } } },
     },
     outcome: { result: "CANDIDATES", candidates: [{ strategy_version: A, robustness: null, worst_expectancy_r: 0.1, worst_profit_factor: 1.2, cost_sensitivity: 0 }], rejected: [{ strategy_version: B, reasons: ["G2 failed"] }], incomplete: [] },
+    verdicts: { [A]: "development_candidate_robustness_pending" },
     outcome_view: null, recoverable: 2, recovered_by: null, ai: [], stop: null, continued_by: null,
     budget: { max_ai_usd: 5, spent_usd: 1.25, remaining_usd: 3.75, ceiling_usd: 25, next_call: null },
     robustness_resumption: { versions: [A], missing_capabilities: ["broker_bar_spread"], open: null, datasets: [] },
@@ -940,9 +941,34 @@ it("shows the campaign phase, cost against budget, the operator-action panel and
   expect(screen.getAllByText("Needs your action").length).toBe(2);
   expect(screen.getAllByText(/2 technically failed jobs can be retried/).length).toBeGreaterThan(0);
   expect(screen.getByText(/Dataset capability missing/)).toBeInTheDocument();
-  expect(screen.getByText("qualified")).toBeInTheDocument();
+  // P0-06: a development candidate whose robustness is not run is never shown as qualified (no green badge)
+  expect(screen.queryByText(/^qualified$/i)).not.toBeInTheDocument();
+  const pending = screen.getAllByText("Development candidate: robustness not run");
+  expect(pending.length).toBeGreaterThan(0);
+  expect(pending.every((el) => !/ok|green/.test(el.className))).toBe(true);
   expect(screen.getByText("rejected", { selector: "span" })).toBeInTheDocument();
   expect(screen.getByText("g2")).toBeInTheDocument();
+});
+
+it("labels a candidate by the server verdict: qualified only with a formal qualification, never from the candidate list alone", async () => {
+  const { qualification, verdictOf } = await import("../pages/ResearchCampaigns");
+  const A = "a".repeat(64), B = "b".repeat(64), C = "c".repeat(64);
+  const cand = (v: string, robustness: string | null) => ({ strategy_version: v, robustness, worst_expectancy_r: 0.1, worst_profit_factor: 1.2, cost_sensitivity: 0 });
+  const c = { outcome: { result: "CANDIDATES", candidates: [cand(A, null), cand(B, "incomplete"), cand(C, "pass")], rejected: [], incomplete: [] },
+    verdicts: { [C]: "qualified" } } as never;
+  expect(qualification(c, A)).toBe("development_candidate_robustness_pending"); // an older server never yields "qualified"
+  expect(qualification(c, B)).toBe("development_candidate_robustness_incomplete");
+  expect(qualification(c, C)).toBe("qualified");
+  expect(verdictOf({ outcome: { candidates: [cand(A, "pass")], rejected: [], incomplete: [] } } as never, A)).toBe("robust_candidate");
+  // a live verdict never contradicts the recorded outcome: a version that is not a recorded candidate has none
+  const D = "d".repeat(64);
+  expect(verdictOf({ ...(c as object), verdicts: { [C]: "qualified", [D]: "robust_candidate" } } as never, D)).toBeNull();
+  expect(qualification({ ...(c as object), verdicts: { [D]: "robust_candidate" } } as never, D)).toBe("pending");
+  // an unknown verdict from a newer server gets a neutral tone and its raw text, never undefined
+  const { verdictLabel, verdictTone } = await import("../pages/ResearchCampaigns");
+  expect(verdictLabel("some_future_verdict")).toBe("some_future_verdict");
+  expect(verdictTone("some_future_verdict")).toBe("info");
+  expect(verdictTone("qualified")).toBe("ok");
 });
 
 it("derives the campaign phase from existing fields only", async () => {

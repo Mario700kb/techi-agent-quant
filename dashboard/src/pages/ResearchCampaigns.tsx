@@ -13,7 +13,7 @@ import { useEffect, useState, type ChangeEvent } from "react";
 import { useSearchParams } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { CampaignLifecycleView, StyleAvailability, CapabilityView, CampaignActionName, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignTemplate, CampaignsView, LabPreview, ResearchInputs } from "../api/types";
+import type { CampaignLifecycleView, StyleAvailability, CapabilityView, CampaignActionName, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, LabPreview, ResearchInputs } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { LifecycleNextText, LifecyclePipeline } from "../components/LifecyclePipeline";
 import { FIELD, errorText, type Ask } from "../components/reauth";
@@ -668,7 +668,7 @@ export function CampaignProgressHeader({ c }: { c: CampaignSummary }) {
         <KpiTile label="AI cost / budget (USD)" value={`${formatNumber(spent, 4)} / ${formatNumber(c.limits.max_ai_usd, 2)}`}
           hint={c.budget ? `${t("AI budget left")}: ${formatNumber(c.budget.remaining_usd, 2)}` : undefined} />
         <KpiTile label="Python exploration" value={opt && opt.mode === "hybrid" ? `${opt.versions.python} ${t("versions")}` : DASH} hint={opt && opt.mode === "hybrid" ? `0 USD ${t("API cost")}` : undefined} />
-        <KpiTile label="Qualified candidates" value={out ? out.candidates.length : DASH} hint={out ? `${out.rejected.length} ${t("rejected")} · ${out.incomplete.length} ${t("incomplete")}` : undefined} />
+        <KpiTile label="Candidates" value={out ? out.candidates.length : DASH} hint={out ? `${out.rejected.length} ${t("rejected")} · ${out.incomplete.length} ${t("incomplete")}` : undefined} />
       </KpiRow>
     </div>
   );
@@ -731,11 +731,35 @@ export function listActions(rows: CampaignsView["campaigns"]): Array<{ key: stri
     : c.evaluation && c.evaluation !== "complete" && c.status !== "cancelled" ? [{ key: c.key, name: c.name, why: "review" }] : []);
 }
 
-/** Result of one strategy in the campaign outcome, with the gates that failed. */
-export function qualification(c: CampaignSummary, v: string): "qualified" | "rejected" | "incomplete" | "pending" {
+/** P0-06: plain-language label and tone per verdict. Green only for a formally qualified version. */
+export const VERDICT_LABEL: Record<CampaignVerdict, string> = {
+  qualified: "Qualified",
+  robust_candidate: "Robust candidate (not qualified)",
+  development_candidate_robustness_pending: "Development candidate: robustness not run",
+  development_candidate_robustness_incomplete: "Development candidate: robustness incomplete",
+  robustness_failed: "Robustness failed",
+};
+export const VERDICT_TONE: Record<CampaignVerdict, "ok" | "info" | "warn" | "bad"> = {
+  qualified: "ok", robust_candidate: "info", development_candidate_robustness_pending: "warn",
+  development_candidate_robustness_incomplete: "warn", robustness_failed: "bad",
+};
+export const verdictLabel = (q: string): string => (VERDICT_LABEL as Record<string, string>)[q] ?? q;
+export const verdictTone = (q: string): "ok" | "info" | "warn" | "bad" => (VERDICT_TONE as Record<string, "ok" | "info" | "warn" | "bad">)[q] ?? "info";
+/** The server verdict of a development candidate; an older server without one never yields "qualified". */
+export function verdictOf(c: CampaignSummary, v: string): CampaignVerdict | null {
+  const cand = c.outcome?.candidates.find((x) => x.strategy_version === v);
+  if (!cand) return null; // only a version of the RECORDED outcome has a verdict (a recorded outcome is never contradicted)
+  const given = c.verdicts?.[v];
+  if (given) return given;
+  return cand.robustness === "pass" ? "robust_candidate" : cand.robustness === "fail" ? "robustness_failed"
+    : cand.robustness === "incomplete" ? "development_candidate_robustness_incomplete" : "development_candidate_robustness_pending";
+}
+/** Result of one strategy in the campaign outcome (a development candidate is shown by its verdict, never as "qualified" on its own). */
+export function qualification(c: CampaignSummary, v: string): CampaignVerdict | "rejected" | "incomplete" | "pending" {
   const o = c.outcome;
   if (!o) return "pending";
-  if (o.candidates.some((x) => x.strategy_version === v)) return "qualified";
+  const verdict = verdictOf(c, v);
+  if (verdict) return verdict;
   if (o.rejected.some((x) => x.strategy_version === v)) return "rejected";
   return o.incomplete.some((x) => x.strategy_version === v) ? "incomplete" : "pending";
 }
@@ -1011,15 +1035,16 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
             { key: "rob", header: "Robustness", cell: (e) => stageText(t, e.stages.robustness, "not run") },
             { key: "trades", header: "Trades (gating)", align: "right", cell: (e) => e.stages.development?.runs.find((r) => r.role === "gating")?.trades ?? DASH },
             { key: "r", header: "Expectancy R (gating)", align: "right", cell: (e) => formatNumber(e.stages.development?.runs.find((r) => r.role === "gating")?.expectancy_r ?? null, 3) },
-            { key: "qual", header: "Qualification", cell: (e) => { const q = qualification(c, e.strategy_version); return <Badge tone={q === "qualified" ? "ok" : q === "rejected" ? "bad" : q === "incomplete" ? "warn" : "info"}>{t(q)}</Badge>; } },
+            { key: "qual", header: "Qualification", cell: (e) => { const q = qualification(c, e.strategy_version); return <Badge tone={q in VERDICT_TONE ? verdictTone(q) : q === "rejected" ? "bad" : q === "incomplete" ? "warn" : "info"}>{t(verdictLabel(q))}</Badge>; } },
             { key: "gates", header: "Failed gates", wrap: true, cell: (e) => failedGates(c, e.strategy_version).join("; ") || DASH },
             { key: "g2", header: "G2", cell: (e) => { const g = e.stages.development?.runs.find((r) => r.role === "gating")?.g2_pass; return g == null ? DASH : t(g ? "pass" : "fail"); } },
           ]} />
           {outcome && (
             <>
-              <DataTable rows={outcome.candidates} rowKey={(x) => x.strategy_version} dense empty={<EmptyState compact title="No qualified candidate" />} columns={[
+              <DataTable rows={outcome.candidates} rowKey={(x) => x.strategy_version} dense empty={<EmptyState compact title="No candidate" />} columns={[
                 { key: "rank", header: "Rank", cell: (x) => outcome.candidates.indexOf(x) + 1 },
                 { key: "strategy", header: "Candidate", cell: (x) => name(x.strategy_version) },
+                { key: "verdict", header: "Verdict", cell: (x) => { const q = verdictOf(c, x.strategy_version); return q ? <Badge tone={verdictTone(q)}>{t(verdictLabel(q))}</Badge> : DASH; } },
                 { key: "robust", header: "Robustness", cell: (x) => t(x.robustness ?? "not run") },
                 { key: "r", header: "Worst expectancy R", align: "right", cell: (x) => formatNumber(x.worst_expectancy_r, 3) },
                 { key: "pf", header: "Worst profit factor", align: "right", cell: (x) => formatNumber(x.worst_profit_factor, 2) },

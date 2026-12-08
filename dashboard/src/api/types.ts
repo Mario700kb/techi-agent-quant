@@ -3143,6 +3143,9 @@ export interface CampaignTechnicalFailure { scenario: string; code: string; reas
 export interface CampaignStage { status: string; runs: CampaignRun[]; cost_sensitivity: number | null; reasons: string[]; technical?: CampaignTechnicalFailure[];
   /** H9 */ unavailable?: CampaignUnavailable }
 export interface CampaignEvaluation { strategy_version: string; stages: Record<string, CampaignStage> }
+/** P0-06: the derived (read-time) verdict of a development candidate; "qualified" only with a formal qualification record. */
+export type CampaignVerdict = "qualified" | "robust_candidate" | "development_candidate_robustness_pending"
+  | "development_candidate_robustness_incomplete" | "robustness_failed";
 export interface CampaignOutcome {
   result: string; reason?: string; rule?: string;
   candidates: Array<{ strategy_version: string; robustness: string | null; worst_expectancy_r: number | null; worst_profit_factor: number | null; cost_sensitivity: number | null }>;
@@ -3162,6 +3165,8 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   experiment: string | null; names: Record<string, { strategy_id: string; version: string }>;
   progress: { planned: number; by_state: Record<string, number>; problems: Array<Record<string, string>>; /** H9 */ unavailable?: number };
   evaluations: Record<string, CampaignEvaluation>; outcome: CampaignOutcome | null;
+  /** P0-06: version -> verdict of every development candidate (derived on read, never stored) */
+  verdicts?: Record<string, CampaignVerdict>;
   /** the outcome as shown: a recorded outcome is never rewritten; one recorded before rc2 is re-read (derived_at_read) */
   outcome_view: { result: string; recorded_result: string; evaluation: CampaignEvaluationState; derived_at_read: boolean;
     technical_failures: CampaignTechnicalFailure[]; runs: number; runs_with_evidence: number; summary: string;

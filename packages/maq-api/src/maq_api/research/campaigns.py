@@ -4008,6 +4008,72 @@ def _paper_eligibility(
     return out
 
 
+#: P0-06 (F-09 / A6-01): the closed vocabulary of the per-candidate verdict (read-time only).
+VERDICTS: Final = (
+    "qualified", "robust_candidate", "development_candidate_robustness_pending",
+    "development_candidate_robustness_incomplete", "robustness_failed",
+)  # fmt: skip
+
+
+def candidate_verdict(
+    evaluation: Mapping[str, Any] | None, lifecycle_state: str | None
+) -> str | None:
+    """The honest label of one evaluated version (derived on read from the recorded stage results;
+    it changes no gate, no qualification rule, no lifecycle state and is never stored). ``None``:
+    not a development candidate.
+
+    Development (base + stress) must have passed, otherwise ``None`` (rejected / incomplete /
+    pending are not candidates). Then, by the robustness stage status of ``evaluate``:
+
+    * ``qualified``: ONLY when the existing formal lifecycle says so (``lifecycle_state`` in
+      ``qualification.FORMAL_STATES``; ``None`` = no formal record, never qualified) AND robustness
+      passed. A campaign result alone never qualifies (research results never move the lifecycle).
+    * ``robust_candidate``: development pass and robustness ``pass`` (the exploratory-PAPER rule of
+      ``qualification.exploratory_paper_eligible``); not a qualification.
+    * ``robustness_failed``: robustness ran and failed a gate (``fail``).
+    * ``development_candidate_robustness_incomplete``: robustness was attempted but has no complete
+      result (``incomplete``: a failed job such as gap_open_position, bar_spread_unsupported or
+      cancelled, or a gate that could not be evaluated).
+    * ``development_candidate_robustness_pending``: robustness not run (no stage, ``unavailable``
+      for a missing dataset capability, or ``pending`` jobs still queued / leased).
+    """
+    stages = (evaluation or {}).get("stages") or {}
+    dev = (stages.get("development") or {}).get("status")
+    if dev != "pass":
+        return None
+    rob = (stages.get("robustness") or {}).get("status")
+    if qualification.exploratory_paper_eligible(dev, rob):
+        return "qualified" if lifecycle_state in qualification.FORMAL_STATES else "robust_candidate"
+    if rob == "fail":
+        return "robustness_failed"
+    if rob == "incomplete":
+        return "development_candidate_robustness_incomplete"
+    return "development_candidate_robustness_pending"
+
+
+def candidate_verdicts(
+    session: Session, evaluations: Mapping[str, Any], outcome: Mapping[str, Any] | None = None
+) -> dict[str, str]:
+    """``candidate_verdict`` of every candidate RECORDED in the outcome (version -> verdict; with
+    no outcome there are no verdicts: a recorded outcome is never contradicted by jobs that finish later). The formal
+    lifecycle state is read only for a robust one (the only version that could be ``qualified``); an
+    unregistered version has none."""
+    from maq_api.factory import lifecycle
+
+    recorded = {c["strategy_version"] for c in (outcome or {}).get("candidates") or []}
+    out: dict[str, str] = {}
+    for version, e in evaluations.items():
+        verdict = candidate_verdict(e, None) if version in recorded else None
+        if verdict is None:
+            continue
+        if verdict == "robust_candidate":
+            with contextlib.suppress(lifecycle.UnknownVersionError):
+                state = lifecycle.version_state(session, version).state
+                verdict = candidate_verdict(e, state) or verdict
+        out[version] = verdict
+    return out
+
+
 def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, Any]:
     """Read-only view for the dashboard: configuration, status, derived progress and (when finished) the outcome."""
     version, content = latest(session, key)
@@ -4021,12 +4087,14 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
     names = {r.id: (r.strategy_id, r.version_label) for r in session.scalars(
         select(FactoryStrategyVersion).where(FactoryStrategyVersion.id.in_(strategies(content))))}  # fmt: skip
     evaluations = evaluate(session, content, planned, state)
+    verdicts = candidate_verdicts(session, evaluations, content.get("outcome"))
     spent = ai_spent(session, key)
     view = {"key": key, "version": version, **{k: content.get(k) for k in SPEC_KEYS | STATE_KEYS if k != "outcome"},
             "names": {v: {"strategy_id": n[0], "version": n[1]} for v, n in names.items()},
             "progress": {"planned": len(executable(planned)), "by_state": counts, "problems": problems,
                          "unavailable": len(planned) - len(executable(planned))},  # H9
             "evaluations": evaluations, "outcome": content.get("outcome"),
+            "verdicts": verdicts,  # P0-06
             "outcome_view": outcome_view(content.get("outcome"), content["status"], ai_failures(session, content),
                                          content.get("ai") or []),
             "generation_summary": generation_summary(content),  # v03.9.8

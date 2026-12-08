@@ -240,6 +240,12 @@ def test_passing_versions_get_robustness_ranking_and_paper_eligibility(client: T
     )  # the second D source ran for both
     assert outcome["executions"] == 8  # 4 development + 4 robustness
     assert all(p["eligible"] and not p["auto_enroll"] for p in outcome["exploratory_paper"])
+    # P0-06: dev + robustness pass is a robust candidate, never "qualified" (no formal qualification record exists)
+    with _ctx(client).database.session() as db:
+        view = campaigns.summary(db, key, lab["store"].index())
+    assert set(view["verdicts"].values()) == {"robust_candidate"} and len(view["verdicts"]) == 2
+    assert view["outcome"] == outcome  # the recorded outcome is unchanged
+    assert set(view["verdicts"]) == {c["strategy_version"] for c in outcome["candidates"]}
     order = [c["strategy_version"] for c in outcome["candidates"]]
     assert order == [
         c["strategy_version"] for c in campaigns.rank(outcome["evaluations"])["candidates"]
@@ -254,6 +260,74 @@ def test_passing_versions_get_robustness_ranking_and_paper_eligibility(client: T
         assert (
             sum(1 for t in exp.content["trials"] if t["kind"] == "correlated") == 2
         )  # robustness: counted
+
+
+def _evaluation(dev: str, rob: str | None) -> dict[str, Any]:
+    stages: dict[str, Any] = {"development": {"status": dev, "runs": []}}
+    if rob is not None:
+        stages["robustness"] = {"status": rob, "runs": []}
+    return {"strategy_version": "v", "stages": stages}
+
+
+@pytest.mark.parametrize(
+    ("dev", "rob", "lifecycle", "expected"),
+    [
+        (
+            "pass",
+            "pass",
+            None,
+            "robust_candidate",
+        ),  # no formal qualification record: never "qualified"
+        ("pass", "pass", "backtested", "robust_candidate"),
+        ("pass", "pass", "qualification_passed", "qualified"),  # the existing formal state
+        ("pass", "pass", "paper_active", "qualified"),
+        ("pass", None, None, "development_candidate_robustness_pending"),  # robustness not run
+        ("pass", "pending", None, "development_candidate_robustness_pending"),
+        ("pass", "unavailable", None, "development_candidate_robustness_pending"),
+        # rc-0021 shape: development + stress pass, robustness incomplete (gap_open_position) -> NOT qualified
+        ("pass", "incomplete", None, "development_candidate_robustness_incomplete"),
+        (
+            "pass",
+            "incomplete",
+            "qualification_passed",
+            "development_candidate_robustness_incomplete",
+        ),
+        ("pass", "fail", None, "robustness_failed"),
+        ("fail", "pass", "qualification_passed", None),  # not a development candidate
+        ("incomplete", None, None, None),
+    ],
+)
+def test_the_candidate_verdict_never_calls_a_development_candidate_qualified(
+    dev: str, rob: str | None, lifecycle: str | None, expected: str | None
+) -> None:
+    verdict = campaigns.candidate_verdict(_evaluation(dev, rob), lifecycle)
+    assert verdict == expected
+    assert verdict is None or verdict in campaigns.VERDICTS
+    if lifecycle is None:
+        assert verdict != "qualified"
+
+
+def test_rc_0021_like_candidates_are_listed_but_not_qualified(client: TestClient) -> None:
+    evaluations = {"a" * 64: _evaluation("pass", "incomplete"), "b" * 64: _evaluation("pass", None),
+                   "c" * 64: _evaluation("fail", None)}  # fmt: skip
+    with _ctx(client).database.session() as db:
+        verdicts = campaigns.candidate_verdicts(
+            db, evaluations, {"candidates": [{"strategy_version": v} for v in ("a" * 64, "b" * 64)]}
+        )
+        assert (
+            campaigns.candidate_verdicts(db, evaluations) == {}
+        )  # no recorded outcome, no verdicts
+        late = {**evaluations, "d" * 64: _evaluation("pass", "pass")}  # finished after the outcome
+        assert "d" * 64 not in campaigns.candidate_verdicts(
+            db, late, {"candidates": [{"strategy_version": "a" * 64}]}
+        )
+    assert verdicts == {"a" * 64: "development_candidate_robustness_incomplete",
+                        "b" * 64: "development_candidate_robustness_pending"}  # fmt: skip
+    ranked = campaigns.rank(evaluations)
+    assert [c["strategy_version"] for c in ranked["candidates"]] == [
+        "a" * 64,
+        "b" * 64,
+    ]  # old fields unchanged
 
 
 def test_failed_gates_give_no_qualified_candidate_and_ai_never_overrides(client: TestClient, lab: dict[str, Any],
