@@ -26,7 +26,7 @@ from fastapi import Path as PathParam
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from maq_api.db.models import ResearchEvidence, ResearchEvidenceTrade
 from maq_api.research import (
@@ -55,6 +55,10 @@ router = APIRouter(tags=["research"])
 SHA = Annotated[str, PathParam(pattern=r"^[0-9a-f]{64}$")]
 KEY = Annotated[str, PathParam(pattern=r"^h-[0-9]{4,6}$")]
 MAX_COMPARED: Final = 200  # the newest accepted records in the comparison
+#: the newest evidence records the learning monitor reads (trades included). Larger than ``MAX_COMPARED`` on purpose:
+#: the attribution, the weaknesses and ``reproduced`` need every record a campaign references (2026-12-08: 228
+#: records); a cut is reported (``limits.truncated``), never silent
+MAX_MONITORED: Final = 1000
 
 
 def _record(row: ResearchEvidence) -> dict[str, Any]:
@@ -165,43 +169,238 @@ def learning(db: Db, ctx: Ctx, response: Response) -> Any:
 def campaigns_monitor(db: Any) -> dict[str, Any]:
     """C2: the learning monitor of the campaigns (read only): development lessons (techi-dev-lesson/1, tier D) per
     evidence record with their eligibility, and every improvement round (request, lessons used, hypothesis, versions
-    produced, refused proposals, cost). Tier-G / Tier-X observations stay in ``lessons``; nothing is reclassified."""
+    produced, refused proposals, cost). Tier-G / Tier-X observations stay in ``lessons``; nothing is reclassified.
+    P1-03 / P1-04 (derived on read, informational, never stored): the per-record execution cost breakdown, the lesson
+    -> request -> candidate -> outcome attribution, the recurring weaknesses per timeframe and the firewall-checked
+    cross-timeframe mechanism preview (never sent anywhere)."""
     from maq_api.research import campaigns, dev_lessons
 
-    rows = []
-    for row in db.scalars(select(ResearchEvidence).order_by(ResearchEvidence.imported_at)):
-        diag = campaigns._diag(db, row)
-        if diag is None:
+    contents = sorted(((d["key"], cv.get_version(db, campaigns.KIND, d["key"], d["latest_version"]).content)
+                       for d in cv.documents(db, campaigns.KIND)), key=lambda x: str(x[0]))  # fmt: skip
+    pairs = _stress_pairs(contents)
+    assumptions = _cost_assumptions(db)
+    rows, metrics, current, eligible, costs, values = [], {}, set(), set(), {}, {}
+    total = int(db.scalar(select(func.count()).select_from(ResearchEvidence)) or 0)
+    newest = db.scalars(select(ResearchEvidence).order_by(ResearchEvidence.imported_at.desc(),
+                                                          ResearchEvidence.evidence_id.desc()).limit(MAX_MONITORED))  # fmt: skip
+    for row in reversed(list(newest)):  # oldest first, as before
+        trades = _rows(db, row.evidence_id)
+        try:
+            diag = diagnostics.build(_record(row), trades)
+        except diagnostics.DiagnosticsError:
             continue
-        record = {**diag["record"], "learning_eligible": row.learning_eligible}
+        record = _record(row)
         found = dev_lessons.eligibility(record, int(row.trades or 0))
         median = ((row.metrics or {}).get("benchmark") or {}).get("median")
+        options: list[dict[str, Any] | None] = [*pairs.get(row.evidence_id, [])] or [None]
         built = (
-            dev_lessons.build(record, diag["diagnostics"], random_median_net=median)
+            dev_lessons.build(record, diag, random_median_net=median, stress=options[0])
             if found["eligible"]
             else []
         )
+        current |= {str(x["lesson_id"]) for x in built}
+        for other in (
+            options[1:] if found["eligible"] else []
+        ):  # another campaign paired another stress run
+            current |= {str(x["lesson_id"]) for x in dev_lessons.build(
+                record, diag, random_median_net=median, stress=other) if x["kind"] == "cost_sensitivity"}  # fmt: skip
+        values[row.evidence_id] = dev_lessons.prediction_values(diag)
+        if found["eligible"]:
+            eligible.add(row.evidence_id)
+        m = row.metrics or {}
+        metrics[row.evidence_id] = {"gross": m.get("gross"), "net": row.net, "trades": row.trades,
+                                    "expectancy": m.get("expectancy"), "win_rate": m.get("win_rate"),
+                                    "commission": m.get("commission"), "timeframe": row.timeframe}  # fmt: skip
+        breakdown = _breakdown(
+            trades,
+            assumptions.get((str(row.cost_model_sha256 or ""), str(row.dataset_sha256))),
+            row.source,
+        )
+        if breakdown.get("status") == "consistent" and breakdown.get("totals"):
+            costs[row.evidence_id] = breakdown["totals"]
         rows.append({"evidence_id": row.evidence_id, "strategy_version": row.strategy_version,
-                     "eligible": found["eligible"], "reasons": found["reasons"],
+                     "timeframe": row.timeframe, "eligible": found["eligible"], "reasons": found["reasons"],
                      "lessons": [{"kind": x["kind"], "observation": x["observation"],
-                                  "hypothesis": (x["hypothesis"] or {}).get("title")} for x in built]})  # fmt: skip
+                                  "hypothesis": (x["hypothesis"] or {}).get("title")} for x in built],
+                     "costs": {k: breakdown.get(k) for k in ("status", "totals", "fill_check", "value_per_lot", "unavailable")
+                               if k in breakdown}})  # fmt: skip
     rounds = []
-    for d in cv.documents(db, campaigns.KIND):
-        c = cv.get_version(db, campaigns.KIND, d["key"], d["latest_version"]).content
+    for key, c in contents:
         for r in c.get("ai") or []:
-            rounds.append({"campaign": d["key"], "id": r["id"], "kind": r["kind"], "status": r["status"],
+            rounds.append({"campaign": key, "id": r["id"], "kind": r["kind"], "status": r["status"],
                            "source": r.get("source"), "lessons": len((r.get("improvement") or {}).get("lesson_ids") or []),
                            "versions": r.get("versions") or [], "refused_proposals": r.get("refused_candidates", 0),
                            "cost_usd": r.get("cost_usd"), "error": r.get("error")})  # fmt: skip
         for it in c.get("iterations") or []:
             if it.get("skipped"):
-                rounds.append({"campaign": d["key"], "id": None, "kind": "improve", "status": "skipped",
+                rounds.append({"campaign": key, "id": None, "kind": "improve", "status": "skipped",
                                "source": it.get("source"), "lessons": 0, "versions": [], "refused_proposals": 0,
                                "cost_usd": 0.0, "error": it.get("result")})  # fmt: skip
+    hypotheses = {str(h["key"]): h.get("content") or {} for h in hyp.listing(db)}
+    versions = _version_facts(db, contents, dev_lessons.outcomes(contents, metrics), metrics, costs)
+    preview = dev_lessons.cross_timeframe_mechanisms(versions, eligible)
+    try:
+        check: dict[str, Any] = firewall.check(preview, "generator")
+    except firewall.FirewallRefused as error:
+        check, preview = {"refused": error.code, "detail": str(error)[:300]}, {}
     return {"policy": dev_lessons.POLICY, "policy_sha256": dev_lessons.POLICY_SHA256, "records": rows,
             "rounds": rounds, "tiers": {"D": "development diagnostics: the improvement loop only (techi-dev-lesson/1)",
                                         "G": "reproduced observations: generator-visible (techi-trial-lesson/2)",
-                                        "X": "restricted observations: diagnostics only, never in a generator payload"}}  # fmt: skip
+                                        "X": "restricted observations: diagnostics only, never in a generator payload"},
+            "limits": {"max_records": MAX_MONITORED, "records_total": total, "truncated": total > MAX_MONITORED},
+            "attribution": dev_lessons.attribution(contents, metrics, hypotheses, current, values),
+            "weaknesses": dev_lessons.weaknesses(versions),
+            "cross_timeframe": {"preview": preview, "firewall": check, "sent": False,
+                                "notice": dev_lessons.INFORMATIONAL}}  # fmt: skip
+
+
+def _stress_pairs(contents: Any) -> dict[str, list[dict[str, Any]]]:
+    """Gating evidence id -> every distinct stress pair a campaign evaluation gives it, by the rule
+    ``campaigns._lessons_of`` applies (per evaluation: its first stress run with a net pairs the gating run), in
+    campaign key order: the first one is shown, all of them count for ``reproduced``."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for _key, c in contents:
+        for e in ((c.get("outcome") or {}).get("evaluations") or {}).values():
+            runs = ((e.get("stages") or {}).get("development") or {}).get("runs") or []
+            stress = next(
+                (r for r in runs if r.get("role") == "stress" and r.get("net") is not None), None
+            )
+            for r in runs:
+                if r.get("role") == "gating" and r.get("evidence") and stress:
+                    pair = {"scenario": stress["scenario"], "net": stress["net"]}
+                    found = out.setdefault(str(r["evidence"]), [])
+                    if pair not in found:
+                        found.append(pair)
+    return out
+
+
+def _cost_assumptions(db: Any) -> dict[tuple[str, str], dict[str, Any]]:
+    """P1-04: (cost model sha256, dataset sha256) -> the execution costs its runs paid (``diagnostics.cost_assumption``)
+    for research-engine evidence only: the run's recorded cost summary (``research_jobs.result.costs`` only, read by
+    JSON path: profile key, version, sha256 and scenario; one query per distinct cost model, failures memoized, the
+    oldest run first), the registered cost profile (its content must hash to the recorded sha256) and the dataset's
+    recorded point. A pair that cannot be resolved maps to ``{"unavailable": reason}`` (never estimated)."""
+    from maq_api.db.models import ResearchJob
+    from maq_api.services import research_costs, research_datasets
+
+    points: dict[str, float] = {}
+    for d in cv.documents(db, research_datasets.KIND):
+        content = cv.get_version(db, research_datasets.KIND, d["key"], d["latest_version"]).content
+        value = (content.get("symbol_spec_at_export") or {}).get("point")
+        try:
+            points[str(content.get("sha256"))] = float(value) if value is not None else float("nan")
+        except (TypeError, ValueError):
+            continue
+    pairs = sorted(db.execute(
+        select(ResearchEvidence.cost_model_sha256, ResearchEvidence.dataset_sha256)
+        .where(ResearchEvidence.source == "docker_engine", ResearchEvidence.cost_model_sha256.is_not(None))
+        .distinct()).all())  # fmt: skip
+    models: dict[
+        str, dict[str, Any]
+    ] = {}  # cost model sha256 -> profile row + summary, or {"unavailable": ...}
+    for sha in sorted({str(p[0]) for p in pairs}):
+        found = db.execute(
+            select(ResearchJob.result["costs"])
+            .join(ResearchEvidence, ResearchEvidence.job_spec_sha256 == ResearchJob.spec_sha256)
+            .where(ResearchEvidence.cost_model_sha256 == sha, ResearchEvidence.source == "docker_engine")
+            .order_by(ResearchEvidence.imported_at, ResearchEvidence.evidence_id).limit(1)).scalar()  # fmt: skip
+        summary = found if isinstance(found, Mapping) else {}
+        profile_ref = summary.get("cost_profile") or {}
+        if summary.get("format") != "techi-research-costs/2" or summary.get("sha256") != sha:
+            models[sha] = {
+                "unavailable": "the run recorded no techi-research-costs/2 summary of this cost model"
+            }
+            continue
+        try:
+            row = cv.get_version(
+                db, research_costs.KIND, str(profile_ref.get("key")), int(profile_ref["version"])
+            )
+        except (cv.VersionError, KeyError, TypeError, ValueError):
+            models[sha] = {"unavailable": "the recorded cost profile is not registered"}
+            continue
+        if row.content_sha256 != profile_ref.get("sha256"):
+            models[sha] = {
+                "unavailable": "the registered cost profile does not hash to the recorded sha256"
+            }
+            continue
+        models[sha] = {"profile": row.content, "summary": summary, "ref": profile_ref}
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+    for sha, dataset in ((str(a), str(b)) for a, b in pairs):
+        model = models[sha]
+        if "unavailable" in model:
+            out[(sha, dataset)] = model
+        elif (
+            not points.get(dataset, 0.0) > 0
+        ):  # NaN (no point recorded) and an unregistered dataset both refuse
+            out[(sha, dataset)] = {"unavailable": "the dataset records no instrument point"}
+        else:
+            ref = model["ref"]
+            try:
+                out[(sha, dataset)] = diagnostics.cost_assumption(
+                    model["profile"], model["summary"].get("scenario") or {}, points[dataset],
+                    reference={"cost_model_sha256": sha, "cost_profile": ref.get("key"),
+                               "cost_profile_version": ref.get("version"), "cost_profile_sha256": ref.get("sha256"),
+                               "point_source": "dataset symbol spec"})  # fmt: skip
+            except diagnostics.DiagnosticsError as error:
+                out[(sha, dataset)] = {"unavailable": str(error)[:200]}
+    return out
+
+
+def _breakdown(
+    trades: list[dict[str, Any]], assumption: dict[str, Any] | None, source: str
+) -> dict[str, Any]:
+    if source != "docker_engine":
+        return {
+            "status": "not_applicable",
+            "unavailable": "only research-engine fills embed the modeled costs",
+        }
+    if not assumption or "unavailable" in assumption:
+        return {"status": "unavailable",
+                "unavailable": (assumption or {}).get("unavailable", "no recorded cost model")}  # fmt: skip
+    try:
+        return diagnostics.cost_breakdown(trades, assumption)
+    except diagnostics.DiagnosticsError as error:
+        return {"status": "unavailable", "unavailable": error.code}
+
+
+def _version_facts(db: Any, contents: Any, found: dict[str, dict[str, Any]], metrics: dict[str, Any],
+                   costs: dict[str, Any]) -> dict[str, dict[str, Any]]:  # fmt: skip
+    """Per evaluated version: timeframe (its gating evidence), mechanism (recorded at generation, else from its
+    specification), outcome, gating evidence id and its consistent cost breakdown totals."""
+    from maq_api.factory import candidates as cands
+    from maq_api.research import campaigns
+
+    mechanism: dict[str, str] = {}
+    gating: dict[str, str] = {}
+    for _key, c in contents:
+        for g in c.get("generated") or []:
+            if (
+                g.get("version")
+                and isinstance(g.get("mechanism"), Mapping)
+                and g["mechanism"].get("key")
+            ):
+                mechanism.setdefault(str(g["version"]), str(g["mechanism"]["key"]))
+        for v, e in ((c.get("outcome") or {}).get("evaluations") or {}).items():
+            for r in ((e.get("stages") or {}).get("development") or {}).get("runs") or []:
+                if r.get("role") == "gating" and r.get("evidence"):
+                    gating.setdefault(str(v), str(r["evidence"]))
+    out: dict[str, dict[str, Any]] = {}
+    for v, outcome in found.items():
+        if v not in mechanism:
+            try:
+                spec = campaigns._spec_of(db, v)
+                mechanism[v] = str(cands.mechanism_signature(spec)["key"]) if spec else "unknown"
+            except Exception:  # an unreadable specification is never guessed
+                mechanism[v] = "unknown"
+        ev = gating.get(v)
+        out[v] = {
+            "timeframe": (metrics.get(ev or "") or {}).get("timeframe"),
+            "mechanism": mechanism[v],
+            "outcome": outcome,
+            "gating_evidence": ev,
+            "costs": costs.get(ev or ""),
+        }
+    return out
 
 
 @router.get("/research/strategies/{strategy_version}")

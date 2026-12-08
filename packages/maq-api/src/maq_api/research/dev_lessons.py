@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from datetime import timedelta
 from typing import Any, Final
@@ -267,3 +268,424 @@ def project(lessons: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
         and lesson.get("tier") == TIER
         and lesson.get("kind") in KINDS
     ]
+
+
+# ---------------------------------------------------------------------------- P1-03 learning attribution (on read)
+# Operator-facing views derived from the RECORDED campaigns (their AI requests keep a copy of every lesson block they
+# sent) and the stored evidence. Nothing is stored, nothing is re-run, no lesson is reclassified, and none of this is
+# generator-facing except ``cross_timeframe_mechanisms`` (D facts only, firewall-checked by the caller, a preview).
+# Technical success (every run produced evidence) and financial results are always reported apart.
+ATTRIBUTION_FORMAT: Final = "techi-lesson-attribution/1"
+WEAKNESS_FORMAT: Final = "techi-learning-weaknesses/1"
+CROSS_TIMEFRAME_FORMAT: Final = "techi-cross-timeframe-mechanisms/1"
+INFORMATIONAL: Final = (
+    "informational: derived on read from recorded campaigns and stored evidence; never a gate, a filter, a blacklist, "
+    "a ranking or a qualification; a run that produced evidence is a technical success, never a financial result"
+)
+LINKS: Final = (
+    "co-occurrence links: the lessons a recorded AI request carried and the candidates it produced; a link is not a "
+    "causal attribution (one request carries many lessons); 'cited' marks the lessons of the kind the round's "
+    "hypothesis names"
+)
+#: pre-declared share of a timeframe's versions at which a weakness counts as recurring (never fitted to results)
+RECURRING_SHARE: Final = 0.5
+MAX_ATTRIBUTED_LESSONS: Final = 500
+#: the prediction metrics an outcome carries (the gating run's evidence metrics; the worst stress run's net)
+PREDICTED_METRICS: Final = {"summary.gross": ("base", "gross"), "summary.net": ("base", "net"),
+                            "summary.expectancy": ("base", "expectancy"), "summary.win_rate": ("base", "win_rate"),
+                            "stress.net": ("stress", "net")}  # fmt: skip
+WEAKNESS_CODES: Final = {
+    "no_execution_adjusted_edge": "base gross at or below zero (spread and slippage paid in the fills)",
+    "commission_turns_negative": "positive base gross, base net at or below zero",
+    "fails_cost_stress": "worst stress-run net at or below zero",
+    "not_above_random_median": "base net at or below the random strategies' median net",
+    "below_g5_sample": "fewer base trades than the G5 sample",
+    "development_fail": "development stage status fail",
+    "robustness_fail": "robustness stage status fail",
+}
+
+
+def duplicate_key(lesson: Mapping[str, Any]) -> tuple[str, str]:
+    """Two lessons of the same strategy version and kind (e.g. the gating and the stress run's ``entry_diagnostics``)
+    say nearly the same thing; the first one (relevance order) is the one worth its tokens."""
+    return str((lesson.get("provenance") or {}).get("strategy_version")), str(lesson.get("kind"))
+
+
+def dedupe(lessons: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The lessons without exact (same id) and near duplicates (``duplicate_key``), order kept."""
+    seen_ids: set[str] = set()
+    seen: set[tuple[str, str]] = set()
+    out = []
+    for lesson in lessons:
+        key, lid = duplicate_key(lesson), str(lesson.get("lesson_id"))
+        if lid in seen_ids or key in seen:
+            continue
+        seen_ids.add(lid)
+        seen.add(key)
+        out.append(dict(lesson))
+    return out
+
+
+def duplicate_stats(lessons: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    ids = [str(x.get("lesson_id")) for x in lessons]
+    kept = dedupe(lessons)
+    return {"lessons": len(lessons), "unique_ids": len(set(ids)), "after_dedupe": len(kept),
+            "near_duplicates": len(lessons) - len(kept), "rule": "same lesson id, or same strategy version and kind"}  # fmt: skip
+
+
+def _stage_facts(
+    stage: Mapping[str, Any] | None, metrics: Mapping[str, Mapping[str, Any]]
+) -> dict[str, Any] | None:
+    if not stage:
+        return None
+    runs = [r for r in stage.get("runs") or [] if not r.get("unavailable")]
+    base = next((r for r in runs if r.get("role") == "gating"), None)
+    stress = [r for r in runs if r.get("role") == "stress" and r.get("net") is not None]
+    m = dict(metrics.get(str((base or {}).get("evidence"))) or {})
+    return {
+        "status": stage.get("status"),
+        "gating_evidence": (base or {}).get("evidence"),
+        "technical": {"runs": len(runs), "with_evidence": sum(1 for r in runs if r.get("evidence")),
+                      "evidence_complete": bool(runs) and all(r.get("evidence") for r in runs),
+                      "failures": len(stage.get("technical") or [])},
+        "financial": {"trades": (base or {}).get("trades"), "gross": m.get("gross"), "net": (base or {}).get("net"),
+                      "expectancy": m.get("expectancy"), "win_rate": m.get("win_rate"),
+                      "commission": m.get("commission"),
+                      "stress_net": min(float(r["net"]) for r in stress) if stress else None,
+                      "random_median_net": (base or {}).get("benchmark_median"),
+                      "failing_gates": sorted({g for r in runs for g, v in (r.get("gates") or {}).items()
+                                               if v == "fail"})},
+    }  # fmt: skip
+
+
+def outcomes(campaigns: Sequence[tuple[str, Mapping[str, Any]]],
+             metrics: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:  # fmt: skip
+    """Per strategy version: its recorded development and robustness facts, merged across the campaigns that evaluated
+    it (recoveries / continuations / robustness resumptions reuse the same evidence): the first recorded development
+    stage with evidence, the latest recorded robustness stage. Recorded outcomes are read, never rewritten."""
+    out: dict[str, dict[str, Any]] = {}
+    for key, content in sorted(campaigns, key=lambda x: str(x[0])):
+        for version, e in ((content.get("outcome") or {}).get("evaluations") or {}).items():
+            stages = e.get("stages") or {}
+            item = out.setdefault(
+                str(version), {"campaigns": [], "development": None, "robustness": None}
+            )
+            item["campaigns"].append(str(key))
+            dev = _stage_facts(stages.get("development"), metrics)
+            if dev and (item["development"] is None or (dev["technical"]["evidence_complete"]
+                                                        and not item["development"]["technical"]["evidence_complete"])):  # fmt: skip
+                item["development"] = dev
+            rob = _stage_facts(stages.get("robustness"), metrics)
+            if rob and rob["technical"]["runs"]:
+                item["robustness"] = rob
+    return out
+
+
+def prediction_values(diag: Mapping[str, Any]) -> dict[str, float]:
+    """The metrics a development-lesson prediction can name (``_hyp``), read from one ``research.diagnostics`` body:
+    ``summary.*``, ``sides|sessions|exits.<group>.<field>`` and ``positive_months_share``."""
+    out: dict[str, float] = {}
+    for k in ("gross", "net", "expectancy", "win_rate", "payoff_ratio", "profit_factor"):
+        if (diag.get("summary") or {}).get(k) is not None:
+            out[f"summary.{k}"] = float(diag["summary"][k])
+    for group in ("sides", "sessions", "exits"):
+        for name, g in (diag.get(group) or {}).items():
+            for k in ("expectancy", "net", "win_rate"):
+                if g.get(k) is not None:
+                    out[f"{group}.{name}.{k}"] = float(g[k])
+    months = diag.get("months") or {}
+    if months:
+        out["positive_months_share"] = round(
+            sum(1 for m in months.values() if m["net"] > 0) / len(months), 6
+        )
+    return out
+
+
+def _metric(outcome: Mapping[str, Any] | None, metric: str,
+            values: Mapping[str, Mapping[str, float]] | None = None) -> float | None:  # fmt: skip
+    dev = (outcome or {}).get("development") or {}
+    fin = dev.get("financial") or {}
+    if metric == "stress.net":
+        return None if fin.get("stress_net") is None else float(fin["stress_net"])
+    found = (values or {}).get(str(dev.get("gating_evidence") or ""), {}).get(metric)
+    if found is not None:
+        return float(found)
+    known = PREDICTED_METRICS.get(metric)
+    value = fin.get(known[1]) if known else None
+    return None if value is None else float(value)
+
+
+def check_prediction(prediction: Mapping[str, Any] | None, parent: Mapping[str, Any] | None,
+                     child: Mapping[str, Any] | None,
+                     values: Mapping[str, Mapping[str, float]] | None = None) -> dict[str, Any]:  # fmt: skip
+    """A recorded hypothesis prediction checked on the child's re-test against its parent (development data only:
+    a held prediction is a development observation, never a validation)."""
+    if not prediction:
+        return {"result": "not_evaluated", "reason": "no recorded prediction"}
+    metric, direction = str(prediction.get("metric")), str(prediction.get("direction"))
+    size = float(prediction.get("size") or 0)
+    base = {"metric": metric, "direction": direction, "size": size}
+    after, before = _metric(child, metric, values), _metric(parent, metric, values)
+    if after is None or (direction in ("increase", "decrease") and before is None):
+        return {
+            **base,
+            "result": "not_evaluated",
+            "reason": "the parent or the child carries no value of this metric (e.g. a group below its sample)",
+        }
+    if direction in ("increase", "decrease"):
+        assert before is not None  # checked above
+        delta = after - before if direction == "increase" else before - after
+        held = delta > 0 and delta >= size
+    elif direction == "at_least":
+        held = after >= size
+    elif direction == "at_most":
+        held = after <= size
+    else:
+        return {**base, "result": "not_evaluated", "reason": f"unknown direction {direction}"}
+    return {**base, "parent": before, "child": after, "result": "held" if held else "failed",
+            **({"note": "size 0: only the predicted direction is tested (weakly falsifiable)"}
+               if size == 0 and direction in ("increase", "decrease") else {})}  # fmt: skip
+
+
+def _summary(cands: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    def n(pred: Any) -> int:
+        return sum(1 for c in cands if pred(c))
+
+    def fin(c: Mapping[str, Any], k: str) -> Any:
+        return (((c.get("outcome") or {}).get("development") or {}).get("financial") or {}).get(k)
+
+    def stage(c: Mapping[str, Any], s: str) -> Any:
+        return ((c.get("outcome") or {}).get(s) or {}).get("status")
+
+    return {
+        "candidates": len(cands),
+        "technical": {"evaluated_with_evidence": n(lambda c: ((c.get("outcome") or {}).get("development") or {})
+                                                   .get("technical", {}).get("evidence_complete")),
+                      "not_evaluated": n(lambda c: not (c.get("outcome") or {}).get("development"))},
+        "financial": {"positive_gross": n(lambda c: (fin(c, "gross") or 0) > 0),
+                      "positive_net": n(lambda c: (fin(c, "net") or 0) > 0),
+                      "positive_stress_net": n(lambda c: (fin(c, "stress_net") or 0) > 0),
+                      "development_pass": n(lambda c: stage(c, "development") == "pass"),
+                      "robustness_pass": n(lambda c: stage(c, "robustness") == "pass"),
+                      "robustness_fail": n(lambda c: stage(c, "robustness") == "fail")},
+        "predictions": {r: n(lambda c, r=r: (c.get("prediction") or {}).get("result") == r)
+                        for r in ("held", "failed", "not_evaluated")},
+    }  # fmt: skip
+
+
+def attribution(campaigns: Sequence[tuple[str, Mapping[str, Any]]], metrics: Mapping[str, Mapping[str, Any]],
+                hypotheses: Mapping[str, Mapping[str, Any]], current_ids: set[str] | None = None,
+                values: Mapping[str, Mapping[str, float]] | None = None) -> dict[str, Any]:  # fmt: skip
+    """``techi-lesson-attribution/1``: lesson -> AI request -> candidate -> outcome, from the recorded requests.
+
+    ``metrics``: evidence id -> its stored metrics (gross, net, expectancy, win_rate, commission); ``hypotheses``:
+    hypothesis key -> content; ``current_ids``: the lesson ids the CURRENT policy reproduces from the stored evidence
+    (a recorded id outside it was built under an earlier policy or from data that changed: ``reproduced`` false);
+    ``values``: gating evidence id -> ``prediction_values`` (the metrics a prediction can name). A request that
+    carried no lesson (an initial generation without history) is listed with ``lessons`` 0."""
+    found = outcomes(campaigns, metrics)
+    requests: list[dict[str, Any]] = []
+    lessons: dict[str, dict[str, Any]] = {}
+    for key, content in sorted(campaigns, key=lambda x: str(x[0])):
+        generated = {
+            str(g.get("version")): g for g in content.get("generated") or [] if g.get("version")
+        }
+        for r in content.get("ai") or []:
+            if r.get("status") != "done":
+                continue
+            block = r.get("improvement") or r.get("history") or {}
+            recorded = [x for x in block.get("lessons") or [] if isinstance(x, Mapping)]
+            ids = [
+                str(i)
+                for i in block.get("lesson_ids") or [str(x.get("lesson_id")) for x in recorded]
+            ]
+            kinds = {str(x.get("lesson_id")): x for x in recorded}
+            source = r.get("source") if r.get("kind") == "improve" else None
+            cands = []
+            for v in r.get("versions") or []:
+                g = generated.get(str(v)) or {}
+                hyp = hypotheses.get(str(g.get("hypothesis") or "")) or {}
+                parent = str(g.get("parent") or source or "") or None
+                cands.append({"version": str(v), "parent": parent, "hypothesis": g.get("hypothesis"),
+                              "lineage": g.get("lineage"), "outcome": found.get(str(v)),
+                              "prediction": check_prediction(hyp.get("prediction"), found.get(parent or ""),
+                                                             found.get(str(v)), values) if source else None})  # fmt: skip
+            cited = {str((hypotheses.get(str(c["hypothesis"] or "")) or {}).get("family") or "")
+                     .removeprefix("dev-lesson:") for c in cands} - {""}  # fmt: skip
+            summary = _summary(cands)
+            requests.append({"campaign": str(key), "request": r.get("id"), "kind": r.get("kind"), "source": source,
+                             "lessons": len(ids), "reproduced": None if current_ids is None
+                             else sum(1 for i in ids if i in current_ids),
+                             "duplicates": duplicate_stats(recorded) if recorded else None,
+                             "lesson_kinds": dict(sorted(Counter(str(x.get("kind")) for x in recorded).items())),
+                             "cited_kinds": sorted(cited), "candidates": cands, "summary": summary})  # fmt: skip
+            for lid in ids:
+                x = kinds.get(lid) or {}
+                item = lessons.setdefault(lid, {"lesson_id": lid, "kind": x.get("kind"),
+                                                "strategy_version": (x.get("provenance") or {}).get("strategy_version"),
+                                                "requests": [], "campaigns": [], "candidates": [], "cited": False})  # fmt: skip
+                item["requests"].append(r.get("id"))
+                if str(key) not in item["campaigns"]:
+                    item["campaigns"].append(str(key))
+                item["cited"] = item["cited"] or (str(x.get("kind")) in cited and source is not None
+                                                  and item["strategy_version"] == source)  # fmt: skip
+                for c in cands:
+                    if c["version"] not in [y["version"] for y in item["candidates"]]:
+                        item["candidates"].append(c)
+    rows = []
+    for item in lessons.values():
+        rows.append({**{k: item[k] for k in ("lesson_id", "kind", "strategy_version", "requests", "campaigns",
+                                              "cited")},
+                     "reproduced": None if current_ids is None else item["lesson_id"] in current_ids,
+                     "candidates": [c["version"] for c in item["candidates"]],
+                     "outcomes": _summary(item["candidates"])})  # fmt: skip
+    rows.sort(key=lambda x: (-len(x["candidates"]), str(x["lesson_id"])))
+    every = [c for r in requests for c in r["candidates"]]
+    return {"format": ATTRIBUTION_FORMAT, "notice": INFORMATIONAL, "links": LINKS,
+            "requests": requests, "lessons": rows[:MAX_ATTRIBUTED_LESSONS], "lessons_total": len(rows),
+            "totals": {"requests": len(requests), "lessons": len(rows),
+                       "reproduced": None if current_ids is None else sum(1 for x in rows if x["reproduced"]),
+                       **_summary(list({c["version"]: c for c in every}.values()))}}  # fmt: skip
+
+
+def _median(values: Sequence[float]) -> float | None:
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    mid = len(ordered) // 2
+    return round(ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2, 6)
+
+
+def _codes(outcome: Mapping[str, Any], g5: int) -> set[str]:
+    dev = outcome.get("development") or {}
+    fin = dev.get("financial") or {}
+    found: set[str] = set()
+    gross, net, stress = fin.get("gross"), fin.get("net"), fin.get("stress_net")
+    if gross is not None and gross <= 0:
+        found.add("no_execution_adjusted_edge")
+    elif gross is not None and net is not None and net <= 0:
+        found.add("commission_turns_negative")
+    if stress is not None and stress <= 0:
+        found.add("fails_cost_stress")
+    if (
+        net is not None
+        and fin.get("random_median_net") is not None
+        and net <= float(fin["random_median_net"])
+    ):
+        found.add("not_above_random_median")
+    if fin.get("trades") is not None and int(fin["trades"]) < g5:
+        found.add("below_g5_sample")
+    if dev.get("status") == "fail":
+        found.add("development_fail")
+    if (outcome.get("robustness") or {}).get("status") == "fail":
+        found.add("robustness_fail")
+    return found
+
+
+def weaknesses(
+    versions: Mapping[str, Mapping[str, Any]], *, g5: int | None = None
+) -> dict[str, Any]:
+    """``techi-learning-weaknesses/1``: recurring weaknesses per timeframe (M5 / M15 / H1 ...), informational only.
+
+    ``versions``: version -> {"timeframe", "mechanism" (key or None), "outcome" (``outcomes``), "costs" (the gating
+    run's ``techi-cost-breakdown/1`` totals when consistent, else None)}. A code is recurring in a timeframe when it
+    holds for at least ``RECURRING_SHARE`` of the versions evaluated with complete development evidence there."""
+    if g5 is None:
+        from maq_api.research import qualification
+
+        g5 = qualification.G5_MIN_TRADES
+    by_tf: dict[str, list[tuple[str, Mapping[str, Any]]]] = {}
+    for v, item in versions.items():
+        by_tf.setdefault(str(item.get("timeframe") or "unknown"), []).append((v, item))
+    out: dict[str, Any] = {}
+    mechanisms: dict[str, dict[str, dict[str, int]]] = {}
+    for tf, items in sorted(by_tf.items()):
+        done = [(v, x) for v, x in items
+                if (((x.get("outcome") or {}).get("development") or {}).get("technical") or {}).get("evidence_complete")]  # fmt: skip
+        counts: Counter[str] = Counter()
+        gates: Counter[str] = Counter()
+        for _v, x in done:
+            counts.update(_codes(x["outcome"], g5))
+            gates.update(x["outcome"]["development"]["financial"]["failing_gates"])
+            m = mechanisms.setdefault(str(x.get("mechanism") or "unknown"), {}).setdefault(
+                tf,
+                {"versions": 0, "positive_gross": 0, "positive_net": 0, "positive_stress_net": 0},
+            )
+            fin = x["outcome"]["development"]["financial"]
+            m["versions"] += 1
+            m["positive_gross"] += int((fin.get("gross") or 0) > 0)
+            m["positive_net"] += int((fin.get("net") or 0) > 0)
+            m["positive_stress_net"] += int((fin.get("stress_net") or 0) > 0)
+        fins = [x["outcome"]["development"]["financial"] for _v, x in done]
+        rob = [
+            x["outcome"]["robustness"]
+            for _v, x in done
+            if (x.get("outcome") or {}).get("robustness")
+        ]
+        costs = [x["costs"] for _v, x in done if x.get("costs")]
+        before = sum(c["gross_before_execution"] for c in costs)
+        spread, slip = sum(c["spread_cost"] for c in costs), sum(c["slippage_cost"] for c in costs)
+        # a missing commission keeps every figure that needs it unavailable (never counted as zero)
+        commission = (
+            None
+            if any(c.get("commission") is None for c in costs)
+            else sum(c["commission"] for c in costs)
+        )
+        execution = None if commission is None else spread + slip + commission
+        trades = sum(c["trades"] for c in costs)
+        n = len(done)
+        out[tf] = {
+            "versions": len(items), "evaluated_with_evidence": n, "technical_incomplete": len(items) - n,
+            "development_pass": sum(1 for _v, x in done if x["outcome"]["development"]["status"] == "pass"),
+            "robustness": {"evaluated": len(rob), "pass": sum(1 for r in rob if r["status"] == "pass"),
+                           "fail": sum(1 for r in rob if r["status"] == "fail")},
+            "medians": {k: _median([float(f[k]) for f in fins if f.get(k) is not None])
+                        for k in ("trades", "gross", "net", "stress_net")},
+            "codes": {c: {"count": counts.get(c, 0), "share": round(counts.get(c, 0) / n, 4) if n else None}
+                      for c in WEAKNESS_CODES},
+            "recurring": sorted(c for c in WEAKNESS_CODES if n and counts.get(c, 0) / n >= RECURRING_SHARE),
+            "failing_gates": dict(sorted(gates.items())),
+            "execution_costs": {"versions": len(costs), "trades": trades,
+                                "gross_before_execution": round(before, 2), "spread_cost": round(spread, 2),
+                                "slippage_cost": round(slip, 2),
+                                "commission": None if commission is None else round(commission, 2),
+                                "cost_per_trade": round(execution / trades, 4) if trades and execution is not None
+                                else None,
+                                "share_of_gross_before_execution": round(execution / before, 4)
+                                if before > 0 and execution is not None else None} if costs else None,
+        }  # fmt: skip
+    across = sorted({c for tf in out.values() for c in tf["recurring"]})
+    return {"format": WEAKNESS_FORMAT, "notice": INFORMATIONAL, "recurring_share": RECURRING_SHARE, "g5_sample": g5,
+            "codes": WEAKNESS_CODES, "timeframes": out,
+            "cross_timeframe": {c: sorted(tf for tf, x in out.items() if c in x["recurring"]) for c in across},
+            "mechanisms": dict(sorted(mechanisms.items()))}  # fmt: skip
+
+
+def cross_timeframe_mechanisms(
+    versions: Mapping[str, Mapping[str, Any]], eligible: set[str]
+) -> dict[str, Any]:
+    """``techi-cross-timeframe-mechanisms/1``: the generator-safe projection of the mechanism facts across timeframes
+    (the same per-mechanism observations ``techi-history/1`` gives for one timeframe: versions, positive
+    execution-adjusted gross, net above the random median, survives the cost stress). Only versions whose gating
+    evidence is an ELIGIBLE development record (``eligible``: evidence ids under ``POLICY``) count; no gate, verdict,
+    percentile, robustness or date. Informational, never binding; the caller firewall-checks it."""
+    agg: dict[tuple[str, str], dict[str, Any]] = {}
+    for item in versions.values():
+        dev = (item.get("outcome") or {}).get("development") or {}
+        if str(item.get("gating_evidence") or "") not in eligible:
+            continue
+        fin = dev.get("financial") or {}
+        key = (str(item.get("mechanism") or "unknown"), str(item.get("timeframe") or "unknown"))
+        a = agg.setdefault(key, {"mechanism": key[0], "timeframe": key[1], "versions": 0,
+                                 "positive_execution_adjusted_gross": 0, "above_random_median": 0,
+                                 "survives_stress": 0})  # fmt: skip
+        a["versions"] += 1
+        a["positive_execution_adjusted_gross"] += int((fin.get("gross") or 0) > 0)
+        median = fin.get("random_median_net")
+        a["above_random_median"] += int(median is not None and fin.get("net") is not None
+                                        and float(fin["net"]) > float(median))  # fmt: skip
+        a["survives_stress"] += int((fin.get("stress_net") or 0) > 0)
+    return {"format": CROSS_TIMEFRAME_FORMAT, "policy_sha256": POLICY_SHA256,
+            "observations": sorted(agg.values(), key=lambda a: (a["mechanism"], a["timeframe"])),
+            "rule": "observations of development evidence on other timeframes; informational, never binding: a "
+                    "mechanism is never blacklisted and a timeframe's result never transfers as a claim"}  # fmt: skip

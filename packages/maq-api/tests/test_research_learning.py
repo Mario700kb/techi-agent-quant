@@ -285,3 +285,196 @@ def test_the_diagnostics_route_leaves_the_stored_trades_untouched(lab: TestClien
     assert lab.get(f"{API}/evidence/{ev['evidence_id']}/diagnostics").status_code == 200
     assert lab.get(f"{API}/learning").status_code == 200
     assert snapshot() == before
+
+
+# ---------------------------------------------------------------------------- P1-04 execution cost breakdown
+def _engine_run(scenario: str) -> tuple[dict[str, Any], bytes]:
+    from . import test_research_engine_external as ext
+
+    dataset = ext.thirdparty_bytes(ext.START)
+    return ext.run(ext.job_for(dataset, ext.costs_v2(scenario))), dataset
+
+
+@pytest.mark.parametrize("scenario", ["base", "combined_stress"])
+def test_the_cost_breakdown_reproduces_the_engine_fills(scenario: str) -> None:
+    """The derived spread and slippage match the research engine's own fills (engine untouched, identity unchanged)."""
+    from maq_api.factory import mt5_export
+    from maq_api.factory.market_research import session_bucket
+
+    from . import test_research_engine_external as ext
+
+    engine_sha = runner.engine_source_sha256()
+    out, dataset = _engine_run(scenario)
+    trades = out["trade_list"]
+    assumption = diagnostics.cost_assumption(ext.PROFILE, out["costs"]["scenario"], ext.CONTRACT["point"],
+                                             reference={"cost_profile": "cp-0001"})  # fmt: skip
+    found = diagnostics.cost_breakdown(trades, assumption)
+    assert found["status"] == "consistent" and found["fill_check"]["mismatched"] == 0
+    assert found["fill_check"]["checked"] >= 20 and found["trades_without_value"] == 0
+    totals = found["totals"]
+    assert (
+        "identity_residual" not in found
+    )  # QA: a self-referential identity is not reported as a check
+    assert (
+        totals["spread_cost"] > 0
+        and totals["slippage_cost"] > 0
+        and totals["commission"] is not None
+    )
+    assert found["value_per_lot"]["from_trade_move"] + found["value_per_lot"][
+        "inferred_record_median"
+    ] == len(trades)
+    # independent check of the spread: a BUY entry fill = bar open + session spread + slippage
+    bars = {b.time: b for b in runner.third_party_bars(
+        mt5_export.parse(dataset, formats=(mt5_export.FORMAT, mt5_export.FORMAT_THIRD_PARTY)))}  # fmt: skip
+    buys = [t for t in trades if t["side"] == "buy"]
+    assert buys
+    for t in buys:
+        entry = diagnostics._time(t["entry_time"])
+        assert entry is not None
+        paid = t["entry_price"] - bars[entry].open
+        expected = assumption["spread_by_session"][session_bucket(entry)] + assumption["slippage"]
+        assert abs(paid - expected) <= 1e-6
+    assert (
+        runner.engine_source_sha256() == engine_sha
+    )  # read only: the engine identity never changes
+
+
+def test_the_cost_breakdown_charges_one_spread_per_trade_and_no_target_slippage() -> None:
+    assumption = {"reference": {}, "point": 0.01, "scenario": {"id": "base"}, "slippage": 0.05,
+                  "spread_by_session": dict.fromkeys(("asia", "asia_london", "london", "london_new_york",
+                                                       "new_york", "off_hours"), 0.2)}  # fmt: skip
+    # SELL stopped out: exit = stop + slippage; one spread (at the exit), two slipped fills; value 100 per price x 0.1
+    sell = {"trade_id": 1, "side": "sell", "entry_time": "2024-03-06T09:00:00+00:00", "entry_price": 2000.0,
+            "exit_time": "2024-03-06T10:00:00+00:00", "exit_price": 2002.05, "volume": 0.1, "stop": 2002.0,
+            "target": 1990.0, "exit_reason": "stop", "gross": -20.5, "commission": 0.7, "swap": 0.0}  # fmt: skip
+    # BUY at its target: one spread (at the entry), one slipped fill only
+    buy = {**sell, "trade_id": 2, "side": "buy", "exit_price": 2001.0, "stop": 1990.0, "target": 2001.0,
+           "exit_reason": "target", "gross": 10.0}  # fmt: skip
+    found = diagnostics.cost_breakdown([sell, buy], assumption)
+    assert found["status"] == "consistent" and found["fill_check"] == {**found["fill_check"], "checked": 2,
+                                                                       "mismatched": 0}  # fmt: skip
+    assert found["by_side"]["sell"]["spread_cost"] == pytest.approx(0.2 * 10)
+    assert found["by_side"]["sell"]["slippage_cost"] == pytest.approx(0.05 * 2 * 10)
+    assert found["by_side"]["buy"]["slippage_cost"] == pytest.approx(0.05 * 10)
+    assert found["totals"]["gross_before_execution"] == pytest.approx(
+        -20.5 + 10.0 + 2 * 2.0 + 1.0 + 0.5
+    )
+    # a fill the cost model does not reproduce withholds every total (never estimated)
+    wrong = diagnostics.cost_breakdown([{**sell, "exit_price": 2002.10}], assumption)
+    assert wrong["status"] == "inconsistent" and wrong["totals"] is None
+    with pytest.raises(DiagnosticsError, match="protected_window"):
+        diagnostics.cost_breakdown([{**sell, "exit_time": "2026-08-10T00:00:00+00:00"}], assumption)
+    # a trade without a price move is valued with the record's median value per lot and counted as INFERRED
+    flat = {**buy, "trade_id": 3, "exit_price": 2000.0, "gross": 0.0, "exit_reason": "time"}
+    found = diagnostics.cost_breakdown([sell, buy, flat], assumption)
+    assert found["value_per_lot"] == {
+        **found["value_per_lot"],
+        "from_trade_move": 2,
+        "inferred_record_median": 1,
+    }
+    # a missing commission is never counted as zero: every figure that needs it stays unavailable
+    found = diagnostics.cost_breakdown([sell, {**buy, "commission": ""}], assumption)
+    assert found["totals"]["commission"] is None and found["totals"]["execution_cost_share"] is None
+    assert (
+        found["totals"]["execution_cost_per_trade"] is None and found["totals"]["spread_cost"] > 0
+    )
+
+
+def test_a_cost_assumption_never_estimates_a_missing_value() -> None:
+    from . import test_research_engine_external as ext
+
+    gap = {
+        **ext.PROFILE,
+        "spread_by_session": {**ext.PROFILE["spread_by_session"], "asia": {"value": None}},
+    }
+    with pytest.raises(DiagnosticsError, match="cost_model_unavailable"):
+        diagnostics.cost_assumption(gap, {"spread_multiplier": 1}, 0.01, reference={})
+    with pytest.raises(DiagnosticsError, match="cost_model_unavailable"):
+        diagnostics.cost_assumption(ext.PROFILE, {"spread_multiplier": 0.5}, 0.01, reference={})
+    ok = diagnostics.cost_assumption(ext.PROFILE, {"id": "combined_stress", "spread_multiplier": 2.0,
+                                                   "slippage_add_points": 1.0}, 0.01, reference={})  # fmt: skip
+    assert ok["slippage"] == pytest.approx(0.06) and ok["spread_by_session"][
+        "asia"
+    ] == pytest.approx(0.70)
+
+
+def test_the_learning_monitor_adds_costs_attribution_and_weaknesses_on_read(
+    lab: TestClient,
+) -> None:
+    ev = imported(lab, "synthetic")
+    dev = lab.get(f"{API}/learning").json()["development"]
+    record = next(r for r in dev["records"] if r["evidence_id"] == ev["evidence_id"])
+    # no recorded techi-research-costs/2 run behind this costs/1 bundle: unavailable, never estimated
+    assert record["costs"]["status"] == "unavailable" and "totals" not in record["costs"]
+    assert (
+        dev["attribution"]["format"] == "techi-lesson-attribution/1"
+        and dev["attribution"]["requests"] == []
+    )
+    assert dev["weaknesses"]["format"] == "techi-learning-weaknesses/1"
+    assert "never a gate" in dev["weaknesses"]["notice"]
+    assert (
+        dev["cross_timeframe"]["sent"] is False
+        and dev["cross_timeframe"]["firewall"]["generator_facing"] is True
+    )
+
+
+def test_the_learning_monitor_derives_consistent_costs_from_the_recorded_cost_model(
+    lab: TestClient,
+) -> None:
+    """HTTP positive path: recorded costs/2 run summary -> registered cost profile (sha256) -> dataset point ->
+    consistent per-record totals (synthetic fixtures; the evidence is never modified)."""
+    from maq_api.db.models import ResearchEvidence, ResearchJob
+    from maq_api.services import config_versions as cv
+    from maq_api.services import research_costs, research_datasets
+
+    from . import test_research_engine_external as ext
+
+    out, dataset = _engine_run("base")
+    i = ext.job_for(dataset, ext.costs_v2("base"))
+    output = {"result": out, "result_sha256": runner.result_sha256(out)}
+    data = evidence.build_docker_bundle(i["job"], output, image=IMAGE, instrument="XAUUSD", timeframe="M5",
+                                        authorization="synthetic", generated_at=AT)  # fmt: skip
+    body = {"filename": "c.zip", "content_b64": base64.b64encode(data).decode(), **reauth(lab)}
+    response = lab.post(f"{API}/evidence/import", json=body)
+    assert response.status_code in (200, 201), response.text
+    eid = response.json()["evidence_id"]
+    ctx = lab.app.state.context  # type: ignore[attr-defined]
+    with ctx.database.session() as db:
+        row = db.get(ResearchEvidence, eid)
+        assert row is not None and row.cost_model_sha256 == out["costs"]["sha256"]
+        profile = cv.propose(db, None, research_costs.KIND, "cp-0001", ext.PROFILE, system=True)
+        assert profile.content_sha256 == ext.PROFILE_SHA == out["costs"]["cost_profile"]["sha256"]
+        cv.propose(db, None, research_datasets.KIND, research_datasets.key_for(row.dataset_sha256),
+                   {"format": "techi-dataset/1", "sha256": row.dataset_sha256,
+                    "classification": {"operator_decision_required": True},
+                    "symbol_spec_at_export": {"point": "0.01"}}, system=True)  # fmt: skip
+        db.add(ResearchJob(kind="backtest", spec=i["job"], spec_sha256=str(row.job_spec_sha256), state="succeeded",
+                           result=out))  # fmt: skip
+        db.commit()
+    dev = lab.get(f"{API}/learning").json()["development"]
+    costs = next(r for r in dev["records"] if r["evidence_id"] == eid)["costs"]
+    assert costs["status"] == "consistent" and costs["fill_check"]["mismatched"] == 0
+    assert costs["fill_check"]["checked"] > 0 and costs["totals"]["trades"] == len(
+        out["trade_list"]
+    )
+    assert costs["totals"]["spread_cost"] > 0 and costs["totals"]["gross"] == pytest.approx(
+        sum(t["gross"] for t in out["trade_list"]), abs=1e-6
+    )
+    assert dev["limits"] == {"max_records": 1000, "records_total": 1, "truncated": False}
+
+
+def test_stress_pairs_follow_the_per_evaluation_rule_of_the_lesson_builder() -> None:
+    from maq_api.routes import research_learning as rl
+
+    def content(stress_net: float) -> dict[str, Any]:
+        runs = [{"role": "gating", "evidence": "g" * 64, "net": 1.0},
+                {"role": "stress", "scenario": "combined_stress", "evidence": "s" * 64, "net": stress_net},
+                {"role": "stress", "scenario": "costs_x3", "evidence": "t" * 64, "net": -9.0}]  # fmt: skip
+        return {"outcome": {"evaluations": {"v": {"stages": {"development": {"runs": runs}}}}}}
+
+    found = rl._stress_pairs(
+        [("rc-0001", content(-2.0)), ("rc-0002", content(-2.0)), ("rc-0003", content(-3.0))]
+    )
+    # the first stress run with a net of each evaluation; distinct pairs kept in campaign order
+    assert found == {"g" * 64: [{"scenario": "combined_stress", "net": -2.0},
+                                {"scenario": "combined_stress", "net": -3.0}]}  # fmt: skip

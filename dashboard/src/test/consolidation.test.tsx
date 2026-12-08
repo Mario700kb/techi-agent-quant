@@ -169,11 +169,26 @@ it("Learning monitors the development lessons and the improvement rounds (tier D
         records: [{ evidence_id: "e".repeat(64), strategy_version: "c".repeat(64), eligible: true, reasons: [],
           lessons: [{ kind: "negative_expectancy_before_costs", observation: "o", hypothesis: "Change the entry signal, not the costs" }] }],
         rounds: [{ campaign: "rc-0004", id: "r1", kind: "improve", status: "done", source: "c".repeat(64), lessons: 8, versions: ["d".repeat(64)],
-          refused_proposals: 1, cost_usd: 0.1, error: null }] },
+          refused_proposals: 1, cost_usd: 0.1, error: null }],
+        // P1-03 / P1-04: derived on read, informational
+        attribution: { format: "techi-lesson-attribution/1", notice: "n", links: "l", lessons_total: 3, requests: [], lessons: [],
+          totals: { requests: 1, lessons: 3, reproduced: 3, candidates: 2, technical: { evaluated_with_evidence: 2, not_evaluated: 0 },
+            financial: { positive_gross: 1, positive_net: 1, positive_stress_net: 0, development_pass: 0, robustness_pass: 0, robustness_fail: 0 },
+            predictions: { held: 1, failed: 1, not_evaluated: 0 } } },
+        weaknesses: { format: "techi-learning-weaknesses/1", notice: "n", recurring_share: 0.5, g5_sample: 100, codes: {}, cross_timeframe: {}, mechanisms: {},
+          timeframes: { M5: { versions: 24, evaluated_with_evidence: 24, technical_incomplete: 0, development_pass: 0,
+            robustness: { evaluated: 0, pass: 0, fail: 0 }, medians: { trades: 551, gross: -744, net: -985, stress_net: -1772 }, codes: {},
+            recurring: ["no_execution_adjusted_edge"], failing_gates: { G1: 24 },
+            execution_costs: { versions: 24, trades: 15345, gross_before_execution: 2466.55, spread_cost: 20034.26, slippage_cost: 7718.25,
+              commission: 6337.17, cost_per_trade: 2.2215, share_of_gross_before_execution: 13.8208 } } } } },
     },
   });
   renderApp("/learning");
   expect(await screen.findByText("Development learning (tier D)")).toBeInTheDocument();
+  expect(screen.getByText("Predictions held / failed")).toBeInTheDocument();
+  expect(screen.getByText("Recurring weaknesses and execution costs by timeframe")).toBeInTheDocument();
+  expect(screen.getByText("no_execution_adjusted_edge")).toBeInTheDocument();
+  expect(screen.getByText("1382%")).toBeInTheDocument(); // costs exceed the edge before costs: shown, never hidden
   expect(screen.getByText(/reproduced observations: generator-visible/)).toBeInTheDocument();
   expect(screen.getByText(/restricted observations: diagnostics only/)).toBeInTheDocument();
   expect(screen.queryByRole("form", { name: "Propose hypothesis" })).toBeNull(); // no manual improvement workflow here

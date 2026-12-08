@@ -2890,9 +2890,78 @@ export interface AgentGates { released: boolean; server_ceiling: boolean; panel_
 export interface DevelopmentLearning {
   policy: Record<string, unknown>; policy_sha256: string; tiers: Record<"D" | "G" | "X", string>;
   records: Array<{ evidence_id: string; strategy_version: string; eligible: boolean; reasons: string[];
-    lessons: Array<{ kind: string; observation: string; hypothesis: string | null }> }>;
+    lessons: Array<{ kind: string; observation: string; hypothesis: string | null }>;
+    /** P1-04: modeled execution costs derived on read from the recorded fills (absent on older servers) */
+    timeframe?: string; costs?: CostBreakdownSummary }>;
   rounds: Array<{ campaign: string; id: string | null; kind: string; status: string; source: string | null; lessons: number;
     versions: string[]; refused_proposals: number; cost_usd: number | null; error: string | null }>;
+  /** the newest evidence records the monitor reads; a cut is reported, never silent */
+  limits?: { max_records: number; records_total: number; truncated: boolean };
+  /** P1-03 (derived on read, informational, never a gate): lesson -> request -> candidate -> outcome */
+  attribution?: LessonAttribution;
+  /** P1-03: recurring weaknesses per timeframe (informational, never a gate, filter or blacklist) */
+  weaknesses?: LearningWeaknesses;
+  /** P1-03: the generator-safe cross-timeframe mechanism preview, firewall-checked, never sent */
+  cross_timeframe?: { preview: Record<string, unknown>; firewall: Record<string, unknown>; sent: false; notice: string };
+}
+/** techi-cost-breakdown/1 totals: positive = paid (account currency); gross_before_execution = gross + spread + slippage */
+export interface CostTotals {
+  trades: number; gross_before_execution: number; spread_cost: number; slippage_cost: number; gross: number;
+  commission: number | null; swap: number | null; execution_cost_per_trade: number | null; execution_cost_share: number | null;
+}
+export interface CostBreakdownSummary {
+  status: "consistent" | "unchecked" | "inconsistent" | "unavailable" | "not_applicable";
+  totals?: CostTotals | null; unavailable?: string;
+  fill_check?: { checked: number; mismatched: number; tolerance: number; rule: string };
+  /** trades valued from their own price move vs INFERRED from the record's median value per lot (no move) */
+  value_per_lot?: { from_trade_move: number; inferred_record_median: number; rule: string };
+}
+export interface StageFacts {
+  status: string | null; gating_evidence: string | null;
+  technical: { runs: number; with_evidence: number; evidence_complete: boolean; failures: number };
+  financial: { trades: number | null; gross: number | null; net: number | null; expectancy: number | null;
+    win_rate: number | null; commission: number | null; stress_net: number | null; random_median_net: number | null;
+    failing_gates: string[] };
+}
+export interface VersionOutcome { campaigns: string[]; development: StageFacts | null; robustness: StageFacts | null }
+export interface PredictionCheck {
+  result: "held" | "failed" | "not_evaluated"; metric?: string; direction?: string; size?: number;
+  parent?: number | null; child?: number; reason?: string; note?: string;
+}
+export interface AttributionSummary {
+  candidates: number;
+  technical: { evaluated_with_evidence: number; not_evaluated: number };
+  financial: { positive_gross: number; positive_net: number; positive_stress_net: number; development_pass: number;
+    robustness_pass: number; robustness_fail: number };
+  predictions: { held: number; failed: number; not_evaluated: number };
+}
+export interface LessonAttribution {
+  format: string; notice: string; links: string; lessons_total: number;
+  requests: Array<{ campaign: string; request: string | null; kind: string; source: string | null; lessons: number;
+    reproduced: number | null; lesson_kinds: Record<string, number>; cited_kinds: string[];
+    duplicates: { lessons: number; unique_ids: number; after_dedupe: number; near_duplicates: number; rule: string } | null;
+    candidates: Array<{ version: string; parent: string | null; hypothesis: string | null; lineage: string | null;
+      outcome: VersionOutcome | null; prediction: PredictionCheck | null }>;
+    summary: AttributionSummary }>;
+  lessons: Array<{ lesson_id: string; kind: string | null; strategy_version: string | null; requests: Array<string | null>;
+    campaigns: string[]; cited: boolean; reproduced: boolean | null; candidates: string[]; outcomes: AttributionSummary }>;
+  totals: AttributionSummary & { requests: number; lessons: number; reproduced: number | null };
+}
+export interface LearningWeaknesses {
+  format: string; notice: string; recurring_share: number; g5_sample: number; codes: Record<string, string>;
+  timeframes: Record<string, {
+    versions: number; evaluated_with_evidence: number; technical_incomplete: number; development_pass: number;
+    robustness: { evaluated: number; pass: number; fail: number };
+    medians: { trades: number | null; gross: number | null; net: number | null; stress_net: number | null };
+    codes: Record<string, { count: number; share: number | null }>; recurring: string[];
+    failing_gates: Record<string, number>;
+    execution_costs: { versions: number; trades: number; gross_before_execution: number; spread_cost: number;
+      slippage_cost: number; commission: number; cost_per_trade: number | null;
+      share_of_gross_before_execution: number | null } | null;
+  }>;
+  cross_timeframe: Record<string, string[]>;
+  mechanisms: Record<string, Record<string, { versions: number; positive_gross: number; positive_net: number;
+    positive_stress_net: number }>>;
 }
 export interface ResearchLearning {
   development?: DevelopmentLearning;

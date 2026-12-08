@@ -384,3 +384,164 @@ def compare(diagnostics: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     return {"format": "techi-strategy-comparison/1", "columns": [*COMPARED, "mean_r"],
             "strategies": [{"strategy_version": k, "by_source": v} for k, v in sorted(groups.items())],
             "sources_never_pooled": True, "ranking": None, "notice": QUALIFICATION}  # fmt: skip
+
+
+# ---------------------------------------------------------------------------- P1-04 per-trade execution cost breakdown
+#: ``techi-cost-breakdown/1`` (P1-04, A4-09): the research engine pays the modeled spread and slippage inside its fill
+#: prices (``costs_in_fill_prices``), so the evidence columns ``spread_cost`` / ``slippage_cost`` stay empty. This
+#: derives them per trade, on read, from the recorded fills and the RECORDED cost model the run used (never estimated,
+#: never written back: evidence is append-only; the engine and its identity are untouched). Engine semantics (engine.py,
+#: read only): a BUY enters at the ask (open + spread) and exits at the bid; a SELL enters at the bid and exits at the
+#: ask, so every trade pays exactly one spread (BUY at its entry instant, SELL at its exit instant), the modeled spread
+#: of the exclusive session bucket of that instant x the scenario multiplier; the slippage is adverse on the entry and
+#: on every exit except a target (a limit). The value per price unit is the trade's own (|gross / price move|).
+COST_BREAKDOWN_FORMAT: Final = "techi-cost-breakdown/1"
+COST_TOLERANCE: Final = (
+    1e-6  # price units: a recorded stop / target fill must match the cost model this closely
+)
+_UNSLIPPED_EXITS: Final = frozenset({"target"})
+COST_NOTICE: Final = (
+    "derived on read from the recorded fills and the recorded cost model; modeled costs, not observed broker costs; "
+    "never written to the evidence; diagnostics only, never a gate or a qualification"
+)
+
+
+def cost_assumption(profile: Mapping[str, Any], scenario: Mapping[str, Any], point: float, *,
+                    reference: Mapping[str, Any]) -> dict[str, Any]:  # fmt: skip
+    """The execution costs one run paid, from a registered ``techi-cost-profile/3`` (``spread_by_session`` and
+    ``components.slippage_points`` in points), the scenario the run recorded (``spread_multiplier``,
+    ``slippage_add_points``) and the instrument point. Fail closed: a missing bucket or value raises."""
+    from maq_api.factory.market_research import BUCKETS
+
+    spreads = profile.get("spread_by_session") or {}
+    slip = ((profile.get("components") or {}).get("slippage_points") or {}).get("value")
+    multiplier, added = (
+        _num(scenario.get("spread_multiplier", 1)),
+        _num(scenario.get("slippage_add_points", 0)),
+    )
+    found = {b: _num((spreads.get(b) or {}).get("value")) for b in BUCKETS}
+    values = {b: v for b, v in found.items() if v is not None and v > 0}
+    slipped = _num(slip)
+    if len(values) != len(BUCKETS) or slipped is None or slipped < 0:
+        raise DiagnosticsError(
+            "cost_model_unavailable", "a spread bucket or the slippage is not recorded"
+        )
+    if not (point > 0) or multiplier is None or multiplier < 1 or added is None or added < 0:
+        raise DiagnosticsError(
+            "cost_model_unavailable", "point, spread multiplier or slippage addition invalid"
+        )
+    return {
+        "format": COST_BREAKDOWN_FORMAT, "reference": dict(reference), "point": point,
+        "scenario": {"id": scenario.get("id"), "spread_multiplier": multiplier, "slippage_add_points": added},
+        "spread_by_session": {b: round(v * point * multiplier, 10) for b, v in values.items()},
+        "slippage": round((slipped + added) * point, 10),
+    }  # fmt: skip
+
+
+def cost_breakdown(
+    rows: Iterable[Mapping[str, Any]], assumption: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Per-trade spread and slippage of one evidence record (positive = paid, account currency).
+
+    ``gross_before_execution`` = gross + spread + slippage: the P&L of the same trades at the modeled bid without
+    spread and slippage (commission and swap are separate, already itemized). Check: every recorded stop fill must
+    equal stop -/+ slippage and every target fill the target (``fill_check``, the one independent check against the
+    recorded fills); a mismatch withholds the totals (``status`` inconsistent), no stop or target to check reads
+    ``unchecked``. A trade without a price move has no value per lot of its own: it takes the record's median (one
+    contract per record) and is counted as INFERRED (``value_per_lot``); a missing commission keeps every total that
+    needs it unavailable (never estimated)."""
+    spreads, slippage = dict(assumption["spread_by_session"]), float(assumption["slippage"])
+    parsed: list[dict[str, Any]] = []
+    for raw in rows:
+        entry, exit_ = _time(raw.get("entry_time")), _time(raw.get("exit_time"))
+        side = _SIDES.get(str(raw.get("side") or "").strip().lower())
+        gross, volume = _num(raw.get("gross")), _num(raw.get("volume"))
+        if entry is None or exit_ is None or side is None or gross is None:
+            raise DiagnosticsError(
+                "invalid_trade", f"trade {raw.get('trade_id')}: side, times or gross"
+            )
+        if entry >= PROTECTED_FROM or exit_ >= PROTECTED_FROM:
+            raise DiagnosticsError(
+                "protected_window", "a trade touches the protected hold-out window"
+            )
+        price_in, price_out = _num(raw.get("entry_price")), _num(raw.get("exit_price"))
+        move = None if price_in is None or price_out is None else (price_out - price_in) * side
+        per_lot = abs(gross / move) / volume if move and gross and volume else None
+        parsed.append({"side": side, "entry": entry, "exit": exit_, "gross": gross, "volume": volume,
+                       "per_lot": per_lot, "stop": _num(raw.get("stop")), "target": _num(raw.get("target")),
+                       "exit_price": price_out, "reason": str(raw.get("exit_reason") or "unknown"),
+                       "commission": _num(raw.get("commission")), "swap": _num(raw.get("swap"))})  # fmt: skip
+    known = sorted(t["per_lot"] for t in parsed if t["per_lot"])
+    fallback = (
+        known[len(known) // 2] if known else None
+    )  # one contract per record: the median value per lot
+    checked = mismatched = inferred = 0
+    trades, missing = [], 0
+    for t in parsed:
+        per_lot = t["per_lot"] or fallback
+        inferred += int(not t["per_lot"] and per_lot is not None and t["volume"] is not None)
+        if per_lot is None or t["volume"] is None:
+            missing += 1
+            continue
+        if t["exit_price"] is not None and t["reason"] in ("stop", "target"):
+            level = t["stop"] if t["reason"] == "stop" else t["target"]
+            if level is not None:
+                expected = level - t["side"] * slippage if t["reason"] == "stop" else level
+                checked += 1
+                mismatched += int(abs(t["exit_price"] - expected) > COST_TOLERANCE)
+        value = per_lot * t["volume"]
+        instant = t["entry"] if t["side"] > 0 else t["exit"]
+        bucket = session_bucket(instant)
+        legs = 1 if t["reason"] in _UNSLIPPED_EXITS else 2
+        spread_cost, slippage_cost = spreads[bucket] * value, slippage * legs * value
+        trades.append({"side": "buy" if t["side"] > 0 else "sell", "bucket": bucket, "gross": t["gross"],
+                       "spread": spread_cost, "slippage": slippage_cost, "legs": legs,
+                       "commission": t["commission"], "swap": t["swap"]})  # fmt: skip
+    status = "inconsistent" if mismatched else ("unchecked" if not checked else "consistent")
+    out: dict[str, Any] = {
+        "format": COST_BREAKDOWN_FORMAT, "status": status, "notice": COST_NOTICE,
+        "assumption": {k: assumption[k] for k in ("reference", "point", "scenario", "spread_by_session", "slippage")},
+        "fill_check": {"checked": checked, "mismatched": mismatched, "tolerance": COST_TOLERANCE,
+                       "rule": "stop fill = stop - slippage (BUY) / stop + slippage (SELL); target fill = target"},
+        "trades": len(parsed), "trades_without_value": missing,
+        "value_per_lot": {"from_trade_move": len(parsed) - missing - inferred, "inferred_record_median": inferred,
+                          "rule": "|gross / price move| / volume; a trade without a move takes the record's median"},
+    }  # fmt: skip
+    if mismatched or missing:
+        out["totals"] = None
+        out["unavailable"] = ("the recorded fills do not match the cost model" if mismatched
+                              else "a trade has no price move or volume to value its costs")  # fmt: skip
+        return out
+
+    def total(items: Sequence[dict[str, Any]]) -> dict[str, Any]:
+        gross = sum(x["gross"] for x in items)
+        spread, slip = sum(x["spread"] for x in items), sum(x["slippage"] for x in items)
+        before = sum(x["gross"] + x["spread"] + x["slippage"] for x in items)
+        commission = (
+            None
+            if any(x["commission"] is None for x in items)
+            else sum(x["commission"] for x in items)
+        )
+        swap = None if any(x["swap"] is None for x in items) else sum(x["swap"] for x in items)
+        execution = None if commission is None else spread + slip + commission
+        return {"trades": len(items), "gross_before_execution": round(before, 6), "spread_cost": round(spread, 6),
+                "slippage_cost": round(slip, 6), "gross": round(gross, 6),
+                "commission": None if commission is None else round(commission, 6),
+                "swap": None if swap is None else round(swap, 6),
+                "execution_cost_per_trade": round(execution / len(items), 6) if items and execution is not None
+                else None,
+                "execution_cost_share": round(execution / before, 6) if before > 0 and execution is not None
+                else None}  # fmt: skip
+
+    out["totals"] = total(trades)
+    out["by_side"] = {s: total([x for x in trades if x["side"] == s]) for s in ("buy", "sell")
+                      if any(x["side"] == s for x in trades)}  # fmt: skip
+    out["by_session"] = {b: total([x for x in trades if x["bucket"] == b])
+                         for b in sorted({x["bucket"] for x in trades})}  # fmt: skip
+    out["limitations"] = [
+        "a SELL closed at the job window boundary inside a partial bucket paid the spread of the bucket's last source "
+        "bar; the derivation uses its recorded exit time (the same session bucket except across a bucket boundary)",
+        "execution_cost_share = (spread + slippage + commission) / gross_before_execution, only when that is positive "
+        "and every commission is recorded",
+    ]
+    return out

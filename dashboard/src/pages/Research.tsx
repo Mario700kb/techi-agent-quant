@@ -671,6 +671,32 @@ function DevelopmentLearningCard({ d, hypotheses }: { d: NonNullable<ResearchLea
         [t("Policy"), short(d.policy_sha256)],
       ]} />
       <ul className="mt-2 space-y-1 text-xs text-ink-3">{Object.entries(d.tiers).map(([k, v]) => <li key={k}><b>{t("Tier")} {k}</b>: {t(v)}</li>)}</ul>
+      {d.attribution && (
+        <KeyValue items={[
+          [t("Lessons linked to candidates"), `${d.attribution.totals.lessons} · ${d.attribution.totals.candidates} ${t("candidates")}`],
+          [t("Candidates with complete evidence (technical)"), d.attribution.totals.technical.evaluated_with_evidence],
+          [t("Candidates with positive net (development data)"), d.attribution.totals.financial.positive_net],
+          [t("Development pass"), d.attribution.totals.financial.development_pass],
+          [t("Predictions held / failed"), `${d.attribution.totals.predictions.held} / ${d.attribution.totals.predictions.failed}`],
+        ]} />
+      )}
+      {d.attribution && <p className="mt-1 text-xs text-ink-3">{st(d.attribution.notice)} {st(d.attribution.links)}</p>}
+      {d.weaknesses && (
+        <TechDetails summary={t("Recurring weaknesses and execution costs by timeframe")}>
+          <p className="mb-2 text-xs text-ink-3"><T>Informational, derived on read: never a gate, a filter or a blacklist. Spread and slippage are modeled costs derived from the recorded fills.</T></p>
+          <p className="mb-2 text-xs text-ink-3">{st(d.weaknesses.notice)}</p>
+          <DataTable rows={Object.entries(d.weaknesses.timeframes).map(([tf, x]) => ({ tf, ...x }))} rowKey={(r) => r.tf} dense columns={[
+            { key: "tf", header: "Timeframe", cell: (r) => r.tf },
+            { key: "v", header: "Versions with complete evidence", align: "right", cell: (r) => r.evaluated_with_evidence },
+            { key: "pass", header: "Development pass", align: "right", cell: (r) => r.development_pass },
+            { key: "rec", header: "Recurring weaknesses", wrap: true, cell: (r) => r.recurring.join(", ") || DASH },
+            { key: "spread", header: "Spread", align: "right", cell: (r) => (r.execution_costs ? money(r.execution_costs.spread_cost) : DASH) },
+            { key: "slip", header: "Slippage", align: "right", cell: (r) => (r.execution_costs ? money(r.execution_costs.slippage_cost) : DASH) },
+            { key: "com", header: "Commission", align: "right", cell: (r) => (r.execution_costs ? money(r.execution_costs.commission) : DASH) },
+            { key: "share", header: "Cost share of gross before costs", align: "right", cell: (r) => formatPercent(r.execution_costs?.share_of_gross_before_execution ?? null) },
+          ]} />
+        </TechDetails>
+      )}
       <TechDetails summary={t("Lessons by evidence record")}>
         <DataTable rows={d.records} rowKey={(r) => r.evidence_id} dense columns={[
           { key: "id", header: "Evidence", cell: (r) => <code>{short(r.evidence_id)}</code> },
