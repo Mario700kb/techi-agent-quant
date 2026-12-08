@@ -85,6 +85,14 @@
     failure. 0773f5bd is not robust on 2019–2020 and is not eligible for exploratory PAPER. WA-1 is closed: both
     rc-0021 candidates are fully evaluated (989f6590 development FAIL, 0773f5bd robustness FAIL). No eligible
     candidate exists; the next step is new research (operator decision).
+  - Campaign rc-0029 `TECHI-XAU-RESEARCH-09` (2026-12-08, H1 intraday, hybrid, robustness `0722d296`): evaluation
+    complete, 40/40 jobs succeeded, 20 versions (5 AI initial, 6 AI improvement in 2 rounds, 9 Python), AI cost
+    2.66 USD. **NO_QUALIFIED_CANDIDATE**: every version failed development; 14 were profitable but below the
+    random-benchmark p95 (G2), the best two also below the G5 sample (94 and 98 trades). Robustness was not reached.
+  - **Decision 2026-12-08 (operator): option 3.** rc-0029 is accepted as a completed campaign with
+    NO_QUALIFIED_CANDIDATE; all evidence is preserved. Paid strategy research is paused temporarily: no continuation
+    and no new paid campaign until the operator decides again. Next: implementation wave P1-01..P1-04, H1
+    methodology review, P0-02/P0-03 preparation and P0-09 independent QA.
 
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 
