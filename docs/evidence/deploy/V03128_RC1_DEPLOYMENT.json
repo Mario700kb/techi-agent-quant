@@ -1,0 +1,53 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.12.8-rc1 (Wave 2: api + worker; sandbox v03.12.6-rc1 unchanged)",
+ "commits": [
+  "0418e46 P1-01/P1-02 allocation policy and structural diversity",
+  "b555973 P1-03/P1-04 learning engine attribution, weaknesses, cost breakdown",
+  "f62bf33 P0-02 tooling identity, host-only firewall into git, P0-03 prepared",
+  "a942074 delivery plan rebuilds the worker (release commit)"
+ ],
+ "release_commit": "a94207411c087c9d9063a338feef72360c8b956d",
+ "issues": [
+  "AQ #30"
+ ],
+ "approval": "operator, 2026-12-08 (chat): 'Approved: deploy Wave 2 as v03.12.8-rc1' (api + worker from the exact release commit incl. a942074, sandbox and engine 2901c506 preserved, Tier 1 tooling install, verified backup, 5-minute observation)",
+ "images": {
+  "api": "sha256:f6a3b0e66f2049678ac5bfcff557e451330ed9db8dc023a9be71edda77d3169a (techi-api:a94207411c08, techi-api:v03.12.8-rc1)",
+  "worker": "sha256:688a02ade5daa8a10be95bd2774df4c81bdbb17bbab209a82fc48a32331fd8ad (techi-research-worker:v03.12.8-rc1; revision label a942074; worker code sha256 3c900640, unchanged)",
+  "sandbox": "sha256:4cbb0e72d45268e25933f3ba7426d6e8b0cc3c525e0c419077ae27d078478c6b (unchanged, engine 2901c506; launcher and research-worker.env verified)"
+ },
+ "archives": {
+  "techi-api-a94207411c08-linux-amd64.tar": "c12d5e624a3ddd28a7b437b269cce458be4de329910b16404181140f9d65aaaf",
+  "techi-research-worker-v03128-rc1-linux-amd64.tar": "3ada8848ef13d710d67b720f843cb341882d3a8c722da0b525b6e0642081d29b"
+ },
+ "scans": "grype 0.121.2 with security/grype-waivers.yaml: api 0 Critical / 82 High; worker 0 Critical / 82 High",
+ "timings_seconds": {
+  "api_build_and_scan": 38,
+  "worker_build_scan_and_archives": 27,
+  "transfer_verify_and_load": 44,
+  "api_apply_incl_backup": 58,
+  "worker_switch": 8,
+  "observation": 300
+ },
+ "host_tooling": "Tier 1 (deploy/runbooks/host-tooling-install.md): techi_ops/deploy.py 091ee504 -> 60a9bc9e (previous kept as deploy.py.pre-20261208T190535Z, root 0644); verify-worker OK; the backup tooling, monitor.py and the external-API firewall were not changed (firewall, backup and healthcheck units active before and after)",
+ "backups": [
+  "techi-backup-20261208T190557Z (techi-deploy apply, verified)"
+ ],
+ "deploy": "api: techi-deploy apply --label v03128-rc1 --execute (backup verified, dbroles check-api ok, previous env techi.env.pre-v03128-rc1); worker: research-worker.env TECHI_RESEARCH_WORKER_IMAGE changed only (other keys verified unchanged; previous kept as research-worker.env.pre-v03128-rc1), compose up -d; worker idle, no open campaign and no sandbox running at the switch",
+ "release_identity": "release-v03128-rc1.json and release.json written with 23 tooling hashes (techi_ops/deploy.py 60a9bc9e)",
+ "rollback": "api: techi-deploy apply --label v03128-rc1-rollback --api-image <the v03.12.7-rc1 api digest 8a4e5310, tagged techi-api:v03.12.7-rc1, full value in V03127_RC1_DEPLOYMENT.json> --execute; worker: restore research-worker.env.pre-v03128-rc1 + compose up -d (worker c7c04a17, tagged v03.12.7-rc1); tooling: reinstall deploy.py.pre-20261208T190535Z; no schema step",
+ "verification": "verify-worker OK (no mount, code sha = label); locks True/False/False in api and worker; MAQ_BUILD_RELEASE=v03.12.8-rc1, commit a94207411c08; ALLOCATION_POLICY importable in api and worker; healthcheck Result=success; no migration",
+ "observation": "techi-deploy observe 5 min clean (api, mt5, proxy, postgres healthy, 0 restarts); api and worker logs 0 errors",
+ "acceptance": {
+  "historical_replay": "summary() of all 29 recorded campaigns: no allocation_policy, no not_submitted job in a terminal campaign, no planning problem",
+  "policy_scope": "allocation_policy is written only by create() for new non-linked campaigns (independent QA; bodies cannot set it); no recorded campaign carries it",
+  "parent_rejections_simulated": "in-memory, nothing written: rc-0025 under the policy: 0 of 20 versions promising (19 negative execution-adjusted gross, 1 below the G5 sample); rc-0029: 12 of 20 promising, 8 refused with recorded reasons (5 negative gross, 3 below G5)",
+  "learning_costs": "228 evidence records, 226 cost breakdowns consistent, 57921 stop/target fills checked, 0 mismatches",
+  "learning_attribution": "24 AI requests, 324 lessons (295 reproduced), 68 candidates (68 evaluated with evidence), 0 development passes; predictions 19 held / 14 failed",
+  "protected_data": "214 learning-eligible records, all on dataset 1a6e3a55 (span xauusd-factory-is); none with a window on or after 2026-08-10; the 2 records on the reserved robustness dataset are not eligible (window outside the development spans); cross-timeframe preview firewall-checked, sent false",
+  "learning_latency": "GET /research/learning about 28 s in-process on production data (_corpus 12.1 s + campaigns_monitor 16.1 s); bottleneck and minimal plan in AQ #30 (not implemented)"
+ },
+ "tests": "independent QA PASS WITH NOTES for P1-01/P1-02 (207 passed; notes fixed, 139 passed) and P1-03/P1-04 (199 passed; notes fixed, 312 passed); ops 146 + delivery 33 passed; tsc 0",
+ "not_done": "no campaign created or started; no AI; no credential rotation; no Tier 2 backup tooling; no gate change; image cleanup not executed"
+}
