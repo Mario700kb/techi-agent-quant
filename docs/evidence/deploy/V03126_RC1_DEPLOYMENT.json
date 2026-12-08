@@ -1,0 +1,30 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.12.6-rc1 (sandbox only: holiday calendar v3)",
+ "commits": [
+  "60aae51"
+ ],
+ "issues": ["AQ #29"],
+ "approval": "operator, 2026-12-08 (chat): 'miratoj opsinonin A' (option A: calendar v3 with 2020-01-20, which requires a new sandbox build, QA and deploy, as stated in the proposal)",
+ "change": "research_engine/holidays.py techi-xau-holiday-closures/3: 2020-01-20 MLK early close at the published 18:00Z (bars observed to 20:10 server); 35 entries unchanged. Under source_minutes/1 the robustness dataset ds-0722d296 has no unsupported gap left (docs/evidence/h9/HOLIDAY_CLOSURES_ICMARKETS_V3.json)",
+ "images": {
+  "sandbox": "sha256:4cbb0e72d45268e25933f3ba7426d6e8b0cc3c525e0c419077ae27d078478c6b (techi-research-engine:v03.12.6-rc1-sandbox)",
+  "api": "unchanged, v03.12.5-rc1 c7b2ada1",
+  "worker": "unchanged image b3874198 (recreated for the engine image env only)"
+ },
+ "engine_sha256": "2901c506c3f31fa59ff561ba05dc3245b92481be4b4b3cfaf68bd3a0a4723a4e (was 4fab6c54; calendar sha256 64305bae...)",
+ "archives": {
+  "techi-research-engine-v03126-rc1-sandbox-linux-amd64.tar": "8c0b1d5059a259b33c4d40a71ee2eddf11a7bcc6e37434d56924da6fa7dc0ea2"
+ },
+ "scans": "grype 0.121.2 with security/grype-waivers.yaml: 0 Critical / 82 High",
+ "build": "clean clone of 60aae51, linux/amd64: build + scan + archive 32 s (warm cache); transfer + checksum + load 38 s",
+ "backups": [
+  "techi-backup-20261208T132448Z (techi-backup.service, techi-backupctl verify rc 0)"
+ ],
+ "deploy": "launcher config image 656124114c1d -> 4cbb0e72d452 (other keys verified unchanged; launcher check ok; restarted, serving the new image); research-worker.env TECHI_RESEARCH_ENGINE_IMAGE changed only (other keys verified unchanged), compose up -d; worker started 13:25:33Z on sandbox 4cbb0e72d452; previous configs kept as .pre-v03126-rc1; worker idle and no sandbox running at the switch",
+ "rollback": "stop the worker; restore research-launcher.json.pre-v03126-rc1 + restart techi-research-launcher; restore research-worker.env.pre-v03126-rc1 + compose up -d (sandbox 656124114c1d, tagged techi-research-engine:v03.12.5-rc1-sandbox); no schema step",
+ "verification": "launcher and worker report sandbox 4cbb0e72d452; in-image holidays.FORMAT techi-xau-holiday-closures/3; locks at runtime True/False/False; healthcheck Result=success",
+ "observation": "techi-deploy observe 5 min clean; worker errors 0; launcher active",
+ "tests": "targeted: test_research_rc2_corrective (30 passed), test_research_engine_external and runner (independent QA: 120 passed, 2 skipped); independent QA content PASS",
+ "not_done": "no campaign created or started (the robustness recovery of rc-0026 is an operator action with reauth); no AI; no gate change"
+}
