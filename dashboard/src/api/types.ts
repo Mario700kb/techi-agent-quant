@@ -3179,7 +3179,7 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   generation_summary?: CampaignGenerationSummary;
   recoverable: number; recovered_by?: string | null;
   ai?: CampaignAiRequest[] | null;
-  recovery?: { of: string; attempt: number; failed: string[]; experiment: string | null; note: string } | null;
+  recovery?: { of: string; attempt: number; failed: string[]; experiment: string | null; note: string; /** 2026-12-08: failed robustness jobs are re-planned too */ scope?: "all_stages" } | null;
   /** WA-1 design R: absent / null = legacy gap semantics (campaigns recorded before) */
   evaluation?: { gap_policy: GapPolicy } | null;
   methodology_change?: CampaignMethodologyChange | null;

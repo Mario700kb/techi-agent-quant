@@ -116,6 +116,10 @@ ACKNOWLEDGE_KEY: Final = "acknowledge_unavailable"
 CONTINUATION_KEYS: Final = frozenset({"of", "parent", "selection", "improved_before", "depths", "experiment", "note"})
 PLANNER: Final = 2  # new campaigns; an absent planner is version 1 (v03.9.3-rc1)
 RECOVERY_KEYS: Final = frozenset({"of", "attempt", "failed", "experiment", "note"})
+#: 2026-12-08 (rc-0027): a recovery created from now on records ``scope: "all_stages"``: its failed ROBUSTNESS jobs are
+#: re-planned as attempt N too. Absent = a recovery recorded before, which re-plans exactly as it was recorded
+#: (development failures only), so its recorded jobs and failures read as they ran.
+RECOVERY_SCOPE_ALL: Final = "all_stages"
 #: WA-1 design R (AQ #29; operator decision 2026-12-08: a GENERAL methodology rule for every future evaluation, no
 #: candidate exception, no date exclusion, every gate unchanged). New campaigns record ``evaluation.gap_policy`` and
 #: plan every job with it; ABSENT = the legacy ``techi-aggregate/1`` semantics (every campaign recorded before keeps
@@ -339,14 +343,16 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
         raise _bad("a campaign is a recovery or a continuation, never both", "continuation")
     rec = content.get("recovery")
     if rec is not None and (
-        not isinstance(rec, dict) or set(rec) != RECOVERY_KEYS
+        not isinstance(rec, dict) or set(rec) - {"scope"} != RECOVERY_KEYS
+        or rec.get("scope", RECOVERY_SCOPE_ALL) != RECOVERY_SCOPE_ALL
         or not re.fullmatch(r"rc-[0-9]{4,6}", str(rec["of"]))
         or not isinstance(rec["attempt"], int) or not 2 <= rec["attempt"] <= 20
         or not isinstance(rec["failed"], list) or not rec["failed"]
         or not all(isinstance(x, str) and SHA.match(x) for x in rec["failed"])
     ):  # fmt: skip
         raise _bad(
-            "recovery: {of, attempt 2..20, failed: [spec sha256], experiment, note}", "recovery"
+            "recovery: {of, attempt 2..20, failed: [spec sha256], experiment, note[, scope all_stages]}",
+            "recovery",
         )
     # WA-1 design R: absent = legacy (every campaign recorded before)
     problem = _methodology_problem(content)
@@ -811,6 +817,14 @@ def plan(session: Session, content: Mapping[str, Any], index: Mapping[str, Any],
                 )
                 if rec is not None and stage == "development" and job is not None:
                     job = _recovery_job(session, job, rec, problems, version, scenario, change)
+                elif (rec is not None and job is not None and rec.get("scope") == RECOVERY_SCOPE_ALL
+                      and _base_sha(job) in set(rec["failed"])):  # fmt: skip
+                    # a technically failed ROBUSTNESS job of the parent is attempt N of the same evaluation too
+                    # (recovery_body lists it in ``failed``); before 2026-12-08 it was re-planned with its old spec,
+                    # the idempotent submit returned the old failed job and nothing ran. Only recoveries recorded
+                    # with scope all_stages (recorded ones re-plan as they ran); other robustness jobs are planned
+                    # unchanged (a version's first robustness evaluation is never a recovery attempt).
+                    job = {**job, "attempt": int(rec["attempt"])}
                 if job is None:
                     continue
                 out.append(
@@ -1597,7 +1611,8 @@ def recovery_body(session: Session, key: str, index: Mapping[str, Any],
             "planner": parent.get("planner"), "evaluation": evaluation, "methodology_change": change,
             "note": note,
             "recovery": {"of": key, "attempt": attempt, "failed": sorted({_base_sha(p.spec) for p in failed}),
-                         "experiment": parent.get("experiment"), "note": rec_note}}  # fmt: skip
+                         "experiment": parent.get("experiment"), "note": rec_note,
+                         "scope": RECOVERY_SCOPE_ALL}}  # fmt: skip
 
 
 def create_recovery(

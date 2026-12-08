@@ -420,6 +420,194 @@ def test_a_recovery_may_change_only_the_gap_policy_and_reruns_the_development_st
     assert _state(client, key)["outcome"] == parent["outcome"]  # the parent is never rewritten
 
 
+def _work_first_robustness_attempt_failing(client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811
+    """The in-process worker; a FIRST-attempt robustness job ends with a non-infrastructure gap failure (rc-0026), a
+    recovery attempt (``attempt`` N) and every development job run."""
+    while True:
+        with _ctx(client).database.session() as db:
+            leased = jobs.lease(db, "test-worker", kinds=("backtest",))
+            if leased is None:
+                return
+            job_id, raw, spec = leased.id, dict(leased.spec), jobs.parse_spec(leased.spec)
+            if spec.dataset == lab["rob"] and "attempt" not in raw:
+                jobs.fail(db, job_id, "test-worker", reason=GAP_FAIL)
+                continue
+        document = broker.execute(spec, lab["store"].root, image=None)
+        with _ctx(client).database.session() as db:
+            jobs.complete(db, job_id, "test-worker", result_sha256=document["result_sha256"],
+                          result=document["result"])  # fmt: skip
+            bundle = evidence.build_docker_bundle(raw, document, image=IMAGE, instrument="XAUUSD", timeframe="M5",
+                                                  authorization="synthetic")  # fmt: skip
+            importer.import_bundle(
+                db, bundle, store=lab["ev"], ex5_allowlist=frozenset(), actor=None
+            )
+
+
+def test_a_recovery_reruns_failed_robustness_jobs_as_attempt_n_and_reuses_the_development_evidence(
+        client: TestClient, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  # fmt: skip
+    """rc-0027 (recovery of rc-0026): development passed, every robustness job failed technically. The recovery
+    re-plans each failed robustness job as attempt N (a NEW spec hash; before the fix the old failed spec was planned,
+    the idempotent submit returned the failed job, "submitted 0", completed at once), reuses the development evidence
+    (never re-run) and counts each recovered evaluation once (OD-39); the failed attempts count nothing."""
+    _all_pass(monkeypatch)
+    key = _start(client, lab)
+    for _ in range(8):
+        _tick(client, lab, key)
+        _work_first_robustness_attempt_failing(client, lab)
+        if _state(client, key)["status"] in campaigns.TERMINAL:
+            break
+    parent = _state(client, key)
+    assert (
+        parent["status"] == "completed"
+        and parent["outcome"]["evaluation"] == "completed_with_technical_errors"
+    )
+    jobs_before, evidence_before = _snapshot(client)
+    failed = {sha for sha, state, _ in jobs_before.values() if state == "failed"}
+    # 2 x (base + stress) robustness jobs failed; the development stage ran
+    assert len(failed) == 4 and len(evidence_before) == 4
+    led_before = _ledger(client)
+    trials_before = _trials(client, parent["experiment"])
+    index = lab["store"].index()
+    with _ctx(client).database.session() as db:
+        body = campaigns.recovery_body(db, key, index)
+        assert body["methodology_change"] is None
+        assert sorted(body["strategies"]) == sorted(lab["versions"])
+        assert set(body["recovery"]["failed"]) == failed and body["recovery"]["attempt"] == 2
+        assert body["recovery"]["scope"] == campaigns.RECOVERY_SCOPE_ALL
+        rkey = str(campaigns.create_recovery(db, lab["actor"], key, index)["key"])
+        campaigns.act(db, lab["actor"], rkey, "start")
+    first = _tick(client, lab, rkey)
+    assert first.submitted == 4  # the four failed robustness jobs, as attempt 2; no development job
+    with _ctx(client).database.session() as db:
+        new = [j for j in db.scalars(select(ResearchJob)) if j.id not in jobs_before]
+    assert len(new) == 4
+    assert all(j.spec["dataset"] == lab["rob"] and j.spec["attempt"] == 2 for j in new)
+    assert not {j.spec_sha256 for j in new} & set(failed)  # NEW specs, never the old failed ones
+    assert {campaigns._base_sha(j.spec) for j in new} == failed  # ... of the SAME evaluations
+    done = _drive(client, lab, rkey)
+    assert done["status"] == "completed" and done["outcome"]["evaluation"] == "complete"
+    jobs_after, evidence_after = _snapshot(client)
+    # every earlier record, failures included
+    assert {j: jobs_after[j] for j in jobs_before} == jobs_before
+    assert len(jobs_after) == len(jobs_before) + 4  # the development stage was never re-run
+    assert evidence_before <= evidence_after and len(evidence_after - evidence_before) == 4
+    with _ctx(client).database.session() as db:
+        dev_sources = {r.evidence_id for r in db.scalars(select(ResearchEvidence))
+                       if r.dataset_sha256 == lab["dev"]}  # fmt: skip
+    assert dev_sources == evidence_before
+    # the development screen from the reused evidence, robustness from the new runs
+    for v in lab["versions"]:
+        stages = done["outcome"]["evaluations"][v]["stages"]
+        assert stages["development"]["status"] == "pass"
+        assert stages["robustness"]["status"] == "pass"
+        assert all(r["evidence"] in evidence_before for r in stages["development"]["runs"])
+        assert all(r["evidence"] not in evidence_before for r in stages["robustness"]["runs"])
+    trials = _trials(client, parent["experiment"])
+    assert trials[: len(trials_before)] == trials_before
+    added = [t for t in trials if t["evidence_id"] in evidence_after - evidence_before]
+    assert sorted(t["kind"] for t in added) == ["correlated"] * 2 + ["stress_scenario"] * 2
+    # OD-39: the failed attempts counted nothing, each recovered evaluation counts once
+    led = _ledger(client)
+    assert led_before["n_raw"] == 4 and led["n_raw"] == led_before["n_raw"] + 4
+    assert led["n_sel"] == led_before["n_sel"] + 2  # the first robustness evidence per version
+    assert _state(client, key)["outcome"] == parent["outcome"]  # the parent is never rewritten
+
+
+def test_a_recovery_of_development_failures_plans_robustness_jobs_unchanged(
+        client: TestClient, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  # fmt: skip
+    """Only a robustness job listed in ``recovery.failed`` becomes attempt N: a recovery whose parent failed in its
+    development stage plans the (first) robustness evaluation of the recovered version with the plain spec."""
+    _all_pass(monkeypatch)
+    bad = lab["versions"][1]
+    key = _start(client, lab)
+    for _ in range(8):
+        _tick(client, lab, key)
+        # bad's development jobs fail; the other version passes and runs robustness
+        _work(client, lab, fail={bad})
+        if _state(client, key)["status"] in campaigns.TERMINAL:
+            break
+    assert _state(client, key)["status"] == "completed"
+    jobs_before, _ = _snapshot(client)
+    index = lab["store"].index()
+    with _ctx(client).database.session() as db:
+        body = campaigns.recovery_body(db, key, index)
+        assert body["strategies"] == [bad] and len(body["recovery"]["failed"]) == 2
+        rkey = str(campaigns.create_recovery(db, lab["actor"], key, index)["key"])
+        campaigns.act(db, lab["actor"], rkey, "start")
+        content = campaigns.latest(db, rkey)[1]
+        planned, problems = campaigns.plan(db, content, index, robust_for=[bad])
+    assert not problems
+    rob = [p for p in planned if p.stage == "robustness"]
+    assert len(rob) == 2 and all("attempt" not in p.spec for p in rob)
+    assert all(p.spec["attempt"] == 2 for p in planned if p.stage == "development")
+    done = _drive(client, lab, rkey)
+    assert done["status"] == "completed" and done["outcome"]["evaluation"] == "complete"
+    with _ctx(client).database.session() as db:
+        new = [j.spec for j in db.scalars(select(ResearchJob)) if j.id not in jobs_before]
+    assert sorted((s["dataset"] == lab["rob"], "attempt" in s) for s in new) == [
+        (False, True), (False, True), (True, False), (True, False)]  # fmt: skip
+
+
+def test_a_recovery_recorded_without_scope_replans_as_it_ran_and_its_robustness_failures_are_recoverable(
+        client: TestClient, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  # fmt: skip
+    """rc-0027 as recorded: a recovery WITHOUT ``scope`` (created before 2026-12-08) re-plans exactly as it ran (the
+    failed robustness specs, "submitted 0"), so its robustness runs read ``failed``, never ``not_submitted``, and stay
+    recoverable: its own recovery records scope all_stages and re-runs them as attempt N. A scope other than
+    all_stages is refused."""
+    _all_pass(monkeypatch)
+    key = _start(client, lab)
+    for _ in range(8):
+        _tick(client, lab, key)
+        _work_first_robustness_attempt_failing(client, lab)
+        if _state(client, key)["status"] in campaigns.TERMINAL:
+            break
+    jobs_before, evidence_before = _snapshot(client)
+    failed = {sha for sha, state, _ in jobs_before.values() if state == "failed"}
+    assert len(failed) == 4
+    index = lab["store"].index()
+    with _ctx(client).database.session() as db:
+        body = campaigns.recovery_body(db, key, index)
+        assert body["recovery"]["scope"] == campaigns.RECOVERY_SCOPE_ALL == "all_stages"
+        unknown = {**body, "recovery": {**body["recovery"], "scope": "robustness"}}
+        with pytest.raises(cv.VersionError, match="recovery"):
+            campaigns.create(db, lab["actor"], unknown, linked=True)
+        recorded = {**body, "recovery": {k: v for k, v in body["recovery"].items() if k != "scope"}}
+        assert set(recorded["recovery"]) == campaigns.RECOVERY_KEYS  # the rc-0027 shape
+        old = str(campaigns.create(db, lab["actor"], recorded, linked=True)["key"])
+        campaigns.act(db, lab["actor"], old, "start")
+    # as rc-0027 ran: the old failed specs are planned, nothing new is submitted
+    assert _tick(client, lab, old).submitted == 0
+    for _ in range(4):
+        _work_first_robustness_attempt_failing(client, lab)
+        _tick(client, lab, old)
+        if _state(client, old)["status"] in campaigns.TERMINAL:
+            break
+    assert _state(client, old)["status"] == "completed" and _snapshot(client)[0] == jobs_before
+    with _ctx(client).database.session() as db:
+        view = campaigns.summary(db, old, index)
+    assert view["progress"]["by_state"] == {"succeeded": 4, "failed": 4}  # never "not_submitted"
+    for v in lab["versions"]:
+        rob = view["evaluations"][v]["stages"]["robustness"]
+        assert rob["status"] == "incomplete" and {r["job_state"] for r in rob["runs"]} == {"failed"}
+    assert view["recoverable"] == 4
+    with _ctx(client).database.session() as db:
+        again = campaigns.recovery_body(db, old, index)
+        rec = again["recovery"]
+        assert rec["of"] == old and rec["scope"] == campaigns.RECOVERY_SCOPE_ALL
+        assert set(rec["failed"]) == failed and rec["attempt"] == 2  # max recorded attempt (1) + 1
+        rkey = str(campaigns.create_recovery(db, lab["actor"], old, index)["key"])
+        campaigns.act(db, lab["actor"], rkey, "start")
+    assert _tick(client, lab, rkey).submitted == 4
+    with _ctx(client).database.session() as db:
+        new = [j for j in db.scalars(select(ResearchJob)) if j.id not in jobs_before]
+    assert all(j.spec["dataset"] == lab["rob"] and j.spec["attempt"] == 2 for j in new)
+    assert not {j.spec_sha256 for j in new} & failed
+    assert {campaigns._base_sha(j.spec) for j in new} == failed
+    done = _drive(client, lab, rkey)
+    assert done["status"] == "completed" and done["outcome"]["evaluation"] == "complete"
+    assert evidence_before < _snapshot(client)[1]
+
+
 def _clone(db: Any, row: ResearchEvidence, tag: str, **change: Any) -> ResearchEvidence:
     """A copy of an accepted record (test only) with its own ids and the given columns changed."""
     copy = ResearchEvidence(
