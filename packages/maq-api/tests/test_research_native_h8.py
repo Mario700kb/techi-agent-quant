@@ -59,6 +59,15 @@ def test_plan_deterministic_and_refusals():
     with pytest.raises(native.NativeError) as e:
         native.plan(V1, **{**ARGS, "from_date": date(2024, 12, 1)})
     assert e.value.code == "window_outside_d"
+    # H1-D1 G8: a caller-supplied D window never opens V
+    wide = {
+        **ARGS,
+        "d_window": (date(2022, 1, 1), date(2025, 12, 31)),
+        "from_date": date(2023, 6, 1),
+    }
+    with pytest.raises(native.NativeError) as e:
+        native.plan(V1, **wide)
+    assert e.value.code == "invalid_package_spec" and "span register" in str(e.value)
     with pytest.raises(native.NativeError) as e:
         native.plan(V1, **{**ARGS, "allowlist": {EX5: {"name": "x", "role": "execution_reference"}}})
     assert e.value.code == "ex5_not_allow_listed"

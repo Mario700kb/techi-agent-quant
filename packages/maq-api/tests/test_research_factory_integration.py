@@ -460,6 +460,26 @@ def test_generation_needs_released_paid_generation_and_a_ready_template(world: d
     assert json.dumps(state).count("child") == 0
 
 
+def test_a_paid_ai_step_re_checks_the_campaign_datasets(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """H1-D1 G3: before anything is paid, ``ai_step`` re-checks the planned datasets against the span register (a
+    campaign recorded before the creation check, or a register change); a refusal pays nothing and builds no child."""
+    w = world
+    key = _start(w)
+    _tick(w, key)
+    model = FakeModel(answer(proposal(**OK)))
+    problem = "development dataset abc is refused: validation_span_refused (OD-18, H1-D1)"
+    monkeypatch.setattr(campaigns, "protected_dataset_problem", lambda session, content: problem)
+    out = _ai(w, key, model)
+    assert model.calls == 0 and out.get("status") != "done"
+    [req] = _state(w, key)["ai"]
+    assert req["status"] != "done" and "validation_span_refused" in json.dumps(req)
+    with _db(w["client"]).session() as db:
+        assert not [c for c in db.scalars(select(FactoryCampaign))
+                    if c.preregistration.get("parent_campaign") == key]  # fmt: skip
+
+
 # ---------------------------------------------------------------------------- v03.9.5 research intelligence
 def _v6(family: str, indicators: list[str], entries: list[dict[str, Any]], **over: Any) -> dict[str, Any]:
     return proposal(family=family, indicators=indicators, entries=entries,

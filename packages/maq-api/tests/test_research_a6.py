@@ -115,6 +115,23 @@ def test_previous_exposure_makes_older_data_contaminated_not_independent() -> No
     )
 
 
+def test_a_file_mixing_spans_is_never_proposed_as_validation() -> None:
+    """H1-D1 G6: a file that mixes registered spans with unclassified time, or V with another class, is proposed U
+    (trim it to one span); inside V it is V; wholly outside every span it stays V_candidate."""
+
+    def proposed(a: str, b: str) -> str:
+        return str(datasets.classify_proposal(datetime.fromisoformat(a).replace(tzinfo=UTC),
+                                              datetime.fromisoformat(b).replace(tzinfo=UTC), [])["proposed_class"])  # fmt: skip
+
+    assert proposed("2021-12-01T00:00", "2023-12-29T21:55") == "U"  # D + embargo + V
+    assert proposed("2021-12-20T00:00", "2022-01-02T00:00") == "U"  # D + embargo (was V_candidate)
+    assert proposed("2023-11-20T00:00", "2024-02-01T00:00") == "U"  # V + factory IS
+    assert proposed("2022-01-03T00:00", "2023-01-31T21:55") == "V"  # export V1
+    assert proposed("2023-08-02T00:00", "2023-12-29T21:55") == "V"  # export V2
+    assert proposed("2017-06-01T00:00", "2017-07-01T00:00") == "V_candidate"
+    assert proposed("2024-03-01T00:00", "2024-05-01T00:00") == "D"
+
+
 def test_the_host_command_inspects_offline_and_registers_only_with_execute(
     tmp_path: Path, capsys: Any
 ) -> None:

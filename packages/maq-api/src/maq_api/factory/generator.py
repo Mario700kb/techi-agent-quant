@@ -839,6 +839,14 @@ def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str
     pre = camp.preregistration
     built = research.build(session, camp)
     context, refs = built["context"], built["refs"]
+    # H1-D1 G2 (2026-12-08): the research context (market-research snapshot, dataset and trial items) never carries a
+    # validation-span date; a check only: the prompt bytes are unchanged
+    from maq_api.research import firewall as _firewall
+
+    leak = _firewall.validation_leak(context, epochs=False)
+    if leak is not None:
+        raise GenerationError(f"the research context holds validation-span (V) data ({leak}): never shown to the "
+                              "generator (OD-18, H1-D1)")  # fmt: skip
     raw = json.dumps(context, sort_keys=True, separators=(",", ":"))
     if len(raw.encode()) > pre["budget"]["max_context_bytes"]:
         raise GenerationError(f"the research context is {len(raw.encode())} bytes; the limit is "

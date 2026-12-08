@@ -360,6 +360,33 @@ def test_evidence_needs_a_registered_version_and_a_named_source(
         assert incomplete.verdict == "INCOMPLETE"  # the export of this server has no swap
 
 
+def test_an_export_touching_the_validation_span_is_never_a_factory_dataset(
+    make_client: Callable[..., TestClient],
+) -> None:
+    """H1-D1 G2: ``factory evidence-mt5`` refuses an export that touches V (synthetic bars with V-span timestamps),
+    before a tick file, a quote or a row is read or recorded; the +-3 h margin covers the approximate UTC times."""
+    client, version = _setup(make_client)
+    with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        for end in (
+            datetime(2023, 3, 15, 10, 0, tzinfo=UTC),  # inside V
+            datetime(2024, 1, 2, 3, 0, tzinfo=UTC),  # starts in late December 2023
+            datetime(2024, 1, 1, 3, 0, tzinfo=UTC),
+        ):  # first bars right after the boundary (margin)
+            data = export_bytes(n=24 if end.day == 1 else 700, end_utc=end)[0]
+            with pytest.raises(evidence.EvidenceError, match="validation span"):
+                evidence.mt5_evidence(
+                    db, version, data, "op", ticks=b"never read", ticks_server="Test-Demo"
+                )
+            with pytest.raises(evidence.EvidenceError, match="never a factory dataset"):
+                evidence.register_dataset(db, mt5_export.parse(data), "op")
+        assert db.scalars(select(FactoryDataset)).first() is None
+        assert db.scalars(select(FactoryTrial)).first() is None
+        assert (
+            evidence.mt5_evidence(db, version, export_bytes()[0], "op")["dataset"]["created"]
+            is True
+        )
+
+
 def test_the_host_command_reads_the_export_on_stdin(make_client: Callable[..., TestClient], settings: Any,
                                                     monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:  # fmt: skip
     from maq_api.cli import main

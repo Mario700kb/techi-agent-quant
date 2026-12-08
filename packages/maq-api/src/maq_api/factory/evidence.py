@@ -29,8 +29,8 @@ import io
 import json
 import math
 from collections.abc import Iterable
-from datetime import UTC, datetime
-from typing import Any, BinaryIO
+from datetime import UTC, datetime, timedelta
+from typing import Any, BinaryIO, Final
 
 from pydantic import ValidationError
 from sqlalchemy import select, text
@@ -132,9 +132,37 @@ def _known_server(session: Session, server: str) -> str:
     return clean
 
 
+#: H1-D1 G2: the factory dataset's UTC bar times are approximate (server time minus the offset at the export, until
+#: the time-zone rule is verified): the validation-span check widens the export by this margin on both sides
+SPAN_MARGIN: Final = timedelta(hours=3)
+
+
+def validation_span_guard(export: mt5_export.Export) -> None:
+    """H1-D1 G2 (operator direction 2026-12-08): an export that touches a validation (V) span is never a factory
+    dataset. Factory backtests and the market-research snapshot read its first 60 % as in-sample and the snapshot
+    reaches the AI generator, so V data would become development data. Refused before anything is recorded."""
+    from maq_api.research import spans
+
+    if not export.time:
+        return
+    utc = mt5_export.utc_times(export)
+    lo = utc[0] - SPAN_MARGIN
+    hi = utc[-1] + timedelta(minutes=export.timeframe_minutes) + SPAN_MARGIN
+    # the register's instrument, whatever the broker calls its symbol (fail closed: a suffixed symbol is still gold)
+    touched = spans.validation_spans_touched(lo, hi, "XAUUSD")
+    if touched:
+        raise EvidenceError(
+            f"the export ({utc[0].isoformat()} .. {utc[-1].isoformat()} UTC, +-3 h) touches the validation span "
+            f"{', '.join(touched)} (OD-18, H1-D1): never a factory dataset; validation data are registered only "
+            "through the A6 register (maq-api research-data)"
+        )
+
+
 def register_dataset(
     session: Session, export: mt5_export.Export, operator: str | None
 ) -> tuple[FactoryDataset, bool]:
+    # H1-D1 G2: before the existing-row shortcut (the same bytes are refused too)
+    validation_span_guard(export)
     existing = session.get(FactoryDataset, export.sha256)
     if existing is not None:
         return existing, False
@@ -217,6 +245,7 @@ def mt5_evidence(session: Session, version_id: str, data: bytes, operator: str |
     the export's server. Quotes of another broker are never compared (INCONCLUSIVE instead)."""
     _version(session, version_id)
     export = mt5_export.parse(data)
+    validation_span_guard(export)  # H1-D1 G2: before a tick file or a quote is read
     server = (export.meta.get("server") or "").strip()
     if not server:
         raise EvidenceError(

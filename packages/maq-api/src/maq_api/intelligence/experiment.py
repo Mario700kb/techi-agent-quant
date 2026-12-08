@@ -328,6 +328,10 @@ def gates(*, source: str, authorization: Mapping[str, Any] | None,
         counterfactual.FORWARD_DATA_POLICY is None
     ):
         blockers.append("the authorized window reaches the protected hold-out: OD-07 not approved")
+    elif (problem := counterfactual.span_problem(str(authorization.get("instrument") or "XAUUSD"),
+                                                 _time(str(authorization.get("from"))),
+                                                 _time(str(authorization.get("to"))))) is not None:  # fmt: skip
+        blockers.append(f"the authorized window is not development data: {problem}")  # H1-D1 G5
     calls, cap = estimate["calls"]["total"], estimate["usd_cap"]
     if paid_approval is None:
         blockers.append(f"no paid-call approval for {calls} calls / {cap} USD")

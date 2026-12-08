@@ -4,6 +4,7 @@ test_research_importer_postgres.py). Synthetic fixtures only."""
 from __future__ import annotations
 
 import csv
+import dataclasses
 import io
 import json
 import zipfile
@@ -22,7 +23,7 @@ from maq_api.db.models import (
     ResearchPackageIssue,
 )
 from maq_api.db.session import Database
-from maq_api.research import evidence, importer
+from maq_api.research import evidence, importer, spans
 from maq_api.research.importer import EvidenceStore, ImportRefused
 
 from .test_research_evidence import docker_bundle
@@ -176,6 +177,33 @@ def test_a_docker_bundle_imports_as_a_research_trial(db: Database, store: Eviden
     with db.session() as s:
         row = s.get(ResearchEvidence, outcome.key)
         assert row is not None and row.job_spec_sha256 and row.engine_image and row.nonce is None
+
+
+def test_evidence_windows_in_validation_or_unclassified_time_are_refused(
+    db: Database, store: EvidenceStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """H1-D1 G8: the importer refuses V and H windows and, now, windows touching unclassified (U) time (the span
+    covering this synthetic bundle's window is re-classified in memory; no protected bar exists anywhere)."""
+    bundle = docker_bundle()
+    window = evidence.validate(bundle, issued_nonces=frozenset(), used_nonces=frozenset(),
+                               ex5_allowlist=frozenset(), known_duplicates=frozenset()).dataset  # fmt: skip
+    covering = spans.classify(window.window_start, window.window_end)["spans"]
+    original = spans.SPANS
+    for change, code in (("U", "unclassified_refused"), ("V", "v_span_refused")):
+        patched = tuple(s for s in original if s.id not in covering) if change == "U" else tuple(
+            dataclasses.replace(s, span_class="V") if s.id in covering else s for s in original)  # fmt: skip
+        monkeypatch.setattr(spans, "SPANS", patched)
+        with db.session() as s, pytest.raises(ImportRefused) as error:
+            importer.import_bundle(s, bundle, store=store, ex5_allowlist=frozenset())
+        refused(code, error)
+    monkeypatch.undo()
+    with db.session() as s:
+        assert (
+            importer.import_bundle(s, bundle, store=store, ex5_allowlist=frozenset()).details[
+                "source"
+            ]
+            == "docker_engine"
+        )
 
 
 def test_rows_are_append_only_and_never_promotion_eligible(

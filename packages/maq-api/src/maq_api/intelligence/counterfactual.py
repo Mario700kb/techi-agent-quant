@@ -14,7 +14,8 @@ the spread of the signal moment or of a frozen spread profile.
 Data gate (OD-06 A, OD-07 open, GOVERNANCE §3): ``check_data_access`` must pass before any bars
 reach this module. Synthetic data always pass. Explicitly authorized development data pass only
 before the protected boundary 2026-08-10T00:00Z; nothing inside the protected window passes until a
-PAPER forward-data policy (OD-07) is recorded in ``FORWARD_DATA_POLICY``.
+PAPER forward-data policy (OD-07) is recorded in ``FORWARD_DATA_POLICY``. Authorized gold data must also lie in a
+development span of the span register (H1-D1 G5): never validation (V) or unclassified (U) data.
 """
 
 from __future__ import annotations
@@ -57,6 +58,28 @@ def check_data_access(
             f"{PROTECTED_FROM.isoformat()}, OD-06 A): replay needs the PAPER forward-data policy "
             "(OD-07, open)"
         )
+    # H1-D1 G5: the span register, not only the hold-out
+    problem = span_problem(instrument, start, end)
+    if problem:
+        raise DataGateClosed(problem)
+
+
+def span_problem(instrument: str, start: datetime, end: datetime) -> str | None:
+    """H1-D1 G5 (operator direction 2026-12-08): why an authorized development window may not reach the AI analysts
+    under the span register (``research.spans``, OD-18), or None. Validation (V), hold-out (H) and unclassified (U)
+    data are refused, as for a development job; gold under any broker symbol is checked as XAUUSD."""
+    from maq_api.research import spans
+
+    lo, hi = _utc(start), _utc(end)
+    if hi <= lo:
+        hi = lo + timedelta(minutes=1)  # one instant: the minute it opens
+    if not instrument.upper().startswith(("XAU", "GOLD")):
+        return None  # the register holds gold spans only
+    try:
+        spans.assert_job_window(lo, hi, purpose="development")
+    except spans.SpanRefused as error:
+        return f"{instrument} data {lo.isoformat()} .. {hi.isoformat()} are refused by the span register: {error}"
+    return None
 
 
 def _utc(value: datetime) -> datetime:

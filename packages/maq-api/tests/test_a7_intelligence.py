@@ -322,6 +322,29 @@ def test_authorization_records_exact_boundaries() -> None:
     assert ok["ready"] is True
 
 
+def test_the_data_gate_also_applies_the_span_register() -> None:
+    """H1-D1 G5: an operator-written authorization can never send validation (V) or unclassified (U) gold data to the
+    AI analysts; development (D) and burned (C) windows keep passing; synthetic data always pass."""
+    v0, v1 = datetime(2022, 6, 1, tzinfo=UTC), datetime(2022, 6, 2, tzinfo=UTC)
+    for instrument, start, end in (("XAUUSD", v0, v1), ("XAUUSD.a", v0, v1),
+                                   ("XAUUSD", datetime(2021, 12, 31, 12, tzinfo=UTC), datetime(2022, 1, 2, tzinfo=UTC)),
+                                   ("XAUUSD", datetime(2023, 12, 31, 12, tzinfo=UTC), datetime(2024, 1, 3, tzinfo=UTC))):  # fmt: skip
+        with pytest.raises(cf.DataGateClosed, match="span register"):
+            cf.check_data_access(source="authorized_dev", instrument=instrument, start=start, end=end,
+                                 authorization_ref="ticket-1")  # fmt: skip
+    cf.check_data_access(source="synthetic", instrument="XAUUSD", start=v0, end=v1)
+    cf.check_data_access(source="authorized_dev", instrument="XAUUSD", start=datetime(2024, 5, 1, tzinfo=UTC),
+                         end=datetime(2024, 5, 2, tzinfo=UTC), authorization_ref="ticket-1")  # fmt: skip
+    with pytest.raises(cf.DataGateClosed, match="span register"):
+        experiment.check_authorization(manifest(**{"from": "2022-06-01T00:00:00Z", "to": "2022-07-01T00:00:00Z"}),
+                                       "XAUUSD", v0, v1)  # fmt: skip
+    gates = experiment.gates(source="authorized_dev",
+                             authorization=manifest(**{"from": "2023-11-01T00:00:00Z", "to": "2024-02-01T00:00:00Z"}),
+                             paid_approval={"calls": 160, "usd": 5.0},
+                             estimate={"calls": {"total": 160}, "usd_cap": 4.05})  # fmt: skip
+    assert not gates["ready"] and "not development data" in gates["blockers"][0]
+
+
 def test_mask_keeps_r_and_sessions_and_m5_bars_score() -> None:
     bars = flat_then([(0.0, -0.5), (3.0, 0.0)], minutes=300)
     m5 = experiment.aggregate(

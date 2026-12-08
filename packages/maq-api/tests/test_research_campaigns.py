@@ -797,3 +797,60 @@ def test_a_fresh_campaign_cannot_choose_another_evaluation_or_claim_a_methodolog
     with _ctx(client).database.session() as db, pytest.raises(cv.VersionError) as refused:
         campaigns.create(db, lab["actor"], _body(lab, **forged))
     assert refused.value.code == "invalid_campaign"
+
+
+def test_a_validation_span_dataset_never_enters_a_campaign(
+    client: TestClient, lab: dict[str, Any]
+) -> None:
+    """H1-D1 G3: a registered dataset in the validation span (synthetic bars with V timestamps) is refused at
+    creation (new and linked bodies, development or robustness), by the planner and before a paid AI step, so its
+    sha never reaches a job or a generator payload."""
+    v_data = thirdparty_bytes(datetime(2022, 6, 6, tzinfo=UTC), n=2500, seed=13)
+    with _ctx(client).database.session() as db:
+        manifest = datasets.build(
+            v_data, source="synthetic", provenance="test", timezone_rule="fixed_utc"
+        )
+        assert manifest["classification"]["registered"]["span_class"] == "V"
+        research_datasets.register(db, lab["actor"], manifest)
+        v = str(manifest["sha256"])
+        dev = {**_body(lab)["development"], "dataset": v}
+        for change, linked in (({"development": dev}, False), ({"robustness": {"enabled": True, "dataset": v}}, False),
+                               ({"robustness": {"enabled": False, "dataset": v}}, False),
+                               ({"development": dev}, True)):  # fmt: skip
+            with pytest.raises(cv.VersionError) as refused:
+                campaigns.create(db, lab["actor"], _body(lab, **change), linked=linked)
+            message = refused.value.message
+            assert refused.value.status == 422 and "validation_span_refused" in message
+            assert "development spans only" in message
+        assert campaigns.protected_dataset_problem(db, _body(lab)) is None
+        content = {**_body(lab, robustness={"enabled": True, "dataset": v}), "generated": []}
+        index = lab["store"].index()
+        planned, problems = campaigns.plan(db, content, index, robust_for=lab["versions"])
+    assert planned and all(p.stage == "development" for p in planned)
+    codes = [p["code"] for p in problems if p.get("code") == "protected_dataset"]
+    assert codes == ["protected_dataset"]
+    assert not any(p.spec["dataset"] == v for p in planned)
+
+
+def test_the_robustness_picker_applies_the_whole_dataset_rule(
+    client: TestClient, lab: dict[str, Any]
+) -> None:
+    """H1-D1 G3: a dataset whose run windows are D but whose first bars lie in V (synthetic bars, late December 2023)
+    is never offered as a robustness dataset, exactly as creation would refuse it; a D dataset still is."""
+    edge = thirdparty_bytes(datetime(2023, 12, 26, tzinfo=UTC), n=2500, seed=14)
+    clean = thirdparty_bytes(datetime(2019, 6, 3, tzinfo=UTC), n=2500, seed=15)
+    shas = []
+    with _ctx(client).database.session() as db:
+        for data in (edge, clean):
+            manifest = datasets.build(
+                data, source="synthetic", provenance="test", timezone_rule="fixed_utc"
+            )
+            research_datasets.register(db, lab["actor"], manifest)
+            shas.append(str(manifest["sha256"]))
+        picker = campaigns.robustness_datasets(db, _body(lab), lab["versions"])
+        offered = {d["sha256"] for d in picker}
+        refused = campaigns.protected_dataset_problem(
+            db, _body(lab, robustness={"enabled": True, "dataset": shas[0]})
+        )
+    assert shas[0] not in offered and shas[1] in offered
+    assert refused is not None and "validation_span_refused" in refused

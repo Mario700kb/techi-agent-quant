@@ -44,7 +44,8 @@ store when `MAQ_RESEARCH_EVIDENCE_DIR` is configured.
 | no verified timezone rule | `U` (exposure cannot be checked) |
 | overlaps a registered span | that span's class (D, C, H) |
 | used by any recorded trial or evidence (factory datasets ± 3 h, research evidence windows) | `C`: previously exposed, never validation |
-| never used by this program | `V_candidate` with `llm_exposure: pretraining_possible` |
+| mixes registered spans with unclassified time, or V with another class (H1-D1 G6, 2026-12-08) | `U`: trim the file to one span |
+| wholly outside every registered span and never used by this program | `V_candidate` with `llm_exposure: pretraining_possible` |
 
 Older data are not independent by default. V or D is assigned only by an operator decision, followed by a reviewed
 commit of the span register.
@@ -323,3 +324,78 @@ Store on techi-bot: 1.8 GiB (originals 1.58 GiB unchanged); 24 GB free.
   7 USD/lot RT provisional) and [Standard](../evidence/a6/cost_profiles/OD33C_standard.json) (comparison). Both pass
   the register validator; registering them needs the replacement RC in production (CONFIGURE + reauth).
 
+## 11. H1-D1: the 2022-2023 validation span, option A, and its isolation (2026-12-08)
+
+Operator direction 2026-12-08: adopt H1-D1 option A as the **proposed** validation span. Preparation:
+`tasks/full-system-audit-20261208/wave2/H1_D1_V_CLASSIFICATION.md` (outside the repository). Stage 1 is applied in
+`research/spans.py`: the option is recorded in the register's code comment and in this section, the G1 check is added,
+and the span stays `reserved` (nothing is validation-eligible; every development, AI, optimization and learning read
+stays refused). The register body, and so its sha256 `bc61da428a3c4643e924f6235301c62b6cfb30bb54b2c67109023f15ed4c1159`,
+is **deliberately unchanged** (pinned by `test_research_a5.py::test_h1d1_option_a_keeps_the_register_and_the_v_span_reserved`):
+the research runner embeds the register sha of its dataset and read-range span checks in every result
+(`research_engine/runner.py`), and the validator compares the sha256 of the canonical result. Changing the span text
+would make every recorded evidence record reproduce as `mismatch: result_sha256` (append-only verdicts; Tier-G lessons
+blocked). A future register-text change needs a reproduction plan first. Recorded job specs, evidence and dataset
+identities are unchanged. Stage 2 (`reserved` → `eligible`) is an operator decision after the checks in H1-D1 §5.2; it changes the register
+body too, so it needs the same reproduction plan.
+
+### Boundaries and excluded intervals (UTC)
+
+| Interval | Class | Treatment |
+|---|---|---|
+| `[2022-01-03T00:00Z, 2024-01-01T00:00Z)` | V (`xauusd-histdata-v-candidate`, reserved) | The proposed validation span, for every source (HistData, IC Markets MT5 exports). The span end is inclusive for one instant (`class_at(2024-01-01T00:00Z)` = V) |
+| 2021-12-01 → `2021-12-31T00:00Z` | D (`xauusd-histdata-d`) | December 2021 stays development data (already read for data admission); never exported as V |
+| `[2021-12-31T00:00Z, 2022-01-03T00:00Z)` | U (embargo) | Not executable for any purpose. The IC Markets week opens Sunday 2022-01-02 23:00Z inside it, so a V file starts at 2022-01-03T00:00Z (server `2022.01.03 02:00`) |
+| `[2023-02-01T00:00Z, 2023-08-02T00:00Z)` | V, excluded | `techi-coverage/1` (`VALIDATION_EXCLUSIONS`), source-agnostic: no validation window may touch it (`validation_window_excluded`); the IC Markets bars of that period are not exported |
+| `[2024-01-01T00:00Z, …)` | D (`xauusd-factory-is`) | Adjacent with no gap: a validation window never mixes it in (`validation_window_mixed`, G1) |
+| weekend breaks, the CME daily break, holiday closures | inside V | Market gaps, never filled. Only documented closures are accepted (`research_engine/holidays.py`); a 2022-2023 calendar version with an IC Markets notice per entry is required before any V evaluation (an undocumented closure fails closed, `gap_open_position`) |
+
+### Discontinuity handling
+
+- **Two exports, two datasets:** V1 `[2022-01-03T00:00Z, 2023-02-01T00:00Z)` (server `2022.01.03 02:00` …
+  `2023.01.31 23:55`) and V2 `[2023-08-02T00:00Z, 2024-01-01T00:00Z)` (server `2023.08.02 03:00` … `2023.12.30
+  00:00`; the last trading bar ends 2023-12-29T22:00Z). Each is registered, checked and evaluated on its own.
+- A validation window lies inside one export and inside V only: it never crosses the exclusion and never touches the
+  embargo or the factory IS. The runner checks the whole dataset and the read range (warm-up included) for the job's
+  purpose, so a single 2022-2023 file cannot be validated (G13).
+- No position, indicator state or warm-up is carried across the exclusion: each export's warm-up comes from its own
+  first bars (the first evaluated bar starts after that warm-up), and a position still open at an export's last bar
+  ends with the data.
+- How the V1 and V2 results are combined (pooled trades or per-export gates) is fixed in the `techi-prereg/2`
+  protocol before any V read. **OPEN operator decision.**
+
+### Gap classification (H1-D1 §4.3 plus findings of this review)
+
+| Gap | Severity | Exposure path | Status | Test |
+|---|---|---|---|---|
+| G1 | High once V is eligible | A validation window could mix V with the adjacent factory IS (D) | Fixed: `spans.assert_job_window` → `validation_window_mixed` | `test_research_a5.py::test_a_validation_window_lies_inside_v_only` |
+| G2 | High if triggered | `factory evidence-mt5` registered any export as a factory dataset; its IS snapshot reached the generator unchecked | Fixed: `factory/evidence.validation_span_guard` (±3 h, before ticks, quotes or rows) and a V-date check of the research context in `generator.build_prompt` (prompt bytes unchanged) | `test_factory_evidence.py::test_an_export_touching_the_validation_span_is_never_a_factory_dataset`, `test_factory_generator.py::test_a_research_context_with_validation_dates_never_reaches_the_prompt` |
+| G3 | Medium | Campaign create/plan accepted a V development or robustness dataset before `jobs.submit` (a paid AI step could run first) | Fixed: `campaigns.protected_dataset_problem` in `create` (new and linked bodies), `plan` (`protected_dataset`), `ai_step` (before anything is paid) and the robustness picker (`robustness_datasets`, the same whole-dataset rule) | `test_research_campaigns.py::test_a_validation_span_dataset_never_enters_a_campaign`, `::test_the_robustness_picker_applies_the_whole_dataset_rule`, `test_research_factory_integration.py::test_a_paid_ai_step_re_checks_the_campaign_datasets` |
+| G4 | Medium | The firewall missed dates in keys, MT5-dotted/slashed dates, months, epoch numbers and (found here) every string written directly in a list | Fixed in `research/firewall.py`; epoch numbers are refused only inside V or H (seeds, counts and sizes pass); `checked` counts unchanged; 0 differences against the previous firewall on the 125 repository JSON files | `test_research_a5.py::test_the_firewall_finds_every_written_form_of_a_protected_date` |
+| G5 | Low–Medium | The A7 data gate checked the hold-out only | Fixed: `counterfactual.span_problem` in `check_data_access` and `experiment.gates` (V, H, U refused for gold) | `test_a7_intelligence.py::test_the_data_gate_also_applies_the_span_register` |
+| G6 | Low | `classify_proposal` proposed V / V_candidate for files mixing spans or unclassified time | Fixed: proposal `U` | `test_research_a6.py::test_a_file_mixing_spans_is_never_proposed_as_validation` |
+| G7 | Low | The register exposure list misses dataset read ranges, failed jobs and integrity reads | Accepted: H1-D1 part (a)/(b) scripts cover them; part (b) before any V evaluation | — |
+| G8 | Low | Importer checked the trading window only; (found here) a Windows tester package or `native.plan` accepted a V window (the D window is caller-supplied) | Fixed: importer refuses U windows; `windows_package.tester_span_problem` refuses V/H/U tester windows, widened by a 7-day EA warm-up margin before `FromDate` (IRE-7 warm-up started 3 days early) and the server-offset range, so a native IS run starts on `FromDate >= 2024-01-09`; the seal and the importer refuse a V or U warm-up start or trade time | `test_research_importer.py::test_evidence_windows_in_validation_or_unclassified_time_are_refused`, `test_research_windows_package.py` (tester window, warm-up cases), `test_research_native_h8.py::test_plan_deterministic_and_refusals` |
+| G9 | Low | `stage_inputs` trusts the class frozen at registration | Accepted: option A changes no boundary; the runner re-checks the whole dataset at every job | — |
+| G10 | Info | Merit, improvement order and lineage trust development evidence is D | Accepted: G3 + `jobs.submit` + runner + importer keep non-D evidence out | — |
+| G11 | Readiness | No V evaluation recording path | **Operator** (design before stage 2) | — |
+| G12 | Policy | Post-mortem agents may see quarantined V/C diagnostics (paid research agents unreleased) | **Operator** decision | — |
+| G13 | Methodology | The coverage exclusion is source-agnostic | Accepted: two-file export (above) | — |
+| G14 (new) | Operator | Native IS exports warm up from 2023-11-20 (H1) / 2023-12-18 (M15) / 2023-12-26 (M5) server time, inside V; native parity reads those bars as indicator warm-up | **Operator** decision (H1-D1 §3.3 item 6): accept as integrity-only or re-export with a warm-up after 2024-01-01 | — |
+
+The factory path keeps its own hold-out boundary by design: factory datasets may extend into H, and the campaign's
+recorded research context and split stop before the hold-out (`factory/campaign.py` `ResearchContext`); only V is
+refused there.
+
+### Isolation verification (2026-12-08, synthetic fixtures only)
+
+| Path | Guard | Evidence |
+|---|---|---|
+| API routes (campaign create, recovery, continuation, robustness) | `campaigns.create` → `protected_dataset_problem` (linked bodies too) | campaign test above |
+| Worker / runner | `jobs.submit` and runner (whole dataset + read range) | `test_a_development_job_on_v_is_refused_at_submit`, `test_research_engine_external.py` |
+| CLI `factory evidence-mt5`, `factory market-research` | `validation_span_guard` (market research needs a registered factory dataset) | G2 test |
+| CLI `research-data inspect / register` | proposal only; V needs an operator decision and a register commit | G6 test |
+| Native evidence (windows package, `native.plan`, seal, importer) | `tester_span_problem`, `_span_times`, importer span checks | G8 tests |
+| AI prompts (generator research context, improvement, history, memory, capabilities, style) | `validation_leak` on the context; `firewall.check` on every block | G2 and G4 tests; pinned v2-v7 tests unchanged |
+| Learning engine (`dev_lessons`, lessons, `/research/learning`) | `dev_lessons.POLICY` allows `xauusd-factory-is` only; learning previews pass `firewall.check` | `test_research_dev_lessons.py`, `test_research_learning.py` |
+| A7 analysts | `check_data_access`, `experiment.gates` | G5 test |

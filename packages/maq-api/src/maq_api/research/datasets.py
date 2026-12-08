@@ -175,6 +175,18 @@ def classify_proposal(
             "C",
             "previously used by recorded trials or evidence: contaminated, never validation",
         )
+    elif registered["spans"] and (
+        registered["unclassified_part"]
+        or (registered["span_class"] == "V" and any(s.span_class != "V" for s in spans.SPANS
+                                                    if s.id in registered["spans"]))
+    ):  # fmt: skip
+        # H1-D1 G6: a file that mixes registered spans with unclassified time, or validation with any other class,
+        # is never proposed as V (or V_candidate): it must be trimmed to one span first
+        proposed, reason = (
+            "U",
+            f"mixes registered spans {registered['spans']} with unclassified time or another class: trim the file "
+            "to one span (never validation)",
+        )
     elif registered["span_class"] != "U":
         proposed, reason = (
             registered["span_class"],

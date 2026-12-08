@@ -531,6 +531,10 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
         raise _bad("recovery / continuation / robustness.substitution / methodology_change are set only by the "
                    "server's linked-campaign actions (recovery, Continue Research, robustness resumption)",
                    "robustness")  # fmt: skip
+    # H1-D1 G3: every new or linked campaign, before anything is recorded
+    problem = protected_dataset_problem(session, spec)
+    if problem:
+        raise _bad(problem, "development")
     # WA-1 design R: every new campaign uses the current gap policy
     evaluation = recorded_evaluation(spec, linked)
     spec.pop("evaluation", None)
@@ -715,6 +719,41 @@ def dataset_range(session: Session, sha: str) -> tuple[datetime, datetime] | Non
     return None
 
 
+def _span_problem(stage: str, sha: str, rng: tuple[datetime, datetime] | None,
+                  manifest: Mapping[str, Any] | None) -> str | None:  # fmt: skip
+    """H1-D1 G3: why a registered dataset may not be a development or robustness dataset (its WHOLE range, as the
+    research engine reads it, touches validation, hold-out or unclassified data), or None. An unregistered dataset is
+    refused elsewhere (planner: ``dataset not registered``; runner: the dataset's own bars)."""
+    if rng is None:
+        return None
+    timeframe = str((manifest or {}).get("timeframe") or "").removeprefix("PERIOD_")
+    step = timedelta(minutes=TF_MINUTES.get(timeframe, 1))
+    try:
+        spans.assert_job_window(rng[0], rng[1] + step, purpose="development")
+    except spans.SpanRefused as error:
+        return (f"{stage} dataset {sha[:12]} ({rng[0].isoformat()} .. {rng[1].isoformat()}) is refused: {error}; "
+                "development and robustness datasets lie in development spans only (OD-18, H1-D1)")  # fmt: skip
+    return None
+
+
+def protected_dataset_problem(session: Session, content: Mapping[str, Any]) -> str | None:
+    """H1-D1 G3 (operator direction 2026-12-08): the first planned dataset (development, then robustness) that lies
+    in a validation (V), hold-out (H) or unclassified (U) span, or None. Checked at creation (every new or linked
+    campaign), by the planner and before every paid AI step, so no V dataset reaches a generator payload or a job."""
+    dev = content.get("development")
+    rob = content.get("robustness")
+    planned = [("development", dev.get("dataset") if isinstance(dev, Mapping) else None),
+               ("robustness", rob.get("dataset") if isinstance(rob, Mapping) else None)]  # fmt: skip
+    for stage, sha in planned:
+        if isinstance(sha, str) and SHA.match(sha):
+            problem = _span_problem(
+                stage, sha, dataset_range(session, sha), dataset_manifest(session, sha)
+            )
+            if problem:
+                return problem
+    return None
+
+
 def warmup_bars(spec: Mapping[str, Any]) -> int:
     periods = [int(v["period"]) for v in (spec.get("indicators") or {}).values()
                if isinstance(v, dict) and isinstance(v.get("period"), int)]  # fmt: skip
@@ -793,6 +832,12 @@ def plan(session: Session, content: Mapping[str, Any], index: Mapping[str, Any],
             )
             continue
         manifest = dataset_manifest(session, dataset) or {}
+        # H1-D1 G3: never a job on V / H / U data
+        span_problem = _span_problem(stage, dataset, rng, manifest)
+        if span_problem:
+            problems.append({"stage": stage, "code": "protected_dataset", "problem": span_problem,
+                             "dataset": dataset})  # fmt: skip
+            continue
         for version in strategies(content):
             if version not in members:
                 continue
@@ -1676,6 +1721,9 @@ def robustness_datasets(session: Session, content: Mapping[str, Any], versions: 
         sha = manifest.get("sha256")
         rng = dataset_range(session, str(sha)) if sha not in taken else None
         if rng is None:
+            continue
+        # H1-D1 G3: the same whole-dataset rule as creation, so the picker never offers what create would refuse
+        if _span_problem("robustness", str(sha), rng, manifest):
             continue
         kind = str(manifest.get("source_kind") or "mt5_export")
         ok = True
@@ -3986,6 +4034,10 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
                     raise fc.CampaignError(
                         "the template is no longer generator-ready (evidence or snapshot)"
                     )
+                # H1-D1 G3: before anything is paid
+                span_problem = protected_dataset_problem(s, content)
+                if span_problem:
+                    raise fc.CampaignError(span_problem)
                 fc.lock_parent(s, key)
                 left = fc.parent_budget(s, key)["remaining_usd"]
                 gen = content["generation"]

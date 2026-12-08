@@ -97,6 +97,32 @@ class DataFile(_Closed):
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+#: H1-D1 G8: the EA warm-up starts days before ``FromDate`` (IRE-7: FromDate 2026-05-11 -> first M1 bar
+#: 2026-05-08); the tester window is checked from this margin before ``FromDate`` (the seal checks the actual
+#: ``first_m1_bar_utc`` again)
+WARMUP_MARGIN: Final = timedelta(days=7)
+
+
+def tester_span_problem(from_date: date, to_date: date) -> str | None:
+    """H1-D1 G8 (operator direction 2026-12-08): why a tester window (server dates, ``to_date`` exclusive) may not
+    run, or None. Its UTC extent, widened by the EA warm-up margin (7 days before ``from_date``) and the
+    server-offset range (-14 h .. +12 h), must lie in development spans of the register: never validation (V),
+    hold-out (H) or unclassified (U) data. For the factory IS this means ``from_date >= 2024-01-09``."""
+    from maq_api.research import spans
+
+    start = datetime(from_date.year, from_date.month, from_date.day, tzinfo=UTC)
+    lo = start - WARMUP_MARGIN - timedelta(hours=14)
+    hi = datetime(to_date.year, to_date.month, to_date.day, tzinfo=UTC) + timedelta(hours=12)
+    try:
+        spans.assert_job_window(lo, hi, purpose="development")
+    except spans.SpanRefused as error:
+        return (
+            f"the tester window {from_date} .. {to_date} (warm-up from {lo.isoformat()}) is refused by the "
+            f"span register: {error}"
+        )
+    return None
+
+
 class PackageSpec(_Closed):
     """Everything a package may vary: closed, typed, no path or command the operator would run."""
 
@@ -156,6 +182,9 @@ class PackageSpec(_Closed):
             raise ValueError(
                 f"to_date reaches the protected window (latest allowed {LATEST_TO_DATE})"
             )
+        problem = tester_span_problem(self.from_date, self.to_date)
+        if problem:
+            raise ValueError(problem)
         return self
 
     @property
@@ -547,6 +576,29 @@ def _holdout(files: Mapping[str, bytes], run: Any, trades: list[dict[str, Any]])
                 raise EvidenceError(
                     "holdout_refused", f"trade {trade['trade_id']} is in the protected window"
                 )
+    _span_times(times, trades)
+
+
+def _span_times(times: Mapping[str, list[Any]], trades: list[dict[str, Any]]) -> None:
+    """H1-D1 G8: the run (EA warm-up start and the tick range) and every trade lie in development spans: a warm-up
+    or a trade in validation (V) or unclassified (U) time refuses the evidence (the hold-out is checked above)."""
+    from maq_api.research import spans
+
+    stamps = [
+        (f"run.json {key}", value) for key, values in times.items() for value in values if value
+    ]
+    stamps += [
+        (f"trade {t['trade_id']} {c}", t[c])
+        for t in trades
+        for c in ("entry_time", "exit_time")
+        if t[c]
+    ]
+    for where, value in stamps:
+        cls = spans.class_at(evidence._time(str(value)))
+        if cls in ("V", "U"):
+            raise EvidenceError(
+                f"{cls.lower()}_span_refused", f"{where} is {spans.LABELS[cls]} data"
+            )
 
 
 _SUM_LINE = re.compile(r"([0-9a-f]{64})  ([A-Za-z0-9._-]{1,128})")

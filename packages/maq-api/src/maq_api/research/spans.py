@@ -64,6 +64,27 @@ def _t(text: str) -> datetime:
 #: 2018-2021 = D (reserved, development robustness), embargo 2021-12-31 -> 2022-01-03 = U (not executable),
 #: 2022-2023 = candidate V (reserved: protected, not validation-eligible). Boundaries in UTC after the
 #: ``techi-histdata-clock/1`` normalization.
+#:
+#: H1-D1 option A (operator direction 2026-12-08; stage 1: recorded HERE, in this comment, and in
+#: docs/phase-3/A6_HISTORICAL_DATA.md section 11; the span stays ``reserved``). The register body, and so
+#: ``REGISTER_SHA256`` bc61da42..., is deliberately UNCHANGED: the research runner embeds the register sha of its
+#: dataset and read-range span checks in every result (``research_engine/runner.py``) and the validator re-hashes
+#: the result, so a register-text change would make every recorded evidence record reproduce as a mismatch. A
+#: future register change needs a reproduction plan first. The proposed validation span is exactly
+#: [2022-01-03T00:00Z, 2024-01-01T00:00Z) for EVERY source (HistData, IC Markets MT5 exports): never development,
+#: AI generation, optimization or learning. Excluded intervals:
+#:   * 2021-12-01 .. 2021-12-31T00:00Z stays development (``xauusd-histdata-d``; already read for data admission);
+#:   * [2021-12-31T00:00Z, 2022-01-03T00:00Z) embargo: U, not executable for any purpose (the IC Markets Sunday
+#:     2022-01-02 23:00Z open falls inside it, so a V file starts at 2022-01-03T00:00Z, never earlier);
+#:   * [2023-02-01T00:00Z, 2023-08-02T00:00Z) coverage exclusion ``techi-coverage/1`` (``VALIDATION_EXCLUSIONS``),
+#:     source-agnostic: no validation window may touch it;
+#:   * weekend breaks, the daily break and documented holiday closures are market gaps inside V, never filled; an
+#:     undocumented closure fails closed (``gap_open_position``) until a reviewed 2022-2023 closure calendar exists.
+#: Discontinuity handling: two exports, V1 [2022-01-03T00:00Z, 2023-02-01T00:00Z) and V2 [2023-08-02T00:00Z,
+#: 2024-01-01T00:00Z) (last trading bar ends 2023-12-29T22:00Z), each its own dataset and its own validation window;
+#: a window never crosses the exclusion and never mixes V with an adjacent span (``validation_window_mixed``); no
+#: position or indicator state is carried across the exclusion; how the two results are combined is fixed in the
+#: pre-registered protocol before any V read (operator decision, docs/phase-3/A6_HISTORICAL_DATA.md section 11).
 SPANS: Final[tuple[Span, ...]] = (
     Span("xauusd-histdata-d", "D", "XAUUSD", _t("2018-01-01T00:00:00"), _t("2021-12-31T00:00:00"), "reserved",
          "A6 operator decision 2026-12-03: HistData development robustness (clock techi-histdata-clock/1); "
@@ -178,6 +199,11 @@ def assert_job_window(
         touched = [s for s in SPANS if s.id in found["spans"]]
         if any(s.status == "reserved" for s in touched):
             raise SpanRefused("validation_not_eligible", "the validation span is reserved, not yet eligible")
+        # H1-D1 G1: an adjacent D/C span (e.g. the factory IS right after V) never mixes in
+        if any(s.span_class != "V" for s in touched):
+            raise SpanRefused(
+                "validation_window_mixed", "a validation window lies inside V spans only"
+            )
         if any(a < hi and lo < b for a, b, _ in VALIDATION_EXCLUSIONS):
             raise SpanRefused("validation_window_excluded", "the window touches a coverage-rule exclusion")
     elif cls == "V":
@@ -185,6 +211,14 @@ def assert_job_window(
             "validation_span_refused", "development work never touches validation data"
         )
     return found
+
+
+def validation_spans_touched(
+    start: datetime | str, end: datetime | str, instrument: str = "XAUUSD"
+) -> list[str]:
+    """H1-D1 G2: the ids of the V spans (reserved or eligible) that the window ``[start, end)`` touches."""
+    found = classify(start, end, instrument)
+    return [s.id for s in SPANS if s.id in found["spans"] and s.span_class == "V"]
 
 
 def generator_visible_at(at: datetime | str, instrument: str = "XAUUSD") -> bool:

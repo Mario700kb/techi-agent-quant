@@ -355,6 +355,9 @@ def _import(session: Session, data: bytes, bundle_sha: str, store: EvidenceStore
         raise ImportRefused(
             f"{span['span_class'].lower()}_span_refused", f"the window touches {span['label']} data"
         )
+    # H1-D1 G8: unclassified time (e.g. the D/V embargo) is never evidence either
+    if span["unclassified_part"]:
+        raise ImportRefused("unclassified_refused", "the window touches unclassified (U) data")
     files = evidence._read_zip(data)
     rows = evidence.read_trades(files[evidence.TRADES])
     if manifest.source == "mt5_native_tester":

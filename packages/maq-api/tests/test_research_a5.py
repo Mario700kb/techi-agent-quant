@@ -4,6 +4,7 @@ research dossier (OD-19). SYNTHETIC fixtures only: no broker, no paid AI call, n
 from __future__ import annotations
 
 import base64
+import dataclasses
 import json
 import time
 from datetime import UTC, date, datetime, timedelta
@@ -89,6 +90,93 @@ def test_the_generator_firewall_refuses_anything_but_development_data() -> None:
     assert firewall.check({"x": {"dsr": 0.97}}, "post_mortem")["generator_facing"] is False
 
 
+#: the register version every recorded result embeds (runner span checks); the validator re-hashes results, so a
+#: change makes recorded evidence reproduce as a mismatch: it needs a reproduction plan, never a silent edit
+REGISTER_SHA256_PINNED = "bc61da428a3c4643e924f6235301c62b6cfb30bb54b2c67109023f15ed4c1159"
+
+
+def test_h1d1_option_a_keeps_the_register_and_the_v_span_reserved() -> None:
+    """H1-D1 stage 1 (operator direction 2026-12-08): option A is recorded in the code comment and A6 section 11 only;
+    the register body and its sha are unchanged, the V span keeps its exact boundaries and stays reserved."""
+    assert spans.REGISTER_SHA256 == spans.register()["sha256"] == REGISTER_SHA256_PINNED
+    v = next(s for s in spans.SPANS if s.id == "xauusd-histdata-v-candidate")
+    assert (v.span_class, v.status) == ("V", "reserved")
+    assert (v.start, v.end) == (datetime(2022, 1, 3, tzinfo=UTC), datetime(2024, 1, 1, tzinfo=UTC))
+    register = spans.register()
+    assert register["validation_spans"] == []
+    assert "xauusd-histdata-v-candidate" in register["reserved_spans"]
+    touched = spans.validation_spans_touched("2023-12-29", "2024-01-02")
+    assert touched == ["xauusd-histdata-v-candidate"]
+    assert spans.validation_spans_touched("2024-01-01", "2024-02-01") == []
+
+
+def test_a_validation_window_lies_inside_v_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """H1-D1 G1: once V is eligible, a window that also touches the adjacent factory IS (D) is refused, not run as V."""
+    eligible = tuple(dataclasses.replace(s, status="eligible") if s.id == "xauusd-histdata-v-candidate" else s
+                     for s in spans.SPANS)  # fmt: skip
+    monkeypatch.setattr(spans, "SPANS", eligible)
+    for v1_or_v2 in (("2023-08-02", "2023-12-30"), ("2022-01-03", "2023-02-01")):
+        assert spans.assert_job_window(*v1_or_v2, purpose="validation")["span_class"] == "V"
+    for window, code in (
+        (("2023-08-02", "2024-03-01"), "validation_window_mixed"),  # V + factory IS (D)
+        (("2023-01-15", "2023-03-01"), "validation_window_excluded"),  # techi-coverage/1
+        (("2022-12-01", "2023-08-10"), "validation_window_excluded"),  # V1 + V2 across the gap
+        (("2021-12-20", "2022-02-01"), "validation_data_unavailable"),  # D + embargo U + V
+    ):
+        with pytest.raises(spans.SpanRefused) as refused:
+            spans.assert_job_window(*window, purpose="validation")
+        assert refused.value.code == code
+    # an eligible V never becomes development data
+    with pytest.raises(spans.SpanRefused) as development:
+        spans.assert_job_window("2022-02-01", "2022-03-01")
+    assert development.value.code == "validation_span_refused"
+
+
+def test_a_development_job_on_v_is_refused_at_submit(client: TestClient) -> None:
+    """H1-D1 isolation: jobs.submit refuses a V window (synthetic spec; no bar is read)."""
+    i = inputs(simple=True)
+    window = {"start": "2022-06-01T00:00:00+00:00", "end": "2022-06-10T00:00:00+00:00"}
+    database = client.app.state.context.database  # type: ignore[attr-defined]
+    with database.session() as db, pytest.raises(JobError) as refused:
+        submit(db, {**i["job"], "window": window}, operator_id=None)
+    assert refused.value.code == "validation_span_refused"
+
+
+def test_the_firewall_finds_every_written_form_of_a_protected_date() -> None:
+    """H1-D1 G4: keys, MT5-dotted and slashed dates, months, epoch numbers and list elements are checked too."""
+    for bad in ({"x": "2022.03.15 10:00"}, {"x": "2022/03/15"}, {"2022-03-15": 1.0}, {"x": {"2023-07": 1}},
+                {"x": "2022-03"}, {"x": "the gap 2023-02..07"}, {"x": 1647338400}, {"x": 1647338400000},
+                {"x": ["OOS 2025-10-01"]}, {"x": [["2026-09-01"]]}, {"x": [1647338400]},
+                {"x": "2021-12"}, {"x": "2025-09"}):  # fmt: skip
+        with pytest.raises(firewall.FirewallRefused) as refused:
+            firewall.check(bad, "generator")
+        assert refused.value.code == "date_outside_development", bad
+    ok = {
+        "note": "IS 2024-05-01 and 2024.06.03 10:00",
+        "month": "2024-05",
+        "at": 1717200000,
+        "bars": 283252,
+        "price": 2650.15,
+        "version": "v03.9.7 SF-XAU-M5-MOM-001",
+        "flag": True,
+        "2024-06-03": [1, "2024-07"],
+    }
+    assert firewall.check(ok, "generator")["checked"] > 0
+    assert firewall.check({"x": "2022-03-15"}, "post_mortem")["generator_facing"] is False
+    assert firewall.first_leak("windows 2024-05-01 and 2022.05.02") == ("V", "2022.05.02")
+    assert firewall.validation_leak({"a": ["x 2022-05-01"]}) == "value.a[0]: 2022-05-01"
+    assert firewall.validation_leak({"2023-12": 1}) == "key '2023-12': 2023-12"
+    assert firewall.validation_leak({"a": 1647338400}) is not None
+    # epoch numbers are refused only inside V or H: seeds, counts and sizes elsewhere pass
+    epochs = {"seed": 1234567890, "c": 1760000000, "bytes": 1_000_000_000_000}
+    assert firewall.check(epochs, "generator")["checked"] == 3
+    with pytest.raises(firewall.FirewallRefused):
+        firewall.check({"x": 1788000000}, "generator")  # 2026-08-29: hold-out
+    assert firewall.validation_leak({"a": 1647338400}, epochs=False) is None
+    # V only: hold-out and burned dates are other checks' business
+    assert firewall.validation_leak({"a": "hold-out 2026-11-23", "b": "2025-10-01"}) is None
+
+
 def test_worker_and_storage_boundaries_refuse_validation_spans(
     monkeypatch: pytest.MonkeyPatch, client: TestClient
 ) -> None:
@@ -100,10 +188,10 @@ def test_worker_and_storage_boundaries_refuse_validation_spans(
         with pytest.raises(JobError) as refused:
             submit(db, i["job"], operator_id=None)
         assert refused.value.code == "validation_span_refused"
-    assert (
-        spans.assert_job_window("2026-08-04", "2026-08-05", purpose="validation")["span_class"]
-        == "V"
-    )
+    # H1-D1 G1: this test V lies inside the reused OOS (C) span, so a validation window over it mixes V with C
+    with pytest.raises(spans.SpanRefused) as mixed:
+        spans.assert_job_window("2026-08-04", "2026-08-05", purpose="validation")
+    assert mixed.value.code == "validation_window_mixed"
 
 
 # ---------------------------------------------------------------------------- OD-16 profiles

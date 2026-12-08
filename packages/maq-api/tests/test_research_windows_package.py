@@ -221,6 +221,27 @@ class TestPackage:
         assert spec(to_date="2026-08-08").to_date == date(2026, 8, 8) == wp.LATEST_TO_DATE
 
     @pytest.mark.parametrize(
+        "from_date",
+        [
+            "2022-06-01",
+            "2023-12-15",
+            "2024-01-01",
+            "2024-01-02",
+            "2024-01-08",
+            "2021-12-31",
+            "2017-06-01",
+        ],
+    )
+    def test_a_tester_window_on_validation_or_unclassified_data_is_refused(
+        self, from_date: str
+    ) -> None:
+        """H1-D1 G8: the tester window, widened by the EA warm-up margin (7 days) and the server-offset range, lies in
+        development spans only: a native IS run never reads V bars as warm-up."""
+        with pytest.raises(ValidationError, match="span register"):
+            spec(from_date=from_date)
+        assert spec(from_date="2024-01-09").from_date == date(2024, 1, 9)
+
+    @pytest.mark.parametrize(
         "change",
         [
             {"inputs": {"InpPassword": "x"}},
@@ -428,6 +449,8 @@ class TestSeal:
              "holdout_refused"),
             ({"run.json": run_json(last_tick_utc="2026-08-10T00:00:00Z")}, "holdout_refused"),
             ({"run.json": run_json(first_m1_bar_utc="2026-09-01T00:00:00Z")}, "holdout_refused"),
+            ({"run.json": run_json(first_m1_bar_utc="2023-12-20T00:00:00Z")}, "v_span_refused"),  # H1-D1 G8 warm-up
+            ({"run.json": run_json(first_m1_bar_utc="2017-12-20T00:00:00Z")}, "u_span_refused"),
             ({"run.json": json.dumps({"holdout_boundary_reached": True, "data": {"last_tick_utc": "2025-07-31T20:00:00Z"}}).encode()},
              "holdout_refused"),
             ({"run.json": json.dumps({"data": {}}).encode()}, "missing_evidence"),
