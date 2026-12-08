@@ -1,0 +1,46 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.12.9-rc1 (AQ #30 learning performance: api + worker; sandbox v03.12.6-rc1 unchanged)",
+ "commits": [
+  "7f647f0 perf(research): /research/learning reads and diagnoses each record once per request",
+  "80402f9 docs(ops): P0-03 procedure and P0-08 QNAP design (runbooks and templates only; nothing installed)"
+ ],
+ "release_commit": "7f647f09dfa778f2ee72105ddd7bb33246aa8e42",
+ "issues": [
+  "AQ #30"
+ ],
+ "approval": "operator, 2026-12-08 (chat): AQ #30 three optimizations approved; 'If acceptance passes, deploy only affected components with verified backup and rollback'",
+ "images": {
+  "api": "sha256:cdb11f056b9e2c9bffeb3bcff3b231eb539a0d8587dcb8e7b7ccb951842980fb (techi-api:7f647f09dfa7, techi-api:v03.12.9-rc1)",
+  "worker": "sha256:3a307f574828f15b0617c15552cde3e3cc060b9a98256a8d407d25e7157a0c64 (techi-research-worker:v03.12.9-rc1; revision 7f647f0; worker code sha256 3c900640, unchanged)",
+  "sandbox": "sha256:4cbb0e72d45268e25933f3ba7426d6e8b0cc3c525e0c419077ae27d078478c6b (unchanged, engine 2901c506)"
+ },
+ "archives": {
+  "techi-api-7f647f09dfa7-linux-amd64.tar": "9c27b4960cf547e38b1addeed140b8417e64ee216c49a676e10b01adeb6c0d41",
+  "techi-research-worker-v03129-rc1-linux-amd64.tar": "5d61cbd0bd7e5046a482309e32375196ce538c71aa68fc55bfca7878623708c5"
+ },
+ "scans": "grype 0.121.2 with security/grype-waivers.yaml: api 0 Critical / 82 High; worker 0 Critical / 82 High",
+ "timings_seconds": {
+  "api_build_and_scan": 52,
+  "worker_build_scan_and_archives": 34,
+  "transfer_verify_and_load": 121,
+  "api_apply_incl_backup": 27,
+  "worker_switch": 8,
+  "observation": 300
+ },
+ "why_worker": "the worker image carries maq-api (research/diagnostics, lessons, qualification, factory/market_research changed); delivery plan a942074",
+ "host_tooling": "none installed (deploy/ changes in this range are runbooks and placeholder templates)",
+ "backups": [
+  "techi-backup-20261208T220458Z (techi-deploy apply, verified)"
+ ],
+ "deploy": "api: techi-deploy apply --label v03129-rc1 --execute (backup verified, dbroles check-api ok, previous env techi.env.pre-v03129-rc1); worker: research-worker.env TECHI_RESEARCH_WORKER_IMAGE changed only (other keys verified unchanged; previous kept as research-worker.env.pre-v03129-rc1), compose up -d; worker idle, no open campaign at the switch",
+ "rollback": "api: techi-deploy apply --label v03129-rc1-rollback --api-image <the v03.12.8-rc1 api digest f6a3b0e6, tagged techi-api:v03.12.8-rc1, full value in V03128_RC1_DEPLOYMENT.json> --execute; worker: restore research-worker.env.pre-v03129-rc1 + compose up -d (worker 688a02ad, tagged v03.12.8-rc1); no schema step",
+ "verification": "verify-worker OK (no mount, code sha = label); locks True/False/False in api and worker; MAQ_BUILD_RELEASE=v03.12.9-rc1; sandbox env 4cbb0e72; release.json v03129-rc1 with 23 tooling hashes; healthcheck Result=success; no migration",
+ "acceptance": {
+  "equality": "production, read-only, 228 evidence records: full learning response sha256 19cdbaa1 identical OLD (v03.12.8-rc1 code) and NEW, also from the deployed api (3 runs); _corpus 8e4eb989 and campaigns_monitor a03829c1 identical",
+  "latency_in_process": "before: cold 24.2-24.7 s, repeat 24.4-24.6 s; after (pre-deploy bench): cold 8.33-8.48 s, repeat 8.21-8.25 s; deployed api: 8.46 / 8.35 / 8.14 s; initial target < 10 s met; long-term < 1 s needs further work (AQ #30)",
+  "tests": "author 304 passed / 6 skipped (targeted); independent QA PASS WITH NOTES: 175 passed / 6 skipped + 25 passed, byte equality OLD/NEW on 4 scenarios, ruff and mypy clean"
+ },
+ "not_done": "no campaign, no AI, no credential change, no host tooling install, no gate change",
+ "observation": "techi-deploy observe 5 min clean (api, mt5, proxy, postgres healthy, 0 restarts); api and worker logs 0 errors"
+}
