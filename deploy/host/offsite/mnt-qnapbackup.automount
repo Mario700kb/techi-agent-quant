@@ -1,0 +1,15 @@
+# TEMPLATE, OPTIONAL (P0-08). Not needed with the soft Wants= in 92-offsite.conf; use it only if the operator wants the
+# share mounted on first access and unmounted when idle. Install as /etc/systemd/system/mnt-qnapbackup.automount and
+# `systemctl enable --now mnt-qnapbackup.automount` INSTEAD of starting the .mount unit. With an automount, backup.py's
+# mount check passes on the autofs layer; the first access inside the directory triggers the real mount and, if that
+# fails, the directory check fails and the upload is refused (NOT VERIFIED on the target host: test it in step 5 of the
+# runbook before relying on it).
+[Unit]
+Description=TECHI off-VM backup share (automount)
+
+[Automount]
+Where=/mnt/qnapbackup
+TimeoutIdleSec=30min
+
+[Install]
+WantedBy=multi-user.target

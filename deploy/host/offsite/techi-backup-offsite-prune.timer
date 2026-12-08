@@ -1,0 +1,11 @@
+# TEMPLATE (P0-08). Daily, an hour after the local retention (03:47 UTC) so that both do not read the disks together.
+[Unit]
+Description=TECHI off-VM backup retention and freshness, daily
+
+[Timer]
+OnCalendar=*-*-* 04:45:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target

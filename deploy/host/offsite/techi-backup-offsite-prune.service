@@ -1,0 +1,20 @@
+# TEMPLATE (P0-08). Install as /etc/systemd/system/techi-backup-offsite-prune.service (+ the .timer next to it).
+# Off-VM retention. DRY RUN as shipped: it lists what would be deleted. Deleting off-VM sets needs the operator's written
+# approval (AGENTS.md: pruning backups): after the first dry runs look right, add `--apply --confirm PRUNE` to ExecStart.
+# Only VERIFIED sets are ever deleted, invalid sets are kept and reported (`invalid_kept`), and at least keep-last verified
+# sets always remain (techi-backupctl prune). The final status line makes the unit FAIL (exit 1) when the newest off-VM set
+# is older than 7 h or fails verification, so `systemctl --failed` and the journal show a stale off-VM copy.
+[Unit]
+Description=TECHI off-VM backup retention and freshness (keep-last 28, keep-days 14)
+Wants=mnt-qnapbackup.mount
+After=mnt-qnapbackup.mount techi-backup.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/techi/deploy/bin/techi-backupctl prune --offsite --dir /mnt/qnapbackup/<OFFSITE_SUBDIR> --mount /mnt/qnapbackup --keep-last 28 --keep-days 14
+ExecStartPost=/opt/techi/deploy/bin/techi-backupctl status --offsite --dir /mnt/qnapbackup/<OFFSITE_SUBDIR> --mount /mnt/qnapbackup --max-age-hours 7
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+TimeoutStartSec=1800

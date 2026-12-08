@@ -1,0 +1,32 @@
+# TEMPLATE (P0-08, OD-02 destination = QNAP). Not installed. Operator only, written approval required.
+# Install as /etc/systemd/system/mnt-qnapbackup.mount. The file name MUST equal the escaped mount point
+# (Where=/mnt/qnapbackup -> mnt-qnapbackup.mount); check with: systemd-escape -p --suffix=mount /mnt/qnapbackup
+# Placeholders: <QNAP_HOST> (name or address of the QNAP, never committed), <EXPORT_PATH> (the NFS export),
+# <SMB_SHARE>, <CIFS_CREDENTIALS_FILE> (0600 root, created by the operator with an editor, never in Git).
+# Runbook: deploy/runbooks/disaster-recovery.md section "Off-VM destination: QNAP (OD-02)".
+#
+# SOFT DEPENDENCY ON PURPOSE: nothing Requires= this mount. techi-backup.service only Wants= it (see 92-offsite.conf),
+# so an unavailable QNAP delays a backup run by at most TimeoutSec and never stops the local backup.
+[Unit]
+Description=TECHI off-VM backup share (QNAP, OD-02)
+After=network-online.target
+Wants=network-online.target
+
+[Mount]
+# --- Variant A (recommended): NFSv4.1, host-restricted export ----------------------------------------------------
+What=<QNAP_HOST>:<EXPORT_PATH>
+Where=/mnt/qnapbackup
+Type=nfs4
+# soft + short timeo: a dead QNAP returns an I/O error after about 45 s instead of hanging the backup in
+# uninterruptible sleep. Every uploaded file is hashed and the set is verified after the copy and published by
+# an atomic rename, so a soft error can only abort an upload, never publish a half set.
+Options=vers=4.1,proto=tcp,sec=sys,rw,soft,timeo=150,retrans=2,nosuid,nodev,noexec,noatime
+TimeoutSec=30
+
+# --- Variant B: SMB3 with signing and encryption (use instead of A when the network between VM and QNAP is not
+# --- a restricted segment). Needs cifs-utils. `serverino` keeps inode numbers stable (backup.py compares stat
+# --- results of the mount before and after publishing); dir_mode/file_mode present the 0700/0600 the tool demands.
+#What=//<QNAP_HOST>/<SMB_SHARE>
+#Type=cifs
+#Options=vers=3.1.1,seal,credentials=<CIFS_CREDENTIALS_FILE>,uid=0,gid=0,dir_mode=0700,file_mode=0600,serverino,soft,echo_interval=10,nosuid,nodev,noexec
+#TimeoutSec=30

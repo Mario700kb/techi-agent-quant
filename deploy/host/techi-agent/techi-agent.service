@@ -12,10 +12,10 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-# Same type and restart policy as the running unit (copy Type= from it if it is not "simple").
+# Same type and restart policy as the running unit (verified 2026-12-08: Type=simple, Restart=always, 10 s delay).
 ExecStart=<AGENT_BINARY> -config <AGENT_CONFIG_FILE>
 Restart=always
-RestartSec=5
+RestartSec=10
 
 # --- Phase 1 hardening: no behaviour change expected ---------------------------------------------------------
 NoNewPrivileges=yes

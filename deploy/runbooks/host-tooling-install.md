@@ -13,7 +13,7 @@ the modules next to them, so the host runs exactly the files in that directory.
 
 | File | Host | Git | Verdict |
 |---|---|---|---|
-| `techi_ops/deploy.py` | 091ee504 | 60a9bc9e | **BEHIND**: git adds `verify-worker`, the release record and (this change) tooling hashes + `release.json`. No host-only logic. Install (Tier 1). |
+| `techi_ops/deploy.py` | 60a9bc9e (installed 2026-12-08, Tier 1) | 60a9bc9e | **SAME**. Was 091ee504 (behind); installed with v03.12.8-rc1, rollback copy `deploy.py.pre-20261208T190535Z`. |
 | `techi_ops/monitor.py` | de46274c | 78dd1f85 | Host = git minus exactly the `--backup-full` hunks (the earlier "non-git" variant 47b2616c was fad3846 plus the sandbox_image hunk, which git has had since 8ea9aa5). No host-only logic. Install only with Tier 2 (it calls the newer `backup.py`). |
 | `techi_ops/backup.py` | cb48bb9a | b393b320 | **BEHIND** (git = 73e8125 + offsite, local-policy and full-backup support). No host-only logic. Tier 2. |
 | `techi_ops/full_backup.py`, `host_policy.py`, `bin/techi-host-policy` | - | in git | Not installed. Tier 2. |
@@ -24,6 +24,20 @@ the modules next to them, so the host runs exactly the files in that directory.
 | `README.md`, `runbooks/*.md` (3), `systemd/techi-backup.service`, `systemd/techi-tmpfiles.conf`, `research-worker/README.md` | old | newer | Documentation or comment-only drift. The installed units under the systemd directory (tmpfiles, healthcheck, prune, edge/egress/NPM firewall, launcher, lifecycle) already equal git except comment lines. No install. |
 | `bin/techi-backupctl`, `techi-dbroles`, `techi-deploy`, `techi-healthcheck`, `techi-preflight`, `techi-restore-promote`, `techi_ops/common.py`, `dbroles.py`, `preflight.py`, `promote.py`, `host/techi-research-launcher`, `techi-terminal-lifecycle`, `techi-edge-firewall`, `techi-mt5-egress-firewall`, their units, `config/*`, `research-worker/limits.json`, `merge_histdata.py`, `stage_inputs.py` | equal | equal | **SAME** |
 | Files ending `.pre-*` (about 20: operator backups of earlier installs) | present | - | Rollback copies, not drift. Keep. |
+
+**Re-diff 2026-12-08 evening** (sha256 of the 42 non-`.pre-*`, non-`.pyc` files under the host's ops directory against
+`techi/development` at `8c9c7a7`; 18 operator `.pre-*` rollback copies ignored): `bin/*` except `techi-backup-run`,
+`techi_ops/*` except `backup.py` and `monitor.py` (deploy.py now included), `config/*`, `host/techi-external-api-firewall`,
+`host/techi-research-launcher`, `host/techi-edge-firewall`, `host/techi-mt5-egress-firewall`, `research-worker/limits.json`
+and the tmpfiles and timer units are **identical**. Content differences that matter: exactly `techi_ops/backup.py`
+(62 lines removed, 330 added), `bin/techi-backup-run` (14 removed, 81 added), `techi_ops/monitor.py` (4 removed, 13 added;
+only the `--backup-full` hunks, **no host-only logic**). Files in git but not installed: `techi_ops/full_backup.py`,
+`techi_ops/host_policy.py`, `bin/techi-host-policy`, the three `config/*.example` and new runbooks (Tier 2, or documentation).
+Documentation or comment-only: `README.md`, three runbooks, `research-worker/README.md`, `research-worker/research_worker.py`
+(dead copy), `systemd/techi-backup.service` (two comment lines), the installed `techi-backup.service.d/onprem.conf`
+(the git copy adds comments). The installed units under `/etc/systemd/system` (backup prune service and timer, backup timer,
+healthcheck, firewalls, launcher, terminal lifecycle service and path, tmpfiles) equal git except the two comment-only
+files above; `techi-agent.service` is host-only by design (P0-03, never read). **Gap list: none beyond Tier 2.**
 
 Host-only logic that is not in git: **none remains** after the firewall script and unit are committed. The drift is the host
 being older than git in the backup tooling and `deploy.py`.
@@ -75,6 +89,16 @@ Files, installed as one set: `techi_ops/backup.py`, `techi_ops/full_backup.py`, 
 new `backup.py` signature; `backup.py` imports `full_backup.py`. The default backup mode stays `legacy`, so the running
 backup cycle behaves as before until the operator sets an explicit mode in the stack environment (P0-08).
 
+Dependency facts (read from the code, so the install can be staged in two steps if the operator prefers):
+`backup.py` imports `full_backup.py` only inside the `full-run` command; `monitor.py` needs the newer `backup.py`
+(keyword arguments of `status`), but the newer `backup.py` works with the old `monitor.py`; `host_policy.py` and
+`techi-host-policy` are standalone and unrelated to backups. The **minimum set for the QNAP off-VM copy (P0-08)** is
+`techi_ops/backup.py` + `bin/techi-backup-run`: only these two add the off-VM mount guard, `upload --mount`,
+`status --offsite` and `prune --offsite`. The host's installed `backup.py` uploads to a plain directory without a mount
+guard, so **`TECHI_OFFSITE_DIR` must not be set before this install** (an unmounted share would fill the local disk).
+`full_backup.py` refuses to run when an off-VM setting is present (full mode and off-VM copy are mutually exclusive in
+this code); the host stays in the default `legacy` mode.
+
 Offline check first (workstation): `uv run pytest tests/test_backupctl.py tests/test_full_backup.py tests/test_healthcheck.py tests/test_host_policy.py tests/test_deploy_kit.py -q`.
 
 On the host, in a window right after a successful backup cycle (`systemctl list-timers 'techi-backup*'`):
@@ -96,6 +120,8 @@ sudo bin/techi-backupctl status --dir /var/backups/techi --max-age-hours 7      
 
 Acceptance: sha256 equal, dry run lists the same legacy steps, the healthcheck run is `success` with the `backup` and
 `sandbox_image` checks ok. The next scheduled backup cycle succeeds (`journalctl -u techi-backup.service`).
+
+Next: the off-VM copy is configured only afterwards, in `deploy/runbooks/disaster-recovery.md` section 3a (step 2 onward).
 
 Rollback: copy each `.pre-$STAMP` back over its file (delete the three files that did not exist before: `techi_ops/full_backup.py`,
 `techi_ops/host_policy.py`, `bin/techi-host-policy`), then run the healthcheck again.
