@@ -1,0 +1,32 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.12.5-rc1 (api + worker + sandbox)",
+ "commits": [
+  "6e21808"
+ ],
+ "issues": ["AQ #29"],
+ "approval": "operator, 2026-12-08 (chat): 'miratoj rihapjen e WA-1, vazhdo me hapin 2' (WA-1 reopened, design R) and 'miratoj deploy' for commit 6e21808 (release v03.12.5-rc1: sandbox, worker, api); digests below were produced after the approval from a clean clone of 6e21808",
+ "change": "WA-1 design R (techi-aggregate/2, gap_policy source_minutes/1): source-minute gaps, partial-bucket exit evaluation, bound (d), entries never across a partial bucket; new campaigns record evaluation.gap_policy; methodology recovery for legacy campaigns; trial kind methodology_reevaluation; dashboard recovery checkbox. Specs without gap_policy keep their results byte for byte",
+ "images": {
+  "api": "sha256:c7b2ada11139357c0256e053ad20c174128943b8bbf1e95cc494e47dbda9282b (techi-api:6e2180889531)",
+  "worker": "sha256:b3874198b08f24fb5d01083bcc8aa907169c44578946dd560b8498e3c7c989e7 (techi-research-worker:v03.12.5-rc1; worker code sha256 3c900640, unchanged)",
+  "sandbox": "sha256:656124114c1d7d8cd4b9124be0d9a1c1d698071ecc4f369281d1298ee4fff6c7 (techi-research-engine:v03.12.5-rc1-sandbox)"
+ },
+ "engine_sha256": "4fab6c544513334df5af0f9214236d0ed456046b29428b262f1faa61e7c5ab25 (was 57dbbb23; now also covers the aggregation module; earlier evidence keeps its own identity)",
+ "archives": {
+  "techi-api-6e2180889531-linux-amd64.tar": "c12a071702fb7f4e6b243858f2bff78e810288a7e7106e370759cbf9b650eeb5",
+  "techi-research-engine-v03125-rc1-sandbox-linux-amd64.tar": "a0592348fed0756677db3c8e236d26e9ed26d9b2b210f2520f1e8d521853e0a6",
+  "techi-research-worker-v03125-rc1-linux-amd64.tar": "d9e1c88c09608d999214cad0b97e9a3f08133c40d21c7f68d14bb9428dd45f7a"
+ },
+ "scans": "grype 0.121.2 with security/grype-waivers.yaml: api, worker and sandbox 0 Critical / 82 High each",
+ "build": "clean clone of 6e21808, linux/amd64 on the operator workstation: api build + scan, sandbox, worker, scans and archives 1 min 52 s in total (warm cache); transfer + checksum + docker load 70 s",
+ "backups": [
+  "techi-backup-20261208T123222Z (techi-deploy apply, verified)"
+ ],
+ "deploy": "api: techi-deploy apply --label v03125-rc1 --execute (74 s incl. backup); sandbox: research launcher config image 9694c83d -> 656124114c1d (other keys verified unchanged; launcher check ok; launcher restarted, serving the new image); worker: research-worker.env TECHI_RESEARCH_WORKER_IMAGE and TECHI_RESEARCH_ENGINE_IMAGE changed (other keys verified unchanged), compose up -d; worker started 12:33:40Z on sandbox 656124114c1d; previous configs kept as .pre-v03125-rc1; worker idle, no sandbox running, no queued request at the switch",
+ "rollback": "api: techi-deploy apply --label v03125-rc1-rollback --api-image <the v03.12.4-rc1 api digest d4ee6ac5, full value in V03124_RC1_DEPLOYMENT.json> --execute; sandbox/worker: stop the worker, restore research-launcher.json.pre-v03125-rc1 + restart techi-research-launcher, restore research-worker.env.pre-v03125-rc1 + compose up -d (worker 1cd301e0, sandbox 9694c83d, both tagged v03.12.4-rc1); no schema step",
+ "verification": "worker: no mount at /opt/research-worker, in-container research_worker.py sha256 = image label 3c900640, GAP_POLICY_CURRENT source_minutes/1 importable; launcher serving sha256:656124114c1d; locks at runtime BROKER_WRITES_LOCKED=True, MANUAL_DEMO_WRITES_ENABLED=False, AUTO_DEMO_WRITES_ENABLED=False, PHASE=phase-1; MAQ_BUILD_RELEASE=v03.12.5-rc1; techi-dbroles check-api ok; livez 200; healthcheck 10/10 ok incl. sandbox_image on the new pinned image; no migration",
+ "observation": "techi-deploy observe 5 min clean; api errors 0, worker errors 0; launcher active",
+ "tests": "independent QA PASS: 669 targeted pytest (32 modules), vitest 46, tsc 0, synthetic look-ahead / point-in-time / legacy-identity probes clean",
+ "not_done": "no campaign created or started (the rc-0021 methodology recovery is an operator action with reauth); no AI; no gate change; release archives left in the deploying user's home on the host"
+}
