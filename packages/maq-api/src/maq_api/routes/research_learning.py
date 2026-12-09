@@ -194,9 +194,11 @@ def learning(db: Db, ctx: Ctx, response: Response) -> Any:
     corpus = _corpus(db, reads=reads)
     # AQ #30: the hypotheses, the experiments and the stress scenarios are read once and shared within the request
     hypotheses, experiments, stress = hyp.listing(db), exps.listing(db), exps.stress_scenarios(db)
+    # D5: the ledger and the qualification DSR basis count every accepted record, not only the comparison window
+    all_returns = _all_returns(db, reads)
     ledger = trial_ledger.accounting(
         db,
-        corpus["returns"],
+        all_returns,
         exps.reruns(db),
         stress,
         exps.reevaluations(db),
@@ -207,7 +209,7 @@ def learning(db: Db, ctx: Ctx, response: Response) -> Any:
         "validations": corpus["validations"], "trial_accounting": trial_ledger.public(ledger),
         "qualification": {"policy": qualification.POLICY, "stages": list(qualification.STAGES),
                           "format": qualification.FORMAT,
-                          "versions": _qualification(db, ledger, corpus["returns"], hypotheses=hypotheses,
+                          "versions": _qualification(db, ledger, all_returns, hypotheses=hypotheses,
                                                      experiments=experiments, stress=stress)},
         "spans": spans.register(), "profiles": {"limits": profiles.PARITY_LIMITS, "notice": profiles.NOTICE},
         "agents": {"roles": list(agents.ROLES), "gates": _agent_gates(db, ctx)},
@@ -587,15 +589,19 @@ def _qualification(db: Any, ledger: Mapping[str, Any], returns: Mapping[str, Any
     return out
 
 
-def _all_returns(db: Any) -> dict[str, Any]:
+def _all_returns(db: Any, reads: _Reads | None = None) -> dict[str, Any]:
+    """Daily returns of EVERY accepted non-synthetic record: the trial ledger's N_raw / N_sel and the DSR basis must
+    count all of them (D5, 2026-12-09: the learning page used the newest MAX_COMPARED records only). With ``reads``
+    the request's already prepared trades are reused (AQ #30); the values are the same either way."""
+    reads = _Reads(db) if reads is None else reads
     out = {}
-    for row in db.scalars(
-        select(ResearchEvidence).where(ResearchEvidence.data_authorization != "synthetic")
-    ):
+    query = select(
+        ResearchEvidence.evidence_id, ResearchEvidence.window_start, ResearchEvidence.window_end
+    ).where(ResearchEvidence.data_authorization != "synthetic")
+    for row in db.execute(query):
         try:
             out[row.evidence_id] = trial_ledger.daily_returns(
-                diagnostics._prepare(_rows(db, row.evidence_id)),
-                window=(row.window_start, row.window_end),
+                reads.prepared(row.evidence_id), window=(row.window_start, row.window_end)
             )
         except diagnostics.DiagnosticsError:
             continue

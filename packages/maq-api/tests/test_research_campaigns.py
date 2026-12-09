@@ -1023,16 +1023,11 @@ def test_trial_accounting_is_one_derivation_across_views(client: TestClient, lab
     assert (learning["n_raw"], learning["n_sel"]) == (view["n_raw"], view["n_sel"])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="DEFECT (lifecycle integrity 2026-12-09, routes/research_learning.py, not in this change's scope): GET "
-    "/research/learning builds its trial ledger from _corpus()['returns'], i.e. only the newest MAX_COMPARED (200) "
-    "records, so beyond 200 accepted non-synthetic records its N_raw / N_sel (and the DSR basis of its qualification "
-    "view) is lower than the binding trial_view / trial_ledger count; fix: accounting(db, _all_returns(db), ...)",
-)
 def test_the_learning_page_counts_every_record_beyond_its_comparison_window(
     client: TestClient, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """D5 (fixed 2026-12-09): the learning page's ledger and DSR basis count every accepted record, also beyond the
+    comparison window (MAX_COMPARED)."""
     from maq_api.routes import research_learning
 
     key = _start(client, lab, robustness={"enabled": False, "dataset": None})
