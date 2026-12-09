@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
+import type { PaperDemoLedgerView, LedgerMode, OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
   BackupView, TerminalsView, TerminalDetail, ResearchDashboardOverview, ResearchInputs, ResearchJob, ResearchBacktestSpec, ResearchEquity, ResearchComparison, ResearchPackages, ResearchWriteResult, ResearchEvidenceList, ResearchEvidenceDetail, ResearchTrades, ResearchLegacyList, ResearchResults, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
@@ -244,6 +244,9 @@ export const api = {
   researchCampaigns: () => get<CampaignsView>("/research/campaigns"),
   /** F4: every pending operator gate (read only; derived on the server, never the full campaign list). */
   operatorActions: () => get<OperatorActionsView>("/operator/actions"),
+  /** F10: every PAPER / DEMO row in one bounded, paginated read (totals per mode only; read only). */
+  paperDemoLedger: (params: { mode?: LedgerMode; strategy_version?: string; terminal?: string; limit?: number; cursor?: string } = {}) =>
+    get<PaperDemoLedgerView>("/paper-demo/ledger", params),
   researchCampaign: (key: string) => get<CampaignSummary>(`/research/campaigns/${encodeURIComponent(key)}`),
   exploratoryPaper: () => get<ExploratoryPaperView>("/research/exploratory-paper"),
   researchEquity: (id: string) => get<ResearchEquity>(`/research/evidence/${encodeURIComponent(id)}/equity`),

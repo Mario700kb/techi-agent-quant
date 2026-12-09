@@ -4422,6 +4422,7 @@ export const SQ: Record<string, string> = {
   "EA DEMO portfolio trades: broker-executed results are read from execution_deals only": "tregtimet e portofolit EA DEMO: rezultatet e ekzekutuara te brokeri lexohen vetëm nga execution_deals",
   "lab terminal deals: neither a PAPER nor a DEMO result": "marrëveshjet e terminalit lab: as rezultat PAPER, as DEMO",
   "the cursor is not valid for this ledger": "kursori nuk është i vlefshëm për këtë regjistër",
+  "{n} closed without a recorded result": "{n} të mbyllur pa rezultat të regjistruar",
   // P2-04: a page chunk that cannot be loaded
   "Could not load this page": "Kjo faqe nuk u ngarkua",
   "Reload the dashboard": "Ringarko dashboard-in",

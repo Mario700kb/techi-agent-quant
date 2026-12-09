@@ -151,6 +151,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("GET", f"{API}/trading/deals"): _R,
     ("GET", f"{API}/paper"): _R,
     ("GET", f"{API}/paper/signals"): _R,
+    ("GET", f"{API}/paper-demo/ledger"): _R,  # F10 unified PAPER / DEMO read model (read only)
     ("GET", f"{API}/risk"): _R,
     # operator actions
     ("GET", f"{API}/operator/actions"): _R,  # F4 inbox: read only, never performs an action

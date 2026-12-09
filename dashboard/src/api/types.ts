@@ -3351,3 +3351,56 @@ export interface OperatorActionsView {
   notice: string;
   notice_msg: MessageRef;
 }
+
+// F10 (wave 4): the unified PAPER / DEMO read model GET /paper-demo/ledger (techi-paper-demo-ledger/1). Missing values are
+// null (never estimated); totals are per mode only, so simulated PAPER and broker-executed DEMO amounts never add up.
+export type LedgerMode = "exploratory_paper" | "ea_experimental_paper" | "ea_qualified_paper" | "ai_signal_paper" | "demo";
+export type LedgerBasis = "simulated" | "broker";
+export interface LedgerRow {
+  id: string;
+  /** the table it was read from: config_versions:exploratory_paper | ea_trades | signal_paper_trades | execution_deals */
+  source: string;
+  mode: LedgerMode;
+  basis: LedgerBasis;
+  strategy_version: string | null;
+  terminal: string | null;
+  /** EA portfolio, exploratory enrollment key or the EA portfolio of a DEMO deal */
+  portfolio: string | null;
+  symbol: string | null;
+  side: string | null;
+  volume: number | null;
+  opened_at: string | null;
+  closed_at: string | null;
+  /** open | closed (trades) or deal (execution_deals) */
+  status: "open" | "closed" | "deal";
+  /** in | out | inout ... for a DEMO deal, else null */
+  deal_entry: string | null;
+  net: number | null;
+  gross: number | null;
+  currency: string | null;
+}
+export interface LedgerAmount { currency: string | null; net: number | null; gross: number | null }
+export interface LedgerTotal {
+  mode: LedgerMode;
+  basis: LedgerBasis;
+  rows: number;
+  open: number;
+  closed: number;
+  /** closed rows whose result is not recorded (never counted in a net) */
+  unknown: number;
+  /** one entry per recorded currency (null = not recorded); closed rows only */
+  amounts: LedgerAmount[];
+}
+export interface LedgerExcludedSource { source: string; decision: string | null; label: string; label_msg: MessageRef }
+export interface PaperDemoLedgerView {
+  format: string;
+  filters: { mode: LedgerMode | null; strategy_version: string | null; terminal: string | null };
+  limit: number;
+  modes: LedgerMode[];
+  rows: LedgerRow[];
+  next_cursor: string | null;
+  totals: Partial<Record<LedgerMode, LedgerTotal>>;
+  excluded_sources: LedgerExcludedSource[];
+  notice: string;
+  notice_msg: MessageRef;
+}

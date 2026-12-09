@@ -55,7 +55,8 @@ def nested_by_route(client: TestClient, routes: list[str]) -> dict[str, int]:
 
 
 EXTRA = ["agents/gpt", "health", "auth/session", "auth/passkeys", "ai-diagnostics", "ai-diagnostics/evidence",
-         "host-health", "paper/signals?engine=binance_spot"]  # fmt: skip
+         "host-health", "paper/signals?engine=binance_spot", "paper-demo/ledger",
+         "paper-demo/ledger?mode=demo&limit=5"]  # fmt: skip
 
 
 @pytest.mark.parametrize("_", [0])

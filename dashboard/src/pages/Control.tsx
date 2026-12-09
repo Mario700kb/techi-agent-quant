@@ -12,7 +12,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, eaApi } from "../api/client";
 import { useQuery } from "@tanstack/react-query";
 import { useEaEquity, useEaOverview, useEaPortfolio, useEaTrades } from "../api/hooks";
-import type { EaAction, EaControlState, EaKind, EaOverview, EaPortfolio, EaPortfolioDetail, EaTradingMode } from "../api/types";
+import type { EaAction, EaControlState, EaKind, EaOverview, EaPortfolio, EaPortfolioDetail, EaTradingMode, PaperDemoLedgerView, LedgerMode, LedgerRow, LedgerTotal } from "../api/types";
 import { LineChart } from "../components/LineChart";
 import { errorText, FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
 import { Badge, Button, Card, cx, DataTable, EmptyState, KeyValue, Loading, Modal, Notice, PageHeader, QueryView, StatusDot, StatusPill, Timestamp } from "../components/ui";
@@ -88,6 +88,106 @@ function ExploratoryPaperCard() {
   );
 }
 
+// --------------------------------------------------------------------------- unified PAPER / DEMO ledger (F10)
+/** Every mode of GET /paper-demo/ledger with its label; simulated PAPER and broker-executed DEMO are never summed. */
+const LEDGER_MODE: Record<LedgerMode, { label: string; tone: Tone }> = {
+  exploratory_paper: { label: "EXPLORATORY PAPER", tone: "info" },
+  ea_experimental_paper: { label: "EXPERIMENTAL STRATEGY PAPER", tone: "warn" },
+  ea_qualified_paper: { label: "QUALIFIED STRATEGY PAPER", tone: "accent" },
+  ai_signal_paper: { label: "AI FUSION PAPER", tone: "info" },
+  demo: { label: "DEMO · BROKER", tone: "neutral" },
+};
+const LEDGER_MODES = Object.keys(LEDGER_MODE) as LedgerMode[];
+const LEDGER_BASIS: Record<string, { label: string; tone: Tone }> = {
+  simulated: { label: "SIMULATED", tone: "info" },
+  broker: { label: "BROKER-EXECUTED", tone: "neutral" },
+};
+const LEDGER_PAGE = 50;
+
+function LedgerTotals({ totals }: { totals: PaperDemoLedgerView["totals"] }) {
+  const t = useT();
+  const entries = LEDGER_MODES.map((m) => totals[m]).filter((x): x is LedgerTotal => Boolean(x));
+  return (
+    <ul className="grid gap-2 p-3 sm:grid-cols-2 xl:grid-cols-5" aria-label={t("Totals per mode")}>
+      {entries.map((total) => (
+        <li key={total.mode} className="rounded-lg border border-line px-2.5 py-2 text-xs" aria-label={t(LEDGER_MODE[total.mode].label)}>
+          <div className="flex flex-wrap items-center gap-1">
+            <Badge tone={LEDGER_MODE[total.mode].tone}>{t(LEDGER_MODE[total.mode].label)}</Badge>
+            <Badge tone={LEDGER_BASIS[total.basis]?.tone ?? "neutral"}>{t(LEDGER_BASIS[total.basis]?.label ?? total.basis)}</Badge>
+          </div>
+          <div className="mt-1 text-ink-3">{t("{rows} rows · {closed} closed · {open} open", { rows: total.rows, closed: total.closed, open: total.open })}</div>
+          {total.unknown > 0 && <div className="mt-0.5 text-ink-3">{t("{n} closed without a recorded result", { n: total.unknown })}</div>}
+          {total.amounts.length === 0 ? <div className="mt-0.5 text-ink-3">{t("No closed result")}</div> : total.amounts.map((a) => (
+            <div key={a.currency ?? "-"} className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
+              <span className="text-ink-3"><T>Net</T></span>{pnl(a.net)}
+              {a.gross != null && <><span className="text-ink-3"><T>Gross</T></span>{pnl(a.gross)}</>}
+              <span className="text-ink-3">{a.currency ?? t("currency not recorded")}</span>
+            </div>
+          ))}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** F10: one table of every PAPER and DEMO row (GET /paper-demo/ledger), newest first, with a mode filter. */
+function LedgerCard() {
+  const t = useT();
+  const st = useServerText();
+  const [mode, setMode] = useState<LedgerMode | "">("");
+  const [cursors, setCursors] = useState<string[]>([]);
+  const cursor = cursors[cursors.length - 1];
+  const ledger = useQuery({
+    queryKey: ["paper-demo-ledger", mode, cursor ?? null],
+    queryFn: () => api.paperDemoLedger({ mode: mode || undefined, cursor, limit: LEDGER_PAGE }),
+  });
+  const filter = (
+    <label className="flex items-center gap-1.5 text-xs">
+      <span className="text-ink-3"><T>Mode</T></span>
+      <select aria-label={t("Ledger mode")} className="rounded-md border border-line bg-surface-2 px-2 py-1 text-xs text-ink" value={mode}
+        onChange={(e) => { setMode(e.target.value as LedgerMode | ""); setCursors([]); }}>
+        <option value="">{t("All modes")}</option>
+        {LEDGER_MODES.map((m) => <option key={m} value={m}>{t(LEDGER_MODE[m].label)}</option>)}
+      </select>
+    </label>
+  );
+  return (
+    <Card title="PAPER & DEMO ledger" padded={false} actions={filter}
+      subtitle="Every PAPER and DEMO result in one table, tagged with its mode and source table. Missing values stay empty, never estimated. Totals are per mode only.">
+      <QueryView query={ledger}>{(d) => (
+        <div>
+          <LedgerTotals totals={d.totals} />
+          <DataTable dense rows={d.rows} rowKey={(r: LedgerRow) => r.id} empty={<EmptyState compact title="No PAPER or DEMO row yet" />} columns={[
+            { key: "mode", header: "Mode", cell: (r) => <Badge tone={LEDGER_MODE[r.mode].tone} title={r.source}>{t(LEDGER_MODE[r.mode].label)}</Badge> },
+            { key: "source", header: "Source", hideBelow: "lg", cell: (r) => <code className="text-xs">{r.source}</code> },
+            { key: "strategy", header: "Strategy version", cell: (r) => r.strategy_version ? <code className="text-xs" title={r.strategy_version}>{r.strategy_version.length > 16 ? `${r.strategy_version.slice(0, 12)}…` : r.strategy_version}</code> : DASH },
+            { key: "terminal", header: "Terminal", hideBelow: "md", cell: (r) => r.terminal ?? DASH },
+            { key: "side", header: "Side", cell: (r) => r.side ?? DASH },
+            { key: "volume", header: "Volume", align: "right", cell: (r) => num(r.volume) },
+            { key: "opened", header: "Opened", hideBelow: "lg", cell: (r) => r.opened_at ? <Timestamp iso={r.opened_at} /> : DASH },
+            { key: "closed", header: "Closed", cell: (r) => r.closed_at ? <Timestamp iso={r.closed_at} /> : r.status === "open" ? t("open") : DASH },
+            { key: "net", header: "Net", align: "right", cell: (r) => pnl(r.net) },
+            { key: "gross", header: "Gross", align: "right", hideBelow: "md", cell: (r) => pnl(r.gross) },
+          ]} />
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-3 py-2">
+            <Button disabled={cursors.length === 0} onClick={() => setCursors([])}><T>Newest</T></Button>
+            <Button disabled={!d.next_cursor} onClick={() => d.next_cursor && setCursors([...cursors, d.next_cursor])}><T>Older</T></Button>
+          </div>
+          <div className="space-y-2 border-t border-line p-3 text-xs">
+            <Notice tone="info" title={st(d.notice, d.notice_msg)} />
+            <div>
+              <div className="font-medium text-ink-2"><T>Not included</T></div>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-ink-3" aria-label={t("Sources not included")}>
+                {d.excluded_sources.map((e) => <li key={e.source}><code>{e.source}</code>: {st(e.label, e.label_msg)}</li>)}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}</QueryView>
+    </Card>
+  );
+}
+
 export function ControlPage() {
   const overview = useEaOverview();
   const windowOpen = useWindowOpen(overview.data?.reauth_expires_at ?? null);
@@ -114,6 +214,7 @@ export function ControlPage() {
         }}
       </QueryView>
       <ExploratoryPaperCard />
+      <LedgerCard />
       {creating && overview.data && <CreateDialog data={overview.data} ask={reauth.ask} onClose={() => setCreating(false)} />}
       {reauth.dialog}
     </>

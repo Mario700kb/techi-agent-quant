@@ -220,6 +220,15 @@ _TEMPLATES: dict[str, str] = {
     "factory.legacy_route_deprecated": (
         "legacy route {route}: create and run research campaigns in Strategy Research (/research/campaigns)"
     ),
+    # ----------------------------------------------------------------- unified PAPER / DEMO ledger (F10)
+    "ledger.notice": (
+        "Totals are per mode only: simulated PAPER results and broker-executed DEMO results are never added together."
+    ),
+    "ledger.excluded_legacy_paper": "legacy PAPER mirror ({tables}): excluded until decision D8",
+    "ledger.excluded_crypto_paper": "crypto PAPER ledger {engine}: excluded until decision D8",
+    "ledger.excluded_ea_demo": "EA DEMO portfolio trades: broker-executed results are read from execution_deals only",
+    "ledger.excluded_lab_deals": "lab terminal deals: neither a PAPER nor a DEMO result",
+    "ledger.invalid_cursor": "the cursor is not valid for this ledger",
 }
 
 #: code -> English template (``str.format`` placeholders). Read-only.

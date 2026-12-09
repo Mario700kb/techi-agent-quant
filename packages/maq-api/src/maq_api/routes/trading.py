@@ -413,6 +413,37 @@ def get_signal_paper(
     return signal_paper.view(db, ctx.monitor)
 
 
+@router.get("/paper-demo/ledger")
+def get_execution_ledger(
+    db: Db,
+    mode: Annotated[
+        str | None,
+        Query(
+            pattern="^(exploratory_paper|ea_experimental_paper|ea_qualified_paper|ai_signal_paper|demo)$"
+        ),
+    ] = None,
+    strategy_version: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
+    terminal: Annotated[str | None, Query(min_length=1, max_length=32)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=512)] = None,
+) -> dict[str, Any]:
+    """F10: every PAPER / DEMO row in one bounded, paginated read model (``techi-paper-demo-ledger/1``), tagged with its
+    mode and source table; totals per mode only (simulated and broker-executed amounts are never summed). Read only."""
+    from fastapi import HTTPException
+
+    from maq_api import messages
+    from maq_api.services import paper_demo_ledger
+
+    try:
+        return paper_demo_ledger.read(db, mode=mode, strategy_version=strategy_version, terminal=terminal,
+                                      limit=limit, cursor=cursor)  # fmt: skip
+    except paper_demo_ledger.CursorError:
+        text, ref = messages.coded("ledger.invalid_cursor")
+        raise HTTPException(
+            422, detail={"error": "invalid_cursor", "message": text, "message_msg": ref}
+        ) from None
+
+
 @router.get("/risk", response_model=RiskOverview)
 def get_risk(ctx: Ctx, db: Db) -> RiskOverview:
     config = ctx.config()
