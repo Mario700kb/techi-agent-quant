@@ -103,6 +103,11 @@
   - **Decision 2026-12-09 (operator): v03.13.0-rc1 accepted operationally** (overnight wave + D5; api + worker;
     record `docs/evidence/deploy/V03130_RC1_DEPLOYMENT.json`). The mt5 gateway (G3) waits for Gold Bot D-DUR-1 and the
     Tier 2 backup tooling for P0-08. Next: operator steps P0-03, P0-08 (QNAP), Gold Bot R6.4.3 A0 / Phase A, H1-D1.
+  - **P0-03, 2026-12-09 (operator decision):** instead of rotating in place, the techi-agent was removed completely
+    from the VM (service stopped and disabled, unit, binaries and the agent configuration directory deleted; no copy kept
+    because it held the old token; no process or connection left; the TECHI stack unaffected). Pending (operator): revoke
+    the old token / remove the old device in the provider console, then reinstall with a new token using the hardened
+    unit and the one-shot enrolment of deploy/runbooks/techi-agent-hardening.md (token never in the unit), and sign OD-04.
 
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 
