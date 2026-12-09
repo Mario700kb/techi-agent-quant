@@ -865,9 +865,7 @@ def _ea_routes(app: FastAPI, bridge: EaBridge, *, auth: list[Any], admin: list[A
                 return session.refusal()
             result = await bridge.write(kind, body)
         except ea_protocol.ProtocolError as error:
-            status = (
-                423 if error.code == "demo_locked" else 413 if error.code == "too_large" else 422
-            )
+            status = {"demo_locked": 423, "too_large": 413, "replayed": 409}.get(error.code, 422)
             admin_log.warning("ea: %s refused (%s)", kind, error.code)
             return JSONResponse({"error": "ea_refused", "code": error.code, "detail": str(error)},
                                 status)  # fmt: skip
@@ -882,6 +880,8 @@ def _ea_routes(app: FastAPI, bridge: EaBridge, *, auth: list[Any], admin: list[A
 
     @app.post("/admin/ea/command", dependencies=admin)
     async def ea_command(request: Request) -> JSONResponse:
+        # techi-ea-command/1 (pause, resume, stop, emergency_stop, revoke) or /2 restore_prev_state (D-DUR-1:
+        # prev_sha256, never demo while locked, command_id persisted before the write; the EA result is PAUSED)
         return await write("command", request)
 
     @app.post("/admin/ea/context", dependencies=admin)

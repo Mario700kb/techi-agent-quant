@@ -16,6 +16,11 @@ Control actions map onto protocol files: ``start`` delivers a manifest (new entr
 ``pause``/``resume``/``stop``/``emergency_stop`` deliver commands. Stopping NEW ENTRIES (pause, stop)
 is kept apart from CLOSING POSITIONS (only ``emergency_stop`` closes the virtual positions now).
 Every action and its delivery outcome is an append-only ``ea_events`` row plus an audit event.
+
+``restore_prev_state`` (D-DUR-1, wave-4 G3) is not a control action: it has its own function and route, needs a FRESH
+password + TOTP, is refused for a demo portfolio while the locks hold, and delivers a ``techi-ea-command/2`` bound to
+the ``prev_sha256`` the operator read from the EA's ``.prev`` file. Its effect is always PAUSED (never running): the
+operator resumes separately (``resume``, reauth).
 """
 
 from __future__ import annotations
@@ -59,6 +64,21 @@ EFFECTS: Final = {
 }
 #: States after which only a new ``start`` (a new manifest) can allow entries again.
 TERMINAL_ACTIONS: Final = ("stop", "emergency_stop", "revoke")
+#: D-DUR-1: the EA restores its ``.prev`` state generation, always to PAUSED (techi-ea-command/2)
+RESTORE_ACTION: Final = "restore_prev_state"
+RESTORE_EFFECTS: Final = {
+    "new_entries": "blocked",
+    "positions": "managed",
+    "state": protocol.RESTORE_EFFECT,
+}
+#: a restore only makes sense on a started manifest that was not stopped, revoked or expired
+RESTORE_FROM_STATES: Final = ("running", "paused")
+
+
+def _effects(action: str | None) -> dict[str, str] | None:
+    if action == RESTORE_ACTION:
+        return RESTORE_EFFECTS
+    return EFFECTS.get(action) if action is not None else None
 
 
 class EaError(ValueError):
@@ -143,13 +163,14 @@ def control_state(
     elif start.valid_until is not None and start.valid_until <= now:
         state = "expired"
     else:
-        pauses = [e for e in after if e.action in ("pause", "resume")]
-        state = "paused" if pauses and pauses[0].action == "pause" else "running"
+        # a delivered restore leaves the EA paused, like a pause: only a later resume runs it again
+        pauses = [e for e in after if e.action in ("pause", "resume", RESTORE_ACTION)]
+        state = "paused" if pauses and pauses[0].action != "resume" else "running"
     return {
         "state": state,
         "manifest": _event_view(start) if start is not None else None,
         "last_action": _event_view(last) if last is not None else None,
-        "effects": EFFECTS.get(last.action) if last is not None else None,
+        "effects": _effects(last.action) if last is not None else None,
     }
 
 
@@ -432,7 +453,7 @@ class ControlOutcome:
 
     def body(self) -> dict[str, Any]:
         return {"action": self.event.action, "delivered": self.delivered, "event": _event_view(self.event),
-                "effects": EFFECTS.get(self.event.action),
+                "effects": _effects(self.event.action),
                 "gateway": {"status": self.answer.status, "error": self.answer.body.get("error"),
                             "code": self.answer.body.get("code"),
                             "detail": self.answer.body.get("detail")} if self.answer else None}  # fmt: skip
@@ -482,6 +503,14 @@ def control(session: Session, portfolio_id: str, action: str, *, gateway: EaGate
     except EaError as error:
         _audit_refusal(session, portfolio_id, action, error, actor, ip)
         raise
+    return _deliver(session, portfolio_id, action, kind, body, gateway=gateway, assignment=assignment,
+                    valid_until=valid_until, actor=actor, ip=ip, reason=reason)  # fmt: skip
+
+
+def _deliver(session: Session, portfolio_id: str, action: str, kind: str, body: dict[str, Any], *,
+             gateway: EaGateway, assignment: EaAssignment | None, valid_until: datetime | None,
+             actor: str | None, ip: str | None, reason: str) -> ControlOutcome:  # fmt: skip
+    """Hand one compiled body to the gateway and record the outcome (delivered or failed) plus an audit event."""
     answer = gateway.deliver(kind, body)
     delivered = answer.ok and isinstance(answer.body.get("seq"), int)
     event = EaEvent(portfolio_id=portfolio_id, assignment_id=assignment.id if assignment else None,
@@ -490,12 +519,14 @@ def control(session: Session, portfolio_id: str, action: str, *, gateway: EaGate
                     digest=answer.body.get("digest") if delivered else None,
                     file_id=body.get("manifest_id") or body.get("command_id"), valid_until=valid_until,
                     requested_by=actor, reason=reason.strip(),
-                    details={"effects": EFFECTS[action], "gateway_status": answer.status,
+                    details={"effects": _effects(action), "gateway_status": answer.status,
                              "gateway_error": answer.body.get("error"), "gateway_code": answer.body.get("code"),
                              "issued_at": answer.body.get("issued_at"),
                              **({"mode": body["mode"], "trading_mode": body["trading_mode"],
                                  "config_version": body["config_version"], "valid_from": body["valid_from"],
-                                 "account_server": body["account"]["server"]} if kind == "manifest" else {})})  # fmt: skip
+                                 "account_server": body["account"]["server"]} if kind == "manifest" else {}),
+                             **({"format": body["format"], "prev_sha256": body["prev_sha256"]}
+                                if action == RESTORE_ACTION else {})})  # fmt: skip
     session.add(event)
     session.flush()
     audit.append(session, action=f"ea.control_{'delivered' if delivered else 'failed'}", target_type=AUDIT_TARGET,
@@ -505,6 +536,42 @@ def control(session: Session, portfolio_id: str, action: str, *, gateway: EaGate
                           "gateway_status": answer.status, "reason": reason.strip()},
                  actor=actor, ip=ip, severity="info" if delivered else "warning")  # fmt: skip
     return ControlOutcome(event, answer)
+
+
+def restore_prev_state(session: Session, portfolio_id: str, *, prev_sha256: str, gateway: EaGateway,
+                       actor: str | None, ip: str | None, reason: str,
+                       now: datetime | None = None) -> ControlOutcome:  # fmt: skip
+    """D-DUR-1: deliver the operator-signed restore of the EA's ``.prev`` state generation (techi-ea-command/2).
+
+    The caller has checked a FRESH password + TOTP. Refused for a demo portfolio while the locks hold, for an
+    archived portfolio and unless the delivered manifest is running or paused. The EA's result is always PAUSED;
+    the EA itself also needs a frozen portfolio, a valid ``.prev`` whose digest line is ``prev_sha256`` and a seq
+    above the ``.prev``'s last seq (the gateway numbers it on the portfolio's one stream).
+    """
+    now = now or datetime.now(UTC)
+    owner = portfolio(session, portfolio_id)
+    try:
+        if owner.kind == "demo" and (refused := _demo_refused()) is not None:
+            raise refused
+        if archive_event(session, portfolio_id) is not None:
+            raise EaError("archived", "the portfolio is archived", 409)
+        state = control_state(session, portfolio_id, now)
+        if state["manifest"] is None:
+            raise EaError("not_started", "nothing was started on this portfolio", 409)
+        if state["state"] not in RESTORE_FROM_STATES:
+            raise EaError("restore_not_allowed", f"a restore needs a running or paused portfolio (now: "
+                          f"{state['state']}); after a stop, a revoke or an expiry use start", 409)  # fmt: skip
+        body = build.restore_command_body(portfolio_id, prev_sha256, reason)
+    except build.CompileError as error:
+        failure = EaError(error.code, str(error), 422, error.reasons)
+        _audit_refusal(session, portfolio_id, RESTORE_ACTION, failure, actor, ip)
+        raise failure from None
+    except EaError as error:
+        _audit_refusal(session, portfolio_id, RESTORE_ACTION, error, actor, ip)
+        raise
+    return _deliver(session, portfolio_id, RESTORE_ACTION, "command", body, gateway=gateway,
+                    assignment=active_assignment(session, portfolio_id), valid_until=None, actor=actor, ip=ip,
+                    reason=reason)  # fmt: skip
 
 
 def _start_manifest(session: Session, owner: EaPortfolio, assignment: EaAssignment | None, live: LiveTerminal,

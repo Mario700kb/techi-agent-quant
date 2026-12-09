@@ -6,9 +6,9 @@ the fusion rules into tests that fail before any increment can weaken them:
 1. no compose file, Dockerfile or image helper script mounts, copies or names a DEMO authorization path
    (``techi_demo``, ``demo-auth`` / ``demo_auth``, ``techi-demo-auth``): the DEMO key and DEMO authorizations never
    enter a Quant container or image (rule 1);
-2. ``maq_core.ea_protocol.ACTIONS`` holds only risk-reducing actions plus ``resume``; a future ``restore_prev_state``
-   is allowed only under a NEW command protocol version (rule 2 and 3): Quant never gains an action that grants
-   execution;
+2. ``maq_core.ea_protocol.ACTIONS`` holds only risk-reducing actions plus ``resume``; ``restore_prev_state`` (G3,
+   D-DUR-1) is allowed ONLY under ``techi-ea-command/2`` and its effect is PAUSED, never running (rule 2 and 3):
+   Quant never gains an action that grants execution, and a new command format fails here until it is reviewed;
 3. the gateway's ``/admin/ea/*`` routes accept no ``demo`` body while ``BROKER_WRITES_LOCKED`` holds (S1 / S5);
 4. the ``maq_core.safety`` locks are ``Final`` code constants with the expected values (S5);
 5. ``lifecycle_policy.NEVER_AUTOMATIC`` still lists promotion, PAPER / DEMO start and the locks.
@@ -39,9 +39,10 @@ FORBIDDEN = re.compile(
 )  # techi_demo/, techi-demo-auth/1, demo-auth
 #: the command actions that reduce risk, plus resume (re-allows entries of a manifest the operator started)
 RISK_REDUCING_OR_RESUME = frozenset({"pause", "resume", "stop", "emergency_stop", "revoke"})
-#: allowed only under a new, explicitly versioned command protocol (D-DUR-1 / G3): restores to PAUSED, never RUNNING
-VERSIONED_LATER = frozenset({"restore_prev_state"})
 V1_COMMAND_FORMAT = "techi-ea-command/1"
+V2_COMMAND_FORMAT = "techi-ea-command/2"
+#: allowed only under exactly this command protocol version (D-DUR-1 / G3): restores to PAUSED, never RUNNING
+VERSIONED = {V2_COMMAND_FORMAT: frozenset({"restore_prev_state"})}
 EXPECTED_LOCKS = {
     "BROKER_WRITES_LOCKED": True,
     "MANUAL_DEMO_WRITES_ENABLED": False,
@@ -84,10 +85,8 @@ def script_violations(text: str, name: str) -> list[str]:
 
 
 def grant_actions(actions: tuple[str, ...] | list[str], command_format: str) -> list[str]:
-    """Command actions outside the risk-reducing / resume set (``restore_prev_state`` only under a new version)."""
-    allowed = RISK_REDUCING_OR_RESUME | (
-        VERSIONED_LATER if command_format != V1_COMMAND_FORMAT else frozenset()
-    )
+    """Command actions outside the risk-reducing / resume set (``restore_prev_state`` only under /2)."""
+    allowed = RISK_REDUCING_OR_RESUME | VERSIONED.get(command_format, frozenset())
     return sorted(set(actions) - allowed)
 
 
@@ -131,10 +130,37 @@ def test_no_image_copies_or_generates_a_demo_authorization_path(path: Path) -> N
 # ---------------------------------------------------------------------------- 2. no granting command action
 def test_ea_protocol_actions_only_reduce_risk_or_resume() -> None:
     assert grant_actions(ea_protocol.ACTIONS, ea_protocol.COMMAND_FORMAT) == []
+    # every command format is reviewed here: a new one (or a new action in one) fails until this guard knows it
+    assert dict(ea_protocol.COMMAND_ACTIONS) == {V1_COMMAND_FORMAT: ea_protocol.ACTIONS,
+                                                 V2_COMMAND_FORMAT: ("restore_prev_state",)}  # fmt: skip
+    for command_format, actions in ea_protocol.COMMAND_ACTIONS.items():
+        assert grant_actions(actions, command_format) == [], command_format
+    assert ea_protocol.RESTORE_EFFECT == "paused"  # a restore never resumes entries
+    prev = "ab" * 32
     for action in ("start", "grant", "enable_demo", "demo", "order", "authorize"):
         with pytest.raises(ea_protocol.ProtocolError):  # the gateway's own validation refuses it
             ea_protocol.validate_command_body({"format": ea_protocol.COMMAND_FORMAT, "command_id": "c" * 32,
                                                "portfolio_id": "exp-c07-06", "action": action, "reason": "x"})  # fmt: skip
+    for action in (
+        "start",
+        "grant",
+        "enable_demo",
+        "demo",
+        "order",
+        "authorize",
+        "resume",
+        "running",
+    ):
+        with pytest.raises(
+            ea_protocol.ProtocolError
+        ):  # /2 carries restore_prev_state and nothing else
+            ea_protocol.validate_command_body({"format": V2_COMMAND_FORMAT, "command_id": "c" * 32,
+                                               "portfolio_id": "exp-c07-06", "action": action,
+                                               "prev_sha256": prev, "reason": f"x prev_sha256={prev}"})  # fmt: skip
+    with pytest.raises(ea_protocol.ProtocolError):  # /1 never carries restore_prev_state
+        ea_protocol.validate_command_body({"format": V1_COMMAND_FORMAT, "command_id": "c" * 32,
+                                           "portfolio_id": "exp-c07-06", "action": "restore_prev_state",
+                                           "reason": "x"})  # fmt: skip
 
 
 # ---------------------------------------------------------------------------- 3. the gateway refuses demo
@@ -264,4 +290,7 @@ def test_the_detectors_catch_a_mutation(tmp_path: Path) -> None:
     assert grant_actions((*ea_protocol.ACTIONS, "restore_prev_state"), V1_COMMAND_FORMAT) == [
         "restore_prev_state"
     ]
-    assert grant_actions((*ea_protocol.ACTIONS, "restore_prev_state"), "techi-ea-command/2") == []
+    assert grant_actions((*ea_protocol.ACTIONS, "restore_prev_state"), V2_COMMAND_FORMAT) == []
+    assert grant_actions(("restore_prev_state", "grant_demo"), V2_COMMAND_FORMAT) == ["grant_demo"]
+    assert grant_actions(("restore_prev_state", "start"), V2_COMMAND_FORMAT) == ["start"]
+    assert grant_actions(("restore_prev_state",), "techi-ea-command/3") == ["restore_prev_state"]

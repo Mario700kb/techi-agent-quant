@@ -300,6 +300,154 @@ async def test_demo_is_refused_while_broker_writes_are_locked(tmp_path: Path) ->
     assert not files(tmp_path).exists()
 
 
+# --------------------------------------------------------------------------- D-DUR-1: techi-ea-command/2 restore
+PREV_SHA = "ab" * 32
+
+
+def restore(
+    portfolio: str = "exp-c07-06", command_id: str = "d" * 32, **changes: Any
+) -> dict[str, Any]:
+    body = {"format": p.COMMAND_FORMAT_V2, "command_id": command_id, "portfolio_id": portfolio,
+            "action": "restore_prev_state", "prev_sha256": PREV_SHA,
+            "reason": f"operator restore to PAUSED prev_sha256={PREV_SHA}"}  # fmt: skip
+    body.update(changes)
+    return body
+
+
+async def test_restore_is_signed_as_v2_on_the_portfolio_stream_and_persisted_first(
+    tmp_path: Path,
+) -> None:
+    client = await make(tmp_path)
+    assert (await client.post("/admin/ea/manifest", json=manifest(), headers=ADMIN_H)).json()[
+        "seq"
+    ] == 1
+    response = await client.post("/admin/ea/command", json=restore(), headers=ADMIN_H)
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert (
+        body["seq"] == 2 and body["action"] == "restore_prev_state" and body["effect"] == "paused"
+    )
+    assert body["format"] == "techi-ea-command/2" and body["prev_sha256"] == PREV_SHA
+    raw = (files(tmp_path) / "commands" / "exp-c07-06.json").read_bytes()
+    written = json.loads(raw)
+    assert raw == p.canonical_bytes(written) and p.verify(written, KEY)
+    p.validate_signed(written, p.validate_command_body)
+    assert p.check_restore_command(written, KEY, portfolio_id="exp-c07-06", last_seq=1,
+                                   prev_sha256=PREV_SHA) == "paused"  # fmt: skip
+    assert json.loads((tmp_path / "state" / "ea_restores.json").read_text()) == ["d" * 32]
+    status = (await client.get("/ea/status", headers=READ)).json()
+    (row,) = status["portfolios"]
+    assert (
+        row["command"]["action"] == "restore_prev_state"
+        and row["command"]["prev_sha256"] == PREV_SHA
+    )
+    # a v1 command afterwards stays v1 and keeps the same stream (a pause, then the separate resume)
+    pause = await client.post("/admin/ea/command", json=command(), headers=ADMIN_H)
+    assert (
+        pause.json()["seq"] == 3 and "format" not in pause.json() and "effect" not in pause.json()
+    )
+    assert (
+        json.loads((files(tmp_path) / "commands" / "exp-c07-06.json").read_text())["format"]
+        == p.COMMAND_FORMAT
+    )
+
+
+async def test_a_replayed_restore_is_refused_and_nothing_is_written(tmp_path: Path) -> None:
+    client = await make(tmp_path)
+    await client.post("/admin/ea/manifest", json=manifest(), headers=ADMIN_H)
+    assert (
+        await client.post("/admin/ea/command", json=restore(), headers=ADMIN_H)
+    ).status_code == 201
+    before = (files(tmp_path) / "commands" / "exp-c07-06.json").read_bytes()
+    replay = await client.post("/admin/ea/command", json=restore(), headers=ADMIN_H)
+    assert replay.status_code == 409 and replay.json()["code"] == "replayed"
+    restarted = await make(tmp_path)  # the used ids survive a restart (state dir)
+    again = await restarted.post("/admin/ea/command", json=restore(), headers=ADMIN_H)
+    assert again.status_code == 409 and again.json()["code"] == "replayed"
+    assert (files(tmp_path) / "commands" / "exp-c07-06.json").read_bytes() == before
+    fresh = await restarted.post(
+        "/admin/ea/command", json=restore(command_id="e" * 32), headers=ADMIN_H
+    )
+    assert fresh.status_code == 201 and fresh.json()["seq"] == 3  # a new command, a higher seq
+
+
+async def test_an_unreadable_restore_state_refuses(tmp_path: Path) -> None:
+    client = await make(tmp_path)
+    await client.post("/admin/ea/manifest", json=manifest(), headers=ADMIN_H)
+    (tmp_path / "state" / "ea_restores.json").write_text("{not json")
+    response = await client.post("/admin/ea/command", json=restore(), headers=ADMIN_H)
+    assert response.status_code == 503 and response.json()["error"] == "ea_state_unreadable"
+    assert not (files(tmp_path) / "commands").exists()
+
+
+@pytest.mark.parametrize(("body", "code"), [
+    (restore(format=p.COMMAND_FORMAT), "unknown_key"),  # /1 never carries prev_sha256
+    ({k: v for k, v in restore(format=p.COMMAND_FORMAT).items() if k != "prev_sha256"}, "bad_choice"),
+    ({k: v for k, v in restore().items() if k != "prev_sha256"}, "missing_key"),
+    (restore(prev_sha256="AB" * 32, reason="r prev_sha256=" + "AB" * 32), "bad_format"),
+    (restore(prev_sha256="ab" * 31, reason="r prev_sha256=" + "ab" * 31), "bad_string"),
+    (restore(reason="operator restore"), "prev_sha256_reason"),
+    (restore(reason="r prev_sha256=" + "cd" * 32), "prev_sha256_reason"),
+    (restore(action="resume"), "bad_choice"),  # every /1 action stays /1
+    (restore(seq=5), "gateway_field"),
+])  # fmt: skip
+async def test_restore_needs_v2_and_a_well_formed_prev_sha256(tmp_path: Path, body: dict[str, Any],
+                                                              code: str) -> None:  # fmt: skip
+    client = await make(tmp_path)
+    await client.post("/admin/ea/manifest", json=manifest(), headers=ADMIN_H)
+    response = await client.post("/admin/ea/command", json=body, headers=ADMIN_H)
+    assert response.status_code == 422 and response.json()["code"] == code, response.text
+    assert (
+        not (files(tmp_path) / "commands").exists()
+        and not (tmp_path / "state" / "ea_restores.json").exists()
+    )
+
+
+async def test_restore_is_refused_for_a_demo_portfolio_while_locked_and_without_a_manifest(
+    tmp_path: Path,
+) -> None:
+    from maq_core import safety
+
+    assert safety.BROKER_WRITES_LOCKED is True
+    client = await make(tmp_path)
+    missing = await client.post("/admin/ea/command", json=restore(), headers=ADMIN_H)
+    assert missing.status_code == 422 and missing.json()["code"] == "restore_no_manifest"
+    # a demo manifest the gateway itself would refuse today (written by hand: a pre-lock / foreign file)
+    folder = files(tmp_path) / "manifests"
+    folder.mkdir(parents=True)
+    demo = p.sign({**manifest(mode="demo"), "seq": 1, "issued_at": p.stamp(NOW)}, KEY)
+    (folder / "exp-c07-06.json").write_bytes(p.canonical_bytes(demo))
+    refused = await client.post("/admin/ea/command", json=restore(), headers=ADMIN_H)
+    assert refused.status_code == 423 and refused.json()["code"] == "demo_locked"
+    (folder / "exp-c07-06.json").write_text("{broken")
+    broken = await client.post("/admin/ea/command", json=restore(), headers=ADMIN_H)
+    assert broken.status_code == 422 and broken.json()["code"] == "restore_no_manifest"
+    assert not (files(tmp_path) / "commands").exists() and not (tmp_path / "state").exists()
+    # the risk-reducing /1 commands are never blocked by this guard
+    assert (
+        await client.post("/admin/ea/command", json=command(), headers=ADMIN_H)
+    ).status_code == 201
+
+
+async def test_restore_without_the_key_writes_nothing_and_never_logs_it(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    ea = bridge(tmp_path, None)
+    client = await make(tmp_path, ea)
+    response = await client.post("/admin/ea/command", json=restore(), headers=ADMIN_H)
+    assert response.status_code == 503 and response.json()["error"] == "ea_key_unavailable"
+    assert not files(tmp_path).exists() and not (tmp_path / "state").exists()
+    (tmp_path / "k").mkdir()
+    keyed = await make(tmp_path / "k")
+    await keyed.post("/admin/ea/manifest", json=manifest(), headers=ADMIN_H)
+    text = (await keyed.post("/admin/ea/command", json=restore(), headers=ADMIN_H)).text
+    joined = "\n".join([text, *(r.getMessage() for r in caplog.records)]).lower()
+    assert (
+        KEY_HEX.lower() not in joined and KEY_HEX[:16].lower() not in joined and "hmac" not in text
+    )
+
+
 async def test_bodies_are_parsed_strictly(tmp_path: Path) -> None:
     client = await make(tmp_path)
     raw = json.dumps(command()).replace('"action": "pause"', '"action": "pause", "action": "stop"')

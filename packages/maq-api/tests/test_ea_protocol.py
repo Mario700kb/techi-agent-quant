@@ -3,6 +3,11 @@
 ``tests/fixtures/ea_protocol_vectors.json`` is shared with the MQL5 EA: both sides must reproduce
 every canonical string, digest and HMAC in it byte for byte. Regenerate it (only on purpose: a change
 is a new protocol version) with ``UPDATE_EA_VECTORS=1 uv run pytest packages/maq-api/tests/test_ea_protocol.py``.
+
+``tests/fixtures/ea_protocol_vectors_v2.json`` (wave-4 G3, D-DUR-1) publishes ``techi-ea-command/2``
+(``restore_prev_state``, bound to ``prev_sha256``, effect always PAUSED) in its own file, so the v1 file keeps its
+bytes (pinned by sha256 below): signed vectors, signature negatives, the EA's restore acceptance cases (replay,
+wrong ``prev_sha256``, another portfolio, a /1 command) and the bodies a validator must refuse.
 """
 
 from __future__ import annotations
@@ -24,6 +29,12 @@ from maq_mt5_gateway.clock import rule_offset_hours
 
 ROOT = Path(__file__).resolve().parents[3]
 VECTORS = ROOT / "tests" / "fixtures" / "ea_protocol_vectors.json"
+VECTORS_V2 = ROOT / "tests" / "fixtures" / "ea_protocol_vectors_v2.json"
+#: the v1 vectors are frozen: techi-ea-command/2 never changes their bytes (Gold Bot imports them by sha256)
+V1_VECTORS_SHA256 = "ec6e1054473feec234ed6bc9d0d988bf7a692177fbd5c5ccd6d06bba089cc53a"
+#: a synthetic digest line of exp-c07-06.state.prev (the EA's own framing digest; never a real state file)
+PREV_SHA = hashlib.sha256(b"synthetic exp-c07-06.state.prev generation (test vector)\n").hexdigest()
+OTHER_SHA = hashlib.sha256(b"another .prev generation (test vector)\n").hexdigest()
 KEY_HEX = "7e3a1c9b5d2f8e4a6c0b1d3f5e7a9c2b4d6f8e0a1c3b5d7f9e2a4c6b8d0f1e3a"
 STRATEGY_FILE = "SF-XAU-M15-MOM-001.v0.4.yaml"
 
@@ -154,6 +165,170 @@ def test_the_published_vectors_are_current() -> None:
     assert VECTORS.read_text(encoding="utf-8") == text, (
         "regenerate with UPDATE_EA_VECTORS=1 (a new version!)"
     )
+
+
+def _restore(**changes: Any) -> dict[str, Any]:
+    body = {"format": p.COMMAND_FORMAT_V2, "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+            "portfolio_id": "exp-c07-06", "action": "restore_prev_state", "prev_sha256": PREV_SHA,
+            "reason": f"operator: restore the .prev generation to PAUSED (ë) prev_sha256={PREV_SHA}"}  # fmt: skip
+    body.update(changes)
+    return body
+
+
+def build_vectors_v2() -> dict[str, Any]:
+    key = p.parse_key(KEY_HEX)
+    restore = {**_restore(), "seq": 19, "issued_at": "2026-11-26T03:20:00Z"}
+    signed_restore = p.sign(restore, key)
+    resume_v1 = p.sign(
+        {**_command(), "action": "resume", "reason": "operator resume", "seq": 20}, key
+    )
+    flip = signed_restore["hmac"][:-1] + ("0" if signed_restore["hmac"][-1] != "0" else "1")
+    state = {"portfolio_id": "exp-c07-06", "last_seq": 18, "prev_sha256": PREV_SHA}
+
+    def check(name: str, obj: dict[str, Any], **ea: Any) -> dict[str, Any]:
+        ea_state = {**state, **ea}
+        try:
+            effect, refusal = p.check_restore_command(obj, key, **ea_state), None
+        except p.ProtocolError as error:
+            effect, refusal = None, error.code
+        return {"name": name, "object": obj, "ea_state": ea_state, "accepted": refusal is None,
+                "effect": effect, "refusal": refusal}  # fmt: skip
+
+    def invalid(name: str, body: dict[str, Any]) -> dict[str, Any]:
+        with pytest.raises(p.ProtocolError) as error:
+            p.validate_command_body(body)
+        return {"name": name, "body": body, "code": error.value.code}
+
+    return {
+        "format": "techi-ea-protocol-vectors/2",
+        "spec": "work/specs/TECHI_EA_PROTOCOL_V1.md section 2 + techi-ea-command/2 (D-DUR-1, wave-4 G3)",
+        "v1_vectors": {"file": "tests/fixtures/ea_protocol_vectors.json", "sha256": V1_VECTORS_SHA256,
+                       "note": "unchanged: every techi-ea-command/1 action and byte stays as published"},
+        "canonical_rule": "as v1 (tests/fixtures/ea_protocol_vectors.json)",
+        "digest_rule": "lowercase hex sha256(canonical(object without 'hmac' and 'digest'))",
+        "hmac_rule": "lowercase hex HMAC-SHA256(key, canonical(object without 'hmac', with 'digest'))",
+        "key_hex": KEY_HEX,
+        "command_formats": {fmt: list(actions) for fmt, actions in p.COMMAND_ACTIONS.items()},
+        "command_v2_body_keys": list(p.COMMAND_V2_BODY_KEYS),
+        "prev_sha256_rule": "lowercase hex; the digest line of <portfolio_id>.state.prev (its last 64 hex "
+                            "characters); the signed reason names it exactly once as 'prev_sha256=<hex>'",
+        "restore_effect": p.RESTORE_EFFECT,
+        "restore_rules": ["accepted only for a frozen portfolio with a valid .prev (EA state)",
+                          "seq > last_seq of the .prev generation and an unseen command_id (replay)",
+                          "prev_sha256 equals the digest line of the .prev on disk",
+                          "the result is always paused: never running; entries need a separate signed resume (/1)",
+                          "every techi-ea-command/1 action stays /1"],
+        "signed": [_signed_vector("restore_prev_state", p.COMMAND_FORMAT_V2, restore, key)],
+        "negative": [
+            {"name": "prev_sha256_changed_after_signing", "object": {**signed_restore, "prev_sha256": OTHER_SHA},
+             "valid": False, "reason": "digest and hmac no longer match"},
+            {"name": "action_changed_after_signing", "object": {**signed_restore, "action": "resume"},
+             "valid": False, "reason": "digest and hmac no longer match"},
+            {"name": "hmac_last_digit_changed", "object": {**signed_restore, "hmac": flip}, "valid": False,
+             "reason": "hmac mismatch"},
+            {"name": "signed_with_another_key", "object": p.sign(restore, bytes.fromhex("11" * 32)),
+             "valid": False, "reason": "hmac mismatch"},
+        ],
+        "restore_checks": [
+            check("accepted_paused", signed_restore),
+            check("replayed_same_seq", signed_restore, last_seq=19),
+            check("replayed_older_seq", signed_restore, last_seq=25),
+            check("wrong_prev_sha256", signed_restore, prev_sha256=OTHER_SHA),
+            check("another_portfolio", signed_restore, portfolio_id="exp-c07-07"),
+            check("v1_command_is_not_a_restore", resume_v1),
+            check("tampered_signature", {**signed_restore, "hmac": flip}),
+        ],
+        "invalid_bodies": [
+            invalid("v2_with_a_v1_action", _restore(action="resume")),
+            invalid("v1_format_with_prev_sha256", _restore(format=p.COMMAND_FORMAT)),
+            invalid("v1_keys_with_restore_prev_state",
+                    {k: v for k, v in _restore(format=p.COMMAND_FORMAT).items() if k != "prev_sha256"}),
+            invalid("v2_without_prev_sha256", {k: v for k, v in _restore().items() if k != "prev_sha256"}),
+            invalid("v2_uppercase_prev_sha256", _restore(prev_sha256=PREV_SHA.upper(),
+                                                         reason=f"x prev_sha256={PREV_SHA.upper()}")),
+            invalid("v2_reason_without_prev_sha256", _restore(reason="operator restore")),
+            invalid("v2_reason_names_another_digest", _restore(reason=f"x prev_sha256={OTHER_SHA}")),
+            invalid("v2_reason_names_two_digests", _restore(reason=f"prev_sha256={OTHER_SHA} prev_sha256={PREV_SHA}")),
+            invalid("v2_with_a_gateway_field", {**_restore(), "seq": 19}),
+            invalid("v2_with_an_unknown_key", {**_restore(), "resume": True}),
+        ],
+    }  # fmt: skip
+
+
+def test_the_published_v2_vectors_are_current_and_v1_is_unchanged() -> None:
+    assert hashlib.sha256(VECTORS.read_bytes()).hexdigest() == V1_VECTORS_SHA256
+    text = json.dumps(build_vectors_v2(), indent=1, ensure_ascii=False, sort_keys=False) + "\n"
+    if os.environ.get("UPDATE_EA_VECTORS") == "1":
+        VECTORS_V2.write_text(text, encoding="utf-8")
+    assert VECTORS_V2.read_text(encoding="utf-8") == text, (
+        "regenerate with UPDATE_EA_VECTORS=1 (a new version!)"
+    )
+
+
+def test_the_v2_vectors_verify_and_hold_the_restore_rules() -> None:
+    vectors = json.loads(VECTORS_V2.read_text(encoding="utf-8"))
+    key = bytes.fromhex(vectors["key_hex"])
+    assert vectors["command_formats"] == {"techi-ea-command/1": ["pause", "resume", "stop", "emergency_stop",
+                                                                 "revoke"],
+                                          "techi-ea-command/2": ["restore_prev_state"]}  # fmt: skip
+    assert vectors["restore_effect"] == "paused"
+    (case,) = vectors["signed"]
+    signed = json.loads(case["signed_canonical"])
+    assert (
+        p.verify(signed, key)
+        and signed["digest"] == case["digest"]
+        and signed["hmac"] == case["hmac"]
+    )
+    assert p.canonical_bytes(signed).decode("utf-8") == case["signed_canonical"]
+    p.validate_signed(signed, p.validate_command_body)
+    assert (
+        signed["format"] == "techi-ea-command/2"
+        and f"prev_sha256={signed['prev_sha256']}" in signed["reason"]
+    )
+    for negative in vectors["negative"]:
+        assert p.verify(negative["object"], key) is negative["valid"]
+    outcomes = {
+        c["name"]: (c["accepted"], c["effect"], c["refusal"]) for c in vectors["restore_checks"]
+    }
+    assert outcomes == {
+        "accepted_paused": (True, "paused", None),
+        "replayed_same_seq": (False, None, "replayed"),
+        "replayed_older_seq": (False, None, "replayed"),
+        "wrong_prev_sha256": (False, None, "prev_sha256_mismatch"),
+        "another_portfolio": (False, None, "portfolio_mismatch"),
+        "v1_command_is_not_a_restore": (False, None, "not_restore"),
+        "tampered_signature": (False, None, "signature"),
+    }
+    for check in vectors["restore_checks"]:  # the published cases are reproduced by the reference
+        state = check["ea_state"]
+        if check["accepted"]:
+            assert p.check_restore_command(check["object"], key, **state) == p.RESTORE_EFFECT
+        else:
+            with pytest.raises(p.ProtocolError) as error:
+                p.check_restore_command(check["object"], key, **state)
+            assert error.value.code == check["refusal"]
+    for body in vectors["invalid_bodies"]:
+        with pytest.raises(p.ProtocolError) as error:
+            p.validate_command_body(body["body"])
+        assert error.value.code == body["code"], body["name"]
+
+
+def test_v1_commands_are_unchanged_and_never_restore() -> None:
+    """Every /1 action still validates exactly as before; restore_prev_state exists only in /2 and only alone."""
+    assert p.COMMAND_FORMAT == "techi-ea-command/1" and p.COMMAND_FORMAT_V2 == "techi-ea-command/2"
+    assert p.COMMAND_BODY_KEYS == ("format", "command_id", "portfolio_id", "action", "reason")
+    for action in p.ACTIONS:
+        body = {**_command(), "action": action}
+        body.pop("seq"), body.pop("issued_at")
+        assert p.validate_command_body(body) == body
+        with pytest.raises(p.ProtocolError):  # a v1 action never travels as /2
+            p.validate_command_body(_restore(action=action))
+    assert set(p.ACTIONS).isdisjoint(p.ACTIONS_V2) and p.ACTIONS_V2 == ("restore_prev_state",)
+    assert p.validate_command_body(_restore()) == _restore()
+    with pytest.raises(p.ProtocolError) as error:
+        p.check_restore_command("not an object", p.parse_key(KEY_HEX), portfolio_id="exp-c07-06", last_seq=0,
+                                prev_sha256=PREV_SHA)  # fmt: skip
+    assert error.value.code == "signature"
 
 
 def test_the_vectors_verify_and_the_negatives_do_not() -> None:

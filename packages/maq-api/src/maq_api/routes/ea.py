@@ -9,6 +9,11 @@ and the control actions. Configuration writes and the actions that allow new ent
 (``pause``, ``stop``, ``emergency_stop``) do not, like the crypto halt: a TOTP prompt must never delay
 an emergency stop; the dashboard still asks for confirmation. No route reaches a broker: a control
 action writes a manifest/command file for the EA's VIRTUAL ledger through the gateway.
+
+``POST .../restore-prev-state`` (D-DUR-1, wave-4 G3; CONFIGURE, CSRF) delivers the operator-signed restore of the
+EA's ``.prev`` state generation as ``techi-ea-command/2``, bound to ``prev_sha256``. It needs a FRESH password +
+TOTP in the request (the reauth window never covers it), is refused for a demo portfolio while the locks hold, and
+its effect is always PAUSED: entries need a separate ``resume`` (reauth).
 """
 
 from __future__ import annotations
@@ -69,6 +74,15 @@ class ControlBody(Reauth):
 NEEDS_REAUTH = frozenset({"start", "resume"})
 
 
+class RestoreBody(Reauth):
+    """D-DUR-1: ``prev_sha256`` = the digest line of ``<portfolio>.state.prev`` (its last 64 hex characters)."""
+
+    model_config = ConfigDict(extra="forbid")
+    prev_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    #: the signed reason adds " prev_sha256=<hex>" (protocol limit 200 characters)
+    reason: Annotated[str, Field(min_length=3, max_length=120)]
+
+
 def _gateway(ctx: Ctx) -> dict[str, Any]:
     snap = ctx.monitor.snapshot
     identity = snap.identity
@@ -90,15 +104,21 @@ def _failure(error: service.EaError) -> JSONResponse:
     return JSONResponse(error.body(), error.status)
 
 
-def _write(request: Request, ctx: Ctx, body: Reauth, needs_reauth: bool, run: Any) -> JSONResponse:
-    """Run ``run(db, actor)`` in one session (refusals and audit events are committed too)."""
+def _write(request: Request, ctx: Ctx, body: Reauth, needs_reauth: bool, run: Any, *,
+           fresh: bool = False) -> JSONResponse:  # fmt: skip
+    """Run ``run(db, actor)`` in one session (refusals and audit events are committed too). ``fresh``: the
+    password and TOTP code must be in this request (the reauth window does not count)."""
     refused: AuthError | None = None
     failure: service.EaError | None = None
     result: tuple[int, dict[str, Any]] | None = None
     with ctx.database.session() as db:
         try:
+            if fresh and (body.password is None or body.code is None):
+                raise AuthError(403, "reauth_required")
             actor = (
-                _reauth(ctx, request, db, body).id if needs_reauth else request.state.operator_id
+                _reauth(ctx, request, db, body).id
+                if needs_reauth or fresh
+                else request.state.operator_id
             )
             result = run(db, actor)
         except AuthError as error:
@@ -237,3 +257,17 @@ def control(portfolio_id: str, body: ControlBody, request: Request, ctx: Ctx) ->
         return (200 if outcome.delivered else 502), outcome.body()
 
     return _write(request, ctx, body, body.action in NEEDS_REAUTH, run)
+
+
+@router.post("/portfolios/{portfolio_id}/restore-prev-state")
+def restore_prev_state(
+    portfolio_id: str, body: RestoreBody, request: Request, ctx: Ctx
+) -> JSONResponse:
+    """D-DUR-1: restore the EA's ``.prev`` state generation to PAUSED (fresh password + TOTP; never RUNNING)."""
+
+    def run(db: Any, actor: str | None) -> tuple[int, dict[str, Any]]:
+        outcome = service.restore_prev_state(db, portfolio_id, prev_sha256=body.prev_sha256, gateway=ctx.ea_gateway,
+                                             actor=actor, ip=client_ip(request), reason=body.reason)  # fmt: skip
+        return (200 if outcome.delivered else 502), outcome.body()
+
+    return _write(request, ctx, body, True, run, fresh=True)

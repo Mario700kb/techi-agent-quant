@@ -12,7 +12,16 @@ integers stay integers. ``digest`` = hex sha256 of the canonical bytes without `
 
 The key file holds the key as **hex text** (at least 32 bytes = 64 hex digits, one line); the HMAC
 key is the decoded bytes (``bytes.fromhex``), never the ASCII of the hex text. Published test vectors:
-``tests/fixtures/ea_protocol_vectors.json``.
+``tests/fixtures/ea_protocol_vectors.json`` (v1, unchanged) and ``tests/fixtures/ea_protocol_vectors_v2.json``
+(``techi-ea-command/2``).
+
+Command versions. ``techi-ea-command/1`` carries every risk-reducing action plus ``resume`` and is unchanged byte
+for byte. ``techi-ea-command/2`` (D-DUR-1, wave-4 G3) carries exactly ONE action, ``restore_prev_state``: the
+operator-signed restore of an EA PAPER state file from its ``.prev`` generation. It is bound to that generation by
+``prev_sha256`` (also named in the signed reason as ``prev_sha256=<hex>``), numbered on the portfolio's one ``seq``
+stream like every other command (replay: the EA refuses ``seq <= last_seq``), and its effect is ALWAYS
+``paused``: the EA never resumes from a restore; entries need a separate signed ``resume`` (/1). Every /1 action
+stays /1, so an EA without /2 support still obeys a pause or an emergency stop.
 
 Every validator raises :class:`ProtocolError` with a stable ``code``; unknown keys are an error.
 """
@@ -26,12 +35,15 @@ import math
 import re
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
+from types import MappingProxyType
 from typing import Any, Final
 
 from maq_core.config.limits import HARD_LIMITS
 
 MANIFEST_FORMAT: Final = "techi-ea-manifest/1"
 COMMAND_FORMAT: Final = "techi-ea-command/1"
+#: D-DUR-1: restore_prev_state only (see the module docstring)
+COMMAND_FORMAT_V2: Final = "techi-ea-command/2"
 CONTEXT_FORMAT: Final = "techi-ai-context/1"
 STATUS_FORMAT: Final = "techi-ea-status/1"
 STRATEGY_GRAMMAR: Final = "techi-strategy/1"
@@ -56,6 +68,13 @@ ENVIRONMENTS: Final = ("production", "lab", "test")
 MODES: Final = ("off", "experimental_paper", "qualified_paper", "demo")
 TRADING_MODES: Final = ("STRATEGY_ONLY", "HYBRID")
 ACTIONS: Final = ("pause", "resume", "stop", "emergency_stop", "revoke")
+#: techi-ea-command/2: the one versioned action; the EA's result is always RESTORE_EFFECT (never running)
+ACTIONS_V2: Final = ("restore_prev_state",)
+RESTORE_EFFECT: Final = "paused"
+#: command format -> its actions (the F1 fusion guard checks every entry)
+COMMAND_ACTIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
+    {COMMAND_FORMAT: ACTIONS, COMMAND_FORMAT_V2: ACTIONS_V2}
+)
 EA_STATES: Final = ("idle", "running", "paused", "stopped", "emergency_stopped", "refused", "expired",
                     "no_manifest")  # fmt: skip
 EXIT_REASONS: Final = ("sl", "tp", "time", "stop", "emergency", "weekend")
@@ -269,6 +288,8 @@ MANIFEST_BODY_KEYS: Final = ("format", "manifest_id", "portfolio_id", "assignmen
                              "portfolio", "costs", "sessions", "config_version", "valid_from",
                              "valid_until")  # fmt: skip
 COMMAND_BODY_KEYS: Final = ("format", "command_id", "portfolio_id", "action", "reason")
+COMMAND_V2_BODY_KEYS: Final = (*COMMAND_BODY_KEYS, "prev_sha256")
+PREV_SHA256_TAG: Final = "prev_sha256="
 CONTEXT_BODY_KEYS: Final = ("format", "context_id", "symbol", "analysis_id", "regime", "trend", "momentum",
                             "volatility", "preferred_direction", "allowed_directions", "state", "confidence",
                             "market_data_at", "analysed_at", "expires_at", "invalidation")  # fmt: skip
@@ -412,8 +433,11 @@ def validate_risk(value: Any) -> dict[str, Any]:
 
 
 def validate_command_body(body: Any) -> dict[str, Any]:
+    """A command body (no seq/issued_at/digest/hmac): ``techi-ea-command/1``, or ``/2`` for restore_prev_state."""
     if isinstance(body, dict):
         _no_gateway_keys(body)
+        if body.get("format") == COMMAND_FORMAT_V2:
+            return _validate_command_v2(body)
     c = _obj(body, "command", COMMAND_BODY_KEYS)
     _str(c["format"], "format", choices=(COMMAND_FORMAT,))
     _str(c["command_id"], "command_id", pattern=UUID_ID, max_len=36)
@@ -421,6 +445,50 @@ def validate_command_body(body: Any) -> dict[str, Any]:
     _str(c["action"], "action", choices=ACTIONS)
     _str(c["reason"], "reason", max_len=200)
     return c
+
+
+def _validate_command_v2(body: dict[str, Any]) -> dict[str, Any]:
+    """``techi-ea-command/2``: restore_prev_state bound to the lowercase hex sha256 of the ``.prev`` generation;
+    the signed reason names the same digest exactly once (``prev_sha256=<hex>``)."""
+    c = _obj(body, "command", COMMAND_V2_BODY_KEYS)
+    _str(c["format"], "format", choices=(COMMAND_FORMAT_V2,))
+    _str(c["command_id"], "command_id", pattern=UUID_ID, max_len=36)
+    check_portfolio_id(c["portfolio_id"])
+    _str(c["action"], "action", choices=ACTIONS_V2)
+    _str(c["prev_sha256"], "prev_sha256", pattern=HEX64, max_len=64, min_len=64)
+    reason = _str(c["reason"], "reason", max_len=200)
+    assert reason is not None
+    if reason.count(PREV_SHA256_TAG) != 1 or PREV_SHA256_TAG + c["prev_sha256"] not in reason:
+        raise ProtocolError(
+            "prev_sha256_reason", "the reason must name prev_sha256=<prev_sha256> exactly once"
+        )
+    return c
+
+
+def check_restore_command(obj: Any, key: bytes, *, portfolio_id: str, last_seq: int,
+                          prev_sha256: str) -> str:  # fmt: skip
+    """Reference of what the EA accepts as a restore (D-DUR-1): returns :data:`RESTORE_EFFECT` or raises.
+
+    ``last_seq`` is the highest seq the EA applied (the ``.prev`` generation's ``last_seq``); ``prev_sha256`` is the
+    digest line of the ``.prev`` file on disk. The EA additionally needs a frozen portfolio with a valid ``.prev`` and
+    an unseen ``command_id``: state this function cannot see. Pure: no file, no clock, no network.
+    """
+    if not isinstance(obj, dict) or not verify(obj, key):
+        raise ProtocolError("signature", "digest or hmac does not verify")
+    validate_signed(obj, validate_command_body)
+    if obj["format"] != COMMAND_FORMAT_V2 or obj["action"] not in ACTIONS_V2:
+        raise ProtocolError(
+            "not_restore", f"a restore needs {COMMAND_FORMAT_V2} restore_prev_state"
+        )
+    if obj["portfolio_id"] != portfolio_id:
+        raise ProtocolError("portfolio_mismatch", "the command names another portfolio")
+    if obj["seq"] <= last_seq:
+        raise ProtocolError("replayed", "seq is not above the last applied seq")
+    if not constant_time_equal(obj["prev_sha256"], prev_sha256):
+        raise ProtocolError(
+            "prev_sha256_mismatch", "prev_sha256 does not name the .prev generation on disk"
+        )
+    return RESTORE_EFFECT
 
 
 def validate_context_body(body: Any) -> dict[str, Any]:

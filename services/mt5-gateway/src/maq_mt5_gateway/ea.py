@@ -14,6 +14,11 @@ terminal data dir (``MQL5/Files/techi``): no network path, no WebRequest, and no
 * **Reads** (read token): the EA's ``status/<portfolio>.json`` and ``ledger/<portfolio>.jsonl``, with
   size limits; a file that does not parse fully is reported, never half-used; a ledger's last line
   without its newline is an append in progress and is skipped.
+* **Restore (D-DUR-1, ``techi-ea-command/2``).** ``restore_prev_state`` is accepted only as /2 with a well-formed
+  ``prev_sha256`` (``maq_core.ea_protocol``); never for a portfolio whose current manifest is ``demo`` while
+  ``BROKER_WRITES_LOCKED`` holds (and never without a readable manifest: fail closed); its ``command_id`` is
+  persisted in the state dir BEFORE the file is written, so the same command is never signed twice. The EA's
+  result is always PAUSED. Every other command stays ``techi-ea-command/1``, unchanged.
 * **Names.** A portfolio id must match ``^[a-z0-9][a-z0-9-]{2,47}$`` and a symbol
   ``^[A-Za-z0-9][A-Za-z0-9._-]{1,31}$``; every resolved path must stay inside the files dir.
 """
@@ -142,6 +147,51 @@ class EaBridge:
                         best = max(best, seq)
         return best
 
+    def _restore_file(self) -> Path:
+        assert self.state_dir is not None
+        return self.state_dir / "ea_restores.json"
+
+    def _claim_restore(self, command_id: str) -> None:
+        """Persist a restore's ``command_id`` before its file is written; a repeated id is a replay."""
+        path = self._restore_file()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            data = []
+        except (OSError, ValueError) as error:  # never forget the used ids silently
+            raise EaUnavailable("ea_state_unreadable",
+                                f"the EA restore state cannot be read ({type(error).__name__})") from None  # fmt: skip
+        if not isinstance(data, list) or not all(isinstance(v, str) for v in data):
+            raise EaUnavailable("ea_state_unreadable", "the EA restore state is malformed")
+        if command_id in data:
+            raise ProtocolError("replayed", "this restore command was already signed")
+        assert self.state_dir is not None
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        _atomic_write(path, json.dumps([*data, command_id]).encode("utf-8"))
+
+    def _restore_guard(self, name: str) -> None:
+        """A restore needs the portfolio's current manifest, and never a demo one while the locks hold."""
+        path = self._path("manifests", name, ".json")
+        try:
+            if path.stat().st_size > protocol.MAX_CONTROL_BYTES:
+                raise ProtocolError("restore_no_manifest", "the portfolio's manifest is too large")
+            current = protocol.strict_loads(path.read_bytes())
+        except FileNotFoundError:
+            raise ProtocolError(
+                "restore_no_manifest", "no manifest was written for this portfolio"
+            ) from None
+        except (OSError, ProtocolError):
+            raise ProtocolError(
+                "restore_no_manifest", "the portfolio's manifest cannot be read"
+            ) from None
+        mode = current.get("mode") if isinstance(current, dict) else None
+        if mode not in protocol.MODES:
+            raise ProtocolError(
+                "restore_no_manifest", "the portfolio's manifest names no valid mode"
+            )
+        if mode == "demo" and safety.BROKER_WRITES_LOCKED:  # read at call time
+            raise ProtocolError("demo_locked", "demo is refused while BROKER_WRITES_LOCKED")
+
     def _next_seq(self, stream: str, *files: Path) -> int:
         seqs = self._read_seqs()
         seq = max(seqs.get(stream, 0), self._on_disk_seq(*files)) + 1
@@ -161,7 +211,9 @@ class EaBridge:
                 raise ProtocolError("demo_locked", "demo is refused while BROKER_WRITES_LOCKED")
             name, folder = checked["portfolio_id"], "manifests"
         elif kind == "command":
-            checked = protocol.validate_command_body(body)
+            checked = protocol.validate_command_body(
+                body
+            )  # restore_prev_state only as techi-ea-command/2
             name, folder = checked["portfolio_id"], "commands"
         elif kind == "context":
             checked = protocol.validate_context_body(body)
@@ -175,8 +227,12 @@ class EaBridge:
             raise EaUnavailable("ea_key_unavailable" if self._key is None else "ea_not_configured",
                                 problem)  # fmt: skip
         assert self._key is not None
+        restore = kind == "command" and checked["action"] in protocol.ACTIONS_V2
         async with self._lock:  # one writer per process: numbers are handed out in order
             target = self._path(folder, name, ".json")
+            if restore:  # checked under the lock, before a number is handed out
+                await asyncio.to_thread(self._restore_guard, name)
+                await asyncio.to_thread(self._claim_restore, checked["command_id"])
             others: tuple[Path, ...]
             if kind == "context":
                 stream, others = f"context:{name}", (target,)
@@ -201,6 +257,8 @@ class EaBridge:
                     "valid_until": signed["valid_until"]} if kind == "manifest" else {}),
                 **({"command_id": signed["command_id"], "portfolio_id": name,
                     "action": signed["action"]} if kind == "command" else {}),
+                **({"format": signed["format"], "prev_sha256": signed["prev_sha256"],
+                    "effect": protocol.RESTORE_EFFECT} if restore else {}),
                 **({"context_id": signed["context_id"], "symbol": name,
                     "expires_at": signed["expires_at"]} if kind == "context" else {})}  # fmt: skip
 
@@ -217,8 +275,10 @@ class EaBridge:
             return {"error": "unreadable"}
         if not isinstance(data, dict):
             return {"error": "unreadable"}
+        # prev_sha256: only a techi-ea-command/2 restore has it (a v1 summary keeps its shape)
         keep = ("seq", "digest", "issued_at", "manifest_id", "mode", "trading_mode", "valid_from",
-                "valid_until", "config_version", "command_id", "action", "assignment_id")  # fmt: skip
+                "valid_until", "config_version", "command_id", "action", "assignment_id",
+                "prev_sha256")  # fmt: skip
         return {k: data[k] for k in keep if k in data}
 
     def status(self) -> dict[str, Any]:

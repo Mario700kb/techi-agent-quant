@@ -145,6 +145,7 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/ea/portfolios/{{portfolio_id}}/assignments"),
         ("POST", f"{API_PREFIX}/ea/portfolios/{{portfolio_id}}/assignments/withdraw"),
         ("POST", f"{API_PREFIX}/ea/portfolios/{{portfolio_id}}/control"),
+        ("POST", f"{API_PREFIX}/ea/portfolios/{{portfolio_id}}/restore-prev-state"),
         # v03.5.0 scheduler modes: reauth; never turns the schedule on, never reaches a broker
         ("PUT", f"{API_PREFIX}/scheduler/settings"),
         # crypto plan phase 0: stop / resume the crypto engine (stop: no reauth; resume: reauth)

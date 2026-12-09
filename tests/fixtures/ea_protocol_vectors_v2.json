@@ -1,0 +1,417 @@
+{
+ "format": "techi-ea-protocol-vectors/2",
+ "spec": "work/specs/TECHI_EA_PROTOCOL_V1.md section 2 + techi-ea-command/2 (D-DUR-1, wave-4 G3)",
+ "v1_vectors": {
+  "file": "tests/fixtures/ea_protocol_vectors.json",
+  "sha256": "ec6e1054473feec234ed6bc9d0d988bf7a692177fbd5c5ccd6d06bba089cc53a",
+  "note": "unchanged: every techi-ea-command/1 action and byte stays as published"
+ },
+ "canonical_rule": "as v1 (tests/fixtures/ea_protocol_vectors.json)",
+ "digest_rule": "lowercase hex sha256(canonical(object without 'hmac' and 'digest'))",
+ "hmac_rule": "lowercase hex HMAC-SHA256(key, canonical(object without 'hmac', with 'digest'))",
+ "key_hex": "7e3a1c9b5d2f8e4a6c0b1d3f5e7a9c2b4d6f8e0a1c3b5d7f9e2a4c6b8d0f1e3a",
+ "command_formats": {
+  "techi-ea-command/1": [
+   "pause",
+   "resume",
+   "stop",
+   "emergency_stop",
+   "revoke"
+  ],
+  "techi-ea-command/2": [
+   "restore_prev_state"
+  ]
+ },
+ "command_v2_body_keys": [
+  "format",
+  "command_id",
+  "portfolio_id",
+  "action",
+  "reason",
+  "prev_sha256"
+ ],
+ "prev_sha256_rule": "lowercase hex; the digest line of <portfolio_id>.state.prev (its last 64 hex characters); the signed reason names it exactly once as 'prev_sha256=<hex>'",
+ "restore_effect": "paused",
+ "restore_rules": [
+  "accepted only for a frozen portfolio with a valid .prev (EA state)",
+  "seq > last_seq of the .prev generation and an unseen command_id (replay)",
+  "prev_sha256 equals the digest line of the .prev on disk",
+  "the result is always paused: never running; entries need a separate signed resume (/1)",
+  "every techi-ea-command/1 action stays /1"
+ ],
+ "signed": [
+  {
+   "name": "restore_prev_state",
+   "kind": "techi-ea-command/2",
+   "unsigned": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "reason": "operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "seq": 19,
+    "issued_at": "2026-11-26T03:20:00Z"
+   },
+   "canonical_for_digest": "{\"action\":\"restore_prev_state\",\"command_id\":\"3c2b1a09f8e7465d9c8b7a6f5e4d3c2b\",\"format\":\"techi-ea-command/2\",\"issued_at\":\"2026-11-26T03:20:00Z\",\"portfolio_id\":\"exp-c07-06\",\"prev_sha256\":\"a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114\",\"reason\":\"operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114\",\"seq\":19}",
+   "digest": "f0ad745c5dfa3c2651aadcc09940b001da512c4f35293813a22e998849c62d33",
+   "canonical_for_hmac": "{\"action\":\"restore_prev_state\",\"command_id\":\"3c2b1a09f8e7465d9c8b7a6f5e4d3c2b\",\"digest\":\"f0ad745c5dfa3c2651aadcc09940b001da512c4f35293813a22e998849c62d33\",\"format\":\"techi-ea-command/2\",\"issued_at\":\"2026-11-26T03:20:00Z\",\"portfolio_id\":\"exp-c07-06\",\"prev_sha256\":\"a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114\",\"reason\":\"operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114\",\"seq\":19}",
+   "hmac": "8b3609d0388cf970afcf7b53a6c52e85dad78614344bffd700195235b4bb4ac7",
+   "signed_canonical": "{\"action\":\"restore_prev_state\",\"command_id\":\"3c2b1a09f8e7465d9c8b7a6f5e4d3c2b\",\"digest\":\"f0ad745c5dfa3c2651aadcc09940b001da512c4f35293813a22e998849c62d33\",\"format\":\"techi-ea-command/2\",\"hmac\":\"8b3609d0388cf970afcf7b53a6c52e85dad78614344bffd700195235b4bb4ac7\",\"issued_at\":\"2026-11-26T03:20:00Z\",\"portfolio_id\":\"exp-c07-06\",\"prev_sha256\":\"a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114\",\"reason\":\"operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114\",\"seq\":19}"
+  }
+ ],
+ "negative": [
+  {
+   "name": "prev_sha256_changed_after_signing",
+   "object": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "prev_sha256": "2d0a658ebdc4a986f835fe2435999df0077b79895fdbd4c5da4ee61a8b5b1b0c",
+    "reason": "operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "seq": 19,
+    "issued_at": "2026-11-26T03:20:00Z",
+    "digest": "f0ad745c5dfa3c2651aadcc09940b001da512c4f35293813a22e998849c62d33",
+    "hmac": "8b3609d0388cf970afcf7b53a6c52e85dad78614344bffd700195235b4bb4ac7"
+   },
+   "valid": false,
+   "reason": "digest and hmac no longer match"
+  },
+  {
+   "name": "action_changed_after_signing",
+   "object": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "resume",
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "reason": "operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "seq": 19,
+    "issued_at": "2026-11-26T03:20:00Z",
+    "digest": "f0ad745c5dfa3c2651aadcc09940b001da512c4f35293813a22e998849c62d33",
+    "hmac": "8b3609d0388cf970afcf7b53a6c52e85dad78614344bffd700195235b4bb4ac7"
+   },
+   "valid": false,
+   "reason": "digest and hmac no longer match"
+  },
+  {
+   "name": "hmac_last_digit_changed",
+   "object": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "reason": "operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "seq": 19,
+    "issued_at": "2026-11-26T03:20:00Z",
+    "digest": "f0ad745c5dfa3c2651aadcc09940b001da512c4f35293813a22e998849c62d33",
+    "hmac": "8b3609d0388cf970afcf7b53a6c52e85dad78614344bffd700195235b4bb4ac0"
+   },
+   "valid": false,
+   "reason": "hmac mismatch"
+  },
+  {
+   "name": "signed_with_another_key",
+   "object": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "reason": "operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "seq": 19,
+    "issued_at": "2026-11-26T03:20:00Z",
+    "digest": "f0ad745c5dfa3c2651aadcc09940b001da512c4f35293813a22e998849c62d33",
+    "hmac": "a1bb4c87def409349f928d40ac8348badbe57ec26abe3433556085a0fd158a5f"
+   },
+   "valid": false,
+   "reason": "hmac mismatch"
+  }
+ ],
+ "restore_checks": [
+  {
+   "name": "accepted_paused",
+   "object": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "reason": "operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "seq": 19,
+    "issued_at": "2026-11-26T03:20:00Z",
+    "digest": "f0ad745c5dfa3c2651aadcc09940b001da512c4f35293813a22e998849c62d33",
+    "hmac": "8b3609d0388cf970afcf7b53a6c52e85dad78614344bffd700195235b4bb4ac7"
+   },
+   "ea_state": {
+    "portfolio_id": "exp-c07-06",
+    "last_seq": 18,
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114"
+   },
+   "accepted": true,
+   "effect": "paused",
+   "refusal": null
+  },
+  {
+   "name": "replayed_same_seq",
+   "object": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "reason": "operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "seq": 19,
+    "issued_at": "2026-11-26T03:20:00Z",
+    "digest": "f0ad745c5dfa3c2651aadcc09940b001da512c4f35293813a22e998849c62d33",
+    "hmac": "8b3609d0388cf970afcf7b53a6c52e85dad78614344bffd700195235b4bb4ac7"
+   },
+   "ea_state": {
+    "portfolio_id": "exp-c07-06",
+    "last_seq": 19,
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114"
+   },
+   "accepted": false,
+   "effect": null,
+   "refusal": "replayed"
+  },
+  {
+   "name": "replayed_older_seq",
+   "object": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "reason": "operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "seq": 19,
+    "issued_at": "2026-11-26T03:20:00Z",
+    "digest": "f0ad745c5dfa3c2651aadcc09940b001da512c4f35293813a22e998849c62d33",
+    "hmac": "8b3609d0388cf970afcf7b53a6c52e85dad78614344bffd700195235b4bb4ac7"
+   },
+   "ea_state": {
+    "portfolio_id": "exp-c07-06",
+    "last_seq": 25,
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114"
+   },
+   "accepted": false,
+   "effect": null,
+   "refusal": "replayed"
+  },
+  {
+   "name": "wrong_prev_sha256",
+   "object": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "reason": "operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "seq": 19,
+    "issued_at": "2026-11-26T03:20:00Z",
+    "digest": "f0ad745c5dfa3c2651aadcc09940b001da512c4f35293813a22e998849c62d33",
+    "hmac": "8b3609d0388cf970afcf7b53a6c52e85dad78614344bffd700195235b4bb4ac7"
+   },
+   "ea_state": {
+    "portfolio_id": "exp-c07-06",
+    "last_seq": 18,
+    "prev_sha256": "2d0a658ebdc4a986f835fe2435999df0077b79895fdbd4c5da4ee61a8b5b1b0c"
+   },
+   "accepted": false,
+   "effect": null,
+   "refusal": "prev_sha256_mismatch"
+  },
+  {
+   "name": "another_portfolio",
+   "object": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "reason": "operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "seq": 19,
+    "issued_at": "2026-11-26T03:20:00Z",
+    "digest": "f0ad745c5dfa3c2651aadcc09940b001da512c4f35293813a22e998849c62d33",
+    "hmac": "8b3609d0388cf970afcf7b53a6c52e85dad78614344bffd700195235b4bb4ac7"
+   },
+   "ea_state": {
+    "portfolio_id": "exp-c07-07",
+    "last_seq": 18,
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114"
+   },
+   "accepted": false,
+   "effect": null,
+   "refusal": "portfolio_mismatch"
+  },
+  {
+   "name": "v1_command_is_not_a_restore",
+   "object": {
+    "format": "techi-ea-command/1",
+    "command_id": "9a8b7c6d5e4f40312a1b2c3d4e5f6071",
+    "portfolio_id": "exp-c07-06",
+    "action": "resume",
+    "reason": "operator resume",
+    "seq": 20,
+    "issued_at": "2026-11-26T03:10:00Z",
+    "digest": "6660b5bb4842c2e303c68eb205d0c9c2bf7bdde13822161185dd288dc38dd4ab",
+    "hmac": "2995c60ce410953c3d6602ac598f7a45d38d37b8e32ed39fc7ede81ea97abfca"
+   },
+   "ea_state": {
+    "portfolio_id": "exp-c07-06",
+    "last_seq": 18,
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114"
+   },
+   "accepted": false,
+   "effect": null,
+   "refusal": "not_restore"
+  },
+  {
+   "name": "tampered_signature",
+   "object": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "reason": "operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "seq": 19,
+    "issued_at": "2026-11-26T03:20:00Z",
+    "digest": "f0ad745c5dfa3c2651aadcc09940b001da512c4f35293813a22e998849c62d33",
+    "hmac": "8b3609d0388cf970afcf7b53a6c52e85dad78614344bffd700195235b4bb4ac0"
+   },
+   "ea_state": {
+    "portfolio_id": "exp-c07-06",
+    "last_seq": 18,
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114"
+   },
+   "accepted": false,
+   "effect": null,
+   "refusal": "signature"
+  }
+ ],
+ "invalid_bodies": [
+  {
+   "name": "v2_with_a_v1_action",
+   "body": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "resume",
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "reason": "operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114"
+   },
+   "code": "bad_choice"
+  },
+  {
+   "name": "v1_format_with_prev_sha256",
+   "body": {
+    "format": "techi-ea-command/1",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "reason": "operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114"
+   },
+   "code": "unknown_key"
+  },
+  {
+   "name": "v1_keys_with_restore_prev_state",
+   "body": {
+    "format": "techi-ea-command/1",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "reason": "operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114"
+   },
+   "code": "bad_choice"
+  },
+  {
+   "name": "v2_without_prev_sha256",
+   "body": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "reason": "operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114"
+   },
+   "code": "missing_key"
+  },
+  {
+   "name": "v2_uppercase_prev_sha256",
+   "body": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "prev_sha256": "A34E7004867E6D55BB1A16C15D9A72004C347F47AC19AD872752155FB2B1B114",
+    "reason": "x prev_sha256=A34E7004867E6D55BB1A16C15D9A72004C347F47AC19AD872752155FB2B1B114"
+   },
+   "code": "bad_format"
+  },
+  {
+   "name": "v2_reason_without_prev_sha256",
+   "body": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "reason": "operator restore"
+   },
+   "code": "prev_sha256_reason"
+  },
+  {
+   "name": "v2_reason_names_another_digest",
+   "body": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "reason": "x prev_sha256=2d0a658ebdc4a986f835fe2435999df0077b79895fdbd4c5da4ee61a8b5b1b0c"
+   },
+   "code": "prev_sha256_reason"
+  },
+  {
+   "name": "v2_reason_names_two_digests",
+   "body": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "reason": "prev_sha256=2d0a658ebdc4a986f835fe2435999df0077b79895fdbd4c5da4ee61a8b5b1b0c prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114"
+   },
+   "code": "prev_sha256_reason"
+  },
+  {
+   "name": "v2_with_a_gateway_field",
+   "body": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "reason": "operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "seq": 19
+   },
+   "code": "gateway_field"
+  },
+  {
+   "name": "v2_with_an_unknown_key",
+   "body": {
+    "format": "techi-ea-command/2",
+    "command_id": "3c2b1a09f8e7465d9c8b7a6f5e4d3c2b",
+    "portfolio_id": "exp-c07-06",
+    "action": "restore_prev_state",
+    "prev_sha256": "a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "reason": "operator: restore the .prev generation to PAUSED (ë) prev_sha256=a34e7004867e6d55bb1a16c15d9a72004c347f47ac19ad872752155fb2b1b114",
+    "resume": true
+   },
+   "code": "unknown_key"
+  }
+ ]
+}

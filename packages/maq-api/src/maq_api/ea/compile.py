@@ -295,6 +295,18 @@ def command_body(portfolio_id: str, action: str, reason: str) -> dict[str, Any]:
         raise CompileError(f"command_{error.code}", str(error), [str(error)]) from None
 
 
+def restore_command_body(portfolio_id: str, prev_sha256: str, reason: str) -> dict[str, Any]:
+    """A ``techi-ea-command/2`` restore_prev_state body (D-DUR-1): bound to ``prev_sha256``, which the signed reason
+    also names (``prev_sha256=<hex>``); the EA's result is always PAUSED."""
+    text = f"{reason.strip()[:120]} {protocol.PREV_SHA256_TAG}{prev_sha256}".strip()
+    body = {"format": protocol.COMMAND_FORMAT_V2, "command_id": uuid.uuid4().hex, "portfolio_id": portfolio_id,
+            "action": "restore_prev_state", "prev_sha256": prev_sha256, "reason": text}  # fmt: skip
+    try:
+        return protocol.validate_command_body(body)
+    except ProtocolError as error:
+        raise CompileError(f"command_{error.code}", str(error), [str(error)]) from None
+
+
 def context_body(body: Mapping[str, Any]) -> dict[str, Any]:
     """A ``techi-ai-context/1`` body produced by the analysis scheduler, checked unchanged."""
     try:

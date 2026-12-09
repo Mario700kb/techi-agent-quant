@@ -439,6 +439,163 @@ def test_withdraw_revokes_and_archive_needs_a_withdrawn_portfolio(
 
 
 # --------------------------------------------------------------------------- import
+# --------------------------------------------------------------------------- D-DUR-1 restore (techi-ea-command/2)
+PREV_SHA = "3f" * 32
+
+
+def _restore(env: Env, pid: str = "exp-c07-06", *, auth: dict[str, str] | None = None,
+             **changes: Any) -> httpx.Response:  # fmt: skip
+    body = {
+        "prev_sha256": PREV_SHA,
+        "reason": "state file lost (all NUL); restore the .prev generation",
+        **changes,
+    }
+    return env.client.post(
+        f"{API}/portfolios/{pid}/restore-prev-state", json={**body, **(auth or {})}
+    )
+
+
+def test_restore_needs_a_fresh_reauth_and_delivers_a_v2_command_to_paused(
+    make_env: Callable[..., Env],
+) -> None:
+    env = make_env()
+    env.portfolio()
+    env.assign()
+    env.control("start", reauth=True)  # opens the 5-minute reauth window: it never covers a restore
+    windowed = _restore(env)
+    assert windowed.status_code == 403 and windowed.json()["error"] == "reauth_required"
+    assert _restore(env, auth={"password": PASSWORD}).status_code == 403  # both, in the request
+    wrong = _restore(env, auth={"password": "not-the-password", "code": "000000"})
+    assert wrong.status_code in (401, 403)
+    assert env.calls == ["POST /admin/ea/manifest"]  # nothing was delivered
+    restored = _restore(env, auth=env.reauth())
+    assert restored.status_code == 200, restored.text
+    body = restored.json()
+    assert (
+        body["action"] == "restore_prev_state"
+        and body["delivered"] is True
+        and body["event"]["seq"] == 2
+    )
+    assert body["effects"] == {"new_entries": "blocked", "positions": "managed", "state": "paused"}
+    assert body["event"]["details"]["format"] == "techi-ea-command/2"
+    assert body["event"]["details"]["prev_sha256"] == PREV_SHA
+    command = env.read("commands", "exp-c07-06.json")
+    key = bytes.fromhex(KEY_HEX)
+    assert command["format"] == "techi-ea-command/2" and command["prev_sha256"] == PREV_SHA
+    assert command["reason"].endswith(f"prev_sha256={PREV_SHA}")
+    assert p.check_restore_command(command, key, portfolio_id="exp-c07-06", last_seq=1,
+                                   prev_sha256=PREV_SHA) == "paused"  # fmt: skip
+    with pytest.raises(
+        p.ProtocolError
+    ) as wrong_prev:  # the EA refuses a digest that is not its .prev's
+        p.check_restore_command(
+            command, key, portfolio_id="exp-c07-06", last_seq=1, prev_sha256="4e" * 32
+        )
+    assert wrong_prev.value.code == "prev_sha256_mismatch"
+    with pytest.raises(
+        p.ProtocolError
+    ) as replay:  # and a replayed file (seq not above the applied seq)
+        p.check_restore_command(
+            command, key, portfolio_id="exp-c07-06", last_seq=2, prev_sha256=PREV_SHA
+        )
+    assert replay.value.code == "replayed"
+    detail = env.client.get(f"{API}/portfolios/exp-c07-06").json()
+    assert detail["control"]["state"] == "paused"  # never running after a restore
+    assert detail["control"]["effects"]["state"] == "paused"
+    env.expire_reauth()
+    assert (
+        env.control("resume").status_code == 403
+    )  # resuming is a separate, reauthenticated action
+    resumed = env.control("resume", reauth=True)
+    assert resumed.status_code == 200 and resumed.json()["event"]["seq"] == 3
+    assert env.read("commands", "exp-c07-06.json")["format"] == p.COMMAND_FORMAT  # resume stays /1
+    audit = [e.action for e in env.rows(ConfigAuditEvent) if e.action.startswith("ea.control")]
+    assert audit == ["ea.control_delivered"] * 3
+    assert KEY_HEX not in restored.text and "hmac" not in restored.text
+
+
+def test_a_replayed_restore_request_is_refused(make_env: Callable[..., Env]) -> None:
+    env = make_env()
+    env.portfolio()
+    env.assign()
+    env.control("start", reauth=True)
+    auth = env.reauth()
+    assert _restore(env, auth=auth).status_code == 200
+    replay = _restore(env, auth=auth)  # the same request again: the TOTP code is single-use
+    assert replay.status_code in (401, 403)
+    assert [e.action for e in env.rows(EaEvent)] == ["start", "restore_prev_state"]
+    assert env.calls.count("POST /admin/ea/command") == 1
+    again = _restore(env, auth=env.reauth())  # a NEW signed command gets a new id and a higher seq
+    assert again.status_code == 200 and again.json()["event"]["seq"] == 3
+    first, second = (e for e in env.rows(EaEvent) if e.action == "restore_prev_state")
+    assert first.file_id != second.file_id
+
+
+def test_restore_refusals_never_reach_the_gateway(make_env: Callable[..., Env]) -> None:
+    env = make_env()
+    env.portfolio()
+    env.assign()
+    not_started = _restore(env, auth=env.reauth())
+    assert not_started.status_code == 409 and not_started.json()["error"] == "not_started"
+    env.control("start", reauth=True)
+    for bad in ("3F" * 32, "3f" * 31, "x" * 64, ""):  # a malformed prev_sha256
+        assert _restore(env, auth=env.reauth(), prev_sha256=bad).status_code == 422
+    assert _restore(env, auth=env.reauth(), extra=1).status_code == 422
+    named = _restore(
+        env, auth=env.reauth(), reason=f"prev_sha256={'4e' * 32}"
+    )  # a second, other digest
+    assert named.status_code == 422 and named.json()["error"] == "command_prev_sha256_reason"
+    env.control("stop")
+    stopped = _restore(env, auth=env.reauth())
+    assert stopped.status_code == 409 and stopped.json()["error"] == "restore_not_allowed"
+    assert env.calls == ["POST /admin/ea/manifest", "POST /admin/ea/command"]  # start and stop only
+    refused = [e.details["action"] for e in env.rows(ConfigAuditEvent) if e.action == "ea.refused"]
+    assert refused == ["restore_prev_state"] * 3
+    unknown = _restore(env, "no-such-1", auth=env.reauth())
+    assert unknown.status_code == 404
+
+
+def test_restore_is_refused_for_a_demo_portfolio_while_the_locks_hold(
+    make_env: Callable[..., Env],
+) -> None:
+    from maq_api.db.models import EaPortfolio
+    from maq_core import safety
+
+    assert safety.BROKER_WRITES_LOCKED is True
+    env = make_env()
+    with (
+        env.ctx.database.session() as db
+    ):  # a demo portfolio cannot be created while locked: seed one
+        db.add(EaPortfolio(id="demo-1", name="demo", kind="demo", initial_capital=10000.0, currency="USD",
+                           created_by="test"))  # fmt: skip
+    refused = _restore(env, "demo-1", auth=env.reauth())
+    assert refused.status_code == 423 and refused.json()["error"] == "demo_locked"
+    assert env.calls == [] and not (env.files / "commands").exists()
+    (event,) = [e for e in env.rows(ConfigAuditEvent) if e.action == "ea.refused"]
+    assert event.details == {
+        "action": "restore_prev_state",
+        "code": "demo_locked",
+        "reasons": ["phase_lock"],
+    }
+
+
+def test_restore_is_not_a_control_action(make_env: Callable[..., Env]) -> None:
+    env = make_env()
+    env.portfolio()
+    env.assign()
+    env.control("start", reauth=True)
+    via_control = env.post("/portfolios/exp-c07-06/control", {"action": "restore_prev_state",
+                                                              "reason": "operator restore"}, reauth=True)  # fmt: skip
+    assert via_control.status_code == 422
+    assert (
+        "restore_prev_state" not in service.ACTIONS and "restore_prev_state" not in service.EFFECTS
+    )
+    with env.ctx.database.session() as db, pytest.raises(service.EaError) as error:
+        service.control(db, "exp-c07-06", "restore_prev_state", gateway=env.ctx.ea_gateway,
+                        live=service.LiveTerminal(None), environment="test", actor=None, ip=None, reason="x")  # fmt: skip
+    assert error.value.code == "invalid_action"
+
+
 def _status(pid: str, **extra: Any) -> dict[str, Any]:
     return {"format": p.STATUS_FORMAT, "portfolio_id": pid, "ea_version": "1.0.0", "ea_build": "host",
             "heartbeat_at": p.stamp(datetime.now(UTC)), "terminal_connected": True, "state": "running",
