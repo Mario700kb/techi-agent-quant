@@ -862,3 +862,74 @@ def test_0019_adds_the_research_job_queue_and_changes_nothing_else(
         assert _schema(db, skip_prefix="~") == before
     finally:
         db.engine.dispose()
+
+
+def test_0022_adds_the_append_only_campaign_job_links_and_changes_nothing_else(
+    db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """0022_campaign_jobs (P1-10): one new append-only table on 0021 (UPDATE / DELETE refused for every writer, TRUNCATE
+    on PostgreSQL; a duplicate link refused by the unique constraint); nothing else changes; the downgrade refuses
+    while links exist unless the count is confirmed, then restores the 0021 schema exactly."""
+    config = alembic_config(db_url)
+    command.upgrade(config, "0021_trading_terminals")
+    db = Database(db_url)
+    try:
+        before, triggers_before = _schema(db, skip_prefix="~"), _triggers(db)
+    finally:
+        db.engine.dispose()
+    command.upgrade(config, "0022_campaign_jobs")
+    db = Database(db_url)
+    try:
+        after = _schema(db, skip_prefix="~")
+        assert set(after) - set(before) == {"campaign_jobs"}
+        assert {k: v for k, v in after.items() if k != "campaign_jobs"} == before
+        triggers = set(_triggers(db))
+        assert set(triggers_before) <= triggers
+        # techi-dbroles detects append-only tables by the trigger name
+        if db.engine.dialect.name == "postgresql":
+            assert {"campaign_jobs_append_only", "campaign_jobs_no_truncate"} <= triggers
+        assert ("ix_campaign_jobs_job", ("job_id",)) in after["campaign_jobs"]["indexes"]
+        assert ("ix_campaign_jobs_campaign", ("campaign_key",)) in after["campaign_jobs"]["indexes"]
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO research_jobs (id, kind, spec, spec_sha256, state, attempts, created_at) VALUES"
+                " ('j1', 'backtest', '{}', :sha, 'queued', 0, CURRENT_TIMESTAMP)"), {"sha": "a" * 64})  # fmt: skip
+            for campaign in ("rc-0001", "rc-0002"):  # one job shared by two campaigns: one row each
+                connection.execute(text(
+                    "INSERT INTO campaign_jobs (campaign_key, job_id, role, recorded_by, created_at) VALUES"
+                    " (:c, 'j1', 'development', 'backfill', CURRENT_TIMESTAMP)"), {"c": campaign})  # fmt: skip
+        refused = [
+            "UPDATE campaign_jobs SET role = 'robustness'",
+            "DELETE FROM campaign_jobs",
+            "INSERT INTO campaign_jobs (campaign_key, job_id, role, recorded_by, created_at) VALUES"
+            " ('rc-0001', 'j1', 'development', 'campaign_tick', CURRENT_TIMESTAMP)",  # the same link again
+            "INSERT INTO campaign_jobs (campaign_key, job_id, role, recorded_by, created_at) VALUES"
+            " ('rc-0003', 'j1', 'gating', 'backfill', CURRENT_TIMESTAMP)",  # unknown role
+            "INSERT INTO campaign_jobs (campaign_key, job_id, role, recorded_by, created_at) VALUES"
+            " ('rc-0003', 'nope', 'development', 'backfill', CURRENT_TIMESTAMP)",  # no such job
+        ]
+        if db.engine.dialect.name == "postgresql":
+            refused.append("TRUNCATE campaign_jobs")
+        for statement in refused:
+            with pytest.raises(Exception), db.engine.begin() as connection:  # noqa: B017 - guard / constraint
+                if db.engine.dialect.name != "postgresql":
+                    connection.execute(text("PRAGMA foreign_keys = ON"))
+                connection.execute(text(statement))
+        with db.engine.connect() as connection:
+            assert connection.execute(text("SELECT count(*) FROM campaign_jobs")).scalar_one() == 2
+    finally:
+        db.engine.dispose()
+    monkeypatch.delenv("MAQ_ALLOW_DROP_CAMPAIGN_JOBS", raising=False)
+    with pytest.raises(ValueError, match="MAQ_ALLOW_DROP_CAMPAIGN_JOBS=2"):
+        command.downgrade(config, "0021_trading_terminals")
+    monkeypatch.setenv("MAQ_ALLOW_DROP_CAMPAIGN_JOBS", "1")  # the wrong count
+    with pytest.raises(ValueError, match="MAQ_ALLOW_DROP_CAMPAIGN_JOBS=2"):
+        command.downgrade(config, "0021_trading_terminals")
+    monkeypatch.setenv("MAQ_ALLOW_DROP_CAMPAIGN_JOBS", "2")  # exported, confirmed
+    command.downgrade(config, "0021_trading_terminals")
+    db = Database(db_url)
+    try:
+        assert _schema(db, skip_prefix="~") == before
+        assert _triggers(db) == triggers_before
+    finally:
+        db.engine.dispose()

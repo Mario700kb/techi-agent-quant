@@ -601,7 +601,8 @@ def campaigns_list(
     for key in ("preset", "defaults", "generation", "limits_max", "styles"):  # earlier key order
         if key in config:
             body[key] = config[key]
-    body["trial_accounting"] = campaigns.trial_view(db)
+    # = trial_view(db), kept while its inputs are unchanged (AQ perf, v03.13.1)
+    body["trial_accounting"] = campaigns.trial_view_memo(db)
     body["exploratory_label"] = qualification.EXPLORATORY_LABEL
     for key in ("statuses", "actions", "lifecycle_policy"):
         if key in config:

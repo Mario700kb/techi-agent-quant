@@ -531,6 +531,41 @@ class ResearchJob(Base):
     finished_at: Mapped[datetime | None]
 
 
+class CampaignJob(Base):
+    """P1-10: one explicit campaign -> research job link (``maq_api.research.campaign_jobs``; migration 0022).
+
+    A job shared by several campaigns (identical specification hash) has one row per campaign. Append-only."""
+
+    __tablename__ = "campaign_jobs"
+    __table_args__ = (
+        UniqueConstraint("campaign_key", "job_id", "role", name="uq_campaign_jobs_link"),
+        CheckConstraint(
+            "role IN ('development', 'robustness', 'recovery', 'optimization', 'retry')",
+            name="ck_campaign_jobs_role",
+        ),
+        CheckConstraint(
+            "recorded_by IN ('campaign_tick', 'backfill')", name="ck_campaign_jobs_recorded_by"
+        ),
+        Index("ix_campaign_jobs_job", "job_id"),
+        Index("ix_campaign_jobs_campaign", "campaign_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    campaign_key: Mapped[str] = mapped_column(String(64))
+    job_id: Mapped[str] = mapped_column(String(64), ForeignKey("research_jobs.id"))
+    role: Mapped[str] = mapped_column(String(16))
+    recorded_by: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+def _campaign_job_append_only(*_: Any) -> None:
+    raise RuntimeError("campaign_jobs is append-only")
+
+
+event.listen(CampaignJob, "before_update", _campaign_job_append_only)
+event.listen(CampaignJob, "before_delete", _campaign_job_append_only)
+
+
 class ResearchPackageIssue(Base):
     """A4-1: a ``techi-windows-test-package/1`` native evidence is accepted for (migration 0020). Append-only."""
 

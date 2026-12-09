@@ -191,7 +191,7 @@ class TestTopology:
         assert (
             runtime["database"]["revision"]
             == runtime["database"]["head"]
-            == "0021_trading_terminals"
+            == "0022_campaign_jobs"
         )
         assert runtime["timezone"]["api"] == "UTC"
         assert runtime["gateway"]["configured"] is False
@@ -326,7 +326,7 @@ def test_0003_marks_earlier_simulations_as_simulated(tmp_path: Path) -> None:
         "sim-demo": True, "research": False, "cycle": False, "fixture": True,
     }  # fmt: skip
     assert (
-        db.current_revision() == "0021_trading_terminals"
+        db.current_revision() == "0022_campaign_jobs"
     )  # head (0003 data migration verified above)
     with db.session() as session:
         session.add(Agent(id="x", display_name="x", role="research", provider="p", model="m",

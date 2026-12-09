@@ -378,7 +378,7 @@ code reads, add it to the schema too.
   file in `config/strategies/` (never code, never posted as free text); its version id is the
   SHA-256 of the canonical JSON. Open points are `conventions` (`unresolved` = backtest blocked);
   never fill them silently: a decision is a new version file.
-- Migration head: development is at `0021_trading_terminals` (2026-12-01, multi-terminal MT-1; see "Multi-terminal" below); production is at 0020_research_evidence since v03.6.0-rc1 (2026-12-01 16:03 UTC): 0018 v03.5.1 Part B schema (promotion disabled: MAQ_API_ENABLE_PROMOTION unset), 0019 research_jobs, 0020 A4-1 research evidence (append-only, never a permission). RC8 refuses schema 0020: a rollback needs a guarded `db downgrade --to 0017a_operator_passkeys` first. The A4-1 importer (`maq_api.research.importer`) runs as `techi_app`; W8 S01/S02 archives are LEGACY_UNVERIFIED only. Before 0017 (v03.5.0 linear chain 0013 -> 0014_ea_portfolios -> 0015_strategy_lifecycle -> 0016_ai_model_registry -> 0017_scheduler_context; each written on its own branch after 0013 and re-chained at integration, `down_revision` only), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
+- Migration head: development is at `0022_campaign_jobs` (2026-12-09, P1-10; see "Campaign job links" below; before it `0021_trading_terminals`, multi-terminal MT-1, see "Multi-terminal" below); production is at 0020_research_evidence since v03.6.0-rc1 (2026-12-01 16:03 UTC): 0018 v03.5.1 Part B schema (promotion disabled: MAQ_API_ENABLE_PROMOTION unset), 0019 research_jobs, 0020 A4-1 research evidence (append-only, never a permission). RC8 refuses schema 0020: a rollback needs a guarded `db downgrade --to 0017a_operator_passkeys` first. The A4-1 importer (`maq_api.research.importer`) runs as `techi_app`; W8 S01/S02 archives are LEGACY_UNVERIFIED only. Before 0017 (v03.5.0 linear chain 0013 -> 0014_ea_portfolios -> 0015_strategy_lifecycle -> 0016_ai_model_registry -> 0017_scheduler_context; each written on its own branch after 0013 and re-chained at integration, `down_revision` only), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
   0011 adds the Phase B campaign tables (docs/phase-3/SF_B_AI_GENERATOR.md).
 - Phase B (AI generator): the AI returns DATA only (closed pydantic models in `factory/candidates.py`);
   it fills indicators (campaign parity allow-list), entries, exits (campaign bounds) and stricter
@@ -746,6 +746,20 @@ code reads, add it to the schema too.
 - Recovery: `campaigns.recovery_body` / `POST /research/campaigns/{key}/recovery` (reauth, draft): only technically
   failed jobs, as job `attempt` N of the SAME spec (absent `attempt` keeps every existing hash); successful jobs are
   reused; the parent's experiment; a changed evaluation is refused (`not_a_recovery`).
+
+### Campaign job links P1-10 (2026-12-09, development; not deployed; migration 0022_campaign_jobs)
+- `campaign_jobs` (append-only, triggers + ORM listener; UNIQUE campaign_key + job_id + role) records which research jobs a
+  STARTED campaign uses: one row per campaign for a job shared by identical specs. ONE rule in
+  `maq_api.research.campaign_jobs.links`: the planned specs (`campaigns._planned_state`) and recorded `retry` specs that
+  have a job; roles development / robustness / recovery / optimization / retry (`role_of`). Writers: `campaigns.tick`
+  (`record_tick`, savepoint in the tick's transaction; a failure is logged and never changes the step) and the host
+  command `maq-api research-campaign-jobs backfill` (dry run unless `--execute`; needs the research input store index).
+  A link is a fact of the run: a FINISHED campaign expects only jobs created before its terminal event (`classify`,
+  `terminal_at`; recorded retries always count); later identical-spec jobs and recorded links the current plan no longer
+  derives are `drift` (never a failure, never back-filled). `check` is read only (missing / unexpected fail; a running
+  or paused campaign's gap is `pending`; exit 2 when the database or the index cannot be read). No reader uses the table
+  yet: submission, withdrawal, adoption and summaries are unchanged. The downgrade refuses with rows unless
+  `MAQ_ALLOW_DROP_CAMPAIGN_JOBS=<count>`.
 
 ### Development learning eligibility (2026-12-04, OD-44; not deployed)
 - `maq_api.research.dev_lessons` (`techi-dev-lesson/1`, tier "D"): development-only diagnostics of eligible evidence under

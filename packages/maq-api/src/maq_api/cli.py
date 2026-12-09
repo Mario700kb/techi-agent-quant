@@ -10,6 +10,9 @@ maq-api audit head              # "<id> <hash>" of the newest audit event (keep 
 maq-api audit verify-config [--anchor "<id> <hash>"]   # exit 1 if the chain was altered
 maq-api ready [--json] [--require-postgres] [--no-auth]  # readiness (exit 0 ready, 1 not)
 maq-api state snapshot --state-dir DIR --out DIR   # consistent copy of the api state (R5-B5)
+maq-api research-campaign-jobs check | backfill [--execute] [--store DIR]
+                                # P1-10 campaign -> job links: check is read only (exit 0 ok, 1 findings, 2 cannot
+                                # run); backfill records the missing links (dry run unless --execute)
 maq-api mt5 audit-servers [--json]   # read only: stored MT5 accounts whose server is NOT on the
                                 # DEMO allowlist (masked logins, no secrets; exit 0 none, 1 found)
 maq-api factory native-parity --m5-file F --native-file F --rule R [--out report.json]
@@ -158,6 +161,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     revid.add_argument("--store", type=Path, help="the evidence store (default MAQ_RESEARCH_EVIDENCE_DIR)")
     revid.add_argument("--kind", action="append", choices=["bundles", "legacy", "packages"], dest="kinds",
                        help="check: store kind (repeatable; default bundles)")  # fmt: skip
+    rcjobs = sub.add_parser(
+        "research-campaign-jobs",
+        help="P1-10 campaign -> job links: check (read only; exit 0 ok, 1 findings, 2 cannot run) or backfill (dry run "
+             "unless --execute)",
+    )  # fmt: skip
+    rcjobs.add_argument("action", choices=["check", "backfill"])
+    rcjobs.add_argument("--store", type=Path, help="the research input store (default MAQ_RESEARCH_STORE_DIR)")
+    rcjobs.add_argument("--execute", action="store_true", help="backfill: write the missing links (default: dry run)")
     rnative = sub.add_parser(
         "research", help="H8 native MT5 research chain (offline, no DB): research native capability|plan|compare|executor"
     )
@@ -413,6 +424,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         from maq_api.research import evidence_check
 
         return evidence_check.run(settings.database_url, store, args.kinds)
+    if args.command == "research-campaign-jobs":
+        from maq_api.research import campaign_jobs
+
+        return campaign_jobs.run(settings.database_url, args.store or settings.research_store_dir, args.action,
+                                 execute=args.execute)  # fmt: skip
 
     from maq_api.context import AppContext
 

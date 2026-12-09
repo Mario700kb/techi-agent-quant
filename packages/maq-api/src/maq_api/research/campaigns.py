@@ -42,6 +42,8 @@ import hashlib
 import json
 import math
 import re
+import threading
+import weakref
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -3879,6 +3881,11 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
         result.submitted += 1
     if result.submitted:
         state = progress(session, planned)
+    # 4b. P1-10: the explicit campaign -> job links of this plan (submitted, adopted from another campaign, requeued,
+    # retried), in this transaction; record only: nothing above or below reads them
+    from maq_api.research import campaign_jobs
+
+    campaign_jobs.record_tick(session, key, content, planned, now)
     # 5. experiment registration of new evidence
     exp = _experiment(session, actor, content, key, planned, state)
     if exp != content.get("experiment"):
@@ -4911,6 +4918,80 @@ def trial_view(session: Session) -> dict[str, Any]:
         "binding": led["binding"],
         "format": led["format"],
     }
+
+
+def _trial_inputs(session: Session) -> tuple[int | None, ...]:
+    """An exact fingerprint of everything ``trial_view`` reads, on the request's own session (one statement and the
+    ledger's own hold-out count; no second pooled connection). Every source is append-only (insert-only triggers):
+    ``research_evidence`` and its ``research_evidence_trades`` (0020), ``factory_trials`` and
+    ``factory_strategy_versions`` (0010), the ``research_experiment`` versions of ``config_versions`` (0016: content
+    and identity never change, rows are never deleted; only ``status`` moves, which ``exps._of_kind`` does not read).
+    Their row counts therefore change with every new input; the hold-out count is the ledger's input itself."""
+    from sqlalchemy import func
+
+    from maq_api.db.models import ConfigVersion, FactoryTrial
+    from maq_api.services import research_experiments as exps
+
+    def count(model: Any) -> Any:
+        return select(func.count()).select_from(model).scalar_subquery()
+
+    experiments = select(func.count()).select_from(ConfigVersion).where(ConfigVersion.kind == exps.KIND)
+    row = session.execute(select(
+        count(ResearchEvidence), count(ResearchEvidenceTrade), count(FactoryTrial),
+        select(func.max(FactoryTrial.id)).scalar_subquery(), count(FactoryStrategyVersion),
+        experiments.scalar_subquery(),
+    )).one()  # fmt: skip
+    return (*(None if v is None else int(v) for v in row), trial_ledger._holdout_looks(session))
+
+
+class _TrialViewMemo:
+    """One process-local entry: (the database engine, by weak reference, the inputs' fingerprint, the view)."""
+
+    def __init__(self) -> None:
+        self.entry_lock = threading.Lock()
+        # single flight: one computation at a time, the others wait for it
+        self.compute_lock = threading.Lock()
+        self.entry: tuple[weakref.ref[Any], tuple[int | None, ...], dict[str, Any]] | None = None
+
+    def get(self, engine: Any, key: tuple[int | None, ...]) -> dict[str, Any] | None:
+        with self.entry_lock:
+            entry = self.entry
+        if entry is None or entry[0]() is not engine or entry[1] != key:
+            return None
+        return dict(entry[2])
+
+    def put(self, engine: Any, key: tuple[int | None, ...], view: Mapping[str, Any]) -> None:
+        with self.entry_lock:
+            self.entry = (weakref.ref(engine), key, dict(view))
+
+    def clear(self) -> None:
+        with self.entry_lock:
+            self.entry = None
+
+
+_TRIAL_MEMO: Final = _TrialViewMemo()
+
+
+def trial_view_memo(session: Session) -> dict[str, Any]:
+    """``trial_view(session)`` for the campaign list (AQ perf, v03.13.1): the same values, recomputed only when one of
+    its inputs changed (``_trial_inputs``) or another database is used. Methodology and counts are those of
+    ``trial_view`` itself; a view is kept only when the fingerprint read before and after its computation agree (no
+    commit to any input in between), so the kept view is always the one of its fingerprint. Read-only routes only
+    (the fingerprint sees the session's own uncommitted rows)."""
+    engine = session.get_bind().engine
+    found = _TRIAL_MEMO.get(engine, _trial_inputs(session))
+    if found is not None:
+        return found
+    with _TRIAL_MEMO.compute_lock:
+        # read again: a waiter may find the view another request has just computed
+        key = _trial_inputs(session)
+        found = _TRIAL_MEMO.get(engine, key)
+        if found is not None:
+            return found
+        view = trial_view(session)
+        if _trial_inputs(session) == key:
+            _TRIAL_MEMO.put(engine, key, view)
+        return view
 
 
 B3_PRESET_NOTE: Final = (
