@@ -154,6 +154,15 @@
     writes are locked; the same account was also authorized the same day from another location (likely the operator's
     Windows terminal), i.e. two sessions exist today. Quant holds no REAL credential: the `ICMarketsSC-MT5-3` row
     (`*****393`) is deleted and has no stored password. Open: OD-28 declaration (operator), issue #25 session choice.
+  - **Decision 2026-12-09 (operator):** isolation option B: the Docker `ea-scalping` terminal is disconnected only when
+    broker connectivity is actually required for native Windows acceptance AND after a separate explicit approval;
+    credentials are not changed permanently; final architecture 361 = primary / AI Quant, 870 = ea-scalping / Gold Bot.
+    **R6.4.3 stage A0 / Phase A offline acceptance AUTHORIZED** for Gold Bot commit `5a1def57b9da6b075a2e983d17320209b62b9200` and the source package
+    sha256 `1f1e6ac29a05824433b9e40822665f3ae11e198c8acee37e26deb9e7a6b74312` (offline compilation and Strategy Tester
+    first). When connectivity is needed: no EA or execution authority active on the Docker terminal (verified first),
+    account 870 with investor-only access on Windows, Algo Trading disabled, no broker orders. Issue #25 stays open until
+    the final execution-authority configuration is verified; OD-28 pending the operator's own verification. Phase B,
+    W15 and DEMO trading need separate approval.
 
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 
