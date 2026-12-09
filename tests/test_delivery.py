@@ -84,6 +84,151 @@ def test_evidence_is_reused_only_for_identical_inputs(
     )
 
 
+class TestEvidenceKeyP106:
+    """P1-06: a lock, interpreter, fixture, non-Python package file, environment or --from change is a new key."""
+
+    @pytest.fixture
+    def tree(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        for name, text in {
+            "uv.lock": "lock-1",
+            "pyproject.toml": "[project]",
+            "tests/conftest.py": "# conftest",
+            "tests/fixtures/prices.csv": "1,2",
+            "tests/test_a.py": "def test_a(): ...",
+            "packages/maq-x/src/maq_x/mod.py": "x = 1",
+            "packages/maq-x/src/maq_x/schema.sql": "select 1",
+            "packages/maq-x/src/maq_x/__pycache__/mod.pyc": "noise",
+        }.items():
+            path = tmp_path / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        monkeypatch.setattr(delivery, "ROOT", tmp_path)
+        for name in ("MAQ_TEST_FLAG", "TECHI_TEST_FLAG", "TZ", "PYTHONHASHSEED", "UV_PYTHON"):
+            monkeypatch.delenv(name, raising=False)
+        return tmp_path
+
+    def key(self, **kwargs: Any) -> str:
+        files = ["packages/maq-x/src/maq_x/mod.py", "tests/test_a.py"]
+        inputs = files + delivery.package_roots(files)
+        return str(delivery.evidence_key(["pytest"], inputs, kwargs.get("base", "base-sha")))
+
+    def test_the_same_inputs_give_the_same_key_and_caches_are_ignored(self, tree: Path) -> None:
+        first = self.key()
+        (tree / "packages/maq-x/src/maq_x/__pycache__/mod.pyc").write_text("other noise")
+        assert self.key() == first
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "uv.lock",
+            "pyproject.toml",
+            "tests/conftest.py",
+            "tests/fixtures/prices.csv",
+            "packages/maq-x/src/maq_x/schema.sql",
+        ],
+    )
+    def test_a_lock_config_fixture_or_non_python_package_file_invalidates_the_key(
+        self, tree: Path, path: str
+    ) -> None:
+        before = self.key()
+        (tree / path).write_text("changed")
+        assert self.key() != before
+
+    def test_a_new_fixture_or_conftest_invalidates_the_key(self, tree: Path) -> None:
+        before = self.key()
+        (tree / "tests/fixtures/new.json").write_text("{}")
+        after_fixture = self.key()
+        (tree / "packages/maq-x/tests").mkdir(parents=True)
+        (tree / "packages/maq-x/tests/conftest.py").write_text("# new")
+        assert len({before, after_fixture, self.key()}) == 3
+
+    def test_the_interpreter_environment_and_from_ref_are_part_of_the_key(
+        self, tree: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        before = self.key()
+        assert self.key(base="other-sha") != before
+        monkeypatch.setattr(delivery.sys, "version", "3.99.0 (fake)")
+        assert self.key() != before
+        monkeypatch.undo()
+        monkeypatch.setattr(delivery, "ROOT", tree)
+        assert self.key() == before
+        monkeypatch.setenv("MAQ_TEST_FLAG", "1")
+        with_env = self.key()
+        monkeypatch.setenv("MAQ_TEST_FLAG", "2")
+        assert len({before, with_env, self.key()}) == 3
+        monkeypatch.delenv("MAQ_TEST_FLAG")
+        monkeypatch.setenv("UNRELATED_NAME", "x")  # variables outside the list do not matter
+        assert self.key() == before
+
+    def test_env_values_are_hashed_never_stored(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("TECHI_TEST_FLAG", "super-secret")
+        assert "super-secret" not in json.dumps(delivery.evidence_context("b"))
+
+    def test_a_stale_pass_is_not_reused_after_a_lock_change(
+        self, tree: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(delivery, "LEDGER", tree / "ledger.jsonl")
+        key = self.key()
+        (tree / "ledger.jsonl").write_text(json.dumps({"key": key, "ok": True, "ts": "t"}) + "\n")
+        assert delivery.reused(self.key())
+        (tree / "uv.lock").write_text("lock-2")
+        assert delivery.reused(self.key()) is None
+
+    def test_ref_sha_resolves_commits_and_degrades_outside_a_repository(self) -> None:
+        assert re.fullmatch(r"[0-9a-f]{40}", delivery.ref_sha("HEAD"))
+        assert delivery.ref_sha("no-such-ref-xyz") == "unresolved"
+
+    def test_run_qa_passes_the_from_sha_to_the_key(
+        self, tree: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        keys: list[str] = []
+        monkeypatch.setattr(delivery, "LEDGER", tree / "ledger.jsonl")
+        monkeypatch.setattr(delivery, "reused", lambda key: keys.append(key))
+        monkeypatch.setattr(
+            delivery, "select_tests", lambda files, full=False: {"python": ["true"]}
+        )
+        monkeypatch.setattr(
+            delivery.subprocess, "run", lambda *a, **k: argparse.Namespace(returncode=0)
+        )
+        files = ["packages/maq-x/src/maq_x/mod.py"]
+        plan_ = delivery.make_plan(files)
+        assert (
+            delivery.run_qa(files, plan_, "sha-1") == 0
+            and delivery.run_qa(files, plan_, "sha-2") == 0
+        )
+        assert len(keys) == 2 and keys[0] != keys[1]
+
+
+def test_full_scope_is_a_lock_change_or_the_flag() -> None:
+    assert delivery.full_suite(["uv.lock"]) and not delivery.full_suite(
+        ["dashboard/src/pages/A.tsx"]
+    )
+    assert delivery.select_tests(["dashboard/src/pages/A.tsx"], full=True)["python"][-2:] == [
+        "packages/maq-api",
+        "tests",
+    ]
+    assert delivery.select_tests([], full=True)["web"] == ["npx", "vitest", "run"]
+
+
+def test_the_levels_and_their_triggers_are_documented_in_help_and_the_runbook(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        delivery.main(["--help"])
+    text = capsys.readouterr().out
+    runbook = (ROOT / "deploy/runbooks/delivery-and-release.md").read_text()
+    for level in ("FAST", "STANDARD", "CRITICAL", "FULL"):
+        assert f"* {level}:" in text and level in runbook
+    assert "from" in text and "conftest.py" in text and "uv.lock" in text
+
+
+def test_edge_inputs_plan_the_edge_image_and_the_gateway_names_its_release_image() -> None:
+    edge = plan("docker/edge/Dockerfile")
+    assert edge["images"] == ["edge"] and any("--image edge" in s for s in edge["steps"])
+    assert any("--image mt5" in s for s in plan("docker/mt5/Dockerfile")["steps"])
+    assert plan("docker/caddy/Caddyfile")["images"] == []
+
+
 # ---------------------------------------------------------------------------- host executor
 OLD = "sha256:" + "a" * 64
 NEW = "sha256:" + "b" * 64

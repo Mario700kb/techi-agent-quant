@@ -1,7 +1,7 @@
 """Component-aware delivery: what changed, what to test, what to build and what to deploy.
 
     python3 tools/release/delivery.py plan --from <deployed ref> [--to HEAD]      # components + deploy plan
-    python3 tools/release/delivery.py qa   --from <ref> [--to HEAD] [--run]       # risk level + targeted tests
+    python3 tools/release/delivery.py qa   --from <ref> [--to HEAD] [--run] [--full]   # risk level + targeted tests
 
 Standard library only, read only (``qa --run`` runs the selected tests and records the evidence). Rules:
 
@@ -16,8 +16,28 @@ Standard library only, read only (``qa --run`` runs the selected tests and recor
 * QA levels: CRITICAL (authentication, authorization, sessions, CSRF, migrations, database roles, trading locks,
   risk, broker / execution, paid AI calls, dependency locks), STANDARD (other backend, configuration, compose),
   FAST (frontend outside the security boundary, tests only). The highest level of any changed file wins.
-* Evidence reuse: a passing run is recorded in ``.qa-evidence/ledger.jsonl`` with the blob hash of every input
-  (changed files + selected tests). The same command with identical inputs is not run again.
+* Evidence reuse: a passing run is recorded in ``.qa-evidence/ledger.jsonl`` under a key that is the hash of
+  (P1-06, 2026-12-09): the command; the blob hash of every input (changed files, selected tests and the FULL tree of
+  every touched package or service, all files, not only ``*.py``); ``uv.lock`` and the other dependency / tool
+  configuration files; the interpreter version (``sys.version`` and ``.python-version``); every ``conftest.py`` and
+  every file under a ``fixtures`` / ``golden`` / ``testdata`` / ``data`` folder of the test roots; the relevant
+  environment (``MAQ_*``, ``TECHI_*``, ``TZ``, ``PYTHONHASHSEED``, ``UV_PYTHON``: values are hashed, never stored);
+  and the commit sha of the ``--from`` ref. Any change to one of them is a new key, so a stale pass is never
+  reused; the same command with identical inputs is not run again.
+
+QA levels and what triggers them (also in deploy/runbooks/delivery-and-release.md):
+
+* FAST: frontend outside the security boundary and tests only. Runs the changed / related tests (vitest related,
+  the pytest files that name a changed module) and the typecheck.
+* STANDARD: other backend, configuration, compose, host tooling, backup / research-engine / gateway image inputs and
+  migrations that carry no CRITICAL path. Targeted tests; target at most 10 minutes.
+* CRITICAL: any CRITICAL path (authentication, authorization, sessions, CSRF, migrations, database roles, trading
+  locks, risk, broker / execution, paid AI calls, dependency locks, the API Dockerfile, research runner / broker).
+  Targeted tests plus the area suites of ``AREA_SUITES``.
+* FULL: the whole Python suite (``packages/maq-api`` and ``tests``) and the whole web suite. Triggered by a
+  dependency lock or ``pyproject.toml`` change (automatic), by ``--full`` (operator or a failed targeted run), and
+  before every release candidate that groups several changes. FULL is not a level of the change but a scope of the
+  run; the printed ``full_suite`` flag says when it applies.
 """
 
 from __future__ import annotations
@@ -26,6 +46,8 @@ import argparse
 import fnmatch
 import hashlib
 import json
+import os
+import re
 import subprocess
 import sys
 import time
@@ -73,6 +95,22 @@ WORKER_SHARED = ("packages/maq-api/src/maq_api/research/*", "packages/maq-api/sr
 WORKER_IMAGE_INPUTS = ("research_engine/*", "docker/research-engine/*", "deploy/research-worker/*")
 SANDBOX_IMAGE_INPUTS = ("research_engine/*", "docker/research-engine/*")
 DEPENDENCY_FILES = ("uv.lock", "pyproject.toml", "packages/*/pyproject.toml")
+# P1-06: what an evidence key covers besides the changed files and the selected tests
+#: files (relative to the repository root, glob allowed) hashed into every key: lock, interpreter pin, tool configuration
+KEY_FILES = ("uv.lock", "pyproject.toml", ".python-version", "packages/*/pyproject.toml", "services/*/pyproject.toml",
+             "conftest.py", "dashboard/package.json", "dashboard/package-lock.json", "dashboard/vitest.config.*",
+             "dashboard/vite.config.*", "dashboard/tsconfig*.json")  # fmt: skip
+#: folders (relative globs) holding tests; their conftest.py and fixture folders are hashed into every key
+TEST_ROOTS = ("tests", "packages/*/tests", "services/*/tests", "dashboard/src/test")
+FIXTURE_DIRS = frozenset({"fixtures", "golden", "testdata", "data"})
+#: top-level trees whose every file is hashed when one of their files changed
+PACKAGE_ROOT = re.compile(
+    r"^((?:packages|services)/[^/]+|research_engine|dashboard/src|deploy|docker/[^/]+)/"
+)
+SKIP_PARTS = frozenset({"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "node_modules", ".venv",
+                        ".git", "dist", ".qa-evidence"})  # fmt: skip
+ENV_PREFIXES = ("MAQ_", "TECHI_")
+ENV_NAMES = ("TZ", "PYTHONHASHSEED", "UV_PYTHON")
 
 CRITICAL: tuple[str, ...] = (
     "packages/maq-api/src/maq_api/security/*", "packages/maq-api/src/maq_api/routes/auth.py",
@@ -196,15 +234,18 @@ class Plan:
         )
         sandbox_build = any(match(f, SANDBOX_IMAGE_INPUTS) for f in engine_files)
         worker_recreate = worker_build or bool(engine_files)
+        edge_build = any(match(f, ("docker/edge/*",)) for f in self.files.get("compose", []))
         images = ((["api"] if api_image else []) + (["gateway"] if "gateway" in c else [])
                   + (["backup"] if "backup_image" in c else []) + (["worker"] if worker_build else [])
-                  + (["sandbox"] if sandbox_build else []))  # fmt: skip
+                  + (["sandbox"] if sandbox_build else []) + (["edge"] if edge_build else []))  # fmt: skip
         if api_image:
             steps.append(
                 "build: API image only (release.py build --image api; cached layers reused)"
             )
         if "gateway" in c:
-            steps.append("build: MT5 gateway image (its own inputs changed)")
+            steps.append(
+                "build: MT5 gateway image (release.py build --image mt5; its own inputs changed)"
+            )
         if "backup_image" in c:
             steps.append("build: backup image (release.py build --image backup)")
         if worker_build:
@@ -217,6 +258,10 @@ class Plan:
             steps.append(
                 "build: research sandbox image (release.py build --image sandbox): the engine changed; the launcher "
                 "pins the sandbox by image id, so switching to it is a separate decision"
+            )
+        if edge_build:
+            steps.append(
+                "build: edge proxy image (release.py build --image edge; the Caddy pin comes from compose.yaml)"
             )
         steps.append("deploy: fresh verified backup")
         if "host_tooling" in c:
@@ -271,8 +316,15 @@ def make_plan(files: list[str]) -> Plan:
     return plan
 
 
-def select_tests(files: list[str]) -> dict[str, list[str]]:
-    """Targeted tests: changed tests, tests that name a changed module, and the CRITICAL area suites."""
+def full_suite(files: list[str]) -> bool:
+    """A dependency lock / project configuration change runs the whole suite (a concrete reason)."""
+    return any(match(f, DEPENDENCY_FILES) for f in files)
+
+
+def select_tests(files: list[str], full: bool = False) -> dict[str, list[str]]:
+    """Targeted tests: changed tests, tests that name a changed module, and the CRITICAL area suites.
+
+    ``full`` (``qa --full``, or a dependency change) selects the FULL scope: the whole Python and web suites."""
     py: set[str] = set()
     web: set[str] = set()
     test_files = [
@@ -294,7 +346,7 @@ def select_tests(files: list[str]) -> dict[str, list[str]]:
         for patterns, suites in AREA_SUITES:
             if match(path, patterns):
                 py.update(suites)
-    if any(match(f, ("uv.lock", "pyproject.toml", "packages/*/pyproject.toml")) for f in files):
+    if full or full_suite(files):
         py = {
             "packages/maq-api",
             "tests",
@@ -302,29 +354,86 @@ def select_tests(files: list[str]) -> dict[str, list[str]]:
     commands: dict[str, list[str]] = {}
     if py:
         commands["python"] = ["uv", "run", "pytest", "-q", "-p", "no:cacheprovider", *sorted(py)]
-    if web:
-        full = any(f == "dashboard/package-lock.json" for f in files)
+    if web or full:
+        whole_web = full or any(f == "dashboard/package-lock.json" for f in files)
         commands["web"] = (
             ["npx", "vitest", "run"]
-            if full
+            if whole_web
             else ["npx", "vitest", "related", "--run", *sorted(web)]
         )
         commands["typecheck"] = ["npx", "tsc", "--noEmit", "-p", "."]
     return commands
 
 
+def tree_files(directory: Path) -> list[Path]:
+    """Every file under ``directory`` (all suffixes), minus caches, virtual environments and compiled files."""
+    found: list[Path] = []
+    for folder, dirs, names in os.walk(directory):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_PARTS and not d.endswith(".egg-info"))
+        found += [Path(folder) / n for n in sorted(names) if not n.endswith((".pyc", ".pyo"))]
+    return found
+
+
 def blob(path: str) -> str:
     file = ROOT / path
-    if file.is_dir():
+    if file.is_dir():  # the whole tree, not only *.py: data files, SQL, JSON, templates, migrations
         return hashlib.sha256(
-            "".join(sorted(blob(str(p.relative_to(ROOT))) for p in file.rglob("*.py"))).encode()
+            "".join(
+                f"{p.relative_to(ROOT)}:{blob(str(p.relative_to(ROOT)))}" for p in tree_files(file)
+            ).encode()
         ).hexdigest()
     return hashlib.sha256(file.read_bytes()).hexdigest() if file.exists() else "absent"
 
 
-def evidence_key(command: list[str], inputs: list[str]) -> str:
+def package_roots(files: list[str]) -> list[str]:
+    """The tree of every package / service / component a changed file belongs to (hashed in full)."""
+    return sorted({m.group(1) for f in files if (m := PACKAGE_ROOT.match(f))})
+
+
+def support_files() -> list[str]:
+    """conftest.py files and fixture folders of the test roots, plus the lock and tool configuration."""
+    found: set[str] = set()
+    for pattern in KEY_FILES:
+        found.update(str(p.relative_to(ROOT)) for p in ROOT.glob(pattern) if p.is_file())
+    for pattern in TEST_ROOTS:
+        for root in ROOT.glob(pattern):
+            for path in tree_files(root):
+                parts = path.relative_to(root).parts
+                if path.name == "conftest.py" or FIXTURE_DIRS & set(parts[:-1]):
+                    found.add(str(path.relative_to(ROOT)))
+    return sorted(found)
+
+
+def relevant_env() -> dict[str, str]:
+    """Names and value hashes of the environment that can change a test outcome (never the values themselves)."""
+    selected = {k: v for k, v in os.environ.items() if k.startswith(ENV_PREFIXES) or k in ENV_NAMES}
+    return {k: hashlib.sha256(v.encode()).hexdigest() for k, v in sorted(selected.items())}
+
+
+def ref_sha(ref: str) -> str:
+    """The commit a ``--from`` ref names (a moved tag or branch is a new key); ``unresolved`` outside a repository."""
+    try:
+        return git("rev-parse", "--verify", f"{ref}^{{commit}}").strip()
+    except (subprocess.CalledProcessError, OSError):
+        return "unresolved"
+
+
+def evidence_context(base_sha: str = "") -> dict[str, object]:
+    return {
+        "from": base_sha,
+        "python": sys.version,
+        "support": {p: blob(p) for p in support_files()},
+        "env": relevant_env(),
+    }
+
+
+def evidence_key(command: list[str], inputs: list[str], base_sha: str = "") -> str:
+    """The cache key of one passing run (see the module docstring for what it covers)."""
     return hashlib.sha256(
-        json.dumps([command, {p: blob(p) for p in sorted(set(inputs))}]).encode()
+        json.dumps(
+            [command, {p: blob(p) for p in sorted(set(inputs))}, evidence_context(base_sha)],
+            sort_keys=True,
+        ).encode()
     ).hexdigest()
 
 
@@ -338,13 +447,12 @@ def reused(key: str) -> dict[str, object] | None:
     return None
 
 
-def run_qa(files: list[str], plan: Plan) -> int:
+def run_qa(files: list[str], plan: Plan, base_sha: str = "", full: bool = False) -> int:
     failures = 0
-    for name, command in select_tests(files).items():
-        inputs = files + [
-            a for a in command if (ROOT / a).exists() or (ROOT / "dashboard" / a).exists()
-        ]
-        key = evidence_key(command, inputs)
+    for name, command in select_tests(files, full=full).items():
+        inputs = (files + package_roots(files)
+                  + [a for a in command if (ROOT / a).exists() or (ROOT / "dashboard" / a).exists()])  # fmt: skip
+        key = evidence_key(command, inputs, base_sha)
         previous = reused(key)
         if previous:
             print(f"[{name}] reused evidence from {previous['ts']} (identical inputs)")
@@ -357,13 +465,15 @@ def run_qa(files: list[str], plan: Plan) -> int:
             LEDGER.parent.mkdir(exist_ok=True)
             with LEDGER.open("a") as handle:
                 handle.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "key": key,
-                                         "name": name, "level": plan.level, "command": command, "ok": True}) + "\n")  # fmt: skip
+                                         "from": base_sha, "full": full, "name": name, "level": plan.level, "command": command, "ok": True}) + "\n")  # fmt: skip
         failures += not ok
     return 1 if failures else 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="delivery", description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(
+        prog="delivery", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("plan", "qa"):
         p = sub.add_parser(name)
@@ -380,16 +490,23 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument(
                 "--run", action="store_true", help="run the selected tests (default: show them)"
             )
+            p.add_argument(
+                "--full",
+                action="store_true",
+                help="FULL scope: the whole Python and web suites (automatic for a dependency lock change)",
+            )
     args = parser.parse_args(argv)
     files = changed_files(args.base, args.head)
     plan = make_plan(files)
     if args.command == "plan":
         print(json.dumps(plan.as_dict(), indent=2))
         return 0
-    commands = select_tests(files)
-    print(json.dumps({"qa_level": plan.level, "reasons": plan.reasons[:12],
+    full = bool(args.full)
+    commands = select_tests(files, full=full)
+    print(json.dumps({"qa_level": plan.level, "full_suite": full or full_suite(files),
+                      "reasons": plan.reasons[:12],
                       "commands": {k: " ".join(v) for k, v in commands.items()}}, indent=2))  # fmt: skip
-    return run_qa(files, plan) if args.run else 0
+    return run_qa(files, plan, ref_sha(args.base), full) if args.run else 0
 
 
 if __name__ == "__main__":
