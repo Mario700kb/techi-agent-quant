@@ -29,11 +29,15 @@ x-mt5-hardening: &mt5-hardening
     - /tmp:rw,size=512m
   security_opt: ["no-new-privileges:true"]
   cap_drop: [ALL]
-  mem_limit: 3072m
-  memswap_limit: 3072m
+  # P1-09 memory budget (deploy/runbooks/memory-limits.md): 2 GiB without swap per terminal (idle about
+  # 230 MiB; cgroup memory.peak 1362 MiB over 4 days, 2026-12-09: 1.5 GiB would leave too little headroom). The variable is the rollback lever: TECHI_MT5_MEM_LIMIT=3072m in the env file.
+  # The /tmp tmpfs above is charged to this limit. Negative oom_score_adj: under host memory pressure the
+  # kernel ends the research sandbox (1000) and the worker (500) long before a terminal; postgres is -500.
+  mem_limit: ${TECHI_MT5_MEM_LIMIT:-2048m}
+  memswap_limit: ${TECHI_MT5_MEM_LIMIT:-2048m}
   cpus: 2.0
   pids_limit: 512
-  oom_score_adj: 300
+  oom_score_adj: -300
   logging:
     driver: json-file
     options:

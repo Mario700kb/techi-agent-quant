@@ -94,7 +94,7 @@ def test_a_valid_request_runs_exactly_the_fixed_sandbox_command(
     assert docker.calls == [[
         "docker", "run", "--rm", "--name", NAME, "--network", "none", "--read-only", "--cap-drop", "ALL",
         "--security-opt", "no-new-privileges", "--cpus", "2", "--memory", "3072m", "--memory-swap", "3072m",
-        "--pids-limit", "64", "--ulimit", "cpu=900:900", "--user", f"{uid}:{uid}", "--tmpfs", "/tmp:size=64m",
+        "--oom-score-adj", "1000", "--pids-limit", "64", "--ulimit", "cpu=900:900", "--user", f"{uid}:{uid}", "--tmpfs", "/tmp:size=64m",
         "-v", f"{inputs}:/in:ro", "-v", f"{output}:/out:rw", IMAGE, "--job", "/in/job.json",
         "--strategy", "/in/strategy.json", "--dataset", "/in/dataset.csv", "--costs", "/in/costs.json",
         "--out", "/out/result.json"]]  # fmt: skip

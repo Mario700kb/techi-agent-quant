@@ -1,0 +1,41 @@
+# TEMPLATE (P1-08, OD-27). NOT INSTALLED, NOT ENABLED. Install only after the operator provided the
+# sender (deploy/runbooks/alerting.md sections 1-3): /etc/techi/alert-mail.json and the credential file it
+# names (outside /home and /root: ProtectHome hides them). Without that config every run exits 3 (BLOCKED)
+# and the unit fails on purpose; exit 4 (ambiguous alerts waiting for the operator) also fails it, so it is
+# visible in `systemctl --failed`. Sends the pending lines of the health-check outbox by e-mail; the outbox
+# is never changed; delivery state is the append-only ledger next to it (both in /var/lib/techi-ops, the
+# directory techi-healthcheck writes the outbox to). One mail per alert, at most max_per_run / max_per_hour.
+# Runs as root (the outbox, the ledger and the credential file are root 0600) without any capability.
+[Unit]
+Description=TECHI alert mail: deliver the health-check outbox by e-mail (OD-27)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/techi/deploy/bin/techi-alert drain --execute --config /etc/techi/alert-mail.json --outbox /var/lib/techi-ops/alerts.jsonl --ledger /var/lib/techi-ops/alert-mail-ledger.jsonl
+TimeoutStartSec=10min
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/techi-ops
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM

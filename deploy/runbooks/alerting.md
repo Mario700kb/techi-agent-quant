@@ -1,0 +1,142 @@
+# Runbook: e-mail alerts from the health-check outbox and the external heartbeat (P1-08, OD-27)
+
+**State (2026-12-09): prepared in Git, NOT installed, NOT enabled.** OD-27 is decided (e-mail; operator, 2026-11-30:
+"For this release, journal and durable outbox are sufficient. Do not invent SMTP credentials or enable an unconfigured
+sender."). No provider, account or credential exists. Until the operator supplies them, every mail action exits 3
+(BLOCKED) and the alerts stay in the journal and the outbox. Nothing here is a second monitoring platform: the health
+check (`techi-healthcheck`, timer every 5 minutes) is unchanged and still writes the outbox.
+
+| Piece | Where | What it does |
+|---|---|---|
+| Drainer | `deploy/techi_ops/alerting.py`, entry point `deploy/bin/techi-alert` | `drain`: one mail per pending outbox alert over verified TLS; `test-alert`; `heartbeat` |
+| Units | `deploy/systemd/techi-alert-mail.service` / `.timer` | TEMPLATES: `drain --execute` every 5 minutes |
+| Config template | `deploy/config/alert-mail.json.example` | placeholders only: counts as "not configured" |
+| Outbox | `/var/lib/techi-ops/alerts.jsonl` (root, 0600) | written by the health check, append-only; the drainer never changes it |
+| Delivery ledger | `/var/lib/techi-ops/alert-mail-ledger.jsonl` (root, 0600) | append-only: `sending` / `delivered` / `failed` / `rejected` / `uncertain` / `requeued` / `acknowledged` / `expired` / `invalid` per alert |
+
+Delivery rules (tested in `tests/test_alert_mail.py`): a delivered alert is never sent again. A transient failure
+(4xx reply, connection, TLS or timeout error) is `failed`: the run stops and the next run retries it. A permanent
+refusal of one message (5xx to RCPT or DATA, for example a spam filter) is `rejected` with the SMTP code only, never
+retried, and the run continues with the next alert (three consecutive rejections stop the run: most likely a
+configuration problem). Delivery is at most once: a connection lost during the data phase (`uncertain`), or a run
+killed between `sending` and its outcome, makes the alert AMBIGUOUS; it is never retried automatically and every run
+exits 4 until the operator decides (section 5). Alerts older than `max_alert_age_hours` (default 24) are recorded `expired`, not mailed (no backlog storm
+at the first activation); at most `max_per_run` (10) per run and `max_per_hour` (30) per rolling hour. STARTTLS or
+implicit TLS only, certificate and host name always verified, TLS 1.2 or newer. The password is read only from the
+credential file named in the config, never from the environment, and never printed.
+
+## 1. What the operator provides (nothing is invented by an agent)
+
+1. An SMTP submission service (a mail provider or the organisation's relay) and its **host name**, **port** and
+   **security**: `starttls` (usually port 587) or `tls` (implicit TLS, usually port 465). Plain SMTP is refused.
+2. The **sender address** (`from`) the provider allows for that account, and **1 to 5 recipient mailboxes** (`to`).
+3. The SMTP **user name** and its **password**. The password goes into a root-owned file with mode 0600 that holds
+   only that one ASCII line; its path is written in the config (choose it on the host, outside `/home` and `/root`,
+   which the unit's `ProtectHome=yes` hides; do not record it in Git).
+   A relay without authentication: leave out both `username` and `credential_file`.
+4. Only for a private certificate authority: a CA file (`ca_file`). Public providers need none.
+
+## 2. Install (operator, after a written approval of this exact action)
+
+Stage the release commit's `deploy/techi_ops/alerting.py`, `deploy/bin/techi-alert` and `deploy/techi_ops/monitor.py`
+through the host tooling manifest (`host-tooling-install.md` section 2: it covers `deploy/bin`, `deploy/techi_ops` and
+`deploy/host`, and their sha256 lines are checked before installing). The manifest does NOT cover `deploy/systemd`:
+before section 4 compare each unit template by hand with the release commit
+(`sha256sum <staged file>` against `git show <release-commit>:deploy/systemd/<name> | sha256sum`).
+
+```bash
+# 1. config (non-secret values only), then edit the placeholders
+sudo install -o root -g root -m 0644 /opt/techi/deploy/config/alert-mail.json.example /etc/techi/alert-mail.json
+sudoedit /etc/techi/alert-mail.json
+# 2. credential file: typed, never echoed, never in the shell history (CRED = the path written in the config)
+sudo install -o root -g root -m 0600 /dev/null "$CRED"
+sudo bash -c 'read -rsp "SMTP password: " p; printf "%s\n" "$p" > "$0"; unset p; echo' "$CRED"
+# 3. dry run: validates config + credential mode, prints the exact messages of the next run, no connection
+sudo /opt/techi/deploy/bin/techi-alert drain
+```
+
+The first dry run lists the outbox alerts of the last 24 hours that would be mailed; older ones would be recorded
+`expired`. If that is not wanted, lower `max_alert_age_hours` for the first run and raise it again afterwards.
+
+## 3. Test alert (acceptance: "a test alert reaches the mailbox")
+
+```bash
+sudo /opt/techi/deploy/bin/techi-alert test-alert --execute   # appends one synthetic test_alert line to the outbox
+                                                              # (exit 3 BLOCKED while /etc/techi/alert-mail.json is absent)
+sudo /opt/techi/deploy/bin/techi-alert drain                  # dry run: shows "... test_alert ok -> OK (TEST)"
+sudo /opt/techi/deploy/bin/techi-alert drain --execute        # sends it; then check the mailbox (and spam folder)
+sudo tail -n 2 /var/lib/techi-ops/alert-mail-ledger.jsonl     # "sending" then "delivered"
+```
+
+Exit 1 with `SSLCertVerificationError` (also a host-name mismatch), `SMTPAuthenticationError 535` or
+`SMTPNotSupportedError: server does not offer STARTTLS` means a wrong host, port, security mode or credential: nothing was delivered, the alert stays pending.
+
+## 4. Enable the timer (separate approval; only after section 3 succeeded)
+
+```bash
+sudo install -o root -g root -m 0644 /opt/techi/deploy/systemd/techi-alert-mail.service \
+  /opt/techi/deploy/systemd/techi-alert-mail.timer /etc/systemd/system/
+sudo systemd-analyze verify /etc/systemd/system/techi-alert-mail.service
+sudo systemctl daemon-reload
+sudo systemctl start techi-alert-mail.service && journalctl -u techi-alert-mail -n 20 --no-pager
+sudo systemctl enable --now techi-alert-mail.timer
+systemctl list-timers techi-alert-mail.timer
+```
+
+An alert written by the health check reaches the mailbox within about 10 minutes (two 5-minute timers).
+
+## 5. Operation
+
+Exit status of `drain`: 0 done; 1 a transient failure (retried by the next run) or a permanent rejection (recorded);
+2 refused (configuration, credential file, ledger mismatch); 3 BLOCKED (no sender configured); 4 ambiguous alerts
+wait for the operator (takes precedence over 1).
+
+
+- **Exit 4, `AMBIGUOUS alert(s)` in the journal** (the unit shows as failed): the named alerts may or may not have
+  reached the mailbox. Check the mailbox (the alert id is in the `X-TECHI-Alert-Id` header and the `alert id:` line
+  of the body), then record the decision as a NEW ledger record (the ledger is never edited; a dry run without `--execute`
+  shows what would be written):
+  - it arrived: `sudo /opt/techi/deploy/bin/techi-alert drain --execute --acknowledge <id>` (never sent again);
+  - it did not: `sudo /opt/techi/deploy/bin/techi-alert drain --execute --requeue <id>` (sent by this run);
+  - `all` instead of an id applies to every ambiguous alert.
+- **Exit 1 with `rejected: RCPT 5xx` or `DATA 5xx`**: the provider refused that message permanently; it is recorded
+  and not retried. Repeated rejections point at the sender address, the recipients or the provider's policy.
+- **Refused: the outbox no longer matches the delivery ledger**: someone rewrote or truncated the outbox. Nothing is
+  sent (a re-send could duplicate every alert). Never edit the outbox or the ledger. To start over deliberately: stop
+  the timer, rename both files with the same date suffix (they are evidence; never delete them), start the timer.
+- Size: one outbox line per state change (a few hundred bytes); no rotation is needed in normal operation.
+
+## 6. Rollback
+
+```bash
+sudo systemctl disable --now techi-alert-mail.timer
+sudo rm /etc/systemd/system/techi-alert-mail.service /etc/systemd/system/techi-alert-mail.timer
+sudo systemctl daemon-reload
+sudo mv /etc/techi/alert-mail.json /etc/techi/alert-mail.json.disabled   # the drainer is BLOCKED again (exit 3)
+```
+
+The health check, the journal and the outbox are untouched by every step. The ledger stays as evidence. Revoking the
+SMTP password at the provider and removing the credential file are operator-only actions.
+
+## 7. External heartbeat (dead-man check): plan for operator approval, nothing built outside the VM
+
+Goal (roadmap P1-08): an alert when the VM or its health check stops, from **outside** the VM, within 15 minutes.
+Mail from the VM cannot report the VM's own death.
+
+What exists in Git now:
+- the health check writes its sanitized report (`--report /var/lib/techi-host-health/health.json`, 0644, names and
+  levels only) at every timer run, so the report's `generated_at` is the heartbeat;
+- `techi-alert heartbeat [--max-age-minutes 15] [--json]` is the probe: exit 0 while the report is fresh, exit 2 when it
+  is stale, missing or unreadable; it prints one line (`HEARTBEAT OK age=180s overall=warn`), no detail.
+
+What is missing is the checker on another machine. Options, each needing the operator's approval:
+
+| Option | How | Needs | Covers |
+|---|---|---|---|
+| A (recommended) push | a VM timer every 5 minutes runs `techi-alert heartbeat` and, only on exit 0, makes one HTTPS request to the push URL of a dead-man monitor outside the VM (for example the monitoring tool on the NPM host, or a hosted dead-man service); the monitor e-mails when no ping arrives for 5 minutes past the expected 5-minute interval | the monitor; the push URL kept as a root 0600 file (it is a token); an egress rule for that one destination; a small unit (about 10 lines, not written yet) | VM down, Docker or timer stopped, report stale, network loss |
+| B pull | the checker on the NPM host connects to the VM with a dedicated key restricted to `command="/opt/techi/deploy/bin/techi-alert heartbeat --json",restrict` and alerts on exit not 0 or no answer | a host user and key (host access change), the checker | the same, but adds inbound access to the VM |
+| C liveness only (no VM change) | the NPM host's existing checker polls the public `/api/v1/livez` through NPM | nothing on the VM | API reachable; does NOT see a dead health-check timer |
+
+Timing for the acceptance "a missed heartbeat alerts in at most 15 minutes": report every 5 minutes; push every
+5 minutes; the monitor's grace period 5 minutes, so the alert fires 10 to 15 minutes after the last good run. C can run
+together with A or B.

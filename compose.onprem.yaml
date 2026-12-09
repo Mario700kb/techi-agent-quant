@@ -20,6 +20,8 @@ services:
               "-c", "password_encryption=scram-sha-256", "-c", "shared_buffers=256MB",
               "-c", "max_connections=30", "-c", "max_wal_size=1GB"]
     cpus: 1.0
+    # P1-09: the most protected process under host memory pressure (deploy/runbooks/memory-limits.md).
+    oom_score_adj: -500
     stop_grace_period: 60s   # a clean shutdown checkpoint, never SIGKILL mid-write
 
   migrate:

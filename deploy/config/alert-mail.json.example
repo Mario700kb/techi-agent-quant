@@ -1,0 +1,16 @@
+{
+  "format": "techi-alert-mail/1",
+  "smtp_host": "<provider SMTP host name>",
+  "smtp_port": 587,
+  "security": "starttls",
+  "from": "<sender address>",
+  "to": ["<operator mailbox>"],
+  "username": "<SMTP user name>",
+  "credential_file": "<absolute path of the root-owned 0600 file holding only the SMTP password>",
+  "max_per_run": 10,
+  "max_per_hour": 30,
+  "max_alert_age_hours": 24,
+  "timeout_seconds": 30,
+  "subject_prefix": "[TECHI]",
+  "host_label": "production VM"
+}

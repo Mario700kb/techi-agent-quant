@@ -1,0 +1,14 @@
+# External Nginx Proxy Manager (on its own host, TECHI_EXTERNAL_NPM_SOURCE_IP) terminates TLS with
+# its own certificate for
+# TECHI_NPM_DASHBOARD_HOST and forwards plain HTTP to api:8000 on TECHI_EDGE_IP. Apply last.
+# Port 8000 is reachable only from TECHI_EXTERNAL_NPM_SOURCE_IP (techi-external-api-firewall).
+# The browser origin is https://TECHI_NPM_DASHBOARD_HOST: it is the one origin allowed to send
+# non-GET requests (login, actions). Caddy stays up on :8443 but is read-only from now on.
+services:
+  api:
+    environment:
+      MAQ_API_ALLOWED_HOSTS: ${TECHI_NPM_DASHBOARD_HOST:?set the approved dashboard hostname},${TECHI_EDGE_IP:?set the existing Caddy host},127.0.0.1
+      MAQ_API_TRUSTED_PROXIES: ${TECHI_EXTERNAL_NPM_SOURCE_IP:?set the exact external NPM IPv4 peer},${TECHI_CADDY_TRUSTED_IP:?set the existing Caddy container address}
+      MAQ_API_PUBLIC_ORIGIN: https://${TECHI_NPM_DASHBOARD_HOST:?set the approved dashboard hostname}
+    ports: !override
+      - "${TECHI_EDGE_IP:?set the production IPv4 bind address}:8000:8000"

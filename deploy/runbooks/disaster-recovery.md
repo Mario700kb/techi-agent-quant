@@ -99,7 +99,7 @@ names and any password stay outside Git.
 | Full mode and offsite | **Resolved in git (2026-12-08, Tier 2)**: the former refusal in `full_backup.py` is replaced by the same upload path (`ship_offsite`): the sealed, verified, locally published full set is shipped with every guarantee above; a failure fails the run and skips the local full-set retention; `status.json` gains an `offsite` section (the dashboard ignores it, no API change). The host runs legacy mode; the offsite design applies to every mode |
 | Network client | `nfs-common` and `cifs-utils` are **not installed**; both are in the distribution archive (Ubuntu 26.04); the kernel has the `nfs` and `smb` modules; no network filesystem is mounted; the host firewall allows outgoing traffic (default allow outgoing) |
 | Service sandbox | `techi-backup.service` runs as root with `ProtectSystem=full`, `NoNewPrivileges`, `PrivateTmp`, `ProtectHome`, `TimeoutStartSec=30min`; a mount below `/mnt` needs no `ReadWritePaths` entry |
-| Alerts | installed `techi-healthcheck` checks **local** backup freshness only. Git (Tier 2) adds the `backup_offsite` check, enabled by the drop-in `92-offsite-healthcheck.conf`; there is no e-mail sender (OD-12/OD-27 open): alerts go to the journal and the local outbox |
+| Alerts | installed `techi-healthcheck` checks **local** backup freshness only. Git (Tier 2) adds the `backup_offsite` check, enabled by the drop-in `92-offsite-healthcheck.conf`; there is no e-mail sender yet (OD-27 decided e-mail; sender not configured, `alerting.md`): alerts go to the journal and the local outbox |
 | Local retention (re-read 2026-12-08 about 22:37 UTC, `systemctl show techi-backup-prune.service -p ExecStart`) | `prune --dir /var/backups/techi --keep-last 14 --keep-days 3 --apply --confirm PRUNE`, equal to `deploy/systemd/techi-backup-prune.service`; only the `onprem.conf` drop-in on `techi-backup.service`; `/mnt` empty, no network mount. Nothing in this section changes it |
 
 ### Share design (what the operator asks the QNAP administrator for)
@@ -277,7 +277,7 @@ set once (9 to 25 GB, NOT MEASURED over the network; the local equivalent takes 
   `backup_offsite`, crit when the share is unavailable, foreign or the newest set is incomplete, warn when older than
   `--offsite-max-age-hours` (default `TECHI_OFFSITE_MAX_AGE_HOURS`, else 26 in full or local mode, else 7), when a
   quarantined set exists, or while an operator deferral is active. It reads the
-  manifest and each file's first 64 KiB only. Alerts go to the journal and the outbox (no mail sender, OD-12/OD-27), and
+  manifest and each file's first 64 KiB only. Alerts go to the journal and the outbox (no mail sender configured yet, OD-27), and
   the dashboard health report shows the check by name. The QNAP quota alerts cover the destination.
 
 ## 4. Isolated off-VM restore drill

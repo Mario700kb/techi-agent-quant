@@ -38,10 +38,13 @@ x-mt5-ea-hardening: &mt5-ea-hardening
   security_opt: ["no-new-privileges:true"]
   cap_drop: [ALL]
   cpus: 1.5
-  mem_limit: 2560m
-  memswap_limit: 2560m
+  # P1-09 memory budget (deploy/runbooks/memory-limits.md): 2 GiB without swap (idle about 290 MiB,
+  # memory.peak 1398 MiB over 4 days, 2026-12-09); rollback lever TECHI_MT5EA_MEM_LIMIT=2560m. Protected like primary but ended before it
+  # (-200 > -300) and long after the research sandbox (1000) and worker (500).
+  mem_limit: ${TECHI_MT5EA_MEM_LIMIT:-2048m}
+  memswap_limit: ${TECHI_MT5EA_MEM_LIMIT:-2048m}
   pids_limit: 384
-  oom_score_adj: 400   # under memory pressure the kernel ends this terminal before primary (300)
+  oom_score_adj: -200
   logging:
     driver: json-file
     options:

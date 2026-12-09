@@ -37,6 +37,9 @@ services:
     cpus: 0.5
     mem_limit: 512m
     memswap_limit: 512m
+    # P1-09: ended before the main stack under host memory pressure (a leased job is leased again after
+    # 30 minutes); only the sandbox (launcher, 1000) goes first. One worker, one job at a time.
+    oom_score_adj: 500
     pids_limit: 128
     tmpfs:
       - /tmp:size=64m,mode=1777,noexec,nosuid,nodev

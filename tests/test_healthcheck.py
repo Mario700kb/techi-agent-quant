@@ -131,7 +131,7 @@ def test_outbox_and_blocked_email(tmp_path: Path) -> None:
     monitor.notifier(f"outbox:{outbox}").send({"check": "memory"})
     assert [json.loads(x)["check"] for x in outbox.read_text().splitlines()] == ["disk", "memory"]
     assert not POSIX or oct(outbox.stat().st_mode & 0o777) == "0o600"
-    with pytest.raises(Blocked, match="OD-12"):
+    with pytest.raises(Blocked, match="OD-27"):
         monitor.notifier("email")
 
 

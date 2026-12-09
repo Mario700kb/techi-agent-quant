@@ -19,7 +19,8 @@ Refused (result `refused: <code>`, nothing started) unless:
   `output` is empty.
 
 The command is FIXED: docker run --rm --name <name> --network none --read-only --cap-drop ALL
---security-opt no-new-privileges, the config's limits (never above the hard caps here), --user <uid>:<uid>,
+--security-opt no-new-privileges, the config's limits (never above the hard caps here), --oom-score-adj 1000
+(ended first under host memory pressure), --user <uid>:<uid>,
 --tmpfs /tmp, exactly two mounts (<inputs>:/in:ro, <output>:/out:rw), the image, and the runner's fixed arguments.
 No request value other than the two validated paths and the name reaches it. Never --privileged, a host network,
 a device, a capability or another mount. A run longer than the wall limit is killed (`docker kill <name>`, 124).
@@ -50,6 +51,9 @@ NAME: Final = re.compile(r"^techi-research-[0-9a-f]{12}-[0-9a-f]{8}$")
 IMAGE: Final = re.compile(r"^sha256:[0-9a-f]{64}$")
 #: no config may exceed these (the research broker's HARD_LIMITS)
 HARD_CAPS: Final = {"cpus": 2.0, "memory_mb": 3072, "pids": 64, "wall_seconds": 3600, "cpu_seconds": 3600}
+#: P1-09: under host memory pressure the kernel ends the sandbox first (worker 500, MT5 -300/-200, postgres -500).
+#: A fixed constant, not a config value: no config can make a job outlive the trading or database services.
+SANDBOX_OOM_SCORE_ADJ: Final = 1000
 CONFIG_KEYS: Final = frozenset({"image", "uid", "work_root", "requests", "results", "limits"})
 MAX_REQUEST: Final = 4096
 POLL_SECONDS: Final = 2
@@ -98,7 +102,7 @@ def command(cfg: dict[str, Any], name: str, inputs: str, output: str) -> list[st
     memory = f"{int(lim['memory_mb'])}m"
     return ["docker", "run", "--rm", "--name", name, "--network", "none", "--read-only", "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges", "--cpus", f"{float(lim['cpus']):g}", "--memory", memory,
-            "--memory-swap", memory, "--pids-limit", str(int(lim["pids"])),
+            "--memory-swap", memory, "--oom-score-adj", str(SANDBOX_OOM_SCORE_ADJ), "--pids-limit", str(int(lim["pids"])),
             "--ulimit", f"cpu={int(lim['cpu_seconds'])}:{int(lim['cpu_seconds'])}", "--user", f"{uid}:{uid}",
             "--tmpfs", "/tmp:size=64m",  # noqa: S108 - a tmpfs inside the container
             "-v", f"{inputs}:/in:ro", "-v", f"{output}:/out:rw", str(cfg["image"]),

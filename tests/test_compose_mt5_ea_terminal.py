@@ -51,8 +51,8 @@ def test_limits_hardening_and_health(overlay: dict[str, Any]) -> None:
     ea = overlay["services"]["mt5-ea"]
     assert (ea["cpus"], ea["mem_limit"], ea["memswap_limit"], ea["pids_limit"]) == (
         1.5,
-        "2560m",
-        "2560m",
+        "${TECHI_MT5EA_MEM_LIMIT:-2048m}",  # P1-09 budget; the variable is the rollback lever
+        "${TECHI_MT5EA_MEM_LIMIT:-2048m}",
         384,
     )
     assert (
@@ -60,7 +60,8 @@ def test_limits_hardening_and_health(overlay: dict[str, Any]) -> None:
         and ea["cap_drop"] == ["ALL"]
         and ea["security_opt"] == ["no-new-privileges:true"]
     )
-    assert ea["oom_score_adj"] > 300  # ended before primary under memory pressure
+    primary = load_compose(PRIMARY)["services"]["mt5"]["oom_score_adj"]
+    assert primary < ea["oom_score_adj"] < 0  # protected (P1-09), but ended before primary
     assert (
         "healthcheck" not in ea
     )  # the image's own independent check (TCP + NON-DEMO sentinel) applies

@@ -43,7 +43,7 @@ Rules enforced in code since 0021 (development):
 | Account | the active DEMO account (ICMarketsSC-Demo) | **a separate DEMO account** (D-1); allowlisted server only |
 | Link network | `mt5link` (internal: api + mt5) | **`mt5ealink`**: internal, its own /24, api + mt5-ea only. mt5 and mt5-ea never share a network. |
 | Egress | `mt5egress` (+ host egress firewall) | **`mt5eaegress`**: its own fixed /24, added to `deploy/host/techi-mt5-egress-firewall` with the same broker allowlist |
-| Resources | 2.0 CPU, 3072 MiB, no swap, 512 pids | **1.5 CPU, 2560 MiB, no swap, 384 pids**, `oom_score_adj` 400 (killed before primary). Final values follow D-2. |
+| Resources | 2.0 CPU, 2048 MiB (`TECHI_MT5_MEM_LIMIT`), no swap, 512 pids, `oom_score_adj` -300 | **1.5 CPU, 2048 MiB (`TECHI_MT5EA_MEM_LIMIT`), no swap, 384 pids**, `oom_score_adj` -200 (protected, but ended before primary). P1-09 memory budget, 2026-12-09: [deploy/runbooks/memory-limits.md](../../deploy/runbooks/memory-limits.md) (was 3072 / 2560 MiB with 300 / 400). |
 | Hardening | read-only root, tmpfs /tmp, cap_drop ALL, no-new-privileges | the same |
 | Restart | `on-failure:5` | `on-failure:5` |
 | Backup | prefix not backed up (reinstallable); DB and state are | the same: the terminal is reinstallable, and its records live in PostgreSQL (`execution_deals`, `account_position_snapshots`) |
@@ -59,11 +59,11 @@ services:
     tmpfs: ["/tmp:rw,size=512m"]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    mem_limit: 2560m
-    memswap_limit: 2560m
+    mem_limit: ${TECHI_MT5EA_MEM_LIMIT:-2048m}     # P1-09 (deploy/runbooks/memory-limits.md); draft had 2560m
+    memswap_limit: ${TECHI_MT5EA_MEM_LIMIT:-2048m}
     cpus: 1.5
     pids_limit: 384
-    oom_score_adj: 400
+    oom_score_adj: -200                              # P1-09; draft had 400
     environment:
       TECHI_MT5_GATEWAY_HOST: ${TECHI_MT5EA_GATEWAY_IP:?}
       TECHI_MT5_GATEWAY_PORT: "8765"

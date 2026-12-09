@@ -1,5 +1,5 @@
 # TEMPLATE (R5-B7). Not installed. Read-only checks; alerts on a state change go to the
-# journal and to a local JSONL outbox (the e-mail agent waits for OD-12).
+# journal and to a local JSONL outbox; `techi-alert drain` mails it once the sender is configured (OD-27).
 [Unit]
 Description=TECHI health check
 Requires=docker.service

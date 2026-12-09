@@ -1,0 +1,12 @@
+# TEMPLATE (P1-08, OD-27). NOT INSTALLED, NOT ENABLED. Every 5 minutes, offset from the health check:
+# an alert written by techi-healthcheck reaches the mailbox within about 10 minutes.
+[Unit]
+Description=TECHI alert mail every 5 minutes
+
+[Timer]
+OnBootSec=4min
+OnUnitActiveSec=5min
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target

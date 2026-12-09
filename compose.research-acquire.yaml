@@ -24,6 +24,7 @@ services:
     pids_limit: 64
     mem_limit: 2g
     memswap_limit: 2g
+    oom_score_adj: 800   # P1-09: an operator one-off; ended before the main stack and the worker
     cpus: 1.0
     restart: "no"
     tmpfs:

@@ -30,9 +30,10 @@ The compose overlay set comes from ``--overlay`` or ``TECHI_COMPOSE_OVERLAYS`` (
 checks see exactly the running on-prem stack.
 
 Notifications go through an adapter and only on a **state change** (``--state`` file):
-``stdout`` (journal) and ``outbox:<file>`` (JSONL, 0600, for the later mail agent) are
-implemented. ``email`` is BLOCKED until the operator chooses the provider (OD-12); nothing here
-calls a paid or external service.
+``stdout`` (journal) and ``outbox:<file>`` (JSONL, 0600) are implemented. E-mail is the decided
+channel (OD-27), but the health check never sends mail itself: ``techi-alert drain``
+(deploy/techi_ops/alerting.py) delivers the outbox once the operator configures the sender, so
+``--notify email`` is BLOCKED (exit 3). Nothing here calls a paid or external service.
 """
 
 from __future__ import annotations
@@ -390,7 +391,7 @@ class StdoutNotifier(Notifier):
 
 
 class OutboxNotifier(Notifier):
-    """Appends one JSON line per alert; the future mail agent (OD-12) drains it."""
+    """Appends one JSON line per alert; ``techi-alert drain`` mails it (OD-27, sender not configured)."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -408,7 +409,10 @@ def notifier(spec: str) -> Notifier:
     if spec.startswith("outbox:"):
         return OutboxNotifier(Path(spec.split(":", 1)[1]))
     if spec == "email":
-        raise Blocked("email alerts need the provider decision (OD-12); use stdout or outbox")
+        raise Blocked(
+            "e-mail (OD-27) is sent by `techi-alert drain` from the outbox, never by the "
+            "health check itself; use --notify outbox:FILE"
+        )
     raise ValueError(f"unknown notifier {spec!r}")
 
 
