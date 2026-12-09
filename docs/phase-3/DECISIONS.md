@@ -1114,7 +1114,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-01 | P0 | Source preservation off the Mac | — | OPEN |
 | OD-02 | P0 | Off-VM backups, audit anchor, retention | — | OPEN; temporary local policy approved, activation deferred |
 | OD-03 | P0 | Host remote access on the production VM (M-04) | — | CLOSED; verified removal |
-| OD-04 | P0 | Host remote management on the production VM (M-05) | — | TECHI Agent retention approved; risk acceptance pending |
+| OD-04 | P0 | Host remote management on the production VM (M-05) | B (full RMM kept) | DECIDED 2026-12-09: residual risk accepted; token removed from the unit; platform token actions pending |
 | OD-05 | P0 | AI-agent privileges on production | — | Existing access retained; privilege acceptance pending |
 | OD-06 | P0 | Canonical hold-out boundary | — | **APPROVED A 2026-11-30** (implementation pending) |
 | OD-07 | P0 | Hold-out custody and budget | OD-06 | OPEN |
@@ -1246,6 +1246,28 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Context (2026-11-28):** Credential rotation is operator-only. Earlier deferral of secret rotation (2026-11-17) *(memory only)*. Rotation NOT VERIFIED.
 - **Operator direction (2026-11-29):** TECHI Agent is required. Preserve its service, connectivity and operational functionality. Document risks without changing configuration.
 - **Status:** RETENTION APPROVED. `techi-agent.service` was running as root with effective capabilities and an established TCP connection. Remote-command capability was not verified. Further security changes require separate approval.
+- **Decision (operator, 2026-12-09): DECIDED, residual risk ACCEPTED.**
+  - Full RMM administrative functionality is preserved: the agent runs as root without systemd sandboxing
+    (NoNewPrivileges and ProtectSystem are NOT applied); the residual `systemd-analyze security` exposure 9.6 is accepted.
+  - Technical completion (P0-03, `docs/evidence/ops/P003_AGENT_TOKEN_REMOVAL_20261209.json`): the previous agent was
+    removed and reinstalled with a new enrollment token; the token was removed from the unit and the process arguments;
+    G1-G5 PASS; device identity unchanged; the operator verified the device online. The rollback copy holding the token
+    was shredded after the stability check; a token-free copy of the accepted unit is kept (0600 root) and the recovery
+    procedure is the re-enrolment section of `deploy/runbooks/techi-agent-hardening.md` (or a reinstall from the platform).
+  - RustDesk must remain uninstalled (removed 2026-12-09; the agent's RustDesk management is disabled).
+  - The system journal is preserved; historical logs are not deleted (a trace of the enrollment token remains in the
+    binary journal, readable by root and the adm group only).
+  - Shared enrollment tokens are not revoked; no other TECHI-managed device may be affected.
+  - Self-update: allowed (policy a); after an update the agent check (G1-G5) is run.
+  - Accepted residual risk: compromise of the RMM provider, of the agent update channel or of the operator's RMM
+    account gives full control of the VM.
+- **Outstanding (separate from the technical completion), TECHI Platform security actions:**
+  - PS-1: any enrollment token that is still valid and was exposed (the previous token in the former unit, the current
+    token in the journal trace) is rotated or expired at the platform when it is not shared, or replaced by per-device
+    tokens; until then it is recorded as an open platform action.
+  - PS-2: the Linux installer writes the enrollment token into `ExecStart` of a world-readable unit (0644) and the
+    agent accepts it only as a command-line option; to be corrected in the TECHI Platform installer (credential file /
+    LoadCredential, or removal of the option after enrolment).
 
 <a id="od-05"></a>
 ### OD-05 · [P0] Which host privileges do AI agent sessions keep on production after A0 (M-06)?

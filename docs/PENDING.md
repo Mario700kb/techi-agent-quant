@@ -119,7 +119,11 @@
     operator checks in the provider console whether the previous and current enrollment tokens are single-use,
     per-device or shared (no automatic revocation); (2) a trace of the token remains in the binary system journal
     (root/adm only): accept, or rotate the token at the provider; (3) delete the 0600 rollback copy after acceptance.
-  - **OD-04 proposed acceptance text (to be signed by the operator; not yet recorded in DECISIONS.md):** "The TECHI
+  - **OD-04 DECIDED 2026-12-09** (docs/phase-3/DECISIONS.md#od-04): P0-03 technically complete and accepted; residual
+    risk accepted (full RMM, exposure 9.6, journal preserved, RustDesk stays uninstalled); rollback copy with the token
+    shredded after the stability check. Open TECHI Platform security actions PS-1 (still-valid exposed enrollment
+    tokens, not shared ones revoked) and PS-2 (Linux installer token handling). Earlier proposal kept for reference:
+  - **OD-04 proposed acceptance text (superseded by the decision above):** "The TECHI
     RMM agent is required for infrastructure management and runs on the production VM as root without systemd
     sandboxing, with a persistent outbound command channel that can execute any command as root and update its own
     binary. Accepted residual risk: compromise of the RMM provider, of the agent update channel or of the operator's RMM
