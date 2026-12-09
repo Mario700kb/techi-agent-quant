@@ -117,5 +117,5 @@
   "surviving_mutations": "memo QA: removing the engine-identity check survived because the test's second database also differs in counts; production has one engine per process, so it is a test gap, not a correctness defect. campaign_jobs QA M2 (no savepoint) is now caught by a real-database-error test",
   "observation": "techi-deploy observe 5 min: clean; api/worker 0 error lines; healthcheck success"
  },
- "acceptance": "pending operator acceptance"
+ "acceptance": "accepted by the operator 2026-12-09 as the production baseline (stabilization phase closed with documented residual limitations)"
 }

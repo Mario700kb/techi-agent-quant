@@ -186,6 +186,24 @@
     stale UFW 8443 rule removed; 35 obsolete images removed (root 69 % -> 51 %); syft / gitleaks / age in the release
     attest step. SMTP alerting deferred. Remaining: Windows acceptance, operator decisions and explicitly deferred items
     (DECISIONS.md "final stabilization C1-C6").
+  - **Decision 2026-12-09 (operator): v03.13.2-rc1 accepted; stabilization phase CLOSED** (DECISIONS.md "stabilization
+    phase closed"). Scope frozen; next work only when the operator is available on Windows, from the consolidated
+    checklist (mandatory gates: R6.4.3 A0 compile + package, Phase A native on a new folder with the investor login, W14;
+    OD-28; #25 execution-authority configuration and closing any foreign *****870 session before Phase B; H8 A1-A11 for
+    research native acceptance; R6.4.4 / PAPER v1.1 before Phase B / W15; OD-22 + written W15 approval; OD-07, c07-06
+    segment and H1-D1 for qualification). Deferred: SMTP, D1, ea-scalping limits, sandbox peak, VM resources.
+  - **Residual low-severity findings (OPEN; not fixed, not waived):**
+    - R-1 campaign-list memo: a transient failure of the hold-out count inside `trial_view` (`_holdout_looks` returns
+      None, counted as 0) while the fingerprint reads succeed keeps an understated N_raw / N_sel until the next input
+      change (earlier: one response only). Present impact none (0 hold-out evaluations in production); an api restart
+      clears it; a fix needs a release decision. This is a statistical-correctness requirement, not a waiver.
+    - R-2 the memo's engine-identity check has no test (single engine per process in production).
+    - R-3 `techi-deploy observe` reports a static container restart count as unhealthy in every sample.
+    - R-4 `campaign_jobs` writer failures on running / paused campaigns appear only as `pending` until the campaign ends.
+    - R-5 research sandbox backtest memory peak not measured (limit stays 3072 MiB).
+    - R-6 pre-existing hygiene: mypy `withdrawn` error in `campaigns.tick`, ruff format drift in campaigns.py /
+      routes/research.py, dashboard fixtures naming head 0021, stale OD-12 / production-head sentences in CLAUDE.md.
+    - R-7 authenticated SSE `domains` behaviour verified by tests only.
 
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 

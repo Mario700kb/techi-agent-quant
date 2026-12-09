@@ -2078,3 +2078,17 @@ ADR README (release line): lists 0017 as Proxmox, omits 0018 and 0021, and mixes
 - Scope freeze unchanged: no new features or phases, no R6.4.4, no Windows, no paid AI, no protected data, no broker
   execution; locks True/False/False; automated local and NAS backups kept; D1 remains deferred.
 - Evidence for C2-C6: `docs/evidence/ops/STABILIZATION_C2_C6_20261209.json`.
+
+## Operator decisions 2026-12-09 (closure): stabilization phase closed
+
+- **v03.13.2-rc1 accepted as the production baseline.** The system stabilization implementation phase is CLOSED with the
+  documented residual limitations (docs/PENDING.md "Residual low-severity findings"); none is marked fixed and no
+  statistical-correctness requirement is waived.
+- C1 accepted. C2 partial implementation accepted; the ea-scalping limits and the sandbox peak measurement are deferred.
+  C3 SMTP deferred. C4 accepted within the approved scope. C5 accepted. C6 accepted. The D1 restore drill remains
+  deferred. No VM resource upgrade at this stage.
+- Two-account architecture kept: *****361 = AI Quant (primary), *****870 = Gold Bot Scalping (ea-scalping).
+- Roadmap and scope frozen: no further release, development cycle, optimization wave or full audit; no implementation or
+  production change until the operator is available on Windows. Next session: the consolidated operator checklist
+  (Windows native acceptance, MT5 account and credential verification, remaining EA gates, operator decisions, strategy
+  qualification prerequisites), kept outside Git with the stabilization task records.
