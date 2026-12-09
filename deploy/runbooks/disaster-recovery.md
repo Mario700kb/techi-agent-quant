@@ -57,7 +57,17 @@ verified set within the age window. Inspect `invalid_kept` for sets that failed 
 If upload failed after seal, retry the reported local manifest with `upload --backend
 local-dir --target "$OFFSITE_DIR" $G` (or the catch-up loop in section 3a).
 
-## 3a. Off-VM destination: QNAP (OD-02, P0-08)
+## 3a. Off-VM destination: NAS (OD-02, P0-08)
+
+> **OD-02 decided 2026-12-09:** the destination is the existing **Western Digital My Cloud EX2 Ultra** NAS (not a
+> QNAP), firmware 5.33.103, NFS export `<NAS_HOST>:<EXPORT_PATH>` with the operator-created subdirectory `Quant`
+> as the dedicated backup destination (host name, address and export path stay outside Git). "QNAP" in the text and
+> in the template names below means this NAS. Read-only probe from the VM, 2026-12-09: the NAS answers ping and
+> SMB (tcp 445/139), HTTP (80) and SSH (22), but **tcp 111 and 2049 are closed and NFS RPC gets no answer**: the NFS
+> service is not reachable from the VM (disabled, or not allowed for this host). NFSv4.1 / v4.0 test mounts
+> (read-only) failed. Nothing was written and no NAS setting was changed; Tier 2 is NOT installed until the NAS offers
+> NFS to the VM (or the operator chooses SMB3). The WD My Cloud NFS feature set (v3 / v4 support, root squash, host
+> restriction, snapshots, quotas) is NOT VERIFIED and must not be assumed.
 
 Status: **prepared, NOT executed. Operator-only, requires written approval** (any package, mount, unit or credential
 change on the production VM, and any backup deletion). Local backups, the local prune timer and the pre-deployment backup
