@@ -133,3 +133,13 @@ terminals, oom_score_adj -500 (postgres) / -300 (mt5) / -200 (mt5-ea) / 500 (res
 **Rollback:** memory only: set `TECHI_MT5_MEM_LIMIT=3072m` and `TECHI_MT5EA_MEM_LIMIT=2560m` in the env file and repeat
 step 4. Everything: restore the `*.pre-p109` files (compose files and the launcher), `systemctl restart
 techi-research-launcher`, and repeat steps 2 to 4 for the services that were changed.
+
+## 6. Execution record (2026-12-09)
+
+Applied: launcher (sandbox `--oom-score-adj 1000`, memory 3072 MiB), worker (oom 500), postgres (oom -500, 12 s restart),
+primary terminal (2 GiB, oom -300). Observed on the primary restart: the terminal boots on its host bootstrap account and
+the api reconciler logs it back into the active DEMO account automatically (about 90 s); wait for that before checking
+identity. **Not applied: ea-scalping (mt5-ea).** Its account is connected from the dashboard only (no host bootstrap
+login), so a recreate needs the operator present to reconnect it (Terminals > ea-scalping, reauth) and is subject to the
+isolation decision for that session; until then it keeps 2.5 GiB / oom 400 and picks up 2 GiB / -200 at its next
+recreate. Evidence: docs/evidence/ops/STABILIZATION_C2_C6_20261209.json.

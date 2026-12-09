@@ -1,0 +1,121 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.13.2-rc1 (campaign-list trial accounting memo + P1-10 campaign_jobs, migration 0022; api + worker; sandbox, mt5, proxy unchanged)",
+ "release_commit": "757a8623f64e080913ab0724a3d50d3071955660",
+ "commits": [
+  "d845eb6",
+  "79d7b94 (ops files only, not in the images)",
+  "757a862 (docs)"
+ ],
+ "release_diff_review": "f5a47f4..757a862: image code = d845eb6 (memo, campaign_jobs, migration 0022, cli); 79d7b94 = compose/host/alerting files (installed separately: C2 memory files; C3 not installed); docs",
+ "approval": "operator, 2026-12-09 (chat): FINAL STABILIZATION C1 APPROVED",
+ "images": {
+  "api": "sha256:f94b1268ccd6d1f43a554d14c2190f3ea897ac3759fc249e61ac599d6b56229c (techi-api:757a8623f64e, techi-api:v03.13.2-rc1)",
+  "worker": "sha256:5cd4dea8a18fb959e6edd1f21f0757fc0dee81d2758c3e6e4f2a3bf2db159554 (techi-research-worker:v03.13.2-rc1; revision 757a862; worker code sha256 3c900640, unchanged)",
+  "sandbox": "sha256:4cbb0e72d45268e25933f3ba7426d6e8b0cc3c525e0c419077ae27d078478c6b (unchanged)"
+ },
+ "rollback": {
+  "api": "sha256:1f6ae4f8be5834856076138d368c7aa4863bb5dedd036aa81be44ac7fd1722dc (techi-api:v03.13.1-rc1)",
+  "worker": "sha256:0b43f183b35207bc554b17a2a00c3b7b49915be34a8b07115b7580aa922cc3f8 (techi-research-worker:v03.13.1-rc1)",
+  "database": "export campaign_jobs, then with the NEW image: migrate db downgrade --to 0021_trading_terminals with MAQ_ALLOW_DROP_CAMPAIGN_JOBS=294; then techi-deploy apply --label v03132-rc1-rollback --api-image sha256:1f6ae4f8…; worker env research-worker.env.pre-v03132-rc1; pre-migration backup techi-backup-20261209T193926Z (verified)"
+ },
+ "archives": {
+  "techi-api-757a8623f64e-linux-amd64.tar": "b04540f4004a502e76fe9bdef62b60bb989c9f2323ff7e666f9499fe13c31a75",
+  "techi-research-worker-v03132-rc1-linux-amd64.tar": "b96855035948a01614e8c942987dd5e0ad0a47d738e220ec31a0e55d96c024e0"
+ },
+ "scans": "grype 0.121.2: api 0 Critical / 88 High (passed); worker 0 Critical / 88 High",
+ "supply_chain": "release.py attest (P1-14): syft 1.57.2 CycloneDX SBOM sha256 8bd079a8…, gitleaks 8.30.1 f5a47f4..757a862 0 findings; release.py verify OK with the sidecar",
+ "timings_seconds": {
+  "api_build_and_scan": 41,
+  "worker_build_scan_archive": 33,
+  "transfer_verify_and_load": 121,
+  "apply_incl_backup_and_migration": 44
+ },
+ "backups": [
+  "techi-backup-20261209T193926Z (pre-migration, techi-deploy apply, verified)"
+ ],
+ "migration": {
+  "from": "0021_trading_terminals",
+  "to": "0022_campaign_jobs",
+  "grants": "techi-dbroles apply + verify ok; check-api ok"
+ },
+ "backfill": {
+  "dry_run": "to_insert 294, unexpected 0, drift 0",
+  "execute": {
+   "to_insert": 294,
+   "inserted": 294,
+   "expected": 294,
+   "by_role": {
+    "development": 192,
+    "optimization": 68,
+    "recovery": 14,
+    "robustness": 20
+   },
+   "shared_jobs": 36,
+   "distinct_jobs": 242
+  },
+  "check": "ok: recorded 294, missing 0, unexpected 0, drift 0, pending 0",
+  "unlinked_jobs": "3 jobs (019c744f, 015ea776, 532c8ddc; backtests for strategy versions c167db65 and 33d745c2) created 2026-12-04 10:42-13:07 UTC by an operator, before the first campaign version (14:24:51 UTC); no campaign plan derives their specs; 3 evidence rows; left unlinked (no relationship fabricated)"
+ },
+ "post_deploy_verification": {
+  "identity": {
+   "MAQ_BUILD_RELEASE": "v03.13.2-rc1",
+   "MAQ_BUILD_COMMIT": "757a8623f64e080913ab0724a3d50d3071955660",
+   "verify_worker": "OK (code sha256 3c900640 matches the label)"
+  },
+  "locks": "locks True/False/False in api and worker",
+  "historical_response_equivalence": {
+   "list_sha_before": "67d050d2b73113bb7153911d98c5142b9d4817c1881c2f3d7250d03e3a33140c",
+   "list_sha_after": "67d050d2b73113bb7153911d98c5142b9d4817c1881c2f3d7250d03e3a33140c",
+   "identical": true,
+   "etag": "\"67d050d2b73113bb7153911d98c5142b\""
+  },
+  "n_dsr": {
+   "memo": {
+    "n_raw": 493,
+    "n_sel": 128,
+    "binding": "N_sel",
+    "format": "techi-trial-accounting/2"
+   },
+   "memo_equals_trial_view": true,
+   "learning_page": {
+    "n_raw": 493,
+    "n_sel": 128,
+    "binding": "N_sel"
+   }
+  },
+  "latency_seconds": {
+   "previous_release_full_list": [
+    5.037,
+    4.709,
+    4.632,
+    5.166
+   ],
+   "cold_first_request": 5.233,
+   "warm_full_list": [
+    0.202,
+    0.202,
+    0.194
+   ],
+   "warm_page20_without_config": 0.043,
+   "warm_304": 0.189,
+   "note": "measured in a separate python process inside the api container with the deployed code (the memo is per process); the access log does not record dashboard GETs"
+  },
+  "historical_campaigns": "fingerprint 20641519… unchanged (177 versions, 29 documents)",
+  "no_side_effects": {
+   "research_jobs": 245,
+   "campaign_jobs": 294,
+   "analysis_runs": 470,
+   "factory_generation_runs": 64,
+   "execution_orders": 0,
+   "execution_deals": 0,
+   "ea_events": 0,
+   "config_audit_events": 821
+  },
+  "audit_note": "config_audit_events +1 = auth.login_succeeded (operator sign-in), not the deployment",
+  "cache_invalidation": "PostgreSQL 18.7 (local): another PROCESS committing a factory trial or evidence record invalidates the memo at the next request (memo == fresh trial_view, values changed); a commit by another process DURING the computation is never memoized (next call recomputed, equal to fresh). Production: the fingerprint (one SELECT, 5-16 ms) is read on every list request in the api process; the worker never serves the list",
+  "surviving_mutations": "memo QA: removing the engine-identity check survived because the test's second database also differs in counts; production has one engine per process, so it is a test gap, not a correctness defect. campaign_jobs QA M2 (no savepoint) is now caught by a real-database-error test",
+  "observation": "techi-deploy observe 5 min: clean; api/worker 0 error lines; healthcheck success"
+ },
+ "acceptance": "pending operator acceptance"
+}

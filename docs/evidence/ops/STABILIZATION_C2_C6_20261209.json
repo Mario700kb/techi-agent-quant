@@ -1,0 +1,70 @@
+{
+ "format": "techi-ops-record/1",
+ "date": "2026-12-09",
+ "scope": "Final stabilization C2 (memory limits), C3 (deferred), C4 (UFW), C5 (cleanup), C6 (release-security tools); operator approval 2026-12-09 FINAL STABILIZATION",
+ "C2_memory": {
+  "measured_before": {
+   "vm_ram_mib": 7422,
+   "available_mib": 5555,
+   "swap_mib": 4095,
+   "swap_used_mib": 695,
+   "committed_as_gib": 6.48,
+   "commit_limit_gib": 7.99,
+   "memory_peak_mib": {
+    "mt5": 1362,
+    "mt5-ea": 1398,
+    "postgres": 595,
+    "api": 569,
+    "proxy": 70,
+    "worker": 118
+   },
+   "anon_mib": {
+    "mt5": 181,
+    "mt5-ea": 178,
+    "postgres": 18,
+    "api": 211
+   },
+   "note": "the MT5 / postgres peaks are mostly reclaimable page cache (file 294 / 528 / 499 MiB)"
+  },
+  "budget": "caps after: resident 7296 MiB (mt5 2048 + mt5-ea 2048 when recreated + postgres 1024 + api 1536 + proxy 128 + worker 512) + sandbox 3072 = 10368 MiB > 7422 MiB RAM; NOT a cap-backed guarantee. Safety basis: per-container hard caps, measured working set (anon ~0.6 GiB, used 1.9 GiB total) far below them, worst realistic case 1.9 GiB used + 3 GiB sandbox = 4.9 GiB < 7.25 GiB RAM, 4 GiB swap, then OOM priorities as last resort. Cap-backed capacity (every container at its cap at once + about 1 GiB host reserve) would need about 11.4 GiB RAM (a 12 GiB VM); not requested (no VM change without operator approval)",
+  "applied": {
+   "files": "compose.onprem.yaml, compose.onprem.mt5.yaml, compose.onprem.mt5-ea-terminal.yaml, compose.research-worker.yaml, deploy/host/techi-research-launcher (host copies were identical to the repo before 79d7b94; *.pre-p109 kept); rendered diff = mem_limit / memswap_limit / oom_score_adj only; validator / acquire compose files are not installed on the host (skipped)",
+   "launcher": "restarted; check prints --memory 3072m --oom-score-adj 1000",
+   "worker": "recreated: 512 MiB, oom_score_adj 500, verify-worker OK",
+   "postgres": "recreated (12 s): 1 GiB / 2 GiB, oom_score_adj -500, healthy; techi-dbroles check-api ok; schema 0022",
+   "mt5_primary": "recreated: 2 GiB / 2 GiB, oom_score_adj -300, healthy. It booted on its host bootstrap account (MetaQuotes-Demo, masked) and the api reconciler logged it back into the active DEMO account ICMarketsSC-Demo *****361 after about 90 s (automatic, no operator action); market snapshots fresh under *****361, broker status connected",
+   "mt5_ea": "NOT recreated (deferred): its account (*****870) is connected from the dashboard only (no host bootstrap login); a restart could leave the session disconnected until the operator reconnects with reauth, which isolation option B reserves for a separately approved moment. Running limits stay 2.5 GiB / oom 400; the host compose file already carries 2 GiB / -200 and applies at its next recreate (operator window with a dashboard reconnect)"
+  },
+  "post": {
+   "locks": "locks True/False/False",
+   "healthcheck": "success",
+   "oom_events_30min": 0,
+   "free_mib_after": 5041,
+   "rollback": "TECHI_MT5_MEM_LIMIT=3072m (env) + repeat; or restore *.pre-p109 and /root/limits-pre-p109-20261209.txt values",
+   "observation": "techi-deploy observe 5 min after C2: api, proxy, postgres healthy:0; mt5 healthy:2 in every sample = the container's static RestartCount (the observe tool counts restarts as unhealthy). The two restarts happened in the first minute after the recreate (created 19:57:26Z, last start 19:58:26Z): the MT5 terminal exited with status 0 twice during its first boot and the restart policy started it again; stable afterwards (healthy, failing streak 0). Not memory related: memory.events max 0, oom_kill 0 for mt5 and postgres; api 0 ERROR lines after the postgres restart window; kernel OOM 0; primary identity *****361 confirmed again after the window"
+  }
+ },
+ "C3_smtp": "deferred by operator decision: alert mail not installed, nothing sent, no new monitoring service",
+ "C4_ufw": {
+  "removed": "UFW rule '8443/tcp ALLOW IN from <external NPM host>'",
+  "evidence": "0 packets on the rule (ufw-user-input counters), no host listener on 8443 other than docker-proxy, the published port is filtered in DOCKER-USER (techi-edge allow list unchanged)",
+  "backup": "/root/ufw-user.rules.pre-c4-20261209 (0600)",
+  "kept": "rpcbind, rpc-statd, NAS mount, NPM -> api :8000 path and its TECHI-NPM-API filter",
+  "post": "healthcheck success; all containers healthy"
+ },
+ "C5_cleanup": {
+  "disk_root_before": "61G, 40G used, 69 %",
+  "disk_root_after": "61G, 29G used, 51 %",
+  "docker_images_before": "47 images 20.45 GB (15.43 GB reclaimable)",
+  "docker_images_after": "12 images 9.12 GB",
+  "deleted": "35 image IDs individually verified unused by any container and not pinned (techi-api 15, techi-research-worker 14, techi-research-engine 6); the exited techi-migrate-1 container; the empty techi-acquire_acquire-egress network",
+  "kept": "current and N-1 api / worker (v03.13.2-rc1, v03.13.1-rc1), sandbox v03.12.6 (pinned) and v03.12.5 (N-1), mt5 runtime image and the EA lab image 33b6eb90, backup, edge, postgres; all volumes (including the old NPM volumes), databases, MT5 data, backups, release archives, env copies and /srv data untouched; no docker system prune",
+  "post": "healthcheck success; running images unchanged"
+ },
+ "C6_tools": {
+  "syft": "1.57.2 darwin_arm64 from the official GitHub release, sha256 verified against syft_1.57.2_checksums.txt; binary sha256 a55d4624…99f (pinned-tools folder next to grype)",
+  "gitleaks": "8.30.1 (Homebrew, existing; sha256 f414bc2f…)",
+  "age": "1.3.2 (Homebrew, existing; host /usr/bin/age already approved for backups)",
+  "integration": "release.py attest ran for v03.13.2-rc1 (SBOM + secret scan sidecar, 0 findings); release.py bundle (age-sealed off-VM image bundle) still needs the bundle recipients file and storage decision"
+ }
+}

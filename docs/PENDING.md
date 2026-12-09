@@ -180,6 +180,12 @@
     measured 1362 / 1398 MiB peaks, OOM priorities) + sanitized NPM overlay (`79d7b94`). Awaiting approval: release
     with migration 0022 and backfill (294 links expected), the memory-limit recreate (MT5 restart window), the alert
     sender inputs, P2-08 network items, P2-09 cleanup (33 image IDs), P1-14 tool installation (syft) and approvals.
+  - **Final stabilization executed 2026-12-09 (operator approval C1-C6):** v03.13.2-rc1 deployed (migration 0022, 294
+    campaign-job links, list response byte-identical, N 493/128 unchanged, warm list 0.2 s vs about 5 s); memory limits
+    applied to launcher, worker, postgres and the primary terminal (ea-scalping deferred: dashboard reconnect needed);
+    stale UFW 8443 rule removed; 35 obsolete images removed (root 69 % -> 51 %); syft / gitleaks / age in the release
+    attest step. SMTP alerting deferred. Remaining: Windows acceptance, operator decisions and explicitly deferred items
+    (DECISIONS.md "final stabilization C1-C6").
 
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 

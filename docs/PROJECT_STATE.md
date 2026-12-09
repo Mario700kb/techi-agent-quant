@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03131_RC1_DEPLOYMENT.json`](evidence/deploy/V03131_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03132_RC1_DEPLOYMENT.json`](evidence/deploy/V03132_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.13.1-rc1 (lifecycle recovery consistency + campaign wizard + P1-07; api + worker; sandbox, mt5 gateway, postgres, proxy unchanged)** |
-| Commits | `3b302cb`; `f5a47f4` |
-| Image digests (short) | api `1f6ae4f8`, sandbox `4cbb0e72`, worker `0b43f183` |
-| Sandbox / engine identity | `4cbb0e72` (unchanged), engine `2901c506` |
-| Backups | techi-backup-20261209T170921Z (techi-deploy apply, verified); automated 6-hourly local + NAS backups unchanged (techi-backup.timer active) |
-| Rollback target | previous release `v03.13.0-rc1`; procedure in the record |
+| Release | **v03.13.2-rc1 (campaign-list trial accounting memo + P1-10 campaign_jobs, migration 0022; api + worker; sandbox, mt5, proxy unchanged)** |
+| Commits | `d845eb6`; `79d7b94 (ops files only, not in the images)`; `757a862 (docs)` |
+| Image digests (short) | api `f94b1268`, sandbox `4cbb0e72`, worker `5cd4dea8` |
+| Sandbox / engine identity | `4cbb0e72` (unchanged) |
+| Backups | techi-backup-20261209T193926Z (pre-migration, techi-deploy apply, verified) |
+| Rollback target | previous release `v03.13.1-rc1`; procedure in the record |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->

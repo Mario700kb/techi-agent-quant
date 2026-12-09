@@ -2060,3 +2060,21 @@ ADR README (release line): lists 0017 as Proxmox, omits 0018 and 0021, and mixes
   December 8 MASTER_COMPLETION_ROADMAP is the authoritative scope; no new features, modules, versions or development
   phases beyond it; no further full audit. Locks (True / False / False), automated local and NAS backups, issue #25,
   OD-28 and the two-account architecture (*****361 AI Quant, *****870 Gold Bot) are unchanged.
+
+## Operator decisions 2026-12-09 (evening): final stabilization C1-C6
+
+- **C1 APPROVED and executed:** v03.13.2-rc1 (trial accounting memo + P1-10 `campaign_jobs`, migration 0022, backfill 294
+  links; record `docs/evidence/deploy/V03132_RC1_DEPLOYMENT.json`).
+- **C2 CONDITIONALLY APPROVED; executed partially:** launcher, worker, postgres and the primary terminal; the ea-scalping
+  terminal is deferred (its account needs a dashboard reconnect after a restart; isolation option B). No VM resize
+  (cap-backed capacity would need about 12 GiB RAM; recorded, not requested).
+- **C3 DEFERRED:** no SMTP configuration, no external notification, no new monitoring service.
+- **C4 PARTIALLY APPROVED; executed:** the stale UFW 8443 rule removed (0 packets, no dependency). rpcbind / statd, the NAS
+  configuration and the NPM -> api architecture are kept; no TLS or network-service change.
+- **C5 APPROVED; executed:** 35 verified obsolete images, one exited container, one empty network; volumes, databases,
+  MT5 data, backups, release archives and frozen EA artifacts kept; root 69 % -> 51 %.
+- **C6 APPROVED; executed:** syft 1.57.2 installed from the verified release (checksum), existing gitleaks 8.30.1 and
+  age 1.3.2 authorized for `release.py attest` / `bundle`; attest ran for v03.13.2-rc1.
+- Scope freeze unchanged: no new features or phases, no R6.4.4, no Windows, no paid AI, no protected data, no broker
+  execution; locks True/False/False; automated local and NAS backups kept; D1 remains deferred.
+- Evidence for C2-C6: `docs/evidence/ops/STABILIZATION_C2_C6_20261209.json`.
