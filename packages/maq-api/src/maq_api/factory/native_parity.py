@@ -19,6 +19,12 @@ the M5 export FIRST (``market_research.split`` = ``protocol.split``, 60/30/10 by
 read for prices (bar ``is_end`` for its time only), and a native export with any bar ending after the
 out-of-sample start is refused before anything is compared. A report is evidence for the operator's
 review: it registers nothing and never makes derived bars ``broker_verified``.
+
+Label (G6 / R11): this is DATA / INDICATOR parity only (candles and the terminal's built-in indicators vs the
+canonical formulas on a DEMO export). It is NOT native execution acceptance: it runs no Strategy Tester, no EX5 and no
+trade, and says nothing about fills, costs or results. Execution acceptance is a separate, later gate: a sealed
+``mt5_native_tester`` evidence bundle (``research.importer`` -> ``techi-research-evidence/1``) of an allow-listed
+research executor compared with its ``docker_engine`` counterpart by ``research.native.accepted``.
 """
 
 from __future__ import annotations
