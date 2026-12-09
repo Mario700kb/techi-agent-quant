@@ -68,6 +68,12 @@ local-dir --target "$OFFSITE_DIR" $G` (or the catch-up loop in section 3a).
 > (read-only) failed. Nothing was written and no NAS setting was changed; Tier 2 is NOT installed until the NAS offers
 > NFS to the VM (or the operator chooses SMB3). The WD My Cloud NFS feature set (v3 / v4 support, root squash, host
 > restriction, snapshots, quotas) is NOT VERIFIED and must not be assumed.
+> After the operator enabled NFS on the NAS (same day): the NAS offers **NFSv3 only** (rpcinfo: nfs 3, mountd 1-3;
+> NFSv4.x mounts: protocol not supported), and the backup share is exported to a single **public** address (apparently the
+> retired cloud VM), not to the TECHI VM, so the read-only v3 test mount was refused. Required before activation: the
+> operator restricts the export to the TECHI VM address only and decides between NFSv3 with compensating controls
+> (export host-restricted, the Quant subdirectory mounted itself, `vers=3,nolock,soft`, age-encrypted sets, sha256
+> verification, fail-closed identity guard, offsite deletion disabled) and SMB3.
 
 Status: **prepared, NOT executed. Operator-only, requires written approval** (any package, mount, unit or credential
 change on the production VM, and any backup deletion). Local backups, the local prune timer and the pre-deployment backup
