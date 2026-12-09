@@ -143,6 +143,17 @@
     unchanged; offsite pruning stays a dry run; encryption, sha256 verification and identity checks preserved. **D1 is
     DEFERRED by explicit operator decision (not passed)**: no test VM, no further backup or restore tests. Residual risks
     and NAS limitations recorded in DECISIONS.md#od-02. Next: P0-10 (dedicated DEMO account isolation, OD-28).
+  - **P0-10 / P0-09 adapted 2026-12-09 (operator):** keep the two dedicated IC Markets DEMO accounts (`*****361` =
+    `primary` terminal, AI Quant; `*****870` = `ea-scalping` terminal, Gold Bot); no third account. The two independent
+    broker-write authorities (Quant locks; Gold Bot EA DEMO authorization) and the rule "one execution authority per
+    account" are documented in docs/GOVERNANCE.md §2.1 and the Gold Bot W15 checklist (GOLD_BOT_PENDING §4 item 6a).
+    Gold Bot R6.4.3 native acceptance: offline compile + Strategy Tester first; account `*****870` on Windows only when a
+    broker connection is needed (investor password, Algo Trading off), with the Docker `ea-scalping` session switched to
+    investor or temporarily disconnected for that window (operator approval). Read-only findings 2026-12-09: the Docker
+    `ea-scalping` session of `*****870` is trading-capable (master password, issue #25) but has no EA attached and Quant
+    writes are locked; the same account was also authorized the same day from another location (likely the operator's
+    Windows terminal), i.e. two sessions exist today. Quant holds no REAL credential: the `ICMarketsSC-MT5-3` row
+    (`*****393`) is deleted and has no stored password. Open: OD-28 declaration (operator), issue #25 session choice.
 
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 

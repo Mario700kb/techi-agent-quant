@@ -49,6 +49,37 @@ Verified at runtime on 2026-11-28 in the api and in both gateway copies (A0 `07_
 plus a manual ticket or a non-TECHI EA could trade. Protection there is procedure plus the TECHI EAs' compiled DEMO
 checks. Hence: never enter, store or request REAL credentials anywhere (OD-28 asks the operator to confirm none exist).
 
+### 2.1 Two independent broker-write authorities and the DEMO account mapping (operator-approved 2026-12-09)
+
+There are two independent authorities that can write to a broker account. Neither one can lift or replace the other.
+
+| Authority | Scope | Controls | State |
+|---|---|---|---|
+| **A. TECHI Quant** | every order that starts in Quant code (api, worker, MT5 gateways) | `maq_core.safety` locks (`BROKER_WRITES_LOCKED`, `MANUAL_/AUTO_DEMO_WRITES_ENABLED`), execution policy, DEMO server allowlist, gateway write refusals and kill switch, reauth | **locked** (True/False/False) |
+| **B. TECHI Gold Bot EA** | orders placed natively by a Gold Bot EA inside an MT5 terminal | the EA's compiled DEMO-only checks and `ExecutionLock`, the signed campaign / DEMO authorization, latches, Algo Trading switch of the terminal | **not authorized**: no Gold Bot EA runs in the production terminals; Windows tests are operator-run under signed authorizations |
+
+Dedicated IC Markets DEMO accounts (logins masked; no third account unless a technical requirement is shown):
+
+| Account | Terminal | Platform part |
+|---|---|---|
+| `*****361` | `primary` (Docker) | AI Quant |
+| `*****870` | `ea-scalping` (Docker) | TECHI Gold Bot |
+
+Rules:
+- **One execution authority per account at any time.** An account may hold a trading-capable session only where its
+  own authority is meant to act; every other session of the same account uses the investor (read-only) password or is
+  disconnected. Simultaneous trading-capable sessions of one account (e.g. a Docker terminal and a Windows test
+  terminal) are not allowed while either can place an order.
+- **Native acceptance of Gold Bot on account `*****870`:** offline compilation and the Strategy Tester first; when a
+  broker connection is needed (Phase A on Windows), the Windows terminal logs in with the investor password and Algo
+  Trading off, and the Docker `ea-scalping` terminal must not be able to trade during that window: no EA attached
+  there (checked 2026-12-09), Quant writes locked, and its session switched to the investor password or temporarily
+  disconnected (operator approval for each change of credentials or sessions).
+- Trading-enabled tests (Phase B, W15) need a fresh data folder, the accepted EA build, the signed authorization and
+  the confirmation that no other trading-capable session of the same account exists.
+- Final objective: AI Quant and Gold Bot both run through the centralized TECHI Quant platform, each on its own DEMO
+  account; enabling authority A or B for DEMO trading stays an explicit operator decision (STOP gates §6).
+
 **Changing a lock** requires all of: a reviewed ADR amendment (ADR-0010 / ADR-0012 amendments are drafts only), a
 written operator approval naming the constant and the release, per-origin gateway credentials, and a release under §4.
 No such approval exists.
