@@ -112,6 +112,22 @@
     the new unit again carries the token option and is world-readable (0644), exposure 9.6 UNSAFE: the Phase 1
     hardening (token-free unit) is pending approval. RustDesk (remote support, not needed) was removed at the operator's
     request: service stopped and disabled, package purged, its configuration and logs deleted; no process left.
+  - **P0-03 completed technically 2026-12-09** (record `docs/evidence/ops/P003_AGENT_TOKEN_REMOVAL_20261209.json`):
+    enrollment token removed from the unit and the process arguments; G1-G5 PASS; device identity unchanged; operator
+    verified the device online. By operator requirement (full RMM functionality) NoNewPrivileges and ProtectSystem
+    were NOT applied (exposure 9.6 before and after). RustDesk stays uninstalled. Open before closing OD-04: (1) the
+    operator checks in the provider console whether the previous and current enrollment tokens are single-use,
+    per-device or shared (no automatic revocation); (2) a trace of the token remains in the binary system journal
+    (root/adm only): accept, or rotate the token at the provider; (3) delete the 0600 rollback copy after acceptance.
+  - **OD-04 proposed acceptance text (to be signed by the operator; not yet recorded in DECISIONS.md):** "The TECHI
+    RMM agent is required for infrastructure management and runs on the production VM as root without systemd
+    sandboxing, with a persistent outbound command channel that can execute any command as root and update its own
+    binary. Accepted residual risk: compromise of the RMM provider, of the agent update channel or of the operator's RMM
+    account gives full control of the VM. Mitigations: the enrollment token is not stored in the unit, the process
+    arguments or the agent configuration; the agent identity is persistent; RustDesk is not installed and the agent's
+    RustDesk management is disabled; the RMM account uses strong authentication; the token is rotated at the provider
+    if it is reusable and not shared with other devices. Self-update policy: (a) allowed, reviewed after each update by
+    the agent check (G1-G5). Review: at every infrastructure audit or provider change."
 
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 

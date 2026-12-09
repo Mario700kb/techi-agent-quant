@@ -1,0 +1,42 @@
+{
+ "format": "techi-ops-record/1",
+ "item": "P0-03 techi-agent (TECHI RMM) token protection and hardening review",
+ "date": "2026-12-09",
+ "approval": "operator (chat): remove and reinstall the agent with a new token; remove RustDesk; Phase 1 with conditions: full RMM functionality required, NoNewPrivileges and ProtectSystem=full NOT applied, no automatic token revocation",
+ "actions": [
+  "previous agent removed completely (service, unit, binaries, configuration directory; no copy of the old token kept)",
+  "operator reinstalled the agent with a new enrollment token",
+  "RustDesk removed (service stopped and disabled, package purged, configuration and logs deleted); the agent's rustdesk_manage_enabled is false",
+  "private rollback copy of the new unit created (0600 root, under the root home), kept until final acceptance",
+  "enrollment token removed from ExecStart (unit rewritten on the host without displaying the value); unit now ExecStart=<agent binary> --config <agent config>; daemon-reload; restart 11:47:45 UTC"
+ ],
+ "gates": {
+  "G1": "PASS active/running, NRestarts 0, ActiveEnterTimestamp = restart 11:47:45 UTC",
+  "G2": "PASS became operational 1 at the restart second; startup flag enrollment_token=missing",
+  "G3": "PASS command-channel connected 1, last event connected, no disconnect",
+  "G4": "PASS heartbeat succeeded 2 by 11:51:47 (checked 11:54:20, < 5 min old)",
+  "G5": "PASS auth or enrolment errors 0; established sockets 1; operator confirmed the device online and correct in the TECHI platform"
+ },
+ "rmm_compatibility": {
+  "device_identity": "unchanged (sha256 prefix of agent_id|device_id dcfec3f9ece1435e before and after); operator confirmed the same device online",
+  "monitoring": "telemetry segments keep updating (newest 11:50:00 after the restart)",
+  "remote_commands_and_admin": "no sandboxing applied: the agent keeps running as root with the full capability set (41), NoNewPrivileges=no, ProtectSystem=no; capabilities therefore identical to before the change (command lines in the journal since restart: 2)",
+  "package_management_and_self_update": "/usr, /etc and the agent binary directory remain writable for the agent (no ProtectSystem); self-update path unchanged",
+  "persistent_authentication": "the agent authenticates with its stored agent_id/device_id without the enrollment token after restart (G2, G3, G5)",
+  "rustdesk": "uninstalled: package 0, unit not-found, processes 0, paths 0"
+ },
+ "token_exposure": {
+  "unit_file": "0 occurrences (unit 0644, no token)",
+  "process_arguments": "0 occurrences",
+  "agent_configuration": "0 occurrences",
+  "rollback_copy": "contains the token by design (0600 root); delete after final acceptance",
+  "system_journal": "the binary system journal still contains the token (systemd metadata of earlier agent lines, e.g. the command line); not visible with -o cat; readable by root and the adm group (journal files 0640 root:systemd-journal; adm includes syslog and the desktop user); removable only by journal vacuum (deletes all logs) or neutralised by token rotation at the provider"
+ },
+ "exposure_score": {"before": "9.6 UNSAFE", "after": "9.6 UNSAFE (no sandboxing by operator requirement; the score does not measure the removed world-readable token)"},
+ "unaffected": "Docker stack healthy (api, worker, mt5, mt5-ea, postgres, proxy); v03.13.0-rc1; locks True/False/False; last backup Result=success; backup, healthcheck timers and external-API firewall active; healthcheck Result=success; default route present",
+ "open": [
+  "operator: check in the provider console whether the previous and the current enrollment tokens are single-use, per-device or shared across managed devices before any revocation (no automatic revocation)",
+  "operator: decide on the journal trace (accept: root/adm only; or rotate the token at the provider; vacuuming the journal deletes all logs and is not recommended)",
+  "operator: sign OD-04; then delete the rollback copy"
+ ]
+}
