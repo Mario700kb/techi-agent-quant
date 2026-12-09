@@ -289,7 +289,7 @@ export function ServerEvidence({ byServer, selected, onSelect }: { byServer: Rec
   );
 }
 
-function SpecView({ spec, versionId, satisfied: overall, defaultServer, byServer }: { spec: FactorySpec; versionId: string; satisfied: Record<string, { verdict: string; trial: number }>; defaultServer: string | null; byServer: Record<string, FactoryServerStatus> }) {
+export function SpecView({ spec, versionId, satisfied: overall, defaultServer, byServer }: { spec: FactorySpec; versionId: string; satisfied: Record<string, { verdict: string; trial: number }>; defaultServer: string | null; byServer: Record<string, FactoryServerStatus> }) {
   const t = useT();
   const [server, setServer] = useState<string | null>(defaultServer ?? Object.keys(byServer).sort()[0] ?? null);
   const satisfied = server && byServer[server] ? byServer[server]!.satisfied : overall;

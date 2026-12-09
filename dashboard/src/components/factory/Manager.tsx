@@ -6,6 +6,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { Link } from "react-router";
 import { managerApi } from "../../api/client";
 import { useManagerCompare, useManagerList, useManagerVersion } from "../../api/hooks";
 import type { DraftRow, LifecycleAction, LifecycleState, LifecycleView, ManagerFilters, ManagerRow } from "../../api/types";
@@ -206,6 +207,7 @@ export function ManagerPanel() {
                         </tr>
                         {open && (
                           <tr><td colSpan={13} className="space-y-3 bg-canvas px-3 py-3">
+                            <Link to={`/strategies/${encodeURIComponent(r.version_id)}`} className="inline-block text-xs text-sky-500 hover:underline">{t("Open strategy page")}</Link>
                             <LifecycleTrack row={r} />
                             {r.research && <ResearchResult res={r.research} state={r.state} />}
                             <VersionLifecycle id={r.version_id} ask={reauth.ask} />

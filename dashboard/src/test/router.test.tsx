@@ -32,11 +32,10 @@ function albanian(): Scenario {
 }
 
 describe("Strategy Router", () => {
-  it("is in the navigation under DEMO Trading, with MT5 and the terminals", () => {
-    const infra = NAV_GROUPS.find((g) => g.group === "DEMO Trading")!;
-    const paths = infra.items.map((i) => i.to);
-    expect(paths).toEqual(["/mt5", "/terminals", "/router"]);
-    expect(infra.items.find((i) => i.to === "/router")!.label).toBe("Strategy Router");
+  it("stays reachable under Diagnostics as a legacy read-only page until its retirement (F9, F7)", () => {
+    const diagnostics = NAV_GROUPS.find((g) => g.group === "Diagnostics")!;
+    expect(diagnostics.secondary).toBe(true);
+    expect(diagnostics.items.find((i) => i.to === "/router")!.label).toBe("Strategy Router (legacy)");
   });
 
   it("shows the gateway, the locks, and an incompatible, unqualified strategy", async () => {

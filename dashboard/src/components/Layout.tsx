@@ -1,7 +1,7 @@
-import { type LucideIcon, Activity, Bot, CalendarClock, ChartNoAxesCombined, CandlestickChart, ChevronsLeft, Cpu, FileClock, FlaskConical, Microscope, Gauge, GraduationCap, Inbox, KeyRound, LayoutDashboard, Menu, Monitor, MonitorCog, MoreHorizontal, Settings, ShieldCheck, Signal, SlidersHorizontal, Waypoints, Server, Wrench, X } from "lucide-react";
+import { type LucideIcon, Activity, Archive, Bot, CalendarClock, ChartNoAxesCombined, CandlestickChart, ChevronDown, ChevronRight, ChevronsLeft, Cpu, FileClock, Fingerprint, FlaskConical, Microscope, Gauge, Inbox, KeyRound, LayoutDashboard, Menu, MonitorCog, MoreHorizontal, Settings, ShieldCheck, Signal, SlidersHorizontal, Waypoints, Server, Wrench, X } from "lucide-react";
 import { CredentialStoreBanner, SessionControls } from "../lib/auth";
 import { useEffect, useState, type ReactNode } from "react";
-import { NavLink, useLocation } from "react-router";
+import { Link, NavLink, useLocation } from "react-router";
 import { useBroker, useCryptoHealth, useHealth, useLiveUpdates } from "../api/hooks";
 import { managementNote } from "../api/types";
 import { localZoneName } from "../lib/format";
@@ -14,50 +14,79 @@ import { ControlStateRibbon } from "./ControlState";
 import { BrandMark } from "./BrandMark";
 import { InstallAppButton } from "./InstallApp";
 import { useOperatorActions } from "../pages/Actions";
+import { ADVANCED_ARCHIVE_TABS } from "../pages/AdvancedTools";
 
 export interface NavItem {
   to: string;
   label: string;
   icon: LucideIcon;
+  /** Active-state rule for a link that shares its path with another (e.g. two tabs of one page); default: the path. */
+  match?: (pathname: string, search: URLSearchParams) => boolean;
 }
 
-/** C2 (OD-45): eight operator areas. Strategy Factory and Research Laboratory are no longer workflows of their own
- * (their functions live in Strategy Research, Strategy Manager and Advanced Tools; /factory links redirect). */
-export const NAV_GROUPS: Array<{ group: string; items: NavItem[] }> = [
-  { group: "Dashboard", items: [
+export interface NavGroup {
+  group: string;
+  items: NavItem[];
+  /** F9: a secondary area (Diagnostics, Settings), collapsed by default; its links are not default links. */
+  secondary?: boolean;
+  icon?: LucideIcon;
+}
+
+const archiveTab = (search: URLSearchParams) => ADVANCED_ARCHIVE_TABS.includes(search.get("tab") ?? "");
+
+/** F9 (A6 §3): five operator areas with at most nine default links, then Diagnostics and Settings (collapsed). Every
+ * former route still resolves: /mt5 opens Accounts and terminals, /learning the Learning tab of the Strategy Manager,
+ * /factory and /research?tab= links redirect (FACTORY_LEGACY_TABS, RESEARCH_LEGACY_TABS). The Strategy Router stays
+ * reachable under Diagnostics as a legacy read-only page until its retirement (F7). */
+export const NAV_GROUPS: NavGroup[] = [
+  { group: "System status", items: [
     { to: "/", label: "Overview", icon: LayoutDashboard },
-    { to: "/actions", label: "Operator actions", icon: Inbox },
-    { to: "/risk", label: "Risk Center", icon: ShieldCheck },
     { to: "/health", label: "System Health", icon: Activity },
+    { to: "/risk", label: "Risk Center", icon: ShieldCheck },
   ] },
-  { group: "Strategy Research", items: [{ to: "/research", label: "Strategy Research", icon: Microscope }] },
-  { group: "Strategy Manager", items: [{ to: "/strategies", label: "Strategy Manager", icon: FlaskConical }] },
-  { group: "Learning", items: [{ to: "/learning", label: "Learning", icon: GraduationCap }] },
-  { group: "PAPER Trading", items: [
-    { to: "/trading", label: "Trading terminal", icon: CandlestickChart },
+  { group: "Research campaigns", items: [{ to: "/research", label: "Strategy Research", icon: Microscope }] },
+  { group: "Strategy lifecycle", items: [{ to: "/strategies", label: "Strategy Manager", icon: FlaskConical }] },
+  { group: "PAPER & DEMO", items: [
     { to: "/control", label: "Trading Control Center", icon: Gauge },
+    { to: "/trading", label: "Trading terminal", icon: CandlestickChart },
+    { to: "/terminals", label: "Accounts and terminals", icon: Server },
+  ] },
+  { group: "Required actions", items: [{ to: "/actions", label: "Operator actions", icon: Inbox }] },
+  { group: "Diagnostics", secondary: true, icon: Wrench, items: [
     { to: "/signals", label: "Signals & Fusion", icon: Signal },
-    { to: "/agents", label: "AI Agents", icon: Bot },
+    { to: "/agents", label: "AI Agents", icon: Bot, match: (p) => p === "/agents" || p.startsWith("/agents/") || p.startsWith("/runs/") },
     { to: "/diagnostics", label: "AI Diagnostics", icon: ChartNoAxesCombined },
     { to: "/scheduler", label: "AI Scheduler", icon: CalendarClock },
+    { to: "/advanced", label: "Advanced Tools", icon: Wrench, match: (p, q) => p === "/advanced" && !archiveTab(q) },
+    { to: `/advanced?tab=${ADVANCED_ARCHIVE_TABS[0]}`, label: "History archive", icon: Archive, match: (p, q) => p === "/advanced" && archiveTab(q) },
+    { to: "/router", label: "Strategy Router (legacy)", icon: Waypoints },
   ] },
-  { group: "DEMO Trading", items: [
-    { to: "/mt5", label: "MT5", icon: Monitor },
-    { to: "/terminals", label: "Terminals and accounts", icon: Server },
-    { to: "/router", label: "Strategy Router", icon: Waypoints },
-  ] },
-  { group: "Advanced Tools", items: [{ to: "/advanced", label: "Advanced Tools", icon: Wrench }] },
-  { group: "Settings", items: [
-    { to: "/settings", label: "Settings", icon: Settings },
+  { group: "Settings", secondary: true, icon: Settings, items: [
+    { to: "/settings", label: "Settings", icon: Settings, match: (p) => p === "/settings" },
     { to: "/settings/ai-providers", label: "AI Providers", icon: KeyRound },
     { to: "/settings/ai-models", label: "AI Models", icon: Cpu },
     { to: "/settings/ai-profiles", label: "AI Profiles", icon: SlidersHorizontal },
     { to: "/settings/config-history", label: "Configuration history", icon: FileClock },
     { to: "/settings/mt5-accounts", label: "MT5 Accounts", icon: MonitorCog },
+    { to: "/settings/security", label: "Security", icon: Fingerprint },
   ] },
 ];
 
 export const NAV: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
+/** The links shown without opening a secondary area (F9: at most nine). */
+export const DEFAULT_NAV: NavItem[] = NAV_GROUPS.filter((g) => !g.secondary).flatMap((g) => g.items);
+
+/** Is this navigation link the current page? A path matches itself and its sub-paths (/strategies/:id). */
+export function isNavActive(item: NavItem, pathname: string, search: URLSearchParams): boolean {
+  if (item.match) return item.match(pathname, search);
+  const path = item.to.split("?")[0] ?? item.to;
+  return path === "/" ? pathname === "/" : pathname === path || pathname.startsWith(`${path}/`);
+}
+
+/** The navigation link of the current page, if any. */
+export function currentNavItem(pathname: string, search: URLSearchParams): NavItem | undefined {
+  return NAV.find((item) => isNavActive(item, pathname, search));
+}
 
 /** The phone tab bar: the four daily pages, everything else under "More". */
 const MOBILE_TABS = [
@@ -94,37 +123,97 @@ export function ActionsBadge({ collapsed = false }: { collapsed?: boolean }) {
     : <span className="ml-auto rounded-full bg-amber-500/15 px-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300" aria-label={label} title={label} data-testid="nav-actions-badge">{count > 99 ? "99+" : count}</span>;
 }
 
+const OPEN_KEY = "techi.nav.open";
+
+function readOpenGroups(): string[] {
+  try {
+    const value: unknown = JSON.parse(window.localStorage.getItem(OPEN_KEY) ?? "[]");
+    return Array.isArray(value) ? value.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function NavLinkItem({ item, active, collapsed, onNavigate }: { item: NavItem; active: boolean; collapsed: boolean; onNavigate?: () => void }) {
+  const t = useT();
+  const { to, label, icon: Icon } = item;
+  return (
+    <Link
+      to={to}
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      title={collapsed ? t(label) : undefined}
+      aria-label={collapsed ? t(label) : undefined}
+      className={cx(
+        "relative flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
+        collapsed && "justify-center px-0",
+        active ? "bg-sky-500/12 font-medium text-ink" : "text-ink-2 hover:bg-surface-2 hover:text-ink",
+      )}
+    >
+      <Icon className="size-4 shrink-0" aria-hidden />
+      {!collapsed && t(label)}
+      {to === "/actions" && <ActionsBadge collapsed={collapsed} />}
+    </Link>
+  );
+}
+
 function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; collapsed?: boolean }) {
   const t = useT();
+  const location = useLocation();
+  const search = new URLSearchParams(location.search);
+  const [openGroups, setOpenGroups] = useState<string[]>(readOpenGroups);
+  const setGroup = (group: string, open: boolean) => {
+    setOpenGroups((value) => {
+      if (value.includes(group) === open) return value;
+      const next = open ? [...value, group] : value.filter((g) => g !== group);
+      try {
+        window.localStorage.setItem(OPEN_KEY, JSON.stringify(next));
+      } catch {
+        /* the preference is a convenience only */
+      }
+      return next;
+    });
+  };
+  // a secondary area the operator visited stays open after leaving it (until collapsed)
+  const visited = NAV_GROUPS.find((g) => g.secondary && g.items.some((item) => isNavActive(item, location.pathname, search)))?.group;
+  useEffect(() => {
+    if (visited) setGroup(visited, true);
+  }, [visited]);
   return (
     <nav aria-label={t("Main")} className="flex flex-1 flex-col overflow-y-auto px-2 py-2">
-      {NAV_GROUPS.map(({ group, items }) => (
-        <div key={group} className="mb-2">
-          {!collapsed && <div className="px-3 pb-1 pt-2 text-[11px] font-semibold tracking-wide text-ink-3/80">{t(group)}</div>}
-          {collapsed && <div className="mx-3 my-2 border-t border-line" aria-hidden />}
-          {items.map(({ to, label, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={to === "/" || to === "/settings"}
-              onClick={onNavigate}
-              title={collapsed ? t(label) : undefined}
-              aria-label={collapsed ? t(label) : undefined}
-              className={({ isActive }) =>
-                cx(
-                  "relative flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
-                  collapsed && "justify-center px-0",
-                  isActive ? "bg-sky-500/12 font-medium text-ink" : "text-ink-2 hover:bg-surface-2 hover:text-ink",
-                )
-              }
-            >
-              <Icon className="size-4 shrink-0" aria-hidden />
-              {!collapsed && t(label)}
-              {to === "/actions" && <ActionsBadge collapsed={collapsed} />}
-            </NavLink>
-          ))}
-        </div>
-      ))}
+      {NAV_GROUPS.map(({ group, items, secondary, icon: GroupIcon }) => {
+        const holdsCurrent = items.some((item) => isNavActive(item, location.pathname, search));
+        // a secondary area opens on request, and always while one of its pages is shown
+        const open = !secondary || holdsCurrent || openGroups.includes(group);
+        const listId = `nav-group-${group.toLowerCase().replace(/[^a-z]+/g, "-")}`;
+        return (
+          <div key={group} className={cx("mb-2", secondary && "border-t border-line pt-1")}>
+            {secondary ? (
+              <button type="button" onClick={() => setGroup(group, !openGroups.includes(group))} aria-expanded={open} aria-controls={listId}
+                title={collapsed ? t(group) : undefined} aria-label={collapsed ? t(group) : undefined}
+                disabled={holdsCurrent}
+                className={cx("flex w-full items-center gap-2 rounded-md px-3 pb-1 pt-2 text-[11px] font-semibold tracking-wide text-ink-3/80 hover:text-ink-2 disabled:cursor-default",
+                  collapsed && "justify-center px-0")}>
+                {collapsed && GroupIcon ? <GroupIcon className="size-4" aria-hidden /> : t(group)}
+                {!collapsed && (open ? <ChevronDown className="ml-auto size-3.5" aria-hidden /> : <ChevronRight className="ml-auto size-3.5" aria-hidden />)}
+              </button>
+            ) : (
+              <>
+                {!collapsed && <div className="px-3 pb-1 pt-2 text-[11px] font-semibold tracking-wide text-ink-3/80">{t(group)}</div>}
+                {collapsed && <div className="mx-3 my-2 border-t border-line" aria-hidden />}
+              </>
+            )}
+            {open && (
+              <div id={listId}>
+                {items.map((item) => (
+                  <NavLinkItem key={item.to} item={item} collapsed={collapsed} onNavigate={onNavigate}
+                    active={isNavActive(item, location.pathname, search)} />
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
     </nav>
   );
 }
@@ -258,7 +347,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const location = useLocation();
   const { timezone } = usePreferences();
   const build = health.data?.build;
-  const current = NAV.find((item) => (item.to === "/" ? location.pathname === "/" : location.pathname.startsWith(item.to)));
+  const current = currentNavItem(location.pathname, new URLSearchParams(location.search));
   useEffect(() => setOpen(false), [location.pathname]);
   const toggle = () => {
     setCollapsed((value) => {
@@ -313,7 +402,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <button type="button" aria-label={t("Open navigation")} onClick={() => setOpen(true)} className="grid size-10 place-items-center rounded-md text-ink-2 hover:bg-surface-2 md:hidden">
               <Menu className="size-5" />
             </button>
-            <div className="min-w-0 truncate text-sm font-medium text-ink-2">{current ? t(current.label) : "TECHI Agent Quant"}</div>
+            <div className="min-w-0 truncate text-sm font-medium text-ink-2" data-testid="current-area">{current ? t(current.label) : "TECHI Agent Quant"}</div>
             <div className="ml-auto flex items-center gap-1.5 sm:order-last sm:ml-0">
               <span className="hidden lg:inline-flex"><ExecutionDisabledBadge /></span>
               <span className="lg:hidden"><ExecutionDisabledBadge compact /></span>

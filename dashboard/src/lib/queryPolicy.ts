@@ -44,6 +44,8 @@ function campaignStatuses(data: unknown): string[] {
 
 export const POLICY: Readonly<Record<string, Rule>> = {
   "research-learning": { interval: () => false, minStaleTime: LEARNING_STALE_MS, live: false },
+  // F14: the strategy page's dossier runs the same trial accounting over all returns: never polled, fresh for 5 minutes.
+  "research-dossier": { interval: () => false, minStaleTime: LEARNING_STALE_MS, live: false },
   // The list: 30 s while a campaign runs, 2 min otherwise (operator writes refresh it at once).
   "research-campaigns": {
     interval: (base, query) => {

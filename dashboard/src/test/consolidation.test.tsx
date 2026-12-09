@@ -18,12 +18,13 @@ const campaigns = {
   trial_accounting: { n_raw: 283, n_sel: 25, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
 };
 
-it("has exactly the eight operator areas and no Strategy Factory or Research Laboratory workflow", () => {
-  expect(NAV_GROUPS.map((g) => g.group)).toEqual(["Dashboard", "Strategy Research", "Strategy Manager", "Learning", "PAPER Trading",
-    "DEMO Trading", "Advanced Tools", "Settings"]);
+it("has the five operator areas, then Diagnostics and Settings, and no Strategy Factory or Research Laboratory workflow (F9)", () => {
+  expect(NAV_GROUPS.map((g) => g.group)).toEqual(["System status", "Research campaigns", "Strategy lifecycle", "PAPER & DEMO",
+    "Required actions", "Diagnostics", "Settings"]);
   const paths = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.to));
   expect(paths).not.toContain("/factory");
-  expect(paths).toEqual(expect.arrayContaining(["/research", "/strategies", "/learning", "/advanced", "/trading", "/control", "/mt5"]));
+  // /learning is a tab of the Strategy Manager and /mt5 part of Accounts and terminals (both redirect)
+  expect(paths).toEqual(expect.arrayContaining(["/research", "/strategies", "/advanced", "/trading", "/control", "/terminals"]));
   expect(new Set(paths).size).toBe(paths.length); // no duplicate navigation entry
 });
 
@@ -223,7 +224,7 @@ it("Strategy Manager shows the lifecycle track, PAPER/DEMO eligibility only, the
   expect(within(track).getByText(/never permission to trade/)).toBeInTheDocument();
   // the duplicated campaign list was removed from the expanded result; the Campaign column keeps it
   expect(within(await rowOf("a")).getByText("rc-1")).toBeInTheDocument();
-  expect(screen.queryByText("Research campaigns")).toBeNull();
+  expect(within(screen.getByRole("main")).queryByText("Research campaigns")).toBeNull();
 });
 
 it("the overview lists what needs the operator from the actions inbox and links to it (F4: never the full campaign list)", async () => {

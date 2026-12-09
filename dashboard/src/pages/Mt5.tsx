@@ -2,62 +2,65 @@ import { T, TN, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
 import { useBroker, useEvents } from "../api/hooks";
 import type { BrokerView, EventView } from "../api/types";
-import { Link } from "react-router";
+import { Navigate, useSearchParams } from "react-router";
 import { Lock } from "lucide-react";
 import { Ribbon } from "../components/kit";
-import { Badge, Card, DataTable, EmptyState, Grid, KeyValue, Money, Notice, PageHeader, QueryView, StatusPill, Timestamp } from "../components/ui";
+import { Badge, Card, DataTable, EmptyState, Grid, KeyValue, Money, Notice, QueryView, StatusPill, Timestamp } from "../components/ui";
 import { DASH, formatDuration, formatLatency, formatNumber, formatPercent, linkSecurityLabel, titleCase } from "../lib/format";
 import { GatewayDiagnosticsCard } from "./Health";
 import { DealsCard, PositionsCard, SpecsCard } from "./Trading";
-import { TerminalsCard } from "../components/Terminals";
 
-/** MT5: the DEMO account behind the TECHI gateway (MT5 under Wine on the server) — read-only. */
+/** F8: /mt5 is no longer a page of its own. Its content lives in Accounts and terminals (/terminals): the account card
+ * on top, the gateway and broker activity in the "MT5 gateway" tab. Old /mt5 links open that tab (query kept). */
 export function Mt5Page() {
+  const [params] = useSearchParams();
+  const next = new URLSearchParams(params);
+  next.set("tab", "mt5");
+  return <Navigate to={`/terminals?${next.toString()}`} replace />;
+}
+
+/** The DEMO account behind the TECHI gateway (MT5 under Wine on the server), read-only: its link ribbon and balances.
+ * Credentials stay in Settings > MT5 Accounts. */
+export function Mt5AccountCard() {
   const st = useServerText();
   const broker = useBroker();
   const t = useT();
   return (
-    <>
-      <PageHeader
-        title="MT5"
-        description="The MetaTrader 5 DEMO account through the TECHI gateway — read-only. Nothing on this page can send anything to the broker."
-        actions={
-          <span className="flex items-center gap-2">
-            <Link to="/settings/mt5-accounts" className="text-xs text-sky-500 hover:underline"><T>Manage DEMO accounts</T></Link>
-            {broker.data && <StatusPill state={broker.data.state} />}
-          </span>
-        }
-      />
-      <div className="space-y-4">
-        <QueryView query={broker}>
-          {(b) => (
-            <>
-              {!b.configured && (
-                <Notice tone="info" title="MT5 is not configured">
-                  <T>No gateway is configured for this server. The rest of the dashboard works without one.</T>
-                </Notice>
-              )}
-              <Ribbon label="MT5 link" items={[
-                { label: "Gateway link", value: <StatusPill state={b.state} />, hint: b.detail ? st(b.detail) : (b.endpoint_transport ? t(linkSecurityLabel(b.endpoint_security, b.endpoint_transport) ?? "") : "not configured") },
-                { label: "MT5 terminal", value: <StatusPill state={b.terminal_connected === null ? "unknown" : b.terminal_connected ? "connected" : "disconnected"} label={b.terminal_connected === null ? "Unknown" : b.terminal_connected ? "Trade server connected" : "Not connected"} />, hint: b.terminal_build ? t("build {build} · ping {ping}", { build: b.terminal_build, ping: formatLatency(b.terminal_ping_ms) }) : "terminal status unknown" },
-                { label: "Write routes", value: <Badge tone="bad"><Lock className="size-3" aria-hidden /><T>LOCKED</T></Badge>, hint: b.gateway_execution ? t("gateway execution: {mode}", { mode: titleCase(b.gateway_execution) }) : "broker writes are locked in code" },
-                { label: "Account", value: b.account ? <Badge tone={b.account.kind === "demo" ? "info" : "bad"}>{b.account.kind.toUpperCase()}</Badge> : <Badge tone="neutral"><T>NONE</T></Badge>, hint: b.account ? `${b.account.server ?? DASH} · ${b.account.login_masked ?? ""}` : "no account data" },
-              ]} />
-              <AccountTiles b={b} />
-              <Grid className="lg:grid-cols-2">
-                <TerminalCard b={b} />
-                <TerminalsCard />
-                <GatewayDiagnosticsCard />
-              </Grid>
-            </>
+    <QueryView query={broker}>
+      {(b) => (
+        <div className="space-y-4" data-testid="mt5-account-card">
+          {!b.configured && (
+            <Notice tone="info" title="MT5 is not configured">
+              <T>No gateway is configured for this server. The rest of the dashboard works without one.</T>
+            </Notice>
           )}
-        </QueryView>
-        <PositionsCard />
-        <DealsCard />
-        <BrokerActivityCard />
-        <SpecsCard />
-      </div>
-    </>
+          <Ribbon label="MT5 link" items={[
+            { label: "Gateway link", value: <StatusPill state={b.state} />, hint: b.detail ? st(b.detail) : (b.endpoint_transport ? t(linkSecurityLabel(b.endpoint_security, b.endpoint_transport) ?? "") : "not configured") },
+            { label: "MT5 terminal", value: <StatusPill state={b.terminal_connected === null ? "unknown" : b.terminal_connected ? "connected" : "disconnected"} label={b.terminal_connected === null ? "Unknown" : b.terminal_connected ? "Trade server connected" : "Not connected"} />, hint: b.terminal_build ? t("build {build} · ping {ping}", { build: b.terminal_build, ping: formatLatency(b.terminal_ping_ms) }) : "terminal status unknown" },
+            { label: "Write routes", value: <Badge tone="bad"><Lock className="size-3" aria-hidden /><T>LOCKED</T></Badge>, hint: b.gateway_execution ? t("gateway execution: {mode}", { mode: titleCase(b.gateway_execution) }) : "broker writes are locked in code" },
+            { label: "Account", value: b.account ? <Badge tone={b.account.kind === "demo" ? "info" : "bad"}>{b.account.kind.toUpperCase()}</Badge> : <Badge tone="neutral"><T>NONE</T></Badge>, hint: b.account ? `${b.account.server ?? DASH} · ${b.account.login_masked ?? ""}` : "no account data" },
+          ]} />
+          <AccountTiles b={b} />
+        </div>
+      )}
+    </QueryView>
+  );
+}
+
+/** The MT5 terminal and gateway, broker positions, deals, broker events and symbol specifications (read-only). */
+export function Mt5GatewayPanel() {
+  const broker = useBroker();
+  return (
+    <div className="space-y-4">
+      <Grid className="lg:grid-cols-2">
+        <QueryView query={broker}>{(b) => <TerminalCard b={b} />}</QueryView>
+        <GatewayDiagnosticsCard />
+      </Grid>
+      <PositionsCard />
+      <DealsCard />
+      <BrokerActivityCard />
+      <SpecsCard />
+    </div>
   );
 }
 

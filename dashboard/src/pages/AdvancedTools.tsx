@@ -1,10 +1,13 @@
 // Advanced Tools (C2, OD-45): the technical functions of the former Strategy Factory and Research pages, unchanged:
 // manual backtest jobs and their diagnostics, evidence and comparison, datasets and cost profiles, market research
 // snapshots, historical factory campaigns and backtests, experiments and hypotheses, native Windows tests.
+// F9: under Diagnostics. The History archive (factory history and legacy evidence, read-only records) has its own
+// navigation link and notice; every former ?tab= link still opens its tab.
 import { CostProfilesPanel, LabCampaigns } from "../components/factory/Lab";
 import { BacktestsPanel, CampaignsPanel, EvidencePanel as FactoryEvidencePanel, OverviewPanel as FactoryOverviewPanel, ResearchPanel } from "../components/factory/Panels";
 import { TabBar, TabPanels, useTab, type TabDef } from "../components/factory/Tabs";
-import { PageHeader } from "../components/ui";
+import { Notice, PageHeader } from "../components/ui";
+import { T } from "../lib/i18n";
 import { MarketCostsPanel, WithResearch } from "./Factory";
 import { ComparePanel, DataPanel, EvidencePanel, HypothesesPanel, JobsPanel, LegacyPanel, OverviewPanel, WindowsPanel, useResearchTools } from "./Research";
 import { useLegacyGo } from "./StrategyManager";
@@ -28,15 +31,22 @@ const TABS = [
 ] as const satisfies ReadonlyArray<TabDef<string>>;
 type TabId = (typeof TABS)[number]["id"];
 
+/** The Archive section: historical records of the retired Strategy Factory workflow and the legacy evidence. */
+export const ADVANCED_ARCHIVE_TABS: readonly string[] = ["factory-campaigns", "factory-backtests", "factory-evidence", "factory-overview", "legacy"];
+
 export function AdvancedToolsPage() {
   const [tab, setTab] = useTab(TABS);
   const tools = useResearchTools();
   const go = useLegacyGo();
   const caps = tools.overview.data?.capabilities;
+  const archive = ADVANCED_ARCHIVE_TABS.includes(tab);
   return (
     <>
       <PageHeader title="Advanced Tools" description="Technical tools and historical records: manual backtests, evidence, datasets, cost profiles, market research, factory history, experiments and native Windows tests. Nothing here sends an order or promotes a strategy." />
       <TabBar tabs={TABS} selected={tab} onSelect={(id) => setTab(id)} label="Advanced Tools sections" idPrefix="advanced" />
+      {archive && (
+        <div className="mb-3"><Notice tone="info" title="History archive"><T>Historical records of the retired Strategy Factory workflow and the legacy evidence. Read only: new research runs as campaigns in Strategy Research.</T></Notice></div>
+      )}
       <TabPanels tabs={TABS} selected={tab} idPrefix="advanced" render={(id: TabId) => {
         switch (id) {
           case "jobs": return <JobsPanel />;

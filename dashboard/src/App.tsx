@@ -15,7 +15,7 @@ import { FactoryPage } from "./pages/Factory";
 import { ResearchPage } from "./pages/Research";
 import { AdvancedToolsPage } from "./pages/AdvancedTools";
 import { LearningPage } from "./pages/Learning";
-import { StrategyManagerPage } from "./pages/StrategyManager";
+import { StrategyDetailPage, StrategyManagerPage } from "./pages/StrategyManager";
 import { TerminalsPage } from "./pages/Terminals";
 import { HealthPage } from "./pages/Health";
 import { Mt5Page } from "./pages/Mt5";
@@ -45,8 +45,11 @@ export function App() {
           <Route path="/factory" element={<FactoryPage />} />
           <Route path="/research" element={<ResearchPage />} />
           <Route path="/strategies" element={<StrategyManagerPage />} />
+          <Route path="/strategies/:id" element={<StrategyDetailPage />} />
+          {/* F9: the Learning tab of the Strategy Manager (redirect, query kept) */}
           <Route path="/learning" element={<LearningPage />} />
           <Route path="/advanced" element={<AdvancedToolsPage />} />
+          {/* F8: Accounts and terminals (redirect to /terminals?tab=mt5, query kept) */}
           <Route path="/mt5" element={<Mt5Page />} />
           <Route path="/router" element={<RouterPage />} />
           <Route path="/terminals" element={<TerminalsPage />} />
