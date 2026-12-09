@@ -36,7 +36,7 @@ describe("Settings → AI Providers · AI costs", () => {
     mockApi(scenarios.loaded, { "ai-costs": COSTS });
     renderApp("/settings/ai-providers");
     expect(await screen.findByText("AI costs (estimate)")).toBeInTheDocument();
-    expect(screen.getAllByText("$6.37").length).toBe(2);  // 30 days and total
+    expect((await screen.findAllByText("$6.37")).length).toBe(2);  // 30 days and total (the costs answer after the title)
     expect(screen.getAllByText("$0.0081").length).toBeGreaterThan(0);  // today: a cent fraction stays visible
     expect(screen.getByText("$2.54")).toBeInTheDocument();
     expect(screen.getByText("14 call(s) have no price yet")).toBeInTheDocument();

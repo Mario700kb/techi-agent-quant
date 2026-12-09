@@ -11,7 +11,7 @@
 //    Anything else is shown exactly as the server wrote it: records and artifacts are never changed.
 // English always shows the server's text.
 import CODES from "../api/serverMessages.json";
-import { SQ } from "./i18n-sq";
+import { sqEntries } from "./i18nDictionary";
 import { useLanguage, type Language } from "./i18n";
 import KNOWN from "./serverTextKnown.json";
 
@@ -30,7 +30,8 @@ function fill(template: string, vars: Record<string, string>): string {
 
 /** The Albanian form of a coded template ("KEY@code" first, then the plain key); undefined: none. */
 function albanian(template: string, code?: string): string | undefined {
-  return (code ? SQ[template + codeContext(code)] : undefined) ?? SQ[template];
+  const sq = sqEntries();
+  return (code ? sq[template + codeContext(code)] : undefined) ?? sq[template];
 }
 
 function renderCoded(language: Language, msg: ServerMsg, depth = 0): string | null {
@@ -102,7 +103,7 @@ export function localizeServer(language: Language, text: string | null | undefin
     const coded = renderCoded(language, msg);
     if (coded !== null) return coded;
   }
-  return known(text, 0) ?? SQ[text] ?? text;
+  return known(text, 0) ?? sqEntries()[text] ?? text;
 }
 
 export function useServerText(): (text: string | null | undefined, msg?: ServerMsg | null) => string {

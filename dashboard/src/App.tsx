@@ -1,40 +1,66 @@
-import { Route, Routes } from "react-router";
+import { Component, lazy, Suspense, type ReactNode } from "react";
+import { Route, Routes, useLocation } from "react-router";
 import { Layout } from "./components/Layout";
-import { EmptyState } from "./components/ui";
+import { Button, EmptyState, Loading } from "./components/ui";
+import { T } from "./lib/i18n";
 import { AuthGate } from "./lib/auth";
 import { PreferencesProvider } from "./lib/preferences";
-import { ActionsPage } from "./pages/Actions";
-import { AgentsPage } from "./pages/Agents";
-import { DiagnosticsPage } from "./pages/Diagnostics";
-import { AiModelsPage } from "./pages/AiModels";
-import { AiProfilesPage } from "./pages/AiProfiles";
-import { AiProvidersPage } from "./pages/AiProviders";
-import { ControlPage } from "./pages/Control";
-import { ConfigHistoryPage } from "./pages/ConfigHistory";
-import { FactoryPage } from "./pages/Factory";
-import { ResearchPage } from "./pages/Research";
-import { AdvancedToolsPage } from "./pages/AdvancedTools";
-import { LearningPage } from "./pages/Learning";
-import { StrategyDetailPage, StrategyManagerPage } from "./pages/StrategyManager";
-import { TerminalsPage } from "./pages/Terminals";
-import { HealthPage } from "./pages/Health";
-import { Mt5Page } from "./pages/Mt5";
-import { Mt5AccountsPage } from "./pages/Mt5Accounts";
-import { SecurityPage } from "./pages/Security";
-import { OverviewPage } from "./pages/Overview";
-import { RiskPage } from "./pages/Risk";
-import { RouterPage } from "./pages/Router";
-import { RunPage } from "./pages/Run";
-import { SchedulerPage } from "./pages/Scheduler";
-import { SettingsPage } from "./pages/Settings";
-import { SignalsPage } from "./pages/Signals";
-import { TradingPage } from "./pages/Trading";
+
+// P2-04: route-level code splitting. Each page is its own chunk, loaded when its route is first opened; the shell
+// (auth, preferences, layout, navigation) stays in the initial bundle. Old routes and redirects are unchanged.
+const ActionsPage = lazy(() => import("./pages/Actions").then((m) => ({ default: m.ActionsPage })));
+const AgentsPage = lazy(() => import("./pages/Agents").then((m) => ({ default: m.AgentsPage })));
+const DiagnosticsPage = lazy(() => import("./pages/Diagnostics").then((m) => ({ default: m.DiagnosticsPage })));
+const AiModelsPage = lazy(() => import("./pages/AiModels").then((m) => ({ default: m.AiModelsPage })));
+const AiProfilesPage = lazy(() => import("./pages/AiProfiles").then((m) => ({ default: m.AiProfilesPage })));
+const AiProvidersPage = lazy(() => import("./pages/AiProviders").then((m) => ({ default: m.AiProvidersPage })));
+const ControlPage = lazy(() => import("./pages/Control").then((m) => ({ default: m.ControlPage })));
+const ConfigHistoryPage = lazy(() => import("./pages/ConfigHistory").then((m) => ({ default: m.ConfigHistoryPage })));
+const FactoryPage = lazy(() => import("./pages/Factory").then((m) => ({ default: m.FactoryPage })));
+const ResearchPage = lazy(() => import("./pages/Research").then((m) => ({ default: m.ResearchPage })));
+const AdvancedToolsPage = lazy(() => import("./pages/AdvancedTools").then((m) => ({ default: m.AdvancedToolsPage })));
+const LearningPage = lazy(() => import("./pages/Learning").then((m) => ({ default: m.LearningPage })));
+const StrategyDetailPage = lazy(() => import("./pages/StrategyManager").then((m) => ({ default: m.StrategyDetailPage })));
+const StrategyManagerPage = lazy(() => import("./pages/StrategyManager").then((m) => ({ default: m.StrategyManagerPage })));
+const TerminalsPage = lazy(() => import("./pages/Terminals").then((m) => ({ default: m.TerminalsPage })));
+const HealthPage = lazy(() => import("./pages/Health").then((m) => ({ default: m.HealthPage })));
+const Mt5Page = lazy(() => import("./pages/Mt5").then((m) => ({ default: m.Mt5Page })));
+const Mt5AccountsPage = lazy(() => import("./pages/Mt5Accounts").then((m) => ({ default: m.Mt5AccountsPage })));
+const SecurityPage = lazy(() => import("./pages/Security").then((m) => ({ default: m.SecurityPage })));
+const OverviewPage = lazy(() => import("./pages/Overview").then((m) => ({ default: m.OverviewPage })));
+const RiskPage = lazy(() => import("./pages/Risk").then((m) => ({ default: m.RiskPage })));
+const RouterPage = lazy(() => import("./pages/Router").then((m) => ({ default: m.RouterPage })));
+const RunPage = lazy(() => import("./pages/Run").then((m) => ({ default: m.RunPage })));
+const SchedulerPage = lazy(() => import("./pages/Scheduler").then((m) => ({ default: m.SchedulerPage })));
+const SettingsPage = lazy(() => import("./pages/Settings").then((m) => ({ default: m.SettingsPage })));
+const SignalsPage = lazy(() => import("./pages/Signals").then((m) => ({ default: m.SignalsPage })));
+const TradingPage = lazy(() => import("./pages/Trading").then((m) => ({ default: m.TradingPage })));
+
+/** A page chunk that cannot be loaded (typically: a new release replaced the files while this tab stayed open) shows
+ * a reload notice instead of an empty dashboard; another route resets it. */
+export class PageLoadBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <EmptyState title="Could not load this page" action={<Button onClick={() => window.location.reload()}><T>Reload the dashboard</T></Button>}>
+        <T>The dashboard may have been updated. Reload to get the current version.</T>
+      </EmptyState>
+    );
+  }
+}
 
 export function App() {
+  const location = useLocation();
   return (
     <AuthGate>
     <PreferencesProvider>
       <Layout>
+        <PageLoadBoundary key={location.pathname}>
+        <Suspense fallback={<Loading />}>
         <Routes>
           <Route path="/" element={<OverviewPage />} />
           <Route path="/actions" element={<ActionsPage />} />
@@ -69,6 +95,8 @@ export function App() {
           <Route path="/settings/security" element={<SecurityPage />} />
           <Route path="*" element={<EmptyState title="Page not found" />} />
         </Routes>
+        </Suspense>
+        </PageLoadBoundary>
       </Layout>
     </PreferencesProvider>
     </AuthGate>

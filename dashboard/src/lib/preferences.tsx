@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { api } from "../api/client";
 import type { Preferences } from "../api/types";
+import { DictionaryGate } from "./i18n";
+import { rememberLanguage, rememberedLanguage } from "./i18nDictionary";
 
 export const DEFAULT_PREFERENCES: Preferences = {
   theme: "dark",
@@ -16,19 +18,30 @@ const PreferencesContext = createContext<Preferences>(DEFAULT_PREFERENCES);
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const { data } = useQuery({ queryKey: ["settings"], queryFn: api.settings, staleTime: 60_000 });
-  const preferences = data?.preferences ?? DEFAULT_PREFERENCES;
+  // P2-04: until the settings answer, the language last used on this device (never a server value of its own)
+  const preferences = data?.preferences ?? { ...DEFAULT_PREFERENCES, language: rememberedLanguage() ?? DEFAULT_PREFERENCES.language };
+  const language = preferences.language === "sq" ? "sq" : "en";
   useEffect(() => {
     document.documentElement.classList.toggle("dark", preferences.theme === "dark");
   }, [preferences.theme]);
   useEffect(() => {
-    document.documentElement.lang = preferences.language === "sq" ? "sq" : "en";
-  }, [preferences.language]);
-  return <PreferencesContext.Provider value={preferences}>{children}</PreferencesContext.Provider>;
+    document.documentElement.lang = language;
+    if (data) rememberLanguage(language);
+  }, [language, data]);
+  return (
+    <PreferencesContext.Provider value={preferences}>
+      <DictionaryGate language={language}>{children}</DictionaryGate>
+    </PreferencesContext.Provider>
+  );
 }
 
 /** The sign-in screens run before the preferences can be read: they choose the language locally. */
 export function LanguageScope({ language, children }: { language: "en" | "sq"; children: ReactNode }) {
-  return <PreferencesContext.Provider value={{ ...DEFAULT_PREFERENCES, language }}>{children}</PreferencesContext.Provider>;
+  return (
+    <PreferencesContext.Provider value={{ ...DEFAULT_PREFERENCES, language }}>
+      <DictionaryGate language={language}>{children}</DictionaryGate>
+    </PreferencesContext.Provider>
+  );
 }
 
 export function usePreferences(): Preferences {

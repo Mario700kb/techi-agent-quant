@@ -1,9 +1,11 @@
 // Dashboard translations (2026-11-21). The English text is the key: a missing Albanian entry
 // shows the English text, never an empty label. Trading terms (BUY, SELL, HOLD, DEMO, PAPER,
 // EMA, SL/TP, P&L) and anything the server writes stay as they are.
-import { Fragment, type ReactNode } from "react";
+// P2-04: the Albanian dictionary is loaded on demand (lib/i18nDictionary.ts); DictionaryGate holds the page until it is.
+import { Loader2 } from "lucide-react";
+import { Fragment, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { usePreferences } from "./preferences";
-import { SQ } from "./i18n-sq";
+import { loadSq, sqDictionary, sqEntries, subscribeSq } from "./i18nDictionary";
 
 export type Language = "en" | "sq";
 export type Vars = Record<string, string | number>;
@@ -15,11 +17,41 @@ const CONTEXT = /@[a-z][a-z0-9-]*$/;
 
 export function translate(language: Language | undefined, text: string, vars?: Vars): string {
   const plain = text.replace(CONTEXT, "");
-  const base = language === "sq" ? SQ[text] ?? SQ[plain] ?? plain : plain;
+  const sq = language === "sq" ? sqEntries() : null;
+  const base = sq ? sq[text] ?? sq[plain] ?? plain : plain;
   return vars ? base.replace(/\{(\w+)\}/g, (_, key: string) => String(vars[key] ?? `{${key}}`)) : base;
 }
 
+/** Holds the page while the dictionary of the language loads (English: never). The children stay mounted (their state
+ * survives a switch to Albanian) but are not displayed until the Albanian chunk is there, so an Albanian operator never
+ * sees English keys; if the chunk cannot be loaded, the English text is shown. */
+export function DictionaryGate({ language, children }: { language: Language; children: ReactNode }) {
+  const dictionary = useSyncExternalStore(subscribeSq, sqDictionary, sqDictionary);
+  const [failed, setFailed] = useState(false);
+  const missing = language === "sq" && dictionary === null;
+  useEffect(() => {
+    if (!missing) return;
+    let live = true;
+    setFailed(false);
+    loadSq().catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [missing]);
+  const waiting = missing && !failed;
+  return (
+    <>
+      {waiting && (
+        <div className="flex min-h-[50vh] items-center justify-center text-ink-3" role="status" aria-live="polite" aria-label="Loading" data-testid="dictionary-loading">
+          <Loader2 className="size-5 animate-spin" aria-hidden />
+        </div>
+      )}
+      <div style={{ display: waiting ? "none" : "contents" }}>{children}</div>
+    </>
+  );
+}
+
 export function useLanguage(): Language {
+  // re-render the text of this component when the Albanian dictionary arrives (P2-04)
+  useSyncExternalStore(subscribeSq, sqDictionary, sqDictionary);
   return usePreferences().language === "sq" ? "sq" : "en";
 }
 

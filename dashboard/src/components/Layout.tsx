@@ -14,7 +14,7 @@ import { ControlStateRibbon } from "./ControlState";
 import { BrandMark } from "./BrandMark";
 import { InstallAppButton } from "./InstallApp";
 import { useOperatorActions } from "../pages/Actions";
-import { ADVANCED_ARCHIVE_TABS } from "../pages/AdvancedTools";
+import { ADVANCED_ARCHIVE_TABS } from "../lib/advancedTabs";
 
 export interface NavItem {
   to: string;

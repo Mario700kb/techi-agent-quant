@@ -1,12 +1,16 @@
 // Server message codes and the presentation mapping of server text (v03.4.7).
 import { cleanup, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterStatus } from "../api/types";
 import { SQ } from "../lib/i18n-sq";
 import { KNOWN_SERVER_TEXT, SERVER_TEMPLATES, localizeServer } from "../lib/serverText";
 import marketResearch from "./fixtures/marketResearch.json";
 import routerFixture from "./fixtures/router.json";
 import { mockApi, renderApp, scenarios, type Scenario } from "./render";
+import { loadSq } from "../lib/i18nDictionary";
+
+// P2-04: the Albanian dictionary is loaded on demand; these tests call the translation functions directly.
+beforeAll(async () => { await loadSq(); });
 
 afterEach(() => {
   cleanup();

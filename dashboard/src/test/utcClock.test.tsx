@@ -1,7 +1,11 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { UtcClock } from "../components/Layout";
 import { LanguageScope } from "../lib/preferences";
+import { loadSq } from "../lib/i18nDictionary";
+
+// P2-04: the Albanian dictionary is loaded on demand; these tests call the translation functions directly.
+beforeAll(async () => { await loadSq(); });
 
 describe("UtcClock", () => {
   it("shows the UTC time and date whatever the browser's zone", () => {

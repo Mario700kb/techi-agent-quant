@@ -1,10 +1,14 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { TN, translate } from "../lib/i18n";
 import { LanguageScope } from "../lib/preferences";
 import { SQ } from "../lib/i18n-sq";
 import { mockApi, renderApp, scenarios, type Scenario } from "./render";
+import { loadSq } from "../lib/i18nDictionary";
+
+// P2-04: the Albanian dictionary is loaded on demand; these tests call the translation functions directly.
+beforeAll(async () => { await loadSq(); });
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -59,7 +63,7 @@ describe("Albanian (sq)", () => {
     renderApp("/");
     expect((await screen.findAllByText("EKZEKUTIMI I TREGTIMIT: I ÇAKTIVIZUAR")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("Terminali i tregtimit").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Sinjali i fundit i fusion-it").length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Sinjali i fundit i fusion-it")).length).toBeGreaterThan(0); // the page is its own chunk (P2-04)
     await waitFor(() => expect(screen.queryAllByText(/Po ngarkohet…/).length).toBe(0), { timeout: 3000 });
     for (const button of screen.queryAllByRole("button")) {
       expect(button.textContent ?? "").not.toMatch(FORBIDDEN_SQ);

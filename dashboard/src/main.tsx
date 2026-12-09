@@ -3,11 +3,14 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import { App } from "./App";
+import { preloadRememberedLanguage } from "./lib/i18nDictionary";
 import { createQueryClient } from "./lib/queryClient";
 import "./index.css";
 
 // Query defaults and the polling policy: lib/queryClient.ts, lib/queryPolicy.ts.
 const queryClient = createQueryClient();
+// P2-04: an Albanian device starts the dictionary chunk now, in parallel with the sign-in check and the settings read.
+preloadRememberedLanguage();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

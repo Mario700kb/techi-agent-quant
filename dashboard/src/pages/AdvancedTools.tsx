@@ -7,10 +7,13 @@ import { CostProfilesPanel, LabCampaigns } from "../components/factory/Lab";
 import { BacktestsPanel, CampaignsPanel, EvidencePanel as FactoryEvidencePanel, OverviewPanel as FactoryOverviewPanel, ResearchPanel } from "../components/factory/Panels";
 import { TabBar, TabPanels, useTab, type TabDef } from "../components/factory/Tabs";
 import { Notice, PageHeader } from "../components/ui";
+import { ADVANCED_ARCHIVE_TABS } from "../lib/advancedTabs";
 import { T } from "../lib/i18n";
 import { MarketCostsPanel, WithResearch } from "./Factory";
 import { ComparePanel, DataPanel, EvidencePanel, HypothesesPanel, JobsPanel, LegacyPanel, OverviewPanel, WindowsPanel, useResearchTools } from "./Research";
 import { useLegacyGo } from "./StrategyManager";
+
+export { ADVANCED_ARCHIVE_TABS };
 
 const TABS = [
   { id: "jobs", label: "Backtest jobs" },
@@ -31,8 +34,6 @@ const TABS = [
 ] as const satisfies ReadonlyArray<TabDef<string>>;
 type TabId = (typeof TABS)[number]["id"];
 
-/** The Archive section: historical records of the retired Strategy Factory workflow and the legacy evidence. */
-export const ADVANCED_ARCHIVE_TABS: readonly string[] = ["factory-campaigns", "factory-backtests", "factory-evidence", "factory-overview", "legacy"];
 
 export function AdvancedToolsPage() {
   const [tab, setTab] = useTab(TABS);
