@@ -1,0 +1,11 @@
+# TEMPLATE (P2-10). NOT installed. Daily, away from the backup (03:00 UTC) and the off-VM retention (04:45 UTC) windows.
+[Unit]
+Description=TECHI evidence consistency check, daily
+
+[Timer]
+OnCalendar=*-*-* 05:30:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target

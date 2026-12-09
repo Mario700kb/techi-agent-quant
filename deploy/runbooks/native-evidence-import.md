@@ -86,6 +86,11 @@ python -m maq_api.research.importer --database-url "$MAQ_IMPORTER_DATABASE_URL" 
 Expected: `"problems": []` (every package, bundle and legacy file present, regular and the bytes of its sha256); exit 3
 otherwise (`store_missing`, `store_corrupt`, `store_unsafe`). Run it after any restore.
 
+Consistency (read only; also orphans and size mismatches): `docker exec <API_CONTAINER> maq-api research-evidence check [--kind bundles|legacy|packages]`
+(or `python -m maq_api.research.evidence_check --store <DIR>`) compares the database index with the store and prints
+JSON; exit 0 = 0 orphans and 0 missing, 1 = findings, 2 = could not run. It never repairs or deletes. A daily timer template
+is `deploy/host/techi-evidence-check.{service,timer}` (not installed; operator action).
+
 Then, in the dashboard: Research, sealed evidence, the record (trades, equity, drawdown); the compare view against the
 `docker_engine` record of the same strategy version, window, instrument and timeframe. The strategy dossier
 (`GET /api/v1/research/strategies/<version>`, `lifecycle_trace`, step `native_acceptance`) shows

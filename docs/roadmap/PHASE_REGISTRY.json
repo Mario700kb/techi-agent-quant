@@ -1,7 +1,7 @@
 {
   "schema": "techi-phase-registry/1",
   "generated_by": "A2a.1 Stage 4 Agent 2 (Engineering Program Manager)",
-  "generated_at": "2026-11-28 (updated 2026-12-04, finalization)",
+  "generated_at": "2026-11-28 (updated 2026-12-09, P2-07 state facts)",
   "sources": [
     "work/a0-full-system-audit/pending_phases.json",
     "work/a0-full-system-audit/02_HISTORICAL_PHASE_RECOVERY_MATRIX.md",
@@ -29,7 +29,8 @@
     "2026-12-02: v03.7.1-rc1 built and container-verified, NOT deployed: api sha256:61d747b1b9f7b9c389e0b7a6abfc60e481ac9b81f55c4cea487145bc114e0d7f (schema 0021 unchanged, gateway b455c49a kept). Dashboard account management per terminal (investor passwords, bind/connect/reconnect/disconnect, rotation), login retry control, account-number redaction, narrow host lifecycle service (restart; one-time first login through MT5 start config with an RSA-OAEP-sealed credential; no Docker socket in the api). Finding: a fresh MT5 terminal answers no Python IPC until its first login.",
     "2026-12-02 10:08 UTC: v03.7.1-rc1 DEPLOYED (api 61d747b1, schema 0021, primary gateway b455c49a unchanged); host lifecycle service active (fixed command, allowlist ea-scalping only, expiry + replay protection, RSA-OAEP sealed first login); previous host credential wiped; observation clean. Multi-terminal acceptance pending the operator's dashboard DEMO connection.",
     "2026-12-02 10:57 UTC: v03.7.2-rc1 DEPLOYED (api 6bdce115; one place to connect MT5 accounts with terminal tabs; image only, observation clean). ea-scalping first DEMO login pending from the dashboard.",
-    "2026-12-04: FEATURE FREEZE and FINALIZATION MODE (AGENTS.md). No new phase is opened; phases are closed or left open truthfully. Production v03.9.4 (integrated consolidation, paid campaign generation released)."
+    "2026-12-04: FEATURE FREEZE and FINALIZATION MODE (AGENTS.md). No new phase is opened; phases are closed or left open truthfully. Production v03.9.4 (integrated consolidation, paid campaign generation released).",
+    "2026-12-09 (P2-07): production is v03.12.9-rc1 (docs/evidence/deploy/V03129_RC1_DEPLOYMENT.json, release commit 7f647f0). The H-series hybrid research (H2-H6) is deployed as v03.10.0-rc1 (V03100_RC1_DEPLOYMENT.json, 730cff1), H9 dataset compatibility and robustness resumption as v03.10.1-rc1 (V03101_RC1_DEPLOYMENT.json, e4c5cc1), H7 style profiles, H8 native chain (executor EX5 still pending), lifecycle trace and the spread contract as v03.11.0-rc1 (V03110_RC1_DEPLOYMENT.json, 3548c79); H7 activation: docs/evidence/deploy/H7_ACTIVATION_20261207.json. Program phases B1 and B3 carry status_note_2026_12_09."
   ],
   "status_values": {
     "program_phases": [
@@ -51,20 +52,20 @@
     ]
   },
   "production_reference": {
-    "release": "v03.9.8-rc1",
-    "api_commit": "7ed4696",
-    "api_image": "ec12faf8",
-    "research_worker_image": "b49e0d9a",
-    "research_sandbox_image": "7a27f51b",
+    "release": "v03.12.9-rc1",
+    "api_commit": "7f647f0",
+    "api_image": "cdb11f05",
+    "research_worker_image": "3a307f57",
+    "research_sandbox_image": "4cbb0e72",
     "gateway_image": "b455c49a",
     "schema": "0021_trading_terminals",
     "rollback_reference": {
-      "release": "v03.9.7-rc1",
-      "api_image": "78672d63",
-      "worker_image": "6ec8b15d",
-      "sandbox_image": "7a27f51b"
+      "release": "v03.12.8-rc1",
+      "api_image": "f6a3b0e6",
+      "worker_image": "688a02ad",
+      "sandbox_image": "4cbb0e72"
     },
-    "note": "updated 2026-12-04 (finalization); history of earlier references: docs/RELEASE_STATUS.md and docs/evidence/deploy/"
+    "note": "updated 2026-12-09 from docs/evidence/deploy/V03129_RC1_DEPLOYMENT.json (the generated section of docs/PROJECT_STATE.md and docs/RELEASE_STATUS.md, tools/release/state_docs.py, is the current head); gateway_image and schema carry over from the previous reference (V03129 records no migration and no gateway change); history of earlier references: docs/RELEASE_STATUS.md and docs/evidence/deploy/"
   },
   "locks": {
     "BROKER_WRITES_LOCKED": true,
@@ -920,7 +921,7 @@
       "id": "B1",
       "program": "B",
       "title": "R6.4.1 Safety Remediation",
-      "status": "NOT_STARTED",
+      "status": "COMPLETE_CONDITIONAL_PASS",
       "dependencies": [
         "A0"
       ],
@@ -964,7 +965,8 @@
       "historical_phase_ids": [
         "R6.4.1",
         "R6.4"
-      ]
+      ],
+      "status_note_2026_12_09": "R6.4.1 implemented (techi-gold-bot 76216a5; docs record d136161 here), independent QA ACCEPT WITH NOTES N1-N3 (techi-gold-bot ffe61b5) and operator-accepted 2026-12-04 (techi-gold-bot f58733e) for the non-trading Phase A only: B1 is complete for that scope. N1 (persistent fail-closed safety state) is a mandatory correction before autonomous DEMO: R6.4.2 (techi-gold-bot f6679cf, docs 64cc2ee; 614 host assertions, mutation gate 60/60 detected) passed independent QA 2026-12-08 with verdict ACCEPT WITH NOTES (QA-1, QA-2 low; local audit evidence, not in Git). R6.4.3 (QA-1 and QA-2 only; D-DUR-1 separate) is prepared on techi-gold-bot techi/development, uncommitted at 2026-12-08, awaiting independent QA, stage A0 compile and the FC re-run. Phase A is not authorized to run; no broker write is enabled (locks True/False/False)."
     },
     {
       "id": "B2",
@@ -1021,7 +1023,7 @@
       "id": "B3",
       "program": "B",
       "title": "R6.5 Research Integration",
-      "status": "NOT_STARTED",
+      "status": "STARTED_PARTIAL",
       "dependencies": [
         "A6 (data)",
         "A3 (engine + manual Windows package)"
@@ -1078,7 +1080,8 @@
         "R6-C",
         "R6.3",
         "TQIP-P6"
-      ]
+      ],
+      "status_note_2026_12_09": "Partial: research campaigns operational in production; autonomous research functionally accepted 2026-12-05 (rc-0011, record docs/evidence/deploy/V0394_DEPLOYMENT.json, commit 905eb25); hybrid research H2-H6, H9, H7 and H8 deployed (v03.10.0-rc1, v03.10.1-rc1, v03.11.0-rc1; see the 2026-12-09 note). Open: no qualified candidate, robustness acceptance in production, native MT5 acceptance (the research executor EX5 is pending Windows compile). Production is v03.12.9-rc1 (V03129_RC1_DEPLOYMENT.json)."
     },
     {
       "id": "B4",
@@ -1295,7 +1298,8 @@
       "lower_level_decisions": [],
       "deadline": null,
       "a0_acceptance_gate": "Host tests for F-3/F-4, QA mutations 28/28 + new, R5 profile unchanged, compile 0/0",
-      "current_status_2026_11_28": "NOT STARTED (proposal only)."
+      "current_status_2026_11_28": "NOT STARTED (proposal only).",
+      "current_status_2026_12_09": "Implemented and accepted 2026-12-04 for non-trading Phase A (techi-gold-bot 76216a5, ffe61b5, f58733e); superseded for any DEMO use by R6.4.2 (f6679cf) and R6.4.3 (prepared, not committed); see B1 status_note_2026_12_09."
     },
     {
       "id": "R6.4",

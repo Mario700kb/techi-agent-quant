@@ -1,0 +1,20 @@
+# TEMPLATE (P2-10). NOT installed. Would be /etc/systemd/system/techi-evidence-check.service (+ the .timer next to it).
+# READ-ONLY daily comparison of the evidence index (research_evidence: evidence_id, bundle_sha256, bundle_bytes) with the
+# content-addressed files in the evidence store. It never writes, repairs or deletes anything; the JSON report goes to the
+# journal. Exit 0 = consistent (0 orphans, 0 missing, 0 size/sha/ref mismatches, 0 unsafe), 1 = findings (the unit FAILS and
+# the health check can alert on it), 2 = the check could not run (store unusable, no database).
+# Installing it is an operator action on the host (AGENTS.md: forbidden unless approved in writing). Replace the placeholder.
+# <API_CONTAINER> = the running api container name; the store and the database are the ones that container already uses.
+[Unit]
+Description=TECHI evidence consistency check (database index vs content-addressed store, read only)
+After=docker.service techi.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker exec <API_CONTAINER> maq-api research-evidence check --kind bundles --kind legacy
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+TimeoutStartSec=900

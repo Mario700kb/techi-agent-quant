@@ -150,6 +150,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     rfin.add_argument("--operator", help="build-profile --execute: the operator registering it (audited)")
     rfin.add_argument("--approve-sha256", help="build-profile --execute: the EXACT content sha256 of the dry run")
     rfin.add_argument("--execute", action="store_true", help="build-profile: register the new profile")
+    revid = sub.add_parser(
+        "research-evidence",
+        help="P2-10 evidence consistency: DB index vs the content-addressed store (read only; exit 0 ok, 1 findings, 2 cannot run)",
+    )
+    revid.add_argument("action", choices=["check"])
+    revid.add_argument("--store", type=Path, help="the evidence store (default MAQ_RESEARCH_EVIDENCE_DIR)")
+    revid.add_argument("--kind", action="append", choices=["bundles", "legacy", "packages"], dest="kinds",
+                       help="check: store kind (repeatable; default bundles)")  # fmt: skip
     rnative = sub.add_parser(
         "research", help="H8 native MT5 research chain (offline, no DB): research native capability|plan|compare|executor"
     )
@@ -397,6 +405,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _research_data(args, settings)
     if args.command == "research-financing":
         return _research_financing(args, settings)
+    if args.command == "research-evidence":
+        store = args.store or settings.research_evidence_dir
+        if store is None:
+            print("maq-api research-evidence: --store or MAQ_RESEARCH_EVIDENCE_DIR is required", file=sys.stderr)
+            return 2
+        from maq_api.research import evidence_check
+
+        return evidence_check.run(settings.database_url, store, args.kinds)
 
     from maq_api.context import AppContext
 
