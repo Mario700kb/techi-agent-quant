@@ -1112,7 +1112,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | Id | Pri | Topic | Depends on | Status |
 |---|---|---|---|---|
 | OD-01 | P0 | Source preservation off the Mac | — | OPEN |
-| OD-02 | P0 | Off-VM backups, audit anchor, retention | — | OPEN; temporary local policy approved, activation deferred |
+| OD-02 | P0 | Off-VM backups, audit anchor, retention | NAS (NFSv3) | DECIDED 2026-12-09: off-VM backup live; D1 deferred by operator decision |
 | OD-03 | P0 | Host remote access on the production VM (M-04) | — | CLOSED; verified removal |
 | OD-04 | P0 | Host remote management on the production VM (M-05) | B (full RMM kept) | DECIDED 2026-12-09: residual risk accepted; token removed from the unit; platform token actions pending |
 | OD-05 | P0 | AI-agent privileges on production | — | Existing access retained; privilege acceptance pending |
@@ -1215,6 +1215,24 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   backup service and dashboard until centralized NPM migration is complete. Keep
   the existing six-hour timer. OD-02 remains OPEN; off-VM recovery and CA custody
   are pending. This decision does not authorize a proxy cutover or backup deployment.
+- **Decision (operator, 2026-12-09): DECIDED, P0-08 accepted as complete.**
+  - Destination: the existing Western Digital My Cloud EX2 Ultra NAS (not a QNAP), NFSv3 only (no NFSv4 on this
+    firmware); export restricted by the operator to the TECHI VM; only the dedicated `Quant` subdirectory is mounted.
+  - Implemented and verified (`docs/evidence/ops/P008_OFFSITE_NAS_20261209.json`): Tier 2 backup tooling (manifest
+    12/12), mount identity guard (mount table, fstype, same filesystem, identity marker, symlink/traversal refusal),
+    first off-VM set sha256-identical and verified after atomic publication, fail-closed and offsite-defer tests
+    passed; the operator visually verified the files on the NAS.
+  - Kept operational: the 6-hourly local backup with the off-VM copy, local retention keep-last 14 / keep-days 3
+    unchanged, age encryption, sha256 verification and destination identity checks; offsite pruning stays a DRY RUN
+    (no off-VM deletion).
+  - **D1 restore drill: DEFERRED by explicit operator decision (2026-12-09), NOT passed.** No scratch VM, no further
+    backup or restore tests; preparation kept in the task folder (overnight-20261209/P0-08_D1_DRILL_PREP.md). RTO/RPO
+    remain unmeasured.
+  - Accepted residual risks and NAS limitations: NFSv3 sec=sys trusts the client address and is unencrypted on the
+    wire (payloads are age-encrypted); NAS snapshots, quotas and immutability NOT VERIFIED (a compromised VM, mapped
+    to uid 501 on the share, could delete its own off-VM sets); the share is also reachable over SMB; the NAS is on
+    the same site (no site-loss protection); the restore path is unproven until D1; custody record (CA, KEK, age
+    identity, terminal-lifecycle key) and an off-VM image bundle remain open items.
 
 <a id="od-03"></a>
 ### OD-03 · [P0] Host remote access on the production VM (M-04): remove the tool or keep it?

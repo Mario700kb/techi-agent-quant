@@ -138,6 +138,11 @@
     sha256-verified, failure and offsite-defer tests passed, offsite prune DRY RUN only. Open: NAS snapshots / SMB
     restriction on the share (operator), drill D1 (prepared separately, scratch VM, never production), prune --apply and
     backup-mode decisions later.
+  - **Decision 2026-12-09 (operator): P0-08 and OD-02 accepted as complete; backup implementation phase CLOSED.** The
+    operator visually verified the files on the NAS. Automated local + NAS backups stay operational; local retention
+    unchanged; offsite pruning stays a dry run; encryption, sha256 verification and identity checks preserved. **D1 is
+    DEFERRED by explicit operator decision (not passed)**: no test VM, no further backup or restore tests. Residual risks
+    and NAS limitations recorded in DECISIONS.md#od-02. Next: P0-10 (dedicated DEMO account isolation, OD-28).
 
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 
