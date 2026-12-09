@@ -1,0 +1,293 @@
+"""P2-02: the server side of the campaign creation wizard (``techi-campaign-validation/1``). Read only.
+
+* ``validate`` answers "would ``campaigns.create`` accept this body, and if not, why": it runs the ONE create path
+  (``campaigns.create``: objective, allocation / round / hybrid capacity, protected spans, dataset compatibility, style,
+  budget limits and the closed validation of the document) inside a savepoint that is ALWAYS rolled back, so the
+  problem reported is exactly the one create would report (no rule is copied here). The caller rolls its transaction
+  back too: nothing is ever recorded, no key is reserved, no reauth is involved (a validation authorizes nothing).
+  The independent, non-raising checks of the same module are listed as ``checks`` so the operator sees more than the
+  first refusal.
+* ``suggest_robustness``: the robustness datasets that can run the campaign's templates / strategies
+  (``campaigns.robustness_datasets``: the same compatibility, span and timeframe rules as creation), an MT5 export
+  (broker bar spread) before a third-party feed. This replaces the fixed reserved HistData default as the wizard's
+  default, which a template reading the bar spread cannot run.
+* ``auto_allocation``: initial / per-round / maximum versions for a requested size, rounds and research mode that the
+  creation rules accept (checked with ``campaigns.round_capacity_problem`` and ``campaigns.hybrid_capacity``): a Hybrid
+  campaign with the defaults is valid out of the box.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping, Sequence
+from typing import Any, Final
+
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
+
+log = logging.getLogger(__name__)
+
+FORMAT: Final = "techi-campaign-validation/1"
+OPTIMIZATION_CAP_DEFAULT: Final = (
+    16  # campaigns.hybrid_capacity's default max_optimization_variants
+)
+#: the longest a validation waits for the audit chain lock (a validation yields to real writers: "busy", never invalid)
+LOCK_WAIT: Final = "2s"
+
+
+def _int(value: Any, default: int) -> int:
+    """An integer limit as sent, else ``default`` (a malformed value is the create problem, never a 500 here)."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else default
+
+
+def _problem(error: str, message: str, field: str | None = None) -> dict[str, Any]:
+    return {"error": error, "field": field, "message": message}
+
+
+# ---------------------------------------------------------------------------- allocation
+def auto_allocation(max_generated: int, max_iterations: int, *, hybrid: bool,
+                    max_optimization_variants: int | None = None) -> dict[str, Any]:  # fmt: skip
+    """Limits the creation rules accept: every configured AI round gets one reserved version (each round creates at
+    least one), a Hybrid campaign keeps about half of the rest for Python exploration (at least one version) and the
+    initial generation takes what remains (at least one). The maximum versions is raised to the smallest valid size
+    only when the requested one cannot hold initial + rounds (+ exploration); never above the hard limit."""
+    from maq_api.research import campaigns
+
+    cap_total = int(campaigns.HARD_LIMITS["max_generated"])
+    rounds = max(0, min(_int(max_iterations, 0), int(campaigns.HARD_LIMITS["max_iterations"])))
+    total = max(1, min(_int(max_generated, 1), cap_total))
+    notes: list[str] = []
+    need = 1 + rounds + (1 if hybrid else 0)
+    if total < need:
+        notes.append(f"maximum versions raised from {total} to {need}: initial generation + {rounds} round(s)"
+                     + (" + Python exploration" if hybrid else ""))  # fmt: skip
+        total = need
+    # create's own bound (HARD_LIMITS, 1..24): a suggestion never carries a value create would refuse
+    hard_opt = int(campaigns.HARD_LIMITS["max_optimization_variants"])
+    requested = _int(max_optimization_variants, OPTIMIZATION_CAP_DEFAULT)
+    opt_cap = max(1, min(requested, hard_opt))
+    if max_optimization_variants is not None and opt_cap != requested:
+        notes.append(
+            f"maximum optimization variants {max_optimization_variants!r} is outside 1..{hard_opt}: {opt_cap}"
+        )
+    python = min(max(1, (total - rounds) // 2), opt_cap) if hybrid else 0
+    limits: dict[str, Any] = {"max_generated": total, "max_iterations": rounds,
+                              "initial_generated": total - rounds - python, "max_variants_per_round": 1}  # fmt: skip
+    if hybrid:
+        limits["max_optimization_variants"] = opt_cap
+    problem = campaigns.round_capacity_problem(limits, "generate")
+    room = campaigns.hybrid_capacity(limits, "generate") if hybrid else None
+    return {"limits": limits, "python_exploration": room, "valid": problem is None and (room is None or room >= 1),
+            "notes": notes}  # fmt: skip
+
+
+# ---------------------------------------------------------------------------- robustness default
+def rank_robustness(offered: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """An MT5 export (it carries the broker bar spread every template can read) before a third-party feed, then the
+    dataset key: the order the wizard offers and defaults by."""
+    return sorted((dict(d) for d in offered),
+                  key=lambda d: (0 if d.get("source_kind") == "mt5_export" else 1, str(d.get("key"))))  # fmt: skip
+
+
+def suggest_robustness(session: Session, fields: Mapping[str, Any]) -> dict[str, Any]:
+    """The registered robustness datasets that can run the body's templates (or strategies), ranked; read only."""
+    from maq_api.research import campaigns
+
+    gen = fields.get("generation") if isinstance(fields.get("generation"), Mapping) else {}
+    raw = (gen or {}).get("templates") or fields.get("strategies") or []
+    versions = [v for v in raw if isinstance(v, str)] if isinstance(raw, list) else []
+    dev = (
+        (fields.get("development") or {}).get("dataset")
+        if isinstance(fields.get("development"), Mapping)
+        else None
+    )
+    current = (
+        (fields.get("robustness") or {}).get("dataset")
+        if isinstance(fields.get("robustness"), Mapping)
+        else None
+    )
+    if not versions or not isinstance(dev, str) or not dev:  # a malformed body: create says why
+        return {"dataset": None, "options": [], "current_compatible": None}
+    content = {
+        "development": {"dataset": dev},
+        "robustness": {"dataset": None},
+        "planner": campaigns.PLANNER,
+    }
+    options = rank_robustness(campaigns.robustness_datasets(session, content, versions))
+    return {"dataset": options[0] if options else None, "options": options,
+            "current_compatible": None if not current else any(o.get("sha256") == current for o in options)}  # fmt: skip
+
+
+# ---------------------------------------------------------------------------- validation
+def _checks(session: Session, fields: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The independent, non-raising checks ``create`` itself calls (each returns its exact reason or None)."""
+    from maq_api.research import campaigns, styles
+
+    out: list[dict[str, Any]] = []
+    limits, mode = fields.get("limits"), fields.get("mode")
+    calls: list[tuple[str, str, Any]] = []
+    if isinstance(limits, Mapping) and mode in campaigns.MODES:
+        calls.append(
+            (
+                "limits",
+                "round_capacity",
+                lambda: campaigns.round_capacity_problem(limits, str(mode)),
+            )
+        )
+    calls.append(
+        (
+            "development",
+            "protected_dataset",
+            lambda: campaigns.protected_dataset_problem(session, fields),
+        )
+    )
+    if isinstance(fields.get("development"), Mapping) and isinstance(
+        fields.get("robustness"), Mapping
+    ):
+        calls.append(
+            (
+                "robustness",
+                "dataset_capability",
+                lambda: campaigns.capability_problem(session, fields),
+            )
+        )
+        if (
+            isinstance(fields.get("generation"), Mapping)
+            and fields["generation"].get("style") is not None
+        ):
+            calls.append(("generation", "style", lambda: styles.campaign_problem(session, fields)))
+    for field, check, fn in calls:
+        try:
+            found = fn()
+        except Exception as error:  # a malformed body: the create problem already says why
+            log.debug("campaign validation: check %s unreadable (%s)", check, type(error).__name__)
+            continue
+        if found:
+            out.append({"check": check, "field": field, "message": str(found)})
+    return out
+
+
+def capacity(fields: Mapping[str, Any]) -> dict[str, Any] | None:
+    from maq_api.research import campaigns
+
+    limits, mode = fields.get("limits"), fields.get("mode")
+    if not isinstance(limits, Mapping) or mode not in campaigns.MODES:
+        return None
+    try:
+        out: dict[str, Any] = dict(campaigns.allocation(limits, str(mode)))
+        if (fields.get("generation") or {}).get("hybrid") is True:
+            out["python_exploration"] = campaigns.hybrid_capacity(limits, str(mode))
+    except (KeyError, TypeError, ValueError):
+        return None
+    return out
+
+
+def _lock_chain_briefly(session: Session) -> None:
+    """PostgreSQL: the audit chain's advisory lock (``audit.AUDIT_CHAIN_LOCK``) BEFORE create inserts anything, the
+    order every campaign writer uses (``campaigns.create`` itself takes the chain lock first; the lock is re-entrant),
+    so a validation can never form a cycle with a real write (e.g. the worker's linked create of the same rc-N). Here
+    it waits at most ``LOCK_WAIT`` and yields ("busy"). Taken inside the validation's savepoint, the lock is released
+    by ``savepoint.rollback()`` (verified on PostgreSQL 18.7: an advisory lock acquired in an aborted subtransaction is
+    released with it), not only at the caller's transaction end. The local ``lock_timeout`` is restored. SQLite:
+    nothing (one writer per process)."""
+    from maq_api.security import audit
+
+    if session.get_bind().dialect.name != "postgresql":
+        return
+    previous = session.execute(text("SELECT current_setting('lock_timeout')")).scalar_one()
+    session.execute(text("SELECT set_config('lock_timeout', :v, true)"), {"v": LOCK_WAIT})
+    session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": audit.AUDIT_CHAIN_LOCK})
+    session.execute(text("SELECT set_config('lock_timeout', :v, true)"), {"v": previous})
+
+
+def _result(fields: Mapping[str, Any], *, valid: bool | None, problems: list[dict[str, Any]],
+            checks: list[dict[str, Any]], suggestions: dict[str, Any] | None, busy: bool = False) -> dict[str, Any]:  # fmt: skip
+    return {"format": FORMAT, "valid": valid, "busy": busy, "problems": problems, "checks": checks,
+            "capacity": capacity(fields), "records": False,
+            "suggestions": suggestions or {"robustness": None, "allocation": None}}  # fmt: skip
+
+
+def _suggestions(
+    session: Session, fields: Mapping[str, Any], *, robustness_wanted: bool = True
+) -> dict[str, Any]:
+    """Computed once per validation; a malformed part gives no suggestion, never a 500."""
+    raw_gen, raw_limits = fields.get("generation"), fields.get("limits")
+    gen: Mapping[str, Any] | None = raw_gen if isinstance(raw_gen, Mapping) else None
+    limits: Mapping[str, Any] = raw_limits if isinstance(raw_limits, Mapping) else {}
+    allocation = None
+    if (
+        gen is not None
+        and isinstance(limits.get("max_generated"), int)
+        and isinstance(limits.get("max_iterations"), int)
+    ):
+        allocation = auto_allocation(limits["max_generated"], limits["max_iterations"], hybrid=gen.get("hybrid") is True,
+                                     max_optimization_variants=limits.get("max_optimization_variants"))  # fmt: skip
+    robustness: dict[str, Any] | None = None
+    if (
+        not robustness_wanted
+    ):  # the client already holds it for these templates / development dataset
+        return {"robustness": None, "allocation": allocation}
+    try:
+        robustness = suggest_robustness(session, fields)
+    except Exception as error:  # a body create refuses anyway (its problem says why)
+        log.debug("campaign validation: no robustness suggestion (%s)", type(error).__name__)
+        robustness = None
+    return {"robustness": robustness, "allocation": allocation}
+
+
+def validate(
+    session: Session, actor: str, fields: Mapping[str, Any], *, suggest: bool = True
+) -> dict[str, Any]:
+    """Would ``POST /research/campaigns`` accept ``fields``? Exactly its answer: the route's generation refusal (before
+    create runs), else create's own refusal, run in a savepoint that is always rolled back (the caller rolls its
+    transaction back as well). Never records anything. ``valid: null, busy: true`` when the audit chain lock is not
+    free within ``LOCK_WAIT`` (a real writer is working): never reported as invalid."""
+    from maq_api.research import campaigns
+    from maq_api.services import config_versions as cv
+
+    if (
+        fields.get("mode") == "generate"
+    ):  # the create route refuses first and alone, before create runs
+        available, reason = campaigns.generation_status()
+        if not available:
+            return _result(fields, valid=False, problems=[_problem("generation_unavailable", reason, "mode")],
+                           checks=[], suggestions=_suggestions(session, fields, robustness_wanted=suggest))  # fmt: skip
+    problems: list[dict[str, Any]] = []
+    savepoint = session.begin_nested()
+    try:
+        _lock_chain_briefly(session)  # the writers' lock order: chain lock first, then the rc-N row
+        campaigns.create(session, actor, fields)
+    except OperationalError as error:  # lock_timeout (or a database refusal): busy, never "invalid"
+        savepoint.rollback()
+        log.info(
+            "campaign validation: busy",
+            extra={"event": "campaign_validate_busy", "error": type(error).__name__},
+        )
+        return _result(fields, valid=None, problems=[], checks=[], suggestions=None, busy=True)
+    except cv.VersionError as error:
+        problems.append(error.body())
+    except (
+        Exception
+    ) as error:  # a malformed body create cannot read: a request problem, never a 500
+        log.warning("campaign validation: create raised", extra={"event": "campaign_validate_error",
+                                                               "error": type(error).__name__})  # fmt: skip
+        problems.append(
+            _problem(
+                "invalid_request", f"the configuration cannot be read ({type(error).__name__})"
+            )
+        )
+    if savepoint.is_active:
+        savepoint.rollback()  # never kept, valid or not
+    checks = [
+        c
+        for c in _checks(session, fields)
+        if not any(c["message"] in str(p.get("message")) for p in problems)
+    ]
+    return _result(
+        fields,
+        valid=not problems,
+        problems=problems,
+        checks=checks,
+        suggestions=_suggestions(session, fields, robustness_wanted=suggest),
+    )

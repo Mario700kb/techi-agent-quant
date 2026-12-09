@@ -3404,3 +3404,28 @@ export interface PaperDemoLedgerView {
   notice: string;
   notice_msg: MessageRef;
 }
+
+/** P2-02: the creation form's configuration (GET /research/campaigns/config when the server offers it; otherwise the
+ * same keys of the campaign list). */
+export type CampaignConfigView = Pick<CampaignsView, "preset" | "defaults" | "generation" | "limits_max" | "styles" | "statuses" | "actions" | "lifecycle_policy">;
+/** P2-02: a registered robustness dataset that can run the campaign's templates (an MT5 export ranked first). */
+export interface CampaignRobustnessOption { key: string; sha256: string; source: string | null; source_kind: string; timeframe: string | null;
+  server: string | null; first_utc: string; last_utc: string }
+/** P2-02: `POST /research/campaigns/validate` (`techi-campaign-validation/1`): what create would report; never records. */
+export interface CampaignValidation {
+  format: string;
+  /** null with `busy`: the server could not check now (a real write held the lock); never "invalid" */
+  valid: boolean | null;
+  busy?: boolean;
+  /** exactly what POST /research/campaigns reports for the same body (the first refusal), or a request-model problem */
+  problems: Array<{ error: string; field: string | null; message: string }>;
+  /** further independent checks of the same rules (round capacity, protected span, dataset capability, style) */
+  checks: Array<{ check: string; field: string; message: string }>;
+  capacity: { total: number; initial: number; reserved_for_improvement: number; rounds: number; per_round: number;
+    rounds_guaranteed: number; rounds_possible: number; python_exploration?: number } | null;
+  records: false;
+  suggestions: {
+    robustness: { dataset: CampaignRobustnessOption | null; options: CampaignRobustnessOption[]; current_compatible: boolean | null } | null;
+    allocation: { limits: Partial<CampaignLimits>; python_exploration: number | null; valid: boolean; notes: string[] } | null;
+  };
+}

@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from maq_api import __version__
+from maq_api.context import ALL_DOMAINS
 from maq_api.db.models import Agent, AnalysisRun, FusionDecision, Signal, SystemEvent
 from maq_api.routes.deps import Ctx, Db
 from maq_api.schemas import (
@@ -287,21 +288,28 @@ async def stream(
     ctx: Ctx,
     once: bool = False,
     interval: Annotated[float, Query(ge=0.5, le=60)] = 5,
+    since: Annotated[int | None, Query(ge=0)] = None,
 ) -> StreamingResponse:
-    """Server-sent events: a ``tick`` with a change counter; clients refetch when it moves."""
+    """Server-sent events: a ``tick`` with a change counter; clients refetch when it moves.
+
+    P1-07 (additive): ``domains`` lists what changed since the previous tick of this connection (or since ``since``):
+    the API path segments of the writes ("research", "factory", ...), ``["*"]`` when anything else changed or the
+    history no longer covers the gap, ``[]`` when nothing changed. Clients without it refetch everything as before."""
 
     async def events() -> AsyncIterator[str]:
-        last = -1
+        last = -1 if since is None else since
         while True:
+            version = ctx.change_counter
             payload = {
                 "type": "tick",
                 "ts": datetime.now(UTC).isoformat(),
-                "version": ctx.change_counter,
+                "version": version,
                 "market": ctx.market_counter,
                 "broker": ctx.monitor.snapshot.state.value,
-                "changed": ctx.change_counter != last,
+                "changed": version != last,
+                "domains": ctx.changed_domains(last) if last >= 0 else [ALL_DOMAINS],
             }
-            last = ctx.change_counter
+            last = version
             yield f"event: tick\ndata: {json.dumps(payload)}\n\n"
             if once or await request.is_disconnected():
                 return

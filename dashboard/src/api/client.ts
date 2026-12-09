@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { PaperDemoLedgerView, LedgerMode, OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
+import type { CampaignConfigView, CampaignValidation, PaperDemoLedgerView, LedgerMode, OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
   BackupView, TerminalsView, TerminalDetail, ResearchDashboardOverview, ResearchInputs, ResearchJob, ResearchBacktestSpec, ResearchEquity, ResearchComparison, ResearchPackages, ResearchWriteResult, ResearchEvidenceList, ResearchEvidenceDetail, ResearchTrades, ResearchLegacyList, ResearchResults, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
@@ -116,7 +116,7 @@ export function buildQuery(params: Params = {}): string {
   return text ? `?${text}` : "";
 }
 
-async function request<T>(method: "GET" | "PUT" | "POST", path: string, params?: Params, body?: unknown, extra?: Record<string, string>): Promise<T> {
+async function request<T>(method: "GET" | "PUT" | "POST", path: string, params?: Params, body?: unknown, extra?: Record<string, string>, signal?: AbortSignal): Promise<T> {
   const url = `${API_BASE}${path}${buildQuery(params)}`;
   const response = await fetch(url, {
     method,
@@ -128,6 +128,7 @@ async function request<T>(method: "GET" | "PUT" | "POST", path: string, params?:
       ...(extra ?? {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
+    ...(signal ? { signal } : {}),
   });
   if (!response.ok) {
     let detail: unknown = null;
@@ -242,6 +243,9 @@ export const api = {
   researchJobs: () => get<{ jobs: ResearchJob[] }>("/research/jobs"),
   researchStyles: () => get<StyleAvailability>("/research/styles"),
   researchCampaigns: () => get<CampaignsView>("/research/campaigns"),
+  /** P2-02: the creation form's configuration; an older server without the route answers with the list's same keys. */
+  researchCampaignConfig: () => get<CampaignConfigView>("/research/campaigns/config")
+    .catch((e: unknown) => (e instanceof ApiError && e.status === 404 ? get<CampaignsView>("/research/campaigns") : Promise.reject(e))),
   /** F4: every pending operator gate (read only; derived on the server, never the full campaign list). */
   operatorActions: () => get<OperatorActionsView>("/operator/actions"),
   /** F10: every PAPER / DEMO row in one bounded, paginated read (totals per mode only; read only). */
@@ -515,6 +519,9 @@ export const researchApi = {
   submitJob: (spec: ResearchBacktestSpec) => request<ResearchJob>("POST", "/research/jobs", undefined, { spec }),
   /** Automated campaigns: configuration and start / resume need a reauth; pause / cancel only reduce work. */
   createCampaign: (reauth: Reauth, body: CampaignInput) => request<{ key: string }>("POST", "/research/campaigns", undefined, { ...body, ...reauth }),
+  /** P2-02: would create accept this body? No reauth and never recorded (the server rolls it back). */
+  validateCampaign: (body: CampaignInput, opts: { signal?: AbortSignal; suggest?: boolean } = {}) =>
+    request<CampaignValidation>("POST", "/research/campaigns/validate", opts.suggest === false ? { suggest: "false" } : undefined, body, undefined, opts.signal),
   campaignAction: (key: string, action: CampaignActionName, reauth?: Reauth) =>
     request<{ key: string }>("POST", `/research/campaigns/${encodeURIComponent(key)}/actions`, undefined, { action, ...(reauth ?? {}) }),
   /** v03.9.3-rc2: prepare (draft, reauth) the linked recovery campaign of a finished campaign's technically failed jobs. */

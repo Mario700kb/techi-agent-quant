@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 from collections.abc import Mapping
 from pathlib import Path
@@ -530,25 +531,92 @@ class CampaignAction(Reauth):
     action: Literal["start", "pause", "resume", "cancel"]
 
 
-@router.get("/research/campaigns")
-def campaigns_list(db: Db, ctx: Ctx, response: Response) -> Any:
-    from maq_api.research import campaigns, lifecycle_policy, qualification, styles
+# P1-07: the static parts of the campaign list (the creation form's inputs), also served alone by
+# GET /research/campaigns/config. The list keeps them by default (compatibility; the default bytes are unchanged).
+CAMPAIGN_CONFIG_KEYS: Final = ("preset", "defaults", "generation", "limits_max", "styles", "statuses", "actions",
+                               "lifecycle_policy")  # fmt: skip
+CAMPAIGN_KEY = r"^rc-[0-9]{4,6}$"
 
-    response.headers["Cache-Control"] = "no-store"
-    index = _ApiStore(ctx.settings.research_store_dir).index()  # read once per request (no cache across requests)
-    available, reason = campaigns.generation_status()
+
+def _campaign_config(db: Db, ctx: Ctx, index: Mapping[str, Any]) -> dict[str, Any]:
     from maq_api.factory import research_lab
+    from maq_api.research import campaigns, lifecycle_policy, styles
 
+    available, reason = campaigns.generation_status()
     templates = campaigns.ai_templates(db)  # computed once; the styles availability reuses it
-    return jsonable_encoder({
-        "campaigns": campaigns.listing(db), "preset": campaigns.b3_preset(index),
-        "defaults": campaigns.resolved_defaults(index),
+    return {
+        "preset": campaigns.b3_preset(index), "defaults": campaigns.resolved_defaults(index),
         "generation": {"available": available, "reason": reason, "models": research_lab.research_models(),
                        "templates": templates},
         "limits_max": campaigns.HARD_LIMITS, "styles": styles.availability(db, templates=templates, index=index),
-        "trial_accounting": campaigns.trial_view(db), "exploratory_label": qualification.EXPLORATORY_LABEL,
         "statuses": list(campaigns.STATUSES), "actions": list(campaigns.ACTIONS),
-        "lifecycle_policy": lifecycle_policy.policy()})  # fmt: skip
+        "lifecycle_policy": lifecycle_policy.policy(),
+    }  # fmt: skip
+
+
+def _etag_response(request: Request, content: Any) -> Response:
+    """The JSON response of ``content`` (the same bytes FastAPI would render) with a strong ETag; 304 without a body
+    when the request's If-None-Match names it (P1-07)."""
+    response = JSONResponse(content)
+    etag = '"' + hashlib.sha256(response.body).hexdigest()[:32] + '"'
+    header = request.headers.get("if-none-match", "")
+    wanted = {tag.strip().removeprefix("W/") for tag in header.split(",")}
+    if etag in wanted or "*" in wanted:
+        return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "no-store"})
+    response.headers["ETag"] = etag
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.get("/research/campaigns")
+def campaigns_list(
+    db: Db,
+    ctx: Ctx,
+    request: Request,
+    limit: Annotated[int | None, Query(ge=1, le=200)] = None,
+    cursor: Annotated[str | None, Query(pattern=CAMPAIGN_KEY)] = None,
+    include_config: bool = True,
+) -> Response:
+    """Every campaign (newest key first) and, by default, the creation form's configuration.
+
+    P1-07 (all optional; without them the response is byte for byte the earlier one):
+    ``limit`` (+ ``cursor`` = the ``next_cursor`` of the previous page) pages the campaigns and adds ``next_cursor``
+    (null on the last page); ``include_config=false`` leaves out the static parts (GET /research/campaigns/config);
+    ``If-None-Match`` with the response's ``ETag`` answers 304 without a body."""
+    from maq_api.research import campaigns, qualification
+
+    # the store index is read once per request (no cache across requests)
+    index = _ApiStore(ctx.settings.research_store_dir).index()
+    rows = campaigns.listing(db)
+    page: dict[str, Any] = {}
+    if limit is not None or cursor is not None:
+        if cursor is not None:
+            rows = [r for r in rows if str(r["key"]) < cursor]
+        size = limit or 50
+        more = len(rows) > size
+        rows = rows[:size]
+        page = {"next_cursor": str(rows[-1]["key"]) if more and rows else None}
+    config = _campaign_config(db, ctx, index) if include_config else {}
+    body: dict[str, Any] = {"campaigns": rows}
+    for key in ("preset", "defaults", "generation", "limits_max", "styles"):  # earlier key order
+        if key in config:
+            body[key] = config[key]
+    body["trial_accounting"] = campaigns.trial_view(db)
+    body["exploratory_label"] = qualification.EXPLORATORY_LABEL
+    for key in ("statuses", "actions", "lifecycle_policy"):
+        if key in config:
+            body[key] = config[key]
+    body.update(page)
+    return _etag_response(request, jsonable_encoder(body))
+
+
+@router.get("/research/campaigns/config")
+def campaigns_config(db: Db, ctx: Ctx, request: Request) -> Response:
+    """P1-07: the creation form's static configuration (preset, resolved defaults, generation models and templates,
+    hard limits, styles, statuses, actions, lifecycle policy): the same values as in GET /research/campaigns. Read
+    only; ETag / If-None-Match as there."""
+    index = _ApiStore(ctx.settings.research_store_dir).index()
+    return _etag_response(request, jsonable_encoder(_campaign_config(db, ctx, index)))
 
 
 @router.get("/research/styles")
@@ -562,7 +630,7 @@ def trading_styles(db: Db, ctx: Ctx, response: Response) -> Any:
 
 
 @router.get("/research/campaigns/{key}")
-def campaign_detail(key: Annotated[str, PathParam(pattern=r"^rc-[0-9]{4,6}$")], db: Db, ctx: Ctx,
+def campaign_detail(key: Annotated[str, PathParam(pattern=CAMPAIGN_KEY)], db: Db, ctx: Ctx,
                     response: Response) -> Any:  # fmt: skip
     from maq_api.research import campaigns
     from maq_api.services import config_versions as cv
@@ -615,6 +683,37 @@ def campaign_create(body: CampaignBody, request: Request, ctx: Ctx) -> JSONRespo
     return _campaign_write(
         ctx, request, body, lambda db, actor: campaigns.create(db, actor, fields), reauth=True
     )
+
+
+# P2-02: the creation wizard's live validation. POST because it takes a campaign body, but it has NO side effect: it
+# runs the one create path in a savepoint that is always rolled back, then rolls the request's transaction back, so
+# nothing is recorded and no key is reserved. No reauth: a validation authorizes nothing (create still needs reauth).
+@router.post("/research/campaigns/validate")
+def campaign_validate(body: dict[str, Any], request: Request, ctx: Ctx, suggest: bool = True) -> JSONResponse:
+    """Would ``POST /research/campaigns`` accept this body? The same problems create reports (``techi-campaign-
+    validation/1``), the independent checks, the capacity, the compatible robustness datasets and an allocation the
+    rules accept. Never records anything."""
+    from pydantic import ValidationError
+
+    from maq_api.services import campaign_wizard
+
+    if "password" in body or "code" in body:  # never a credential on a route that needs none
+        return JSONResponse({"error": "invalid_request", "message": "a validation takes no password or code"}, 422)
+    try:
+        fields = CampaignBody.model_validate(body).model_dump(exclude={"password", "code"})
+    except ValidationError as error:
+        problems = [{"error": "invalid_request", "field": ".".join(str(x) for x in e["loc"]) or None,
+                     "message": str(e["msg"])} for e in error.errors()]  # fmt: skip
+        return JSONResponse(jsonable_encoder({"format": campaign_wizard.FORMAT, "valid": False, "busy": False, "problems": problems,
+                                              "checks": [], "capacity": None, "records": False,
+                                              "suggestions": {"robustness": None, "allocation": None}}))  # fmt: skip
+    actor = getattr(request.state, "operator_id", None) or "operator"
+    with ctx.database.session() as db:
+        try:
+            result = campaign_wizard.validate(db, actor, fields, suggest=suggest)  # suggest=false: no robustness scan
+        finally:
+            db.rollback()  # nothing of the request's transaction is ever kept
+    return JSONResponse(jsonable_encoder(result))
 
 
 @router.post("/research/campaigns/{key}/actions")

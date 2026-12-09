@@ -62,6 +62,8 @@ class Database:
                  session_timeouts_ms: Mapping[str, int] | None = None,
                  pool_timeout: float | None = None, request_wait_s: float = 2.0) -> None:  # fmt: skip
         self.url = url
+        self._head_revision: str | None = None
+        self._head_known = False
         parsed = make_url(url)
         # R5-D P2-6: SQLAlchemy errors never carry bound values ([parameters: …]) into logs or
         # tracebacks (token hashes, sealed secrets, audit details).
@@ -143,7 +145,15 @@ class Database:
             return MigrationContext.configure(connection).get_current_revision()
 
     def head_revision(self) -> str | None:
-        return ScriptDirectory.from_config(alembic_config(self.url)).get_current_head()
+        """The migration head this build ships. P1-07: read once per process (the migration scripts are part of the
+        installed code and never change while it runs); /health and /runtime asked for it on every request, which
+        parsed every migration file each time."""
+        if not self._head_known:
+            self._head_revision = ScriptDirectory.from_config(
+                alembic_config(self.url)
+            ).get_current_head()
+            self._head_known = True
+        return self._head_revision
 
     def ping(self, session: Session | None = None) -> float:
         """Round-trip time of ``SELECT 1`` in milliseconds; raises when unreachable. ``session``: a

@@ -87,3 +87,33 @@ export function applyQueryPolicy<T extends { queryKey: QueryKey; refetchInterval
   }
   return out;
 }
+
+// ------------------------------------------------------------------------------------------ change-stream domains
+/**
+ * P1-07: the change stream names what changed (`domains`: the API path segments of the writes, "*" for anything
+ * else). A data change refetches only the queries of those domains, plus the summaries and logs every write can move.
+ * A domain this table does not know, "*", or a server without the field refetches everything (as before).
+ * Prefixes match the start of the query key's first element.
+ */
+export const DOMAIN_QUERY_PREFIXES: Readonly<Record<string, readonly string[]>> = {
+  research: ["research-", "factory-", "exploratory-paper", "ai-costs", "config-versions"],
+  factory: ["factory-", "research-", "exploratory-paper", "router", "ea", "paper-demo-ledger", "config-versions"],
+  ea: ["ea", "paper-demo-ledger", "factory-manager", "factory-promotion", "terminal", "router"],
+  scheduler: ["scheduler", "analysis-schedule"],
+  router: ["router", "terminal", "factory-manager", "factory-promotion"],
+  terminals: ["terminal", "broker", "mt5-accounts", "positions", "deals", "paper-demo-ledger", "ea", "risk", "gateway-diagnostics",
+    "symbol-diagnostics", "router"],
+};
+/** Refetched on every data change: views that summarise or log any write. */
+export const ALWAYS_LIVE: readonly string[] = ["overview", "health", "runtime", "control-state", "operator-actions", "events",
+  "engine-events", "host-health"];
+
+/** Does a data change in these domains refetch this query? */
+export function affectedByDomains(key: QueryKey, domains: readonly string[] | undefined): boolean {
+  if (!domains || domains.length === 0) return true; // an older server, or a tick without detail: everything
+  if (domains.some((d) => !(d in DOMAIN_QUERY_PREFIXES))) return true; // "*" or a domain without a rule
+  const root = String(key[0]);
+  if (ALWAYS_LIVE.includes(root)) return true;
+  return domains.some((d) => DOMAIN_QUERY_PREFIXES[d]!.some((prefix) => root.startsWith(prefix)));
+}
+

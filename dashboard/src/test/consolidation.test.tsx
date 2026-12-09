@@ -51,7 +51,7 @@ it("v03.9.4-rc3: one simple AI-generation form; templates, datasets, costs and l
       campaign_worst_case_usd: 0.4497, basis: "b" } },
   });
   renderApp("/factory?tab=lab"); // the former Research Lab link opens Strategy Research
-  fireEvent.click(await screen.findByText("New campaign"));
+  fireEvent.click(await screen.findByText("Advanced form")); // P2-02: the complete form (the wizard is /research/new)
   // the normal workflow asks only for these; no strategy version list, no dataset or cost selects outside Advanced
   for (const label of ["Campaign name", "Instrument", "Timeframe", "AI model", "Research objective", "Maximum strategy versions", "Maximum AI budget (USD)"]) {
     expect(screen.getByLabelText(label)).toBeInTheDocument();
@@ -106,7 +106,7 @@ it("v03.9.4-rc3: without a resolvable configuration the AI-generation form fails
     "research/inputs": { configured: true, strategies: [], datasets: [], cost_models: [] },
   });
   renderApp("/research");
-  fireEvent.click(await screen.findByText("New campaign"));
+  fireEvent.click(await screen.findByText("Advanced form")); // P2-02: the complete form (the wizard is /research/new)
   fireEvent.change(screen.getByLabelText("Campaign name"), { target: { value: "x" } });
   expect(screen.getByText("No eligible configuration")).toBeInTheDocument();
   expect(screen.getByText(/no registered development dataset of the released D span/)).toBeInTheDocument();

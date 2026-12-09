@@ -357,7 +357,7 @@ it("v03.9.4-rc3: a campaign created after the B3 preset sends only the roles of 
     },
   });
   renderApp("/research");
-  fireEvent.click(await screen.findByText("New campaign"));
+  fireEvent.click(await screen.findByText("Advanced form")); // P2-02: the complete form (the wizard is /research/new)
   fireEvent.click(await screen.findByRole("button", { name: "Use the prepared B3 wave 1 campaign" }));
   expect(screen.getByText("Research hypotheses (1)")).toBeInTheDocument(); // grouped by recorded organisation
   expect(screen.getByText("Variants (1)")).toBeInTheDocument();
@@ -1050,7 +1050,7 @@ it("resolveGeneration adds acknowledge_unavailable and the style only when the o
 it("the creation forms offer the explicit acknowledgement (unchecked) and the style selector with unavailable profiles disabled and explained", async () => {
   mockApi(scenarios.loaded, { ...research, "research/campaigns": ackView() });
   renderApp("/research");
-  fireEvent.click(await screen.findByText("New campaign"));
+  fireEvent.click(await screen.findByText("Advanced form")); // P2-02: the complete form (the wizard is /research/new)
   const ack = await screen.findAllByLabelText(/Accept: robustness unavailable for strategies that read the bar spread/);
   expect(ack.length).toBeGreaterThan(0);
   expect(ack[0]).not.toBeChecked();
@@ -1068,7 +1068,7 @@ it("the chosen style lists the stated limitation of its cost profile (H7 swap fr
   profiles[0] = { ...profiles[0], limitations: [{ code: "swap_constant_current_specification", cost_profile: "cp-0002", detail: "constant current-specification assumption" }] };
   mockApi(scenarios.loaded, { ...research, "research/campaigns": view });
   renderApp("/research");
-  fireEvent.click(await screen.findByText("New campaign"));
+  fireEvent.click(await screen.findByText("Advanced form")); // P2-02: the complete form (the wizard is /research/new)
   expect(screen.queryByText(/Limitation \(cp-0002\)/)).toBeNull();
   fireEvent.change(screen.getByLabelText("Research style"), { target: { value: "intraday" } });
   expect(screen.getByText("Limitation (cp-0002): constant current-specification assumption")).toBeInTheDocument();
@@ -1158,7 +1158,7 @@ it("W3: campaign creation sends the lifecycle opt-in, defaulting to the policy a
     strategies: [{ sha256: H5, strategy_id: "SF-XAU-B3-H5-VEX", label: "0.1", version: "0.1", timeframe: "M15", category: "hypothesis", failed: false }] };
   const { calls } = mockApi(scenarios.loaded, { ...research, "research/inputs": inputs, "research/campaigns": w3List({ campaigns: [], preset }) });
   renderApp("/research");
-  fireEvent.click(await screen.findByText("New campaign"));
+  fireEvent.click(await screen.findByText("Advanced form")); // P2-02: the complete form (the wizard is /research/new)
   const toggle = await screen.findByRole("checkbox", { name: "Automatic lifecycle" });
   expect(toggle).toBeChecked(); // the policy default
   fireEvent.click(screen.getByRole("button", { name: "Use the prepared B3 wave 1 campaign" }));

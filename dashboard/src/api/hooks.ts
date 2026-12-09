@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { usePreferences } from "../lib/preferences";
-import { followsLiveUpdates } from "../lib/queryPolicy";
+import { affectedByDomains, followsLiveUpdates } from "../lib/queryPolicy";
 import { API_BASE, aiConfig, aiRegistry, api, eaApi, managerApi, mt5Config, routerApi, schedulerApi } from "./client";
 import type { ManagerFilters, RunFilters, SignalFilters } from "./types";
 
@@ -156,8 +156,9 @@ export function refetchFor(last: number | null, lastMarket: number | null, tick:
 export const documentVisible = (): boolean => typeof document === "undefined" || document.visibilityState !== "hidden";
 
 /**
- * Server-sent events from /api/v1/stream: when the data changes every query is refetched (except the
- * heavy ones the polling policy exempts, lib/queryPolicy.ts); when only the broker link was polled,
+ * Server-sent events from /api/v1/stream: when the data changes the queries of the changed domains are refetched
+ * (all of them when the tick names no known domain; never the heavy ones the polling policy exempts,
+ * lib/queryPolicy.ts); when only the broker link was polled,
  * only the broker views are. Nothing is refetched while the document is hidden. Without the stream
  * the dashboard keeps polling on its interval.
  */
@@ -172,10 +173,16 @@ export function useLiveUpdates(): LiveState {
     source.addEventListener("tick", (event) => {
       setState("live");
       try {
-        const data = JSON.parse((event as MessageEvent<string>).data) as { version: number; market?: number };
+        const data = JSON.parse((event as MessageEvent<string>).data) as { version: number; market?: number; domains?: string[] };
         const what = documentVisible() ? refetchFor(last, lastMarket, data) : null; // hidden: focus refetch catches up
-        // the data changed: refetch everything the stream follows
-        if (what === "all") void client.invalidateQueries({ predicate: (query) => followsLiveUpdates(query.queryKey) });
+        // the data changed: refetch what the changed domains can move (P1-07; everything when unknown)
+        if (what === "all") {
+          const domains = Array.isArray(data.domains) ? data.domains : undefined;
+          // a broker poll in the same tick still refetches the broker views, whatever the domains
+          const marketMoved = lastMarket !== null && data.market !== undefined && data.market !== lastMarket;
+          void client.invalidateQueries({ predicate: (query) => (followsLiveUpdates(query.queryKey) && affectedByDomains(query.queryKey, domains))
+            || (marketMoved && isMarketQuery(query.queryKey)) });
+        }
         // a broker-link poll: refetch only the broker views, not every query on the page
         else if (what === "market") void client.invalidateQueries({ predicate: (query) => isMarketQuery(query.queryKey) });
         last = data.version;

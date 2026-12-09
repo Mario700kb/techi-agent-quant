@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import Depends, FastAPI, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -211,6 +211,10 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/research/jobs"),
         # automated research campaigns (2026-12-04): configuration (reauth) and start/pause/resume/cancel
         ("POST", f"{API_PREFIX}/research/campaigns"),
+        (
+            "POST",
+            f"{API_PREFIX}/research/campaigns/validate",
+        ),  # P2-02: no side effect (rolled back), CSRF still
         ("POST", f"{API_PREFIX}/research/campaigns/{{key}}/actions"),
         ("POST", f"{API_PREFIX}/research/campaigns/{{key}}/recovery"),
         ("POST", f"{API_PREFIX}/research/campaigns/{{key}}/robustness"),  # H9
@@ -532,9 +536,13 @@ def _serve_dashboard(app: FastAPI, root: Path) -> None:
     root = root.resolve()
     index = root / "index.html"
 
-    @app.get("/{path:path}", include_in_schema=False)
-    async def spa(path: str) -> Response:
+    # P1-07: HEAD on the dashboard's paths answers like GET without a body (monitors and proxies probe with HEAD; it
+    # was 405). API paths keep their earlier answer to HEAD: 405 (the API routes are GET only).
+    @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    async def spa(path: str, request: Request) -> Response:
         if path.startswith("api/"):
+            if request.method == "HEAD":
+                raise HTTPException(405, detail="Method Not Allowed", headers={"Allow": "GET"})
             return JSONResponse({"error": "not_found"}, 404)
         candidate = (root / path).resolve()
         with contextlib.suppress(ValueError):

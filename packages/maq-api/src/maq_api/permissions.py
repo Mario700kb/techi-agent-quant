@@ -101,10 +101,14 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("GET", f"{API}/research/packages"): _R,
     ("POST", f"{API}/research/jobs"): _O,
     ("GET", f"{API}/research/campaigns"): _R,
+    # P1-07: the creation form's static configuration
+    ("GET", f"{API}/research/campaigns/config"): _R,
     ("GET", f"{API}/research/styles"): _R,  # v03.10.2 (C)
     ("GET", f"{API}/research/campaigns/{{key}}"): _R,
     ("GET", f"{API}/research/exploratory-paper"): _R,
     ("POST", f"{API}/research/campaigns"): _C,
+    # P2-02: a POST without side effects (always rolled back; no reauth): the creator's permission, never more
+    ("POST", f"{API}/research/campaigns/validate"): _C,
     ("POST", f"{API}/research/campaigns/{{key}}/actions"): _O,
     ("POST", f"{API}/research/campaigns/{{key}}/recovery"): _C,
     ("POST", f"{API}/research/campaigns/{{key}}/robustness"): _C,  # H9

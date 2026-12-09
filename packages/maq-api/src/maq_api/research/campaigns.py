@@ -545,6 +545,13 @@ SPEC = cv.register(cv.KindSpec(KIND, mode="library", validate=_validate, label="
 
 # ---------------------------------------------------------------------------- documents
 def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: bool = False) -> dict[str, Any]:
+    from maq_api.security import audit
+
+    # P2-02 (lock order): the audit chain lock FIRST, before any read and before the rc-N key is computed and inserted,
+    # so every campaign writer (the route, recovery / continuation / robustness bodies, the lifecycle automation's
+    # linked create, the wizard's rolled-back validation) takes the chain lock, then the row: no lock cycle, and two
+    # concurrent creates can no longer compute the same rc-N (PostgreSQL; SQLite: nothing, one writer per process).
+    audit.lock_chain(session)
     spec = {k: v for k, v in body.items() if k in SPEC_KEYS and k != "format"}
     if isinstance(spec.get("limits"), Mapping) and spec.get("mode") in MODES:  # v03.9.9 (H2): new campaigns only
         problem = round_capacity_problem(spec["limits"], str(spec["mode"]))
@@ -621,7 +628,7 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
     substitution = (spec.get("robustness") or {}).get("substitution")
     if substitution:  # H9: a robustness resumption joins the parent's experiment (development evidence counted once)
         content["experiment"] = substitution.get("experiment")
-    key = f"rc-{len(cv.documents(session, KIND)) + 1:04d}"
+    key = f"rc-{cv.document_count(session, KIND) + 1:04d}"  # count only: the audit lock is held here
     return cv.view(cv.propose(session, actor, KIND, key, content, note="campaign created"))
 
 

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+import threading
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -41,6 +44,20 @@ from maq_risk.kill_switch import KillSwitch
 log = logging.getLogger(__name__)
 
 PREFERENCES_KEY = "preferences"
+# P1-07: the change stream names the changed domains (additive `domains` field). A domain is the first path segment of
+# the API request that recorded the change ("research", "factory", "ea", ...); a change recorded outside a request
+# (ingest, PAPER evaluation, schedule, kill switch) is ALL_DOMAINS, so clients refetch everything as before.
+ALL_DOMAINS = "*"
+CHANGE_LOG_SIZE = 256
+_DOMAIN = re.compile(r"^/api/v1/([a-z][a-z0-9-]{0,31})(?:/|$)")
+
+
+def request_domain() -> str:
+    """The domain of the API request being served, or ALL_DOMAINS outside a request."""
+    from maq_api.logging_setup import request_path_var
+
+    match = _DOMAIN.match(request_path_var.get() or "")
+    return match.group(1) if match else ALL_DOMAINS
 
 
 @dataclass
@@ -86,6 +103,11 @@ class AppContext:
     _config_error: str | None = None
     _config_mtime: float | None = None
     _kill_state: str | None = None
+    # P1-07: (version, domain) of the latest changes, for the stream's `domains` field
+    _changes: deque[tuple[int, str]] = field(
+        default_factory=lambda: deque(maxlen=CHANGE_LOG_SIZE), repr=False
+    )
+    _change_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     @classmethod
     def create(
@@ -299,8 +321,26 @@ class AppContext:
         self.bump()
 
     # ------------------------------------------------------------------ jobs
-    def bump(self) -> None:
-        self.change_counter += 1
+    def bump(self, domain: str | None = None) -> None:
+        """Record a data change. The domain defaults to the current API request's (ALL_DOMAINS outside one)."""
+        with self._change_lock:
+            self.change_counter += 1
+            self._changes.append((self.change_counter, domain or request_domain()))
+
+    def changed_domains(self, since: int) -> list[str]:
+        """The domains changed after version ``since`` (sorted): [] when nothing changed; [ALL_DOMAINS] when the log no
+        longer covers the gap or ``since`` is not a version of this process (e.g. one from before a restart)."""
+        with self._change_lock:
+            current = self.change_counter
+            if since > current:
+                return [ALL_DOMAINS]
+            if since == current:
+                return []
+            entries = [(v, d) for v, d in self._changes if v > since]
+        if since < 0 or len(entries) < current - since:
+            return [ALL_DOMAINS]
+        domains = {d for _, d in entries}
+        return [ALL_DOMAINS] if ALL_DOMAINS in domains else sorted(domains)
 
     def bump_market(self) -> None:
         self.market_counter += 1

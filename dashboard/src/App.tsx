@@ -10,6 +10,7 @@ import { PreferencesProvider } from "./lib/preferences";
 // (auth, preferences, layout, navigation) stays in the initial bundle. Old routes and redirects are unchanged.
 const ActionsPage = lazy(() => import("./pages/Actions").then((m) => ({ default: m.ActionsPage })));
 const AgentsPage = lazy(() => import("./pages/Agents").then((m) => ({ default: m.AgentsPage })));
+const CampaignWizardPage = lazy(() => import("./pages/CampaignWizard").then((m) => ({ default: m.CampaignWizardPage })));
 const DiagnosticsPage = lazy(() => import("./pages/Diagnostics").then((m) => ({ default: m.DiagnosticsPage })));
 const AiModelsPage = lazy(() => import("./pages/AiModels").then((m) => ({ default: m.AiModelsPage })));
 const AiProfilesPage = lazy(() => import("./pages/AiProfiles").then((m) => ({ default: m.AiProfilesPage })));
@@ -70,6 +71,7 @@ export function App() {
           <Route path="/runs/:runId" element={<RunPage />} />
           <Route path="/factory" element={<FactoryPage />} />
           <Route path="/research" element={<ResearchPage />} />
+          <Route path="/research/new" element={<CampaignWizardPage />} />
           <Route path="/strategies" element={<StrategyManagerPage />} />
           <Route path="/strategies/:id" element={<StrategyDetailPage />} />
           {/* F9: the Learning tab of the Strategy Manager (redirect, query kept) */}

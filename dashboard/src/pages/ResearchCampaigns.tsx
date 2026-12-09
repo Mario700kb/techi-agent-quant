@@ -10,7 +10,7 @@
 // under Advanced Configuration. Existing-strategy evaluation is separate and groups versions by their recorded organisation.
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ChangeEvent } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
 import type { CampaignLifecycleView, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
@@ -137,7 +137,11 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
           ]} />
           {message && <p role="status" className="text-xs text-rose-500">{message}</p>}
           {selected && <CampaignDetail campaignKey={selected} ask={ask} />}
-          <TechDetails summary={t("New campaign")}>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link to="/research/new" className="inline-flex min-h-9 items-center rounded-md bg-sky-600 px-3 text-xs font-medium text-white hover:bg-sky-500"><T>New campaign</T></Link>
+            <span className="text-xs text-ink-3"><T>The guided wizard (validated as you go). The complete form stays available below as the advanced form.</T></span>
+          </div>
+          <TechDetails summary={t("Advanced form")}>
             {(() => {
               const current = mode ?? (data.generation.available ? "generate" : "existing");
               const models = data.generation.models ?? [];
@@ -184,7 +188,7 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
 }
 
 /** Shared technical inputs (dataset labels, cost profiles, scenarios) of the registered research store. */
-function useStoreInputs(inputs: ResearchInputs | undefined, costProfile: string) {
+export function useStoreInputs(inputs: ResearchInputs | undefined, costProfile: string) {
   const datasets = inputs?.dataset_details ?? [];
   const costs = inputs?.cost_details ?? [];
   const profiles = [...new Map(costs.map((c) => [c.profile ?? "", c.name ?? c.profile ?? ""])).entries()].filter(([k]) => k);

@@ -217,6 +217,16 @@ def history(session: Session, kind: str, key: str) -> list[dict[str, Any]]:
     return [view(r, with_content=False) for r in reversed(_rows(session, kind, key))]
 
 
+def document_count(session: Session, kind: str) -> int:
+    """How many documents of a kind exist (= ``len(documents(session, kind))``) without loading any content: one
+    ``count(distinct doc_key)``. Used where only the count matters, e.g. the next campaign key under the audit lock."""
+    from sqlalchemy import func
+
+    spec(kind)
+    return int(session.scalar(select(func.count(func.distinct(ConfigVersion.doc_key)))
+                              .where(ConfigVersion.kind == kind)) or 0)  # fmt: skip
+
+
 def documents(session: Session, kind: str) -> list[dict[str, Any]]:
     """Every document of a kind: its active/latest version and how many are pending."""
     spec(kind)
