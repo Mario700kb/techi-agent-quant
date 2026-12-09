@@ -17,14 +17,14 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from maq_api.db.models import ResearchJob, StrategyLifecycleEvent
+from maq_api.db.models import ResearchEvidence, ResearchJob, StrategyLifecycleEvent
 from maq_api.factory import lifecycle
 from maq_api.research import campaigns, lifecycle_policy, lifecycle_trace
 from maq_api.services import config_versions as cv
 
 from .test_research_campaigns import _body, _ctx, _drive, _start, _state, _tick, _work, lab  # noqa: F401
 from .test_research_h9 import _ack, _all_pass, _register_substitute, _robustness_incompatible
-from .test_research_rc2_corrective import _work_failing
+from .test_research_rc2_corrective import GAP_ERROR, _work_failing
 
 NO_ROBUSTNESS = {"enabled": False, "dataset": None}
 
@@ -310,6 +310,26 @@ def test_robustness_resumes_automatically_only_on_a_compatible_registered_datase
     assert done_child["status"] == "completed" and _count_jobs(client) - jobs_before == 4  # robustness only
     for v in done_child["outcome"]["evaluations"].values():
         assert v["stages"]["robustness"]["status"] == "pass"
+    # (c) lifecycle integrity: reused development evidence vs the robustness runs this campaign executed (on read)
+    cv_ = _summary(client, lab, child)
+    for e in cv_["evaluations"].values():
+        assert {(r["evidence_origin"], r.get("inherited_from")) for r in e["stages"]["development"]["runs"]} == {
+            ("inherited", key)}
+        assert {r["evidence_origin"] for r in e["stages"]["robustness"]["runs"]} == {"this_campaign"}
+        assert all("inherited_from" not in r for r in e["stages"]["robustness"]["runs"])
+    assert cv_["evidence_provenance"] == {"new": 4, "inherited": 4, "by_campaign": {key: 4}}
+    assert "evidence_origin" not in json.dumps(done_child["outcome"])  # derived on read, never recorded
+    root = _summary(client, lab, key)["evidence_provenance"]
+    assert root["inherited"] == 0 and root["new"] > 0
+    # (d) the resumption never offers the dataset it substituted (nor its own) for another resumption
+    with _ctx(client).database.session() as db:
+        offered = {d["sha256"] for d in campaigns.robustness_datasets(db, done_child, lab["versions"])}
+    assert substitute not in offered and lab["rob"] not in offered
+    with _ctx(client).database.session() as db:  # the compatible substitute is offered only while it never ran
+        other = {**done_child, "robustness": {"enabled": True, "dataset": "f" * 64}}
+        assert substitute in {d["sha256"] for d in campaigns.robustness_datasets(db, other, lab["versions"])}
+        ran = {**done_child, "robustness": {"enabled": True, "dataset": "f" * 64, "substitution": {"from": substitute}}}
+        assert substitute not in {d["sha256"] for d in campaigns.robustness_datasets(db, ran, lab["versions"])}
     # the resumption's own robustness is never resumed again automatically (no chain of substitutions)
     assert _advance(client, lab, child) == ["settled"] and _advance(client, lab, child) == []
     assert _state(client, key)["outcome"] == parent["outcome"]  # the parent's record is never rewritten
@@ -468,3 +488,172 @@ def test_new_linked_names_stay_short_and_recorded_names_are_never_rewritten(
     assert top["root_name"] is None and top["campaign_lineage"] is None
     assert campaigns.linked_name("Continuation", "rc-123456", "x" * 80).__len__() == campaigns.LINKED_NAME_MAX
     assert campaigns.linked_name("Robustness", "rc-0001", "short") == "Robustness of rc-0001: short"
+
+
+# ---------------------------------------------------------------------------- lifecycle integrity (2026-12-09)
+def _specs(client: TestClient) -> set[str]:
+    with _ctx(client).database.session() as db:
+        return set(db.scalars(select(ResearchJob.spec_sha256)))
+
+
+def test_recovery_attempts_are_new_specs_and_a_recovery_without_jobs_is_refused(
+        client: TestClient, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  # fmt: skip
+    """(a)/(d): every recovery attempt plans NEW specs of the same evaluations (attempt 2, then 3 along a chain). The
+    rc-0027 class: a second recovery of the SAME parent after a cancelled first one used to re-plan attempt 2, whose
+    jobs had already run (submitted 0, completed at once). Now the attempt number skips existing jobs, and a body
+    whose plan would still submit no job is refused at creation (``recovery_without_jobs``); the automation records
+    that refusal as the operator_recovery gate with the reason."""
+    bad = lab["versions"][1]
+    key = _start(client, lab, robustness=NO_ROBUSTNESS, lifecycle={"automatic": False})
+    _finish_failing(client, lab, key, bad)
+    index = lab["store"].index()
+    seen = _specs(client)
+    with _ctx(client).database.session() as db:
+        first = str(campaigns.create_recovery(db, lab["actor"], key, index)["key"])
+        campaigns.act(db, lab["actor"], first, "start")
+    assert _tick(client, lab, first).submitted == 2  # attempt 2 of the failed base + stress jobs
+    _work_failing(client, lab, {bad})  # attempt 2 failed too, then the operator cancels the recovery
+    with _ctx(client).database.session() as db:
+        campaigns.act(db, lab["actor"], first, "cancel")
+    attempt2 = _specs(client) - seen
+    assert len(attempt2) == 2
+    seen |= attempt2
+    with _ctx(client).database.session() as db:
+        body = campaigns.recovery_body(db, key, index)
+        assert body["recovery"]["attempt"] == 3  # never attempt 2 again
+        stale = {**body, "recovery": {**body["recovery"], "attempt": 2}}
+        problem = campaigns.recovery_plan_problem(db, stale, index)
+        assert problem is not None and "would submit no job" in problem  # what the old numbering produced
+        again = str(campaigns.create(db, lab["actor"], body, linked=True)["key"])
+        campaigns.act(db, lab["actor"], again, "start")
+    assert _tick(client, lab, again).submitted == 2 and not (_specs(client) - seen) & attempt2
+
+
+def test_an_automatic_recovery_without_jobs_is_a_recorded_gate(
+        client: TestClient, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  # fmt: skip
+    """The automatic path records a refused recovery (``recovery_without_jobs``) as a gate, never a silent child."""
+    bad = lab["versions"][1]
+    auto = _start(client, lab, robustness=NO_ROBUSTNESS)
+    _finish_failing(client, lab, auto, bad)
+    monkeypatch.setattr(campaigns, "recovery_plan_problem", lambda *a: "the recovery would submit no job (test)")
+    keys = _keys(client)
+    assert _advance(client, lab, auto) == ["refused:recovery:recovery_without_jobs"] and _keys(client) == keys
+    last = _state(client, auto)["events"][-1]
+    assert last["event"] == lifecycle_policy.SETTLED and last["waiting"][0]["gate"] == "operator_recovery"
+    assert "recovery_without_jobs" in last["waiting"][0]["detail"]
+
+
+def _evidence_count(client: TestClient) -> int:
+    with _ctx(client).database.session() as db:
+        return int(db.scalar(select(func.count()).select_from(ResearchEvidence)) or 0)
+
+
+def _work_scenarios(client: TestClient, lab: dict[str, Any], fail: set[str]) -> None:  # noqa: F811
+    """The in-process worker; jobs whose cost scenario is in ``fail`` end with a non-infrastructure failure, the rest
+    succeed with imported evidence."""
+    from maq_api.research import evidence, importer, jobs
+    from research_engine import broker
+
+    from .test_research_campaigns import IMAGE
+
+    scenario_of = {sha: c["scenario"] for sha, c in lab["store"].data["costs"].items()}
+    while True:
+        with _ctx(client).database.session() as db:
+            leased = jobs.lease(db, "test-worker", kinds=("backtest",))
+            if leased is None:
+                return
+            job_id, raw, spec = leased.id, dict(leased.spec), jobs.parse_spec(leased.spec)
+            if scenario_of.get(spec.cost_model) in fail:
+                jobs.fail(db, job_id, "test-worker", reason=GAP_ERROR)
+                continue
+        document = broker.execute(spec, lab["store"].root, image=None)
+        with _ctx(client).database.session() as db:
+            jobs.complete(db, job_id, "test-worker", result_sha256=document["result_sha256"],
+                          result=document["result"])  # fmt: skip
+            bundle = evidence.build_docker_bundle(raw, document, image=IMAGE, instrument="XAUUSD", timeframe="M5",
+                                                  authorization="synthetic")  # fmt: skip
+            importer.import_bundle(db, bundle, store=lab["ev"], ex5_allowlist=frozenset(), actor=None)
+
+
+def _cancelled_recovery(client: TestClient, lab: dict[str, Any], fail: set[str]) -> tuple[str, str]:  # noqa: F811
+    """A finished parent with both jobs of one version failed, and a first recovery (attempt 2) that ran with the
+    ``fail`` scenarios failing again and was cancelled before its next tick."""
+    key = _start(client, lab, robustness=NO_ROBUSTNESS, lifecycle={"automatic": False})
+    _finish_failing(client, lab, key, lab["versions"][1])
+    with _ctx(client).database.session() as db:
+        first = str(campaigns.create_recovery(db, lab["actor"], key, lab["store"].index())["key"])
+        campaigns.act(db, lab["actor"], first, "start")
+    assert _tick(client, lab, first).submitted == 2
+    _work_scenarios(client, lab, fail)
+    with _ctx(client).database.session() as db:
+        campaigns.act(db, lab["actor"], first, "cancel")
+    return key, first
+
+
+def test_a_later_attempt_with_evidence_is_reused_never_re_run(client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811
+    """QA M1: the cancelled recovery's attempt-2 jobs SUCCEEDED with evidence: a new recovery re-runs nothing (the
+    evaluations have evidence; N_raw is not inflated)."""
+    key, _ = _cancelled_recovery(client, lab, set())
+    before, specs = _evidence_count(client), _specs(client)
+    with _ctx(client).database.session() as db, pytest.raises(cv.VersionError) as refused:
+        campaigns.recovery_body(db, key, lab["store"].index())
+    assert refused.value.code == "nothing_to_recover" and "already has evidence" in refused.value.message
+    assert _evidence_count(client) == before and _specs(client) == specs
+
+
+def test_a_mixed_recovery_re_runs_only_the_failed_evaluation(client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811
+    """QA M1 mixed: attempt 2 of the base scenario has evidence, attempt 2 of the stress scenario failed again: the
+    new recovery reuses the base evidence (attempt 2) and re-runs ONLY the stress evaluation (attempt 3)."""
+    key, _ = _cancelled_recovery(client, lab, {"combined_stress"})
+    before, specs = _evidence_count(client), _specs(client)
+    with _ctx(client).database.session() as db:
+        body = campaigns.recovery_body(db, key, lab["store"].index())
+        assert body["recovery"]["attempt"] == 3 and len(body["recovery"]["failed"]) == 1
+        again = str(campaigns.create(db, lab["actor"], body, linked=True)["key"])
+        campaigns.act(db, lab["actor"], again, "start")
+    assert _tick(client, lab, again).submitted == 1  # the stress evaluation only
+    new = _specs(client) - specs
+    assert len(new) == 1
+    with _ctx(client).database.session() as db:
+        job = db.scalars(select(ResearchJob).where(ResearchJob.spec_sha256.in_(new))).one()
+        planned, problems, _ = campaigns._planned_state(db, _state(client, again), lab["store"].index())
+    assert job.spec["attempt"] == 3 and not problems
+    assert sorted(p.spec.get("attempt") for p in planned) == [2, 3]  # base reused at attempt 2, stress re-run
+    _work_scenarios(client, lab, set())
+    done = _drive(client, lab, again)
+    assert done["status"] == "completed" and done["outcome"]["evaluation"] == "complete"
+    assert _evidence_count(client) == before + 1  # only the stress run is new evidence
+
+
+def test_an_identical_later_attempt_of_another_campaign_is_reused(client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811
+    """QA M1: the attempt-2 jobs were submitted and run by ANOTHER campaign (jobs are shared by spec hash): their
+    evidence is reused, nothing is re-run; and an exhausted attempt range is a coded refusal, never a 500."""
+    from maq_api.research import jobs
+
+    key = _start(client, lab, robustness=NO_ROBUSTNESS, lifecycle={"automatic": False})
+    _finish_failing(client, lab, key, lab["versions"][1])
+    with _ctx(client).database.session() as db:
+        planned, _, state = campaigns._planned_state(db, _state(client, key), lab["store"].index())
+        failed = campaigns._recoverable(planned, state, _state(client, key))
+        for p in failed:  # what another campaign's identical attempt-2 job would be
+            jobs.submit(db, {**p.spec, "attempt": 2}, operator_id=None)
+    _work_scenarios(client, lab, set())
+    before = _evidence_count(client)
+    with _ctx(client).database.session() as db, pytest.raises(cv.VersionError) as refused:
+        campaigns.recovery_body(db, key, lab["store"].index())
+    assert refused.value.code == "nothing_to_recover" and _evidence_count(client) == before
+
+
+def test_an_exhausted_attempt_range_is_a_coded_refusal(client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811
+    from maq_api.research import jobs
+
+    key = _start(client, lab, robustness=NO_ROBUSTNESS, lifecycle={"automatic": False})
+    _finish_failing(client, lab, key, lab["versions"][1])
+    with _ctx(client).database.session() as db:
+        planned, _, state = campaigns._planned_state(db, _state(client, key), lab["store"].index())
+        for p in campaigns._recoverable(planned, state, _state(client, key)):
+            for n in range(2, campaigns.MAX_ATTEMPT + 1):  # every attempt exists (queued, no evidence)
+                jobs.submit(db, {**p.spec, "attempt": n}, operator_id=None)
+        with pytest.raises(cv.VersionError) as refused:
+            campaigns.recovery_body(db, key, lab["store"].index())
+    assert refused.value.status == 409 and refused.value.code == "recovery_attempts_exhausted"

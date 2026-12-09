@@ -907,3 +907,137 @@ def test_the_campaign_list_reads_only_the_latest_versions_with_identical_output(
     assert len(new) == 5 and {r["status"] for r in new} == {"completed", "running", "cancelled", "paused", "draft"}
     assert json.dumps(jsonable_encoder(new)) == json.dumps(jsonable_encoder(old))  # byte-identical, same order
     assert len(statements) == 1  # was 1 + one per campaign, reading every version of every campaign
+
+
+# ---------------------------------------------------------------------------- lifecycle integrity (2026-12-09)
+def _job_rows(client: TestClient) -> list[tuple[str, str]]:
+    with _ctx(client).database.session() as db:
+        return sorted((j.spec_sha256, j.state) for j in db.scalars(select(ResearchJob)))
+
+
+def test_repeated_ticks_never_submit_a_job_twice_and_never_complete_before_every_job_ended(
+    client: TestClient, lab: dict[str, Any]
+) -> None:
+    """(a)/(b): the first tick submits the plan once; further ticks (no worker in between) submit nothing, every spec
+    exists once, and the campaign stays running while any planned job is queued."""
+    key = _start(client, lab)
+    first = _tick(client, lab, key)
+    assert first.submitted > 0
+    rows = _job_rows(client)
+    assert len(rows) == first.submitted and len({sha for sha, _ in rows}) == len(rows)
+    for _ in range(3):
+        assert _tick(client, lab, key).submitted == 0
+        assert _job_rows(client) == rows
+        assert _state(client, key)["status"] == "running" and _state(client, key)["outcome"] is None
+    done = _drive(client, lab, key)
+    assert done["status"] == "completed"
+    with _ctx(client).database.session() as db:
+        planned, _, state = campaigns._planned_state(db, done, lab["store"].index())
+    assert all(state[p.spec_sha256]["state"] in ("succeeded", "failed") for p in campaigns.executable(planned))
+    shas = [sha for sha, _ in _job_rows(client)]
+    assert len(shas) == len(set(shas))  # never a duplicate spec, robustness included
+
+
+def _work_without_evidence(client: TestClient, lab: dict[str, Any], missing: set[str]) -> None:
+    """The in-process worker; the jobs of ``missing`` versions SUCCEED but their evidence is never imported (an
+    import refused after the run, the bundle kept in the outbox)."""
+    while True:
+        with _ctx(client).database.session() as db:
+            leased = jobs.lease(db, "test-worker", kinds=("backtest",))
+            if leased is None:
+                return
+            job_id, raw, spec = leased.id, dict(leased.spec), jobs.parse_spec(leased.spec)
+        document = broker.execute(spec, lab["store"].root, image=None)
+        with _ctx(client).database.session() as db:
+            jobs.complete(db, job_id, "test-worker", result_sha256=document["result_sha256"],
+                          result=document["result"])  # fmt: skip
+            if spec.strategy_version in missing:
+                continue
+            bundle = evidence.build_docker_bundle(raw, document, image=IMAGE, instrument="XAUUSD", timeframe="M5",
+                                                  authorization="synthetic")  # fmt: skip
+            importer.import_bundle(db, bundle, store=lab["ev"], ex5_allowlist=frozenset(), actor=None)
+
+
+def test_a_succeeded_job_without_evidence_is_never_a_pass_or_a_complete_evaluation(
+    client: TestClient, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """(b) DEFECT fixed: a stage whose jobs all SUCCEEDED but whose evidence was never imported read ``pass`` (no gate
+    value at all) and the evaluation ``complete``: a candidate without evidence. Now the run is a technical gap
+    (``evidence_missing``): the stage is incomplete, the evaluation completed_with_technical_errors, never a
+    candidate and never NO_QUALIFIED_CANDIDATE."""
+    monkeypatch.setattr(qualification, "gates", lambda record: {"G1": "fail", "G2": "pass", "G3": "pass", "G5": "pass"})
+    good, gap = lab["versions"]
+    key = _start(client, lab, robustness={"enabled": False, "dataset": None})
+    for _ in range(8):
+        _tick(client, lab, key)
+        _work_without_evidence(client, lab, {gap})
+        if _state(client, key)["status"] in campaigns.TERMINAL:
+            break
+    done = _state(client, key)
+    out = done["outcome"]
+    assert done["status"] == "completed" and out["evaluation"] == "completed_with_technical_errors"
+    assert out["result"] == campaigns.INCONCLUSIVE  # every evaluated version failed G1, but the gap is no conclusion
+    assert gap not in {c["strategy_version"] for c in out["candidates"]}
+    stage = out["evaluations"][gap]["stages"]["development"]
+    assert stage["status"] == "incomplete" and all(r["evidence_missing"] for r in stage["runs"])
+    assert {t["code"] for t in stage["technical"]} == {"evidence_missing"}
+    assert {t["code"] for t in out["technical_failures"]} == {"evidence_missing"}
+    assert out["evaluations"][good]["stages"]["development"]["status"] == "fail"
+    assert campaigns.completeness({"v": {"stages": {"development": {"runs": [
+        {"job_state": "succeeded", "evidence": None, "evidence_missing": True}]}}}}, []) == "completed_with_technical_errors"
+
+
+def test_a_hold_out_refusal_is_never_offered_for_recovery() -> None:
+    """(d): a job refused for reading protected hold-out data is never re-run by a recovery (the other technical
+    failures stay recoverable)."""
+    def planned(n: int) -> campaigns.Planned:
+        return campaigns.Planned("development", "gating", "v" * 64, "base", {}, f"{n}" * 64, None)
+
+    plan = [planned(1), planned(2), planned(3)]
+    state = {plan[0].spec_sha256: {"state": "failed", "evidence": None, "error": "holdout_refused: window"},
+             plan[1].spec_sha256: {"state": "failed", "evidence": None, "error": "broker_error: no launcher"},
+             plan[2].spec_sha256: {"state": "succeeded", "evidence": "e" * 64, "error": None}}  # fmt: skip
+    assert [p.spec_sha256 for p in campaigns._recoverable(plan, state, {"events": []})] == [plan[1].spec_sha256]
+
+
+def _accounting_views(client: TestClient) -> tuple[dict[str, Any], dict[str, Any]]:
+    from maq_api.research import trial_ledger
+    from maq_api.routes.research_learning import _all_returns
+    from maq_api.services import research_experiments as exps
+
+    with _ctx(client).database.session() as db:
+        view = campaigns.trial_view(db)
+        led = trial_ledger.public(trial_ledger.accounting(db, _all_returns(db), exps.reruns(db),
+                                                          exps.stress_scenarios(db), exps.reevaluations(db)))  # fmt: skip
+    return view, led
+
+
+def test_trial_accounting_is_one_derivation_across_views(client: TestClient, lab: dict[str, Any]) -> None:
+    """(e): the campaign header (``trial_view``), the ledger (``trial_ledger.public``) and the learning page report
+    the same N_raw / N_sel after a campaign with non-synthetic evidence; the DSR rule and N are unchanged."""
+    key = _start(client, lab, robustness={"enabled": False, "dataset": None})
+    _drive(client, lab, key, authorization="authorized_dev")
+    view, led = _accounting_views(client)
+    assert view["n_raw"] > 0 and view == {k: led[k] for k in ("n_raw", "n_sel", "binding", "format")}
+    learning = client.get("/api/v1/research/learning").json()["trial_accounting"]
+    assert (learning["n_raw"], learning["n_sel"]) == (view["n_raw"], view["n_sel"])
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="DEFECT (lifecycle integrity 2026-12-09, routes/research_learning.py, not in this change's scope): GET "
+    "/research/learning builds its trial ledger from _corpus()['returns'], i.e. only the newest MAX_COMPARED (200) "
+    "records, so beyond 200 accepted non-synthetic records its N_raw / N_sel (and the DSR basis of its qualification "
+    "view) is lower than the binding trial_view / trial_ledger count; fix: accounting(db, _all_returns(db), ...)",
+)
+def test_the_learning_page_counts_every_record_beyond_its_comparison_window(
+    client: TestClient, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from maq_api.routes import research_learning
+
+    key = _start(client, lab, robustness={"enabled": False, "dataset": None})
+    _drive(client, lab, key, authorization="authorized_dev")
+    monkeypatch.setattr(research_learning, "MAX_COMPARED", 1)  # stands for > 200 records in production
+    view, _ = _accounting_views(client)
+    learning = client.get("/api/v1/research/learning").json()["trial_accounting"]
+    assert (learning["n_raw"], learning["n_sel"]) == (view["n_raw"], view["n_sel"])

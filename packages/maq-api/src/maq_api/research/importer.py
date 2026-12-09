@@ -257,6 +257,12 @@ def seal_and_import(session: Session, package_id: str, collection_zip: bytes, *,
         raise ImportRefused("unknown_package", package_id)
     try:
         package_zip = store.get(package_ref(issue.package_sha256))
+    except ImportRefused as error:  # G6-1: the store answers store_missing; the documented code of this step is kept
+        if error.code != "store_missing":
+            raise
+        raise ImportRefused(
+            "package_not_stored", "register the package with a store first"
+        ) from error
     except FileNotFoundError as error:
         raise ImportRefused(
             "package_not_stored", "register the package with a store first"

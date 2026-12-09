@@ -160,7 +160,16 @@ TECHNICAL_REASONS: Final = {
     "launcher": "The sandbox launcher failed (infrastructure).",
     "broker_error": "The sandbox could not be started (infrastructure).",
     "cancelled_by_campaign": "Withdrawn by the campaign before it ran (not evaluated).",
+    "evidence_missing": "The job finished but its evidence was not imported: the run is not evaluated. Import the "
+                        "kept bundle, then run a new campaign or a continuation (the recorded outcome is never "
+                        "rewritten).",
 }  # fmt: skip
+#: a SUCCEEDED job without imported evidence (lifecycle integrity 2026-12-09): never a pass, never "complete"
+EVIDENCE_MISSING: Final = "evidence_missing: the job succeeded but no evidence record was imported for its spec"
+#: failure codes a recovery never re-runs: the job would read protected hold-out data again
+NON_RECOVERABLE: Final = frozenset({"holdout_refused"})
+#: the highest recovery attempt of one evaluation (``jobs.BacktestJob.attempt`` le=20)
+MAX_ATTEMPT: Final = 20
 STATE_KEYS: Final = frozenset(
     {"status", "events", "generated", "iterations", "outcome", "experiment", "ai", "optimization",  # v03.9.9 (H4)
      "dataset_capabilities"}  # v03.10.2 (B): the capability view recorded at creation (new campaigns only)
@@ -901,6 +910,10 @@ def plan(session: Session, content: Mapping[str, Any], index: Mapping[str, Any],
                 if rec is not None and stage == "development" and job is not None:
                     job = _recovery_job(session, job, rec, problems, version, scenario, change)
                 elif (rec is not None and job is not None and rec.get("scope") == RECOVERY_SCOPE_ALL
+                      and _base_sha(job) not in set(rec["failed"])
+                      and (reused := _reused_attempt(session, job)) is not None):  # fmt: skip
+                    job = reused  # its evidence came from a later attempt: reused, never re-run as a first attempt
+                elif (rec is not None and job is not None and rec.get("scope") == RECOVERY_SCOPE_ALL
                       and _base_sha(job) in set(rec["failed"])):  # fmt: skip
                     # a technically failed ROBUSTNESS job of the parent is attempt N of the same evaluation too
                     # (recovery_body lists it in ``failed``); before 2026-12-08 it was re-planned with its old spec,
@@ -1163,10 +1176,26 @@ def _recovery_job(session: Session, job: dict[str, Any], rec: Mapping[str, Any],
         select(ResearchEvidence.evidence_id).where(ResearchEvidence.job_spec_sha256 == base)
     ):
         return job
+    reused = _reused_attempt(session, job)
+    if reused is not None:
+        return reused
     problems.append({"stage": "development", "strategy": version, "scenario": scenario, "code": "not_a_recovery",
                      "problem": "this job is not a failed job of the parent campaign (a changed evaluation is "
                                 "never submitted as a recovery)"})  # fmt: skip
     return None
+
+
+def _reused_attempt(session: Session, job: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Lifecycle integrity: the job of the earliest LATER attempt (2..20) of this evaluation that has evidence (an
+    earlier recovery that ran, or the identical job of another campaign), to be reused, never re-run; None when the
+    first attempt has evidence (the plain job is reused) or no attempt has any."""
+    shas = _attempt_shas(job)
+    found = set(session.scalars(select(ResearchEvidence.job_spec_sha256)
+                                .where(ResearchEvidence.job_spec_sha256.in_(shas))))  # fmt: skip
+    if shas[0] in found:
+        return None
+    base = {k: v for k, v in job.items() if k != "attempt"}
+    return next(({**base, "attempt": n} for n, sha in enumerate(shas[1:], start=2) if sha in found), None)
 
 
 def planned_specs(session: Session, content: Mapping[str, Any]) -> list[str]:
@@ -1300,6 +1329,8 @@ def evaluate(session: Session, content: Mapping[str, Any], planned: list[Planned
                 run = {"role": p.role, "scenario": p.scenario, "job_state": s["state"], "error": s["error"],
                        **(_metrics(row, diag, allocation_policy(content)) if row is not None else {"evidence": None}),
                        **({"unavailable": dict(p.unavailable)} if p.unavailable is not None else {})}  # fmt: skip
+                if s["state"] == "succeeded" and row is None and p.unavailable is None:
+                    run["evidence_missing"] = True  # a finished run without evidence is a technical gap, never a pass
                 if (
                     preds and p.role == "gating" and diag is not None
                 ):  # OD-45: preregistered criteria, stricter only
@@ -1309,7 +1340,8 @@ def evaluate(session: Session, content: Mapping[str, Any], planned: list[Planned
                 per.append(run)
             missing = next((x["unavailable"] for x in per if x.get("unavailable")), None)  # H9
             pending = [x for x in per if x["job_state"] in ("not_submitted", "queued", "leased") and not x.get("unavailable")]
-            failed = [x for x in per if x["job_state"] == "failed" and not x.get("unavailable")]
+            failed = [x for x in per if (x["job_state"] == "failed" or x.get("evidence_missing"))
+                      and not x.get("unavailable")]
             values = [v for x in per if x.get("gates") for v in x["gates"].values()]
             values += [x["result"] for r in per for x in r.get("preregistered") or []]
             status = ("unavailable" if missing else "pending" if pending else "incomplete" if failed else
@@ -1328,7 +1360,7 @@ def evaluate(session: Session, content: Mapping[str, Any], planned: list[Planned
                                                            f"{c['direction']} {c['size']} {c['result']} ({c['value']})"
                                                            for x in per for c in x.get("preregistered") or []
                                                            if c["result"] != "pass"}),
-                                      "technical": [technical_failure(x["scenario"], x["error"]) for x in failed],
+                                      "technical": [technical_failure(x["scenario"], _run_error(x)) for x in failed],
                                       **({"unavailable": missing} if missing else {})}  # fmt: skip
         out[version] = entry
     return out
@@ -1471,10 +1503,15 @@ def technical_failures(evaluations: Mapping[str, Any]) -> list[dict[str, Any]]:
     for version, e in evaluations.items():
         for stage, st in (e.get("stages") or {}).items():
             for r in st.get("runs") or []:
-                if r.get("job_state") == "failed" and not r.get("unavailable"):
+                if (r.get("job_state") == "failed" or r.get("evidence_missing")) and not r.get("unavailable"):
                     out.append({"strategy_version": version, "stage": stage,
-                                **technical_failure(r.get("scenario", ""), r.get("error"))})  # fmt: skip
+                                **technical_failure(r.get("scenario", ""), _run_error(r))})  # fmt: skip
     return out
+
+
+def _run_error(run: Mapping[str, Any]) -> str | None:
+    """The technical error of a run: the job's, or ``EVIDENCE_MISSING`` for a succeeded job without evidence."""
+    return EVIDENCE_MISSING if run.get("evidence_missing") else run.get("error")
 
 
 def completeness(
@@ -1493,7 +1530,7 @@ def completeness(
     if limit_hit or list(problems) or any(r.get("job_state") in ("not_submitted", "queued", "leased")
                                           or _code(r.get("error")) == "cancelled_by_campaign" for r in runs):  # fmt: skip
         return "incomplete"
-    if any(r.get("job_state") == "failed" for r in runs):
+    if any(r.get("job_state") == "failed" or r.get("evidence_missing") for r in runs):
         return "completed_with_technical_errors"
     return "complete"
 
@@ -1604,6 +1641,7 @@ def _recoverable(planned: list[Planned], state: Mapping[str, Mapping[str, Any]],
     withdrawn_ok = not _self_withdrawn(content)
     return [p for p in executable(planned) if state[p.spec_sha256]["state"] == "failed"  # H9: never an incompatible run
             and not state[p.spec_sha256]["evidence"]
+            and _code(state[p.spec_sha256]["error"]) not in NON_RECOVERABLE  # never re-read protected data
             and (withdrawn_ok or _code(state[p.spec_sha256]["error"]) != "cancelled_by_campaign")]  # fmt: skip
 
 
@@ -1709,6 +1747,14 @@ def recovery_body(session: Session, key: str, index: Mapping[str, Any],
     failed = _recoverable(planned, state, parent)
     if not failed:
         raise cv.VersionError(409, "nothing_to_recover", f"{key} has no technically failed job")
+    # lifecycle integrity: an evaluation that already has evidence from ANY attempt (an earlier recovery that ran and was
+    # cancelled afterwards, or the identical job of another campaign) is reused, never re-run (``_recovery_job``)
+    evidenced = set(session.scalars(select(ResearchEvidence.job_spec_sha256).where(
+        ResearchEvidence.job_spec_sha256.in_([sha for p in failed for sha in _attempt_shas(p.spec)]))))  # fmt: skip
+    failed = [p for p in failed if not evidenced.intersection(_attempt_shas(p.spec))]
+    if not failed:
+        raise cv.VersionError(409, "nothing_to_recover", f"every technically failed job of {key} already has "
+                              "evidence from a later attempt (reused, never re-run)")  # fmt: skip
     versions = [v for v in strategies(parent) if any(p.strategy_version == v for p in failed)]
     roles = {}
     for v, r in (parent.get("roles") or {}).items():
@@ -1718,6 +1764,16 @@ def recovery_body(session: Session, key: str, index: Mapping[str, Any],
     per_version = 1 + len(dev["stress_scenarios"])
     backtests = len(versions) * per_version * (2 if rob["enabled"] else 1)
     attempt = max(int(p.spec.get("attempt") or 1) for p in failed) + 1
+    # lifecycle integrity: an attempt number whose job already exists WITHOUT evidence (an earlier recovery of the same
+    # campaign, cancelled after its attempt failed again or while it ran) is skipped, so attempt N is always a NEW spec
+    # (never the rc-0027 "submitted 0"); evaluations with evidence were removed above
+    bases = [{k: v for k, v in p.spec.items() if k != "attempt"} for p in failed]
+    while attempt <= MAX_ATTEMPT and session.scalar(select(ResearchJob.id).where(ResearchJob.spec_sha256.in_(
+            [jobs.spec_sha256(jobs.parse_spec({**b, "attempt": attempt})) for b in bases])).limit(1)):  # fmt: skip
+        attempt += 1
+    if attempt > MAX_ATTEMPT:
+        raise cv.VersionError(409, "recovery_attempts_exhausted", f"{key}: every attempt up to {MAX_ATTEMPT} of its "
+                              "technically failed jobs already exists; no further recovery attempt is possible")  # fmt: skip
     evaluation, change = _methodology(parent, key, gap_policy, "development stage (and robustness)")
     note = (
         f"Recovery of the {len(failed)} technically failed job(s) of {key} after the v03.9.3-rc2 "
@@ -1739,7 +1795,7 @@ def recovery_body(session: Session, key: str, index: Mapping[str, Any],
             "first-attempt specs); a re-run of an evaluation that already has evidence is a "
             "methodology_reevaluation (OD-39 / WA-1 T7)"
         )
-    return {"name": _linked_name(session, "Recovery", key, parent), "mode": "existing", "strategies": versions,
+    body = {"name": _linked_name(session, "Recovery", key, parent), "mode": "existing", "strategies": versions,
             "roles": roles, "generation": None, "development": dev, "robustness": rob,
             "limits": {"max_generated": 0, "max_iterations": 0, "max_ai_usd": 0.0,
                        "max_backtests": min(backtests, HARD_LIMITS["max_backtests"]),
@@ -1751,6 +1807,24 @@ def recovery_body(session: Session, key: str, index: Mapping[str, Any],
             "recovery": {"of": key, "attempt": attempt, "failed": sorted({_base_sha(p.spec) for p in failed}),
                          "experiment": parent.get("experiment"), "note": rec_note,
                          "scope": RECOVERY_SCOPE_ALL}}  # fmt: skip
+    problem = recovery_plan_problem(session, body, index)
+    if problem:
+        raise cv.VersionError(409, "recovery_without_jobs", problem)
+    return body
+
+
+def recovery_plan_problem(session: Session, body: Mapping[str, Any], index: Mapping[str, Any]) -> str | None:
+    """Lifecycle integrity (the rc-0027 class): a recovery campaign must plan at least one NEW executable job (attempt
+    N of a failed evaluation, or a methodology re-run); a recovery whose plan only finds jobs that already ran (or
+    nothing) would submit 0 jobs and complete as if it had run, so it is refused at creation with the reason. Read
+    only (the plan of the body, never submitted)."""
+    child = {**body, "generated": []}
+    planned, problems, state = _planned_state(session, child, index)
+    if any(state[p.spec_sha256]["state"] == "not_submitted" for p in executable(planned)):
+        return None
+    why = "; ".join(sorted({str(p.get("code") or p.get("problem")) for p in problems})) or "every planned job already ran"
+    return (f"the recovery of {body['recovery']['of']} would submit no job ({why}): nothing would be re-run, so no "
+            "recovery campaign is created")
 
 
 def create_recovery(
@@ -1786,7 +1860,10 @@ def robustness_datasets(session: Session, content: Mapping[str, Any], versions: 
     from maq_api.research import resolution
     from maq_api.services import research_datasets
 
-    taken = {content["development"]["dataset"], (content.get("robustness") or {}).get("dataset")}
+    rob = content.get("robustness") or {}
+    # lifecycle integrity: a dataset the chain already ran robustness on (the resumption's own and the one it
+    # substituted) is never offered again as a resumption
+    taken = {content["development"]["dataset"], rob.get("dataset"), (rob.get("substitution") or {}).get("from")}
     specs = {v: spec for v in versions if (spec := _spec_of(session, v)) is not None}
     if not versions or len(specs) != len(versions):
         return []
@@ -4696,7 +4773,52 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
     chain = campaign_chain(session, key, content)  # F5: the recorded links, root first (derived, never stored)
     view["root_name"] = chain[0]["name"] if len(chain) > 1 else None
     view["campaign_lineage"] = chain if len(chain) > 1 else None
+    view["evidence_provenance"] = evidence_provenance(session, key, chain, evaluations)  # annotates the runs
     return view
+
+
+def evidence_provenance(session: Session, key: str, chain: Sequence[Mapping[str, Any]],
+                        evaluations: Mapping[str, Any]) -> dict[str, Any]:  # fmt: skip
+    """Lifecycle integrity (derived on read, additive, never stored): which runs' evidence THIS campaign executed and
+    which it reused. A run's evidence is ``inherited`` when it was imported before the campaign was created (a
+    continuation, robustness resumption or recovery reuses the identical job, never re-runs it); ``inherited_from`` =
+    the earliest campaign of the recorded chain whose recorded outcome lists that evidence (None: the same job of
+    another campaign, jobs being shared by spec hash). Each run gets ``evidence_origin`` (+ ``inherited_from``); the
+    totals are returned."""
+    runs = [r for e in evaluations.values() for st in (e.get("stages") or {}).values() for r in st.get("runs") or []
+            if r.get("evidence")]  # fmt: skip
+    out: dict[str, Any] = {"new": 0, "inherited": 0, "by_campaign": {}}
+    if not runs:
+        return out
+    created = _aware(cv.get_version(session, KIND, key, 1).created_at)
+    owner: dict[str, str] = {}
+    for link in chain:  # root first: the earliest recorded campaign that lists the evidence
+        if link["key"] == key:
+            continue
+        try:
+            _, doc = latest(session, str(link["key"]))
+        except cv.VersionError:
+            continue
+        for e in ((doc.get("outcome") or {}).get("evaluations") or {}).values():
+            for st in (e.get("stages") or {}).values():
+                for r in st.get("runs") or []:
+                    if r.get("evidence"):
+                        owner.setdefault(str(r["evidence"]), str(link["key"]))
+    imported = {str(eid): at for eid, at in session.execute(
+        select(ResearchEvidence.evidence_id, ResearchEvidence.imported_at)
+        .where(ResearchEvidence.evidence_id.in_({str(r["evidence"]) for r in runs})))}  # fmt: skip
+    for r in runs:
+        at = imported.get(str(r["evidence"]))
+        inherited = str(r["evidence"]) in owner or (at is not None and _aware(at) < created)
+        r["evidence_origin"] = "inherited" if inherited else "this_campaign"
+        if inherited:
+            r["inherited_from"] = owner.get(str(r["evidence"]))
+            out["inherited"] += 1
+            src = r["inherited_from"] or "shared_job"
+            out["by_campaign"][src] = out["by_campaign"].get(src, 0) + 1
+        else:
+            out["new"] += 1
+    return out
 
 
 #: F5: the operator actions ``next_action`` can recommend (one at most per campaign)

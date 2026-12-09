@@ -315,20 +315,16 @@ def test_a_collection_for_an_unregistered_or_unstored_package_is_refused(
     seal_refused(db, store, collection(pkg), "unknown_package")
     register(db, None, pkg)  # registered without a store: the package itself was not kept
     seal_refused(
-        db, store, collection(pkg), "store_missing"
-    )  # refused either way; nothing is recorded
+        db, store, collection(pkg), "package_not_stored"
+    )  # refused either way (G6-1: the documented code); nothing is recorded
     assert count(db, ResearchEvidence) == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="DEFECT G6-1: seal_and_import catches FileNotFoundError, but EvidenceStore.get "
-    "raises ImportRefused('store_missing'), so the documented code 'package_not_stored' is unreachable "
-    "(the refusal itself is correct, only its code is not the documented one)",
-)
 def test_a_package_registered_without_a_store_answers_package_not_stored(
     db: Database, store: EvidenceStore
 ) -> None:
+    """G6-1 (fixed): EvidenceStore.get raises ImportRefused('store_missing'); seal_and_import answers the documented
+    code ``package_not_stored`` and still refuses."""
     pkg = package()
     register(db, None, pkg)
     seal_refused(db, store, collection(pkg), "package_not_stored")

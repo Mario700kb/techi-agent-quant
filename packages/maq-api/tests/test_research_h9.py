@@ -502,6 +502,12 @@ def test_a_recovery_reruns_failed_robustness_jobs_as_attempt_n_and_reuses_the_de
         assert stages["robustness"]["status"] == "pass"
         assert all(r["evidence"] in evidence_before for r in stages["development"]["runs"])
         assert all(r["evidence"] not in evidence_before for r in stages["robustness"]["runs"])
+    with _ctx(client).database.session() as db:  # lifecycle integrity (c): reused vs executed, derived on read
+        view = campaigns.summary(db, rkey, index)
+    for e in view["evaluations"].values():
+        assert {r.get("inherited_from") for r in e["stages"]["development"]["runs"]} == {key}
+        assert {r["evidence_origin"] for r in e["stages"]["robustness"]["runs"]} == {"this_campaign"}
+    assert view["evidence_provenance"] == {"new": 4, "inherited": 4, "by_campaign": {key: 4}}
     trials = _trials(client, parent["experiment"])
     assert trials[: len(trials_before)] == trials_before
     added = [t for t in trials if t["evidence_id"] in evidence_after - evidence_before]
