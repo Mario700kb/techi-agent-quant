@@ -132,6 +132,12 @@
     RustDesk management is disabled; the RMM account uses strong authentication; the token is rotated at the provider
     if it is reusable and not shared with other devices. Self-update policy: (a) allowed, reviewed after each update by
     the agent check (G1-G5). Review: at every infrastructure audit or provider change."
+  - **P0-08 technically complete 2026-12-09** (record `docs/evidence/ops/P008_OFFSITE_NAS_20261209.json`): OD-02 = the
+    existing WD My Cloud EX2 Ultra NAS (NFSv3 only; operator chose NFSv3 with compensating controls and restricted the
+    export to the TECHI VM). Tier 2 installed, NFSv3 mount of the Quant subdirectory with identity guard, first off-VM set
+    sha256-verified, failure and offsite-defer tests passed, offsite prune DRY RUN only. Open: NAS snapshots / SMB
+    restriction on the share (operator), drill D1 (prepared separately, scratch VM, never production), prune --apply and
+    backup-mode decisions later.
 
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 

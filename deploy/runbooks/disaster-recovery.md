@@ -74,6 +74,13 @@ local-dir --target "$OFFSITE_DIR" $G` (or the catch-up loop in section 3a).
 > operator restricts the export to the TECHI VM address only and decides between NFSv3 with compensating controls
 > (export host-restricted, the Quant subdirectory mounted itself, `vers=3,nolock,soft`, age-encrypted sets, sha256
 > verification, fail-closed identity guard, offsite deletion disabled) and SMB3.
+> **Executed 2026-12-09 (operator choice: NFSv3 with compensating controls; record
+> `docs/evidence/ops/P008_OFFSITE_NAS_20261209.json`):** export restricted to the TECHI VM; Tier 2 installed (manifest
+> 12/12); mount unit `mnt-nasbackup.mount` (NFSv3, Quant only, `vers=3,proto=tcp,nolock,soft,...`, immutable empty mount
+> point); destination `techi-quant-sets` (0700) with identity marker; drop-ins for the backup and health units
+> (`TECHI_OFFSITE_FSTYPE=nfs`); first off-VM set sha256-identical and verified; failure tests (share unavailable: fail
+> closed; offsite-defer: DEFERRED) passed; offsite prune installed as a DRY RUN only (deletion disabled). The
+> `mnt-qnapbackup.*` template names below are historical; the host unit is `mnt-nasbackup.mount`.
 
 Status: **prepared, NOT executed. Operator-only, requires written approval** (any package, mount, unit or credential
 change on the production VM, and any backup deletion). Local backups, the local prune timer and the pre-deployment backup

@@ -1,0 +1,58 @@
+{
+ "format": "techi-ops-record/1",
+ "item": "P0-08 off-VM backup to the NAS (OD-02)",
+ "date": "2026-12-09",
+ "approval": "operator (chat, 2026-12-09): OD-02 = existing WD My Cloud EX2 Ultra NAS; nfs-common, NFS tests, Tier 2 install, dedicated mount and drop-ins, identity marker inside Quant, first verified off-VM backup, failure and offsite-defer tests, offsite prune in dry-run only; NFSv3 with compensating controls chosen by the operator after the probe",
+ "nas": "WD My Cloud EX2 Ultra, firmware 5.33.103, ~1.16 TB free; NFS export <NAS_HOST>:<EXPORT_PATH>, dedicated subdirectory Quant (address, host name and path outside Git)",
+ "probe": {
+  "before_nfs_enabled": "tcp 111/2049 closed, NFS RPC no answer; SMB 445/139, HTTP 80, SSH 22 open",
+  "nfs_versions": "NFSv3 only (rpcinfo nfs 3, mountd 1-3); NFSv4.0/4.1/4.2: protocol not supported",
+  "export_acl": "the backup share was exported to a single public address (apparently the retired cloud VM); the operator restricted it to the TECHI VM address only; re-checked with showmount",
+  "squash": "root on the VM is mapped to uid 501 by the NAS (root squash): files on the share are owned by 501, chown to root refused",
+  "isolation": "only the Quant subdirectory is mounted; nothing else of the NAS is visible through the mount"
+ },
+ "packages": "nfs-common 1:2.8.5-1ubuntu1, rpcbind 1.2.7-1build2, keyutils 1.6.3-6ubuntu3, libnfsidmap1 1:2.8.5-1ubuntu1 (0 upgraded); rpcbind/rpc.statd listen locally, UFW default deny incoming",
+ "tier2": {
+  "procedure": "deploy/runbooks/host-tooling-install.md section 4: staged manifest 12/12 OK, .pre-<stamp> copies of backup.py, monitor.py, techi-backup-run, install order 1-12, V1 12 x OK, V2 offsite-defer present, V3 no upload line without configuration, V4 local status fresh/intact/sha256, V5 healthcheck success, V7 local retention keep-last 14 / keep-days 3 unchanged",
+  "sha256": {
+   "techi_ops/full_backup.py": "882cb8df9045f39eb017ea8089950e6ef927286ca8e39b515ece977108493099",
+   "techi_ops/host_policy.py": "00892a2d56eb0a993a6f8534f77a5bf4e4141ddcd07b392ded71be9451736059",
+   "bin/techi-host-policy": "a3bd8050b032eed06c340abbfc0ffc5a611fab4dfb547421e615e76ae80fa325",
+   "techi_ops/backup.py": "1ae345c0e46c2bc3e73a9fc1fe3ad8fefbfe5e10e481d585df943e7da1953ab4",
+   "techi_ops/monitor.py": "5540e2c6c4acfa647c54b293f44a4d05baf345798edaf21cac6bed9691da72dd",
+   "bin/techi-backup-run": "0a58f46c41ab0c57406b76e00e5c86d923b2841df5303bfc7bbf06f09081e425",
+   "host/offsite/* (6 templates)": "as in the runbook manifest, 12/12 OK"
+  }
+ },
+ "mount": {
+  "unit": "mnt-nasbackup.mount (Type=nfs, vers=3,proto=tcp,nolock,soft,timeo=150,retrans=2,nosuid,nodev,noexec,noatime, TimeoutSec=30); mount point immutable (chattr +i) while unmounted",
+  "verification": "mount source = the NAS Quant export, fstype nfs, st_dev differs from the parent, canonical path unchanged",
+  "destination": "techi-quant-sets (0700) below the mount, identity marker .techi-offsite-id (0600, owner = directory owner, 32-character id kept outside Git)",
+  "negative_tests": "wrong id, wrong fstype (nfs4), symlink destination, ../.. traversal, destination outside the mount and the 0777 mount root itself: all refused with exit 2, nothing written"
+ },
+ "dropins": "techi-backup.service.d/92-offsite.conf (Wants/After the mount, TECHI_OFFSITE_MOUNT/DIR/ID/FSTYPE=nfs) and techi-healthcheck.service.d/92-offsite.conf (same, max age 7 h); the stack EnvironmentFile sets no TECHI_OFFSITE_*",
+ "first_offsite_backup": {
+  "set": "20261209T143310Z: 4 files, 159,352,377 bytes (dump.age 32,405,438; state.tar.age 126,945,736; manifest 1,101; anchor 69), mode 0600",
+  "integrity": "sha256 of every file equal on the VM and on the NAS; verified after atomic publication; techi-backupctl verify --manifest on the off-VM copy OK (2 entries, anchor); status --offsite fresh/intact/sha256",
+  "duration_seconds": 23
+ },
+ "failure_tests": {
+  "share_unavailable": "mount unit held away + stopped: cycle failed closed (FAILED step=offsite-upload exit=2), local set sealed and verified (34 -> 35), local mount point stayed empty and immutable. A first attempt with a runtime mask was ineffective (the /etc unit has precedence) and simply uploaded a second set; recorded, not a defect of the tool",
+  "offsite_defer": "deferral set for 1 h with a reason (journal entry with operator and uid), cycle DEFERRED and successful with the local set sealed and verified; deferral cleared (journal entry); mount restored; catch-up cycle uploaded and verified"
+ },
+ "prune_dry_run": "techi-backup-offsite-prune.service (dry run, keep-last 28 / keep-days 14, identity checked) + daily timer 04:45 UTC: dry_run true, sets 3, would_delete [], invalid_kept [], incomplete_uploads []",
+ "health": "techi-healthcheck success incl. backup_offsite (newest off-VM set 0.02 h old); local retention keep-last 14 / keep-days 3 unchanged; local disk 9.5 G free",
+ "unaffected": "Docker stack healthy (api, worker, mt5, mt5-ea, postgres, proxy), v03.13.0-rc1, locks True/False/False, techi-agent active, RustDesk not installed, backup timer and external-API firewall active",
+ "rollback": "move techi-backup.service.d/92-offsite.conf and techi-healthcheck.service.d/92-offsite.conf away + daemon-reload (local backups unchanged); stop/disable the prune timer; stop the mount; restore the .pre-<stamp> tooling copies per host-tooling-install.md 4.3",
+ "residual_risks": [
+  "NFSv3 with sec=sys trusts the client address and is unencrypted on the wire (payloads are age-encrypted; integrity checked by sha256)",
+  "NAS snapshots, quota and immutability NOT VERIFIED: a compromised VM (uid 501 on the share) could delete its own off-VM sets; the share is also reachable over SMB (a .DS_Store appeared in Quant from another client)",
+  "the NAS is on the same site (no protection against site loss)",
+  "soft mount: a NAS outage fails the cycle after about 45 s (fail closed; local set kept)"
+ ],
+ "operator_actions": [
+  "NAS: enable snapshots of the share if the firmware offers them and restrict SMB access to Backup-Techi (or at least Quant) to the operator account",
+  "optional: a second, read-only NFS rule for the D1 scratch VM",
+  "decide later: offsite prune --apply (deletion stays disabled), backup mode (legacy / full), a second off-site copy"
+ ]
+}
