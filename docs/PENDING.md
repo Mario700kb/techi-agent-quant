@@ -163,6 +163,16 @@
     account 870 with investor-only access on Windows, Algo Trading disabled, no broker orders. Issue #25 stays open until
     the final execution-authority configuration is verified; OD-28 pending the operator's own verification. Phase B,
     W15 and DEMO trading need separate approval.
+  - **Decision 2026-12-09 (operator): v03.13.1-rc1 deployed** (api + worker: `3b302cb` lifecycle recovery consistency,
+    `f5a47f4` campaign wizard `/research/new` + P1-07 live domains, paged list, ETag, `/research/campaigns/config`, HEAD;
+    record `docs/evidence/deploy/V03131_RC1_DEPLOYMENT.json`). Preflight verified read-only in production (no row,
+    job, AI request or order); historical campaigns unchanged (fingerprint identical); locks True / False / False.
+    Corrective follow-up: the campaign list still costs about 4.7 s server time because the trial-ledger / DSR basis
+    (`trial_view`, D5) is computed on every list request (pre-existing; payload 30.5 kB -> 6.2 kB per page).
+  - **Decision 2026-12-09 (operator): Gold Bot R6.4.4 / D-DUR-1 deferred until R6.4.3 Phase A acceptance**
+    (DECISIONS.md, "Operator decisions 2026-12-09 (afternoon)"). Nothing was implemented in the Gold Bot repository; the
+    preparation is preserved outside Git; frozen PAPER / R5 baselines and the R6.4.3 package unchanged; protocol `/2`
+    not activated. Scope rule: stabilization and completion of the December 8 MASTER_COMPLETION_ROADMAP only.
 
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 

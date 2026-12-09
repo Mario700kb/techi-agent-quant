@@ -2043,3 +2043,20 @@ ADR README (release line): lists 0017 as Proxmox, omits 0018 and 0021, and mixes
 | Development sources | initial screens on `xauusd-factory-is` (2024–2025); HistData D 2018–2021 for later robustness; sources kept separate, never pooled |
 | Still pending | OD-07, OD-28, A2 P0 and D3 (deferred) |
 
+
+## Operator decisions 2026-12-09 (afternoon): R6.4.4 sequencing and release v03.13.1-rc1
+
+- **Gold Bot R6.4.4 / D-DUR-1 (roadmap decision 9, P1-12): DEFERRED until R6.4.3 Phase A acceptance.** The operator
+  first selected option C (a versioned PAPER v1.1 component with fresh EX5 native acceptance) and amended it the same
+  day: implementation had not started in the Gold Bot repository (working tree clean at `24caa06`; nothing applied,
+  committed or packaged), so it is deferred. Preserved without extension, outside Git: the release preparation, the
+  `/2` patch (sha256 `1af05e19…cb02`) and the obsolete source re-pin proposal (`tasks/goldbot-r644/`). Constraints kept:
+  the frozen PAPER (`418d1cd` / EX5 `446aa496`) and R5 (`fe31222`) baselines are not modified; the authorized R6.4.3
+  Phase A package (`1f1e6ac2…4312`) is unchanged; protocol `/2` is not deployed or activated in production (the mt5
+  gateway side of G3 stays undeployed). When it resumes, the track is option C (PAPER v1.1 + fresh native acceptance).
+- **v03.13.1-rc1 approved and deployed** (api + worker; `3b302cb` lifecycle recovery consistency, `f5a47f4` campaign
+  wizard and P1-07); record `docs/evidence/deploy/V03131_RC1_DEPLOYMENT.json`.
+- **Scope rule (operator, 2026-12-09):** the objective is stabilization and completion of the existing system; the
+  December 8 MASTER_COMPLETION_ROADMAP is the authoritative scope; no new features, modules, versions or development
+  phases beyond it; no further full audit. Locks (True / False / False), automated local and NAS backups, issue #25,
+  OD-28 and the two-account architecture (*****361 AI Quant, *****870 Gold Bot) are unchanged.

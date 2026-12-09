@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03130_RC1_DEPLOYMENT.json`](evidence/deploy/V03130_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03131_RC1_DEPLOYMENT.json`](evidence/deploy/V03131_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.13.0-rc1 (overnight wave: api + worker; sandbox v03.12.6-rc1 unchanged; mt5 gateway and Tier 2 host tooling deferred)** |
-| Commits | `46fc287`; `4067fa5`; `51b1d49`; `1e14368`; `9fc8f63`; `87a73b8`; `7c3d5d1`; `c676cc9`; `3b99b8c`; `f805302`; `d2d3175`; `8444c82`; `27a021f`; `d262f8a`; `d7f39f1` |
-| Image digests (short) | api `46084b28`, sandbox `4cbb0e72`, worker `94502efe` |
+| Release | **v03.13.1-rc1 (lifecycle recovery consistency + campaign wizard + P1-07; api + worker; sandbox, mt5 gateway, postgres, proxy unchanged)** |
+| Commits | `3b302cb`; `f5a47f4` |
+| Image digests (short) | api `1f6ae4f8`, sandbox `4cbb0e72`, worker `0b43f183` |
 | Sandbox / engine identity | `4cbb0e72` (unchanged), engine `2901c506` |
-| Backups | techi-backup-20261209T104243Z (techi-deploy apply, verified) |
-| Rollback target | previous release `v03.12.9-rc1` (api `cdb11f05`, worker `3a307f57`); procedure in the record |
+| Backups | techi-backup-20261209T170921Z (techi-deploy apply, verified); automated 6-hourly local + NAS backups unchanged (techi-backup.timer active) |
+| Rollback target | previous release `v03.13.0-rc1`; procedure in the record |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->

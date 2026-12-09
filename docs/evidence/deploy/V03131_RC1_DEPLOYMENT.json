@@ -1,0 +1,185 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.13.1-rc1 (lifecycle recovery consistency + campaign wizard + P1-07; api + worker; sandbox, mt5 gateway, postgres, proxy unchanged)",
+ "release_commit": "f5a47f4000136c23a89ae76f4f733cb876ecc797",
+ "commits": [
+  "3b302cb",
+  "f5a47f4"
+ ],
+ "release_diff_review": "d7f39f1..f5a47f4: code only from 3b302cb and f5a47f4 (26 files outside docs); the only other non-docs file is deploy/runbooks/disaster-recovery.md (P0-08 documentation, not in any image). delivery.py plan: CRITICAL, images api + worker, recreate api, untouched postgres/mt5/proxy",
+ "approval": "operator, 2026-12-09 (chat): consolidated production release of 3b302cb + f5a47f4, suggested v03.13.1-rc1; amendment of the same day keeps the deployment approval valid",
+ "images": {
+  "api": "sha256:1f6ae4f8be5834856076138d368c7aa4863bb5dedd036aa81be44ac7fd1722dc (techi-api:f5a47f400013)",
+  "worker": "sha256:0b43f183b35207bc554b17a2a00c3b7b49915be34a8b07115b7580aa922cc3f8 (techi-research-worker:v03.13.1-rc1; revision f5a47f4; worker code sha256 3c900640, unchanged)",
+  "sandbox": "sha256:4cbb0e72d45268e25933f3ba7426d6e8b0cc3c525e0c419077ae27d078478c6b (unchanged, engine 2901c506)"
+ },
+ "rollback": {
+  "api": "sha256:46084b28ca93676f0c39b1701a82945c4721020d96fec65b3ab0d703042a1f64 (techi-api:v03.13.0-rc1)",
+  "worker": "sha256:94502efe14fb3ff872567d74baa703da7e55522f8afe25c9d17f672a799515ea (techi-research-worker:v03.13.0-rc1)",
+  "env_copies": "techi.env.pre-v03131-rc1, research-worker.env.pre-v03131-rc1",
+  "command": "techi-deploy apply --label v03131-rc1-rollback --api-image <previous digest>; worker: restore research-worker.env.pre-v03131-rc1 + compose up + verify-worker"
+ },
+ "archives": {
+  "techi-api-f5a47f400013-linux-amd64.tar": "f42af85749c79f36fb87a44c2ec935ed7e8a7394c04b6ba7599626a9ea8daf6e",
+  "techi-research-worker-v03131-rc1-linux-amd64.tar": "ac15ad3b8754bd3f7a115862628262b3b6f3fb056c5de5c97aceadd4ccfb3927"
+ },
+ "scans": "grype 0.121.2 with security/grype-waivers.yaml: api 0 Critical / 88 High (passed); worker 0 Critical / 88 High (unchanged from v03.13.0-rc1)",
+ "timings_seconds": {
+  "api_build_and_scan": 49,
+  "worker_build_scan_and_archive": 28,
+  "transfer_verify_and_load": 41,
+  "api_apply_incl_backup": 45,
+  "worker_switch": 8,
+  "observation": 300
+ },
+ "backups": [
+  "techi-backup-20261209T170921Z (techi-deploy apply, verified)",
+  "automated 6-hourly local + NAS backups unchanged (techi-backup.timer active)"
+ ],
+ "pre_deploy_verification": {
+  "tests": "backend 478 passed / 2 skipped (broad suite incl. API contract, DB pool, security, execution lockdown) + 154 targeted (wizard, campaigns, listing, lifecycle, h9, rc2); dashboard vitest 43 files / 492 passed; tsc and ruff clean; gitleaks clean",
+  "postgres_concurrency": "local postgres:18.7-alpine, 2 runs: 8 concurrent creates + 8 threads x 3 validates -> keys rc-0001..rc-0008 unique, 24/24 validates valid, 0 busy, 0 deadlocks (pg_stat_database), audit +8 (creates only), audit chain verify ok",
+  "preflight_read_only": "validate runs the one create() path in a savepoint that is always rolled back; no generator, job submission or paid call in campaign_wizard; generation availability refused exactly like the create route"
+ },
+ "post_deploy_verification": {
+  "release_identity": {
+   "MAQ_BUILD_RELEASE": "v03.13.1-rc1",
+   "MAQ_BUILD_COMMIT": "f5a47f4000136c23a89ae76f4f733cb876ecc797",
+   "verify_worker": "OK: no mount, code sha256 3c900640 matches the image label"
+  },
+  "locks": {
+   "verification": "locks True/False/False in api and worker (maq_core.safety, read in the running containers)"
+  },
+  "wizard_production": {
+   "validate": {
+    "s": 1.774,
+    "valid": true,
+    "busy": false,
+    "problems": [],
+    "suggestions": [
+     "robustness",
+     "allocation"
+    ]
+   },
+   "robustness_suggestion": {
+    "dataset": 8,
+    "options": 1,
+    "current_compatible": true
+   },
+   "config_versions/audit/research_jobs/generation_runs before, during, after": [
+    [
+     302,
+     820,
+     245,
+     64
+    ],
+    [
+     302,
+     820,
+     245,
+     64
+    ],
+    [
+     302,
+     820,
+     245,
+     64
+    ]
+   ]
+  },
+  "lifecycle_recovery": "29 campaigns: 0 recoverable, 0 inconsistent next actions (summary.recoverable and recovery_body / automatic lifecycle use the one _without_evidence rule)",
+  "historical_campaigns": {
+   "versions": 177,
+   "documents": 29,
+   "fingerprint_before": "2064151918678c2995016d3adb9fb68a312101a43ec98d1423d150e4959dd961",
+   "fingerprint_after": "2064151918678c2995016d3adb9fb68a312101a43ec98d1423d150e4959dd961",
+   "unchanged": true
+  },
+  "no_side_effects": {
+   "research_jobs": [
+    245,
+    245
+   ],
+   "analysis_runs": [
+    470,
+    470
+   ],
+   "analysis_requests": [
+    491,
+    491
+   ],
+   "agent_outputs": [
+    1823,
+    1823
+   ],
+   "factory_generation_runs": [
+    64,
+    64
+   ],
+   "factory_campaigns": [
+    30,
+    30
+   ],
+   "factory_candidates": [
+    94,
+    94
+   ],
+   "execution_orders": [
+    0,
+    0
+   ],
+   "execution_deals": [
+    0,
+    0
+   ],
+   "ea_events": [
+    0,
+    0
+   ],
+   "ea_portfolios": [
+    0,
+    0
+   ],
+   "signal_paper_trades": [
+    42,
+    42
+   ],
+   "paper_orders": [
+    0,
+    0
+   ],
+   "config_audit_events": [
+    820,
+    820
+   ]
+  },
+  "operational_counters_changed": "broker_status, provider_status, market_snapshots, system_events only (normal monitoring and the api restart)",
+  "http": "HEAD / and /research/new 200 without body; HEAD /api/v1/livez 405; GET /api/v1/livez 200; GET /api/v1/research/campaigns without a session 401",
+  "performance": {
+   "previous_route_full_s": [
+    5.037,
+    4.709,
+    4.632
+   ],
+   "previous_route_bytes": 30501,
+   "new_route_full": {
+    "s": 4.886,
+    "bytes": 30501,
+    "etag": "\"67d050d2b73113bb7153911d98c5142b\""
+   },
+   "new_route_page20_without_config": {
+    "s": 4.735,
+    "bytes": 6159,
+    "etag": "\"7a0f8bc2e5ac3a88220c3e581960de0f\""
+   },
+   "if_none_match": 304,
+   "finding": "server time unchanged (about 4.7 s): campaigns.trial_view (the D5 trial-ledger / DSR basis, about 8 s under the profiler) runs on every list request, also without config; listing itself 0.046 s. Gains: page without config 30.5 kB -> 6.2 kB, 304 without body on unchanged data, scoped refetches. Recorded as a corrective follow-up (not fixed in this release)"
+  },
+  "logs": "api 0 ERROR/CRITICAL/Traceback, worker 0 error lines; healthcheck success",
+  "observation": "techi-deploy observe --minutes 5: 5/5 samples api, mt5, proxy, postgres healthy, 0 restarts; observation: clean",
+  "tags": "techi-api:v03.13.1-rc1 (1f6ae4f8), techi-research-worker:v03.13.1-rc1 (0b43f183); rollback tags v03.13.0-rc1 and v03.12.9-rc1 kept; sandbox env 4cbb0e72 unchanged"
+ },
+ "not_verified_here": "SSE `domains` field and dashboard refetch scope verified by tests only (production stream needs an operator session)",
+ "deploy": "api: techi-deploy apply --label v03131-rc1 --execute (backup verified, dbroles check-api ok, previous env techi.env.pre-v03131-rc1, release record /var/lib/techi-ops/release-v03131-rc1.json); worker: research-worker.env TECHI_RESEARCH_WORKER_IMAGE switched (other keys unchanged, copy .pre-v03131-rc1), compose up, verify-worker OK. No migration. Pre-checks: 0 non-terminal research jobs, 0 open campaigns",
+ "acceptance": "pending operator acceptance"
+}
