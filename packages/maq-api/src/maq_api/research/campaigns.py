@@ -1645,6 +1645,18 @@ def _recoverable(planned: list[Planned], state: Mapping[str, Mapping[str, Any]],
             and (withdrawn_ok or _code(state[p.spec_sha256]["error"]) != "cancelled_by_campaign")]  # fmt: skip
 
 
+def _without_evidence(session: Session, failed: list[Planned]) -> list[Planned]:
+    """Lifecycle integrity: the failed jobs whose evaluation has NO evidence in any attempt (``_attempt_shas``). An
+    evaluation with evidence from a later attempt (an earlier recovery that ran and was cancelled afterwards, or the
+    identical job of another campaign) is reused, never re-run, so it is not recoverable. The ONE rule of the summary's
+    ``recoverable`` (and so ``next_action``) and of ``recovery_body``. Read only."""
+    if not failed:
+        return []
+    evidenced = set(session.scalars(select(ResearchEvidence.job_spec_sha256).where(
+        ResearchEvidence.job_spec_sha256.in_([sha for p in failed for sha in _attempt_shas(p.spec)]))))  # fmt: skip
+    return [p for p in failed if not evidenced.intersection(_attempt_shas(p.spec))]
+
+
 #: F5 (2026-12-09): a linked campaign created from now on is named after the ROOT of its chain, never after its parent's
 #: name ("Recovery of rc-0003: <root name>", at most ``LINKED_NAME_MAX`` characters), so names stop growing along a
 #: chain. Recorded names are never rewritten; the chain (``campaign_chain``) is derived on read from the recorded links.
@@ -1747,11 +1759,7 @@ def recovery_body(session: Session, key: str, index: Mapping[str, Any],
     failed = _recoverable(planned, state, parent)
     if not failed:
         raise cv.VersionError(409, "nothing_to_recover", f"{key} has no technically failed job")
-    # lifecycle integrity: an evaluation that already has evidence from ANY attempt (an earlier recovery that ran and was
-    # cancelled afterwards, or the identical job of another campaign) is reused, never re-run (``_recovery_job``)
-    evidenced = set(session.scalars(select(ResearchEvidence.job_spec_sha256).where(
-        ResearchEvidence.job_spec_sha256.in_([sha for p in failed for sha in _attempt_shas(p.spec)]))))  # fmt: skip
-    failed = [p for p in failed if not evidenced.intersection(_attempt_shas(p.spec))]
+    failed = _without_evidence(session, failed)  # evaluations with evidence in any attempt are reused (_recovery_job)
     if not failed:
         raise cv.VersionError(409, "nothing_to_recover", f"every technically failed job of {key} already has "
                               "evidence from a later attempt (reused, never re-run)")  # fmt: skip
@@ -4751,7 +4759,7 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
                                          content.get("ai") or []),
             "generation_summary": generation_summary(content),  # v03.9.8
             "recoverable": 0 if recovered_by or content["status"] not in ("completed", "stopped_limit")
-            else len(_recoverable(planned, state, content)), "recovered_by": recovered_by,
+            else len(_without_evidence(session, _recoverable(planned, state, content))), "recovered_by": recovered_by,
             # v03.9.6: allocation, budget, next request, lineage, live stop reason, continuation links
             "allocation": allocation(content["limits"], content["mode"]),
             "budget": {"max_ai_usd": float(content["limits"]["max_ai_usd"]), "spent_usd": round(spent, 4),

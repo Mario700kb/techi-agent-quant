@@ -595,6 +595,8 @@ def test_a_later_attempt_with_evidence_is_reused_never_re_run(client: TestClient
     evaluations have evidence; N_raw is not inflated)."""
     key, _ = _cancelled_recovery(client, lab, set())
     before, specs = _evidence_count(client), _specs(client)
+    view = _summary(client, lab, key)  # the summary uses the same rule: nothing recoverable, no recovery recommended
+    assert view["recoverable"] == 0 and view["recovered_by"] is None and view["next_action"] is None
     with _ctx(client).database.session() as db, pytest.raises(cv.VersionError) as refused:
         campaigns.recovery_body(db, key, lab["store"].index())
     assert refused.value.code == "nothing_to_recover" and "already has evidence" in refused.value.message
@@ -606,6 +608,9 @@ def test_a_mixed_recovery_re_runs_only_the_failed_evaluation(client: TestClient,
     new recovery reuses the base evidence (attempt 2) and re-runs ONLY the stress evaluation (attempt 3)."""
     key, _ = _cancelled_recovery(client, lab, {"combined_stress"})
     before, specs = _evidence_count(client), _specs(client)
+    view = _summary(client, lab, key)  # only the evaluation without evidence in any attempt counts
+    assert view["recoverable"] == 1
+    assert view["next_action"]["action"] == "recovery" and view["next_action"]["params"] == {"jobs": 1}
     with _ctx(client).database.session() as db:
         body = campaigns.recovery_body(db, key, lab["store"].index())
         assert body["recovery"]["attempt"] == 3 and len(body["recovery"]["failed"]) == 1
@@ -657,3 +662,27 @@ def test_an_exhausted_attempt_range_is_a_coded_refusal(client: TestClient, lab: 
         with pytest.raises(cv.VersionError) as refused:
             campaigns.recovery_body(db, key, lab["store"].index())
     assert refused.value.status == 409 and refused.value.code == "recovery_attempts_exhausted"
+
+
+def test_the_automation_never_recovers_an_evaluation_that_has_evidence(client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811
+    """One recoverable rule everywhere: an opted-in finished campaign whose failed evaluations already have evidence
+    from a later attempt (here the identical attempt-2 jobs, run elsewhere) is settled without a recovery attempt and
+    without an operator_recovery gate (recovery_body would refuse it)."""
+    from maq_api.research import jobs
+
+    key = _start(client, lab, robustness=NO_ROBUSTNESS)
+    _finish_failing(client, lab, key, lab["versions"][1])
+    with _ctx(client).database.session() as db:
+        planned, _, state = campaigns._planned_state(db, _state(client, key), lab["store"].index())
+        for p in campaigns._recoverable(planned, state, _state(client, key)):
+            jobs.submit(db, {**p.spec, "attempt": 2}, operator_id=None)
+    _work_scenarios(client, lab, set())
+    keys, evidence_before = _keys(client), _evidence_count(client)
+    assert _advance(client, lab, key) == ["settled"]
+    assert _keys(client) == keys and _evidence_count(client) == evidence_before  # no recovery campaign, no run
+    events = _state(client, key)["events"]
+    assert not any(e["event"] == lifecycle_policy.EVENT for e in events)
+    last = events[-1]
+    assert last["event"] == lifecycle_policy.SETTLED and last["waiting"] == [] and last["final"] is True
+    view = _summary(client, lab, key)
+    assert view["recoverable"] == 0 and view["next_action"] is None
