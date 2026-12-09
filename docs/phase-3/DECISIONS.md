@@ -2092,3 +2092,23 @@ ADR README (release line): lists 0017 as Proxmox, omits 0018 and 0021, and mixes
   production change until the operator is available on Windows. Next session: the consolidated operator checklist
   (Windows native acceptance, MT5 account and credential verification, remaining EA gates, operator decisions, strategy
   qualification prerequisites), kept outside Git with the stabilization task records.
+
+## Gold Bot R6.4.3 stage A0 (2026-12-09)
+
+- **A0-DEV-1 ACCEPTED (operator, written, 2026-12-09):** "I accept that R6.4.3 stage A0 was compiled with the existing
+  MetaEditor build 6380 (SHA-256 0F1F2386D27B3996DBAD4D2CBF2B060AC1F3D536FCD38D4885D92B7A4E46C9AF) of "MetaTrader 5-3 ic"
+  via CLI on the isolated source directory C:\TECHI-R643-Build instead of a new portable compile-only copy (A0.5/A0.6).
+  I confirm that no MT5 terminal was launched, the MetaEditor GUI was not opened, and no broker or MQL5.community login,
+  chart or account was used for the compilation. The four EX5 hashes reported on 2026-12-09 are the R6.4.3 A0 binaries
+  of record. I acknowledge that the original CLI arguments were not recorded in the historical evidence JSON."
+- Technical basis: closure check v3 PASS (compile closure of the four entries 34/34 inside the isolated tree, 0
+  unresolved, 0 angle includes; the assembly template TechiGoldDemo/DemoPlatform.mqh is not a compile input and equals the
+  assembled TechiGoldDemoTree/Platform.mqh, 3e594141…00ec; 4 logs 0 errors / 0 warnings, every logged source path in
+  the closure); return ZIP 7BBC157F…393B. An earlier v2 check failed on a static false positive (that template); its
+  ZIP A53D9232…C42E is kept as failed evidence.
+- **Stage A0 CLOSED.** EX5 of record: TechiScalpEA 4c1abe11…7790, TechiScalpProbe 2dae51ac…5f3f, TechiScalpSmokeDrill
+  c96720b3…1da7, TechiScalpSmokeTest fb6df3ab…75f9.
+- **A1 done (agent, offline):** `--release r643` package from commit 5a1def5, check PASS 411; package
+  `TECHI-EA-Windows-ProScalping-R6.4.3.zip` sha256 **14ee6386479abf29a771c140a85b0b736273268c52cda8aa7664a8199caa7d34**;
+  frozen R6.4.2 package 14/14 unchanged. Next: W9 and offline terminal preparation (no login); the 870 login and the
+  isolation window need separate operator approval; Phase B and W15 stay unauthorized.

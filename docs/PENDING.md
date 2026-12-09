@@ -204,6 +204,10 @@
     - R-6 pre-existing hygiene: mypy `withdrawn` error in `campaigns.tick`, ruff format drift in campaigns.py /
       routes/research.py, dashboard fixtures naming head 0021, stale OD-12 / production-head sentences in CLAUDE.md.
     - R-7 authenticated SSE `domains` behaviour verified by tests only.
+  - **Gold Bot R6.4.3, 2026-12-09:** stage A0 CLOSED (A0-DEV-1 accepted; EX5 of record recorded in DECISIONS.md); A1
+    package `TECHI-EA-Windows-ProScalping-R6.4.3.zip` sha256 14ee6386…7d34 (check PASS 411; R6.4.2 frozen 14/14). Next on
+    Windows: W9 and the offline terminal preparation (B0.2, B1.1, B1.2); the *****870 investor login (B1.3) waits for the
+    isolation-window approval.
 
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 
