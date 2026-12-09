@@ -3,6 +3,7 @@ import { Layout } from "./components/Layout";
 import { EmptyState } from "./components/ui";
 import { AuthGate } from "./lib/auth";
 import { PreferencesProvider } from "./lib/preferences";
+import { ActionsPage } from "./pages/Actions";
 import { AgentsPage } from "./pages/Agents";
 import { DiagnosticsPage } from "./pages/Diagnostics";
 import { AiModelsPage } from "./pages/AiModels";
@@ -36,6 +37,7 @@ export function App() {
       <Layout>
         <Routes>
           <Route path="/" element={<OverviewPage />} />
+          <Route path="/actions" element={<ActionsPage />} />
           <Route path="/agents" element={<AgentsPage />} />
           <Route path="/agents/:agentId" element={<AgentsPage />} />
           <Route path="/diagnostics" element={<DiagnosticsPage />} />

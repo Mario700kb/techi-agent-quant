@@ -2,7 +2,10 @@
 // (password + authenticator code), the snapshot and the recorded results. Paid AI generation, the
 // snapshot and the offline evaluation are host commands on purpose; this page says so instead of
 // pretending to run them. No control here evaluates, trades or sends an order.
+// F6a (wave 4, soft): LEGACY. Strategy Research is the one campaign workflow; the create, register and freeze tools
+// stay behind an explicit "legacy tools" disclosure until it has parity (the API answers them with deprecation headers).
 import { useState } from "react";
+import { Link } from "react-router";
 import { aiConfig } from "../../api/client";
 import type { ResearchCampaign, ResearchModelView, ResearchOverview } from "../../api/types";
 import { DASH } from "../../lib/format";
@@ -41,10 +44,19 @@ function nextStep(c: ResearchCampaign): { label: string; detail: string; data?: 
 export function CampaignPanel({ data }: { data: ResearchOverview }) {
   const reauth = useReauth(false, [["factory-research"]]);
   const t = useT();
+  const [legacy, setLegacy] = useState(false);
   return (
     <Card title="Research campaigns" subtitle="Pre-registered, budgeted, frozen before evaluation; results recorded once">
       {reauth.dialog}
       <div className="space-y-4">
+        <Notice tone="warn" title="Legacy: use Strategy Research">
+          <T>These factory campaigns are kept for the record. Create and run research campaigns in Strategy Research; the legacy create, register and freeze tools stay available below until Strategy Research covers them.</T>{" "}
+          <Link className="font-medium underline" to="/research"><T>Open Strategy Research</T></Link>
+        </Notice>
+        <button type="button" onClick={() => setLegacy((v) => !v)} aria-expanded={legacy} aria-controls="factory-legacy-tools"
+          className="inline-flex min-h-9 items-center rounded-md border border-dashed border-line px-3 text-xs font-medium text-ink-2 hover:bg-surface-2">
+          {t(legacy ? "Hide legacy tools" : "Show legacy tools")}
+        </button>
         {data.campaigns.length === 0 && <EmptyState compact title="No research campaign yet"><T>Pre-register one below.</T></EmptyState>}
         {data.campaigns.map((c) => {
           const step = nextStep(c);
@@ -77,12 +89,12 @@ export function CampaignPanel({ data }: { data: ResearchOverview }) {
               )}
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <span className="text-xs text-ink-2"><TN text="Next: {step} — {detail}" nodes={{ step: <b>{t(step.label)}</b>, detail: <span className="text-ink-3">{step.data ? step.detail : t(step.detail)}</span> }} /></span>
-                {!c.budget.frozen && accepted > 0 && (
+                {legacy && !c.budget.frozen && accepted > 0 && (
                   <Button onClick={() => reauth.ask({ title: t("Register candidates of {name}", { name: c.name }), confirmLabel: "Register",
                     detail: t("Each accepted candidate becomes an immutable research version; its evidence is checked. This never grants trading eligibility."),
                     run: (r) => aiConfig.registerCandidates(r, c.name) })}><T>Register candidates</T></Button>
                 )}
-                {!c.budget.frozen && accepted === 0 && (c.lifecycle?.evidence_checked ?? 0) > 0 && (
+                {legacy && !c.budget.frozen && accepted === 0 && (c.lifecycle?.evidence_checked ?? 0) > 0 && (
                   <Button onClick={() => reauth.ask({ title: t("Freeze {name}", { name: c.name }), confirmLabel: "Freeze", danger: true,
                     detail: t("Freezing is final: no candidate can be added or changed afterwards."),
                     run: (r) => aiConfig.freezeCampaign(r, c.name) })}><T>Freeze campaign</T></Button>
@@ -92,7 +104,7 @@ export function CampaignPanel({ data }: { data: ResearchOverview }) {
             </div>
           );
         })}
-        <CreateCampaign data={data} ask={reauth.ask} />
+        {legacy && <div id="factory-legacy-tools"><CreateCampaign data={data} ask={reauth.ask} /></div>}
       </div>
     </Card>
   );

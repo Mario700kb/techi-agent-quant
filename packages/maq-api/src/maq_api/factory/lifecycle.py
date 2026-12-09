@@ -495,6 +495,15 @@ def check(session: Session, st: VersionState, action: str, *, grant: Grant | Non
             raise _refuse("lifecycle.paper_requirement", weeks=progress["active_weeks"],
                           min_weeks=PAPER_MIN_WEEKS, trades=str(progress["closed_trades"] if progress["closed_trades"] is not None else "n/a"),
                           min_trades=PAPER_MIN_CLOSED_TRADES)  # fmt: skip
+    # F2: native acceptance (derived on read; missing = unavailable, never inferred)
+    if action == "mark_demo_eligible":
+        from maq_api.research import native
+
+        found = native.accepted(session, st.version_id)
+        if found["accepted"] is not True:
+            raise VersionLifecycleError("native_acceptance_missing", messages.ref(
+                "promotion.native_acceptance_missing", acceptance=str(found["status"]),
+                reason=str(found["reason"] or "none")))  # fmt: skip
     if action == "archive":
         active = active_assignments(session, st.version_id)
         if active:

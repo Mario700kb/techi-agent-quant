@@ -15,7 +15,8 @@ same store); everything it does goes through the existing campaign functions and
 append-only campaign events (actor ``research-orchestrator``, the operator who opted in at creation as the writer).
 
 Never automatic: a continuation (a NEW paid AI budget and model), protected validation (hold-out / V data),
-promotion (``mark_paper_eligible`` / ``mark_demo_eligible``), PAPER / DEMO activation, every lock, and a methodology
+promotion (``mark_paper_eligible`` / ``mark_demo_eligible``), PAPER / DEMO activation, every lock, the native Windows
+Strategy Tester run and its evidence import (gate ``native_evidence``; F2), and a methodology
 change (WA-1 design R: the bodies are built without ``gap_policy``, so a linked child keeps its parent's evaluation;
 only the operator-created recovery / robustness body records a ``methodology_change``). Opt-in per
 campaign (``lifecycle`` recorded at creation, default ON for new campaigns); a campaign WITHOUT the field (every
@@ -59,9 +60,11 @@ GATES: Final[dict[str, str]] = {
                           "fresh reauth.",
     "trading_activation": "PAPER / DEMO start and enrolment are operator actions; the maq_core.safety locks are never "
                           "lifted.",
+    "native_evidence": "The operator runs the Windows Strategy Tester package and imports the native evidence by host "
+                       "command (research.importer); a Windows run is never automatic.",
 }  # fmt: skip
 
-#: the lifecycle steps in order (the lifecycle trace's ten steps + the linked campaign records)
+#: the lifecycle steps in order (the lifecycle trace's eleven steps + the linked campaign records)
 STEPS: Final[tuple[dict[str, Any], ...]] = (
     {"id": "campaign", "automation": GATE, "gate": "operator_start",
      "performed_by": "operator: create (model, budget, limits) and start"},
@@ -93,6 +96,11 @@ STEPS: Final[tuple[dict[str, Any], ...]] = (
      "performed_by": "formal qualification: sealed hold-out through factory/holdout (host command)"},
     {"id": "validation", "automation": GATE, "gate": "protected_validation",
      "performed_by": "operator: validation on V data (research validator); never automatic"},
+    {"id": "native_acceptance", "automation": GATE, "gate": "native_evidence",
+     "automatic_part": "compare techi-native-vs-python/1 within the declared tolerances after import (derived on "
+                       "read, research.native.accepted)",
+     "performed_by": "operator: Windows Strategy Tester run + evidence import; required before a qualified PAPER "
+                     "start and mark_demo_eligible"},
     {"id": "paper", "automation": GATE, "gate": "promotion_approval",
      "automatic_part": "exploratory PAPER eligibility is recorded at completion (a record, never an enrolment)",
      "performed_by": "factory/promotion approval (mark_paper_eligible); PAPER start is trading activation"},
@@ -101,7 +109,8 @@ STEPS: Final[tuple[dict[str, Any], ...]] = (
 )  # fmt: skip
 BY_ID: Final = {s["id"]: s for s in STEPS}
 NEVER_AUTOMATIC: Final = ("continuation (new AI budget)", "hold-out / V-data validation", "mark_paper_eligible",
-                          "mark_demo_eligible", "PAPER / DEMO start or enrolment", "any maq_core.safety lock")  # fmt: skip
+                          "mark_demo_eligible", "PAPER / DEMO start or enrolment", "any maq_core.safety lock",
+                          "native Windows Strategy Tester run and evidence import")  # fmt: skip
 
 
 def policy() -> dict[str, Any]:

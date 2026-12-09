@@ -7707,6 +7707,84 @@
       }
     ]
   },
+  "operator/actions": {
+    "actions": [],
+    "blocked_count": 0,
+    "count": 0,
+    "format": "techi-operator-actions/1",
+    "gates": [
+      {
+        "count": 0,
+        "description": "The operator creates the research campaign, selects the AI agent (model), its budget and limits, and starts it (reauth).",
+        "id": "operator_start",
+        "optional": 0
+      },
+      {
+        "count": 0,
+        "description": "A new paid AI budget and model: Continue Research is an operator decision (reauth); never created automatically.",
+        "id": "operator_ai_budget",
+        "optional": 0
+      },
+      {
+        "count": 0,
+        "description": "A compatible registered development (D) dataset: datasets are registered only by the operator's host command.",
+        "id": "dataset_admission",
+        "optional": 0
+      },
+      {
+        "count": 0,
+        "description": "The automatic recovery attempts are used up: a further recovery is an operator decision.",
+        "id": "operator_recovery",
+        "optional": 0
+      },
+      {
+        "count": 0,
+        "description": "Protected validation (sealed hold-out, V data): the host command factory holdout-evaluate only; never automatic.",
+        "id": "protected_validation",
+        "optional": 0
+      },
+      {
+        "count": 0,
+        "description": "mark_paper_eligible / mark_demo_eligible: factory/promotion request -> decision with a fresh reauth.",
+        "id": "promotion_approval",
+        "optional": 0
+      },
+      {
+        "count": 0,
+        "description": "PAPER / DEMO start and enrolment are operator actions; the maq_core.safety locks are never lifted.",
+        "id": "trading_activation",
+        "optional": 0
+      },
+      {
+        "count": 0,
+        "description": "The operator runs the Windows Strategy Tester package and imports the native evidence by host command (research.importer); a Windows run is never automatic.",
+        "id": "native_evidence",
+        "optional": 0
+      },
+      {
+        "count": 0,
+        "description": "EA PAPER control: an emergency stop or a stale EA heartbeat needs the operator in the Trading Control Center; never resolved automatically.",
+        "id": "ea_control",
+        "optional": 0
+      }
+    ],
+    "generated_at": "2026-12-09T00:01:53.720500+00:00",
+    "notice": "Read only: this list never performs an action. Each action is taken on its own page, with a fresh re-authentication where that page requires one.",
+    "notice_msg": {
+      "code": "operator_actions.notice",
+      "params": {}
+    },
+    "optional_count": 0,
+    "sources": {
+      "approvals": "ok",
+      "campaigns": "ok",
+      "ea_control": "ok",
+      "native_evidence": "ok",
+      "trading_activation": "ok"
+    },
+    "truncated": false,
+    "truncated_sources": []
+  },
   "overview": {
     "agents": {
       "configured": 0,

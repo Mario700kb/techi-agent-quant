@@ -22,8 +22,11 @@ canonical formulas itself from the tester's bars (``Series.mqh``, proven equal t
 reference model), so for it the indicator list of D-C1 is not the question; its own declared feature matrix
 (``native_interpreter.unsupported``: exact reasons) decides, and the D-C1 result is still reported
 (``mql5_parity_verified``, ``gaps``) for its original purpose. Any other executor keeps the D-C1 rule as before.
-Eligible also needs an accepted executor. Tolerances of the comparison are declared up front and are reporting only:
-never a gate.
+Eligible also needs an accepted executor. Tolerances of the comparison are declared up front; the comparison itself
+is reporting only. F2 (fusion plan): ``accepted`` derives, on read, the native acceptance of a version (accepted
+executor EX5, listed as ``research_executor`` in the configured allow-list, + imported native evidence + every
+comparison within the declared tolerances); ``factory.promotion`` / ``factory.lifecycle``
+(``mark_demo_eligible``) and ``ea.service`` (a ``qualified_paper`` start) require it. Missing = ``unavailable``.
 """
 
 from __future__ import annotations
@@ -31,9 +34,11 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Final
+
+from sqlalchemy.orm import Session
 
 from maq_api.factory import campaign as factory_campaign
 from maq_api.factory import candidates
@@ -348,3 +353,128 @@ def summary(spec: Mapping[str, Any], *, version_id: str | None = None, plan_reco
     return {"format": SUMMARY_FORMAT, "version_id": cap["version_id"], "capability": cap, "plan": dict(plan_record or {}) or None,
             "comparison": dict(comparison) if comparison else None, "stages": stages, "qualification": "none",
             "native_execution_claimed": False}  # fmt: skip
+
+
+# ---------------------------------------------------------------------------- 5. native acceptance (F2, derived)
+ACCEPTANCE_FORMAT: Final = "techi-native-acceptance/1"
+UNAVAILABLE: Final = "unavailable"
+OUTSIDE_TOLERANCE: Final = "outside_tolerance"
+#: The reviewed allow-list file acceptance reads (``MAQ_RESEARCH_EX5_ALLOWLIST``); set by ``maq_api.app.create_app``.
+#: Not configured, unreadable or invalid = no allow-listed executor (fail closed).
+_ALLOWLIST: dict[str, Path | None] = {"path": None}
+
+
+def configure_allowlist(path: Path | None) -> None:
+    """Bind the reviewed EX5 allow-list file (the app's ``research_ex5_allowlist`` setting)."""
+    _ALLOWLIST["path"] = path
+
+
+def configured_allowlist() -> frozenset[str] | None:
+    """The ``research_executor`` EX5 sha256s of the configured allow-list; None when it is not configured or cannot be
+    read / validated (fail closed: acceptance is then ``unavailable``). Pending entries never count."""
+    from maq_api.research import ex5_allowlist
+
+    path = _ALLOWLIST["path"]
+    if path is None:
+        return None
+    try:
+        return ex5_allowlist.hashes(path, role="research_executor")
+    except Exception:  # unreadable or invalid: never an accepted executor
+        return None
+
+
+def _as_manifest(row: Any) -> dict[str, Any]:
+    """The comparison view of one imported ``research_evidence`` row (columns only; nothing is re-parsed)."""
+
+    def iso(value: datetime | None) -> str | None:
+        if value is None:
+            return None
+        return (value if value.tzinfo else value.replace(tzinfo=UTC)).isoformat()
+
+    metrics = row.metrics if isinstance(row.metrics, Mapping) else {}
+    return {"source": row.source, "evidence_id": row.evidence_id,
+            "identity": {"strategy_version": row.strategy_version},
+            "dataset": {"window_start": iso(row.window_start), "window_end": iso(row.window_end),
+                        "instrument": row.instrument, "timeframe": row.timeframe},
+            "metrics": {"trades": row.trades, "net": row.net,
+                        "max_drawdown": metrics.get("max_drawdown")}}  # fmt: skip
+
+
+def accepted(session: Session, version_id: str, *, executors: Mapping[str, Executor] | None = None,
+             allowlist: frozenset[str] | None = None) -> dict[str, Any]:  # fmt: skip
+    """F2: the native acceptance of ONE version (``techi-native-acceptance/1``), derived on read; nothing is written.
+
+    ``accepted`` is True only when ALL hold:
+
+    * an ACCEPTED executor exists (``Executor.accepted``: a reviewed ``ex5_sha256``) AND its EX5 is a
+      ``research_executor`` entry of the reviewed allow-list (``allowlist``; None = the configured file,
+      ``configured_allowlist``; not configured or unreadable = ``allowlist_unavailable``);
+    * imported native evidence (``research_evidence`` source ``mt5_native_tester``, imported only through
+      ``research.importer``, which checked the allow-list and the issued package) of this version ran THAT EX5;
+    * EVERY such native record has a ``docker_engine`` counterpart (same version, window, instrument and timeframe;
+      the newest one) and compares ``within_tolerance`` (``compare`` with the pre-declared ``DEFAULT_TOLERANCES``).
+      No cherry-picking: one record outside the tolerances refuses (``outside_tolerance``), one without a counterpart
+      (``no_comparable_python_evidence``), not comparable (``not_comparable``) or malformed (``malformed_evidence``)
+      refuses too.
+
+    Anything missing is ``unavailable`` with a reason code; it never raises on malformed evidence and acceptance is
+    never inferred. While the interpreter's EX5 is pending (``ex5_sha256`` None) every version is ``unavailable``."""
+    from sqlalchemy import select
+
+    from maq_api.db.models import ResearchEvidence
+
+    executors = NATIVE_EXECUTORS if executors is None else executors
+    allowed = configured_allowlist() if allowlist is None else allowlist
+    candidates = {e.ex5_sha256: e.name for e in executors.values() if e.accepted and e.ex5_sha256}
+    shas = {sha: name for sha, name in candidates.items() if allowed is not None and sha in allowed}
+    body: dict[str, Any] = {"format": ACCEPTANCE_FORMAT, "strategy_version": version_id, "accepted": False,
+                            "status": UNAVAILABLE, "reason": None, "executors": sorted(shas.values()),
+                            "native_evidence": [], "comparisons": [], "tolerances": dict(DEFAULT_TOLERANCES),
+                            "gate": "native_evidence", "derived": True, "lifts_lock": False}  # fmt: skip
+    if not candidates:
+        body["reason"] = "executor_not_accepted"
+        return body
+    if allowed is None:
+        body["reason"] = "allowlist_unavailable"
+        return body
+    if not shas:
+        body["reason"] = "executor_not_allow_listed"
+        return body
+    rows = list(session.scalars(select(ResearchEvidence).where(ResearchEvidence.strategy_version == version_id)
+                                .order_by(ResearchEvidence.imported_at.desc(), ResearchEvidence.evidence_id)))  # fmt: skip
+    natives = [r for r in rows if r.source == "mt5_native_tester" and r.ex5_sha256 in shas]
+    body["native_evidence"] = [r.evidence_id for r in natives]
+    if not natives:
+        body["reason"] = "no_native_evidence"
+        return body
+    pythons = [r for r in rows if r.source == "docker_engine"]
+    verdicts: list[str] = []
+    for native in natives:
+        python = next((p for p in pythons if (p.window_start, p.window_end, p.instrument, p.timeframe)
+                       == (native.window_start, native.window_end, native.instrument, native.timeframe)), None)  # fmt: skip
+        entry: dict[str, Any] = {"native_evidence_id": native.evidence_id,
+                                 "python_evidence_id": python.evidence_id if python is not None else None,
+                                 "executor": shas[native.ex5_sha256 or ""], "verdict": None, "report_sha256": None}  # fmt: skip
+        if python is None:
+            entry["verdict"] = "no_counterpart"
+        else:
+            try:
+                report = compare(_as_manifest(python), _as_manifest(native))
+                entry["verdict"], entry["report_sha256"] = report["verdict"], report["report_sha256"]
+            except (TypeError, ValueError, KeyError, AttributeError):  # non-numeric / malformed metrics
+                entry["verdict"] = "malformed"
+        verdicts.append(str(entry["verdict"]))
+        body["comparisons"].append(entry)
+    if OUTSIDE_TOLERANCE in verdicts:
+        body["status"], body["reason"] = OUTSIDE_TOLERANCE, "outside_tolerance"
+    elif "malformed" in verdicts:
+        body["reason"] = "malformed_evidence"
+    elif "no_counterpart" in verdicts:
+        body["reason"] = "no_comparable_python_evidence"
+    elif "not_comparable" in verdicts:
+        body["reason"] = "not_comparable"
+    elif verdicts and all(v == "within_tolerance" for v in verdicts):
+        body["status"], body["accepted"] = ACCEPTED, True
+    else:  # pragma: no cover - every verdict is handled above
+        body["reason"] = "not_comparable"
+    return body

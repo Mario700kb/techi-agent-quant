@@ -3296,6 +3296,58 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   robustness_resumption?: { versions: string[]; missing_capabilities: string[]; datasets: RobustnessDataset[]; open: string | null } | null;
   /** Workstream 3: the automation state (opt-in, linked steps, automatic events, the next automatic action or gate) */
   lifecycle_view?: CampaignLifecycleView | null;
+  /** F5: at most one recommended operator action (null: the orchestrator acts or nothing further); absent on older servers */
+  next_action?: CampaignNextAction | null;
+  /** F5: the root campaign's name and the recorded chain (root first) of a linked campaign; null for an original campaign */
+  root_name?: string | null;
+  campaign_lineage?: Array<{ key: string; relation: "recovery" | "continuation" | "robustness" | null; name: string }> | null;
+}
+/** F5: one recommended operator action of a campaign (campaigns.next_action) */
+export interface CampaignNextAction {
+  action: "start" | "resume" | "recovery" | "robustness" | "continuation" | "dataset_admission";
+  step: string | null; gate: string | null; kind: "gate" | "operator"; detail: string | null; reauth: boolean;
+  method: "POST" | null; path: string | null; performed_by: "operator" | "host_command"; blocked: string | null;
+  params: { action?: string; jobs?: number; dataset?: string; versions?: number };
 }
 export interface ExploratoryPaperView { released: boolean; label: string; broker_orders: string;
   enrollments: Array<{ key: string; strategy_version: string; status: string; reason: string; label: string; state: Record<string, unknown> | null }> }
+
+/** F4 (wave 4): the operator actions inbox `GET /operator/actions` (`techi-operator-actions/1`). Read only: the
+ * endpoint never performs an action (`executable` is always false); the page linked by `link` does, with a fresh
+ * re-authentication where `reauth_required`. `gate` is a key of the lifecycle policy's gates or `ea_control`. */
+/** `info` = optional (an optional continuation, the review of a legacy campaign): listed, never in `count`. */
+export type OperatorActionSeverity = "critical" | "warning" | "action" | "info" | "blocked";
+export interface OperatorAction {
+  id: string;
+  gate: string;
+  kind: string;
+  severity: OperatorActionSeverity;
+  title: string;
+  title_msg: MessageRef;
+  /** stored text recorded by the orchestrator (shown as written) */
+  detail: string | null;
+  target: { type: "campaign" | "approval_request" | "strategy_version" | "ea_portfolio" | string; id: string; label: string | null };
+  link: string;
+  reauth_required: boolean;
+  performed_by: "dashboard" | "host_command";
+  executable: false;
+  blocked: string | null;
+  blocked_msg: MessageRef | null;
+  since: string | null;
+}
+export interface OperatorActionsView {
+  format: string;
+  generated_at: string;
+  /** only the actions that block progress (the navigation badge): never blocked or optional (info) ones */
+  count: number;
+  blocked_count: number;
+  optional_count: number;
+  actions: OperatorAction[];
+  gates: Array<{ id: string; description: string; count: number; optional: number }>;
+  sources: Record<string, "ok" | "unavailable" | "error">;
+  truncated: boolean;
+  /** every capped source that was cut (campaigns, campaign_details, approvals, paper_versions, native_versions, ea_portfolios) */
+  truncated_sources: string[];
+  notice: string;
+  notice_msg: MessageRef;
+}

@@ -6,7 +6,8 @@ Mode rules (backend; the dashboard only mirrors them):
   results are flagged ``not_qualification``: they never touch DSR, trials, qualification or hold-out
   (nothing here writes a ``factory_*`` table).
 * ``qualified_paper``: only a version whose lifecycle state is ``qualified_paper_eligible``
-  (``ea.lifecycle.lifecycle_state``; ``unknown`` refuses). Re-checked at every start.
+  (``ea.lifecycle.lifecycle_state``; ``unknown`` refuses). Re-checked at every start, where the version also needs
+  native acceptance (F2: ``research.native.accepted``; missing = ``native_acceptance_missing``).
 * ``demo``: refused while any ``maq_core.safety`` lock holds (read at call time). ``real`` does not exist.
 * ``AI_FUSION`` never runs in the EA (it stays ``signal_paper``); ``HYBRID`` needs a valid AI context
   in the EA and its results never count as the version's STRATEGY_ONLY results.
@@ -278,6 +279,15 @@ def mode_rule(session: Session, kind: str, version_id: str, *, starting: bool = 
             raise EaError("not_qualified_paper_eligible",
                           f"qualified PAPER needs lifecycle state {QUALIFIED_PAPER_ELIGIBLE} "
                           f"(this version: {state})", 409, [f"lifecycle_state:{state}"])  # fmt: skip
+        if starting:  # F2: every qualified PAPER start needs native acceptance (derived on read, never inferred)
+            from maq_api.research import native
+
+            found = native.accepted(session, version_id)
+            if found["accepted"] is not True:
+                raise EaError("native_acceptance_missing",
+                              "a qualified PAPER start needs native acceptance (imported Windows Strategy Tester "
+                              f"evidence within the declared tolerances; this version: {found['status']})", 409,
+                              [f"native_acceptance:{found['status']}", f"reason:{found['reason']}"])  # fmt: skip
         return QUALIFIED_PAPER_ELIGIBLE
     if kind == "demo":
         refused = _demo_refused()

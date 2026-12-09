@@ -5,8 +5,10 @@ The single promotion service. A version is promoted only along the full chain, e
     qualification_passed (a recorded campaign PASS)
       -> hold-out (once; validated; NON-synthetic)                    factory.holdout (host command only)
       -> operator approval (request -> decision)                      this module
-      -> qualified_paper_eligible -> paper_active (operator action; the EA qualified_paper portfolio)
+      -> qualified_paper_eligible -> paper_active (operator action; the EA qualified_paper portfolio, whose start
+         needs native acceptance, F2)
       -> >= 8 active weeks AND >= 100 closed qualified_paper trades -> paper_completed (operator action)
+      -> native acceptance re-checked (F2: research.native.accepted, derived on read)
       -> operator approval (request -> decision)                      this module
       -> demo_eligible   (a RECORD: the execution locks of maq_core.safety stay; nothing trades)
 
@@ -140,6 +142,24 @@ def _holdout_rows(session: Session, version_id: str) -> list[StrategyHoldoutEval
         StrategyHoldoutEvaluation.strategy_version_id == version_id).order_by(StrategyHoldoutEvaluation.id)))  # fmt: skip
 
 
+def native_acceptance(session: Session, version_id: str) -> dict[str, Any]:
+    """F2: the version's native acceptance (``research.native.accepted``, derived on read; nothing written)."""
+    from maq_api.research import native
+
+    found = native.accepted(session, version_id)
+    return {"format": found["format"], "accepted": found["accepted"], "status": found["status"],
+            "reason": found["reason"], "native_evidence": found["native_evidence"],
+            "comparisons": found["comparisons"]}  # fmt: skip
+
+
+def _require_native(session: Session, version_id: str) -> None:
+    """F2: ``mark_demo_eligible`` is refused without native acceptance (coded reason; missing = unavailable)."""
+    found = native_acceptance(session, version_id)
+    if found["accepted"] is not True:
+        raise _refuse("promotion.native_acceptance_missing", acceptance=str(found["status"]),
+                      reason=str(found["reason"] or "none"))  # fmt: skip
+
+
 def locks() -> dict[str, bool]:
     from maq_core import safety
 
@@ -190,6 +210,8 @@ def evidence(
         body["paper"] = None if completed is None else {
             "completed_event": completed.id, "row_hash": completed.row_hash,
             "progress": (completed.details or {}).get("paper_progress")}  # fmt: skip
+        # F2: the native acceptance it rests on (a changed acceptance refuses the decision)
+        body["native_acceptance"] = native_acceptance(session, st.version_id)
     return body
 
 
@@ -267,6 +289,8 @@ def request_approval(session: Session, version_id: str, action: str, *, actor: s
         to = _holdout_target(session, st)
     else:
         to = lifecycle.check(session, st, action, grant=_preview_grant(policy), preview=True)
+        if action == "mark_demo_eligible":
+            _require_native(session, version_id)
     found = open_request(session, version_id, action)
     if found is not None:
         raise _refuse("promotion.request_open", action=action, request=found.id)
@@ -329,6 +353,8 @@ def decide(session: Session, request_id: int, decision: str, *, actor: str | Non
         ):  # OD-P1: no transition; the host evaluation consumes it once
             _holdout_target(session, st)
         else:
+            if req.action == "mark_demo_eligible":
+                _require_native(session, req.strategy_version_id)  # F2: re-checked at the decision
             grant = lifecycle.Grant(
                 req.id, req.evidence_sha256, synthetic_seam=policy.synthetic_seam
             )

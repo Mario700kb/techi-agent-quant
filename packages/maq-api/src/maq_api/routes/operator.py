@@ -1,4 +1,5 @@
-"""Operator actions that are not trading: agent connectivity probes and AI analysis requests.
+"""Operator actions that are not trading: agent connectivity probes, AI analysis requests and the read-only
+operator actions inbox (F4: ``GET /operator/actions`` lists pending gates; it never performs one).
 
 None of these routes can reach a broker. A paid analysis needs the server-side
 switch (``MAQ_API_ENABLE_PAID_ANALYSIS=1``), a request, and a separate
@@ -29,6 +30,7 @@ from maq_api.schemas import (
 )
 from maq_api.security import audit
 from maq_api.services import ai_costs
+from maq_api.services import operator_actions as actions_inbox
 from maq_api.services.agent_probe import AgentProber, ProbeResult
 from maq_api.services.agents import account_readiness, apply_probes, provider_accounts
 from maq_api.services.analysis import MODES, TIMEFRAMES, AnalysisError
@@ -61,6 +63,19 @@ def analysis_preferences(db: Db) -> AnalysisPreferences:
         return AnalysisPreferences.model_validate(row.value)
     except ValueError:
         return AnalysisPreferences()
+
+
+# --------------------------------------------------------------------------- actions inbox (F4)
+@router.get("/operator/actions")
+def operator_actions(ctx: Ctx, db: Db) -> dict[str, Any]:
+    """Every pending operator gate in one list (``techi-operator-actions/1``), derived on read from the request's
+    session. Each entry names its gate, target, dashboard page and whether that page needs a fresh reauth; nothing
+    here starts, approves, enrolls or lifts anything (``executable`` is always false)."""
+    return actions_inbox.collect(
+        db,
+        ea_latest=dict(ctx.ea_importer.latest),
+        promotion_enabled=bool(ctx.settings.promotion_enabled),
+    )
 
 
 # --------------------------------------------------------------------------- agents

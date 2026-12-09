@@ -508,7 +508,34 @@ def test_paper_completion_needs_eight_active_weeks_and_100_closed_trades(
     clock["now"] = t0 + timedelta(weeks=10, days=1)
     done = act(db, vid, "complete_paper")
     assert done.to_state == "paper_completed" and done.details["paper_progress"]["met"] is True
+    from maq_api.factory import promotion
+
+    from .native_acceptance_support import accept_natively
+
+    # F2: without native acceptance the guard refuses (the actions preview included), before any approval
+    assert refused(db, vid, "mark_demo_eligible") == "native_acceptance_missing"
+    view = lifecycle.view(db, vid)["actions"]
+    demo = next(a for a in view if a["action"] == "mark_demo_eligible")
+    assert demo["allowed"] is False
+    assert demo["blocked_msg"]["code"] == "promotion.native_acceptance_missing"
+    with pytest.raises(lifecycle.VersionLifecycleError) as native:
+        approve(db, vid, "mark_demo_eligible")
+    assert native.value.code == "native_acceptance_missing"
+    accept_natively(db, vid, monkeypatch)  # the TEST-ONLY synthetic allow-listed fixture
     assert refused(db, vid, "mark_demo_eligible") == "needs_approval"
+    # a native acceptance that changes after the request refuses the decision (evidence_changed)
+    policy = promotion.production_policy(db)
+    req = promotion.request_approval(db, vid, "mark_demo_eligible", actor=op(db), reason="demo request",
+                                     policy=policy)  # fmt: skip
+    assert req.evidence["native_acceptance"]["accepted"] is True
+    # a further native record: still accepted, but other evidence
+    accept_natively(db, vid, monkeypatch, native_net=103.0)
+    with pytest.raises(promotion.PromotionError) as changed:
+        promotion.decide(db, req.id, "approved", actor=op(db), reason="approve", evidence_sha=req.evidence_sha256,
+                         policy=policy)  # fmt: skip
+    assert changed.value.code == "evidence_changed"
+    promotion.decide(db, req.id, "rejected", actor=op(db), reason="evidence changed", evidence_sha=req.evidence_sha256,
+                     policy=policy)  # fmt: skip
     assert approve(db, vid, "mark_demo_eligible").to_state == "demo_eligible"
 
 

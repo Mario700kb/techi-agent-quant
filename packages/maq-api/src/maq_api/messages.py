@@ -101,6 +101,10 @@ _TEMPLATES: dict[str, str] = {
     "promotion.holdout_load_completed": "the hold-out evaluation of this version is complete: its data are never read again",
     "promotion.holdout_load_file": "the sealed file does not match its descriptor: {detail}",
     "promotion.holdout_inputs_missing": "the recorded inputs of the hold-out evaluation are incomplete: {detail}",
+    "promotion.native_acceptance_missing": (
+        "mark_demo_eligible needs native acceptance (imported Windows Strategy Tester evidence of an accepted "
+        "executor within the declared tolerances): {acceptance} ({reason})"
+    ),
     "promotion.step_qualification_met": "trial #{row} PASS in the recorded results of {campaign}",
     "promotion.step_qualification_missing": "no backtest PASS listed in a recorded campaign result",
     "promotion.step_holdout_unused": (
@@ -192,6 +196,30 @@ _TEMPLATES: dict[str, str] = {
     "agents.account_disabled": "disabled",
     "agents.key_stored": "key stored",
     "agents.no_key": "no key",
+    # ----------------------------------------------------------------- operator actions inbox (F4, wave 4)
+    "operator_actions.notice": (
+        "Read only: this list never performs an action. Each action is taken on its own page, with a fresh "
+        "re-authentication where that page requires one."
+    ),
+    "operator_actions.campaign_start": "Start the draft campaign {campaign}",
+    "operator_actions.campaign_resume": "Resume the paused campaign {campaign}",
+    "operator_actions.campaign_recovery": "{campaign}: the automatic recovery attempts are used up; decide on a further recovery",
+    "operator_actions.campaign_dataset": "{campaign}: robustness waits for a compatible registered development dataset",
+    "operator_actions.campaign_continuation": "{campaign}: Continue Research needs a new model and AI budget",
+    "operator_actions.campaign_gate": "{campaign}: the step {step} waits for the operator gate {gate_name}",
+    "operator_actions.campaign_review": "{campaign}: the evaluation is incomplete; review the technically failed jobs",
+    "operator_actions.approval_pending": "Decide approval request #{request}: {action} of {strategy} {version}",
+    "operator_actions.paper_not_enrolled": "{strategy} {version} is eligible for qualified PAPER but no EA portfolio runs it",
+    "operator_actions.exploratory_not_enrolled": "Version {version} of campaign {campaign} is eligible for exploratory PAPER but not enrolled",
+    "operator_actions.native_evidence": "{strategy} {version} waits for accepted native evidence (Windows Strategy Tester run and import)",
+    "operator_actions.ea_emergency_stopped": "EA portfolio {portfolio} is EMERGENCY STOPPED",
+    "operator_actions.ea_heartbeat_stale": "EA portfolio {portfolio} is {state} but its EA heartbeat is {health}",
+    "operator_actions.blocked_promotion_disabled": "promotion is disabled on this server (MAQ_API_ENABLE_PROMOTION)",
+    "operator_actions.blocked_exploratory_unreleased": "exploratory PAPER is not released (EXPLORATORY_PAPER_RELEASED)",
+    # ----------------------------------------------------------------- legacy factory campaign routes (F6a)
+    "factory.legacy_route_deprecated": (
+        "legacy route {route}: create and run research campaigns in Strategy Research (/research/campaigns)"
+    ),
 }
 
 #: code -> English template (``str.format`` placeholders). Read-only.

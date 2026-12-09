@@ -8,6 +8,10 @@ lifecycle engine: missing data is ``unavailable``, never guessed. DEMO eligibili
 Workstream 3: every step also names its automation (``automatic`` / ``gate`` and the gate) from the ONE policy
 ``research.lifecycle_policy`` (``techi-lifecycle-policy/1``), and ``next`` says whether the research orchestrator
 takes the next step by itself or which gate it waits for. Still read only.
+
+F2 (fusion plan): the step ``native_acceptance`` (gate ``native_evidence``) shows ``research.native.accepted``: done
+only with an accepted executor, imported native evidence and a comparison within the declared tolerances; otherwise
+``unavailable`` (``failed`` when a comparison is outside the tolerances). Today every version is ``unavailable``.
 """
 
 from __future__ import annotations
@@ -19,7 +23,7 @@ from sqlalchemy.orm import Session
 
 FORMAT: Final = "techi-lifecycle-trace/1"
 STEPS: Final = ("campaign", "origin", "development", "combined_stress", "robustness", "learning", "candidate",
-                "qualification", "paper", "demo")  # fmt: skip
+                "qualification", "native_acceptance", "paper", "demo")  # fmt: skip
 DONE, FAILED, PENDING, UNAVAILABLE = "done", "failed", "pending", "unavailable"
 
 
@@ -121,6 +125,19 @@ def trace(session: Session, version: str) -> dict[str, Any]:
         steps.append(_step("qualification", DONE if result["stage"] else UNAVAILABLE,
                            {"stage": result["stage"], "next_blocked_by": result["next_blocked_by"],
                             "g4": "diagnostic before formal PAPER"}))  # fmt: skip
+    # F2: native acceptance (research.native.accepted, derived on read; missing = unavailable, never inferred)
+    try:
+        acceptance = native.accepted(session, version) if row is not None else None
+    except Exception:  # an unreadable acceptance is never accepted (a GET trace never fails on it)
+        acceptance = {"accepted": False, "status": UNAVAILABLE, "reason": "unreadable", "native_evidence": [],
+                      "comparisons": []}  # fmt: skip
+    steps.append(_step("native_acceptance",
+                       DONE if (acceptance or {}).get("accepted") is True else
+                       FAILED if (acceptance or {}).get("status") == native.OUTSIDE_TOLERANCE else UNAVAILABLE,
+                       {"status": acceptance["status"], "reason": acceptance["reason"],
+                        "native_evidence": acceptance["native_evidence"],
+                        "comparisons": acceptance["comparisons"]} if acceptance else None))  # fmt: skip
+    native_ok = bool((acceptance or {}).get("accepted"))
     paper = (result or {}).get("paper") or {}
     formal = state in ("qualified_paper_eligible", "paper_active", "paper_completed", "demo_eligible")
     steps.append(_step("paper", DONE if paper.get("exploratory_eligible") or formal else
@@ -177,12 +194,19 @@ def trace(session: Session, version: str) -> dict[str, Any]:
                            ["formal qualification not run"])  # fmt: skip
         nxt = (_next(lifecycle_policy.GATE, "paper", "promotion_approval") if state == "holdout_validated"
                else _next(lifecycle_policy.GATE, "qualification", "protected_validation"))  # fmt: skip
+    elif state in ("qualified_paper_eligible", "paper_active", "paper_completed", "demo_eligible") and not native_ok:
+        action, blocked = ("native acceptance: run the Windows Strategy Tester package and import the evidence "
+                           "(required before a qualified PAPER start and mark_demo_eligible)",
+                           [f"native acceptance: {(acceptance or {}).get('status', UNAVAILABLE)}"])  # fmt: skip
+        nxt = _next(lifecycle_policy.GATE, "native_acceptance", "native_evidence")
     else:
         action = "none: DEMO eligibility is a record; every lock stays"
         nxt = (_next(lifecycle_policy.GATE, "demo", "promotion_approval") if state == "paper_completed"
                else _next(lifecycle_policy.GATE, "paper", "trading_activation") if state != "demo_eligible"
                else _next("none", "demo", "trading_activation"))  # fmt: skip
-    current = next((s["id"] for s in steps if s["status"] != DONE), "demo")
+    # F2: native acceptance becomes the current step only on the formal PAPER path (before it: the earlier rule)
+    current = next((s["id"] for s in steps if s["status"] != DONE
+                    and (s["id"] != "native_acceptance" or formal)), "demo")  # fmt: skip
     spec = (row.spec if row is not None else None) or None
     return {"format": FORMAT, "strategy_version": version, "current_step": current, "steps": steps,
             "by_step": {k: v["status"] for k, v in by_id.items()}, "lifecycle_state": state,
@@ -193,4 +217,5 @@ def trace(session: Session, version: str) -> dict[str, Any]:
                                           "automatic": lifecycle_policy.automatic(r["content"])} for r in records],
                            "linked": [lifecycle_policy.step(s) for s in ("recovery", "robustness_resumption",
                                                                           "continuation", "validation")]},
+            "native_acceptance": acceptance,
             "read_only": True, "promotes": False}  # fmt: skip

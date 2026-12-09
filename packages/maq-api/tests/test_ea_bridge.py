@@ -694,9 +694,14 @@ def test_the_lifecycle_module_interface_is_used_and_fails_closed(
 
 
 def test_paper_active_may_start_an_assignment_but_not_create_one(
-    make_env: Callable[..., Env],
+    make_env: Callable[..., Env], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from .native_acceptance_support import accept_natively
+
     env = make_env()
+    with env.ctx.database.session() as db:
+        # F2: a qualified start needs native acceptance (synthetic, test only)
+        accept_natively(db, env.version_id, monkeypatch)
     env.portfolio("qual-1", kind="qualified_paper")
     lifecycle.set_provider(lambda _db, _v: "paper_active")
     assert env.assign("qual-1").json()["error"] == "not_qualified_paper_eligible"
@@ -706,8 +711,15 @@ def test_paper_active_may_start_an_assignment_but_not_create_one(
     assert env.control("start", "qual-1", reauth=True).status_code == 200
 
 
-def test_only_qualified_strategy_only_trades_count(make_env: Callable[..., Env]) -> None:
+def test_only_qualified_strategy_only_trades_count(
+    make_env: Callable[..., Env], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from .native_acceptance_support import accept_natively
+
     env = make_env()
+    with env.ctx.database.session() as db:
+        # F2: a qualified start needs native acceptance (synthetic, test only)
+        accept_natively(db, env.version_id, monkeypatch)
     lifecycle.set_provider(lambda _db, _v: "qualified_paper_eligible")
     env.portfolio("qual-1", kind="qualified_paper")
     env.portfolio()

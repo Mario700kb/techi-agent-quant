@@ -1,9 +1,7 @@
 import { Lock, Play } from "lucide-react";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { api } from "../api/client";
-import { listActions } from "./ResearchCampaigns";
+import { blocksProgress, useOperatorActions } from "./Actions";
 import { useAnalysisConfig, useAnalysisRequests, useEvents, useLiveTick, useLiveTicks, useMarket, useOverview, useRisk, useSignalPaper, useSignals } from "../api/hooks";
 import { isActive } from "../components/Analysis";
 import { T, TN, useT, useTr } from "../lib/i18n";
@@ -79,22 +77,21 @@ function paperStats(sp: SignalPaperView | undefined, ticks?: LiveTicksView) {
   return { has, openPnl, equity, curve, live };
 }
 
-/** Campaigns that wait for the operator (drafts, paused, incomplete evaluations), from the campaign list already served. */
+/** F4: what waits for the operator, from GET /operator/actions (never the full /research/campaigns list). */
 export function ResearchActions() {
   const t = useT();
-  const q = useQuery({ queryKey: ["research-campaigns"], queryFn: api.researchCampaigns, retry: false });
-  const items = listActions(q.data?.campaigns ?? []);
-  if (items.length === 0) return null;
+  const st = useServerText();
+  const q = useOperatorActions();
+  const open = (q.data?.actions ?? []).filter(blocksProgress); // never blocked or optional (info) entries
+  if (open.length === 0) return null;
   return (
-    <Notice tone="warn" title={t("Needs your action")}>
-      <ul className="space-y-1">
-        {items.map((x) => (
-          <li key={x.key}>
-            <Link className="underline" to={`/research?campaign=${x.key}`}>{x.name}</Link>
-            {`: ${t(x.why === "start" ? "draft, not started" : x.why === "resume" ? "paused" : "evaluation incomplete, review the failed jobs")}`}
-          </li>
+    <Notice tone={open.some((a) => a.severity === "critical") ? "bad" : "warn"} title={t("Needs your action")}>
+      <ul className="space-y-1" data-testid="overview-actions">
+        {open.slice(0, 5).map((a) => (
+          <li key={a.id}><Link className="underline" to={a.link}>{st(a.title, a.title_msg)}</Link></li>
         ))}
       </ul>
+      <Link className="mt-1 inline-block font-medium underline" to="/actions">{t("All operator actions ({n})", { n: q.data?.count ?? open.length })}</Link>
     </Notice>
   );
 }

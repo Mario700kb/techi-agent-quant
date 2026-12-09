@@ -7,6 +7,7 @@ position or reaches a broker.
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -16,6 +17,7 @@ from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from maq_api import messages
 from maq_api.db.models import StrategyApprovalRequest
 from maq_api.factory import campaign as campaigns
 from maq_api.factory import (
@@ -170,6 +172,42 @@ class CampaignAction(Reauth):
 
 CAMPAIGN = Annotated[str, PathParam(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{2,63}$")]
 
+# F6a (wave 4, soft variant): the four legacy factory campaign routes keep working until Strategy Research has parity,
+# but every call is logged with a message code and answered with deprecation headers (and a coded field on success)
+# naming the successor. The ai_step child campaigns call ``factory.campaign`` directly (never these routes) and the
+# trial ledger is unchanged.
+log = logging.getLogger(__name__)
+LEGACY_CODE = "factory.legacy_route_deprecated"
+LEGACY_SUCCESSOR = "/api/v1/research/campaigns"
+
+
+def _legacy_call(route: str, request: Request) -> tuple[str, messages.MessageRef]:
+    text, ref = messages.coded(LEGACY_CODE, route=route)
+    log.warning(text, extra={"event": "factory_legacy_route", "code": LEGACY_CODE, "route": route,
+                             "operator": getattr(request.state, "operator_id", None)})  # fmt: skip
+    return text, ref
+
+
+def _legacy(response: JSONResponse, notice: tuple[str, messages.MessageRef]) -> JSONResponse:
+    """The deprecation headers on every answer of a legacy route."""
+    response.headers["Deprecation"] = "true"
+    response.headers["Link"] = f'<{LEGACY_SUCCESSOR}>; rel="successor-version"'
+    response.headers["X-TECHI-Message-Code"] = LEGACY_CODE
+    return response
+
+
+def _legacy_ok(
+    body: dict[str, Any], notice: tuple[str, messages.MessageRef], status: int = 200
+) -> JSONResponse:
+    """A successful legacy answer: the body plus the coded deprecation fields, serialized once, with the headers."""
+    payload = {
+        **body,
+        "deprecation": notice[0],
+        "deprecation_msg": notice[1],
+        "successor": LEGACY_SUCCESSOR,
+    }
+    return _legacy(JSONResponse(payload, status), notice)
+
 
 class CampaignCreate(Reauth):
     """The campaign pre-registration (techi-campaign/1), at most 64 KB; validated by the server."""
@@ -180,13 +218,18 @@ class CampaignCreate(Reauth):
 
 @router.post("/campaigns")
 def create_campaign(body: CampaignCreate, request: Request, ctx: Ctx) -> JSONResponse:
-    """Pre-register a research campaign (CONFIGURE + reauth). Nothing is generated or run here."""
+    """Pre-register a research campaign (CONFIGURE + reauth). Nothing is generated or run here. LEGACY (F6a):
+    deprecated in favour of Strategy Research (``/research/campaigns``)."""
     import json as _json
 
+    notice = _legacy_call("POST /factory/campaigns", request)
     raw = _json.dumps(body.preregistration).encode()
     if len(raw) > 65_536:
-        return JSONResponse(
-            {"error": "too_large", "detail": "the pre-registration exceeds 64 KB"}, 413
+        return _legacy(
+            JSONResponse(
+                {"error": "too_large", "detail": "the pre-registration exceeds 64 KB"}, 413
+            ),
+            notice,
         )
     refused: AuthError | None = None
     result: dict[str, Any] = {}
@@ -199,13 +242,13 @@ def create_campaign(body: CampaignCreate, request: Request, ctx: Ctx) -> JSONRes
         except AuthError as error:
             refused = error
         except campaigns.CampaignError as error:
-            return JSONResponse({"error": "refused", "detail": str(error)}, 422)
+            return _legacy(JSONResponse({"error": "refused", "detail": str(error)}, 422), notice)
         if refused is None:
             ctx.recorder.record(db, EventCategory.CONFIG, Severity.INFO, "factory_campaign_created",
                                 f"campaign {result['campaign']} pre-registered", details=result)  # fmt: skip
     if refused is not None:
-        return error_response(refused)
-    return JSONResponse(result, 201)
+        return _legacy(error_response(refused), notice)
+    return _legacy_ok(result, notice, 201)
 
 
 @router.post("/campaigns/{name}/register")
@@ -213,7 +256,8 @@ def register_candidates(
     name: CAMPAIGN, body: CampaignAction, request: Request, ctx: Ctx
 ) -> JSONResponse:
     """Register the campaign's accepted AI candidates as immutable versions and check their
-    evidence (CONFIGURE + reauth). Registration never grants trading eligibility."""
+    evidence (CONFIGURE + reauth). Registration never grants trading eligibility. LEGACY (F6a)."""
+    notice = _legacy_call("POST /factory/campaigns/{name}/register", request)
     refused: AuthError | None = None
     result: dict[str, Any] = {}
     with ctx.database.session() as db:
@@ -223,19 +267,20 @@ def register_candidates(
         except AuthError as error:
             refused = error
         except dynamic_registry.RegistrationError as error:
-            return JSONResponse({"error": "refused", "detail": str(error)}, 409)
+            return _legacy(JSONResponse({"error": "refused", "detail": str(error)}, 409), notice)
         if refused is None:
             ctx.recorder.record(db, EventCategory.CONFIG, Severity.INFO, "factory_candidates_registered",
                                 f"campaign {name}: {len(result['candidates'])} candidate(s) processed",
                                 details={"campaign": name, "lifecycle": result["lifecycle"]})  # fmt: skip
     if refused is not None:
-        return error_response(refused)
-    return JSONResponse(result)
+        return _legacy(error_response(refused), notice)
+    return _legacy_ok(result, notice)
 
 
 @router.post("/campaigns/{name}/freeze")
 def freeze_campaign(name: CAMPAIGN, body: Reauth, request: Request, ctx: Ctx) -> JSONResponse:
-    """Freeze the campaign's candidates before any evaluation (CONFIGURE + reauth)."""
+    """Freeze the campaign's candidates before any evaluation (CONFIGURE + reauth). LEGACY (F6a)."""
+    notice = _legacy_call("POST /factory/campaigns/{name}/freeze", request)
     refused: AuthError | None = None
     result: dict[str, Any] = {}
     with ctx.database.session() as db:
@@ -246,13 +291,13 @@ def freeze_campaign(name: CAMPAIGN, body: Reauth, request: Request, ctx: Ctx) ->
         except AuthError as error:
             refused = error
         except (campaigns.CampaignError, lifecycle.LifecycleError) as error:
-            return JSONResponse({"error": "refused", "detail": str(error)}, 409)
+            return _legacy(JSONResponse({"error": "refused", "detail": str(error)}, 409), notice)
         if refused is None:
             ctx.recorder.record(db, EventCategory.CONFIG, Severity.INFO, "factory_campaign_frozen",
                                 f"campaign {name} frozen", details=result)  # fmt: skip
     if refused is not None:
-        return error_response(refused)
-    return JSONResponse(result)
+        return _legacy(error_response(refused), notice)
+    return _legacy_ok(result, notice)
 
 
 # --------------------------------------------------------------------------- v03.5 research laboratory
@@ -336,7 +381,8 @@ def lab_preview(body: LabPreview, request: Request, ctx: Ctx) -> JSONResponse:
 @router.post("/lab/campaigns")
 def lab_create(body: LabCreate, request: Request, ctx: Ctx) -> JSONResponse:
     """Create the previewed campaign (CONFIGURE + reauth + the explicit budget approval). Any difference from
-    the approved preview rolls everything back. Generation is NOT started (host command only)."""
+    the approved preview rolls everything back. Generation is NOT started (host command only). LEGACY (F6a)."""
+    notice = _legacy_call("POST /factory/lab/campaigns", request)
     refused: AuthError | None = None
     result: dict[str, Any] = {}
     with ctx.database.session() as db:
@@ -349,13 +395,13 @@ def lab_create(body: LabCreate, request: Request, ctx: Ctx) -> JSONResponse:
             refused = error
         except _LAB_ERRORS as error:
             db.rollback()
-            return _lab_refused(error)
+            return _legacy(_lab_refused(error), notice)
         if refused is None:
             ctx.recorder.record(db, EventCategory.CONFIG, Severity.INFO, "factory_campaign_created",
                                 f"campaign {result['campaign']} pre-registered", details=result)  # fmt: skip
     if refused is not None:
-        return error_response(refused)
-    return JSONResponse(result, 201)
+        return _legacy(error_response(refused), notice)
+    return _legacy_ok(result, notice, 201)
 
 
 # --------------------------------------------------------------------------- v03.5.0 Strategy Manager

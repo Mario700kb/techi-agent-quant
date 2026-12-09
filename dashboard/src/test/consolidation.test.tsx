@@ -226,15 +226,22 @@ it("Strategy Manager shows the lifecycle track, PAPER/DEMO eligibility only, the
   expect(screen.queryByText("Research campaigns")).toBeNull();
 });
 
-it("the overview lists campaigns that need the operator and links to them; Strategy Research opens the linked campaign", async () => {
-  const view = { campaigns: [
-    { key: "rc-0040", version: 1, name: "DRAFT-X", mode: "existing", status: "draft", strategies: 1, outcome: null, evaluation: null, recovery_of: null, created_at: "2026-12-07T00:00:00Z" },
-    { key: "rc-0041", version: 1, name: "DONE-X", mode: "existing", status: "completed", strategies: 1, outcome: "CANDIDATES", evaluation: "complete", recovery_of: null, created_at: "2026-12-07T00:00:00Z" }],
-    preset: null, generation: { available: false, reason: "x" }, limits_max: {}, trial_accounting: { n_raw: 0, n_sel: 0, binding: "N_sel", format: "f" }, exploratory_label: "x", statuses: [], actions: [] };
-  mockApi(scenarios.loaded, { "research/campaigns": view });
+it("the overview lists what needs the operator from the actions inbox and links to it (F4: never the full campaign list)", async () => {
+  const action = (id: string, gate: string, title: string, link: string, severity = "action") => ({
+    id, gate, kind: "campaign_start", severity, title, title_msg: { code: "operator_actions.campaign_start", params: { campaign: "DRAFT-X" } },
+    detail: null, target: { type: "campaign", id: "rc-0040", label: "DRAFT-X" }, link, reauth_required: true, performed_by: "dashboard",
+    executable: false, blocked: severity === "blocked" ? "promotion is disabled on this server (MAQ_API_ENABLE_PROMOTION)" : null,
+    blocked_msg: null, since: "2026-12-07T00:00:00Z" });
+  const inbox = { ...(scenarios.loaded["operator/actions"] as object), count: 1, blocked_count: 1, actions: [
+    action("operator_start:campaign:rc-0040:campaign_start", "operator_start", "Start the draft campaign DRAFT-X", "/research?campaign=rc-0040"),
+    { ...action("promotion_approval:approval_request:1:approval_decision", "promotion_approval", "Decide approval request #1", "/strategies?tab=manager", "blocked"),
+      title_msg: { code: "operator_actions.approval_pending", params: { request: 1, action: "mark_paper_eligible", strategy: "SF", version: "0.1" } } },
+  ] };
+  const { calls } = mockApi(scenarios.loaded, { "operator/actions": inbox });
   renderApp("/");
-  const link = await screen.findByRole("link", { name: "DRAFT-X" });
+  const link = await screen.findByRole("link", { name: "Start the draft campaign DRAFT-X" });
   expect(link).toHaveAttribute("href", "/research?campaign=rc-0040");
-  expect(screen.getByText(/draft, not started/)).toBeInTheDocument();
-  expect(screen.queryByRole("link", { name: "DONE-X" })).toBeNull();
+  expect(screen.queryByText(/Decide approval request/)).toBeNull(); // a blocked action is not "needs your action"
+  expect(screen.getByRole("link", { name: "All operator actions (1)" })).toHaveAttribute("href", "/actions");
+  expect(calls.some((c) => c.url.startsWith("/api/v1/research/campaigns"))).toBe(false);
 });

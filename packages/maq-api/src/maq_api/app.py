@@ -367,6 +367,10 @@ def create_app(
         context.database
     )  # lifecycle_state(version_id) for the EA bridge
     ea_service.register_lifecycle_hooks()  # EA assignments + qualified PAPER trade count
+    from maq_api.research import native
+
+    # F2: the reviewed EX5 allow-list native acceptance reads (unset = fail closed)
+    native.configure_allowlist(app_settings.research_ex5_allowlist)
     app.state.settings = app_settings
     app.state.behind_proxy = behind_proxy
     app.add_middleware(

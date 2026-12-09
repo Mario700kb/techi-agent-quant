@@ -51,9 +51,11 @@ from maq_api.factory import (
     promotion_decisions,
     registry,
 )
+from maq_api.research import native
 from maq_api.settings import ApiSettings
 from maq_core import safety
 
+from .native_acceptance_support import SYNTHETIC_EXECUTOR, accept_natively
 from .test_ea_bridge import Env, _trade, make_env  # noqa: F401 - the EA environment fixture
 from .test_factory_evidence import export_bytes
 from .test_factory_lifecycle import (
@@ -635,6 +637,11 @@ def test_the_complete_lifecycle_with_isolated_synthetic_fixtures(
     assigned = env.assign("qual-1")
     assert assigned.status_code == 201, assigned.text
     assert assigned.json()["assignment"]["qualification"] == "qualified_paper_eligible"
+    # F2: a qualified start needs native acceptance
+    no_native = env.control("start", "qual-1", reauth=True)
+    assert no_native.status_code == 409 and no_native.json()["error"] == "native_acceptance_missing"
+    with database.session() as s:
+        accept_natively(s, vid, monkeypatch)  # the TEST-ONLY synthetic allow-listed fixture
     manifest = env.control("start", "qual-1", reauth=True).json()["event"]["file_id"]
     with database.session() as s:
         assert act(s, vid, "start_paper").to_state == "paper_active"
@@ -659,6 +666,14 @@ def test_the_complete_lifecycle_with_isolated_synthetic_fixtures(
             promotion.request_approval(s, vid, "mark_demo_eligible", actor=op(s), reason="demo",
                                        policy=promotion.production_policy(s))  # fmt: skip
         assert production.value.code == "needs_holdout_validated"
+        # F2: without native acceptance mark_demo_eligible is refused
+        monkeypatch.delitem(native.NATIVE_EXECUTORS, SYNTHETIC_EXECUTOR)
+        with pytest.raises(lifecycle.VersionLifecycleError) as no_native_demo:
+            promotion.request_approval(s, vid, "mark_demo_eligible", actor=op(s), reason="demo",
+                                       policy=promotion.synthetic_test_policy(s))  # fmt: skip
+        assert no_native_demo.value.code == "native_acceptance_missing"
+        assert no_native_demo.value.message["code"] == "promotion.native_acceptance_missing"
+        accept_natively(s, vid, monkeypatch, evidence=False)  # the synthetic executor again
         demo = _approve(s, vid, "mark_demo_eligible", promotion.synthetic_test_policy(s))
         assert lifecycle.lifecycle_state(vid, s) == "demo_eligible"
         event = s.get(StrategyLifecycleEvent, demo.lifecycle_event_id)

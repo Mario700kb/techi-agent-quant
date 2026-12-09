@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
+import type { OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
   BackupView, TerminalsView, TerminalDetail, ResearchDashboardOverview, ResearchInputs, ResearchJob, ResearchBacktestSpec, ResearchEquity, ResearchComparison, ResearchPackages, ResearchWriteResult, ResearchEvidenceList, ResearchEvidenceDetail, ResearchTrades, ResearchLegacyList, ResearchResults, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
@@ -242,6 +242,8 @@ export const api = {
   researchJobs: () => get<{ jobs: ResearchJob[] }>("/research/jobs"),
   researchStyles: () => get<StyleAvailability>("/research/styles"),
   researchCampaigns: () => get<CampaignsView>("/research/campaigns"),
+  /** F4: every pending operator gate (read only; derived on the server, never the full campaign list). */
+  operatorActions: () => get<OperatorActionsView>("/operator/actions"),
   researchCampaign: (key: string) => get<CampaignSummary>(`/research/campaigns/${encodeURIComponent(key)}`),
   exploratoryPaper: () => get<ExploratoryPaperView>("/research/exploratory-paper"),
   researchEquity: (id: string) => get<ResearchEquity>(`/research/evidence/${encodeURIComponent(id)}/equity`),
@@ -345,6 +347,7 @@ export const aiConfig = {
   /** Crypto plan phase 0: stop (no reauth) or resume (reauth) the Binance crypto engine only. */
   registerStrategy: (file: string) =>
     request<FactoryVersionDetail & { created: boolean }>("POST", "/factory/versions", undefined, { file }),
+  /** LEGACY (F6a): the factory campaign routes answer with deprecation headers; use Strategy Research. */
   createCampaign: (reauth: Reauth, preregistration: Record<string, unknown>) =>
     request<{ campaign: string; id: number; preregistration_sha256: string; prior_runs_at_creation: number }>(
       "POST", "/factory/campaigns", undefined, { ...reauth, preregistration }),

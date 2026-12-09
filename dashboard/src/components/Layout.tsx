@@ -1,4 +1,4 @@
-import { type LucideIcon, Activity, Bot, CalendarClock, ChartNoAxesCombined, CandlestickChart, ChevronsLeft, Cpu, FileClock, FlaskConical, Microscope, Gauge, GraduationCap, KeyRound, LayoutDashboard, Menu, Monitor, MonitorCog, MoreHorizontal, Settings, ShieldCheck, Signal, SlidersHorizontal, Waypoints, Server, Wrench, X } from "lucide-react";
+import { type LucideIcon, Activity, Bot, CalendarClock, ChartNoAxesCombined, CandlestickChart, ChevronsLeft, Cpu, FileClock, FlaskConical, Microscope, Gauge, GraduationCap, Inbox, KeyRound, LayoutDashboard, Menu, Monitor, MonitorCog, MoreHorizontal, Settings, ShieldCheck, Signal, SlidersHorizontal, Waypoints, Server, Wrench, X } from "lucide-react";
 import { CredentialStoreBanner, SessionControls } from "../lib/auth";
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router";
@@ -13,6 +13,7 @@ import { Badge, cx, ExecutionDisabledBadge, StatusPill } from "./ui";
 import { ControlStateRibbon } from "./ControlState";
 import { BrandMark } from "./BrandMark";
 import { InstallAppButton } from "./InstallApp";
+import { useOperatorActions } from "../pages/Actions";
 
 export interface NavItem {
   to: string;
@@ -25,6 +26,7 @@ export interface NavItem {
 export const NAV_GROUPS: Array<{ group: string; items: NavItem[] }> = [
   { group: "Dashboard", items: [
     { to: "/", label: "Overview", icon: LayoutDashboard },
+    { to: "/actions", label: "Operator actions", icon: Inbox },
     { to: "/risk", label: "Risk Center", icon: ShieldCheck },
     { to: "/health", label: "System Health", icon: Activity },
   ] },
@@ -81,6 +83,17 @@ function Brand({ collapsed = false }: { collapsed?: boolean }) {
   );
 }
 
+/** F4: the number of open operator actions (blocked ones excluded); nothing while unknown or zero. */
+export function ActionsBadge({ collapsed = false }: { collapsed?: boolean }) {
+  const t = useT();
+  const count = useOperatorActions().data?.count ?? 0;
+  if (count <= 0) return null;
+  const label = t("{n} operator actions waiting", { n: count });
+  return collapsed
+    ? <span className="absolute right-1.5 top-1.5 size-2 rounded-full bg-amber-500" aria-label={label} title={label} data-testid="nav-actions-badge" />
+    : <span className="ml-auto rounded-full bg-amber-500/15 px-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300" aria-label={label} title={label} data-testid="nav-actions-badge">{count > 99 ? "99+" : count}</span>;
+}
+
 function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; collapsed?: boolean }) {
   const t = useT();
   return (
@@ -99,7 +112,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
               aria-label={collapsed ? t(label) : undefined}
               className={({ isActive }) =>
                 cx(
-                  "flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
+                  "relative flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
                   collapsed && "justify-center px-0",
                   isActive ? "bg-sky-500/12 font-medium text-ink" : "text-ink-2 hover:bg-surface-2 hover:text-ink",
                 )
@@ -107,6 +120,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
             >
               <Icon className="size-4 shrink-0" aria-hidden />
               {!collapsed && t(label)}
+              {to === "/actions" && <ActionsBadge collapsed={collapsed} />}
             </NavLink>
           ))}
         </div>

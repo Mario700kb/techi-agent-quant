@@ -172,6 +172,15 @@ def test_the_previewed_bytes_are_the_request_generate_sends_after_creation(
     created = _create(client, form, pv)
     assert created.status_code == 201, created.text
     out = created.json()
+    # F6a (soft): deprecated in favour of Strategy Research, still working
+    assert (
+        created.headers["X-TECHI-Message-Code"]
+        == wrong.headers["X-TECHI-Message-Code"]
+        == ("factory.legacy_route_deprecated")
+    )
+    assert out["successor"] == "/api/v1/research/campaigns" and out["deprecation_msg"][
+        "params"
+    ] == {"route": "POST /factory/lab/campaigns"}
     assert (
         out["request_sha256"] == pv["request_sha256"]
         and out["preregistration_sha256"] == pv["preregistration_sha256"]
@@ -319,7 +328,9 @@ def test_scheduled_research_exists_disabled_and_cannot_run(
     lab = client.get("/api/v1/factory/lab").json()
     sched = lab["scheduled_research"]
     assert sched["enabled"] is False and sched["released"] is False and sched["can_run"] is False
-    assert lab["paid_generation"]["from_ui"] is research_lab.PAID_GENERATION_FROM_UI  # reports the constant
+    assert (
+        lab["paid_generation"]["from_ui"] is research_lab.PAID_GENERATION_FROM_UI
+    )  # reports the constant
     assert [m["id"] for m in lab["models"]] == [
         "claude-opus-5-5",
         "claude-fable-5-2",

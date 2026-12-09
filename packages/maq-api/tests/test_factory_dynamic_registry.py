@@ -277,6 +277,27 @@ def test_the_lifecycle_allows_only_its_edges(make_client: Callable[..., TestClie
         }
 
 
+def _trial_ledger(client: TestClient) -> dict[str, Any]:
+    """The public trial accounting (N_raw / N_sel, techi-trial-accounting/2)."""
+    from maq_api.research import campaigns as research_campaigns
+
+    with db(client).session() as s:
+        return research_campaigns.trial_view(s)
+
+
+def _assert_legacy(response: Any, route: str) -> None:
+    """F6a (soft): a legacy factory campaign route answers with deprecation headers naming Strategy Research and,
+    on success, a coded ``deprecation`` field."""
+    assert response.headers["Deprecation"] == "true"
+    assert response.headers["X-TECHI-Message-Code"] == "factory.legacy_route_deprecated"
+    assert "/api/v1/research/campaigns" in response.headers["Link"]
+    if response.status_code < 300:
+        body = response.json()
+        assert body["successor"] == "/api/v1/research/campaigns"
+        assert body["deprecation_msg"]["code"] == "factory.legacy_route_deprecated"
+        assert route in body["deprecation_msg"]["params"]["route"]
+
+
 def test_the_write_routes_need_configure_and_reauth(make_client: Callable[..., TestClient]) -> None:
     from maq_api.db.models import OperatorSession
     from tests.auth_support import PASSWORD, fresh_code, stored_totp_secret
@@ -298,6 +319,9 @@ def test_the_write_routes_need_configure_and_reauth(make_client: Callable[..., T
         401,
         403,
     )
+    ledger_before = _trial_ledger(
+        client
+    )  # F6a: the deprecation fields never touch the trial ledger
     no_reauth = client.post(f"/api/v1/factory/campaigns/{name}/register", json={}, headers=headers)
     assert no_reauth.status_code == 403 and "reauth" in no_reauth.text
     bad_body = client.post(
@@ -312,6 +336,8 @@ def test_the_write_routes_need_configure_and_reauth(make_client: Callable[..., T
     )
     assert ok.status_code == 200, ok.text
     assert ok.json()["candidates"][0]["state"] == "evidence_checked"
+    _assert_legacy(ok, "register")  # F6a: deprecated, still working
+    _assert_legacy(no_reauth, "register")  # the headers on a refusal too
     again = client.post(
         f"/api/v1/factory/campaigns/{name}/register", json={}, headers=headers
     )  # inside the reauth window
@@ -320,6 +346,10 @@ def test_the_write_routes_need_configure_and_reauth(make_client: Callable[..., T
     )  # idempotent
     frozen = client.post(f"/api/v1/factory/campaigns/{name}/freeze", json={}, headers=headers)
     assert frozen.status_code == 200 and len(frozen.json()["frozen"]) == 1
+    _assert_legacy(frozen, "freeze")
+    assert (
+        _trial_ledger(client) == ledger_before
+    )  # N_raw / N_sel unchanged by register + freeze (+ F6a fields)
     twice = client.post(f"/api/v1/factory/campaigns/{name}/freeze", json={}, headers=headers)
     assert twice.status_code == 409
     assert client.post(
@@ -364,6 +394,7 @@ def test_a_campaign_is_created_from_the_dashboard_only_with_reauth(
         "/api/v1/factory/campaigns", json={**body, "password": PASSWORD, "code": code}
     )
     assert created.status_code == 201 and created.json()["prior_runs_at_creation"] == 15
+    _assert_legacy(created, "POST /factory/campaigns")
     again = client.post("/api/v1/factory/campaigns", json=body)
     assert again.status_code == 422 and "exists" in again.text
     huge = {"preregistration": {**body["preregistration"], "name": "ui-big", "pad": "x" * 70_000}}
