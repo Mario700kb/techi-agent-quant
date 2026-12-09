@@ -1,0 +1,66 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.13.0-rc1 (overnight wave: api + worker; sandbox v03.12.6-rc1 unchanged; mt5 gateway and Tier 2 host tooling deferred)",
+ "release_commit": "d7f39f11038aa738b95d308179c7b162c2169c57",
+ "commits": [
+  "46fc287",
+  "4067fa5",
+  "51b1d49",
+  "1e14368",
+  "9fc8f63",
+  "87a73b8",
+  "7c3d5d1",
+  "c676cc9",
+  "3b99b8c",
+  "f805302",
+  "d2d3175",
+  "8444c82",
+  "27a021f",
+  "d262f8a",
+  "d7f39f1"
+ ],
+ "issues": [
+  "AQ #29",
+  "AQ #30"
+ ],
+ "approval": "operator, 2026-12-09 (chat): 'miratoj deploy dhe rregullimin e D5'",
+ "images": {
+  "api": "sha256:46084b28ca93676f0c39b1701a82945c4721020d96fec65b3ab0d703042a1f64 (techi-api:d7f39f11038a, techi-api:v03.13.0-rc1)",
+  "worker": "sha256:94502efe14fb3ff872567d74baa703da7e55522f8afe25c9d17f672a799515ea (techi-research-worker:v03.13.0-rc1; revision d7f39f1; worker code sha256 3c900640, unchanged)",
+  "sandbox": "sha256:4cbb0e72d45268e25933f3ba7426d6e8b0cc3c525e0c419077ae27d078478c6b (unchanged, engine 2901c506)"
+ },
+ "archives": {
+  "techi-api-d7f39f11038a-linux-amd64.tar": "46a47822bf06e6af239551af00ee0084230d3be74adc9dc17d551c7810173126",
+  "techi-research-worker-v03130-rc1-linux-amd64.tar": "f5c1044a220eb2ff9baf04c3f96d9e8b3d845668ee5bd9156c493fc4f6ba5b6a"
+ },
+ "scans": "grype 0.121.2 with security/grype-waivers.yaml: api 0 Critical / 88 High; worker 0 Critical / 88 High (High count +6 from an updated vulnerability database; no Critical)",
+ "timings_seconds": {
+  "api_build_and_scan": 145,
+  "worker_build_scan_and_archive": 31,
+  "transfer_verify_and_load": 42,
+  "api_apply_incl_backup": 60,
+  "worker_switch": 9,
+  "observation": 300
+ },
+ "deferred": {
+  "mt5_gateway_image": "G3 (techi-ea-command/2) gateway side not deployed: it only matters once Gold Bot D-DUR-1 on /2 is accepted; recreating mt5 restarts the Wine terminal; meanwhile the current gateway refuses a v2 restore command (fail closed)",
+  "host_tooling_tier2": "backup.py / full_backup.py / monitor.py / techi-backup-run not installed: install with the P0-08 (QNAP) decision per deploy/runbooks/host-tooling-install.md §4",
+  "tooling_note": "release.py build --image worker rejects --release (worker built with the documented buildx path)"
+ },
+ "backups": [
+  "techi-backup-20261209T104243Z (techi-deploy apply, verified)"
+ ],
+ "deploy": "api: techi-deploy apply --label v03130-rc1 --execute (backup verified, dbroles check-api ok, previous env techi.env.pre-v03130-rc1); worker: research-worker.env TECHI_RESEARCH_WORKER_IMAGE changed only (other keys verified unchanged; previous kept as research-worker.env.pre-v03130-rc1), compose up -d; worker idle, no open campaign at the switch",
+ "rollback": "api: techi-deploy apply --label v03130-rc1-rollback --api-image <the v03.12.9-rc1 api digest cdb11f05, tagged techi-api:v03.12.9-rc1, full value in V03129_RC1_DEPLOYMENT.json> --execute; worker: restore research-worker.env.pre-v03130-rc1 + compose up -d (worker 3a307f57, tagged v03.12.9-rc1); no schema step",
+ "verification": "verify-worker OK (no mount, code sha = label); locks True/False/False in api and worker; MAQ_BUILD_RELEASE=v03.13.0-rc1; sandbox env 4cbb0e72; healthcheck Result=success; no migration",
+ "acceptance": {
+  "historical_replay": "summary() of all 29 recorded campaigns: no allocation_policy, no not_submitted job in a terminal campaign, no planning problem; listing 0.120 s",
+  "learning_d5": "GET /research/learning in-process 9.02 s (during observation); trial_accounting n_raw/n_sel 493/128 = trial_view 493/128 (before D5 the page showed 470/116)",
+  "native_gate": "lifecycle_policy 8 gates incl. native_evidence; every version unavailable (executor EX5 pending)",
+  "operator_actions_postgresql": "collect() 606 ms, 5 sources ok, 0 blocking, 4 optional (operator_recovery rc-0010, rc-0015; operator_ai_budget rc-0025, rc-0029)",
+  "paper_demo_ledger_postgresql": "read(limit 50) 31 ms, 42 ai_signal_paper rows, totals per mode only, no next page",
+  "next_action": "rc-0029 next_action = continuation (gate operator_ai_budget, reauth)"
+ },
+ "observation": "techi-deploy observe 5 min clean (api, mt5, proxy, postgres healthy, 0 restarts); api and worker logs 0 errors",
+ "not_done": "no campaign, no AI, no credential change, no gateway or host tooling install, no gate change"
+}

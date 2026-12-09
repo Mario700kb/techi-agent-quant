@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03129_RC1_DEPLOYMENT.json`](evidence/deploy/V03129_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03130_RC1_DEPLOYMENT.json`](evidence/deploy/V03130_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.12.9-rc1 (AQ #30 learning performance: api + worker; sandbox v03.12.6-rc1 unchanged)** |
-| Commits | `7f647f0 perf(research): /research/learning reads and diagnoses each record once per request`; `80402f9 docs(ops): P0-03 procedure and P0-08 QNAP design (runbooks and templates only; nothing installed)` |
-| Image digests (short) | api `cdb11f05`, sandbox `4cbb0e72`, worker `3a307f57` |
+| Release | **v03.13.0-rc1 (overnight wave: api + worker; sandbox v03.12.6-rc1 unchanged; mt5 gateway and Tier 2 host tooling deferred)** |
+| Commits | `46fc287`; `4067fa5`; `51b1d49`; `1e14368`; `9fc8f63`; `87a73b8`; `7c3d5d1`; `c676cc9`; `3b99b8c`; `f805302`; `d2d3175`; `8444c82`; `27a021f`; `d262f8a`; `d7f39f1` |
+| Image digests (short) | api `46084b28`, sandbox `4cbb0e72`, worker `94502efe` |
 | Sandbox / engine identity | `4cbb0e72` (unchanged), engine `2901c506` |
-| Backups | techi-backup-20261208T220458Z (techi-deploy apply, verified) |
-| Rollback target | previous release `v03.12.8-rc1` (api `f6a3b0e6`, worker `688a02ad`); procedure in the record |
+| Backups | techi-backup-20261209T104243Z (techi-deploy apply, verified) |
+| Rollback target | previous release `v03.12.9-rc1` (api `cdb11f05`, worker `3a307f57`); procedure in the record |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
