@@ -108,6 +108,10 @@
     because it held the old token; no process or connection left; the TECHI stack unaffected). Pending (operator): revoke
     the old token / remove the old device in the provider console, then reinstall with a new token using the hardened
     unit and the one-shot enrolment of deploy/runbooks/techi-agent-hardening.md (token never in the unit), and sign OD-04.
+  - 2026-12-09: the operator reinstalled the techi-agent with a new token (connected, heartbeat ok, 0 auth errors);
+    the new unit again carries the token option and is world-readable (0644), exposure 9.6 UNSAFE: the Phase 1
+    hardening (token-free unit) is pending approval. RustDesk (remote support, not needed) was removed at the operator's
+    request: service stopped and disabled, package purged, its configuration and logs deleted; no process left.
 
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 
