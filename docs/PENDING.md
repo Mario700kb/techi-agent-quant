@@ -173,6 +173,13 @@
     (DECISIONS.md, "Operator decisions 2026-12-09 (afternoon)"). Nothing was implemented in the Gold Bot repository; the
     preparation is preserved outside Git; frozen PAPER / R5 baselines and the R6.4.3 package unchanged; protocol `/2`
     not activated. Scope rule: stabilization and completion of the December 8 MASTER_COMPLETION_ROADMAP only.
+  - **Decision 2026-12-09 (operator): v03.13.1-rc1 accepted as the production baseline**, with the documented limitation
+    that the authenticated SSE `domains` check is pending. Final stabilization (roadmap corrective items only):
+    committed in development, NOT deployed: campaign-list trial accounting memo + P1-10 `campaign_jobs` (migration 0022,
+    `d845eb6`), P1-08 alert-mail readiness (sender BLOCKED until configured) + P1-09 memory limits (MT5 2048m from the
+    measured 1362 / 1398 MiB peaks, OOM priorities) + sanitized NPM overlay (`79d7b94`). Awaiting approval: release
+    with migration 0022 and backfill (294 links expected), the memory-limit recreate (MT5 restart window), the alert
+    sender inputs, P2-08 network items, P2-09 cleanup (33 image IDs), P1-14 tool installation (syft) and approvals.
 
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 
