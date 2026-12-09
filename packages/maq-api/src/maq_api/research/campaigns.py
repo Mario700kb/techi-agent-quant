@@ -484,26 +484,50 @@ def ai_template(session: Session, template_id: str) -> dict[str, Any] | None:
     """A generator-ready factory template: backtest-ready on a server (recorded evidence) and with a recorded
     techi-market-research/2 snapshot of its own (never manufactured here). None otherwise."""
     from maq_api.db.models import FactoryTrial
-    from maq_api.factory import evidence as fe
     from maq_api.factory import market_research as mr
 
     template = session.get(FactoryStrategyVersion, template_id)
     if template is None:
         return None
+    snaps = [t for t in session.scalars(select(FactoryTrial).where(FactoryTrial.kind == mr.KIND,
+                                                                   FactoryTrial.strategy_version_id == template_id)
+                                        .order_by(FactoryTrial.id.desc())) if (t.result or {}).get("format") == mr.FORMAT_V2]  # fmt: skip
+    return _template_of(session, template, snaps)
+
+
+def _template_of(session: Session, template: FactoryStrategyVersion, snaps: Sequence[Any]) -> dict[str, Any] | None:
+    """``ai_template`` for one version and its recorded techi-market-research/2 snapshots (newest first). Without a
+    snapshot the version is never generator-ready, so its evidence status is not read."""
+    from maq_api.factory import evidence as fe
+
+    if not snaps:
+        return None
     try:
-        servers = list(fe.status(session, template_id).get("ready_servers") or [])
+        servers = list(fe.status(session, template.id).get("ready_servers") or [])
     except fe.EvidenceError:
         return None
-    for t in session.scalars(select(FactoryTrial).where(FactoryTrial.kind == mr.KIND,
-                                                        FactoryTrial.strategy_version_id == template_id)
-                             .order_by(FactoryTrial.id.desc())):  # fmt: skip
-        snap = t.result or {}
-        server = (snap.get("source") or {}).get("server")
-        if snap.get("format") == mr.FORMAT_V2 and server in servers:
-            return {"template": template_id, "strategy_id": template.strategy_id, "timeframe": template.timeframe,
+    for t in snaps:
+        server = ((t.result or {}).get("source") or {}).get("server")
+        if server in servers:
+            return {"template": template.id, "strategy_id": template.strategy_id, "timeframe": template.timeframe,
                     "instrument": template.instrument, "server": server,
                     "snapshot": (t.settings or {}).get("snapshot_sha256")}  # fmt: skip
     return None
+
+
+def ai_templates(session: Session) -> list[dict[str, Any]]:
+    """Every generator-ready template, in registration order: the same list as ``ai_template`` over every registered
+    version, read with one query for the versions and one for the market-research snapshots (the campaign list route).
+    Read only."""
+    from maq_api.db.models import FactoryTrial
+    from maq_api.factory import market_research as mr
+
+    snaps: dict[str, list[Any]] = {}
+    for t in session.scalars(select(FactoryTrial).where(FactoryTrial.kind == mr.KIND).order_by(FactoryTrial.id.desc())):
+        if (t.result or {}).get("format") == mr.FORMAT_V2:
+            snaps.setdefault(str(t.strategy_version_id), []).append(t)
+    return [found for v in session.scalars(select(FactoryStrategyVersion).order_by(FactoryStrategyVersion.registered_at))
+            if (found := _template_of(session, v, snaps.get(v.id, []))) is not None]  # fmt: skip
 
 
 SPEC = cv.register(cv.KindSpec(KIND, mode="library", validate=_validate, label="Research campaigns",
@@ -632,13 +656,14 @@ def act(session: Session, actor: str, key: str, action: str) -> dict[str, Any]:
 
 
 def listing(session: Session) -> list[dict[str, Any]]:
+    """Every campaign's latest version, newest key first. One query for the documents (``cv.latest_rows``: only the
+    latest version row of each campaign, never every version); output identical to the per-document reading."""
     out = []
-    for d in cv.documents(session, KIND):
-        row = cv.get_version(session, KIND, d["key"], d["latest_version"])
+    for row in cv.latest_rows(session, KIND):
         c = row.content
         view = outcome_view(c.get("outcome"), c.get("status"), ai_failures(session, c) if c.get("ai") else None,
                             c.get("ai") or [])  # v03.9.9 (H2): the same reading as summary()
-        out.append({"key": d["key"], "version": d["latest_version"], "name": c["name"], "mode": c["mode"],
+        out.append({"key": row.doc_key, "version": row.version, "name": c["name"], "mode": c["mode"],
                     "status": c["status"], "strategies": len(c["strategies"]) + len(c.get("generated") or []),
                     "outcome": (view or {}).get("result"), "evaluation": (view or {}).get("evaluation"),
                     "recovery_of": (c.get("recovery") or {}).get("of"), "created_at": row.created_at,
@@ -1582,16 +1607,66 @@ def _recoverable(planned: list[Planned], state: Mapping[str, Mapping[str, Any]],
             and (withdrawn_ok or _code(state[p.spec_sha256]["error"]) != "cancelled_by_campaign")]  # fmt: skip
 
 
+#: F5 (2026-12-09): a linked campaign created from now on is named after the ROOT of its chain, never after its parent's
+#: name ("Recovery of rc-0003: <root name>", at most ``LINKED_NAME_MAX`` characters), so names stop growing along a
+#: chain. Recorded names are never rewritten; the chain (``campaign_chain``) is derived on read from the recorded links.
+LINKED_NAME_MAX: Final = 48
+MAX_CHAIN: Final = 32
+
+
+def link_of(content: Mapping[str, Any]) -> tuple[str, str] | None:
+    """(relation, parent key) of a linked campaign (recovery / continuation / robustness resumption), else None."""
+    links = (("recovery", content.get("recovery")), ("continuation", content.get("continuation")),
+             ("robustness", (content.get("robustness") or {}).get("substitution")))  # fmt: skip
+    for relation, link in links:
+        if isinstance(link, Mapping) and link.get("of"):
+            return relation, str(link["of"])
+    return None
+
+
+def campaign_chain(session: Session, key: str, content: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """F5: this campaign and every campaign it is linked to through recorded recovery / continuation / robustness links,
+    ROOT FIRST: ``[{key, relation, name}]`` (``relation`` = how that campaign links to the one before it; None for the
+    root). Read only; an unknown or repeated parent ends the walk."""
+    link = link_of(content)
+    out = [{"key": key, "relation": link[0] if link else None, "name": content.get("name")}]
+    seen = {key}
+    while link is not None and link[1] not in seen and len(out) < MAX_CHAIN:
+        seen.add(link[1])
+        try:
+            _, parent = latest(session, link[1])
+        except cv.VersionError:
+            break
+        key_, link = link[1], link_of(parent)
+        out.append({"key": key_, "relation": link[0] if link else None, "name": parent.get("name")})
+    return list(reversed(out))
+
+
+def linked_name(relation: str, parent_key: str, root_name: str) -> str:
+    """F5: the name of a NEW linked campaign: ``"<Relation> of <parent key>: <root name>"``, the root name shortened
+    with an ellipsis so the whole name has at most ``LINKED_NAME_MAX`` characters."""
+    prefix = f"{relation} of {parent_key}: "
+    root = " ".join(str(root_name).split()) or parent_key
+    room = LINKED_NAME_MAX - len(prefix)
+    if len(root) > room:
+        root = root[: max(room - 1, 0)].rstrip() + "\u2026"
+    return (prefix + root)[:LINKED_NAME_MAX]
+
+
+def _linked_name(session: Session, relation: str, key: str, parent: Mapping[str, Any]) -> str:
+    return linked_name(relation, key, str(campaign_chain(session, key, parent)[0]["name"] or key))
+
+
 def _base_sha(spec: Mapping[str, Any]) -> str:
     return jobs.spec_sha256(jobs.parse_spec({k: v for k, v in spec.items() if k != "attempt"}))
 
 
 def _open_recovery(session: Session, key: str) -> str | None:
     """The key of a campaign (not cancelled) that recovers ``key``, if any."""
-    for d in cv.documents(session, KIND):
-        other = cv.get_version(session, KIND, d["key"], d["latest_version"]).content
+    for row in cv.latest_rows(session, KIND):
+        other = row.content
         if (other.get("recovery") or {}).get("of") == key and other["status"] != "cancelled":
-            return str(d["key"])
+            return str(row.doc_key)
     return None
 
 
@@ -1664,7 +1739,7 @@ def recovery_body(session: Session, key: str, index: Mapping[str, Any],
             "first-attempt specs); a re-run of an evaluation that already has evidence is a "
             "methodology_reevaluation (OD-39 / WA-1 T7)"
         )
-    return {"name": f"Recovery of {key}: {parent['name']}"[:80], "mode": "existing", "strategies": versions,
+    return {"name": _linked_name(session, "Recovery", key, parent), "mode": "existing", "strategies": versions,
             "roles": roles, "generation": None, "development": dev, "robustness": rob,
             "limits": {"max_generated": 0, "max_iterations": 0, "max_ai_usd": 0.0,
                        "max_backtests": min(backtests, HARD_LIMITS["max_backtests"]),
@@ -1686,11 +1761,11 @@ def create_recovery(
 
 def _open_robustness(session: Session, key: str) -> str | None:
     """H9: the key of a campaign (not cancelled) that resumes the robustness stage of ``key``, if any."""
-    for d in cv.documents(session, KIND):
-        other = cv.get_version(session, KIND, d["key"], d["latest_version"]).content
+    for row in cv.latest_rows(session, KIND):
+        other = row.content
         if ((other.get("robustness") or {}).get("substitution") or {}).get("of") == key \
                 and other["status"] != "cancelled":  # fmt: skip
-            return str(d["key"])
+            return str(row.doc_key)
     return None
 
 
@@ -1784,7 +1859,7 @@ def robustness_body(session: Session, key: str, index: Mapping[str, Any], datase
     reused = "development evidence reused, never re-run"
     if change is not None:
         reused = f"development stage re-run under gap_policy {gap_policy} (methodology change)"
-    return {"name": f"Robustness of {key}: {parent['name']}"[:80], "mode": "existing", "strategies": versions,
+    return {"name": _linked_name(session, "Robustness", key, parent), "mode": "existing", "strategies": versions,
             "roles": roles, "generation": None, "development": dev,
             "robustness": {"enabled": True, "dataset": dataset,
                            "substitution": {"of": key, "from": parent["robustness"]["dataset"], "to": dataset,
@@ -1817,10 +1892,10 @@ def create_robustness(session: Session, actor: str, key: str, index: Mapping[str
 
 def _open_continuation(session: Session, key: str) -> str | None:
     """The key of an unfinished campaign (draft, running, paused) that continues ``key``, if any."""
-    for d in cv.documents(session, KIND):
-        other = cv.get_version(session, KIND, d["key"], d["latest_version"]).content
+    for row in cv.latest_rows(session, KIND):
+        other = row.content
         if (other.get("continuation") or {}).get("of") == key and other["status"] in ("draft", "running", "paused"):
-            return str(d["key"])
+            return str(row.doc_key)
     return None
 
 
@@ -1890,7 +1965,7 @@ def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, m
         gen["hybrid"] = True
         optimization = {k: int(v) for k, v in (("optimization_variants_per_parent", optimization_variants_per_parent),
                                                ("max_optimization_variants", max_optimization_variants)) if v is not None}
-    return {"name": f"Continuation of {key}: {prev['name']}"[:80], "mode": "existing", "strategies": chosen,
+    return {"name": _linked_name(session, "Continuation", key, prev), "mode": "existing", "strategies": chosen,
             "roles": roles, "generation": gen, "development": dev, "robustness": rob,
             "limits": {"max_generated": int(max_generated), "max_iterations": int(max_iterations),
                        "max_backtests": min(reused + int(max_generated) * per_version, HARD_LIMITS["max_backtests"]),
@@ -4617,7 +4692,47 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
     from maq_api.research import lifecycle_policy
 
     view["lifecycle_view"] = lifecycle_policy.campaign_view(content, view)  # Workstream 3 (read only)
+    view["next_action"] = next_action(key, content, view)  # F5: at most one recommended operator action
+    chain = campaign_chain(session, key, content)  # F5: the recorded links, root first (derived, never stored)
+    view["root_name"] = chain[0]["name"] if len(chain) > 1 else None
+    view["campaign_lineage"] = chain if len(chain) > 1 else None
     return view
+
+
+#: F5: the operator actions ``next_action`` can recommend (one at most per campaign)
+NEXT_ACTIONS: Final = ("start", "resume", "recovery", "robustness", "continuation", "dataset_admission")
+
+
+def next_action(key: str, content: Mapping[str, Any], view: Mapping[str, Any]) -> dict[str, Any] | None:
+    """F5: exactly one recommended operator action for the campaign, or None, derived only from the lifecycle view's
+    next step (``lifecycle_policy.campaign_view``: its gates and the recoverable / robustness-resumption / continuation
+    views). None while the research orchestrator acts (running, or an automatic linked step), for a cancelled campaign
+    and when nothing further is possible. Read only: every action still goes through its existing route, rules and
+    reauth; a recommendation never starts, approves or lifts anything."""
+    nxt = (view.get("lifecycle_view") or {}).get("next") or {}
+    kind, step, gate = nxt.get("kind"), nxt.get("step"), nxt.get("gate")
+    if kind not in ("gate", "operator"):
+        return None
+    base = {"step": step, "gate": gate, "kind": kind, "detail": nxt.get("detail"), "reauth": True, "method": "POST",
+            "params": {}, "performed_by": "operator", "blocked": None}  # fmt: skip
+    path = f"/research/campaigns/{key}"
+    if step == "campaign" and content.get("status") in ("draft", "paused"):
+        action = "start" if content["status"] == "draft" else "resume"
+        return {**base, "action": action, "path": f"{path}/actions", "params": {"action": action}}
+    if step == "recovery" and int(view.get("recoverable") or 0) > 0 and not view.get("recovered_by"):
+        return {**base, "action": "recovery", "path": f"{path}/recovery", "params": {"jobs": int(view["recoverable"])}}
+    res = view.get("robustness_resumption") or {}
+    if step == "robustness_resumption" and res and not res.get("open"):
+        offered = sorted(res.get("datasets") or [], key=lambda d: str(d.get("key")))
+        if gate == "dataset_admission" or not offered:  # datasets are registered by the operator's host command only
+            return {**base, "action": "dataset_admission", "method": None, "path": None, "reauth": False,
+                    "performed_by": "host_command", "params": {"versions": len(res.get("versions") or [])}}  # fmt: skip
+        return {**base, "action": "robustness", "path": f"{path}/robustness",
+                "params": {"dataset": offered[0].get("sha256"), "versions": len(res.get("versions") or [])}}  # fmt: skip
+    if step == "continuation" and content.get("generation") and not view.get("continued_by"):
+        available, reason = generation_status()
+        return {**base, "action": "continuation", "path": f"{path}/continuation", "blocked": None if available else reason}
+    return None
 
 
 def styles_view(session: Session, content: Mapping[str, Any]) -> dict[str, Any] | None:

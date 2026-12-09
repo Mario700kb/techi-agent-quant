@@ -181,6 +181,7 @@ def test_recovery_is_created_and_started_once_and_bounded(client: TestClient, la
         assert _advance(client, lab, key) == []
     view = _summary(client, lab, key)
     assert view["recovered_by"] == child and view["lifecycle_view"]["automatic"] is True
+    assert view["next_action"] is None  # F5: recovered automatically, nothing for the operator
     # the child runs by the ordinary tick, fails again, and recovers once more (attempt 3) ...
     _finish_failing(client, lab, child, bad)
     second = _advance(client, lab, child)
@@ -190,8 +191,11 @@ def test_recovery_is_created_and_started_once_and_bounded(client: TestClient, la
     _finish_failing(client, lab, third, bad)
     # ... and then stops: the cap is an operator gate, never a loop
     keys = _keys(client)
+    assert _summary(client, lab, third)["next_action"] is None  # F5: the orchestrator decides first
     assert _advance(client, lab, third) == ["settled"]
     assert _keys(client) == keys and _advance(client, lab, third) == []
+    na = _summary(client, lab, third)["next_action"]  # F5: then the operator_recovery gate is the one action
+    assert na["action"] == "recovery" and na["kind"] == "gate" and na["gate"] == "operator_recovery"
     last = _state(client, third)["events"][-1]
     assert last["event"] == lifecycle_policy.SETTLED
     assert last["waiting"][0]["step"] == "recovery" and last["waiting"][0]["gate"] == "operator_recovery"
@@ -287,9 +291,12 @@ def test_robustness_resumes_automatically_only_on_a_compatible_registered_datase
     settled = _state(client, key)["events"][-1]
     assert settled["final"] is False and settled["waiting"][0]["gate"] == "dataset_admission"
     assert _advance(client, lab, key) == [] and _keys(client) == keys  # looked at again only when datasets change
-    lv = _summary(client, lab, key)["lifecycle_view"]
+    view = _summary(client, lab, key)
+    lv = view["lifecycle_view"]
     assert lv["next"] == {"kind": "gate", "step": "robustness_resumption", "gate": "dataset_admission",
                           "detail": "no compatible registered dataset"}  # fmt: skip
+    na = view["next_action"]  # F5: a host command (dataset registration), never a dashboard write
+    assert na["action"] == "dataset_admission" and na["performed_by"] == "host_command" and na["path"] is None
     substitute = _register_substitute(client, lab)
     done = _advance(client, lab, key)
     assert len(done) == 1 and done[0].startswith("robustness_resumption:")
@@ -394,3 +401,70 @@ def test_the_trace_names_automation_gates_and_the_next_step(client: TestClient, 
     assert auto["next"] == {"kind": "gate", "step": "qualification", "gate": "protected_validation"}
     assert {x["id"] for x in auto["linked"]} == {"recovery", "robustness_resumption", "continuation", "validation"}
     assert t["read_only"] is True and t["promotes"] is False
+
+
+# ---------------------------------------------------------------------------- F5: one next action, lineage names
+def test_next_action_is_one_operator_action_or_none(client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811
+    """F5: derived from the lifecycle view: start a draft, resume a paused campaign, nothing while running or cancelled."""
+    with _ctx(client).database.session() as db:
+        draft = str(campaigns.create(db, lab["actor"], _body(lab))["key"])
+    na = _summary(client, lab, draft)["next_action"]
+    assert na["action"] == "start" and na["gate"] == "operator_start" and na["reauth"] is True
+    assert na["path"] == f"/research/campaigns/{draft}/actions" and na["params"] == {"action": "start"}
+    key = _start(client, lab, robustness=NO_ROBUSTNESS)
+    assert _summary(client, lab, key)["next_action"] is None  # running: the orchestrator acts
+    with _ctx(client).database.session() as db:
+        campaigns.act(db, lab["actor"], key, "pause")
+    assert _summary(client, lab, key)["next_action"]["action"] == "resume"
+    with _ctx(client).database.session() as db:
+        campaigns.act(db, lab["actor"], key, "cancel")
+    assert _summary(client, lab, key)["next_action"] is None
+    assert set(campaigns.NEXT_ACTIONS) >= {"start", "resume", "recovery", "robustness", "continuation"}
+
+
+def test_next_action_recovery_without_automation_is_the_operator_action(client: TestClient,
+                                                                       lab: dict[str, Any]) -> None:  # noqa: F811  # fmt: skip
+    """Automation off: the recovery is the operator's one action (with automation, see the bounded recovery test)."""
+    manual = _start(client, lab, robustness=NO_ROBUSTNESS, lifecycle={"automatic": False})
+    _finish_failing(client, lab, manual, lab["versions"][1])
+    na = _summary(client, lab, manual)["next_action"]
+    assert na["action"] == "recovery" and na["kind"] == "operator" and na["params"] == {"jobs": 2}
+    assert na["path"] == f"/research/campaigns/{manual}/recovery" and na["performed_by"] == "operator"
+    with _ctx(client).database.session() as db:
+        campaigns.create_recovery(db, lab["actor"], manual, lab["store"].index())
+    assert _summary(client, lab, manual)["next_action"] is None  # recovered: nothing further
+
+
+def test_new_linked_names_stay_short_and_recorded_names_are_never_rewritten(
+        client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811  # fmt: skip
+    """F5: a NEW linked campaign is named after the root of its chain (<= 48 characters, never 'Recovery of Recovery
+    of ...'); a linked campaign recorded with the earlier name keeps it; the chain is derived on read."""
+    bad = lab["versions"][1]
+    long_name = "Gold breakout research with a very long descriptive campaign name x"  # 67 characters
+    root = _start(client, lab, name=long_name, robustness=NO_ROBUSTNESS, lifecycle={"automatic": False})
+    _finish_failing(client, lab, root, bad)
+    index = lab["store"].index()
+    with _ctx(client).database.session() as db:
+        # a linked child recorded before F5 (the earlier name rule), kept as recorded
+        body = campaigns.recovery_body(db, root, index)
+        old_name = f"Recovery of {root}: {long_name}"[:80]
+        body["name"] = old_name
+        recorded = str(campaigns.create(db, lab["actor"], body, linked=True)["key"])
+        campaigns.act(db, lab["actor"], recorded, "start")
+    _finish_failing(client, lab, recorded, bad)
+    with _ctx(client).database.session() as db:
+        grandchild = campaigns.create_recovery(db, lab["actor"], recorded, index)
+    name = grandchild["content"]["name"]
+    assert len(name) <= campaigns.LINKED_NAME_MAX and name.startswith(f"Recovery of {recorded}: Gold breakout")
+    assert name.endswith("…") and "Recovery of rc-" not in name.split(": ", 1)[1]  # the root's name, not the parent's
+    assert _state(client, recorded)["name"] == old_name  # never rewritten
+    view = _summary(client, lab, str(grandchild["key"]))
+    assert view["name"] == name and view["root_name"] == long_name
+    assert [(x["key"], x["relation"]) for x in view["campaign_lineage"]] == [
+        (root, None), (recorded, "recovery"), (str(grandchild["key"]), "recovery")]
+    old = _summary(client, lab, recorded)
+    assert old["name"] == old_name and old["root_name"] == long_name  # derived on read for a recorded child too
+    top = _summary(client, lab, root)
+    assert top["root_name"] is None and top["campaign_lineage"] is None
+    assert campaigns.linked_name("Continuation", "rc-123456", "x" * 80).__len__() == campaigns.LINKED_NAME_MAX
+    assert campaigns.linked_name("Robustness", "rc-0001", "short") == "Robustness of rc-0001: short"

@@ -1265,3 +1265,78 @@ it("WA-1: a campaign under the current gap policy offers no re-evaluation and sh
   expect(screen.getByText("Methodology change")).toBeInTheDocument();
   expect(screen.getByText(/gap policy legacy → source_minutes\/1 · WA-1 design R, operator decision 2026-12-08 \(AQ #29\)/)).toBeInTheDocument();
 });
+
+it("F5: the campaign detail renders at most one primary action, the server's next_action; the panels stay secondary", async () => {
+  const A = "a".repeat(64), S = "5".repeat(64);
+  const run = { role: "gating", scenario: "base", job_state: "succeeded", error: null, evidence: "e".repeat(64), trades: 310, net: 1415.32, g2_pass: true };
+  const stages = { development: { status: "pass", cost_sensitivity: 0.15, reasons: [], runs: [run] },
+    robustness: { status: "unavailable", cost_sensitivity: null, reasons: [], technical: [], runs: [],
+      unavailable: { code: "dataset_incompatible", capability: "broker_bar_spread", detail: "x", stage: "robustness", dataset: "r".repeat(64) } } };
+  const base = {
+    key: "rc-0040", version: 3, name: "Recovery of rc-0039: GOLD-ROOT", mode: "existing", status: "completed", strategies: [A], roles: {},
+    generation: { model: "m", templates: ["t"] }, development: { dataset: "d".repeat(64), cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+    robustness: { enabled: true, dataset: "r".repeat(64) },
+    limits: { max_generated: 1, max_iterations: 1, max_backtests: 8, max_duration_hours: 72, max_ai_usd: 1 },
+    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null, events: [], experiment: "x-0009", generated: [], iterations: [],
+    names: { [A]: { strategy_id: "S-A", version: "1.0" } }, progress: { planned: 2, by_state: { succeeded: 2, failed: 1 }, problems: [] },
+    evaluations: { [A]: { strategy_version: A, stages } }, outcome: null, outcome_view: null,
+    recoverable: 1, recovered_by: null, ai: [], stop: null, continued_by: null,
+    robustness_resumption: { versions: [A], missing_capabilities: ["broker_bar_spread"], open: null,
+      datasets: [{ key: "ds-5555", sha256: S, source: "MT5 export", source_kind: "mt5_export", timeframe: "PERIOD_M5", server: "Demo",
+        first_utc: "2018-01-02T00:00:00+00:00", last_utc: "2021-12-30T00:00:00+00:00" }] },
+    root_name: "GOLD-ROOT",
+    campaign_lineage: [{ key: "rc-0039", relation: null, name: "GOLD-ROOT" }, { key: "rc-0040", relation: "recovery", name: "Recovery of rc-0039: GOLD-ROOT" }],
+    next_action: { action: "robustness", step: "robustness_resumption", gate: null, kind: "operator", detail: "x", reauth: true, method: "POST",
+      path: "/research/campaigns/rc-0040/robustness", performed_by: "operator", blocked: null, params: { dataset: S, versions: 1 } },
+  };
+  const { calls } = mockApi(scenarios.loaded, {
+    ...research,
+    "research/campaigns": {
+      campaigns: [{ key: "rc-0040", version: 3, name: base.name, mode: "existing", status: "completed", strategies: 1, outcome: null, evaluation: null, recovery_of: "rc-0039", created_at: "2026-12-09T00:00:00Z" }],
+      preset: null, generation: { available: true, reason: "ok", models: [], templates: [] },
+      limits_max: { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 25 },
+      trial_accounting: { n_raw: 1, n_sel: 1, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
+    },
+    "research/campaigns/rc-0040": base,
+  });
+  renderApp("/research");
+  fireEvent.click(await screen.findByRole("button", { name: base.name }));
+  const detail = await screen.findByTestId("campaign-detail");
+  const primary = () => within(detail).getAllByRole("button").filter((b) => b.className.includes("bg-sky-600"));
+  await waitFor(() => expect(within(detail).getByTestId("campaign-next-action")).toBeInTheDocument());
+  expect(primary()).toHaveLength(1); // recovery, robustness and continuation are all possible: ONE recommendation
+  expect(within(detail).queryByText("Needs your action")).toBeNull();
+  expect(within(detail).getByText(/rc-0039 → rc-0040 · root campaign: GOLD-ROOT/)).toBeInTheDocument();
+  // the panels stay reachable as secondary actions
+  expect(within(detail).getAllByRole("button", { name: "Prepare recovery campaign" }).length).toBe(1);
+  expect(within(detail).getAllByRole("button", { name: "Prepare robustness campaign" }).length).toBe(2);
+  fireEvent.click(primary()[0]!);
+  const dialog = await waitFor(() => {
+    const found = screen.getAllByRole("dialog").find((d) => within(d).queryByLabelText("Password"));
+    if (!found) throw new Error("no reauth dialog yet");
+    return found;
+  });
+  expect(within(dialog).getByText(/Robustness dataset: ds-5555 · MT5 export · 2018-01-02 – 2021-12-30 · 555555555555/)).toBeInTheDocument();
+  fireEvent.change(within(dialog).getByLabelText("Password"), { target: { value: "operator-password-1" } });
+  fireEvent.change(within(dialog).getByLabelText("Authenticator code"), { target: { value: "123456" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Prepare" }));
+  await waitFor(() => expect(calls.some((x) => x.method === "POST" && x.url === "/api/v1/research/campaigns/rc-0040/robustness")).toBe(true));
+  expect(calls.find((x) => x.url === "/api/v1/research/campaigns/rc-0040/robustness")!.body).toEqual({ dataset: S, password: "operator-password-1", code: "123456" });
+});
+
+it("F5: next_action null (the orchestrator acts) renders no primary action and a host-command action is no button", async () => {
+  const { NextAction } = await import("../pages/ResearchCampaigns");
+  const { render } = await import("@testing-library/react");
+  const none = render(<NextAction action={null} onRun={() => undefined} />);
+  expect(none.container.querySelectorAll("button")).toHaveLength(0);
+  none.unmount();
+  const host = render(<NextAction action={{ action: "dataset_admission", step: "robustness_resumption", gate: "dataset_admission", kind: "gate", detail: null,
+    reauth: false, method: null, path: null, performed_by: "host_command", blocked: null, params: { versions: 1 } }} onRun={() => undefined} />);
+  expect(host.container.querySelectorAll("button")).toHaveLength(0);
+  expect(host.getByText(/Register a compatible dataset \(host command\)/)).toBeInTheDocument();
+  host.unmount();
+  const { NextActionInfo } = await import("../pages/ResearchCampaigns");
+  const info = render(<NextActionInfo items={[{ id: "incomplete", text: "The evaluation is incomplete" }, { id: "open", text: "A robustness resumption is already open: rc-0041" }]} />);
+  expect(info.getByTestId("campaign-next-info").querySelectorAll("li")).toHaveLength(2);
+  expect(info.container.querySelectorAll("button")).toHaveLength(0); // informational only
+});

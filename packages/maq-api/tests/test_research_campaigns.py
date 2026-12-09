@@ -854,3 +854,56 @@ def test_the_robustness_picker_applies_the_whole_dataset_rule(
         )
     assert shas[0] not in offered and shas[1] in offered
     assert refused is not None and "validation_span_refused" in refused
+
+
+def _listing_per_document(db: Any) -> list[dict[str, Any]]:
+    """The campaign list as it was read before (every version of every campaign, then the latest one per campaign)."""
+    out = []
+    for d in cv.documents(db, campaigns.KIND):
+        row = cv.get_version(db, campaigns.KIND, d["key"], d["latest_version"])
+        c = row.content
+        view = campaigns.outcome_view(c.get("outcome"), c.get("status"),
+                                      campaigns.ai_failures(db, c) if c.get("ai") else None, c.get("ai") or [])  # fmt: skip
+        out.append({"key": d["key"], "version": d["latest_version"], "name": c["name"], "mode": c["mode"],
+                    "status": c["status"], "strategies": len(c["strategies"]) + len(c.get("generated") or []),
+                    "outcome": (view or {}).get("result"), "evaluation": (view or {}).get("evaluation"),
+                    "recovery_of": (c.get("recovery") or {}).get("of"), "created_at": row.created_at,
+                    "lifecycle_automatic": (c.get("lifecycle") or {}).get("automatic") is True})  # fmt: skip
+    return sorted(out, key=lambda r: str(r["key"]), reverse=True)
+
+
+def test_the_campaign_list_reads_only_the_latest_versions_with_identical_output(
+    client: TestClient, lab: dict[str, Any]
+) -> None:
+    """Perf (GET /research/campaigns): one query for the campaign documents whatever their number of versions, and the
+    output byte-identical to the per-document reading (finished, cancelled, paused and draft campaigns)."""
+    from fastapi.encoders import jsonable_encoder
+    from sqlalchemy import event
+
+    done = _start(client, lab)
+    _drive(client, lab, done)
+    keys = [_start(client, lab) for _ in range(3)]
+    with _ctx(client).database.session() as db:
+        for _ in range(4):  # many versions per campaign
+            campaigns.act(db, lab["actor"], keys[0], "pause")
+            campaigns.act(db, lab["actor"], keys[0], "resume")
+        campaigns.act(db, lab["actor"], keys[1], "cancel")
+        campaigns.act(db, lab["actor"], keys[2], "pause")
+        campaigns.create(db, lab["actor"], _body(lab, name="draft"))
+        db.commit()
+    engine = _ctx(client).database.engine
+    with _ctx(client).database.session() as db:
+        statements: list[str] = []
+
+        def count(_c: Any, _cur: Any, statement: str, *_a: Any) -> None:
+            statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", count)
+        try:
+            new = campaigns.listing(db)
+        finally:
+            event.remove(engine, "before_cursor_execute", count)
+        old = _listing_per_document(db)
+    assert len(new) == 5 and {r["status"] for r in new} == {"completed", "running", "cancelled", "paused", "draft"}
+    assert json.dumps(jsonable_encoder(new)) == json.dumps(jsonable_encoder(old))  # byte-identical, same order
+    assert len(statements) == 1  # was 1 + one per campaign, reading every version of every campaign

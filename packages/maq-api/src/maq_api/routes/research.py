@@ -535,19 +535,17 @@ def campaigns_list(db: Db, ctx: Ctx, response: Response) -> Any:
     from maq_api.research import campaigns, lifecycle_policy, qualification, styles
 
     response.headers["Cache-Control"] = "no-store"
-    store = _ApiStore(ctx.settings.research_store_dir)
+    index = _ApiStore(ctx.settings.research_store_dir).index()  # read once per request (no cache across requests)
     available, reason = campaigns.generation_status()
-    from maq_api.db.models import FactoryStrategyVersion
     from maq_api.factory import research_lab
 
-    templates = [t for v in db.scalars(select(FactoryStrategyVersion).order_by(FactoryStrategyVersion.registered_at))
-                 if (t := campaigns.ai_template(db, v.id)) is not None]  # fmt: skip
+    templates = campaigns.ai_templates(db)  # computed once; the styles availability reuses it
     return jsonable_encoder({
-        "campaigns": campaigns.listing(db), "preset": campaigns.b3_preset(store.index()),
-        "defaults": campaigns.resolved_defaults(store.index()),
+        "campaigns": campaigns.listing(db), "preset": campaigns.b3_preset(index),
+        "defaults": campaigns.resolved_defaults(index),
         "generation": {"available": available, "reason": reason, "models": research_lab.research_models(),
                        "templates": templates},
-        "limits_max": campaigns.HARD_LIMITS, "styles": styles.availability(db, templates=templates, index=store.index()),
+        "limits_max": campaigns.HARD_LIMITS, "styles": styles.availability(db, templates=templates, index=index),
         "trial_accounting": campaigns.trial_view(db), "exploratory_label": qualification.EXPLORATORY_LABEL,
         "statuses": list(campaigns.STATUSES), "actions": list(campaigns.ACTIONS),
         "lifecycle_policy": lifecycle_policy.policy()})  # fmt: skip

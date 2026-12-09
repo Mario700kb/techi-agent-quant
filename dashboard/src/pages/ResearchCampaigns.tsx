@@ -13,7 +13,7 @@ import { useEffect, useState, type ChangeEvent } from "react";
 import { useSearchParams } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { CampaignLifecycleView, StyleAvailability, CapabilityView, CampaignActionName, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
+import type { CampaignLifecycleView, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { LifecycleNextText, LifecyclePipeline } from "../components/LifecyclePipeline";
 import { FIELD, errorText, type Ask } from "../components/reauth";
@@ -577,7 +577,7 @@ function ContinueResearch({ c, ask, name }: { c: CampaignSummary; ask: Ask; name
       <p className="md:col-span-2">{`${t("Output limit per call")}: ${limit.toLocaleString("en-US")} ${t("tokens (thinking included)")}`
         + (floor != null ? ` · ${t("output alone")} ${formatNumber(floor, 2)} USD` : "")
         + ` · ${t("server ceiling")} ${formatNumber(ceiling, 2)} USD`}</p>
-      <div className="md:col-span-2"><Button tone="primary" onClick={go} disabled={!f.model || f.max_ai_usd <= 0 || f.max_ai_usd > ceiling || tooManyRounds || pythonRoom === 0}><T>Continue Research</T></Button></div>
+      <div className="md:col-span-2"><Button onClick={go} disabled={!f.model || f.max_ai_usd <= 0 || f.max_ai_usd > ceiling || tooManyRounds || pythonRoom === 0}><T>Continue Research</T></Button></div>
     </div>
   );
 }
@@ -625,7 +625,7 @@ export function RobustnessResumption({ c, ask, name }: { c: CampaignSummary; ask
             <select className={FIELD} aria-label={t("Robustness dataset")} value={dataset} onChange={(e) => setDataset(e.target.value)}>
               {r.datasets.map((d) => <option key={d.sha256} value={d.sha256}>{`${d.source} · ${d.first_utc.slice(0, 10)} – ${d.last_utc.slice(0, 10)} · ${dsShort(d.sha256)}`}</option>)}
             </select>
-            <Button tone="primary" onClick={prepare} disabled={!dataset}><T>Prepare robustness campaign</T></Button>
+            <Button onClick={prepare} disabled={!dataset}><T>Prepare robustness campaign</T></Button>
           </div>
         )}
     </Notice>
@@ -712,6 +712,50 @@ export function operatorActions(c: CampaignSummary, t: (s: string) => string): O
   if (["completed", "stopped_limit"].includes(c.status) && !c.continued_by && c.generation) a.push({ id: "continue", text: t("Research can be continued from this campaign (Continue Research).") });
   if (c.outcome_view && c.outcome_view.evaluation !== "complete") a.push({ id: "incomplete", text: t("The evaluation is incomplete: there is no financial conclusion until the failed jobs are resolved.") });
   return a;
+}
+
+/** F5: the label and the explanation of the server's one recommended action (campaigns.next_action). */
+export const NEXT_ACTION_LABEL: Record<CampaignNextAction["action"], string> = {
+  start: "Start campaign", resume: "Resume campaign", recovery: "Prepare recovery campaign",
+  robustness: "Prepare robustness campaign", continuation: "Continue Research", dataset_admission: "Register a compatible dataset",
+};
+const NEXT_ACTION_TEXT: Record<CampaignNextAction["action"], string> = {
+  start: "This campaign is a draft: nothing runs until you start it.",
+  resume: "This campaign is paused.",
+  recovery: "Technically failed jobs can be retried in a linked recovery campaign; successful jobs are reused, never re-run.",
+  robustness: "Robustness can resume on a compatible registered dataset; development evidence is reused, never re-run.",
+  continuation: "Research can be continued with a new AI model and budget (Continue Research).",
+  dataset_admission: "No compatible registered dataset: register a broker MT5 export of an authorized development span (host command) to run robustness.",
+};
+
+/** F5: at most ONE primary action per campaign, the server's recommendation. The linked-campaign panels below stay
+ * available as secondary actions (methodology change, another robustness dataset, continuation settings). */
+export function NextAction({ action, onRun }: { action: CampaignNextAction | null | undefined; onRun: (a: CampaignNextAction) => void }) {
+  const t = useT();
+  const st = useServerText();
+  if (!action) return null;
+  const label = t(NEXT_ACTION_LABEL[action.action] ?? action.action);
+  return (
+    <Notice tone="warn" title={t("Next action")}>
+      <div className="mt-1 flex flex-wrap items-center gap-2" data-testid="campaign-next-action">
+        {action.performed_by === "host_command" ? <b>{`${label} (${t("host command")})`}</b>
+          : <Button tone="primary" onClick={() => onRun(action)} disabled={!!action.blocked} title={action.blocked ? st(action.blocked) : undefined}>{label}</Button>}
+        <span>{t(NEXT_ACTION_TEXT[action.action] ?? "")}</span>
+      </div>
+      {action.blocked && <p className="mt-1 text-ink-3">{st(action.blocked)}</p>}
+    </Notice>
+  );
+}
+
+/** F5: the informational lines NeedsAction showed (incomplete evaluation, an open robustness resumption): no button. */
+export function NextActionInfo({ items }: { items: OperatorAction[] }) {
+  const t = useT();
+  if (items.length === 0) return null;
+  return (
+    <Notice tone="info" title={t("Note")}>
+      <ul className="list-disc space-y-1 pl-4" data-testid="campaign-next-info">{items.map((i) => <li key={i.id}>{i.text}</li>)}</ul>
+    </Notice>
+  );
 }
 
 export function NeedsAction({ items }: { items: OperatorAction[] }) {
@@ -847,6 +891,7 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
   const t = useT();
   const st = useServerText();
   const [reevaluate, setReevaluate] = useState(false);
+  const [continueOpen, setContinueOpen] = useState(false);
   const recover = (key: string, count: number, gapPolicy?: GapPolicy) => ask({
     title: t("Prepare recovery campaign"),
     detail: gapPolicy
@@ -855,6 +900,26 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
     confirmLabel: t("Prepare"), run: (reauth) => researchApi.campaignRecovery(key, reauth, gapPolicy),
   });
   const detail = useQuery({ queryKey: ["research-campaign", campaignKey], queryFn: () => api.researchCampaign(campaignKey), refetchInterval: useRefresh() });
+  /** F5: run the recommended action through the same confirmations and routes as the panels (reauth where needed). */
+  const runNext = (c: CampaignSummary, a: CampaignNextAction) => {
+    if (a.action === "start" || a.action === "resume") {
+      const action: CampaignActionName = a.action;
+      ask({ title: t("Start campaign"), detail: t("Backtests are queued for the research worker (sandbox, no broker). Financial results are recorded as research evidence."),
+        confirmLabel: t(action === "start" ? "Start" : "Resume"), run: (reauth) => researchApi.campaignAction(c.key, action, reauth) });
+    } else if (a.action === "recovery") {
+      recover(c.key, a.params.jobs ?? c.recoverable);
+    } else if (a.action === "robustness" && a.params.dataset) {
+      const dataset = a.params.dataset;
+      const d = c.robustness_resumption?.datasets.find((x) => x.sha256 === dataset);
+      const label = d ? `${d.key} · ${d.source} · ${d.first_utc.slice(0, 10)} – ${d.last_utc.slice(0, 10)} · ${dsShort(dataset)}` : dsShort(dataset);
+      ask({ title: t("Prepare robustness campaign"),
+        detail: `${t("A linked draft campaign runs only the missing robustness stage of")} ${a.params.versions ?? 0} ${t("development candidate(s) on the chosen dataset; the substitution is recorded. No strategy is generated, no AI is called and the development backtests are reused, never re-run.")} ${t("Robustness dataset")}: ${label}.`,
+        confirmLabel: t("Prepare"), run: (reauth) => researchApi.campaignRobustness(c.key, dataset, reauth) });
+    } else if (a.action === "continuation") {
+      setContinueOpen(true); // the continuation needs the operator's model and budget: open its form
+      document.getElementById(`continue-${c.key}`)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    }
+  };
   return (
     <QueryView query={detail}>{(c: CampaignSummary) => {
       const name = (v: string) => (c.names[v] ? `${c.names[v].strategy_id} v${c.names[v].version}` : short(v));
@@ -874,12 +939,18 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
       const runsV2 = Object.values(c.evaluations).flatMap((e) => (e.stages.development?.runs ?? [])
         .filter((r) => r.benchmark_v2).map((r) => ({ version: e.strategy_version, run: r })));
       return (
-        <div className="space-y-3 rounded border border-line p-3">
-          <NeedsAction items={operatorActions(c, t)} />
+        <div className="space-y-3 rounded border border-line p-3" data-testid="campaign-detail">
+          {"next_action" in c ? (
+            <>
+              <NextAction action={c.next_action} onRun={(a) => runNext(c, a)} />
+              <NextActionInfo items={operatorActions(c, t).filter((i) => i.id === "incomplete" || i.id === "open")} />
+            </>
+          ) : <NeedsAction items={operatorActions(c, t)} />}
           <CampaignProgressHeader c={c} />
           {c.lifecycle_view && <CampaignLifecycle view={c.lifecycle_view} />}
           <KeyValue items={[
             [t("Campaign"), `${c.key} · ${c.name}`], [t("Status"), t(c.status)],
+            ...(c.campaign_lineage ? [[t("Campaign lineage"), `${c.campaign_lineage.map((x) => x.key).join(" → ")} · ${t("root campaign")}: ${c.root_name ?? DASH}`] as [string, string]] : []),
             ...(c.generation ? [[t("Research mode"), c.generation.hybrid ? t("Hybrid (AI structure + Python parameter exploration)") : t("AI only")] as [string, string]] : []),
             [t("Current stage"), stage],
             [t("AI spending"), `${formatNumber(spent, 4)} / ${formatNumber(c.limits.max_ai_usd, 2)} USD`
@@ -1019,12 +1090,12 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
             </TechDetails>
           )}
           {["completed", "stopped_limit"].includes(c.status) && !c.continued_by && c.generation && (
-            <TechDetails summary={t("Continue Research")}><ContinueResearch c={c} ask={ask} name={name} /></TechDetails>
+            <div id={`continue-${c.key}`}><TechDetails key={continueOpen ? "open" : "closed"} defaultOpen={continueOpen} summary={t("Continue Research")}><ContinueResearch c={c} ask={ask} name={name} /></TechDetails></div>
           )}
           {c.recoverable > 0 && (
             <div className="space-y-2">
               <div className="flex items-center gap-3">
-                <Button tone="primary" onClick={() => recover(c.key, c.recoverable, !c.evaluation?.gap_policy && reevaluate ? CURRENT_GAP_POLICY : undefined)}><T>Prepare recovery campaign</T></Button>
+                <Button onClick={() => recover(c.key, c.recoverable, !c.evaluation?.gap_policy && reevaluate ? CURRENT_GAP_POLICY : undefined)}><T>Prepare recovery campaign</T></Button>
                 <span className="text-xs text-ink-3">{c.recoverable} {t("technically failed jobs can be retried after the correction.")}</span>
               </div>
               {!c.evaluation?.gap_policy && (

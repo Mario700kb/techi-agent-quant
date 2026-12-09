@@ -45,7 +45,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -235,6 +235,17 @@ def documents(session: Session, kind: str) -> list[dict[str, Any]]:
             "updated_at": versions[-1].created_at.isoformat() if versions[-1].created_at else None,
         })  # fmt: skip
     return out
+
+
+def latest_rows(session: Session, kind: str) -> list[ConfigVersion]:
+    """The LATEST version row of every document of ``kind``, ordered by key: one query, never every version (the
+    rows ``documents`` reports as ``latest_version``, whatever their status). Read only."""
+    spec(kind)
+    newest = (select(ConfigVersion.doc_key, func.max(ConfigVersion.version).label("v"))
+              .where(ConfigVersion.kind == kind).group_by(ConfigVersion.doc_key).subquery())  # fmt: skip
+    return list(session.scalars(select(ConfigVersion).join(newest, and_(
+        ConfigVersion.doc_key == newest.c.doc_key, ConfigVersion.version == newest.c.v))
+        .where(ConfigVersion.kind == kind).order_by(ConfigVersion.doc_key)).all())  # fmt: skip
 
 
 # --------------------------------------------------------------------------- diff

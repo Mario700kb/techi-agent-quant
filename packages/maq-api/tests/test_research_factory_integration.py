@@ -930,3 +930,14 @@ def test_the_campaign_ceiling_is_25_usd_and_every_call_stays_within_the_8_usd_pe
     assert pre["budget"]["max_usd"] == 8.0  # one call never reserves more than the per-call ceiling
     with _db(w["client"]).session() as db:
         assert campaigns.ai_spent(db, key) <= 8.0 and fc.parent_budget(db, key)["remaining_usd"] >= 12.0
+
+
+def test_the_batched_template_list_equals_the_per_version_reading(world: dict[str, Any]) -> None:
+    """GET /research/campaigns reads the generator-ready templates once (``campaigns.ai_templates``: one query for the
+    versions, one for the market-research snapshots); the list is exactly ``ai_template`` over every version."""
+    with _db(world["client"]).session() as db:
+        each = [t for v in db.scalars(select(FactoryStrategyVersion).order_by(FactoryStrategyVersion.registered_at))
+                if (t := campaigns.ai_template(db, v.id)) is not None]  # fmt: skip
+        batched = campaigns.ai_templates(db)
+    assert each and json.dumps(batched, sort_keys=True) == json.dumps(each, sort_keys=True)
+    assert any(t["template"] == world["m15"] for t in batched)
