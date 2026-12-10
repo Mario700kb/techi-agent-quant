@@ -2112,3 +2112,17 @@ ADR README (release line): lists 0017 as Proxmox, omits 0018 and 0021, and mixes
   `TECHI-EA-Windows-ProScalping-R6.4.3.zip` sha256 **14ee6386479abf29a771c140a85b0b736273268c52cda8aa7664a8199caa7d34**;
   frozen R6.4.2 package 14/14 unchanged. Next: W9 and offline terminal preparation (no login); the 870 login and the
   isolation window need separate operator approval; Phase B and W15 stay unauthorized.
+
+## Operator decisions 2026-12-10
+
+- **H8 Rev3 approved:** C span (xauusd-factory-oos) data for FUNCTIONAL native acceptance only; window
+  2026-05-01..2026-08-01 (ToDate exclusive); reuse of the downloaded real-tick cache; no DST transition inside the
+  window recorded as a residual limitation; Rev2 package and the EX5 2C7971F8…E191 unchanged (no recompile); one
+  automated Windows campaign (A1-A11). The EX5 stays PENDING until the complete evidence is reviewed. Package
+  `h8-native-acceptance-93d1af0ed2dd-w20260501-20260801.zip` (578fa7c7…), builder commit 54c9839.
+- **G4 restoration executed** after CP5: techi-mt5-ea-1 started 14:11:44Z (start, not recreate).
+- **System Health option A approved:** the legacy backup cycle and the prune timer write the Backup & Recovery status
+  record (opt-in, best effort); the api accepts the host monitor's `backup_offsite` check.
+- **v03.13.3-rc1 deployment approved, executed 16:03Z and accepted as the production baseline**
+  (`docs/evidence/deploy/V03133_RC1_DEPLOYMENT.json`; api 8c9be11e, host tools e44d988, no migration; rollback target
+  v03.13.2-rc1). Known limitation: the panel's retention line shows the full-mode policy.

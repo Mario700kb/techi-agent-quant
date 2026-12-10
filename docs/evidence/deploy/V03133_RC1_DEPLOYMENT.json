@@ -52,5 +52,5 @@
     "observation": "techi-deploy observe 5 min: api/mt5/proxy/postgres healthy in every sample; the tool's '5 unhealthy samples' is residual R-3 (static mt5 restart count 2, unchanged since before the deploy); api 0 error lines (4 grep hits = INFO lines of the uvicorn.error logger at start-up); api restart count 0; healthcheck success"
   },
   "known_limitation": "the panel's retention line shows the full-mode policy (5 days / 2 sets); the legacy prune keeps 14 sets / 3 days",
-  "acceptance": "PENDING operator acceptance"
+  "acceptance": "accepted by the operator 2026-12-10 as the production baseline (rollback target v03.13.2-rc1 kept); known limitation: retention line shows the full-mode policy"
 }
