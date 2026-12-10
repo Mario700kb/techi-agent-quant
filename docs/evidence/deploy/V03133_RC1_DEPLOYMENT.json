@@ -1,0 +1,56 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.13.3-rc1 (System Health corrective: host health backup_offsite check + Backup & Recovery status record, option A; api + host tools; worker, sandbox, mt5, proxy unchanged; no migration)",
+  "release_commit": "aec6bf9087e7ee4700dd138dbe8eadd11fe31b83",
+  "commits": [
+    "754ec14 (api: backup_offsite check name)",
+    "aec6bf9 (host tools: legacy status record; image commit)",
+    "e44d988 (host tool: reviewed overlay; not in the image)"
+  ],
+  "release_diff_review": "757a862..e44d988: image code = 754ec14 (host_health.py); also in the image, inert: tools/mt5 H8 Rev3 builder + Report.mqh fix, config/research/ex5_allowlist.json pending entry re-pin (no active entry); host tools = backup.py, full_backup.py, techi-backup-run, deploy.py, techi-backup-prune.service, compose.onprem.backup-status.yaml; docs",
+  "approval": "operator, 2026-12-10 (chat): deploy v03.13.3-rc1 approved",
+  "images": {
+    "api": "sha256:8c9be11ed035673b87e496a25f8475d46cb03b468f29a6e9ba53b8edbfe52501 (techi-api:aec6bf9087e7, release v03.13.3-rc1)",
+    "worker": "sha256:5cd4dea8a18fb959e6edd1f21f0757fc0dee81d2758c3e6e4f2a3bf2db159554 (unchanged, v03.13.2-rc1)",
+    "sandbox": "sha256:4cbb0e72d45268e25933f3ba7426d6e8b0cc3c525e0c419077ae27d078478c6b (unchanged)"
+  },
+  "rollback": {
+    "api": "techi-deploy apply --label v03133-rc1-rollback --api-image sha256:f94b1268ccd6d1f43a554d14c2190f3ea897ac3759fc249e61ac599d6b56229c (v03.13.2-rc1, api f94b1268); optional: restore /etc/techi/compose-stack.env.pre-v03133-rc1 first to drop the overlay",
+    "host_tools": "copy back from /opt/techi/deploy/.pre-v03133/ (techi-backup-run, backup.py, full_backup.py, deploy.py, techi-backup-prune.service), daemon-reload",
+    "database": "none (no migration)"
+  },
+  "archives": {
+    "techi-api-aec6bf9087e7-linux-amd64.tar": "e6a665cf51bea6c19b36c8a7a85854d0973c1864d7ead288934b1021fb40f446"
+  },
+  "scans": "grype 0.121.2: api 0 Critical / 88 High (passed)",
+  "supply_chain": "release.py attest: syft 1.57.2 CycloneDX SBOM sha256 82a1a273\u2026, gitleaks 8.30.1 757a862..aec6bf9 0 findings; release.py verify OK with the sidecar",
+  "host_drift_check": "before install: techi-backup-run, backup.py, full_backup.py, common.py, deploy.py, techi-deploy and the prune unit equal 757a862 byte for byte",
+  "timings_seconds": {
+    "api_build_and_scan": 125,
+    "transfer_verify_and_load": 20,
+    "apply_incl_backup": 65
+  },
+  "backups": [
+    "techi-backup-20261210T160240Z (pre-recreate, techi-deploy apply, verified; first status record written by the new legacy tools)"
+  ],
+  "host_changes": [
+    "host tools installed (hashes as the release record tooling_sha256)",
+    "/var/lib/techi-backup-status created root:10001 2750",
+    "overlay compose.onprem.backup-status.yaml added to TECHI_COMPOSE_OVERLAYS (previous kept as compose-stack.env.pre-v03133-rc1)"
+  ],
+  "post_deploy_verification": {
+    "identity": {
+      "MAQ_BUILD_RELEASE": "v03.13.3-rc1",
+      "MAQ_BUILD_COMMIT": "aec6bf9087e7ee4700dd138dbe8eadd11fe31b83",
+      "api_health": "healthy"
+    },
+    "locks": "locks True/False/False in api and worker",
+    "schema": "0022_campaign_jobs (unchanged)",
+    "host_health": "available, 11 checks, status ok (was Unavailable: unknown check name backup_offsite)",
+    "backup_status": "SUCCESS VERIFIED, 160614242 bytes, 2026-12-10T16:03:02Z, next 18:18:45Z, history 1; cleanup NEVER_RUN until the next prune (03:45 UTC)",
+    "terminals": "*****361 primary and *****870 ea-scalping demo, execution locked, 0 positions / 0 working orders each; mt5, postgres, proxy, worker containers not recreated",
+    "observation": "techi-deploy observe 5 min: api/mt5/proxy/postgres healthy in every sample; the tool's '5 unhealthy samples' is residual R-3 (static mt5 restart count 2, unchanged since before the deploy); api 0 error lines (4 grep hits = INFO lines of the uvicorn.error logger at start-up); api restart count 0; healthcheck success"
+  },
+  "known_limitation": "the panel's retention line shows the full-mode policy (5 days / 2 sets); the legacy prune keeps 14 sets / 3 days",
+  "acceptance": "PENDING operator acceptance"
+}
