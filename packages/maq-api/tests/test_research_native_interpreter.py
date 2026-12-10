@@ -726,5 +726,7 @@ def test_the_acceptance_package_is_deterministic_and_agrees_with_the_matrix(tmp_
             assert run["refusal"] == run["python_native_refusal"], run["run"]
         ini = files[f"runs/{run['run']}/tester.ini"].decode("ascii")
         wp._check_ini(files[f"runs/{run['run']}/tester.ini"])
-        assert "ToDate=2024.06.01" in ini and "Expert=TechiResearch\\TechiSpecResearchEA.ex5" in ini
+        assert "FromDate=2026.05.01" in ini and "ToDate=2026.08.01" in ini  # Rev3 window (C span)
+        assert "Expert=TechiResearch\\TechiSpecResearchEA.ex5" in ini
+    assert expected["window"] == ["2026-05-01", "2026-08-01"]
     assert sums[first.name] == evidence.sha256(first.read_bytes())
