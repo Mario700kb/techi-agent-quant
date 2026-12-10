@@ -57,7 +57,7 @@
       "interpreter": "techi-spec-interpreter/1",
       "expert_path": "TechiResearch\\TechiSpecResearchEA.ex5",
       "entry": "Experts/TechiResearch/TechiSpecResearchEA.mq5",
-      "source_tree": "6a985a16e431a011f03f9f880683e126ca02538040e208177040516c0f75adff",
+      "source_tree": "93d1af0ed2dd83f63fcca3577e4dc8bdae3c81f3113bf688f3f200ed5268e092",
       "source_files": {
         "Experts/TechiResearch/TechiSpecResearchEA.mq5": "4e424d7f4f2a21d71938047d8f2634e0e2746ed37a9537c9491826952e979d8d",
         "Include/TechiSpecResearch/Broker.mqh": "4c7f8ad429875bcb831f45dab87cb8715f2f55344e5c1d9db83f0ed162682664",
@@ -65,14 +65,14 @@
         "Include/TechiSpecResearch/Features.mqh": "c8980d594621645518ffda56aae1c00a7050aae8312216a901ef0e9c34cdc635",
         "Include/TechiSpecResearch/Interpreter.mqh": "0860244bad429a0d181bf4d2cde8a649ad28b5c9fdd2e3f6359b7f275282fb04",
         "Include/TechiSpecResearch/Json.mqh": "25f3c579544f23b9c6531262994d3f6321cd6d6c88e9722453a4dacc9fd191dd",
-        "Include/TechiSpecResearch/Report.mqh": "20ad53132baf9ed1dd1fe01557c15739980d80ec61006e510a15cb2b9deaf361",
+        "Include/TechiSpecResearch/Report.mqh": "5f07a5dd54488cadda5018a91d052f882607fff9398773dd0305ee48aa009dfd",
         "Include/TechiSpecResearch/Series.mqh": "894ed7ab6b9df88ea2e25e7b9cc8307f39cce37319072ac8bf7a026fc7503b3e",
         "Include/TechiSpecResearch/Spec.mqh": "4643f115b32ddc168de53ee5729ca88ed2fc86913424b5af6b8b6f02cab8b63f",
         "Include/TechiSpecResearch/Trailing.mqh": "3d44ab7c92ffcbe8e9bf1b895340ef1a8d4bedef203112f31f4bb425dfd4165c"
       },
       "source_rev": "techi-agent-quant techi/development tools/mt5/research/MQL5 (H8 native interpreter)",
-      "recorded": "2026-12-07",
-      "evidence": "H8: source identity only. NOT compiled, NOT accepted: the EX5 is compiled on Windows (MetaEditor), run on the acceptance fixtures and recorded under entries (role research_executor) only by a reviewed change; never usable for evidence while pending."
+      "recorded": "2026-12-10",
+      "evidence": "H8: source identity only (2026-12-10: Report.mqh local identifier input -> hash_input, a reserved MQL5 keyword that native MetaEditor 6380 refused; supersedes source tree 6a985a16e431). NOT compiled, NOT accepted: the EX5 is compiled on Windows (MetaEditor), run on the acceptance fixtures and recorded under entries (role research_executor) only by a reviewed change; never usable for evidence while pending."
     }
   ]
 }

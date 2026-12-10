@@ -56,12 +56,12 @@ string TsrHex(const uchar &digest[], const int n)
 string TsrSha256(const uchar &data[], const int n)
   {
    if(n == 0) return "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-   uchar input[];
+   uchar hash_input[];   // 'input' is a reserved MQL5 keyword (native MetaEditor 6380: errors 239 / 228 / 149)
    uchar key[];
    uchar result[];
-   if(ArrayResize(input, n) != n) return "";
-   ArrayCopy(input, data, 0, 0, n);
-   if(CryptEncode(CRYPT_HASH_SHA256, input, key, result) != 32) return "";
+   if(ArrayResize(hash_input, n) != n) return "";
+   ArrayCopy(hash_input, data, 0, 0, n);
+   if(CryptEncode(CRYPT_HASH_SHA256, hash_input, key, result) != 32) return "";
    return TsrHex(result, 32);
   }
 
