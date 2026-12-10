@@ -72,6 +72,11 @@ REVIEWED_OVERLAYS = {
         "MAQ_RESEARCH_STORE_DIR", "- type: bind", "source: /srv/techi/research-store",
         "target: /var/lib/techi/research-store", "read_only: true", "bind:", "create_host_path: false",
     ),
+    # Backup & Recovery panel (2026-12-10, option A): the sanitized status record, read only
+    "compose.onprem.backup-status.yaml": (
+        "MAQ_BACKUP_STATUS_FILE", "- type: bind", "source: /var/lib/techi-backup-status",
+        "target: /run/techi-backup-status", "read_only: true", "bind:", "create_host_path: false",
+    ),
 }  # fmt: skip
 Runner = Callable[[Sequence[str]], Result]
 

@@ -317,6 +317,25 @@ def test_the_research_store_overlay_may_add_only_its_read_only_bind(tmp_path: Pa
     assert deploy.unexpected_changes(before, writable, None, {}, keys) == ["source: /etc"]
 
 
+def test_the_backup_status_overlay_may_add_only_its_read_only_bind() -> None:
+    """Option A (2026-12-10): one env key and one read-only bind of the status directory; nothing else."""
+    keys = deploy.REVIEWED_OVERLAYS["compose.onprem.backup-status.yaml"]
+    before = "services:\n  api:\n    environment:\n      MAQ_API_X: a\n    volumes:\n      - api_state:/var/lib/techi/state\n"
+    after = before.replace(
+        "      MAQ_API_X: a\n",
+        "      MAQ_API_X: a\n      MAQ_BACKUP_STATUS_FILE: /run/techi-backup-status/status.json\n",
+    )
+    after += ("      - type: bind\n        source: /var/lib/techi-backup-status\n        target: /run/techi-backup-status\n"
+              "        read_only: true\n        bind:\n          create_host_path: false\n")  # fmt: skip
+    assert deploy.unexpected_changes(before, after, None, {}, keys) == []
+    rendered = (ROOT / "compose.onprem.backup-status.yaml").read_text()
+    assert "read_only: true" in rendered and "source: /var/lib/techi-backup-status" in rendered
+    for bad in ("source: /var/backups/techi", "read_only: false", "target: /host"):
+        assert deploy.unexpected_changes(before, after + f"        {bad}\n", None, {}, keys) == [
+            bad
+        ]
+
+
 def test_a_reviewed_overlay_may_add_only_its_own_keys(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

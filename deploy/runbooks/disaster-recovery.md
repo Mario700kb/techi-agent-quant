@@ -655,10 +655,12 @@ Rollout, after release approval (the backup itself is unchanged):
 
 1. Install the released host tools and the updated `techi-backup-prune.service` (`daemon-reload`).
 2. `sudo install -d -o root -g 10001 -m 2750 /var/lib/techi-backup-status`
-3. Add `compose.onprem.backup-status.yaml` to the stack's overlay list AND to `TECHI_COMPOSE_OVERLAYS` of
-   `techi-backup.service` (the backup's `compose run` must see the same overlays), then recreate only `api` as above.
-4. The next backup cycle fills the panel; the next prune run fills the cleanup result. Rollback: remove the overlay from
-   both lists and recreate `api`; the directory can stay (the API no longer reads it).
+3. Install `compose.onprem.backup-status.yaml` in the project directory and add it with the reviewed-overlay path:
+   `techi-deploy apply --label <label> [--api-image <digest>] --add-overlay compose.onprem.backup-status.yaml
+   --execute` (rendered diff limited to the env key and the read-only bind; `TECHI_COMPOSE_OVERLAYS` in
+   `/etc/techi/compose-stack.env` is updated after success, and `techi-backup.service` reads the same file).
+4. The next backup cycle fills the panel; the next prune run fills the cleanup result. Rollback: restore
+   `compose-stack.env.pre-<label>` and run the recorded rollback apply; the directory can stay (no longer read).
 
 Note: the panel's retention line is the full-mode policy (5 days, 2 verified sets); the legacy prune timer keeps the
 newest 14 verified sets and every set of the last 3 days.
