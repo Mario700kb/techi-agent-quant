@@ -646,5 +646,22 @@ Verify the authenticated Backup & Recovery page, the trading locks and the uncha
 schema revision. To roll back, restore the prior API image pin and overlay list and
 repeat that command for `api`. The backup timer keeps operating independently.
 
+### Backup & Recovery panel in legacy mode (2026-12-10, option A)
+
+The legacy / local cycle (`techi-backup-run`) and the prune timer (`techi-backupctl prune ... --record-status`) write
+the same `status.json` as the full mode (`techi-backupctl record start|success|failed`). The record is opt-in and best
+effort: nothing is written while `/var/lib/techi-backup-status` is missing, and a record error never fails a backup.
+Rollout, after release approval (the backup itself is unchanged):
+
+1. Install the released host tools and the updated `techi-backup-prune.service` (`daemon-reload`).
+2. `sudo install -d -o root -g 10001 -m 2750 /var/lib/techi-backup-status`
+3. Add `compose.onprem.backup-status.yaml` to the stack's overlay list AND to `TECHI_COMPOSE_OVERLAYS` of
+   `techi-backup.service` (the backup's `compose run` must see the same overlays), then recreate only `api` as above.
+4. The next backup cycle fills the panel; the next prune run fills the cleanup result. Rollback: remove the overlay from
+   both lists and recreate `api`; the directory can stay (the API no longer reads it).
+
+Note: the panel's retention line is the full-mode policy (5 days, 2 verified sets); the legacy prune timer keeps the
+newest 14 verified sets and every set of the last 3 days.
+
 Production activation, full application coverage acceptance, off-VM backup and production
 disaster recovery acceptance remain pending.

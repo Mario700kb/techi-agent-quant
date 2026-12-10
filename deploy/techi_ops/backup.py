@@ -1066,7 +1066,19 @@ def main(argv: list[str] | None = None, ctl: Ctl | None = None) -> int:
     p.add_argument("--confirm")
     p.add_argument("--offsite", action="store_true", help="use the off-VM set directory layout")
     p.add_argument("--mount", help="refuse if this off-VM filesystem is not mounted")
+    p.add_argument(
+        "--record-status",
+        action="store_true",
+        help="legacy/local cleanup: update the dashboard status record (only if its directory exists)",
+    )
     _identity_arguments(p)
+    rec = sub.add_parser(
+        "record", help="legacy/local cycle: dashboard status record (best effort, never fails)"
+    )
+    rec.add_argument("event", choices=["start", "success", "failed"])
+    rec.add_argument("--out", help="the sealed set directory (capacity / usage)")
+    rec.add_argument("--manifest", help="success: the new set's manifest")
+    rec.add_argument("--step", default="", help="failed: the techi-backup-run step that failed")
     st = sub.add_parser("status")
     st.add_argument("--dir", required=True)
     st.add_argument("--max-age-hours", type=float,
@@ -1124,6 +1136,14 @@ def main(argv: list[str] | None = None, ctl: Ctl | None = None) -> int:
                                 expected_id=args.expect_id, fstype=args.expect_fstype)  # fmt: skip
         elif args.command == "offsite-defer":
             return _offsite_defer(args, ctl)
+        elif args.command == "record":
+            from deploy.techi_ops.full_backup import record_legacy
+
+            outcome = record_legacy(args.event, os.environ, out=Path(args.out) if args.out else None,
+                                    manifest=Path(args.manifest) if args.manifest else None,
+                                    step=args.step)  # fmt: skip
+            print(dump_json({"record": outcome}))
+            return EXIT_OK
         elif args.command == "prune":
             directory = Path(args.dir)
             if args.offsite and args.apply and not args.mount:
@@ -1133,8 +1153,22 @@ def main(argv: list[str] | None = None, ctl: Ctl | None = None) -> int:
                 if args.mount
                 else None
             )
-            result = ctl.prune(directory, args.keep_last, args.keep_days, args.apply,
-                               args.confirm, offsite=args.offsite, guard=guard)  # fmt: skip
+            record = args.record_status and args.apply and not args.offsite
+            try:
+                result = ctl.prune(directory, args.keep_last, args.keep_days, args.apply,
+                                   args.confirm, offsite=args.offsite, guard=guard)  # fmt: skip
+            except (OpsError, OSError, ValueError):
+                if record:
+                    from deploy.techi_ops.full_backup import record_legacy
+
+                    record_legacy("cleanup-failed", os.environ, out=directory)
+                raise
+            if record:
+                from deploy.techi_ops.full_backup import record_legacy
+
+                record_legacy("cleanup", os.environ, out=directory, removed=len(result["deleted"]),
+                              reclaimed=result["reclaimed_bytes"],
+                              retained=result["valid"] - len(result["deleted"]))  # fmt: skip
         else:
             directory = Path(args.dir)
             if args.mount:

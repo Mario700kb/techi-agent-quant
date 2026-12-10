@@ -373,6 +373,83 @@ def locked_directory(out: Path) -> Iterator[int]:
         os.close(fd)
 
 
+LEGACY_REASONS = {
+    "staging-recheck": "preflight", "local-lock": "preflight", "local-preflight": "preflight",
+    "database-dump": "database-dump", "state-snapshot": "state-snapshot", "local-config": "configuration",
+    "seal": "verification", "local-status": "verification", "verify-new-local-set": "verification",
+    "offsite-upload": "publication", "offsite-status": "publication", "local-retention": "retention",
+}  # fmt: skip
+
+
+def record_legacy(event: str, env: Mapping[str, str], *, out: Path | None = None,
+                  manifest: Path | None = None, step: str = "",
+                  removed: int | None = None, reclaimed: int | None = None,
+                  retained: int | None = None) -> str:  # fmt: skip
+    """Dashboard status record for the legacy / local backup cycle and the prune timer (Backup & Recovery panel).
+
+    Best effort and opt-in: nothing is written unless the status directory exists (created by the operator with
+    the read-only API overlay), and any error is reported, never raised, so the record can never fail a backup.
+    The record holds metadata only (times, sizes, counts, a fixed reason vocabulary), never paths or secrets.
+    """
+    status_dir = Path(env.get("TECHI_BACKUP_STATUS_DIR", "/var/lib/techi-backup-status"))
+    if not status_dir.is_dir():
+        return "not-configured"
+    try:
+        status = Status(status_dir)
+        status.data["backup_type"] = (
+            None  # legacy sets hold the database and state, not the full application
+        )
+        if out is not None:
+            space = shutil.disk_usage(out)
+            status.data.update(capacity_bytes=space.total, used_bytes=space.used)
+        if event == "start":
+            status.data["next_at"] = None
+            status.start("backup")
+        elif event == "success":
+            if manifest is None:
+                raise ValueError("success needs the new set's manifest")
+            size = sum(
+                (manifest.parent / name).stat().st_size
+                for name in set_files(load_set(manifest), manifest.name)
+            )
+            if not status.data["backup"].get("attempted_at"):
+                status.start("backup")
+            status.data["next_at"] = next_schedule()
+            status.finish(
+                "backup", "SUCCESS", integrity="VERIFIED", encrypted=True, size_bytes=size
+            )
+        elif event == "failed":
+            if (
+                not status.data["backup"].get("attempted_at")
+                or status.data["backup"].get("status") != "RUNNING"
+            ):
+                status.start("backup")
+            reason = LEGACY_REASONS.get(step, "backup-failed")
+            status.finish("backup", "FAILED", reason=reason,
+                          integrity="FAILED" if reason == "verification" else None)  # fmt: skip
+        elif event in {"cleanup", "cleanup-failed"}:
+            status.data["cleanup"]["attempted_at"] = utcnow().isoformat()
+            if event == "cleanup-failed":
+                status.finish(
+                    "cleanup", "FAILED", reason="retention", removed_sets=None, reclaimed_bytes=None
+                )
+            else:
+                status.finish("cleanup", "SUCCESS" if removed else "NOTHING_TO_DELETE",
+                              reason=None, removed_sets=removed or 0, reclaimed_bytes=reclaimed or 0)  # fmt: skip
+            if retained is not None:
+                status.data["retained_sets"] = retained
+                status.write()
+        else:
+            raise ValueError(f"unknown status event {event}")
+    except (OSError, OpsError, ValueError, TypeError, KeyError) as error:
+        print(
+            f"techi-backupctl record: status record not written ({type(error).__name__})",
+            file=sys.stderr,
+        )
+        return "error"
+    return "written"
+
+
 def run_full(ctl: Ctl, *, execute: bool) -> int:
     env = os.environ
     project = Path(env.get("TECHI_PROJECT_DIR", "/opt/techi"))

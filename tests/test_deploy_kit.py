@@ -335,16 +335,26 @@ esac
         ["bash", str(script), "--execute"], env=env, capture_output=True, text=True, check=False
     )
 
-    lines = calls.read_text().splitlines()
+    every = calls.read_text().splitlines()
+    records = [
+        line for line in every if line.startswith("record ")
+    ]  # dashboard status record (best effort)
+    lines = [line for line in every if not line.startswith("record ")]
+    assert records[0].startswith("record start --out ")
     if failure == "none":
         assert result.returncode == 0, result.stderr
         assert lines[-2].endswith("/techi-backup-20261116T030000Z.manifest.json")
         assert lines[-2].startswith("verify ")
-        assert lines[-1].endswith("--keep-days 5 --keep-last 2 --apply --confirm PRUNE")
+        assert lines[-1].endswith(
+            "--keep-days 5 --keep-last 2 --apply --confirm PRUNE --record-status"
+        )
+        assert every[-1].startswith("record success --out ")
+        assert every[-1].endswith("/techi-backup-20261116T030000Z.manifest.json")
     else:
         assert result.returncode == 1
         assert "FAILED step=" in result.stderr
         assert not any(line.startswith("prune ") for line in lines)
+        assert every[-1].startswith("record failed --out ") and " --step " in every[-1]
 
 
 def test_runbooks_exist_and_name_their_approval_gates() -> None:

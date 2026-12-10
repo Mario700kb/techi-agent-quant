@@ -7,7 +7,7 @@ After=techi-backup.service
 
 [Service]
 Type=oneshot
-ExecStart=/opt/techi/deploy/bin/techi-backupctl prune --dir /var/backups/techi --keep-last 14 --keep-days 3 --apply --confirm PRUNE
+ExecStart=/opt/techi/deploy/bin/techi-backupctl prune --dir /var/backups/techi --keep-last 14 --keep-days 3 --apply --confirm PRUNE --record-status
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectHome=yes

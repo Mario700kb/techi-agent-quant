@@ -96,6 +96,19 @@ fi
 STAGING="$(printf '%s' "$STAGING_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["staging"])')"
 
 trap 'status=$?; printf "techi-backup-run: FAILED step=%s exit=%s\n" "$step" "$status" >&2' ERR
+# Dashboard status record (Backup & Recovery panel), legacy and local mode, executed cycles only: best effort and
+# opt-in (nothing is written unless the status directory exists); it can never fail or change the cycle. Any
+# non-zero exit after this point (the local preflight included) records FAILED with the reason of the step.
+cycle_ok=0
+record_outcome() {
+  if [ "$cycle_ok" != 1 ]; then
+    "$CTL" record failed --out "$OUT" --step "${step:-unknown}" >/dev/null 2>&1 || true
+  fi
+}
+if [ "$EXECUTE" = 1 ]; then
+  "$CTL" record start --out "$OUT" >/dev/null 2>&1 || true
+  trap record_outcome EXIT
+fi
 run_options=(--rm)
 seal_option=""
 max_age_hours=7
@@ -133,6 +146,7 @@ fi
 if [ "$EXECUTE" -ne 1 ]; then
   echo "techi-backup-run: DRY RUN (nothing executed). Plan:"
   printf '  %s\n' "${steps[@]}"
+  echo "  (dashboard status record start / success / failed: only when TECHI_BACKUP_STATUS_DIR exists)"
   exit 0
 fi
 
@@ -194,6 +208,11 @@ if [ "$MODE" = local ]; then
     echo "techi-backup-run: local retention skipped: the newest set has no verified off-VM copy" >&2
   else
     step=local-retention
-    "$CTL" prune --dir "$OUT" --keep-days 5 --keep-last 2 --apply --confirm PRUNE
+    "$CTL" prune --dir "$OUT" --keep-days 5 --keep-last 2 --apply --confirm PRUNE --record-status
   fi
+fi
+cycle_ok=1
+new_manifest="$(printf '%s' "$sealed" | python3 -c 'import json,sys; print(json.load(sys.stdin)["manifest"])' 2>/dev/null)" || new_manifest=""
+if [ -n "$new_manifest" ]; then
+  "$CTL" record success --out "$OUT" --manifest "$OUT/$new_manifest" >/dev/null 2>&1 || true
 fi
