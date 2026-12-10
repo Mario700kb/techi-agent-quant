@@ -20,9 +20,10 @@ from maq_api.routes.deps import Ctx
 router = APIRouter(tags=["system"])
 
 Level = Literal["ok", "warn", "crit"]
+# every check name deploy/techi_ops/monitor.py can emit: one unknown name rejects the whole report
 CheckName = Literal[
     "containers", "postgres", "readiness", "backup", "disk", "memory", "app_errors",
-    "gateway_data", "scheduler", "sandbox_image",
+    "gateway_data", "scheduler", "sandbox_image", "backup_offsite",
 ]  # fmt: skip
 MAX_REPORT = 32 * 1024
 STALE_AFTER = timedelta(minutes=15)  # the timer runs every 5 minutes

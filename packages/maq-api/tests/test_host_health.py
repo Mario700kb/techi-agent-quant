@@ -81,3 +81,32 @@ def test_route_serves_the_report(make_client: Any, tmp_path: Path) -> None:
     assert body["available"] is True and body["checks"][0]["detail"].startswith(
         "newest market snapshot"
     )
+
+
+def test_every_check_the_host_monitor_emits_is_accepted() -> None:
+    """Contract with deploy/techi_ops/monitor.py: the API rejects a whole report with an unknown check name, so a new
+    host check (backup_offsite, P0-08) made System Health show "Unavailable" until the API learned it."""
+    import re
+    import typing
+
+    from maq_api.routes.host_health import CheckName
+
+    monitor = (
+        Path(__file__).resolve().parents[3] / "deploy" / "techi_ops" / "monitor.py"
+    ).read_text()
+    emitted = set(re.findall(r'Check\(\s*"([a-z_]+)"', monitor)) | set(
+        re.findall(r'collectors\["([a-z_]+)"\]', monitor)
+    )
+    assert "backup_offsite" in emitted and "sandbox_image" in emitted
+    assert emitted <= set(typing.get_args(CheckName)), emitted - set(typing.get_args(CheckName))
+
+
+def test_a_report_with_the_offsite_check_is_available(tmp_path: Path) -> None:
+    now = datetime.now(UTC)
+    path = tmp_path / "health.json"
+    path.write_text(json.dumps({"version": 1, "generated_at": now.isoformat(), "status": "ok", "checks": [
+        {"name": "backup", "status": "ok", "detail": "ok"},
+        {"name": "backup_offsite", "status": "ok", "detail": "newest off-VM set 20261210T121740Z is 3.4 h old"},
+    ]}))  # fmt: skip
+    view = read_report(path, now)
+    assert view.available and [c.name for c in view.checks] == ["backup", "backup_offsite"]
