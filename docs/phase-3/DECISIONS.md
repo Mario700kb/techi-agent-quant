@@ -2126,3 +2126,33 @@ ADR README (release line): lists 0017 as Proxmox, omits 0018 and 0021, and mixes
 - **v03.13.3-rc1 deployment approved, executed 16:03Z and accepted as the production baseline**
   (`docs/evidence/deploy/V03133_RC1_DEPLOYMENT.json`; api 8c9be11e, host tools e44d988, no migration; rollback target
   v03.13.2-rc1). Known limitation: the panel's retention line shows the full-mode policy.
+
+## Operator decisions 2026-12-11
+
+- **H8 Rev3 native functional acceptance: ACCEPTED WITH DOCUMENTED LIMITATIONS.** 11/11 PASS:
+  - A1-A9 come from campaign attempt 5, which a planned Windows Update restart interrupted during A10. They were
+    reused byte for byte after hash verification.
+  - A10 and A11 come from the recovery run.
+  - A8 is byte-identical to A1.
+  - All runs were offline, with no login and no order path. The window is 2026-05-01..2026-08-01, before the hold-out.
+  - Final evidence ZIP sha256 `b486ecfab0a25f970e99f7557cb921b60ec044eb093b6567875993e27ab83766` (kept outside Git).
+  - EX5 `2c7971f8…e191` (MetaEditor 6386, source tree `93d1af0e…`, compiled once).
+
+  Accepted limitations:
+  - 4 minutes without real ticks (0.0044 %, MT5-generated ticks), accepted exclusively for this functional campaign;
+  - the native trailing-median rollover condition was not exercised;
+  - no native DST transition.
+
+  Functional acceptance only: no financial qualification, no trading, DEMO or REAL authority, no lock change.
+- **EX5 allow-list acceptance change: prepared for REVIEW ONLY, not applied.** The change moves
+  `TechiSpecResearchEA.ex5` from `pending` to `entries` with role `research_executor`, and `SPEC_INTERPRETER` gets
+  the sha256 and the ACCEPTED state. Targeted tests pass, and no permission is expanded. Until a separate approval
+  applies it, the repository keeps the EX5 PENDING; release and deploy are separate decisions.
+- **Phase A final closure audit: Phase A is NOT closed.** H8, the v03.13.3-rc1 baseline, backup and recovery, the
+  Docker 361 / 870 restoration and the locks are in order. The open items are:
+  - the Gold Bot R6.4.3 native Phase A has no evidence bundle for W10.6-W14, W11-A, A-1 and FC-1..FC-7 (only the
+    operator's aggregate PASS statement of 2026-12-10 exists);
+  - there is no written R6.4.3 Phase A acceptance;
+  - deviation PA-DEV-1 has no written disposition.
+
+  These need operator decisions. Phase B, W15, autonomous DEMO and REAL trading remain unauthorized.
