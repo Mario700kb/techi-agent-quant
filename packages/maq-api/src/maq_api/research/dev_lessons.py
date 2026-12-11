@@ -36,7 +36,7 @@ import hashlib
 import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from datetime import timedelta
+from datetime import time, timedelta
 from typing import Any, Final
 
 from maq_api.research import spans
@@ -689,3 +689,350 @@ def cross_timeframe_mechanisms(
             "observations": sorted(agg.values(), key=lambda a: (a["mechanism"], a["timeframe"])),
             "rule": "observations of development evidence on other timeframes; informational, never binding: a "
                     "mechanism is never blacklisted and a timeframe's result never transfers as a claim"}  # fmt: skip
+
+
+# ---------------------------------------------------------------------------- WS-D1 diagnostic tier (2026-12-11)
+# ``techi-dev-diagnostic/1``: structured, text-free DIAGNOSTIC lessons for EVERY evaluated development record, samples
+# below the statistical minimum included (``POLICY["min_trades"]`` keeps every statistical lesson above unchanged: a
+# 29-trade version produces no ``techi-dev-lesson/1`` lesson, but it produces diagnostic lessons here). The tier is kept
+# apart from the statistical lessons by its own format, tier value ("diagnostic", never "D"), policy and projection:
+# ``project`` above never selects one, so every existing generator payload stays byte-identical.
+#
+# Data rules are the statistical policy's (authorized_dev, engineering PASS, learning-eligible, released D span,
+# generator-visible window; fail closed): only the minimum sample is dropped. Wording is neutral (observation CODES,
+# ``DIAGNOSTIC_OBSERVATIONS``), never a gate name, verdict, DSR, percentile or validation datum; benchmark percentiles
+# a caller supplies stay in the operator-only ``operator`` field, which ``project_diagnostic`` never emits.
+DIAGNOSTIC_FORMAT: Final = "techi-dev-diagnostic/1"
+DIAGNOSTIC_TIER: Final = "diagnostic"
+STATISTICAL_TIER: Final = "statistical"
+DIAGNOSTIC_POLICY: Final[dict[str, Any]] = {
+    "format": "techi-dev-diagnostic-policy/1",
+    "spans": ["xauusd-factory-is"],
+    "authorization": "authorized_dev",
+    "engineering": "PASS",
+    "min_trades": 0,
+    # the development sample requirement of a development candidate (equal to qualification.G5_MIN_TRADES; pinned by
+    # a test, never read from a result) and the statistical learning minimum (POLICY["min_trades"])
+    "development_sample_trades": 100,
+    "learning_minimum_trades": 30,
+    # excessive_filtering: the child keeps less than this share of its parent's trades
+    "min_retained_trade_share": 0.5,
+    # excessive_trade_frequency: trades per weekday of the evaluated window above this
+    "max_trades_per_weekday": 10.0,
+    # directional_concentration: one side's share of the trades at or above this
+    "directional_share": 0.8,
+    # drawdown: a closed-trade drawdown at least this multiple of a positive net (or any drawdown with net <= 0)
+    "max_drawdown_to_net": 1.0,
+    # spread / swap sensitivity: a stress scenario that turns a positive net non-positive, or moves net by at least
+    # this share of |base net|
+    "stress_change_share": 0.5,
+    # regime_dependency: the top regime's share of the positive regime nets at or above this
+    "regime_share": 0.8,
+    "max_regimes": 8,
+    "consumer": "campaign improvement loop (generator) and lesson retrieval, development diagnostics only",
+    "never": ["validation (V), reused OOS (C) and hold-out (H) data", "reserved D spans (robustness)", "synthetic data",
+              "technical failures", "gate verdicts", "benchmark percentiles or thresholds", "DSR", "trial counts",
+              "a qualification or promotion claim"],
+}  # fmt: skip
+DIAGNOSTIC_POLICY_SHA256: Final = hashlib.sha256(
+    json.dumps(DIAGNOSTIC_POLICY, sort_keys=True).encode()
+).hexdigest()
+DIAGNOSTIC_KINDS: Final = (
+    "zero_trades",
+    "insufficient_sample",
+    "excessive_filtering",
+    "excessive_trade_frequency",
+    "directional_concentration",
+    "benchmark_underperformance",
+    "failed_structural_improvement",
+    "spread_sensitivity",
+    "swap_sensitivity",
+    "drawdown",
+    "regime_dependency",
+)
+#: the neutral observation of each kind (a code in the lesson; the sentence is constant and may be quoted once)
+DIAGNOSTIC_OBSERVATIONS: Final = {
+    "zero_trades": "the version opened no trade on the development data",
+    "insufficient_sample": "trades below the development sample requirement",
+    "excessive_filtering": "the version keeps a small share of its parent's trades",
+    "excessive_trade_frequency": "trades per weekday above the frequency the policy names",
+    "directional_concentration": "the trades concentrate on one side",
+    "benchmark_underperformance": "net at or below the median of random entries with the same trade structure",
+    "failed_structural_improvement": "the child does not beat its parent on stress net and net above random entries",
+    "spread_sensitivity": "a higher spread removes most of the net or turns it non-positive",
+    "swap_sensitivity": "a higher swap removes most of the net or turns it non-positive",
+    "drawdown": "closed-trade drawdown large against the net",
+    "regime_dependency": "the result depends on one market regime",
+}
+#: the structured direction of a change a diagnostic suggests (never free text)
+DIAGNOSTIC_DIRECTIONS: Final = {
+    "zero_trades": "loosen_entry_conditions",
+    "insufficient_sample": "increase_trade_count",
+    "excessive_filtering": "remove_or_relax_filters",
+    "excessive_trade_frequency": "reduce_trade_count",
+    "directional_concentration": "test_both_sides",
+    "benchmark_underperformance": "change_entry_trigger",
+    "failed_structural_improvement": "change_structure",
+    "spread_sensitivity": "increase_edge_per_trade",
+    "swap_sensitivity": "shorten_holding_time",
+    "drawdown": "limit_losing_runs",
+    "regime_dependency": "condition_on_regime",
+}
+#: the cost components each registered stress scenario raises (``services.research_costs`` STANDARD_SCENARIOS and
+#: ``services.research_financing`` SWAP_STRESS); an unknown scenario is never classified
+STRESS_COMPONENTS: Final = {
+    "spread_x1_5": ("spread",),
+    "spread_x2": ("spread",),
+    "slippage_plus_1pt": ("slippage",),
+    "commission_plus_20pct": ("commission",),
+    "combined_stress": ("commission", "slippage", "spread"),
+    "swap_stress": ("swap",),
+}
+SCOPE_KEYS: Final = ("instrument", "timeframe", "style", "family", "mechanism", "signature", "variant_signature",
+                     "exit", "sides", "cost_profile", "dataset", "regime")  # fmt: skip
+DIAGNOSTIC_PROJECTED: Final = ("lesson_id", "format", "tier", "kind", "span_class", "generator_visible", "observation",
+                               "direction", "facts", "confidence", "scope", "provenance")  # fmt: skip
+_SIDE_NAMES: Final = {"buy": "buy", "long": "buy", "1": "buy", "+1": "buy",
+                      "sell": "sell", "short": "sell", "-1": "sell"}  # fmt: skip
+
+
+def learning_tier(lesson: Mapping[str, Any]) -> str | None:
+    """``statistical`` for a ``techi-dev-lesson/1`` lesson, ``diagnostic`` for a ``techi-dev-diagnostic/1`` one,
+    None for anything else (never learning material)."""
+    if lesson.get("format") == FORMAT and lesson.get("tier") == TIER:
+        return STATISTICAL_TIER
+    if lesson.get("format") == DIAGNOSTIC_FORMAT and lesson.get("tier") == DIAGNOSTIC_TIER:
+        return DIAGNOSTIC_TIER
+    return None
+
+
+def diagnostic_eligibility(record: Mapping[str, Any]) -> dict[str, Any]:
+    """The statistical policy's data rules without the minimum sample (fail closed)."""
+    found = eligibility(record, int(POLICY["min_trades"]))
+    return {"eligible": not found["reasons"], "reasons": found["reasons"], "spans": found["spans"],
+            "policy_sha256": DIAGNOSTIC_POLICY_SHA256}  # fmt: skip
+
+
+def sample_confidence(trades: int) -> dict[str, Any]:
+    """Sample-based confidence: the share of the development sample requirement the trades reach (0..1) and its
+    level (low below the learning minimum, medium below the development sample, high at or above it)."""
+    need, low = (
+        int(DIAGNOSTIC_POLICY["development_sample_trades"]),
+        int(DIAGNOSTIC_POLICY["learning_minimum_trades"]),
+    )
+    n = max(int(trades), 0)
+    level = "low" if n < low else "medium" if n < need else "high"
+    return {"basis": "trades", "trades": n, "score": round(min(n / need, 1.0), 4), "level": level}
+
+
+def diagnostic_scope(record: Mapping[str, Any], spec: Mapping[str, Any] | None = None,
+                     **extra: Any) -> dict[str, Any]:  # fmt: skip
+    """The scope keys of one record (``SCOPE_KEYS``): instrument, timeframe and dataset from the record, the mechanism
+    (key, signature, variant, exit style, sides) from ``spec`` (``candidates.mechanism_signature``), anything else
+    (style, family, cost_profile, regime) from ``extra``. Unknown = absent, never guessed."""
+    scope: dict[str, Any] = {"instrument": record.get("instrument"), "timeframe": record.get("timeframe"),
+                             "dataset": record.get("dataset_sha256")}  # fmt: skip
+    if spec:
+        from maq_api.factory import candidates
+
+        m = candidates.mechanism_signature(spec)
+        scope.update({"mechanism": m["key"], "signature": m["signature"],
+                      "variant_signature": m["variant_signature"], "exit": m["exit"], "sides": m["sides"]})  # fmt: skip
+    scope.update({k: v for k, v in extra.items() if k in SCOPE_KEYS})
+    return {k: scope[k] for k in SCOPE_KEYS if scope.get(k) is not None}
+
+
+def _weekdays(start: str, end: str) -> int:
+    try:
+        lo, hi = spans._aware(start), spans._aware(end)
+    except ValueError:
+        return 0
+    # the calendar days the window touches (an end at midnight is exclusive), counted Monday..Friday
+    last = hi.date() if hi.time() != time(0) else hi.date() - timedelta(days=1)
+    days = (last - lo.date()).days + 1
+    return sum(1 for i in range(max(days, 0)) if (lo.date() + timedelta(days=i)).weekday() < 5)
+
+
+def _num(value: Any) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _stress_facts(
+    base_net: float, stress: Mapping[str, Any], component: str
+) -> dict[str, Any] | None:
+    """The worst registered scenario raising ``component`` (None: none present or nothing to observe)."""
+    found = [(float(v["net"]), str(k)) for k, v in sorted(stress.items())
+             if component in STRESS_COMPONENTS.get(str(k), ()) and isinstance(v, Mapping) and _num(v.get("net"))
+             is not None]  # fmt: skip
+    if not found:
+        return None
+    stressed, scenario = min(found)
+    change = round(stressed - base_net, 6)
+    relative = round(change / abs(base_net), 6) if base_net else None
+    turns = base_net > 0 >= stressed
+    share = float(DIAGNOSTIC_POLICY["stress_change_share"])
+    if not (turns or (relative is not None and -relative >= share)):
+        return None
+    return {"scenario": scenario, "components": list(STRESS_COMPONENTS[scenario]), "base_net": base_net,
+            "stress_net": stressed, "net_change": change, "relative_change": relative,
+            "turns_non_positive": turns}  # fmt: skip
+
+
+def build_diagnostic(
+    record: Mapping[str, Any],
+    diag: Mapping[str, Any] | None,
+    *,
+    campaign: str | None = None,
+    parent_version: str | None = None,
+    parent_trades: int | None = None,
+    random_median_net: float | None = None,
+    random_p95_net: float | None = None,
+    improvement: Mapping[str, Any] | None = None,
+    stress: Mapping[str, Mapping[str, Any]] | None = None,
+    regimes: Mapping[str, Mapping[str, Any]] | None = None,
+    scope: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Diagnostic lessons (``techi-dev-diagnostic/1``) of ONE evaluated development record, any sample size.
+
+    ``record``: the campaign's evidence record view (``campaigns._diag``'s ``record`` + ``learning_eligible``);
+    ``diag``: its ``research.diagnostics`` body (None, or a body without trades: ``zero_trades`` only from
+    ``record["trades"]``); ``parent_trades``: the parent's trade count on the same stage (``excessive_filtering``);
+    ``random_median_net`` / ``random_p95_net``: the random strategies of the same trade structure (the p95 stays
+    operator-only); ``improvement``: ``{"improved": bool | None, "parent": {"stress_net", "net_above_random_median"},
+    "child": {...}}`` with ``improved`` the caller's D2 comparison (``campaigns._dominates``);
+    ``stress``: scenario -> ``{"net": float}`` (registered scenarios only, ``STRESS_COMPONENTS``); ``regimes``: an
+    optional regime attribution label -> ``{"trades": int, "net": float}``; ``scope``: ``diagnostic_scope``.
+    Not development data: [] (fail closed)."""
+    found = diagnostic_eligibility(record)
+    if not found["eligible"]:
+        return []
+    summary = (diag or {}).get("summary") or {}
+    raw = summary.get("trades") if summary.get("trades") is not None else record.get("trades")
+    n = int(raw) if raw is not None else 0
+    net = _num(summary.get("net"))
+    if net is None:
+        net = _num(record.get("net"))
+    provenance = {"evidence_id": record.get("evidence_id"), "strategy_version": record.get("strategy_version"),
+                  "campaign": campaign, "parent_version": parent_version,
+                  "dataset_sha256": record.get("dataset_sha256"), "source": record.get("source"),
+                  "window": {"start": str(record.get("window_start")), "end": str(record.get("window_end"))},
+                  "spans": found["spans"], "diagnostics_id": (diag or {}).get("diagnostics_id"),
+                  "authorization": record.get("data_authorization"), "policy_sha256": DIAGNOSTIC_POLICY_SHA256}  # fmt: skip
+    provenance = {k: v for k, v in provenance.items() if v is not None}
+    confidence = sample_confidence(n)
+    lesson_scope = {k: v for k, v in (scope or diagnostic_scope(record)).items()
+                    if k in SCOPE_KEYS and v is not None}  # fmt: skip
+    out: list[dict[str, Any]] = []
+
+    def add(kind: str, facts: dict[str, Any], operator: dict[str, Any] | None = None) -> None:
+        lesson: dict[str, Any] = {
+            "format": DIAGNOSTIC_FORMAT, "tier": DIAGNOSTIC_TIER, "kind": kind, "span_class": "D",
+            "generator_visible": True, "observation": kind, "direction": DIAGNOSTIC_DIRECTIONS[kind],
+            "facts": facts, "confidence": confidence, "scope": lesson_scope, "provenance": provenance,
+        }  # fmt: skip
+        # the id names the generator-facing body (``project_diagnostic``); the operator-only part is not in it
+        lesson["lesson_id"] = _id(lesson)
+        if operator:
+            lesson["operator"] = operator
+        out.append(lesson)
+
+    p = DIAGNOSTIC_POLICY
+    need, low = int(p["development_sample_trades"]), int(p["learning_minimum_trades"])
+    if n == 0:
+        add("zero_trades", {"trades": 0})
+    elif n < need:
+        add("insufficient_sample", {"trades": n, "development_sample_trades": need, "learning_minimum_trades": low,
+                                    "below_learning_minimum": n < low, "shortfall": need - n})  # fmt: skip
+    if parent_trades is not None and int(parent_trades) > 0:
+        retained = round(n / int(parent_trades), 6)
+        if retained < float(p["min_retained_trade_share"]):
+            add("excessive_filtering", {"trades": n, "parent_trades": int(parent_trades), "retained_share": retained,
+                                        "min_retained_trade_share": p["min_retained_trade_share"]})  # fmt: skip
+    if n:
+        days = _weekdays(str(record.get("window_start") or ""), str(record.get("window_end") or ""))
+        if days:
+            rate = round(n / days, 6)
+            if rate > float(p["max_trades_per_weekday"]):
+                add("excessive_trade_frequency", {"trades": n, "weekdays": days, "trades_per_weekday": rate,
+                                                  "max_trades_per_weekday": p["max_trades_per_weekday"]})  # fmt: skip
+        sides: dict[str, int] = {}
+        for name, g in ((diag or {}).get("sides") or {}).items():
+            side = _SIDE_NAMES.get(str(name).lower())
+            if side and isinstance(g, Mapping):
+                sides[side] = sides.get(side, 0) + int(g.get("trades") or 0)
+        basis = "trades"
+        if not sum(sides.values()) and lesson_scope.get("sides") in ("long_only", "short_only"):
+            sides, basis = {"buy" if lesson_scope["sides"] == "long_only" else "sell": n}, "rules"
+        total = sum(sides.values())
+        if total:
+            top = max(sorted(sides), key=lambda k: sides[k])
+            share = round(sides[top] / total, 6)
+            if share >= float(p["directional_share"]):
+                add("directional_concentration", {"dominant_side": top, "share": share,
+                                                  "trades_by_side": dict(sorted(sides.items())), "basis": basis,
+                                                  "directional_share": p["directional_share"]})  # fmt: skip
+    if net is not None and random_median_net is not None and net <= float(random_median_net):
+        operator = None
+        if random_p95_net is not None:
+            operator = {
+                "random_p95_net": float(random_p95_net),
+                "above_random_p95": net > float(random_p95_net),
+            }
+        add("benchmark_underperformance", {"strategy_net": net, "random_median_net": float(random_median_net),
+                                           "net_above_random_median": round(net - float(random_median_net), 6)},
+            operator)  # fmt: skip
+    if improvement is not None and improvement.get("improved") is False:
+        parent, child = improvement.get("parent") or {}, improvement.get("child") or {}
+        add("failed_structural_improvement", {
+            "comparison": "stress_net_and_net_above_random_median",
+            "parent_stress_net": _num(parent.get("stress_net")), "child_stress_net": _num(child.get("stress_net")),
+            "parent_net_above_random_median": _num(parent.get("net_above_random_median")),
+            "child_net_above_random_median": _num(child.get("net_above_random_median")),
+        })  # fmt: skip
+    if stress and net is not None:
+        for kind, component in (("spread_sensitivity", "spread"), ("swap_sensitivity", "swap")):
+            facts = _stress_facts(net, stress, component)
+            if facts is not None:
+                add(kind, facts)
+    drawdown = _num(summary.get("max_drawdown"))
+    if drawdown is not None and drawdown > 0 and net is not None:
+        ratio = round(drawdown / net, 6) if net > 0 else None
+        if ratio is None or ratio >= float(p["max_drawdown_to_net"]):
+            add("drawdown", {"max_drawdown": drawdown, "net": net, "drawdown_to_net": ratio,
+                             "longest_losing_run": summary.get("longest_losing_run"),
+                             "basis": "closed_trade_equity", "max_drawdown_to_net": p["max_drawdown_to_net"]})  # fmt: skip
+    if regimes:
+        groups = {str(k): {"trades": int(v.get("trades") or 0), "net": round(float(v["net"]), 6)}
+                  for k, v in sorted(regimes.items())
+                  if isinstance(v, Mapping) and _num(v.get("net")) is not None and int(v.get("trades") or 0) > 0}  # fmt: skip
+        if len(groups) >= 2:
+            ordered = sorted(groups, key=lambda k: (-groups[k]["net"], k))
+            best, worst = ordered[0], ordered[-1]
+            positive = sum(g["net"] for g in groups.values() if g["net"] > 0)
+            top_share = round(groups[best]["net"] / positive, 6) if positive > 0 else None
+            split = groups[best]["net"] > 0 >= groups[worst]["net"]
+            if split or (top_share is not None and top_share >= float(p["regime_share"])):
+                kept = {k: groups[k] for k in ordered[: int(p["max_regimes"])]}
+                add("regime_dependency", {"regimes": kept, "best_regime": best, "worst_regime": worst,
+                                          "top_positive_share": top_share, "sign_differs": split,
+                                          "regime_share": p["regime_share"]})  # fmt: skip
+    return out
+
+
+def project_diagnostic(lessons: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The generator-facing projection of the diagnostic tier: ``techi-dev-diagnostic/1`` lessons of a known kind,
+    allowlisted fields only (never ``operator``); anything else is dropped (fail closed)."""
+    return [
+        {k: lesson[k] for k in DIAGNOSTIC_PROJECTED if k in lesson}
+        for lesson in lessons
+        if lesson.get("format") == DIAGNOSTIC_FORMAT
+        and lesson.get("tier") == DIAGNOSTIC_TIER
+        and lesson.get("kind") in DIAGNOSTIC_KINDS
+        and lesson.get("span_class") == "D"
+        and lesson.get("generator_visible") is True
+    ]
