@@ -2239,3 +2239,19 @@ ADR README (release line): lists 0017 as Proxmox, omits 0018 and 0021, and mixes
   `research_executor` only, the exact EX5 `2c7971f8…e191`. Targeted checks: 329 passed. Not pushed, not deployed:
   production changes only with a reviewed API image and a separate approval.
 
+## Operator decisions 2026-12-11 (evening): operational baseline
+
+- **v03.13.4-rc1 ACCEPTED as the operational production baseline.** API `b7c57c3f…` from commit `478c699`, deployed
+  14:22Z. The H8 native research executor EX5 `2c7971f8…` is allow-listed as `research_executor` only. Record:
+  `docs/evidence/deploy/V03134_RC1_DEPLOYMENT.json`. Rollback target: v03.13.3-rc1 (`8c9be11e…`).
+- **Push approved** for `0242bbb` (deployment record) and `d62bb8f` (reviewed gitleaks false positive: the public
+  v03.13.3-rc1 image digest in the rollback line).
+- **Deferred:** the informational CLI `maq-api research native executor` fails inside the image (interpreter
+  `SOURCE_ROOT` resolves under the virtualenv, not `/app/tools`). The capability, plan, package and acceptance paths
+  are unaffected. No fix now.
+- **Unchanged:**
+  - the AI-signal PAPER scheduler stays active;
+  - locks True/False/False, risk limits and production configuration;
+  - paid research, automated DEMO and REAL are not activated.
+- Operations continue through the dashboard.
+

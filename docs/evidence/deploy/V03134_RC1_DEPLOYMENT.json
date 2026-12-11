@@ -41,5 +41,5 @@
     "observation": "techi-deploy observe 5 min: api/mt5/proxy/postgres healthy in every sample; the tool's '5 unhealthy samples' is residual R-3 (static mt5 restart count 2); api 0 ERROR / Traceback lines"
   },
   "known_limitation": "pre-existing: the CLI `maq-api research native executor` fails inside the image (interpreter SOURCE_ROOT resolves under /opt/venv instead of /app/tools); informational source manifest only, capability / plan / package / acceptance paths unaffected; the retention line limitation of v03.13.3 remains",
-  "acceptance": "pending operator acceptance"
+  "acceptance": "accepted by the operator 2026-12-11 as the operational production baseline (rollback target v03.13.3-rc1 kept); deferred by the operator: the informational CLI `maq-api research native executor` source-path defect (known_limitation)"
 }
