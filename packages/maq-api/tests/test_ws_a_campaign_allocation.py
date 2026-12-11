@@ -406,16 +406,20 @@ def test_d3_the_route_is_read_only_classified_and_the_post_refuses_with_the_code
     got = client.get(f"/api/v1/research/campaigns/{first}/continuation-parents")
     assert got.status_code == 200 and got.headers["cache-control"] == "no-store"
     body = got.json()
-    assert set(body) == {
-        "format",
-        "key",
-        "parent_sample",
-        "policy",
-        "continuable",
-        "refusal",
-        "versions",
-        "merit",
-    }
+    assert (
+        set(body)
+        == {
+            "format",
+            "key",
+            "parent_sample",
+            "policy",
+            "continuable",
+            "refusal",
+            "versions",
+            "merit",
+            "ai_only_refusal",  # WS-G: additive (an AI-only continuation refused, e.g. development_candidate)
+        }
+    )
     assert set(body["versions"][0]) == {"version", "eligible", "kind", "reason", "trades_min", "elite", "pareto_front",
                                         "merit_kind", "merit_selectable"}  # fmt: skip
     assert client.get("/api/v1/research/campaigns/rc-9999/continuation-parents").status_code == 404
