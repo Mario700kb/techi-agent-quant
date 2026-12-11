@@ -88,7 +88,7 @@ No such approval exists.
 
 ### 3.1 Protected hold-out
 
-**Three boundaries are in use; the canonical one is pending OD-06 (OPEN).**
+**Three boundaries are in use. OD-06 option A was approved in writing on 2026-11-30: 2026-08-10T00:00Z is the canonical boundary for every read ([OD-06](phase-3/DECISIONS.md)); the one-constant implementation is pending, and until then agents keep treating data on or after 2026-08-10T00:00Z as protected.** *(Record corrected 2026-12-11.)*
 
 | Source | Boundary | Evidence |
 |---|---|---|
@@ -193,7 +193,7 @@ Every phase ends with a report and a **STOP**. The next phase starts only after 
 
 | Gate | State (2026-11-28) | Evidence |
 |---|---|---|
-| A0 Full System Audit | **CONDITIONAL PASS, STOPPED**; PASS needs the I-01 / I-03 / I-04 waiver (not granted), host remote-access remediation (OD-03, M-04), OD-06 and OD-23 | A0 doc 21 §6 |
+| A0 Full System Audit | **PASS (2026-11-30)**: the operator's written approval of 2026-11-30 accepted the incident-specific waivers of I-01, I-03 and I-04 subject to the documented residual-risk checks (the exposed hold-out is not classified as untouched) and approved OD-06 A and OD-23 A; OD-03 closed. *(Row corrected 2026-12-11; the earlier text "waiver not granted" predated that approval.)* | A0 doc 21 §6; [DECISIONS 2026-12-11 record correction](phase-3/DECISIONS.md#operator-decisions-2026-12-11) |
 | A2a.1 recovery | Stage 1 PASS, Stage 2 CONDITIONAL PASS, Stage 3 PASS; Stage 4 (this documentation) in progress; one stage at a time, each with its own approval *(memory only)* | Stage 4 brief §2 |
 | A1 … A9, B1 … B6 (program phases) | A2 STARTED (partial: A2a.1 Stages 1–3 executed parts of the P0 track); B5 (controlled DEMO execution) BLOCKED; A1, A3–A9, B1–B4 and B6 NOT STARTED | `docs/roadmap/PHASE_REGISTRY.json`; `docs/roadmap/README.md` |
 | W8 (R6.3 research) | STOPPED, awaiting operator approval | W8 acceptance |

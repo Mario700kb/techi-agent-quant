@@ -2156,3 +2156,27 @@ ADR README (release line): lists 0017 as Proxmox, omits 0018 and 0021, and mixes
   - deviation PA-DEV-1 has no written disposition.
 
   These need operator decisions. Phase B, W15, autonomous DEMO and REAL trading remain unauthorized.
+- **Record correction (2026-12-11; nothing backdated).** The operator's original written approval of
+  2026-11-30 12:32Z reads: "Accept the G0 incident-specific waivers for I-01, I-03 and I-04, subject to documented
+  residual-risk checks. Do not classify the exposed holdout as untouched. Approve OD-06 option A and OD-23 option A."
+  It was recovered from the session record. PROJECT_STATE and SECURITY_AND_RISK §4 already state it. The earlier
+  statements "No waiver has been granted" in this file (A0 summary and the "Also OPEN" note) and in GOVERNANCE.md
+  predate that approval and are superseded. GOVERNANCE.md now states the waiver and OD-06 A; the historical text here
+  is left unchanged.
+- **PA-DEV-1 record (R6.4.3 Phase A; facts only, no disposition inferred).** The operator recorded the following on
+  2026-12-09:
+  - the first logins used the master password (three master-mode authorizations, 22:45:35 / 22:46:04 / 22:48:47 CET)
+    and were "rejected by our Phase A acceptance criteria";
+  - the investor password was set through MT5 "Change investor (read only) password";
+  - investor authentication followed at 22:50:16, with zero positions and orders, no trade line, and Docker 870
+    stopped throughout;
+  - "Continue the existing Phase A acceptance sequence after the remaining B1.5/B1.6 checks pass", followed by
+    "B1 is closed PASS".
+
+  The Docker restoration of 2026-12-10 verified that the master credential was preserved. No explicit written
+  disposition of PA-DEV-1 exists; it remains an operator decision.
+- **R6.4.3 Phase A results record.** On 2026-12-10 00:12Z the operator reported: "Windows B9 completed: PASS", "W14
+  evidence collection: PASS", "FC1–FC7 final checks: PASS", "Duplicate instance protection: PASS". This is a results
+  report, not a written Phase A acceptance; the per-step evidence files are on the Windows machine. A read-only
+  collector (`R643_EVIDENCE_COLLECTOR.ps1`, kept outside Git) is prepared to retrieve them. Phase A acceptance stays
+  pending until that evidence is reviewed and the operator accepts it in writing.
