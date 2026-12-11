@@ -9,11 +9,11 @@
 // datasets, costs and limits are resolved (server defaults, OD-42) and shown with the cost preview; technical overrides sit
 // under Advanced Configuration. Existing-strategy evaluation is separate and groups versions by their recorded organisation.
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { CampaignLifecycleView, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
+import type { CampaignLifecycleView, CampaignValidation, ContinuationParents, EffectiveAllocation, EvaluationResolution, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { LifecycleNextText, LifecyclePipeline } from "../components/LifecyclePipeline";
 import { FIELD, errorText, type Ask } from "../components/reauth";
@@ -147,7 +147,6 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
               const models = data.generation.models ?? [];
               const templates = data.generation.templates ?? [];
               const ch = choice ?? initialChoice(models, templates);
-              const resolved = resolveGeneration(ch, data.defaults, templates, models, data.limits_max);
               const auto = automatic ?? data.lifecycle_policy?.default_automatic ?? true;
               const withLifecycle = (body: CampaignInput): CampaignInput => ({ ...body, lifecycle: { automatic: auto } });
               return (
@@ -163,10 +162,7 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
                     <Button tone={current === "existing" ? "primary" : undefined} onClick={() => setMode("existing")}><T>Evaluate existing strategies</T></Button>
                   </div>
                   {current === "generate" ? (
-                    <>
-                      <GenerationForm choice={ch} setChoice={setChoice} view={data} inputs={inputs.data} resolved={resolved} />
-                      <Button tone="primary" onClick={() => resolved.body && create(withLifecycle(resolved.body))} disabled={!resolved.body || !ch.name.trim()}><T>Create campaign</T></Button>
-                    </>
+                    <GenerationCreate choice={ch} setChoice={setChoice} view={data} inputs={inputs.data} onCreate={(body) => create(withLifecycle(body))} />
                   ) : (
                     <>
                       <ExistingForm form={form} setForm={setForm} inputs={inputs.data} preset={data.preset} limitsMax={data.limits_max} />
@@ -283,11 +279,58 @@ export function outputLimit(model: CampaignModel | undefined, effort: string | n
   return model.output_tokens_by_effort?.[level] ?? Math.min(12_000, model.max_output_tokens);
 }
 
+/** WS-A: what the server's validation said about a configuration (POST /research/campaigns/validate), kept so the form
+ * can use it: the style-aware evaluation resolution (keyed by its own ``style``) and the effective allocation of a body
+ * (keyed by ``allocationKey``: a value is never applied to another configuration). */
+export interface ServerFacts {
+  resolution: EvaluationResolution | null;
+  allocation: { key: string; value: EffectiveAllocation } | null;
+}
+export const NO_SERVER_FACTS: ServerFacts = { resolution: null, allocation: null };
+
+/** The inputs ``campaigns.effective_allocation`` reads besides ``max_backtests`` (its default never depends on it). */
+export function allocationKey(body: CampaignInput): string {
+  const { max_backtests: _max, ...limits } = body.limits;
+  return JSON.stringify({ limits, mode: body.mode, strategies: body.strategies.length, hybrid: body.generation?.hybrid === true,
+    templates: (body.generation?.templates ?? []).length > 0, gating: body.development.gating_scenario,
+    stress: body.development.stress_scenarios, robustness: body.robustness.enabled });
+}
+
+/** Keep what a validation answer adds (an answer without a field keeps the earlier value). */
+export function learnFacts(prev: ServerFacts, result: CampaignValidation, probe: CampaignInput): ServerFacts {
+  return {
+    resolution: result.evaluation ?? prev.resolution,
+    allocation: result.effective_allocation ? { key: allocationKey(probe), value: result.effective_allocation } : prev.allocation,
+  };
+}
+
+/** The resolution of ``style`` when the server gave one for exactly that style (never another style's). */
+export function resolutionFor(facts: ServerFacts, style: string | null | undefined): EvaluationResolution | null {
+  const r = facts.resolution;
+  return r && (r.style ?? null) === (style ?? null) ? r : null;
+}
+
+/** WS-A D-1: the development evaluation of a body: the operator's explicit one, else the server's style-aware
+ * resolution (a style), else the resolved defaults (OD-42). Never another style's resolution. */
+export function styleDevelopment(defaults: CampaignDefaults, style: string | null | undefined, facts: ServerFacts): CampaignInput["development"] {
+  const base = { ...defaults.development, dataset: defaults.development.dataset ?? "" };
+  const r = style ? resolutionFor(facts, style) : null;
+  return r?.status === "resolved" && r.development ? { ...base, ...r.development, stress_scenarios: [...r.development.stress_scenarios] } : base;
+}
+
+/** Why a body is not final yet: a value the server must give first (never a client guess). */
+export type PendingFact = "style_resolution" | "max_backtests";
+
 /** Resolve an AI-generation campaign from the simple choice: the generator-ready templates of the instrument and timeframe,
- * the server-resolved evaluation inputs (OD-42 policy) and the existing limits. Fails closed with the reasons. */
+ * the server-resolved evaluation inputs (OD-42 policy; WS-A D-1: the style-aware resolution of a style) and the existing
+ * limits (WS-A D-2: ``max_backtests`` defaults to the server's ``default_max_backtests``, never a fixed multiplication).
+ * Fails closed with the reasons. ``pending`` lists the values still waiting for the server: until then the body is a
+ * probe for the validation only (its ``max_backtests`` is the hard limit) and cannot be created. */
 export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDefaults | undefined, templates: CampaignTemplate[],
-  models: CampaignModel[], limitsMax: CampaignInput["limits"]): { body: CampaignInput | null; templates: CampaignTemplate[]; problems: string[] } {
+  models: CampaignModel[], limitsMax: CampaignInput["limits"], facts: ServerFacts = NO_SERVER_FACTS,
+): { body: CampaignInput | null; templates: CampaignTemplate[]; problems: string[]; pending: PendingFact[] } {
   const problems: string[] = [];
+  const pending: PendingFact[] = [];
   const matching = templates.filter((x) => (x.instrument ?? "XAUUSD") === choice.instrument && x.timeframe === choice.timeframe);
   if (!defaults) problems.push("the server did not resolve the evaluation inputs");
   else if (!choice.evaluation) problems.push(...defaults.problems);
@@ -303,9 +346,10 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
   const optCap = choice.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign;
   if (choice.hybrid && hybridCapacity(choice.max_generated, alloc.initial, rounds, alloc.perRound, optCap) < 1)
     problems.push("a hybrid campaign needs at least one version for Python exploration beyond the initial strategies and the AI rounds; raise the maximum versions");
-  const evaluation = choice.evaluation ?? (defaults ? { development: { ...defaults.development, dataset: defaults.development.dataset ?? "" }, robustness: defaults.robustness } : null);
-  if (problems.length || !defaults || !evaluation) return { body: null, templates: matching, problems };
-  const perVersion = defaults.limits.backtests_per_version;
+  const evaluation = choice.evaluation ?? (defaults ? { development: styleDevelopment(defaults, choice.style, facts), robustness: defaults.robustness } : null);
+  if (problems.length || !defaults || !evaluation) return { body: null, templates: matching, problems, pending };
+  // WS-A D-1: a style's evaluation comes from the server's resolution (the operator's explicit evaluation stays his own)
+  if (choice.style && !choice.evaluation && resolutionFor(facts, choice.style) === null) pending.push("style_resolution");
   const body: CampaignInput = {
     name: choice.name.trim(), mode: "generate", strategies: [], roles: {},
     generation: { model: choice.model, effort: choice.effort, objective: choice.objective.trim() || null, templates: matching.map((x) => x.template),
@@ -314,14 +358,151 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
     robustness: choice.acknowledge_unavailable ? { ...evaluation.robustness, acknowledge_unavailable: true } : evaluation.robustness,
     limits: { max_generated: choice.max_generated, initial_generated: alloc.initial, max_variants_per_round: alloc.perRound,
       max_iterations: choice.max_iterations ?? defaults.limits.max_iterations,
-      max_backtests: choice.max_backtests ?? Math.min(limitsMax.max_backtests, choice.max_generated * perVersion),
+      max_backtests: choice.max_backtests ?? limitsMax.max_backtests,
       max_duration_hours: choice.max_duration_hours ?? defaults.limits.max_duration_hours, max_ai_usd: choice.max_ai_usd,
       ...(choice.hybrid ? { optimization_variants_per_parent: choice.optimization_variants_per_parent ?? OPTIMIZATION_DEFAULTS.per_parent,
         max_optimization_variants: optCap } : {}) },
     exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null,
   };
-  return { body, templates: matching, problems };
+  if (choice.max_backtests == null) { // WS-A D-2: the server's default for exactly this configuration, else still pending
+    const known = facts.allocation && facts.allocation.key === allocationKey(body) ? facts.allocation.value : null;
+    if (known) body.limits = { ...body.limits, max_backtests: known.default_max_backtests };
+    else pending.push("max_backtests");
+  }
+  return { body, templates: matching, problems, pending };
 }
+
+/** WS-A: the debounced server check of a creation body (POST /research/campaigns/validate, never recorded). A newer body
+ * cancels the older check; a busy server is re-checked. ``onResult`` receives every answer with the body it is for
+ * (the form keeps the server's facts); ``current`` is true only while the answer is for the body shown. */
+export type CampaignCheck = { state: "idle" } | { state: "checking" } | { state: "busy" }
+  | { state: "done"; result: CampaignValidation; key: string } | { state: "error"; message: string };
+export function useCampaignValidation(probe: CampaignInput | null, opts: { suggest: boolean; onResult: (r: CampaignValidation, probe: CampaignInput) => void }) {
+  const t = useT();
+  const key = probe ? JSON.stringify(probe) : "";
+  const [check, setCheck] = useState<CampaignCheck>({ state: "idle" });
+  useEffect(() => {
+    if (!probe) { setCheck({ state: "idle" }); return; }
+    const controller = new AbortController();
+    let retry: number | undefined;
+    const run = () => {
+      researchApi.validateCampaign(probe, { signal: controller.signal, suggest: opts.suggest }).then((result) => {
+        if (controller.signal.aborted) return;
+        if (result.busy) { setCheck({ state: "busy" }); retry = window.setTimeout(run, 2000); return; }
+        opts.onResult(result, probe);
+        setCheck({ state: "done", result, key });
+      }, (e: unknown) => { if (!controller.signal.aborted) setCheck({ state: "error", message: errorText(e, t) }); });
+    };
+    setCheck({ state: "checking" });
+    const timer = window.setTimeout(run, 300);
+    return () => { controller.abort(); window.clearTimeout(timer); window.clearTimeout(retry); };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const current = check.state === "done" && check.key === key;
+  // an answer for an earlier body is never shown as the verdict of this one: it is being checked again
+  const shown: CampaignCheck = check.state === "done" && !current ? { state: "checking" } : check;
+  return { check: shown, current, result: current && check.state === "done" ? check.result : null };
+}
+
+/** WS-A D-2: why the Python room at the first opportunity is what it is (``python_room_limited_by``). */
+export const PYTHON_LIMIT_LABEL: Record<string, string> = {
+  optimization_cap: "limited by the campaign's maximum optimization variants",
+  versions: "limited by the versions left after the AI reserve",
+  backtests: "limited by the backtests left after the AI reserve",
+};
+
+/** WS-A D-2: the backend-authoritative allocation of a configuration (validate) or a campaign (summary). */
+export function EffectiveAllocationPanel({ ea }: { ea: EffectiveAllocation }) {
+  const t = useT();
+  const hybrid = ea.mode === "hybrid";
+  return (
+    <div className="rounded border border-line p-3 text-xs" data-testid="effective-allocation">
+      <p className="mb-2 font-medium"><T>Effective allocation (server)</T></p>
+      <KeyValue items={[
+        [t("Initial AI versions"), ea.initial_versions],
+        [t("AI improvement versions"), `${ea.ai_improvement_versions} (${ea.ai_rounds} ${t("improvement rounds")} × ${ea.ai_versions_per_round})`],
+        ...(hybrid ? [[t("Python variants at the first opportunity"), `${ea.python_variants_first_opportunity}`
+          + (ea.python_room_limited_by ? ` · ${t(PYTHON_LIMIT_LABEL[ea.python_room_limited_by] ?? ea.python_room_limited_by)}` : "")] as [string, string]] : []),
+        [t("Backtests per version"), `${ea.backtests_per_version} (${ea.development_backtests_per_version} ${t("development")}${ea.robustness_enabled ? ` × 2 ${t("with robustness")}` : ""})`],
+        [t("Development backtests"), ea.development_backtests],
+        [t("Robustness backtests (at most)"), ea.robustness_backtests],
+        [t("Backtests reserved for the AI rounds"), ea.reserved_backtests],
+        [t("Maximum backtests"), `${ea.max_backtests ?? DASH} · ${t("minimum")} ${ea.min_max_backtests} · ${t("default")} ${ea.default_max_backtests}`],
+      ]} />
+    </div>
+  );
+}
+
+const RELATION_LABEL: Record<string, string> = {
+  default: "the default profile", financing_derivative: "the default profile with a documented financing (swap)", other: "another registered profile",
+};
+
+/** WS-A D-1: the server's style-aware evaluation resolution: the profile, its scenarios, why, the financing assumptions
+ * and the limitations; a refusal names what every registered profile lacks. Shown, never substituted silently. */
+export function EvaluationResolutionPanel({ res, profileName }: { res: EvaluationResolution; profileName: (key: string) => string }) {
+  const t = useT();
+  const st = useServerText();
+  if (res.status !== "resolved" || !res.development) {
+    return (
+      <div data-testid="evaluation-resolution">
+        <Notice tone="bad" title={t("No registered cost profile can evaluate this style")}>
+          <p>{st(res.reason)}</p>
+          {res.candidates.length > 0 && (
+            <ul className="mt-1 list-disc pl-4">{res.candidates.map((c) => <li key={c.profile}>{`${profileName(c.profile)}: ${c.missing.join("; ") || t("satisfies")}`}</li>)}</ul>
+          )}
+        </Notice>
+      </div>
+    );
+  }
+  const dev = res.development;
+  const relation = res.candidates.find((c) => c.profile === dev.cost_profile)?.relation;
+  const f = res.financing;
+  return (
+    <div className="rounded border border-line p-3 text-xs" data-testid="evaluation-resolution">
+      <p className="mb-2 font-medium">{res.style ? t("Evaluation resolved for the {style} style", { style: res.style }) : t("Evaluation (no style: the default)")}</p>
+      <KeyValue items={[
+        [t("Cost profile"), `${profileName(dev.cost_profile)}${relation ? ` · ${t(RELATION_LABEL[relation] ?? relation)}` : ""}`],
+        [t("Scenarios"), `${dev.gating_scenario} + ${dev.stress_scenarios.join(", ")}`],
+        [t("Why"), st(res.reason)],
+        ...(f ? [[t("Financing (swap)"), f.swap_modelled
+          ? `${t("modelled")} · ${f.swap_basis ?? DASH} · ${f.swap_application ? t(f.swap_application.replace(/_/g, " ")) : DASH} · ${t("historical rates")}: ${t(f.swap_historical_rates ?? "unavailable")}`
+            + ((f.swap_stress_scenarios ?? []).length ? ` · ${t("stress")}: ${(f.swap_stress_scenarios ?? []).join(", ")}` : "")
+          : t("not modelled")] as [string, string]] : []),
+      ]} />
+      {res.limitations.length > 0 && (
+        <ul className="mt-2 space-y-0.5">{res.limitations.map((l, i) => <li key={i} className="text-amber-500">{`${t("Limitation")} (${l.cost_profile}): ${st(l.detail)}`}</li>)}</ul>
+      )}
+      {res.problems.length > 0 && <ul className="mt-2 list-disc pl-4 text-rose-500">{res.problems.map((p) => <li key={p}>{st(p)}</li>)}</ul>}
+    </div>
+  );
+}
+
+/** WS-A D-2: the server refused a hybrid configuration that cannot run its workflow: the coded reason and the minimum. */
+export function HybridBacktestsNotice({ result, onUseMinimum }: { result: CampaignValidation; onUseMinimum?: (n: number) => void }) {
+  const t = useT();
+  const st = useServerText();
+  const problem = result.problems.find((p) => p.error === "hybrid_backtests_insufficient");
+  if (!problem) return null;
+  const ea = result.effective_allocation;
+  return (
+    <div data-testid="hybrid-backtests-insufficient">
+      <Notice tone="bad" title={t("The hybrid workflow cannot run with these backtests")}>
+        <p>{st(problem.message)}</p>
+        {ea && (
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <span>{t("Minimum maximum backtests: {n}", { n: ea.min_max_backtests })}</span>
+            {onUseMinimum && <Button onClick={() => onUseMinimum(ea.min_max_backtests)}>{t("Use {n} backtests", { n: ea.min_max_backtests })}</Button>}
+          </div>
+        )}
+      </Notice>
+    </div>
+  );
+}
+
+/** WS-A: the values still waiting for the server, in words (creation stays blocked until they arrive). */
+export const PENDING_TEXT: Record<PendingFact, string> = {
+  style_resolution: "waiting for the server's evaluation resolution of the style",
+  max_backtests: "waiting for the server's default maximum backtests",
+};
 
 /** v03.9.9 (H6): the two Python exploration limits (advanced; server-validated, never extra capacity). */
 function OptimizationFields({ perParent, perCampaign, onChange }: { perParent: number; perCampaign: number;
@@ -336,9 +517,39 @@ function OptimizationFields({ perParent, perCampaign, onChange }: { perParent: n
   );
 }
 
-function GenerationForm({ choice, setChoice, view, inputs, resolved }: {
+/** The advanced AI-generation form with the server's check (WS-A: the style-aware evaluation, the effective allocation
+ * and its default maximum backtests); creation waits for every value the server must give. */
+function GenerationCreate({ choice, setChoice, view, inputs, onCreate }: {
   choice: GenerationChoice; setChoice: (c: GenerationChoice) => void; view: CampaignsView; inputs: ResearchInputs | undefined;
-  resolved: ReturnType<typeof resolveGeneration>;
+  onCreate: (body: CampaignInput) => void;
+}) {
+  const t = useT();
+  const st = useServerText();
+  const [facts, setFacts] = useState<ServerFacts>(NO_SERVER_FACTS);
+  const resolved = resolveGeneration(choice, view.defaults, view.generation.templates ?? [], view.generation.models ?? [], view.limits_max, facts);
+  // checked once a name is typed: the list page never posts a check for every viewer that opens it
+  const probe = resolved.body && choice.name.trim() ? resolved.body : null;
+  const { check, result } = useCampaignValidation(probe, { suggest: false, onResult: (r, p) => setFacts((f) => learnFacts(f, r, p)) });
+  const blocked = result?.valid === false;
+  return (
+    <>
+      <GenerationForm choice={choice} setChoice={setChoice} view={view} inputs={inputs} resolved={resolved} facts={facts} result={result} />
+      <div className="space-y-1 text-xs" data-testid="advanced-check">
+        {check.state === "checking" && <Badge tone="neutral">{t("Checking…")}</Badge>}
+        {check.state === "error" && <span className="text-rose-500">{`${t("Check failed")}: ${check.message}`}</span>}
+        {result && (result.valid ? <Badge tone="ok">{t("Valid: the server would accept this campaign")}</Badge>
+          : result.valid === false && <span className="text-rose-500">{result.problems.map((p) => st(p.message)).join("; ")}</span>)}
+        {resolved.pending.length > 0 && probe && <p className="text-ink-3">{resolved.pending.map((x) => t(PENDING_TEXT[x])).join(" · ")}</p>}
+      </div>
+      <Button tone="primary" onClick={() => resolved.body && onCreate(resolved.body)}
+        disabled={!resolved.body || !choice.name.trim() || resolved.pending.length > 0 || blocked}><T>Create campaign</T></Button>
+    </>
+  );
+}
+
+function GenerationForm({ choice, setChoice, view, inputs, resolved, facts, result }: {
+  choice: GenerationChoice; setChoice: (c: GenerationChoice) => void; view: CampaignsView; inputs: ResearchInputs | undefined;
+  resolved: ReturnType<typeof resolveGeneration>; facts: ServerFacts; result: CampaignValidation | null;
 }) {
   const t = useT();
   const models = view.generation.models ?? [];
@@ -367,6 +578,7 @@ function GenerationForm({ choice, setChoice, view, inputs, resolved }: {
   }, [previewKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const b = resolved.body;
   const calls = b ? resolved.templates.length + b.limits.max_iterations : 0;
+  const styleRes = resolutionFor(facts, choice.style);
   return (
     <div className="space-y-3">
       <div className="grid gap-3 md:grid-cols-2">
@@ -431,6 +643,11 @@ function GenerationForm({ choice, setChoice, view, inputs, resolved }: {
           {pv && pv.cost.first_call_worst_case_usd > b.limits.max_ai_usd && (
             <p role="status" className="mt-1 text-rose-500">{t("The AI budget is below the worst case of one call: raise it to at least {usd} USD or choose a lower effort.", { usd: formatNumber(pv.cost.first_call_worst_case_usd, 2) })}</p>
           )}
+          <div className="mt-2 space-y-2">
+            {choice.style && styleRes && !choice.evaluation && <EvaluationResolutionPanel res={styleRes} profileName={profileName} />}
+            {result?.effective_allocation && <EffectiveAllocationPanel ea={result.effective_allocation} />}
+            {result && <HybridBacktestsNotice result={result} onUseMinimum={(n) => set({ max_backtests: n })} />}
+          </div>
         </div>
       )}
       <details className="rounded border border-line p-3 text-xs text-ink-3">
@@ -446,7 +663,12 @@ function GenerationForm({ choice, setChoice, view, inputs, resolved }: {
             <T>One retry with twice the output limit if an answer is cut off (within the budget)</T></label>
           <label><T>Maximum improvement iterations</T><input type="number" min={0} max={view.limits_max.max_iterations} className={FIELD} value={b?.limits.max_iterations ?? choice.max_iterations ?? 0} onChange={(e) => set({ max_iterations: Number(e.target.value) })} /></label>
           <label><T>Maximum new variants per improvement round</T><input type="number" min={1} max={10} className={FIELD} value={b?.limits.max_variants_per_round ?? choice.max_variants_per_round ?? 1} onChange={(e) => set({ max_variants_per_round: Number(e.target.value) })} /></label>
-          <label><T>Maximum backtests</T><input type="number" min={1} max={view.limits_max.max_backtests} className={FIELD} value={b?.limits.max_backtests ?? choice.max_backtests ?? 1} onChange={(e) => set({ max_backtests: Number(e.target.value) })} /></label>
+          <div>
+            <label><T>Maximum backtests</T><input type="number" min={1} max={view.limits_max.max_backtests} className={FIELD} value={b?.limits.max_backtests ?? choice.max_backtests ?? 1} onChange={(e) => set({ max_backtests: Number(e.target.value) })} /></label>
+            {choice.max_backtests != null && (
+              <button type="button" className="mt-1 underline" onClick={() => set({ max_backtests: null })}>{t("Use the server default")}</button>
+            )}
+          </div>
           <label><T>Maximum duration (hours)</T><input type="number" min={1} max={view.limits_max.max_duration_hours} className={FIELD} value={b?.limits.max_duration_hours ?? choice.max_duration_hours ?? 72} onChange={(e) => set({ max_duration_hours: Number(e.target.value) })} /></label>
           {choice.hybrid && <OptimizationFields perParent={choice.optimization_variants_per_parent ?? OPTIMIZATION_DEFAULTS.per_parent}
             perCampaign={choice.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign}
@@ -510,39 +732,86 @@ function ExistingForm({ form, setForm, inputs, preset, limitsMax }: {
   );
 }
 
-/** v03.9.6: a linked continuation of a finished campaign (draft; reauth). The earlier campaign is never changed. */
+/** WS-A D-3: why a version cannot start a continuation, in words (the evolution class of the first round). */
+export function parentRefusal(kind: string | null, t: (s: string) => string): string {
+  if (kind === "ineligible") return t("sample below the parent requirement");
+  if (kind === "elite_exhausted" || kind === "pareto_exhausted") return t("attempts exhausted");
+  if (kind === "improved_already") return t("already improved");
+  if (kind === "inferior_variant") return t("an inferior variant (did not beat its parent)");
+  return t(PARENT_KIND[kind ?? ""] ?? kind ?? "not selectable");
+}
+
+/** The parent a continuation starts with: by merit when the first round can select one, else the first eligible version. */
+export function initialParent(parents: ContinuationParents | undefined): string | null {
+  if (!parents?.continuable || parents.merit?.eligible) return null;
+  return parents.versions.find((v) => v.eligible)?.version ?? null;
+}
+
+/** v03.9.6: a linked continuation of a finished campaign (draft; reauth). The earlier campaign is never changed.
+ * WS-A D-3 / D-4: the parents come from the server's eligibility (continuation-parents): an ineligible version is
+ * disabled with its reason, "by merit" only when the first round could select a parent; the style is the parent
+ * campaign's (sent equal, or omitted without one); nothing continuable = no submission. */
 function ContinueResearch({ c, ask, name }: { c: CampaignSummary; ask: Ask; name: (v: string) => string }) {
   const t = useT();
+  const st = useServerText();
   const view = useQuery({ queryKey: ["research-campaigns"], queryFn: api.researchCampaigns, staleTime: 60_000 });
+  const parents = useQuery({ queryKey: ["research-continuation-parents", c.key], queryFn: () => api.researchContinuationParents(c.key), staleTime: 30_000 });
   const models = view.data?.generation.models ?? [];
   const ceiling = c.budget?.ceiling_usd ?? view.data?.limits_max.max_ai_usd ?? 8;
-  const evaluated = Object.values(c.evaluations).filter((e) => ["pass", "fail"].includes(e.stages.development?.status ?? "")).map((e) => e.strategy_version);
+  const style = c.generation?.style ?? null; // D-4: locked to the parent campaign's style
   const [f, setF] = useState<CampaignContinuationInput>({ parent: null, model: c.generation?.model ?? "", effort: c.generation?.effort ?? null,
     max_ai_usd: Math.min(ceiling, c.limits.max_ai_usd), max_generated: 3, max_iterations: 3, max_variants_per_round: 1, retry_on_truncation: false });
+  const [parentTouched, setParentTouched] = useState(false);
   const set = (next: Partial<CampaignContinuationInput>) => setF({ ...f, ...next });
+  const p = parents.data;
+  const parent = parentTouched ? f.parent : initialParent(p);
   const model = models.find((m) => m.id === f.model);
   const limit = outputLimit(model, f.effort);
   const floor = model ? (limit * model.output_per_mtok) / 1_000_000 : null;
   const cap = roundCapacity(f.max_iterations, f.max_generated, f.max_variants_per_round);
   const tooManyRounds = f.max_iterations > f.max_generated;
   const pythonRoom = f.hybrid ? hybridCapacity(f.max_generated, 0, f.max_iterations, f.max_variants_per_round, f.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign) : null;
+  const meritOk = p?.merit?.eligible === true;
+  const eligible = (p?.versions ?? []).filter((v) => v.eligible);
+  const chosenOk = parent === null ? meritOk : eligible.some((v) => v.version === parent);
+  // why nothing can be submitted (null: it can)
+  const why = parents.isPending ? t("Loading the eligible parents…")
+    : parents.isError ? `${t("The eligible parents could not be loaded")}: ${errorText(parents.error, t)}`
+    : !p?.continuable ? `${t("This campaign cannot be continued")}: ${p?.refusal ? st(p.refusal.message) : DASH}`
+    : !meritOk && eligible.length === 0 ? t("Nothing is continuable: no evaluated version may start a continuation and none can be selected by merit. Start a new campaign instead.")
+    : !chosenOk ? t("The chosen parent cannot start a continuation.") : null;
+  const send = (): CampaignContinuationInput => {
+    const base = { ...f, parent, ...(style ? { style } : {}) };
+    return f.hybrid ? { ...base, optimization_variants_per_parent: f.optimization_variants_per_parent ?? OPTIMIZATION_DEFAULTS.per_parent,
+      max_optimization_variants: f.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign }
+      : (({ hybrid: _h, optimization_variants_per_parent: _p, max_optimization_variants: _m, ...rest }) => rest)(base);
+  };
   const go = () => ask({
     title: t("Continue Research"),
-    detail: `${t("A linked draft campaign continues")} ${c.key} (${f.parent ? name(f.parent) : t("parents chosen by merit")}); ${t("the earlier campaign is never changed and its evidence is reused, never re-run. Nothing runs until you start it.")}`,
-    confirmLabel: t("Prepare"), run: (reauth) => researchApi.campaignContinuation(c.key, f.hybrid ? {
-      ...f, optimization_variants_per_parent: f.optimization_variants_per_parent ?? OPTIMIZATION_DEFAULTS.per_parent,
-      max_optimization_variants: f.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign }
-      : (({ hybrid: _h, optimization_variants_per_parent: _p, max_optimization_variants: _m, ...rest }) => rest)(f), reauth),
+    detail: `${t("A linked draft campaign continues")} ${c.key} (${parent ? name(parent) : t("parents chosen by merit")}); ${t("the earlier campaign is never changed and its evidence is reused, never re-run. Nothing runs until you start it.")}`,
+    confirmLabel: t("Prepare"), run: (reauth) => researchApi.campaignContinuation(c.key, send(), reauth),
   });
   return (
     <div className="grid gap-3 text-xs text-ink-3 md:grid-cols-2">
-      <StyleSelect styles={view.data?.styles} value={f.style} onChange={(v) => setF((prev) => { const { style: _s, ...rest } = prev; return v ? { ...rest, style: v } : rest; })} />
+      <p data-testid="continuation-style"><b>{t("Research style")}</b>: {style ? `${style} · ${t("locked to the parent campaign's style")}` : t("none (as the parent campaign)")}</p>
       <label><T>Starting parent</T>
-        <select className={FIELD} value={f.parent ?? ""} onChange={(e) => set({ parent: e.target.value || null })}>
-          <option value="">{t("automatic (merit-based)")}</option>
-          {evaluated.map((v) => <option key={v} value={v}>{name(v)}</option>)}
+        <select className={FIELD} value={parent ?? ""} disabled={!p?.continuable} onChange={(e) => { setParentTouched(true); set({ parent: e.target.value || null }); }}>
+          <option value="" disabled={!meritOk}>{`${t("automatic (merit-based)")}${meritOk ? "" : ` (${t("unavailable")})`}`}</option>
+          {(p?.versions ?? []).map((v) => <option key={v.version} value={v.version} disabled={!v.eligible}>{`${name(v.version)}${v.eligible ? "" : ` (${parentRefusal(v.kind, t)})`}`}</option>)}
         </select>
       </label>
+      {p?.continuable && (
+        <div className="md:col-span-2 space-y-1" data-testid="continuation-parents">
+          <p>{p.merit?.eligible ? `${t("By merit")}: ${st(p.merit.reason)}` : `${t("By merit unavailable")}: ${p.merit ? st(p.merit.reason) : DASH}`}</p>
+          {p.versions.some((v) => !v.eligible) && (
+            <ul className="list-disc pl-4">
+              {p.versions.filter((v) => !v.eligible).map((v) => (
+                <li key={v.version}>{`${name(v.version)}: ${parentRefusal(v.kind, t)}${v.trades_min != null ? ` · ${v.trades_min} ${t("trades")} (${t("parent sample")} ${p.parent_sample})` : ""}${v.reason ? ` · ${st(v.reason)}` : ""}`}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       <label><T>AI model</T>
         <select className={FIELD} value={f.model} onChange={(e) => set({ model: e.target.value, effort: null })}>
           {models.map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
@@ -581,7 +850,8 @@ function ContinueResearch({ c, ask, name }: { c: CampaignSummary; ask: Ask; name
       <p className="md:col-span-2">{`${t("Output limit per call")}: ${limit.toLocaleString("en-US")} ${t("tokens (thinking included)")}`
         + (floor != null ? ` · ${t("output alone")} ${formatNumber(floor, 2)} USD` : "")
         + ` · ${t("server ceiling")} ${formatNumber(ceiling, 2)} USD`}</p>
-      <div className="md:col-span-2"><Button onClick={go} disabled={!f.model || f.max_ai_usd <= 0 || f.max_ai_usd > ceiling || tooManyRounds || pythonRoom === 0}><T>Continue Research</T></Button></div>
+      {why && <div className="md:col-span-2" data-testid="continuation-blocked"><Notice tone="warn" title={t("Cannot continue yet")}>{why}</Notice></div>}
+      <div className="md:col-span-2"><Button onClick={go} disabled={!!why || !f.model || f.max_ai_usd <= 0 || f.max_ai_usd > ceiling || tooManyRounds || pythonRoom === 0}><T>Continue Research</T></Button></div>
     </div>
   );
 }
@@ -888,6 +1158,88 @@ export function CapabilitiesPanel({ c, name }: { c: CampaignSummary; name: (v: s
   );
 }
 
+/** WS-F: why the improvement loop stopped (``outcome.stop.reason``, campaigns.STOP_RULES and the outcome's own reasons). */
+export const STOP_REASON_TEXT: Record<string, string> = {
+  generation_unavailable: "AI generation is not available for this campaign.",
+  iteration_limit: "Every configured improvement round was used.",
+  version_limit: "The maximum number of strategy versions was reached.",
+  budget_exhausted: "The AI budget left cannot pay for one more call.",
+  development_candidate: "A version passed the development screen: qualification and robustness take over.",
+  technical_failures: "Repeated technical AI failures stopped the improvement loop.",
+  duplicates: "The last improvement rounds produced no new executable version.",
+  stagnation: "The last improvement rounds produced no child that beats its parent.",
+  no_eligible_parent: "No evaluated version may be a parent: below the sample requirement, already improved, an inferior variant or its attempts are used.",
+  limit_reached: "A backtest or duration limit was reached.",
+  evaluation_complete: "Every planned evaluation finished.",
+};
+
+/** WS-F: why Python exploration cannot continue (``optimization.next.none``, campaigns.optimization_plan), in words. */
+export function explorationStopText(none: string, t: (s: string) => string): string {
+  if (none.startsWith("no parent shows promise")) return t("No parent shows promise for parameter exploration: the next step is a structural AI round.");
+  if (none === "the backtest limit is reached") return t("The backtest limit is reached: no full version plan fits in the backtests left.");
+  if (none === "the versions left are reserved for the configured AI rounds") return t("The versions left are reserved for the configured AI rounds.");
+  if (none === "the campaign's version limit is reached") return t("The campaign's version limit is reached.");
+  if (none === "the campaign's optimization variants are used") return t("Every optimization variant of the campaign is used.");
+  if (/exploration cycles without improvement/.test(none)) return t("Exploration cycles brought no improvement: structural AI improvement takes over.");
+  if (none === "no parent-eligible version has an untried parameter space") return t("No parent-eligible version has an untried parameter space.");
+  if (none === "not a hybrid campaign") return t("Not a hybrid campaign.");
+  return none;
+}
+
+const PHASE_STAGE: Record<string, string> = { generation: "AI generation", python: "Python exploration", backtesting: "Backtesting",
+  robustness: "Robustness", evaluating: "Evaluating", completed: "Completed" };
+
+/** WS-F: the compact research workflow of one campaign: where it is, who acts, what was used of the allocation, why it
+ * stopped and what the operator must do. The statistical diagnostics stay in the collapsible sections below. */
+export function ResearchWorkflowPanel({ c, name }: { c: CampaignSummary; name: (v: string) => string }) {
+  const t = useT();
+  const st = useServerText();
+  const ai = c.ai ?? [];
+  const spent = c.budget?.spent_usd ?? ai.reduce((sum, r) => sum + (r.cost_usd ?? 0), 0);
+  const phase = campaignPhase(c);
+  const stage = phase ? t(PHASE_STAGE[phase] ?? phase) : t(c.status);
+  const mechanisms = [...new Set((c.lineage ?? []).map((x) => x.mechanism).filter((m): m is string => !!m))];
+  const ea = c.effective_allocation;
+  const opt = c.optimization;
+  const python = opt?.versions.python ?? c.generated.filter((g) => g.origin === "python_optimizer").length;
+  const aiVersions = c.generated.filter((g) => g.origin !== "python_optimizer").length;
+  const done = (c.progress.by_state.succeeded ?? 0) + (c.progress.by_state.failed ?? 0);
+  const evo = c.evolution;
+  const selectable = evo ? evo.candidates.filter((r) => r.selectable).length : null;
+  const sr = c.style_resolution;
+  const items: Array<[string, ReactNode]> = [
+    [t("Current stage"), stage],
+    ...(c.generation ? [[t("AI agent"), `${c.generation.model}${c.generation.effort ? ` · ${c.generation.effort}` : ""}`] as [string, string]] : []),
+    ...(c.generation?.objective ? [[t("Objective"), c.generation.objective] as [string, string]] : []),
+    ...(mechanisms.length ? [[t("Strategy mechanisms"), `${mechanisms.slice(0, 3).join(", ")}${mechanisms.length > 3 ? ` · +${mechanisms.length - 3}` : ""}`] as [string, string]] : []),
+    [t("AI spending"), `${formatNumber(spent, 4)} / ${formatNumber(c.limits.max_ai_usd, 2)} USD`
+      + (c.budget ? ` · ${t("remaining")} ${formatNumber(c.budget.remaining_usd, 4)} USD` : "")],
+    ...(sr ? [[t("Evaluation"), `${sr.style} · ${sr.chosen.cost_profile} · ${sr.chosen.gating_scenario} + ${sr.chosen.stress_scenarios.join(", ")}`
+      + ` · ${t(sr.matches ? "the style's resolution" : "chosen explicitly (differs from the style's resolution)")}`] as [string, string]] : []),
+    ...(ea ? [[t("AI versions (used / allocated)"), `${aiVersions} / ${ea.initial_versions + ea.ai_improvement_versions}`] as [string, string]] : []),
+    ...(ea && ea.mode === "hybrid" ? [[t("Python variants (used / first opportunity)"), `${python} / ${ea.python_variants_first_opportunity}`
+      + (opt ? ` · ${t("campaign cap")} ${opt.limits.max_optimization_variants}` : "")
+      + (ea.python_room_limited_by ? ` · ${t(PYTHON_LIMIT_LABEL[ea.python_room_limited_by] ?? ea.python_room_limited_by)}` : "")] as [string, string]] : []),
+    [t("Backtests (planned / maximum)"), `${c.progress.planned} / ${c.limits.max_backtests} · ${done} ${t("done")}`
+      + (ea ? ` · ${ea.backtests_per_version} ${t("per version")}` : "")],
+    ...(evo && selectable != null && (c.generation || evo.improvement.rounds > 0) ? [[t("Parent eligibility"), `${selectable} ${t("of")} ${evo.candidates.length} ${t("eligible")} · ${t("parent sample")} ${evo.parent_sample} ${t("trades")}`
+      + (evo.elite ? ` · ${t("elite")} ${name(evo.elite.version)}` : "")] as [string, string]] : []),
+  ];
+  const none = opt?.mode === "hybrid" ? opt.next?.none : undefined;
+  return (
+    <div className="space-y-2 rounded border border-line p-3 text-xs" data-testid="research-workflow">
+      <p className="font-medium"><T>Research workflow</T></p>
+      <KeyValue items={items} />
+      {c.stop && (
+        <p data-testid="workflow-stop"><b>{t("Why it stopped")}</b>: {t(STOP_REASON_TEXT[c.stop.reason] ?? c.stop.reason)} <span className="text-ink-3">({st(c.stop.detail)})</span></p>
+      )}
+      {none && <p data-testid="workflow-exploration"><b>{t("Python exploration")}</b>: {explorationStopText(none, t)}{explorationStopText(none, t) !== none && <span className="text-ink-3"> ({st(none)})</span>}</p>}
+      {c.lifecycle_view && <p data-testid="workflow-next"><b>{t("Required operator action")}</b>: <LifecycleNextText next={c.lifecycle_view.next} />
+        {c.next_action && ` · ${t(NEXT_ACTION_LABEL[c.next_action.action] ?? c.next_action.action)}`}</p>}
+    </div>
+  );
+}
+
 /** WA-1 design R (AQ #29): the current gap policy an operator may apply to the recovery of a legacy campaign. */
 export const CURRENT_GAP_POLICY: GapPolicy = "source_minutes/1";
 
@@ -930,10 +1282,6 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
       const outcome = c.outcome;
       const view = c.outcome_view;
       const ai = c.ai ?? [];
-      const aiOpen = ai.some((r) => r.status === "pending" || r.status === "running");
-      const spent = ai.reduce((sum, r) => sum + (r.cost_usd ?? 0), 0);
-      const stage = c.status !== "running" ? t(c.status) : aiOpen ? t("waiting for the AI generator")
-        : (c.progress.by_state.queued || c.progress.by_state.leased) ? t("backtesting") : t("evaluating");
       const technical = view?.technical_failures ?? [];
       const evo = c.evolution;
       const opt = c.optimization;
@@ -951,14 +1299,12 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
             </>
           ) : <NeedsAction items={operatorActions(c, t)} />}
           <CampaignProgressHeader c={c} />
+          <ResearchWorkflowPanel c={c} name={name} />
           {c.lifecycle_view && <CampaignLifecycle view={c.lifecycle_view} />}
           <KeyValue items={[
             [t("Campaign"), `${c.key} · ${c.name}`], [t("Status"), t(c.status)],
             ...(c.campaign_lineage ? [[t("Campaign lineage"), `${c.campaign_lineage.map((x) => x.key).join(" → ")} · ${t("root campaign")}: ${c.root_name ?? DASH}`] as [string, string]] : []),
             ...(c.generation ? [[t("Research mode"), c.generation.hybrid ? t("Hybrid (AI structure + Python parameter exploration)") : t("AI only")] as [string, string]] : []),
-            [t("Current stage"), stage],
-            [t("AI spending"), `${formatNumber(spent, 4)} / ${formatNumber(c.limits.max_ai_usd, 2)} USD`
-              + (c.budget ? ` · ${t("remaining")} ${formatNumber(c.budget.remaining_usd, 4)} USD` : "")],
             ...(c.budget?.next_call ? [[t("Next AI request"), `${c.budget.next_call.model} · ${c.budget.next_call.effort} · ${c.budget.next_call.output_tokens.toLocaleString("en-US")} ${t("output tokens")}`
               + (c.budget.next_call.output_usd != null ? ` · ${t("output alone")} ${formatNumber(c.budget.next_call.output_usd, 2)} USD` : "")
               + (c.budget.next_call.last_reserved_usd != null ? ` · ${t("last reserved worst case")} ${formatNumber(c.budget.next_call.last_reserved_usd, 4)} USD` : "")] as [string, string]] : []),
@@ -967,7 +1313,6 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
               + (c.allocation.rounds_possible < c.allocation.rounds ? ` · ${t("the version reserve ends the loop first")}` : "")] as [string, string]] : []),
             ...(c.continuation ? [[t("Continuation of"), `${c.continuation.of} · ${c.continuation.parent ? `${t("starting parent")} ${name(c.continuation.parent)}` : t("parents chosen by merit")}`] as [string, string]] : []),
             ...(c.continued_by ? [[t("Continued by"), c.continued_by] as [string, string]] : []),
-            ...(c.stop ? [[t("Stopping reason"), `${t(c.stop.reason)} · ${c.stop.detail}`] as [string, string]] : []),
             ...(evo && (c.generation || evo.improvement.rounds > 0) ? [
               [t("Elite candidate"), evo.elite ? `${name(evo.elite.version)} · ${t("stress net")} ${formatNumber(evo.elite.merit?.stress_net ?? null, 2)} · ${evo.elite.merit?.trades_min ?? DASH} ${t("trades")}` : t("none (no version meets the parent sample)")] as [string, string],
               [t("Parent selection"), evo.last_selection?.kind ? `${t(PARENT_KIND[evo.last_selection.kind] ?? evo.last_selection.kind)} · ${evo.last_selection.version ? name(evo.last_selection.version) : DASH} · ${evo.last_selection.reason ?? ""}` : DASH] as [string, string],
@@ -1009,6 +1354,11 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
                 : r.retry?.queued ? t("retry queued") : r.retry?.reason ? st(r.retry.reason) : DASH) },
               { key: "error", header: "Reason", wrap: true, cell: (r) => (r.error ? st(r.error) : DASH) },
             ]} />
+          )}
+          {c.effective_allocation && (
+            <TechDetails summary={`${t("Effective allocation (server)")} · ${c.effective_allocation.backtests_per_version} ${t("backtests per version")}`}>
+              <EffectiveAllocationPanel ea={c.effective_allocation} />
+            </TechDetails>
           )}
           {(c.lineage ?? []).length > 0 && (
             <TechDetails summary={`${t("Improvement history")} · ${(c.lineage ?? []).length} · ${new Set((c.lineage ?? []).map((x) => x.mechanism)).size} ${t("mechanisms")}`}>

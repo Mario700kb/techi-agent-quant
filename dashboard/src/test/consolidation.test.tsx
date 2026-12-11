@@ -49,6 +49,14 @@ it("v03.9.4-rc3: one simple AI-generation form; templates, datasets, costs and l
     "research/campaigns": view, "research/inputs": inputs,
     "factory/lab/preview": { cost: { first_call_worst_case_usd: 0.4497, later_call_bound_usd: 0, calls_worst_case_usd: 0.4497, budget_usd: 2,
       campaign_worst_case_usd: 0.4497, basis: "b" } },
+    // WS-A D-2: the default maximum backtests is the server's (26 here, never the former 6 versions x 4 in the dashboard)
+    "research/campaigns/validate": { format: "techi-campaign-validation/1", valid: true, problems: [], checks: [], capacity: null, records: false,
+      suggestions: { robustness: null, allocation: null }, evaluation: null,
+      effective_allocation: { format: "techi-effective-allocation/1", mode: "ai_only", backtests_per_version: 4, development_backtests_per_version: 2,
+        robustness_enabled: true, initial_versions: 4, ai_rounds: 2, ai_versions_per_round: 1, ai_improvement_versions: 2,
+        python_variants_first_opportunity: 0, python_room_limited_by: null, existing_backtests: 0, first_opportunity_planned_backtests: 8,
+        first_opportunity: null, development_backtests: 12, robustness_backtests: 12, reserved_backtests: 8, max_backtests: 300,
+        min_max_backtests: 16, default_max_backtests: 26, rule: "r" } },
   });
   renderApp("/factory?tab=lab"); // the former Research Lab link opens Strategy Research
   fireEvent.click(await screen.findByText("Advanced form")); // P2-02: the complete form (the wizard is /research/new)
@@ -67,7 +75,8 @@ it("v03.9.4-rc3: one simple AI-generation form; templates, datasets, costs and l
   expect(within(resolved).getByText(/mt5_export · 2024-01-02 → 2025-09-30 · D/)).toBeInTheDocument();
   expect(within(resolved).getByText(/histdata · 2018-01-02 → 2021-11-30 · D/)).toBeInTheDocument();
   expect(within(resolved).getByText("IC Raw · base + combined_stress")).toBeInTheDocument();
-  expect(within(resolved).getByText(/6 versions · 2 improvement rounds · 24 backtests · 72 h · 5 USD/)).toBeInTheDocument();
+  expect(await within(resolved).findByText(/6 versions · 2 improvement rounds · 26 backtests · 72 h · 5 USD/)).toBeInTheDocument();
+  expect(await within(resolved).findByTestId("effective-allocation")).toHaveTextContent("minimum 16 · default 26");
   expect(await within(resolved).findByText(/Worst case per call: 0.4497 USD · at most 3 calls · hard budget: 5 USD/)).toBeInTheDocument();
   expect(within(resolved).getByText("48,000 tokens (thinking included)")).toBeInTheDocument(); // Fable high: never the fixed 12 000
   await waitFor(() => {
@@ -91,7 +100,7 @@ it("v03.9.4-rc3: one simple AI-generation form; templates, datasets, costs and l
     generation: { model: "claude-fable-5-2", effort: null, objective: "trend continuation after volatility compression", templates: [TPL] },
     development: { dataset: DEV, cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
     robustness: { enabled: true, dataset: ROB },
-    limits: { max_generated: 6, max_iterations: 2, max_backtests: 24, max_duration_hours: 72, max_ai_usd: 5 },
+    limits: { max_generated: 6, max_iterations: 2, max_backtests: 26, max_duration_hours: 72, max_ai_usd: 5 },
     exploratory_paper: { auto_enroll: false, max_strategies: 0 }, password: "operator-password-1", code: "123456",
   });
   await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.includes("/generate"))).toBe(false)); // nothing generates here

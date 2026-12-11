@@ -3280,6 +3280,13 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
     experiment: string | null; note: string } | null;
   allocation?: { total: number; initial: number; reserved_for_improvement: number; rounds: number; per_round: number;
     /** v03.9.9 (H2) */ rounds_guaranteed?: number; rounds_possible?: number };
+  /** WS-A D-2: the backend-authoritative capacity (null: unreadable); absent on older servers */
+  effective_allocation?: EffectiveAllocation | null;
+  /** WS-A D-1: the style-aware evaluation resolution recorded at creation (new style campaigns only) */
+  style_resolution?: CampaignStyleResolution;
+  /** WS-A D-5: a hybrid continuation's continued parameter spaces (absent: none recorded) */
+  inherited_spaces?: Record<string, { parameters: Array<{ path: string; values: number[] }>; space_root: string;
+    origin?: string | null; parent?: string | null; campaign?: string | null }>;
   budget?: { max_ai_usd: number; spent_usd: number; remaining_usd: number; ceiling_usd: number;
     next_call: { model: string; effort: string; output_tokens: number; output_usd: number | null; last_reserved_usd: number | null } | null };
   lineage?: CampaignLineage[];
@@ -3428,4 +3435,83 @@ export interface CampaignValidation {
     robustness: { dataset: CampaignRobustnessOption | null; options: CampaignRobustnessOption[]; current_compatible: boolean | null } | null;
     allocation: { limits: Partial<CampaignLimits>; python_exploration: number | null; valid: boolean; notes: string[] } | null;
   };
+  /** WS-A D-1: the style-aware evaluation resolution of the body's style (null: no generation block); absent on older servers */
+  evaluation?: EvaluationResolution | null;
+  /** WS-A D-2: the backend-authoritative capacity of the body (null: the body cannot be read); absent on older servers */
+  effective_allocation?: EffectiveAllocation | null;
+}
+
+/** WS-A D-2 (`techi-effective-allocation/1`): the campaign's effective allocation, computed by the backend from its
+ * limits AND its evaluation (never a fixed backtests-per-version). */
+export interface EffectiveAllocation {
+  format: string;
+  mode: "hybrid" | "ai_only";
+  backtests_per_version: number;
+  development_backtests_per_version: number;
+  robustness_enabled: boolean;
+  initial_versions: number;
+  ai_rounds: number;
+  ai_versions_per_round: number;
+  /** the AI reserve: versions kept for the configured AI rounds */
+  ai_improvement_versions: number;
+  python_variants_first_opportunity: number;
+  /** what limits the Python room at the first opportunity (null: AI only) */
+  python_room_limited_by: "optimization_cap" | "versions" | "backtests" | null;
+  existing_backtests: number;
+  first_opportunity_planned_backtests: number;
+  first_opportunity: { left_campaign: number; left_versions: number; left_backtests: number; room: number } | null;
+  development_backtests: number;
+  /** an upper bound: robustness runs only for versions that pass */
+  robustness_backtests: number;
+  reserved_backtests: number;
+  max_backtests: number | null;
+  /** the smallest max_backtests with which the first opportunity holds the AI reserve and (hybrid) one Python variant */
+  min_max_backtests: number;
+  /** every version's full plan, capped by the hard limit: the dashboard's default max_backtests */
+  default_max_backtests: number;
+  rule: string;
+}
+
+/** WS-A D-1 (`techi-evaluation-resolution/1`): the development evaluation a campaign of a style uses, resolved by the
+ * backend from the registered cost profiles; never substituted into a body by the server. */
+export interface EvaluationResolution {
+  format: string;
+  style: string | null;
+  rule: string;
+  default_profile: string;
+  status: "resolved" | "refused";
+  /** style_unsatisfiable | invalid_style when refused */
+  code: string | null;
+  development: { cost_profile: string; gating_scenario: string; stress_scenarios: string[] } | null;
+  requires: { cost: string[]; stress_scenarios: string[]; engine: string[] } | null;
+  reason: string;
+  candidates: Array<{ profile: string; name: string | null; relation: "default" | "financing_derivative" | "other"; satisfies: boolean; missing: string[] }>;
+  development_backtests_per_version?: number;
+  financing: { swap_modelled?: boolean | null; swap_basis?: string | null; swap_application?: string | null;
+    swap_historical_rates?: string | null; swap_spec?: Record<string, unknown> | null; swap_stress_scenarios?: string[] | null } | null;
+  limitations: StyleLimitation[];
+  /** scenario -> staged in the research input store (null: not checked) */
+  staged: Record<string, boolean> | null;
+  problems: string[];
+}
+
+/** WS-A D-1: the style-aware resolution recorded at creation of a new style campaign (absent before). */
+export interface CampaignStyleResolution {
+  format: string; style: string; reason: string; matches: boolean; limitations: StyleLimitation[];
+  resolved: { cost_profile: string; gating_scenario: string; stress_scenarios: string[] };
+  chosen: { cost_profile: string; gating_scenario: string; stress_scenarios: string[] };
+}
+
+/** WS-A D-3 (`techi-continuation-parents/1`, GET /research/campaigns/{key}/continuation-parents): which evaluated
+ * version may start a continuation (manual) and whether a continuation by merit could select a parent. Read only. */
+export interface ContinuationParents {
+  format: string;
+  key: string;
+  parent_sample: number;
+  policy: string;
+  continuable: boolean;
+  refusal: { code: string; message: string } | null;
+  versions: Array<{ version: string; eligible: boolean; kind: string | null; reason: string | null; trades_min: number | null;
+    elite: boolean; pareto_front: boolean; merit_kind: string | null; merit_selectable: boolean }>;
+  merit: { eligible: boolean; code: string | null; would_select: { version: string; kind: string; reason: string } | null; reason: string } | null;
 }

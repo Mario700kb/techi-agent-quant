@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import type { ContinuationParents } from "../api/types";
 import { mockApi, renderApp, scenarios } from "./render";
 import { hybridCapacity, resolveGeneration, selectedRoles } from "../pages/ResearchCampaigns";
 
@@ -52,6 +53,15 @@ const research = {
   "research/jobs": { jobs: [] },
   "research/inputs": { configured: false, strategies: [], datasets: [], cost_models: [] },
 };
+
+/** WS-A D-3: a techi-continuation-parents/1 answer: every listed version eligible, "by merit" selects the first. */
+function parentsOf(key: string, versions: string[], over: Partial<ContinuationParents> = {}): ContinuationParents {
+  return { format: "techi-continuation-parents/1", key, parent_sample: 100, policy: "techi-evolution/2", continuable: true, refusal: null,
+    versions: versions.map((v) => ({ version: v, eligible: true, kind: "root", reason: "root version", trades_min: 300, elite: false, pareto_front: false,
+      merit_kind: "root", merit_selectable: true })),
+    merit: { eligible: true, code: null, would_select: versions[0] ? { version: versions[0], kind: "root", reason: "root version" } : null, reason: "the first round would improve it" },
+    ...over };
+}
 
 it("shows the research overview with promotion disabled and evidence as a record", async () => {
   mockApi(scenarios.loaded, research);
@@ -433,6 +443,7 @@ it("v03.9.6: a finished campaign shows allocation, budget, lineage and stop reas
       trial_accounting: { n_raw: 339, n_sel: 53, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
     },
     "research/campaigns/rc-0016": campaign,
+    "research/campaigns/rc-0016/continuation-parents": parentsOf("rc-0016", [P, C]),
   });
   renderApp("/research");
   fireEvent.click(await screen.findByRole("button", { name: "Techi-XAU-Research-06" }));
@@ -444,6 +455,7 @@ it("v03.9.6: a finished campaign shows allocation, budget, lineage and stop reas
   expect(screen.getByText("-372.26 → 272.36")).toBeInTheDocument(); // parent versus child under stress
   fireEvent.click(screen.getAllByText("Continue Research")[0]!); // the expandable section's summary
   const form = screen.getByLabelText("Starting parent").closest("div")!; // the continuation form only
+  await waitFor(() => expect(within(form).getByLabelText("Starting parent")).toBeEnabled()); // WS-A D-3: the eligible parents are loaded
   fireEvent.change(within(form).getByLabelText("Starting parent"), { target: { value: C } });
   fireEvent.change(within(form).getByLabelText("Effort"), { target: { value: "high" } });
   expect(within(form).getByText(/48,000 tokens \(thinking included\) · output alone 0.96 USD · server ceiling 8.00 USD/)).toBeInTheDocument();
@@ -605,6 +617,7 @@ it("v03.9.9 H2: effective round limits are shown and the continuation refuses ro
       trial_accounting: { n_raw: 339, n_sel: 53, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
     },
     "research/campaigns/rc-0016": campaign,
+    "research/campaigns/rc-0016/continuation-parents": parentsOf("rc-0016", [P, C]),
   });
   renderApp("/research");
   fireEvent.click(await screen.findByRole("button", { name: "Techi-XAU-Research-06" }));
@@ -616,6 +629,7 @@ it("v03.9.9 H2: effective round limits are shown and the continuation refuses ro
   expect(screen.getByText("-372.26 → 272.36")).toBeInTheDocument(); // parent versus child under stress
   fireEvent.click(screen.getAllByText("Continue Research")[0]!); // the expandable section's summary
   const form = screen.getByLabelText("Starting parent").closest("div")!; // the continuation form only
+  await waitFor(() => expect(within(form).getByLabelText("Starting parent")).toBeEnabled()); // WS-A D-3: the eligible parents are loaded
   expect(screen.getByText(/1 guaranteed · at most 1 possible \(configured 2\) · the version reserve ends the loop first/)).toBeInTheDocument();
   expect(within(form).getByText(/Effective improvement rounds: 3 guaranteed · at most 3 possible \(configured 3\)/)).toBeInTheDocument();
   fireEvent.change(within(form).getByLabelText("Maximum new versions"), { target: { value: 2 } });
@@ -809,6 +823,7 @@ it("v03.9.9 H6: a hybrid continuation sends the mode and the exploration limits"
       trial_accounting: { n_raw: 339, n_sel: 53, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
     },
     "research/campaigns/rc-0016": campaign,
+    "research/campaigns/rc-0016/continuation-parents": parentsOf("rc-0016", [P, C]),
   });
   renderApp("/research");
   fireEvent.click(await screen.findByRole("button", { name: "Techi-XAU-Research-06" }));
@@ -820,6 +835,7 @@ it("v03.9.9 H6: a hybrid continuation sends the mode and the exploration limits"
   expect(screen.getByText("-372.26 → 272.36")).toBeInTheDocument(); // parent versus child under stress
   fireEvent.click(screen.getAllByText("Continue Research")[0]!); // the expandable section's summary
   const form = screen.getByLabelText("Starting parent").closest("div")!; // the continuation form only
+  await waitFor(() => expect(within(form).getByLabelText("Starting parent")).toBeEnabled()); // WS-A D-3: the eligible parents are loaded
   fireEvent.change(within(form).getByLabelText("Starting parent"), { target: { value: C } });
   fireEvent.change(within(form).getByLabelText("Effort"), { target: { value: "high" } });
   fireEvent.change(within(form).getByLabelText("Research mode"), { target: { value: "hybrid" } });

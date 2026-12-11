@@ -2,7 +2,7 @@
 // server validation chip and the compatible robustness default (an MT5 export, not the reserved HistData set).
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CampaignConfigView, CampaignInput, CampaignValidation } from "../api/types";
+import type { CampaignConfigView, CampaignInput, CampaignValidation, EffectiveAllocation } from "../api/types";
 import { autoAllocation } from "../pages/CampaignWizard";
 import { hybridCapacity, roundCapacity } from "../pages/ResearchCampaigns";
 import { mockApi, renderApp, scenarios } from "./render";
@@ -27,10 +27,19 @@ const CONFIG: CampaignConfigView = {
 };
 const option = (key: string, sha256: string, kind: string) => ({ key, sha256, source: key, source_kind: kind, timeframe: "M1", server: null,
   first_utc: "2018-01-02T00:00:00Z", last_utc: "2021-11-30T00:00:00Z" });
+/** WS-A D-2: a techi-effective-allocation/1 answer (the server's arithmetic; the test only needs its shape and values). */
+function effectiveAllocation(over: Partial<EffectiveAllocation> = {}): EffectiveAllocation {
+  return { format: "techi-effective-allocation/1", mode: "hybrid", backtests_per_version: 4, development_backtests_per_version: 2, robustness_enabled: true,
+    initial_versions: 3, ai_rounds: 2, ai_versions_per_round: 1, ai_improvement_versions: 2, python_variants_first_opportunity: 3,
+    python_room_limited_by: "versions", existing_backtests: 0, first_opportunity_planned_backtests: 6,
+    first_opportunity: { left_campaign: 16, left_versions: 3, left_backtests: 4, room: 3 }, development_backtests: 16, robustness_backtests: 16,
+    reserved_backtests: 8, max_backtests: 32, min_max_backtests: 18, default_max_backtests: 32, rule: "rule", ...over };
+}
 const VALID: CampaignValidation = {
   format: "techi-campaign-validation/1", valid: true, problems: [], checks: [], capacity: null, records: false,
   suggestions: { robustness: { dataset: option("ic-mt5", MT5, "mt5_export"), options: [option("ic-mt5", MT5, "mt5_export"), option("histdata", HISTDATA, "third_party")],
     current_compatible: false }, allocation: null },
+  evaluation: null, effective_allocation: effectiveAllocation(),
 };
 
 function validations(calls: Array<{ method: string; url: string; body: unknown }>): CampaignInput[] {
