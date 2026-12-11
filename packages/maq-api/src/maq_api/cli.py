@@ -42,6 +42,10 @@ from maq_api.settings import ApiSettings, is_loopback_host
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    # WS-C read-only commands (no settings, no DB)
+    ws_c = _ws_c_command(sys.argv[1:] if argv is None else argv)
+    if ws_c is not None:
+        return ws_c
     parser = argparse.ArgumentParser(prog="maq-api", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1552,4 +1556,77 @@ def _research_native(args: argparse.Namespace) -> int:
     (args.out / f"{args.package_id}.zip").write_bytes(data)
     (args.out / f"{args.package_id}.plan.json").write_text(json.dumps(record, indent=2, sort_keys=True))
     print(json.dumps(record, indent=2, sort_keys=True))
+    return 0
+
+
+# ---------------------------------------------------------------------------- WS-C (read-only, offline)
+def _ws_c_command(argv: Sequence[str]) -> int | None:
+    """WS-C: ``research-data profile`` (techi-dataset-profile/1) and ``research directional`` (techi-directional/1).
+    Read-only and offline (no settings, no DB, no writes): None for any other command. Exit 0 ok, 2 usage, 3 refused."""
+    words = list(argv)
+    if words[:2] == ["research-data", "profile"]:
+        parser = argparse.ArgumentParser(prog="maq-api research-data profile",
+                                         description="techi-dataset-profile/1 of one dataset file (read-only; the "
+                                                     "hold-out is refused from the header before any row is read)")  # fmt: skip
+        parser.add_argument("--dataset-file", required=True,
+                            help="a techi-mt5-export/1|2 or techi-thirdparty-bars/1 file, or - for stdin")  # fmt: skip
+        parser.add_argument(
+            "--timezone-rule", help="the server's VERIFIED D-SF-9 rule (MT5 exports)"
+        )
+        parser.add_argument("--source", help="where the file comes from (label only)")
+        parser.add_argument("--json", action="store_true", help="the full profile as JSON")
+    elif words[:2] == ["research", "directional"]:
+        parser = argparse.ArgumentParser(prog="maq-api research directional",
+                                         description="techi-directional/1: NON-GATING directional diagnostics of "
+                                                     "evidence trades over the dataset bars (read-only)")  # fmt: skip
+        parser.add_argument("--evidence", required=True, type=Path,
+                            help="a techi-research-evidence/1 bundle, a research result JSON or a trades.csv")  # fmt: skip
+        parser.add_argument(
+            "--bars", required=True, help="the dataset file the evidence ran on, or - for stdin"
+        )
+        parser.add_argument(
+            "--timezone-rule", help="the server's VERIFIED D-SF-9 rule (MT5 exports)"
+        )
+        parser.add_argument("--allow-other-bars", action="store_true",
+                            help="accept bars whose sha256 differs from the evidence's dataset (recorded)")  # fmt: skip
+        parser.add_argument("--json", action="store_true", help="the full diagnostics as JSON")
+    else:
+        return None
+    args = parser.parse_args(words[2:])
+    import io
+
+    from maq_api.research import dataset_profile as dp
+    from maq_api.research import datasets, directional
+
+    def read_dataset(where: str) -> bytes:
+        if where == "-":
+            try:  # a real stdin: unbuffered, so no byte past the header is read before the guard
+                fd = sys.stdin.fileno()
+            except (AttributeError, OSError, ValueError, io.UnsupportedOperation):
+                return dp.read_guarded(sys.stdin.buffer.read)  # a test's in-memory stdin
+            return dp.read_guarded(lambda n: os.read(fd, n))
+        path = Path(where)
+        datasets.guard_filename(path.name)
+        with path.open("rb", buffering=0) as handle:
+            return dp.read_guarded(handle.read)
+
+    try:
+        if words[0] == "research-data":
+            report = dp.profile(read_dataset(args.dataset_file), timezone_rule=args.timezone_rule,
+                                source=args.source)  # fmt: skip
+            lines = dp.summary_lines(report)
+        else:
+            trades = directional.read_evidence(args.evidence.read_bytes())
+            loaded = dp.load(read_dataset(args.bars), timezone_rule=args.timezone_rule)
+            report = directional.diagnose(trades, loaded, allow_other_dataset=args.allow_other_bars)
+            lines = directional.summary_lines(report)
+    except (datasets.DatasetRefused, dp.ProfileRefused, directional.DirectionalRefused) as error:
+        print(f"maq-api {' '.join(words[:2])}: REFUSED {error.code}: {error}", file=sys.stderr)
+        return 3
+    except OSError as error:
+        print(f"maq-api {' '.join(words[:2])}: cannot read: {error}", file=sys.stderr)
+        return 2
+    print(
+        json.dumps(report, indent=2, sort_keys=True, default=str) if args.json else "\n".join(lines)
+    )
     return 0
