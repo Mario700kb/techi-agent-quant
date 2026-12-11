@@ -1,0 +1,45 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.13.4-rc1 (operational release: H8 native research executor EX5 accepted as research_executor; api only; worker, sandbox, mt5, proxy, postgres unchanged; no migration)",
+  "release_commit": "478c699c54c0b7a89c62a4eafea06c764d2cb478",
+  "commits": [
+    "76183ba (api image: ex5_allowlist.json research_executor entry + native.SPEC_INTERPRETER accepted; reviewed patch 57d6cc36 unchanged)",
+    "e44d988 (host tool: reviewed overlay; already installed with v03.13.3-rc1)",
+    "478c699 (image commit; the rest of aec6bf9..478c699 is documentation)"
+  ],
+  "release_diff_review": "aec6bf9..478c699: code = config/research/ex5_allowlist.json, research/native.py (+ tests), deploy/techi_ops/deploy.py (host tool, already deployed), .gitleaksignore; no migration, no route, lock, permission or risk change; the rest documentation",
+  "approval": "operator, 2026-12-11 (chat): push of the accepted commits, release of the accepted EX5 allow-list functionality and its deployment authorized subject to the release safety gates",
+  "images": {
+    "api": "sha256:b7c57c3fa19e0b8bbd7983f7062c89d79e5d1d3052f4be1b44bda69babdcaf14 (techi-api:478c699c54c0, release v03.13.4-rc1)",
+    "worker": "sha256:5cd4dea8a18fb959e6edd1f21f0757fc0dee81d2758c3e6e4f2a3bf2db159554 (unchanged, v03.13.2-rc1)",
+    "sandbox": "sha256:4cbb0e72d45268e25933f3ba7426d6e8b0cc3c525e0c419077ae27d078478c6b (unchanged)"
+  },
+  "rollback": {
+    "api": "techi-deploy apply --label v03134-rc1-rollback --api-image sha256:8c9be11ed035673b87e496a25f8475d46cb03b468f29a6e9ba53b8edbfe52501 (v03.13.3-rc1)",
+    "database": "none (no migration)"
+  },
+  "archives": {
+    "techi-api-478c699c54c0-linux-amd64.tar": "1bb7f46964d6ab04b3b1b2d316f44cdac44aa4fabc39b8dcfa82eb79380f628f"
+  },
+  "scans": "grype 0.121.2 (local DB, no update): api 0 Critical / 80 High (passed)",
+  "supply_chain": "release.py attest: syft 1.57.2 CycloneDX SBOM sha256 4ca60152\u2026, gitleaks aec6bf9..478c699 0 findings; release.py verify OK; image smoke test: locks True/False/False, MAQ_BUILD_RELEASE v03.13.4-rc1, SPEC_INTERPRETER accepted 2c7971f8\u2026 research_executor",
+  "backups": [
+    "techi-backup-20261211T142055Z (pre-recreate, techi-deploy apply, verified)"
+  ],
+  "pre_deploy": "locks True/False/False; schema 0022; no queued or running analysis request; no running research job; AI PAPER schedule enabled; 42 closed / 0 open signal-PAPER trades",
+  "post_deploy_verification": {
+    "identity": {
+      "MAQ_BUILD_RELEASE": "v03.13.4-rc1",
+      "MAQ_BUILD_COMMIT": "478c699c54c0b7a89c62a4eafea06c764d2cb478",
+      "api_health": "healthy",
+      "api_restarts": 0
+    },
+    "locks": "True/False/False in api and worker",
+    "schema": "0022_campaign_jobs (unchanged)",
+    "native_executor": "allow-list research_executor = {2c7971f8\u2026e191} only; executor_state accepted; bundled M15 v0.4, M5 v0.5, H1 v0.5 templates report native_package_eligible (TechiSpecResearchEA, canonical_interpreter)",
+    "paper": "AI analysis schedule still enabled (XAUUSD M15, 4 agents, max 40/day, ADAPTIVE_HYBRID unchanged); signal-PAPER history unchanged (42 closed, 0 open); 0 interrupted requests",
+    "observation": "techi-deploy observe 5 min: api/mt5/proxy/postgres healthy in every sample; the tool's '5 unhealthy samples' is residual R-3 (static mt5 restart count 2); api 0 ERROR / Traceback lines"
+  },
+  "known_limitation": "pre-existing: the CLI `maq-api research native executor` fails inside the image (interpreter SOURCE_ROOT resolves under /opt/venv instead of /app/tools); informational source manifest only, capability / plan / package / acceptance paths unaffected; the retention line limitation of v03.13.3 remains",
+  "acceptance": "pending operator acceptance"
+}

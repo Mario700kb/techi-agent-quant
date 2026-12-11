@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03133_RC1_DEPLOYMENT.json`](evidence/deploy/V03133_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03134_RC1_DEPLOYMENT.json`](evidence/deploy/V03134_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.13.3-rc1 (System Health corrective: host health backup_offsite check + Backup & Recovery status record, option A; api + host tools; worker, sandbox, mt5, proxy unchanged; no migration)** |
-| Commits | `754ec14 (api: backup_offsite check name)`; `aec6bf9 (host tools: legacy status record; image commit)`; `e44d988 (host tool: reviewed overlay; not in the image)` |
-| Image digests (short) | api `8c9be11e`, sandbox `4cbb0e72`, worker `5cd4dea8` |
+| Release | **v03.13.4-rc1 (operational release: H8 native research executor EX5 accepted as research_executor; api only; worker, sandbox, mt5, proxy, postgres unchanged; no migration)** |
+| Commits | `76183ba (api image: ex5_allowlist.json research_executor entry + native.SPEC_INTERPRETER accepted; reviewed patch 57d6cc36 unchanged)`; `e44d988 (host tool: reviewed overlay; already installed with v03.13.3-rc1)`; `478c699 (image commit; the rest of aec6bf9..478c699 is documentation)` |
+| Image digests (short) | api `b7c57c3f`, sandbox `4cbb0e72`, worker `5cd4dea8` |
 | Sandbox / engine identity | `4cbb0e72` (unchanged) |
-| Backups | techi-backup-20261210T160240Z (pre-recreate, techi-deploy apply, verified; first status record written by the new legacy tools) |
-| Rollback target | previous release `v03.13.2-rc1` (api `f94b1268`); procedure in the record |
+| Backups | techi-backup-20261211T142055Z (pre-recreate, techi-deploy apply, verified) |
+| Rollback target | previous release `v03.13.3-rc1`; procedure in the record |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
