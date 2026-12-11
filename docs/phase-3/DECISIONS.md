@@ -2180,3 +2180,20 @@ ADR README (release line): lists 0017 as Proxmox, omits 0018 and 0021, and mixes
   report, not a written Phase A acceptance; the per-step evidence files are on the Windows machine. A read-only
   collector (`R643_EVIDENCE_COLLECTOR.ps1`, kept outside Git) is prepared to retrieve them. Phase A acceptance stays
   pending until that evidence is reviewed and the operator accepts it in writing.
+- **R6.4.3 Phase A evidence recovered (2026-12-11, read-only).** The read-only collector run on the Phase A Windows
+  machine (evidence ZIP sha256 `a5193167728aae5ab847082a60af143ada9b769020715beed5308d634b1795f6`, kept outside Git)
+  returned the original helper outputs. Results:
+  - **PASS:** W9 (A1 / rev2 / rev3), W10.7, W11-A.1-3, A-1, FC-1..FC-7 and W14.
+  - Key file hashes: FC6 `E16E8C0F…919E`, FC7 `A0F00F2A…84F6`, W14 helper record `BE19D6A1…1D42`, W14 collector ZIP
+    `E19BCA62…8746` (26 entries, no key / accounts / .ini file, logins masked).
+  - **B9:** "TechiScalpEA removed" at 2026-12-10 01:10:55 CET.
+  - **Journal:** the 3 master sessions of PA-DEV-1 synchronized with 0 positions / 0 orders; every later session was
+    investor mode; no deal or order line on either day.
+  - **Stop-rule deviation (proposed PA-DEV-2):** two checks were repeated after a procedural FAIL; both originals are
+    kept:
+    - A-1 after, re-checked 30 s later: log flush latency; the refusal line is logged at 00:57:14 CET;
+    - FC-7, check run before its edit, then repeated in the correct order.
+  - FC-8 (optional) was not run.
+
+  The evidence is complete. R6.4.3 Phase A acceptance remains an operator decision: PA-DEV-1, PA-DEV-2, FC-8 and the
+  written acceptance.
