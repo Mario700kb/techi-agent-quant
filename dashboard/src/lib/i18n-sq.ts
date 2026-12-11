@@ -4494,6 +4494,7 @@ export const SQ: Record<string, string> = {
   "This campaign cannot be continued": "Kjo fushatë nuk mund të vazhdohet",
   "Nothing is continuable: no evaluated version may start a continuation and none can be selected by merit. Start a new campaign instead.": "Asgjë nuk mund të vazhdohet: asnjë version i vlerësuar nuk mund të nisë një vazhdim dhe asnjë nuk mund të zgjidhet sipas meritës. Nisni një fushatë të re.",
   "The chosen parent cannot start a continuation.": "Prindi i zgjedhur nuk mund të nisë një vazhdim.",
+  "An AI-only continuation is not possible; choose Hybrid": "Vazhdimi vetëm me AI nuk është i mundur; zgjidhni Hybrid",
   "locked to the parent campaign's style": "i kyçur te stili i fushatës prind",
   "none (as the parent campaign)": "asnjë (si fushata prind)",
   "By merit": "Sipas meritës",

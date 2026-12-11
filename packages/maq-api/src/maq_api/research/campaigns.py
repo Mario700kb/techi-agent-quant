@@ -2244,6 +2244,21 @@ def _refuse_unselectable(key: str, rows: Mapping[str, Mapping[str, Any]], parent
                               "choose an eligible version or start a new campaign", "parent")  # fmt: skip
 
 
+def _refuse_development_candidate(key: str, chosen: Sequence[str], evals: Mapping[str, Any]) -> None:
+    """WS-G (D-3 completion): an AI-only continuation carries the lineage's elite and Pareto front with their reused
+    evaluations; when one of them passed the development screen, ``improvement_stop`` answers ``development_candidate``
+    before the first round, so the continuation could only complete without doing anything. Refused here, before any
+    draft or reservation (409 ``development_candidate``). A hybrid continuation is not refused: its Python exploration
+    does not depend on the improvement stop rules. The stop rule itself is unchanged."""
+    passed = sorted(v for v in chosen
+                    if ((evals.get(v) or {}).get("stages", {}).get("development") or {}).get("status") == "pass")  # fmt: skip
+    if passed:
+        raise cv.VersionError(409, "development_candidate", f"a continuation of {key} would stop before its first "
+                              f"improvement round: {len(passed)} continued version(s) passed the development screen "
+                              f"(e.g. {passed[0][:12]}); the qualification and robustness workflow takes over "
+                              "(improvement_stop development_candidate)", "parent")  # fmt: skip
+
+
 def continuation_parents(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, Any]:
     """WS-A D-3 (``techi-continuation-parents/1``, GET /research/campaigns/{key}/continuation-parents): which evaluated
     version of finished campaign ``key`` may start a continuation, simulated on the draft ``continuation_body`` would
@@ -2269,7 +2284,13 @@ def continuation_parents(session: Session, key: str, index: Mapping[str, Any]) -
                          "reason": row.get("reason"), "trades_min": row.get("trades_min"),
                          "elite": bool(row.get("elite")), "pareto_front": bool(row.get("pareto_front")),
                          "merit_kind": m.get("kind"), "merit_selectable": bool(m.get("selectable"))})  # fmt: skip
-    return {**base, "continuable": True, "refusal": None, "versions": versions, "merit": _merit_outcome(merit_rows)}
+    ai_only: dict[str, Any] | None = None  # WS-G: the AI-only refusal continuation_body applies (hybrid is not refused)
+    try:
+        _refuse_development_candidate(key, _continued_versions(evaluated, None, anc), lineage_evals)
+    except cv.VersionError as error:
+        ai_only = {"code": error.code, "message": error.message}
+    return {**base, "continuable": True, "refusal": None, "versions": versions, "merit": _merit_outcome(merit_rows),
+            "ai_only_refusal": ai_only}  # fmt: skip
 
 
 def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, model: str, max_ai_usd: float,
@@ -2298,6 +2319,8 @@ def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, m
     # WS-A D-3: refused BEFORE any draft or paid call when the first improvement round could never select a parent
     rows = _draft_parent_rows(session, key, prev, {**_evals_of(lineage_anc), **evals}, chosen, parent)
     _refuse_unselectable(key, rows, parent)
+    if not hybrid:  # WS-G: the earlier stop rule of the same first round (improvement_stop: development_candidate)
+        _refuse_development_candidate(key, chosen, {**_evals_of(lineage_anc), **evals})
     timeframe = (_spec_of(session, chosen[0]) or {}).get("timeframe")
     templates = [t for t in ((prev.get("generation") or {}).get("templates") or [])
                  if (ai_template(session, t) or {}).get("timeframe") == timeframe]  # fmt: skip

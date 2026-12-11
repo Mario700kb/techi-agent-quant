@@ -3514,4 +3514,6 @@ export interface ContinuationParents {
   versions: Array<{ version: string; eligible: boolean; kind: string | null; reason: string | null; trades_min: number | null;
     elite: boolean; pareto_front: boolean; merit_kind: string | null; merit_selectable: boolean }>;
   merit: { eligible: boolean; code: string | null; would_select: { version: string; kind: string; reason: string } | null; reason: string } | null;
+  /** WS-G: an AI-only (non-hybrid) continuation is refused with this (e.g. development_candidate); hybrid is not */
+  ai_only_refusal?: { code: string; message: string } | null;
 }

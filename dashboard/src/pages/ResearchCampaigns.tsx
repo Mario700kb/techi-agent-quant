@@ -779,7 +779,8 @@ function ContinueResearch({ c, ask, name }: { c: CampaignSummary; ask: Ask; name
     : parents.isError ? `${t("The eligible parents could not be loaded")}: ${errorText(parents.error, t)}`
     : !p?.continuable ? `${t("This campaign cannot be continued")}: ${p?.refusal ? st(p.refusal.message) : DASH}`
     : !meritOk && eligible.length === 0 ? t("Nothing is continuable: no evaluated version may start a continuation and none can be selected by merit. Start a new campaign instead.")
-    : !chosenOk ? t("The chosen parent cannot start a continuation.") : null;
+    : !chosenOk ? t("The chosen parent cannot start a continuation.")
+    : !f.hybrid && p?.ai_only_refusal ? `${t("An AI-only continuation is not possible; choose Hybrid")}: ${st(p.ai_only_refusal.message)}` : null;
   const send = (): CampaignContinuationInput => {
     const base = { ...f, parent, ...(style ? { style } : {}) };
     return f.hybrid ? { ...base, optimization_variants_per_parent: f.optimization_variants_per_parent ?? OPTIMIZATION_DEFAULTS.per_parent,
