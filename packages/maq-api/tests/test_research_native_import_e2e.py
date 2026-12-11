@@ -243,8 +243,8 @@ def test_acceptance_is_unavailable_without_a_reviewed_executor_and_allow_list(
     with db.session() as s:
         python_row(s)
     with db.session() as s:
-        # the shipped registry: the interpreter EX5 is pending, so even imported native evidence accepts nothing
-        assert native.accepted(s, VERSION)["reason"] == "executor_not_accepted"
+        # the shipped registry (the accepted H8 EX5) without a configured allow-list accepts nothing (fail closed)
+        assert native.accepted(s, VERSION)["reason"] == "allowlist_unavailable"
         accepted = dataclasses.replace(
             native.SPEC_INTERPRETER, name=EXECUTOR, ex5_sha256=EX5_SHA, state=native.ACCEPTED
         )

@@ -994,9 +994,11 @@ code reads, add it to the schema too.
   tolerances, never a gate); host commands `maq-api research native capability|plan|compare|executor` (offline;
   BLOCKED exit 3). The ONE executor is the spec interpreter `TechiSpecResearchEA` (`research/native_interpreter.py`,
   sources `tools/mt5/research/MQL5`, techi-spec-interpreter/1; Strategy Tester only, the spec file verified by sha256):
-  its EX5 is PENDING Windows compile + acceptance (`ex5_sha256` None, allow-list `pending` entry without a hash that no
-  evidence path reads), so no version is `native_package_eligible`. The Python feature matrix (`FEATURES`,
-  `UNSUPPORTED_CODES`) must equal `Features.mqh`; a source change updates the pending entry's hashes. Spread gate,
+  its EX5 `2c7971f8…e191` (MetaEditor 6386, source tree `93d1af0e…`) passed the H8 Rev3 FUNCTIONAL acceptance (11/11,
+  2026-12-11; never a qualification) and is the `research_executor` allow-list entry; supported versions are
+  `native_package_eligible` (research packages only; native acceptance of a version still needs its own imported evidence
+  within tolerance). The Python feature matrix (`FEATURES`, `UNSUPPORTED_CODES`) must equal `Features.mqh`; a source
+  change makes the accepted EX5 stale: a new compile + its own functional acceptance + a reviewed entry. Spread gate,
   median and session rollover follow `engine.TrailingSpreads` / `_filters_block` (reference model equal to `engine.run`
   on the bundled templates); the session comes only from hashed run inputs of the registered cost profile. The D-C1
   allow-list (MT5 built-in indicator parity) binds executors with `indicator_rule` `d_c1_parity` (MQL5 execution EA

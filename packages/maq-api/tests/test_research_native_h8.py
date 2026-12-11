@@ -40,8 +40,9 @@ def test_gaps_are_structured():
 def test_verified_without_executor_and_with():
     assert cap(V1, executors={})["status"] == native.NO_EXECUTOR
     assert cap(V1, executors={"s": EXEC})["status"] == native.ELIGIBLE
-    # the registered spec interpreter is pending acceptance: never eligible (this fragment does not even load)
-    assert all(not e.accepted for e in native.NATIVE_EXECUTORS.values())
+    # the registered spec interpreter is accepted (H8 2026-12-11) but its own matrix decides: this fragment does not
+    # even load, so it stays unsupported (acceptance never widens what the interpreter runs)
+    assert all(e.accepted for e in native.NATIVE_EXECUTORS.values())
     assert cap(V1)["status"] == native.INTERPRETER_UNSUPPORTED
 
 
@@ -73,11 +74,12 @@ def test_plan_deterministic_and_refusals():
     assert e.value.code == "ex5_not_allow_listed"
 
 
-def test_real_allowlist_has_no_accepted_spec_executor():
+def test_real_allowlist_has_exactly_the_accepted_h8_spec_executor():
     path = Path(__file__).parents[3] / "config" / "research" / "ex5_allowlist.json"
     entries = native.load_allowlist(path)
-    assert entries and all(e["role"] != "research_executor" for e in entries.values())
-    assert all(not e.accepted and e.ex5_sha256 is None for e in native.NATIVE_EXECUTORS.values())
+    executors = {sha for sha, e in entries.items() if e["role"] == "research_executor"}
+    assert executors == {native.SPEC_INTERPRETER.ex5_sha256}  # the H8 EX5 only, research role only
+    assert all(e.accepted and e.ex5_sha256 in executors for e in native.NATIVE_EXECUTORS.values())
 
 
 def manifest(source, net=100.0, trades=50, dd=20.0, version="a" * 64):

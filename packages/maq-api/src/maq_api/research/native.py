@@ -9,10 +9,10 @@ Honest state (nothing here runs Windows or MT5). The allow-listed research EX5s 
 (``InpStrategy`` selects a built-in strategy id) and a history probe; ``TechiStrategyEA`` (role
 ``execution_reference``) is never accepted in a research package. The ONE executor registered in ``NATIVE_EXECUTORS``
 is the native research interpreter ``TechiSpecResearchEA`` (``research.native_interpreter``, sources in
-``tools/mt5/research/MQL5``): one EA for every supported techi-strategy/1 specification. Its EX5 is compiled on Windows
-and is PENDING acceptance (``ex5_sha256`` None; a pending allow-list entry without a hash that no evidence path reads),
-so no version is ``native_package_eligible`` until a reviewed change records the accepted EX5 sha256 here AND in
-``config/research/ex5_allowlist.json`` (role ``research_executor``).
+``tools/mt5/research/MQL5``): one EA for every supported techi-strategy/1 specification. Its EX5 (compiled once on
+Windows) passed the H8 functional acceptance and is recorded here AND in ``config/research/ex5_allowlist.json`` (role
+``research_executor``) by a reviewed change; a supported version is then ``native_package_eligible`` (a research package
+only). Native ACCEPTANCE of a version still needs imported native evidence compared within tolerance (``accepted``).
 
 Capability. The D-C1 parity rule (``candidates.mql5_parity``, unchanged) records which indicator definitions have a
 recorded equality between the canonical formulas and MT5's BUILT-IN indicators (iMA / iRSI / iATR, C-01..C-03, on an
@@ -108,14 +108,15 @@ class Executor:
         return self.state == ACCEPTED and self.ex5_sha256 is not None
 
 
-#: The native research interpreter (techi-spec-interpreter/1): registered, EX5 PENDING Windows compile + acceptance.
-#: Acceptance is a reviewed change: ``ex5_sha256`` = the compiled EX5's sha256, ``state`` = ACCEPTED, and the
-#: allow-list entry moved from ``pending`` to ``entries`` (role ``research_executor``) with the same sha256.
+#: The native research interpreter (techi-spec-interpreter/1). H8 Rev3 functional acceptance 11/11 PASS, accepted with
+#: documented limitations by the operator 2026-12-11 (functional only, never a qualification): ``ex5_sha256`` = the EX5
+#: compiled once on Windows (MetaEditor 6386, source tree 93d1af0e...), the same sha256 as its ``research_executor``
+#: entry in ``config/research/ex5_allowlist.json``. Research evidence only: no lock, order path or permission changes.
 SPEC_INTERPRETER: Final = Executor(
-    name=interp.EX5_NAME, ex5_sha256=None, expert_path=interp.EXPERT_PATH, spec_formats=(spec_format_v1,),
+    name=interp.EX5_NAME, ex5_sha256="2c7971f834e55402a8b020dbabfaf4c668da27d4b93f956e2ef6e3982937e191", expert_path=interp.EXPERT_PATH, spec_formats=(spec_format_v1,),
     input_map=interp.input_map, supports=interp.unsupported, data_files=interp.data_files,
     data_install={interp.SPEC_DATA_FILE: interp.SPEC_INSTALL_AS}, run_inputs=interp.RUN_INPUTS,
-    check_run_inputs=interp.check_run_inputs, allowlist_role="research_executor", state=PENDING,
+    check_run_inputs=interp.check_run_inputs, allowlist_role="research_executor", state=ACCEPTED,
     differences=interp.NATIVE_DIFFERENCES, indicator_rule="canonical_interpreter")  # fmt: skip
 
 #: Adding or accepting one is a reviewed change next to the allow-list entry.

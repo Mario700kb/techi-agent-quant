@@ -119,25 +119,36 @@ def test_unsupported_lists_every_element_in_the_loader_order() -> None:
     assert interp.native_refusal(h1) == "unsupported:timeframe"
 
 
-def test_capability_reports_with_the_registered_pending_executor() -> None:
+H8_EX5 = "2c7971f834e55402a8b020dbabfaf4c668da27d4b93f956e2ef6e3982937e191"  # H8 Rev3 functional acceptance (2026-12-11)
+PENDING_INTERPRETER = dataclasses.replace(
+    native.SPEC_INTERPRETER, ex5_sha256=None, state=native.PENDING
+)
+
+
+def test_capability_reports_with_the_accepted_interpreter() -> None:
     assert native.NATIVE_EXECUTORS == {"techi_spec_interpreter": native.SPEC_INTERPRETER}
-    assert native.SPEC_INTERPRETER.ex5_sha256 is None and not native.SPEC_INTERPRETER.accepted
+    assert native.SPEC_INTERPRETER.accepted and native.SPEC_INTERPRETER.ex5_sha256 == H8_EX5
+    assert native.SPEC_INTERPRETER.allowlist_role == "research_executor"
     c1 = native.capability_report(F1)
     assert (
-        c1["status"] == native.EXECUTOR_PENDING
-        and not c1["native_package"]
-        and c1["executor"] is None
+        c1["status"] == native.ELIGIBLE
+        and c1["native_package"]
+        and c1["executor"] == interp.EX5_NAME
     )
+    # a pending interpreter (no reviewed EX5) still refuses every version (fail closed)
+    pending = {"techi_spec_interpreter": PENDING_INTERPRETER}
+    assert native.capability_report(F1, executors=pending)["status"] == native.EXECUTOR_PENDING
     assert c1["executor_candidate"] == interp.EX5_NAME and c1["native_differences"]
     # F2 is outside the D-C1 allow-list (hh10, atr14_avg50): the interpreter computes the canonical formulas itself,
     # so its own matrix decides; the D-C1 result stays reported for the MQL5 execution path
     c2 = native.capability_report(F2)
-    assert (
-        c2["status"] == native.EXECUTOR_PENDING and c2["indicator_rule"] == "canonical_interpreter"
-    )
+    assert c2["status"] == native.ELIGIBLE and c2["indicator_rule"] == "canonical_interpreter"
     assert c2["mql5_parity_verified"] is False and c2["gaps"]
     for spec in (F3, M15_V04, M5_V05, H1_V05):
-        assert native.capability_report(spec)["status"] == native.EXECUTOR_PENDING
+        assert native.capability_report(spec)["status"] == native.ELIGIBLE
+        assert (
+            native.capability_report(spec, executors=pending)["status"] == native.EXECUTOR_PENDING
+        )
     c6 = native.capability_report(F6)
     assert c6["status"] == native.INTERPRETER_UNSUPPORTED
     assert [g["code"] for g in c6["interpreter_gaps"]] == ["unsupported:risk.daily_loss_basis"]
@@ -216,29 +227,46 @@ def test_the_source_identity_is_the_ea_build_tree_digest() -> None:
     assert set(manifest["files"]) == set(interp.SOURCE_FILES)
 
 
-def test_the_allowlist_entry_is_pending_and_never_usable_for_evidence() -> None:
+def test_the_accepted_allowlist_entry_is_the_h8_ex5_of_the_current_sources() -> None:
     allow = ex5_allowlist.load(ALLOWLIST)
-    pending = [p for p in allow.pending if p.name == interp.EX5_NAME]
-    assert len(pending) == 1
-    entry = pending[0]
+    found = [e for e in allow.entries if e.name == interp.EX5_NAME]
+    assert len(found) == 1 and not allow.pending
+    entry = found[0]
     manifest = interp.source_manifest()
-    assert entry.role == "research_executor" and entry.status == "pending_windows_acceptance"
-    assert entry.ex5_sha256 is None and entry.source_tree == manifest["source_tree"]
-    assert entry.source_files == manifest["files"], (
-        "the pending entry must name the current interpreter sources"
+    assert (
+        entry.role == "research_executor"
+        and entry.ex5_sha256 == H8_EX5 == native.SPEC_INTERPRETER.ex5_sha256
     )
-    assert entry.expert_path == interp.EXPERT_PATH and entry.interpreter == interp.INTERPRETER
-    assert interp.EX5_NAME not in {e.name for e in allow.entries}
-    assert ex5_allowlist.executor_state(ALLOWLIST, interp.EX5_NAME) == {"state": "pending_windows_acceptance",
-                                                                       "ex5_sha256": None}  # fmt: skip
+    assert entry.source_tree == manifest["source_tree"], (
+        "the accepted EX5 was compiled from these exact sources"
+    )
+    assert entry.compiler.metaeditor_build == 6386 and entry.rebuild_verified is False
+    assert ex5_allowlist.executor_state(ALLOWLIST, interp.EX5_NAME) == {
+        "state": "accepted",
+        "ex5_sha256": H8_EX5,
+    }
     research = ex5_allowlist.research_package_hashes(ALLOWLIST)
-    assert research == ex5_allowlist.hashes(ALLOWLIST)  # nothing new is accepted
+    assert research == ex5_allowlist.hashes(ALLOWLIST) | {H8_EX5}  # research packages only
+    assert ex5_allowlist.hashes(ALLOWLIST, role="research_executor") == {H8_EX5}
+    assert H8_EX5 not in ex5_allowlist.hashes(ALLOWLIST, role="execution_reference")
     assert not research & ex5_allowlist.hashes(ALLOWLIST, role="execution_reference")
     assert set(native.load_allowlist(ALLOWLIST)) == {e.ex5_sha256 for e in allow.entries}
 
 
 def test_a_pending_entry_cannot_carry_a_hash_or_be_accepted_twice(tmp_path: Path) -> None:
     data = json.loads(ALLOWLIST.read_text())
+    data["entries"] = [e for e in data["entries"] if e["name"] != interp.EX5_NAME]
+    data["pending"] = [{"name": interp.EX5_NAME, "role": "research_executor", "status": "pending_windows_acceptance",
+                        "ex5_sha256": None, "interpreter": interp.INTERPRETER, "expert_path": interp.EXPERT_PATH,
+                        "entry": "Experts/TechiResearch/TechiSpecResearchEA.mq5",
+                        "source_tree": interp.source_manifest()["source_tree"],
+                        "source_files": interp.source_manifest()["files"], "source_rev": "synthetic",
+                        "recorded": "2026-12-07", "evidence": "synthetic pending entry"}]  # fmt: skip
+    (tmp_path / "ok.json").write_text(json.dumps(data))
+    assert (
+        ex5_allowlist.executor_state(tmp_path / "ok.json", interp.EX5_NAME)["state"]
+        == "pending_windows_acceptance"
+    )
     bad = json.loads(json.dumps(data))
     bad["pending"][0]["ex5_sha256"] = "f" * 64
     (tmp_path / "a.json").write_text(json.dumps(bad))
@@ -253,10 +281,18 @@ def test_a_pending_entry_cannot_carry_a_hash_or_be_accepted_twice(tmp_path: Path
         ex5_allowlist.load(tmp_path / "b.json")
 
 
-def test_the_plan_refuses_the_pending_executor() -> None:
+def test_the_plan_refuses_a_pending_executor_and_an_ex5_missing_from_the_allowlist() -> None:
     with pytest.raises(native.NativeError) as error:
-        native.plan(F1, **plan_args(native.SPEC_INTERPRETER, {}))
+        native.plan(F1, **plan_args(PENDING_INTERPRETER, {}))
     assert error.value.code == native.EXECUTOR_PENDING
+    # the accepted interpreter is refused when the given allow-list does not list its EX5 (fail closed)
+    with pytest.raises(native.NativeError) as error:
+        native.plan(F1, **plan_args(native.SPEC_INTERPRETER, ALLOW))
+    assert error.value.code == "ex5_not_allow_listed"
+    shipped = native.load_allowlist(ALLOWLIST)
+    package, record = native.plan(F1, **plan_args(native.SPEC_INTERPRETER, shipped))
+    assert record["ex5_sha256"] == H8_EX5 and record["ex5_role"] == "research_executor"
+    assert package.data_authorization == "authorized_dev" and package.to_date <= date(2026, 8, 8)
 
 
 # ---------------------------------------------------------------------------- MQL5 source checks (no compiler here)
@@ -678,7 +714,7 @@ def test_package_seal_and_compare_flow_with_synthetic_native_evidence() -> None:
               "dataset": dict(nat["dataset"]), "metrics": {"trades": 2, "net": 60.0, "max_drawdown": 230.0}}  # fmt: skip
     comparison = native.compare(python, nat)
     assert comparison["verdict"] == "within_tolerance" and comparison["gate_effect"] == "none"
-    # the real executor is pending: the same flow is refused before any package exists
+    # the real executor's EX5 is not in this synthetic allow-list: refused before any package exists
     with pytest.raises(native.NativeError):
         native.plan(F1, **plan_args(native.SPEC_INTERPRETER, ALLOW))
 
@@ -688,20 +724,22 @@ def test_cli_executor_and_blocked_plan(tmp_path: Path, capsys: pytest.CaptureFix
 
     assert cli.main(["research", "native", "executor", "--allowlist", str(ALLOWLIST)]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["registered_state"] == native.PENDING
-    assert out["allowlist_state"] == {"state": "pending_windows_acceptance", "ex5_sha256": None}
+    assert out["registered_state"] == native.ACCEPTED
+    assert out["allowlist_state"] == {"state": "accepted", "ex5_sha256": H8_EX5}
     assert out["source"]["source_tree"] == interp.source_manifest()["source_tree"]
     spec = tmp_path / "f1.json"
     spec.write_text(json.dumps(F1))
     assert cli.main(["research", "native", "capability", "--spec-file", str(spec)]) == 0
-    assert json.loads(capsys.readouterr().out)["status"] == native.EXECUTOR_PENDING
+    assert json.loads(capsys.readouterr().out)["status"] == native.ELIGIBLE
     args = ["research", "native", "plan", "--spec-file", str(spec), "--ex5-sha256", EX5_SHA, "--package-id", "p-1",
             "--from", "2024-03-01", "--to", "2024-06-01", "--period", "M15", "--timezone-rule", "gmt2_gmt3_us_dst",
             "--out", str(tmp_path / "o")]  # fmt: skip
     assert cli.main(args) == 3
     blocked = json.loads(capsys.readouterr().out)
     assert blocked["status"] == "BLOCKED" and not (tmp_path / "o").exists()
-    assert any("pending" in r for r in blocked["reasons"])
+    assert any(
+        "no ACCEPTED research executor for this EX5" in r for r in blocked["reasons"]
+    )  # a synthetic EX5
 
 
 def test_the_acceptance_package_is_deterministic_and_agrees_with_the_matrix(tmp_path: Path) -> None:

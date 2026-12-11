@@ -48,6 +48,12 @@ def _db(client: TestClient) -> Any:
     return client.app.state.context.database  # type: ignore[attr-defined]
 
 
+H8_EX5 = "2c7971f834e55402a8b020dbabfaf4c668da27d4b93f956e2ef6e3982937e191"  # H8 Rev3 functional acceptance (2026-12-11)
+SHIPPED_ALLOWLIST = (
+    Path(__file__).resolve().parents[3] / "config" / "research" / "ex5_allowlist.json"
+)
+
+
 # ---------------------------------------------------------------------------- the policy
 def test_the_policy_has_the_native_evidence_gate_and_the_step_between_validation_and_paper() -> (
     None
@@ -68,18 +74,29 @@ def test_the_policy_has_the_native_evidence_gate_and_the_step_between_validation
 
 
 # ---------------------------------------------------------------------------- derived acceptance
-def test_every_version_is_unavailable_while_the_interpreter_ex5_is_pending(
+def test_the_accepted_interpreter_accepts_no_version_without_the_allowlist_and_its_own_native_evidence(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert native.SPEC_INTERPRETER.ex5_sha256 is None and not native.SPEC_INTERPRETER.accepted
-    assert not any(e.accepted for e in native.NATIVE_EXECUTORS.values())
+    assert native.SPEC_INTERPRETER.accepted and native.SPEC_INTERPRETER.ex5_sha256 == H8_EX5
     with _db(client).session() as s:
         accept_natively(
             s, "a" * 64, monkeypatch, executor=False
-        )  # native rows exist, no accepted EX5
+        )  # native rows of ANOTHER (synthetic) EX5 + a synthetic allow-list without the H8 EX5
         found = native.accepted(s, "a" * 64)
         assert found["accepted"] is False and found["status"] == "unavailable"
-        assert found["reason"] == "executor_not_accepted" and found["lifts_lock"] is False
+        assert found["reason"] == "executor_not_allow_listed" and found["lifts_lock"] is False
+        monkeypatch.setitem(
+            native._ALLOWLIST, "path", None
+        )  # allow-list not configured: fail closed
+        assert native.accepted(s, "a" * 64)["reason"] == "allowlist_unavailable"
+        monkeypatch.setitem(
+            native._ALLOWLIST, "path", SHIPPED_ALLOWLIST
+        )  # the reviewed file lists the H8 EX5
+        found = native.accepted(s, "a" * 64)
+        assert (
+            found["reason"] == "no_native_evidence" and found["accepted"] is False
+        )  # no H8-EX5 evidence
+        assert found["executors"] == [native.SPEC_INTERPRETER.name] and found["lifts_lock"] is False
 
 
 def test_acceptance_needs_the_accepted_ex5_native_evidence_and_a_comparison_within_tolerance(
@@ -137,7 +154,14 @@ def test_mark_demo_eligible_is_refused_with_a_coded_reason_without_native_accept
             promotion._require_native(s, "3" * 64)
         assert refused.value.code == "native_acceptance_missing" and refused.value.status == 409
         assert refused.value.message == messages.ref("promotion.native_acceptance_missing", acceptance="unavailable",
-                                                     reason="executor_not_accepted")  # fmt: skip
+                                                     reason="allowlist_unavailable")  # fmt: skip
+        monkeypatch.setitem(
+            native._ALLOWLIST, "path", SHIPPED_ALLOWLIST
+        )  # the accepted H8 EX5 alone: still refused
+        with pytest.raises(promotion.PromotionError) as refused:
+            promotion._require_native(s, "3" * 64)
+        assert refused.value.message == messages.ref("promotion.native_acceptance_missing", acceptance="unavailable",
+                                                     reason="no_native_evidence")  # fmt: skip
         accept_natively(s, "3" * 64, monkeypatch)
         promotion._require_native(s, "3" * 64)  # the synthetic allow-listed fixture: accepted
         assert promotion.native_acceptance(s, "3" * 64)["accepted"] is True
@@ -182,7 +206,7 @@ def test_the_trace_shows_native_acceptance_unavailable_and_writes_nothing(
         assert t["current_step"] != "native_acceptance"  # not on the formal PAPER path
         step = next(x for x in t["steps"] if x["id"] == "native_acceptance")
         assert step["automation"] == "gate" and step["gate"] == "native_evidence"
-        assert step["detail"]["reason"] == "executor_not_accepted"
+        assert step["detail"]["reason"] == "allowlist_unavailable"
         assert t["native_acceptance"]["accepted"] is False and t["promotes"] is False
         accept_natively(s, env.version_id, monkeypatch)
         assert lifecycle_trace.trace(s, env.version_id)["by_step"]["native_acceptance"] == "done"

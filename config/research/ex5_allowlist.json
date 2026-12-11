@@ -46,33 +46,22 @@
       "recorded": "2026-11-26",
       "evidence": "STRATEGY_EA_ACCEPTANCE.md section 4 (Layer C PASS); /srv/techi/ea-lab/out/ex5.sha256. IRE-3 rebuild target; never in a research package",
       "rebuild_verified": false
-    }
-  ],
-  "pending": [
+    },
     {
+      "ex5_sha256": "2c7971f834e55402a8b020dbabfaf4c668da27d4b93f956e2ef6e3982937e191",
       "name": "TechiSpecResearchEA.ex5",
       "role": "research_executor",
-      "status": "pending_windows_acceptance",
-      "ex5_sha256": null,
-      "interpreter": "techi-spec-interpreter/1",
-      "expert_path": "TechiResearch\\TechiSpecResearchEA.ex5",
-      "entry": "Experts/TechiResearch/TechiSpecResearchEA.mq5",
+      "source_rev": "techi-agent-quant tools/mt5/research/MQL5 (H8 native interpreter, techi-spec-interpreter/1)",
       "source_tree": "93d1af0ed2dd83f63fcca3577e4dc8bdae3c81f3113bf688f3f200ed5268e092",
-      "source_files": {
-        "Experts/TechiResearch/TechiSpecResearchEA.mq5": "4e424d7f4f2a21d71938047d8f2634e0e2746ed37a9537c9491826952e979d8d",
-        "Include/TechiSpecResearch/Broker.mqh": "4c7f8ad429875bcb831f45dab87cb8715f2f55344e5c1d9db83f0ed162682664",
-        "Include/TechiSpecResearch/Clock.mqh": "c238d5bd89818da458cc4944b0d46f96044b005f00a22e4238abb0bcff509bb7",
-        "Include/TechiSpecResearch/Features.mqh": "c8980d594621645518ffda56aae1c00a7050aae8312216a901ef0e9c34cdc635",
-        "Include/TechiSpecResearch/Interpreter.mqh": "0860244bad429a0d181bf4d2cde8a649ad28b5c9fdd2e3f6359b7f275282fb04",
-        "Include/TechiSpecResearch/Json.mqh": "25f3c579544f23b9c6531262994d3f6321cd6d6c88e9722453a4dacc9fd191dd",
-        "Include/TechiSpecResearch/Report.mqh": "5f07a5dd54488cadda5018a91d052f882607fff9398773dd0305ee48aa009dfd",
-        "Include/TechiSpecResearch/Series.mqh": "894ed7ab6b9df88ea2e25e7b9cc8307f39cce37319072ac8bf7a026fc7503b3e",
-        "Include/TechiSpecResearch/Spec.mqh": "4643f115b32ddc168de53ee5729ca88ed2fc86913424b5af6b8b6f02cab8b63f",
-        "Include/TechiSpecResearch/Trailing.mqh": "3d44ab7c92ffcbe8e9bf1b895340ef1a8d4bedef203112f31f4bb425dfd4165c"
+      "compiler": {
+        "metaeditor_build": 6386,
+        "metaeditor_sha256": "294cc287f7f19f90fa07c9bf67947e5f598778ace04ea0772c53c4f58a4e41a8",
+        "image": null
       },
-      "source_rev": "techi-agent-quant techi/development tools/mt5/research/MQL5 (H8 native interpreter)",
-      "recorded": "2026-12-10",
-      "evidence": "H8: source identity only (2026-12-10: Report.mqh local identifier input -> hash_input, a reserved MQL5 keyword that native MetaEditor 6380 refused; supersedes source tree 6a985a16e431). NOT compiled, NOT accepted: the EX5 is compiled on Windows (MetaEditor), run on the acceptance fixtures and recorded under entries (role research_executor) only by a reviewed change; never usable for evidence while pending."
+      "recorded": "2026-12-11",
+      "evidence": "H8 Rev3 native functional acceptance 11/11 PASS (attempt 5 A1-A9 + recovery A10-A11, final ZIP sha256 b486ecfab0a25f970e99f7557cb921b60ec044eb093b6567875993e27ab83766), accepted with documented limitations by the operator 2026-12-11. Compiled once on Windows (MetaEditor 5.0.0.6386 CLI /compile, portable H8 copy, never logged in): 0 errors / 0 warnings, compile log sha256 77718b5848e69325e87125a26817aa0917f2241761bb89fd7ec151d31edfb787. Functional only, never a qualification.",
+      "rebuild_verified": false
     }
-  ]
+  ],
+  "pending": []
 }
