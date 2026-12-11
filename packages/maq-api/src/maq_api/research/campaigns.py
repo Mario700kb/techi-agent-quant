@@ -559,7 +559,8 @@ def recorded_evaluation(spec: Mapping[str, Any], linked: bool) -> dict[str, Any]
 
 
 GENERATION_KEYS: Final = frozenset({"model", "effort", "objective", "templates", "retry_on_truncation", "hybrid",
-                                    "style"})  # v03.10.2 (C): the optional trading style profile
+                                    "style",  # v03.10.2 (C): the optional trading style profile
+                                    "generator"})  # WS-DE: the recorded generator (absent = techi-generator/6 / /7)
 #: v03.9.5-rc2: the error text a cut-off answer is recorded with (factory.generator.record)
 TRUNCATED: Final = "stop_reason: max_tokens"
 
@@ -587,6 +588,8 @@ def _validate_generation(generation: Mapping[str, Any], session: Session) -> Non
         raise _bad("generation.retry_on_truncation: true or false", "generation")
     if "hybrid" in generation and not isinstance(generation["hybrid"], bool):  # v03.9.9 (H4)
         raise _bad("generation.hybrid: true or false", "generation")
+    if "generator" in generation and generation["generator"] not in GENERATORS:  # WS-DE (absent = v6 / v7)
+        raise _bad(f"generation.generator: {' | '.join(GENERATORS)}", "generation")
     if "style" in generation:  # v03.10.2 (C): an optional trading style profile (research.styles)
         from maq_api.research import styles
 
@@ -731,6 +734,15 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
                 raise coded
             if problem:
                 raise _bad(problem, "generation")
+    if not linked and isinstance(spec.get("generation"), Mapping) and spec["generation"].get("templates"):
+        # WS-DE: a NEW campaign generates with techi-generator/8 (an explicit null, code callers only, records the
+        # earlier generator); a linked body keeps what the server built (a continuation: its parent's generator)
+        generation = dict(spec["generation"])
+        if "generator" not in generation:
+            generation["generator"] = GENERATOR_V8
+        elif generation["generator"] is None:
+            generation.pop("generator")
+        spec["generation"] = generation
     from maq_api.research import lifecycle_policy
 
     # Workstream 3: the automatic lifecycle opt-in (default for new campaigns; a linked campaign inherits its parent's)
@@ -939,6 +951,14 @@ def protected_dataset_problem(session: Session, content: Mapping[str, Any]) -> s
 def warmup_bars(spec: Mapping[str, Any]) -> int:
     periods = [int(v["period"]) for v in (spec.get("indicators") or {}).values()
                if isinstance(v, dict) and isinstance(v.get("period"), int)]  # fmt: skip
+    # WS-DE: techi-strategy/3 kinds only (an earlier specification keeps its warm-up): two days of bars for a clock
+    # window / previous day, 11 x the period for Wilder's ADX / DI
+    bars_per_day = 1440 // max(TF_MINUTES.get(str(spec.get("timeframe")), 1440), 1)
+    for v in (spec.get("indicators") or {}).values():
+        if isinstance(v, dict) and v.get("kind") in V3_DAY_KINDS:
+            periods.append(2 * max(bars_per_day, 1))
+        elif isinstance(v, dict) and v.get("kind") in V3_WILDER_KINDS and isinstance(v.get("period"), int):
+            periods.append(11 * int(v["period"]))
     return max(periods) if periods else 0
 
 
@@ -951,7 +971,19 @@ def warmup_minutes(spec: Mapping[str, Any], planner: int = 1) -> int:
     need = [int(v["period"]) * TF_MINUTES.get(str(v.get("timeframe") or spec.get("timeframe")), base)
             for v in (spec.get("indicators") or {}).values()
             if isinstance(v, dict) and isinstance(v.get("period"), int)]  # fmt: skip
+    # WS-DE (techi-strategy/3 kinds only; every earlier specification keeps its window): a clock window / day needs
+    # about two days before the window, Wilder's ADX / DI 11 x its period (WS-B1)
+    for v in (spec.get("indicators") or {}).values():
+        if isinstance(v, dict) and v.get("kind") in V3_DAY_KINDS:
+            need.append(2 * 1440)
+        elif isinstance(v, dict) and v.get("kind") in V3_WILDER_KINDS and isinstance(v.get("period"), int):
+            need.append(11 * int(v["period"]) * base)  # WS-B1: ADX ~10n, DI ~11n-1 bars to settle
     return max(need) if need else 0
+
+
+#: WS-DE: the techi-strategy/3 kinds whose warm-up is two calendar days (clock windows, previous day) or 11 x period
+V3_DAY_KINDS: Final = ("session_high", "session_low", "prev_day_high", "prev_day_low")
+V3_WILDER_KINDS: Final = ("adx", "plus_di", "minus_di")
 
 
 def window(
@@ -2292,6 +2324,8 @@ def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, m
         gen["retry_on_truncation"] = True
     if (prev.get("generation") or {}).get("style"):  # v03.10.2 (C): a continuation keeps its style
         gen["style"] = prev["generation"]["style"]
+    if generator_of(prev) is not None:  # WS-DE: a continuation keeps its parent's generator (absent stays absent)
+        gen["generator"] = generator_of(prev)
     optimization: dict[str, int] = {}
     if hybrid:  # v03.9.9 (H6): a hybrid continuation (legacy versions without a space are improved by AI first)
         gen["hybrid"] = True
@@ -3964,6 +3998,459 @@ def technical_attempts(content: Mapping[str, Any]) -> int:
     return sum(1 for i in content.get("iterations") or [] if round_status(content, i) == "technical")
 
 
+# ---------------------------------------------------------------------------- WS-DE: learning integration (D2)
+#: WS-DE (2026-12-11): NEW campaigns record ``generation.generator`` = techi-generator/8 at creation (an explicit null,
+#: code callers only, records the earlier behaviour); a continuation keeps its parent's value. ABSENT (every campaign
+#: recorded before) = techi-generator/6 / /7 exactly as before: no intelligence block, no anti-waste rule, no change.
+GENERATOR_V8: Final = "techi-generator/8"
+GENERATORS: Final = (GENERATOR_V8,)
+INTELLIGENCE_FORMAT: Final = "techi-improvement-intelligence/1"  # ``factory.generator.INTELLIGENCE_FORMAT``
+LEARNING_FORMAT: Final = "techi-learning-record/1"
+#: the anti-waste rule of an improvement round (inside the existing limits: no new paid call, no budget extension, no gate)
+ANTI_LOW_SAMPLE_CHILDREN: Final = 2  # frozen: consecutive low-sample children of one parent
+ANTI_WASTE: Final = {
+    "format": "techi-anti-waste/1",
+    "low_sample_children": ANTI_LOW_SAMPLE_CHILDREN,
+    "rule": "a parent whose last low_sample_children evaluated children each traded below the development sample in "
+            "a development run is selected only after every other selectable parent; when it is the only one left, "
+            "its round asks for a structural exploration (a new entry trigger or exit style that keeps the trade "
+            "frequency). Recorded as a selection reason; inside the existing limits (no new call, no budget, no gate)",
+}  # fmt: skip
+MAX_DIAGNOSTIC_LESSONS: Final = 20
+MAX_DIAGNOSTIC_BYTES: Final = 16_384  # the retrieval budget; the selected lessons are then compacted losslessly
+MAX_PARENT_ATTEMPTS: Final = 8
+MAX_FAILED_MECHANISMS: Final = 8
+MAX_GUIDANCE_MECHANISMS: Final = 12
+MAX_INITIAL_VERSIONS: Final = 40  # versions of earlier campaigns read for an initial generation's intelligence
+#: the parts of a recorded learning view that never reach a generator (operator transparency only)
+OPERATOR_ONLY: Final = ("random_p95_net",)
+
+
+def generator_of(content: Mapping[str, Any]) -> str | None:
+    """WS-DE: the campaign's recorded generator (None: the earlier v6 / v7 behaviour)."""
+    value = (content.get("generation") or {}).get("generator")
+    return str(value) if value is not None else None
+
+
+def is_v8(content: Mapping[str, Any]) -> bool:
+    return generator_of(content) == GENERATOR_V8
+
+
+def _dev_runs(evaluation: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+    return list((((evaluation or {}).get("stages") or {}).get("development") or {}).get("runs") or [])
+
+
+def _evidence_view(session: Session, evidence_id: str | None) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """One development run's evidence record (with its learning eligibility) and diagnostics: generator-visible D
+    windows only (None otherwise, fail closed)."""
+    row = session.get(ResearchEvidence, evidence_id) if evidence_id else None
+    if row is None or not spans.generator_visible_at(row.window_start) or not spans.generator_visible_at(
+            row.window_end - timedelta(seconds=1)):  # fmt: skip
+        return None
+    found = _diag(session, row)
+    if found is None:
+        return None
+    return {**found["record"], "learning_eligible": row.learning_eligible}, found["diagnostics"]
+
+
+def _gating(evaluation: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    return next((r for r in _dev_runs(evaluation) if r.get("role") == "gating" and r.get("evidence")
+                 and r.get("job_state") == "succeeded"), None)  # fmt: skip
+
+
+def version_diagnostics(session: Session, evaluations: Mapping[str, Any], version: str,
+                        anc: Mapping[str, Mapping[str, Any]], *, campaign: str | None = None,
+                        style: str | None = None) -> list[dict[str, Any]]:  # fmt: skip
+    """WS-DE: the diagnostic lessons (``dev_lessons.build_diagnostic``, techi-dev-diagnostic/1, any sample size) of one
+    evaluated version: its gating development run, the parent's trade count on the same stage (from the lineage), the
+    improvement outcome (``_dominates`` of the recorded merits) and the stress runs of the evaluation. [] when nothing
+    is development evidence (fail closed)."""
+    from maq_api.research import dev_lessons
+
+    run = _gating(evaluations.get(version))
+    view = _evidence_view(session, run.get("evidence")) if run else None
+    if run is None or view is None:
+        return []
+    record, diag = view
+    parent = anc.get(version, {}).get("parent")
+    parent = str(parent) if parent and parent in anc else None
+    parent_run = _gating(evaluations.get(parent)) if parent else None
+    improvement = None
+    if parent is not None:
+        pm, cm = run_merit(evaluations, parent), run_merit(evaluations, version)
+        pf, cf = _facts(session, evaluations.get(parent)), _facts(session, evaluations.get(version))
+        if pm is not None and cm is not None:
+            improvement = {"improved": _dominates(cm, pm),
+                           "parent": {"stress_net": pm.get("stress_net"),
+                                      "net_above_random_median": (pf or {}).get("net_above_random_median")},
+                           "child": {"stress_net": cm.get("stress_net"),
+                                     "net_above_random_median": (cf or {}).get("net_above_random_median")}}  # fmt: skip
+    stress = {str(r["scenario"]): {"net": r["net"]} for r in _dev_runs(evaluations.get(version))
+              if r.get("role") == "stress" and r.get("net") is not None}  # fmt: skip
+    spec = _spec_of(session, version)
+    extra = {k: v for k, v in (("style", style), ("family", (spec or {}).get("type"))) if v}
+    return dev_lessons.build_diagnostic(
+        record, diag, campaign=campaign, parent_version=parent,
+        parent_trades=int(parent_run["trades"]) if parent_run and parent_run.get("trades") is not None else None,
+        random_median_net=run.get("benchmark_median"), random_p95_net=run.get("benchmark_p95"),
+        improvement=improvement, stress=stress or None,
+        scope=dev_lessons.diagnostic_scope(record, spec, **extra))  # fmt: skip
+
+
+def _lineage_evals(anc: Mapping[str, Mapping[str, Any]], evaluations: Mapping[str, Any]) -> dict[str, Any]:
+    return {**_evals_of(anc), **evaluations}
+
+
+def lineage_diagnostics(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any],
+                        anc: Mapping[str, Mapping[str, Any]]) -> dict[str, list[dict[str, Any]]]:  # fmt: skip
+    """WS-DE: the diagnostic lessons of every evaluated version of the lineage (this campaign and the campaigns it
+    continues), computed after evaluation from the recorded evidence (deterministic, never stored as a verdict)."""
+    merged = _lineage_evals(anc, evaluations)
+    style = (content.get("generation") or {}).get("style")
+    return {v: version_diagnostics(session, merged, v, anc, style=style) for v in sorted(merged)
+            if run_merit(merged, v) is not None}  # fmt: skip
+
+
+def low_sample_streak(anc: Mapping[str, Mapping[str, Any]], evaluations: Mapping[str, Any], version: str) -> int:
+    """WS-DE: how many of the parent's most recent evaluated children (creation order) in a row traded below the
+    development sample in a development run (``parent_sample``)."""
+    merged = _lineage_evals(anc, evaluations)
+    children = sorted((v for v, i in anc.items() if i.get("parent") == version), key=lambda v: anc[v]["order"])
+    streak = 0
+    for child in reversed(children):
+        m = run_merit(merged, child)
+        if m is None:
+            continue  # not evaluated yet (or a technical failure): never counted either way
+        if _parent_eligible(m):
+            break
+        streak += 1
+    return streak
+
+
+def anti_waste_order(rows: Sequence[Mapping[str, Any]], anc: Mapping[str, Mapping[str, Any]],
+                     evaluations: Mapping[str, Any]) -> list[dict[str, Any]]:  # fmt: skip
+    """WS-DE (``ANTI_WASTE``): the selectable parents with wasteful ones (``low_sample_children`` consecutive
+    low-sample children) moved last and marked ``structural_exploration``; the order is otherwise unchanged."""
+    n = ANTI_LOW_SAMPLE_CHILDREN
+    fresh, wasteful = [], []
+    for r in rows:
+        if not r.get("selectable"):
+            continue
+        streak = low_sample_streak(anc, evaluations, str(r["version"]))
+        if streak >= n:
+            wasteful.append({**r, "low_sample_children": streak})
+        else:
+            fresh.append(dict(r))
+    skipped = [{"version": r["version"], "low_sample_children": r["low_sample_children"]} for r in wasteful]
+    out = [{**r, **({"anti_waste": {"policy": ANTI_WASTE["format"], "preferred_over": skipped}} if skipped else {})}
+           for r in fresh]  # fmt: skip
+    out += [{**r, "anti_waste": {"policy": ANTI_WASTE["format"], "structural_exploration": True,
+                                 "low_sample_children": r["low_sample_children"],
+                                 "reason": f"the last {r['low_sample_children']} evaluated children traded below the "
+                                           f"development sample of {parent_sample()} trades; no other parent is "
+                                           "selectable: a structural exploration is asked instead of another filter"}}
+            for r in wasteful]  # fmt: skip
+    return out
+
+
+def _side_mix(diag: Mapping[str, Any] | None, sides_rule: str | None) -> dict[str, Any]:
+    counts: dict[str, int] = {}
+    for name, g in ((diag or {}).get("sides") or {}).items():
+        side = {"buy": "buy", "long": "buy", "sell": "sell", "short": "sell"}.get(str(name).lower())
+        if side and isinstance(g, Mapping):
+            counts[side] = counts.get(side, 0) + int(g.get("trades") or 0)
+    total = sum(counts.values())
+    top = max(sorted(counts), key=lambda k: counts[k]) if total else None
+    return {"trades_by_side": dict(sorted(counts.items())), "dominant_side": top,
+            "dominant_share": round(counts[top] / total, 4) if top else None, "rules": sides_rule,
+            "one_sided": sides_rule in ("long_only", "short_only")}  # fmt: skip
+
+
+def _observations(session: Session, merged: Mapping[str, Any], anc: Mapping[str, Mapping[str, Any]],
+                  diagnostics_by_version: Mapping[str, Sequence[Mapping[str, Any]]], campaign: str | None,
+                  context: Mapping[str, Any]) -> list[dict[str, Any]]:  # fmt: skip
+    """``mechanism_memory`` observations: one per evaluated version with generator-visible D facts (``_facts``)."""
+    out = []
+    for v in sorted(merged):
+        facts = _facts(session, merged.get(v))
+        spec = _spec_of(session, v)
+        if facts is None or spec is None:
+            continue
+        run = _gating(merged.get(v)) or {}
+        view = _evidence_view(session, run.get("evidence"))
+        gross = (((view[1] if view else {}) or {}).get("summary") or {}).get("gross")
+        out.append({"version": v, "campaign": campaign, "span_class": "D", "spec": spec,
+                    **{k: val for k, val in context.items() if val is not None},
+                    "trades": facts["trades_min"], "gross": gross, "net": facts["net"]["base"],
+                    "stress_net": facts["net"]["stress"], "random_median_net": facts["random_median_net"],
+                    "observations": sorted({str(x["kind"]) for x in diagnostics_by_version.get(v) or []})})  # fmt: skip
+    return out
+
+
+def parent_evidence(session: Session, evaluations: Mapping[str, Any], version: str,
+                    anc: Mapping[str, Mapping[str, Any]], memory: Mapping[str, Any]) -> dict[str, Any] | None:  # fmt: skip
+    """WS-DE: the PARENT_EVIDENCE block: per development scenario the trades, execution-adjusted gross and net; the
+    stress sensitivity; the random-entry median as a NEUTRAL reference (the net above it; the p95 stays operator-only,
+    it is the G2 threshold); the side mix; the earlier attempts on this lineage with their outcomes; the failed
+    mechanisms. D facts only; None when the parent has no generator-visible development evidence."""
+    from maq_api.factory import candidates as cands
+
+    merged = _lineage_evals(anc, evaluations)
+    facts = _facts(session, merged.get(version))
+    spec = _spec_of(session, version)
+    if facts is None or spec is None:
+        return None
+    scenarios = []
+    side_diag = None
+    for r in _dev_runs(merged.get(version)):
+        view = _evidence_view(session, r.get("evidence"))
+        summary = ((view[1] if view else {}) or {}).get("summary") or {}
+        if r.get("role") == "gating" and view:
+            side_diag = view[1]
+        scenarios.append({"scenario": r.get("scenario"), "role": r.get("role"), "trades": r.get("trades"),
+                          "gross": summary.get("gross"), "net": r.get("net"),
+                          "max_drawdown": r.get("max_drawdown")})  # fmt: skip
+    base, stress = facts["net"]["base"], facts["net"]["stress"]
+    mech = cands.mechanism_signature(spec)
+    lineage_set = {version, *_ancestors(anc, version)}
+    attempts = []
+    for v in sorted((x for x, i in anc.items() if i.get("parent") in lineage_set), key=lambda x: anc[x]["order"]):
+        parent = str(anc[v]["parent"])
+        f, pf = _facts(session, merged.get(v)), _facts(session, merged.get(parent))
+        child_spec, parent_spec = _spec_of(session, v), _spec_of(session, parent)
+        m = cands.mechanism_signature(child_spec) if child_spec else None
+        pm = cands.mechanism_signature(parent_spec) if parent_spec else None
+        relation = None if m is None or pm is None else (
+            "new_mechanism" if m["signature"] != pm["signature"] else
+            "filter_variant" if m["variant_signature"] != pm["variant_signature"] else "parameter_variant")  # fmt: skip
+        attempts.append({"version": v, "parent": parent, "relation": relation, "mechanism": (m or {}).get("key"),
+                         "trades_min": (f or {}).get("trades_min"),
+                         "sample_sufficient": bool(f) and int((f or {}).get("trades_min") or 0) >= parent_sample(),
+                         "outcome": _beat(f, pf) or "not_comparable"})  # fmt: skip
+    failed = [{"mechanism": x.get("key"), "tries": x.get("tries"), "failure_observations": x.get("failure_observations")}
+              for x in memory.get("mechanisms") or [] if int(x.get("successful") or 0) == 0][:MAX_FAILED_MECHANISMS]  # fmt: skip
+    return {"parent_version": version, "mechanism": mech["key"], "sides": mech["sides"], "scenarios": scenarios,
+            "stress_sensitivity": {"base_net": base, "stress_net": stress,
+                                   "net_change": round(float(stress) - float(base), 2) if stress is not None else None,
+                                   "relative_change": round((float(stress) - float(base)) / abs(float(base)), 4)
+                                   if stress is not None and base else None},
+            "random_reference": {"random_median_net": facts["random_median_net"],
+                                 "net_above_random_median": facts["net_above_random_median"],
+                                 "note": "the median net of random entries with the same trade structure: a neutral "
+                                         "development observation, never a verdict or a target"},
+            "side_mix": _side_mix(side_diag, mech["sides"]),
+            "attempts": attempts[-MAX_PARENT_ATTEMPTS:], "failed_mechanisms": failed}  # fmt: skip
+
+
+def sample_guidance(session: Session, anc: Mapping[str, Mapping[str, Any]], evaluations: Mapping[str, Any],
+                    version: str | None, diagnostics_by_version: Mapping[str, Sequence[Mapping[str, Any]]],
+                    structural: bool = False) -> dict[str, Any]:  # fmt: skip
+    """WS-DE: the neutral development sample requirement and what earlier rounds did to the trade count."""
+    merged = _lineage_evals(anc, evaluations)
+    chain = [*reversed(_ancestors(anc, version)), version] if version else []
+    series = [{"version": v, "trades_min": (run_merit(merged, v) or {}).get("trades_min")} for v in chain]
+    children = [v for v, i in anc.items() if i.get("parent") in set(chain)]
+    below = [v for v in children if run_merit(merged, v) is not None and not _parent_eligible(run_merit(merged, v))]
+    filtering = sorted(v for v, items in diagnostics_by_version.items()
+                       if any(x.get("kind") == "excessive_filtering" for x in items))  # fmt: skip
+    out: dict[str, Any] = {
+        "development_sample_trades": parent_sample(),
+        "applies_to": "every development run (the base scenario and each stress scenario)",
+        "trade_series": series, "children_below_sample": len(below),
+        "over_filtering_observed": bool(filtering), "over_filtered_versions": filtering[:10],
+        "rule": "prefer structural changes that keep the trade frequency; an added filter that removes trades below "
+                "the development sample cannot be continued as a parent",
+    }  # fmt: skip
+    if structural:
+        out["structural_exploration"] = {"requested": True, "policy": ANTI_WASTE["format"],
+                                         "instruction": "propose a new entry trigger or exit style that keeps the "
+                                                        "parent's trade frequency; do not add another filter"}  # fmt: skip
+    return out
+
+
+def _selected_diagnostics(diagnostics_by_version: Mapping[str, Sequence[Mapping[str, Any]]],
+                          query: Mapping[str, Any], order: Mapping[str, int]
+                          ) -> tuple[list[dict[str, Any]], dict[str, Any]]:  # fmt: skip
+    """``lesson_retrieval.select_lessons`` over the diagnostic tier under the byte budget (the recency order is the
+    lineage creation order)."""
+    from maq_api.research import lesson_retrieval
+
+    pool = [dict(x) for v in sorted(diagnostics_by_version) for x in diagnostics_by_version[v]]
+    scopes = {v: {"sequence": int(order[v]) + 1} for v in diagnostics_by_version if v in order}
+    return lesson_retrieval.select_lessons(pool, query, {"max_lessons": MAX_DIAGNOSTIC_LESSONS,
+                                                         "max_bytes": MAX_DIAGNOSTIC_BYTES}, scopes=scopes)  # fmt: skip
+
+
+def _compact_diagnostics(selected: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The selected diagnostic lessons without repeated metadata (``compact_lessons``: lossless, ``expand_lessons``)."""
+    lessons, shared = compact_lessons(selected)
+    return {"lessons": lessons, **({"shared": shared} if shared else {})}
+
+
+def _learning_record(statistical: Sequence[Mapping[str, Any]], built: Mapping[str, Sequence[Mapping[str, Any]]],
+                     selected: Sequence[Mapping[str, Any]], stats: Mapping[str, Any], memory: Mapping[str, Any],
+                     block: Mapping[str, Any] | None, refused: str | None,
+                     operator: Mapping[str, Any]) -> dict[str, Any]:  # fmt: skip
+    def kinds(items: Iterable[Mapping[str, Any]]) -> dict[str, int]:
+        found: dict[str, int] = {}
+        for x in items:
+            found[str(x.get("kind"))] = found.get(str(x.get("kind")), 0) + 1
+        return dict(sorted(found.items()))
+
+    every = [x for items in built.values() for x in items]
+    return {"format": LEARNING_FORMAT,
+            "statistical": {"lessons": len(statistical), "by_kind": kinds(statistical), "bytes": _size(list(statistical))},
+            "diagnostic": {"built": len(every), "versions": len(built), "by_kind_built": kinds(every),
+                           "selected": len(selected), "by_kind": kinds(selected), "bytes": _size(list(selected)),
+                           "retrieval": {k: v for k, v in stats.items() if k != "scores"},
+                           "scores": list(stats.get("scores") or [])},
+            "by_tier": {"statistical": len(statistical), "diagnostic": len(selected)},
+            "mechanisms": {"memory_id": memory.get("memory_id"), "tries": memory.get("tries"),
+                           "mechanisms": len(memory.get("mechanisms") or []),
+                           "repeated": len(memory.get("repeated") or []), "excluded": memory.get("excluded")},
+            "intelligence_bytes": _size(block) if block is not None else 0,
+            **({"intelligence_refused": refused} if refused else {}),
+            "operator_only": dict(operator)}  # fmt: skip
+
+
+def improvement_intelligence(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any],
+                             version: str, anc: Mapping[str, Mapping[str, Any]],
+                             statistical: Sequence[Mapping[str, Any]], *, structural: bool = False
+                             ) -> tuple[dict[str, Any] | None, dict[str, Any]]:  # fmt: skip
+    """WS-DE (techi-generator/8 improvement rounds): the intelligence block (PARENT_EVIDENCE, the diagnostic lessons of
+    the lineage selected by ``lesson_retrieval``, the mechanism guidance of ``mechanism_memory``, sample and directional
+    guidance) and the learning record of the request (counts by tier and kind, bytes, retrieval statistics; never
+    sent). Firewall-checked: a refused block is not sent (recorded with its code)."""
+    from maq_api.research import mechanism_memory
+
+    merged = _lineage_evals(anc, evaluations)
+    built = lineage_diagnostics(session, content, evaluations, anc)
+    spec = _spec_of(session, version) or {}
+    tf = spec.get("timeframe")
+    style = (content.get("generation") or {}).get("style")
+    dataset = (content.get("development") or {}).get("dataset")
+    ctx = {"timeframe": tf, "style": style, "dataset": dataset}
+    memory = mechanism_memory.build(_observations(session, merged, anc, built, str(content.get("name") or ""), ctx),
+                                    ctx)  # fmt: skip
+    ident = mechanism_memory.identity(spec) if spec else None
+    order = {v: int(i["order"]) for v, i in anc.items()}
+    # the parent's lineage = its ancestors AND its descendants (the children of earlier rounds are what it produced)
+    family = [*_ancestors(anc, version), *sorted((v for v in anc if version in _ancestors(anc, v)),
+                                                 key=lambda v: anc[v]["order"])]  # fmt: skip
+    query = {"instrument": spec.get("instrument"), "timeframe": tf, "style": style, "dataset": dataset,
+             "version": version, "lineage": family, **({"identity": ident} if ident else {})}  # fmt: skip
+    selected, stats = _selected_diagnostics(built, {k: v for k, v in query.items() if v is not None}, order)
+    evidence = parent_evidence(session, evaluations, version, anc, memory)
+    view = mechanism_memory.generator_view(memory, max_mechanisms=MAX_GUIDANCE_MECHANISMS)
+    guidance = {**view, **({"parent": mechanism_memory.candidate_guidance(memory, ident)} if ident else {})}
+    block: dict[str, Any] | None = {
+        "format": INTELLIGENCE_FORMAT,
+        **({"parent_evidence": evidence} if evidence is not None else {}),
+        "diagnostic_lessons": _compact_diagnostics(selected),
+        "mechanism_guidance": guidance,
+        "sample_guidance": sample_guidance(session, anc, evaluations, version, built, structural),
+        "directional_guidance": {"parent_side_mix": (evidence or {}).get("side_mix"),
+                                 "rule": "the side mix is an observation; a long-only or short-only candidate is "
+                                         "allowed and is flagged as one-sided (directional_concentration lessons "
+                                         "say where one side dominated)"},
+    }  # fmt: skip
+    refused = None
+    try:
+        firewall.check({"intelligence": block}, "generator")
+    except firewall.FirewallRefused as error:  # fail closed: nothing of it is sent
+        block, refused = None, error.code
+    run = _gating(merged.get(version)) or {}
+    record = _learning_record(statistical, built, selected, stats, memory, block, refused,
+                              {"random_p95_net": run.get("benchmark_p95")})  # fmt: skip
+    return block, record
+
+
+def initial_intelligence(session: Session, key: str, template_id: str, content: Mapping[str, Any]
+                         ) -> tuple[dict[str, Any] | None, dict[str, Any]]:  # fmt: skip
+    """WS-DE (techi-generator/8 initial generations): the diagnostic lessons and the mechanism guidance of EARLIER
+    campaigns of the template's instrument and timeframe (newest campaign first, at most ``MAX_INITIAL_VERSIONS``
+    versions) and the sample guidance. Firewall-checked; [] / none when nothing relevant exists."""
+    from maq_api.research import mechanism_memory
+
+    template = _spec_of(session, template_id) or {}
+    instrument, tf = template.get("instrument"), template.get("timeframe")
+    style = (content.get("generation") or {}).get("style")
+    built: dict[str, list[dict[str, Any]]] = {}
+    observations: list[dict[str, Any]] = []
+    order: dict[str, int] = {}
+    docs = sorted(cv.documents(session, KIND), key=lambda x: str(x["key"]), reverse=True)
+    for rank_, d in enumerate(docs):
+        if d["key"] == key or len(order) >= MAX_INITIAL_VERSIONS:
+            continue
+        doc = cv.get_version(session, KIND, d["key"], d["latest_version"]).content
+        evals = (doc.get("outcome") or {}).get("evaluations") or {}
+        if not evals:
+            continue
+        anc = ancestry(session, doc, evals)
+        mine: dict[str, list[dict[str, Any]]] = {}
+        for v in sorted(evals):
+            spec = _spec_of(session, v)
+            if v in order or not spec or spec.get("instrument") != instrument or spec.get("timeframe") != tf:
+                continue
+            if len(order) >= MAX_INITIAL_VERSIONS:
+                break
+            order[v] = len(docs) - rank_
+            mine[v] = version_diagnostics(session, _lineage_evals(anc, evals), v, anc, campaign=str(d["key"]))
+        built.update(mine)
+        ctx = {"timeframe": tf, "dataset": (doc.get("development") or {}).get("dataset"),
+               "style": (doc.get("generation") or {}).get("style")}
+        observations += _observations(session, {v: _lineage_evals(anc, evals)[v] for v in mine}, anc, mine,
+                                      str(d["key"]), ctx)  # fmt: skip
+    query_ctx = {"timeframe": tf, "style": style, "dataset": (content.get("development") or {}).get("dataset")}
+    memory = mechanism_memory.build(observations, query_ctx)
+    query = {k: v for k, v in {"instrument": instrument, **query_ctx}.items() if v is not None}
+    selected, stats = _selected_diagnostics(built, query, order)
+    block: dict[str, Any] | None = {
+        "format": INTELLIGENCE_FORMAT, "diagnostic_lessons": _compact_diagnostics(selected),
+        "mechanism_guidance": mechanism_memory.generator_view(memory, max_mechanisms=MAX_GUIDANCE_MECHANISMS),
+        "sample_guidance": sample_guidance(session, {}, {}, None, built),
+    }  # fmt: skip
+    refused = None
+    try:
+        firewall.check({"intelligence": block}, "generator")
+    except firewall.FirewallRefused as error:
+        block, refused = None, error.code
+    return block, _learning_record([], built, selected, stats, memory, block, refused, {})
+
+
+def compact_intelligence(block: Mapping[str, Any]) -> dict[str, Any]:
+    """WS-DE: the intelligence block of a recovery request (fewer diagnostic lessons, attempts and mechanisms;
+    firewall-checked like the original)."""
+    out = dict(block)
+    diag = dict(block.get("diagnostic_lessons") or {})
+    diag["lessons"] = list(diag.get("lessons") or [])[:8]
+    out["diagnostic_lessons"] = diag
+    if isinstance(block.get("mechanism_guidance"), Mapping):
+        g = dict(block["mechanism_guidance"])
+        g["mechanisms"] = list(g.get("mechanisms") or [])[:6]
+        out["mechanism_guidance"] = g
+    if isinstance(block.get("parent_evidence"), Mapping):
+        pe = dict(block["parent_evidence"])
+        pe["attempts"] = list(pe.get("attempts") or [])[-4:]
+        pe["failed_mechanisms"] = list(pe.get("failed_mechanisms") or [])[:4]
+        out["parent_evidence"] = pe
+    firewall.check({"intelligence": out}, "generator")
+    return out
+
+
+def learning_summary(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any]) -> dict[str, Any]:
+    """WS-DE (v8 outcomes): the diagnostic lessons of every evaluated version by kind (transparency; never a verdict)."""
+    anc = ancestry(session, content, evaluations)
+    built = {v: items for v, items in lineage_diagnostics(session, content, evaluations, anc).items() if v in evaluations}
+    by_kind: dict[str, int] = {}
+    for items in built.values():
+        for x in items:
+            by_kind[str(x["kind"])] = by_kind.get(str(x["kind"]), 0) + 1
+    return {"format": LEARNING_FORMAT, "versions": len(built), "diagnostic_lessons": sum(len(x) for x in built.values()),
+            "by_kind": dict(sorted(by_kind.items())),
+            "by_version": {v: sorted({str(x["kind"]) for x in items}) for v, items in sorted(built.items())}}  # fmt: skip
+
+
 # ---------------------------------------------------------------------------- the tick
 @dataclass
 class TickResult:
@@ -4126,6 +4613,11 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                     history = None
                 if history is not None:
                     request["history"] = history
+                if is_v8(content):  # WS-DE: diagnostic lessons and mechanism guidance of earlier campaigns
+                    intelligence, learned = initial_intelligence(session, key, tpl, content)
+                    if intelligence is not None:
+                        request["intelligence"] = intelligence
+                    request["learning"] = learned
                 content.setdefault("ai", []).append(request)
         changed = True
     # 2. strategies staged for the worker
@@ -4232,7 +4724,9 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
             depths = {x["version"]: x["generation"] for x in lineage(content, evaluations)}
             depths.update({str(k): int(v) for k, v in ((content.get("continuation") or {}).get("depths") or {}).items()
                            if k not in depths})  # fmt: skip
-            for merit in (r for r in order if r["selectable"]):
+            selectable = (anti_waste_order(order, anc, evaluations) if is_v8(content)  # WS-DE: ANTI_WASTE
+                          else [r for r in order if r["selectable"]])  # fmt: skip
+            for merit in selectable:
                 version_id = merit["version"]
                 ancestors = _ancestors(anc, version_id)
                 try:
@@ -4304,6 +4798,13 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                         request["effort"] = "high"
                 with contextlib.suppress(firewall.FirewallRefused):  # v03.9.7 (D4): the lineage memory (D fields only)
                     request["improvement"]["memory"] = research_memory(session, content, evaluations, version_id, anc)
+                if is_v8(content):  # WS-DE: improvement intelligence (firewall-checked) and the request's learning record
+                    structural = bool((merit.get("anti_waste") or {}).get("structural_exploration"))
+                    intelligence, learned = improvement_intelligence(session, content, evaluations, version_id, anc,
+                                                                     lessons_sent, structural=structural)  # fmt: skip
+                    if intelligence is not None:
+                        request["intelligence"] = intelligence
+                    request["learning"] = learned
                 content.setdefault("ai", []).append(request)
                 if escalation is not None:  # v03.9.9 (H4): why the hybrid campaign asks AI now (explainable)
                     content.setdefault("optimization", {"format": OPTIMIZATION_FORMAT, "cycles": [], "escalations": []})
@@ -4327,12 +4828,12 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
     # 7. completion: ranking, learning summary, exploratory PAPER eligibility
     if not pending and (limit_hit or not _more_work(session, key, content, evaluations, len(executable(planned)))):
         if limit_hit:
-            withdrawn = cancel_queued(
+            withdrawn_jobs = cancel_queued(
                 session,
                 [p.spec_sha256 for p in planned if state[p.spec_sha256]["state"] == "queued"],
             )
             content["events"].append(
-                {"at": _iso(now), "event": "limit_reached", "withdrawn_jobs": withdrawn}
+                {"at": _iso(now), "event": "limit_reached", "withdrawn_jobs": withdrawn_jobs}
             )
         outcome = rank(evaluations)
         outcome["evaluation"] = completeness(evaluations, problems, limit_hit)
@@ -4368,6 +4869,8 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                                       "exhausted_mechanisms": mechanism_exhaustion(
                                           session, content, evaluations, ancestry(session, content, evaluations))}  # fmt: skip
         outcome["lineage"] = lineage(content, evaluations)
+        if is_v8(content):  # WS-DE: the diagnostic lessons of every evaluated version (absent for earlier campaigns)
+            outcome["learning"] = learning_summary(session, content, evaluations)
         outcome["exploratory_paper"] = _paper_eligibility(session, content, evaluations)
         outcome["executions"] = sum(1 for s in state.values() if s["evidence"])
         outcome["evaluations"] = evaluations
@@ -4552,6 +5055,8 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
                 # the HISTORY block); the laboratory keeps /5
                 # v03.9.9 (H4): a hybrid campaign asks techi-generator/7 (structure + an optional parameter space)
                 pre["generator"] = fgen.GENERATOR_VERSION_V7 if hybrid(content) else fgen.GENERATOR_VERSION_V6
+                if is_v8(content):  # WS-DE: techi-generator/8 (the v7 contract + improvement intelligence + /3)
+                    pre["generator"] = fgen.GENERATOR_VERSION_V8
                 # v03.9.9 (H5): the research prompt layout (stable first, compact, single-encoded); an explicit 1-hour
                 # cache breakpoint only for improvement rounds of a campaign that can run two or more of them (same
                 # effort and stable prefix, so a later round can read what the first one wrote). Recoveries and
@@ -4575,6 +5080,8 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
                     pre["improvement"] = req["improvement"]
                 if req.get("history"):
                     pre["history"] = req["history"]
+                if req.get("intelligence") and is_v8(content):  # WS-DE: firewall-checked again by the child
+                    pre["intelligence"] = req["intelligence"]
                 with s.begin_nested():
                     child = fc.create(
                         s,
@@ -4822,7 +5329,7 @@ def _maybe_retry(s: Session, key: str, content: dict[str, Any], req: dict[str, A
         retry = _ai_request(key, str(req["kind"]), str(req["template"]), int(req["candidates"]), now,
                             source=req.get("source"), retry_of=str(req["id"]))  # fmt: skip
         retry["max_output_tokens"] = larger
-        for carried in ("improvement", "history", "effort"):
+        for carried in ("improvement", "history", "effort", "intelligence"):  # WS-DE: + intelligence
             if req.get(carried):
                 retry[carried] = req[carried]
         content.setdefault("ai", []).append(retry)
@@ -4839,6 +5346,8 @@ def _maybe_retry(s: Session, key: str, content: dict[str, Any], req: dict[str, A
             retry["improvement"] = compact_improvement(req["improvement"])
         if req.get("history"):
             retry["history"] = compact_history(req["history"])
+        if req.get("intelligence"):  # WS-DE: fewer diagnostic lessons, attempts and mechanisms
+            retry["intelligence"] = compact_intelligence(req["intelligence"])
     except firewall.FirewallRefused as error:  # fail closed: no recovery with a context the firewall refuses
         req["retry"] = {"queued": False, "reason": f"recovery context refused by the firewall: {error.code}"}
         return

@@ -392,7 +392,7 @@ class _Seq:
 def _rc0019(w: dict[str, Any]) -> str:
     from .test_research_factory_integration import _limits, _start
 
-    return _start(w, generation={"model": MODEL, "effort": "xhigh", "templates": [w["m15"]]},
+    return _start(w, generation={"model": MODEL, "effort": "xhigh", "templates": [w["m15"]], "generator": None},
                   limits=_limits(max_generated=6, initial_generated=2, max_iterations=2, max_variants_per_round=2,
                                  max_ai_usd=20.0))  # fmt: skip
 

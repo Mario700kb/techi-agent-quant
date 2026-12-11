@@ -410,6 +410,8 @@ def _norm(cond: AiCondition) -> tuple[Any, ...]:
         right = ("scaled", round(right.factor, 6), right.of)
     if cond.op == "between":
         return ("between", cond.left, cond.low, cond.high)
+    if cond.op in CROSS_OPS and isinstance(right, str) and cond.left > right:  # WS-DE (v8): a crosses b == b crosses a
+        return ({"cross_above": "cross_below", "cross_below": "cross_above"}[cond.op], right, cond.left)
     if isinstance(right, str) and cond.op in ("lt", "le") and cond.left > right:
         return ({"lt": "gt", "le": "ge"}[cond.op], right, cond.left)
     if isinstance(right, str) and cond.op in ("gt", "ge") and cond.left > right:
@@ -522,15 +524,18 @@ def assemble(template: dict[str, Any], c: AiCandidate, *, strategy_id: str, pari
         exits["take_profit_atr"] = c.exits.take_profit_atr
     if c.exits.max_bars is not None:
         exits["max_bars"] = c.exits.max_bars
+    v3 = isinstance(c, AiCandidateV8) and bool(v3_used(c, definitions))  # WS-DE: a techi-strategy/3 candidate
+    if isinstance(c, AiCandidateV8):
+        exits.update(management_spec(c))
     data = {k: template[k] for k in TEMPLATE_KEYS if k in template}
     data.update(strategy_id=strategy_id, version="1.0", status="RESEARCH", type=c.family,
                 description=c.hypothesis, indicators={k: definitions[k] for k in c.indicators if k in definitions},
                 entries=entries, exits=exits)  # fmt: skip
     if filters is not None:
         data["filters"] = filters
-    upgraded = bool(windows) or any("timeframe" in dict(data["indicators"][k]) for k in data["indicators"])
+    upgraded = v3 or bool(windows) or any("timeframe" in dict(data["indicators"][k]) for k in data["indicators"])
     if upgraded:
-        data["format"] = FORMAT_V2
+        data["format"] = FORMAT_V3_SPEC if v3 else FORMAT_V2
     if problems:
         return None, problems
     try:
@@ -548,13 +553,18 @@ def assemble(template: dict[str, Any], c: AiCandidate, *, strategy_id: str, pari
     return spec, []
 
 
+def _condition_of(data: Mapping[str, Any]) -> AiCondition:
+    """A condition read for its canonical form: the v2-v7 model, or (WS-DE, a techi-strategy/3 cross op) the v8 one."""
+    return AiConditionV8(**data) if data.get("op") in CROSS_OPS else AiCondition(**data)
+
+
 def rule_fingerprint(spec: StrategySpec) -> str:
     """The rules only (entries in canonical form, exits, filters): two specifications with other
     texts, ids or condition order but the same rules have the same fingerprint (a duplicate)."""
     d = spec.model_dump(mode="json", exclude_none=True)
     entries = []
     for e in d["entries"]:
-        conds = sorted({json.dumps(_norm(AiCondition(**{k: v for k, v in c.items() if k != "bounds"})), default=str)
+        conds = sorted({json.dumps(_norm(_condition_of({k: v for k, v in c.items() if k != "bounds"})), default=str)
                         for c in e["all"]})  # fmt: skip
         entries.append((e["side"], conds))
     body = {"indicators": sorted(d["indicators"]), "entries": sorted(entries), "exits": d["exits"],
@@ -706,12 +716,14 @@ def parameter_space_problems(c: AiCandidateV7, catalog: Mapping[str, Any], bound
         return problems
     import itertools
 
+    model = type(c)  # WS-DE: a v8 candidate is explored with its own model and rules (v7: unchanged)
     for combo in itertools.product(*[[float(v) for v in p.values] for p in space]):
         data = c.model_dump(mode="json")
         for p, value in zip(space, combo, strict=True):
-            data = _with_value(AiCandidateV7.model_validate(data), p.path, value)
-        variant = AiCandidateV7.model_validate(data)
-        found = semantic_problems_v6(variant, catalog, bounds)
+            data = _with_value(model.model_validate(data), p.path, value)
+        variant = model.model_validate(data)
+        found = (semantic_problems_v8(variant, catalog, bounds) if isinstance(variant, AiCandidateV8)
+                 else semantic_problems_v6(variant, catalog, bounds))  # fmt: skip
         if found:
             return [f"the combination {dict(zip(paths, combo, strict=True))} is invalid: {found[0]}"]
     return []
@@ -896,11 +908,83 @@ CONTEXT_TAGS: Final = frozenset({"trend_filter", "price_vs_average", "higher_tim
                                  "volatility_expansion", "session_window"})  # fmt: skip
 
 
+#: WS-DE (techi-generator/8, techi-strategy/3): the trigger / context tags of the /3 capabilities. They are read from the
+#: indicator KINDS of the specification (never from a name), and only for conditions that read a /3 indicator or use a
+#: cross op: every specification without them keeps its tags, signature and key byte for byte.
+V3_TRIGGER_TAGS: Final = frozenset({"band_fade", "band_break", "session_range_break", "range_retest", "di_cross",
+                                    "ma_cross"})  # fmt: skip
+#: context: the ADX regime, the DI bias and the /3 exit-management modifiers (the elements that are not the exit style)
+V3_CONTEXT_TAGS: Final = frozenset({"trend_strength", "range_regime", "directional_bias", "trailing_stop",
+                                    "breakeven_stop", "signal_exit", "session_exit"})  # fmt: skip
+V3_KINDS: Final = frozenset({"stdev", "bollinger", "zscore", "adx", "plus_di", "minus_di", "session_high",
+                             "session_low", "prev_day_high", "prev_day_low", "retest"})  # fmt: skip
+CROSS_OPS: Final = ("cross_above", "cross_below")
+#: the /3 exit style precedence after a target (WS-B1 proposal): exit_when -> trailing -> session exit -> time; the
+#: management elements that do not give the style (and breakeven always) are context modifiers
+V3_EXIT_STYLES: Final = (("exit_when", "signal", "signal_exit"), ("trailing_atr", "trail", "trailing_stop"),
+                         ("session_exit", "session", "session_exit"))  # fmt: skip
+_DOWN_OPS: Final = ("lt", "le", "cross_below")
+_LEVEL_KINDS: Final = ("session_high", "session_low", "prev_day_high", "prev_day_low")
+
+
+def _v3_tags(cond: Mapping[str, Any], side: Any, kinds: Mapping[str, Any]) -> set[str] | None:
+    """The /3 tags of one condition (None: the condition reads no /3 indicator and uses no cross op)."""
+    left, right, op = cond.get("left"), cond.get("right"), cond.get("op")
+    of = right.get("of") if isinstance(right, dict) else right
+    found = {n: kinds[n] for n in (left, of) if isinstance(n, str) and (kinds.get(n) or {}).get("kind") in V3_KINDS}
+    if not found and op not in CROSS_OPS:
+        return None
+    values = {str(v.get("kind")) for v in found.values()}
+    down = op in _DOWN_OPS
+    fade_dir = (side == "buy") == down  # a buy below / a sell above: against the move
+    tags: set[str] = set()
+    if "bollinger" in values:
+        bands = {str(kinds[n].get("band")) for n in found if kinds[n].get("kind") == "bollinger"}
+        if bands & {"upper", "lower"}:
+            fade = (side == "buy" and down and "lower" in bands) or (side == "sell" and not down and "upper" in bands)
+            tags.add("band_fade" if fade else "band_break")
+        else:
+            tags.add("ma_cross" if op in CROSS_OPS else "price_vs_average")
+    if "zscore" in values:
+        tags.add("band_fade" if fade_dir else "band_break")
+    if "stdev" in values:
+        tags.add("volatility_compression" if down else "volatility_expansion")
+    if values & set(_LEVEL_KINDS):
+        tags.add("session_range_break")
+    if "retest" in values:
+        tags.add("range_retest")
+    if "adx" in values:
+        tags.add("range_regime" if down else "trend_strength")
+    if values & {"plus_di", "minus_di"}:
+        tags.add("di_cross" if op in CROSS_OPS else "directional_bias")
+    if not tags and op in CROSS_OPS:
+        tags.add("ma_cross")
+    return tags
+
+
+def _exit_style(exits: Mapping[str, Any]) -> tuple[str, set[str]]:
+    """The exit style and the /3 context modifiers. ``target`` / ``time`` for every specification before
+    techi-strategy/3 (unchanged); /3: target -> signal (exit_when) -> trail -> session -> time."""
+    if exits.get("take_profit_atr") or exits.get("take_profit_r"):
+        style = "target"
+    else:
+        style = next((name for field_, name, _ in V3_EXIT_STYLES if exits.get(field_)), "time")
+    modifiers = {tag for field_, name, tag in V3_EXIT_STYLES if exits.get(field_) and name != style}
+    if exits.get("breakeven"):
+        modifiers.add("breakeven_stop")
+    return style, modifiers
+
+
 def _condition_tags(spec: Mapping[str, Any]) -> set[str]:
     tags: set[str] = set()
     averages = {"ema20", "ema50", "ema200", "ema50_h1"}
+    kinds = {str(k): v for k, v in (spec.get("indicators") or {}).items() if isinstance(v, Mapping)}
     for e in spec.get("entries") or []:
         for cond in e.get("all") or []:
+            v3 = _v3_tags(cond, e.get("side"), kinds)
+            if v3 is not None:  # WS-DE: a /3 condition (never one of an earlier specification)
+                tags |= v3
+                continue
             left, right, op = cond.get("left"), cond.get("right"), cond.get("op")
             of = right.get("of") if isinstance(right, dict) else right
             names = {left, of}
@@ -937,10 +1021,12 @@ def mechanism_signature(spec: Mapping[str, Any]) -> dict[str, Any]:
     tags = _condition_tags(spec)
     sides = sorted({e.get("side") for e in spec.get("entries") or []})
     exits = spec.get("exits") or {}
-    exit_style = "target" if exits.get("take_profit_atr") or exits.get("take_profit_r") else "time"
+    exit_style, modifiers = _exit_style(exits)
+    tags |= modifiers  # WS-DE: /3 exit-management context (empty for every earlier specification)
     side = {("buy",): "long_only", ("sell",): "short_only"}.get(tuple(sides), "two_sided")
-    core = sorted(tags & TRIGGER_TAGS)
-    context = sorted(tags - TRIGGER_TAGS)
+    triggers = TRIGGER_TAGS | V3_TRIGGER_TAGS  # WS-DE: the /3 tags occur only in techi-strategy/3 specifications
+    core = sorted(tags & triggers)
+    context = sorted(tags - triggers)
     key = ("+".join(core) or "no_trigger") + f"|{exit_style}"
     variant_key = "+".join(sorted(tags)) + f"|{side}|{exit_style}"
     return {"tags": sorted(tags), "core": core, "context": context, "sides": side, "exit": exit_style,
@@ -999,3 +1085,410 @@ def diversity_problems(
                     "the trigger, the exit style, a contextual condition or the sides (an executable, falsifiable "
                     "difference)"]  # fmt: skip
     return []
+
+
+# --------------------------------------------------------------------------- techi-generator/8 (WS-DE, 2026-12-11)
+# v8 = the v7 contract (an optional bounded parameter space) plus (a) a required, length-bounded EXPLANATION of every
+# improvement candidate (a research hypothesis, never trusted as a result), (b) the techi-strategy/3 research catalog of
+# the Python research engine (bands / standard deviation / z-score, ADX / DI, session ranges, previous-day levels; ATR
+# trailing, breakeven, indicator exits, session exits, cross ops). A candidate that uses any /3 element becomes a
+# techi-strategy/3 specification whose execution capability is research_engine_only (never MQL5-verified, never native:
+# ``mql5_parity`` refuses every format but /1). Chosen ONLY by the explicit pre-registration field ``generator``; the
+# v2-v7 models, schemas and prompts above are unchanged.
+ALLOWED_VALUES_FORMAT_V8: Final = "techi-allowed-values/3"
+FORMAT_V3_SPEC: Final = "techi-strategy/3"
+EXPLANATION_FORMAT: Final = "techi-improvement-explanation/1"
+#: the closed, named /3 indicator definitions (``factory.spec`` techi-strategy/3 kinds; the research engine computes
+#: them on closed bars). Definitions carry the defaults (``source``, ``exclude_current``) so a registered version's
+#: dumped indicator compares equal to its catalog entry (``dynamic_registry``).
+RESEARCH_INDICATORS_V3: Final[dict[str, dict[str, Any]]] = {
+    "bb20_upper": {"kind": "bollinger", "period": 20, "source": "close", "exclude_current": False, "band": "upper",
+                   "k": 2.0},
+    "bb20_lower": {"kind": "bollinger", "period": 20, "source": "close", "exclude_current": False, "band": "lower",
+                   "k": 2.0},
+    "bb20_mid": {"kind": "bollinger", "period": 20, "source": "close", "exclude_current": False, "band": "mid"},
+    "stdev20": {"kind": "stdev", "period": 20, "source": "close", "exclude_current": False},
+    "zscore20": {"kind": "zscore", "period": 20, "source": "close", "exclude_current": False},
+    "adx14": {"kind": "adx", "period": 14, "source": "close", "exclude_current": False},
+    "plus_di14": {"kind": "plus_di", "period": 14, "source": "close", "exclude_current": False},
+    "minus_di14": {"kind": "minus_di", "period": 14, "source": "close", "exclude_current": False},
+    "asia_high": {"kind": "session_high", "period": 1, "source": "close", "exclude_current": False,
+                  "clock": "london", "start": "00:00", "end": "07:00"},
+    "asia_low": {"kind": "session_low", "period": 1, "source": "close", "exclude_current": False,
+                 "clock": "london", "start": "00:00", "end": "07:00"},
+    "prev_day_high": {"kind": "prev_day_high", "period": 1, "source": "close", "exclude_current": False,
+                      "clock": "utc"},
+    "prev_day_low": {"kind": "prev_day_low", "period": 1, "source": "close", "exclude_current": False,
+                     "clock": "utc"},
+}  # fmt: skip
+#: /3 operand classes (``factory.spec.StrategySpec.operand_class``): price levels, distances (volatility), 0-100
+#: oscillators and the unitless z-score
+PRICE_V3: Final = ("bb20_upper", "bb20_lower", "bb20_mid", "asia_high", "asia_low", "prev_day_high", "prev_day_low")
+VOLATILITY_V3: Final = ("stdev20",)
+OSCILLATORS_V8: Final = ("rsi14", "adx14", "plus_di14", "minus_di14")
+UNITLESS_V8: Final = ("zscore20",)
+ZSCORE_NUMBER: Final = (-5.0, 5.0)  # inclusive
+#: exit management bounds (multiples of the signal bar's atr14; 0 = off)
+TRAILING_ATR: Final = (0.5, 6.0)
+BREAKEVEN_ATR: Final = (0.5, 10.0)
+MAX_EXIT_CONDITIONS: Final = 4
+MAX_INDICATORS_V8: Final = 10
+OPS_V8: Final = ("gt", "lt", "ge", "le", "between", "cross_above", "cross_below")
+#: what a /3 capability is (the mechanism tag it gives; ``mechanism_signature``)
+V3_CAPABILITIES: Final = {
+    "bands": "bb20_upper / bb20_lower / bb20_mid (bollinger 20, k 2): a price beyond a band against the side = "
+             "band_fade (mean reversion), with the side = band_break; the mid band is a price average (ma_cross)",
+    "volatility": "stdev20 (a distance, like atr14): volatility compression / expansion against atr14 or a band",
+    "zscore": "zscore20 (unitless): below a negative number for a buy / above a positive one for a sell = "
+              "band_fade (mean reversion); the other way = band_break",
+    "trend_strength": "adx14, plus_di14, minus_di14 (0-100): adx above a number = trend_strength, below = "
+                      "range_regime (context); plus_di14 vs minus_di14 = directional_bias, a cross = di_cross",
+    "session_range": "asia_high / asia_low (the completed 00:00-07:00 London window of the day) and prev_day_high / "
+                     "prev_day_low (the last completed UTC day): a price against them = session_range_break",
+    "exits": "exits.management: ATR trailing stop, breakeven, indicator / MA exit conditions per side "
+             "(exit_when) and a session exit window; the protective stop stays mandatory. Exit style: target, else "
+             "signal (exit_when), trail, session, time; the other elements are context modifiers",
+}  # fmt: skip
+
+
+class AiExplanation(_Model):
+    """Why an improvement candidate is a STRUCTURAL change of its parent (a research hypothesis, never a result)."""
+
+    observed_problem: Annotated[str, Field(min_length=20, max_length=400, description=(
+        "the parent's development observation this candidate addresses (from PARENT_EVIDENCE / lessons)"))]
+    structural_change: Annotated[str, Field(min_length=20, max_length=400, description=(
+        "the executable change of the rules (trigger, exit, context or side), not a number"))]
+    mechanism_modified: Annotated[str, Field(min_length=3, max_length=200, description=(
+        "which mechanism part changes: entry trigger, exit style, context filter or sides"))]
+    expected_effect: Annotated[str, Field(min_length=20, max_length=400, description=(
+        "the falsifiable expected effect on the development data (a hypothesis, never a result claim)"))]
+    why_structural_not_parameter: Annotated[str, Field(min_length=20, max_length=400, description=(
+        "why a parameter change alone would not address the problem"))]
+
+
+class AiConditionV8(AiCondition):
+    """One condition (v8): gt/lt/ge/le/between as before, and cross_above / cross_below (left crosses right between
+    the previous closed bar and this one)."""
+
+    op: Literal["gt", "lt", "ge", "le", "between", "cross_above", "cross_below"]  # type: ignore[assignment]
+
+
+class AiEntryV8(_Model):
+    """One entry rule: the side it opens and an AND list of conditions."""
+
+    side: Literal["buy", "sell"]
+    all: Annotated[list[AiConditionV8], Field(min_length=1, max_length=MAX_CONDITIONS,
+                                              description="AND list: every condition must hold")]  # fmt: skip
+
+
+class AiExitRule(_Model):
+    """An indicator / MA exit of one side: close a position of ``side`` when ALL conditions hold at a bar close."""
+
+    side: Literal["buy", "sell"]
+    all: Annotated[list[AiConditionV8], Field(min_length=1, max_length=MAX_EXIT_CONDITIONS)]
+
+
+class AiManagement(_Model):
+    """techi-strategy/3 exit management (every field required; 0 / an empty list = off). Research engine only."""
+
+    trailing_atr: float = Field(description="ATR trailing stop multiple, 0 = off")
+    trailing_activation_atr: float = Field(description="favourable excursion in atr14 before trailing starts, 0 = "
+                                                       "from the entry")
+    breakeven_trigger_atr: float = Field(description="move the stop to breakeven after this excursion in atr14, 0 = off")
+    breakeven_offset_atr: float = Field(description="the breakeven stop's offset in atr14 (below the trigger)")
+    exit_when: Annotated[list[AiExitRule], Field(max_length=2, description="0-2 indicator exits, one per side")]
+    session_exit: Annotated[list[AiTimeWindow], Field(max_length=1, description=(
+        "[] or one window: close at the first bar after the entry bar whose open lies outside it"))]
+
+
+class AiExitsV8(AiExitsTf):
+    """Exits in multiples of atr14; a stop is required, and a take profit, a time limit or a /3 closing exit."""
+
+    management: AiManagement | None = Field(default=None, description="null, or techi-strategy/3 exit management")
+
+
+class AiCandidateV8(AiCandidateV7):
+    """One techi-generator/8 candidate: a v7 candidate with the /3 catalog, cross ops, exit management and, in an
+    improvement round, the required structural explanation."""
+
+    indicators: Annotated[list[str], Field(min_length=1, max_length=MAX_INDICATORS_V8,
+                                           description="a subset of ALLOWED_INDICATORS; atr14 is required")]  # fmt: skip
+    entries: Annotated[list[AiEntryV8], Field(min_length=1, max_length=2, description=(
+        'a LIST of entry objects, at most one per side'))]  # type: ignore[assignment]
+    exits: AiExitsV8
+    explanation: AiExplanation | None = Field(default=None, description=(
+        "REQUIRED in an improvement round (IMPROVEMENT present), null in an initial generation"))
+
+
+class AiAnswerContractV8(_Model):
+    candidates: Annotated[list[AiCandidateV8], Field(min_length=1, max_length=10)]
+
+
+def research_catalog_v8(template: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """The v6 research catalog of a template plus the /3 catalog (session / day elements need an intraday timeframe
+    of at most H1: every generator timeframe M5 / M15 / H1 qualifies)."""
+    return {**research_catalog(template), **{k: dict(v) for k, v in RESEARCH_INDICATORS_V3.items()}}
+
+
+def allowed_values_v8(template: Mapping[str, Any], parity: Mapping[str, Any], exit_bounds: Mapping[str, Any],
+                      max_candidates: int) -> dict[str, Any]:  # fmt: skip
+    """The v6 record plus the /3 catalog, operand classes, cross ops, exit management and the explanation lengths;
+    the single source of the v8 schema and prompt. Frozen in the pre-registration."""
+    out = allowed_values_v6(template, parity, exit_bounds, max_candidates)
+    research = research_catalog_v8(template)
+    ids = sorted({*parity, *research})
+    expl = AiExplanation.model_json_schema()["properties"]
+    out.update(
+        format=ALLOWED_VALUES_FORMAT_V8,
+        indicators={"ids": ids, "required": [EXIT_ATR], "min_items": 1, "max_items": MAX_INDICATORS_V8},
+        indicator_definitions={k: (dict(parity[k]) if k in parity else research[k]) for k in ids},
+        operands={"price": [n for n in (*PRICE_V6, *PRICE_V3) if n in OHLC or n in ids],
+                  "volatility": [n for n in (*VOLATILITY, *VOLATILITY_V3) if n in ids],
+                  "oscillator": [n for n in OSCILLATORS_V8 if n in ids],
+                  "unitless": [n for n in UNITLESS_V8 if n in ids]},
+        ops=list(OPS_V8),
+        oscillator_number_exclusive=[RSI_LOW, RSI_HIGH],
+        zscore_number_inclusive=list(ZSCORE_NUMBER),
+        management={"trailing_atr": list(TRAILING_ATR), "breakeven_trigger_atr": list(BREAKEVEN_ATR),
+                    "exit_when_conditions": [1, MAX_EXIT_CONDITIONS], "session_exit_clocks": list(TIME_CLOCKS)},
+        strategy_format_v3=FORMAT_V3_SPEC,
+        v3_capabilities=dict(V3_CAPABILITIES),
+        explanation={k: _counts(expl[k]) for k in sorted(expl)},
+    )  # fmt: skip
+    return out
+
+
+def contract_v8(allowed: Mapping[str, Any]) -> dict[str, Any]:
+    """The techi-generator/8 response contract: the v6 family bounds on ``AiCandidateV8`` plus the /3 operands (both
+    condition models), cross ops and exit management. Generated from ``allowed``; nothing is written by hand."""
+    schema = copy.deepcopy(AiAnswerContractV8.model_json_schema())
+    aliases = {"AiCondition": "AiConditionV8", "AiEntry": "AiEntryV8", "AiExitsTf": "AiExitsV8"}
+    for alias, real in aliases.items():  # the shared v5 steps edit the v8 definitions (same objects), then go
+        schema["$defs"][alias] = schema["$defs"][real]
+    schema = _bounded_contract(schema, allowed, "AiCandidateV8")
+    for alias in aliases:
+        del schema["$defs"][alias]
+    defs = schema["$defs"]
+    ops = allowed["operands"]
+    price, vol, osc, uni = ops["price"], ops["volatility"], ops["oscillator"], ops["unitless"]
+    for name in ("AiConditionV8",):
+        cond = defs[name]["properties"]
+        cond["left"] = {"enum": [*price, *vol, *osc, *uni], "title": "Left",
+                        "description": f"a price-like operand ({', '.join(price)}), a volatility operand "
+                                       f"({', '.join(vol)}), an oscillator ({', '.join(osc)}) or a z-score "
+                                       f"({', '.join(uni)}); an indicator only if it is in the candidate's indicators"}  # fmt: skip
+        right = cond["right"]["anyOf"]
+        right[0] = {"type": "number", "description": f"oscillators: strictly between {RSI_LOW} and {RSI_HIGH}; "
+                                                     f"z-score: {span(*ZSCORE_NUMBER)}"}  # fmt: skip
+        right[1] = {"enum": [*price, *vol, *osc, *uni], "description": "another operand of the SAME class as left"}
+        for key, word in (("low", "lower"), ("high", "upper")):
+            cond[key]["anyOf"][0] = {"type": "number", "minimum": min(RSI_LOW, ZSCORE_NUMBER[0]),
+                                     "maximum": max(RSI_HIGH, ZSCORE_NUMBER[1])}  # fmt: skip
+            cond[key]["description"] = f"between only (an oscillator or the z-score): {word} bound (low < high)"
+    lo, hi = allowed["price_band_factor"]
+    v_lo, v_hi = allowed["volatility_band_factor"]
+    scaled = defs["AiScaled"]["properties"]
+    scaled["factor"] = {"type": "number", "minimum": min(lo, v_lo), "maximum": max(hi, v_hi), "title": "Factor",
+                        "description": f"price band {span(lo, hi)}; volatility band {span(v_lo, v_hi)}"}  # fmt: skip
+    scaled["of"] = {"enum": [*price, *vol], "title": "Of", "description": "another operand of the SAME class as left"}
+    tw = defs["AiTimeWindow"]["properties"]
+    tw["clock"]["enum"] = list(allowed["time_windows"]["clocks"])
+    man = defs["AiManagement"]["properties"]
+    m = allowed["management"]
+    man["trailing_atr"].update(minimum=0, maximum=m["trailing_atr"][1],
+                               description=f"0 = off, else {span(*m['trailing_atr'])} x atr14")  # fmt: skip
+    man["breakeven_trigger_atr"].update(minimum=0, maximum=m["breakeven_trigger_atr"][1],
+                                        description=f"0 = off, else {span(*m['breakeven_trigger_atr'])} x atr14")  # fmt: skip
+    for key, counts in allowed["explanation"].items():
+        prop = defs["AiExplanation"]["properties"][key]
+        prop.update({kw: counts[name] for kw, name in (("minLength", "min_chars"), ("maxLength", "max_chars"))
+                     if name in counts})  # fmt: skip
+    return schema
+
+
+def operand_classes_v8(ids: set[str]) -> dict[str, str]:
+    """The class of every operand a v8 candidate with indicators ``ids`` may use (price fields are always allowed)."""
+    out = operand_classes(ids)
+    out.update({n: "price" for n in PRICE_V3 if n in ids})
+    out.update({n: "volatility" for n in VOLATILITY_V3 if n in ids})
+    out.update({n: "oscillator" for n in OSCILLATORS_V8 if n in ids})
+    out.update({n: "unitless" for n in UNITLESS_V8 if n in ids})
+    return out
+
+
+def _number_problem(cls: str, value: float) -> str | None:
+    if cls == "oscillator":
+        return None if RSI_LOW < value < RSI_HIGH else f"an oscillator is compared only with a number in ({RSI_LOW}, {RSI_HIGH})"
+    if cls == "unitless":
+        lo, hi = ZSCORE_NUMBER
+        return None if lo <= value <= hi else f"a z-score is compared only with a number in [{lo}, {hi}]"
+    return f"a {cls} operand is never compared with a fixed number"
+
+
+def _between_ok(cls: str, low: float, high: float) -> bool:
+    lo, hi = (float(RSI_LOW), float(RSI_HIGH)) if cls == "oscillator" else ZSCORE_NUMBER
+    return lo <= low < high <= hi
+
+
+def _conditions_v8(conds: Sequence[AiCondition], where: str, classes: Mapping[str, str]) -> list[str]:
+    """The v6 operand rules generalized to the v8 classes, cross ops and between on any oscillator or z-score."""
+    problems: list[str] = []
+    seen: set[tuple[Any, ...]] = set()
+    lo_n: dict[str, float] = {}
+    hi_n: dict[str, float] = {}
+    for i, cond in enumerate(conds, 1):
+        at = f"{where} condition {i}"
+        left = classes.get(cond.left)
+        if left is None:
+            problems.append(f"{at}: left operand {cond.left!r} is not an allowed operand of the candidate")
+            continue
+        if cond.op == "between":
+            if left not in ("oscillator", "unitless") or cond.low is None or cond.high is None or cond.right is not None:
+                problems.append(f"{at}: between is allowed only on an oscillator or the z-score, with low and high")
+            elif not _between_ok(left, cond.low, cond.high):
+                problems.append(f"{at}: between needs low < high inside the operand's range")
+            else:
+                lo_n[cond.left] = max(lo_n.get(cond.left, -1e18), cond.low)
+                hi_n[cond.left] = min(hi_n.get(cond.left, 1e18), cond.high)
+        elif cond.low is not None or cond.high is not None or cond.right is None:
+            problems.append(f"{at}: {cond.op} needs right only")
+        elif isinstance(cond.right, bool):
+            problems.append(f"{at}: right is never a boolean")
+        elif isinstance(cond.right, float | int):
+            found = _number_problem(left, float(cond.right))
+            if found:
+                problems.append(f"{at}: {found}")
+            elif cond.op in ("gt", "ge"):
+                lo_n[cond.left] = max(lo_n.get(cond.left, -1e18), float(cond.right))
+            elif cond.op in ("lt", "le"):
+                hi_n[cond.left] = min(hi_n.get(cond.left, 1e18), float(cond.right))
+        elif isinstance(cond.right, str):
+            if classes.get(cond.right) != left or cond.right == cond.left:
+                problems.append(f"{at}: {cond.left} is compared only with another {left} operand")
+        else:
+            band = SCALED_FACTOR if left == "price" else VOLATILITY_FACTOR if left == "volatility" else None
+            if band is None:
+                problems.append(f"{at}: a {left} operand takes no scaled band")
+            elif classes.get(cond.right.of) != left or cond.right.of == cond.left:
+                problems.append(f"{at}: the scaled operand must be another {left} operand")
+            elif not band[0] <= cond.right.factor <= band[1]:
+                problems.append(f"{at}: a {left} band needs a factor in [{band[0]}, {band[1]}]")
+        key = _norm(cond)
+        if key in seen:
+            problems.append(f"{at}: duplicate condition")
+        seen.add(key)
+    for name in sorted(set(lo_n) & set(hi_n)):
+        if lo_n[name] >= hi_n[name]:
+            problems.append(f"{where}: the {name} conditions contradict each other (never true)")
+    return problems
+
+
+def semantic_problems_v8(c: AiCandidateV8, catalog: Mapping[str, Any], bounds: Mapping[str, Any]) -> list[str]:
+    """The v6 rules over the v8 catalog and classes, plus the /3 exit management (every unsupported element is
+    refused: fail closed). The explanation is checked separately (``explanation_problems``)."""
+    problems: list[str] = []
+    ids = set(c.indicators)
+    unknown = ids - set(catalog)
+    if unknown:
+        problems.append(f"indicators outside the research catalog: {sorted(unknown)}")
+    if EXIT_ATR not in ids:
+        problems.append("the exits need atr14 among the indicators")
+    for name, need in REQUIRES.items():
+        if name in ids and need not in ids:
+            problems.append(f"{name} needs {need} among the indicators")
+    classes = operand_classes_v8(ids & set(catalog))
+    if len({e.side for e in c.entries}) != len(c.entries):
+        problems.append("two entries for the same side")
+    for e in c.entries:
+        problems += _conditions_v8(e.all, e.side, classes)
+    for i, w in enumerate(c.time_windows or [], 1):
+        if w.start >= w.end:
+            problems.append(f"time window {i}: start < end (no wrap past midnight)")
+    ex = c.exits
+    sl, tp, mb = bounds["stop_loss_atr"], bounds["take_profit_atr"], bounds["max_bars"]
+    if not sl[0] <= ex.stop_loss_atr <= sl[1]:
+        problems.append(f"stop_loss_atr outside the campaign bounds {sl}")
+    if ex.take_profit_atr is not None and not tp[0] <= ex.take_profit_atr <= tp[1]:
+        problems.append(f"take_profit_atr outside the campaign bounds {tp}")
+    if ex.max_bars is not None and not mb[0] <= ex.max_bars <= mb[1]:
+        problems.append(f"max_bars outside the campaign bounds {mb}")
+    m = ex.management
+    closing = False
+    if m is not None:
+        if m.trailing_atr and not TRAILING_ATR[0] <= m.trailing_atr <= TRAILING_ATR[1]:
+            problems.append(f"management.trailing_atr: 0 or {TRAILING_ATR[0]} to {TRAILING_ATR[1]}")
+        if m.trailing_activation_atr < 0 or (m.trailing_activation_atr and not m.trailing_atr):
+            problems.append("management.trailing_activation_atr: >= 0 and only with a trailing stop")
+        if m.trailing_activation_atr > BREAKEVEN_ATR[1]:
+            problems.append(f"management.trailing_activation_atr: at most {BREAKEVEN_ATR[1]}")
+        if m.breakeven_trigger_atr and not BREAKEVEN_ATR[0] <= m.breakeven_trigger_atr <= BREAKEVEN_ATR[1]:
+            problems.append(f"management.breakeven_trigger_atr: 0 or {BREAKEVEN_ATR[0]} to {BREAKEVEN_ATR[1]}")
+        if m.breakeven_offset_atr < 0 or (m.breakeven_offset_atr and not m.breakeven_trigger_atr) or (
+                m.breakeven_trigger_atr and m.breakeven_offset_atr >= m.breakeven_trigger_atr):  # fmt: skip
+            problems.append("management.breakeven_offset_atr: >= 0, below the trigger, and only with a breakeven")
+        sides = {e.side for e in c.entries}
+        if len({r.side for r in m.exit_when}) != len(m.exit_when):
+            problems.append("management.exit_when: at most one exit rule per side")
+        for r in m.exit_when:
+            if r.side not in sides:
+                problems.append(f"management.exit_when: no {r.side} entry")
+            problems += _conditions_v8(r.all, f"exit_when {r.side}", classes)
+        for w in m.session_exit:
+            if w.start >= w.end:
+                problems.append("management.session_exit: start < end (no wrap past midnight)")
+        closing = bool(m.trailing_atr or m.exit_when or m.session_exit)
+    if ex.take_profit_atr is None and ex.max_bars is None and not closing:
+        problems.append("an exit needs a take profit, a time limit or a closing exit (trailing, indicator or session "
+                        "exit) besides the stop")
+    return problems
+
+
+def explanation_problems(c: AiCandidateV8, improvement: bool) -> list[str]:
+    """v8: an improvement candidate carries its structural explanation (lengths are enforced by the model; the text
+    is a research hypothesis, never a result). Five distinct fields; an initial-generation candidate may omit it."""
+    e = c.explanation
+    if e is None:
+        return ["explanation: required in an improvement round (observed_problem, structural_change, "
+                "mechanism_modified, expected_effect, why_structural_not_parameter)"] if improvement else []
+    texts = [" ".join(str(getattr(e, k)).lower().split()) for k in AiExplanation.model_fields]
+    if len(set(texts)) != len(texts):
+        return ["explanation: every field states its own point (two fields are identical)"]
+    return []
+
+
+def v3_used(c: AiCandidateV8, catalog: Mapping[str, Any]) -> list[str]:
+    """The techi-strategy/3 elements a v8 candidate uses (empty: the v6 / v7 grammar suffices)."""
+    out = [f"indicator {k}" for k in c.indicators if str((catalog.get(k) or {}).get("kind")) in V3_KINDS]
+    m = c.exits.management
+    if m is not None:
+        out += [f"exits.{k}" for k, on in (("trailing_atr", m.trailing_atr), ("breakeven", m.breakeven_trigger_atr),
+                                           ("exit_when", m.exit_when), ("session_exit", m.session_exit)) if on]  # fmt: skip
+    out += [f"op {cond.op}" for e in c.entries for cond in e.all if cond.op in CROSS_OPS]
+    return out
+
+
+def management_spec(c: AiCandidateV8) -> dict[str, Any]:
+    """The /3 exit fields of the assembled specification (``factory.spec.Exits``); empty when off."""
+    m = c.exits.management
+    if m is None:
+        return {}
+    out: dict[str, Any] = {}
+    if m.trailing_atr:
+        out["trailing_atr"] = {"multiple": m.trailing_atr,
+                               **({"activation_atr": m.trailing_activation_atr} if m.trailing_activation_atr else {})}
+    if m.breakeven_trigger_atr:
+        out["breakeven"] = {"trigger_atr": m.breakeven_trigger_atr, "offset_atr": m.breakeven_offset_atr}
+    if m.exit_when:
+        out["exit_when"] = {r.side: [_condition_spec(cond) for cond in r.all] for r in m.exit_when}
+    if m.session_exit:
+        out["session_exit"] = m.session_exit[0].model_dump()
+    return out
+
+
+def _condition_spec(cond: AiCondition) -> dict[str, Any]:
+    d: dict[str, Any] = {"op": cond.op, "left": cond.left}
+    if cond.op == "between":
+        d.update(low=cond.low, high=cond.high, bounds="inclusive")
+    else:
+        d["right"] = cond.right.model_dump() if isinstance(cond.right, AiScaled) else cond.right
+    return d

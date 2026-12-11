@@ -355,6 +355,11 @@ class History(_Model):
     shared: dict[str, Any] | None = None  # v03.9.9 (H5)
 
 
+#: the research-catalog generator versions (``factory.generator.V6_FAMILY``; WS-DE adds techi-generator/8)
+V6_FAMILY = ("techi-generator/6", "techi-generator/7", "techi-generator/8")
+INTELLIGENCE_FORMAT = "techi-improvement-intelligence/1"  # ``factory.generator.INTELLIGENCE_FORMAT``
+
+
 class Preregistration(_Model):
     format: Literal["techi-campaign/1"] = "techi-campaign/1"
     name: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{2,63}$")]
@@ -386,7 +391,8 @@ class Preregistration(_Model):
     # timeframe; it is the only generator for an M15/H1 template.
     # v03.4.10: or techi-generator/5 (v4 + the validator's bounds in the contract and the prompt, and the
     # earlier calls' validation feedback); also only when named here.
-    generator: Literal["techi-generator/4", "techi-generator/5", "techi-generator/6", "techi-generator/7"] | None = None
+    generator: Literal["techi-generator/4", "techi-generator/5", "techi-generator/6", "techi-generator/7",
+                       "techi-generator/8"] | None = None  # WS-DE: /8 (improvement intelligence, /3 catalog)
     # v03.5 (research laboratory): both dropped from the stored body when unset (the earlier body, byte for byte)
     objective: Annotated[str, Field(min_length=OBJECTIVE_MIN, max_length=OBJECTIVE_MAX)] | None = (
         None
@@ -406,6 +412,10 @@ class Preregistration(_Model):
     # prompt. Absent: the earlier body and prompt, byte for byte (never serialized as null).
     dataset_capabilities: dict[str, Any] | None = None
     style: dict[str, Any] | None = None
+    # WS-DE (techi-generator/8 research campaigns only): the improvement-intelligence blocks (parent evidence,
+    # diagnostic lessons, mechanism guidance, sample and directional guidance), quoted data, firewall-checked here and
+    # before every call. Absent: the earlier body and prompt, byte for byte (never serialized as null).
+    intelligence: dict[str, Any] | None = None
     holdout_selection: Literal[
         "<=2 candidates passing all six gate runs, by corrected DSR, then OOS net / max DD; chosen before any hold-out result"
     ] = (  # fmt: skip
@@ -445,7 +455,7 @@ class Preregistration(_Model):
     @model_validator(mode="after")
     def _prompt_layout(self) -> Preregistration:
         if (self.prompt_layout is not None or self.prompt_cache is not None) and (
-                self.generator not in ("techi-generator/6", "techi-generator/7") or self.parent_campaign is None):  # fmt: skip
+                self.generator not in V6_FAMILY or self.parent_campaign is None):  # fmt: skip
             raise ValueError("the research prompt layout and prompt cache belong to a techi-generator/6 research "
                              "campaign (parent_campaign)")  # fmt: skip
         if self.prompt_cache and self.prompt_layout is None:
@@ -455,7 +465,7 @@ class Preregistration(_Model):
     @model_validator(mode="after")
     def _research_blocks(self) -> Preregistration:
         if (self.dataset_capabilities is not None or self.style is not None) and (
-                self.generator not in ("techi-generator/6", "techi-generator/7") or self.parent_campaign is None
+                self.generator not in V6_FAMILY or self.parent_campaign is None
                 or self.prompt_layout is None):  # fmt: skip
             raise ValueError("dataset capabilities and a trading style belong to a techi-generator/6 research "
                              "campaign with the research prompt layout (parent_campaign)")
@@ -466,7 +476,7 @@ class Preregistration(_Model):
     @model_validator(mode="after")
     def _improvement(self) -> Preregistration:
         if self.improvement is not None:
-            if self.generator not in ("techi-generator/5", "techi-generator/6", "techi-generator/7"):
+            if self.generator not in ("techi-generator/5", *V6_FAMILY):
                 raise ValueError("an improvement block is rendered by techi-generator/5 or /6 only")
             if self.parent_campaign is None:
                 raise ValueError(
@@ -487,7 +497,7 @@ class Preregistration(_Model):
     @model_validator(mode="after")
     def _history(self) -> Preregistration:
         if self.history is not None:
-            if self.generator not in ("techi-generator/6", "techi-generator/7"):
+            if self.generator not in V6_FAMILY:
                 raise ValueError("a history block is rendered by techi-generator/6 or /7 only")
             if self.parent_campaign is None:
                 raise ValueError("a history block belongs to a research campaign (parent_campaign)")
@@ -500,9 +510,26 @@ class Preregistration(_Model):
         return self
 
     @model_validator(mode="after")
+    def _intelligence(self) -> Preregistration:
+        """WS-DE: the improvement-intelligence blocks belong to a techi-generator/8 research campaign (fail closed)."""
+        if self.intelligence is not None:
+            if self.generator != "techi-generator/8" or self.parent_campaign is None or self.prompt_layout is None:
+                raise ValueError("an intelligence block belongs to a techi-generator/8 research campaign with the "
+                                 "research prompt layout (parent_campaign)")  # fmt: skip
+            if self.intelligence.get("format") != INTELLIGENCE_FORMAT:
+                raise ValueError(f"intelligence: format {INTELLIGENCE_FORMAT}")
+            from maq_api.research import firewall
+
+            try:  # the generator firewall, unchanged: development data only
+                firewall.check({"intelligence": self.intelligence}, "generator")
+            except firewall.FirewallRefused as error:
+                raise ValueError(f"the intelligence block is refused by the firewall: {error}") from None
+        return self
+
+    @model_validator(mode="after")
     def _objective(self) -> Preregistration:
         if self.objective is not None:
-            if self.generator not in ("techi-generator/5", "techi-generator/6", "techi-generator/7"):
+            if self.generator not in ("techi-generator/5", *V6_FAMILY):
                 raise ValueError("an objective is rendered by techi-generator/5 or /6 only")
             problems = objective_problems(self.objective)
             if problems:
@@ -644,7 +671,7 @@ def create(session: Session, raw: bytes, operator: str | None, *, approved_budge
     for block in ("improvement", "history"):  # v03.9.9 (H5): no shared part = the earlier block, byte for byte
         if body.get(block) is not None and body[block].get("shared") is None:
             body[block].pop("shared", None)
-    for optional in ("dataset_capabilities", "style"):  # v03.10.2: absent = the earlier body, byte for byte
+    for optional in ("dataset_capabilities", "style", "intelligence"):  # v03.10.2 / WS-DE: absent = the earlier body
         if body.get(optional) is None:
             body.pop(optional, None)
     for optional in ("prompt_layout", "prompt_cache"):  # v03.9.9 (H5): absent = the earlier body
@@ -745,8 +772,9 @@ def _check_generator(
 
     bounds = timeframe_exit_bounds(pre, tf) or pre.exit_bounds
     v6 = pre.generator in gen.V6_FAMILY
-    allowed = (cands.allowed_values_v6 if v6 else cands.allowed_values)(
-        template.spec or {}, PARITY_INDICATORS, bounds.model_dump(mode="json"), pre.budget.max_candidates)
+    builder = (cands.allowed_values_v8 if pre.generator == gen.GENERATOR_VERSION_V8  # WS-DE
+               else cands.allowed_values_v6 if v6 else cands.allowed_values)
+    allowed = builder(template.spec or {}, PARITY_INDICATORS, bounds.model_dump(mode="json"), pre.budget.max_candidates)
     body = {"version": pre.generator, "timeframe": tf, "bar_minutes": gen.BAR_MINUTES[tf],
             "bars_basis": "derived_from_m5_not_broker_verified" if derived else "broker_export",
             "research_format": snap["format"], "strategy_format": (template.spec or {}).get("format"),

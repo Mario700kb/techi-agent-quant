@@ -124,7 +124,9 @@ def register_candidate(
     # v03.9.5 (techi-generator/6): the campaign's frozen research catalog replaces the parity allow-list, and a
     # candidate that uses a higher-timeframe indicator or a time window is techi-strategy/2 (a strict superset)
     catalog = generator.catalog_of(camp.preregistration)
-    upgraded = catalog is not None and mine.get("format") == FORMAT_V2 and tpl.get("format") == FORMAT_V1
+    # WS-DE (techi-generator/8): a /3 candidate is techi-strategy/3 (a strict superset of /2, research engine only)
+    upgraded = (catalog is not None and mine.get("format") in (FORMAT_V2, "techi-strategy/3")
+                and tpl.get("format") == FORMAT_V1)  # fmt: skip
     drift = [k for k in cands.TEMPLATE_KEYS if mine.get(k) != tpl.get(k) and not (upgraded and k == "format")]
     if drift:
         problems.append(f"frozen sections differ from the campaign template: {drift}")

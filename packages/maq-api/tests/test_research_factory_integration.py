@@ -88,7 +88,9 @@ def world(
 
 def _body(w: dict[str, Any], **change: Any) -> dict[str, Any]:
     body = {"name": "autonomous pilot", "mode": "generate", "strategies": [], "roles": {},
-            "generation": {"model": MODEL, "templates": [w["m15"]]},
+            # WS-DE: these loop tests pin the earlier generator (techi-generator/6 / /7, what every recorded campaign
+            # keeps); an explicit null opts out of the techi-generator/8 default (tests/test_ws_de_generator_v8.py)
+            "generation": {"model": MODEL, "templates": [w["m15"]], "generator": None},
             "development": {"dataset": w["dev"], "cost_profile": "cp-0001", "gating_scenario": "base",
                             "stress_scenarios": ["combined_stress"]},
             "robustness": {"enabled": False, "dataset": None},
