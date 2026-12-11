@@ -130,6 +130,18 @@ Residual-risk checks (read-only, 2026-11-30):
 
 Status line to use: `HOLD-OUT: NOT EVALUATED AND NOT USED FOR SELECTION OR TUNING, BUT NOT UNTOUCHED (I-01, I-08)`.
 
+### 4.1 Phase A deviations (accepted 2026-12-11, no precedent)
+
+- **PA-DEV-1:** three master-password sessions of *****870 on the Phase A terminal, before the investor password was
+  set.
+  - Evidence: 0 positions, 0 orders and no deal or order line; investor-only sessions afterwards.
+  - **Residual:** "no saved password" in the R643 login dialog is not evidenced, only stated by the operator. The data
+    folder is latched and never reused. The master credential was verified unchanged at the Docker 870 restore
+    (2026-12-10).
+- **PA-DEV-2:** two checks were repeated after procedural FAILs, against the "do not retry" stop rule. The original
+  FAIL files are kept.
+- Both are recorded in [DECISIONS 2026-12-11 (final)](phase-3/DECISIONS.md).
+
 ## 5. A2a.1 Stage 2 backup limitations
 
 Source: Stage 4 brief §2 (Stage 2: CONDITIONAL PASS). The copy is a pre-change snapshot of the Mac working area

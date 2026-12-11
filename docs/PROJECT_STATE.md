@@ -33,6 +33,8 @@ Generated from [`V03133_RC1_DEPLOYMENT.json`](evidence/deploy/V03133_RC1_DEPLOYM
 | Item | State | Evidence |
 |---|---|---|
 | A0 Full System Audit | **PASS** (2026-11-30): incident-specific waivers of I-01, I-03 and I-04 granted subject to the documented residual-risk checks ([SECURITY_AND_RISK §4](SECURITY_AND_RISK.md#4-process-incidents-and-the-hold-out-statement)). The hold-out is not untouched. | `work/a0-full-system-audit/21_A0_FINAL_ACCEPTANCE_REPORT.md` §1, §6 |
+| Phase A (Gold Bot R6.4.3 native + H8 native research executor) | **CLOSED 2026-12-11**, accepted with documented limitations; technical / functional only, no financial qualification, no trading authorization; EX5 allow-list change committed locally (`76183ba`), not deployed | [DECISIONS 2026-12-11 (final)](phase-3/DECISIONS.md) |
+| AI-signal PAPER scheduler | reactivation APPROVED 2026-12-11 (D-5), PAPER only; operator switch in the dashboard (reauth) | same |
 | Operator decisions OD-01..OD-35 | OD-25 A (local code and tests); OD-03 closed; OD-04/OD-05 dispositions; OD-20 decided; OD-06 A and OD-23 A approved; OD-26 approved for the UI-1 rc2 deployment (2026-11-30) | [Decision register](phase-3/DECISIONS.md#od-25) |
 | Protected hold-out | Never evaluated and never used for selection or tuning, but **not untouched** (I-01, I-08). The boundary is contested (C-02 → OD-06). | doc 21 §3; `findings.json` C-02 |
 | A2a.1 Stage 1 (inventory) | PASS | A2a.1 Stage 4 brief §2 |

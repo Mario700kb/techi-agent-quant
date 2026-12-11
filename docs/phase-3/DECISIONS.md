@@ -2197,3 +2197,45 @@ ADR README (release line): lists 0017 as Proxmox, omits 0018 and 0021, and mixes
 
   The evidence is complete. R6.4.3 Phase A acceptance remains an operator decision: PA-DEV-1, PA-DEV-2, FC-8 and the
   written acceptance.
+
+## Operator decisions 2026-12-11 (final): Phase A closed, operational transition
+
+- **D-2 PA-DEV-1: ACCEPTED** as a documented campaign-specific deviation (no precedent).
+  - **Basis, checked against the recovered evidence (ZIP `a5193167…95f6`):**
+    - the three master sessions (22:45:35, 22:46:04 and 22:48:47 CET) each synchronized with 0 positions and 0 orders;
+    - there is no deal or order line in either day's journal or Experts log, and the EA ledger holds no execution
+      event;
+    - the read-only password change completed at 22:49:57; every later session is investor mode (4 on 12-09 from
+      22:50:16, 8 on 12-10);
+    - only *****870 was ever authorized on this terminal;
+    - Experts log: no EA output during the master window (first line 23:49:42 CET, the install probe);
+    - Algo Trading OFF is evidenced from 23:49:42 onward (`algo_trading_terminal` false in the probe, W10.7 and final
+      EA status).
+  - **Limitation (unverified, not invented):** that the R643 login dialog kept no saved password rests only on the
+    operator's statement "B1 is closed PASS". `accounts.dat` was deliberately never read. No terminal screenshot of
+    History or Navigator is in the evidence: History rests on the journal and ledger equivalents above.
+- **D-2b PA-DEV-2: ACCEPTED** as a documented procedural deviation. The original FAIL files are kept, and the
+  chronology is not rewritten:
+  - A-1 after: FAIL 00:57:59, PASS 00:58:29 CET (log visibility);
+  - FC-7: check run before its edit (FAIL 01:07:43), then edit 01:07:55 and check PASS 01:08:26.
+- **D-3 R6.4.3 Phase A: ACCEPTED WITH DOCUMENTED LIMITATIONS.** The acceptance applies exclusively to:
+  - the rev3 package `0ed830fc…f26ef`;
+  - data folder `CA7C95E9…ECE4`;
+  - the recovered evidence: W9, W10, W11-A, A-1, FC-1..FC-7, W14 (collector ZIP `E19BCA62…8746`) and B9.
+
+  It is technical and functional acceptance, not financial qualification or trading authorization. The data folder
+  is latched (EMERGENCY_STOPPED, exec_failures 3) and is never reused.
+- **D-4 FC-8: SKIPPED** (optional, not executed).
+- **Phase A: CLOSED (2026-12-11).** H8 Rev3 was accepted with documented limitations earlier the same day. Phase B
+  and W15 requirements are not Phase A conditions.
+- **D-5 AI-signal PAPER scheduler: APPROVED for reactivation** with the existing configuration (PAPER only).
+  - The supported path is the dashboard schedule switch with the operator's reauth (ADR-0018 Amendment 3), so the
+    operator performs the switch.
+  - Pre-checks (read-only, 2026-12-11): locks True/False/False; risk enforcement enabled (1 % per trade, stop loss
+    required); `execution_config` enabled false / dry_run true; 0 open PAPER positions; schedule M15 XAUUSD, 30 min,
+    max 40 runs per day, 4 agents.
+  - No broker permission changes, and no paid research is activated.
+- **D-6 H8 EX5 allow-list: APPLIED LOCALLY.** Commit `76183ba` applies the reviewed patch `57d6cc36…42df` unchanged:
+  `research_executor` only, the exact EX5 `2c7971f8…e191`. Targeted checks: 329 passed. Not pushed, not deployed:
+  production changes only with a reviewed API image and a separate approval.
+

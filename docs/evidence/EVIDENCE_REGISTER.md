@@ -237,3 +237,15 @@ The per-file list is in `DOCUMENT_CLASSIFICATION.tsv`.
 | X-4 | Gold Bot `docs/PHASE_STATUS.md` (last commit 2026-11-26, body "Updated … 2026-11-09") says Phase 1 is FAIL/incomplete and demo is "not authorized". The R5 DEMO smoke ran on 2026-11-26 | Gold Bot `r64` `docs/PHASE_STATUS.md`; R5 final review §1 | Stale status doc (Agent 5) |
 | X-5 | Stage 1 counted "about 496" code files outside Git. Agent 6 counts 738 (404 unique) with its extension set | `UNCOMMITTED_WORK_REGISTER.md` §8 | Counting basis only. No file missing |
 | X-6 | `techi/v0351-release` already ignores `*.tsbuildinfo` (since `1b11b03`); `techi/binance-3-4` does not | `.gitignore` on both branches | The brief's "propose a `.gitignore`" applies only to the binance line |
+
+## 10. Phase A closure evidence (added 2026-12-11; local paths, not in Git)
+
+| Evidence | SHA-256 | Location | What it proves |
+|---|---|---|---|
+| H8 Rev3 final evidence ZIP (A1–A11, provenance) | `b486ecfab0a25f970e99f7557cb921b60ec044eb093b6567875993e27ab83766` | `~/TECHI-Dev/tasks/h8-native-acceptance-package/evidence/` | accepted (functional, 2026-12-11) |
+| H8 attempt ZIPs 1–5 (FAIL / BLOCKED / interrupted, kept) | `EVIDENCE_ZIPS.sha256` in the same folder | same | history of the acceptance |
+| H8 EX5 allow-list review package | patch `57d6cc36bfc07462804a096e8ffb4b00f610293c3c8c6ee6d5f9b7a563a742df` | `~/TECHI-Dev/tasks/h8-final-acceptance-20261211/ex5-allowlist-review/` | applied unchanged in `76183ba` |
+| R6.4.3 Phase A evidence (read-only collector) | `a5193167728aae5ab847082a60af143ada9b769020715beed5308d634b1795f6` | `~/TECHI-Dev/tasks/goldbot-r643/evidence/` (+ `R643_PHASE_A_EVIDENCE_REVIEW.md`) | accepted with documented limitations (2026-12-11) |
+| R6.4.3 W14 collector ZIP (inside the above) | `E19BCA629F66C3218B16654C44CEC10D6D16BB8DF1CB24386661BCCF7AFC8746` | same | W14 PASS |
+| R6.4.3 rev3 package | `0ed830fc25793d65cd989e6dc45dcc616d991a17039536a54ed5bcffad9f26ef` | `~/TECHI-Dev/tasks/goldbot-r643/a1r3/` | the accepted package |
+

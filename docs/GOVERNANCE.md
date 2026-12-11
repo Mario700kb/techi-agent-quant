@@ -194,6 +194,8 @@ Every phase ends with a report and a **STOP**. The next phase starts only after 
 | Gate | State (2026-11-28) | Evidence |
 |---|---|---|
 | A0 Full System Audit | **PASS (2026-11-30)**: the operator's written approval of 2026-11-30 accepted the incident-specific waivers of I-01, I-03 and I-04 subject to the documented residual-risk checks (the exposed hold-out is not classified as untouched) and approved OD-06 A and OD-23 A; OD-03 closed. *(Row corrected 2026-12-11; the earlier text "waiver not granted" predated that approval.)* | A0 doc 21 §6; [DECISIONS 2026-12-11 record correction](phase-3/DECISIONS.md#operator-decisions-2026-12-11) |
+| Gold Bot R6.4.3 Phase A (native, non-trading) | **CLOSED 2026-12-11: ACCEPTED WITH DOCUMENTED LIMITATIONS** (rev3 `0ed830fc…`, data folder `CA7C95E9…`; PA-DEV-1 and PA-DEV-2 accepted; FC-8 skipped). Technical acceptance only: Authority B stays not authorized; Phase B / W15 need their own approvals | [DECISIONS 2026-12-11 (final)](phase-3/DECISIONS.md) |
+| H8 native research executor | **ACCEPTED WITH DOCUMENTED LIMITATIONS 2026-12-11**; EX5 `2c7971f8…` is the `research_executor` allow-list entry on `techi/development` (`76183ba`, not deployed). Research evidence only | same |
 | A2a.1 recovery | Stage 1 PASS, Stage 2 CONDITIONAL PASS, Stage 3 PASS; Stage 4 (this documentation) in progress; one stage at a time, each with its own approval *(memory only)* | Stage 4 brief §2 |
 | A1 … A9, B1 … B6 (program phases) | A2 STARTED (partial: A2a.1 Stages 1–3 executed parts of the P0 track); B5 (controlled DEMO execution) BLOCKED; A1, A3–A9, B1–B4 and B6 NOT STARTED | `docs/roadmap/PHASE_REGISTRY.json`; `docs/roadmap/README.md` |
 | W8 (R6.3 research) | STOPPED, awaiting operator approval | W8 acceptance |
