@@ -26,8 +26,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
 
@@ -55,8 +56,33 @@ SOURCE_FILES: Final = (
     "Include/TechiSpecResearch/Spec.mqh",
     "Include/TechiSpecResearch/Trailing.mqh",
 )
-#: packages/maq-api/src/maq_api/research -> the repository root (absent in the API image: read lazily, tests only)
-SOURCE_ROOT: Final = Path(__file__).resolve().parents[5] / "tools" / "mt5" / "research" / "MQL5"
+#: the interpreter sources, relative to a project root
+SOURCE_SUBDIR: Final = Path("tools") / "mt5" / "research" / "MQL5"
+#: an explicit project root (the directory holding ``tools/``); when set it is the ONLY candidate (fail closed)
+PROJECT_ROOT_ENV: Final = "MAQ_PROJECT_ROOT"
+#: the known project roots of the images (the API image copies ``tools/`` to /app; D-6)
+KNOWN_ROOTS: Final = (Path("/app"),)
+
+
+def resolve_source_root(env: Mapping[str, str] | None = None, here: Path | None = None,
+                        known: Sequence[Path] = KNOWN_ROOTS) -> Path:  # fmt: skip
+    """The interpreter source folder (D-6). ``MAQ_PROJECT_ROOT`` when set (only that; a wrong root then fails when
+    the sources are read, never falls back). Otherwise the first EXISTING folder among the repository checkout
+    (``packages/maq-api/src/maq_api/research`` -> the root) and the known image roots (``/app``); none existing = the
+    checkout path (reading it reports the missing sources). The source identity (file hashes, tree digest) is
+    unchanged: only where the same files are read from."""
+    environ = os.environ if env is None else env
+    explicit = environ.get(PROJECT_ROOT_ENV, "").strip()
+    if explicit:
+        return Path(explicit) / SOURCE_SUBDIR
+    origin = Path(__file__).resolve() if here is None else here
+    checkout = origin.parents[5] / SOURCE_SUBDIR if len(origin.parents) > 5 else SOURCE_SUBDIR
+    candidates = [checkout, *(root / SOURCE_SUBDIR for root in known)]
+    return next((c for c in candidates if c.is_dir()), checkout)
+
+
+#: resolved once at import (``resolve_source_root``); in the API image: /app/tools/mt5/research/MQL5
+SOURCE_ROOT: Final = resolve_source_root()
 RUN_INPUTS: Final = ("InpTimezoneRule", "InpSizingCommissionPerLot", "InpSessionClock", "InpSessionCloseMinute",
                       "InpSessionOpenMinute", "InpSessionSourceSha256")  # fmt: skip
 SESSION_INPUTS: Final = RUN_INPUTS[2:]

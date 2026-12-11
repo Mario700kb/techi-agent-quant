@@ -18,6 +18,16 @@ point silently. SF-1 registers versions only: no backtest, no PAPER, no order.
 the canonical JSON of a version that does not use it: every ``techi-strategy/1`` version keeps its id.
 A ``techi-strategy/1`` document that uses any addition is refused (the format names the grammar). The
 computations live in ``factory/primitives.py`` (pure, point in time).
+
+``techi-strategy/3`` (WS-B1, 2026-12-11) is a strict superset of ``/2`` for the Python research engine ONLY (the
+native interpreter refuses it with ``unsupported:format``; MQL5 parity covers ``/1`` only). Indicator kinds ``stdev``,
+``bollinger``, ``zscore``, ``adx`` / ``plus_di`` / ``minus_di``, ``session_high`` / ``session_low``, ``prev_day_high`` /
+``prev_day_low`` and ``retest`` (formulas: ``factory/indicators_ext.py``); condition ops ``cross_above`` /
+``cross_below``; exits ``trailing_atr``, ``breakeven``, ``exit_when`` and ``session_exit``. Every addition is optional
+and absent (None) by default, never in the canonical JSON of a version that does not use it, and refused in a ``/1``
+or ``/2`` document (``v3_features``). Conditions that read a ``/3`` indicator or use a cross op are class-checked
+(``operand_class``: price, distance, oscillator 0-100, unitless z-score, 0/1 flag). Partial exits are NOT part of the
+grammar: position accounting is single-lot (one entry fill, one exit fill).
 """
 
 from __future__ import annotations
@@ -41,7 +51,8 @@ from maq_core.config.limits import HARD_LIMITS
 
 FORMAT: Final = "techi-strategy/1"
 FORMAT_V2: Final = "techi-strategy/2"
-FORMATS: Final = (FORMAT, FORMAT_V2)
+FORMAT_V3: Final = "techi-strategy/3"
+FORMATS: Final = (FORMAT, FORMAT_V2, FORMAT_V3)
 PRICE_FIELDS = ("open", "high", "low", "close")
 IDENT = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 V1_KINDS: Final = ("ema", "sma", "rsi", "atr", "highest", "lowest")
@@ -57,6 +68,29 @@ DECISION_MINUTES: Final = {"M5": 5, "M15": 15}
 HHMM = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
 #: DST-aware local clocks (zoneinfo, from UTC), the broker server clock (the recorded D-SF-9 rule) or UTC
 Clock = Literal["london", "new_york", "server", "utc"]
+# ---- techi-strategy/3 (Python research engine only)
+BAND_KINDS: Final = ("stdev", "bollinger", "zscore")  # rolling window of a price field
+DIRECTIONAL_KINDS: Final = ("adx", "plus_di", "minus_di")  # Wilder, from high / low / close
+SESSION_KINDS: Final = ("session_high", "session_low")  # a completed clock window
+DAY_KINDS: Final = ("prev_day_high", "prev_day_low")  # the last completed clock day
+RETEST_KINDS: Final = (
+    "retest",
+)  # a 0/1 flag: a re-break after a return inside (one level instance)
+V3_KINDS: Final = (*BAND_KINDS, *DIRECTIONAL_KINDS, *SESSION_KINDS, *DAY_KINDS, *RETEST_KINDS)
+#: /3 kinds whose period is unused (it must stay 1)
+V3_NO_PERIOD_KINDS: Final = (*SESSION_KINDS, *DAY_KINDS, *RETEST_KINDS)
+#: /3 kinds that read the bar prices themselves (``source`` is unused and must stay "close")
+V3_PRICE_ONLY_KINDS: Final = (*DIRECTIONAL_KINDS, *SESSION_KINDS, *DAY_KINDS)
+#: /3 kinds that need a clock (``clock``; ``at`` stays session_open's)
+V3_CLOCK_KINDS: Final = (*SESSION_KINDS, *DAY_KINDS)
+CROSS_OPS: Final = ("cross_above", "cross_below")
+#: the decision timeframes on which a clock window / day of a /3 element is defined (bar-aligned windows only)
+INTRADAY_MINUTES: Final = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60}
+#: operand classes (techi-strategy/3 conditions): what may be compared with what
+OPERAND_CLASSES: Final = ("price", "distance", "oscillator", "unitless", "flag", "other")
+#: numeric constants allowed against a class (inclusive bounds); price and other take no constant
+CONSTANT_BOUNDS: Final = {"oscillator": (0.0, 100.0), "unitless": (-10.0, 10.0), "flag": (0.0, 1.0),
+                          "distance": (-1000.0, 1000.0)}  # fmt: skip
 
 
 class _Model(BaseModel):
@@ -69,12 +103,14 @@ class _V2Model(_Model):
     dump before the extension (parity checks, hashes and stored copies compare whole dumps)."""
 
     V2_FIELDS: ClassVar[tuple[str, ...]] = ()
+    #: techi-strategy/3 fields: dropped like the /2 ones when absent
+    V3_FIELDS: ClassVar[tuple[str, ...]] = ()
 
     @model_serializer(mode="wrap")
     def _drop_absent_v2(self, handler: SerializerFunctionWrapHandler) -> Any:
         data = handler(self)
         if isinstance(data, dict):
-            for name in self.V2_FIELDS:
+            for name in (*self.V2_FIELDS, *self.V3_FIELDS):
                 if data.get(name, 0) is None:
                     del data[name]
         return data
@@ -84,9 +120,12 @@ class Indicator(_V2Model):
     """One value per closed bar ``t``, computed from closed bars only."""
 
     V2_FIELDS: ClassVar[tuple[str, ...]] = ("subtrahend", "clock", "at", "timeframe")
+    V3_FIELDS: ClassVar[tuple[str, ...]] = ("band", "k", "start", "end", "level", "direction")
 
     kind: Literal["ema", "sma", "rsi", "atr", "highest", "lowest",
-                  "diff", "session_open", "lowest_since_highest", "highest_since_lowest"]  # fmt: skip
+                  "diff", "session_open", "lowest_since_highest", "highest_since_lowest",
+                  "stdev", "bollinger", "zscore", "adx", "plus_di", "minus_di",
+                  "session_high", "session_low", "prev_day_high", "prev_day_low", "retest"]  # fmt: skip
     period: Annotated[int, Field(ge=1, le=1000)]
     # a price field or the id of another indicator (e.g. the SMA of an ATR); unused by "atr"
     source: str = "close"
@@ -100,6 +139,16 @@ class Indicator(_V2Model):
     at: Annotated[str, Field(pattern=HHMM)] | None = None
     # a higher timeframe: the value of the last COMPLETE, CLOSED bucket of that timeframe
     timeframe: Literal["M15", "H1"] | None = None
+    # ---- techi-strategy/3 only (absent = unused; never in the canonical JSON of a /1 or /2 version)
+    # bollinger: the band (mid = the window mean; upper / lower = mid +/- k x the population standard deviation)
+    band: Literal["mid", "upper", "lower"] | None = None
+    k: Annotated[float, Field(gt=0, le=10)] | None = None
+    # session_high / session_low: the clock window [start, end) of the local day (no wrap past midnight)
+    start: Annotated[str, Field(pattern=HHMM)] | None = None
+    end: Annotated[str, Field(pattern=HHMM)] | None = None
+    # retest: the price level (a price-class indicator id) and the break direction
+    level: str | None = None
+    direction: Literal["above", "below"] | None = None
 
     @model_validator(mode="after")
     def _shape(self) -> Indicator:
@@ -109,8 +158,12 @@ class Indicator(_V2Model):
         if (kind == "diff") != (self.subtrahend is not None):
             raise ValueError("subtrahend is required by diff and allowed only there")
         has_clock = self.clock is not None, self.at is not None
-        if has_clock != ((kind in CLOCK_KINDS),) * 2:
+        if kind in V3_CLOCK_KINDS:
+            if self.clock is None or self.at is not None:
+                raise ValueError(f"{kind}: clock is required and at is not used")
+        elif has_clock != ((kind in CLOCK_KINDS),) * 2:
             raise ValueError("clock and at are required by session_open and allowed only there")
+        self._v3_shape()
         if kind == "session_open" and self.source not in PRICE_FIELDS:
             raise ValueError("session_open reads a price field of the anchor bar")
         if kind in NO_PERIOD_KINDS and self.exclude_current:
@@ -123,9 +176,52 @@ class Indicator(_V2Model):
             raise ValueError("a higher-timeframe indicator reads a price field of that timeframe")
         return self
 
+    def _v3_shape(self) -> None:
+        """techi-strategy/3 kinds: the closed shape of each (the format check is the specification's)."""
+        kind = self.kind
+        allowed = {"bollinger": ("band", "k"), "session_high": ("start", "end"), "session_low": ("start", "end"),
+                   "retest": ("level", "direction")}.get(kind, ())  # fmt: skip
+        extra = [f for f in self.V3_FIELDS if getattr(self, f) is not None and f not in allowed]
+        if extra:
+            raise ValueError(f"{kind}: {', '.join(extra)} not allowed")
+        if kind not in V3_KINDS:
+            return
+        if self.exclude_current:
+            raise ValueError(f"{kind}: exclude_current is not used")
+        if kind in V3_NO_PERIOD_KINDS and self.period != 1:
+            raise ValueError(f"{kind}: period is unused and must be 1")
+        if kind not in V3_NO_PERIOD_KINDS and self.period < 2:
+            raise ValueError(f"{kind}: period >= 2")
+        if kind in V3_PRICE_ONLY_KINDS and self.source != "close":
+            raise ValueError(
+                f"{kind} reads the bar prices itself: source is unused (leave it 'close')"
+            )
+        if kind in (*BAND_KINDS, *RETEST_KINDS) and self.source not in PRICE_FIELDS:
+            raise ValueError(f"{kind} reads a price field")
+        if kind == "bollinger":
+            if self.band is None:
+                raise ValueError("bollinger needs band (mid, upper or lower)")
+            if (self.band == "mid") != (self.k is None):
+                raise ValueError(
+                    "bollinger: k is required by the upper / lower band and unused by mid"
+                )
+        if kind in SESSION_KINDS:
+            if self.start is None or self.end is None:
+                raise ValueError(f"{kind} needs start and end (the clock window)")
+            if self.start >= self.end:
+                raise ValueError(f"{kind}: start < end (no wrap past midnight)")
+        if kind == "retest" and (self.level is None or self.direction is None):
+            raise ValueError("retest needs level and direction")
+
     def v2_fields(self) -> list[str]:
         out = [f"kind {self.kind}"] if self.kind in V2_KINDS else []
+        if self.kind in V3_CLOCK_KINDS:  # clock belongs to the /3 kind here (reported by v3_fields)
+            return out
         return out + [f for f in self.V2_FIELDS if getattr(self, f) is not None]
+
+    def v3_fields(self) -> list[str]:
+        out = [f"kind {self.kind}"] if self.kind in V3_KINDS else []
+        return out + [f for f in self.V3_FIELDS if getattr(self, f) is not None]
 
 
 class Scaled(_Model):
@@ -137,9 +233,10 @@ Operand = float | str | Scaled
 
 
 class Condition(_Model):
-    op: Literal["gt", "lt", "ge", "le", "between"]
+    # techi-strategy/3: cross_above / cross_below (left crosses right between the previous closed bar and this one)
+    op: Literal["gt", "lt", "ge", "le", "between", "cross_above", "cross_below"]
     left: str
-    right: Operand | None = None  # gt / lt / ge / le
+    right: Operand | None = None  # gt / lt / ge / le / cross_above / cross_below
     low: float | None = None  # between
     high: float | None = None
     bounds: Literal["inclusive", "exclusive"] | None = None  # between
@@ -192,6 +289,45 @@ class TimeWindow(_Model):
         return self
 
 
+class TrailingAtr(_Model):
+    """techi-strategy/3: an ATR trailing stop. At the close of every bar of the position the stop moves to the best
+    favourable price since the entry (bid high for a buy, ask low for a sell) -/+ ``multiple`` x ``exits.atr`` of that
+    bar; it only tightens, and takes effect from the NEXT bar. With ``activation_atr`` it starts only once the
+    favourable excursion from the fill reached ``activation_atr`` x the signal bar's ``exits.atr``."""
+
+    multiple: Annotated[float, Field(gt=0, le=20)]
+    activation_atr: Annotated[float, Field(gt=0, le=50)] | None = None
+
+
+class Breakeven(_Model):
+    """techi-strategy/3: once the favourable excursion from the fill reaches ``trigger_atr`` x the signal bar's
+    ``exits.atr`` (checked at a bar close), the stop moves to the fill +/- ``offset_atr`` x that ATR (in the trade's
+    favour) from the NEXT bar; it only tightens."""
+
+    trigger_atr: Annotated[float, Field(gt=0, le=50)]
+    offset_atr: Annotated[float, Field(ge=0, le=50)] = 0.0
+
+    @model_validator(mode="after")
+    def _order(self) -> Breakeven:
+        if self.offset_atr >= self.trigger_atr:
+            raise ValueError("breakeven: offset_atr < trigger_atr")
+        return self
+
+
+class ConditionalExit(_Model):
+    """techi-strategy/3: exit a position of a side when ALL its conditions hold at the close of a bar of the position
+    (closed bars only); the exit fills at the open of the next bar (the exit-side price, adverse slippage)."""
+
+    buy: Annotated[list[Condition], Field(min_length=1, max_length=10)] | None = None
+    sell: Annotated[list[Condition], Field(min_length=1, max_length=10)] | None = None
+
+    @model_validator(mode="after")
+    def _some(self) -> ConditionalExit:
+        if self.buy is None and self.sell is None:
+            raise ValueError("exit_when needs buy and / or sell conditions")
+        return self
+
+
 class StopLevel(_Model):
     """A structural stop: the level of the named indicator at the signal bar, moved
     ``exits.stop_loss_atr`` x ``exits.atr`` beyond it (below for a buy, above for a sell)."""
@@ -225,8 +361,25 @@ class Exits(_V2Model):
     min_stop_distance: Annotated[float, Field(gt=0, le=1000)] | None = None  # price units
     max_stop_distance: Scaled | None = None  # factor x an indicator at the signal bar
 
+    # ---- techi-strategy/3 only (Python research engine; the protective stop above stays mandatory)
+    trailing_atr: TrailingAtr | None = None
+    breakeven: Breakeven | None = None
+    exit_when: ConditionalExit | None = None
+    # close at the open of the first bar after the entry bar whose open instant lies OUTSIDE this window
+    session_exit: TimeWindow | None = None
+
+    V3_FIELDS: ClassVar[tuple[str, ...]] = (
+        "trailing_atr",
+        "breakeven",
+        "exit_when",
+        "session_exit",
+    )
+
     def v2_fields(self) -> list[str]:
         return [f"exits.{f}" for f in self.V2_FIELDS if getattr(self, f) is not None]
+
+    def v3_fields(self) -> list[str]:
+        return [f"exits.{f}" for f in self.V3_FIELDS if getattr(self, f) is not None]
 
 
 class Risk(_Model):
@@ -450,7 +603,7 @@ class Convention(_Model):
 
 
 class StrategySpec(_Model):
-    format: Literal["techi-strategy/1", "techi-strategy/2"] = "techi-strategy/1"
+    format: Literal["techi-strategy/1", "techi-strategy/2", "techi-strategy/3"] = "techi-strategy/1"
     strategy_id: Annotated[str, Field(pattern=r"^SF-[A-Z0-9]+(-[A-Z0-9]+)*$", max_length=48)]
     version: Annotated[str, Field(pattern=r"^\d+\.\d+(\.\d+)?$")]
     status: Literal["RESEARCH", "CANDIDATE", "APPROVED_PAPER", "RETIRED", "REJECTED"]
@@ -480,19 +633,24 @@ class StrategySpec(_Model):
     @model_validator(mode="after")
     def _references(self) -> StrategySpec:
         used = self.v2_features()
+        v3_used = self.v3_features()
         if self.format == FORMAT and used:
             raise ValueError(f"{FORMAT} does not allow {', '.join(used)} (use {FORMAT_V2})")
+        if self.format != FORMAT_V3 and v3_used:
+            raise ValueError(f"{self.format} does not allow {', '.join(v3_used)} (use {FORMAT_V3})")
         names = set(self.indicators) | set(PRICE_FIELDS)
         for name, ind in self.indicators.items():
             if ind.kind not in PRICE_ONLY_KINDS and ind.source not in names:
                 raise ValueError(f"indicator {name}: unknown source {ind.source!r}")
             if ind.subtrahend is not None and ind.subtrahend not in names:
                 raise ValueError(f"indicator {name}: unknown subtrahend {ind.subtrahend!r}")
-            if name in (ind.source, ind.subtrahend):
+            if name in (ind.source, ind.subtrahend, ind.level):
                 raise ValueError(f"indicator {name} reads itself")
         self._no_cycles()
-        if self.format == FORMAT_V2:
+        if self.format in (FORMAT_V2, FORMAT_V3):
             self._v2_rules(names)
+        if self.format == FORMAT_V3:
+            self._v3_rules(names)
         refs: list[str] = [self.exits.atr]
         for entry in self.entries:
             for cond in entry.all:
@@ -552,7 +710,11 @@ class StrategySpec(_Model):
         ind = self.indicators[name]
         if ind.kind in PRICE_ONLY_KINDS:
             return []
-        return [r for r in (ind.source, ind.subtrahend) if r is not None and r in self.indicators]
+        return [
+            r
+            for r in (ind.source, ind.subtrahend, ind.level)
+            if r is not None and r in self.indicators
+        ]
 
     def _no_cycles(self) -> None:
         # the v1 walk (one source per indicator) generalised to diff's two operands
@@ -588,7 +750,18 @@ class StrategySpec(_Model):
         ex = self.exits
         if ex.take_profit_atr is not None and ex.take_profit_r is not None:
             raise ValueError("exits: take_profit_atr or take_profit_r, not both")
-        if all(x is None for x in (ex.take_profit_atr, ex.take_profit_r, ex.max_bars, ex.at_time)):
+        closing: tuple[object, ...] = (
+            ex.take_profit_atr,
+            ex.take_profit_r,
+            ex.max_bars,
+            ex.at_time,
+        )
+        if self.format == FORMAT_V3:
+            closing += (ex.trailing_atr, ex.exit_when, ex.session_exit)
+        if all(x is None for x in closing):
+            if self.format == FORMAT_V3:
+                raise ValueError(f"{FORMAT_V3} exits need a target, max_bars, at_time, trailing_atr, exit_when or "
+                                 "session_exit")  # fmt: skip
             raise ValueError(f"{FORMAT_V2} exits need a target, max_bars or at_time")
         refs: list[str] = []
         if ex.stop_level is not None:
@@ -611,6 +784,134 @@ class StrategySpec(_Model):
                     raise ValueError(
                         f"entries.once_per must name a {' or '.join(SINCE_KINDS)} indicator"
                     )
+
+    # ------------------------------------------------------------------ techi-strategy/3 rules
+    def _v3_rules(self, names: set[str]) -> None:
+        bar = INTRADAY_MINUTES.get(self.timeframe)
+        for name, ind in self.indicators.items():
+            if ind.kind in V3_CLOCK_KINDS:
+                if bar is None:
+                    raise ValueError(f"indicator {name}: {ind.kind} needs an intraday timeframe "
+                                     f"({', '.join(INTRADAY_MINUTES)}), not {self.timeframe}")  # fmt: skip
+                for hhmm in (ind.start, ind.end):
+                    if hhmm is not None and _minutes(hhmm) % bar:
+                        raise ValueError(
+                            f"indicator {name}: {hhmm} is not on the {self.timeframe} bar grid"
+                        )
+            if ind.kind == "retest":
+                assert ind.level is not None
+                if ind.level not in self.indicators:
+                    raise ValueError(f"indicator {name}: unknown level {ind.level!r}")
+                if self.operand_class(ind.level) != "price":
+                    raise ValueError(
+                        f"indicator {name}: the retest level must be a price-class indicator"
+                    )
+        ex = self.exits
+        if ex.session_exit is not None:
+            if bar is None:
+                raise ValueError(
+                    f"exits.session_exit needs an intraday timeframe, not {self.timeframe}"
+                )
+            for hhmm in (ex.session_exit.start, ex.session_exit.end):
+                if _minutes(hhmm) % bar:
+                    raise ValueError(
+                        f"exits.session_exit: {hhmm} is not on the {self.timeframe} bar grid"
+                    )
+        sides = {e.side for e in self.entries}
+        if ex.exit_when is not None:
+            for side in ("buy", "sell"):
+                if getattr(ex.exit_when, side) is not None and side not in sides:
+                    raise ValueError(f"exits.exit_when.{side}: no {side} entry")
+        for where, cond in self.conditions():
+            refs = [cond.left] + ([cond.right] if isinstance(cond.right, str) else [])
+            refs += [cond.right.of] if isinstance(cond.right, Scaled) else []
+            unknown = sorted({r for r in refs if r not in names})
+            if unknown:
+                raise ValueError(f"{where}: unknown references: {unknown}")
+            problem = self.condition_class_problem(cond)
+            if problem:
+                raise ValueError(f"{where}: {problem}")
+
+    def conditions(self) -> list[tuple[str, Condition]]:
+        """Every condition with its location (entries, then exits.exit_when)."""
+        out = [(f"entries.{e.side}.all[{i}]", c) for e in self.entries for i, c in enumerate(e.all)]
+        when = self.exits.exit_when
+        if when is not None:
+            for side in ("buy", "sell"):
+                out += [
+                    (f"exits.exit_when.{side}[{i}]", c)
+                    for i, c in enumerate(getattr(when, side) or [])
+                ]
+        return out
+
+    def operand_class(self, name: str) -> str:
+        """The class of an operand (``OPERAND_CLASSES``): ``price`` (a price level), ``distance`` (price units, e.g.
+        ATR, a standard deviation, a difference of two levels), ``oscillator`` (0-100: RSI, ADX, +DI, -DI),
+        ``unitless`` (a z-score), ``flag`` (0 / 1: retest) or ``other`` (comparable with nothing in a class check)."""
+        if name in PRICE_FIELDS:
+            return "price"
+        ind = self.indicators.get(name)
+        if ind is None:
+            return "other"
+        kind = ind.kind
+        if kind in ("atr", "stdev"):
+            return "distance"
+        if kind in ("rsi", *DIRECTIONAL_KINDS):
+            return "oscillator"
+        if kind == "zscore":
+            return "unitless"
+        if kind == "retest":
+            return "flag"
+        if kind == "diff":
+            assert ind.subtrahend is not None
+            a, b = self.operand_class(ind.source), self.operand_class(ind.subtrahend)
+            return "distance" if a == b and a in ("price", "distance") else "other"
+        if kind in ("ema", "sma", "highest", "lowest") and ind.source in self.indicators:
+            return self.operand_class(ind.source)
+        return "price"  # ema / sma / highest / lowest of a price, session_open, since-extremes, bands, sessions, days
+
+    def condition_class_problem(self, cond: Condition) -> str | None:
+        """techi-strategy/3: a condition that reads a /3 indicator or uses a cross op must compare operands of ONE
+        class (a constant only against oscillator 0-100, unitless |z| <= 10, flag 0/1 or distance; never against a
+        price level). None = fine (and always None for a condition outside that scope)."""
+        refs = [cond.left] + ([cond.right] if isinstance(cond.right, str) else [])
+        refs += [cond.right.of] if isinstance(cond.right, Scaled) else []
+        v3 = any(r in self.indicators and self.indicators[r].kind in V3_KINDS for r in refs)
+        if not v3 and cond.op not in CROSS_OPS:
+            return None
+        left = self.operand_class(cond.left)
+        if left == "other":
+            return f"{cond.left} has no comparable class"
+        if cond.op == "between":
+            assert cond.low is not None and cond.high is not None
+            return _constant_problem(left, cond.low) or _constant_problem(left, cond.high)
+        right = cond.right
+        if isinstance(right, str):
+            other = self.operand_class(right)
+            return None if other == left else f"{cond.left} ({left}) vs {right} ({other})"
+        if isinstance(right, Scaled):
+            other = self.operand_class(right.of)
+            if right.factor <= 0:
+                return "a scaled operand needs factor > 0"
+            return (
+                None
+                if other == left
+                else f"{cond.left} ({left}) vs {right.factor} x {right.of} ({other})"
+            )
+        assert right is not None
+        return _constant_problem(left, float(right))
+
+    def v3_features(self) -> list[str]:
+        """Every ``techi-strategy/3`` element this version uses (sorted, unique; empty = /1 or /2 grammar). An engine
+        must refuse a version that uses an element it does not implement."""
+        out: set[str] = set()
+        for name, ind in self.indicators.items():
+            out.update(f"indicators.{name}: {f}" for f in ind.v3_fields())
+        out.update(self.exits.v3_fields())
+        for where, cond in self.conditions():
+            if cond.op in CROSS_OPS:
+                out.add(f"{where}: op {cond.op}")
+        return sorted(out)
 
     # ------------------------------------------------------------------ techi-strategy/2 features
     def v2_features(self) -> list[str]:
@@ -646,6 +947,9 @@ class StrategySpec(_Model):
             any(ind.kind in CLOCK_KINDS for ind in self.indicators.values())
             or self.exits.at_time is not None
             or (self.filters is not None and self.filters.time_window is not None)
+            # techi-strategy/3: clock windows and days, the session exit
+            or any(ind.kind in V3_CLOCK_KINDS for ind in self.indicators.values())
+            or self.exits.session_exit is not None
         )
 
     # ------------------------------------------------------------------ identity and readiness
@@ -667,6 +971,22 @@ class StrategySpec(_Model):
         if self.status in ("RETIRED", "REJECTED"):
             out.append(f"status {self.status}")
         return out
+
+
+def _minutes(hhmm: str) -> int:
+    hours, minutes = hhmm.split(":")
+    return int(hours) * 60 + int(minutes)
+
+
+def _constant_problem(cls: str, value: float) -> str | None:
+    bounds = CONSTANT_BOUNDS.get(cls)
+    if bounds is None:
+        return f"a {cls} operand is never compared with a constant"
+    if not bounds[0] <= value <= bounds[1]:
+        return f"the constant {value} is outside the {cls} range {list(bounds)}"
+    if cls == "flag" and value not in (0.0, 1.0):
+        return "a flag is compared with 0 or 1"
+    return None
 
 
 def load(data: dict[str, Any]) -> StrategySpec:

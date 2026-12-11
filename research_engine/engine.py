@@ -80,6 +80,36 @@ the runner only for a job whose spec carries ``gap_policy``; absent = everything
   ``stop_gap_missing_data``) after missing open-market minutes. An unsupported gap (>= ``UNSUPPORTED_GAP_MINUTES``
   source minutes) is unchanged: ``GapRejected`` with a position open, the pending entry dropped.
 
+``techi-strategy/3`` (WS-B1; Python research engine only, never native; ``maq_api.factory.indicators_ext`` imported
+lazily and only when a specification uses a /3 kind, so /1 and /2 results and digests are unchanged):
+
+* indicators ``stdev`` / ``bollinger`` / ``zscore`` / ``adx`` / ``plus_di`` / ``minus_di`` / ``session_high`` /
+  ``session_low`` / ``prev_day_high`` / ``prev_day_low`` / ``retest`` (formulas and warm-up in ``indicators_ext``);
+  condition ops ``cross_above`` / ``cross_below``: left_p <= right_p and left_t > right_t (resp. >= / <) where p is the
+  previous COMPLETE bar; False while any of the four values is undefined.
+* exits, all evaluated on CLOSED bars; the protective stop stays mandatory and the stop-first rule on an ambiguous bar
+  applies to the CURRENT stop:
+  - ``trailing_atr``: at the close of every complete bar of the position (the entry bar included) the best favourable
+    price since the entry (bid high for a buy; ask low = low + the fill spread of the bar for a sell) gives the
+    candidate stop extreme -/+ multiple x ``exits.atr`` of that bar; with ``activation_atr`` only once the favourable
+    excursion from the fill reached activation_atr x the SIGNAL bar's ATR. The stop only tightens and the new stop
+    applies from the NEXT bar (gap through it: the open, as for any stop).
+  - ``breakeven``: once the favourable excursion reached trigger_atr x the signal bar's ATR (at a bar close), the stop
+    moves to the fill +/- offset_atr x that ATR (in the trade's favour) from the next bar; only tightens. With both,
+    the tightest wins. A stop exit after a move is labelled ``trailing_stop`` / ``breakeven_stop`` (``_gap``,
+    ``_gap_missing_data`` suffixes as for the initial stop); ``Trade.stop`` stays the INITIAL stop (the 1 R of the
+    trade).
+  - ``exit_when``: all the side's conditions true at the close of a complete bar of the position -> exit at the open
+    of the next bar (``indicator_exit``; the exit-side price with the adverse slippage of a market exit). Under the gap
+    policy ``source_minutes/1`` a next bar that is a partial bucket fills at its first source bar's open.
+  - ``session_exit``: at the open of the first COMPLETE bar after the entry bar whose open instant lies outside the
+    window (``session_exit``, the same fill as a time exit; inside a partial bucket it defers to the next complete
+    bar, like ``exits.at_time``).
+  - several exits at one open: max_bars, at_time, session_exit, then indicator_exit (all fill at that open; only the
+    label differs), then the stop / target inside the bar.
+* costs: no new cost; every fill pays the spread model, slippage and commission of the run. Swap as before.
+* NO partial exits: position accounting stays single-lot (one entry fill, one exit fill per trade).
+
 This module never reads a database, a broker or a file: SF-2B runs on synthetic data only.
 """
 
@@ -279,14 +309,25 @@ SUPPORTED_V2_PREFIXES: Final = ("indicators.", "filters.time_window", "exits.at_
 BRACKET_FIELDS: Final = ("stop_level", "take_profit_r", "min_stop_distance", "max_stop_distance")
 
 
+#: the techi-strategy/3 elements this engine implements (``StrategySpec.v3_features`` names)
+SUPPORTED_V3_PREFIXES: Final = ("indicators.", "entries.", "exits.trailing_atr", "exits.breakeven", "exits.exit_when",
+                                 "exits.session_exit")  # fmt: skip
+#: the techi-strategy/3 indicator kinds (computed by ``maq_api.factory.indicators_ext``)
+V3_KINDS: Final = frozenset({"stdev", "bollinger", "zscore", "adx", "plus_di", "minus_di", "session_high",
+                             "session_low", "prev_day_high", "prev_day_low", "retest"})  # fmt: skip
+CROSS_OPS: Final = ("cross_above", "cross_below")
+
+
 class UnsupportedFeature(ValueError):
-    """A techi-strategy/2 element this engine does not implement: refused, never ignored."""
+    """A techi-strategy/2 or /3 element this engine does not implement: refused, never ignored."""
 
 
 def check_supported(spec: Any) -> None:
     features = getattr(spec, "v2_features", None)
     used = list(features()) if callable(features) else []
     missing = [f for f in used if not f.startswith(SUPPORTED_V2_PREFIXES)]
+    v3 = getattr(spec, "v3_features", None)
+    missing += [f for f in (list(v3()) if callable(v3) else []) if not f.startswith(SUPPORTED_V3_PREFIXES)]
     if missing:
         raise UnsupportedFeature(f"not implemented by this engine: {', '.join(missing)}")
 
@@ -502,6 +543,18 @@ def compute_indicators(
             return
         spec_ind = spec.indicators[name]
         kind = spec_ind.kind
+        if kind in V3_KINDS:  # techi-strategy/3: imported only when a specification uses one
+            from maq_api.factory import indicators_ext  # type: ignore[attr-defined,unused-ignore]
+
+            level = getattr(spec_ind, "level", None)
+            if level is not None:
+                build(level)
+            computed, first = indicators_ext.compute(
+                spec_ind, [b.time for b in bars], prices, values, timezone_rule or "",
+                TIMEFRAME_MINUTES[spec.timeframe],
+            )  # fmt: skip
+            values[name], ready[name] = list(computed), int(first)
+            return
         # techi-strategy/2 (agent B): pure primitives, imported only when a specification uses them
         # (a new kind, or a v1 kind on a higher timeframe)
         if kind not in V1_KINDS or getattr(spec_ind, "timeframe", None) is not None:
@@ -561,8 +614,21 @@ def _operand(value: float | str | Scaled | None, t: int, bars: Sequence[Bar],
 
 
 def condition_true(
-    cond: Condition, t: int, bars: Sequence[Bar], values: dict[str, list[float | None]]
+    cond: Condition, t: int, bars: Sequence[Bar], values: dict[str, list[float | None]],
+    prev: int | None = None,
 ) -> bool:
+    """``cond`` at the close of bar t. ``prev`` (cross ops only): the previous complete bar (default t - 1)."""
+    if cond.op in CROSS_OPS:  # techi-strategy/3
+        p = t - 1 if prev is None else prev
+        if p < 0:
+            return False
+        now = _operand(cond.left, t, bars, values), _operand(cond.right, t, bars, values)
+        before = _operand(cond.left, p, bars, values), _operand(cond.right, p, bars, values)
+        if now[0] is None or now[1] is None or before[0] is None or before[1] is None:
+            return False
+        if cond.op == "cross_above":
+            return before[0] <= before[1] and now[0] > now[1]
+        return before[0] >= before[1] and now[0] < now[1]
     left = _operand(cond.left, t, bars, values)
     if left is None:
         return False
@@ -715,12 +781,18 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
     else:
         gaps = {}
     at_time = getattr(exits, "at_time", None)
+    # techi-strategy/3 exits (None for every /1 and /2 version: nothing below changes for them)
+    trail = getattr(exits, "trailing_atr", None)
+    breakeven = getattr(exits, "breakeven", None)
+    exit_when = getattr(exits, "exit_when", None)
+    session_exit = getattr(exits, "session_exit", None)
+    dynamic_stop = trail is not None or breakeven is not None
     uses_bracket = any(getattr(exits, f, None) is not None for f in BRACKET_FIELDS)
     once_per: dict[str, str] = {
         e.side: str(e.once_per) for e in spec.entries if getattr(e, "once_per", None) is not None
     }
     primitives: Any = None
-    if (at_time is not None or uses_bracket or once_per
+    if (at_time is not None or uses_bracket or once_per or session_exit is not None
             or getattr(filters, "time_window", None) is not None):  # fmt: skip
         from maq_api.factory import primitives  # type: ignore[attr-defined,no-redef,unused-ignore]
     # techi-strategy/2 once_per: the leg anchor (HH / LL bar) of every bar; one entry per side and anchor
@@ -739,6 +811,10 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
                 anchors[side] = full_anchor
     used_anchors: dict[str, set[int]] = {side: set() for side in once_per}
     context: dict[str, Any] | None = {"entries": {}, "gaps": sorted(gaps)} if benchmark_context else None
+    # the open position's CURRENT stop (techi-strategy/3 moves it; else always the trade's initial stop), what set it,
+    # its best favourable price since the entry, the signal bar's ATR, and an indicator exit due at the next open
+    live_stop, stop_source, entry_atr, pending_exit = 0.0, "stop", 0.0, False
+    favourable: float | None = None
     scratch: Counter[str] = Counter()  # the context's filter checks never touch the run's own ``skipped`` counts
 
     def history(j: int) -> None:
@@ -777,7 +853,8 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
     def close(
         trade: Trade, i: int, price: float, reason: str, when: datetime | None = None
     ) -> None:
-        nonlocal balance, position, cooldown_until, day_realised
+        nonlocal balance, position, cooldown_until, day_realised, pending_exit
+        pending_exit = False
         sign = 1.0 if trade.side == "buy" else -1.0
         # ``when``: the time of the source bar of a partial bucket the exit happened on
         exit_at = bars[i].time if when is None else when
@@ -822,6 +899,19 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
     # source_minutes/1: the open position's last known close (on its trigger side)
     last_trigger: float | None = None
 
+    def stop_reason(hit: tuple[float, str]) -> tuple[float, str]:
+        """techi-strategy/3: a stop exit after the stop moved names what moved it."""
+        if stop_source == "stop" or not hit[1].startswith("stop"):
+            return hit
+        return hit[0], hit[1].replace("stop", f"{stop_source}_stop", 1)
+
+    def track(p: Trade, best: float) -> None:
+        nonlocal favourable
+        if favourable is None:
+            favourable = best
+        else:
+            favourable = max(favourable, best) if p.side == "buy" else min(favourable, best)
+
     def last_source_time(j: int) -> datetime:
         if not source_policy:
             return bars[j].time
@@ -850,12 +940,19 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
                 if position is not None:
                     p = position
                     spread = spread_of(sb)
-                    hit = level_exit(p.side, p.stop, p.target, sb, spread, costs.slippage,
+                    if pending_exit:  # techi-strategy/3: an indicator exit fills at the first source bar's open
+                        close(p, i, sb.open - costs.slippage if p.side == "buy"
+                              else sb.open + spread + costs.slippage, "indicator_exit", when=sb.time)  # fmt: skip
+                        continue
+                    hit = level_exit(p.side, live_stop, p.target, sb, spread, costs.slippage,
                                      last_trigger if missing > 0 else None)  # fmt: skip
                     if hit is not None:
+                        hit = stop_reason(hit)
                         close(p, i, hit[0], hit[1], when=sb.time)
                     else:
                         last_trigger = sb.close if p.side == "buy" else sb.close + spread
+                        if dynamic_stop:  # the stop moves at complete bar closes only
+                            track(p, sb.high if p.side == "buy" else sb.low + spread)
             last_spread = spread_of(bar.source[-1]) if position is not None else 0.0
             if position is not None and i == end - 1:
                 p = position
@@ -919,6 +1016,7 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
                     position = Trade(side=side, signal_index=signal_index, entry_index=i,
                                      entry_time=bar.time.isoformat(), entry_price=fill, volume=round(volume, 8),
                                      stop=stop, target=target)  # fmt: skip
+                    live_stop, stop_source, favourable, entry_atr, pending_exit = stop, "stop", None, a, False
                     trades.append(position)
                     day_entries += 1
                     anchor = anchors[side][signal_index] if side in anchors else None
@@ -944,16 +1042,36 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
             ):  # techi-strategy/2: at the open of the first bar at which the exit is due
                 close(p, i, bar.open - costs.slippage if p.side == "buy"
                       else bar.open + spread + costs.slippage, "at_time")  # fmt: skip
+            elif session_exit is not None and i > p.entry_index and not primitives.time_window_open(
+                session_exit, bar.time, clock or ""
+            ):  # techi-strategy/3: the first bar after the entry bar that opens outside the window
+                close(p, i, bar.open - costs.slippage if p.side == "buy"
+                      else bar.open + spread + costs.slippage, "session_exit")  # fmt: skip
+            elif pending_exit:  # techi-strategy/3: decided at the close of the previous complete bar
+                close(p, i, bar.open - costs.slippage if p.side == "buy"
+                      else bar.open + spread + costs.slippage, "indicator_exit")  # fmt: skip
             else:
                 # source_minutes/1, bound (d): missing open-market source minutes before bar i while the position
                 # was open (never for a position entered at this bar's open)
                 before = (last_trigger if source_policy and p.entry_index < i and holes.get((i, 0), 0.0) > 0
                           else None)  # fmt: skip
-                hit = level_exit(p.side, p.stop, p.target, bar, spread, costs.slippage, before)
+                hit = level_exit(p.side, live_stop, p.target, bar, spread, costs.slippage, before)
                 if hit is not None:
+                    hit = stop_reason(hit)
                     close(p, i, hit[0], hit[1])
             if position is not None:
                 last_trigger = bar.close if p.side == "buy" else bar.close + spread
+                # techi-strategy/3: at the close of bar i (effective from the next bar)
+                if dynamic_stop:
+                    track(p, bar.high if p.side == "buy" else bar.low + spread)
+                    assert favourable is not None
+                    live_stop, stop_source = moved_stop(p.side, p.entry_price, live_stop, stop_source, favourable,
+                                                        values[exits.atr][i], entry_atr, trail, breakeven)  # fmt: skip
+                if exit_when is not None:
+                    rules = getattr(exit_when, p.side)
+                    pending_exit = bool(rules) and all(
+                        condition_true(c, i, bars, values, prev_complete(i)) for c in rules
+                    )
         if position is not None and i == end - 1:
             p = position
             close(
@@ -993,7 +1111,8 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
         if k < end and position is None:
             pending = _decide(i, bar, bars, values, ready, entries, filters, trailing, last_friday_close,
                               cooldown_until, day_entries, risk, day_realised + unrealised, day_start_balance,
-                              skipped, costs.spread_model, clock, primitives, nxt=bars[k])  # fmt: skip
+                              skipped, costs.spread_model, clock, primitives, nxt=bars[k],
+                              prev=prev_complete(i))  # fmt: skip
             if pending is not None and pending[0] in anchors:  # techi-strategy/2 once_per
                 anchor = anchors[pending[0]][i]
                 if anchor is None or anchor in used_anchors[pending[0]]:
@@ -1044,6 +1163,26 @@ def _atr_levels(exits: Any, side: str, fill: float, a: float) -> tuple[float, fl
         tp = exits.take_profit_atr * a
         target = fill + tp if side == "buy" else fill - tp
     return stop_dist, stop, target
+
+
+def moved_stop(side: str, entry: float, stop: float, source: str, favourable: float, atr_now: float | None,
+               entry_atr: float, trail: Any, breakeven: Any) -> tuple[float, str]:  # fmt: skip
+    """techi-strategy/3: the stop after the close of a bar (module notes): the tightest of the current stop, the
+    breakeven level (once triggered) and the ATR trail (once active); it never loosens. Returns (stop, its source)."""
+    sign = 1.0 if side == "buy" else -1.0
+    excursion = sign * (favourable - entry)
+    best, best_source = stop, source
+    if breakeven is not None and excursion >= breakeven.trigger_atr * entry_atr:
+        level = entry + sign * breakeven.offset_atr * entry_atr
+        if sign * (level - best) > 0:
+            best, best_source = level, "breakeven"
+    if trail is not None and atr_now is not None and (
+        trail.activation_atr is None or excursion >= trail.activation_atr * entry_atr
+    ):
+        level = favourable - sign * trail.multiple * atr_now
+        if sign * (level - best) > 0:
+            best, best_source = level, "trailing"
+    return best, best_source
 
 
 def _bracket(exits: Any, side: str, fill: float, a: float, signal_index: int, bars: Sequence[Bar],
@@ -1116,11 +1255,11 @@ def _decide(i: int, bar: Bar, bars: Sequence[Bar], values: dict[str, list[float 
             entries: dict[str, Any], filters: Any, trailing: TrailingSpreads, last_friday_close: time | None,
             cooldown_until: int, day_entries: int, risk: Any, day_pnl: float, day_start: float,
             skipped: Counter[str], model: SpreadModel | None = None, clock: str | None = None,
-            primitives: Any = None, nxt: Bar | None = None) -> tuple[str, int] | None:  # fmt: skip
+            primitives: Any = None, nxt: Bar | None = None, prev: int | None = None) -> tuple[str, int] | None:  # fmt: skip
     if i < ready:
         return None
     side = next(
-        (s for s, e in entries.items() if all(condition_true(c, i, bars, values) for c in e.all)),
+        (s for s, e in entries.items() if all(condition_true(c, i, bars, values, prev) for c in e.all)),
         None,
     )
     if side is None:

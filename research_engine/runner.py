@@ -59,6 +59,8 @@ refuses the whole dataset.
   with the engine identity).
 * Engine identity (``engine_sha256``): the research_engine sources (``ENGINE_FILES``) AND the aggregation module
   ``maq_api/factory/timeframes.py`` (``AGGREGATION_FILES``): a change of the derivation changes the recorded identity.
+  WS-B1: the ``techi-strategy/3`` indicator module ``maq_api/factory/indicators_ext.py`` (``INDICATOR_FILES``) is
+  hashed after them, so a /3 result is bound to the formulas it was computed with.
 * A strategy that ``requires_session_clock()`` (techi-strategy/2) needs a verified clock (``clock_unverified``
   otherwise): third-party bars by an approved rule, an MT5 export by a recorded D-SF-9 rule.
 
@@ -107,6 +109,8 @@ ENGINE_FILES: Final = ("engine.py", "backtest.py", "protocol.py", "runner.py", "
 #: WA-1 / A4-03 (AQ #29): the aggregation the runner derives M15 / H1 with is part of the engine identity (paths relative
 #: to the ``maq_api`` package; hashed after ``ENGINE_FILES`` under their package path)
 AGGREGATION_FILES: Final = ("factory/timeframes.py",)
+#: WS-B1: the techi-strategy/3 indicators (same rule as ``AGGREGATION_FILES``; hashed after them)
+INDICATOR_FILES: Final = ("factory/indicators_ext.py",)
 
 
 class RunError(ValueError):
@@ -124,8 +128,9 @@ def canonical(obj: Any) -> bytes:
 
 
 def engine_source_sha256() -> str:
-    """The engine identity recorded with every result: the research_engine sources (``ENGINE_FILES``) and the
-    aggregation module (``AGGREGATION_FILES``, under ``maq_api/``), in a fixed order."""
+    """The engine identity recorded with every result: the research_engine sources (``ENGINE_FILES``), the
+    aggregation module (``AGGREGATION_FILES``) and the /3 indicators (``INDICATOR_FILES``, both under ``maq_api/``),
+    in a fixed order."""
     import maq_api
 
     root = Path(__file__).resolve().parent
@@ -133,7 +138,7 @@ def engine_source_sha256() -> str:
     digest = hashlib.sha256()
     for name in ENGINE_FILES:
         digest.update(name.encode() + b"\0" + (root / name).read_bytes() + b"\0")
-    for name in AGGREGATION_FILES:
+    for name in (*AGGREGATION_FILES, *INDICATOR_FILES):
         digest.update(f"maq_api/{name}".encode() + b"\0" + (package / name).read_bytes() + b"\0")
     return digest.hexdigest()
 
