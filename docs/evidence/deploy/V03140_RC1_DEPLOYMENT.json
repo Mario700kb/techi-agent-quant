@@ -1,0 +1,68 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.14.0-rc1 (Research Intelligence program: campaign allocation and continuation defects D-1..D-6, techi-strategy/3 Python research engine capabilities, regime / dataset profile / directional diagnostics, learning tiers and mechanism memory, techi-generator/8; api + research worker + research sandbox; mt5, proxy, postgres unchanged; no migration)",
+  "release_commit": "b79c0b3ba5295428292e1ef3e7ea3859b6b981e2",
+  "commits": [
+    "5196478 (WS-D1 learning: diagnostic lesson tier, mechanism memory, lesson retrieval)",
+    "4bb4e92 (WS-A: D-1..D-5 campaign allocation and continuation defects)",
+    "fe384cf (WS-C: regime classification, dataset profile, directional diagnostics)",
+    "d301189 (WS-F dashboard: backend-authoritative allocation, swing evaluation, continuation parent eligibility)",
+    "777767b (WS-B1: techi-strategy/3 research engine capabilities + D-6 native source-root fix)",
+    "df766de (WS-DE: techi-generator/8 and learning integration)",
+    "0ba9304 (WS-G: end-to-end lifecycle acceptance; AI-only continuation of a development candidate refused)",
+    "b79c0b3 (WS-G follow-up: pinned key set includes ai_only_refusal)"
+  ],
+  "release_diff_review": "25c6ba3..b79c0b3: 47 files, +10844 / -194; code under packages/maq-api (research, factory, routes/research.py, permissions.py for the new read-only GET continuation-parents route, cli.py), research_engine/engine.py + runner.py, dashboard; no migration, no compose, host tooling, lock, risk-limit or qualification-gate change",
+  "approval": "operator, 2026-12-12 (chat): push of 25c6ba3..b79c0b3 to techi/development and the controlled production deployment of release v03.14.0-rc1 (api, research worker, research sandbox, launcher approved image id) authorized",
+  "acceptance_evidence_reused": "full regression at b79c0b3 (pytest 5203 passed / 109 skipped / 0 failed; dashboard typecheck clean, vitest 506/506; ruff and mypy: 0 findings in changed files); source unchanged since, so the suite was not repeated",
+  "images": {
+    "api": "sha256:1ad12404469de2ba6cb71d45b3b4a936b96e3bed54b48e8841cadd4b19c0bc43 (techi-api:b79c0b3ba529, techi-api:v03.14.0-rc1)",
+    "worker": "sha256:1240bf5069a993d4540a9e877a532135e632ed56600dc10b51e36f13edc8c01b (techi-research-worker:v03.14.0-rc1; revision label b79c0b3; worker code sha256 3c900640, unchanged)",
+    "sandbox": "sha256:59e2fb0c792e7d403efbea1a0ed8618088354e88f89840e0851d06c0259a36f6 (techi-research-engine:v03.14.0-rc1-sandbox; INDICATOR_FILES factory/indicators_ext.py)"
+  },
+  "previous_images": {
+    "api": "sha256:b7c57c3fa19e0b8bbd7983f7062c89d79e5d1d3052f4be1b44bda69babdcaf14 (v03.13.4-rc1; tagged techi-api:rollback-pre-v03.14.0-rc1)",
+    "worker": "sha256:5cd4dea8a18fb959e6edd1f21f0757fc0dee81d2758c3e6e4f2a3bf2db159554 (tagged techi-research-worker:rollback-pre-v03.14.0-rc1)",
+    "sandbox": "sha256:4cbb0e72d45268e25933f3ba7426d6e8b0cc3c525e0c419077ae27d078478c6b (tagged techi-research-engine:rollback-pre-v03.14.0-rc1-sandbox)"
+  },
+  "archives": {
+    "techi-api-b79c0b3ba529-linux-amd64.tar": "3bb0542fed2b59b5264463b60ff7e3346267b59b32f5885d32b281118ee47275",
+    "techi-research-worker-b79c0b3ba529-linux-amd64.tar": "317a5c54948978521cb750f533836aba40e5092e68434ed158bcbecf798971b0",
+    "techi-research-engine-b79c0b3ba529-linux-amd64.tar": "95e1ae8d94cb637e915815dc591205ccb7430157c482370288466f183b9d452a"
+  },
+  "build": "release.py build-set from a clean clone at b79c0b3 (dirty false), linux/amd64, release set release-b79c0b3ba529.json; release.py verify-set OK; archives sha256-verified on the host before docker load; loaded image ids equal the manifests",
+  "scans": "grype 0.121.2 (local DB, no update): api, worker, sandbox each 0 Critical / 80 High (passed, reviewed waivers security/grype-waivers.yaml)",
+  "supply_chain": "release.py attest per image: syft 1.57.2 CycloneDX SBOM (sha256 api da7ae9a2..., worker c7583bc5..., sandbox 5a60c49f...), gitleaks 8.30.1 25c6ba3..b79c0b3 0 findings; image smoke test (network none): locks True/False/False, MAQ_BUILD_RELEASE v03.14.0-rc1, MAQ_BUILD_COMMIT b79c0b3, spec FORMAT_V3 techi-strategy/3",
+  "pre_deploy": "locks True/False/False; schema 0022_campaign_jobs; research_jobs 0 queued / 0 leased (last job 2026-12-11T16:04Z); no queued or running analysis request; AI PAPER schedule enabled (XAUUSD M15, 4 agents, max 40/day, ADAPTIVE_HYBRID); signal-PAPER 42 closed / 0 open; disk 52% used, 4.5 GB memory available",
+  "backups": [
+    "techi-backup-20261211T233259Z (pre-deployment, techi-backup.service, techi-backupctl verify rc 0, off-host copy written)",
+    "techi-backup-20261211T233435Z (pre-recreate, techi-deploy apply, verified)"
+  ],
+  "deploy": [
+    "sandbox: /etc/techi/research-launcher.json image 4cbb0e72d452 -> 59e2fb0c792e only (other keys verified unchanged, limits unchanged: cpus 2, memory 3072 MB, pids 64, wall 900 s, cpu 900 s); techi-research-launcher restarted, serving 59e2fb0c792e",
+    "worker: /etc/techi/research-worker.env TECHI_RESEARCH_ENGINE_IMAGE and TECHI_RESEARCH_WORKER_IMAGE changed only (diff: exactly those 2 keys); compose up -d recreated research-worker only; worker started on sandbox 59e2fb0c792e; techi-deploy verify-worker OK (no mount, code sha256 matches label)",
+    "api: techi-deploy apply --label v031400-rc1 --api-image sha256:1ad12404... --execute rc 0 (fresh verified backup, api only recreated, techi-dbroles check-api, release record /var/lib/techi-ops/release-v031400-rc1.json)",
+    "previous host configs kept as research-launcher.json.pre-v031400-rc1, research-worker.env.pre-v031400-rc1, techi.env.pre-v031400-rc1"
+  ],
+  "rollback": {
+    "api": "techi-deploy apply --label v031400-rc1-rollback --api-image sha256:b7c57c3fa19e0b8bbd7983f7062c89d79e5d1d3052f4be1b44bda69babdcaf14 --execute (v03.13.4-rc1)",
+    "worker_and_sandbox": "restore /etc/techi/research-launcher.json.pre-v031400-rc1 + restart techi-research-launcher; restore /etc/techi/research-worker.env.pre-v031400-rc1 + compose up -d (worker 5cd4dea8, sandbox 4cbb0e72); techi-deploy verify-worker",
+    "database": "none (no migration)",
+    "note": "campaigns created with techi-generator/8 or techi-strategy/3 after this deploy remain recorded; the old engine refuses /3 specs (fail-closed, no data loss)"
+  },
+  "post_deploy_verification": {
+    "identity": "api MAQ_BUILD_RELEASE v03.14.0-rc1, MAQ_BUILD_COMMIT b79c0b3; api healthy, restarts 0; worker 1240bf50 running, restarts 0",
+    "untouched": "mt5, mt5-ea, postgres, proxy: same image ids and container start times as before the deploy",
+    "locks": "True/False/False in api and worker at runtime",
+    "schema": "0022_campaign_jobs (unchanged)",
+    "research_smoke": "evaluation_resolution(swing) resolved to cp-0003 (financing derivative of cp-0001, swap_financing + swap_stress); effective_allocation techi-effective-allocation/1 present (6 backtests per version); continuation-parents rc-0032: continuable, 1 eligible manual parent, 2 ineligible (44 and 58 development trades < G5 100); no paid call, nothing recorded",
+    "compatibility": "all 147 registered store strategies load (67 techi-strategy/1 native_package_eligible, 80 techi-strategy/2 research_engine_only); a techi-strategy/3 spec is refused natively (native_refusal unsupported:format, capability research_engine_only, native_package false)",
+    "native_cli": "maq-api research native executor works in the image (allow-list research_executor 2c7971f8... accepted): the v03.13.4-rc1 known limitation is resolved (D-6)",
+    "sandbox": "launcher, worker and techi-healthcheck sandbox_image report 59e2fb0c792e present; image labels revision b79c0b3, user 10001; runner INDICATOR_FILES factory/indicators_ext.py",
+    "healthcheck": "techi-healthcheck rc 0, every check OK (app_errors 0)",
+    "paper": "AI analysis schedule still enabled, configuration row unchanged since 2026-12-11T14:10:40Z (XAUUSD M15, 4 agents, max 40/day, ADAPTIVE_HYBRID); scheduler state written by the new api at 23:37:19Z (weekend: run skipped, market closed, nothing sent to a provider); signal-PAPER 42 closed / 0 open",
+    "observation": "techi-deploy observe 5 min (23:37-23:42Z): api, mt5, proxy, postgres healthy in every sample; the tool's '5 unhealthy samples' is residual R-3 (static mt5 restart count 2, unchanged since 2026-12-09); api and worker 0 ERROR / Traceback lines; api and worker restarts 0"
+  },
+  "not_done": "no research job or campaign started (no paid AI call); no broker write; Gold Bot, main, branches, tags untouched",
+  "acceptance": "technically accepted 2026-12-12: every post-deployment check passed, no rollback needed; financial qualification not established (no qualified strategy); limitations: /3 mechanisms are Python research-engine only (native unsupported), bear-regime data coverage minimal, R-3 residual"
+}
