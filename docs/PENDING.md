@@ -205,9 +205,12 @@
       routes/research.py, dashboard fixtures naming head 0021, stale OD-12 / production-head sentences in CLAUDE.md.
     - R-7 authenticated SSE `domains` behaviour verified by tests only.
   - **Gold Bot R6.4.3, 2026-12-09:** stage A0 CLOSED (A0-DEV-1 accepted; EX5 of record recorded in DECISIONS.md); A1
-    package `TECHI-EA-Windows-ProScalping-R6.4.3.zip` sha256 14ee6386…7d34 (check PASS 411; R6.4.2 frozen 14/14). Next on
-    Windows: W9 and the offline terminal preparation (B0.2, B1.1, B1.2); the *****870 investor login (B1.3) waits for the
-    isolation-window approval.
+    package `TECHI-EA-Windows-ProScalping-R6.4.3.zip` sha256 14ee6386…7d34 (check PASS 411; R6.4.2 frozen 14/14).
+    **2026-12-11: Windows Phase A CLOSED, accepted with documented limitations** (rev3 `0ed830fc…`; PA-DEV-1 / PA-DEV-2
+    accepted; FC-8 skipped; DECISIONS 2026-12-11 (final)). Pending before Phase B / W15: R6.4.4 (D-DUR-1, needs
+    development authorization), OD-28, #25, *****870 session exclusivity, W11-B / W13-B (W12 optional), W15 under OD-22.
+  - **2026-12-11 operations:** AI-signal PAPER scheduler reactivation approved (operator dashboard switch with reauth);
+    H8 EX5 allow-list applied locally (`76183ba`), release + deploy pending approval.
 
 ## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 
