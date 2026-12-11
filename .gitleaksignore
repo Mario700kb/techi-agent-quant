@@ -14,3 +14,5 @@ f17d5252e4df46861c07288eafdeec0b5033d581:dashboard/src/test/render.tsx:generic-a
 3b99b8c8a7a30795474bcd6b12038110c30e20f2:tests/fixtures/ea_protocol_vectors_v2.json:generic-api-key:12
 # public Docker image digest of the v03.13.2-rc1 api (rollback target, "--api-image sha256:f94b1268..."), not a credential
 242a38875561b83ba4fcea336f24d34337252a90:docs/evidence/deploy/V03133_RC1_DEPLOYMENT.json:generic-api-key:18
+# public Docker image digest of the v03.13.3-rc1 api (rollback target, "--api-image sha256:8c9be11e..."), not a credential
+0242bbbee58ab699287092a2b7ddd7350f5e344e:docs/evidence/deploy/V03134_RC1_DEPLOYMENT.json:generic-api-key:18
