@@ -890,9 +890,13 @@ def test_duplicates_and_an_insufficient_budget_stop_the_loop_safely(world: dict[
     assert state["outcome"]["stop"]["reason"] == "budget_exhausted" and "24000 tokens" in state["outcome"]["stop"]["detail"]
 
 
-def test_the_continuation_route_needs_reauth_and_matches_the_campaign_rules(world: dict[str, Any]) -> None:
+def test_the_continuation_route_needs_reauth_and_matches_the_campaign_rules(world: dict[str, Any],
+                                                                           monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
     from tests.auth_support import PASSWORD, fresh_code
 
+    # WS-A D-3: a continuation whose first round could select no parent is refused before it is created; the small
+    # synthetic dataset (test only) needs the lower lesson minimum its sibling continuation tests use
+    monkeypatch.setitem(dev_lessons.POLICY, "min_trades", 20)
     w = world
     first = _finished_generation(w)
     client = w["client"]

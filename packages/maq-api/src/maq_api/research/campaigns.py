@@ -110,7 +110,8 @@ SPEC_KEYS: Final = frozenset({"format", "name", "mode", "strategies", "roles", "
                               "recovery", "continuation",
                               "lifecycle",  # Workstream 3: the automatic lifecycle opt-in (lifecycle_policy)
                               "evaluation", "methodology_change",  # WA-1 design R (AQ #29): the gap policy
-                              "allocation_policy"})  # P1-01 / P1-02: the evidence-based AI / Python allocation  # fmt: skip
+                              "allocation_policy",  # P1-01 / P1-02: the evidence-based AI / Python allocation
+                              "inherited_spaces"})  # WS-A D-5: a hybrid continuation's continued parameter spaces  # fmt: skip
 #: H9: the recorded dataset substitution of a robustness resumption (``robustness_body``)
 SUBSTITUTION_KEYS: Final = frozenset({"of", "from", "to", "reason", "versions", "dataset", "experiment", "note"})
 #: v03.10.2 (B): the operator's explicit development-only intent for a robustness stage that cannot run on its dataset
@@ -174,8 +175,11 @@ NON_RECOVERABLE: Final = frozenset({"holdout_refused"})
 MAX_ATTEMPT: Final = 20
 STATE_KEYS: Final = frozenset(
     {"status", "events", "generated", "iterations", "outcome", "experiment", "ai", "optimization",  # v03.9.9 (H4)
-     "dataset_capabilities"}  # v03.10.2 (B): the capability view recorded at creation (new campaigns only)
+     "dataset_capabilities",  # v03.10.2 (B): the capability view recorded at creation (new campaigns only)
+     "style_resolution"}  # WS-A D-1: the style-aware evaluation resolution recorded at creation (new style campaigns)
 )
+#: WS-A: keys a summary lists only when the document carries them (absent on every campaign recorded before)
+ADDITIVE_VIEW_KEYS: Final = frozenset({"allocation_policy", "inherited_spaces", "style_resolution"})
 AI_OPEN: Final = (
     "pending",
     "running",
@@ -249,6 +253,126 @@ def round_capacity_problem(limits: Mapping[str, Any], mode: str) -> str | None:
                 f"initial_generated); lower max_iterations to at most {a['reserved_for_improvement']} or raise "
                 "max_generated")  # fmt: skip
     return None
+
+
+# ---------------------------------------------------------------------------- WS-A D-2: backend-authoritative capacity
+EFFECTIVE_ALLOCATION_FORMAT: Final = "techi-effective-allocation/1"
+
+
+def development_backtests_per_version(development: Mapping[str, Any]) -> int:
+    """The development runs of one version: the gating scenario + every stress scenario (``plan``)."""
+    return 1 + len(development.get("stress_scenarios") or [])
+
+
+def backtests_per_version(development: Mapping[str, Any], robustness: Mapping[str, Any]) -> int:
+    """WS-A D-2: the full plan of one version (``plan``): development (gating + every stress scenario), doubled when the
+    robustness stage is enabled. The ONE value ``optimization_plan``, ``continuation_body``, ``create`` and the
+    validation / summary capacity read (never a fixed 4)."""
+    return development_backtests_per_version(development) * (2 if robustness.get("enabled") else 1)
+
+
+def exploration_room(limits: Mapping[str, Any], *, used: int, generated: int, reserve: int, planned_jobs: int,
+                     per_version: int) -> dict[str, int]:  # fmt: skip
+    """v03.9.9 (H4 / H6) arithmetic of ``optimization_plan``: the Python variants a cycle may still create, limited by
+    the campaign's optimization cap, the versions left after the AI reserve and the backtests left (whole versions of
+    the full plan) after the AI reserve. Pure; ``effective_allocation`` reads the same function."""
+    left_campaign = int(limits.get("max_optimization_variants", OPTIMIZATION_DEFAULTS["max_optimization_variants"])) - used
+    left_versions = int(limits["max_generated"]) - generated - reserve
+    left_backtests = (int(limits["max_backtests"]) - planned_jobs) // per_version - reserve
+    return {"left_campaign": left_campaign, "left_versions": left_versions, "left_backtests": left_backtests,
+            "room": min(left_campaign, left_versions, left_backtests)}  # fmt: skip
+
+
+def effective_allocation(spec: Mapping[str, Any], existing_backtests: int | None = None) -> dict[str, Any] | None:
+    """WS-A D-2: ``_effective_allocation``, or None when the body cannot be read (the validation reports why; never a
+    500 and never a create refusal of its own)."""
+    try:
+        return _effective_allocation(spec, existing_backtests)
+    except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError):
+        return None
+
+
+def _effective_allocation(spec: Mapping[str, Any], existing_backtests: int | None = None) -> dict[str, Any] | None:
+    """WS-A D-2 (``techi-effective-allocation/1``): the campaign's effective allocation, computed by the backend from
+    its limits AND its evaluation (never a fixed backtests-per-version). ``spec`` = a campaign body or document (mode,
+    limits, development, robustness, generation). ``existing_backtests`` = the runs already planned before the first
+    exploration opportunity besides the initial generation (a continuation's reused evidence; default: the selected
+    strategies' development runs).
+
+    * ``initial_versions`` / ``ai_improvement_versions`` (rounds x per round within the reserved versions, the AI
+      reserve of ``ai_reserve`` before any round ran) / ``python_variants_first_opportunity`` (the SAME arithmetic as
+      ``optimization_plan`` right after the initial generation was screened on development: ``exploration_room``);
+    * ``development_backtests`` / ``robustness_backtests`` (every version of the allocation; robustness runs only for
+      versions that pass, so it is an upper bound) / ``reserved_backtests`` (the AI rounds' full plans);
+    * ``min_max_backtests``: the smallest ``max_backtests`` with which the first opportunity still holds the AI reserve
+      and (hybrid) one Python variant; ``default_max_backtests``: every version's full plan (the value the dashboard
+      uses instead of multiplying), capped by the hard limit.
+
+    None when the body cannot be read (the validation reports why). Read only."""
+    try:
+        limits, mode = spec["limits"], str(spec["mode"])
+        development, robustness = spec["development"], spec["robustness"]
+        alloc = allocation(limits, mode)
+        dev_pv = development_backtests_per_version(development)
+        per_version = backtests_per_version(development, robustness)
+        strategies_ = [s for s in spec.get("strategies") or [] if isinstance(s, str)]
+        existing = int(existing_backtests) if existing_backtests is not None else len(strategies_) * dev_pv
+        is_hybrid = (spec.get("generation") or {}).get("hybrid") is True
+        templates = bool((spec.get("generation") or {}).get("templates"))
+        max_backtests = limits.get("max_backtests")
+        max_generated = int(limits["max_generated"])
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+    initial, rounds, per_round = alloc["initial"], alloc["rounds"], alloc["per_round"]
+    reserve = max(min(rounds * per_round, max_generated - initial), 0) if templates else 0
+    planned_first = existing + initial * dev_pv
+    python = 0
+    limited_by: str | None = None
+    room: dict[str, int] | None = None
+    if is_hybrid and isinstance(max_backtests, int):
+        room = exploration_room(limits, used=0, generated=initial, reserve=reserve, planned_jobs=planned_first,
+                                per_version=per_version)  # fmt: skip
+        python = max(room["room"], 0)
+        limited_by = min((("optimization_cap", room["left_campaign"]), ("versions", room["left_versions"]),
+                          ("backtests", room["left_backtests"])), key=lambda x: x[1])[0]  # fmt: skip
+    versions = initial + reserve + python
+    hard = int(HARD_LIMITS["max_backtests"])
+    return {"format": EFFECTIVE_ALLOCATION_FORMAT, "mode": "hybrid" if is_hybrid else "ai_only",
+            "backtests_per_version": per_version, "development_backtests_per_version": dev_pv,
+            "robustness_enabled": bool(robustness.get("enabled")),
+            "initial_versions": initial, "ai_rounds": rounds, "ai_versions_per_round": per_round,
+            "ai_improvement_versions": reserve, "python_variants_first_opportunity": python,
+            "python_room_limited_by": limited_by if is_hybrid else None,
+            "existing_backtests": existing, "first_opportunity_planned_backtests": planned_first,
+            "first_opportunity": room,
+            "development_backtests": versions * dev_pv,  # the new versions' development runs (existing runs apart)
+            "robustness_backtests": versions * dev_pv if robustness.get("enabled") else 0,
+            "reserved_backtests": reserve * per_version,
+            "max_backtests": max_backtests if isinstance(max_backtests, int) else None,
+            "min_max_backtests": min(planned_first + (reserve + (1 if is_hybrid else 0)) * per_version, hard),
+            "default_max_backtests": min(existing + max_generated * per_version, hard),
+            "rule": "python_variants_first_opportunity = min(max_optimization_variants, max_generated - initial - "
+                    "AI reserve, (max_backtests - planned backtests) // backtests_per_version - AI reserve), planned "
+                    "backtests = existing runs + initial versions x development runs (optimization_plan)"}  # fmt: skip
+
+
+def hybrid_backtests_problem(spec: Mapping[str, Any]) -> str | None:
+    """WS-A D-2, at creation of a NEW (non-linked) hybrid campaign only (recorded campaigns are never re-validated):
+    why Python exploration could never start at its first opportunity for lack of backtests, naming the required
+    ``max_backtests``, or None."""
+    if (spec.get("generation") or {}).get("hybrid") is not True:
+        return None
+    found = effective_allocation(spec)
+    if found is None or found["first_opportunity"] is None or found["python_variants_first_opportunity"] >= 1:
+        return None
+    room = found["first_opportunity"]
+    if room["left_backtests"] >= 1:  # the versions or the optimization cap are the limit: hybrid_capacity says why
+        return None
+    return (f"limits: max_backtests {found['max_backtests']} leaves no backtest for Python exploration at its first "
+            f"opportunity: ({found['max_backtests']} - {found['first_opportunity_planned_backtests']} planned development "
+            f"backtests) // {found['backtests_per_version']} backtests per version - {found['ai_improvement_versions']} "
+            f"version(s) reserved for the AI rounds = {room['left_backtests']}; raise max_backtests to at least "
+            f"{found['min_max_backtests']} (default {found['default_max_backtests']}: every version's full plan)")  # fmt: skip
 
 
 def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
@@ -359,6 +483,9 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
                    " note}", "continuation")
     if cont is not None and content.get("recovery") is not None:
         raise _bad("a campaign is a recovery or a continuation, never both", "continuation")
+    problem = _inherited_spaces_problem(content)  # WS-A D-5 (absent = the earlier document)
+    if problem:
+        raise _bad(problem, "inherited_spaces")
     rec = content.get("recovery")
     if rec is not None and (
         not isinstance(rec, dict) or set(rec) - {"scope"} != RECOVERY_KEYS
@@ -568,11 +695,15 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
     # a linked body (recovery / continuation / robustness resumption) is built by the server only (``linked=True``):
     # a caller can never declare one and so never skips the capability check or claims an "inherited" acknowledgement
     claims = bool(spec.get("recovery") or spec.get("continuation") or (spec.get("robustness") or {}).get("substitution")
-                  or spec.get("methodology_change"))  # fmt: skip
+                  or spec.get("methodology_change") or spec.get("inherited_spaces"))  # fmt: skip
     if claims and not linked:
-        raise _bad("recovery / continuation / robustness.substitution / methodology_change are set only by the "
-                   "server's linked-campaign actions (recovery, Continue Research, robustness resumption)",
+        raise _bad("recovery / continuation / robustness.substitution / methodology_change / inherited_spaces are set "
+                   "only by the server's linked-campaign actions (recovery, Continue Research, robustness resumption)",
                    "robustness")  # fmt: skip
+    if not linked and isinstance(spec.get("limits"), Mapping) and spec.get("mode") in MODES:
+        problem = hybrid_backtests_problem(spec)  # WS-A D-2: NEW campaigns only (recorded ones never re-validated)
+        if problem:
+            raise cv.VersionError(422, "hybrid_backtests_insufficient", problem, "limits")
     # H1-D1 G3: every new or linked campaign, before anything is recorded
     problem = protected_dataset_problem(session, spec)
     if problem:
@@ -584,6 +715,7 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
         spec["evaluation"] = evaluation
     if not spec.get("methodology_change"):
         spec.pop("methodology_change", None)
+    style_record: dict[str, Any] | None = None
     if not linked and isinstance(spec.get("development"), Mapping) and isinstance(spec.get("robustness"), Mapping):
         problem = capability_problem(session, spec)  # v03.10.2 (B): a fresh campaign must be able to run its stages
         if problem:
@@ -592,6 +724,11 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
             from maq_api.research import styles
 
             problem = styles.campaign_problem(session, spec)  # v03.10.2 (C): the style needs what it needs
+            coded, style_record = style_evaluation_check(session, spec)  # WS-A D-1: the one style-aware resolution
+            if coded is not None:
+                if problem:
+                    coded.message = f"{coded.message}; {problem}"
+                raise coded
             if problem:
                 raise _bad(problem, "generation")
     from maq_api.research import lifecycle_policy
@@ -607,6 +744,8 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
     if isinstance(spec.get("development"), Mapping) and isinstance(spec.get("robustness"), Mapping):
         with contextlib.suppress(KeyError, TypeError, ValueError):  # a malformed body is refused by the validation
             content["dataset_capabilities"] = recorded_capabilities(session, content)
+    if style_record is not None:  # WS-A D-1: why this evaluation (new style campaigns only; absent before)
+        content["style_resolution"] = style_record
     # P1-01 / P1-02: a new campaign records the current allocation policy; a linked one keeps its parent's (absent stays
     # absent). An explicit null (code callers only: the route forbids the field) records the earlier behaviour.
     if not linked and "allocation_policy" not in spec:
@@ -1993,24 +2132,20 @@ def _open_continuation(session: Session, key: str) -> str | None:
     return None
 
 
-def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, model: str, max_ai_usd: float,
-                      max_generated: int, max_iterations: int, max_variants_per_round: int, effort: str | None = None,
-                      parent: str | None = None, retry_on_truncation: bool = False, hybrid: bool = False,
-                      optimization_variants_per_parent: int | None = None,
-                      max_optimization_variants: int | None = None) -> dict[str, Any]:  # fmt: skip
-    """v03.9.6: a linked continuation of finished campaign ``key`` (the earlier campaign is never reopened or changed).
-    ``parent`` = one evaluated version to improve first (manual), or None: every evaluated version, chosen by merit.
-    The continued versions keep their evaluation (dataset, costs, window, seed, planner): their identical jobs and
-    evidence are reused, never re-run, and the evidence stays in the earlier campaign's experiment (counted once).
-    Generation is improvement only (no initial generation); its budget, versions and rounds are the continuation's."""
+CONTINUATION_PARENTS_FORMAT: Final = "techi-continuation-parents/1"
+
+
+def _continuable(session: Session, key: str, index: Mapping[str, Any]
+                 ) -> tuple[dict[str, Any], Mapping[str, Any], list[str], dict[str, dict[str, Any]]]:  # fmt: skip
+    """The finished campaign ``key``, its RECORDED evaluation (never recomputed, never changed; recomputed only for a
+    campaign finished before outcomes carried their evaluations), its evaluated versions and the lineage's ancestry.
+    Refuses (409) what can never be continued."""
     _, prev = latest(session, key)
     if prev["status"] not in ("completed", "stopped_limit"):
         raise cv.VersionError(409, "not_finished", f"{key} is {prev['status']}: continue a finished campaign")
     existing = _open_continuation(session, key)
     if existing:
         raise cv.VersionError(409, "continuation_exists", f"{existing} already continues {key}")
-    # the RECORDED evaluation of the finished campaign (never recomputed, never changed); recomputed only for a
-    # campaign finished before outcomes carried their evaluations
     evals = (prev.get("outcome") or {}).get("evaluations")
     if not evals:
         planned, _, state = _planned_state(session, prev, index)
@@ -2018,16 +2153,119 @@ def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, m
     evaluated = [v for v in strategies(prev) if run_merit(evals, v) is not None]
     if not evaluated:
         raise cv.VersionError(409, "nothing_to_continue", f"{key} has no evaluated strategy version")
-    if parent is not None and parent not in evaluated:
-        raise cv.VersionError(422, "invalid_parent", f"{str(parent)[:12]} is not an evaluated version of {key}")
-    chosen = [parent] if parent else evaluated
-    lineage_anc = ancestry(session, prev, evals)
-    best = elite(lineage_anc)  # v03.9.7 (D2): the lineage's elite is preserved, never re-run
+    return prev, evals, evaluated, ancestry(session, prev, evals)
+
+
+def _continued_versions(evaluated: Sequence[str], parent: str | None, anc: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """The versions a continuation carries: the manual parent (or every evaluated version, by merit), the lineage's
+    elite (v03.9.7 D2) and its Pareto front (v03.9.9 H3); their evidence is reused, never re-run."""
+    chosen = [parent] if parent else list(evaluated)
+    best = elite(anc)
     if best and best["version"] not in chosen:
         chosen.append(best["version"])
-    for r in pareto_front(lineage_anc)[:PARETO_MAX + 1]:  # v03.9.9 (H3): the Pareto front too (evidence reused)
-        if r["version"] not in chosen and lineage_anc.get(r["version"], {}).get("evaluation"):
+    for r in pareto_front(anc)[:PARETO_MAX + 1]:
+        if r["version"] not in chosen and anc.get(r["version"], {}).get("evaluation"):
             chosen.append(r["version"])
+    return chosen
+
+
+def _draft_parent_rows(session: Session, key: str, prev: Mapping[str, Any], evals: Mapping[str, Any],
+                       chosen: Sequence[str], parent: str | None) -> dict[str, dict[str, Any]]:  # fmt: skip
+    """WS-A D-3: ``parent_candidates`` of the continuation draft exactly as ``create`` would record it (the chosen
+    versions with their reused evaluations, no round yet, the parent's allocation policy): the ONE evolution rule
+    the first improvement round applies. ``evals`` = the lineage's recorded evaluations (the continued versions'
+    identical jobs give the same evidence). Read only; nothing is recorded."""
+    draft = {"strategies": list(chosen), "generated": [], "iterations": [], "ai": [], "status": "draft",
+             "continuation": {"of": key, "parent": parent, "selection": "manual" if parent else "merit",
+                              "improved_before": sorted(v for v in _improved_sources(prev) if v in chosen)},
+             **({"allocation_policy": prev["allocation_policy"]} if prev.get("allocation_policy") else {})}  # fmt: skip
+    reused = {v: evals[v] for v in chosen if v in evals}
+    return {r["version"]: r for r in parent_candidates(session, draft, reused)}
+
+
+def _merit_outcome(rows: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+    first = next((r for r in sorted(rows.values(), key=lambda r: r["rank"]) if r["selectable"]), None)
+    if first is not None:
+        return {"eligible": True, "code": None, "would_select": {k: first[k] for k in ("version", "kind", "reason")},
+                "reason": f"the first round would improve {first['version'][:12]} ({first['kind']}: {first['reason']})"}
+    kinds: dict[str, int] = {}
+    for r in rows.values():
+        kinds[r["kind"]] = kinds.get(r["kind"], 0) + 1
+    detail = ", ".join(f"{n} {k}" for k, n in sorted(kinds.items()))
+    return {"eligible": False, "code": "no_eligible_parent", "would_select": None,
+            "reason": f"no evaluated version may be a parent ({detail}): the first round would stop with "
+                      "no_eligible_parent (below the G5 sample, improved, an inferior variant or an elite whose "
+                      "attempts are used)"}  # fmt: skip
+
+
+def _refuse_unselectable(key: str, rows: Mapping[str, Mapping[str, Any]], parent: str | None) -> None:
+    if parent is not None:
+        row = rows.get(parent)
+        if row is None or not row["selectable"]:
+            kind, reason = (row["kind"], row["reason"]) if row else ("unknown", "not evaluated in the draft")
+            raise cv.VersionError(422, "ineligible_parent", f"{parent[:12]} cannot start a continuation of {key}: "
+                                  f"{kind}: {reason}", "parent")  # fmt: skip
+        return
+    merit = _merit_outcome(rows)
+    if not merit["eligible"]:
+        raise cv.VersionError(409, "no_eligible_parent", f"a continuation of {key} by merit: {merit['reason']}; "
+                              "choose an eligible version or start a new campaign", "parent")  # fmt: skip
+
+
+def continuation_parents(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, Any]:
+    """WS-A D-3 (``techi-continuation-parents/1``, GET /research/campaigns/{key}/continuation-parents): which evaluated
+    version of finished campaign ``key`` may start a continuation, simulated on the draft ``continuation_body`` would
+    create (the evolution policy ``parent_candidates``, lineage-wide attempt accounting unchanged), per version
+    ``{version, eligible, kind, reason, ...}`` as a manual parent, and the merit outcome (no parent). ``continuable``
+    false with the ``refusal`` when the campaign can never be continued. Read only."""
+    base: dict[str, Any] = {"format": CONTINUATION_PARENTS_FORMAT, "key": key, "parent_sample": parent_sample(),
+                            "policy": EVOLUTION["format"]}  # fmt: skip
+    try:
+        prev, evals, evaluated, anc = _continuable(session, key, index)
+    except cv.VersionError as error:
+        if error.status == 404:
+            raise
+        return {**base, "continuable": False, "refusal": {"code": error.code, "message": error.message},
+                "versions": [], "merit": None}  # fmt: skip
+    lineage_evals = {**_evals_of(anc), **evals}  # a carried elite of an earlier campaign keeps its recorded evaluation
+    merit_rows = _draft_parent_rows(session, key, prev, lineage_evals, _continued_versions(evaluated, None, anc), None)
+    versions = []
+    for v in evaluated:
+        row = _draft_parent_rows(session, key, prev, lineage_evals, _continued_versions(evaluated, v, anc), v).get(v) or {}
+        m = merit_rows.get(v) or {}
+        versions.append({"version": v, "eligible": bool(row.get("selectable")), "kind": row.get("kind"),
+                         "reason": row.get("reason"), "trades_min": row.get("trades_min"),
+                         "elite": bool(row.get("elite")), "pareto_front": bool(row.get("pareto_front")),
+                         "merit_kind": m.get("kind"), "merit_selectable": bool(m.get("selectable"))})  # fmt: skip
+    return {**base, "continuable": True, "refusal": None, "versions": versions, "merit": _merit_outcome(merit_rows)}
+
+
+def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, model: str, max_ai_usd: float,
+                      max_generated: int, max_iterations: int, max_variants_per_round: int, effort: str | None = None,
+                      parent: str | None = None, retry_on_truncation: bool = False, hybrid: bool = False,
+                      optimization_variants_per_parent: int | None = None,
+                      max_optimization_variants: int | None = None, style: str | None = None) -> dict[str, Any]:  # fmt: skip
+    """v03.9.6: a linked continuation of finished campaign ``key`` (the earlier campaign is never reopened or changed).
+    ``parent`` = one evaluated version to improve first (manual), or None: every evaluated version, chosen by merit.
+    The continued versions keep their evaluation (dataset, costs, window, seed, planner): their identical jobs and
+    evidence are reused, never re-run, and the evidence stays in the earlier campaign's experiment (counted once).
+    Generation is improvement only (no initial generation); its budget, versions and rounds are the continuation's.
+
+    WS-A: ``style`` (optional, the dashboard's) must equal the continued campaign's style (D-4, else 422
+    ``style_change_refused``); a parent the first round could never select is refused here, before anything is
+    recorded or paid (D-3: 422 ``ineligible_parent`` / 409 ``no_eligible_parent``, ``continuation_parents``); a hybrid
+    continuation records the continued versions' parameter spaces (D-5, ``inherited_spaces``)."""
+    prev, evals, evaluated, lineage_anc = _continuable(session, key, index)
+    if parent is not None and parent not in evaluated:
+        raise cv.VersionError(422, "invalid_parent", f"{str(parent)[:12]} is not an evaluated version of {key}")
+    prev_style = (prev.get("generation") or {}).get("style")
+    if style is not None and style != prev_style:  # WS-A D-4: a continuation keeps its parent's style, never another
+        raise cv.VersionError(422, "style_change_refused", f"style {style!r}: a continuation of {key} keeps its style "
+                              f"({prev_style or 'none'}); start a new campaign for another style", "style")  # fmt: skip
+    chosen = _continued_versions(evaluated, parent, lineage_anc)
+    # WS-A D-3: refused BEFORE any draft or paid call when the first improvement round could never select a parent
+    rows = _draft_parent_rows(session, key, prev, {**_evals_of(lineage_anc), **evals}, chosen, parent)
+    _refuse_unselectable(key, rows, parent)
     timeframe = (_spec_of(session, chosen[0]) or {}).get("timeframe")
     templates = [t for t in ((prev.get("generation") or {}).get("templates") or [])
                  if (ai_template(session, t) or {}).get("timeframe") == timeframe]  # fmt: skip
@@ -2045,7 +2283,7 @@ def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, m
             role = {"kind": role.get("kind", "independent_hypothesis")}
         roles[v] = role or {"kind": "independent_hypothesis"}
     dev, rob = prev["development"], prev["robustness"]
-    per_version = (1 + len(dev["stress_scenarios"])) * (2 if rob["enabled"] else 1)
+    per_version = backtests_per_version(dev, rob)  # WS-A D-2: the one per-version plan size
     reused = sum(len(st.get("runs") or []) for v in chosen for st in (evals.get(v) or {}).get("stages", {}).values())
     gen: dict[str, Any] = {"model": model, "templates": templates}
     if effort:
@@ -2059,6 +2297,8 @@ def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, m
         gen["hybrid"] = True
         optimization = {k: int(v) for k, v in (("optimization_variants_per_parent", optimization_variants_per_parent),
                                                ("max_optimization_variants", max_optimization_variants)) if v is not None}
+    # WS-A D-5: the continued versions' recorded parameter spaces (absent = none recorded: the earlier body)
+    spaces = inherited_spaces(session, key, prev, chosen) if hybrid else {}
     return {"name": _linked_name(session, "Continuation", key, prev), "mode": "existing", "strategies": chosen,
             "roles": roles, "generation": gen, "development": dev, "robustness": rob,
             "limits": {"max_generated": int(max_generated), "max_iterations": int(max_iterations),
@@ -2074,7 +2314,8 @@ def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, m
                              "depths": {v: d for v, d in depths.items() if v in chosen},
                              "experiment": prev.get("experiment"),
                              "note": "in-sample research on the same development data (never independent validation); "
-                                     "robustness and PAPER eligibility stay with the existing policies"}}  # fmt: skip
+                                     "robustness and PAPER eligibility stay with the existing policies"},
+            **({"inherited_spaces": spaces} if spaces else {})}  # fmt: skip
 
 
 def create_continuation(session: Session, actor: str, key: str, index: Mapping[str, Any],
@@ -3227,7 +3468,66 @@ def variant_problems(session: Session, content: Mapping[str, Any], spec: Mapping
 def _space_of(content: Mapping[str, Any], version: str) -> list[dict[str, Any]] | None:
     entry = next((g for g in content.get("generated") or [] if g["version"] == version), None)
     space = (entry or {}).get("parameter_space")
-    return list(space["parameters"]) if isinstance(space, Mapping) and space.get("parameters") else None
+    if isinstance(space, Mapping) and space.get("parameters"):
+        return list(space["parameters"])
+    found = _inherited_spaces(content).get(version)  # WS-A D-5: a continued version (absent = the earlier behaviour)
+    return list(found["parameters"]) if found and found.get("parameters") else None
+
+
+def _inherited_spaces(content: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    """WS-A D-5: the recorded parameter spaces of a continuation's continued versions (``inherited_spaces``, written by
+    ``continuation_body``); empty for every other campaign."""
+    found = content.get("inherited_spaces")
+    return {str(k): v for k, v in found.items() if isinstance(v, Mapping)} if isinstance(found, Mapping) else {}
+
+
+INHERITED_SPACE_KEYS: Final = frozenset({"parameters", "space_root", "origin", "parent", "campaign"})
+
+
+def _inherited_spaces_problem(content: Mapping[str, Any]) -> str | None:
+    """WS-A D-5: ``inherited_spaces`` = {continued version: {parameters, space_root[, origin, parent, campaign]}}, only
+    on a continuation and only for its continued versions (None: absent or valid)."""
+    found = content.get("inherited_spaces")
+    if found is None:
+        return None
+    rule = ("inherited_spaces: {continued version: {parameters: [{path, values}], space_root[, origin, parent, "
+            "campaign]}} on a continuation only")
+    if content.get("continuation") is None or not isinstance(found, dict) or not found:
+        return rule
+    for version, entry in found.items():
+        params = entry.get("parameters") if isinstance(entry, dict) else None
+        if version not in (content.get("strategies") or []) or not isinstance(entry, dict) \
+                or set(entry) - INHERITED_SPACE_KEYS or not isinstance(entry.get("space_root"), str) \
+                or not isinstance(params, list) or not params \
+                or not all(isinstance(x, dict) and isinstance(x.get("path"), str) and isinstance(x.get("values"), list)
+                           for x in params):  # fmt: skip
+            return rule
+    return None
+
+
+def inherited_spaces(session: Session, key: str, prev: Mapping[str, Any], versions: Sequence[str]
+                     ) -> dict[str, dict[str, Any]]:  # fmt: skip
+    """WS-A D-5: for each continued version that carries a validated parameter space in the lineage (``key`` = the
+    continued campaign ``prev`` and every campaign it continues, newest first; a generated entry or an earlier
+    continuation's own ``inherited_spaces``), the space, its ``space_root`` (a Python variant keeps its root, so the
+    lineage's tried points stay tried), its origin and parent and the campaign that recorded it. Read only; a version
+    without a recorded space has none (never fabricated)."""
+    wanted = set(versions)
+    out: dict[str, dict[str, Any]] = {}
+    doc_key: str | None = key
+    for doc in _chain(session, prev):
+        for g in doc.get("generated") or []:
+            v = str(g.get("version"))
+            space = g.get("parameter_space")
+            if v in wanted and v not in out and isinstance(space, Mapping) and space.get("parameters"):
+                out[v] = {"parameters": list(space["parameters"]),
+                          "space_root": str((g.get("optimization") or {}).get("space_root") or v),
+                          "origin": g.get("origin"), "parent": g.get("parent"), "campaign": doc_key}  # fmt: skip
+        for v, found in _inherited_spaces(doc).items():
+            if v in wanted and v not in out and found.get("parameters"):
+                out[v] = {k: found[k] for k in INHERITED_SPACE_KEYS if k in found}
+        doc_key = (doc.get("continuation") or {}).get("of")
+    return {v: out[v] for v in versions if v in out}
 
 
 def optimization_state(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any]) -> dict[str, Any]:
@@ -3285,13 +3585,13 @@ def optimization_plan(session: Session, content: Mapping[str, Any], evaluations:
     caps = optimization_limits(content)
     if state["stagnation"] >= OPTIMIZATION_STAGNATION:
         return {"none": f"{state['stagnation']} exploration cycles without improvement: structural (AI) improvement"}
-    left_campaign = caps["max_optimization_variants"] - state["used"]
     reserve = ai_reserve(session, key, content, evaluations)  # v03.9.9 (H6): never the configured AI rounds' capacity
-    left_versions = int(content["limits"]["max_generated"]) - len(content.get("generated") or []) - reserve
-    dev = content["development"]
-    per_version = (1 + len(dev["stress_scenarios"])) * (2 if content["robustness"]["enabled"] else 1)
-    left_backtests = (int(content["limits"]["max_backtests"]) - planned_jobs) // per_version - reserve
-    room = min(left_campaign, left_versions, left_backtests)
+    # WS-A D-2: the one capacity arithmetic (``exploration_room``, also read by ``effective_allocation``)
+    found = exploration_room({**content["limits"], "max_optimization_variants": caps["max_optimization_variants"]},
+                             used=state["used"], generated=len(content.get("generated") or []), reserve=reserve,
+                             planned_jobs=planned_jobs,
+                             per_version=backtests_per_version(content["development"], content["robustness"]))  # fmt: skip
+    left_campaign, left_versions, room = found["left_campaign"], found["left_versions"], found["room"]
     if room < 1:
         why = ("the campaign's optimization variants are used" if left_campaign < 1 else
                ("the versions left are reserved for the configured AI rounds" if reserve else
@@ -3305,6 +3605,13 @@ def optimization_plan(session: Session, content: Mapping[str, Any], evaluations:
     for c in state["cycles"]:  # tried = registered AND skipped points (a skipped point is never proposed again)
         tried_by_root.setdefault(c["space_root"], []).extend(
             [*(c.get("points") or []), *(s["point"] for s in c.get("skipped") or [] if s.get("point"))])
+    inherited = _inherited_spaces(content)
+    if inherited:  # WS-A D-5: the points the lineage's earlier campaigns tried count as tried (never re-run)
+        for doc in _chain(session, content)[1:]:
+            for c in (doc.get("optimization") or {}).get("cycles") or []:
+                tried_by_root.setdefault(str(c.get("space_root")), []).extend(
+                    [*(c.get("points") or []), *(s["point"] for s in c.get("skipped") or [] if s.get("point"))])
+    lineage_evals = _evals_of(anc) if inherited else {}
     rows = []
     parents = {g["version"]: g for g in content.get("generated") or []}
     policy = allocation_policy(content)  # P1-01: evidence of promise and mechanism exhaustion (absent = earlier)
@@ -3315,11 +3622,11 @@ def optimization_plan(session: Session, content: Mapping[str, Any], evaluations:
         m = run_merit(evaluations, v)
         if not space or not _parent_eligible(m) or not (m or {}).get("base_and_stress"):
             continue
-        entry = parents.get(v) or {}
-        root = (entry.get("optimization") or {}).get("space_root") or v
+        entry = parents.get(v) or inherited.get(v) or {}  # WS-A D-5: a continued version's recorded space
+        root = (entry.get("optimization") or {}).get("space_root") or entry.get("space_root") or v
         if entry.get("origin") == OPTIMIZATION_ORIGIN:  # v03.9.9 (H6): a Python variant explores further only as the
             # elite, a Pareto front member or a D2-improved child (Evolution v2: never an inferior variant)
-            pm = run_merit(evaluations, str(entry.get("parent")))
+            pm = run_merit({**lineage_evals, **evaluations}, str(entry.get("parent")))
             if not ((best and best["version"] == v) or v in front or _dominates(m, pm)):
                 continue
         if state["per_parent"].get(v, 0) >= caps["optimization_variants_per_parent"]:
@@ -4763,7 +5070,7 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
     verdicts = candidate_verdicts(session, evaluations, content.get("outcome"))
     spent = ai_spent(session, key)
     view = {"key": key, "version": version, **{k: content.get(k) for k in SPEC_KEYS | STATE_KEYS if k != "outcome"
-                                                and (k != "allocation_policy" or k in content)},  # P1-01: additive
+                                                and (k not in ADDITIVE_VIEW_KEYS or k in content)},  # additive
             "names": {v: {"strategy_id": n[0], "version": n[1]} for v, n in names.items()},
             "progress": {"planned": len(executable(planned)), "by_state": counts, "problems": problems,
                          "unavailable": len(planned) - len(executable(planned))},  # H9
@@ -4776,6 +5083,9 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
             else len(_without_evidence(session, _recoverable(planned, state, content))), "recovered_by": recovered_by,
             # v03.9.6: allocation, budget, next request, lineage, live stop reason, continuation links
             "allocation": allocation(content["limits"], content["mode"]),
+            # WS-A D-2: the backend-authoritative capacity (the continued / selected versions' runs as existing)
+            "effective_allocation": effective_allocation(content, sum(
+                1 for p in executable(planned) if p.strategy_version in set(content.get("strategies") or []))),
             "budget": {"max_ai_usd": float(content["limits"]["max_ai_usd"]), "spent_usd": round(spent, 4),
                        "remaining_usd": round(max(float(content["limits"]["max_ai_usd"]) - spent, 0.0), 4),
                        "ceiling_usd": CAMPAIGN_MAX_AI_USD, "next_call": next_call(session, key, content)},
@@ -5034,8 +5344,162 @@ def resolved_defaults(index: Mapping[str, Any]) -> dict[str, Any]:
     return {"development": {"dataset": dev, "cost_profile": DEFAULT_COST_PROFILE, "gating_scenario": DEFAULT_GATING,
                             "stress_scenarios": list(DEFAULT_STRESS)},
             "robustness": {"enabled": rob is not None, "dataset": rob},
-            "limits": {"max_iterations": 2, "max_duration_hours": 72, "backtests_per_version": 4},
+            # WS-A D-2: derived from the resolved evaluation (gating + stress, doubled with robustness), never fixed
+            "limits": {"max_iterations": 2, "max_duration_hours": 72,
+                       "backtests_per_version": backtests_per_version({"stress_scenarios": list(DEFAULT_STRESS)},
+                                                                      {"enabled": rob is not None})},
             "problems": problems}  # fmt: skip
+
+
+# ---------------------------------------------------------------------------- WS-A D-1: style-aware evaluation
+EVALUATION_RESOLUTION_FORMAT: Final = "techi-evaluation-resolution/1"
+STYLE_RESOLUTION_FORMAT: Final = "techi-style-resolution/1"
+_SWAP_COMPONENTS: Final = ("swap_long_points", "swap_short_points")
+_RELATION_RANK: Final = {"default": 0, "financing_derivative": 1, "other": 2}
+EVALUATION_RESOLUTION_RULE: Final = (
+    "No style: the OD-42 default (cost profile cp-0001, gating base, stress combined_stress). A style: the stress "
+    "scenarios are the default ones plus the style's required ones; the cost profile is the first REGISTERED profile "
+    "whose recorded facts provide the style's cost capabilities and every one of those scenarios, in this order: the "
+    "default profile, its financing derivatives (the same account, spreads, other components and scenarios, plus a "
+    "documented financing), then any other registered profile, each by key. None: the style is refused "
+    "(style_unsatisfiable). The resolution is never substituted into a body: a body that does not meet the style is "
+    "refused (style_evaluation_mismatch) naming it.")
+
+
+def _cost_docs(session: Session) -> dict[str, Mapping[str, Any]]:
+    from maq_api.services import research_costs
+
+    return {str(d["key"]): cv.get_version(session, research_costs.KIND, d["key"], d["latest_version"]).content
+            for d in cv.documents(session, research_costs.KIND)}  # fmt: skip
+
+
+def _without_financing(doc: Mapping[str, Any]) -> dict[str, Any]:
+    comps = {k: v for k, v in (doc.get("components") or {}).items() if k not in _SWAP_COMPONENTS}
+    scen = {k: v for k, v in (doc.get("scenarios") or {}).items()
+            if not (isinstance(v, Mapping) and "swap_cost_multiplier" in v)}  # fmt: skip
+    return {"account": doc.get("account"), "spread_by_session": doc.get("spread_by_session"), "components": comps,
+            "scenarios": scen}  # fmt: skip
+
+
+def financing_derivative(base: Mapping[str, Any], doc: Mapping[str, Any]) -> bool:
+    """``doc`` is ``base`` plus a documented financing (``research_financing.with_financing``): the same account,
+    session spreads, other components and other scenarios; only the swap components and swap stress differ."""
+    return isinstance(doc.get("financing"), Mapping) and _without_financing(base) == _without_financing(doc)
+
+
+def _financing_view(facts: Mapping[str, Any]) -> dict[str, Any]:
+    return {k: facts.get(k) for k in ("swap_modelled", "swap_basis", "swap_application", "swap_historical_rates",
+                                      "swap_spec", "swap_stress_scenarios")}  # fmt: skip
+
+
+def evaluation_resolution(session: Session, style: str | None, index: Mapping[str, Any] | None = None
+                          ) -> dict[str, Any]:  # fmt: skip
+    """WS-A D-1 (``techi-evaluation-resolution/1``, ``EVALUATION_RESOLUTION_RULE``): the development evaluation a
+    campaign of ``style`` (None: no style) uses, resolved deterministically from the REGISTERED cost profiles, with the
+    reason, the financing assumptions and limitations of the resolved profile and every candidate with what it lacks.
+    ``index`` (the research input store) adds whether each scenario is staged (``staged`` / ``problems``); the
+    selection never depends on it, so the validation (with an index) and creation (without) resolve the same profile.
+    ``status`` resolved / refused (``code`` style_unsatisfiable or invalid_style). Read only."""
+    from maq_api.research import styles
+
+    base: dict[str, Any] = {"format": EVALUATION_RESOLUTION_FORMAT, "style": style, "rule": EVALUATION_RESOLUTION_RULE,
+                            "default_profile": DEFAULT_COST_PROFILE}  # fmt: skip
+    candidates: list[dict[str, Any]] = []
+    requires: dict[str, Any] | None = None
+    dev: dict[str, Any]
+    if style is None:
+        dev = {"cost_profile": DEFAULT_COST_PROFILE, "gating_scenario": DEFAULT_GATING,
+               "stress_scenarios": list(DEFAULT_STRESS)}  # fmt: skip
+        reason = (f"no trading style: the OD-42 default (cost profile {DEFAULT_COST_PROFILE}, gating {DEFAULT_GATING}, "
+                  f"stress {', '.join(DEFAULT_STRESS)})")  # fmt: skip
+    elif not isinstance(style, str) or style not in styles.PROFILES:
+        return {**base, "status": "refused", "code": "invalid_style", "development": None, "requires": None,
+                "reason": f"generation.style: one of {', '.join(styles.PROFILES)}", "candidates": [], "financing": None,
+                "limitations": [], "staged": None, "problems": []}  # fmt: skip
+    else:
+        p = styles.PROFILES[style]
+        requires = {"cost": list(p["requires"]["cost"]), "stress_scenarios": list(p["requires"]["stress_scenarios"]),
+                    "engine": list(p["requires"]["engine"])}  # fmt: skip
+        stress = [*DEFAULT_STRESS, *(x for x in requires["stress_scenarios"] if x not in DEFAULT_STRESS)]
+        needed = [DEFAULT_GATING, *stress]
+        docs = _cost_docs(session)
+        default_doc = docs.get(DEFAULT_COST_PROFILE)
+        for key in sorted(docs):
+            facts = cost_facts(session, key, index)
+            missing = [f"{r['capability']}: {r['detail']}" for r in styles.cost_problems(style, facts, needed)]
+            missing += [f"{sc}: not a registered scenario of {key}" for sc in needed
+                        if sc not in (facts.get("scenarios") or [])]  # fmt: skip
+            relation = ("default" if key == DEFAULT_COST_PROFILE else "financing_derivative"
+                        if default_doc is not None and financing_derivative(default_doc, docs[key]) else "other")  # fmt: skip
+            candidates.append({"profile": key, "name": docs[key].get("name"), "relation": relation,
+                               "satisfies": not missing, "missing": missing})  # fmt: skip
+        engine = [f"{r['capability']}: {r['detail']}" for r in styles.engine_problems(style)]
+        ok = sorted((c for c in candidates if c["satisfies"]), key=lambda c: (_RELATION_RANK[c["relation"]], c["profile"]))
+        if engine or not ok:
+            why = "; ".join([*engine, *(f"{c['profile']}: {', '.join(c['missing'])}" for c in candidates)]) or \
+                "no cost profile is registered"  # fmt: skip
+            return {**base, "status": "refused", "code": "style_unsatisfiable", "development": None,
+                    "requires": requires, "candidates": candidates, "financing": None, "limitations": [],
+                    "staged": None, "problems": [],
+                    "reason": f"no registered cost profile satisfies the {style} style (cost {', '.join(requires['cost'])}"
+                              f", stress {', '.join(needed[1:])}): {why}; register one (never substituted)"}  # fmt: skip
+        chosen = ok[0]
+        dev = {"cost_profile": chosen["profile"], "gating_scenario": DEFAULT_GATING, "stress_scenarios": stress}
+        relation_text = {"default": "the default profile",
+                    "financing_derivative": f"the financing derivative of the default profile {DEFAULT_COST_PROFILE}",
+                    "other": "another registered profile (neither the default nor its financing derivative)"}  # fmt: skip
+        reason = (f"the {style} style needs cost {', '.join(requires['cost']) or 'none'} and stress "
+                  f"{', '.join(requires['stress_scenarios']) or 'none beyond the default'}: {chosen['profile']} "
+                  f"({relation_text[chosen['relation']]}) is the first registered profile that provides them; stress "
+                  f"scenarios {', '.join(stress)} = the default {', '.join(DEFAULT_STRESS)} plus the style's")  # fmt: skip
+    facts = cost_facts(session, dev["cost_profile"], index)
+    scenarios = [dev["gating_scenario"], *dev["stress_scenarios"]]
+    staged = {sc: cost_sha(index, dev["cost_profile"], sc) is not None for sc in scenarios} if index is not None else None
+    problems = [] if facts.get("registered") else [f"cost profile {dev['cost_profile']} is not registered"]
+    if staged is not None and not all(staged.values()):
+        problems.append(f"cost profile {dev['cost_profile']} has no staged scenario "
+                        f"{', '.join(sc for sc, ok_ in staged.items() if not ok_)}")  # fmt: skip
+    return {**base, "status": "resolved", "code": None, "development": dev, "requires": requires, "reason": reason,
+            "candidates": candidates, "development_backtests_per_version": development_backtests_per_version(dev),
+            "financing": _financing_view(facts) if facts.get("registered") else None,
+            "limitations": styles.limitations([facts]) if facts.get("registered") else [],
+            "staged": staged, "problems": problems}  # fmt: skip
+
+
+def style_evaluation_check(session: Session, spec: Mapping[str, Any]
+                           ) -> tuple[cv.VersionError | None, dict[str, Any] | None]:  # fmt: skip
+    """WS-A D-1, at creation of a NEW campaign with ``generation.style`` (the validation runs the same create path):
+    ``(refusal, None)`` when no registered profile satisfies the style (422 ``style_unsatisfiable``) or the body's
+    development evaluation does not meet it (422 ``style_evaluation_mismatch``, naming the resolved profile and
+    scenarios; never substituted), else ``(None, the style_resolution record)``. An unknown style is left to
+    ``styles.campaign_problem``."""
+    from maq_api.research import styles
+
+    style = (spec.get("generation") or {}).get("style")
+    dev = spec.get("development")
+    if not isinstance(style, str) or style not in styles.PROFILES or not isinstance(dev, Mapping):
+        return None, None
+    found = evaluation_resolution(session, style)
+    if found["status"] != "resolved":
+        return cv.VersionError(422, "style_unsatisfiable", f"generation.style {style}: {found['reason']}",
+                               "generation"), None  # fmt: skip
+    stress = [str(x) for x in dev.get("stress_scenarios") or []]
+    chosen: dict[str, Any] = {"cost_profile": dev.get("cost_profile"), "gating_scenario": dev.get("gating_scenario"),
+                              "stress_scenarios": stress}  # fmt: skip
+    facts = cost_facts(session, str(chosen["cost_profile"]))
+    unmet = styles.cost_problems(style, facts, [str(chosen["gating_scenario"]), *stress])
+    if unmet:
+        r = found["development"]
+        return cv.VersionError(422, "style_evaluation_mismatch", (
+            f"generation.style {style}: the development evaluation (cost profile {chosen['cost_profile']}, stress "
+            f"{', '.join(stress)}) does not meet the style ("
+            + "; ".join(f"{u['capability']}: {u['detail']}" for u in unmet)
+            + f"); the style-aware resolution is cost profile {r['cost_profile']}, gating {r['gating_scenario']}, "
+              f"stress {', '.join(r['stress_scenarios'])} ({found['reason']}): choose it explicitly, it is never "
+              "substituted"), "development"), None  # fmt: skip
+    return None, {"format": STYLE_RESOLUTION_FORMAT, "style": style, "resolved": found["development"],
+                  "chosen": chosen, "matches": chosen == found["development"], "reason": found["reason"],
+                  "limitations": found["limitations"]}  # fmt: skip
 
 
 def strategy_catalog(session: Session) -> dict[str, dict[str, Any]]:

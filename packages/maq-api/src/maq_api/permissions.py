@@ -105,6 +105,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("GET", f"{API}/research/campaigns/config"): _R,
     ("GET", f"{API}/research/styles"): _R,  # v03.10.2 (C)
     ("GET", f"{API}/research/campaigns/{{key}}"): _R,
+    ("GET", f"{API}/research/campaigns/{{key}}/continuation-parents"): _R,  # WS-A D-3 (read only)
     ("GET", f"{API}/research/exploratory-paper"): _R,
     ("POST", f"{API}/research/campaigns"): _C,
     # P2-02: a POST without side effects (always rolled back; no reauth): the creator's permission, never more

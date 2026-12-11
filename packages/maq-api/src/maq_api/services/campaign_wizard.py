@@ -14,6 +14,11 @@
 * ``auto_allocation``: initial / per-round / maximum versions for a requested size, rounds and research mode that the
   creation rules accept (checked with ``campaigns.round_capacity_problem`` and ``campaigns.hybrid_capacity``): a Hybrid
   campaign with the defaults is valid out of the box.
+* WS-A (additive): ``evaluation`` = the style-aware evaluation resolution (``campaigns.evaluation_resolution``, the
+  SAME selection ``campaigns.create`` checks a style campaign against: cost profile, stress scenarios, financing
+  assumptions, limitations, staging) and ``effective_allocation`` = the backend-authoritative capacity
+  (``campaigns.effective_allocation``: backtests per version from the evaluation, Python room at the first
+  opportunity, the minimum and the default ``max_backtests``), so the dashboard never multiplies by a fixed number.
 """
 
 from __future__ import annotations
@@ -201,11 +206,35 @@ def _lock_chain_briefly(session: Session) -> None:
     session.execute(text("SELECT set_config('lock_timeout', :v, true)"), {"v": previous})
 
 
+def evaluation(
+    session: Session, fields: Mapping[str, Any], index: Mapping[str, Any] | None
+) -> dict[str, Any] | None:
+    """WS-A D-1: the style-aware evaluation resolution of the body's style (None: no generation block or an unreadable
+    style; a malformed body is the create problem)."""
+    from maq_api.research import campaigns
+
+    gen = fields.get("generation")
+    if not isinstance(gen, Mapping):
+        return None
+    style = gen.get("style")
+    if style is not None and not isinstance(style, str):
+        return None
+    try:
+        return campaigns.evaluation_resolution(session, style, index)
+    except Exception as error:  # never a 500 from a read-only helper
+        log.debug("campaign validation: no evaluation resolution (%s)", type(error).__name__)
+        return None
+
+
 def _result(fields: Mapping[str, Any], *, valid: bool | None, problems: list[dict[str, Any]],
-            checks: list[dict[str, Any]], suggestions: dict[str, Any] | None, busy: bool = False) -> dict[str, Any]:  # fmt: skip
+            checks: list[dict[str, Any]], suggestions: dict[str, Any] | None, busy: bool = False,
+            resolved: dict[str, Any] | None = None) -> dict[str, Any]:  # fmt: skip
+    from maq_api.research import campaigns
+
     return {"format": FORMAT, "valid": valid, "busy": busy, "problems": problems, "checks": checks,
             "capacity": capacity(fields), "records": False,
-            "suggestions": suggestions or {"robustness": None, "allocation": None}}  # fmt: skip
+            "suggestions": suggestions or {"robustness": None, "allocation": None},
+            "evaluation": resolved, "effective_allocation": campaigns.effective_allocation(fields)}  # fmt: skip
 
 
 def _suggestions(
@@ -237,7 +266,12 @@ def _suggestions(
 
 
 def validate(
-    session: Session, actor: str, fields: Mapping[str, Any], *, suggest: bool = True
+    session: Session,
+    actor: str,
+    fields: Mapping[str, Any],
+    *,
+    suggest: bool = True,
+    index: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Would ``POST /research/campaigns`` accept ``fields``? Exactly its answer: the route's generation refusal (before
     create runs), else create's own refusal, run in a savepoint that is always rolled back (the caller rolls its
@@ -246,13 +280,17 @@ def validate(
     from maq_api.research import campaigns
     from maq_api.services import config_versions as cv
 
+    resolved = evaluation(
+        session, fields, index
+    )  # WS-A D-1 (read only, before the rolled-back create)
     if (
         fields.get("mode") == "generate"
     ):  # the create route refuses first and alone, before create runs
         available, reason = campaigns.generation_status()
         if not available:
             return _result(fields, valid=False, problems=[_problem("generation_unavailable", reason, "mode")],
-                           checks=[], suggestions=_suggestions(session, fields, robustness_wanted=suggest))  # fmt: skip
+                           checks=[], suggestions=_suggestions(session, fields, robustness_wanted=suggest),
+                           resolved=resolved)  # fmt: skip
     problems: list[dict[str, Any]] = []
     savepoint = session.begin_nested()
     try:
@@ -264,7 +302,15 @@ def validate(
             "campaign validation: busy",
             extra={"event": "campaign_validate_busy", "error": type(error).__name__},
         )
-        return _result(fields, valid=None, problems=[], checks=[], suggestions=None, busy=True)
+        return _result(
+            fields,
+            valid=None,
+            problems=[],
+            checks=[],
+            suggestions=None,
+            busy=True,
+            resolved=resolved,
+        )
     except cv.VersionError as error:
         problems.append(error.body())
     except (
@@ -290,4 +336,5 @@ def validate(
         problems=problems,
         checks=checks,
         suggestions=_suggestions(session, fields, robustness_wanted=suggest),
+        resolved=resolved,
     )

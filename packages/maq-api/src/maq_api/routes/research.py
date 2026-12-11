@@ -707,11 +707,14 @@ def campaign_validate(body: dict[str, Any], request: Request, ctx: Ctx, suggest:
                      "message": str(e["msg"])} for e in error.errors()]  # fmt: skip
         return JSONResponse(jsonable_encoder({"format": campaign_wizard.FORMAT, "valid": False, "busy": False, "problems": problems,
                                               "checks": [], "capacity": None, "records": False,
-                                              "suggestions": {"robustness": None, "allocation": None}}))  # fmt: skip
+                                              "suggestions": {"robustness": None, "allocation": None},
+                                              "evaluation": None, "effective_allocation": None}))  # fmt: skip
     actor = getattr(request.state, "operator_id", None) or "operator"
+    index = _ApiStore(ctx.settings.research_store_dir).index()  # WS-A D-1: staging of the resolved evaluation
     with ctx.database.session() as db:
         try:
-            result = campaign_wizard.validate(db, actor, fields, suggest=suggest)  # suggest=false: no robustness scan
+            result = campaign_wizard.validate(db, actor, fields, suggest=suggest,
+                                              index=index)  # suggest=false: no robustness scan  # fmt: skip
         finally:
             db.rollback()  # nothing of the request's transaction is ever kept
     return JSONResponse(jsonable_encoder(result))
@@ -786,6 +789,27 @@ class CampaignContinuation(Reauth):
     hybrid: bool = False
     optimization_variants_per_parent: Annotated[int, Field(ge=1, le=6)] | None = None
     max_optimization_variants: Annotated[int, Field(ge=1, le=24)] | None = None
+    # WS-A D-4: the dashboard sends the campaign's style; it must equal the continued campaign's (else 422
+    # style_change_refused, checked by campaigns.continuation_body); absent = the continued campaign's style
+    style: Annotated[str, Field(min_length=1, max_length=32)] | None = None
+
+
+@router.get("/research/campaigns/{key}/continuation-parents")
+def campaign_continuation_parents(key: Annotated[str, PathParam(pattern=CAMPAIGN_KEY)], db: Db, ctx: Ctx,
+                                  response: Response) -> Any:  # fmt: skip
+    """WS-A D-3: which evaluated version may start a continuation of a finished campaign (manual) and whether a
+    continuation by merit could select a parent (``techi-continuation-parents/1``), simulated on the draft the
+    continuation would create with the evolution policy. Read only: nothing is recorded, no call is made."""
+    from maq_api.research import campaigns
+    from maq_api.services import config_versions as cv
+
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return jsonable_encoder(
+            campaigns.continuation_parents(db, key, _ApiStore(ctx.settings.research_store_dir).index())
+        )
+    except cv.VersionError as error:
+        raise HTTPException(error.status, detail=error.message) from None
 
 
 @router.post("/research/campaigns/{key}/continuation")
