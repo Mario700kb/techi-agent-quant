@@ -1,0 +1,299 @@
+{
+ "format": "techi-v-data-final/1",
+ "created": "2026-12-12",
+ "terminal_change": {
+  "terminal": "EA DEMO terminal only (ea-scalping, ICMarketsSC-Demo); primary terminal untouched",
+  "setting": "Config/common.ini [Charts] MaxBars 100000 -> 500000 (smallest standard option above the ~355000 M5 bars from 2022-01-03 to the latest bar); one line changed; previous file kept as common.ini.pre-maxbars-20261212",
+  "preflight": "0 positions, 0 working orders, EA bridge 0 portfolios; MemAvailable 4570 MB; disk 20 GB free; credentials never read",
+  "procedure": "compose stop mt5-ea (the terminal writes its config on exit) -> edit -> compose up mt5-ea --wait; reconnected by itself (DEMO, session idle); setting persisted",
+  "resource_impact": "EA terminal 458 MiB of its 2 GiB limit after the history load (primary 280 MiB); host MemAvailable 4569 MB; disk 66 % used, 20 GB free (no measurable change)"
+ },
+ "m5": {
+  "V1": {
+   "bars": 76711,
+   "first_utc": "2022-01-03T00:00:00+00:00",
+   "last_utc": "2023-01-31T23:55:00+00:00",
+   "strictly_increasing": true,
+   "complete_paging": true,
+   "sha256": "5cbbffcf13db3502529f55913776d85eebda08bfc169b1fc70eb07f022d92d69",
+   "page_counts": [
+    6042,
+    6043,
+    5784,
+    5544,
+    6033,
+    6014,
+    5514,
+    6072,
+    6043,
+    5772,
+    5739,
+    5793,
+    5754,
+    564
+   ],
+   "maxbars": 500000
+  },
+  "V2": {
+   "bars": 29393,
+   "first_utc": "2023-08-02T00:00:00+00:00",
+   "last_utc": "2023-12-29T21:55:00+00:00",
+   "strictly_increasing": true,
+   "complete_paging": true,
+   "sha256": "d6f400bd503bcfd2bdad19c486e6d36afa812c450659dc455f217f01ec55cbf0",
+   "page_counts": [
+    6056,
+    5742,
+    5820,
+    5991,
+    5784,
+    0
+   ],
+   "maxbars": 500000
+  }
+ },
+ "registered": {
+  "V1_M5": {
+   "dataset_document": "ds-5cbbffcf13db3502",
+   "manifest_sha256": "03a6fc7b68be819e04b4c14b7cf14e2693c75e489f80cdd87e0327703be3883b"
+  },
+  "V2_M5": {
+   "dataset_document": "ds-d6f400bd503bcfd2",
+   "manifest_sha256": "cae28b20c1510b0a91adc5a9465db7ab227c5c05aa58df49661024c6635c223b"
+  },
+  "H1_kept": "ds-84d863f180916fc0 / ds-85511e4ed3a061b0 unchanged",
+  "span": "xauusd-histdata-v-candidate reserved"
+ },
+ "quality": {
+  "V1": {
+   "m5_bars": 76711,
+   "h1_bars": 6398,
+   "gaps": {
+    "daily_break": 215,
+    "weekend": 53,
+    "documented_holiday": 9,
+    "short_no_tick_<30min": 8,
+    "weekend_plus_monday_holiday": 2
+   },
+   "unexplained_gaps": [],
+   "unexplained_count": 0,
+   "calendar_m5": {
+    "ok": 8,
+    "diff:2022-02-21:19:25->2022-02-21 19:30": 1,
+    "diff:2022-09-05:18:25->2022-09-05 18:30": 1,
+    "diff:2022-12-26:21:55->2022-12-26 23:00": 1,
+    "diff:2023-01-02:21:55->2023-01-02 23:00": 1
+   },
+   "m5_vs_native_h1": {
+    "ohlc_equal": 6398,
+    "tickvol_sum_equal": 6398,
+    "h1_spread_eq_min_m5": 6398,
+    "full_bucket": 6379,
+    "partial_bucket": 19
+   },
+   "max_ohlc_abs_dev": 0.0,
+   "m5_hours_without_h1": 0,
+   "spread_points": {
+    "min": 0,
+    "median": 0,
+    "max": 144,
+    "zero_share": 0.5931
+   }
+  },
+  "V2": {
+   "m5_bars": 29393,
+   "h1_bars": 2452,
+   "gaps": {
+    "daily_break": 83,
+    "weekend": 20,
+    "documented_holiday": 2,
+    "short_no_tick_<30min": 1,
+    "weekend_plus_monday_holiday": 1
+   },
+   "unexplained_gaps": [
+    [
+     "2023-08-15T05:00",
+     "2023-08-15T05:40",
+     35.0
+    ],
+    [
+     "2023-08-24T17:10",
+     "2023-08-24T18:00",
+     45.0
+    ]
+   ],
+   "unexplained_count": 2,
+   "calendar_m5": {
+    "diff:2023-09-04:18:25->2023-09-04 18:30": 1,
+    "ok": 2,
+    "diff:2023-12-25:21:55->2023-12-25 23:00": 1
+   },
+   "m5_vs_native_h1": {
+    "ohlc_equal": 2452,
+    "tickvol_sum_equal": 2452,
+    "h1_spread_eq_min_m5": 2452,
+    "full_bucket": 2446,
+    "partial_bucket": 6
+   },
+   "max_ohlc_abs_dev": 0.0,
+   "m5_hours_without_h1": 0,
+   "spread_points": {
+    "min": 0,
+    "median": 5,
+    "max": 703,
+    "zero_share": 0.0496
+   }
+  }
+ },
+ "calendar_m5": {
+  "verdicts": [
+   {
+    "date": "2022-01-17",
+    "closed_from": "19:30",
+    "last_bar": "2022-01-17T19:25",
+    "next_bar": "2022-01-17T23:00",
+    "reopen": "2022-01-17T23:00",
+    "verdict": "OK:stops_before_close"
+   },
+   {
+    "date": "2022-02-21",
+    "closed_from": "19:30",
+    "last_bar": "2022-02-21T19:30",
+    "next_bar": "2022-02-21T23:00",
+    "reopen": "2022-02-21T23:00",
+    "verdict": "OK:last_bar_opens_at_close"
+   },
+   {
+    "date": "2022-04-15",
+    "closed_from": "21:00",
+    "last_bar": "2022-04-14T20:55",
+    "next_bar": "2022-04-17T22:00",
+    "reopen": "2022-04-17T22:00",
+    "verdict": "OK:stops_before_close"
+   },
+   {
+    "date": "2022-05-30",
+    "closed_from": "18:30",
+    "last_bar": "2022-05-30T18:25",
+    "next_bar": "2022-05-30T22:00",
+    "reopen": "2022-05-30T22:00",
+    "verdict": "OK:stops_before_close"
+   },
+   {
+    "date": "2022-06-20",
+    "closed_from": "18:30",
+    "last_bar": "2022-06-20T18:25",
+    "next_bar": "2022-06-20T22:00",
+    "reopen": "2022-06-20T22:00",
+    "verdict": "OK:stops_before_close"
+   },
+   {
+    "date": "2022-07-04",
+    "closed_from": "18:30",
+    "last_bar": "2022-07-04T18:25",
+    "next_bar": "2022-07-04T22:00",
+    "reopen": "2022-07-04T22:00",
+    "verdict": "OK:stops_before_close"
+   },
+   {
+    "date": "2022-09-05",
+    "closed_from": "18:30",
+    "last_bar": "2022-09-05T18:30",
+    "next_bar": "2022-09-05T22:00",
+    "reopen": "2022-09-05T22:00",
+    "verdict": "OK:last_bar_opens_at_close"
+   },
+   {
+    "date": "2022-11-24",
+    "closed_from": "19:30",
+    "last_bar": "2022-11-24T19:25",
+    "next_bar": "2022-11-24T23:00",
+    "reopen": "2022-11-24T23:00",
+    "verdict": "OK:stops_before_close"
+   },
+   {
+    "date": "2022-11-25",
+    "closed_from": "18:45",
+    "last_bar": "2022-11-25T18:40",
+    "next_bar": "2022-11-27T23:00",
+    "reopen": "2022-11-27T23:00",
+    "verdict": "OK:stops_before_close"
+   },
+   {
+    "date": "2022-12-26",
+    "closed_from": "22:00",
+    "last_bar": "2022-12-23T21:55",
+    "next_bar": "2022-12-26T23:00",
+    "reopen": "2022-12-26T23:00",
+    "verdict": "OK:stops_before_close"
+   },
+   {
+    "date": "2023-01-02",
+    "closed_from": "22:00",
+    "last_bar": "2022-12-30T21:55",
+    "next_bar": "2023-01-02T23:00",
+    "reopen": "2023-01-02T23:00",
+    "verdict": "OK:stops_before_close"
+   },
+   {
+    "date": "2023-01-16",
+    "closed_from": "19:30",
+    "last_bar": "2023-01-16T19:25",
+    "next_bar": "2023-01-16T23:00",
+    "reopen": "2023-01-16T23:00",
+    "verdict": "OK:stops_before_close"
+   },
+   {
+    "date": "2023-09-04",
+    "closed_from": "18:30",
+    "last_bar": "2023-09-04T18:30",
+    "next_bar": "2023-09-04T22:00",
+    "reopen": "2023-09-04T22:00",
+    "verdict": "OK:last_bar_opens_at_close"
+   },
+   {
+    "date": "2023-11-23",
+    "closed_from": "19:30",
+    "last_bar": "2023-11-23T19:25",
+    "next_bar": "2023-11-23T23:00",
+    "reopen": "2023-11-23T23:00",
+    "verdict": "OK:stops_before_close"
+   },
+   {
+    "date": "2023-11-24",
+    "closed_from": "18:45",
+    "last_bar": "2023-11-24T18:40",
+    "next_bar": "2023-11-26T23:00",
+    "reopen": "2023-11-26T23:00",
+    "verdict": "OK:stops_before_close"
+   },
+   {
+    "date": "2023-12-25",
+    "closed_from": "22:00",
+    "last_bar": "2023-12-22T21:55",
+    "next_bar": "2023-12-25T23:00",
+    "reopen": "2023-12-25T23:00",
+    "verdict": "OK:stops_before_close"
+   }
+  ],
+  "summary": "16/16: 13 stop before the published close, 3 last bars open at it (2022-02-21, 2022-09-05, 2023-09-04, as the five v2 dates), every next bar is the reopen"
+ },
+ "findings": [
+  "M5 aggregated to H1 equals the broker's native H1 for every one of 8850 bars (OHLC exact, tick-volume sums equal, H1 spread = minimum M5 spread); 25 partial hourly buckets (early closes and short no-tick intervals)",
+  "V1: no unexplained gap; V2: two genuine mid-session missing-data gaps (2023-08-15 05:00-05:40 and 2023-08-24 17:10-18:00 UTC): never filled; a position held across one fails closed (gap_open_position)",
+  "spread field: V1 degenerate (59 % zero, median 0: a zero-spread regime of the broker's bar spread); V2 5 % zero, median 5 points; the bar spread is never an execution cost (costs come from the cost profile); strategies that READ the bar spread (spread gate, hourly-median rollover) are not validatable on V1",
+  "native M5 is the execution timeframe source; native H1 is kept only as a cross-check, never substituted for M5-based simulation"
+ ],
+ "v2_independence": {
+  "decision": "V2 [2023-08-02, 2024-01-01) ACCEPTED as independent for generation, optimization, selection, performance decisions, learning and research-director decisions",
+  "evidence": [
+   "the native export files actually used by the native parity run (TECHI_MT5_NATIVE_EXPORT_20261125_144508, H1 and M15 IS) contain 0 rows of 2023: requested_from 2024-01-01, first bar 2024-01-02 01:00 server; the 2023-11-20 warm-up in SF_MTF section 15 was the design statement, not the executed export",
+   "the only possible use of Nov-Dec 2023 bars was MT5-internal indicator state for the first 2024 rows of those exports, compared only for parity verdicts (techi-native-parity/1: candles and indicators, PASS / FAIL / DOCUMENTED; not_claimed: nothing registered)",
+   "production: 0 research jobs and 0 research evidence windows overlap V1 or V2; generator-facing payloads are refused by research.firewall for any non-D date; learning (dev_lessons POLICY) reads span xauusd-factory-is only; the research director reads 2024 search-partition screening only; optimization and screening jobs use D windows from 2024-01-15",
+   "LLM pre-training exposure to 2022-2023 gold prices remains possible and is disclosed (not a pipeline exposure)"
+  ],
+  "alternative_prepared": "shorter V2 [2023-08-02, 2023-11-20) is not needed and not activated"
+ },
+ "histdata": "secondary and non-eligible; clock techi-histdata-clock/1 supported by four anchor types but UNCONFIRMED (no provider statement)",
+ "sha256": "faf2e4e108818b85acf15834977bd4f4e8849e19c9374603bd9dd5df80f1b2d8"
+}
