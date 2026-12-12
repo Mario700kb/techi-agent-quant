@@ -236,8 +236,8 @@ def test_planner_2_counts_an_indicators_own_timeframe_and_planner_1_is_unchanged
 def test_the_holiday_calendar_matches_the_published_ic_markets_times() -> None:
     doc = holidays.document()
     assert (
-        doc["format"] == "techi-xau-holiday-closures/3" and len(doc["entries"]) == 36
-    )  # 18 (2019-2020) + 18
+        doc["format"] == "techi-xau-holiday-closures/4" and len(doc["entries"]) == 52
+    )  # 18 (2019-2020) + 16 (2022-2023, version 4) + 18
     assert holidays.sha256() == holidays.sha256()
     for e in doc["entries"]:
         lo = datetime.fromisoformat(e["closed_from_utc"].replace("Z", "+00:00"))
@@ -267,7 +267,7 @@ def test_calendar_v3_lists_the_documented_2019_2020_closures_only() -> None:
     assert [d for d in dates if d >= "2024"][:1] == ["2024-01-15"] and len(
         [d for d in dates if d >= "2024"]
     ) == 18
-    assert holidays.COVERS == ("2019-01-10", "2020-12-01", "2024-01-01", "2025-09-30")
+    assert holidays.COVERS == ("2019-01-10", "2020-12-01", "2022-01-03", "2023-12-31", "2024-01-01", "2025-09-30")
     # 2019-07-04 (a "Metals" group notice): the last bar opens at the published 20:00 close; reopen 18:00 New York
     last = datetime(2019, 7, 4, 17, 0, tzinfo=UTC)
     assert (
@@ -293,8 +293,10 @@ def test_calendar_v3_lists_the_documented_2019_2020_closures_only() -> None:
         == 115
     )
     assert all(
-        "[metals group]" in e[3] or "XAUUSD" in e[3] for e in holidays.ENTRIES if e[0] < "2024"
+        "[metals group]" in e[3] or "XAUUSD" in e[3] for e in holidays.ENTRIES if e[0] < "2021"
     )
+    # version 4 (2022-2023): every entry names the XAU/USD row of its notice
+    assert all("XAU" in e[3] for e in holidays.ENTRIES if "2022" <= e[0] < "2024")
 
 
 def test_a_documented_closure_is_closed_time_and_a_genuine_gap_is_not() -> None:

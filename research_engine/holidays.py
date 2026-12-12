@@ -41,6 +41,15 @@ reopen is the normal 18:00 New York open, and the recorded data difference is ke
 20:10 server (two bars after the published close; the five version-2 early closes above have one). As for every
 entry, ``closed_from_utc`` is the PUBLISHED time; the gap rule counts missing time from the end of the last bar, so
 the two observed bars are kept as data and nothing is invented. Every other entry is unchanged.
+
+Version 4 (operator authorization 2026-12-12, final validation closure) adds the 16 XAU/USD closures of the candidate
+validation windows V1 [2022-01-03, 2023-02-01) and V2 [2023-08-02, 2024-01-01): each was read on IC Markets' own notice
+(the notices' tables are images) and checked against the IC Markets M5 and H1 bars acquired through the read-only
+gateway export (13 stop before the published close; on 2022-02-21, 2022-09-05 and 2023-09-04 the last bar OPENS at the
+published close, as on the five version-2 dates; every next bar is exactly the reopen). The covered period 2022-01-03 ..
+2023-12-31 lists closures inside V1 / V2 only (2023-02 .. 2023-07 lies in the coverage exclusion and is not executable).
+No earlier entry changed; no registered development dataset has bars in 2022-2023, so earlier results keep their
+semantics (their recorded calendar identity is the version they ran with).
 """
 
 from __future__ import annotations
@@ -51,13 +60,15 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, Final
 
-FORMAT: Final = "techi-xau-holiday-closures/3"
+FORMAT: Final = "techi-xau-holiday-closures/4"
 VENUE: Final = "IC Markets (ICMarketsSC) XAUUSD"
 SERVER_PREFIX: Final = "ICMarketsSC"
 SOURCE: Final = "IC Markets holiday trading notices (https://www.ic.com/blog/), precious metals table, row XAU/USD"
 COVERS: Final = (
     "2019-01-10",
     "2020-12-01",
+    "2022-01-03",
+    "2023-12-31",
     "2024-01-01",
     "2025-09-30",
 )  # two periods: (from, to) pairs
@@ -106,6 +117,40 @@ ENTRIES: Final[tuple[tuple[str, str, str, str, str, str, str, str], ...]] = (
      "2020-11-26T18:00:00Z", "2020-11-26T23:00:00Z", "us-thanksgiving-holiday-trading-schedule-2020"),
     ("2020-11-27", "Day after Thanksgiving", "early_close", "XAUUSD: Early Close at 20:45", "GMT+2",
      "2020-11-27T18:45:00Z", "2020-11-29T23:00:00Z", "us-thanksgiving-holiday-trading-schedule-2020"),
+    # version 4: 2022-01-03 .. 2023-12-31 (candidate validation windows V1 / V2); each entry checked on IC Markets M5 and H1
+    # bars acquired 2026-12-12 (docs/evidence/a6/V_ACQUISITION_2026-12-12.json)
+    ("2022-01-17", "Martin Luther King Jr. Day", "early_close", "XAU/USD: Early close 21:30 (the notice writes 21.30)", "GMT+2",
+     "2022-01-17T19:30:00Z", "2022-01-17T23:00:00Z", "martin-luther-king-day-trading-schedule-2022"),
+    ("2022-02-21", "Presidents' Day", "early_close", "XAU/USD 21st February: Early close 21:30 (GMT+2)", "GMT+2",
+     "2022-02-21T19:30:00Z", "2022-02-21T23:00:00Z", "presidents-day-trading-schedule-2022"),
+    ("2022-04-15", "Good Friday", "closed", "XAU/USD: Closed (14 and 18 April: normal hours)", "GMT+3",
+     "2022-04-14T21:00:00Z", "2022-04-17T22:00:00Z", "easter-holidays-trading-schedule-2022"),
+    ("2022-05-30", "Memorial Day", "early_close", "XAU/USD 30th May: Early close 21:30", "GMT+3",
+     "2022-05-30T18:30:00Z", "2022-05-30T22:00:00Z", "memorial-day-holiday-trading-schedule-2022"),
+    ("2022-06-20", "Juneteenth (observed)", "early_close", "XAU/USD 20th June: Early Close 21:30", "GMT+3",
+     "2022-06-20T18:30:00Z", "2022-06-20T22:00:00Z", "juneteenth-day-holiday-trading-schedule-2022"),
+    ("2022-07-04", "Independence Day", "early_close", "XAU/USD: Early close 21:30 (5 July: normal hours)", "GMT+3",
+     "2022-07-04T18:30:00Z", "2022-07-04T22:00:00Z", "us-independence-day-holiday-trading-schedule-2022"),
+    ("2022-09-05", "Labor Day", "early_close", "XAU/USD 05th September: Early Close 21:30", "GMT+3",
+     "2022-09-05T18:30:00Z", "2022-09-05T22:00:00Z", "us-labor-day-trading-schedule-2022"),
+    ("2022-11-24", "Thanksgiving Day", "early_close", "XAU/USD 24th November: Early Close 21:30", "GMT+2",
+     "2022-11-24T19:30:00Z", "2022-11-24T23:00:00Z", "us-thanksgiving-holiday-trading-schedule-2022"),
+    ("2022-11-25", "Day after Thanksgiving", "early_close", "XAU/USD 25th November: Early Close 20:45", "GMT+2",
+     "2022-11-25T18:45:00Z", "2022-11-27T23:00:00Z", "us-thanksgiving-holiday-trading-schedule-2022"),
+    ("2022-12-26", "Christmas (observed)", "closed", "XAU/USD: Closed (23 and 27 Dec: normal hours)", "GMT+2",
+     "2022-12-25T22:00:00Z", "2022-12-26T23:00:00Z", "holiday-trading-schedule-dec-2022-jan-2023"),
+    ("2023-01-02", "New Year's Day (observed)", "closed", "XAU/USD: Closed (3 Jan: normal hours)", "GMT+2",
+     "2023-01-01T22:00:00Z", "2023-01-02T23:00:00Z", "holiday-trading-schedule-dec-2022-jan-2023"),
+    ("2023-01-16", "Martin Luther King Jr. Day", "early_close", "XAU/USD 16th Jan: Early Close 21:30", "GMT+2",
+     "2023-01-16T19:30:00Z", "2023-01-16T23:00:00Z", "martin-luther-king-day-trading-schedule-2023"),
+    ("2023-09-04", "Labor Day", "early_close", "XAUUSD: Early close 21:30", "GMT+3",
+     "2023-09-04T18:30:00Z", "2023-09-04T22:00:00Z", "us-labor-day-trading-schedule-2023"),
+    ("2023-11-23", "Thanksgiving Day", "early_close", "XAUUSD 23rd November: Early close 21:30", "GMT+2",
+     "2023-11-23T19:30:00Z", "2023-11-23T23:00:00Z", "us-thanksgiving-holiday-trading-schedule-2023"),
+    ("2023-11-24", "Day after Thanksgiving", "early_close", "XAUUSD 24th November: Early close 20:45", "GMT+2",
+     "2023-11-24T18:45:00Z", "2023-11-26T23:00:00Z", "us-thanksgiving-holiday-trading-schedule-2023"),
+    ("2023-12-25", "Christmas Day", "closed", "XAUUSD: Closed (22 and 26 Dec: normal hours)", "GMT+2",
+     "2023-12-24T22:00:00Z", "2023-12-25T23:00:00Z", "holiday-trading-schedule-dec-2023-jan-2024"),
     # version 1: 2024-01 .. 2025-09 (unchanged)
     ("2024-01-15", "Martin Luther King Jr. Day", "early_close", "Early Close 21:30", "GMT+2",
      "2024-01-15T19:30:00Z", "2024-01-15T23:00:00Z", "martin-luther-king-jr-day-trading-schedule-2024"),
