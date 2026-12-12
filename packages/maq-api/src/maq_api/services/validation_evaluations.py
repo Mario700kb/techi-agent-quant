@@ -5,7 +5,11 @@ One document per strategy version (key ``ve-<version[:40]>``, library mode: immu
 deleted). Its versions are, in this order:
 
 1. the ONE-TIME CLAIM (``record: claim``, version 1): the frozen protocol and its sha256, committed in its own
-   transaction BEFORE any window is run (like ``factory.holdout``). A second claim for the same version, or any later
+   transaction BEFORE any window is run (like ``factory.holdout``). Only a DEVELOPMENT CANDIDATE is claimed: the
+   existing formal evaluation (``research.qualification`` stage ``development_candidate`` as the Strategy Manager
+   computes it, ``factory.manager.research_results``: G1, G2, G3 and G5 on the development gating record and on each
+   of its registered stress scenarios) must pass, else ``not_development_candidate`` (fail closed; a version without
+   evidence, with G2 failing or not evaluated, never reaches V). A second claim for the same version, or any later
    protocol for a version already claimed, is refused (``validation_already_claimed``): repeated adaptive validation is
    impossible. The claim is one selection unit of the trial accounting (``trial_ledger``: N_sel + 1);
 2. one ``window_run`` per (window, scenario): bound to the export's dataset sha256, the cost file sha256, the job
@@ -29,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from maq_api.db.models import FactoryStrategyVersion
 from maq_api.permissions import Permission
+from maq_api.research import spans
 from maq_api.research import validation_protocol as vp
 from maq_api.services import config_versions as cv
 
@@ -136,8 +141,13 @@ def claim(session: Session, actor: str | None, protocol: Mapping[str, Any]) -> d
         raise ValidationRefused(
             "validation_already_claimed", "one validation look per strategy version, ever"
         )
+    development = development_candidate(session, version)
+    if development["status"] != "pass":
+        raise ValidationRefused("not_development_candidate", f"the development screen is {development['status']} "
+                                                             "(G1, G2, G3, G5 required per scenario)")  # fmt: skip
     content = {"format": FORMAT, "record": "claim",
-               "validation": {"strategy_version": version, "protocol_sha256": sha, "protocol": dict(protocol)}}  # fmt: skip
+               "validation": {"strategy_version": version, "protocol_sha256": sha, "protocol": dict(protocol),
+                              "development": development}}  # fmt: skip
     try:
         row = cv.propose(session, actor, KIND, key_for(version), content, base_version=0,
                          note="validation claimed (one-time)")  # fmt: skip
@@ -146,6 +156,28 @@ def claim(session: Session, actor: str | None, protocol: Mapping[str, Any]) -> d
             raise ValidationRefused("validation_already_claimed", "claimed concurrently") from None
         raise
     return cv.view(row)
+
+
+def development_candidate(session: Session, version: str) -> dict[str, Any]:
+    """The version's development screen of the EXISTING formal evaluation (``manager.research_results``, OD-40
+    ``qualification.assess`` with the preregistered criteria): ``{status, stage, policy}``; no record = ``no_evidence``."""
+    from maq_api.factory import manager
+    from maq_api.research import qualification
+
+    found = manager.research_results(session, only=version).get(version) or {}
+    return {"status": str(found.get("development") or "no_evidence"), "stage": found.get("stage"),
+            "policy": qualification.FORMAT}  # fmt: skip
+
+
+def register_problem(protocol: Mapping[str, Any]) -> str | None:
+    """A run is evaluated only under the register version the protocol names (the prepared stage-2 body)."""
+    want = protocol.get("evaluation_register_sha256")
+    active = spans.active_register_sha256()
+    return (
+        None
+        if want == active
+        else f"the active span register {active[:16]} is not the protocol's {str(want)[:16]}"
+    )
 
 
 def _append(
@@ -209,6 +241,8 @@ def preflight(protocol: Mapping[str, Any], *, strategy_raw: bytes, datasets: Map
         raise ValidationRefused(error.code, str(error)) from error
     if strategy.version_id() != protocol["strategy_version"]:
         raise ValidationRefused("strategy_mismatch", "the strategy is not the protocol's version")
+    if (problem := register_problem(protocol)) is not None:
+        raise ValidationRefused("register_mismatch", problem)
     for window_id, _, _ in vp.WINDOWS:
         if (
             window_id not in datasets
@@ -246,6 +280,9 @@ def run_window(protocol: Mapping[str, Any], window_id: str, scenario: str, *, st
         )
     if base["cost_model_sha256"] != protocol["costs"].get(scenario):
         raise ValidationRefused("cost_model_mismatch", f"{scenario}: not the protocol's cost file")
+    if (problem := register_problem(protocol)) is not None:
+        return {**base, "status": "technical_failure", "error": "register_mismatch", "detail": problem,
+                "summary": None}  # fmt: skip
     try:
         strategy = runner.load_strategy_bytes(strategy_raw)
         gap_policy = protocol["evaluation"]["gap_policy"]
@@ -266,6 +303,8 @@ def run_window(protocol: Mapping[str, Any], window_id: str, scenario: str, *, st
         first = frame.bars[
             warmup
         ].time  # the first evaluated bar: right after the explicit warm-up count
+        # the pooled daily calendar ends where the export's data end (never a session without data)
+        data_end = min(end, source.bars[-1].time + source.data_step)
         job = {"format": jobs.FORMAT, "kind": "backtest", "strategy_version": protocol["strategy_version"],
                "dataset": dataset, "cost_model": base["cost_model_sha256"],
                "window": {"start": first.isoformat(), "end": end.isoformat()},
@@ -284,8 +323,9 @@ def run_window(protocol: Mapping[str, Any], window_id: str, scenario: str, *, st
             "job": json.loads(jobs.canonical(spec)), "result_sha256": runner.result_sha256(result),
             "result_format": result["format"], "engine_sha256": result["engine_sha256"],
             "bars": result["bars"], "span": result.get("span"),
-            "evaluated": {"start": first.isoformat(), "end": end.isoformat(), "warmup_bars": warmup},
-            "summary": vp.run_summary(result, window_start=first, window_end=end)}  # fmt: skip
+            "evaluated": {"start": first.isoformat(), "end": end.isoformat(), "warmup_bars": warmup,
+                          "data_end": data_end.isoformat()},
+            "summary": vp.run_summary(result, window_start=first, window_end=data_end)}  # fmt: skip
 
 
 # ---------------------------------------------------------------------------- the whole evaluation

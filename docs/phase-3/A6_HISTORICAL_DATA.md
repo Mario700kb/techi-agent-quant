@@ -436,5 +436,36 @@ Tests: `packages/maq-api/tests/test_validation_g11_g14.py` (synthetic exports on
   exposure clean or acknowledged; plus protocol frozen and approved. Output `eligible_for_operator_review`; it never
   changes `spans.SPANS` (`ELIGIBILITY_ACTIVATED = False`).
 - **Blocked (operator decisions):** approving the aggregation rule; `VALIDATION_ACTIVATED` (False); the 2022-2023
-  closure calendar; acknowledging native_warmup / integrity_read exposures; and the stage-2 register change, which
-  needs a reproduction plan for recorded evidence first.
+  closure calendar; acknowledging native_warmup / integrity_read exposures; and the stage-2 register change
+  (`spans.V_ELIGIBLE_ACTIVATED`, False).
+
+### 12.1 Completion (2026-12-12, local, not activated)
+
+- **Pooled G4 series** (`techi-validation-pooling/1`, `validation_protocol.window_daily_returns` / `pooled_returns`):
+  each window has its own `xau-session-17ny/1` calendar from the session of its first evaluated bar to the last
+  session closing (17:00 New York) at or before the evaluated end (window end, or the export's data end when
+  earlier); an exit after that close is realized in the last session. The pooled series is the disjoint union of the
+  two calendars: the 130 sessions of the coverage exclusion 2023-02-01 .. 2023-08-02 and the 2024-01-01 session never
+  contribute an observation (refused as `session_outside_window`). Observations: at most 282 (V1, 2022-01-03 ..
+  2023-01-31) + 108 (V2, 2023-08-02 .. 2023-12-29) = 390, minus the sessions before each first evaluated bar; the
+  verdict reports them (`pooled.daily_observations`) and the DSR's T equals their total. The shared
+  `trial_ledger.daily_returns` (G4 elsewhere) is unchanged.
+- **Development candidate required:** a claim is refused (`not_development_candidate`) unless the existing formal
+  evaluation (`factory.manager.research_results`, OD-40 `development_candidate`: G1, G2, G3, G5 on the development
+  gating record and each registered stress scenario) passes; the claim records the screen.
+- **Bar spread:** the protocol carries `bar_spread_usable` per window (required) and the specification's
+  `bar_spread_readers()`; a reader is refused (`bar_spread_not_usable`) while any window's flag is False. Reviewed
+  facts (`validation_eligibility.BAR_SPREAD_USABLE`): V1 False (IC Markets M5 ds-5cbbffcf13db3502: 59 % of the bars
+  report spread 0, median 0, a degenerate zero-spread regime), V2 True (ds-d6f400bd503bcfd2: 5 % zero, median 5
+  points); eligibility criterion `bar_spread_flags_reviewed`.
+- **Reproduction plan (stage 2):** `spans.REGISTER_VERSIONS` keeps every reviewed register body with its sha256
+  (current `bc61da42…`, prepared `74811b4a5e18e0e4e576a923165e1891c86d37567ffbabed5a1a38ff9c4d8c88` =
+  `spans.register_with_v_eligible()`, which differs only in the V status `eligible`). The validator reproduces a
+  result under the register version its expected result names (`spans.recorded_register`, context-local, after the
+  window passed the CURRENT register; unknown version refused) and records `span_register`. The current register
+  body and `REGISTER_SHA256` are unchanged; activation is `V_ELIGIBLE_ACTIVATED` in a separate reviewed commit. The
+  protocol names `evaluation_register_sha256` (the prepared body); a run under any other active register is refused
+  (`register_mismatch`). Neither `research_engine/runner.py` nor any engine-identity file changed.
+- **Synthetic end-to-end acceptance** (`test_synthetic_end_to_end_acceptance_of_the_validation_chain`): eligibility
+  assessment, frozen protocol, one-time claim, V1 and V2 runs, aggregated PASS, the look in the trial accounting,
+  promotion accepted, a second claim refused; activation only by `monkeypatch` inside the test.

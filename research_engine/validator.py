@@ -16,6 +16,11 @@ secrets, no Docker socket, CPU / memory / pids limits, non-root)::
    and the range it reads (warm-up included) against the span register again, so a development reproduction never
    reads U, V or H data, not even as warm-up;
 3. compares the result sha256, the engine result digest and the trades digest with the expected ones;
+
+   H1-D1 stage 2 reproduction plan: a result embeds the span register sha256 it was computed under. When the
+   expected result names a register version other than the current one, the window is first checked under the
+   CURRENT register (never less restrictive), then the job is re-run under the recorded, reviewed version
+   (``spans.recorded_register``; an unknown version is refused) and the result records ``span_register``;
 4. writes ``validation-<inputs sha>.json`` (``techi-validation-result/1``) ONCE (O_EXCL): a result is never overwritten.
 
 A ``reproduced`` verdict means the same inputs give the same bytes under an independent run; it is never a
@@ -34,6 +39,7 @@ import signal
 import sys
 import time
 from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
@@ -90,6 +96,21 @@ def check_limits(limits: dict[str, int]) -> None:
             raise ValidatorError("limit_above_bound", f"{key} {value} > {HARD_LIMITS[key]}")
 
 
+def recorded_register(expected: dict[str, Any]) -> str | None:
+    """The span register sha256 the expected result was computed under (its ``span`` block), or None (a result
+    without one: costs/1). Two different values in one result are refused."""
+    span = (expected.get("result") or {}).get("span") if isinstance(expected, dict) else None
+    if not isinstance(span, dict):
+        return None
+    found = {str(v["register_sha256"]) for k in ("dataset", "read")
+             if isinstance(v := span.get(k), dict) and v.get("register_sha256")}  # fmt: skip
+    if len(found) > 1:
+        raise ValidatorError(
+            "register_inconsistent", "the expected result names two span registers"
+        )
+    return next(iter(found), None)
+
+
 def validate(inputs: dict[str, bytes], *, purpose: str = "reproduction", limits: dict[str, int] | None = None,
              run: Callable[..., dict[str, Any]] | None = None, apply_limits: bool = True) -> dict[str, Any]:  # fmt: skip
     limits = {**DEFAULT_LIMITS, **(limits or {})}
@@ -114,15 +135,29 @@ def validate(inputs: dict[str, bytes], *, purpose: str = "reproduction", limits:
         span = spans.assert_job_window(window.get("start", ""), window.get("end", ""),
                                        purpose=runner_purpose)  # fmt: skip
         base["span"] = span
-        if apply_limits:
-            _limits(limits)
-        previous = signal.signal(signal.SIGALRM, lambda *_: (_ for _ in ()).throw(_Timeout()))
-        signal.alarm(int(limits["wall_seconds"]))
-        try:
-            result = run(job, inputs["strategy.json"], inputs["dataset.csv"], inputs["costs.json"])
-        finally:
-            signal.alarm(0)
-            signal.signal(signal.SIGALRM, previous)
+        recorded = recorded_register(expected)
+        current = spans.active_register_sha256()
+        pinned: AbstractContextManager[Any] = nullcontext()
+        if recorded is not None and recorded != current:
+            base["span_register"] = {"recorded": recorded, "current": current}
+            pinned = spans.recorded_register(recorded)
+        with pinned:
+            if (
+                recorded is not None and recorded != current
+            ):  # the recorded version's own classification
+                base["span"] = spans.assert_job_window(window.get("start", ""), window.get("end", ""),
+                                                       purpose=runner_purpose)  # fmt: skip
+            if apply_limits:
+                _limits(limits)
+            previous = signal.signal(signal.SIGALRM, lambda *_: (_ for _ in ()).throw(_Timeout()))
+            signal.alarm(int(limits["wall_seconds"]))
+            try:
+                result = run(
+                    job, inputs["strategy.json"], inputs["dataset.csv"], inputs["costs.json"]
+                )
+            finally:
+                signal.alarm(0)
+                signal.signal(signal.SIGALRM, previous)
         observed = {"result_sha256": runner.result_sha256(result), "result_digest": result.get("result_digest"),
                     "trades_sha256": result.get("trades_sha256"), "trades": result.get("trades")}  # fmt: skip
         want = {"result_sha256": expected.get("result_sha256"),

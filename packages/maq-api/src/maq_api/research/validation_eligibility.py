@@ -9,8 +9,15 @@ pass / fail and its detail, the failing criteria, and ``eligible_for_operator_re
 
 It NEVER changes ``spans.SPANS`` and never makes anything executable: ``ELIGIBILITY_ACTIVATED`` is a reviewed
 constant (False) and the answer always says so. Activation stays a reviewed span-register change; because the
-research runner embeds the register sha256 in every result (validator re-hashes; A6 section 11), that change needs a
-REPRODUCTION PLAN for the recorded evidence first, and its own operator approval.
+research runner embeds the register sha256 in every result (validator re-hashes; A6 section 11), the reproduction
+plan is ``spans.REGISTER_VERSIONS`` (the validator reproduces a result under the register version it names) and the
+stage-2 body is prepared as ``spans.ELIGIBLE_V_SPANS`` behind ``spans.V_ELIGIBLE_ACTIVATED`` (False).
+
+Bar spread (reviewed dataset facts, ``BAR_SPREAD_USABLE``): the IC Markets V1 M5 export (ds-5cbbffcf13db3502) has a
+degenerate bar spread column (59 % of the M5 bars report spread 0, median 0: a zero-spread regime of the
+broker-reported ``MqlRates.spread``, not a measurement), so it is NOT usable; V2 (ds-d6f400bd503bcfd2: 5 % zero,
+median 5 points) is usable. The protocol must carry exactly these flags (criterion ``bar_spread_flags_reviewed``),
+so a specification that reads the bar spread is refused for V (``validation_protocol.bar_spread_problem``).
 """
 
 from __future__ import annotations
@@ -29,12 +36,23 @@ FORMAT: Final = "techi-validation-eligibility/1"
 #: reviewed constant: this assessment never activates anything (the register change is a separate reviewed commit)
 ELIGIBILITY_ACTIVATED: Final = False
 CRITERIA: Final = ("provenance_verified", "hashes_immutable", "coverage_acceptable", "calendar_covers_window",
-                   "timestamps_verified", "warmup_safe", "exposure_clean_or_acknowledged")  # fmt: skip
+                   "timestamps_verified", "warmup_safe", "exposure_clean_or_acknowledged",
+                   "bar_spread_flags_reviewed")  # fmt: skip
+#: reviewed dataset facts of the registered IC Markets M5 exports (see the module docstring); never a setting
+BAR_SPREAD_USABLE: Final = {"V1": False, "V2": True}
+BAR_SPREAD_FACTS: Final = {
+    "V1": {"dataset": "ds-5cbbffcf13db3502", "zero_spread_bar_share": 0.59, "median_points": 0,
+           "usable": False, "reason": "degenerate zero-spread regime of the broker-reported bar spread"},
+    "V2": {"dataset": "ds-d6f400bd503bcfd2", "zero_spread_bar_share": 0.05, "median_points": 5, "usable": True,
+           "reason": "broker-reported bar spread populated"},
+}  # fmt: skip
 GLOBAL_CRITERIA: Final = ("protocol_frozen_and_approved",)
 ACTIVATION_REQUIRES: Final = (
     "an operator decision on this assessment (H1-D1 stage 2)",
-    "a reproduction plan for every recorded evidence record (the register sha256 is embedded in every result)",
-    "a reviewed span-register commit (status reserved -> eligible; a new REGISTER_SHA256)",
+    "the reproduction plan in place: spans.REGISTER_VERSIONS holds the current and the prepared register bodies and "
+    "the validator reproduces every recorded result under the register version it names",
+    "a reviewed commit setting spans.V_ELIGIBLE_ACTIVATED (the prepared body spans.ELIGIBLE_V_SPANS; a new "
+    "REGISTER_SHA256 equal to the protocol's evaluation_register_sha256)",
     "a reviewed change of validation_protocol.VALIDATION_ACTIVATED with the aggregation rule approved",
 )
 TIMEFRAME_MINUTES: Final = {"PERIOD_M1": 1, "PERIOD_M5": 5, "PERIOD_M15": 15, "PERIOD_H1": 60}
@@ -128,6 +146,12 @@ def _window(w: str, start: datetime, end: datetime, *, protocol: Mapping[str, An
         e.get("eligible") is True,
         f"blocking {e.get('blocking')}; unacknowledged {e.get('unacknowledged')}",
     )
+    flags = ((protocol or {}).get("evaluation") or {}).get("bar_spread_usable") or {}
+    out["bar_spread_flags_reviewed"] = _result(
+        w in flags and flags[w] is BAR_SPREAD_USABLE[w],
+        f"the protocol's bar_spread_usable[{w}] equals the reviewed fact {BAR_SPREAD_USABLE[w]} "
+        f"({BAR_SPREAD_FACTS[w]['reason']})",
+    )
     return out
 
 
@@ -152,6 +176,8 @@ def assess(*, protocol: Mapping[str, Any], protocol_approval: Mapping[str, Any] 
     v_span = next(s for s in spans.SPANS if s.span_class == "V")
     return {"format": FORMAT, "activated": ELIGIBILITY_ACTIVATED, "changes_span_register": False,
             "register_sha256": spans.REGISTER_SHA256, "span": {"id": v_span.id, "status": v_span.status},
+            "prepared_register_sha256": spans.register_with_v_eligible()["sha256"],
+            "bar_spread": {"usable": dict(BAR_SPREAD_USABLE), "facts": BAR_SPREAD_FACTS},
             "protocol_sha256": sha, "criteria": {"windows": windows, "protocol_frozen_and_approved": frozen},
             "exposure": {"rule": exposure.EXPOSURE_RULE, "decision": decision, "acknowledged": sorted(set(acknowledged)),
                          "scan_sha256": exposure_scan.get("sha256")},

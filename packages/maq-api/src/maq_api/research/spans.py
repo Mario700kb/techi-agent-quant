@@ -25,7 +25,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import asdict, dataclass
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Literal
 
@@ -70,7 +73,9 @@ def _t(text: str) -> datetime:
 #: ``REGISTER_SHA256`` bc61da42..., is deliberately UNCHANGED: the research runner embeds the register sha of its
 #: dataset and read-range span checks in every result (``research_engine/runner.py``) and the validator re-hashes
 #: the result, so a register-text change would make every recorded evidence record reproduce as a mismatch. A
-#: future register change needs a reproduction plan first. The proposed validation span is exactly
+#: future register change needs a reproduction plan first: ``REGISTER_VERSIONS`` + ``recorded_register`` (the
+#: validator reproduces a result under the register version it names), and the stage-2 body is PREPARED as
+#: ``ELIGIBLE_V_SPANS`` behind ``V_ELIGIBLE_ACTIVATED`` (False). The proposed validation span is exactly
 #: [2022-01-03T00:00Z, 2024-01-01T00:00Z) for EVERY source (HistData, IC Markets MT5 exports): never development,
 #: AI generation, optimization or learning. Excluded intervals:
 #:   * 2021-12-01 .. 2021-12-31T00:00Z stays development (``xauusd-histdata-d``; already read for data admission);
@@ -85,7 +90,7 @@ def _t(text: str) -> datetime:
 #: a window never crosses the exclusion and never mixes V with an adjacent span (``validation_window_mixed``); no
 #: position or indicator state is carried across the exclusion; how the two results are combined is fixed in the
 #: pre-registered protocol before any V read (operator decision, docs/phase-3/A6_HISTORICAL_DATA.md section 11).
-SPANS: Final[tuple[Span, ...]] = (
+RESERVED_V_SPANS: Final[tuple[Span, ...]] = (
     Span("xauusd-histdata-d", "D", "XAUUSD", _t("2018-01-01T00:00:00"), _t("2021-12-31T00:00:00"), "reserved",
          "A6 operator decision 2026-12-03: HistData development robustness (clock techi-histdata-clock/1); "
          "separate source from xauusd-factory-is, never pooled; not generator-visible while reserved",
@@ -118,17 +123,96 @@ VALIDATION_EXCLUSIONS: Final = (
 )
 
 
-def register() -> dict[str, Any]:
-    body = {"format": FORMAT, "spans": [s.view() for s in SPANS],
-            "validation_spans": [s.id for s in SPANS if s.span_class == "V" and s.status != "reserved"],
-            "reserved_spans": [s.id for s in SPANS if s.status == "reserved"],
-            "coverage_rule": COVERAGE_RULE,
+Exclusion = tuple[datetime, datetime, str]
+
+
+def register_of(body_spans: tuple[Span, ...], exclusions: tuple[Exclusion, ...] = VALIDATION_EXCLUSIONS,
+                coverage_rule: Mapping[str, Any] = COVERAGE_RULE) -> dict[str, Any]:  # fmt: skip
+    """The register document of one register body and its sha256 (the identity every runner result embeds)."""
+    body = {"format": FORMAT, "spans": [s.view() for s in body_spans],
+            "validation_spans": [s.id for s in body_spans if s.span_class == "V" and s.status != "reserved"],
+            "reserved_spans": [s.id for s in body_spans if s.status == "reserved"],
+            "coverage_rule": dict(coverage_rule),
             "validation_exclusions": [{"start": a.isoformat(), "end": b.isoformat(), "reason": r}
-                                      for a, b, r in VALIDATION_EXCLUSIONS]}  # fmt: skip
+                                      for a, b, r in exclusions]}  # fmt: skip
     return {**body, "sha256": hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()}
 
 
+#: H1-D1 stage 2, PREPARED (not active): the same register with the V candidate ``eligible`` (every other field, the
+#: span text included, byte for byte the reserved body). Activating it is a separate reviewed change of
+#: ``V_ELIGIBLE_ACTIVATED`` after the operator's decision on the eligibility assessment.
+ELIGIBLE_V_SPANS: Final[tuple[Span, ...]] = tuple(
+    replace(s, status="eligible") if s.span_class == "V" else s for s in RESERVED_V_SPANS
+)
+#: reviewed activation constant of the prepared body (False: the register stays the reserved body above)
+V_ELIGIBLE_ACTIVATED: Final = False
+SPANS: Final[tuple[Span, ...]] = ELIGIBLE_V_SPANS if V_ELIGIBLE_ACTIVATED else RESERVED_V_SPANS
+
+
+def register() -> dict[str, Any]:
+    return register_of(SPANS)
+
+
+def register_with_v_eligible() -> dict[str, Any]:
+    """The prepared stage-2 register document (``ELIGIBLE_V_SPANS``); data only, never the active register here."""
+    return register_of(ELIGIBLE_V_SPANS)
+
+
 REGISTER_SHA256: Final = register()["sha256"]
+
+
+@dataclass(frozen=True)
+class RegisterVersion:
+    """One reviewed register body, kept byte for byte with its sha256 (a historical version is never edited)."""
+
+    sha256: str
+    spans: tuple[Span, ...]
+    exclusions: tuple[Exclusion, ...]
+
+
+def _version(body_spans: tuple[Span, ...]) -> RegisterVersion:
+    return RegisterVersion(register_of(body_spans)["sha256"], body_spans, VALIDATION_EXCLUSIONS)
+
+
+#: Reproduction plan of the stage-2 change: every register version an evidence result may embed (the runner records
+#: ``register_sha256`` in its ``span`` block; the validator re-hashes the whole result). A reproduction runs under
+#: the version its expected result names (``recorded_register``), so moving the active register never turns a
+#: recorded result into a mismatch. Only reviewed bodies appear here; a later register change ADDS a version, never
+#: edits one (the sha256 values are pinned by a test).
+REGISTER_VERSIONS: Final[Mapping[str, RegisterVersion]] = {
+    v.sha256: v for v in (_version(RESERVED_V_SPANS), _version(ELIGIBLE_V_SPANS))
+}
+_PINNED: ContextVar[RegisterVersion | None] = ContextVar("techi_span_register", default=None)
+
+
+def _active() -> tuple[tuple[Span, ...], tuple[Exclusion, ...], str]:
+    pinned = _PINNED.get()
+    if pinned is not None:
+        return pinned.spans, pinned.exclusions, pinned.sha256
+    return SPANS, VALIDATION_EXCLUSIONS, REGISTER_SHA256
+
+
+def active_register_sha256() -> str:
+    return _active()[2]
+
+
+@contextmanager
+def recorded_register(sha256: str) -> Iterator[RegisterVersion]:
+    """REPRODUCTION ONLY (the OD-09 validator): classify under the reviewed register version a recorded result names.
+    Context-local (``ContextVar``), never a global switch; an unknown version is refused (fail closed). The caller
+    also checks the job window under the CURRENT register first, so a reproduction is never less restrictive."""
+    version = REGISTER_VERSIONS.get(sha256)
+    if version is None:
+        raise SpanRefused(
+            "register_version_unknown", f"no reviewed span register version {sha256[:16]}"
+        )
+    token = _PINNED.set(version)
+    try:
+        yield version
+    finally:
+        _PINNED.reset(token)
+
+
 ADJACENT_GRACE: Final = timedelta(minutes=5)
 
 
@@ -146,9 +230,10 @@ def classify(
     lo, hi = _aware(start), _aware(end)
     if hi <= lo:
         raise ValueError("the window must end after it starts")
+    body_spans, _, register_sha = _active()
     touched: list[Span] = []
     covered: list[tuple[datetime, datetime]] = []
-    for span in SPANS:
+    for span in body_spans:
         if span.instrument != instrument:
             continue
         s_end = span.end or datetime.max.replace(tzinfo=UTC)
@@ -168,7 +253,7 @@ def classify(
     worst: SpanClass = max(classes, key=lambda c: RANK[c])
     visible = worst == "D" and not any(s.status == "reserved" for s in touched)
     return {"span_class": worst, "label": LABELS[worst], "spans": [s.id for s in touched], "unclassified_part": gap,
-            "generator_visible_window": visible, "register_sha256": REGISTER_SHA256}  # fmt: skip
+            "generator_visible_window": visible, "register_sha256": register_sha}  # fmt: skip
 
 
 class SpanRefused(ValueError):
@@ -196,7 +281,8 @@ def assert_job_window(
                 "no registered validation span covers this window (A6)",
             )
         lo, hi = _aware(start), _aware(end)
-        touched = [s for s in SPANS if s.id in found["spans"]]
+        body_spans, exclusions, _ = _active()
+        touched = [s for s in body_spans if s.id in found["spans"]]
         if any(s.status == "reserved" for s in touched):
             raise SpanRefused("validation_not_eligible", "the validation span is reserved, not yet eligible")
         # H1-D1 G1: an adjacent D/C span (e.g. the factory IS right after V) never mixes in
@@ -204,7 +290,7 @@ def assert_job_window(
             raise SpanRefused(
                 "validation_window_mixed", "a validation window lies inside V spans only"
             )
-        if any(a < hi and lo < b for a, b, _ in VALIDATION_EXCLUSIONS):
+        if any(a < hi and lo < b for a, b, _ in exclusions):
             raise SpanRefused("validation_window_excluded", "the window touches a coverage-rule exclusion")
     elif cls == "V":
         raise SpanRefused(
@@ -218,13 +304,17 @@ def validation_spans_touched(
 ) -> list[str]:
     """H1-D1 G2: the ids of the V spans (reserved or eligible) that the window ``[start, end)`` touches."""
     found = classify(start, end, instrument)
-    return [s.id for s in SPANS if s.id in found["spans"] and s.span_class == "V"]
+    return [s.id for s in _active()[0] if s.id in found["spans"] and s.span_class == "V"]
 
 
 def generator_visible_at(at: datetime | str, instrument: str = "XAUUSD") -> bool:
     """True only inside a released (not reserved) D span."""
     when = _aware(at)
-    hits = [s for s in SPANS if s.instrument == instrument and s.start <= when and (s.end is None or when <= s.end)]
+    hits = [
+        s
+        for s in _active()[0]
+        if s.instrument == instrument and s.start <= when and (s.end is None or when <= s.end)
+    ]
     return bool(hits) and all(s.span_class == "D" and s.status != "reserved" for s in hits)
 
 
@@ -232,7 +322,7 @@ def class_at(at: datetime | str, instrument: str = "XAUUSD") -> SpanClass:
     """The class of one instant (a span's end is inclusive here: a date written at a boundary belongs to the span it
     closes, e.g. the in-sample end 2025-09-25T09:40 is development data)."""
     when = _aware(at)
-    found: list[SpanClass] = [s.span_class for s in SPANS if s.instrument == instrument and s.start <= when
+    found: list[SpanClass] = [s.span_class for s in _active()[0] if s.instrument == instrument and s.start <= when
                               and (s.end is None or when <= s.end)]  # fmt: skip
     if not found:
         return "U"

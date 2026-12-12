@@ -24,10 +24,27 @@ Aggregation rule ``techi-validation-aggregation/1`` (status ``proposed``; ``aggr
 * pooled over V1 + V2: trades >= ``qualification.G5_MIN_TRADES`` (never lowered) and G4 DSR >= 0.95 on the pooled
   base-scenario daily returns at the CURRENT binding N_sel, which includes this look (the claim is recorded before
   any run and counted by ``trial_ledger``: +1);
+* pooled daily observations (``POOLING_RULE``): each window has its OWN ``xau-session-17ny/1`` calendar from the
+  session of its first evaluated bar to the last session that CLOSES (17:00 New York) at or before the evaluated end
+  (the window end, or the end of the export's last bar when that is earlier);
+  sessions without an exit are zero returns inside that calendar only; an exit after that last close (the window's
+  final hours, e.g. V1's 2023-01-31 22:00-24:00Z) is realized in the last session, never a session of its own. The
+  pooled series is the disjoint union of the two calendars: the coverage exclusion 2023-02-01 .. 2023-08-02 (130
+  Monday-to-Friday sessions) and the 2024-01-01 session never contribute an observation, zero or otherwise
+  (``pooled_returns`` refuses a session outside its window). At most 282 (V1) + 108 (V2) = 390 observations, fewer by
+  the sessions before each window's first evaluated bar;
 * verdict, first match: FAIL when a window's scenario run with at least ``MIN_WINDOW_TRADES`` trades fails G1, G2
   or G3; INCONCLUSIVE when a window run is technically incomplete, a window has fewer than ``MIN_WINDOW_TRADES``
   trades, the pooled trades are below the G5 minimum or G4 is unavailable (never a silent pass); FAIL when G4 fails;
   PASS only when every gate passes.
+
+Bar spread: a specification whose ``StrategySpec.bar_spread_readers()`` is non-empty (spread gate, hourly-median
+rollover, spread stress) is refused (``bar_spread_not_usable``) when any window's export has an unusable bar spread
+column; the per-window flags (``bar_spread_usable``, reviewed dataset facts in
+``validation_eligibility.BAR_SPREAD_USABLE``) are part of the frozen body.
+
+Register: the protocol names the span register version it is evaluated under (``evaluation_register_sha256`` = the
+prepared stage-2 body ``spans.register_with_v_eligible()``); a run under any other active register is refused.
 
 ``VALIDATION_ACTIVATED`` is a reviewed code constant (False): no claim and no window run happens while it is False
 (production stays blocked; the V span is also ``reserved`` in ``spans.SPANS``). Activating it is a reviewed change
@@ -41,7 +58,7 @@ import json
 import math
 import statistics
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from statistics import NormalDist
 from typing import Any, Final
 
@@ -99,6 +116,18 @@ AGGREGATION_RULE: Final = {
         "PASS: every gate passes",
     ],
     "windows_combined": "separately evaluated, never concatenated; only trade counts and daily returns are pooled",
+}  # fmt: skip
+#: how the pooled G4 series is built (recorded in every protocol and verdict; implemented by ``window_daily_returns``
+#: and ``pooled_returns``)
+POOLING_RULE: Final = {
+    "id": "techi-validation-pooling/1",
+    "calendar": "xau-session-17ny/1 per window",
+    "window_sessions": "from the session of the first evaluated bar to the last session closing (17:00 New York) at "
+                       "or before the evaluated end (the window end, or the export's data end when earlier)",
+    "zero_returns": "only for sessions inside a window's own calendar without an exit",
+    "late_exits": "an exit after the last session close of a window is realized in that last session",
+    "pooled": "disjoint union of the per-window series; the coverage exclusion and any session outside a window "
+              "contribute no observation",
 }  # fmt: skip
 
 
@@ -188,10 +217,36 @@ def canonical_warmup_bars(spec: Mapping[str, Any]) -> int:
     return max(1, -(-campaigns.warmup_minutes(spec, planner=2) // base))
 
 
+def bar_spread_problem(
+    parameters: Mapping[str, Any], usable: Any
+) -> tuple[list[str], dict[str, bool]]:
+    """The specification's bar-spread readers and the validated per-window flags; raises ``bar_spread_not_usable``
+    when the specification reads the bar spread and a window's export cannot provide it."""
+    from maq_api.factory.spec import load as load_spec
+
+    windows = [w for w, _, _ in WINDOWS]
+    if not isinstance(usable, Mapping) or set(usable) != set(windows) or \
+            any(not isinstance(usable[w], bool) for w in windows):  # fmt: skip
+        raise ProtocolError(
+            "invalid_protocol", "bar_spread_usable names V1 and V2 with a boolean each"
+        )
+    try:
+        readers = load_spec(dict(parameters)).bar_spread_readers()
+    except ValueError as error:
+        raise ProtocolError("invalid_parameters", str(error)[:200]) from error
+    unusable = [w for w in windows if not usable[w]]
+    if readers and unusable:
+        raise ProtocolError("bar_spread_not_usable", f"the specification reads the bar spread ({', '.join(readers)}) "
+                                                     f"and {', '.join(unusable)} has no usable bar spread column")  # fmt: skip
+    return readers, {w: bool(usable[w]) for w in windows}
+
+
 def build(*, strategy_version: str, parameters: Mapping[str, Any], cost_profile: Mapping[str, Any],
           costs: Mapping[str, str], datasets: Mapping[str, str], warmup_bars: int, seed: int,
-          development: Mapping[str, Any]) -> dict[str, Any]:  # fmt: skip
-    """The frozen protocol (``protocol_sha256`` = the sha256 of its canonical body). Raises ``ProtocolError``."""
+          development: Mapping[str, Any], bar_spread_usable: Mapping[str, bool]) -> dict[str, Any]:  # fmt: skip
+    """The frozen protocol (``protocol_sha256`` = the sha256 of its canonical body). Raises ``ProtocolError``.
+    ``bar_spread_usable``: per window, whether its export's bar spread column is usable (required; the reviewed
+    facts are ``validation_eligibility.BAR_SPREAD_USABLE``)."""
     from maq_api.factory.spec import load as load_spec
 
     _sha(strategy_version, "strategy_version")
@@ -221,6 +276,7 @@ def build(*, strategy_version: str, parameters: Mapping[str, Any], cost_profile:
                                                       f"of this specification ({canonical} bars)")  # fmt: skip
     if not isinstance(seed, int) or not 0 <= seed <= 2**31 - 1:
         raise ProtocolError("invalid_protocol", "seed")
+    readers, usable = bar_spread_problem(parameters, bar_spread_usable)
     if set(cost_profile) != {"key", "version", "sha256"}:
         raise ProtocolError("invalid_protocol", "cost_profile is {key, version, sha256}")
     dev = {"trades": int(development["trades"]), "open_market_days": int(development["open_market_days"]),
@@ -240,11 +296,13 @@ def build(*, strategy_version: str, parameters: Mapping[str, Any], cost_profile:
                                  "warmup_bars bars of the export on the strategy timeframe; nothing before the "
                                  "window start is read from another span",
                        "gap_policy": GAP_POLICY_CURRENT, "seed": seed, "scenarios": list(SCENARIOS),
-                       "representative_scenario": REPRESENTATIVE},
+                       "representative_scenario": REPRESENTATIVE, "bar_spread_usable": usable,
+                       "bar_spread_readers": readers, "pooling": POOLING_RULE},
         "exclusions": {"coverage": [{"start": a.isoformat(), "end": b.isoformat(), "reason": r}
                                     for a, b, r in spans.VALIDATION_EXCLUSIONS],
                        "embargo": {"start": EMBARGO[0].isoformat(), "end": EMBARGO[1].isoformat()}},
         "span_register_sha256": spans.REGISTER_SHA256,
+        "evaluation_register_sha256": spans.register_with_v_eligible()["sha256"],
         "gates": GATES, "aggregation": AGGREGATION_RULE,
         "development": dev, "power": power_ex_ante(dev),
     }  # fmt: skip
@@ -266,6 +324,16 @@ def verify(protocol: Mapping[str, Any]) -> str:
         raise ProtocolError(
             "protocol_rule_changed", "the gates or the aggregation rule differ from the frozen rule"
         )
+    evaluation = body.get("evaluation") or {}
+    if json.loads(canonical(evaluation.get("pooling"))) != json.loads(canonical(POOLING_RULE)):
+        raise ProtocolError(
+            "protocol_rule_changed", "the pooling rule differs from the frozen rule"
+        )
+    readers, _ = bar_spread_problem(
+        body.get("parameters") or {}, evaluation.get("bar_spread_usable")
+    )
+    if readers != evaluation.get("bar_spread_readers"):
+        raise ProtocolError("invalid_protocol", "bar_spread_readers is not the specification's")
     return sha
 
 
@@ -276,28 +344,70 @@ def window_bounds(protocol: Mapping[str, Any], window_id: str) -> tuple[datetime
     raise ProtocolError("unknown_window", window_id)
 
 
+# ---------------------------------------------------------------------------- pooled daily returns (G4 basis)
+def session_close(day: date) -> datetime:
+    """The UTC close (17:00 New York) of the ``xau-session-17ny/1`` session ``day``."""
+    from maq_markets import sessions
+
+    return datetime.combine(day, time(17, 0), tzinfo=sessions.NEW_YORK).astimezone(UTC)
+
+
+def last_complete_session(window_end: datetime) -> date:
+    """The last session that closes at or before ``window_end`` (V1: 2023-01-31; V2: 2023-12-29)."""
+    from maq_markets import sessions
+
+    day = sessions.last_session_before(window_end - timedelta(seconds=1))
+    while session_close(day) > window_end or day.weekday() >= 5:
+        day -= timedelta(days=1)
+    return day
+
+
+def window_daily_returns(trades: Sequence[Mapping[str, Any]], *, first_bar: datetime, window_end: datetime,
+                         balance: float = qualification.BALANCE) -> dict[date, float]:  # fmt: skip
+    """``POOLING_RULE`` for ONE window: compounded closed-trade equity returns on the window's own session calendar
+    (first evaluated bar's session .. ``last_complete_session``); a later exit is realized in the last session. It
+    never creates a session outside the window (the shared ``trial_ledger.daily_returns`` is unchanged)."""
+    from maq_markets import sessions
+
+    first, last = sessions.session_date(first_bar), last_complete_session(window_end)
+    if last < first:
+        return {}
+    closing: dict[date, float] = {}
+    equity = balance
+    for t in sorted(trades, key=lambda t: spans._aware(str(t["exit"]))):
+        equity += float(t["net"])
+        closing[min(max(sessions.session_date(spans._aware(str(t["exit"]))), first), last)] = equity
+    out: dict[date, float] = {}
+    previous = level = balance
+    for day in sessions.sessions_between(first, last):
+        level = closing.get(day, level)
+        out[day] = level / previous - 1 if previous > 0 else 0.0
+        previous = level
+    return out
+
+
 # ---------------------------------------------------------------------------- per-run summary and aggregation
 def run_summary(
     result: Mapping[str, Any], *, window_start: datetime, window_end: datetime
 ) -> dict[str, Any]:
     """The formal-evaluation summary of one runner result (``techi-research-result/2``): the evidence metrics
     (``evidence.compute_metrics`` on the trade schema), the gates of ``qualification.gates`` (G1/G2/G3) and the
-    session daily returns (``trial_ledger.daily_returns``, 10 000 balance)."""
-    from maq_api.research import evidence, trial_ledger
+    session daily returns of the window's own calendar (``window_daily_returns``, 10 000 balance)."""
+    from maq_api.research import evidence
 
     trades = list(result.get("trade_list") or [])
     metrics = evidence.compute_metrics(evidence.read_trades(evidence.trades_csv(trades)))
     bench = result.get("benchmark") if isinstance(result.get("benchmark"), Mapping) else None
     gates = qualification.gates({"trades": metrics.trades, "metrics": {
         "expectancy": metrics.expectancy, "max_drawdown": metrics.max_drawdown, "benchmark": bench}})  # fmt: skip
-    returns = trial_ledger.daily_returns(
+    returns = window_daily_returns(
         [{"exit": t["exit_time"], "net": t["net"]} for t in trades if t.get("exit_time")],
-        window=(window_start, window_end))  # fmt: skip
+        first_bar=window_start, window_end=window_end)  # fmt: skip
     nets = [float(t["net"]) for t in trades]
     return {"trades": metrics.trades, "net": metrics.net, "expectancy": metrics.expectancy,
             "max_drawdown": metrics.max_drawdown, "net_sd": round(statistics.stdev(nets), 6) if len(nets) > 1
             else None, "g2": None if bench is None else {"g2_pass": bench.get("g2_pass"), "p95": bench.get("p95")},
-            "gates": {k: gates[k] for k in ("G1", "G2", "G3")},
+            "gates": {k: gates[k] for k in ("G1", "G2", "G3")}, "daily_observations": len(returns),
             "daily_returns": {d.isoformat(): round(v, 12) for d, v in sorted(returns.items())}}  # fmt: skip
 
 
@@ -386,10 +496,14 @@ def aggregate(protocol: Mapping[str, Any], runs: Sequence[Mapping[str, Any]],
              if r is not None and isinstance(sm := r.get("summary"), Mapping)]  # fmt: skip
     pooled_n = sum(p[0] for p in parts)
     pooled_sd = _pooled_sd(parts)
+    observations = {str(r["window"]): len((r.get("summary") or {}).get("daily_returns") or {}) for r in base
+                    if r is not None and isinstance(r.get("summary"), Mapping)}  # fmt: skip
     return {"rule": AGGREGATION_RULE["id"], "rule_status": AGGREGATION_RULE["status"], "verdict": verdict,
             "fail_reasons": fail_reasons, "inconclusive_reasons": inconclusive if verdict == "INCONCLUSIVE" else [],
             "windows": windows,
             "pooled": {"trades": pooled_trades, "G5": g5, "G5_min": qualification.G5_MIN_TRADES,
+                       "daily_observations": {**observations, "total": sum(observations.values()),
+                                              "rule": POOLING_RULE["id"]},
                        "G4": g4_status, "G4_min": G4_MIN_DSR,
                        "dsr": None if g4 is None else {k: g4.get(k) for k in ("available", "dsr_n_sel", "n_sel",
                                                                              "n_raw", "daily_sharpe", "days",
@@ -402,10 +516,12 @@ def aggregate(protocol: Mapping[str, Any], runs: Sequence[Mapping[str, Any]],
                       "use": "reported only; never used to pass"}}  # fmt: skip
 
 
-def pooled_returns(runs: Sequence[Mapping[str, Any]]) -> dict[Any, float]:
-    """The representative (base) daily returns of V1 and V2 pooled (disjoint sessions; never concatenated bars)."""
-    from datetime import date
-
+def pooled_returns(runs: Sequence[Mapping[str, Any]]) -> dict[date, float]:
+    """``POOLING_RULE``: the representative (base) daily returns of V1 and V2 as the disjoint union of the two
+    window calendars (never concatenated bars, never a filled session between them). A session that does not close
+    inside its own window (e.g. one in the coverage exclusion) is refused, so the exclusion never adds an
+    observation."""
+    bounds = {w: (a, b) for w, a, b in WINDOWS}
     out: dict[date, float] = {}
     for r in runs:
         summary = r.get("summary")
@@ -414,9 +530,15 @@ def pooled_returns(runs: Sequence[Mapping[str, Any]]) -> dict[Any, float]:
             and r.get("status") == "complete"
             and isinstance(summary, Mapping)
         ):
+            lo, hi = bounds[str(r.get("window"))]
             for d, v in (summary.get("daily_returns") or {}).items():
                 day = date.fromisoformat(str(d))
                 if day in out:
                     raise ProtocolError("windows_overlap", f"session {d} appears in two windows")
+                if not lo < session_close(day) <= hi or any(a < session_close(day) <= b for a, b, _ in
+                                                             spans.VALIDATION_EXCLUSIONS):  # fmt: skip
+                    raise ProtocolError(
+                        "session_outside_window", f"session {d} does not close inside {r['window']}"
+                    )
                 out[day] = float(v)
     return out

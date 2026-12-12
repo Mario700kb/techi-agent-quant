@@ -7,7 +7,6 @@ span register); the shipped constants stay False / reserved and are asserted as 
 
 from __future__ import annotations
 
-import dataclasses
 import json
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
@@ -22,6 +21,7 @@ from maq_api.db.models import (
     FactoryStrategyVersion,
     Operator,
     ResearchEvidence,
+    ResearchEvidenceTrade,
     ResearchJob,
     ResearchPackageIssue,
 )
@@ -40,7 +40,7 @@ from maq_api.research import validation_protocol as vp
 from maq_api.services import config_versions as cv
 from maq_api.services import research_datasets
 from maq_api.services import validation_evaluations as vals
-from research_engine import holidays, runner
+from research_engine import runner, validator
 
 from .test_research_engine_engine import simple_spec
 from .test_research_engine_external import PROFILE_SHA, costs_v2
@@ -78,7 +78,8 @@ def _strategy() -> tuple[str, dict[str, Any], bytes]:
     return simple_spec().version_id(), spec, json.dumps(spec).encode()
 
 
-def _protocol(v1: bytes, v2: bytes, *, warmup: int | None = None, seed: int = 1) -> dict[str, Any]:
+def _protocol(v1: bytes, v2: bytes, *, warmup: int | None = None, seed: int = 1,
+              spread: dict[str, bool] | None = None) -> dict[str, Any]:  # fmt: skip
     vid, spec, _ = _strategy()
     warmup = vp.canonical_warmup_bars(spec) if warmup is None else warmup
     costs = _costs()
@@ -91,30 +92,71 @@ def _protocol(v1: bytes, v2: bytes, *, warmup: int | None = None, seed: int = 1)
         warmup_bars=warmup,
         seed=seed,
         development=DEV,
+        bar_spread_usable=ve.BAR_SPREAD_USABLE if spread is None else spread,
     )
+
+
+def _activate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """TEST ONLY: the reviewed switch and the PREPARED stage-2 register body with its own sha256 (exactly what a
+    reviewed ``V_ELIGIBLE_ACTIVATED`` commit would make active); the shipped constants never change."""
+    monkeypatch.setattr(spans, "SPANS", spans.ELIGIBLE_V_SPANS)
+    monkeypatch.setattr(spans, "REGISTER_SHA256", spans.register_with_v_eligible()["sha256"])
+    monkeypatch.setattr(vp, "VALIDATION_ACTIVATED", True)
 
 
 @pytest.fixture
 def activated(monkeypatch: pytest.MonkeyPatch) -> None:
-    """TEST ONLY: the reviewed switch and an eligible copy of the span register (the shipped ones never change)."""
-    eligible = tuple(
-        dataclasses.replace(s, status="eligible") if s.span_class == "V" else s for s in spans.SPANS
-    )
-    monkeypatch.setattr(spans, "SPANS", eligible)
-    monkeypatch.setattr(vp, "VALIDATION_ACTIVATED", True)
+    _activate(monkeypatch)
 
 
-def _register_version(client: TestClient, vid: str, spec: dict[str, Any], source: str) -> None:
+DEV_START = datetime(2024, 2, 5, tzinfo=UTC)  # inside the development span xauusd-factory-is
+
+
+def _dev_evidence(db: Any, eid: str, version: str, *, g2: bool | None = True, trades: int = 150,
+                  nets: list[float] | None = None) -> None:  # fmt: skip
+    """A synthetic, non-synthetic-authorized development gating record (G1/G3/G5 pass; G2 as given) with optional
+    trade rows (one exit per session, so the trial accounting has a Sharpe ratio)."""
+    end = DEV_START + timedelta(days=28)
+    bench = None if g2 is None else {"g2_pass": g2, "p95": 10.0}
+    db.add(ResearchEvidence(evidence_id=eid, format="techi-research-evidence/1", source="docker_engine",
+                            duplicate_key=eid, strategy_version=version, config_sha256="0" * 64,
+                            engine_kind="python", instrument="XAUUSD", timeframe="M5", dataset_sha256="1" * 64,
+                            window_start=DEV_START, window_end=end, data_authorization="authorized_dev",
+                            holdout_boundary=datetime(2026, 8, 10, tzinfo=UTC), trades=trades, net=300.0,
+                            metrics={"expectancy": 2.0, "max_drawdown": 200.0, "benchmark": bench}, eligibility={},
+                            eligibility_status="research_trial", engineering_verdict="PASS",
+                            financial_verdict="positive", learning_eligible=False, manifest={},
+                            job_spec_sha256=eid, engine_image="sha256:" + "e" * 64, engine_sha256="f" * 64,
+                            bundle_sha256=eid[::-1], bundle_bytes=1, storage_ref=eid[:16],
+                            generated_at=end))  # fmt: skip
+    db.flush()
+    for k, net in enumerate(nets or []):
+        t = DEV_START + timedelta(days=k, hours=15)
+        row = dict.fromkeys(("mfe", "mae", "spread_cost", "slippage_cost", "swap", "commission"), "")
+        db.add(ResearchEvidenceTrade(evidence_id=eid, seq=k + 1, trade_id=str(k + 1), side="buy",
+                                     entry_time=t.isoformat(), entry_price="2000", exit_time=(t + timedelta(hours=1))
+                                     .isoformat(), exit_price=f"{2000 + net / 10:.2f}", volume="0.1", stop="1990",
+                                     target="2010", entry_reason="entry_buy", exit_reason="target", gross=str(net),
+                                     net=str(net), net_value=net, **row))  # fmt: skip
+
+
+def _register_version(client: TestClient, vid: str, spec: dict[str, Any], source: str, *,
+                      g2: bool | None = True) -> None:  # fmt: skip
+    """A registered version that is a development candidate (G1, G2, G3, G5 on its development gating record); with
+    ``g2`` False / None its development screen fails / is incomplete."""
     with _ctx(client).database.session() as db:
         if db.get(FactoryStrategyVersion, vid) is None:
             db.add(FactoryStrategyVersion(id=vid, strategy_id="SF-TEST", version_label=vid[:12], status="RESEARCH",
                                           engine="agent_quant_mt5", instrument="XAUUSD", timeframe="M5", spec=spec,
                                           source_file=source))  # fmt: skip
+            db.flush()
+            _dev_evidence(db, f"dev-{vid[:40]}", vid, g2=g2)
 
 
 # ---------------------------------------------------------------------------- 1. the protocol
 def test_the_shipped_constants_keep_validation_blocked() -> None:
     assert vp.VALIDATION_ACTIVATED is False and ve.ELIGIBILITY_ACTIVATED is False
+    assert spans.V_ELIGIBLE_ACTIVATED is False and spans.SPANS == spans.RESERVED_V_SPANS
     assert (
         vp.AGGREGATION_RULE["status"] == "proposed"
         and vp.activation_problem() == "validation_not_activated"
@@ -153,7 +195,8 @@ def test_the_protocol_hash_is_stable_and_its_rule_is_frozen() -> None:
     with pytest.raises(vp.ProtocolError) as params:
         vp.build(strategy_version=vid, parameters={**spec, "version": "0.2"}, cost_profile={"key": "k", "version": 1,
                  "sha256": PROFILE_SHA}, costs=dict.fromkeys(vp.SCENARIOS, PROFILE_SHA),
-                 datasets={"V1": "1" * 64, "V2": "2" * 64}, warmup_bars=10, seed=1, development=DEV)  # fmt: skip
+                 datasets={"V1": "1" * 64, "V2": "2" * 64}, warmup_bars=10, seed=1, development=DEV,
+                 bar_spread_usable=ve.BAR_SPREAD_USABLE)  # fmt: skip
     assert params.value.code == "parameters_mismatch"
     power = a["power"]
     assert power["use"].startswith("reported only") and power["trades_per_open_market_day"] == 2.0
@@ -420,7 +463,9 @@ def test_the_whole_evaluation_records_claim_runs_and_a_final_verdict(
     with _ctx(
         client
     ).database.session() as db:  # nothing became research evidence (never learning input)
-        assert db.scalars(select(ResearchEvidence)).first() is None
+        found = db.scalars(select(ResearchEvidence)).all()
+        assert [e.evidence_id for e in found] == [f"dev-{vid[:40]}"]  # only the development record it needed
+        assert all(not spans.validation_spans_touched(e.window_start, e.window_end) for e in found)
 
 
 def test_insufficient_trades_give_an_inconclusive_verdict(
@@ -472,7 +517,7 @@ def test_promotion_accepts_only_an_aggregated_pass(client: TestClient, activated
         p = vp.build(strategy_version=vid, parameters=spec, cost_profile={"key": "cp-0001", "version": 1,
                      "sha256": PROFILE_SHA}, costs={s: runner.sha256(b) for s, b in _costs().items()},
                      datasets={"V1": runner.sha256(v1), "V2": runner.sha256(v2)}, warmup_bars=vp.canonical_warmup_bars(spec), seed=1,
-                     development=DEV)  # fmt: skip
+                     development=DEV, bar_spread_usable=ve.BAR_SPREAD_USABLE)  # fmt: skip
         _register_version(client, vid, spec, "evolution:test")
         with _ctx(client).database.session() as db:
             with pytest.raises(promotion.PromotionError) as before:
@@ -677,13 +722,14 @@ def test_the_eligibility_assessment_never_activates_and_lists_failing_criteria(
         scan = vx.scan(db)
     quality = {w: _quality(a, b) for w, a, b in vp.WINDOWS}
     register_before = spans.register()
+    # an explicit calendar that does not cover V (independent of the shipped holidays.COVERS, which may grow)
     today = ve.assess(protocol=p, protocol_approval=None, manifests=manifests, registered=stored, quality=quality,
-                      calendar_periods=holidays.COVERS, exposure_scan=scan)  # fmt: skip
+                      calendar_periods=("2024-01-01", "2025-12-31"), exposure_scan=scan)  # fmt: skip
     assert today["activated"] is False and today["changes_span_register"] is False
     assert today["span"] == {"id": "xauusd-histdata-v-candidate", "status": "reserved"}
     assert today["eligible_for_operator_review"] is False
     failing = set(today["failing"])
-    # no documented 2022-2023 closure calendar, no protocol approval, integrity reads and native warm-up unacknowledged
+    # no 2022-2023 closure calendar, no protocol approval, integrity reads and native warm-up unacknowledged
     assert {"V1.calendar_covers_window", "V2.calendar_covers_window", "protocol_frozen_and_approved",
             "V1.exposure_clean_or_acknowledged", "V2.exposure_clean_or_acknowledged"} <= failing  # fmt: skip
     for w in ("V1", "V2"):
@@ -724,3 +770,281 @@ def test_the_warm_up_is_never_below_the_engines_canonical_one_and_is_recorded() 
             _protocol(v1, v2, warmup=canonical - 1)
         assert below.value.code == "warmup_below_canonical"
 
+
+
+# ---------------------------------------------------------------------------- 7. pooled G4 series (task 1)
+def test_the_pooled_g4_series_holds_observed_trading_days_only_and_never_fills_the_exclusion() -> None:
+    from maq_markets import sessions
+
+    (_, v1_start, v1_end), (_, v2_start, v2_end) = vp.WINDOWS
+    v1_trades = [{"exit": "2022-01-03T15:00:00Z", "net": 10.0},
+                 {"exit": "2023-01-31T23:30:00Z", "net": 5.0}]  # after the 2023-01-31 close  # fmt: skip
+    v2_trades = [{"exit": "2023-08-02T10:00:00Z", "net": -4.0}, {"exit": "2023-12-29T20:00:00Z", "net": 6.0}]
+    a = vp.window_daily_returns(v1_trades, first_bar=v1_start, window_end=v1_end)
+    b = vp.window_daily_returns(v2_trades, first_bar=v2_start, window_end=v2_end)
+    assert (min(a), max(a), len(a)) == (date(2022, 1, 3), date(2023, 1, 31), 282)
+    assert (min(b), max(b), len(b)) == (date(2023, 8, 2), date(2023, 12, 29), 108)
+    assert a[date(2023, 1, 31)] == pytest.approx(5.0 / 10_010.0)  # the late exit is realized in the last session
+    runs = [{"window": w, "scenario": "base", "status": "complete",
+             "summary": {"daily_returns": {d.isoformat(): v for d, v in r.items()}}}
+            for w, r in (("V1", a), ("V2", b))]  # fmt: skip
+    pooled = vp.pooled_returns(runs)
+    excluded = sessions.sessions_between(date(2023, 2, 1), date(2023, 8, 1))
+    assert len(excluded) == 130 and not set(excluded) & set(pooled)  # the exclusion contributes NO observation
+    assert len(pooled) == 282 + 108 and date(2024, 1, 1) not in pooled
+    stats = trial_ledger.sharpe_stats(pooled)
+    assert stats is not None and stats["days"] == 390  # the DSR's T is the number of observed sessions
+    # the shared development helper (unchanged, G4 elsewhere) would have filled the partly excluded 2023-02-01
+    assert date(2023, 2, 1) in trial_ledger.daily_returns(v1_trades, window=(v1_start, v1_end))
+    for day in ("2023-02-01", "2023-05-15", "2024-01-01"):  # a session of the exclusion or after V2: refused
+        w = "V2" if day == "2024-01-01" else "V1"
+        bad = [{"window": w, "scenario": "base", "status": "complete", "summary": {"daily_returns": {day: 0.0}}}]
+        with pytest.raises(vp.ProtocolError) as refused:
+            vp.pooled_returns(bad)
+        assert refused.value.code == "session_outside_window"
+    # the verdict reports the observations it pooled
+    p = _protocol(_export(V1_END, 200), _export(V2_END, 200))
+    days = {"V1_base": _summary(60, days={"2022-01-03": 0.01, "2022-01-04": 0.0}),
+            "V2_base": _summary(60, days={"2023-08-02": -0.01})}  # fmt: skip
+    obs = vp.aggregate(p, _runs(**days), G4_PASS)["pooled"]["daily_observations"]
+    assert obs == {"V1": 2, "V2": 1, "total": 3, "rule": "techi-validation-pooling/1"}
+    assert p["evaluation"]["pooling"] == vp.POOLING_RULE
+
+
+# ---------------------------------------------------------------------------- 8. G2 bypass (task 2)
+def test_only_a_development_candidate_can_claim_g2_failing_or_missing_evidence_is_refused(
+    client: TestClient, activated: None
+) -> None:
+    v1, v2 = _export(V1_END, 200), _export(V2_END, 200)
+    actor = _actor(client)
+    cases = {"fail": (simple_spec(cooldown_bars=2), False), "incomplete": (simple_spec(cooldown_bars=3), None),
+             "no_evidence": (simple_spec(cooldown_bars=4), True)}  # fmt: skip
+    for status, (model, g2) in cases.items():
+        spec, vid = model.model_dump(mode="json", exclude_none=True), model.version_id()
+        if status == "no_evidence":
+            with _ctx(client).database.session() as db:
+                db.add(FactoryStrategyVersion(id=vid, strategy_id="SF-TEST", version_label=vid[:12],
+                                              status="RESEARCH", engine="agent_quant_mt5", instrument="XAUUSD",
+                                              timeframe="M5", spec=spec, source_file="evolution:test"))  # fmt: skip
+        else:
+            _register_version(client, vid, spec, "evolution:test", g2=g2)
+        p = vp.build(strategy_version=vid, parameters=spec, cost_profile={"key": "cp-0001", "version": 1,
+                     "sha256": PROFILE_SHA}, costs={s: runner.sha256(b) for s, b in _costs().items()},
+                     datasets={"V1": runner.sha256(v1), "V2": runner.sha256(v2)},
+                     warmup_bars=vp.canonical_warmup_bars(spec), seed=1, development=DEV,
+                     bar_spread_usable=ve.BAR_SPREAD_USABLE)  # fmt: skip
+        with _ctx(client).database.session() as db:
+            assert vals.development_candidate(db, vid)["status"] == status
+            with pytest.raises(vals.ValidationRefused) as refused:
+                vals.claim(db, actor, p)
+        assert refused.value.code == "not_development_candidate" and status in str(refused.value)
+        with _ctx(client).database.session() as db:  # nothing recorded, no look counted
+            assert vals.records(db, vid) == []
+            assert trial_ledger.accounting(db, {}, set())["components"]["validation_looks"] == 0
+    # the same version with G2 passing is a candidate and claims
+    vid, spec, _ = _strategy()
+    _register_version(client, vid, spec, "evolution:test")
+    with _ctx(client).database.session() as db:
+        found = vals.development_candidate(db, vid)
+        row = vals.claim(db, actor, _protocol(v1, v2))
+    assert found["status"] == "pass" and found["stage"] == "development_candidate" and row["version"] == 1
+
+
+# ---------------------------------------------------------------------------- 9. bar-spread usability (task 3)
+def test_a_bar_spread_reader_is_refused_while_a_window_has_no_usable_bar_spread() -> None:
+    from maq_api.factory.spec import StrategySpec
+
+    assert ve.BAR_SPREAD_USABLE == {"V1": False, "V2": True}  # reviewed dataset facts (V1 degenerate zero spread)
+    body = simple_spec().model_dump(mode="json", exclude_none=True)
+    stats = {"history": "trailing_bar_spreads", "trailing_days": 28, "live": "latest_representative_profile"}
+    body = {**body, "filters": {"spread_gate": "above_hour_p95"},
+            "costs": {**body.get("costs", {}), "spread_statistics": stats}}  # fmt: skip
+    gate = StrategySpec.model_validate(body)
+    spec = gate.model_dump(mode="json", exclude_none=True)
+    assert gate.bar_spread_readers() == ["filters.spread_gate"]
+    kw = {"strategy_version": gate.version_id(), "parameters": spec, "seed": 1, "development": DEV,
+          "cost_profile": {"key": "cp-0001", "version": 1, "sha256": PROFILE_SHA},
+          "costs": dict.fromkeys(vp.SCENARIOS, PROFILE_SHA), "datasets": {"V1": "1" * 64, "V2": "2" * 64},
+          "warmup_bars": vp.canonical_warmup_bars(spec)}  # fmt: skip
+    with pytest.raises(vp.ProtocolError) as refused:
+        vp.build(**kw, bar_spread_usable=ve.BAR_SPREAD_USABLE)
+    assert refused.value.code == "bar_spread_not_usable" and "V1" in str(refused.value)
+    for flags in ({"V1": True}, {"V1": "yes", "V2": True}, None):
+        with pytest.raises(vp.ProtocolError) as bad:
+            vp.build(**kw, bar_spread_usable=flags)  # type: ignore[arg-type]
+        assert bad.value.code == "invalid_protocol"
+    usable = vp.build(**kw, bar_spread_usable={"V1": True, "V2": True})
+    assert usable["evaluation"]["bar_spread_usable"] == {"V1": True, "V2": True}
+    assert usable["evaluation"]["bar_spread_readers"] == ["filters.spread_gate"]
+    # a hand-edited body with the reviewed flags and a recomputed sha256 is refused by verify as well
+    forged = {k: v for k, v in usable.items() if k != "protocol_sha256"}
+    forged["evaluation"] = {**forged["evaluation"], "bar_spread_usable": dict(ve.BAR_SPREAD_USABLE)}
+    with pytest.raises(vp.ProtocolError) as verify:
+        vp.verify({**forged, "protocol_sha256": vp.sha256_of(forged)})
+    assert verify.value.code == "bar_spread_not_usable"
+    # a specification without bar-spread elements runs on both windows; the flags are frozen in the body
+    plain = _protocol(b"v1", b"v2")
+    assert plain["evaluation"]["bar_spread_usable"] == {"V1": False, "V2": True}
+    assert plain["evaluation"]["bar_spread_readers"] == []
+    # the eligibility assessment requires the protocol to carry exactly the reviewed facts
+    wrong = _protocol(b"v1", b"v2", spread={"V1": True, "V2": True})
+    for protocol, want in ((plain, True), (wrong, False)):
+        out = ve.assess(protocol=protocol, protocol_approval=None, manifests={}, registered={}, quality={},
+                        calendar_periods=(), exposure_scan={})  # fmt: skip
+        assert out["criteria"]["windows"]["V1"]["bar_spread_flags_reviewed"]["pass"] is want
+        assert out["criteria"]["windows"]["V2"]["bar_spread_flags_reviewed"]["pass"] is True
+        assert out["bar_spread"]["usable"] == {"V1": False, "V2": True}
+
+
+# ---------------------------------------------------------------------------- 10. stage-2 reproduction plan (task 4)
+CURRENT_REGISTER = "bc61da428a3c4643e924f6235301c62b6cfb30bb54b2c67109023f15ed4c1159"
+ELIGIBLE_REGISTER = "74811b4a5e18e0e4e576a923165e1891c86d37567ffbabed5a1a38ff9c4d8c88"
+
+
+def test_the_register_versions_are_pinned_and_differ_only_in_the_v_status() -> None:
+    assert spans.REGISTER_SHA256 == CURRENT_REGISTER == spans.register()["sha256"]
+    prepared = spans.register_with_v_eligible()
+    assert prepared["sha256"] == ELIGIBLE_REGISTER
+    assert set(spans.REGISTER_VERSIONS) == {CURRENT_REGISTER, ELIGIBLE_REGISTER}
+    assert spans.REGISTER_VERSIONS[CURRENT_REGISTER].spans == spans.RESERVED_V_SPANS
+    current = spans.register()
+    assert [s["id"] for s in prepared["spans"]] == [s["id"] for s in current["spans"]]
+    changed = [(a["id"], a["status"], b["status"]) for a, b in zip(current["spans"], prepared["spans"], strict=True)
+               if a != b]  # fmt: skip
+    assert changed == [("xauusd-histdata-v-candidate", "reserved", "eligible")]
+    assert prepared["validation_spans"] == ["xauusd-histdata-v-candidate"]
+    assert "xauusd-histdata-v-candidate" not in prepared["reserved_spans"]
+    assert {k: v for k, v in prepared.items() if k not in ("spans", "validation_spans", "reserved_spans", "sha256")} \
+        == {k: v for k, v in current.items() if k not in ("spans", "validation_spans", "reserved_spans", "sha256")}  # fmt: skip
+    with pytest.raises(spans.SpanRefused) as unknown, spans.recorded_register("0" * 64):
+        pass
+    assert unknown.value.code == "register_version_unknown"
+    with spans.recorded_register(ELIGIBLE_REGISTER):
+        assert spans.active_register_sha256() == ELIGIBLE_REGISTER
+        assert spans.classify("2022-02-01", "2022-03-01")["register_sha256"] == ELIGIBLE_REGISTER
+    assert spans.active_register_sha256() == CURRENT_REGISTER  # context-local, never a global switch
+
+
+def test_evidence_recorded_under_the_current_register_reproduces_after_activation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from . import test_research_engine_external as ext
+
+    i = ext.job_for(ext.thirdparty_bytes(ext.START), ext.costs_v2())
+    recorded = ext.run(i)  # a development evidence result of today
+    assert {recorded["span"][k]["register_sha256"] for k in ("dataset", "read")} == {CURRENT_REGISTER}
+
+    def files(result: dict[str, Any]) -> dict[str, bytes]:
+        return {"job.json": runner.canonical(i["job"]), "strategy.json": i["strategy"], "dataset.csv": i["dataset"],
+                "costs.json": i["costs"],
+                "expected.json": runner.canonical({"result": result, "result_sha256": runner.result_sha256(result)})}  # fmt: skip
+
+    _activate(monkeypatch)  # the reviewed stage-2 change: the prepared eligible body becomes the active register
+    assert spans.REGISTER_SHA256 == spans.active_register_sha256() == ELIGIBLE_REGISTER
+    rerun = ext.run(i)  # without the reproduction plan the same job now hashes differently
+    assert runner.result_sha256(rerun) != runner.result_sha256(recorded)
+    assert rerun["span"]["read"]["register_sha256"] == ELIGIBLE_REGISTER
+    out = validator.validate(files(recorded), apply_limits=False)
+    assert out["verdict"] == "reproduced", out["detail"]
+    assert out["span_register"] == {"recorded": CURRENT_REGISTER, "current": ELIGIBLE_REGISTER}
+    assert out["span"]["register_sha256"] == CURRENT_REGISTER
+    assert validator.validate(files(rerun), apply_limits=False)["verdict"] == "reproduced"  # new evidence: no pin
+    assert "span_register" not in validator.validate(files(rerun), apply_limits=False)
+    forged = json.loads(runner.canonical(recorded))
+    for k in ("dataset", "read"):
+        forged["span"][k]["register_sha256"] = "0" * 64
+    refused = validator.validate(files(forged), apply_limits=False)
+    assert refused["verdict"] == "refused" and refused["detail"] == "register_version_unknown"
+    assert spans.active_register_sha256() == ELIGIBLE_REGISTER  # nothing stays pinned
+
+
+# ---------------------------------------------------------------------------- 11. synthetic end-to-end (task 5)
+def _patterned(end: datetime, n: int = 3000) -> bytes:
+    """A synthetic export with a deterministic momentum pattern (each M5 step continues the previous one's sign by
+    1.5 on top of uniform noise): a close-above-open BUY has an edge that random entries do not. Never market data."""
+    import random
+
+    rng = random.Random(5)
+    out, close, step = [], 2000.0, 1.0
+    for line in _export(end, n).decode().splitlines():
+        if line and line[0].isdigit():
+            f = line.split(",")
+            step = rng.uniform(-2, 2) + (1.5 if step > 0 else -1.5)
+            o, c = close, round(close + step, 2)
+            f[1:5] = [f"{o:.2f}", f"{max(o, c) + rng.uniform(0, 1):.2f}", f"{min(o, c) - rng.uniform(0, 1):.2f}",
+                      f"{c:.2f}"]  # fmt: skip
+            close, line = c, ",".join(f)
+        out.append(line)
+    return ("\n".join(out) + "\n").encode()
+
+
+def test_synthetic_end_to_end_acceptance_of_the_validation_chain(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert vp.VALIDATION_ACTIVATED is False and ve.ELIGIBILITY_ACTIVATED is False  # shipped: blocked
+    v1, v2 = _patterned(V1_END), _patterned(V2_END)
+    model = simple_spec(risk_per_trade=0.002)
+    spec, vid = model.model_dump(mode="json", exclude_none=True), model.version_id()
+    raw = json.dumps(spec).encode()
+    actor = _actor(client)
+    with _ctx(client).database.session() as db:  # a development candidate (G1, G2, G3, G5) + one other research unit
+        db.add(FactoryStrategyVersion(id=vid, strategy_id="SF-TEST", version_label=vid[:12], status="RESEARCH",
+                                      engine="agent_quant_mt5", instrument="XAUUSD", timeframe="M5", spec=spec,
+                                      source_file="evolution:e2e"))  # fmt: skip
+        db.flush()
+        _dev_evidence(db, "dev-e2e", vid, nets=[5.0, -3.0, 8.0, 2.0, -1.0, 6.0, 4.0, -2.0, 7.0, 3.0])
+        _dev_evidence(db, "dev-other", "8" * 64, nets=[1.0, -2.0, 3.0, -1.0, 2.0, 0.5, -0.5, 1.5])
+    costs = _costs()
+    # 1. the frozen protocol (reviewed bar-spread facts), 2. the eligibility assessment
+    p = vp.build(strategy_version=vid, parameters=spec, cost_profile={"key": "cp-0001", "version": 1,
+                 "sha256": PROFILE_SHA}, costs={s: runner.sha256(b) for s, b in costs.items()},
+                 datasets={"V1": runner.sha256(v1), "V2": runner.sha256(v2)},
+                 warmup_bars=vp.canonical_warmup_bars(spec), seed=1, development=DEV,
+                 bar_spread_usable=ve.BAR_SPREAD_USABLE)  # fmt: skip
+    manifests = {"V1": _manifest(v1), "V2": _manifest(v2)}
+    with _ctx(client).database.session() as db:
+        for m in manifests.values():
+            research_datasets.register(db, actor, m)
+        stored = {w: research_datasets.manifest(db, research_datasets.key_for(m["sha256"]))
+                  for w, m in manifests.items()}  # fmt: skip
+        scan = vx.scan(db)
+    acks = [r["id"] for rows in scan["overlaps"].values() for r in rows]
+    # TEST ONLY activation: the prepared eligible register and both reviewed switches
+    _activate(monkeypatch)
+    monkeypatch.setattr(ve, "ELIGIBILITY_ACTIVATED", True)
+    assessed = ve.assess(protocol=p, protocol_approval={"protocol_sha256": p["protocol_sha256"], "approved_by": "op"},
+                         manifests=manifests, registered=stored, quality={w: _quality(a, b) for w, a, b in vp.WINDOWS},
+                         calendar_periods=("2022-01-01", "2024-01-01"), exposure_scan=scan, acknowledged=acks)  # fmt: skip
+    assert assessed["failing"] == [] and assessed["eligible_for_operator_review"] is True
+    assert assessed["activated"] is True and assessed["span"]["status"] == "eligible"
+    assert assessed["register_sha256"] == p["evaluation_register_sha256"] == ELIGIBLE_REGISTER
+    with _ctx(client).database.session() as db, pytest.raises(promotion.PromotionError) as early:
+        promotion._require_validation(db, vid)
+    assert early.value.code == "validation_missing"
+    with _ctx(client).database.session() as db:
+        before = trial_ledger.accounting(db, {}, set())
+    # 3. one-time claim, 4. V1 and V2 runs (separately, both scenarios), 5. the aggregated verdict
+    out = vals.evaluate(_ctx(client).database, p, strategy_raw=raw, datasets={"V1": v1, "V2": v2}, costs=costs,
+                        actor=actor)  # fmt: skip
+    agg = out["aggregation"]
+    assert out["verdict"] == "PASS", (agg["fail_reasons"], agg["inconclusive_reasons"])
+    assert agg["pooled"]["G5"] == agg["pooled"]["G4"] == "pass" and agg["pooled"]["trades"] >= 100
+    obs = agg["pooled"]["daily_observations"]
+    assert obs["total"] == obs["V1"] + obs["V2"] == agg["pooled"]["dsr"]["days"] > 0
+    # 6. the trial accounting counts the look (N_sel + 1, every window run in N_raw)
+    with _ctx(client).database.session() as db:
+        after = trial_ledger.accounting(db, {}, set())
+        rows = vals.records(db, vid)
+        promotion._require_validation(db, vid)  # 7. promotion accepts the aggregated PASS
+        assert vals.passed(db, vid) is True
+    assert after["n_sel"] == before["n_sel"] + 1 and after["n_raw"] == before["n_raw"] + 4
+    assert after["components"]["validation_looks"] == 1 and out["trial_accounting"]["n_sel_includes_this_look"]
+    assert [r["record"] for r in rows] == ["claim"] + ["window_run"] * 4 + ["verdict"]
+    assert rows[0]["validation"]["development"]["status"] == "pass"
+    assert {r["validation"]["span"]["read"]["register_sha256"] for r in rows[1:5]} == {ELIGIBLE_REGISTER}
+    # 8. a second claim is refused (the same protocol or any other)
+    for again in (p, {**p, "evaluation": {**p["evaluation"], "seed": 2}}):
+        body = {k: v for k, v in again.items() if k != "protocol_sha256"}
+        with _ctx(client).database.session() as db, pytest.raises(vals.ValidationRefused) as twice:
+            vals.claim(db, actor, {**body, "protocol_sha256": vp.sha256_of(body)})
+        assert twice.value.code == "validation_already_claimed"
