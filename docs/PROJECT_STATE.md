@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03152_RC1_DEPLOYMENT.json`](evidence/deploy/V03152_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03160_RC2_DEPLOYMENT.json`](evidence/deploy/V03160_RC2_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.15.2-rc1 (read-only historical date-range export GET /bars/{symbol}/range in the MT5 gateway; deployed to the EA terminal service mt5-ea ONLY; api, worker, sandbox, primary mt5, proxy, postgres unchanged; no migra...** |
-| Commits | `d182072 (feat(gateway): read-only historical date-range export)`; `1613174 (test(gateway): import order)` |
-| Image digests (short) | mt5_ea `4abf3537` |
-| Sandbox / engine identity | not recorded in this deployment record |
-| Backups | techi-backup-20261212T172222Z (techi-backup.service; techi-backupctl verify rc 0 locally and on the NAS copy) |
-| Rollback target | restore /opt/techi/techi.env.pre-v031520-mt5ea and compose up -d --no-deps mt5-ea (image b455c49a); no data or schema involved |
+| Release | **v03.16.0-rc2 (historical calendar techi-xau-holiday-closures/4, G11/G14 validation workflow, frozen V1/V2 protocol, validation span V eligible and validation workflow ACTIVATED; no migration; schema 0023 unchanged). D...** |
+| Commits | `0135eee (feat(engine): holiday calendar techi-xau-holiday-closures/4, 16 broker-verified 2022-2023 closures)`; `b52aa5b (docs(evidence): final V1/V2 data record)`; `32c6ecd (feat(validation): finish G11/G14 locally)`; `23ab7ed (feat(validation): freeze techi-validation-aggregation/1; final protocol record) = v03.16.0-rc1`; `e4d4730 (feat(validation): activate the V1/V2 validation span and the validation workflow) = v03.16.0-rc2` |
+| Image digests (short) | api `bff3ce8b`, sandbox `2f1cfbce`, worker `66c0bef9` |
+| Sandbox / engine identity | `2f1cfbce` (changed or not stated), engine `9b15f591` |
+| Backups | techi-backup-20261212T182228Z (techi-deploy apply rc1; verify rc 0 locally and on the NAS copy); techi-backup-20261212T184841Z (techi-deploy apply rc2; verify rc 0 locally and on the NAS copy) |
+| Rollback target | no schema change: restore /etc/techi/research-launcher.json and /etc/techi/research-worker.env from .pre-v031600-rc2 (or .pre-v031600-rc1), restart the launcher, techi-deploy apply with the rollbac... |
 | Execution locks | not stated in this record; the code constants in `maq_core.safety` apply |
 
 <!-- state-docs:end -->

@@ -1,0 +1,54 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.16.0-rc2 (historical calendar techi-xau-holiday-closures/4, G11/G14 validation workflow, frozen V1/V2 protocol, validation span V eligible and validation workflow ACTIVATED; no migration; schema 0023 unchanged). Deployed in two steps: v03.16.0-rc1 (commit 23ab7ed, activation flags False) then v03.16.0-rc2 (commit e4d4730, activation)",
+ "release_commit": "e4d4730",
+ "commits": [
+  "0135eee (feat(engine): holiday calendar techi-xau-holiday-closures/4, 16 broker-verified 2022-2023 closures)",
+  "b52aa5b (docs(evidence): final V1/V2 data record)",
+  "32c6ecd (feat(validation): finish G11/G14 locally)",
+  "23ab7ed (feat(validation): freeze techi-validation-aggregation/1; final protocol record) = v03.16.0-rc1",
+  "e4d4730 (feat(validation): activate the V1/V2 validation span and the validation workflow) = v03.16.0-rc2"
+ ],
+ "release_diff_review": "3d7db1e..e4d4730: research_engine/holidays.py (calendar v4), maq_api.research spans / validation_protocol / validation_eligibility / validation_evaluations / trial_ledger (G11/G14, register versions, activation constants), tests, docs/evidence/a6; no route, job or CLI calls the validation claim or run; no migration; gitleaks 0",
+ "approval": "operator, 2026-12-12 (chat): Final Validation and Operational Closure (historical data configuration on the EA DEMO terminal, M5/M15 read-only exports, calendar adoption, validation infrastructure deployment, conditional eligibility activation; no candidate validation run)",
+ "images": {
+  "api": "sha256:bff3ce8b6eb0bc7871c10743093b0955ccf9ec492291a9eaddefd5dd64a12799 (techi-api:v03.16.0-rc2, revision e4d4730)",
+  "worker": "sha256:66c0bef9862f52f399774b636269f06a39a0483f921f7b85e27889cd03c76370 (techi-research-worker:v03.16.0-rc2)",
+  "sandbox": "sha256:2f1cfbce1143d6bb248ebb5040534430b1b0364b291d85b48dfa4b257e0c9748 (techi-research-engine:v03.16.0-rc2-sandbox; engine 9b15f591, calendar /4 with 52 entries; same engine as rc1 sandbox 4af477f6)",
+  "unchanged": "primary mt5 b455c49a, mt5-ea 4abf3537 (v03.15.2-rc1 gateway), postgres, proxy"
+ },
+ "previous_images": {
+  "before_rc1": "api 00562749 (v03.15.1-rc1), worker a769a6a6, sandbox 8d41e55c (tagged rollback-pre-v03.16.0-rc1)",
+  "before_rc2": "api 5f632380, worker 78dc6c1b, sandbox 4af477f6 = v03.16.0-rc1 (tagged rollback-pre-v03.16.0-rc2)"
+ },
+ "build": "release.py build-set --images api,worker,sandbox from clean clones (rc1 23ab7ed, rc2 e4d4730; dirty false), linux/amd64; grype 0 Critical (80 High, reviewed waivers) passed; syft SBOM; attest 0; verify-set 0; gitleaks 0; archives sha256-verified on the host; loaded ids equal the manifests",
+ "backups": [
+  "techi-backup-20261212T182228Z (techi-deploy apply rc1; verify rc 0 locally and on the NAS copy)",
+  "techi-backup-20261212T184841Z (techi-deploy apply rc2; verify rc 0 locally and on the NAS copy)"
+ ],
+ "deploy": [
+  "rc1: worker stopped; launcher image 8d41e55c -> 4af477f6 (other keys unchanged, backup .pre-v031600-rc1); launcher restarted; techi-deploy apply --label v031600-rc1 rc 0; worker env 4 diff lines; worker up; verify-worker OK",
+  "rc2: 0 open jobs; worker stopped; launcher image 4af477f6 -> 2f1cfbce (backup .pre-v031600-rc2); launcher restarted; techi-deploy apply --label v031600-rc2 rc 0; worker env 4 diff lines; worker up (restarts 0); verify-worker OK (code sha256 matches the image label)"
+ ],
+ "rollback": "no schema change: restore /etc/techi/research-launcher.json and /etc/techi/research-worker.env from .pre-v031600-rc2 (or .pre-v031600-rc1), restart the launcher, techi-deploy apply with the rollback-pre tag's api image, recreate the worker. No validation record exists (0 rows), so a rollback loses no evidence",
+ "acceptance": {
+  "deployment": "PASS: api / worker running, restarts 0; techi-healthcheck all OK; observe 5 min (see observation); primary mt5 and mt5-ea healthy and untouched; locks True / False / False; release v03.16.0-rc2; schema 0023_evolution",
+  "compatibility": "PASS: 170/170 strategies load, 40/40 campaign listings and summaries; trial view memo equals fresh (techi-trial-accounting/2: N_sel 1165 binding, N_raw 1581, unchanged); LOCAL_EVOLUTION_RELEASED True; PAID_GENERATION_FROM_UI True (Hybrid available); learning-guided mutation default off; research jobs 345 succeeded / 18 failed, 0 open",
+  "activation": "PASS: V_ELIGIBLE_ACTIVATED / VALIDATION_ACTIVATED / ELIGIBILITY_ACTIVATED True; activation_problem None; register 74811b4a5e18e0e4 (stage 2, V eligible); validation_spans [xauusd-histdata-v-candidate]; aggregation rule 5843e25a1cf38dfe (frozen)",
+  "isolation": "PASS: development backtest on V refused validation_span_refused; generator V date refused date_outside_development; hold-out classified H; 0 validation records; 0 of 146 versions with evidence is a development candidate, so no version can claim validation (G2 not bypassable); activation triggers no evaluation (no route, job or CLI calls the claim or run)",
+  "operational_readiness": "Local and Hybrid evolution available; historical export route deployed (v03.15.2-rc1); PAPER schedule enabled (M15, 40 runs/day); open-market coexistence NOT TESTED (market closed)",
+  "financial_qualification": "NOT ESTABLISHED: no candidate validation run; no development candidate exists"
+ },
+ "observation": "techi-deploy observe --minutes 5 (18:52-18:57Z): api, proxy, postgres healthy:0 in every sample; primary mt5 healthy with RestartCount 2 (residual R-3, started 2026-12-09, unchanged) = the 5 counted samples; worker 0 errors, api 0 errors, launcher active; api / worker / mt5-ea restarts 0",
+ "data": {
+  "m5": "V1 76711 M5 bars 2022-01-03 00:00 .. 2023-01-31 23:55 UTC (ds-5cbbffcf13db3502), V2 29393 M5 bars 2023-08-02 00:00 .. 2023-12-29 21:55 UTC (ds-d6f400bd503bcfd2); registered reserved; EA terminal MaxBars 100000 -> 500000",
+  "evidence": "docs/evidence/a6/V_DATA_FINAL_2026-12-12.json, docs/evidence/a6/V_PROTOCOL_FINAL_2026-12-12.json"
+ },
+ "not_done": "no candidate validation run, no campaign, no paid AI call, no broker write, no promotion, no DEMO activation, no lock change, no hold-out access, no Gold Bot change",
+ "outstanding": [
+  "open-market coexistence observation (screening vs PAPER) not tested",
+  "V1 bar spread degenerate (59 % zero): V1 stress uses the modeled cost profile only (bar_spread_usable V1 False)",
+  "statistical power: minimum detectable effect 0.11-0.39 R per trade against observed development edges 0.015-0.15 R; validation may return INCONCLUSIVE",
+  "no development candidate passes G2, so no validation can start"
+ ]
+}
