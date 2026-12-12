@@ -13,7 +13,9 @@ Binding basis ``N_sel`` = statistical selection trials (OD-39):
   unit when its strategy version already has a gating unit (a factory trial or a research unit): the version was
   already selected for the test. A version without one gets exactly one unit (its first re-evaluation, by evidence
   id); the existing unit keeps its recorded representative Sharpe (history is never rewritten);
-* every hold-out evaluation claim.
+* every hold-out evaluation claim;
+* every independent-validation claim (G11, ``services.validation_evaluations``: one look per strategy version,
+  recorded before any window runs); absent records change nothing.
 The selection bar uses the variance of the units' representative Sharpe ratios.
 
 Reported, immutable and never reset (the execution history, formerly binding under OD-17 A): ``N_raw`` =
@@ -21,7 +23,8 @@ Reported, immutable and never reset (the execution history, formerly binding und
 * every accepted research evidence record on market data (synthetic data say nothing about a market and are not
   counted), except a registered ``technical_rerun`` of an already counted record; every ``methodology_reevaluation``
   counts (an execution under another methodology is a new execution);
-* every hold-out evaluation claim (its count only; nothing protected is read).
+* every hold-out evaluation claim (its count only; nothing protected is read);
+* every independent-validation window run (G11), at least one execution per claim (conservative).
 
 Reported beside it (never binding): N per family, and ``N_eff`` = N / (1 + (N - 1) * mean pairwise correlation) of the
 research trials' daily returns (at least 10 shared days per pair; otherwise unavailable). DSR uses the existing
@@ -167,6 +170,29 @@ def _holdout_looks(session: Session) -> int | None:
         return None  # the table is not on this release line
 
 
+def _validation_looks(session: Session) -> tuple[int, int]:
+    """G11 (conservative): (validation claims, executions). Each claim is one selection unit; its executions are its
+    recorded window runs, at least one per claim (a claim never counts as less than one look). Read from the
+    immutable ``config_versions`` rows of kind ``validation_evaluation``; no record = (0, 0)."""
+    from maq_api.db.models import ConfigVersion
+
+    try:
+        with session.begin_nested():
+            rows = session.execute(select(ConfigVersion.doc_key, ConfigVersion.content)
+                                   .where(ConfigVersion.kind == "validation_evaluation")).all()  # fmt: skip
+    except SQLAlchemyError:
+        return 0, 0
+    claims: set[str] = set()
+    runs: dict[str, int] = defaultdict(int)
+    for key, content in rows:
+        record = (content or {}).get("record")
+        if record == "claim":
+            claims.add(key)
+        elif record == "window_run":
+            runs[key] += 1
+    return len(claims), sum(max(1, runs[k]) for k in claims)
+
+
 def _evolution(session: Session) -> tuple[int, list[float], int]:
     """SF2 (OD-SF2-02, conservative): the number of DISTINCT hypotheses any evolution campaign screened (screened or
     errored: every attempted evaluation), the daily Sharpe of each screened one (base scenario, its screening daily P&L
@@ -242,7 +268,10 @@ def accounting(session: Session, research: Mapping[str, Mapping[date, float]], r
     # SF2 (OD-SF2-02): every distinct screened hypothesis is a selection trial; every execution is in N_raw
     evo_n, evo_sharpes, evo_runs = _evolution(session)
     n_raw += max(evo_runs, evo_n)
-    n_sel = len(units) + (looks or 0) + evo_n
+    # G11: validation looks (N_sel + 1 per claim, N_raw + every window run); none recorded = nothing changes
+    v_looks, v_runs = _validation_looks(session)
+    n_raw += v_runs
+    n_sel = len(units) + (looks or 0) + evo_n + v_looks
     sel_sharpes = [float(u["sharpe"]) for u in units if u["sharpe"] is not None] + evo_sharpes
     return {
         "format": FORMAT, "binding": "N_sel", "superseded": SUPERSEDED,
@@ -250,10 +279,11 @@ def accounting(session: Session, research: Mapping[str, Mapping[date, float]], r
                                        "technical_reruns_not_counted": len(reruns & set(research)),
                                        "methodology_reevaluations": len(reeval),
                                        "holdout_looks": looks, "evolution_screened_hypotheses": evo_n,
-                                       "evolution_executions": evo_runs},
+                                       "evolution_executions": evo_runs, "validation_looks": v_looks,
+                                       "validation_executions": v_runs},
         "n_sel": n_sel, "selection": {
             "factory_trials": len(factory_units), "research_units": len(research_units), "holdout_looks": looks,
-            "evolution_screened_hypotheses": evo_n,
+            "evolution_screened_hypotheses": evo_n, "validation_looks": v_looks,
             "stress_scenarios_not_counted": len(stress & set(counted)),
             "technical_reruns_not_counted": len(reruns & set(research)),
             "methodology_reevaluations_not_counted": len(reeval - set(selected)),

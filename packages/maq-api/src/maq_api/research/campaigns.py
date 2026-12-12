@@ -5877,7 +5877,9 @@ def _trial_inputs(session: Session) -> tuple[int | None, ...]:
         select(func.max(FactoryTrial.id)).scalar_subquery(), count(FactoryStrategyVersion),
         experiments.scalar_subquery(), count(EvolutionMember), looks.scalar_subquery(),
     )).one()  # fmt: skip
-    return (*(None if v is None else int(v) for v in row), trial_ledger._holdout_looks(session))
+    # G11: validation claims and window runs (config_versions kind validation_evaluation) are ledger inputs too
+    return (*(None if v is None else int(v) for v in row), trial_ledger._holdout_looks(session),
+            *trial_ledger._validation_looks(session))
 
 
 class _TrialViewMemo:

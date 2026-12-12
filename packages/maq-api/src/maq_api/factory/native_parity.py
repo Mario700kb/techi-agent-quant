@@ -80,6 +80,32 @@ class ParityError(ValueError):
     pass
 
 
+class ParityRefused(ParityError):
+    """G14: a NEW native parity read range (indicator warm-up included) touching V or the embargo."""
+
+    def __init__(self, code: str, detail: str) -> None:
+        super().__init__(f"{code}: {detail}")
+        self.code = code
+
+
+def check_read_range(
+    m5: mt5_export.Export, native: mt5_export.Export, rule: str, win: Window
+) -> None:
+    """G14 (A6 section 11): the bars this report reads, the native warm-up before the registered M5 window included,
+    never touch the validation span V or the embargo (``warmup_in_validation_span`` when only the warm-up does).
+    Checked before anything is compared; recorded reports are never rewritten."""
+    from maq_api.research import validation_exposure
+
+    if not native.time:
+        return
+    step = timedelta(minutes=native.timeframe_minutes)
+    first = min(tz.to_utc(rule, native.time[0]), win.first_utc)
+    last = max(tz.to_utc(rule, native.time[-1]) + step, win.is_last_utc + timedelta(minutes=5))
+    found = validation_exposure.read_range_problem(first, last, window_start=win.first_utc)
+    if found is not None:
+        raise ParityRefused(*found)
+
+
 @dataclass(frozen=True)
 class Ref:
     """A reference candle of the registered M5 export (UTC open time)."""
@@ -636,6 +662,7 @@ def report(m5_data: bytes, native_data: bytes, rule: str) -> dict[str, Any]:
     _check_rule(rule)
     m5, native = load(m5_data, native_data)
     win = window(m5, rule)
+    check_read_range(m5, native, rule, win)  # G14: before anything is compared
     candles = candle_parity(m5, native, rule)
     indicators = indicator_parity(m5, native, rule)
     if "FAIL" in (candles["verdict"], indicators["verdict"]):

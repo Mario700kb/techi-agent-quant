@@ -161,22 +161,19 @@ def _require_native(session: Session, version_id: str) -> None:
 
 
 def _require_validation(session: Session, version_id: str) -> None:
-    """SF2 (OD-SF2-03 / -04): a version found by local evolution (registered from ``evolution:<campaign>``) is refused
-    every promotion step until a recorded validator result with purpose ``validation`` and verdict ``pass`` exists
-    for one of its evidence records. No validation span is released today, so this refuses (fail closed)."""
-    from maq_api.db.models import ResearchEvidence
-    from maq_api.services import research_validations
+    """SF2 (OD-SF2-03 / -04) + G11: a version found by local evolution (registered from ``evolution:<campaign>``) is
+    refused every promotion step until the independent-validation workflow (``services.validation_evaluations``)
+    recorded an aggregated PASS for exactly this version. Nothing else counts: a reproduction verdict of the OD-09
+    validator (``research_validations``: ``reproduced`` etc.) is never a validation pass. No validation span is
+    released and ``VALIDATION_ACTIVATED`` is False today, so this refuses (fail closed)."""
+    from maq_api.services import validation_evaluations
 
     version = session.get(FactoryStrategyVersion, version_id)
     if version is None or not str(version.source_file or "").startswith("evolution:"):
         return
-    ids = set(session.scalars(select(ResearchEvidence.evidence_id).where(
-        ResearchEvidence.strategy_version == version_id)))  # fmt: skip
-    passed = [k for k, r in research_validations.latest(session).items()
-              if k in ids and r.get("purpose") == "validation" and r.get("verdict") == "pass"]  # fmt: skip
-    if not passed:
-        raise _refuse("promotion.validation_missing", detail="no passing validation result is recorded (no "
-                                                            "validation span is released)")  # fmt: skip
+    if not validation_evaluations.passed(session, version_id):
+        raise _refuse("promotion.validation_missing", detail="no aggregated validation PASS is recorded for this "
+                                                            "version (no validation span is released)")  # fmt: skip
 
 
 def locks() -> dict[str, bool]:

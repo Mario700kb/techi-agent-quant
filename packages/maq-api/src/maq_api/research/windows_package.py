@@ -116,8 +116,17 @@ def tester_span_problem(from_date: date, to_date: date) -> str | None:
     try:
         spans.assert_job_window(lo, hi, purpose="development")
     except spans.SpanRefused as error:
+        from maq_api.research import validation_exposure
+
+        # G14: name the warm-up when only the EA warm-up margin reaches validation or embargo data
+        found = validation_exposure.read_range_problem(
+            lo, hi, window_start=start - timedelta(hours=14)
+        )
+        code = (
+            f"{found[0]}: " if found is not None and found[0] == "warmup_in_validation_span" else ""
+        )
         return (
-            f"the tester window {from_date} .. {to_date} (warm-up from {lo.isoformat()}) is refused by the "
+            f"{code}the tester window {from_date} .. {to_date} (warm-up from {lo.isoformat()}) is refused by the "
             f"span register: {error}"
         )
     return None

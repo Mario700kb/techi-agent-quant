@@ -1,0 +1,409 @@
+"""G11: the independent-validation protocol ``techi-validation-protocol/1`` (local; NOT activated).
+
+A protocol is a frozen, hashed document written BEFORE any validation result exists. It names:
+
+* the strategy version (the sha256 of its immutable specification) and its frozen parameters (the specification
+  itself; ``spec.load(parameters).version_id()`` must equal the version);
+* the cost profile (``techi-cost-profile/3`` key, version, sha256) and the two staged cost files
+  (``techi-research-costs/2``) of the scenarios ``base`` and ``combined_stress``;
+* the two windows V1 ``[2022-01-03T00:00Z, 2023-02-01T00:00Z)`` and V2 ``[2023-08-02T00:00Z, 2024-01-01T00:00Z)`` of
+  H1-D1 option A (docs/phase-3/A6_HISTORICAL_DATA.md section 11), each with its OWN export (dataset sha256): they are
+  SEPARATE evaluations, never concatenated; no position or indicator state crosses the coverage exclusion; each
+  window warms up only on its own export's first ``warmup_bars`` bars (strategy timeframe) and its first evaluated bar
+  is the bar right after them; nothing before the window start is read from another span;
+* the gates and the aggregation rule (below), written down before any result exists;
+* ex-ante power diagnostics (expected trades per window from the development trade frequency, the minimum
+  detectable expectancy): REPORTED, never used to pass.
+
+Aggregation rule ``techi-validation-aggregation/1`` (status ``proposed``; ``aggregate`` implements it exactly):
+
+* per window and per scenario (base AND combined_stress): G1 expectancy > 0, G3 max drawdown <= 10 % of the 10 000
+  research balance, G2 net above the p95 of the seeded random benchmark (``techi-random-benchmark/1``, provided by every
+  ``techi-research-costs/2`` run; a run without it is technically incomplete); the window's trade count is the
+  smaller of its two scenario counts;
+* pooled over V1 + V2: trades >= ``qualification.G5_MIN_TRADES`` (never lowered) and G4 DSR >= 0.95 on the pooled
+  base-scenario daily returns at the CURRENT binding N_sel, which includes this look (the claim is recorded before
+  any run and counted by ``trial_ledger``: +1);
+* verdict, first match: FAIL when a window's scenario run with at least ``MIN_WINDOW_TRADES`` trades fails G1, G2
+  or G3; INCONCLUSIVE when a window run is technically incomplete, a window has fewer than ``MIN_WINDOW_TRADES``
+  trades, the pooled trades are below the G5 minimum or G4 is unavailable (never a silent pass); FAIL when G4 fails;
+  PASS only when every gate passes.
+
+``VALIDATION_ACTIVATED`` is a reviewed code constant (False): no claim and no window run happens while it is False
+(production stays blocked; the V span is also ``reserved`` in ``spans.SPANS``). Activating it is a reviewed change
+that also sets the aggregation rule's status to ``approved`` (an operator decision).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import statistics
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime, timedelta
+from statistics import NormalDist
+from typing import Any, Final
+
+from maq_api.research import qualification, spans
+from maq_api.research.jobs import GAP_POLICY_CURRENT
+
+FORMAT: Final = "techi-validation-protocol/1"
+#: reviewed activation constant: False = no claim, no run (fail closed). Never a setting, env or route.
+VALIDATION_ACTIVATED: Final = False
+MIN_WINDOW_TRADES: Final = 30
+G3_MAX_DRAWDOWN: Final = 0.10  # of qualification.BALANCE (G3, unchanged)
+G4_MIN_DSR: Final = 0.95  # trial_ledger.G4_MIN_DSR, unchanged
+SCENARIOS: Final = ("base", "combined_stress")
+REPRESENTATIVE: Final = (
+    "base"  # the pre-registered representative scenario of G4 (never the best one)
+)
+VERDICTS: Final = ("PASS", "FAIL", "INCONCLUSIVE")
+MAX_WARMUP_BARS: Final = 5000
+ALPHA: Final = 0.05
+POWER: Final = 0.8
+
+
+def _t(text: str) -> datetime:
+    return datetime.fromisoformat(text).replace(tzinfo=UTC)
+
+
+#: H1-D1 option A (docs/phase-3/A6_HISTORICAL_DATA.md section 11): two exports, two windows
+WINDOWS: Final = (("V1", _t("2022-01-03T00:00:00"), _t("2023-02-01T00:00:00")),
+                  ("V2", _t("2023-08-02T00:00:00"), _t("2024-01-01T00:00:00")))  # fmt: skip
+EMBARGO: Final = (_t("2021-12-31T00:00:00"), _t("2022-01-03T00:00:00"))
+GATES: Final = {
+    "per_window": {
+        "G1": {"metric": "expectancy (mean net per closed trade)", "rule": "> 0", "scenarios": list(SCENARIOS)},
+        "G2": {"metric": "benchmark.g2_pass (techi-random-benchmark/1)", "rule": "net > p95 of 200 seeded random "
+               "strategies", "scenarios": list(SCENARIOS)},
+        "G3": {"metric": "max_drawdown / balance", "rule": f"<= {G3_MAX_DRAWDOWN}", "balance": qualification.BALANCE,
+               "scenarios": list(SCENARIOS)},
+        "trades": "the smaller of the window's scenario trade counts",
+    },
+    "pooled": {
+        "G5": {"metric": "trades (V1 + V2)", "rule": f">= {qualification.G5_MIN_TRADES}"},
+        "G4": {"metric": "DSR of the pooled base-scenario daily returns (xau-session-17ny/1)",
+               "rule": f">= {G4_MIN_DSR}", "basis": "binding N_sel (techi-trial-accounting/2) including this look"},
+    },
+    "min_window_trades": MIN_WINDOW_TRADES,
+}  # fmt: skip
+AGGREGATION_RULE: Final = {
+    "id": "techi-validation-aggregation/1",
+    "status": "proposed",
+    "order": [
+        "FAIL: a window's scenario run (base or combined_stress) with >= min_window_trades trades fails G1, G2 or G3",
+        "INCONCLUSIVE: a window run is technically incomplete, a window has < min_window_trades trades, the pooled "
+        "trades are below G5 or G4 is unavailable (never a silent pass)",
+        "FAIL: G4 fails at the binding N_sel",
+        "PASS: every gate passes",
+    ],
+    "windows_combined": "separately evaluated, never concatenated; only trade counts and daily returns are pooled",
+}  # fmt: skip
+
+
+class ProtocolError(ValueError):
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(f"{code}: {detail}" if detail else code)
+        self.code = code
+
+
+def activation_problem() -> str | None:
+    """Why no validation claim or run may happen now, or None (the one reviewed switch)."""
+    if not VALIDATION_ACTIVATED:
+        return "validation_not_activated"
+    return None
+
+
+def canonical(obj: Any) -> bytes:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def sha256_of(body: Mapping[str, Any]) -> str:
+    return hashlib.sha256(canonical(dict(body))).hexdigest()
+
+
+def _sha(value: Any, what: str) -> str:
+    if (
+        not isinstance(value, str)
+        or len(value) != 64
+        or any(c not in "0123456789abcdef" for c in value)
+    ):
+        raise ProtocolError("invalid_protocol", f"{what} must be a sha256 hex digest")
+    return value
+
+
+# ---------------------------------------------------------------------------- power diagnostics (reported only)
+def open_market_days(start: datetime, end: datetime) -> int:
+    """Monday-to-Friday sessions of ``[start, end)`` on the ``xau-session-17ny/1`` calendar (holidays not removed)."""
+    from maq_markets import sessions
+
+    first = sessions.session_date(start)
+    last = sessions.last_session_before(end - timedelta(seconds=1))
+    return len(sessions.sessions_between(first, last)) if last >= first else 0
+
+
+def t_quantile(p: float, df: int) -> float:
+    """Student t quantile by the Cornish-Fisher expansion of the normal quantile (diagnostic accuracy, df >= 3)."""
+    z = NormalDist().inv_cdf(p)
+    v = float(max(df, 3))
+    return (z + (z**3 + z) / (4 * v) + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * v**2)
+            + (3 * z**7 + 19 * z**5 + 17 * z**3 - 15 * z) / (384 * v**3)
+            + (79 * z**9 + 776 * z**7 + 1482 * z**5 - 1920 * z**3 - 945 * z) / (92160 * v**4))  # fmt: skip
+
+
+def minimum_detectable_expectancy(n: int, sd: float | None) -> float | None:
+    """One-sided t test, alpha 0.05, power 0.8: (t_{1-alpha,n-1} + t_{power,n-1}) * sd / sqrt(n)."""
+    if sd is None or n < 4 or not math.isfinite(sd) or sd <= 0:
+        return None
+    return round((t_quantile(1 - ALPHA, n - 1) + t_quantile(POWER, n - 1)) * sd / math.sqrt(n), 6)
+
+
+def power_ex_ante(development: Mapping[str, Any]) -> dict[str, Any]:
+    trades, days = int(development["trades"]), int(development["open_market_days"])
+    rate = trades / days if days > 0 else None
+    per_window = {w: {"open_market_days": (d := open_market_days(a, b)),
+                      "expected_trades": None if rate is None else round(rate * d, 2)}
+                  for w, a, b in WINDOWS}  # fmt: skip
+    pooled = (
+        None
+        if rate is None
+        else round(sum(v["expected_trades"] or 0 for v in per_window.values()), 2)
+    )
+    return {"trades_per_open_market_day": None if rate is None else round(rate, 6), "windows": per_window,
+            "expected_pooled_trades": pooled,
+            "minimum_detectable_expectancy": None if pooled is None else
+            minimum_detectable_expectancy(int(pooled), development.get("net_sd")),
+            "test": {"kind": "one-sided t", "alpha": ALPHA, "power": POWER},
+            "use": "reported only; never used to pass"}  # fmt: skip
+
+
+# ---------------------------------------------------------------------------- the protocol
+def build(*, strategy_version: str, parameters: Mapping[str, Any], cost_profile: Mapping[str, Any],
+          costs: Mapping[str, str], datasets: Mapping[str, str], warmup_bars: int, seed: int,
+          development: Mapping[str, Any]) -> dict[str, Any]:  # fmt: skip
+    """The frozen protocol (``protocol_sha256`` = the sha256 of its canonical body). Raises ``ProtocolError``."""
+    from maq_api.factory.spec import load as load_spec
+
+    _sha(strategy_version, "strategy_version")
+    try:
+        found = load_spec(dict(parameters)).version_id()
+    except ValueError as error:
+        raise ProtocolError("invalid_parameters", str(error)[:200]) from error
+    if found != strategy_version:
+        raise ProtocolError(
+            "parameters_mismatch", "the parameters are not the strategy version's specification"
+        )
+    if set(costs) != set(SCENARIOS):
+        raise ProtocolError("invalid_protocol", f"costs name exactly {list(SCENARIOS)}")
+    if set(datasets) != {w for w, _, _ in WINDOWS}:
+        raise ProtocolError("invalid_protocol", "datasets name exactly V1 and V2 (one export each)")
+    if len(set(datasets.values())) != len(datasets):
+        raise ProtocolError(
+            "windows_not_separate", "V1 and V2 are two exports, never one concatenated file"
+        )
+    if not isinstance(warmup_bars, int) or not 1 <= warmup_bars <= MAX_WARMUP_BARS:
+        raise ProtocolError(
+            "invalid_warmup", f"warmup_bars is an explicit count 1..{MAX_WARMUP_BARS}"
+        )
+    if not isinstance(seed, int) or not 0 <= seed <= 2**31 - 1:
+        raise ProtocolError("invalid_protocol", "seed")
+    if set(cost_profile) != {"key", "version", "sha256"}:
+        raise ProtocolError("invalid_protocol", "cost_profile is {key, version, sha256}")
+    dev = {"trades": int(development["trades"]), "open_market_days": int(development["open_market_days"]),
+           "net_sd": None if development.get("net_sd") is None else float(development["net_sd"]),
+           "evidence": sorted(str(e) for e in development.get("evidence") or [])}  # fmt: skip
+    body = {
+        "format": FORMAT, "strategy_version": strategy_version, "parameters": dict(parameters),
+        "cost_profile": {"key": str(cost_profile["key"]), "version": int(cost_profile["version"]),
+                         "sha256": _sha(cost_profile["sha256"], "cost_profile.sha256")},
+        "costs": {s: _sha(costs[s], f"costs.{s}") for s in SCENARIOS},
+        "windows": [{"id": w, "start": a.isoformat(), "end": b.isoformat(),
+                     "dataset_sha256": _sha(datasets[w], f"datasets.{w}")} for w, a, b in WINDOWS],
+        "evaluation": {"purpose": "validation", "separate_windows": True, "concatenated": False,
+                       "state_across_exclusion": "none: each window is its own engine run on its own export",
+                       "warmup_bars": warmup_bars,
+                       "warmup": "the window's own export only: the first evaluated bar is the bar after the first "
+                                 "warmup_bars bars of the export on the strategy timeframe; nothing before the "
+                                 "window start is read from another span",
+                       "gap_policy": GAP_POLICY_CURRENT, "seed": seed, "scenarios": list(SCENARIOS),
+                       "representative_scenario": REPRESENTATIVE},
+        "exclusions": {"coverage": [{"start": a.isoformat(), "end": b.isoformat(), "reason": r}
+                                    for a, b, r in spans.VALIDATION_EXCLUSIONS],
+                       "embargo": {"start": EMBARGO[0].isoformat(), "end": EMBARGO[1].isoformat()}},
+        "span_register_sha256": spans.REGISTER_SHA256,
+        "gates": GATES, "aggregation": AGGREGATION_RULE,
+        "development": dev, "power": power_ex_ante(dev),
+    }  # fmt: skip
+    return {**body, "protocol_sha256": sha256_of(body)}
+
+
+def verify(protocol: Mapping[str, Any]) -> str:
+    """The protocol's sha256 when it recomputes and names the frozen rule and gates; raises otherwise."""
+    if protocol.get("format") != FORMAT:
+        raise ProtocolError("invalid_protocol", "not a techi-validation-protocol/1 document")
+    body = {k: v for k, v in protocol.items() if k != "protocol_sha256"}
+    sha = sha256_of(body)
+    if sha != protocol.get("protocol_sha256"):
+        raise ProtocolError(
+            "protocol_changed", "protocol_sha256 does not recompute (the document was changed)"
+        )
+    if json.loads(canonical(body["gates"])) != json.loads(canonical(GATES)) or \
+            json.loads(canonical(body["aggregation"])) != json.loads(canonical(AGGREGATION_RULE)):  # fmt: skip
+        raise ProtocolError(
+            "protocol_rule_changed", "the gates or the aggregation rule differ from the frozen rule"
+        )
+    return sha
+
+
+def window_bounds(protocol: Mapping[str, Any], window_id: str) -> tuple[datetime, datetime, str]:
+    for w in protocol["windows"]:
+        if w["id"] == window_id:
+            return spans._aware(w["start"]), spans._aware(w["end"]), str(w["dataset_sha256"])
+    raise ProtocolError("unknown_window", window_id)
+
+
+# ---------------------------------------------------------------------------- per-run summary and aggregation
+def run_summary(
+    result: Mapping[str, Any], *, window_start: datetime, window_end: datetime
+) -> dict[str, Any]:
+    """The formal-evaluation summary of one runner result (``techi-research-result/2``): the evidence metrics
+    (``evidence.compute_metrics`` on the trade schema), the gates of ``qualification.gates`` (G1/G2/G3) and the
+    session daily returns (``trial_ledger.daily_returns``, 10 000 balance)."""
+    from maq_api.research import evidence, trial_ledger
+
+    trades = list(result.get("trade_list") or [])
+    metrics = evidence.compute_metrics(evidence.read_trades(evidence.trades_csv(trades)))
+    bench = result.get("benchmark") if isinstance(result.get("benchmark"), Mapping) else None
+    gates = qualification.gates({"trades": metrics.trades, "metrics": {
+        "expectancy": metrics.expectancy, "max_drawdown": metrics.max_drawdown, "benchmark": bench}})  # fmt: skip
+    returns = trial_ledger.daily_returns(
+        [{"exit": t["exit_time"], "net": t["net"]} for t in trades if t.get("exit_time")],
+        window=(window_start, window_end))  # fmt: skip
+    nets = [float(t["net"]) for t in trades]
+    return {"trades": metrics.trades, "net": metrics.net, "expectancy": metrics.expectancy,
+            "max_drawdown": metrics.max_drawdown, "net_sd": round(statistics.stdev(nets), 6) if len(nets) > 1
+            else None, "g2": None if bench is None else {"g2_pass": bench.get("g2_pass"), "p95": bench.get("p95")},
+            "gates": {k: gates[k] for k in ("G1", "G2", "G3")},
+            "daily_returns": {d.isoformat(): round(v, 12) for d, v in sorted(returns.items())}}  # fmt: skip
+
+
+def _pooled_sd(parts: Sequence[tuple[int, float | None, float | None]]) -> float | None:
+    """Pooled per-trade standard deviation of windows given (n, mean, sd)."""
+    n = sum(p[0] for p in parts)
+    if n < 2 or any(p[0] > 1 and (p[1] is None or p[2] is None) for p in parts):
+        return None
+    mean = sum(p[0] * (p[1] or 0.0) for p in parts) / n
+    ss = sum((p[0] - 1) * (p[2] or 0.0) ** 2 + p[0] * ((p[1] or 0.0) - mean) ** 2 for p in parts)
+    return math.sqrt(ss / (n - 1))
+
+
+def aggregate(protocol: Mapping[str, Any], runs: Sequence[Mapping[str, Any]],
+              g4: Mapping[str, Any] | None) -> dict[str, Any]:  # fmt: skip
+    """The verdict of the PROPOSED rule ``techi-validation-aggregation/1`` (pure; see the module docstring).
+
+    ``runs``: one record per (window, scenario): ``{"window", "scenario", "status": "complete" | "technical_failure",
+    "summary": run_summary(...) | None, "error": code | None}``. ``g4``: ``trial_ledger.dsr_at_bases`` of the pooled
+    base daily returns at the current ledger (which counts this look), or None."""
+    verify(protocol)
+    by = {(str(r["window"]), str(r["scenario"])): r for r in runs}
+    windows: dict[str, Any] = {}
+    fail_reasons: list[str] = []
+    inconclusive: list[str] = []
+    for w in (w["id"] for w in protocol["windows"]):
+        scen: dict[str, Any] = {}
+        incomplete: list[str] = []
+        for s in SCENARIOS:
+            r = by.get((w, s))
+            summary = (r or {}).get("summary")
+            if r is None or r.get("status") != "complete" or not isinstance(summary, Mapping):
+                incomplete.append(f"{s}: {(r or {}).get('error') or 'missing'}")
+                continue
+            if summary.get("g2") is None:
+                incomplete.append(f"{s}: G2 not provided by the run")
+                continue
+            scen[s] = {
+                "trades": int(summary["trades"]),
+                "gates": dict(summary["gates"]),
+                "expectancy": summary.get("expectancy"),
+                "max_drawdown": summary.get("max_drawdown"),
+            }
+        trades = min((v["trades"] for v in scen.values()), default=0) if not incomplete else None
+        # a failure counts only from a scenario run with at least MIN_WINDOW_TRADES trades
+        failed = sorted(f"{s}.{g}" for s, v in scen.items() if v["trades"] >= MIN_WINDOW_TRADES
+                        for g, x in v["gates"].items() if x == "fail")  # fmt: skip
+        if failed:
+            status = "fail"
+            fail_reasons.append(f"{w}: {', '.join(failed)}")
+        elif incomplete:
+            status = "incomplete"
+            inconclusive.append(f"{w}: technically incomplete ({'; '.join(incomplete)})")
+        elif trades is not None and trades < MIN_WINDOW_TRADES:
+            status = "insufficient_trades"
+            inconclusive.append(f"{w}: {trades} trades < {MIN_WINDOW_TRADES}")
+        else:
+            status = "pass"
+        windows[w] = {"status": status, "trades": trades, "failed_gates": failed, "scenarios": scen,
+                      "incomplete": incomplete}  # fmt: skip
+    complete = all(not v["incomplete"] for v in windows.values())
+    pooled_trades = sum(v["trades"] or 0 for v in windows.values()) if complete else None
+    g5 = "unavailable" if pooled_trades is None else ("pass" if pooled_trades >= qualification.G5_MIN_TRADES
+                                                       else "fail")  # fmt: skip
+    if g5 == "fail":
+        inconclusive.append(
+            f"pooled trades {pooled_trades} < G5 minimum {qualification.G5_MIN_TRADES}"
+        )
+    dsr = None if g4 is None or g4.get("available") is not True else g4.get("dsr_n_sel")
+    if dsr is None:
+        g4_status = "unavailable"
+        inconclusive.append(f"G4 unavailable ({(g4 or {}).get('reason', 'not computed')})")
+    else:
+        g4_status = "pass" if float(dsr) >= G4_MIN_DSR else "fail"
+    if fail_reasons:
+        verdict = "FAIL"
+    elif inconclusive:
+        verdict = "INCONCLUSIVE"
+    elif g4_status == "fail":
+        n_sel = (g4 or {}).get("n_sel")
+        verdict, fail_reasons = "FAIL", [f"G4: DSR {dsr} < {G4_MIN_DSR} at N_sel {n_sel}"]
+    else:
+        verdict = "PASS"
+    base = [by.get((w, REPRESENTATIVE)) for w in windows]
+    parts = [(int(sm["trades"]), sm.get("expectancy"), sm.get("net_sd")) for r in base
+             if r is not None and isinstance(sm := r.get("summary"), Mapping)]  # fmt: skip
+    pooled_n = sum(p[0] for p in parts)
+    pooled_sd = _pooled_sd(parts)
+    return {"rule": AGGREGATION_RULE["id"], "rule_status": AGGREGATION_RULE["status"], "verdict": verdict,
+            "fail_reasons": fail_reasons, "inconclusive_reasons": inconclusive if verdict == "INCONCLUSIVE" else [],
+            "windows": windows,
+            "pooled": {"trades": pooled_trades, "G5": g5, "G5_min": qualification.G5_MIN_TRADES,
+                       "G4": g4_status, "G4_min": G4_MIN_DSR,
+                       "dsr": None if g4 is None else {k: g4.get(k) for k in ("available", "dsr_n_sel", "n_sel",
+                                                                             "n_raw", "daily_sharpe", "days",
+                                                                             "reason")}},
+            "power": {"ex_ante": protocol.get("power"),
+                      "observed": {"pooled_base_trades": pooled_n,
+                                   "pooled_net_sd": None if pooled_sd is None else round(pooled_sd, 6),
+                                   "minimum_detectable_expectancy": minimum_detectable_expectancy(pooled_n,
+                                                                                                   pooled_sd)},
+                      "use": "reported only; never used to pass"}}  # fmt: skip
+
+
+def pooled_returns(runs: Sequence[Mapping[str, Any]]) -> dict[Any, float]:
+    """The representative (base) daily returns of V1 and V2 pooled (disjoint sessions; never concatenated bars)."""
+    from datetime import date
+
+    out: dict[date, float] = {}
+    for r in runs:
+        summary = r.get("summary")
+        if (
+            r.get("scenario") == REPRESENTATIVE
+            and r.get("status") == "complete"
+            and isinstance(summary, Mapping)
+        ):
+            for d, v in (summary.get("daily_returns") or {}).items():
+                day = date.fromisoformat(str(d))
+                if day in out:
+                    raise ProtocolError("windows_overlap", f"session {d} appears in two windows")
+                out[day] = float(v)
+    return out
