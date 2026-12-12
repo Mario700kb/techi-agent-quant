@@ -399,3 +399,42 @@ refused there.
 | AI prompts (generator research context, improvement, history, memory, capabilities, style) | `validation_leak` on the context; `firewall.check` on every block | G2 and G4 tests; pinned v2-v7 tests unchanged |
 | Learning engine (`dev_lessons`, lessons, `/research/learning`) | `dev_lessons.POLICY` allows `xauusd-factory-is` only; learning previews pass `firewall.check` | `test_research_dev_lessons.py`, `test_research_learning.py` |
 | A7 analysts | `check_data_access`, `experiment.gates` | G5 test |
+
+## 12. G11/G14 validation workflow (local, not activated) (2026-12-12)
+
+Local code only; nothing is deployed, no span changes (register sha256 `bc61da42…` unchanged), V stays `reserved`.
+Tests: `packages/maq-api/tests/test_validation_g11_g14.py` (synthetic exports only).
+
+- **Protocol** `techi-validation-protocol/1` (`research/validation_protocol.py`): a frozen, hashed document written
+  before any result: strategy version + its specification (parameters), cost profile and the two costs/2 files
+  (`base`, `combined_stress`), V1 and V2 as two exports evaluated **separately** (never concatenated, no state across
+  the exclusion), an explicit `warmup_bars` count taken from each window's own export (the first evaluated bar follows
+  it; the export must lie inside its window), gap policy `source_minutes/1`, the gates, the aggregation rule and ex-ante
+  power diagnostics (expected trades per window from the development trades per open-market day; minimum detectable
+  expectancy, one-sided t, alpha 0.05, power 0.8; reported, never used to pass).
+- **Aggregation rule** `techi-validation-aggregation/1`, status **proposed**. Per window and scenario (base and
+  combined_stress): G1 expectancy > 0, G2 net above the benchmark p95, G3 max drawdown <= 10 %. Pooled V1 + V2:
+  trades >= `G5_MIN_TRADES` (100) and G4 DSR >= 0.95 on the pooled base daily returns at the current binding N_sel,
+  which counts this look. Verdict, first match: FAIL if a scenario run with >= 30 trades fails G1/G2/G3; INCONCLUSIVE
+  if a run is technically incomplete, a window has < 30 trades, pooled trades < 100 or G4 is unavailable; FAIL if G4
+  fails; otherwise PASS.
+- **One-time claim** (`services/validation_evaluations.py`, `config_versions` kind `validation_evaluation`, no
+  migration): the claim (version 1 of the version's document) is committed before any run; a second claim for the
+  version, under any protocol, is refused (`validation_already_claimed`). Window runs record dataset, cost file, job
+  spec and result sha256; the verdict is final. Trial accounting: N_sel + 1 per claim, N_raw + every run (at least
+  one per claim); nothing changes without records. Records carry forbidden firewall keys and never become research
+  evidence. `factory/promotion._require_validation` accepts only an aggregated PASS; a validator `reproduced`
+  verdict never counts.
+- **G14 read ranges and exposure** (`research/validation_exposure.py`): new native-parity reports and tester packages
+  whose warm-up reaches V or the embargo are refused (`warmup_in_validation_span`); recorded reports and packages are
+  unchanged. The exposure scan classifies recorded overlaps with V1/V2 (generation, optimization, learning, selection,
+  development_backtest, robustness, native_warmup, integrity_read); the first six make a window not eligible,
+  native_warmup and integrity_read need an explicit operator acknowledgement. The native IS warm-up from 2023-11-20
+  (H1) / 2023-12-18 (M15) / 2023-12-26 (M5) server time is a documented constant record.
+- **Eligibility** `techi-validation-eligibility/1` (`research/validation_eligibility.py`): per window provenance,
+  immutable hashes, coverage (`techi-coverage/1`), closure calendar coverage, verified timestamps, warm-up safety,
+  exposure clean or acknowledged; plus protocol frozen and approved. Output `eligible_for_operator_review`; it never
+  changes `spans.SPANS` (`ELIGIBILITY_ACTIVATED = False`).
+- **Blocked (operator decisions):** approving the aggregation rule; `VALIDATION_ACTIVATED` (False); the 2022-2023
+  closure calendar; acknowledging native_warmup / integrity_read exposures; and the stage-2 register change, which
+  needs a reproduction plan for recorded evidence first.
