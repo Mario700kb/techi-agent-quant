@@ -560,8 +560,8 @@ def test_the_validator_development_path_never_reads_v_even_as_warm_up() -> None:
         body["verdict"] == "refused" and body["detail"] == "validation_span_refused"
     )  # ... the warm-up is V
     assert (
-        refused(i, purpose="validation") == "validation_not_eligible"
-    )  # the V candidate is reserved
+        refused(i, purpose="validation") == "validation_window_mixed"
+    )  # V eligible since 2026-12-12: a validation read that mixes V warm-up with a D window is still refused (G1)
     assert refused(i, purpose="other") == "invalid_purpose"
 
 

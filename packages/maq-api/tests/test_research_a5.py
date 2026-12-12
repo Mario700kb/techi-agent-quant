@@ -47,8 +47,8 @@ def test_spans_take_the_most_restrictive_class_and_fail_closed() -> None:
         spans.classify("2017-06-01", "2017-07-01")["span_class"] == "U"
     )  # unregistered: not visible
     assert (
-        spans.register()["validation_spans"] == []
-    )  # the candidate V is reserved: no eligible V span
+        spans.register()["validation_spans"] == ["xauusd-histdata-v-candidate"]
+    )  # stage 2 (2026-12-12): the candidate V is eligible for the one-time validation workflow only
     for window, code in (
         (("2021-12-30", "2022-01-01"), "unclassified_refused"),
         (("2017-12-31", "2018-01-02"), "unclassified_refused"),
@@ -58,9 +58,8 @@ def test_spans_take_the_most_restrictive_class_and_fail_closed() -> None:
         with pytest.raises(spans.SpanRefused) as fail_closed:
             spans.assert_job_window(*window)
         assert fail_closed.value.code == code
-    with pytest.raises(spans.SpanRefused) as reserved:
-        spans.assert_job_window("2022-02-01", "2022-03-01", purpose="validation")
-    assert reserved.value.code == "validation_not_eligible"
+    # stage 2 (2026-12-12): inside V a VALIDATION job window is accepted; every development window above stays refused
+    assert spans.assert_job_window("2022-02-01", "2022-03-01", purpose="validation")["span_class"] == "V"
     assert (
         spans.assert_job_window("2025-09-20", "2025-09-30")["span_class"] == "C"
     )  # IS/OOS adjacency is not U
@@ -98,13 +97,17 @@ REGISTER_SHA256_PINNED = "bc61da428a3c4643e924f6235301c62b6cfb30bb54b2c67109023f
 def test_h1d1_option_a_keeps_the_register_and_the_v_span_reserved() -> None:
     """H1-D1 stage 1 (operator direction 2026-12-08): option A is recorded in the code comment and A6 section 11 only;
     the register body and its sha are unchanged, the V span keeps its exact boundaries and stays reserved."""
-    assert spans.REGISTER_SHA256 == spans.register()["sha256"] == REGISTER_SHA256_PINNED
+    # stage 2 (2026-12-12): the active register is the prepared eligible body; the stage-1 body stays a recorded,
+    # byte-identical version so that evidence recorded under it still reproduces (spans.REGISTER_VERSIONS)
+    assert REGISTER_SHA256_PINNED in spans.REGISTER_VERSIONS
+    assert spans.register_of(spans.RESERVED_V_SPANS)["sha256"] == REGISTER_SHA256_PINNED
+    assert spans.REGISTER_SHA256 == spans.register()["sha256"] == spans.register_with_v_eligible()["sha256"]
     v = next(s for s in spans.SPANS if s.id == "xauusd-histdata-v-candidate")
-    assert (v.span_class, v.status) == ("V", "reserved")
+    assert (v.span_class, v.status) == ("V", "eligible")
     assert (v.start, v.end) == (datetime(2022, 1, 3, tzinfo=UTC), datetime(2024, 1, 1, tzinfo=UTC))
     register = spans.register()
-    assert register["validation_spans"] == []
-    assert "xauusd-histdata-v-candidate" in register["reserved_spans"]
+    assert register["validation_spans"] == ["xauusd-histdata-v-candidate"]
+    assert "xauusd-histdata-v-candidate" not in register["reserved_spans"]
     touched = spans.validation_spans_touched("2023-12-29", "2024-01-02")
     assert touched == ["xauusd-histdata-v-candidate"]
     assert spans.validation_spans_touched("2024-01-01", "2024-02-01") == []
@@ -394,7 +397,7 @@ def test_validation_results_are_bound_to_their_evidence(lab: TestClient) -> None
     assert learning["validations"][evidence_id]["verdict"] == "reproduced"
     assert (
         learning["trial_accounting"]["binding"] == "N_sel"
-        and learning["spans"]["validation_spans"] == []
+        and learning["spans"]["validation_spans"] == ["xauusd-histdata-v-candidate"]
     )
     assert (
         learning["agents"]["gates"]["released"] is False

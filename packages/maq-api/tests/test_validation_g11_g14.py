@@ -96,6 +96,15 @@ def _protocol(v1: bytes, v2: bytes, *, warmup: int | None = None, seed: int = 1,
     )
 
 
+def _deactivate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The register and constants as shipped BEFORE the 2026-12-12 activation (reserved V, both flags off): the
+    blocked paths stay tested exactly as before."""
+    monkeypatch.setattr(spans, "SPANS", spans.RESERVED_V_SPANS)
+    monkeypatch.setattr(spans, "REGISTER_SHA256", spans.register_of(spans.RESERVED_V_SPANS)["sha256"])
+    monkeypatch.setattr(vp, "VALIDATION_ACTIVATED", False)
+    monkeypatch.setattr(ve, "ELIGIBILITY_ACTIVATED", False)
+
+
 def _activate(monkeypatch: pytest.MonkeyPatch) -> None:
     """TEST ONLY: the reviewed switch and the PREPARED stage-2 register body with its own sha256 (exactly what a
     reviewed ``V_ELIGIBLE_ACTIVATED`` commit would make active); the shipped constants never change."""
@@ -154,15 +163,15 @@ def _register_version(client: TestClient, vid: str, spec: dict[str, Any], source
 
 
 # ---------------------------------------------------------------------------- 1. the protocol
-def test_the_shipped_constants_keep_validation_blocked() -> None:
-    assert vp.VALIDATION_ACTIVATED is False and ve.ELIGIBILITY_ACTIVATED is False
-    assert spans.V_ELIGIBLE_ACTIVATED is False and spans.SPANS == spans.RESERVED_V_SPANS
+def test_the_shipped_constants_are_the_reviewed_2026_12_12_activation() -> None:
+    assert vp.VALIDATION_ACTIVATED is True and ve.ELIGIBILITY_ACTIVATED is True  # activated 2026-12-12 (reviewed)
+    assert spans.V_ELIGIBLE_ACTIVATED is True and spans.SPANS == spans.ELIGIBLE_V_SPANS
     assert (
         vp.AGGREGATION_RULE["status"] == "frozen"
-        and vp.activation_problem() == "validation_not_activated"
+        and vp.activation_problem() is None
     )
-    assert [s.status for s in spans.SPANS if s.span_class == "V"] == ["reserved"]
-    assert spans.REGISTER_SHA256.startswith("bc61da42")  # the register body is unchanged
+    assert [s.status for s in spans.SPANS if s.span_class == "V"] == ["eligible"]
+    assert spans.REGISTER_SHA256 == ELIGIBLE_REGISTER and CURRENT_REGISTER in spans.REGISTER_VERSIONS  # stage 2
     assert (
         vp.MIN_WINDOW_TRADES == 30 and qualification.G5_MIN_TRADES == 100 and vp.G4_MIN_DSR == 0.95
     )
@@ -360,7 +369,8 @@ def test_an_export_crossing_the_exclusion_or_starting_in_the_embargo_is_never_ev
         )
 
 
-def test_nothing_runs_or_is_claimed_while_validation_is_not_activated(client: TestClient) -> None:
+def test_nothing_runs_or_is_claimed_while_validation_is_not_activated(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _deactivate(monkeypatch)  # the blocked path, as before the 2026-12-12 activation
     v1, v2 = _export(V1_END, 200), _export(V2_END, 200)
     p = _protocol(v1, v2)
     _, _, raw = _strategy()
@@ -708,8 +718,9 @@ def _quality(start: datetime, end: datetime) -> dict[str, Any]:
 
 
 def test_the_eligibility_assessment_never_activates_and_lists_failing_criteria(
-    client: TestClient,
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    _deactivate(monkeypatch)  # the blocked path, as before the 2026-12-12 activation
     v1, v2 = _export(V1_END, 200), _export(V2_END, 200)
     p = _protocol(v1, v2)
     manifests = {"V1": _manifest(v1), "V2": _manifest(v2)}
@@ -901,7 +912,8 @@ CURRENT_REGISTER = "bc61da428a3c4643e924f6235301c62b6cfb30bb54b2c67109023f15ed4c
 ELIGIBLE_REGISTER = "74811b4a5e18e0e4e576a923165e1891c86d37567ffbabed5a1a38ff9c4d8c88"
 
 
-def test_the_register_versions_are_pinned_and_differ_only_in_the_v_status() -> None:
+def test_the_register_versions_are_pinned_and_differ_only_in_the_v_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    _deactivate(monkeypatch)  # the pre-activation register is the recorded one
     assert spans.REGISTER_SHA256 == CURRENT_REGISTER == spans.register()["sha256"]
     prepared = spans.register_with_v_eligible()
     assert prepared["sha256"] == ELIGIBLE_REGISTER
@@ -928,6 +940,7 @@ def test_the_register_versions_are_pinned_and_differ_only_in_the_v_status() -> N
 def test_evidence_recorded_under_the_current_register_reproduces_after_activation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    _deactivate(monkeypatch)  # recorded before the 2026-12-12 activation
     from . import test_research_engine_external as ext
 
     i = ext.job_for(ext.thirdparty_bytes(ext.START), ext.costs_v2())
@@ -981,7 +994,7 @@ def _patterned(end: datetime, n: int = 3000) -> bytes:
 def test_synthetic_end_to_end_acceptance_of_the_validation_chain(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert vp.VALIDATION_ACTIVATED is False and ve.ELIGIBILITY_ACTIVATED is False  # shipped: blocked
+    assert vp.VALIDATION_ACTIVATED is True and ve.ELIGIBILITY_ACTIVATED is True  # shipped: activated 2026-12-12
     v1, v2 = _patterned(V1_END), _patterned(V2_END)
     model = simple_spec(risk_per_trade=0.002)
     spec, vid = model.model_dump(mode="json", exclude_none=True), model.version_id()

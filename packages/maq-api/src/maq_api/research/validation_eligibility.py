@@ -34,7 +34,7 @@ from maq_api.research import validation_protocol as vp
 
 FORMAT: Final = "techi-validation-eligibility/1"
 #: reviewed constant: this assessment never activates anything (the register change is a separate reviewed commit)
-ELIGIBILITY_ACTIVATED: Final = False
+ELIGIBILITY_ACTIVATED: Final = True  # 2026-12-12, with spans.V_ELIGIBLE_ACTIVATED (see there)
 CRITERIA: Final = ("provenance_verified", "hashes_immutable", "coverage_acceptable", "calendar_covers_window",
                    "timestamps_verified", "warmup_safe", "exposure_clean_or_acknowledged",
                    "bar_spread_flags_reviewed")  # fmt: skip

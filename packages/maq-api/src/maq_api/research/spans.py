@@ -145,7 +145,12 @@ ELIGIBLE_V_SPANS: Final[tuple[Span, ...]] = tuple(
     replace(s, status="eligible") if s.span_class == "V" else s for s in RESERVED_V_SPANS
 )
 #: reviewed activation constant of the prepared body (False: the register stays the reserved body above)
-V_ELIGIBLE_ACTIVATED: Final = False
+#: Activated 2026-12-12 (operator authorization "Final Validation and Operational Closure"): every eligibility
+#: requirement passed (IC Markets M5 V1 / V2 datasets ds-5cbbffcf13db3502 / ds-d6f400bd503bcfd2 verified, calendar
+#: techi-xau-holiday-closures/4, exposure and warm-up evidence docs/evidence/a6/V_DATA_FINAL_2026-12-12.json, protocol
+#: frozen docs/evidence/a6/V_PROTOCOL_FINAL_2026-12-12.json, synthetic end-to-end acceptance). Development, screening,
+#: generation and learning still never read V (class V, not D); only the one-time validation workflow may.
+V_ELIGIBLE_ACTIVATED: Final = True
 SPANS: Final[tuple[Span, ...]] = ELIGIBLE_V_SPANS if V_ELIGIBLE_ACTIVATED else RESERVED_V_SPANS
 
 

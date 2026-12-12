@@ -211,7 +211,8 @@ def test_the_first_v2_protocol_is_a_blocked_draft(client: TestClient) -> None:
     assert (
         skeleton["skeleton"]["profile"] == "DEPLOYMENT_PARITY" and skeleton["gates"] == prereg.GATES
     )
-    assert any("validation span" in b for b in skeleton["skeleton_blockers"])
+    # stage 2 (2026-12-12): a validation span is eligible, so it is no longer a skeleton blocker
+    assert not any("validation span" in b for b in skeleton["skeleton_blockers"])
     draft = prereg.first_v2_draft(strategy_version="a" * 64, n_raw=271, cost_profile="cp-0001",
                                   hypotheses=[{"key": "h-0001", "prediction": {"metric": "summary.expectancy",
                                                "direction": "at_least", "size": 0}, "falsification": "negative on V"}])  # fmt: skip

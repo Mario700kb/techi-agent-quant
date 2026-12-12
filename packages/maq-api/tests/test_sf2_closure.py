@@ -763,7 +763,7 @@ def test_the_campaign_list_reports_independent_validation_availability(plain: di
     from maq_api.routes import research as routes
 
     view = routes.validation_availability()
-    assert view["available"] is False and view["validation_spans"] == []
-    assert "xauusd-histdata-v-candidate" in view["reserved_spans"]
+    assert view["available"] is True and view["validation_spans"] == ["xauusd-histdata-v-candidate"]
+    assert "xauusd-histdata-v-candidate" not in view["reserved_spans"]  # stage 2, 2026-12-12
     body = plain["client"].get("/api/v1/research/campaigns").json()
-    assert body["validation"]["available"] is False
+    assert body["validation"]["available"] is True

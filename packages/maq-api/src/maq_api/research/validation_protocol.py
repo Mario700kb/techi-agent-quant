@@ -67,7 +67,7 @@ from maq_api.research.jobs import GAP_POLICY_CURRENT
 
 FORMAT: Final = "techi-validation-protocol/1"
 #: reviewed activation constant: False = no claim, no run (fail closed). Never a setting, env or route.
-VALIDATION_ACTIVATED: Final = False
+VALIDATION_ACTIVATED: Final = True  # 2026-12-12, with spans.V_ELIGIBLE_ACTIVATED; never triggers an evaluation by itself
 MIN_WINDOW_TRADES: Final = 30
 G3_MAX_DRAWDOWN: Final = 0.10  # of qualification.BALANCE (G3, unchanged)
 G4_MIN_DSR: Final = 0.95  # trial_ledger.G4_MIN_DSR, unchanged
