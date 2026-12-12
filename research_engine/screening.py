@@ -164,6 +164,59 @@ def metrics(result: engine.Result, contract: engine.Contract) -> dict[str, Any]:
     }
 
 
+def screen_edge(job: jobs.ScreenJob, p: runner.Prepared, costing: Mapping[str, runner.Costing],
+                runs: Mapping[str, engine.Result], scenarios: Mapping[str, Mapping[str, Any]],
+                telemetry: dict[str, Any], *, clock: Callable[[], float] = time.monotonic) -> dict[str, Any]:  # fmt: skip
+    """Strategy Factory 2.1 progressive screening of one spec (``edge.EDGE_FORMAT``; never a gate, never evidence).
+
+    Level 1: the trade floor in both scenarios (search jobs). Level 2: the screening seed bank. Level 3: the
+    confirmation bank, for a worst-scenario level-2 ``edge_z`` >= ``l3_threshold``; a ``selection`` job (the frozen
+    finalists' one recorded look) goes straight to the confirmation bank. The recorded ``scenarios`` / ``worst_edge_z``
+    / ``period_edge_z`` are those of the HIGHEST level run (level 3 replaces level 2, never pooled)."""
+    from research_engine import edge
+
+    fit = job.fitness
+    assert fit is not None
+    settings = fit.model_dump()
+    started = clock()
+    out: dict[str, Any] = {"format": edge.EDGE_FORMAT, "bank": fit.bank}
+    trades = {name: int(scenarios[name]["trades"]) for name in SCENARIOS}
+    if job.purpose == "search" and min(trades.values()) < fit.min_trades:
+        telemetry["level1_only"] += 1
+        out.update({"level": 1, "status": "insufficient_trades", "min_trades": fit.min_trades})
+        return out
+    if min(trades.values()) == 0:
+        telemetry["level1_only"] += 1
+        out.update({"level": 1, "status": "no_trades"})
+        return out
+
+    def run_level(level: str) -> dict[str, Any]:
+        blocks = {name: edge.evaluate(p.used, runs[name], p.contract, costing[name].costs, start=p.start,
+                                      settings=settings, level=level, quarter_min_trades=fit.quarter_min_trades)
+                  for name in SCENARIOS}  # fmt: skip
+        telemetry["benchmark_simulations"] += sum(int(b.get("seeds", 0)) for b in blocks.values())
+        return blocks
+
+    levels: dict[str, Any] = {}
+    final = "l3" if job.purpose == "selection" and fit.l3_seeds > 0 else "l2"
+    if final == "l2":
+        levels["l2"] = run_level("l2")
+        telemetry["level2"] += 1
+        worst = edge.worst_edge(levels["l2"])
+        if fit.l3_seeds > 0 and worst is not None and worst >= fit.l3_threshold:
+            final = "l3"
+    if final == "l3":
+        levels["l3"] = run_level("l3")
+        telemetry["level3"] += 1
+    chosen = levels[final]
+    worst = edge.worst_edge(chosen)
+    out.update({"level": 3 if final == "l3" else 2, "status": "ok" if worst is not None else "degenerate",
+                "scenarios": chosen, "worst_edge_z": worst, "period_edge_z": edge.period_edge(chosen),
+                **({"l2_worst_edge_z": edge.worst_edge(levels["l2"])} if "l2" in levels and final == "l3" else {})})  # fmt: skip
+    telemetry["benchmark_seconds"] += clock() - started
+    return out
+
+
 def _error(spec_sha256: str, code: str, detail: str) -> dict[str, Any]:
     message = f"{code}: {detail}" if detail else code
     return {"spec_sha256": spec_sha256, "status": "error", "error": message[:ERROR_DETAIL],
@@ -225,19 +278,29 @@ def run_screen(job_raw: Any, batch_raw: bytes, dataset_raw: bytes, costs_raw: Ma
             runner.check_strategy_source(strategy, third_party, provenance)
             p = prepare(strategy)
             scenarios = {}
+            runs = {}
             for name in SCENARIOS:
                 result = runner.execute_run(strategy, p, costing[name], job.gap_policy,
                                             benchmark_context=False)  # fmt: skip
                 runner.check_inside_window(result, job.window)
                 scenarios[name] = metrics(result, p.contract)
+                runs[name] = result
+            edge_block = None
+            if job.fitness is not None:
+                edge_block = screen_edge(job, p, costing, runs, scenarios, telemetry)
         except RunError as error:
             return _error(identity, error.code, str(error).removeprefix(f"{error.code}: "))
         except MemoryError:
             raise
         except Exception as error:  # one spec's engine failure never aborts the batch
             return _error(identity, "engine_error", f"{type(error).__name__}: {error}")
-        return {"spec_sha256": identity, "status": "ok", "error": None, "scenarios": scenarios}
+        out = {"spec_sha256": identity, "status": "ok", "error": None, "scenarios": scenarios}
+        if edge_block is not None:
+            out["edge"] = edge_block
+        return out
 
+    telemetry = {"level1_only": 0, "level2": 0, "level3": 0, "benchmark_simulations": 0,
+                 "benchmark_seconds": 0.0}  # fmt: skip
     results: list[dict[str, Any]] = []
     stopped: str | None = None
     for index, raw in enumerate(specs):
@@ -248,7 +311,14 @@ def run_screen(job_raw: Any, batch_raw: bytes, dataset_raw: bytes, costs_raw: Ma
             stopped = "time_budget"
             break
         results.append(screen(raw))
+    extra: dict[str, Any] = {}
+    if job.fitness is not None:
+        extra["fitness"] = {
+            "engine": job.fitness.engine,
+            **{k: (round(v, 3) if isinstance(v, float) else v) for k, v in telemetry.items()},
+        }
     return {
+        **extra,
         "format": RESULT_FORMAT,
         "kind": job.kind,
         "job_sha256": jobs.spec_sha256(job),

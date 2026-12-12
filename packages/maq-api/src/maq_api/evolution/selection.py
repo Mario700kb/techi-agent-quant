@@ -30,7 +30,11 @@ MAX_FINALISTS: Final = 10
 #: Default share of the population one mechanism niche may hold (plan §7: 25 %).
 NICHE_CAP: Final = 0.25
 
-_HISTORY_KEYS: Final = ("best_stress_net", "best_expectancy_r", "front_size")
+HISTORY_KEYS: Final = ("best_stress_net", "best_expectancy_r", "front_size")
+_HISTORY_KEYS: Final = HISTORY_KEYS
+#: values at or below this are sentinels (a missing /1 objective, ``fitness.WORST``); the robust crowding (SF2.1) never
+#: lets them define an objective's span or earn a boundary's infinite distance
+SENTINEL_FLOOR: Final = WORST / 10
 
 
 def _value(point: Mapping[str, Any], key: str) -> float:
@@ -85,15 +89,25 @@ def non_dominated_sort(points: Sequence[Mapping[str, Any]],
 
 
 def crowding_distance(points: Sequence[Mapping[str, Any]], front: Sequence[int],
-                      keys: Sequence[str] = OBJECTIVE_KEYS) -> dict[int, float]:  # fmt: skip
+                      keys: Sequence[str] = OBJECTIVE_KEYS, *, robust: bool = False) -> dict[int, float]:  # fmt: skip
     """NSGA-II crowding distance of the members of one front: the boundary members of every objective get
     ``math.inf``; interior members sum the normalised gap of their neighbours. Ties in an objective are ordered by
-    index, so the result is deterministic for a given index order."""
+    index, so the result is deterministic for a given index order.
+
+    ``robust`` (Strategy Factory 2.1): a member whose value of an objective is a sentinel (<= ``SENTINEL_FLOOR``) is
+    left out of that objective (no contribution, never a boundary): in /1 a missing ``concentration`` (-1e18, RC-0042)
+    made its member the objective's boundary, i.e. an infinite crowding distance that protected it from truncation,
+    and stretched the span so that every other member's gap in that objective was ~0."""
     distance = dict.fromkeys(front, 0.0)
     if len(front) <= 2:
         return dict.fromkeys(front, math.inf)
     for key in keys:
-        ordered = sorted(front, key=lambda i: (_value(points[i], key), i))
+        members = [i for i in front if not robust or _value(points[i], key) > SENTINEL_FLOOR]
+        if len(members) <= 2:
+            for i in members:
+                distance[i] = math.inf
+            continue
+        ordered = sorted(members, key=lambda i: (_value(points[i], key), i))
         low, high = _value(points[ordered[0]], key), _value(points[ordered[-1]], key)
         distance[ordered[0]] = distance[ordered[-1]] = math.inf
         span = high - low
@@ -127,7 +141,10 @@ def _order(member: Mapping[str, Any]) -> tuple[int, float, str]:
 
 
 def rank(
-    members: Sequence[Mapping[str, Any]], keys: Sequence[str] = OBJECTIVE_KEYS
+    members: Sequence[Mapping[str, Any]],
+    keys: Sequence[str] = OBJECTIVE_KEYS,
+    *,
+    robust: bool = False,
 ) -> list[dict[str, Any]]:
     """Copies of the members with ``front`` (0 = best) and ``crowding``, sorted by (front, larger crowding, id).
 
@@ -140,7 +157,7 @@ def rank(
                   [m for m in canonical if m.get("feasible") is not True]):  # fmt: skip
         fronts = non_dominated_sort(group, keys)
         for number, front in enumerate(fronts):
-            crowd = crowding_distance(group, front, keys)
+            crowd = crowding_distance(group, front, keys, robust=robust)
             for i in front:
                 out.append({**group[i], "front": offset + number, "crowding": crowd[i]})
         offset += len(fronts)
@@ -187,8 +204,8 @@ def _check_cap(niche_cap: float) -> None:
 
 
 def select_survivors(members: Sequence[Mapping[str, Any]], size: int, *, niche_key: str = "niche",
-                     niche_cap: float = NICHE_CAP,
-                     keys: Sequence[str] = OBJECTIVE_KEYS) -> list[dict[str, Any]]:  # fmt: skip
+                     niche_cap: float = NICHE_CAP, keys: Sequence[str] = OBJECTIVE_KEYS,
+                     robust: bool = False) -> list[dict[str, Any]]:  # fmt: skip
     """Elitist NSGA-II truncation to ``size`` members (fronts in order; the last admitted front by larger crowding,
     then id) honouring a niche cap: one niche holds at most ``ceil(niche_cap * size)`` survivors unless not enough
     members of other niches exist (then the best capped members fill the rest in rank order). Survivors are returned
@@ -196,7 +213,7 @@ def select_survivors(members: Sequence[Mapping[str, Any]], size: int, *, niche_k
     _check_cap(niche_cap)
     if size <= 0:
         return []
-    return _capped(rank(members, keys), size, niche_key, niche_cap)
+    return _capped(rank(members, keys, robust=robust), size, niche_key, niche_cap)
 
 
 def tournament(rng: Random, ranked: Sequence[Mapping[str, Any]], k: int = 3) -> dict[str, Any]:
@@ -212,7 +229,8 @@ def tournament(rng: Random, ranked: Sequence[Mapping[str, Any]], k: int = 3) -> 
 
 
 def finalists(members: Sequence[Mapping[str, Any]], limit: int = MAX_FINALISTS, *, niche_key: str = "niche",
-              niche_cap: float = NICHE_CAP, keys: Sequence[str] = OBJECTIVE_KEYS) -> list[dict[str, Any]]:  # fmt: skip
+              niche_cap: float = NICHE_CAP, keys: Sequence[str] = OBJECTIVE_KEYS,
+              robust: bool = False) -> list[dict[str, Any]]:  # fmt: skip
     """At most ``limit`` (hard maximum :data:`MAX_FINALISTS`) FEASIBLE members, best front first, niche diverse
     (same cap rule as :func:`select_survivors`). A larger ``limit`` is refused with ``ValueError``; infeasible members
     are never finalists."""
@@ -222,7 +240,7 @@ def finalists(members: Sequence[Mapping[str, Any]], limit: int = MAX_FINALISTS, 
     if limit <= 0:
         return []
     feasible = [m for m in members if m.get("feasible") is True]
-    return _capped(rank(feasible, keys), limit, niche_key, niche_cap)
+    return _capped(rank(feasible, keys, robust=robust), limit, niche_key, niche_cap)
 
 
 def generation_summary(ranked: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -236,8 +254,36 @@ def generation_summary(ranked: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
+def generation_summary_v2(ranked: Sequence[Mapping[str, Any]], population: int,
+                          niche_key: str = "niche") -> dict[str, Any]:  # fmt: skip
+    """Strategy Factory 2.1 generation summary: the feasible first front's best ``edge`` and ``expectancy_r`` (the
+    stagnation proxy, ``fitness.HISTORY_KEYS_V2``) plus selection telemetry: front size and its share of the
+    population (saturation), the niches in the front and among all survivors, and the share of survivors decided by
+    crowding alone (members of the last admitted front)."""
+    feasible = [m for m in ranked if m.get("feasible") is True]
+    front = [m for m in feasible if m.get("front") == 0]
+    last = max((int(m.get("front", 0)) for m in ranked), default=0)
+    return {
+        "best_edge": max((_value(m, "edge") for m in front), default=-8.0),
+        "best_expectancy_r": max((_value(m, "expectancy_r") for m in front), default=-10.0),
+        "best_period_edge": max((_value(m, "period_edge") for m in front), default=-8.0),
+        "front_size": len(front),
+        "front_share": round(len(front) / population, 6) if population > 0 else None,
+        "front_niches": len({_niche(m, niche_key) for m in front}),
+        "survivor_niches": len({_niche(m, niche_key) for m in ranked}),
+        "feasible_survivors": len(feasible),
+        "crowding_decided": sum(1 for m in ranked if int(m.get("front", 0)) == last)
+        if ranked
+        else 0,
+    }
+
+
 def stagnated(
-    history: Sequence[Mapping[str, Any]], patience: int, *, tolerance: float = 1e-12
+    history: Sequence[Mapping[str, Any]],
+    patience: int,
+    *,
+    tolerance: float = 1e-12,
+    keys: Sequence[str] = _HISTORY_KEYS,
 ) -> bool:
     """True when none of the last ``patience`` generations improved the first-front proxy, i.e. no entry raised the
     best-so-far ``best_stress_net``, ``best_expectancy_r`` or ``front_size`` by more than ``tolerance``. Fewer than
@@ -246,10 +292,10 @@ def stagnated(
         raise ValueError("patience must be an int >= 1")
     if len(history) <= patience:
         return False
-    best = [_value(history[0], key) for key in _HISTORY_KEYS]
+    best = [_value(history[0], key) for key in keys]
     last_improvement = 0
     for index in range(1, len(history)):
-        values = [_value(history[index], key) for key in _HISTORY_KEYS]
+        values = [_value(history[index], key) for key in keys]
         if any(v > b + tolerance for v, b in zip(values, best, strict=True)):
             last_improvement = index
         best = [max(v, b) for v, b in zip(values, best, strict=True)]

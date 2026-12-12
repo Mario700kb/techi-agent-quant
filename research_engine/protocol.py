@@ -208,6 +208,62 @@ def benchmark(bars: Sequence[engine.Bar], result: engine.Result, contract: engin
     return out
 
 
+def benchmark_trades(bars: Sequence[engine.Bar], result: engine.Result, contract: engine.Contract,
+                     costs: engine.Costs, *, start: int, end: int,
+                     seeds: Sequence[int]) -> list[list[tuple[datetime, float]]]:  # fmt: skip
+    """SF2.1 screening (never a gate): the SAME random strategies as :func:`benchmark` (``techi-random-benchmark/1``
+    semantics, identical draws for an identical seed) for an explicit list of ``seeds``, returned per seed as the list
+    of ``(exit bar time, net)`` of every placed random trade, so that a caller can attribute random trades to
+    predeclared sub-periods. ``sum(net)`` of seed ``s`` equals ``benchmark(...)`` for that seed (pinned by a test).
+    The official G2 keeps calling :func:`benchmark` with seeds ``0..199``; screening passes disjoint seed banks."""
+    closed = [t for t in result.trades if t.exit_index is not None]
+    if not closed:
+        return [[] for _ in seeds]
+    counts = _complete_counts(bars)
+    allowed: list[int] | None = None
+    if counts is not None:
+        holds = [
+            max(1, counts[t.exit_index or t.entry_index] - counts[t.entry_index]) for t in closed
+        ]
+        allowed = [counts[i] for i, b in enumerate(bars) if not b.partial and not (i and bars[i - 1].partial)]
+        bars, start, end = [b for b in bars if not b.partial], counts[start], counts[end]
+    else:
+        holds = [max(1, (t.exit_index or t.entry_index) - t.entry_index) for t in closed]
+    sides = [t.side for t in closed]
+    volumes = [t.volume for t in closed]
+    vpp = contract.value_per_price
+    out: list[list[tuple[datetime, float]]] = []
+    for seed in seeds:
+        rng = random.Random(seed)  # noqa: S311 - a seeded, reproducible benchmark, not a secret
+        placed: list[tuple[datetime, float]] = []
+        for _ in range(len(closed)):
+            hold = holds[rng.randrange(len(holds))]
+            if end - start <= hold + 1:
+                continue
+            if allowed is None:
+                e = rng.randrange(start, end - hold)
+            else:
+                lo, hi = bisect.bisect_left(allowed, start), bisect.bisect_left(allowed, end - hold)
+                if hi <= lo:
+                    continue
+                e = allowed[lo + rng.randrange(hi - lo)]
+            side, volume = sides[rng.randrange(len(sides))], volumes[rng.randrange(len(volumes))]
+            entry_bar, exit_bar = bars[e], bars[e + hold]
+            if side == "buy":
+                fill = entry_bar.open + engine.fill_spread(bars, e, costs) + costs.slippage
+                exit_price = exit_bar.open - costs.slippage
+                gross = (exit_price - fill) * vpp * volume
+            else:
+                fill = entry_bar.open - costs.slippage
+                exit_price = (
+                    exit_bar.open + engine.fill_spread(bars, e + hold, costs) + costs.slippage
+                )
+                gross = (fill - exit_price) * vpp * volume
+            placed.append((exit_bar.time, gross - costs.commission_per_lot * volume))
+        out.append(placed)
+    return out
+
+
 # --------------------------------------------------------------------------- random benchmark v2 (diagnostic only)
 BENCHMARK_V2: Final = "techi-random-benchmark/2"
 V2_MAX_TRIES: Final = 64  # entry draws per random trade before it is counted as skipped (no permitted entry)

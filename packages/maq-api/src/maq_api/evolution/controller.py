@@ -67,11 +67,30 @@ SELECTION_RULE: Final = "techi-sf2-selection-rule/1: stress net > 0, stress expe
 SCREEN_SECONDS: Final = 840
 MAX_ATTEMPTS_FACTOR: Final = 20  # offspring construction attempts per wanted offspring (bounded)
 #: optional settings beside ``DEFAULTS`` (absent = off; a campaign without them keeps the earlier behaviour)
-OPTIONAL: Final = ("director", "learning")
+OPTIONAL: Final = ("director", "learning", "fitness")
+#: Strategy Factory 2.1: the accepted ``generation.evolution.fitness`` values (absent = /1, Strategy Factory 2.0)
+FITNESS_ENGINES: Final = (fit.FITNESS_FORMAT, fit.FITNESS_FORMAT_V2)
+#: Strategy Factory 2.1 progressive screening settings (frozen in the campaign at initialisation, with the campaign's
+#: seed bank). l2: 64 screening seeds (the median's Monte-Carlo standard error is ~0.16 z, small against the
+#: between-candidate spread); l3: 200 confirmation seeds (the official G2 count, different seeds) for candidates whose
+#: worst-scenario level-2 edge reaches 0.5 z, and for the finalists' one selection look; a calendar quarter needs 10
+#: strategy trades to count as evidence. Justification and measurements: tasks/strategy-factory-v2.1.
+EDGE_SETTINGS: Final[dict[str, Any]] = {"l2_seeds": 64, "l3_seeds": 200, "l3_threshold": 0.5,
+                                        "quarter_min_trades": 10}  # fmt: skip
+#: SF2.1 selection rule: rule /1 plus a positive worst-scenario edge against the confirmation-bank random null on the
+#: selection partition (the finalist must beat its own random median there too). Pre-registered at initialisation.
+SELECTION_RULE_V2: Final = SELECTION_RULE.replace("techi-sf2-selection-rule/1", "techi-sf2-selection-rule/2") + \
+    ", worst-scenario edge_z > 0 against the confirmation-bank random null (techi-sf21-edge/1)"
 LEARNING_FORMAT: Final = "techi-sf2-learning/1"
 #: learning-guided sampling: a family's weight is 1 - its mechanism-memory penalty, never below this floor
 LEARNING_FLOOR: Final = 0.25
 LEARNING_PROBES: Final = 3  # probe candidates per family (seeded) to read the family's mechanism-memory penalty
+#: SF2.1 search-window learning: priors ONLY from earlier /2 campaigns' screening members of the same template (the
+#: 2024 search partition by construction; never a selection look, formal, robustness, validation or hold-out datum)
+SEARCH_LEARNING: Final = "search_window"
+SEARCH_LEARNING_FORMAT: Final = "techi-sf21-search-learning/1"
+#: a family's penalty is shrunk towards 0 below this many feasible observations (small samples steer little)
+SEARCH_LEARNING_FULL_WEIGHT: Final = 20
 
 
 class EvolutionRefused(ValueError):
@@ -126,11 +145,45 @@ def validate_config(generation: Mapping[str, Any]) -> dict[str, Any] | None:
         if directed is not None:
             out["director"] = directed
     if "learning" in optional:
-        if not isinstance(optional["learning"], bool):
-            raise EvolutionRefused("generation.evolution.learning: true or false")
-        if optional["learning"]:
+        value = optional["learning"]
+        if not isinstance(value, bool) and value != SEARCH_LEARNING:
+            raise EvolutionRefused(f"generation.evolution.learning: true, false or {SEARCH_LEARNING!r}")
+        if value == SEARCH_LEARNING:
+            if out.get("fitness") != fit.FITNESS_FORMAT_V2 and optional.get("fitness") != fit.FITNESS_FORMAT_V2:
+                raise EvolutionRefused("generation.evolution.learning: search_window needs fitness "
+                                       f"{fit.FITNESS_FORMAT_V2}")  # fmt: skip
+            out["learning"] = SEARCH_LEARNING
+        elif value:
             out["learning"] = True
+    if "fitness" in optional:
+        if optional["fitness"] not in FITNESS_ENGINES:
+            raise EvolutionRefused(f"generation.evolution.fitness: one of {', '.join(FITNESS_ENGINES)}")
+        if optional["fitness"] == fit.FITNESS_FORMAT_V2:  # /1 stays the absent default (byte-identical config)
+            out["fitness"] = fit.FITNESS_FORMAT_V2
     return out
+
+
+def fitness_format(evo: Mapping[str, Any]) -> str:
+    """The campaign's frozen fitness format (absent = /1)."""
+    return str(((evo.get("config") or {}).get("fitness")) or fit.FITNESS_FORMAT)
+
+
+def is_v2(evo: Mapping[str, Any]) -> bool:
+    return fitness_format(evo) == fit.FITNESS_FORMAT_V2
+
+
+def _keys(evo: Mapping[str, Any]) -> tuple[str, ...]:
+    return fit.objective_keys(fitness_format(evo))
+
+
+def _screen_fitness(evo: Mapping[str, Any]) -> dict[str, Any]:
+    """The ``fitness`` block of a /2 campaign's screening job (``research.jobs.ScreenFitness``); {} for /1."""
+    edge = evo.get("edge")
+    if not is_v2(evo) or not edge:
+        return {}
+    return {"fitness": {"engine": fit.EDGE_ENGINE, "bank": int(edge["bank"]),
+                        "min_trades": int(evo["config"]["min_trades"]),
+                        **{k: edge[k] for k in ("l2_seeds", "l3_seeds", "l3_threshold", "quarter_min_trades")}}}
 
 
 def released() -> bool:
@@ -300,8 +353,15 @@ def _initialise(session: Session, key: str, content: dict[str, Any], store: Any,
            "gap_policy": _gap_policy(content), "started_at": _iso(now),
            "seed": seed, "pending": [], "offspring": None,
            "survivors": [], "ledger": acc.Ledger().to_dict(), "history": [], "finalists": None, "stop": None,
-           "selection_rule": SELECTION_RULE}  # fmt: skip
-    if config.get("learning"):  # frozen once, so a restart or a resume never changes the priors
+           "selection_rule": SELECTION_RULE_V2 if config.get("fitness") == fit.FITNESS_FORMAT_V2 else SELECTION_RULE}  # fmt: skip
+    if config.get("fitness") == fit.FITNESS_FORMAT_V2:
+        # the campaign's predeclared screening / confirmation seed bank (never the official G2 seeds 0..199)
+        out["edge"] = {"format": fit.EDGE_ENGINE, "bank": _seed(key, "sf21-bank", seed), **EDGE_SETTINGS,
+                       "telemetry": {"jobs": 0, "level1_only": 0, "level2": 0, "level3": 0,
+                                     "benchmark_simulations": 0, "benchmark_seconds": 0.0}}  # fmt: skip
+    if config.get("learning") == SEARCH_LEARNING:  # frozen once (search-window provenance only)
+        out["learning"] = search_learning_priors(session, key, tpl, g)
+    elif config.get("learning"):  # frozen once, so a restart or a resume never changes the priors
         out["learning"] = learning_priors(session, key, content, tpl, spec, g, seed)
     if config.get("director"):
         out["director"] = {"format": dr.DIRECTION_FORMAT, "rounds": [], "weights": None}
@@ -457,6 +517,70 @@ def learning_priors(session: Session, key: str, content: Mapping[str, Any], tpl:
             "probe_seed": probe_seed}  # fmt: skip
 
 
+def search_learning_priors(session: Session, key: str, tpl: str, g: Any) -> dict[str, Any]:
+    """SF2.1 search-window learning (frozen at initialisation): structured signals per grammar family from the
+    screening members of EARLIER campaigns that evolved the same template with fitness /2. Every input is a
+    search-partition screening entry (``EvolutionMember`` rows; the selection look lives in ``EvolutionGeneration``
+    and is never read). Signals: benchmark underperformance (feasible members with ``edge <= 0``), insufficient sample
+    (infeasible members), weak sub-period stability (insufficient or negative ``period_edge``), directional
+    concentration (``drift_dependent``) and cost sensitivity (positive base net, negative stressed expectancy). Only the
+    benchmark-underperformance share steers the draws: weight = max(1 - share x min(1, n / FULL_WEIGHT), floor). A
+    preference only: nothing is excluded, no count, rule, partition or gate changes."""
+    from maq_api.db.models import EvolutionMember
+    from maq_api.research import campaigns
+
+    base: dict[str, Any] = {
+        "format": SEARCH_LEARNING_FORMAT, "source": SEARCH_LEARNING, "floor": LEARNING_FLOOR,
+        "provenance": "search-partition screening entries [2024-01-15, 2025-01-01) of earlier fitness /2 campaigns of "
+                      "the same template; no selection look, formal, robustness, validation or hold-out datum"}  # fmt: skip
+    rows = list(session.scalars(select(EvolutionMember).where(EvolutionMember.campaign_key != key,
+                                                              EvolutionMember.status == "screened")))  # fmt: skip
+    keys = sorted({r.campaign_key for r in rows})
+    eligible: set[str] = set()
+    for ck in keys:
+        try:
+            pop = campaigns.latest(session, ck)[1].get("population") or {}
+        except Exception:  # noqa: S112 - an unreadable campaign contributes nothing (fail closed)
+            continue
+        part = pop.get("partition") or {}
+        if (pop.get("template") == tpl and fitness_format(pop) == fit.FITNESS_FORMAT_V2
+                and str((part.get("search") or {}).get("end") or "9") <= _iso(SEARCH_END)):  # fmt: skip
+            eligible.add(ck)
+    stats: dict[str, dict[str, int]] = {}
+    for r in rows:
+        obj = r.objectives or {}
+        if r.campaign_key not in eligible or obj.get("format") != fit.FITNESS_FORMAT_V2:
+            continue
+        fam = str((r.candidate or {}).get("family") or "unknown")
+        st = stats.setdefault(fam, {"members": 0, "feasible": 0, "benchmark_underperformance": 0,
+                                    "insufficient_sample": 0, "weak_period_stability": 0,
+                                    "directional_concentration": 0, "cost_sensitivity": 0})  # fmt: skip
+        diag, values = obj.get("diagnostics") or {}, obj.get("objectives") or {}
+        st["members"] += 1
+        if not obj.get("feasible"):
+            st["insufficient_sample"] += 1
+            continue
+        st["feasible"] += 1
+        st["benchmark_underperformance"] += int(float(values.get("edge", -8.0)) <= 0.0)
+        st["weak_period_stability"] += int(diag.get("period_evidence") != "sufficient"
+                                           or float(values.get("period_edge", -8.0)) < 0.0)  # fmt: skip
+        st["directional_concentration"] += int(bool(diag.get("drift_dependent")))
+        st["cost_sensitivity"] += int((diag.get("base_net") or 0) > 0 > float(values.get("expectancy_r", 0.0)))
+    if not stats:
+        return {**base, "status": "no_memory", "campaigns": sorted(eligible), "family_weights": None}
+    weights: dict[str, float] = {}
+    for fam in _families(g):
+        found = stats.get(fam)
+        if not found or not found["feasible"]:
+            weights[fam] = 1.0
+            continue
+        share = found["benchmark_underperformance"] / found["feasible"]
+        shrink = min(1.0, found["feasible"] / SEARCH_LEARNING_FULL_WEIGHT)
+        weights[fam] = round(max(1.0 - share * shrink, LEARNING_FLOOR), 6)
+    return {**base, "status": "applied", "campaigns": sorted(eligible), "signals": stats, "family_weights": weights,
+            "memory_id": hashlib.sha256(_canonical({"c": sorted(eligible), "s": stats})).hexdigest()[:16]}  # fmt: skip
+
+
 def _sampling_weights(evo: Mapping[str, Any], families: Sequence[str]) -> dict[str, float] | None:
     """The family preference of random and immigrant draws: learning weights x the latest director weights (None:
     the uniform archetype draw of the grammar)."""
@@ -590,7 +714,7 @@ def _submit_generation(session: Session, key: str, content: dict[str, Any], stor
         return 0
     known = _known(session, key)
     survivors = [m for m in _members(session, key) if m.member_key in set(evo["survivors"])]
-    ranked = sel.rank([_member_view(m) for m in survivors]) if survivors else []
+    ranked = sel.rank([_member_view(m) for m in survivors], _keys(evo), robust=is_v2(evo)) if survivors else []
     by_key = {m.member_key: m for m in survivors}
     offspring: list[dict[str, Any]] = []
     keys: set[str] = set()
@@ -669,7 +793,8 @@ def _submit_generation(session: Session, key: str, content: dict[str, Any], stor
                                     "window": evo["partition"]["search"], "purpose": "search",
                                     "seed": _seed(key, gen, i), "limits": {"max_specs": len(chunk),
                                                                            "max_seconds": SCREEN_SECONDS},
-                                    **({"gap_policy": evo["gap_policy"]} if evo.get("gap_policy") else {})},
+                                    **({"gap_policy": evo["gap_policy"]} if evo.get("gap_policy") else {}),
+                                    **_screen_fitness(evo)},
                           operator_id=actor if actor and len(actor) == 32 else None)  # fmt: skip
         pending.append({"job": job.spec_sha256, "batch": sha, "generation": gen, "purpose": "search"})
         # the canonical candidates travel with the pending generation only (cleared once collected) so that the
@@ -703,8 +828,9 @@ def _collect(session: Session, key: str, evo: dict[str, Any], store: Any, rows: 
                 continue
             entry = results.get(str(ident["version_id"]))
             status = "screened" if entry and entry.get("status") == "ok" else "error"
-            objectives = fit.objectives(entry or {"status": "error"}, complexity=_complexity(spec_candidate(spec)),
-                                        min_trades=int(cfg["min_trades"])) if status == "screened" else None  # fmt: skip
+            scorer = fit.objectives_v2 if is_v2(evo) else fit.objectives
+            objectives = scorer(entry or {"status": "error"}, complexity=_complexity(spec_candidate(spec)),
+                                min_trades=int(cfg["min_trades"])) if status == "screened" else None  # fmt: skip
             session.add(EvolutionMember(campaign_key=key, member_key=m["key"], version_id=m["version_id"],
                                         generation=int(p["generation"]), origin=m["origin"], niche=m["niche"],
                                         parents=list(m["parents"]), spec=spec, candidate=m.get("candidate"),
@@ -717,6 +843,25 @@ def _collect(session: Session, key: str, evo: dict[str, Any], store: Any, rows: 
             errors += status == "error"
     session.flush()
     evo["ledger"] = ledger.add(screened=screened, screen_errors=errors).to_dict()
+    _edge_telemetry(evo, rows)
+
+
+def _edge_telemetry(evo: dict[str, Any], rows: Mapping[str, Any]) -> None:
+    """SF2.1: add the finished jobs' benchmark telemetry (random-strategy simulations are NOT hypotheses: they never
+    enter the trial ledger; recorded separately so their cost stays visible)."""
+    if not is_v2(evo) or not evo.get("edge"):
+        return
+    tele = dict(evo["edge"].get("telemetry") or {})
+    for job in rows.values():
+        block = (job.result or {}).get("fitness") if job is not None and job.state == "succeeded" else None
+        if not isinstance(block, Mapping):
+            continue
+        tele["jobs"] = int(tele.get("jobs", 0)) + 1
+        for name in ("level1_only", "level2", "level3", "benchmark_simulations"):
+            tele[name] = int(tele.get(name, 0)) + int(block.get(name) or 0)
+        tele["benchmark_seconds"] = round(float(tele.get("benchmark_seconds", 0.0))
+                                          + float(block.get("benchmark_seconds") or 0.0), 3)  # fmt: skip
+    evo["edge"] = {**evo["edge"], "telemetry": tele}
 
 
 def spec_candidate(spec: Mapping[str, Any]) -> dict[str, Any]:
@@ -740,9 +885,13 @@ def _close_generation(session: Session, key: str, evo: dict[str, Any], now: date
     rows = _members(session, key)
     current = [m for m in rows if m.status == "screened" and (m.generation == gen or m.member_key in
                                                              set(evo["survivors"]))]  # fmt: skip
+    v2 = is_v2(evo)
     survivors = sel.select_survivors([_member_view(m) for m in current], int(cfg["population"]),
-                                     niche_cap=float(cfg["niche_cap"]))  # fmt: skip
-    summary = sel.generation_summary(survivors) if survivors else {}
+                                     niche_cap=float(cfg["niche_cap"]), keys=_keys(evo), robust=v2)  # fmt: skip
+    if v2:
+        summary = sel.generation_summary_v2(survivors, int(cfg["population"])) if survivors else {}
+    else:
+        summary = sel.generation_summary(survivors) if survivors else {}
     draws = evo.pop("draws", None)
     exists = session.scalar(select(func.count()).select_from(EvolutionGeneration).where(
         EvolutionGeneration.campaign_key == key, EvolutionGeneration.generation == gen,
@@ -767,14 +916,16 @@ def _close_generation(session: Session, key: str, evo: dict[str, Any], now: date
             stop = "evaluation_limit"
         elif hours >= float(cfg["max_hours"]):
             stop = "time_limit"
-        elif sel.stagnated(evo["history"], int(cfg["patience"])):
+        elif sel.stagnated(evo["history"], int(cfg["patience"]),
+                           keys=fit.HISTORY_KEYS_V2 if v2 else sel.HISTORY_KEYS):  # fmt: skip
             stop = "stagnation"
     if stop is None:
         evo["generation"] = gen + 1
         return
     evo["stop"] = {"reason": stop, "at": _iso(now), "generation": gen}
     feasible = [_member_view(m) for m in rows if m.status == "screened"]
-    chosen = sel.finalists(feasible, int(cfg["finalists"]), niche_cap=float(cfg["niche_cap"]))
+    chosen = sel.finalists(feasible, int(cfg["finalists"]), niche_cap=float(cfg["niche_cap"]), keys=_keys(evo),
+                           robust=v2)  # fmt: skip
     frozen = [{"id": c["id"], "version_id": c["version_id"], "niche": c["niche"], "origin": c["origin"],
                "front": c.get("front"), "objectives": c["objectives"]} for c in chosen]  # fmt: skip
     digest = hashlib.sha256(_canonical(frozen)).hexdigest()
@@ -812,17 +963,23 @@ def _start_selection(session: Session, key: str, content: dict[str, Any], store:
                                 "window": evo["partition"]["selection"], "purpose": "selection",
                                 "seed": _seed(key, "selection"), "limits": {"max_specs": len(specs),
                                                                             "max_seconds": SCREEN_SECONDS},
-                                **({"gap_policy": evo["gap_policy"]} if evo.get("gap_policy") else {})},
+                                **({"gap_policy": evo["gap_policy"]} if evo.get("gap_policy") else {}),
+                                **_screen_fitness(evo)},
                       operator_id=actor if actor and len(actor) == 32 else None)  # fmt: skip
     evo["pending"] = [{"job": job.spec_sha256, "batch": sha, "generation": evo["generation"], "purpose": "selection"}]
     evo["phase"] = "selection"
 
 
-def selection_passes(entry: Mapping[str, Any], floor: int) -> bool:
-    """``SELECTION_RULE`` on one selection-partition screening entry (pre-registered; never tuned after the look)."""
+def selection_passes(entry: Mapping[str, Any], floor: int, *, rule: str = SELECTION_RULE) -> bool:
+    """The campaign's pre-registered selection rule on one selection-partition screening entry (never tuned after the
+    look): ``SELECTION_RULE`` (/1) or ``SELECTION_RULE_V2`` (/1 plus a positive worst-scenario confirmation edge)."""
     stress = ((entry.get("scenarios") or {}).get("combined_stress")) or {}
-    return bool(entry.get("status") == "ok" and (stress.get("net") or 0) > 0 and (stress.get("expectancy_r") or 0) > 0
-                and int(stress.get("trades") or 0) >= floor)  # fmt: skip
+    ok = bool(entry.get("status") == "ok" and (stress.get("net") or 0) > 0 and (stress.get("expectancy_r") or 0) > 0
+              and int(stress.get("trades") or 0) >= floor)  # fmt: skip
+    if rule == SELECTION_RULE_V2:
+        worst = _finite((entry.get("edge") or {}).get("worst_edge_z"))
+        ok = ok and worst is not None and worst > 0.0
+    return ok
 
 
 def _finish_selection(session: Session, key: str, content: dict[str, Any], store: Any, rows: Mapping[str, Any],
@@ -844,18 +1001,26 @@ def _finish_selection(session: Session, key: str, content: dict[str, Any], store
     sel_days = (_at(part["selection"]["end"]) - _at(part["selection"]["start"])).days or 1
     floor = math.ceil(int(cfg["min_trades"]) * sel_days / search_days)
     looks, selected = [], []
+    rule = str(evo.get("selection_rule") or SELECTION_RULE)
     for f in evo["finalists"]["members"]:
         entry = results.get(str(f["version_id"])) or {}
         stress = ((entry.get("scenarios") or {}).get("combined_stress")) or {}
-        ok = selection_passes(entry, floor)
-        looks.append({"id": f["id"], "version_id": f["version_id"], "status": entry.get("status") or job.state,
-                      "selected": ok, "stress": {k: stress.get(k) for k in ("trades", "net", "expectancy_r",
-                                                                            "profit_factor", "max_drawdown")}})  # fmt: skip
+        ok = selection_passes(entry, floor, rule=rule) if rule == SELECTION_RULE_V2 else selection_passes(entry, floor)
+        look = {"id": f["id"], "version_id": f["version_id"], "status": entry.get("status") or job.state,
+                "selected": ok, "stress": {k: stress.get(k) for k in ("trades", "net", "expectancy_r",
+                                                                      "profit_factor", "max_drawdown")}}  # fmt: skip
+        if rule == SELECTION_RULE_V2:
+            block = entry.get("edge") or {}
+            look["edge"] = {"worst_edge_z": block.get("worst_edge_z"), "period_edge_z": block.get("period_edge_z"),
+                            "level": block.get("level"), "status": block.get("status")}  # fmt: skip
+        looks.append(look)
         if ok:
             selected.append(f)
+    _edge_telemetry(evo, rows)
     session.add(EvolutionGeneration(campaign_key=key, generation=int(evo["generation"]), kind="selection",
                                     seed=str(evo["finalists"]["frozen_sha256"]), population=looks,
-                                    ledger=dict(evo["ledger"]), stats={"rule": SELECTION_RULE, "floor": floor,
+                                    ledger=dict(evo["ledger"]), stats={"rule": rule,
+                                                                       "floor": floor,
                                                                        "job": job.id, "selected": len(selected)},
                                     created_at=now))  # fmt: skip
     ledger = acc.Ledger.from_dict(evo["ledger"]).add(selection_evaluated=len(looks))
@@ -927,7 +1092,8 @@ def view(session: Session, key: str, content: Mapping[str, Any]) -> dict[str, An
             "burden": acc.ledger_burden(ledger),
             "finalists": evo.get("finalists"), "selection": evo.get("selection"), "stop": evo.get("stop"),
             "outcome": evo.get("outcome"), "selection_rule": evo.get("selection_rule"),
-            "director": evo.get("director"), "learning": evo.get("learning")}  # fmt: skip
+            "director": evo.get("director"), "learning": evo.get("learning"),
+            "fitness": fitness_format(evo), "objective_keys": list(_keys(evo)), "edge": evo.get("edge")}  # fmt: skip
 
 
 def members_view(session: Session, key: str, generation: int | None = None,

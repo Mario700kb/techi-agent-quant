@@ -174,3 +174,102 @@ def objectives(
             "missing": missing,
         },
     }
+
+
+# --------------------------------------------------------------------------- Strategy Factory 2.1 (techi-sf2-fitness/2)
+FITNESS_FORMAT_V2: Final = "techi-sf2-fitness/2"
+#: the screening engine a /2 campaign asks the sandbox for (``research.jobs.ScreenFitness``)
+EDGE_ENGINE: Final = "techi-sf21-edge/1"
+#: bound of every benchmark-relative z value (``research_engine.edge.Z_CLAMP``; mirrored here, the api image does not
+#: ship the engine)
+Z_BOUND: Final = 8.0
+#: bound of the expectancy objective (R per trade); real values are far inside it
+R_BOUND: Final = 10.0
+
+#: Strategy Factory 2.1 objectives (all maximised, all bounded and finite; no sentinel ever enters a ranking):
+#: - ``edge``: worst-scenario (base, combined_stress) robust z of the net against the strategy's own matched random
+#:   null (techi-random-benchmark/1 semantics, screening seed bank) -- the quantity G2 tests;
+#: - ``period_edge``: worst predeclared calendar-quarter edge over both scenarios (>= 2 qualified quarters each);
+#:   with insufficient quarterly evidence it is ``min(0, edge) / 2``: no credit for unproven stability, no penalty
+#:   beyond the overall edge (a quarter's z is about half the overall z over four quarters);
+#: - ``expectancy_r`` (combined_stress), ``neg_drawdown`` (combined_stress), ``parsimony``.
+#: Dropped from /1 (kept as diagnostics): ``stress_net`` (rewards market exposure the null also earns), ``stability`` /
+#: ``regime_balance`` (replaced by ``period_edge``), ``side_balance`` (forced symmetry; the null already carries the
+#: strategy's side mix) and ``concentration`` (undefined for net <= 0: the RC-0042 -1e18 sentinel).
+OBJECTIVE_KEYS_V2: Final[tuple[str, ...]] = (
+    "edge",
+    "period_edge",
+    "expectancy_r",
+    "neg_drawdown",
+    "parsimony",
+)
+#: the per-generation summary keys of a /2 campaign (stagnation reads them; front size is telemetry only)
+HISTORY_KEYS_V2: Final[tuple[str, ...]] = ("best_edge", "best_expectancy_r")
+
+
+def _bound(value: float | None, bound: float, missing: float) -> float:
+    return missing if value is None else max(-bound, min(bound, value))
+
+
+def objectives_v2(
+    result_entry: Mapping[str, Any], *, complexity: int, min_trades: int
+) -> dict[str, Any]:
+    """``techi-sf2-fitness/2`` of one SF2.1 screening entry (with its ``edge`` block). ``feasible`` = status ok, both
+    scenarios at or above ``min_trades`` and a usable (non-degenerate) null in both scenarios. Every objective is
+    finite and bounded; a missing value is the bound's worst end, never :data:`WORST`. The /1 objectives are kept in
+    the diagnostics for comparison (never ranked)."""
+    legacy = objectives(result_entry, complexity=complexity, min_trades=min_trades)
+    entry = _map(result_entry)
+    block = _map(entry.get("edge"))
+    scenarios = _map(entry.get("scenarios"))
+    trades = [_num(_map(scenarios.get(s)).get("trades")) for s in ("base", "combined_stress")]
+    enough = all(t is not None and t >= min_trades for t in trades)
+    edge = _num(block.get("worst_edge_z"))
+    period = _num(block.get("period_edge_z"))
+    stress = _map(scenarios.get("combined_stress"))
+    drawdown = _num(stress.get("max_drawdown"))
+    edge_value = _bound(edge, Z_BOUND, -Z_BOUND)
+    period_value = (
+        _bound(period, Z_BOUND, -Z_BOUND) if period is not None else min(0.0, edge_value) / 2.0
+    )
+    values = {
+        "edge": edge_value,
+        "period_edge": period_value,
+        "expectancy_r": _bound(_num(stress.get("expectancy_r")), R_BOUND, -R_BOUND),
+        "neg_drawdown": -abs(drawdown) if drawdown is not None else -1.0e9,
+        "parsimony": -float(complexity),
+    }
+    feasible = (
+        entry.get("status") == "ok" and enough and block.get("status") == "ok" and edge is not None
+    )
+    edge_scenarios = _map(block.get("scenarios"))
+    per_scenario = {name: {k: _map(edge_scenarios.get(name)).get(k)
+                           for k in ("median", "p95", "scale", "rank", "edge_z", "g2_margin_z", "status",
+                                     "quarters_qualified", "worst_quarter_edge_z")}
+                    for name in ("base", "combined_stress") if name in edge_scenarios}  # fmt: skip
+    return {
+        "format": FITNESS_FORMAT_V2,
+        "feasible": feasible,
+        "objectives": values,
+        "diagnostics": {
+            **legacy["diagnostics"],
+            "edge_level": block.get("level"),
+            "edge_status": block.get("status"),
+            "period_evidence": "sufficient" if period is not None else "insufficient",
+            "edge_by_scenario": per_scenario,
+            "g2_margin_z": min(
+                (
+                    float(v)
+                    for v in (s.get("g2_margin_z") for s in per_scenario.values())
+                    if isinstance(v, int | float)
+                ),
+                default=None,
+            ),
+            "objectives_v1": legacy["objectives"],
+        },
+    }
+
+
+def objective_keys(fitness_format: str | None) -> tuple[str, ...]:
+    """The ranked objective keys of a fitness format (absent = /1, every campaign recorded before SF2.1)."""
+    return OBJECTIVE_KEYS_V2 if fitness_format == FITNESS_FORMAT_V2 else OBJECTIVE_KEYS

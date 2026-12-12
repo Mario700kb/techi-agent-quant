@@ -138,6 +138,25 @@ class ScreenLimits(BaseModel):
     max_seconds: int = Field(ge=1, le=SCREEN_MAX_SECONDS)
 
 
+class ScreenFitness(BaseModel):
+    """Strategy Factory 2.1 (``techi-sf21-edge/1``): the progressive benchmark-relative screening of a screening job.
+    Absent = the Strategy Factory 2.0 screening, byte for byte (every existing job hash is unchanged). Level 1 = the
+    engine metrics and the trade floor ``min_trades`` (both scenarios); level 2 = ``l2_seeds`` random strategies of the
+    screening seed bank ``bank`` for the candidates that pass level 1; level 3 = ``l3_seeds`` of the separate
+    confirmation bank for the candidates whose worst-scenario level-2 ``edge_z`` reaches ``l3_threshold`` (and for every
+    candidate of a ``selection`` job). Never a gate: G2 keeps its 200 official seeds."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    engine: Literal["techi-sf21-edge/1"]
+    bank: int = Field(ge=0, le=2**31 - 1)
+    min_trades: int = Field(ge=1, le=1000)
+    l2_seeds: int = Field(ge=16, le=200)
+    l3_seeds: int = Field(ge=0, le=400)
+    l3_threshold: float = Field(ge=-8.0, le=8.0)
+    quarter_min_trades: int = Field(ge=1, le=200)
+
+
 class ScreenJob(_Spec):
     """SF2-04: a bounded batch of exploratory engine runs (base + combined_stress) of the specs in one
     ``techi-screen-batch/1`` file on one registered dataset. Screening is NEVER qualification evidence: its result
@@ -158,6 +177,8 @@ class ScreenJob(_Spec):
     #: as ``BacktestJob.gap_policy`` (absent = the legacy techi-aggregate/1 semantics; None is never serialized), so a
     #: screening can use the same semantics as the full evaluation of its finalists
     gap_policy: Literal["source_minutes/1"] | None = None
+    #: Strategy Factory 2.1 (absent = 2.0 screening; None is never serialized)
+    fitness: ScreenFitness | None = None
 
 
 AnyJob = BacktestJob | EaBuildJob | ScreenJob
