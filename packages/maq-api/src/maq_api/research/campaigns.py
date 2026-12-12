@@ -176,10 +176,11 @@ MAX_ATTEMPT: Final = 20
 STATE_KEYS: Final = frozenset(
     {"status", "events", "generated", "iterations", "outcome", "experiment", "ai", "optimization",  # v03.9.9 (H4)
      "dataset_capabilities",  # v03.10.2 (B): the capability view recorded at creation (new campaigns only)
-     "style_resolution"}  # WS-A D-1: the style-aware evaluation resolution recorded at creation (new style campaigns)
+     "style_resolution",  # WS-A D-1: the style-aware evaluation resolution recorded at creation (new style campaigns)
+     "population"}  # SF2: the evolution controller state (evolution.controller; local / hybrid evolution only)
 )
 #: WS-A: keys a summary lists only when the document carries them (absent on every campaign recorded before)
-ADDITIVE_VIEW_KEYS: Final = frozenset({"allocation_policy", "inherited_spaces", "style_resolution"})
+ADDITIVE_VIEW_KEYS: Final = frozenset({"allocation_policy", "inherited_spaces", "style_resolution", "population"})
 AI_OPEN: Final = (
     "pending",
     "running",
@@ -560,7 +561,8 @@ def recorded_evaluation(spec: Mapping[str, Any], linked: bool) -> dict[str, Any]
 
 GENERATION_KEYS: Final = frozenset({"model", "effort", "objective", "templates", "retry_on_truncation", "hybrid",
                                     "style",  # v03.10.2 (C): the optional trading style profile
-                                    "generator"})  # WS-DE: the recorded generator (absent = techi-generator/6 / /7)
+                                    "generator",  # WS-DE: the recorded generator (absent = techi-generator/6 / /7)
+                                    "research_mode", "evolution"})  # SF2: AI | local | hybrid_evolution research
 #: v03.9.5-rc2: the error text a cut-off answer is recorded with (factory.generator.record)
 TRUNCATED: Final = "stop_reason: max_tokens"
 
@@ -575,12 +577,24 @@ def _validate_generation(generation: Mapping[str, Any], session: Session) -> Non
     extra = set(generation) - GENERATION_KEYS
     if extra:
         raise _bad(f"generation: unknown field {sorted(extra)[0]}", "generation")
-    try:
-        entry = rm.require_verified(str(generation.get("model")))
-    except rm.ResearchModelError as error:
-        raise _bad(f"generation.model: {error}", "generation") from None
+    from maq_api.evolution import controller as evolution
+
+    try:  # SF2: the research mode and its evolution settings (absent = AI research, the earlier behaviour)
+        evolution.validate_config(generation)
+    except evolution.EvolutionRefused as error:
+        raise _bad(str(error), "generation") from None
+    if generation.get("research_mode") == "local" and generation.get("model") is None:
+        if generation.get("effort") is not None or generation.get("hybrid"):
+            raise _bad("generation: local algorithmic research takes no AI model, effort or hybrid optimization",
+                       "generation")  # fmt: skip
+        entry = None
+    else:
+        try:
+            entry = rm.require_verified(str(generation.get("model")))
+        except rm.ResearchModelError as error:
+            raise _bad(f"generation.model: {error}", "generation") from None
     effort = generation.get("effort")
-    if effort is not None and effort not in entry.capabilities.effort_levels:
+    if entry is not None and effort is not None and effort not in entry.capabilities.effort_levels:
         raise _bad(
             f"generation.effort: one of {', '.join(entry.capabilities.effort_levels)}", "generation"
         )
@@ -820,6 +834,9 @@ def act(session: Session, actor: str, key: str, action: str) -> dict[str, Any]:
     }
     if target == "cancelled":
         withdrawn = cancel_queued(session, planned_specs(session, content))
+        from maq_api.evolution import controller as evolution
+
+        withdrawn += evolution.withdraw(session, content, _now())  # SF2: the queued screening jobs
         content["events"][-1]["withdrawn_jobs"] = withdrawn
     return _write(session, actor, key, content, f"campaign {action}")
 
@@ -3879,6 +3896,8 @@ def improvement_stop(session: Session, key: str, content: Mapping[str, Any], eva
     gen = content.get("generation") or {}
     if not gen.get("templates"):
         return {"reason": "generation_unavailable", "detail": "the campaign has no AI generation configuration"}
+    if gen.get("research_mode") == "local":  # SF2: local algorithmic research makes no AI call
+        return {"reason": "generation_unavailable", "detail": "local algorithmic research makes no AI request"}
     ok, why = generation_status()
     if not ok:
         return {"reason": "generation_unavailable", "detail": why}
@@ -4635,8 +4654,12 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
     index = store.index()
     ai_ok, ai_why = generation_status()
     changed = False
-    # 1. generation (mode generate): one queued request per selected template, answered by the api
-    if content["mode"] == "generate" and not _ai_of(content, "generate") and not over_time:
+    from maq_api.evolution import controller as evolution
+
+    # 1. generation (mode generate): one queued request per selected template, answered by the api (SF2: never for
+    # local algorithmic research; hybrid evolution keeps it as the AI seeds)
+    if content["mode"] == "generate" and not _ai_of(content, "generate") and not over_time \
+            and evolution.research_mode(content) != "local":  # fmt: skip
         if not ai_ok:
             content["events"].append(
                 {"at": _iso(now), "event": "generation_unavailable", "reason": ai_why}
@@ -4676,6 +4699,14 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                     request["learning"] = learned
                 content.setdefault("ai", []).append(request)
         changed = True
+    # 1b. SF2: the evolution step (screening jobs, population, frozen finalists, the one selection look, the selected
+    # finalists registered as generated versions); idempotent, never an AI call
+    evolution_pending = False
+    if evolution.is_evolution(content) and not over_time:
+        evo_step = evolution.step(session, key, content, store=store, now=now, actor=actor)
+        evolution_pending = bool(evo_step["pending"])
+        changed = changed or bool(evo_step["changed"])
+        result.events.extend(evo_step["events"])
     # 2. strategies staged for the worker
     for v in strategies(content):
         staged = _spec_of(session, v)
@@ -4751,7 +4782,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
     unsent = any(state[p.spec_sha256]["state"] == "not_submitted" for p in executable(planned))
     ai_open = any(r["status"] in AI_OPEN for r in content.get("ai") or [])
     # past a limit, unsent jobs are never sent; an open AI request is always waited for (it may hold a reservation)
-    pending = running or (unsent and not limit_hit) or ai_open
+    pending = running or (unsent and not limit_hit) or ai_open or evolution_pending
     # v03.9.9 (H4): a hybrid campaign explores parameter spaces in Python first (no AI call); AI is asked only when no
     # exploration is possible (OPTIMIZATION_POLICY["escalation"]), within the existing AI limits below
     escalation: str | None = None
@@ -5665,8 +5696,11 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
             "capability_view": capability_view(session, content, index),  # v03.10.2 (B)
             "style": styles_view(session, content),  # v03.10.2 (C): None without a style
             "robustness_resumption": _resumption_view(session, key, content, evaluations)}  # fmt: skip
+    from maq_api.evolution import controller as evolution
     from maq_api.research import lifecycle_policy
 
+    if evolution.is_evolution(content):  # SF2: the population view (additive key; absent for AI research)
+        view["population"] = evolution.view(session, key, content)
     view["lifecycle_view"] = lifecycle_policy.campaign_view(content, view)  # Workstream 3 (read only)
     view["next_action"] = next_action(key, content, view)  # F5: at most one recommended operator action
     chain = campaign_chain(session, key, content)  # F5: the recorded links, root first (derived, never stored)

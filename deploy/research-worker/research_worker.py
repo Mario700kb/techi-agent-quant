@@ -17,6 +17,12 @@ Runs inside the research-engine image (``compose.research-worker.yaml``) and com
   ``source=synthetic`` (never learning-eligible, never counted in N_raw), else ``authorized_dev`` (an accepted research
   trial: it counts in N_raw, OD-17).
 
+SF2-04 screening: a ``screen`` job is leased only when no backtest is queued (full evaluations keep priority) and only
+while the host has room (``screen_resources_ok``: MemAvailable >= 1200 MB and CPU PSI some avg10 <= 20, fail closed on
+Linux). Its batch comes from the input store's ``screen/<sha256>.json`` (``WorkerStore.ensure_screen_batch``), the
+sandbox runs with at most 2048 MB (``broker.SCREEN_MEMORY_MB``, the launcher request's ``memory_mb``), and the result
+document is stored on the job ONLY: screening is never sealed as evidence and never imported.
+
 The database password is read from a secret file and never put on a command line. Nothing here reaches a broker.
 """
 
@@ -24,12 +30,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
 import time
 import traceback
 import urllib.parse
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +53,12 @@ LAUNCH_FORMAT = "techi-research-launch/1"
 LAUNCH_MARGIN_SECONDS = (
     120  # the launcher kills the sandbox at the wall limit; this only bounds the wait
 )
+#: SF2-04 resource guard: no screening sandbox starts below this available memory or above this CPU pressure
+SCREEN_MIN_MEM_AVAILABLE_MB = 1200
+SCREEN_MAX_CPU_SOME_AVG10 = 20.0
+GUARD_LOG_SECONDS = 60
+_guard_logged = 0.0
+_SHA = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _stop(*_: Any) -> None:
@@ -86,13 +100,18 @@ def launcher_runner(folder: Path, wall_seconds: int) -> Any:
         inputs = next(m.removesuffix(":/in:ro") for m in mounts if m.endswith(":/in:ro"))
         output = next(m.removesuffix(":/out:rw") for m in mounts if m.endswith(":/out:rw"))
         image = argv[argv.index("--job") - 1]
-        request = {
+        request: dict[str, Any] = {
             "format": LAUNCH_FORMAT,
             "name": name,
             "inputs": inputs,
             "output": output,
             "image": image,
         }
+        if (
+            "--kind" in argv and argv[argv.index("--kind") + 1] == "screen"
+        ):  # SF2-04 (backtests: unchanged)
+            request["kind"] = "screen"
+            request["memory_mb"] = int(argv[argv.index("--memory") + 1].removesuffix("m"))
         requests, results = folder / "requests", folder / "results"
         tmp = requests / f".{name}.tmp"
         tmp.write_text(json.dumps(request), encoding="utf-8")
@@ -125,14 +144,88 @@ def authorization_for(store: Path, dataset_sha: str) -> str:
     return "synthetic" if head.get("source") == "synthetic" else "authorized_dev"
 
 
+def _read_text(path: str) -> str:
+    with open(path, encoding="ascii") as handle:
+        return handle.read()
+
+
+def screen_resources_ok(
+    read: Callable[[str], str] | None = None, *, platform: str = sys.platform
+) -> bool:
+    """SF2-04: may a screening sandbox start now? MemAvailable (``/proc/meminfo``) >= ``SCREEN_MIN_MEM_AVAILABLE_MB``
+    and CPU pressure (``/proc/pressure/cpu`` ``some avg10``) <= ``SCREEN_MAX_CPU_SOME_AVG10``. On Linux an unreadable
+    or unparsable file refuses (fail closed); elsewhere (development, tests) there is nothing to read unless a reader
+    is injected."""
+    if read is None:
+        if not platform.startswith("linux"):
+            return True
+        read = _read_text
+    try:
+        mem = next(
+            line for line in read("/proc/meminfo").splitlines() if line.startswith("MemAvailable:")
+        )
+        available_mb = int(mem.split()[1]) / 1024  # kB
+        some = next(
+            line for line in read("/proc/pressure/cpu").splitlines() if line.startswith("some ")
+        )
+        avg10 = float(dict(part.split("=", 1) for part in some.split()[1:])["avg10"])
+    except (OSError, StopIteration, ValueError, KeyError, IndexError):
+        _guard_log("screening paused: host resources unreadable (fail closed)")
+        return False
+    if available_mb < SCREEN_MIN_MEM_AVAILABLE_MB or avg10 > SCREEN_MAX_CPU_SOME_AVG10:
+        _guard_log(
+            f"screening paused: MemAvailable {available_mb:.0f} MB, cpu some avg10 {avg10:g}"
+        )
+        return False
+    return True
+
+
+def _guard_log(message: str) -> None:
+    global _guard_logged
+    if time.monotonic() - _guard_logged >= GUARD_LOG_SECONDS or _guard_logged == 0.0:
+        _guard_logged = time.monotonic()
+        log(message)
+
+
+def run_screen(database: Database, store: Path, worker: str, image: str, limits: broker.Limits,
+               launch: Any, job_id: str, spec: jobs.ScreenJob) -> None:  # fmt: skip
+    """One leased screening job: the result on the job only (never evidence); a failure is a stable code."""
+    log(f"leased {job_id} screen {spec.batch[:12]} on {spec.dataset[:12]} ({spec.purpose})")
+    started = time.monotonic()
+    try:
+        document = broker.execute_screen(spec, store, image=image, limits=limits, run=launch)
+    except broker.BrokerError as error:
+        document = {"error": "broker_error", "detail": str(error)}
+    with database.session() as session:
+        if "result" not in document:
+            jobs.fail(session, job_id, worker,
+                      reason=f"{document.get('error')}: {document.get('detail', '')}")  # fmt: skip
+            log(
+                f"job {job_id} failed: {document.get('error')} {str(document.get('detail', ''))[:200]}"
+            )
+            return
+        jobs.complete(session, job_id, worker, result_sha256=document["result_sha256"],
+                      result=document["result"])  # fmt: skip
+    result = document["result"]
+    log(f"job {job_id} screened {result['processed']} spec(s) (stopped {result['stopped']}) "
+        f"in {time.monotonic() - started:.1f} s")  # fmt: skip
+
+
 def run_one(database: Database, store: Path, worker: str, image: str, limits: broker.Limits,
-            outbox: Path, evidence: EvidenceStore, launch: Any) -> bool:  # fmt: skip
-    """One job, if any. Returns whether a job was leased."""
+            outbox: Path, evidence: EvidenceStore, launch: Any,
+            resources: Callable[[], bool] = screen_resources_ok) -> bool:  # fmt: skip
+    """One job, if any: a backtest first; a screening job only when no backtest is queued and ``resources`` allow
+    it. Returns whether a job was leased."""
     with database.session() as session:
         leased = jobs.lease(session, worker, kinds=("backtest",))
+        if leased is None and resources():
+            leased = jobs.lease(session, worker, kinds=("screen",))
         if leased is None:
             return False
         job_id, job_raw, spec = leased.id, dict(leased.spec), jobs.parse_spec(leased.spec)
+    if isinstance(spec, jobs.ScreenJob):
+        run_screen(database, store, worker, image, limits, launch, job_id, spec)
+        return True
     assert isinstance(spec, jobs.BacktestJob)
     log(f"leased {job_id} {spec.strategy_version[:12]} on {spec.dataset[:12]}")
     started = time.monotonic()
@@ -190,6 +283,39 @@ class WorkerStore:
         tmp = target.with_suffix(".tmp")
         tmp.write_text(json.dumps(spec, sort_keys=True), encoding="utf-8")
         os.replace(tmp, target)
+
+    def _screen_path(self, sha: str) -> Path:
+        if not _SHA.fullmatch(sha or ""):
+            raise ValueError("a screening batch is named by its sha256")
+        return self.root / "screen" / f"{sha}.json"
+
+    def ensure_screen_batch(self, sha: str, raw: bytes) -> None:
+        """SF2-04: store a ``techi-screen-batch/1`` file once as ``screen/<sha256>.json`` (its canonical bytes, the
+        sha256 of the content; validated before it is written; an existing file must hold the same bytes)."""
+        from research_engine import screening
+
+        target = self._screen_path(sha)
+        if runner.sha256(raw) != sha:
+            raise ValueError(f"screen batch {sha[:12]}: the bytes do not hash to its name")
+        screening.parse_batch(raw)  # format, size, canonical form
+        if target.exists():
+            if runner.sha256(target.read_bytes()) != sha:
+                raise ValueError(f"screen batch {sha[:12]}: the stored file differs")
+            return
+        target.parent.mkdir(exist_ok=True)
+        tmp = target.with_name(f".{sha}.tmp")
+        tmp.write_bytes(raw)
+        os.replace(tmp, target)
+
+    def screen_batch(self, sha: str) -> bytes | None:
+        """The stored batch (verified against its sha256), or None when absent."""
+        target = self._screen_path(sha)
+        if not target.is_file():
+            return None
+        raw = target.read_bytes()
+        if runner.sha256(raw) != sha:
+            raise ValueError(f"screen batch {sha[:12]}: the stored file does not hash to its name")
+        return raw
 
 
 def lifecycle_tick(database: Database, store: Path) -> None:

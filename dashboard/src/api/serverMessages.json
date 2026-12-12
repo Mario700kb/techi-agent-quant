@@ -108,6 +108,7 @@
   "promotion.step_qualification_missing": "no backtest PASS listed in a recorded campaign result",
   "promotion.step_reached": "reached",
   "promotion.unknown_request": "unknown approval request #{request}",
+  "promotion.validation_missing": "a strategy found by local evolution needs a recorded passing validation on released independent validation data before any promotion step: {detail}",
   "router.account_demo": "DEMO on {server}",
   "router.account_mismatch": "the terminal is logged into {terminal_server}, the active account record says {record_server}",
   "router.account_none": "no active DEMO account and no terminal account is known",

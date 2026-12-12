@@ -101,6 +101,10 @@ _TEMPLATES: dict[str, str] = {
     "promotion.holdout_load_completed": "the hold-out evaluation of this version is complete: its data are never read again",
     "promotion.holdout_load_file": "the sealed file does not match its descriptor: {detail}",
     "promotion.holdout_inputs_missing": "the recorded inputs of the hold-out evaluation are incomplete: {detail}",
+    "promotion.validation_missing": (
+        "a strategy found by local evolution needs a recorded passing validation on released independent validation "
+        "data before any promotion step: {detail}"
+    ),
     "promotion.native_acceptance_missing": (
         "mark_demo_eligible needs native acceptance (imported Windows Strategy Tester evidence of an accepted "
         "executor within the declared tolerances): {acceptance} ({reason})"

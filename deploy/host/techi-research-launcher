@@ -10,19 +10,22 @@ sandbox with a FIXED command. Standard library only. Run by techi-research-launc
 Request (`<requests>/<name>.json`, written by the worker uid, at most 4 KiB, strict JSON, exactly these keys):
     {"format": "techi-research-launch/1", "name": "techi-research-<12 hex>-<8 hex>",
      "inputs": "<work_root>/<job dir>/in", "output": "<work_root>/<job dir>/out", "image": "sha256:<64 hex>"}
+plus, optionally (SF2-04), `"kind": "backtest" | "screen"` (absent = backtest) and `"memory_mb": <int>`, a per-job
+memory limit that may only LOWER the configured one (>= 256; above the configured limit is refused, never clamped).
 
 Refused (result `refused: <code>`, nothing started) unless:
 - the file is a regular file owned by the worker uid, not a symlink; the name matches the file name;
 - `image` equals the ONE image of the root-owned config (no other image ever runs);
 - `inputs` / `output` are real paths (no symlink anywhere) directly under the same job directory below `work_root`,
-  owned by the worker uid; `inputs` holds exactly job.json, strategy.json, dataset.csv and costs.json (regular files);
-  `output` is empty.
+  owned by the worker uid; `inputs` holds exactly job.json, strategy.json, dataset.csv and costs.json (a screen job:
+  job.json, batch.json, dataset.csv, costs-base.json and costs-stress.json), regular files; `output` is empty.
 
 The command is FIXED: docker run --rm --name <name> --network none --read-only --cap-drop ALL
 --security-opt no-new-privileges, the config's limits (never above the hard caps here), --oom-score-adj 1000
 (ended first under host memory pressure), --user <uid>:<uid>,
---tmpfs /tmp, exactly two mounts (<inputs>:/in:ro, <output>:/out:rw), the image, and the runner's fixed arguments.
-No request value other than the two validated paths and the name reaches it. Never --privileged, a host network,
+--tmpfs /tmp, exactly two mounts (<inputs>:/in:ro, <output>:/out:rw), the image, and the runner's fixed arguments of
+the job kind (a screen job: `--kind screen` with its fixed input paths). No request value other than the two validated
+paths, the name, the kind's fixed argument set and a validated lower memory limit reaches it. Never --privileged, a host network,
 a device, a capability or another mount. A run longer than the wall limit is killed (`docker kill <name>`, 124).
 
 Result (`<results>/<name>.json`, 0640, worker uid): returncode, the last 2000 characters of stderr, the image, times.
@@ -46,7 +49,18 @@ from typing import Any, Final
 FORMAT: Final = "techi-research-launch/1"
 RESULT_FORMAT: Final = "techi-research-launch-result/1"
 REQUEST_KEYS: Final = frozenset({"format", "name", "inputs", "output", "image"})
+OPTIONAL_KEYS: Final = frozenset({"kind", "memory_mb"})
 INPUT_FILES: Final = frozenset({"job.json", "strategy.json", "dataset.csv", "costs.json"})
+#: SF2-04: the screening sandbox's inputs and fixed runner arguments
+SCREEN_INPUT_FILES: Final = frozenset({"job.json", "batch.json", "dataset.csv", "costs-base.json", "costs-stress.json"})
+KIND_INPUTS: Final = {"backtest": INPUT_FILES, "screen": SCREEN_INPUT_FILES}
+BACKTEST_ARGS: Final = ("--job", "/in/job.json", "--strategy", "/in/strategy.json", "--dataset", "/in/dataset.csv",
+                        "--costs", "/in/costs.json", "--out", "/out/result.json")
+SCREEN_ARGS: Final = ("--job", "/in/job.json", "--kind", "screen", "--batch", "/in/batch.json",
+                      "--dataset", "/in/dataset.csv", "--costs-base", "/in/costs-base.json",
+                      "--costs-stress", "/in/costs-stress.json", "--out", "/out/result.json")
+KIND_ARGS: Final = {"backtest": BACKTEST_ARGS, "screen": SCREEN_ARGS}
+MIN_MEMORY_MB: Final = 256
 NAME: Final = re.compile(r"^techi-research-[0-9a-f]{12}-[0-9a-f]{8}$")
 IMAGE: Final = re.compile(r"^sha256:[0-9a-f]{64}$")
 #: no config may exceed these (the research broker's HARD_LIMITS)
@@ -96,18 +110,20 @@ def check_config(cfg: Any) -> dict[str, Any]:
     return cfg
 
 
-def command(cfg: dict[str, Any], name: str, inputs: str, output: str) -> list[str]:
-    """The ONE command this launcher runs; only the validated name and paths vary."""
+def command(cfg: dict[str, Any], name: str, inputs: str, output: str, kind: str = "backtest",
+            memory_mb: int | None = None) -> list[str]:
+    """The ONE command this launcher runs; only the validated name and paths, the kind's fixed argument set and a
+    validated lower memory limit vary."""
     lim, uid = cfg["limits"], int(cfg["uid"])
-    memory = f"{int(lim['memory_mb'])}m"
+    if memory_mb is not None and not MIN_MEMORY_MB <= memory_mb <= int(lim["memory_mb"]):
+        raise Refused("memory_above_limit", f"memory_mb {memory_mb} outside {MIN_MEMORY_MB}..{lim['memory_mb']}")
+    memory = f"{int(lim['memory_mb']) if memory_mb is None else memory_mb}m"
     return ["docker", "run", "--rm", "--name", name, "--network", "none", "--read-only", "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges", "--cpus", f"{float(lim['cpus']):g}", "--memory", memory,
             "--memory-swap", memory, "--oom-score-adj", str(SANDBOX_OOM_SCORE_ADJ), "--pids-limit", str(int(lim["pids"])),
             "--ulimit", f"cpu={int(lim['cpu_seconds'])}:{int(lim['cpu_seconds'])}", "--user", f"{uid}:{uid}",
             "--tmpfs", "/tmp:size=64m",  # noqa: S108 - a tmpfs inside the container
-            "-v", f"{inputs}:/in:ro", "-v", f"{output}:/out:rw", str(cfg["image"]),
-            "--job", "/in/job.json", "--strategy", "/in/strategy.json", "--dataset", "/in/dataset.csv",
-            "--costs", "/in/costs.json", "--out", "/out/result.json"]  # fmt: skip
+            "-v", f"{inputs}:/in:ro", "-v", f"{output}:/out:rw", str(cfg["image"]), *KIND_ARGS[kind]]  # fmt: skip
 
 
 def _owned_dir(path: str, uid: int, what: str) -> os.stat_result:
@@ -120,7 +136,7 @@ def _owned_dir(path: str, uid: int, what: str) -> os.stat_result:
 
 
 def validate(cfg: dict[str, Any], path: Path) -> dict[str, Any]:
-    """The request at ``path`` as (name, inputs, output), or ``Refused``."""
+    """The request at ``path`` as (name, inputs, output, kind, memory_mb), or ``Refused``."""
     uid = int(cfg["uid"])
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_uid != uid or info.st_size > MAX_REQUEST:
@@ -129,8 +145,16 @@ def validate(cfg: dict[str, Any], path: Path) -> dict[str, Any]:
         req = json.loads(path.read_text(encoding="utf-8"))
     except (UnicodeDecodeError, ValueError) as error:
         raise Refused("bad_json") from error
-    if not isinstance(req, dict) or set(req) != REQUEST_KEYS or req.get("format") != FORMAT:
-        raise Refused("bad_keys", f"exactly {sorted(REQUEST_KEYS)} and format {FORMAT}")
+    if (not isinstance(req, dict) or not REQUEST_KEYS <= set(req) <= REQUEST_KEYS | OPTIONAL_KEYS
+            or req.get("format") != FORMAT):
+        raise Refused("bad_keys", f"exactly {sorted(REQUEST_KEYS)} (optional {sorted(OPTIONAL_KEYS)}) and format {FORMAT}")
+    kind = req.get("kind", "backtest")
+    if kind not in KIND_INPUTS:
+        raise Refused("bad_kind", str(kind)[:20])
+    memory_mb = req.get("memory_mb")
+    if memory_mb is not None and (isinstance(memory_mb, bool) or not isinstance(memory_mb, int)
+                                  or not MIN_MEMORY_MB <= memory_mb <= int(cfg["limits"]["memory_mb"])):
+        raise Refused("memory_above_limit", f"memory_mb: an integer {MIN_MEMORY_MB}..{cfg['limits']['memory_mb']}")
     name, inputs, output, image = (str(req[k]) for k in ("name", "inputs", "output", "image"))
     if not NAME.fullmatch(name) or path.name != f"{name}.json":
         raise Refused("bad_name")
@@ -145,14 +169,14 @@ def validate(cfg: dict[str, Any], path: Path) -> dict[str, Any]:
     _owned_dir(inputs, uid, "inputs")
     _owned_dir(output, uid, "output")
     entries = set(os.listdir(inputs))
-    if entries != INPUT_FILES:
-        raise Refused("unexpected_inputs", f"exactly {sorted(INPUT_FILES)}")
+    if entries != KIND_INPUTS[kind]:
+        raise Refused("unexpected_inputs", f"exactly {sorted(KIND_INPUTS[kind])}")
     for entry in entries:
         if not stat.S_ISREG(os.lstat(os.path.join(inputs, entry)).st_mode):
             raise Refused("unexpected_inputs", f"{entry} is not a regular file")
     if os.listdir(output):
         raise Refused("output_not_empty")
-    return {"name": name, "inputs": inputs, "output": output}
+    return {"name": name, "inputs": inputs, "output": output, "kind": kind, "memory_mb": memory_mb}
 
 
 def _write_result(cfg: dict[str, Any], name: str, body: dict[str, Any]) -> None:
@@ -173,7 +197,7 @@ def process(cfg: dict[str, Any], path: Path, run: Any = subprocess.run) -> dict[
     name = path.name.removesuffix(".json") if NAME.fullmatch(path.name.removesuffix(".json")) else None
     try:
         req = validate(cfg, path)
-        argv = command(cfg, req["name"], req["inputs"], req["output"])
+        argv = command(cfg, req["name"], req["inputs"], req["output"], req["kind"], req["memory_mb"])
         wall = float(cfg["limits"]["wall_seconds"])
         try:
             done = run(argv, capture_output=True, text=True, check=False, timeout=wall)

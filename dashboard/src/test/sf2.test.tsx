@@ -1,0 +1,222 @@
+// SF2 (Strategy Factory 2.0): the wizard's research mode (AI | local | hybrid evolution) and the campaign detail's
+// population panel. AI research keeps its body byte for byte (no research_mode key); local research sends no model,
+// effort or hybrid optimization; hybrid evolution keeps the AI agent and budget and adds the evolution settings.
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CampaignConfigView, CampaignInput, CampaignPopulation, CampaignValidation } from "../api/types";
+import { evolutionProblems } from "../pages/ResearchCampaigns";
+import { mockApi, renderApp, scenarios } from "./render";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.localStorage.clear();
+});
+
+const DEV = "d".repeat(64), MT5 = "m".repeat(64), TPL = "a".repeat(64), TPL2 = "c".repeat(64);
+const CONFIG: CampaignConfigView = {
+  preset: null,
+  defaults: { development: { dataset: DEV, cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+    robustness: { enabled: true, dataset: MT5 }, limits: { max_iterations: 2, max_duration_hours: 72, backtests_per_version: 4 }, problems: [] },
+  generation: { available: true, reason: "ok",
+    models: [{ id: "claude-opus-5-5", display_name: "Claude Opus 5.5", input_per_mtok: 5, output_per_mtok: 25, default: true,
+      effort_levels: ["low", "medium", "high"], default_effort: "high", max_output_tokens: 64000 }],
+    templates: [
+      { template: TPL, strategy_id: "SF-XAU-M15-MOM-001", timeframe: "M15", instrument: "XAUUSD", server: "ICMarketsSC-Demo", snapshot: "b".repeat(64) },
+      { template: TPL2, strategy_id: "SF-XAU-M15-REV-001", timeframe: "M15", instrument: "XAUUSD", server: "ICMarketsSC-Demo", snapshot: "e".repeat(64) },
+    ] },
+  limits_max: { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 25 },
+  styles: null, statuses: [], actions: [],
+  lifecycle_policy: { default_automatic: true } as CampaignConfigView["lifecycle_policy"],
+};
+const VALID: CampaignValidation = {
+  format: "techi-campaign-validation/1", valid: true, problems: [], checks: [], capacity: null, records: false,
+  suggestions: { robustness: null, allocation: null }, evaluation: null, effective_allocation: null,
+};
+
+function validations(calls: Array<{ method: string; url: string; body: unknown }>): CampaignInput[] {
+  return calls.filter((c) => c.method === "POST" && c.url.startsWith("/api/v1/research/campaigns/validate")).map((c) => c.body as CampaignInput);
+}
+
+async function openWizard() {
+  const api = mockApi(scenarios.loaded, { "research/campaigns/config": CONFIG, "research/campaigns/validate": VALID });
+  renderApp("/research/new");
+  fireEvent.change(await screen.findByLabelText("Campaign name"), { target: { value: "sf2-1" } });
+  return api;
+}
+
+describe("SF2 wizard: research mode", () => {
+  it("AI research keeps the earlier body: no research_mode and no evolution key", async () => {
+    const { calls } = await openWizard();
+    await waitFor(() => expect(validations(calls).length).toBeGreaterThan(0));
+    const last = validations(calls).at(-1)!;
+    expect(last.generation).not.toHaveProperty("research_mode");
+    expect(last.generation).not.toHaveProperty("evolution");
+    expect(last.generation?.model).toBe("claude-opus-5-5");
+    expect(last.generation?.templates).toEqual([TPL, TPL2]); // AI research keeps every matching template
+  });
+
+  it("local research sends research_mode local with the evolution fields, ONE template and no model / effort / hybrid", async () => {
+    const { calls } = await openWizard();
+    fireEvent.click(screen.getByRole("radio", { name: "Local Algorithmic Research" }));
+    expect(screen.getByText(/Exploratory screening on 2024 data; at most ten finalists get one look at 2025/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Population size"), { target: { value: "120" } });
+    fireEvent.change(screen.getByLabelText("Template (exactly one)"), { target: { value: TPL2 } });
+    await waitFor(() => {
+      const last = validations(calls).at(-1)!;
+      expect(last.generation?.research_mode).toBe("local");
+      expect(last.generation?.evolution).toEqual({ population: 120, generations: 8, max_evaluations: 1000, max_hours: 6, finalists: 5 });
+      expect(last.generation?.templates).toEqual([TPL2]);
+    });
+    const last = validations(calls).at(-1)!;
+    expect(last.generation).not.toHaveProperty("model");
+    expect(last.generation).not.toHaveProperty("effort");
+    expect(last.generation).not.toHaveProperty("hybrid");
+    expect(last.limits.max_ai_usd).toBe(0.01);
+    expect(last.limits.max_iterations).toBe(0);
+    expect(last.limits).not.toHaveProperty("max_optimization_variants");
+    // step 2: no AI agent and no AI budget input, the explanation instead
+    fireEvent.click(screen.getByRole("button", { name: "2. AI agent and budget" }));
+    expect(screen.getByText("Local algorithmic research makes no AI request")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Maximum AI budget (USD)")).toBeNull();
+    expect(screen.queryByLabelText("AI model")).toBeNull();
+  });
+
+  it("an advanced setting is sent only once the operator changes it (collapsed section)", async () => {
+    const { calls } = await openWizard();
+    fireEvent.click(screen.getByRole("radio", { name: "Local Algorithmic Research" }));
+    const advanced = screen.getByText("Advanced evolution settings").closest("details")!;
+    expect(advanced).not.toHaveAttribute("open");
+    fireEvent.change(within(advanced).getByLabelText("Niche cap"), { target: { value: "0.3" } });
+    await waitFor(() => expect(validations(calls).at(-1)!.generation?.evolution).toMatchObject({ niche_cap: 0.3, population: 60 }));
+    expect(validations(calls).at(-1)!.generation?.evolution).not.toHaveProperty("mutation_rate");
+  });
+
+  it("hybrid evolution sends the AI agent, its budget and the evolution settings", async () => {
+    const { calls } = await openWizard();
+    fireEvent.click(screen.getByRole("radio", { name: "Hybrid Evolution" }));
+    fireEvent.change(screen.getByLabelText("Generation limit"), { target: { value: "12" } });
+    await waitFor(() => {
+      const last = validations(calls).at(-1)!;
+      expect(last.generation?.research_mode).toBe("hybrid_evolution");
+      expect(last.generation?.evolution).toMatchObject({ generations: 12 });
+    });
+    const last = validations(calls).at(-1)!;
+    expect(last.generation?.model).toBe("claude-opus-5-5");
+    expect(last.generation?.templates).toEqual([TPL]);
+    expect(last.generation).not.toHaveProperty("hybrid");
+    expect(last.limits.max_ai_usd).toBe(5);
+    fireEvent.click(screen.getByRole("button", { name: "2. AI agent and budget" }));
+    expect(screen.getByLabelText("Maximum AI budget (USD)")).toBeInTheDocument();
+  });
+
+  it("out-of-bound settings are refused on the client with the bound, and nothing is checked with them", async () => {
+    const { calls } = await openWizard();
+    fireEvent.click(screen.getByRole("radio", { name: "Local Algorithmic Research" }));
+    await waitFor(() => expect(validations(calls).at(-1)!.generation?.research_mode).toBe("local"));
+    const before = validations(calls).length;
+    fireEvent.change(screen.getByLabelText("Population size"), { target: { value: "5" } });
+    expect(await screen.findByTestId("wizard-evolution-problems")).toHaveTextContent("Population size: an integer from 10 to 400");
+    await new Promise((r) => setTimeout(r, 600));
+    expect(validations(calls).filter((b) => b.generation?.evolution?.population === 5)).toHaveLength(0);
+    expect(validations(calls).length).toBe(before);
+    expect(evolutionProblems({ mutation_rate: 0.8, crossover_rate: 0.3 })).toEqual(["Mutation rate + crossover rate: at most 1"]);
+    expect(evolutionProblems({ finalists: 11, niche_cap: 0.05 })).toEqual(["Finalists: an integer from 1 to 10", "Niche cap: a number from 0.1 to 0.5"]);
+    expect(evolutionProblems({ population: 60.5 })).toEqual(["Population size: an integer from 10 to 400"]);
+  });
+});
+
+const V1 = "1".repeat(64), V2 = "2".repeat(64), REG = "9".repeat(64);
+const POPULATION: CampaignPopulation = {
+  format: "techi-sf2-evolution/1", mode: "local", phase: "complete", generation: 3,
+  config: { population: 60, generations: 8, max_evaluations: 1000, max_hours: 6, finalists: 5, mutation_rate: 0.6, crossover_rate: 0.3,
+    immigrants: 0.15, niche_cap: 0.25, batch_size: 100, min_trades: 40, patience: 3 },
+  partition: { dataset: DEV, search: { start: "2024-01-01T00:00:00Z", end: "2025-01-01T00:00:00Z" },
+    selection: { start: "2025-01-01T00:00:00Z", end: "2025-12-31T00:00:00Z" }, rule: "OD-SF2-03" },
+  pending_jobs: 0, members: 212, feasible: 37, niches: { "breakout|atr": 40, "pullback|time": 22 }, niche_count: 9,
+  history: [{ generation: 0, best_stress_net: 120.5, best_expectancy_r: 0.08, front_size: 4 }],
+  ledger: { format: "techi-sf2-ledger/1", counters: { generated: 260, invalid: 12, duplicate: 36, screened: 212, screen_errors: 1, selection_evaluated: 2,
+    finalists: 2, formally_evaluated: 0, formally_qualified: 0, ai_generated: 0, mutations: 120, crossovers: 60, immigrants: 20, parameter_variants: 0 } },
+  burden: 213,
+  finalists: { frozen_sha256: "f".repeat(64), at: "2026-12-12T10:00:00Z", members: [
+    { id: "m1".padEnd(64, "0"), version_id: V1, niche: "breakout|atr", origin: "mutation", front: 0, objectives: { stress_net: 812.25, expectancy_r: 0.21 } },
+    { id: "m2".padEnd(64, "0"), version_id: V2, niche: "pullback|time", origin: "crossover", front: 0, objectives: { stress_net: 401.5, expectancy_r: 0.12 } },
+  ] },
+  selection: { looks: [
+    { id: "m1".padEnd(64, "0"), version_id: V1, status: "ok", selected: true, stress: { trades: 44, net: 310.4, expectancy_r: 0.18, profit_factor: 1.35, max_drawdown: 120.2 } },
+    { id: "m2".padEnd(64, "0"), version_id: V2, status: "ok", selected: false, stress: { trades: 12, net: -40.1, expectancy_r: -0.05, profit_factor: 0.8, max_drawdown: 90 } },
+  ], selected: 1, registered: [REG], floor: 13, at: "2026-12-12T11:00:00Z", job: "job-1" },
+  stop: { reason: "stagnation", at: "2026-12-12T10:00:00Z", generation: 3 },
+  outcome: { result: "finalists_registered", registered: 1 },
+  selection_rule: "techi-sf2-selection-rule/1",
+};
+
+function campaign(population?: CampaignPopulation) {
+  return {
+    key: "rc-0050", version: 2, name: "SF2-LOCAL", mode: "generate", status: "completed", strategies: [], roles: {},
+    generation: { research_mode: population ? "local" : undefined, templates: [TPL], objective: null, ...(population ? {} : { model: "m" }) },
+    development: { dataset: DEV, cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+    robustness: { enabled: false, dataset: null },
+    limits: { max_generated: 6, max_iterations: 0, max_backtests: 24, max_duration_hours: 72, max_ai_usd: 0.01 },
+    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null, events: [], experiment: null,
+    generated: population ? [{ version: REG, parent: null, hypothesis: null, cost_usd: 0, origin: "local_evolution" }] : [], iterations: [],
+    names: { [REG]: { strategy_id: "SF-EVO-RC0050-M10000", version: "1" } }, progress: { planned: 0, by_state: {}, problems: [] },
+    evaluations: {}, outcome: null, outcome_view: null, recoverable: 0, recovered_by: null, ai: [], stop: null, continued_by: null,
+    ...(population ? { population } : {}),
+  };
+}
+
+function openDetail(population?: CampaignPopulation) {
+  mockApi(scenarios.loaded, {
+    "research/campaigns": {
+      campaigns: [{ key: "rc-0050", version: 2, name: "SF2-LOCAL", mode: "generate", status: "completed", strategies: 0, outcome: null, evaluation: null, recovery_of: null, created_at: "2026-12-12T00:00:00Z" }],
+      preset: null, generation: { available: true, reason: "ok", models: [], templates: [] },
+      limits_max: CONFIG.limits_max, trial_accounting: { n_raw: 1, n_sel: 1, binding: "N_sel", format: "techi-trial-accounting/2" },
+      exploratory_label: "x", statuses: [], actions: [],
+    },
+    "research/campaigns/rc-0050": campaign(population),
+  });
+  renderApp("/research?campaign=rc-0050");
+}
+
+describe("SF2 campaign detail: population panel", () => {
+  it("renders the phase, generation and screening progress, the ledger, the finalists and the selection look", async () => {
+    openDetail(POPULATION);
+    const panel = await screen.findByTestId("population-panel");
+    expect(within(panel).getByText("Complete")).toBeInTheDocument();
+    expect(within(panel).getByText("4 / 8")).toBeInTheDocument(); // generation 3 (0-based) of 8
+    expect(within(panel).getByText("213 / 1000")).toBeInTheDocument(); // screened + errors of max evaluations
+    expect(within(panel).getByText(/breakout\|atr \(40\)/)).toBeInTheDocument();
+    expect(within(panel).getByText("The first front did not improve for the configured patience (stagnation).", { exact: false })).toBeInTheDocument();
+    expect(within(panel).getByText(/Selected finalists were registered as strategy versions/)).toBeInTheDocument();
+    expect(within(panel).getByTestId("population-formal")).toHaveTextContent("1 selected finalist(s) continue in the existing formal evaluation");
+    expect(within(panel).getByTestId("population-formal")).toHaveTextContent("SF-EVO-RC0050-M10000 v1");
+    // ledger (trial accounting) and the selection burden
+    expect(within(panel).getByText(/selection burden 213/)).toBeInTheDocument();
+    expect(within(panel).getByText("Candidates generated")).toBeInTheDocument();
+    expect(within(panel).getByText("260")).toBeInTheDocument();
+    // finalists: origin and front; the selection look: selected / not selected with stress metrics
+    expect(within(panel).getByText("mutation")).toBeInTheDocument();
+    expect(within(panel).getByText("812.25")).toBeInTheDocument();
+    expect(within(panel).getByText("selected")).toBeInTheDocument();
+    expect(within(panel).getByText("not selected")).toBeInTheDocument();
+    expect(within(panel).getByText("310.40")).toBeInTheDocument();
+    expect(within(panel).getByText("2024-01-01 → 2025-01-01")).toBeInTheDocument();
+    // the registered version is labelled as a local evolution version
+    const detail = screen.getByTestId("campaign-detail");
+    expect(within(detail).getAllByText(/Local evolution/).length).toBeGreaterThan(0);
+    expect(within(detail).getByText("none (local algorithmic research makes no AI request)")).toBeInTheDocument();
+  });
+
+  it("a waiting campaign shows only the phase", async () => {
+    openDetail({ format: "techi-sf2-evolution/1", mode: "hybrid_evolution", phase: "waiting" });
+    const panel = await screen.findByTestId("population-panel");
+    expect(within(panel).getByText("Waiting for the first generation")).toBeInTheDocument();
+    expect(within(panel).queryByText("Selection look (one look, recorded)", { exact: false })).toBeNull();
+  });
+
+  it("an AI research campaign (no population key) has no population panel", async () => {
+    openDetail();
+    await screen.findByTestId("campaign-detail");
+    expect(screen.queryByTestId("population-panel")).toBeNull();
+  });
+});

@@ -3141,8 +3141,44 @@ export interface CampaignDefaults {
   limits: { max_iterations: number; max_duration_hours: number; backtests_per_version: number };
   problems: string[];
 }
-export interface CampaignGeneration { model: string; effort?: string | null; objective?: string | null; templates: string[];
-  retry_on_truncation?: boolean; /** v03.9.9 (H4) */ hybrid?: boolean; /** research style id (scalping/intraday/swing); absent = none */ style?: string }
+export interface CampaignGeneration { /** SF2: absent for local algorithmic research (no AI request) */ model?: string; effort?: string | null; objective?: string | null; templates: string[];
+  retry_on_truncation?: boolean; /** v03.9.9 (H4) */ hybrid?: boolean; /** research style id (scalping/intraday/swing); absent = none */ style?: string;
+  /** SF2: absent = AI research (the earlier body, byte for byte); local / hybrid_evolution evolve exactly one template */
+  research_mode?: ResearchMode; /** SF2: only the fields the operator set (the server fills its defaults) */ evolution?: Partial<EvolutionSettings> }
+/** SF2 (Strategy Factory 2.0): the three research modes (evolution.controller.RESEARCH_MODES) */
+export type ResearchMode = "ai" | "local" | "hybrid_evolution";
+/** SF2: the evolution settings of a local / hybrid evolution campaign (evolution.controller.DEFAULTS / BOUNDS) */
+export interface EvolutionSettings {
+  population: number; generations: number; max_evaluations: number; max_hours: number; finalists: number;
+  mutation_rate: number; crossover_rate: number; immigrants: number; niche_cap: number; batch_size: number; min_trades: number; patience: number;
+}
+export type PopulationPhase = "waiting" | "screening" | "finalists" | "selection" | "complete" | "stopped";
+/** SF2: the trial ledger counters (techi-sf2 accounting; the server nests them under ``counters``) */
+export type PopulationLedgerCounter = "generated" | "invalid" | "duplicate" | "screened" | "screen_errors" | "selection_evaluated" | "finalists"
+  | "formally_evaluated" | "formally_qualified" | "ai_generated" | "mutations" | "crossovers" | "immigrants" | "parameter_variants";
+export type PopulationLedger = { format: string; counters?: Partial<Record<PopulationLedgerCounter, number>> } & Partial<Record<PopulationLedgerCounter, number>>;
+export interface PopulationStress { trades: number | null; net: number | null; expectancy_r: number | null; profit_factor: number | null; max_drawdown: number | null }
+export interface PopulationFinalist { id: string; version_id: string; niche: string; origin: string; front: number | null; objectives: Record<string, number | null> | null }
+export interface PopulationLook { id: string; version_id?: string; status?: string; selected?: boolean; stress?: PopulationStress | null; registration_error?: string }
+export interface PopulationWindow { start: string; end: string }
+/** SF2: the evolution controller state of a local / hybrid evolution campaign (``population`` of the summary; absent for AI
+ * research). A campaign that has not started its first generation reports only format, mode and phase "waiting". */
+export interface CampaignPopulation {
+  format: string; mode: ResearchMode; phase: PopulationPhase | null; generation?: number | null; config?: EvolutionSettings | null;
+  partition?: { dataset: string; search: PopulationWindow; selection: PopulationWindow; rule: string } | null;
+  pending_jobs?: number; members?: number; feasible?: number; niches?: Record<string, number>; niche_count?: number;
+  history?: Array<{ generation: number; best_stress_net: number | null; best_expectancy_r: number | null; front_size: number; [k: string]: unknown }> | null;
+  ledger?: PopulationLedger | null; burden?: number | null;
+  finalists?: { frozen_sha256: string; members: PopulationFinalist[]; at: string } | null;
+  selection?: { looks: PopulationLook[]; selected: number; registered: string[]; floor: number; at: string; job: string } | null;
+  stop?: { reason: string; detail?: string; at: string; generation?: number } | null;
+  outcome?: { result: string; detail?: string; [k: string]: unknown } | null;
+  selection_rule?: string | null;
+}
+export interface PopulationMember { id: string; version_id: string; generation: number; origin: string; parents: string[] | null; niche: string;
+  status: string; feasible: boolean; objectives: Record<string, number | null> | null; diagnostics: Record<string, unknown> | null }
+/** SF2: ``GET /research/campaigns/{key}/population[?generation=N]`` (read only; at most 200 members) */
+export type CampaignPopulationView = Omit<CampaignPopulation, "members"> & { members: PopulationMember[] };
 export interface CampaignAiRequest { id: string; kind: "generate" | "improve"; template: string; source: string | null; candidates: number;
   status: string; child?: string; cost_usd?: number; versions?: string[];
   /** candidates the registry refused at registration (the recorded count; generator refusals are in ``refusals``) */
@@ -3307,6 +3343,8 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   lifecycle_view?: CampaignLifecycleView | null;
   /** F5: at most one recommended operator action (null: the orchestrator acts or nothing further); absent on older servers */
   next_action?: CampaignNextAction | null;
+  /** SF2: the evolution controller state (local / hybrid evolution campaigns only; absent for AI research) */
+  population?: CampaignPopulation | null;
   /** F5: the root campaign's name and the recorded chain (root first) of a linked campaign; null for an original campaign */
   root_name?: string | null;
   campaign_lineage?: Array<{ key: string; relation: "recovery" | "continuation" | "robustness" | null; name: string }> | null;

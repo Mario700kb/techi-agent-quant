@@ -66,6 +66,11 @@ refuses the whole dataset.
 
 A costs/2 run writes ``techi-research-result/2``: the /1 fields plus ``costs``, ``dataset_provenance``, ``span`` and
 ``data_gaps``.
+
+SF2-04: ``--kind screen`` (``--batch``, ``--costs-base``, ``--costs-stress`` instead of ``--strategy`` / ``--costs``) runs
+a screening batch (``research_engine.screening``, ``techi-screen-result/1``, never evidence). The data preparation of
+one run is ``prepare_run`` (header -> strategy/source checks -> ``parse_source`` -> ``derive_frame`` -> ``place``); the
+screening path calls its parts so the dataset is parsed once per batch and each timeframe derived once.
 """
 
 from __future__ import annotations
@@ -105,7 +110,7 @@ SESSION_BUCKETS: Final = (
 )
 PURPOSES: Final = ("development", "validation")
 EXIT_REFUSED: Final = 3
-ENGINE_FILES: Final = ("engine.py", "backtest.py", "protocol.py", "runner.py", "holidays.py")
+ENGINE_FILES: Final = ("engine.py", "backtest.py", "protocol.py", "runner.py", "holidays.py", "screening.py")  # SF2: + screening
 #: WA-1 / A4-03 (AQ #29): the aggregation the runner derives M15 / H1 with is part of the engine identity (paths relative
 #: to the ``maq_api`` package; hashed after ``ENGINE_FILES`` under their package path)
 AGGREGATION_FILES: Final = ("factory/timeframes.py",)
@@ -539,31 +544,19 @@ def _iso(value: datetime) -> str:
     return value.isoformat().replace("+00:00", "Z")
 
 
-def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_raw: bytes, *,
-                 purpose: str = "development") -> dict[str, Any]:  # fmt: skip
-    if purpose not in PURPOSES:
-        raise RunError("invalid_purpose", purpose)
-    job = jobs.parse_spec(job_raw)  # 1. the window ends at or before the boundary
-    if not isinstance(job, jobs.BacktestJob):
-        raise RunError("wrong_kind", job.kind)
-    if sha256(dataset_raw) != job.dataset:
-        raise RunError("dataset_mismatch", "the dataset file does not hash to the job's dataset")
-    if sha256(costs_raw) != job.cost_model:
-        raise RunError("cost_model_mismatch", "the cost file does not hash to the job's cost_model")
-    try:
-        strategy = load_strategy(json.loads(strategy_raw))
-    except ValueError as error:
-        raise RunError("invalid_strategy", str(error)[:200]) from error
-    if strategy.version_id() != job.strategy_version:
-        raise RunError("strategy_mismatch", "the strategy is not the job's strategy version")
-    try:
-        engine.check_supported(
-            strategy
-        )  # a techi-strategy/2 element the engine lacks: refused before any read
-    except engine.UnsupportedFeature as error:
-        raise RunError("unsupported_strategy_feature", str(error)) from error
+# --------------------------------------------------------------------------- run preparation (SF2-04: reusable)
+@dataclass(frozen=True)
+class Costing:
+    """One loaded cost file: ``v2`` (None for costs/1), the engine costs and the server time-zone rule."""
+
+    v2: CostsV2 | None
+    costs: engine.Costs
+    rule: str
+
+
+def load_costing(costs_raw: bytes, gap_policy: str | None = None) -> Costing:
+    """costs/1 or costs/2 by the file's own format; a ``gap_policy`` needs costs/2 (``gap_policy_unsupported``)."""
     v2 = load_costs_v2(costs_raw) if _cost_format(costs_raw) == COSTS_FORMAT_V2 else None
-    gap_policy = job.gap_policy  # WA-1 design R; None = the legacy techi-aggregate/1 semantics
     if gap_policy is not None and v2 is None:
         raise RunError("gap_policy_unsupported",
                        f"gap_policy {gap_policy} needs {COSTS_FORMAT_V2} (the costs/1 path has no gap rule)")  # fmt: skip
@@ -571,21 +564,49 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
         costs, rule = load_costs(costs_raw)
     else:
         costs, rule = v2.engine_costs(), v2.timezone_rule
-    meta = header(dataset_raw)  # provenance before any row is parsed
+    return Costing(v2=v2, costs=costs, rule=rule)
+
+
+def load_strategy_bytes(strategy_raw: bytes) -> StrategySpec:
+    try:
+        return load_strategy(json.loads(strategy_raw))
+    except ValueError as error:
+        raise RunError("invalid_strategy", str(error)[:200]) from error
+
+
+def check_engine_support(strategy: StrategySpec) -> None:
+    """A techi-strategy/2 element the engine lacks: refused before any read."""
+    try:
+        engine.check_supported(strategy)
+    except engine.UnsupportedFeature as error:
+        raise RunError("unsupported_strategy_feature", str(error)) from error
+
+
+def check_header(dataset_raw: bytes, costing: Costing) -> tuple[bool, dict[str, Any]]:
+    """Provenance before any row is parsed: (third party?, the dataset provenance)."""
+    meta = header(dataset_raw)
     third_party = meta.get("format") == mt5_export.FORMAT_THIRD_PARTY
     if third_party:
         provenance = check_third_party_clock(meta)
-        if v2 is None:
+        if costing.v2 is None:
             raise RunError("modeled_spread_required",
                            f"third-party bars need {COSTS_FORMAT_V2}: their spread column is never a cost")  # fmt: skip
-        if resolution.compatibility("third_party", strategy) is not None:  # H9: the planner's rule
-            raise RunError(
-                "bar_spread_unsupported",
-                "a third-party spread column is never read (filters included)",
-            )
     else:
-        provenance = {"format": mt5_export.FORMAT, "time_basis": "broker_server_time", "timezone_rule": rule,
-                      "clock_verified": rule in TIMEZONE_RULES}  # fmt: skip
+        provenance = {"format": mt5_export.FORMAT, "time_basis": "broker_server_time", "timezone_rule": costing.rule,
+                      "clock_verified": costing.rule in TIMEZONE_RULES}  # fmt: skip
+    return third_party, provenance
+
+
+def check_strategy_source(
+    strategy: StrategySpec, third_party: bool, provenance: dict[str, Any]
+) -> None:
+    """The strategy against the dataset's capabilities (H9 bar spread rule) and its clock."""
+    # H9: the planner's rule
+    if third_party and resolution.compatibility("third_party", strategy) is not None:
+        raise RunError(
+            "bar_spread_unsupported",
+            "a third-party spread column is never read (filters included)",
+        )
     if (
         getattr(strategy, "requires_session_clock", lambda: False)()
         and not provenance["clock_verified"]
@@ -594,10 +615,26 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
             "clock_unverified",
             "the strategy reads the session clock; the dataset clock is unverified",
         )
+
+
+@dataclass(frozen=True)
+class Source:
+    """A dataset parsed and checked once (hold-out, contract, whole-dataset span); strategy independent."""
+
+    export: mt5_export.Export
+    bars: list[engine.Bar]
+    third_party: bool
+    provenance: dict[str, Any]
+    data_step: timedelta
+    dataset_span: dict[str, Any]
+
+
+def parse_source(dataset_raw: bytes, costing: Costing, third_party: bool, provenance: dict[str, Any],
+                 purpose: str) -> Source:  # fmt: skip
     export = mt5_export.parse(
         dataset_raw, formats=(mt5_export.FORMAT, mt5_export.FORMAT_THIRD_PARTY)
     )
-    bars = third_party_bars(export) if third_party else backtest.load_bars(export, rule)
+    bars = third_party_bars(export) if third_party else backtest.load_bars(export, costing.rule)
     # 2. dataset selection: a research dataset ends before the protected boundary, or nothing runs
     if not bars:
         raise RunError("empty_dataset")
@@ -605,8 +642,8 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
         raise RunError(
             "holdout_refused", f"the dataset holds bars at or after {_iso(jobs.PROTECTED_FROM)}"
         )
-    step = timedelta(minutes=engine.bar_step_minutes(strategy))
     data_step = timedelta(minutes=export.timeframe_minutes)
+    v2 = costing.v2
     if v2 is not None:
         if abs(float(export.meta["point"]) - v2.point) > 1e-12:
             raise RunError("contract_mismatch", "the cost model's point differs from the dataset's")
@@ -618,12 +655,32 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
                 )
     # OD-18 fail closed: the WHOLE dataset (any bar in U, H, or V for development refuses it as a whole) ...
     dataset_span = _span(bars[0].time, bars[-1].time + data_step, purpose, "dataset")
-    # timeframe resolution: after the clock and span checks, before warm-up and window slicing
+    return Source(export=export, bars=bars, third_party=third_party, provenance=provenance,
+                  data_step=data_step, dataset_span=dataset_span)  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Frame:
+    """The source at one strategy timeframe (native, or derived into complete buckets)."""
+
+    bars: list[engine.Bar]
+    step: timedelta
+    aggregation: dict[str, Any] | None
+    source_minutes: int
+
+
+def derive_frame(
+    source: Source, costing: Costing, strategy: StrategySpec, gap_policy: str | None
+) -> Frame:
+    """Timeframe resolution: after the clock and span checks, before warm-up and window slicing. Depends only on
+    the strategy's TIMEFRAME (and the gap policy): a batch derives each timeframe once."""
+    export, bars = source.export, source.bars
+    step = timedelta(minutes=engine.bar_step_minutes(strategy))
     aggregation: dict[str, Any] | None = None
     source_minutes = export.timeframe_minutes  # the source bar length (gap policy source_minutes/1)
-    if v2 is not None and data_step != step:
+    if costing.v2 is not None and source.data_step != step:
         try:
-            found = resolution.resolve("third_party" if third_party else "mt5_export",
+            found = resolution.resolve("third_party" if source.third_party else "mt5_export",
                                        export.meta.get("timeframe"), strategy.timeframe)  # fmt: skip
         except resolution.ResolutionError as error:
             raise RunError("timeframe_mismatch", str(error)) from error
@@ -633,7 +690,7 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
             )
             source_minutes = 1
         else:
-            bars, aggregation = aggregate_export(export, rule, strategy.timeframe,
+            bars, aggregation = aggregate_export(export, costing.rule, strategy.timeframe,
                                                  partial=gap_policy is not None)  # fmt: skip
             # the EFFECTIVE method (gap policy: techi-aggregate/2); the legacy record is unchanged without it
             aggregation["resolution"] = found if gap_policy is None else {
@@ -642,35 +699,109 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
             raise RunError(
                 "empty_dataset", f"no complete bucket after the {found['method']} aggregation"
             )
-    start = next((i for i, bar in enumerate(bars) if bar.time >= job.window.start), None)
-    end = next((i for i, bar in enumerate(bars) if bar.time + step > job.window.end), len(bars))
+    return Frame(bars=bars, step=step, aggregation=aggregation, source_minutes=source_minutes)
+
+
+@dataclass(frozen=True)
+class Prepared:
+    """Everything one engine run reads: the bars up to the window end (warm-up first), the window start index, the
+    contract, the server and its documented closures."""
+
+    source: Source
+    frame: Frame
+    used: list[engine.Bar]
+    start: int
+    read_span: dict[str, Any]
+    contract: engine.Contract
+    server: str | None
+    closures: list[tuple[datetime, datetime]]
+
+
+def place(
+    source: Source, frame: Frame, costing: Costing, window: jobs.Window, purpose: str
+) -> Prepared:
+    """Warm-up and window slicing on one frame, the read-range span check and the run context."""
+    bars, step = frame.bars, frame.step
+    start = next((i for i, bar in enumerate(bars) if bar.time >= window.start), None)
+    end = next((i for i, bar in enumerate(bars) if bar.time + step > window.end), len(bars))
     if start is None or end <= start:
         raise RunError("empty_window", "the dataset has no complete bar inside the window")
     used = bars[
         :end
     ]  # 3. warm-up = bars[:start] (before the window); 4. nothing after the window end
     # ... and the range actually read: the first warm-up bar .. the window end
-    read_span = _span(used[0].time, job.window.end, purpose, "read range")
-    contract = backtest.contract_from(export) if v2 is None else v2.contract()
-    server = None if third_party else export.meta.get("server")
-    closures = holidays.closures(server) if v2 is not None else []
+    read_span = _span(used[0].time, window.end, purpose, "read range")
+    contract = (
+        backtest.contract_from(source.export) if costing.v2 is None else costing.v2.contract()
+    )
+    server = None if source.third_party else source.export.meta.get("server")
+    closures = holidays.closures(server) if costing.v2 is not None else []
+    return Prepared(source=source, frame=frame, used=used, start=start, read_span=read_span,
+                    contract=contract, server=server, closures=list(closures))  # fmt: skip
+
+
+def prepare_run(strategy: StrategySpec, dataset_raw: bytes, costing: Costing, window: jobs.Window, *,
+                purpose: str, gap_policy: str | None) -> Prepared:  # fmt: skip
+    """The data preparation of one backtest, in the runner's order of checks."""
+    third_party, provenance = check_header(dataset_raw, costing)
+    check_strategy_source(strategy, third_party, provenance)
+    source = parse_source(dataset_raw, costing, third_party, provenance, purpose)
+    frame = derive_frame(source, costing, strategy, gap_policy)
+    return place(source, frame, costing, window, purpose)
+
+
+def execute_run(strategy: StrategySpec, p: Prepared, costing: Costing, gap_policy: str | None, *,
+                benchmark_context: bool | None = None) -> engine.Result:  # fmt: skip
+    """``engine.run`` on prepared bars; the engine's refusals as run errors. ``benchmark_context`` defaults to the
+    backtest rule (costs/2)."""
+    v2 = costing.v2 is not None
     try:
-        result = engine.run(strategy, used, contract, costs, start=start,
-                            reject_unsupported_gaps=v2 is not None, clock_rule=rule,
-                            holiday_closures=closures, benchmark_context=v2 is not None,
-                            gap_policy=gap_policy, source_minutes=source_minutes if gap_policy else None)  # fmt: skip
+        return engine.run(strategy, p.used, p.contract, costing.costs, start=p.start,
+                          reject_unsupported_gaps=v2, clock_rule=costing.rule,
+                          holiday_closures=p.closures, benchmark_context=v2 if benchmark_context is None
+                          else benchmark_context, gap_policy=gap_policy,
+                          source_minutes=p.frame.source_minutes if gap_policy else None)  # fmt: skip
     except engine.GapRejected as error:
         raise RunError("gap_open_position", str(error)) from error
     except engine.UnsupportedFeature as error:
         raise RunError("unsupported_strategy_feature", str(error)) from error
-    # 5. result generation: every recorded time lies inside the window
-    window_end = _iso(job.window.end)
+
+
+def check_inside_window(result: engine.Result, window: jobs.Window) -> None:
+    """5. result generation: every recorded time lies inside the window."""
     stamps = [t.entry_time for t in result.trades] + [
         t.exit_time for t in result.trades if t.exit_time
     ]
     stamps += [when for when, _ in result.equity]
-    if any(_when(s) >= job.window.end for s in stamps if s):
+    if any(_when(s) >= window.end for s in stamps if s):
         raise RunError("result_outside_window")
+
+
+def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_raw: bytes, *,
+                 purpose: str = "development") -> dict[str, Any]:  # fmt: skip
+    if purpose not in PURPOSES:
+        raise RunError("invalid_purpose", purpose)
+    job = jobs.parse_spec(job_raw)  # 1. the window ends at or before the boundary
+    if not isinstance(job, jobs.BacktestJob):
+        raise RunError("wrong_kind", job.kind)
+    if sha256(dataset_raw) != job.dataset:
+        raise RunError("dataset_mismatch", "the dataset file does not hash to the job's dataset")
+    if sha256(costs_raw) != job.cost_model:
+        raise RunError("cost_model_mismatch", "the cost file does not hash to the job's cost_model")
+    strategy = load_strategy_bytes(strategy_raw)
+    if strategy.version_id() != job.strategy_version:
+        raise RunError("strategy_mismatch", "the strategy is not the job's strategy version")
+    check_engine_support(strategy)
+    gap_policy = job.gap_policy  # WA-1 design R; None = the legacy techi-aggregate/1 semantics
+    costing = load_costing(costs_raw, gap_policy)
+    v2, costs = costing.v2, costing.costs
+    p = prepare_run(
+        strategy, dataset_raw, costing, job.window, purpose=purpose, gap_policy=gap_policy
+    )
+    used, start, contract, closures = p.used, p.start, p.contract, p.closures
+    result = execute_run(strategy, p, costing, gap_policy)
+    check_inside_window(result, job.window)
+    window_end = _iso(job.window.end)
     trades = [_trade_row(i, t) for i, t in enumerate(result.trades)]
     out: dict[str, Any] = {
         "format": RESULT_FORMAT if v2 is None else RESULT_FORMAT_V2,
@@ -697,6 +828,8 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
     }
     if v2 is None:
         return out  # techi-research-result/1: the costs/1 document, byte for byte as before
+    server, aggregation, source_minutes = p.server, p.frame.aggregation, p.frame.source_minutes
+    step = p.frame.step
     if gap_policy is None:
         gaps = engine.unsupported_gaps(used, step, closures)
     else:
@@ -711,8 +844,9 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
                                                   risk_per_trade=float(strategy.risk.risk_per_trade))  # fmt: skip
     out.update({
         "costs": v2.summary(),
-        "dataset_provenance": {**provenance, "aggregation": aggregation},
-        "span": {"purpose": purpose, "dataset": _span_view(dataset_span), "read": _span_view(read_span)},
+        "dataset_provenance": {**p.source.provenance, "aggregation": aggregation},
+        "span": {"purpose": purpose, "dataset": _span_view(p.source.dataset_span),
+                 "read": _span_view(p.read_span)},
         "data_gaps": {"policy": "no_entry_across_gap; open_position_across_gap_rejects_simulation",
                       "unsupported_gap_minutes": engine.UNSUPPORTED_GAP_MINUTES,
                       "closed_market": "CME daily break 17:00-18:00 and Fri 17:00 -> Sun 18:00 America/New_York",
@@ -878,14 +1012,37 @@ def result_sha256(result: dict[str, Any]) -> str:
     return sha256(canonical(result))
 
 
+#: the inputs of each job kind (``--kind``, default ``backtest``: the earlier command line, unchanged)
+KIND_INPUTS: Final = {"backtest": ("strategy", "costs"),
+                      "screen": ("batch", "costs_base", "costs_stress")}  # fmt: skip
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="research-engine")
-    for name in ("job", "strategy", "dataset", "costs", "out"):
+    parser.add_argument("--kind", choices=tuple(KIND_INPUTS), default="backtest")
+    for name in ("job", "dataset", "out"):
         parser.add_argument(f"--{name}", required=True, type=Path)
+    for name in ("strategy", "costs", "batch", "costs-base", "costs-stress"):
+        parser.add_argument(f"--{name}", type=Path)
     args = parser.parse_args(argv)
+    for kind, names in KIND_INPUTS.items():
+        for name in names:
+            given = getattr(args, name) is not None
+            if given != (kind == args.kind):
+                flag = "--" + name.replace("_", "-")
+                need = "required" if not given else "not accepted"
+                parser.error(f"{flag} is {need} for --kind {args.kind}")
     try:
-        result = run_backtest(json.loads(args.job.read_bytes()), args.strategy.read_bytes(),
-                              args.dataset.read_bytes(), args.costs.read_bytes())  # fmt: skip
+        if args.kind == "screen":  # SF2-04: one batch, one result (never evidence)
+            from research_engine import screening
+
+            result = screening.run_screen(json.loads(args.job.read_bytes()), args.batch.read_bytes(),
+                                          args.dataset.read_bytes(),
+                                          {"base": args.costs_base.read_bytes(),
+                                           "combined_stress": args.costs_stress.read_bytes()})  # fmt: skip
+        else:
+            result = run_backtest(json.loads(args.job.read_bytes()), args.strategy.read_bytes(),
+                                  args.dataset.read_bytes(), args.costs.read_bytes())  # fmt: skip
     except (RunError, jobs.JobError, mt5_export.ExportError, backtest.BacktestError) as error:
         code = getattr(error, "code", "invalid_dataset")
         args.out.write_bytes(canonical({"error": code, "detail": str(error)[:300]}))

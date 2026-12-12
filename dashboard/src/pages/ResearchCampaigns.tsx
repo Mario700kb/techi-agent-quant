@@ -13,13 +13,13 @@ import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { CampaignLifecycleView, CampaignValidation, ContinuationParents, EffectiveAllocation, EvaluationResolution, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
+import type { EvolutionSettings, PopulationLedgerCounter, ResearchMode, CampaignLifecycleView, CampaignValidation, ContinuationParents, EffectiveAllocation, EvaluationResolution, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { LifecycleNextText, LifecyclePipeline } from "../components/LifecyclePipeline";
 import { FIELD, errorText, type Ask } from "../components/reauth";
 import { Badge, Button, Card, DataTable, EmptyState, KeyValue, Notice, QueryView } from "../components/ui";
 import { DASH, formatNumber } from "../lib/format";
-import { T, useT } from "../lib/i18n";
+import { T, translate, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
 
 const short = (sha: string) => `${sha.slice(0, 10)}…`;
@@ -247,6 +247,47 @@ export interface GenerationChoice {
   hybrid?: boolean; optimization_variants_per_parent?: number | null; max_optimization_variants?: number | null;
   /** research style id (null = none) and the explicit robustness-unavailable acknowledgement */
   style?: string | null; acknowledge_unavailable?: boolean;
+  /** SF2: the research mode (absent / "ai" = AI research, the earlier body), the evolution settings the operator set and,
+   * for an evolution campaign, its ONE template (null = the first generator-ready template of the instrument/timeframe) */
+  research_mode?: ResearchMode; evolution?: Partial<EvolutionSettings>; template?: string | null;
+}
+
+/** SF2: the evolution defaults and bounds (evolution.controller.DEFAULTS / BOUNDS / INTEGERS; the server validates again) */
+export const EVOLUTION_DEFAULTS: EvolutionSettings = { population: 60, generations: 8, max_evaluations: 1000, max_hours: 6, finalists: 5,
+  mutation_rate: 0.6, crossover_rate: 0.3, immigrants: 0.15, niche_cap: 0.25, batch_size: 100, min_trades: 40, patience: 3 };
+export const EVOLUTION_BOUNDS: Record<keyof EvolutionSettings, { lo: number; hi: number; integer: boolean; label: string; step?: number }> = {
+  population: { lo: 10, hi: 400, integer: true, label: "Population size" },
+  generations: { lo: 1, hi: 50, integer: true, label: "Generation limit" },
+  max_evaluations: { lo: 20, hi: 20000, integer: true, label: "Maximum unique evaluations" },
+  max_hours: { lo: 1, hi: 12, integer: true, label: "Runtime limit (hours)" },
+  finalists: { lo: 1, hi: 10, integer: true, label: "Finalists" },
+  mutation_rate: { lo: 0, hi: 1, integer: false, label: "Mutation rate", step: 0.05 },
+  crossover_rate: { lo: 0, hi: 1, integer: false, label: "Crossover rate", step: 0.05 },
+  immigrants: { lo: 0, hi: 0.5, integer: false, label: "Random immigrants share", step: 0.05 },
+  niche_cap: { lo: 0.1, hi: 0.5, integer: false, label: "Niche cap", step: 0.05 },
+  batch_size: { lo: 10, hi: 300, integer: true, label: "Screening batch size" },
+  min_trades: { lo: 1, hi: 1000, integer: true, label: "Minimum trades (feasibility)" },
+  patience: { lo: 1, hi: 20, integer: true, label: "Stagnation patience (generations)" },
+};
+export const EVOLUTION_BASIC: Array<keyof EvolutionSettings> = ["population", "generations", "max_evaluations", "max_hours", "finalists"];
+export const EVOLUTION_ADVANCED: Array<keyof EvolutionSettings> = ["mutation_rate", "crossover_rate", "immigrants", "niche_cap", "batch_size", "min_trades", "patience"];
+/** SF2: the AI budget a local campaign records (no AI request is made; the limits need a positive number) */
+export const LOCAL_AI_USD = 0.01;
+type Tr = (text: string, vars?: Record<string, string | number>) => string;
+const english: Tr = (text, vars) => translate(undefined, text, vars);
+/** SF2: the client-side check of the evolution settings (mirrors evolution.controller.validate_config's bounds). */
+export function evolutionProblems(evo: Partial<EvolutionSettings>, tr: Tr = english): string[] {
+  const out: string[] = [];
+  for (const key of Object.keys(evo) as Array<keyof EvolutionSettings>) {
+    const b = EVOLUTION_BOUNDS[key];
+    const v = evo[key];
+    if (!b) continue;
+    if (typeof v !== "number" || !Number.isFinite(v) || v < b.lo || v > b.hi || (b.integer && !Number.isInteger(v)))
+      out.push(tr(b.integer ? "{field}: an integer from {lo} to {hi}" : "{field}: a number from {lo} to {hi}", { field: tr(b.label), lo: b.lo, hi: b.hi }));
+  }
+  const m = evo.mutation_rate ?? EVOLUTION_DEFAULTS.mutation_rate, c = evo.crossover_rate ?? EVOLUTION_DEFAULTS.crossover_rate;
+  if (m + c > 1 + 1e-9) out.push(tr("Mutation rate + crossover rate: at most 1"));
+  return out;
 }
 
 /** v03.9.9 (H6): the server defaults and bounds of Python exploration (research.campaigns.OPTIMIZATION_DEFAULTS) */
@@ -327,24 +368,30 @@ export type PendingFact = "style_resolution" | "max_backtests";
  * Fails closed with the reasons. ``pending`` lists the values still waiting for the server: until then the body is a
  * probe for the validation only (its ``max_backtests`` is the hard limit) and cannot be created. */
 export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDefaults | undefined, templates: CampaignTemplate[],
-  models: CampaignModel[], limitsMax: CampaignInput["limits"], facts: ServerFacts = NO_SERVER_FACTS,
+  models: CampaignModel[], limitsMax: CampaignInput["limits"], facts: ServerFacts = NO_SERVER_FACTS, tr: Tr = english,
 ): { body: CampaignInput | null; templates: CampaignTemplate[]; problems: string[]; pending: PendingFact[] } {
   const problems: string[] = [];
   const pending: PendingFact[] = [];
-  const matching = templates.filter((x) => (x.instrument ?? "XAUUSD") === choice.instrument && x.timeframe === choice.timeframe);
+  // SF2: local / hybrid evolution evolve exactly ONE template (the chosen one, else the first that matches)
+  const evoMode = choice.research_mode === "local" || choice.research_mode === "hybrid_evolution" ? choice.research_mode : null;
+  const local = evoMode === "local";
+  const all = templates.filter((x) => (x.instrument ?? "XAUUSD") === choice.instrument && x.timeframe === choice.timeframe);
+  const one = all.find((x) => x.template === choice.template) ?? all[0];
+  const matching = evoMode ? (one ? [one] : []) : all;
   if (!defaults) problems.push("the server did not resolve the evaluation inputs");
   else if (!choice.evaluation) problems.push(...defaults.problems);
   if (!matching.length) problems.push(`no generator-ready template for ${choice.instrument} ${choice.timeframe || "?"} (genuine evidence and a research snapshot are required)`);
-  if (!models.some((m) => m.id === choice.model)) problems.push("no verified research model is selected");
+  if (!local && !models.some((m) => m.id === choice.model)) problems.push("no verified research model is selected");
   if (!(choice.max_generated >= 1 && choice.max_generated <= limitsMax.max_generated)) problems.push(`maximum strategy versions: 1..${limitsMax.max_generated}`);
-  if (!(choice.max_ai_usd > 0 && choice.max_ai_usd <= limitsMax.max_ai_usd)) problems.push(`maximum AI budget: more than 0 and at most ${limitsMax.max_ai_usd} USD`);
-  const rounds = choice.max_iterations ?? defaults?.limits.max_iterations ?? 0;
+  if (!local && !(choice.max_ai_usd > 0 && choice.max_ai_usd <= limitsMax.max_ai_usd)) problems.push(`maximum AI budget: more than 0 and at most ${limitsMax.max_ai_usd} USD`);
+  if (evoMode) problems.push(...evolutionProblems(choice.evolution ?? {}, tr));
+  const rounds = local ? 0 : choice.max_iterations ?? defaults?.limits.max_iterations ?? 0;
   const alloc = allocationOf(choice, rounds);
   if (alloc.initial < 1 || alloc.initial > choice.max_generated) problems.push(`initial strategies: 1..${choice.max_generated}`);
   if (rounds > 0 && alloc.reserved < 1) problems.push("improvement rounds need reserved capacity: maximum versions above the initial strategies");
   else if (rounds > alloc.reserved) problems.push(`${rounds} improvement rounds cannot all run: only ${alloc.reserved} version(s) are reserved for improvement (each round creates at least one); lower the rounds or raise the maximum versions`);
   const optCap = choice.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign;
-  if (choice.hybrid && hybridCapacity(choice.max_generated, alloc.initial, rounds, alloc.perRound, optCap) < 1)
+  if (choice.hybrid && !evoMode && hybridCapacity(choice.max_generated, alloc.initial, rounds, alloc.perRound, optCap) < 1)
     problems.push("a hybrid campaign needs at least one version for Python exploration beyond the initial strategies and the AI rounds; raise the maximum versions");
   const evaluation = choice.evaluation ?? (defaults ? { development: styleDevelopment(defaults, choice.style, facts), robustness: defaults.robustness } : null);
   if (problems.length || !defaults || !evaluation) return { body: null, templates: matching, problems, pending };
@@ -352,15 +399,21 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
   if (choice.style && !choice.evaluation && resolutionFor(facts, choice.style) === null) pending.push("style_resolution");
   const body: CampaignInput = {
     name: choice.name.trim(), mode: "generate", strategies: [], roles: {},
-    generation: { model: choice.model, effort: choice.effort, objective: choice.objective.trim() || null, templates: matching.map((x) => x.template),
-      ...(choice.retry_on_truncation ? { retry_on_truncation: true } : {}), ...(choice.hybrid ? { hybrid: true } : {}), ...(choice.style ? { style: choice.style } : {}) },
+    generation: evoMode ? {
+      // SF2: local research sends no model, effort or hybrid optimization (it makes no AI request); hybrid evolution keeps
+      // the AI agent that seeds the population
+      research_mode: evoMode, ...(local ? {} : { model: choice.model, effort: choice.effort }), objective: choice.objective.trim() || null,
+      templates: matching.map((x) => x.template), ...(!local && choice.retry_on_truncation ? { retry_on_truncation: true } : {}),
+      ...(choice.style ? { style: choice.style } : {}), evolution: { ...(choice.evolution ?? {}) } }
+      : { model: choice.model, effort: choice.effort, objective: choice.objective.trim() || null, templates: matching.map((x) => x.template),
+        ...(choice.retry_on_truncation ? { retry_on_truncation: true } : {}), ...(choice.hybrid ? { hybrid: true } : {}), ...(choice.style ? { style: choice.style } : {}) },
     development: evaluation.development,
     robustness: choice.acknowledge_unavailable ? { ...evaluation.robustness, acknowledge_unavailable: true } : evaluation.robustness,
     limits: { max_generated: choice.max_generated, initial_generated: alloc.initial, max_variants_per_round: alloc.perRound,
-      max_iterations: choice.max_iterations ?? defaults.limits.max_iterations,
+      max_iterations: local ? 0 : choice.max_iterations ?? defaults.limits.max_iterations,
       max_backtests: choice.max_backtests ?? limitsMax.max_backtests,
-      max_duration_hours: choice.max_duration_hours ?? defaults.limits.max_duration_hours, max_ai_usd: choice.max_ai_usd,
-      ...(choice.hybrid ? { optimization_variants_per_parent: choice.optimization_variants_per_parent ?? OPTIMIZATION_DEFAULTS.per_parent,
+      max_duration_hours: choice.max_duration_hours ?? defaults.limits.max_duration_hours, max_ai_usd: local ? LOCAL_AI_USD : choice.max_ai_usd,
+      ...(choice.hybrid && !evoMode ? { optimization_variants_per_parent: choice.optimization_variants_per_parent ?? OPTIMIZATION_DEFAULTS.per_parent,
         max_optimization_variants: optCap } : {}) },
     exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null,
   };
@@ -1205,14 +1258,14 @@ export function ResearchWorkflowPanel({ c, name }: { c: CampaignSummary; name: (
   const ea = c.effective_allocation;
   const opt = c.optimization;
   const python = opt?.versions.python ?? c.generated.filter((g) => g.origin === "python_optimizer").length;
-  const aiVersions = c.generated.filter((g) => g.origin !== "python_optimizer").length;
+  const aiVersions = c.generated.filter((g) => g.origin !== "python_optimizer" && g.origin !== "local_evolution").length;
   const done = (c.progress.by_state.succeeded ?? 0) + (c.progress.by_state.failed ?? 0);
   const evo = c.evolution;
   const selectable = evo ? evo.candidates.filter((r) => r.selectable).length : null;
   const sr = c.style_resolution;
   const items: Array<[string, ReactNode]> = [
     [t("Current stage"), stage],
-    ...(c.generation ? [[t("AI agent"), `${c.generation.model}${c.generation.effort ? ` · ${c.generation.effort}` : ""}`] as [string, string]] : []),
+    ...(c.generation ? [[t("AI agent"), c.generation.model ? `${c.generation.model}${c.generation.effort ? ` · ${c.generation.effort}` : ""}` : t("none (local algorithmic research makes no AI request)")] as [string, string]] : []),
     ...(c.generation?.objective ? [[t("Objective"), c.generation.objective] as [string, string]] : []),
     ...(mechanisms.length ? [[t("Strategy mechanisms"), `${mechanisms.slice(0, 3).join(", ")}${mechanisms.length > 3 ? ` · +${mechanisms.length - 3}` : ""}`] as [string, string]] : []),
     [t("AI spending"), `${formatNumber(spent, 4)} / ${formatNumber(c.limits.max_ai_usd, 2)} USD`
@@ -1245,6 +1298,177 @@ export function ResearchWorkflowPanel({ c, name }: { c: CampaignSummary; name: (
 }
 
 /** WA-1 design R (AQ #29): the current gap policy an operator may apply to the recovery of a legacy campaign. */
+/** SF2: the research mode of a campaign in words (absent = AI research). */
+export const RESEARCH_MODE_LABEL: Record<ResearchMode, string> = {
+  ai: "AI Research", local: "Local Algorithmic Research", hybrid_evolution: "Hybrid Evolution",
+};
+/** SF2: who made a generated version (the campaign's ``generated`` origin). */
+export function originLabel(origin: string | undefined): string {
+  return origin === "python_optimizer" ? "Python" : origin === "local_evolution" ? "Local evolution" : "AI";
+}
+const POPULATION_PHASE: Record<string, { label: string; tone: "ok" | "info" | "warn" | "neutral" }> = {
+  waiting: { label: "Waiting for the first generation", tone: "neutral" }, screening: { label: "Screening", tone: "info" },
+  finalists: { label: "Finalists frozen", tone: "info" }, selection: { label: "Selection look", tone: "info" },
+  complete: { label: "Complete", tone: "ok" }, stopped: { label: "Stopped", tone: "warn" },
+};
+/** SF2: why the evolution stopped (evolution.controller stop reasons), in words */
+export const POPULATION_STOP_TEXT: Record<string, string> = {
+  generation_limit: "The generation limit was reached.",
+  evaluation_limit: "The maximum number of unique evaluations was reached.",
+  time_limit: "The runtime limit was reached.",
+  stagnation: "The first front did not improve for the configured patience (stagnation).",
+  no_new_candidates: "No new candidate could be built (duplicates or the evaluation budget).",
+  refused: "The evolution step was refused by the server.",
+};
+export const POPULATION_OUTCOME_TEXT: Record<string, string> = {
+  finalists_registered: "Selected finalists were registered as strategy versions; they continue in the existing formal evaluation.",
+  no_finalist_selected: "No finalist passed the one selection look; nothing was registered.",
+  no_feasible_finalist: "No screened candidate met the feasibility floor; there are no finalists.",
+};
+const LEDGER_LABEL: Array<[PopulationLedgerCounter, string]> = [
+  ["generated", "Candidates generated"], ["invalid", "Invalid (refused by validation)"], ["duplicate", "Duplicates (not screened again)"],
+  ["screened", "Screened"], ["screen_errors", "Screening errors"], ["mutations", "Mutations"], ["crossovers", "Crossovers"],
+  ["immigrants", "Random immigrants"], ["ai_generated", "AI seeds"], ["parameter_variants", "Parameter variants"],
+  ["finalists", "Finalists"], ["selection_evaluated", "Selection looks"], ["formally_evaluated", "Formally evaluated"],
+  ["formally_qualified", "Formally qualified"],
+];
+const MEMBER_ORIGIN: Record<string, string> = { random: "random", immigrant: "immigrant", mutation: "mutation", crossover: "crossover", ai_seed: "AI seed" };
+const isoDay = (s: string | undefined) => (s ? s.slice(0, 10) : DASH);
+
+/** SF2: the population panel of a local / hybrid evolution campaign: phase, generations, screening, niches, trial
+ * accounting, the partition windows, the frozen finalists and the one selection look. Screening is exploratory: never
+ * qualification evidence; the selected finalists continue in the existing formal evaluation. */
+export function PopulationPanel({ c, name }: { c: CampaignSummary; name: (v: string) => string }) {
+  const t = useT();
+  const st = useServerText();
+  const p = c.population;
+  const [membersOpen, setMembersOpen] = useState(false);
+  const members = useQuery({ queryKey: ["research-campaign-population", c.key, p?.generation ?? null], enabled: membersOpen && p != null,
+    queryFn: () => api.campaignPopulation(c.key, p?.generation ?? undefined) });
+  if (!p) return null;
+  const phase = POPULATION_PHASE[p.phase ?? "waiting"] ?? { label: p.phase ?? "waiting", tone: "neutral" as const };
+  const cfg = p.config;
+  const counters: Partial<Record<PopulationLedgerCounter, number>> = { ...(p.ledger ?? {}), ...(p.ledger?.counters ?? {}) };
+  const screened = (counters.screened ?? 0) + (counters.screen_errors ?? 0);
+  const niches = Object.entries(p.niches ?? {}).slice(0, 5);
+  const finalists = p.finalists?.members ?? [];
+  const looks = (p.selection?.looks ?? []).filter((l) => l.version_id);
+  const registered = p.selection?.registered ?? [];
+  return (
+    <section className="space-y-3 rounded-lg border border-line p-3" aria-label={t("Population")} data-testid="population-panel">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold text-ink-1"><T>Population</T></h3>
+        <Badge tone={phase.tone}>{t(phase.label)}</Badge>
+        <span className="text-xs text-ink-3">{t(RESEARCH_MODE_LABEL[p.mode] ?? p.mode)}</span>
+      </div>
+      <KpiRow>
+        <KpiTile label="Generation" value={cfg ? `${(p.generation ?? 0) + 1} / ${cfg.generations}` : DASH} hint={p.pending_jobs ? `${p.pending_jobs} ${t("screening jobs pending")}` : undefined} />
+        <KpiTile label="Screening" value={cfg ? `${screened} / ${cfg.max_evaluations}` : DASH} hint={t("unique evaluations (search window)")} />
+        <KpiTile label="Niche diversity" value={p.niche_count ?? DASH} hint={p.members != null ? `${p.members} ${t("members")} · ${p.feasible ?? 0} ${t("feasible")}` : undefined} />
+        <KpiTile label="Finalists" value={p.finalists ? `${finalists.length} / ${cfg?.finalists ?? DASH}` : DASH} hint={p.selection ? `${p.selection.selected} ${t("selected")}` : undefined} />
+      </KpiRow>
+      <Notice tone="info" title={t("Exploratory screening")}>
+        {t("Screening results are never qualification evidence: they never reach the gates. Only the selected finalists continue in the existing formal evaluation.")}
+      </Notice>
+      {p.stop && (
+        <Notice tone={p.stop.reason === "refused" ? "bad" : "info"} title={t("Evolution stopped")}>
+          {t(POPULATION_STOP_TEXT[p.stop.reason] ?? p.stop.reason)}
+          {p.stop.generation != null && ` ${t("Generation")} ${p.stop.generation + 1}.`}
+          {p.stop.detail && <> {st(p.stop.detail)}</>}
+        </Notice>
+      )}
+      {p.outcome && (
+        <Notice tone={p.outcome.result === "finalists_registered" ? "ok" : "warn"} title={t("Evolution outcome")}>
+          {t(POPULATION_OUTCOME_TEXT[p.outcome.result] ?? p.outcome.result)}
+          {p.outcome.detail && <> {st(String(p.outcome.detail))}</>}
+        </Notice>
+      )}
+      {registered.length > 0 && (
+        <p className="text-xs text-ink-2" data-testid="population-formal">
+          {t("{n} selected finalist(s) continue in the existing formal evaluation (development, robustness, G1–G5); see the evaluation table below.", { n: registered.length })}{" "}
+          {registered.map(name).join(", ")}
+        </p>
+      )}
+      {niches.length > 0 && (
+        <p className="text-xs text-ink-3">{`${t("Top niches")}: `}{niches.map(([k, v]) => `${k} (${v})`).join(" · ")}</p>
+      )}
+      {finalists.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-xs text-ink-3">{`${t("Finalists (frozen before the selection look)")} · sha256 ${short(p.finalists?.frozen_sha256 ?? "")}`}</p>
+          <DataTable rows={finalists} rowKey={(f) => f.id} dense columns={[
+            { key: "id", header: "Member", cell: (f) => short(f.id) },
+            { key: "origin", header: "Origin", cell: (f) => t(MEMBER_ORIGIN[f.origin] ?? f.origin) },
+            { key: "front", header: "Front", align: "right", cell: (f) => (f.front == null ? DASH : f.front + 1) },
+            { key: "niche", header: "Niche", wrap: true, cell: (f) => f.niche },
+            { key: "net", header: "Stress net (search)", align: "right", cell: (f) => formatNumber(f.objectives?.stress_net ?? null, 2) },
+            { key: "r", header: "Stress expectancy R (search)", align: "right", cell: (f) => formatNumber(f.objectives?.expectancy_r ?? null, 3) },
+          ]} />
+        </div>
+      )}
+      {p.selection && (
+        <div className="space-y-1">
+          <p className="text-xs text-ink-3">{`${t("Selection look (one look, recorded)")} · ${t("minimum trades")} ${p.selection.floor}`}</p>
+          <DataTable rows={looks} rowKey={(l) => l.id} dense columns={[
+            { key: "id", header: "Member", cell: (l) => short(l.id) },
+            { key: "selected", header: "Selection", cell: (l) => <Badge tone={l.selected ? "ok" : "neutral"}>{t(l.selected ? "selected" : "not selected")}</Badge> },
+            { key: "status", header: "Status", cell: (l) => t(l.status ?? DASH) },
+            { key: "trades", header: "Trades", align: "right", cell: (l) => l.stress?.trades ?? DASH },
+            { key: "net", header: "Stress net", align: "right", cell: (l) => formatNumber(l.stress?.net ?? null, 2) },
+            { key: "r", header: "Stress expectancy R", align: "right", cell: (l) => formatNumber(l.stress?.expectancy_r ?? null, 3) },
+            { key: "pf", header: "Profit factor", align: "right", cell: (l) => formatNumber(l.stress?.profit_factor ?? null, 2) },
+            { key: "dd", header: "Stress drawdown", align: "right", cell: (l) => formatNumber(l.stress?.max_drawdown ?? null, 2) },
+          ]} />
+        </div>
+      )}
+      <TechDetails summary={`${t("Trial accounting")} · ${t("selection burden")} ${p.burden ?? DASH}`}>
+        <DataTable rows={LEDGER_LABEL.map(([k, label]) => ({ k, label, value: counters[k] ?? 0 }))} rowKey={(r) => r.k} dense columns={[
+          { key: "label", header: "Counter", cell: (r) => t(r.label) },
+          { key: "value", header: "Count", align: "right", cell: (r) => r.value },
+        ]} />
+        <p className="mt-1 text-xs text-ink-3">{t("The selection burden (every screened hypothesis) is added to N for the finalists' DSR; it is never reduced.")}</p>
+      </TechDetails>
+      {(p.partition || cfg) && (
+        <TechDetails summary={t("Partition and settings")}>
+          <KeyValue items={[
+            ...(p.partition ? [
+              [t("Search window (screening)"), `${isoDay(p.partition.search.start)} → ${isoDay(p.partition.search.end)}`] as [string, string],
+              [t("Selection window (one finalist look)"), `${isoDay(p.partition.selection.start)} → ${isoDay(p.partition.selection.end)}`] as [string, string],
+              [t("Development dataset"), dsShort(p.partition.dataset)] as [string, string],
+            ] : []),
+            ...(p.selection_rule ? [[t("Selection rule"), p.selection_rule] as [string, string]] : []),
+            ...(cfg ? [[t("Evolution settings"), (Object.keys(EVOLUTION_BOUNDS) as Array<keyof EvolutionSettings>).map((k) => `${t(EVOLUTION_BOUNDS[k].label)} ${cfg[k]}`).join(" · ")] as [string, string]] : []),
+          ]} />
+        </TechDetails>
+      )}
+      {(p.history ?? []).length > 0 && (
+        <TechDetails summary={`${t("Generation history")} · ${(p.history ?? []).length}`}>
+          <DataTable rows={p.history ?? []} rowKey={(h) => String(h.generation)} dense columns={[
+            { key: "gen", header: "Generation", align: "right", cell: (h) => h.generation + 1 },
+            { key: "net", header: "Best stress net", align: "right", cell: (h) => formatNumber(h.best_stress_net != null && h.best_stress_net > -1e17 ? h.best_stress_net : null, 2) },
+            { key: "r", header: "Best stress expectancy R", align: "right", cell: (h) => formatNumber(h.best_expectancy_r != null && h.best_expectancy_r > -1e17 ? h.best_expectancy_r : null, 3) },
+            { key: "front", header: "First front size", align: "right", cell: (h) => h.front_size },
+          ]} />
+        </TechDetails>
+      )}
+      {p.members != null && p.members > 0 && (
+        membersOpen ? (
+          <QueryView query={members}>{(view) => (
+            <DataTable rows={view.members} rowKey={(m) => m.id} dense columns={[
+              { key: "id", header: "Member", cell: (m) => short(m.id) },
+              { key: "gen", header: "Generation", align: "right", cell: (m) => m.generation + 1 },
+              { key: "origin", header: "Origin", cell: (m) => t(MEMBER_ORIGIN[m.origin] ?? m.origin) },
+              { key: "niche", header: "Niche", wrap: true, cell: (m) => m.niche },
+              { key: "status", header: "Status", cell: (m) => t(m.status) },
+              { key: "feasible", header: "Feasible", cell: (m) => t(m.feasible ? "yes" : "no") },
+              { key: "net", header: "Stress net (search)", align: "right", cell: (m) => formatNumber(m.objectives?.stress_net ?? null, 2) },
+            ]} />
+          )}</QueryView>
+        ) : <Button onClick={() => setMembersOpen(true)}><T>Show the members of the current generation</T></Button>
+      )}
+    </section>
+  );
+}
+
 export const CURRENT_GAP_POLICY: GapPolicy = "source_minutes/1";
 
 function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask }) {
@@ -1304,11 +1528,13 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
           ) : <NeedsAction items={operatorActions(c, t)} />}
           <CampaignProgressHeader c={c} />
           <ResearchWorkflowPanel c={c} name={name} />
+          {c.population && <PopulationPanel c={c} name={name} />}
           {c.lifecycle_view && <CampaignLifecycle view={c.lifecycle_view} />}
           <KeyValue items={[
             [t("Campaign"), `${c.key} · ${c.name}`], [t("Status"), t(c.status)],
             ...(c.campaign_lineage ? [[t("Campaign lineage"), `${c.campaign_lineage.map((x) => x.key).join(" → ")} · ${t("root campaign")}: ${c.root_name ?? DASH}`] as [string, string]] : []),
-            ...(c.generation ? [[t("Research mode"), c.generation.hybrid ? t("Hybrid (AI structure + Python parameter exploration)") : t("AI only")] as [string, string]] : []),
+            ...(c.generation ? [[t("Research mode"), c.generation.research_mode && c.generation.research_mode !== "ai" ? t(RESEARCH_MODE_LABEL[c.generation.research_mode])
+              : c.generation.hybrid ? t("Hybrid (AI structure + Python parameter exploration)") : t("AI only")] as [string, string]] : []),
             ...(c.budget?.next_call ? [[t("Next AI request"), `${c.budget.next_call.model} · ${c.budget.next_call.effort} · ${c.budget.next_call.output_tokens.toLocaleString("en-US")} ${t("output tokens")}`
               + (c.budget.next_call.output_usd != null ? ` · ${t("output alone")} ${formatNumber(c.budget.next_call.output_usd, 2)} USD` : "")
               + (c.budget.next_call.last_reserved_usd != null ? ` · ${t("last reserved worst case")} ${formatNumber(c.budget.next_call.last_reserved_usd, 4)} USD` : "")] as [string, string]] : []),
@@ -1368,7 +1594,7 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
             <TechDetails summary={`${t("Improvement history")} · ${(c.lineage ?? []).length} · ${new Set((c.lineage ?? []).map((x) => x.mechanism)).size} ${t("mechanisms")}`}>
               <DataTable rows={c.lineage ?? []} rowKey={(x) => x.version} dense columns={[
                 { key: "gen", header: "Generation", align: "right", cell: (x) => x.generation },
-                { key: "origin", header: "Origin", cell: (x) => t(genOf(x.version)?.origin === "python_optimizer" ? "Python" : "AI") },
+                { key: "origin", header: "Origin", cell: (x) => t(originLabel(genOf(x.version)?.origin)) },
                 { key: "changes", header: "Parameter changes", wrap: true, cell: (x) => { const ch = genOf(x.version)?.optimization?.changes; return ch?.length ? ch.map((d) => `${d.path.replace(/^exits\./, "")} ${d.from} → ${d.to}`).join(", ") : DASH; } },
                 { key: "child", header: "Version", cell: (x) => name(x.version) },
                 { key: "parent", header: "Parent", cell: (x) => (x.parent ? name(x.parent) : DASH) },
@@ -1447,7 +1673,7 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
               <p className="mt-1 text-xs text-ink-3">{t("Python variants are research versions like any other: base and combined stress, counted in N_sel and N_raw; research-parent eligibility is never a qualification.")}</p>
             </TechDetails>
           )}
-          {["completed", "stopped_limit"].includes(c.status) && !c.continued_by && c.generation && (
+          {["completed", "stopped_limit"].includes(c.status) && !c.continued_by && c.generation && c.generation.research_mode !== "local" && (
             <div id={`continue-${c.key}`}><TechDetails key={continueOpen ? "open" : "closed"} defaultOpen={continueOpen} summary={t("Continue Research")}><ContinueResearch c={c} ask={ask} name={name} /></TechDetails></div>
           )}
           {c.recoverable > 0 && (
@@ -1522,7 +1748,7 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
           )}
           <TechDetails summary={t("Lineage and improvement iterations")}>
             <ul className="space-y-1 text-xs">
-              {c.generated.map((g) => <li key={g.version}>{name(g.version)} ← {g.parent ? name(g.parent) : t("generated")} {g.hypothesis ? `· ${g.hypothesis}` : ""}</li>)}
+              {c.generated.map((g) => <li key={g.version}>{name(g.version)} ← {g.parent ? name(g.parent) : g.origin === "local_evolution" ? t("Local evolution") : t("generated")} {g.hypothesis ? `· ${g.hypothesis}` : ""}</li>)}
               {c.iterations.map((i) => <li key={i.at}>{i.at.slice(0, 16)} · {name(i.source)} → {i.version ? name(i.version) : (i.result ?? DASH)} {i.hypothesis ? `(${i.hypothesis})` : ""}</li>)}
               {!c.generated.length && !c.iterations.length && <li>{DASH}</li>}
             </ul>

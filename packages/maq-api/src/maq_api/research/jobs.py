@@ -1,6 +1,6 @@
 """IRE-2: the research job specification and the ``research_jobs`` queue (A3 Integrated Research Engine).
 
-A job is DATA, never a command: a closed, typed specification per job kind (``backtest``, ``ea_build``). There is
+A job is DATA, never a command: a closed, typed specification per job kind (``backtest``, ``ea_build``, ``screen``). There is
 no free-form field anywhere (no command, shell, args, script or path the worker would run); unknown kinds and
 unknown fields are refused. Every reference is a content hash (sha256) of something already registered.
 
@@ -10,7 +10,8 @@ open (the protected hold-out is read only by the sealed one-time evaluator, neve
 
 The queue: ``submit`` validates and stores a job once per specification hash (idempotent); ``lease`` hands the
 oldest queued job (or one whose lease expired) to one worker with an atomic conditional update; only the leasing
-worker can ``complete`` or ``fail`` it, and only while its lease holds. Jobs are never deleted. Nothing here runs a
+worker can ``complete`` or ``fail`` it, and only while its lease holds. Full backtests keep priority: a ``screen`` job
+is leased only when no other job of the requested kinds is leasable (SF2-04). Jobs are never deleted. Nothing here runs a
 job: the research-engine container (IRE-1) leases and executes them on the internal network only.
 """
 
@@ -31,7 +32,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from sqlalchemy import or_, select, update
+from sqlalchemy import case, or_, select, update
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import ResearchJob
@@ -117,11 +118,54 @@ class EaBuildJob(_Spec):
     metaeditor_build: Literal[6328]
 
 
-JobSpec = Annotated[BacktestJob | EaBuildJob, Field(discriminator="kind")]
-_ADAPTER: TypeAdapter[BacktestJob | EaBuildJob] = TypeAdapter(JobSpec)
+#: SF2-04: a screening batch (``techi-screen-batch/1``) is at most this many specs; its time budget stays below the
+#: sandbox wall limit (900 s)
+SCREEN_MAX_SPECS: Final = 300
+SCREEN_MAX_SECONDS: Final = 840
 
 
-def parse_spec(raw: Any) -> BacktestJob | EaBuildJob:
+class ScreenCosts(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    base: SHA256
+    combined_stress: SHA256
+
+
+class ScreenLimits(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    max_specs: int = Field(ge=1, le=SCREEN_MAX_SPECS)
+    max_seconds: int = Field(ge=1, le=SCREEN_MAX_SECONDS)
+
+
+class ScreenJob(_Spec):
+    """SF2-04: a bounded batch of exploratory engine runs (base + combined_stress) of the specs in one
+    ``techi-screen-batch/1`` file on one registered dataset. Screening is NEVER qualification evidence: its result
+    stays on the job (never a ``research_evidence`` row, never a gate verdict). ``window`` is a ``Window``, so the
+    hold-out boundary is enforced exactly as for a backtest."""
+
+    kind: Literal["screen"]
+    batch: SHA256
+    dataset: SHA256
+    costs: ScreenCosts
+    window: Window
+    purpose: Literal["search", "selection"]
+    seed: int = Field(ge=0, le=2**31 - 1)
+    limits: ScreenLimits
+    #: as ``BacktestJob.attempt``: a later attempt of the SAME screening after a technical failure. None is never
+    #: serialized (absent = the first attempt); the engine ignores it.
+    attempt: int | None = Field(default=None, ge=2, le=20)
+    #: as ``BacktestJob.gap_policy`` (absent = the legacy techi-aggregate/1 semantics; None is never serialized), so a
+    #: screening can use the same semantics as the full evaluation of its finalists
+    gap_policy: Literal["source_minutes/1"] | None = None
+
+
+AnyJob = BacktestJob | EaBuildJob | ScreenJob
+JobSpec = Annotated[AnyJob, Field(discriminator="kind")]
+_ADAPTER: TypeAdapter[AnyJob] = TypeAdapter(JobSpec)
+
+
+def parse_spec(raw: Any) -> AnyJob:
     """A validated specification, or ``JobError`` with a stable code."""
     if not isinstance(raw, dict):
         raise JobError("invalid_spec", "a job specification is a JSON object")
@@ -144,7 +188,7 @@ def parse_spec(raw: Any) -> BacktestJob | EaBuildJob:
         raise JobError("invalid_spec", messages[:300]) from error
 
 
-def canonical(spec: BacktestJob | EaBuildJob) -> str:
+def canonical(spec: AnyJob) -> str:
     return json.dumps(
         spec.model_dump(mode="json", exclude_none=True),
         sort_keys=True,
@@ -153,7 +197,7 @@ def canonical(spec: BacktestJob | EaBuildJob) -> str:
     )
 
 
-def spec_sha256(spec: BacktestJob | EaBuildJob) -> str:
+def spec_sha256(spec: AnyJob) -> str:
     return hashlib.sha256(canonical(spec).encode()).hexdigest()
 
 
@@ -191,7 +235,10 @@ def submit(
 def lease(session: Session, worker: str, *, kinds: tuple[str, ...] = ("backtest", "ea_build"),
           now: datetime | None = None, ttl: timedelta = LEASE) -> ResearchJob | None:  # fmt: skip
     """The oldest queued job (or one with an expired lease) for ``worker``, or None. Atomic: a concurrent worker
-    that read the same row matches nothing in the conditional update and gets the next one or None."""
+    that read the same row matches nothing in the conditional update and gets the next one or None.
+
+    Priority (SF2-04): a ``screen`` job only when no leasable job of another requested kind exists; the order among
+    the other kinds is unchanged (oldest first)."""
     if not _WORKER.fullmatch(worker or ""):
         raise JobError("invalid_worker", worker)
     now = now or _now()
@@ -200,7 +247,7 @@ def lease(session: Session, worker: str, *, kinds: tuple[str, ...] = ("backtest"
         .where(ResearchJob.kind.in_(kinds),
                or_(ResearchJob.state == "queued",
                    (ResearchJob.state == "leased") & (ResearchJob.lease_expires_at <= now)))
-        .order_by(ResearchJob.created_at, ResearchJob.id)
+        .order_by(case((ResearchJob.kind == "screen", 1), else_=0), ResearchJob.created_at, ResearchJob.id)
         .limit(5)
     ).all()  # fmt: skip
     for job in candidates:

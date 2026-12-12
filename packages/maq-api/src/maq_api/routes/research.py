@@ -794,6 +794,27 @@ class CampaignContinuation(Reauth):
     style: Annotated[str, Field(min_length=1, max_length=32)] | None = None
 
 
+@router.get("/research/campaigns/{key}/population")
+def campaign_population(key: Annotated[str, PathParam(pattern=CAMPAIGN_KEY)], db: Db, response: Response,
+                        generation: int | None = None) -> Any:  # fmt: skip
+    """SF2: the evolution view of a local / hybrid evolution campaign (phase, partition, trial ledger, niches,
+    finalists, selection look) and its screened members (at most 200, newest last; optionally one generation).
+    Read only; screening results are exploratory, never evidence and never a gate verdict."""
+    from maq_api.evolution import controller as evolution
+    from maq_api.research import campaigns
+    from maq_api.services import config_versions as cv
+
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        _, content = campaigns.latest(db, key)
+    except cv.VersionError as error:
+        raise HTTPException(error.status, detail=error.message) from None
+    found = evolution.view(db, key, content)
+    if found is None:
+        raise HTTPException(404, detail=f"{key} is not a local or hybrid evolution campaign")
+    return jsonable_encoder({**found, "members": evolution.members_view(db, key, generation)})
+
+
 @router.get("/research/campaigns/{key}/continuation-parents")
 def campaign_continuation_parents(key: Annotated[str, PathParam(pattern=CAMPAIGN_KEY)], db: Db, ctx: Ctx,
                                   response: Response) -> Any:  # fmt: skip

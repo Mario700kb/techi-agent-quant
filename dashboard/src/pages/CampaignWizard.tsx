@@ -7,14 +7,15 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
-import type { CampaignConfigView, CampaignInput, CampaignValidation, LabPreview, StyleAvailability } from "../api/types";
+import type { CampaignConfigView, CampaignInput, CampaignValidation, EvolutionSettings, LabPreview, ResearchMode, StyleAvailability } from "../api/types";
+import { TechDetails } from "../components/kit";
 import { KeyValue, Notice, PageHeader, QueryView, Badge, Button, Card } from "../components/ui";
 import { FIELD, errorText, useReauth, useWindowOpen } from "../components/reauth";
 import { DASH, formatNumber } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
 import {
-  AcknowledgeUnavailable, EffectiveAllocationPanel, EvaluationResolutionPanel, HybridBacktestsNotice, NO_SERVER_FACTS, OPTIMIZATION_DEFAULTS,
+  AcknowledgeUnavailable, EVOLUTION_ADVANCED, EVOLUTION_BASIC, EVOLUTION_BOUNDS, EVOLUTION_DEFAULTS, EffectiveAllocationPanel, RESEARCH_MODE_LABEL, evolutionProblems, EvaluationResolutionPanel, HybridBacktestsNotice, NO_SERVER_FACTS, OPTIMIZATION_DEFAULTS,
   PENDING_TEXT, StyleSelect, learnFacts, outputLimit, resolutionFor, resolveGeneration, styleDevelopment, useCampaignValidation, useStoreInputs,
   type CampaignCheck, type GenerationChoice, type PendingFact, type ServerFacts,
 } from "./ResearchCampaigns";
@@ -42,6 +43,15 @@ export function autoAllocation(maxGenerated: number, maxIterations: number, hybr
 }
 
 const STEPS = ["Objective and market", "AI agent and budget", "Datasets, costs and review"] as const;
+
+/** SF2: the research modes the wizard offers, each with its one-line explanation */
+export const RESEARCH_MODES: Array<{ id: ResearchMode; hint: string }> = [
+  { id: "ai", hint: "The AI agent proposes strategies and improves them in rounds (the existing workflow)." },
+  { id: "local", hint: "A local genetic search over one template's rules: no AI request and no AI cost." },
+  { id: "hybrid_evolution", hint: "AI-generated strategies seed the local genetic search; the AI budget applies." },
+];
+const EVOLUTION_NOTICE = "Exploratory screening on 2024 data; at most ten finalists get one look at 2025 and then the existing formal evaluation. Screening results are never qualification evidence.";
+const LOCAL_NO_AI = "Local algorithmic research makes no AI request";
 
 type RobustnessSuggestion = NonNullable<CampaignValidation["suggestions"]["robustness"]>;
 
@@ -83,17 +93,37 @@ function Wizard({ config }: { config: CampaignConfigView }) {
     const p = WIZARD_PRESETS[0];
     return { name: "", instrument, timeframe: templates.find((x) => (x.instrument ?? "XAUUSD") === instrument)?.timeframe ?? "",
       model: models.find((m) => m.default)?.id ?? models[0]?.id ?? "", objective: "", max_generated: p.max_generated, max_ai_usd: p.max_ai_usd,
-      effort: null, max_iterations: p.max_iterations, max_backtests: null, max_duration_hours: null, evaluation: null, hybrid: p.hybrid, style: null };
+      effort: null, max_iterations: p.max_iterations, max_backtests: null, max_duration_hours: null, evaluation: null, hybrid: p.hybrid, style: null,
+      research_mode: "ai", template: null, evolution: Object.fromEntries(EVOLUTION_BASIC.map((k) => [k, EVOLUTION_DEFAULTS[k]])) };
   });
   // the server's robustness suggestion for one (templates, development dataset): asked once per key, then reused
   const [suggestion, setSuggestion] = useState<{ key: string; value: RobustnessSuggestion } | null>(null);
   const set = (next: Partial<GenerationChoice>) => setChoice((c) => ({ ...c, ...next }));
   const applyPreset = (p: WizardPreset) => { setPreset(p.id); setAuto(true); set({ hybrid: p.hybrid, max_generated: p.max_generated, max_iterations: p.max_iterations, max_ai_usd: Math.min(p.max_ai_usd, config.limits_max.max_ai_usd) }); };
 
-  const rounds = choice.max_iterations ?? config.defaults?.limits.max_iterations ?? 0;
-  const allocation = autoAllocation(choice.max_generated, rounds, Boolean(choice.hybrid), choice.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign,
+  // SF2: local / hybrid evolution (absent / "ai" = AI research, the earlier body); local makes no AI request
+  const mode: ResearchMode = choice.research_mode ?? "ai";
+  const evoMode = mode !== "ai";
+  const local = mode === "local";
+  const rounds = local ? 0 : choice.max_iterations ?? config.defaults?.limits.max_iterations ?? 0;
+  const allocation = autoAllocation(choice.max_generated, rounds, Boolean(choice.hybrid) && !evoMode, choice.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign,
     config.limits_max.max_generated, config.limits_max.max_iterations);
-  const matching = templates.filter((x) => (x.instrument ?? "XAUUSD") === choice.instrument && x.timeframe === choice.timeframe);
+  const allMatching = templates.filter((x) => (x.instrument ?? "XAUUSD") === choice.instrument && x.timeframe === choice.timeframe);
+  // an evolution campaign evolves exactly ONE template
+  const evoTemplate = allMatching.find((x) => x.template === choice.template) ?? allMatching[0];
+  const matching = evoMode ? (evoTemplate ? [evoTemplate] : []) : allMatching;
+  const evolution = choice.evolution ?? {};
+  const evoProblems = evoMode ? evolutionProblems(evolution, t) : [];
+  const setEvolution = (key: keyof EvolutionSettings, raw: string) => set({ evolution: { ...evolution, [key]: raw === "" ? Number.NaN : Number(raw) } });
+  const evolutionField = (key: keyof EvolutionSettings) => {
+    const b = EVOLUTION_BOUNDS[key];
+    return (
+      <label key={key} className="text-xs text-ink-3">{t(b.label)}
+        <input type="number" min={b.lo} max={b.hi} step={b.step ?? 1} className={FIELD}
+          value={Number.isNaN(evolution[key]) ? "" : evolution[key] ?? EVOLUTION_DEFAULTS[key]} onChange={(e) => setEvolution(key, e.target.value)} />
+      </label>
+    );
+  };
   const robustnessKey = `${matching.map((x) => x.template).join(",")}|${config.defaults?.development.dataset ?? ""}`;
   const known = suggestion?.key === robustnessKey ? suggestion.value : null;
   // WS-A: what the server said (the style-aware evaluation of the chosen style, the effective allocation and its default
@@ -110,7 +140,7 @@ function Wizard({ config }: { config: CampaignConfigView }) {
     effective = { ...effective, evaluation: { development: styleDevelopment(config.defaults, choice.style, facts),
       robustness: { enabled: true, dataset: robustnessDataset } } };
   }
-  const resolved = resolveGeneration({ ...effective, name: effective.name.trim() || "wizard-draft" }, config.defaults, templates, models, config.limits_max, facts);
+  const resolved = resolveGeneration({ ...effective, name: effective.name.trim() || "wizard-draft" }, config.defaults, templates, models, config.limits_max, facts, t);
   // the evaluation set for the robustness choice is the wizard's own resolution, not an operator override of the style
   const pending: PendingFact[] = [...resolved.pending];
   if (robustnessDataset && choice.style && resolutionFor(facts, choice.style) === null && !pending.includes("style_resolution")) pending.unshift("style_resolution");
@@ -132,7 +162,7 @@ function Wizard({ config }: { config: CampaignConfigView }) {
   const tpl = matching[0];
   const [pv, setPv] = useState<LabPreview | null>(null);
   const [pvError, setPvError] = useState<string | null>(null);
-  const previewKey = tpl && model ? `${tpl.template}|${model.id}|${choice.effort ?? ""}|${effective.max_generated}|${limit}` : "";
+  const previewKey = tpl && model && !local ? `${tpl.template}|${model.id}|${choice.effort ?? ""}|${effective.max_generated}|${limit}` : "";
   useEffect(() => {
     if (!previewKey || !tpl || !model) { setPv(null); return; }
     let live = true;
@@ -160,7 +190,8 @@ function Wizard({ config }: { config: CampaignConfigView }) {
   const valid = result?.valid === true && pending.length === 0;
   const create = () => body && reauth.ask({
     title: t("Create campaign"), confirmLabel: t("Create"),
-    detail: `${t("The configuration is stored as an immutable version; nothing runs until you start it.")} ${t("AI budget: {usd} USD (a hard limit; every call is reserved before it is sent).", { usd: body.limits.max_ai_usd })}`,
+    detail: `${t("The configuration is stored as an immutable version; nothing runs until you start it.")} ${local ? `${t(LOCAL_NO_AI)}.`
+      : t("AI budget: {usd} USD (a hard limit; every call is reserved before it is sent).", { usd: body.limits.max_ai_usd })}`,
     run: async (r) => { const out = await researchApi.createCampaign(r, body); navigate(`/research?campaign=${encodeURIComponent(out.key)}`); },
   });
   const robustness = known;
@@ -218,34 +249,82 @@ function Wizard({ config }: { config: CampaignConfigView }) {
           </div>
         </Card>
       )}
-      {step === 1 && (
-        <Card title="AI agent and budget">
-          <div className="mb-3 flex flex-wrap gap-2" role="radiogroup" aria-label={t("Presets")}>
-            {WIZARD_PRESETS.map((p) => (
-              <Button key={p.id} tone={preset === p.id ? "primary" : undefined} onClick={() => applyPreset(p)}>{t(p.label)}</Button>
+      {step === 0 && (
+        <Card title="Research mode">
+          <div className="space-y-2" role="radiogroup" aria-label={t("Research mode")}>
+            {RESEARCH_MODES.map((m) => (
+              <label key={m.id} className="flex items-start gap-2 text-xs">
+                <input type="radio" name="research-mode" value={m.id} checked={mode === m.id} onChange={() => set({ research_mode: m.id })} aria-label={t(RESEARCH_MODE_LABEL[m.id])} />
+                <span><b>{t(RESEARCH_MODE_LABEL[m.id])}</b> · {t(m.hint)}</span>
+              </label>
             ))}
           </div>
-          <div className="grid gap-3 md:grid-cols-2">
-            <label className="text-xs text-ink-3"><T>AI model</T>
-              <select className={FIELD} value={choice.model} onChange={(e) => set({ model: e.target.value, effort: null })}>
-                {models.map((m) => <option key={m.id} value={m.id}>{`${m.display_name} · ${m.input_per_mtok} / ${m.output_per_mtok} USD ${t("per million tokens")}`}</option>)}
-              </select>
-            </label>
-            <label className="text-xs text-ink-3"><T>Research mode</T>
-              <select className={FIELD} value={choice.hybrid ? "hybrid" : "ai"} onChange={(e) => set({ hybrid: e.target.value === "hybrid" })}>
-                <option value="ai">{t("AI only")}</option>
-                <option value="hybrid">{t("Hybrid (AI structure + Python parameter exploration)")}</option>
-              </select>
-            </label>
+          {evoMode && (
+            <div className="mt-3 space-y-3" data-testid="wizard-evolution">
+              <Notice tone="info" title={t("Strategy Factory 2.0")}>{t(EVOLUTION_NOTICE)}</Notice>
+              <label className="block text-xs text-ink-3"><T>Template (exactly one)</T>
+                <select className={FIELD} value={matching[0]?.template ?? ""} disabled={allMatching.length < 2} onChange={(e) => set({ template: e.target.value })}>
+                  {!allMatching.length && <option value="">{t("none available")}</option>}
+                  {allMatching.map((x) => <option key={x.template} value={x.template}>{`${x.strategy_id} · ${x.timeframe} · ${x.server}`}</option>)}
+                </select>
+              </label>
+              <div className="grid gap-3 md:grid-cols-3">{EVOLUTION_BASIC.map(evolutionField)}</div>
+              <TechDetails summary={t("Advanced evolution settings")}>
+                <div className="grid gap-3 md:grid-cols-3">{EVOLUTION_ADVANCED.map(evolutionField)}</div>
+                <p className="mt-2 text-xs text-ink-3"><T>Mutation rate + crossover rate must not exceed 1; the rest of each generation is copied from the survivors.</T></p>
+              </TechDetails>
+              {evoProblems.length > 0 && (
+                <ul role="alert" className="list-disc pl-4 text-xs text-rose-500" data-testid="wizard-evolution-problems">
+                  {evoProblems.map((x) => <li key={x}>{x}</li>)}
+                </ul>
+              )}
+            </div>
+          )}
+        </Card>
+      )}
+      {step === 1 && (
+        <Card title="AI agent and budget">
+          {local && (
+            <Notice tone="info" title={t(LOCAL_NO_AI)}>
+              <span data-testid="wizard-local-no-ai">{t("No AI agent and no AI budget apply: the population comes from the local strategy grammar of the chosen template (0 USD).")}</span>
+            </Notice>
+          )}
+          {!evoMode && (
+            <div className="mb-3 flex flex-wrap gap-2" role="radiogroup" aria-label={t("Presets")}>
+              {WIZARD_PRESETS.map((p) => (
+                <Button key={p.id} tone={preset === p.id ? "primary" : undefined} onClick={() => applyPreset(p)}>{t(p.label)}</Button>
+              ))}
+            </div>
+          )}
+          <div className="mt-3 grid gap-3 md:grid-cols-2">
+            {!local && (
+              <label className="text-xs text-ink-3"><T>AI model</T>
+                <select className={FIELD} value={choice.model} onChange={(e) => set({ model: e.target.value, effort: null })}>
+                  {models.map((m) => <option key={m.id} value={m.id}>{`${m.display_name} · ${m.input_per_mtok} / ${m.output_per_mtok} USD ${t("per million tokens")}`}</option>)}
+                </select>
+              </label>
+            )}
+            {!evoMode && (
+              <label className="text-xs text-ink-3"><T>AI generation mode</T>
+                <select className={FIELD} value={choice.hybrid ? "hybrid" : "ai"} onChange={(e) => set({ hybrid: e.target.value === "hybrid" })}>
+                  <option value="ai">{t("AI only")}</option>
+                  <option value="hybrid">{t("Hybrid (AI structure + Python parameter exploration)")}</option>
+                </select>
+              </label>
+            )}
             <label className="text-xs text-ink-3"><T>Maximum strategy versions</T>
               <input type="number" min={1} max={config.limits_max.max_generated} className={FIELD} value={choice.max_generated} onChange={(e) => set({ max_generated: Number(e.target.value) })} />
             </label>
-            <label className="text-xs text-ink-3"><T>Maximum improvement iterations</T>
-              <input type="number" min={0} max={config.limits_max.max_iterations} className={FIELD} value={rounds} onChange={(e) => set({ max_iterations: Number(e.target.value) })} />
-            </label>
-            <label className="text-xs text-ink-3"><T>Maximum AI budget (USD)</T>
-              <input type="number" min={0.5} max={config.limits_max.max_ai_usd} step="0.5" className={FIELD} value={choice.max_ai_usd} onChange={(e) => set({ max_ai_usd: Number(e.target.value) })} />
-            </label>
+            {!local && (
+              <label className="text-xs text-ink-3"><T>Maximum improvement iterations</T>
+                <input type="number" min={0} max={config.limits_max.max_iterations} className={FIELD} value={rounds} onChange={(e) => set({ max_iterations: Number(e.target.value) })} />
+              </label>
+            )}
+            {!local && (
+              <label className="text-xs text-ink-3"><T>Maximum AI budget (USD)</T>
+                <input type="number" min={0.5} max={config.limits_max.max_ai_usd} step="0.5" className={FIELD} value={choice.max_ai_usd} onChange={(e) => set({ max_ai_usd: Number(e.target.value) })} />
+              </label>
+            )}
             <label className="flex items-center gap-2 text-xs text-ink-2">
               <input type="checkbox" checked={auto} onChange={(e) => {
                 // manual starts from the automatic values, so what is shown is what is sent
@@ -284,8 +363,8 @@ function Wizard({ config }: { config: CampaignConfigView }) {
           </p>
           {ea && <div className="mt-3"><EffectiveAllocationPanel ea={ea} /></div>}
           {result && <div className="mt-2"><HybridBacktestsNotice result={result} onUseMinimum={(n) => set({ max_backtests: n })} /></div>}
-          {costPreview}
-          <p className="mt-1 text-xs text-ink-3"><T>The budget is a hard limit: every call is reserved before it is sent and refused above the remaining budget. Improvement calls can cost more than the first call.</T></p>
+          {!local && costPreview}
+          {!local && <p className="mt-1 text-xs text-ink-3"><T>The budget is a hard limit: every call is reserved before it is sent and refused above the remaining budget. Improvement calls can cost more than the first call.</T></p>}
         </Card>
       )}
       {step === 2 && (
@@ -293,17 +372,20 @@ function Wizard({ config }: { config: CampaignConfigView }) {
           {body ? (
             <div className="space-y-3 text-xs" aria-label={t("Resolved configuration")}>
               <KeyValue items={[
+                [t("Research mode"), t(RESEARCH_MODE_LABEL[mode])],
+                ...(evoMode && body.generation?.evolution ? [[t("Evolution settings"), (Object.keys(body.generation.evolution) as Array<keyof EvolutionSettings>)
+                  .map((k) => `${t(EVOLUTION_BOUNDS[k].label)} ${body.generation?.evolution?.[k]}`).join(" · ")] as [string, string]] : []),
                 [t("Strategy families (generator-ready templates)"), resolved.templates.map((x) => `${x.strategy_id} · ${x.timeframe} · ${x.server}`).join(", ")],
                 [t("Development dataset (screen)"), dsLabel(body.development.dataset)],
                 [t("Robustness dataset (second D source)"), body.robustness.enabled ? dsLabel(body.robustness.dataset) : t("none")],
                 [t("Cost profile"), `${profileName(body.development.cost_profile)} · ${body.development.gating_scenario} + ${body.development.stress_scenarios.join(", ")}`],
-                [t("Limits"), `${body.limits.max_generated} ${t("versions")} · ${body.limits.max_iterations} ${t("improvement rounds")} · ${body.limits.max_backtests} ${t("backtests")} · ${body.limits.max_duration_hours} h · ${body.limits.max_ai_usd} USD`],
+                [t("Limits"), `${body.limits.max_generated} ${t("versions")} · ${body.limits.max_iterations} ${t("improvement rounds")} · ${body.limits.max_backtests} ${t("backtests")} · ${body.limits.max_duration_hours} h · ${local ? t("no AI budget") : `${body.limits.max_ai_usd} USD`}`],
                 [t("Allocation"), `${body.limits.initial_generated ?? body.limits.max_generated} ${t("initial")} · ${body.limits.max_variants_per_round ?? DASH} ${t("per round")}`],
               ]} />
               {resolution && choice.style && <EvaluationResolutionPanel res={resolution} profileName={profileName} />}
               {ea && <EffectiveAllocationPanel ea={ea} />}
               {result && <HybridBacktestsNotice result={result} onUseMinimum={(n) => set({ max_backtests: n })} />}
-              {costPreview}
+              {!local && costPreview}
               {robustness && robustness.options.length > 0 && (
                 <label className="block text-ink-3"><T>Robustness dataset</T>
                   <select className={FIELD} value={body.robustness.dataset ?? ""} aria-label={t("Robustness dataset")}

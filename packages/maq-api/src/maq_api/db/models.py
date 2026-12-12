@@ -572,8 +572,10 @@ class EvolutionMember(Base):
     __tablename__ = "evolution_members"
     __table_args__ = (
         UniqueConstraint("campaign_key", "member_key", name="uq_evolution_members_campaign_member"),
-        CheckConstraint("origin IN ('random', 'mutation', 'crossover', 'immigrant', 'hypothesis', 'ai_seed')",
-                        name="ck_evolution_members_origin"),  # fmt: skip
+        CheckConstraint(
+            "origin IN ('random', 'mutation', 'crossover', 'immigrant', 'hypothesis', 'ai_seed')",
+            name="ck_evolution_members_origin",
+        ),
         CheckConstraint("status IN ('screened', 'error')", name="ck_evolution_members_status"),
         Index("ix_evolution_members_campaign", "campaign_key", "generation"),
         Index("ix_evolution_members_member", "member_key"),

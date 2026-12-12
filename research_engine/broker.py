@@ -18,6 +18,11 @@ database; the engine container gets no network, no credentials and no database:
 
 No broker credential, DEMO key or MT5 password is ever staged: the store holds strategies, datasets and cost
 documents only.
+
+SF2-04 screening (``execute_screen``): a ``screen`` job stages ``DIR/screen/<batch sha256>.json``, the dataset and its
+two cost scenarios (``costs-base.json``, ``costs-stress.json``), each checked against the job's hash, and runs the
+runner with ``--kind screen`` under the same sandbox flags with at most ``SCREEN_MEMORY_MB``. Its result is returned
+for the job only: screening is NEVER written as evidence (no ``write_evidence``, no import).
 """
 
 from __future__ import annotations
@@ -44,6 +49,9 @@ DIGEST: Final = re.compile(r"^sha256:[0-9a-f]{64}$")
 Runner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 LIMITS_FORMAT: Final = "techi-research-limits/1"
 EA_BUILD_TIMEOUT: Final = 3600  # the IRE-3 lab path keeps its earlier bound
+#: SF2-04: a screening sandbox gets at most this much memory (only ever LOWERS the configured limit)
+SCREEN_MEMORY_MB: Final = 2048
+SCREEN_RESULT_FORMAT: Final = "techi-screen-result/1"
 
 
 class BrokerError(RuntimeError):
@@ -128,6 +136,41 @@ def stage(job: jobs.BacktestJob, store: Path, into: Path) -> None:
     (into / "job.json").write_bytes(runner.canonical(job.model_dump(mode="json")))
 
 
+def screen_limits(limits: Limits) -> Limits:
+    """The limits of a screening sandbox: the configured ones with the memory lowered to ``SCREEN_MEMORY_MB``."""
+    return Limits(**{**asdict(limits), "memory_mb": min(limits.memory_mb, SCREEN_MEMORY_MB)})
+
+
+def stage_screen(job: jobs.ScreenJob, store: Path, into: Path) -> None:
+    """Copy a screening job's inputs (batch, dataset, both cost scenarios) after checking each against its hash."""
+    files = {
+        "batch.json": (store / "screen" / f"{job.batch}.json", job.batch),
+        "dataset.csv": (store / "datasets" / job.dataset, job.dataset),
+        "costs-base.json": (store / "costs" / job.costs.base, job.costs.base),
+        "costs-stress.json": (
+            store / "costs" / job.costs.combined_stress,
+            job.costs.combined_stress,
+        ),
+    }
+    for path, _ in files.values():
+        if not path.is_file() or path.is_symlink():
+            raise BrokerError(f"missing_input: {path.relative_to(store)}")
+    for path, digest in files.values():
+        if runner.sha256(path.read_bytes()) != digest:
+            raise BrokerError("input_hash_mismatch")
+    into.mkdir(parents=True, exist_ok=True)
+    for name, (path, _) in files.items():
+        shutil.copyfile(path, into / name)
+    (into / "job.json").write_bytes(
+        runner.canonical(job.model_dump(mode="json", exclude_none=True))
+    )
+
+
+SCREEN_ARGS: Final = ("--job", "/in/job.json", "--kind", "screen", "--batch", "/in/batch.json",
+                      "--dataset", "/in/dataset.csv", "--costs-base", "/in/costs-base.json",
+                      "--costs-stress", "/in/costs-stress.json", "--out", "/out/result.json")  # fmt: skip
+
+
 def container_command(image: str, inputs: Path, output: Path, *, limits: Limits = DEFAULT_LIMITS,
                       name: str | None = None) -> list[str]:  # fmt: skip
     if not DIGEST.fullmatch(image):
@@ -139,6 +182,58 @@ def container_command(image: str, inputs: Path, output: Path, *, limits: Limits 
             "-v", f"{inputs}:/in:ro", "-v", f"{output}:/out:rw", image,
             "--job", "/in/job.json", "--strategy", "/in/strategy.json", "--dataset", "/in/dataset.csv",
             "--costs", "/in/costs.json", "--out", "/out/result.json"]  # fmt: skip
+
+
+def screen_container_command(image: str, inputs: Path, output: Path, *, limits: Limits,
+                             name: str | None = None) -> list[str]:  # fmt: skip
+    """The backtest sandbox command with the screening runner arguments (the image stays right before ``--job``)."""
+    base = container_command(image, inputs, output, limits=limits, name=name)
+    return [*base[: base.index(image) + 1], *SCREEN_ARGS]
+
+
+def execute_screen(job: jobs.ScreenJob, store: Path, *, image: str | None, run: Runner | None = None,
+                   limits: Limits = DEFAULT_LIMITS) -> dict[str, Any]:  # fmt: skip
+    """Stage, run (container with ``screen_limits`` or in process) and return the runner's output document. The
+    result must recompute to its sha256 and name this job and format; it is never evidence."""
+    limits = screen_limits(limits)
+    if run is None:
+        run = functools.partial(_run, timeout=limits.wall_seconds)
+    with tempfile.TemporaryDirectory(prefix="techi-research-") as tmp:
+        inputs, output = Path(tmp) / "in", Path(tmp) / "out"
+        stage_screen(job, store, inputs)
+        output.mkdir()
+        output.chmod(0o777)  # the container's non-root user writes the one result file
+        if image is None:
+            runner.main([*(a.replace("/in/", f"{inputs}/").replace("/out/", f"{output}/")
+                           for a in SCREEN_ARGS)])  # fmt: skip
+        else:
+            name = f"techi-research-{jobs.spec_sha256(job)[:12]}-{secrets.token_hex(4)}"
+            try:
+                completed = run(
+                    screen_container_command(image, inputs, output, limits=limits, name=name)
+                )
+            except subprocess.TimeoutExpired as error:
+                subprocess.run(["docker", "kill", name], capture_output=True, text=True, check=False,  # noqa: S603,S607
+                               timeout=60)  # fmt: skip
+                raise BrokerError(f"timeout: wall-clock limit {limits.wall_seconds} s") from error
+            if completed.returncode not in (0, runner.EXIT_REFUSED):
+                raise BrokerError(
+                    f"engine container failed ({completed.returncode}): {completed.stderr[-300:]}"
+                )
+        try:
+            document = json.loads((output / "result.json").read_bytes())
+        except (OSError, ValueError) as error:
+            raise BrokerError("no_result: the sandbox wrote no readable result") from error
+    if "result" in document:
+        result = document["result"]
+        if runner.result_sha256(result) != document.get("result_sha256"):
+            raise BrokerError("result_sha256 does not recompute")
+        if (result.get("format"), result.get("job_sha256")) != (
+            SCREEN_RESULT_FORMAT,
+            jobs.spec_sha256(job),
+        ):
+            raise BrokerError("result_not_this_job: not the screening result of this job")
+    return dict(document)
 
 
 def execute(job: jobs.BacktestJob, store: Path, *, image: str | None, run: Runner | None = None,
