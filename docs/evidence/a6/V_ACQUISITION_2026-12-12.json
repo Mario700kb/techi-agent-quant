@@ -1,0 +1,116 @@
+{
+ "format": "techi-v-acquisition-evidence/1",
+ "created": "2026-12-12",
+ "acquisition": {
+  "acquired_at": "2026-12-12T17:25:06.692567+00:00",
+  "source": "IC Markets DEMO terminal ea-scalping via techi-gateway-rates-range/1",
+  "server": "ICMarketsSC-Demo",
+  "account_kind": "demo",
+  "company": "Raw Trading Ltd",
+  "sha256": "b35ee4c7753cea61e6a38ff23d914bedea83c58acaa08150f9eea86708a3f811"
+ },
+ "windows": {
+  "V1": {
+   "requested": [
+    "2022-01-03T00:00:00+00:00",
+    "2023-02-01T00:00:00+00:00"
+   ],
+   "bars": 6398,
+   "first_utc": "2022-01-03T00:00:00+00:00",
+   "last_utc": "2023-01-31T23:00:00+00:00",
+   "strictly_increasing": true,
+   "complete_paging": true,
+   "file": "XAUUSD_H1_ICMarketsSC-Demo_V1_2022-01-03_2023-02-01_gateway.csv",
+   "sha256": "84d863f180916fc015ea7c42a64badda4012c40fdf8abd025af201f0bafab8d0",
+   "bytes": 416609,
+   "pages": [
+    {
+     "start": "2022-01-03T00:00:00+00:00",
+     "end": "2022-07-22T00:00:00+00:00",
+     "count": 3280,
+     "maxbars": 100000,
+     "build": 6380,
+     "rule": "gmt2_gmt3_us_dst",
+     "ambiguous_dropped": 0
+    },
+    {
+     "start": "2022-07-22T00:00:00+00:00",
+     "end": "2023-02-01T00:00:00+00:00",
+     "count": 3118,
+     "maxbars": 100000,
+     "build": 6380,
+     "rule": "gmt2_gmt3_us_dst",
+     "ambiguous_dropped": 0
+    }
+   ]
+  },
+  "V2": {
+   "requested": [
+    "2023-08-02T00:00:00+00:00",
+    "2024-01-01T00:00:00+00:00"
+   ],
+   "bars": 2452,
+   "first_utc": "2023-08-02T00:00:00+00:00",
+   "last_utc": "2023-12-29T21:00:00+00:00",
+   "strictly_increasing": true,
+   "complete_paging": true,
+   "file": "XAUUSD_H1_ICMarketsSC-Demo_V2_2023-08-02_2024-01-01_gateway.csv",
+   "sha256": "85511e4ed3a061b061986e3d986221b73ba5b97ff5497393ef8e8569d9177e55",
+   "bytes": 160155,
+   "pages": [
+    {
+     "start": "2023-08-02T00:00:00+00:00",
+     "end": "2024-01-01T00:00:00+00:00",
+     "count": 2452,
+     "maxbars": 100000,
+     "build": 6380,
+     "rule": "gmt2_gmt3_us_dst",
+     "ambiguous_dropped": 0
+    }
+   ]
+  }
+ },
+ "registered": {
+  "V1": {
+   "manifest_sha256": "12ba1c43c0eecebc6f3d9ceef1f7335734884100d429b654e02fbcfdac748a5b",
+   "dataset_document": "ds-84d863f180916fc0"
+  },
+  "V2": {
+   "manifest_sha256": "d7e78cb96a89980aaec4a24716f7e133d52485d354bdfc2e08031850d044a51f",
+   "dataset_document": "ds-85511e4ed3a061b0"
+  },
+  "classification": "V (proposal); span xauusd-histdata-v-candidate stays RESERVED: not executable, not eligible",
+  "timezone_rule": "gmt2_gmt3_us_dst (VERIFIED_RULE_SUPPLIED)"
+ },
+ "availability": {
+  "terminal_maxbars": 100000,
+  "H1": "V1 and V2 complete",
+  "M15": "V1 none; V2 available (history from about mid-2023)",
+  "M5": "none for V1 or V2 (about the latest 15 months only)",
+  "cause": "the terminal's 'Max bars in chart' limit (100000), not the broker's history: H1 2022 is served",
+  "remedy": "set Max bars in chart to Unlimited on the EA terminal (terminal setting + restart) and repeat the export for M5 / M15 (operator decision)"
+ },
+ "quality": {
+  "V1": "6398 bars, 0 duplicates, 0 non-increasing, 0 bad OHLC",
+  "V2": "2452 bars, 0 duplicates, 0 non-increasing, 0 bad OHLC",
+  "gaps": {
+   "daily_break": 298,
+   "weekend": 73,
+   "documented_holiday": 11,
+   "UNEXPLAINED": 4
+  },
+  "gap_explanation": "298 one-hour gaps all at the CME daily break hour (184 at 21:00 UTC in US summer time, 114 at 22:00 UTC in winter); 73 weekends; 11 documented holiday closures; 3 weekends merged with a documented Monday closure (2022-12-26, 2023-01-02, 2023-12-25); 1 the V1/V2 coverage exclusion; no other missing hour",
+  "partial_buckets": "none: native broker H1 bars (an early-close hour is a partial broker bar, kept as the broker reports it)",
+  "no_tick_intervals": "none at H1"
+ },
+ "calendar": {
+  "candidate": "techi-xau-holiday-closures-candidate/4",
+  "in_window_entries": 16,
+  "verified_on_icm_bars": 16,
+  "in_coverage_exclusion": 5,
+  "after_v2": 1,
+  "engine_calendar": "research_engine/holidays.py unchanged (/3): adopting the verified entries is a reviewed engine-calendar version (engine identity change, new sandbox build)"
+ },
+ "exposure": "this acquisition and the calendar check read bar timestamps only (integrity read); no price, return or strategy performance of V was computed",
+ "sha256": "9611d1b9e61c056751305e849d45714f52c70148e1f9e093797dcd8b7dba70a4"
+}
