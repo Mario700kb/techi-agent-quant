@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03141_RC1_DEPLOYMENT.json`](evidence/deploy/V03141_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03150_RC1_DEPLOYMENT.json`](evidence/deploy/V03150_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.14.1-rc1 (hotfix rc-0035: techi-wire-v8/1 provider response contract for techi-generator/8, honest AI cost reporting, generation-failure summary, no continuation without an evaluated version; api only; worker, san...** |
-| Commits | `4ec8d4c (factory/wire_v8.py: provider contract + deterministic translation; generator / campaign: pre-registered response_contract; resea...` |
-| Image digests (short) | api `d654b250`, sandbox `59e2fb0c`, worker `1240bf50` |
-| Sandbox / engine identity | `59e2fb0c` (unchanged) |
-| Backups | techi-backup-20261212T012037Z (pre-recreate, techi-deploy apply, verified) |
-| Rollback target | previous release `v03.14.0-rc1`; procedure in the record |
+| Release | **v03.15.0-rc1 (Strategy Factory 2.0: local algorithmic research, batched screening, evolution controller, research director, conservative trial accounting; api + research worker + research sandbox + launcher host tool;...** |
+| Commits | `0d0d557 (fitness, NSGA-II selection, trial ledger; migration 0023)`; `ea2c4be (grammar, sampler, mutation and crossover; evolution trials in the DSR ledger)`; `6a0a495 (batched screening, evolution controller, finalist bridge, API and dashboard)`; `f0ff4ef (head-pinned tests on 0023; state documents)`; `f04cb3f (research director, learning-guided mutation, natural acceptance path, N_raw executions)`; `a62e545 (fix(deploy): worker screen batch store mount; found by the production benchmark, applied to the host compose file)`; `4fd54db (LOCAL_EVOLUTION_RELEASED = True; operator-authorized after acceptance and benchmark)` |
+| Image digests (short) | rc1_api `6de12848`, rc1_worker `2fb8f1f8`, rc2_api `c607b2f8`, rc2_worker `9788c9ac`, sandbox `8d41e55c` |
+| Sandbox / engine identity | `8d41e55c` (changed or not stated) |
+| Backups | techi-backup-20261212T143038Z (pre-deployment; techi-backupctl verify rc 0 local AND on the NAS copy); techi-backup-20261212T143207Z (techi-deploy apply --migrate, verified, before the migration); techi-backup-20261212T145054Z (techi-deploy apply rc2, verified) |
+| Rollback target | previous release `v03.14.1-rc1` (api `d654b250`, worker `1240bf50`, sandbox `59e2fb0c`); procedure in the record |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->

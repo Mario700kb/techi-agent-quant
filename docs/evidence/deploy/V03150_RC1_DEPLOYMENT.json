@@ -1,0 +1,372 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.15.0-rc1 (Strategy Factory 2.0: local algorithmic research, batched screening, evolution controller, research director, conservative trial accounting; api + research worker + research sandbox + launcher host tool; migration 0023_evolution) followed by v03.15.0-rc2 (LOCAL_EVOLUTION_RELEASED = True after production acceptance and the benchmark; api + worker only, no migration)",
+  "release_commit": "f04cb3f8ad6903aa250dbdde7fae2a96537e11d0",
+  "flag_release_commit": "4fd54db",
+  "commits": [
+    "0d0d557 (fitness, NSGA-II selection, trial ledger; migration 0023)",
+    "ea2c4be (grammar, sampler, mutation and crossover; evolution trials in the DSR ledger)",
+    "6a0a495 (batched screening, evolution controller, finalist bridge, API and dashboard)",
+    "f0ff4ef (head-pinned tests on 0023; state documents)",
+    "f04cb3f (research director, learning-guided mutation, natural acceptance path, N_raw executions)",
+    "a62e545 (fix(deploy): worker screen batch store mount; found by the production benchmark, applied to the host compose file)",
+    "4fd54db (LOCAL_EVOLUTION_RELEASED = True; operator-authorized after acceptance and benchmark)"
+  ],
+  "release_diff_review": "1b3dbd9..f04cb3f: 44 files, +7359 / -200, all under packages/maq-api (src, tests), research_engine, deploy/research-worker, deploy/host/techi-research-launcher, dashboard/src, docs state files; gitleaks 0; no lock, risk-limit, PAPER, Gold Bot or qualification-gate change",
+  "approval": "operator, 2026-12-12 (chat): TECHI Strategy Factory 2.0 Controlled Production Release and Local Pilot (push, build, backups, migration 0023, launcher, deploy with the flag off, bounded benchmark, flag enable after acceptance, one Local H1 pilot; hybrid and paid AI not authorized)",
+  "preflight": {
+    "baseline": "v03.14.1-rc1 verified: api d654b250, worker 1240bf50, sandbox 59e2fb0c, schema 0022_campaign_jobs, locks True/False/False, PAPER schedule enabled (M15, 40/day), signal-PAPER 42 closed / 0 open, research_jobs 0 queued / 0 leased, 0 running campaigns, 0 open AI requests; disk 55 %, MemAvailable 4.5 GB",
+    "statistics": "G4 DSR (research.qualification via routes/research_learning) reads trial_ledger.accounting fresh: N_sel includes every distinct screened evolution hypothesis and their screening Sharpes join the selection variance; N_raw includes every evolution execution (verified on production after the pilot: N_sel 18 -> 118, N_raw 270 -> 375)",
+    "known_display_defect": "campaigns.trial_view_memo (campaign-list header N_raw / N_sel) keys its cache on research/factory inputs only, not on evolution_members: the header can show stale counts while only screening rows change; gates and DSR are unaffected (they never use the memo). Follow-up fix pending",
+    "defaults": "LOCAL_EVOLUTION_RELEASED False in the rc1 images; learning-guided mutation off unless generation.evolution.learning is true; promotion of evolution versions blocked without a recorded validation (validation_missing)"
+  },
+  "images": {
+    "rc1_api": "sha256:6de12848d1680225d92756049fbf42e109fb872bd313378859f375efbd95d7a5 (techi-api:v03.15.0-rc1, commit f04cb3f)",
+    "rc1_worker": "sha256:2fb8f1f8215c15d76cc527fec609a69804dbcab36409b87e1f90b79c93711d4b (techi-research-worker:v03.15.0-rc1)",
+    "sandbox": "sha256:8d41e55c0addb06c8720528a3aef71d48e89b81cc9178ffff7bae5dda695bd36 (techi-research-engine:v03.15.0-rc1-sandbox; ENGINE_FILES include screening.py; SCREEN_MEMORY_MB 2048)",
+    "rc2_api": "sha256:c607b2f84f3f02b9341929d94e83318083585a614c00873f59805e9378c552f8 (techi-api:v03.15.0-rc2, commit 4fd54db, flag True) - RUNNING",
+    "rc2_worker": "sha256:9788c9ac0808b74adfec88379ae07f0e8e68d384f30ec1baea715004621ff516 (techi-research-worker:v03.15.0-rc2, commit 4fd54db, flag True) - RUNNING"
+  },
+  "previous_images": {
+    "api": "sha256:d654b25074a0e302e378f4d7546f90e763b4e4827c0ca23d21817b7184783519 (v03.14.1-rc1; tagged techi-api:rollback-pre-v03.15.0-rc1)",
+    "worker": "sha256:1240bf5069a993d4540a9e877a532135e632ed56600dc10b51e36f13edc8c01b (tagged techi-research-worker:rollback-pre-v03.15.0-rc1)",
+    "sandbox": "sha256:59e2fb0c792e7d403efbea1a0ed8618088354e88f89840e0851d06c0259a36f6 (tagged techi-research-engine:rollback-pre-v03.15.0-rc1-sandbox)"
+  },
+  "build": "release.py build-set from a clean clone at f04cb3f (dirty false), linux/amd64, release-f04cb3f8ad69.json, verify-set OK; rc2: release.py build api + worker from a clean clone at 4fd54db (dirty false), verify OK; archives sha256-verified on the host before docker load; loaded ids equal the manifests",
+  "scans": "grype (local DB, no update): every image 0 Critical / 80 High (passed, reviewed waivers security/grype-waivers.yaml)",
+  "supply_chain": "release.py attest per image: syft CycloneDX SBOM; gitleaks 1b3dbd9..f04cb3f and f04cb3f..4fd54db 0 findings; offline smoke tests: locks True/False/False, MAQ_BUILD_RELEASE, flag value, screening engine present",
+  "backups": [
+    "techi-backup-20261212T143038Z (pre-deployment; techi-backupctl verify rc 0 local AND on the NAS copy)",
+    "techi-backup-20261212T143207Z (techi-deploy apply --migrate, verified, before the migration)",
+    "techi-backup-20261212T145054Z (techi-deploy apply rc2, verified)"
+  ],
+  "deploy": [
+    "quiesce: 0 queued / 0 leased jobs, 0 running campaigns; research worker stopped before the migration (no old worker on 0023, no new worker on 0022)",
+    "launcher: /opt/techi/deploy/host/techi-research-launcher replaced (installed file was identical to the baseline commit; new sha256 3867b459...); /etc/techi/research-launcher.json image 59e2fb0c -> 8d41e55c only (other keys verified unchanged; limits cpus 2, memory 3072 MB, pids 64, wall 900 s); launcher restarted and serving 8d41e55c",
+    "api + migration: techi-deploy apply --label v031500-rc1 --migrate --execute rc 0: verified backup, migrate job (owner role) -> 0023_evolution, techi-dbroles apply + verify (evolution_members / evolution_generations detected append-only: SELECT/INSERT only for the app role), api only recreated, check-api, release record release-v031500-rc1.json",
+    "worker: /etc/techi/research-worker.env the 2 image keys only; recreated; techi-deploy verify-worker OK",
+    "fix during the benchmark: compose.research-worker.yaml gains the screen/ bind (commit a62e545); /srv/techi/research-store/screen created 10001:10001 0755; worker recreated; verify-worker OK",
+    "flag release rc2 (after acceptance and benchmark): worker env worker image key only + recreate + verify-worker; techi-deploy apply --label v031500-rc2 --execute rc 0 (verified backup, api only, no migration)",
+    "previous host configs kept: research-launcher.json.pre-v031500-rc1, research-worker.env.pre-v031500-rc1 / .pre-v031500-rc2, techi-research-launcher.pre-v031500-rc1, compose.research-worker.yaml.pre-v031500-rc1, techi.env.pre-v031500-rc1 / .pre-v031500-rc2"
+  ],
+  "rollback": {
+    "order": "target v03.14.1-rc1 (api d654b250, worker 1240bf50, sandbox 59e2fb0c, schema 0022_campaign_jobs). 1 cancel running evolution campaigns and wait until no screen job is leased; 2 export evolution_members / evolution_generations / screen research_jobs (preserve research data); 3 with the NEW api image: maq-api db downgrade --to 0022_campaign_jobs (refuses while rows exist unless MAQ_ALLOW_DROP_EVOLUTION=<members>+<generations>+<screen jobs> is set after the export); 4 techi-deploy apply --label v031500-rollback --api-image sha256:d654b250... (the old api refuses to start on 0023, so the downgrade must come first); 5 restore research-launcher.json.pre-v031500-rc1, techi-research-launcher.pre-v031500-rc1, research-worker.env.pre-v031500-rc1, compose.research-worker.yaml.pre-v031500-rc1; restart the launcher; recreate the worker; verify-worker; 6 if the downgrade cannot run: restore techi-backup-20261212T143207Z into a NEW database, techi-dbroles apply, switch",
+    "flag_only": "to disable SF2 without a schema change: techi-deploy apply with the rc1 api image (6de12848, flag False) and the rc1 worker image (2fb8f1f8); no migration",
+    "note": "since the pilot, evolution rows exist (100 members, 5 generation records, 9 screen jobs incl. the benchmark): a schema rollback needs the export first"
+  },
+  "acceptance": {
+    "deployment": "PASS: api v03.15.0-rc1 f04cb3f healthy, restarts 0; worker 2fb8f1f8 running, verify-worker OK; sandbox 8d41e55c pinned and served by the launcher; schema 0023_evolution; locks True/False/False in api and worker; flag False (local research refused 'not released'); 162/162 registered strategies load; 38/38 campaign summaries read; dashboard served (/ 200, assets present); PAPER schedule row unchanged (M15, 40/day, enabled); signal-PAPER 42 closed / 0 open; no new real AI run; techi-healthcheck all OK; techi-deploy observe 5 min: api / postgres / proxy healthy in every sample, the tool's 5 unhealthy samples = residual R-3 (static mt5 restart count 2 since 2026-12-09); 0 ERROR / Traceback in api and worker; mt5, mt5-ea, postgres, proxy not recreated",
+    "capacity": "PASS (bounded): see benchmark",
+    "pilot": "TECHNICAL PASS: see pilot",
+    "financial_qualification": "NOT ESTABLISHED: no qualified strategy (the one selected finalist failed G2 in the formal evaluation); no promotion possible (validation_missing)"
+  },
+  "benchmark": {
+    "method": "5 synthetic grammar batches (H1 1 / 10 / 25, M15 10 / 25 specs; intraday style) on the released D dataset 1a6e3a55 (xauusd-factory-is), 2024 SEARCH window only (2024-01-15..2025-01-01), submitted as ordinary screen jobs (no campaign, flag off), run by the deployed worker and sandbox one at a time (2 CPU quota, 2048 MB); host sampled every 2 s; total about 2.5 minutes; 0 USD",
+    "batches": [
+      {
+        "tf": "H1",
+        "n": 1,
+        "state": "succeeded",
+        "processed": 1,
+        "ok": 0,
+        "queue_s": 5.6,
+        "run_s": 9.1
+      },
+      {
+        "tf": "H1",
+        "n": 10,
+        "state": "succeeded",
+        "processed": 10,
+        "ok": 5,
+        "queue_s": 9.4,
+        "run_s": 10.1
+      },
+      {
+        "tf": "H1",
+        "n": 25,
+        "state": "succeeded",
+        "processed": 25,
+        "ok": 17,
+        "queue_s": 9.0,
+        "run_s": 13.1
+      },
+      {
+        "tf": "M15",
+        "n": 10,
+        "state": "succeeded",
+        "processed": 10,
+        "ok": 10,
+        "queue_s": 9.0,
+        "run_s": 20.1
+      },
+      {
+        "tf": "M15",
+        "n": 25,
+        "state": "succeeded",
+        "processed": 25,
+        "ok": 25,
+        "queue_s": 9.6,
+        "run_s": 34.1
+      }
+    ],
+    "derived": {
+      "sandbox_container_start_s": "1.2-1.6",
+      "fixed_overhead_per_batch_s": "about 9 (start + dataset load + frame derivation)",
+      "h1_marginal_s_per_candidate": 0.2,
+      "m15_marginal_s_per_candidate": 0.93,
+      "worker_queue_latency_s": "5.6-9.6 (poll interval)"
+    },
+    "host": {
+      "mem_available_min_mb": 4606,
+      "cpu_psi_some_avg10_max": 9.07,
+      "mem_psi_max": 0.0,
+      "swap_pages_in_out": [
+        1,
+        0
+      ],
+      "load1_max": 1.32,
+      "sandbox_mem_peak_mb": 246.5,
+      "sandbox_cpu_peak_percent_instant": 368,
+      "api_livez_ms_median_max_incl_docker_exec": [
+        369,
+        457
+      ],
+      "pg_isready_ms_median_max": [
+        92,
+        113
+      ],
+      "oom_kills": 0,
+      "restarts": 0,
+      "gateway_snapshot_age_s": "0-6"
+    },
+    "resource_guard": "screen_resources_ok True before the run (thresholds MemAvailable >= 1200 MB, CPU PSI some avg10 <= 20); never tripped (no pressure); pause behaviour proven by tests",
+    "paper_impact": "not measurable: weekend market closure (the PAPER schedule skips runs while closed); gateway data stayed fresh",
+    "h1_errors": "16 of 36 H1 benchmark candidates ended gap_open_position (the engine's fail-closed rule for positions open across undocumented data gaps on 2024-02-16, 05-27, 06-19, 11-28); M15 35/35 ok",
+    "recommended_limits": "one screening sandbox at a time (worker sequential), 2048 MB, 2 CPU; batch_size <= 50; population <= 60 and max_evaluations <= 1000 per campaign; estimated H1 generation of 60 about 25 s, M15 about 70 s; keep the resource guard thresholds"
+  },
+  "pilot": {
+    "campaign": "rc-0039 'SF2-PILOT-001 — XAUUSD H1 Local Evolution'",
+    "configuration": {
+      "research_mode": "local",
+      "template": "638d3b80 SF-XAU-H1-MOM-001 (H1)",
+      "style": "intraday",
+      "evolution": {
+        "patience": 3,
+        "finalists": 5,
+        "max_hours": 1,
+        "niche_cap": 0.25,
+        "batch_size": 50,
+        "immigrants": 0.15,
+        "min_trades": 40,
+        "population": 34,
+        "generations": 3,
+        "mutation_rate": 0.6,
+        "crossover_rate": 0.3,
+        "max_evaluations": 100
+      },
+      "director": "none (0 AI rounds)",
+      "learning": "off",
+      "limits": {
+        "max_generated": 5,
+        "max_iterations": 0,
+        "max_backtests": 40,
+        "max_duration_hours": 1,
+        "max_ai_usd": 0
+      },
+      "development": "dataset 1a6e3a55, cost profile cp-0001, gating base, stress combined_stress",
+      "robustness": "as rc-0038 (dataset 0722d296, enabled)",
+      "lifecycle_automatic": false,
+      "seed": 20261212,
+      "evolution_seed": "abc16256a5eb458a",
+      "grammar_sha256_prefix": "5bb1d82dae177ce7",
+      "partition": {
+        "rule": "OD-SF2-03: 2024 search / 2025 one-time finalist selection (already-used development data, never out-of-sample validation)",
+        "search": {
+          "end": "2025-01-01T00:00:00Z",
+          "start": "2024-01-15T00:00:00Z"
+        },
+        "dataset": "1a6e3a55e5c10bfa7a275162d5a04dbdb30cd35e234da793def0b76ae6f17ead",
+        "selection": {
+          "end": "2025-09-25T00:00:00Z",
+          "start": "2025-01-01T00:00:00Z"
+        }
+      }
+    },
+    "runtime": "started 14:52:29Z, generations at 14:54:01 / 14:54:33 / 14:55:12, finalists frozen 14:55:12 (sha256 8a8e157bd1283c3d...), one selection look 14:55:44, formal evaluation completed 14:56:50Z (about 4.5 minutes; 30-minute watchdog not needed)",
+    "ledger": {
+      "invalid": 6,
+      "screened": 85,
+      "duplicate": 2,
+      "finalists": 5,
+      "generated": 108,
+      "mutations": 49,
+      "crossovers": 16,
+      "immigrants": 9,
+      "ai_generated": 0,
+      "screen_errors": 15,
+      "formally_evaluated": 1,
+      "formally_qualified": 0,
+      "parameter_variants": 0,
+      "selection_evaluated": 5
+    },
+    "members": {
+      "total": 100,
+      "distinct": 100,
+      "by_generation": {
+        "0": 34,
+        "1": 34,
+        "2": 32
+      },
+      "origins": {
+        "random": 34,
+        "mutation": 44,
+        "crossover": 13,
+        "immigrant": 9
+      },
+      "statuses": {
+        "screened": 85,
+        "error": 15
+      },
+      "feasible": 63,
+      "niches": 41,
+      "families": {
+        "momentum": 13,
+        "mean_reversion": 18,
+        "trend_following": 27,
+        "pullback": 8,
+        "breakout": 15,
+        "volatility_filtered": 19
+      },
+      "errors": "15 gap_open_position (fail-closed engine rule)"
+    },
+    "generation_progress": [
+      {
+        "generation": 0,
+        "best_stress_net": 146.85,
+        "best_expectancy_r": 0.120225,
+        "front_size": 6
+      },
+      {
+        "generation": 1,
+        "best_stress_net": 290.98,
+        "best_expectancy_r": 0.26693,
+        "front_size": 7
+      },
+      {
+        "generation": 2,
+        "best_stress_net": 290.98,
+        "best_expectancy_r": 0.26693,
+        "front_size": 12
+      }
+    ],
+    "selection": {
+      "frozen_finalists": 5,
+      "floor": 31,
+      "selected": 1,
+      "looks": [
+        {
+          "id": "16645d9f4a",
+          "selected": false,
+          "stress": {
+            "net": -302.59,
+            "trades": 66,
+            "expectancy_r": -0.231548,
+            "max_drawdown": 346.62075,
+            "profit_factor": 0.425497
+          }
+        },
+        {
+          "id": "34085d7267",
+          "selected": false,
+          "stress": {
+            "net": -74.03,
+            "trades": 27,
+            "expectancy_r": -0.142962,
+            "max_drawdown": 96.696571,
+            "profit_factor": 0.462413
+          }
+        },
+        {
+          "id": "360fda6154",
+          "selected": true,
+          "stress": {
+            "net": 100.5,
+            "trades": 57,
+            "expectancy_r": 0.13168,
+            "max_drawdown": 165.562357,
+            "profit_factor": 1.15664
+          }
+        },
+        {
+          "id": "36b0cf46cc",
+          "selected": false,
+          "stress": {
+            "net": -60.91,
+            "trades": 54,
+            "expectancy_r": -0.044578,
+            "max_drawdown": 133.180143,
+            "profit_factor": 0.802688
+          }
+        },
+        {
+          "id": "6aef00bfed",
+          "selected": false,
+          "stress": {
+            "net": 16.14,
+            "trades": 15,
+            "expectancy_r": 0.03297,
+            "max_drawdown": 65.466786,
+            "profit_factor": 1.183962
+          }
+        }
+      ]
+    },
+    "formal_evaluation": {
+      "version": "6268b65d8bd1 (techi-strategy/3, origin local_evolution, mechanism ma_cross|signal)",
+      "development": "fail (2 runs succeeded)",
+      "reasons": [
+        "base: G2 fail",
+        "combined_stress: G2 fail"
+      ],
+      "robustness": "not run (development fail)",
+      "promotion": "refused validation_missing",
+      "lifecycle": "registered"
+    },
+    "outcome": "NO_QUALIFIED_CANDIDATE, evaluation complete, 0 technical failures",
+    "trial_accounting": {
+      "before": {
+        "n_raw": 270,
+        "n_sel": 18
+      },
+      "after": {
+        "n_raw": 375,
+        "n_sel": 118,
+        "evolution_screened_hypotheses": 100,
+        "evolution_executions": 105
+      },
+      "global_burden": 100
+    },
+    "screening_as_evidence": "none (only the registered finalist's formal runs are evidence)",
+    "ai": {
+      "requests": 0,
+      "cost_usd": 0.0
+    }
+  },
+  "final_state": {
+    "api": "c607b2f8 v03.15.0-rc2 (4fd54db)",
+    "worker": "9788c9ac",
+    "sandbox": "8d41e55c",
+    "schema": "0023_evolution",
+    "flag": "LOCAL_EVOLUTION_RELEASED True (enabled; no campaign running; lifecycle automation off for rc-0039)",
+    "paper": "schedule enabled, 42 closed / 0 open, unchanged",
+    "locks": "True/False/False",
+    "hybrid": "not authorized, not run"
+  },
+  "not_done": "no hybrid campaign, no paid AI call, no further campaign, no broker write, no Gold Bot / main / branch / PAPER / lock change, no reserved dataset released",
+  "outstanding": [
+    "no independent validation data: formal qualification from Factory 2.0 remains impossible",
+    "trial_view_memo display staleness for evolution rows (follow-up fix)",
+    "H1 gap_open_position share (about 15-45 %) on the IC Markets D dataset limits H1 screening yield",
+    "director / learning settings API-only (dashboard follow-up)"
+  ]
+}
