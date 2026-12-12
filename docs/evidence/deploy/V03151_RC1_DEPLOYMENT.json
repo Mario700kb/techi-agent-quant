@@ -1,0 +1,435 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.15.1-rc1 (Strategy Factory 2.0 corrections: screening uses the campaign's evaluation gap policy source_minutes/1, live N_raw / N_sel, research director and learning controls in the dashboard, independent validation indicator; api + research worker; sandbox, launcher, mt5, proxy, postgres unchanged; no migration)",
+  "release_commit": "d7eb9bf",
+  "commits": [
+    "def88af (fix(evolution): screening gap policy, live trial counts, validation availability)",
+    "d7eb9bf (feat(dashboard): director / learning settings, learning exposure warning, validation indicator)"
+  ],
+  "release_diff_review": "8363888..d7eb9bf: packages/maq-api (evolution controller, campaigns._trial_inputs, routes/research), dashboard; research_engine unchanged since f04cb3f, so the sandbox 8d41e55c is reused; gitleaks 0",
+  "approval": "operator, 2026-12-12 (chat): Data Infrastructure, Validation and Hybrid Research Closure (release v03.15.1, one Hybrid pilot <= USD 3)",
+  "images": {
+    "api": "sha256:005627492f7327c40e6b29ba9e5e3dc594d6aa8c30c87710ec8eec7e6ba0081e (techi-api:v03.15.1-rc1)",
+    "worker": "sha256:a769a6a6a7d86834545bf78ab569f8df1121026ad2a4f3f06099c34575da5d17 (techi-research-worker:v03.15.1-rc1)",
+    "sandbox": "sha256:8d41e55c0addb06c8720528a3aef71d48e89b81cc9178ffff7bae5dda695bd36 (unchanged)"
+  },
+  "previous_images": {
+    "api": "sha256:c607b2f84f3f02b9341929d94e83318083585a614c00873f59805e9378c552f8 (v03.15.0-rc2; tagged techi-api:rollback-pre-v03.15.1-rc1)",
+    "worker": "sha256:9788c9ac0808b74adfec88379ae07f0e8e68d384f30ec1baea715004621ff516 (tagged techi-research-worker:rollback-pre-v03.15.1-rc1)"
+  },
+  "build": "release.py build api (--release v03.15.1-rc1) and worker from a clean clone at d7eb9bf (dirty false), linux/amd64; grype 0 Critical / 80 High passed; syft SBOM; gitleaks 8363888..d7eb9bf 0; verify OK; archives sha256-verified on the host; offline smoke: locks True/False/False, flag True, gap policy source_minutes/1",
+  "backups": [
+    "techi-backup-20261212T154237Z (techi-deploy apply; verified locally and on the NAS copy, rc 0)"
+  ],
+  "deploy": [
+    "quiet check: 0 queued / 0 leased jobs, no running campaign, schema 0023_evolution",
+    "worker: /etc/techi/research-worker.env worker image key only (2 diff lines); recreated; verify-worker OK",
+    "api: techi-deploy apply --label v031510-rc1 --execute rc 0 (verified backup, api only, no migration, release record release-v031510-rc1.json)",
+    "previous configs kept: research-worker.env.pre-v031510-rc1, techi.env.pre-v031510-rc1"
+  ],
+  "rollback": "target v03.15.0-rc2: techi-deploy apply --label v031510-rollback --api-image sha256:c607b2f8... and the worker env back to 9788c9ac (no schema change); a rollback restores the legacy screening gap semantics",
+  "acceptance": {
+    "deployment": "PASS: api v03.15.1-rc1 d7eb9bf healthy, restarts 0; worker a769a6a6 verify-worker OK; schema 0023_evolution; locks True/False/False; flag True; 163/163 strategies load; 39/39 campaign summaries; trial_view_memo equals trial_view (N_sel 258 / N_raw 662 before the pilot); validation indicator false; learning off by default, director off by default; dashboard 200 with assets; PAPER schedule unchanged (M15, 40/day); healthcheck OK; observe 5 min: api / postgres / proxy healthy in every sample, residual R-3 only; 0 ERROR / Traceback",
+    "gap_policy": "PASS: rc-0040 evaluation source_minutes/1; all 31 screen jobs (30 search + 1 selection) and every formal backtest carry source_minutes/1; 900 screened, 0 screen errors (rc-0039: 15 % gap_open_position)",
+    "open_market": "NOT TESTED (weekend market closure)",
+    "financial_qualification": "NOT ESTABLISHED"
+  },
+  "pilot": {
+    "campaign": "rc-0040 'SF2-PILOT-002 — XAUUSD H1 Hybrid Evolution' (configuration of report section 14.5; seed 20261213)",
+    "runtime": "15:52:49Z -> 16:19:30Z (27 minutes)",
+    "ai": {
+      "requests": 3,
+      "paid_calls": 3,
+      "confirmed_cost_usd": 0.9827,
+      "unconfirmed_cost_usd": 0,
+      "per_request": [
+        {
+          "kind": "generate",
+          "cost_usd": 0.364384,
+          "basis": "provider_usage",
+          "tokens": {
+            "input_tokens": 72236,
+            "output_tokens": 3772,
+            "thinking_tokens": 1041
+          }
+        },
+        {
+          "kind": "direct",
+          "cost_usd": 0.321952,
+          "basis": "provider_usage",
+          "tokens": {
+            "input_tokens": 40303,
+            "output_tokens": 8037,
+            "thinking_tokens": 2599
+          }
+        },
+        {
+          "kind": "direct",
+          "cost_usd": 0.296364,
+          "basis": "provider_usage",
+          "tokens": {
+            "input_tokens": 40316,
+            "output_tokens": 6755,
+            "thinking_tokens": 1522
+          }
+        }
+      ],
+      "guard": "external watchdog (pause at a 4th request or 2.9 USD) never triggered; no truncation, no recovery call"
+    },
+    "director": [
+      {
+        "round": 1,
+        "after_generation": 2,
+        "ai": "not_needed",
+        "seeded": null,
+        "diagnosis": {
+          "stagnation": false,
+          "low_diversity": false,
+          "dominant_share": 0.4333,
+          "dominant_family": "trend_following"
+        },
+        "directions": []
+      },
+      {
+        "round": 2,
+        "after_generation": 5,
+        "ai": "queued",
+        "seeded": 6,
+        "diagnosis": {
+          "stagnation": false,
+          "low_diversity": true,
+          "dominant_share": 0.75,
+          "dominant_family": "volatility_filtered"
+        },
+        "directions": [
+          "pullback",
+          "breakout",
+          "mean_reversion"
+        ]
+      },
+      {
+        "round": 3,
+        "after_generation": 8,
+        "ai": "queued",
+        "seeded": 6,
+        "diagnosis": {
+          "stagnation": false,
+          "low_diversity": true,
+          "dominant_share": 0.5333,
+          "dominant_family": "volatility_filtered"
+        },
+        "directions": [
+          "pullback",
+          "breakout",
+          "mean_reversion"
+        ]
+      },
+      {
+        "round": 4,
+        "after_generation": 11,
+        "ai": "round_limit",
+        "seeded": null,
+        "diagnosis": {
+          "stagnation": false,
+          "low_diversity": true,
+          "dominant_share": 0.75,
+          "dominant_family": "volatility_filtered"
+        },
+        "directions": [
+          "pullback",
+          "breakout",
+          "mean_reversion"
+        ]
+      }
+    ],
+    "director_inputs": "aggregated screening objectives of the 2024 search partition only (members, families, niches, first-front history); no selection, robustness, validation or hold-out datum; firewall-checked",
+    "diversity": {
+      "volatility_filtered_share_by_generation": {
+        "0": 0.22,
+        "1": 0.3,
+        "2": 0.25,
+        "3": 0.55,
+        "4": 0.62,
+        "5": 0.75,
+        "6": 0.57,
+        "7": 0.63,
+        "8": 0.53,
+        "9": 0.67,
+        "10": 0.67,
+        "11": 0.75,
+        "12": 0.73,
+        "13": 0.68,
+        "14": 0.77
+      },
+      "finding": "the directed rounds lowered the dominant family share only transiently (0.75 at generation 5 -> 0.57 at 6); selection pressure re-converged it (0.77 at 14); 9 director seeds (breakout 5, mean_reversion 4) screened feasible 8/9 but weak (best stress net 27.89), none became a finalist; one pilot cannot compare Hybrid with Local"
+    },
+    "members": {
+      "total": 900,
+      "origins": {
+        "ai_seed": 3,
+        "random": 57,
+        "mutation": 532,
+        "crossover": 147,
+        "immigrant": 152,
+        "director_seed": 9
+      },
+      "feasible": 724,
+      "niches": 122,
+      "families": {
+        "breakout": 56,
+        "mean_reversion": 63,
+        "volatility_filtered": 521,
+        "trend_following": 123,
+        "momentum": 92,
+        "pullback": 45
+      },
+      "screen_errors": 0
+    },
+    "ledger": {
+      "invalid": 142,
+      "screened": 900,
+      "duplicate": 53,
+      "finalists": 5,
+      "generated": 1095,
+      "mutations": 626,
+      "crossovers": 245,
+      "immigrants": 152,
+      "ai_generated": 15,
+      "screen_errors": 0,
+      "formally_evaluated": 4,
+      "formally_qualified": 0,
+      "parameter_variants": 0,
+      "selection_evaluated": 5
+    },
+    "generation_progress": [
+      {
+        "generation": 0,
+        "best_stress_net": 280.37,
+        "best_expectancy_r": 0.325038,
+        "front_size": 13
+      },
+      {
+        "generation": 1,
+        "best_stress_net": 457.03,
+        "best_expectancy_r": 0.325038,
+        "front_size": 20
+      },
+      {
+        "generation": 2,
+        "best_stress_net": 457.03,
+        "best_expectancy_r": 0.325038,
+        "front_size": 28
+      },
+      {
+        "generation": 3,
+        "best_stress_net": 457.03,
+        "best_expectancy_r": 0.325038,
+        "front_size": 33
+      },
+      {
+        "generation": 4,
+        "best_stress_net": 562.58,
+        "best_expectancy_r": 0.333984,
+        "front_size": 37
+      },
+      {
+        "generation": 5,
+        "best_stress_net": 562.58,
+        "best_expectancy_r": 0.333984,
+        "front_size": 48
+      },
+      {
+        "generation": 6,
+        "best_stress_net": 579.15,
+        "best_expectancy_r": 0.387875,
+        "front_size": 60
+      },
+      {
+        "generation": 7,
+        "best_stress_net": 579.15,
+        "best_expectancy_r": 0.387875,
+        "front_size": 60
+      },
+      {
+        "generation": 8,
+        "best_stress_net": 579.15,
+        "best_expectancy_r": 0.569523,
+        "front_size": 60
+      },
+      {
+        "generation": 9,
+        "best_stress_net": 580.01,
+        "best_expectancy_r": 0.569523,
+        "front_size": 60
+      },
+      {
+        "generation": 10,
+        "best_stress_net": 779.32,
+        "best_expectancy_r": 0.764259,
+        "front_size": 60
+      },
+      {
+        "generation": 11,
+        "best_stress_net": 779.32,
+        "best_expectancy_r": 0.764259,
+        "front_size": 60
+      },
+      {
+        "generation": 12,
+        "best_stress_net": 824.6,
+        "best_expectancy_r": 0.885425,
+        "front_size": 60
+      },
+      {
+        "generation": 13,
+        "best_stress_net": 842.83,
+        "best_expectancy_r": 0.885425,
+        "front_size": 60
+      },
+      {
+        "generation": 14,
+        "best_stress_net": 884.58,
+        "best_expectancy_r": 0.885425,
+        "front_size": 60
+      }
+    ],
+    "selection": {
+      "frozen_finalists": 5,
+      "frozen_sha256_prefix": "fc04804491cae898",
+      "floor": 31,
+      "selected": 4,
+      "looks": [
+        {
+          "id": "083e3a325e",
+          "selected": true,
+          "stress": {
+            "net": 263.29,
+            "trades": 322,
+            "expectancy_r": 0.039393,
+            "max_drawdown": 448.519143,
+            "profit_factor": 1.104329
+          }
+        },
+        {
+          "id": "127269f22c",
+          "selected": true,
+          "stress": {
+            "net": 77.23,
+            "trades": 59,
+            "expectancy_r": 0.084584,
+            "max_drawdown": 58.330643,
+            "profit_factor": 1.261063
+          }
+        },
+        {
+          "id": "1b80e9a2cc",
+          "selected": true,
+          "stress": {
+            "net": 680.27,
+            "trades": 322,
+            "expectancy_r": 0.093322,
+            "max_drawdown": 376.893357,
+            "profit_factor": 1.286996
+          }
+        },
+        {
+          "id": "346f00fd38",
+          "selected": true,
+          "stress": {
+            "net": 62.85,
+            "trades": 196,
+            "expectancy_r": 0.026497,
+            "max_drawdown": 148.689107,
+            "profit_factor": 1.062426
+          }
+        },
+        {
+          "id": "3600319b67",
+          "selected": false,
+          "stress": {
+            "net": -84.68,
+            "trades": 41,
+            "expectancy_r": -0.098161,
+            "max_drawdown": 186.711143,
+            "profit_factor": 0.817191
+          }
+        }
+      ]
+    },
+    "formal": {
+      "versions": 7,
+      "result": "NO_QUALIFIED_CANDIDATE, evaluation complete, 0 technical failures",
+      "rejected": [
+        {
+          "reasons": [
+            "base: G1 fail",
+            "base: G2 fail",
+            "combined_stress: G1 fail",
+            "combined_stress: G2 fail"
+          ],
+          "strategy_version": "69cd8ec3e5b0ac0469bd553f1da537667d7d50ec81b762ec5439f19289e01951"
+        },
+        {
+          "reasons": [
+            "base: G1 fail",
+            "base: G2 fail",
+            "base: G5 fail",
+            "combined_stress: G1 fail",
+            "combined_stress: G2 fail",
+            "combined_stress: G5 fail"
+          ],
+          "strategy_version": "469524a8239e5aada4dd4947089ab880410795d9d4fe66f604ef8bc4cd1cb027"
+        },
+        {
+          "reasons": [
+            "base: G2 fail",
+            "combined_stress: G2 fail"
+          ],
+          "strategy_version": "1cdc21c86029e4be80e3d8cd2cd982217d1af100dbe25e8f52c86d280547f8ff"
+        },
+        {
+          "reasons": [
+            "base: G2 fail",
+            "combined_stress: G2 fail"
+          ],
+          "strategy_version": "804b8a05f82c90bb995966d55d71c47b97745fcf6207f605ba28794f217b4506"
+        },
+        {
+          "reasons": [
+            "base: G2 fail",
+            "combined_stress: G2 fail"
+          ],
+          "strategy_version": "5120e9d8ff95c417090e71ac7b73d18e1513066e63fa25f9562a57ade73294e4"
+        },
+        {
+          "reasons": [
+            "base: G2 fail",
+            "combined_stress: G2 fail"
+          ],
+          "strategy_version": "2832af99ee03065df07e1dfd208db3b060df588634c01feb0947db7e5ec2b42e"
+        },
+        {
+          "reasons": [
+            "base: G2 fail",
+            "combined_stress: G2 fail"
+          ],
+          "strategy_version": "83fe13039c40576b226aeef544e1c55e034d14963e831e196fe30c2b4a3b4f47"
+        }
+      ],
+      "promotion": "4 evolution finalists refused validation_missing; the 3 AI seed versions follow the existing AI-research promotion path (all failed development)"
+    },
+    "trial_accounting_after": {
+      "n_raw": 1581,
+      "n_sel": 1165,
+      "binding": "N_sel",
+      "format": "techi-trial-accounting/2"
+    },
+    "resources": "31 screen jobs, 905 specs, 859 s screening (0.95 s/spec incl. about 9 s per batch), max job 41 s; guard pauses 0; 0 errors; restarts 0; OOM 0; MemAvailable 62 % at the end; gateway fresh"
+  },
+  "not_done": "no second campaign; no paid call beyond the 3; validation infrastructure stays local (not pushed); no V1/V2 evaluation; no broker write; locks, PAPER, Gold Bot, main untouched",
+  "outstanding": [
+    "IC Markets 2022-2023 export not acquired (operator export or a reviewed read-only date-range gateway route)",
+    "validation activation blocked (VALIDATION_ACTIVATED / ELIGIBILITY_ACTIVATED False; span register stage 2 with a reproduction plan)",
+    "global N_sel is now 1165: every later candidate's DSR is deflated by this program-wide burden"
+  ]
+}
