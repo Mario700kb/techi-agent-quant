@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
-import type { CampaignConfigView, CampaignInput, CampaignValidation, EvolutionSettings, LabPreview, ResearchMode, StyleAvailability } from "../api/types";
+import type { CampaignConfigView, CampaignInput, CampaignValidation, DirectorSettings, EvolutionSettings, LabPreview, ResearchMode, StyleAvailability } from "../api/types";
 import { TechDetails } from "../components/kit";
 import { KeyValue, Notice, PageHeader, QueryView, Badge, Button, Card } from "../components/ui";
 import { FIELD, errorText, useReauth, useWindowOpen } from "../components/reauth";
@@ -15,7 +15,7 @@ import { DASH, formatNumber } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
 import {
-  AcknowledgeUnavailable, EVOLUTION_ADVANCED, EVOLUTION_BASIC, EVOLUTION_BOUNDS, EVOLUTION_DEFAULTS, EffectiveAllocationPanel, RESEARCH_MODE_LABEL, evolutionProblems, EvaluationResolutionPanel, HybridBacktestsNotice, NO_SERVER_FACTS, OPTIMIZATION_DEFAULTS,
+  AcknowledgeUnavailable, DIRECTOR_BOUNDS, DIRECTOR_DEFAULTS, LEARNING_WARNING, directorProblems, EVOLUTION_ADVANCED, EVOLUTION_BASIC, EVOLUTION_BOUNDS, EVOLUTION_DEFAULTS, EffectiveAllocationPanel, RESEARCH_MODE_LABEL, evolutionProblems, EvaluationResolutionPanel, HybridBacktestsNotice, NO_SERVER_FACTS, OPTIMIZATION_DEFAULTS,
   PENDING_TEXT, StyleSelect, learnFacts, outputLimit, resolutionFor, resolveGeneration, styleDevelopment, useCampaignValidation, useStoreInputs,
   type CampaignCheck, type GenerationChoice, type PendingFact, type ServerFacts,
 } from "./ResearchCampaigns";
@@ -113,7 +113,7 @@ function Wizard({ config }: { config: CampaignConfigView }) {
   const evoTemplate = allMatching.find((x) => x.template === choice.template) ?? allMatching[0];
   const matching = evoMode ? (evoTemplate ? [evoTemplate] : []) : allMatching;
   const evolution = choice.evolution ?? {};
-  const evoProblems = evoMode ? evolutionProblems(evolution, t) : [];
+  const evoProblems = evoMode ? [...evolutionProblems(evolution, t), ...(choice.director ? directorProblems(choice.director, mode, t) : [])] : [];
   const setEvolution = (key: keyof EvolutionSettings, raw: string) => set({ evolution: { ...evolution, [key]: raw === "" ? Number.NaN : Number(raw) } });
   const evolutionField = (key: keyof EvolutionSettings) => {
     const b = EVOLUTION_BOUNDS[key];
@@ -121,6 +121,17 @@ function Wizard({ config }: { config: CampaignConfigView }) {
       <label key={key} className="text-xs text-ink-3">{t(b.label)}
         <input type="number" min={b.lo} max={b.hi} step={b.step ?? 1} className={FIELD}
           value={Number.isNaN(evolution[key]) ? "" : evolution[key] ?? EVOLUTION_DEFAULTS[key]} onChange={(e) => setEvolution(key, e.target.value)} />
+      </label>
+    );
+  };
+  // SF2-10: the research director (off unless enabled; AI rounds only in hybrid evolution) and learning (off by default)
+  const director = choice.director ?? null;
+  const directorField = (key: keyof DirectorSettings) => {
+    const b = DIRECTOR_BOUNDS[key];
+    return (
+      <label key={key} className="text-xs text-ink-3">{t(b.label)}
+        <input type="number" min={b.lo} max={b.hi} className={FIELD} aria-label={t(b.label)} value={director ? director[key] : DIRECTOR_DEFAULTS[key]}
+          disabled={!director || (key === "ai_rounds" && local)} onChange={(e) => director && set({ director: { ...director, [key]: Number(e.target.value) } })} />
       </label>
     );
   };
@@ -273,6 +284,22 @@ function Wizard({ config }: { config: CampaignConfigView }) {
                 <div className="grid gap-3 md:grid-cols-3">{EVOLUTION_ADVANCED.map(evolutionField)}</div>
                 <p className="mt-2 text-xs text-ink-3"><T>Mutation rate + crossover rate must not exceed 1; the rest of each generation is copied from the survivors.</T></p>
               </TechDetails>
+              <div className="space-y-2 rounded border border-line p-2" data-testid="wizard-director">
+                <label className="flex items-center gap-2 text-xs text-ink-2">
+                  <input type="checkbox" checked={director != null} onChange={(e) => set({ director: e.target.checked ? { ...DIRECTOR_DEFAULTS } : null })} />
+                  <span><b><T>Research director</T></b> · {t(local
+                    ? "Every N generations: diagnoses stagnation and low mechanism diversity on the 2024 screening results and steers the next draws (no AI request in local mode)."
+                    : "Every N generations: diagnoses stagnation and low mechanism diversity on the 2024 screening results, steers the next draws and, with AI rounds, asks the AI agent for candidates within the campaign's AI budget.")}</span>
+                </label>
+                {director && <div className="grid gap-3 md:grid-cols-3">{(Object.keys(DIRECTOR_BOUNDS) as Array<keyof DirectorSettings>).map(directorField)}</div>}
+              </div>
+              <div className="space-y-2 rounded border border-line p-2" data-testid="wizard-learning">
+                <label className="flex items-center gap-2 text-xs text-ink-2">
+                  <input type="checkbox" checked={Boolean(choice.learning)} onChange={(e) => set({ learning: e.target.checked })} />
+                  <span><b><T>Learning-guided mutation</T></b> · {t("off by default")}</span>
+                </label>
+                {choice.learning && <Notice tone="warn" title={t("Learning-guided mutation")}><span data-testid="wizard-learning-warning">{t(LEARNING_WARNING)}</span></Notice>}
+              </div>
               {evoProblems.length > 0 && (
                 <ul role="alert" className="list-disc pl-4 text-xs text-rose-500" data-testid="wizard-evolution-problems">
                   {evoProblems.map((x) => <li key={x}>{x}</li>)}

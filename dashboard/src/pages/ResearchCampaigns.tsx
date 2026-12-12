@@ -13,7 +13,7 @@ import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { EvolutionSettings, PopulationLedgerCounter, ResearchMode, CampaignLifecycleView, CampaignValidation, ContinuationParents, EffectiveAllocation, EvaluationResolution, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
+import type { DirectorSettings, EvolutionSettings, PopulationLedgerCounter, ResearchMode, CampaignLifecycleView, CampaignValidation, ContinuationParents, EffectiveAllocation, EvaluationResolution, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { LifecycleNextText, LifecyclePipeline } from "../components/LifecyclePipeline";
 import { FIELD, errorText, type Ask } from "../components/reauth";
@@ -86,6 +86,10 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
             <KpiTile label="Selection trials (N_sel, binding)" value={data.trial_accounting.n_sel} />
             <KpiTile label="Backtest executions (N_raw)" value={data.trial_accounting.n_raw} />
             <KpiTile label="AI generation" value={data.generation.available ? t("available") : t("not released")} />
+            {data.validation && (
+              <KpiTile label="Independent validation" value={data.validation.available ? t("available") : t("not available")}
+                hint={data.validation.available ? data.validation.validation_spans.join(", ") : t("research results cannot be validated or promoted")} />
+            )}
           </KpiRow>
           {!data.generation.available && (
             <Notice tone="warn" title={t("Paid AI generation is disabled")}>
@@ -250,6 +254,30 @@ export interface GenerationChoice {
   /** SF2: the research mode (absent / "ai" = AI research, the earlier body), the evolution settings the operator set and,
    * for an evolution campaign, its ONE template (null = the first generator-ready template of the instrument/timeframe) */
   research_mode?: ResearchMode; evolution?: Partial<EvolutionSettings>; template?: string | null;
+  /** SF2-10: the research director (null / absent = none) and learning-guided mutation (absent / false = off) */
+  director?: DirectorSettings | null; learning?: boolean;
+}
+
+/** SF2-10: the research director defaults and bounds (evolution.director.DEFAULTS / BOUNDS; the server validates again) */
+export const DIRECTOR_DEFAULTS: DirectorSettings = { every: 2, ai_rounds: 0, candidates: 6 };
+export const DIRECTOR_BOUNDS: Record<keyof DirectorSettings, { lo: number; hi: number; label: string }> = {
+  every: { lo: 1, hi: 10, label: "Director every N generations" },
+  ai_rounds: { lo: 0, hi: 4, label: "AI director rounds" },
+  candidates: { lo: 1, hi: 10, label: "Candidates per AI round" },
+};
+/** SF2-10: why learning-guided mutation is off by default (shown wherever it can be enabled) */
+export const LEARNING_WARNING = "Learning-guided mutation reads what earlier campaigns observed on the whole development span, including 2025, the period of the one-time finalist selection. It only biases sampling within bounds and is never evidence, but the selection look is then no longer blind to it and is recorded as historical learning. Keep it off unless you accept this.";
+
+export function directorProblems(d: DirectorSettings, mode: ResearchMode, tr: Tr = english): string[] {
+  const out: string[] = [];
+  for (const key of Object.keys(DIRECTOR_BOUNDS) as Array<keyof DirectorSettings>) {
+    const b = DIRECTOR_BOUNDS[key];
+    const v = d[key];
+    if (typeof v !== "number" || !Number.isInteger(v) || v < b.lo || v > b.hi)
+      out.push(tr("{field}: an integer from {lo} to {hi}", { field: tr(b.label), lo: b.lo, hi: b.hi }));
+  }
+  if (mode !== "hybrid_evolution" && d.ai_rounds > 0) out.push(tr("AI director rounds need hybrid evolution: local algorithmic research makes no AI request"));
+  return out;
 }
 
 /** SF2: the evolution defaults and bounds (evolution.controller.DEFAULTS / BOUNDS / INTEGERS; the server validates again) */
@@ -385,6 +413,7 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
   if (!(choice.max_generated >= 1 && choice.max_generated <= limitsMax.max_generated)) problems.push(`maximum strategy versions: 1..${limitsMax.max_generated}`);
   if (!local && !(choice.max_ai_usd > 0 && choice.max_ai_usd <= limitsMax.max_ai_usd)) problems.push(`maximum AI budget: more than 0 and at most ${limitsMax.max_ai_usd} USD`);
   if (evoMode) problems.push(...evolutionProblems(choice.evolution ?? {}, tr));
+  if (evoMode && choice.director) problems.push(...directorProblems(choice.director, evoMode, tr));
   const rounds = local ? 0 : choice.max_iterations ?? defaults?.limits.max_iterations ?? 0;
   const alloc = allocationOf(choice, rounds);
   if (alloc.initial < 1 || alloc.initial > choice.max_generated) problems.push(`initial strategies: 1..${choice.max_generated}`);
@@ -404,7 +433,9 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
       // the AI agent that seeds the population
       research_mode: evoMode, ...(local ? {} : { model: choice.model, effort: choice.effort }), objective: choice.objective.trim() || null,
       templates: matching.map((x) => x.template), ...(!local && choice.retry_on_truncation ? { retry_on_truncation: true } : {}),
-      ...(choice.style ? { style: choice.style } : {}), evolution: { ...(choice.evolution ?? {}) } }
+      ...(choice.style ? { style: choice.style } : {}), evolution: { ...(choice.evolution ?? {}),
+        ...(choice.director ? { director: { ...choice.director, ai_rounds: local ? 0 : choice.director.ai_rounds } } : {}),
+        ...(choice.learning ? { learning: true } : {}) } }
       : { model: choice.model, effort: choice.effort, objective: choice.objective.trim() || null, templates: matching.map((x) => x.template),
         ...(choice.retry_on_truncation ? { retry_on_truncation: true } : {}), ...(choice.hybrid ? { hybrid: true } : {}), ...(choice.style ? { style: choice.style } : {}) },
     development: evaluation.development,
@@ -1370,6 +1401,17 @@ export function PopulationPanel({ c, name }: { c: CampaignSummary; name: (v: str
       <Notice tone="info" title={t("Exploratory screening")}>
         {t("Screening results are never qualification evidence: they never reach the gates. Only the selected finalists continue in the existing formal evaluation.")}
       </Notice>
+      {p.director && (
+        <p className="text-xs text-ink-2" data-testid="population-director">
+          {t("Research director: {n} round(s), {ai} with an AI request", { n: p.director.rounds.length, ai: p.director.rounds.filter((r) => r.request).length })}
+          {p.director.rounds.length > 0 && ` · ${t("latest directions")}: ${(p.director.rounds.at(-1)?.directions ?? []).map((d) => d.family).join(", ") || t("none")}`}
+        </p>
+      )}
+      {p.learning && (
+        <Notice tone={p.learning.status === "applied" ? "warn" : "info"} title={t("Learning-guided mutation")}>
+          <span data-testid="population-learning">{t(p.learning.status === "applied" ? LEARNING_WARNING : "Learning-guided mutation was enabled but found no usable mechanism memory; the draws were not biased.")}</span>
+        </Notice>
+      )}
       {p.stop && (
         <Notice tone={p.stop.reason === "refused" ? "bad" : "info"} title={t("Evolution stopped")}>
           {t(POPULATION_STOP_TEXT[p.stop.reason] ?? p.stop.reason)}

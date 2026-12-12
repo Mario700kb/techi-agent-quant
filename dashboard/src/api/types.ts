@@ -3144,7 +3144,7 @@ export interface CampaignDefaults {
 export interface CampaignGeneration { /** SF2: absent for local algorithmic research (no AI request) */ model?: string; effort?: string | null; objective?: string | null; templates: string[];
   retry_on_truncation?: boolean; /** v03.9.9 (H4) */ hybrid?: boolean; /** research style id (scalping/intraday/swing); absent = none */ style?: string;
   /** SF2: absent = AI research (the earlier body, byte for byte); local / hybrid_evolution evolve exactly one template */
-  research_mode?: ResearchMode; /** SF2: only the fields the operator set (the server fills its defaults) */ evolution?: Partial<EvolutionSettings> }
+  research_mode?: ResearchMode; /** SF2: only the fields the operator set (the server fills its defaults) */ evolution?: EvolutionBody }
 /** SF2 (Strategy Factory 2.0): the three research modes (evolution.controller.RESEARCH_MODES) */
 export type ResearchMode = "ai" | "local" | "hybrid_evolution";
 /** SF2: the evolution settings of a local / hybrid evolution campaign (evolution.controller.DEFAULTS / BOUNDS) */
@@ -3153,6 +3153,15 @@ export interface EvolutionSettings {
   mutation_rate: number; crossover_rate: number; immigrants: number; niche_cap: number; batch_size: number; min_trades: number; patience: number;
 }
 export type PopulationPhase = "waiting" | "screening" | "finalists" | "selection" | "complete" | "stopped";
+/** SF2-10: the research director settings (evolution.director.DEFAULTS / BOUNDS; AI rounds only in hybrid evolution) */
+export interface DirectorSettings { every: number; ai_rounds: number; candidates: number }
+/** SF2: the evolution block of a campaign body: the numeric settings plus the optional director and learning */
+export type EvolutionBody = Partial<EvolutionSettings> & { director?: DirectorSettings; learning?: boolean };
+export interface PopulationDirectorRound { round: number; after_generation: number; ai: string | null; request?: string; seeded?: number;
+  diagnosis?: { stagnation: boolean; low_diversity: boolean; dominant_family: string | null; dominant_share: number };
+  directions?: Array<{ family: string; reason: string; members: number }> }
+/** SF2 closure: is an independent validation span released (``research.spans``)? */
+export interface ValidationAvailability { available: boolean; validation_spans: string[]; reserved_spans: string[]; notice: string }
 /** SF2: the trial ledger counters (techi-sf2 accounting; the server nests them under ``counters``) */
 export type PopulationLedgerCounter = "generated" | "invalid" | "duplicate" | "screened" | "screen_errors" | "selection_evaluated" | "finalists"
   | "formally_evaluated" | "formally_qualified" | "ai_generated" | "mutations" | "crossovers" | "immigrants" | "parameter_variants";
@@ -3174,6 +3183,9 @@ export interface CampaignPopulation {
   stop?: { reason: string; detail?: string; at: string; generation?: number } | null;
   outcome?: { result: string; detail?: string; [k: string]: unknown } | null;
   selection_rule?: string | null;
+  /** SF2-10: the research director rounds and the frozen learning priors (absent when not configured) */
+  director?: { format: string; rounds: PopulationDirectorRound[]; weights: Record<string, number> | null } | null;
+  learning?: { format: string; status: string; memory_id?: string; family_weights?: Record<string, number> | null; note?: string } | null;
 }
 export interface PopulationMember { id: string; version_id: string; generation: number; origin: string; parents: string[] | null; niche: string;
   status: string; feasible: boolean; objectives: Record<string, number | null> | null; diagnostics: Record<string, unknown> | null }
@@ -3226,6 +3238,8 @@ export interface CampaignsView {
   campaigns: CampaignRow[]; preset: CampaignInput | null; defaults?: CampaignDefaults;
   generation: { available: boolean; reason: string; models?: CampaignModel[]; templates?: CampaignTemplate[] };
   limits_max: CampaignLimits; trial_accounting: { n_raw: number; n_sel: number; binding: string; format: string };
+  /** SF2 closure: independent validation availability (absent on an older server) */
+  validation?: ValidationAvailability;
   exploratory_label: string; statuses: string[]; actions: CampaignActionName[];
   styles?: StyleAvailability | null;
   /** Workstream 3: the automatic lifecycle policy (the creation toggle defaults to default_automatic) */

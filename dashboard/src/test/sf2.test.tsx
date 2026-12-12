@@ -4,7 +4,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CampaignConfigView, CampaignInput, CampaignPopulation, CampaignValidation } from "../api/types";
-import { evolutionProblems } from "../pages/ResearchCampaigns";
+import { directorProblems, evolutionProblems } from "../pages/ResearchCampaigns";
 import { mockApi, renderApp, scenarios } from "./render";
 
 afterEach(() => {
@@ -220,3 +220,64 @@ describe("SF2 campaign detail: population panel", () => {
     expect(screen.queryByTestId("population-panel")).toBeNull();
   });
 });
+
+describe("SF2 closure: research director, learning-guided mutation, validation availability", () => {
+  it("the director and learning are off by default; enabling them sends exactly the chosen settings", async () => {
+    const { calls } = await openWizard();
+    fireEvent.click(screen.getByRole("radio", { name: "Hybrid Evolution" }));
+    await waitFor(() => expect(validations(calls).at(-1)!.generation?.research_mode).toBe("hybrid_evolution"));
+    let evo = validations(calls).at(-1)!.generation?.evolution;
+    expect(evo).not.toHaveProperty("director");
+    expect(evo).not.toHaveProperty("learning");
+    expect(screen.queryByTestId("wizard-learning-warning")).toBeNull();
+    const director = screen.getByTestId("wizard-director");
+    fireEvent.click(within(director).getByRole("checkbox"));
+    fireEvent.change(within(director).getByLabelText("AI director rounds"), { target: { value: "1" } });
+    fireEvent.change(within(director).getByLabelText("Candidates per AI round"), { target: { value: "4" } });
+    await waitFor(() => expect(validations(calls).at(-1)!.generation?.evolution).toMatchObject({ director: { every: 2, ai_rounds: 1, candidates: 4 } }));
+    fireEvent.click(within(screen.getByTestId("wizard-learning")).getByRole("checkbox"));
+    expect(screen.getByTestId("wizard-learning-warning")).toHaveTextContent("including 2025");
+    await waitFor(() => expect(validations(calls).at(-1)!.generation?.evolution).toMatchObject({ learning: true }));
+    evo = validations(calls).at(-1)!.generation?.evolution;
+    expect(evo?.director?.ai_rounds).toBe(1);
+  });
+
+  it("local research never sends AI director rounds", async () => {
+    const { calls } = await openWizard();
+    fireEvent.click(screen.getByRole("radio", { name: "Local Algorithmic Research" }));
+    const director = screen.getByTestId("wizard-director");
+    fireEvent.click(within(director).getByRole("checkbox"));
+    expect(within(director).getByLabelText("AI director rounds")).toBeDisabled();
+    await waitFor(() => expect(validations(calls).at(-1)!.generation?.evolution).toMatchObject({ director: { every: 2, ai_rounds: 0, candidates: 6 } }));
+    expect(directorProblems({ every: 2, ai_rounds: 1, candidates: 6 }, "local")).toEqual([
+      "AI director rounds need hybrid evolution: local algorithmic research makes no AI request"]);
+    expect(directorProblems({ every: 0, ai_rounds: 5, candidates: 6 }, "hybrid_evolution")).toHaveLength(2);
+  });
+
+  it("the campaign list shows that no independent validation is available", async () => {
+    mockApi(scenarios.loaded, {
+      "research/campaigns": {
+        campaigns: [], preset: null, generation: { available: true, reason: "ok", models: [], templates: [] },
+        limits_max: CONFIG.limits_max, trial_accounting: { n_raw: 662, n_sel: 258, binding: "N_sel", format: "techi-trial-accounting/2" },
+        validation: { available: false, validation_spans: [], reserved_spans: ["xauusd-histdata-v-candidate"], notice: "x" },
+        exploratory_label: "x", statuses: [], actions: [],
+      },
+    });
+    renderApp("/research");
+    expect(await screen.findByText("Independent validation")).toBeInTheDocument();
+    expect(screen.getByText("research results cannot be validated or promoted")).toBeInTheDocument();
+    expect(screen.getByText("258")).toBeInTheDocument();
+  });
+
+  it("the population panel reports director rounds and the learning exposure", async () => {
+    openDetail({ ...POPULATION,
+      director: { format: "techi-sf2-direction/1", weights: null, rounds: [
+        { round: 1, after_generation: 1, ai: "queued", request: "r1", seeded: 2, directions: [{ family: "mean_reversion", reason: "untried", members: 0 }] }] },
+      learning: { format: "techi-sf2-learning/1", status: "applied", memory_id: "m".repeat(64), family_weights: { breakout: 0.5 } } });
+    const panel = await screen.findByTestId("population-panel");
+    expect(within(panel).getByTestId("population-director")).toHaveTextContent("1 round(s), 1 with an AI request");
+    expect(within(panel).getByTestId("population-director")).toHaveTextContent("mean_reversion");
+    expect(within(panel).getByTestId("population-learning")).toHaveTextContent("including 2025");
+  });
+});
+
