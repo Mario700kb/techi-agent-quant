@@ -63,6 +63,9 @@ services:
       - {type: bind, source: /srv/techi/research-store, target: /srv/techi/research-store, read_only: true}
       # the campaign orchestrator writes a registered version's own spec here (nothing else in the store is writable)
       - {type: bind, source: /srv/techi/research-store/strategies, target: /srv/techi/research-store/strategies}
+      # SF2 (v03.15.0-rc1): the evolution controller writes each screening batch here once, named by its sha256
+      # (techi-screen-batch/1, validated before it is written); create it as 10001:10001 0755 before `up`
+      - {type: bind, source: /srv/techi/research-store/screen, target: /srv/techi/research-store/screen}
       - {type: bind, source: /srv/techi/research-work, target: /srv/techi/research-work}
       - {type: bind, source: /srv/techi/research-outbox, target: /srv/techi/research-outbox}
       - {type: bind, source: /srv/techi/research-launch, target: /srv/techi/research-launch}
