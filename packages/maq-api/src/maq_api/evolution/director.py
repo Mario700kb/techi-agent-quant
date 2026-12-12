@@ -98,7 +98,7 @@ def _round(value: float | None) -> float | None:
 
 
 def analyse(members: Sequence[Mapping[str, Any]], history: Sequence[Mapping[str, Any]], families: Sequence[str],
-            last_generation: int) -> dict[str, Any]:  # fmt: skip
+            last_generation: int, history_keys: Sequence[str] | None = None) -> dict[str, Any]:  # fmt: skip
     """The deterministic diagnosis of the population. ``members``: screened members of the SEARCH partition
     (``family``, ``niche``, ``generation``, ``feasible``, ``objectives``); ``families``: the grammar's families."""
     per: dict[str, dict[str, Any]] = {f: {"members": 0, "feasible": 0, "best_stress_net": None,
@@ -126,8 +126,9 @@ def analyse(members: Sequence[Mapping[str, Any]], history: Sequence[Mapping[str,
             entry["best_trades"] = trades
     from maq_api.evolution import selection as sel
 
+    # SF2.1: a fitness /2 campaign's history carries its own stagnation keys (best edge, best expectancy)
     stagnant = len(history) > STAGNATION_GENERATIONS and sel.stagnated(
-        history, STAGNATION_GENERATIONS
+        history, STAGNATION_GENERATIONS, keys=tuple(history_keys or sel.HISTORY_KEYS)
     )
     total_last = sum(last.values())
     dominant = max(last.items(), key=lambda kv: (kv[1], kv[0]))[0] if last else None

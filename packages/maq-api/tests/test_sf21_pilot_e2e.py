@@ -91,3 +91,13 @@ def test_search_window_learning_needs_fitness_v2(pilot: dict[str, Any]) -> None:
     with pytest.raises(controller.EvolutionRefused):
         controller.validate_config({"research_mode": "local", "templates": ["t" * 64],
                                     "evolution": {"learning": controller.SEARCH_LEARNING}})  # fmt: skip
+
+
+def test_a_v2_local_campaign_runs_the_deterministic_director(pilot: dict[str, Any]) -> None:
+    """Research 010 configuration shape: local mode, fitness /2, the deterministic director (no AI round)."""
+    p = pilot
+    key = _start(p, _body(p, fitness=fit.FITNESS_FORMAT_V2, generations=4, director={"every": 1, "ai_rounds": 0}))
+    state = _drive(p, key)
+    assert state["status"] in campaigns.TERMINAL and not state.get("ai")
+    rounds = state["population"]["director"]["rounds"]
+    assert rounds and all("diagnosis" in r for r in rounds)

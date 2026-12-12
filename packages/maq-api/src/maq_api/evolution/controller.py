@@ -646,7 +646,8 @@ def _direct(session: Session, key: str, content: dict[str, Any], now: datetime, 
                 "objectives": (m.objectives or {}).get("objectives") or {},
                 "diagnostics": (m.objectives or {}).get("diagnostics") or {}}
                for m in _members(session, key) if m.status == "screened"]  # fmt: skip
-    analysis = dr.analyse(members, evo["history"], families, nxt - 1)
+    analysis = dr.analyse(members, evo["history"], families, nxt - 1,
+                          history_keys=fit.HISTORY_KEYS_V2 if is_v2(evo) else None)
     rnd: dict[str, Any] = {"round": len(state["rounds"]) + 1, "after_generation": nxt - 1,
                            "analysis_sha256": dr.sha256(analysis), "diagnosis": analysis["diagnosis"],
                            "directions": analysis["directions"], "population": analysis["population"],
