@@ -1,0 +1,55 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.14.1-rc1 (hotfix rc-0035: techi-wire-v8/1 provider response contract for techi-generator/8, honest AI cost reporting, generation-failure summary, no continuation without an evaluated version; api only; worker, sandbox, mt5, proxy, postgres unchanged; no migration)",
+  "release_commit": "4ec8d4c",
+  "commits": [
+    "4ec8d4c (factory/wire_v8.py: provider contract + deterministic translation; generator / campaign: pre-registered response_contract; research/campaigns.py cost basis and summary; lifecycle_policy / operator_actions: continuation only with an evaluated version; dashboard: unconfirmed billing, new summary text)"
+  ],
+  "approval": "operator, 2026-12-12 (chat): one verification request (max USD 0.20) and, conditional on its success and the targeted acceptance tests, commit, push, release v03.14.1-rc1 and an API-only deployment",
+  "root_cause": "the canonical techi-generator/8 response contract (optional and union-typed fields nested in repeated entry and exit_when conditions) exceeded the provider's internal structured-output grammar limit: HTTP 400 'The compiled grammar is too large' (rc-0035; two simplified canonical schemas 50faae3e and 2aa7691e were refused the same way)",
+  "correction": "new v8 child campaigns pre-register generator.response_contract = techi-wire-v8/1: 0 optional fields and 0 anyOf/oneOf/type arrays once every $ref is expanded (8 KB); conditions are strings of a closed anchored grammar; nullable fields are explicit {enabled, value} objects; factory/wire_v8.py translates into the canonical AiCandidateV8 without eval, refusing unknown, malformed, non-finite or inconsistent input (never repaired); canonical validators and assembly unchanged; a pre-registration without the field keeps its original contract (rc-0035-ai01 schema sha 25f99371... recomputed equal)",
+  "provider_verification": {
+    "request": "one Messages call from the production api container with the production account and key (never left the host), model claude-opus-5-5, effort low, max_tokens 6000, schema 8e884b84228de183 = the deployed wire contract for the rc-0035 allowed values",
+    "worst_case_usd_before_sending": 0.1801,
+    "result": "accepted (stop_reason end_turn); provider usage 11609 input / 754 output tokens; confirmed cost USD 0.06152; request id recorded in the operator report",
+    "translation": "deterministic (two translations equal); semantic_problems_v8 + explanation_problems + assembly: 0 problems; parameter space valid; canonical techi-strategy/3 assembled (version 7cf4c52c...): zscore20, bb20_lower, bb20_mid, adx14 between, ATR trailing with activation, exit_when cross_above bb20_mid, max_bars 24; mechanism band_fade|signal; execution research_engine_only (native refused)",
+    "earlier_failed_requests": "two verification requests with simplified canonical schemas were refused with HTTP 400 and reported no usage: billing unconfirmed (worst case reserved USD 0.188 each)"
+  },
+  "tests": "new: test_v03141_wire.py (50: every condition form, round trip, invalid expressions and sentinels, schema complexity, v8 integration, existing-contract identity) and test_v03141_hotfix.py (5); targeted suites 517 + 217 passed, 0 failed after adapting three fake providers to answer wire requests in wire form; dashboard typecheck clean, vitest 57/57",
+  "images": {
+    "api": "sha256:d654b25074a0e302e378f4d7546f90e763b4e4827c0ca23d21817b7184783519 (techi-api:4ec8d4ce6ef2, techi-api:v03.14.1-rc1)",
+    "worker": "sha256:1240bf5069a993d4540a9e877a532135e632ed56600dc10b51e36f13edc8c01b (unchanged, v03.14.0-rc1)",
+    "sandbox": "sha256:59e2fb0c792e7d403efbea1a0ed8618088354e88f89840e0851d06c0259a36f6 (unchanged, v03.14.0-rc1)"
+  },
+  "previous_images": {
+    "api": "sha256:1ad12404469de2ba6cb71d45b3b4a936b96e3bed54b48e8841cadd4b19c0bc43 (v03.14.0-rc1; tagged techi-api:rollback-pre-v03.14.1-rc1)"
+  },
+  "archives": {
+    "techi-api-4ec8d4ce6ef2-linux-amd64.tar": "3f263445ebb569b96aa3dd5ba5e0aca0d9a12c63619a8f0bcd03e431aa3993da"
+  },
+  "scans": "grype 0.121.2 (local DB, no update): api 0 Critical / 80 High (passed, reviewed waivers)",
+  "supply_chain": "release.py attest: syft 1.57.2 SBOM, gitleaks 6fbc065..4ec8d4c 0 findings; release.py verify OK; archive sha256-verified on the host; loaded image id equal to the manifest; offline smoke: locks True/False/False, MAQ_BUILD_RELEASE v03.14.1-rc1, commit 4ec8d4c, wire_v8 present, dashboard assets carry the new strings",
+  "pre_deploy": "locks True/False/False; schema 0022_campaign_jobs; research_jobs 0 queued / 0 leased; no queued or running analysis request; AI PAPER schedule enabled",
+  "backups": [
+    "techi-backup-20261212T012037Z (pre-recreate, techi-deploy apply, verified)"
+  ],
+  "deploy": "techi-deploy apply --label v031410-rc1 --api-image sha256:d654b250... --execute rc 0 (api only recreated; release record /var/lib/techi-ops/release-v031410-rc1.json; previous env kept as techi.env.pre-v031410-rc1)",
+  "rollback": {
+    "api": "techi-deploy apply --label v031410-rc1-rollback --api-image sha256:1ad12404469de2ba6cb71d45b3b4a936b96e3bed54b48e8841cadd4b19c0bc43 --execute (v03.14.0-rc1)",
+    "database": "none (no migration)",
+    "note": "a v8 child created after this deploy records response_contract techi-wire-v8/1; the v03.14.0-rc1 api would not know it and would send its canonical contract, which the provider refuses (no data loss)"
+  },
+  "post_deploy_verification": {
+    "identity": "api MAQ_BUILD_RELEASE v03.14.1-rc1, commit 4ec8d4c; healthy, restarts 0",
+    "untouched": "worker, sandbox, mt5, mt5-ea, postgres, proxy: same images and start times",
+    "locks": "True/False/False",
+    "schema": "0022_campaign_jobs (unchanged)",
+    "contract": "the deployed wire contract for the rc-0035 allowed values has sha 8e884b84228de183 = the verified one; rc-0035-ai01 keeps its recorded canonical contract identity",
+    "rc0035": "summary 'Inconclusive: 1 AI generation request(s) failed and produced no strategy version; no evaluation run was planned...'; no next action and no continuation recommended; budget spent 0.8669 of which 0.86694 reserved with billing unconfirmed",
+    "healthcheck": "techi-healthcheck rc 0, every check OK (sandbox_image 59e2fb0c present)",
+    "paper": "AI analysis schedule enabled, configuration row unchanged since 2026-12-11T14:10:40Z; the new api wrote the schedule state at 2026-12-12T01:22:04Z; signal-PAPER 42 closed / 0 open",
+    "observation": "techi-deploy observe 5 min (01:22-01:27Z): api, mt5, proxy, postgres healthy in every sample; the tool's '5 unhealthy samples' is residual R-3 (static mt5 restart count 2); api 0 ERROR / Traceback lines, restarts 0"
+  },
+  "not_done": "no research campaign created or started; no further paid request; rc-0035 evidence unchanged; Gold Bot, main, branches, tags untouched",
+  "acceptance": "technically accepted 2026-12-12: provider verification passed with the deployed wire contract, targeted tests passed, every post-deployment check passed, no rollback needed; financial qualification not established"
+}
