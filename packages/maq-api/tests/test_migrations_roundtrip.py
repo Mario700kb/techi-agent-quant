@@ -933,3 +933,82 @@ def test_0022_adds_the_append_only_campaign_job_links_and_changes_nothing_else(
         assert _triggers(db) == triggers_before
     finally:
         db.engine.dispose()
+
+
+def test_0023_adds_the_screen_job_kind_and_the_append_only_evolution_store(
+    db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """0023_evolution (SF2): research_jobs accepts kind 'screen' (its 0019 guards intact), two new append-only tables;
+    the downgrade refuses with rows unless confirmed, refuses for ever once a screen job exists, then restores 0022."""
+    config = alembic_config(db_url)
+    command.upgrade(config, "0022_campaign_jobs")
+    db = Database(db_url)
+    try:
+        before, triggers_before = _schema(db, skip_prefix="~"), set(_triggers(db))
+    finally:
+        db.engine.dispose()
+    command.upgrade(config, "0023_evolution")
+    db = Database(db_url)
+    try:
+        after = _schema(db, skip_prefix="~")
+        assert set(after) - set(before) == {"evolution_members", "evolution_generations"}
+        assert triggers_before <= set(_triggers(db))  # the research_jobs guards survive the SQLite rebuild
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO research_jobs (id, kind, spec, spec_sha256, state, attempts, created_at) VALUES"
+                " ('j1', 'backtest', '{}', :sha, 'queued', 0, CURRENT_TIMESTAMP)"), {"sha": "a" * 64})  # fmt: skip
+            connection.execute(text(
+                "INSERT INTO evolution_members (campaign_key, member_key, version_id, generation, origin, niche, parents,"
+                " spec, status, created_at) VALUES ('rc-0001', :k, :v, 0, 'random', 'n', '[]', '{}', 'screened',"
+                " CURRENT_TIMESTAMP)"), {"k": "b" * 64, "v": "c" * 64})  # fmt: skip
+            connection.execute(text(
+                "INSERT INTO evolution_generations (campaign_key, generation, kind, seed, population, ledger, stats,"
+                " created_at) VALUES ('rc-0001', 0, 'generation', 's', '[]', '{}', '{}', CURRENT_TIMESTAMP)"))  # fmt: skip
+        refused = [
+            "UPDATE evolution_members SET status = 'error'",
+            "DELETE FROM evolution_members",
+            "UPDATE evolution_generations SET seed = 'x'",
+            "DELETE FROM evolution_generations",
+            "UPDATE research_jobs SET kind = 'screen'",  # 0019 guard: the identity never changes
+            "DELETE FROM research_jobs",
+            "INSERT INTO research_jobs (id, kind, spec, spec_sha256, state, attempts, created_at) VALUES"
+            " ('j9', 'mystery', '{}', 'd', 'queued', 0, CURRENT_TIMESTAMP)",  # unknown kind
+            "INSERT INTO evolution_members (campaign_key, member_key, version_id, generation, origin, niche, parents,"
+            " spec, status, created_at) VALUES ('rc-0001', '" + "b" * 64 + "', 'v', 1, 'mutation', 'n', '[]', '{}',"
+            " 'screened', CURRENT_TIMESTAMP)",  # the same hypothesis twice in one campaign
+            "INSERT INTO evolution_members (campaign_key, member_key, version_id, generation, origin, niche, parents,"
+            " spec, status, created_at) VALUES ('rc-0002', 'e', 'v', 0, 'gp', 'n', '[]', '{}', 'screened',"
+            " CURRENT_TIMESTAMP)",  # unknown origin
+        ]
+        for statement in refused:
+            with pytest.raises(Exception), db.engine.begin() as connection:  # noqa: B017 - guard / constraint
+                connection.execute(text(statement))
+    finally:
+        db.engine.dispose()
+    monkeypatch.delenv("MAQ_ALLOW_DROP_EVOLUTION", raising=False)
+    with pytest.raises(ValueError, match="MAQ_ALLOW_DROP_EVOLUTION=1\\+1\\+0"):
+        command.downgrade(config, "0022_campaign_jobs")
+    monkeypatch.setenv("MAQ_ALLOW_DROP_EVOLUTION", "1+1+0")
+    command.downgrade(config, "0022_campaign_jobs")
+    db = Database(db_url)
+    try:
+        assert _schema(db, skip_prefix="~") == before
+        assert triggers_before == set(_triggers(db))
+        with pytest.raises(Exception), db.engine.begin() as connection:  # noqa: B017 - the 0022 kind constraint
+            connection.execute(text(
+                "INSERT INTO research_jobs (id, kind, spec, spec_sha256, state, attempts, created_at) VALUES"
+                " ('j2', 'screen', '{}', :sha, 'queued', 0, CURRENT_TIMESTAMP)"), {"sha": "f" * 64})  # fmt: skip
+    finally:
+        db.engine.dispose()
+    command.upgrade(config, "0023_evolution")
+    db = Database(db_url)
+    try:
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO research_jobs (id, kind, spec, spec_sha256, state, attempts, created_at) VALUES"
+                " ('j3', 'screen', '{}', :sha, 'queued', 0, CURRENT_TIMESTAMP)"), {"sha": "9" * 64})  # fmt: skip
+    finally:
+        db.engine.dispose()
+    monkeypatch.setenv("MAQ_ALLOW_DROP_EVOLUTION", "0+0+1")
+    with pytest.raises(ValueError, match="never deleted"):
+        command.downgrade(config, "0022_campaign_jobs")

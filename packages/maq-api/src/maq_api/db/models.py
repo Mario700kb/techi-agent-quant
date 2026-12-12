@@ -510,7 +510,7 @@ class ResearchJob(Base):
         CheckConstraint(
             "state IN ('queued', 'leased', 'succeeded', 'failed')", name="ck_research_jobs_state"
         ),
-        CheckConstraint("kind IN ('backtest', 'ea_build')", name="ck_research_jobs_kind"),
+        CheckConstraint("kind IN ('backtest', 'ea_build', 'screen')", name="ck_research_jobs_kind"),  # 0023
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
@@ -564,6 +564,66 @@ def _campaign_job_append_only(*_: Any) -> None:
 
 event.listen(CampaignJob, "before_update", _campaign_job_append_only)
 event.listen(CampaignJob, "before_delete", _campaign_job_append_only)
+
+
+class EvolutionMember(Base):
+    """SF2: one unique candidate hypothesis a campaign screened (migration 0023). Append-only; never evidence."""
+
+    __tablename__ = "evolution_members"
+    __table_args__ = (
+        UniqueConstraint("campaign_key", "member_key", name="uq_evolution_members_campaign_member"),
+        CheckConstraint("origin IN ('random', 'mutation', 'crossover', 'immigrant', 'hypothesis', 'ai_seed')",
+                        name="ck_evolution_members_origin"),  # fmt: skip
+        CheckConstraint("status IN ('screened', 'error')", name="ck_evolution_members_status"),
+        Index("ix_evolution_members_campaign", "campaign_key", "generation"),
+        Index("ix_evolution_members_member", "member_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    campaign_key: Mapped[str] = mapped_column(String(64))
+    member_key: Mapped[str] = mapped_column(String(64))
+    version_id: Mapped[str] = mapped_column(String(64))
+    generation: Mapped[int] = mapped_column(Integer)
+    origin: Mapped[str] = mapped_column(String(16))
+    niche: Mapped[str] = mapped_column(String(200))
+    parents: Mapped[list[Any]] = mapped_column(JsonType)
+    spec: Mapped[dict[str, Any]] = mapped_column(JsonType)
+    candidate: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
+    screen_job_id: Mapped[str | None] = mapped_column(String(64), ForeignKey("research_jobs.id"), nullable=True)
+    status: Mapped[str] = mapped_column(String(16))
+    metrics: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
+    objectives: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class EvolutionGeneration(Base):
+    """SF2: one completed generation, finalist freeze or selection look of a campaign (migration 0023). Append-only."""
+
+    __tablename__ = "evolution_generations"
+    __table_args__ = (
+        UniqueConstraint("campaign_key", "generation", "kind", name="uq_evolution_generations_step"),
+        CheckConstraint("kind IN ('generation', 'finalists', 'selection')", name="ck_evolution_generations_kind"),
+        Index("ix_evolution_generations_campaign", "campaign_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    campaign_key: Mapped[str] = mapped_column(String(64))
+    generation: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(16))
+    seed: Mapped[str] = mapped_column(String(64))
+    population: Mapped[list[Any]] = mapped_column(JsonType)
+    ledger: Mapped[dict[str, Any]] = mapped_column(JsonType)
+    stats: Mapped[dict[str, Any]] = mapped_column(JsonType)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+def _evolution_append_only(*_: Any) -> None:
+    raise RuntimeError("the evolution store is append-only")
+
+
+for _model in (EvolutionMember, EvolutionGeneration):
+    event.listen(_model, "before_update", _evolution_append_only)
+    event.listen(_model, "before_delete", _evolution_append_only)
 
 
 class ResearchPackageIssue(Base):
