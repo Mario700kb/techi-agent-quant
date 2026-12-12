@@ -701,13 +701,14 @@ def test_resource_pressure_pauses_screening_and_it_resumes_when_the_host_has_roo
         worker.jobs.lease = original
 
 
-def test_the_feature_flag_is_off_by_default_and_ai_campaigns_are_unchanged() -> None:
+def test_the_feature_flag_gates_evolution_and_ai_campaigns_are_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
     import importlib
 
     import maq_api.evolution as package
 
     fresh = importlib.reload(package)
-    assert fresh.LOCAL_EVOLUTION_RELEASED is False
+    assert fresh.LOCAL_EVOLUTION_RELEASED is True  # released 2026-12-12 (operator authorization, reviewed change)
+    monkeypatch.setattr(package, "LOCAL_EVOLUTION_RELEASED", False)  # the gate still refuses when it is lowered
     with pytest.raises(controller.EvolutionRefused, match="not released"):
         controller.validate_config({"research_mode": "local", "templates": ["t"]})
     assert (
