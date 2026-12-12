@@ -941,7 +941,8 @@ export function CampaignProgressHeader({ c }: { c: CampaignSummary }) {
       <KpiRow>
         <KpiTile label="Backtests done" value={`${done} / ${c.progress.planned}`} />
         <KpiTile label="AI cost / budget (USD)" value={`${formatNumber(spent, 4)} / ${formatNumber(c.limits.max_ai_usd, 2)}`}
-          hint={c.budget ? `${t("AI budget left")}: ${formatNumber(c.budget.remaining_usd, 2)}` : undefined} />
+          hint={c.budget ? `${t("AI budget left")}: ${formatNumber(c.budget.remaining_usd, 2)}`
+            + (c.budget.unconfirmed_usd ? ` · ${formatNumber(c.budget.unconfirmed_usd, 4)} ${t("USD reserved, billing unconfirmed")}` : "") : undefined} />
         <KpiTile label="Python exploration" value={opt && opt.mode === "hybrid" ? `${opt.versions.python} ${t("versions")}` : DASH} hint={opt && opt.mode === "hybrid" ? `0 USD ${t("API cost")}` : undefined} />
         <KpiTile label="Candidates" value={out ? out.candidates.length : DASH} hint={out ? `${out.rejected.length} ${t("rejected")} · ${out.incomplete.length} ${t("incomplete")}` : undefined} />
       </KpiRow>
@@ -984,7 +985,8 @@ export function operatorActions(c: CampaignSummary, t: (s: string) => string): O
     ? { id: "robustness", text: `${t("Robustness can resume on a compatible registered dataset for")} ${r.versions.length} ${t("development candidate(s): prepare the robustness campaign.")}` }
     : { id: "capability", text: t("Dataset capability missing: register a broker MT5 export of an authorized development span to run robustness.") });
   if (r?.open) a.push({ id: "open", text: `${t("A robustness resumption is already open")}: ${r.open}` });
-  if (["completed", "stopped_limit"].includes(c.status) && !c.continued_by && c.generation) a.push({ id: "continue", text: t("Research can be continued from this campaign (Continue Research).") });
+  // v03.14.1 (rc-0035): only with an evaluated version (the server's continuation rule): never after a generation that produced none
+  if (["completed", "stopped_limit"].includes(c.status) && !c.continued_by && c.generation && !(c.outcome_view && c.outcome_view.runs === 0)) a.push({ id: "continue", text: t("Research can be continued from this campaign (Continue Research).") });
   if (c.outcome_view && c.outcome_view.evaluation !== "complete") a.push({ id: "incomplete", text: t("The evaluation is incomplete: there is no financial conclusion until the failed jobs are resolved.") });
   return a;
 }
@@ -1214,7 +1216,8 @@ export function ResearchWorkflowPanel({ c, name }: { c: CampaignSummary; name: (
     ...(c.generation?.objective ? [[t("Objective"), c.generation.objective] as [string, string]] : []),
     ...(mechanisms.length ? [[t("Strategy mechanisms"), `${mechanisms.slice(0, 3).join(", ")}${mechanisms.length > 3 ? ` · +${mechanisms.length - 3}` : ""}`] as [string, string]] : []),
     [t("AI spending"), `${formatNumber(spent, 4)} / ${formatNumber(c.limits.max_ai_usd, 2)} USD`
-      + (c.budget ? ` · ${t("remaining")} ${formatNumber(c.budget.remaining_usd, 4)} USD` : "")],
+      + (c.budget ? ` · ${t("remaining")} ${formatNumber(c.budget.remaining_usd, 4)} USD` : "")
+      + (c.budget?.unconfirmed_usd ? ` · ${formatNumber(c.budget.unconfirmed_usd, 4)} ${t("USD reserved, billing unconfirmed")}` : "")],
     ...(sr ? [[t("Evaluation"), `${sr.style} · ${sr.chosen.cost_profile} · ${sr.chosen.gating_scenario} + ${sr.chosen.stress_scenarios.join(", ")}`
       + ` · ${t(sr.matches ? "the style's resolution" : "chosen explicitly (differs from the style's resolution)")}`] as [string, string]] : []),
     ...(ea ? [[t("AI versions (used / allocated)"), `${aiVersions} / ${ea.initial_versions + ea.ai_improvement_versions}`] as [string, string]] : []),

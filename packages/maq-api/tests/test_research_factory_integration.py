@@ -729,7 +729,9 @@ class _CutOff:
         if self.calls == 1 or self.then is None:
             return ApiCall('{"candidates": [{"family": "pullback"', "claude-opus-5-5",
                            {"prompt_tokens": 40000, "completion_tokens": 24000}, {"finish_reason": "max_tokens"})  # fmt: skip
-        return ApiCall(self.then, "claude-opus-5-5", {"prompt_tokens": 40000, "completion_tokens": 9000},
+        from .test_factory_generator import _as_wire  # v03.14.1: a wire request gets the wire form
+
+        return ApiCall(_as_wire(self.then, prompt), "claude-opus-5-5", {"prompt_tokens": 40000, "completion_tokens": 9000},
                        {"finish_reason": "end_turn"})  # fmt: skip
 
 

@@ -332,6 +332,19 @@ def _refused(session: Session, key: str, actor: str, step_id: str, error: cv.Ver
 
 
 # ---------------------------------------------------------------------------- read side
+def _has_evaluated_version(content: Mapping[str, Any], summary: Mapping[str, Any]) -> bool:
+    """v03.14.1: the continuation rule of ``campaigns._continuable`` (a version with a development-screen merit), read
+    from the recorded evaluations, else the summary's."""
+    from maq_api.research import campaigns
+
+    recorded = content.get("outcome")
+    outcome: Mapping[str, Any] = recorded if isinstance(recorded, Mapping) else {}
+    evals = outcome.get("evaluations") if "evaluations" in outcome else summary.get("evaluations")
+    if evals is None:
+        return True  # unknown (an outcome recorded before it carried evaluations): the earlier behaviour
+    return any(campaigns.run_merit(evals, v) is not None for v in campaigns.strategies(content))
+
+
 def campaign_view(content: Mapping[str, Any], summary: Mapping[str, Any]) -> dict[str, Any]:
     """The automation state of one campaign for the dashboard: opt-in, linked steps, automatic events and the next
     automatic action or the waiting gate. Read only."""
@@ -359,6 +372,11 @@ def campaign_view(content: Mapping[str, Any], summary: Mapping[str, Any]) -> dic
                 "detail": "robustness resumption on a compatible registered dataset"} if res.get("datasets") else
                {"kind": GATE, "step": "robustness_resumption", "gate": "dataset_admission",
                 "detail": "no compatible registered dataset"})  # fmt: skip
+    elif content.get("generation") and not summary.get("continued_by") and not _has_evaluated_version(content, summary):
+        # v03.14.1 (rc-0035): a continuation needs an evaluated version (campaigns._continuable refuses
+        # nothing_to_continue); never recommend one when the generation produced no version
+        nxt = {"kind": "none", "step": None, "gate": None,
+               "detail": "no strategy version was evaluated: nothing can be continued; a new campaign is needed"}
     elif content.get("generation") and not summary.get("continued_by"):
         nxt = {"kind": GATE, "step": "continuation", "gate": "operator_ai_budget",
                "detail": "Continue Research needs a new model and AI budget"}

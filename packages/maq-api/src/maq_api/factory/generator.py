@@ -47,7 +47,7 @@ from maq_api.db.models import (
 )
 from maq_api.factory import campaign as campaigns
 from maq_api.factory import candidates as cands
-from maq_api.factory import lifecycle, research
+from maq_api.factory import lifecycle, research, wire_v8
 from maq_api.factory import research_models as rm
 from maq_api.factory.spec import load
 from maq_api.services.api_agents import ApiCall
@@ -533,6 +533,16 @@ def allowed_of(pre: Mapping[str, Any] | None) -> dict[str, Any]:
     return canonical
 
 
+def response_contract_of(pre: Mapping[str, Any] | None) -> str | None:
+    """v03.14.1: the pre-registered provider response contract of a techi-generator/8 campaign (``None``: the
+    canonical v8 contract it was registered with). An unknown value fails closed."""
+    gen = (pre or {}).get("generator")
+    value = gen.get("response_contract") if isinstance(gen, Mapping) else None
+    if value is not None and value != wire_v8.WIRE_FORMAT:
+        raise GenerationError(f"unknown response contract {value!r}")
+    return value
+
+
 def answer_schema(
     version: str | None = None, pre: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -540,7 +550,9 @@ def answer_schema(
     techi-generator/4 sends ``AiAnswerContractTf`` (time limit in bars of the template timeframe). v03.4.10:
     techi-generator/5 sends that contract with the campaign's allowed values (``pre`` is read for /5 only)."""
     if version == GENERATOR_VERSION_V8:
-        return cands.contract_v8(allowed_of(pre))
+        if response_contract_of(pre) == wire_v8.WIRE_FORMAT:  # v03.14.1: the provider wire contract (new children)
+            return wire_v8.contract(allowed_of(pre))
+        return cands.contract_v8(allowed_of(pre))  # a pre-registration without it keeps its original contract
     if version == GENERATOR_VERSION_V7:
         return cands.contract_v7(allowed_of(pre))
     if version == GENERATOR_VERSION_V6:
@@ -954,7 +966,9 @@ def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str
     # v03.4.10: techi-generator/5 only (every other version keeps exactly its earlier lines)
     allowed = (
         [allowed_values_section(allowed_of(pre), refs)] if version == GENERATOR_VERSION_V5
-        else [allowed_values_section_v8(allowed_of(pre), refs)] if version == GENERATOR_VERSION_V8
+        else [allowed_values_section_v8(allowed_of(pre), refs)
+              + ("\n" + wire_v8.section(allowed_of(pre)) if response_contract_of(pre) == wire_v8.WIRE_FORMAT
+                 else "")] if version == GENERATOR_VERSION_V8
         else [allowed_values_section_v6(allowed_of(pre), refs)] if version in V6_FAMILY else []
     )  # fmt: skip
     fb = feedback(session, camp) if version in BOUNDED_VERSIONS else None
@@ -1331,9 +1345,17 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
         v6 = rd.get("generator_version") in V6_FAMILY
         v7 = rd.get("generator_version") in PARAMETER_SPACE_VERSIONS
         v8 = rd.get("generator_version") == GENERATOR_VERSION_V8
+        canonical: Any = proposal
+        wire = v8 and response_contract_of(pre) == wire_v8.WIRE_FORMAT
+        if wire:  # v03.14.1: translated, never repaired
+            try:
+                canonical = wire_v8.to_canonical(proposal, wire_v8.operands_of(allowed_of(pre)))
+            except wire_v8.WireError as exc:
+                canonical, problems = None, [f"wire: {exc}"[:500]]
         try:
-            cand = (cands.AiCandidateV8 if v8 else cands.AiCandidateV7 if v7 else cands.AiCandidateV6 if v6
-                    else cands.AiCandidate).model_validate(proposal)  # fmt: skip
+            if canonical is not None:
+                cand = (cands.AiCandidateV8 if v8 else cands.AiCandidateV7 if v7 else cands.AiCandidateV6 if v6
+                        else cands.AiCandidate).model_validate(canonical)  # fmt: skip
         except ValidationError as exc:
             problems = [
                 f"format: {'.'.join(str(x) for x in e['loc'])}: {e['msg']}"
@@ -1410,6 +1432,7 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
                                          "prompt_sha256": reservation.details["prompt_sha256"],
                                          "generator_version": rd.get("generator_version", LEGACY_GENERATOR_VERSION),
                                          "proposal": _bounded(proposal),
+                                         **({"response_contract": wire_v8.WIRE_FORMAT} if wire else {}),
                                          **({"binding": {**rd["binding"], "indicator_definitions":
                                              {k: (catalog_of(pre) or pre["parity_indicators"])[k] for k in cand.indicators
                                               if k in (catalog_of(pre) or pre["parity_indicators"])} if cand else None}}

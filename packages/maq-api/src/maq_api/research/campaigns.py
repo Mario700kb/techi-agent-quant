@@ -1662,6 +1662,26 @@ def request_usage(session: Session, child: str) -> dict[str, Any] | None:
             "prompt_layout": pre.get("prompt_layout"), "prompt_cache": bool(pre.get("prompt_cache"))}  # fmt: skip
 
 
+#: v03.14.1 (rc-0035): how a request's recorded USD is known. ``provider_usage``: priced from the tokens the provider
+#: reported. ``reserved_estimate``: no provider usage was recorded (an error answer such as an HTTP 400, or a crash):
+#: the reserved worst case stays in the budget (never under-count) but the billing is UNCONFIRMED, never a confirmed
+#: expenditure. ``not_recorded``: a request recorded before v03.9.9 (no usage record).
+PROVIDER_USAGE: Final = "provider_usage"
+RESERVED_ESTIMATE: Final = "reserved_estimate"
+NOT_RECORDED: Final = "not_recorded"
+
+
+def cost_basis(request: Mapping[str, Any]) -> str:
+    """v03.14.1: the basis of one AI request's ``cost_usd`` (read only; the record is never rewritten)."""
+    if request.get("status") == "interrupted":
+        return RESERVED_ESTIMATE
+    usage = request.get("usage")
+    if not isinstance(usage, Mapping):
+        return NOT_RECORDED
+    reported = any(usage.get(k) is not None for k in ("input_tokens", "output_tokens"))
+    return PROVIDER_USAGE if reported else RESERVED_ESTIMATE
+
+
 def generation_summary(content: Mapping[str, Any]) -> dict[str, Any]:
     """v03.9.8: the AI requests of a campaign apart from its backtests: failed (and not recovered), recovered, their
     cost, improvement rounds versus technical attempts."""
@@ -1674,7 +1694,13 @@ def generation_summary(content: Mapping[str, Any]) -> dict[str, Any]:
             "status": "incomplete" if unrecovered else "complete",
             "improvement_rounds": _iterations_used(content), "technical_attempts": technical_attempts(content),
             "cost_usd": round(sum(float(r.get("cost_usd") or 0) for r in ai), 6), "tokens": tokens,
-            "cached_requests": sum(1 for r in ai if (r.get("usage") or {}).get("prompt_cache"))}
+            "cached_requests": sum(1 for r in ai if (r.get("usage") or {}).get("prompt_cache")),
+            # v03.14.1: cost_usd split by basis (the budget keeps the whole cost_usd)
+            "confirmed_cost_usd": round(sum(float(r.get("cost_usd") or 0) for r in ai
+                                            if cost_basis(r) == PROVIDER_USAGE), 6),
+            "unconfirmed_cost_usd": round(sum(float(r.get("cost_usd") or 0) for r in ai
+                                              if cost_basis(r) == RESERVED_ESTIMATE), 6),
+            "unconfirmed_requests": sum(1 for r in ai if cost_basis(r) == RESERVED_ESTIMATE)}
 
 
 def technical_failures(evaluations: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -1755,6 +1781,7 @@ def outcome_view(
                    for v, e in evaluations.items() for stage, st in (e.get("stages") or {}).items()
                    if st.get("unavailable")]  # fmt: skip
     kinds = {str(r.get("id")): r.get("kind") for r in requests}
+    bases = {str(r.get("id")): cost_basis(r) for r in requests}  # v03.14.1
     ai_techs = [f for f in techs if f.get("stage") == "generation"]
     run_techs = [f for f in techs if f.get("stage") != "generation"]
     # v03.9.8: when only improvement-round AI requests failed and every planned run produced evidence, the backtests
@@ -1768,7 +1795,10 @@ def outcome_view(
     result = INCONCLUSIVE if recorded_view == NO_CANDIDATE and evaluation != "complete" else recorded_view
     rejected = len(outcome.get("rejected") or [])
     open_ = len(outcome.get("incomplete") or [])
-    if result == INCONCLUSIVE:
+    if result == INCONCLUSIVE and not runs and ai_techs and not run_techs:  # v03.14.1 (rc-0035): never "1 of 0 runs"
+        text = (f"Inconclusive: {len(ai_techs)} AI generation request(s) failed and produced no strategy version; no "
+                "evaluation run was planned, so there is no financial conclusion.")  # fmt: skip
+    elif result == INCONCLUSIVE:
         text = (f"Inconclusive: {len(techs)} of {len(runs)} evaluation runs did not complete for technical reasons; "
                 f"no financial conclusion for {open_} strategy version(s). {rejected} version(s) were fully "
                 f"evaluated and rejected; {done} runs produced evidence.")  # fmt: skip
@@ -1791,7 +1821,10 @@ def outcome_view(
             "backtests": {"runs": len(runs), "with_evidence": done, "technical_failures": len(run_techs)},
             "unavailable": unavailable,  # H9
             "ai_requests": {"failed": len(ai_techs), "failed_cost_usd": round(sum(float(f.get("cost_usd") or 0)
-                                                                                  for f in ai_techs), 6)}}  # fmt: skip
+                                                                                  for f in ai_techs), 6),
+                            # v03.14.1: of it, reserved estimates without provider-reported usage (billing unconfirmed)
+                            "unconfirmed_cost_usd": round(sum(float(f.get("cost_usd") or 0) for f in ai_techs
+                                                              if bases.get(str(f.get("request"))) == RESERVED_ESTIMATE), 6)}}  # fmt: skip
 
 
 def _planned_state(session: Session, content: Mapping[str, Any], index: Mapping[str, Any]
@@ -5619,6 +5652,8 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
             "effective_allocation": effective_allocation(content, sum(
                 1 for p in executable(planned) if p.strategy_version in set(content.get("strategies") or []))),
             "budget": {"max_ai_usd": float(content["limits"]["max_ai_usd"]), "spent_usd": round(spent, 4),
+                       # v03.14.1: of spent_usd, reserved estimates without provider usage (billing unconfirmed)
+                       "unconfirmed_usd": generation_summary(content)["unconfirmed_cost_usd"],
                        "remaining_usd": round(max(float(content["limits"]["max_ai_usd"]) - spent, 0.0), 4),
                        "ceiling_usd": CAMPAIGN_MAX_AI_USD, "next_call": next_call(session, key, content)},
             "lineage": lineage(content, evaluations, session),

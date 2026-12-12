@@ -179,8 +179,8 @@ def campaign_actions(session: Session, truncated: dict[str, bool]) -> tuple[list
     wanted_set = set(wanted[:MAX_CAMPAIGNS])
     gates = lifecycle_policy.GATES
     auto_keys = [k for k in automatic if k in wanted_set]
-    for key, events in (
-        _latest_rows(session, campaigns.KIND, c["events"], keys=auto_keys) if auto_keys else []
+    for key, events, outcome in (
+        _latest_rows(session, campaigns.KIND, c["events"], c["outcome"], keys=auto_keys) if auto_keys else []
     ):
         label, _created = names[str(key)]
         target, link = ("campaign", str(key), label), _campaign_link(str(key))
@@ -188,8 +188,14 @@ def campaign_actions(session: Session, truncated: dict[str, bool]) -> tuple[list
                         if isinstance(e, Mapping) and e.get("event") == lifecycle_policy.SETTLED), None)  # fmt: skip
         if settled is None:
             continue
+        # v03.14.1: an outcome that records its evaluations without one evaluated version has nothing to continue
+        # (an outcome without the key keeps the earlier behaviour)
+        evals = outcome.get("evaluations") if isinstance(outcome, Mapping) else None
+        evaluated = evals is None or any(campaigns.run_merit(evals, v) is not None for v in evals)
         for w in settled.get("waiting") or []:
             gate = str(w.get("gate") or "")
+            if gate == "operator_ai_budget" and not evaluated:
+                continue  # v03.14.1 (rc-0035): nothing to continue without an evaluated version (record unchanged)
             if gate in gates:
                 out.append(_wait(gate, str(w.get("step") or ""), target, link, label, settled, w))
     legacy_keys = [k for k in legacy if k in wanted_set]

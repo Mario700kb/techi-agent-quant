@@ -33,7 +33,7 @@ from maq_api.db.models import (
 )
 from maq_api.factory import campaign as campaigns
 from maq_api.factory import candidates as cands
-from maq_api.factory import evidence, generator, research
+from maq_api.factory import evidence, generator, research, wire_v8
 from maq_api.factory.spec import load
 from maq_api.services.api_agents import ApiCall
 
@@ -102,8 +102,26 @@ class FakeModel:
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
+        answer = _as_wire(answer, prompt)
         return ApiCall(answer, "claude-opus-5-5", {"prompt_tokens": self.usage[0], "completion_tokens": self.usage[1]},
                        {"finish_reason": "end_turn"})  # fmt: skip
+
+
+def _as_wire(text: str, prompt: str) -> str:
+    """v03.14.1: a techi-wire-v8/1 request gets the fixture's canonical candidates in the wire form (translated by
+    ``wire_v8.to_wire``, the inverse of the production translation); anything that is not a canonical answer (a
+    wire answer, a cut-off or malformed text) is returned unchanged."""
+    if f"RESPONSE_FORMAT = {wire_v8.WIRE_FORMAT}" not in prompt:
+        return text
+    try:
+        data = json.loads(text)
+        cands = data["candidates"]
+        if not all(isinstance(c, dict) and isinstance(c.get("entries"), list) and c["entries"]
+                   and isinstance(c["entries"][0].get("all", [None])[0], dict) for c in cands):  # fmt: skip
+            return text
+        return json.dumps({**data, "candidates": [wire_v8.to_wire(c) for c in cands]})
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError):
+        return text
 
 
 def answer(*props: dict[str, Any]) -> str:

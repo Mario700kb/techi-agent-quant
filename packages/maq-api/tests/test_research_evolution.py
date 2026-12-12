@@ -385,7 +385,9 @@ class _Seq:
         if found is self.CUT:
             return ApiCall('{"candidates": [{"family": "breakout"', "claude-opus-5-5",
                            {"prompt_tokens": 76429, "completion_tokens": 64000}, {"finish_reason": "max_tokens"})  # fmt: skip
-        return ApiCall(found, "claude-opus-5-5", {"prompt_tokens": 9000, "completion_tokens": 3000},
+        from .test_factory_generator import _as_wire  # v03.14.1: a wire request gets the wire form
+
+        return ApiCall(_as_wire(found, prompt), "claude-opus-5-5", {"prompt_tokens": 9000, "completion_tokens": 3000},
                        {"finish_reason": "end_turn"})  # fmt: skip
 
 
@@ -511,7 +513,7 @@ def test_rc0019_the_recorded_outcome_reads_backtests_and_ai_requests_apart() -> 
     assert view is not None and view["result"] == campaigns.NO_CANDIDATE and view["evaluation"] == "complete"
     assert view["recorded_result"] == campaigns.INCONCLUSIVE and view["derived_at_read"] is True  # never rewritten
     assert view["backtests"] == {"runs": 16, "with_evidence": 16, "technical_failures": 0}
-    assert view["ai_requests"] == {"failed": 1, "failed_cost_usd": 3.171432}
+    assert view["ai_requests"] == {"failed": 1, "failed_cost_usd": 3.171432, "unconfirmed_cost_usd": 0}  # v03.14.1 key
     assert "AI improvement incomplete" in view["summary"]
     initial = campaigns.outcome_view(recorded, "completed", [], [{"id": "e4cf09f4efa14c95", "kind": "generate"}])
     assert initial is not None and initial["result"] == campaigns.INCONCLUSIVE  # an initial generation gap stays

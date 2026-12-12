@@ -781,6 +781,10 @@ def _check_generator(
             "bars_sha256": snap["source"]["aggregation"]["bars_sha256"] if derived else None,
             "system_prompt_sha256": hashlib.sha256(gen.system_for(str(pre.generator), tf).encode()).hexdigest(),
             "allowed_values": allowed}  # fmt: skip
+    if pre.generator == gen.GENERATOR_VERSION_V8:  # v03.14.1: the provider wire contract (rc-0035); in the sha
+        from maq_api.factory import wire_v8
+
+        body["response_contract"] = wire_v8.WIRE_FORMAT
     body["schema_sha256"] = gen.schema_sha256(pre.generator, {"generator": body})
     return body
 

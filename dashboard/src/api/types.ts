@@ -3161,7 +3161,9 @@ export interface CampaignAiUsage { input_tokens: number | null; output_tokens: n
 /** v03.9.8: AI requests apart from the backtests */
 export interface CampaignGenerationSummary { requests: number; failed: number; recovered: number; failed_cost_usd: number;
   status: "complete" | "incomplete"; improvement_rounds: number; technical_attempts: number;
-  /** v03.9.9 (H5) */ cost_usd?: number; cached_requests?: number; tokens?: Record<string, number> }
+  /** v03.9.9 (H5) */ cost_usd?: number; cached_requests?: number; tokens?: Record<string, number>;
+  /** v03.14.1: cost_usd by basis (reserved estimates without provider usage = billing unconfirmed) */
+  confirmed_cost_usd?: number; unconfirmed_cost_usd?: number; unconfirmed_requests?: number }
 export interface CampaignInput {
   name: string; mode: "existing" | "generate"; strategies: string[]; roles: Record<string, { kind: string; parent?: string }>;
   generation: CampaignGeneration | null;
@@ -3266,7 +3268,7 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   /** the outcome as shown: a recorded outcome is never rewritten; one recorded before rc2 is re-read (derived_at_read) */
   outcome_view: { result: string; recorded_result: string; evaluation: CampaignEvaluationState; derived_at_read: boolean;
     technical_failures: CampaignTechnicalFailure[]; runs: number; runs_with_evidence: number; summary: string;
-    backtests?: { runs: number; with_evidence: number; technical_failures: number }; ai_requests?: { failed: number; failed_cost_usd: number };
+    backtests?: { runs: number; with_evidence: number; technical_failures: number }; ai_requests?: { failed: number; failed_cost_usd: number; /** v03.14.1 */ unconfirmed_cost_usd?: number };
     /** H9 */ unavailable?: CampaignUnavailable[] } | null;
   generation_summary?: CampaignGenerationSummary;
   recoverable: number; recovered_by?: string | null;
@@ -3287,7 +3289,7 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   /** WS-A D-5: a hybrid continuation's continued parameter spaces (absent: none recorded) */
   inherited_spaces?: Record<string, { parameters: Array<{ path: string; values: number[] }>; space_root: string;
     origin?: string | null; parent?: string | null; campaign?: string | null }>;
-  budget?: { max_ai_usd: number; spent_usd: number; remaining_usd: number; ceiling_usd: number;
+  budget?: { max_ai_usd: number; spent_usd: number; remaining_usd: number; ceiling_usd: number; /** v03.14.1 */ unconfirmed_usd?: number;
     next_call: { model: string; effort: string; output_tokens: number; output_usd: number | null; last_reserved_usd: number | null } | null };
   lineage?: CampaignLineage[];
   evolution?: CampaignEvolution;
