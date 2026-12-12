@@ -1,0 +1,780 @@
+{
+ "format": "techi-v-candidate-readiness/1",
+ "created": "2026-12-12",
+ "scope": "XAUUSD candidate independent-validation data 2022-2023 (span xauusd-histdata-v-candidate, RESERVED): staging evidence only; nothing registered, nothing eligible, no performance read",
+ "windows": {
+  "V1": [
+   "2022-01-03T00:00:00Z",
+   "2023-02-01T00:00:00Z"
+  ],
+  "V2": [
+   "2023-08-02T00:00:00Z",
+   "2024-01-01T00:00:00Z"
+  ],
+  "embargo_U": [
+   "2021-12-31T00:00:00Z",
+   "2022-01-03T00:00:00Z"
+  ],
+  "coverage_exclusion": [
+   "2023-02-01T00:00:00Z",
+   "2023-08-02T00:00:00Z"
+  ],
+  "end": "exclusive; V1 and V2 are separate datasets and separate evaluations (never concatenated)"
+ },
+ "ic_markets_export": {
+  "status": "NOT ACQUIRED",
+  "missing_coverage": [
+   "V1 entire [2022-01-03, 2023-02-01)",
+   "V2 entire [2023-08-02, 2024-01-01)"
+  ],
+  "reason": "the production read-only gateway route GET /bars/{symbol} serves only the latest completed bars (count <= 10000, about five weeks of M5, no date range); a second read-only MetaTrader5 IPC client on the DEMO EA terminal is refused ('Terminal: Authorization failed') without the account credentials, which were not used; probe left the terminal healthy (restarts 0)",
+  "needed": "operator export with tools/mt5/TechiFactoryExport.mq5 on the IC Markets DEMO terminal (two files, server 2022.01.03 02:00 -> 2023.01.31 23:55 and 2023.08.02 03:00 -> 2023.12.30 00:00), or a reviewed read-only date-range bars route in the gateway"
+ },
+ "histdata_secondary": {
+  "role": "secondary price-path and coverage cross-check only; no broker bar spread; its spread is never an execution cost",
+  "clock": {
+   "rule": "techi-histdata-clock/1 (2019-2023: UTC-5, UTC-4 while EU summer time is in force; October duplicate hour excluded)",
+   "status": "RULE_NORMALIZED_UNCONFIRMED (operator confirmation pending)",
+   "cross_check_2022_2023": "9 of 16 IC Markets documented early closes match the normalized HistData gaps within 0.1-1.7 minutes and 210-212 minutes length, in both GMT+2 (2022-02-21, 2022-11-24, 2023-02-20) and GMT+3 (2022-05-30, 06-20, 07-04, 09-05, 2023-05-29, 09-04) regimes; the other 7 are absent from the partitions' largest-gap lists (metadata only) or differ by venue; no contradiction found",
+   "detail": [
+    "2022-01-17 Martin Luther King close 19:30 no gap in HistData top list (partition 2022-01 )",
+    "2022-02-21 Presidents' Day    close 19:30 histdata last tick 19:28:59 (Δ-1.0 min) gap 211.0 min vs notice 210 OK",
+    "2022-05-30 Memorial Day       close 18:30 histdata last tick 18:28:59 (Δ-1.0 min) gap 211.0 min vs notice 210 OK",
+    "2022-06-20 Juneteenth (observ close 18:30 histdata last tick 18:28:59 (Δ-1.0 min) gap 211.0 min vs notice 210 OK",
+    "2022-07-04 Independence Day   close 18:30 histdata last tick 18:28:58 (Δ-1.0 min) gap 211.0 min vs notice 210 OK",
+    "2022-09-05 Labor Day          close 18:30 histdata last tick 18:28:58 (Δ-1.0 min) gap 211.0 min vs notice 210 OK",
+    "2022-11-24 Thanksgiving Day   close 19:30 histdata last tick 19:28:18 (Δ-1.7 min) gap 211.7 min vs notice 210 OK",
+    "2022-11-25 Day after Thanksgi close 18:45 no gap in HistData top list (partition 2022-11 )",
+    "2023-01-16 Martin Luther King close 19:30 no gap in HistData top list (partition 2023-01 )",
+    "2023-02-20 Presidents' Day    close 19:30 histdata last tick 19:29:55 (Δ-0.1 min) gap 210.1 min vs notice 210 OK",
+    "2023-05-29 Memorial Day       close 18:30 histdata last tick 18:28:51 (Δ-1.1 min) gap 211.1 min vs notice 210 OK",
+    "2023-06-19 Juneteenth         close 18:30 no gap in HistData top list (partition 2023-06 )",
+    "2023-07-04 Independence Day   close 18:30 no gap in HistData top list (partition 2023-07 )",
+    "2023-09-04 Labor Day          close 18:30 histdata last tick 18:28:58 (Δ-1.0 min) gap 211.0 min vs notice 210 OK",
+    "2023-11-23 Thanksgiving Day   close 19:30 no gap in HistData top list (partition 2023-11 )",
+    "2023-11-24 Day after Thanksgi close 18:45 no gap in HistData top list (partition 2023-11 )"
+   ]
+  },
+  "partitions": [
+   {
+    "partition": "2022-01",
+    "window": "V1",
+    "state": "verified",
+    "original_sha256": "331ac8487d065fca0f0a1b9ac27d7e7b832322150f552aa93ea80da309b14395",
+    "derived_m1_sha256": "d31f34d0648e306bbee0afaf529455b2269bba6780f0cf7bded58846190625ae",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 4071079,
+    "m1_bars": 29099,
+    "first_utc": "2022-01-02T23:00:00.245000+00:00",
+    "last_utc": "2022-02-01T04:59:58.884000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 1,
+     "outage_hours": 5.0,
+     "status": "complete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 17,
+    "timestamp_exceptions": 0,
+    "issues": [],
+    "source_spread_points": {
+     "min": 10,
+     "p10": 28,
+     "median": 34,
+     "p90": 39,
+     "max": 220
+    }
+   },
+   {
+    "partition": "2022-02",
+    "window": "V1",
+    "state": "verified",
+    "original_sha256": "b0da61e2a814db2f43542d151e82549f02ef432478f6fe5d248bef0abb1822e4",
+    "derived_m1_sha256": "0f9f63db3914369236040724f8778eadfd77f6824993a6f3cebdd68150fa7961",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 4944462,
+    "m1_bars": 27448,
+    "first_utc": "2022-02-01T05:00:00.339000+00:00",
+    "last_utc": "2022-03-01T04:59:59.966000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 1,
+     "outage_hours": 3.5,
+     "status": "complete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 16,
+    "timestamp_exceptions": 0,
+    "issues": [],
+    "source_spread_points": {
+     "min": 10,
+     "p10": 28,
+     "median": 34,
+     "p90": 40,
+     "max": 207
+    }
+   },
+   {
+    "partition": "2022-03",
+    "window": "V1",
+    "state": "verified",
+    "original_sha256": "21214a07bb86eb1a0f3ef3fd0e54ae932025f9fe56c2447f3c1558660bae9da8",
+    "derived_m1_sha256": "a535f420c1d0b1a08a3dc5ea0a0a9a8f7db7f6c07ec8bd697611b0832f4ea62e",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 6141461,
+    "m1_bars": 31679,
+    "first_utc": "2022-03-01T05:00:00.067000+00:00",
+    "last_utc": "2022-04-01T03:59:55.811000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 1,
+     "outage_hours": 1.0,
+     "status": "complete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 20,
+    "timestamp_exceptions": 0,
+    "issues": [],
+    "source_spread_points": {
+     "min": 10,
+     "p10": 29,
+     "median": 39,
+     "p90": 48,
+     "max": 205
+    }
+   },
+   {
+    "partition": "2022-04",
+    "window": "V1",
+    "state": "verified",
+    "original_sha256": "8aa05c5be6007a01210ff7dd5260aa09abf108da8fce4fefa7c8928ab0a6376e",
+    "derived_m1_sha256": "ca407aee22646894929556a04b2e21232a393749384fba71f300c4d40eb7d852",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 4674912,
+    "m1_bars": 27237,
+    "first_utc": "2022-04-01T04:00:00.136000+00:00",
+    "last_utc": "2022-04-29T20:59:58.646000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 0,
+     "outage_hours": 0.0,
+     "status": "complete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 15,
+    "timestamp_exceptions": 0,
+    "issues": [],
+    "source_spread_points": {
+     "min": 10,
+     "p10": 29,
+     "median": 37,
+     "p90": 43,
+     "max": 209
+    }
+   },
+   {
+    "partition": "2022-05",
+    "window": "V1",
+    "state": "verified",
+    "original_sha256": "9044f7efe7a12e3ee320ad46c5bd8d70aaebac4d34c575bfa2b676fc87124343",
+    "derived_m1_sha256": "0bf3a6eb3b2c426f50ae4d0965ff9a90a5d905cd3b4f44eff0c83b0af031e769",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 4648847,
+    "m1_bars": 30567,
+    "first_utc": "2022-05-01T22:00:00.220000+00:00",
+    "last_utc": "2022-06-01T03:59:59.843000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 1,
+     "outage_hours": 3.5,
+     "status": "complete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 18,
+    "timestamp_exceptions": 0,
+    "issues": [],
+    "source_spread_points": {
+     "min": 10,
+     "p10": 30,
+     "median": 38,
+     "p90": 43,
+     "max": 193
+    }
+   },
+   {
+    "partition": "2022-06",
+    "window": "V1",
+    "state": "verified",
+    "original_sha256": "eb11e0659ba26c1f98c4569e3a84e92c5612a64f9cfadce616fcfc0fe8dd415f",
+    "derived_m1_sha256": "9d542746f1704744d46a7de9097214310d772827cf5f3db7a631c88cd3830230",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 4145722,
+    "m1_bars": 30209,
+    "first_utc": "2022-06-01T04:00:00.297000+00:00",
+    "last_utc": "2022-07-01T03:59:59.929000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 1,
+     "outage_hours": 3.5,
+     "status": "complete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 18,
+    "timestamp_exceptions": 0,
+    "issues": [],
+    "source_spread_points": {
+     "min": 10,
+     "p10": 29,
+     "median": 37,
+     "p90": 43,
+     "max": 200
+    }
+   },
+   {
+    "partition": "2022-07",
+    "window": "V1",
+    "state": "verified",
+    "original_sha256": "0aaf2ca12963722725ac9181b1c226ed4968ffa8e0c882ee1321ed683f6b4388",
+    "derived_m1_sha256": "ea3ddf8413334a30329831571ca14b5d87e5cca108eba8f5677d90093c14a047",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 4398649,
+    "m1_bars": 28827,
+    "first_utc": "2022-07-01T04:00:00.210000+00:00",
+    "last_utc": "2022-08-01T03:59:59.724000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 1,
+     "outage_hours": 3.5,
+     "status": "complete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 16,
+    "timestamp_exceptions": 0,
+    "issues": [],
+    "source_spread_points": {
+     "min": 10,
+     "p10": 27,
+     "median": 35,
+     "p90": 42,
+     "max": 266
+    }
+   },
+   {
+    "partition": "2022-08",
+    "window": "V1",
+    "state": "verified",
+    "original_sha256": "c552feba657d02522472eb997b38613ea2474a4cfc652e31664fd3bbd71486d0",
+    "derived_m1_sha256": "da2d27664522caf5d7821f38b0f3b2ec6c6c120e212b2ff7015010e2422253b8",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 4284107,
+    "m1_bars": 31734,
+    "first_utc": "2022-08-01T04:00:00.095000+00:00",
+    "last_utc": "2022-09-01T03:59:57.638000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 0,
+     "outage_hours": 0.0,
+     "status": "complete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 19,
+    "timestamp_exceptions": 0,
+    "issues": [],
+    "source_spread_points": {
+     "min": 0,
+     "p10": 27,
+     "median": 34,
+     "p90": 41,
+     "max": 193
+    }
+   },
+   {
+    "partition": "2022-09",
+    "window": "V1",
+    "state": "verified",
+    "original_sha256": "c651fb08645abeff5319934daf3703f65721985779eb9f83d5daf76eb8847619",
+    "derived_m1_sha256": "26d579116b9c411b3daf03ff80c3ed8c7b3c7a381d43627d346e82a7c2793308",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 5006241,
+    "m1_bars": 29849,
+    "first_utc": "2022-09-01T04:00:00.232000+00:00",
+    "last_utc": "2022-09-30T20:59:58.578000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 1,
+     "outage_hours": 3.5,
+     "status": "complete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 17,
+    "timestamp_exceptions": 0,
+    "issues": [],
+    "source_spread_points": {
+     "min": 0,
+     "p10": 27,
+     "median": 33,
+     "p90": 40,
+     "max": 321
+    }
+   },
+   {
+    "partition": "2022-10",
+    "window": "V1",
+    "state": "verified",
+    "original_sha256": "89f02c06a5734e215ed0e3b202d6f96d2fc8111d2711181292a60b34842f7986",
+    "derived_m1_sha256": "85d4a473b3d373e0aec5825a414928b8ad791d527e02a129d5d82af051ce2a92",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 4520484,
+    "m1_bars": 29384,
+    "first_utc": "2022-10-02T22:00:00.084000+00:00",
+    "last_utc": "2022-11-01T04:59:53.622000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 0,
+     "outage_hours": 0.0,
+     "status": "complete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 18,
+    "timestamp_exceptions": 1,
+    "issues": [],
+    "source_spread_points": {
+     "min": 0,
+     "p10": 29,
+     "median": 37,
+     "p90": 47,
+     "max": 430
+    }
+   },
+   {
+    "partition": "2022-11",
+    "window": "V1",
+    "state": "verified",
+    "original_sha256": "5e11a38af5abf4f10a9f446616b87183f0033f9d2fb5e16c4f1184aa588fced5",
+    "derived_m1_sha256": "59f66bf55c2792f4ea8a5a1224104b09cf4a041e72af86bf55086be5bb1e8b76",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 3655014,
+    "m1_bars": 29929,
+    "first_utc": "2022-11-01T05:00:00.412000+00:00",
+    "last_utc": "2022-12-01T04:59:56.333000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 1,
+     "outage_hours": 3.5,
+     "status": "complete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 18,
+    "timestamp_exceptions": 0,
+    "issues": [],
+    "source_spread_points": {
+     "min": 0,
+     "p10": 35,
+     "median": 42,
+     "p90": 49,
+     "max": 502
+    }
+   },
+   {
+    "partition": "2022-12",
+    "window": "V1",
+    "state": "verified",
+    "original_sha256": "90c7fe3a983dddd73f2c70d83faab090db9c32cee3aa8a11e503bca170337055",
+    "derived_m1_sha256": "97436df98d15440100245e1d49bcdf0c6eb3dccfd5cb3fcca5e116268034a62f",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 3359348,
+    "m1_bars": 28607,
+    "first_utc": "2022-12-01T05:00:00.317000+00:00",
+    "last_utc": "2022-12-30T21:58:48.239000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 0,
+     "outage_hours": 0.0,
+     "status": "complete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 16,
+    "timestamp_exceptions": 0,
+    "issues": [],
+    "source_spread_points": {
+     "min": 0,
+     "p10": 31,
+     "median": 36,
+     "p90": 45,
+     "max": 595
+    }
+   },
+   {
+    "partition": "2023-01",
+    "window": "V1",
+    "state": "verified",
+    "original_sha256": "4786f42be652e22eb9ae9f567301b744ff0c0bc03b9fd6ff60173cc86c33a4a2",
+    "derived_m1_sha256": "47a35ca6876e65ef8b18f827d4de9f4ac5dbd85f837484e812f75b613c946691",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 3609301,
+    "m1_bars": 28914,
+    "first_utc": "2023-01-02T23:00:04.270000+00:00",
+    "last_utc": "2023-02-01T04:59:57.967000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 4,
+     "outage_hours": 8.0,
+     "status": "complete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 20,
+    "timestamp_exceptions": 0,
+    "issues": [],
+    "source_spread_points": {
+     "min": 0,
+     "p10": 30,
+     "median": 34,
+     "p90": 38,
+     "max": 411
+    }
+   },
+   {
+    "partition": "2023-02",
+    "window": "excluded (techi-coverage/1)",
+    "state": "verified",
+    "original_sha256": "df52b8e238b7672aedbf423cdd58185abeb752493d97045f27b4223b4ea00e9a",
+    "derived_m1_sha256": "9e38c0ffe5bf0a660165c3c2ae659f546273dba9045454289bc4fa77b90aa14d",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 2907855,
+    "m1_bars": 24746,
+    "first_utc": "2023-02-01T05:00:00.132000+00:00",
+    "last_utc": "2023-03-01T04:59:59.807000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 41,
+     "outage_hours": 51.5,
+     "status": "incomplete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 52,
+    "timestamp_exceptions": 0,
+    "issues": [
+     "incomplete: 51.5 h of intraday outages"
+    ],
+    "source_spread_points": {
+     "min": 0,
+     "p10": 31,
+     "median": 34,
+     "p90": 39,
+     "max": 441
+    }
+   },
+   {
+    "partition": "2023-03",
+    "window": "excluded (techi-coverage/1)",
+    "state": "verified",
+    "original_sha256": "0253badd41c0f1285e8f7d0193b086d692a0bdd3c7050cf6940c5f9d318b2bf6",
+    "derived_m1_sha256": "0f2b0d045485f19e862f062621d3baf0899caf6820691d60bbfd55da57fe2aa1",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 2956910,
+    "m1_bars": 22608,
+    "first_utc": "2023-03-01T05:00:01.213000+00:00",
+    "last_utc": "2023-03-31T20:59:54.205000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 111,
+     "outage_hours": 150.2,
+     "status": "incomplete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 119,
+    "timestamp_exceptions": 0,
+    "issues": [
+     "incomplete: 150.2 h of intraday outages"
+    ],
+    "source_spread_points": {
+     "min": 0,
+     "p10": 31,
+     "median": 34,
+     "p90": 38,
+     "max": 396
+    }
+   },
+   {
+    "partition": "2023-04",
+    "window": "excluded (techi-coverage/1)",
+    "state": "verified",
+    "original_sha256": "b4225ba3e4480da6490b6fb175623a9a4a4497190a0cfbe621c8cfa5a79df829",
+    "derived_m1_sha256": "77532c260e8515c82f574b0f2fcf1ee0d433a0e2f8f75fc3e1b7321e9061e96e",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 2067972,
+    "m1_bars": 19311,
+    "first_utc": "2023-04-02T22:00:01.103000+00:00",
+    "last_utc": "2023-05-01T03:59:59.115000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 98,
+     "outage_hours": 124.1,
+     "status": "incomplete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 103,
+    "timestamp_exceptions": 0,
+    "issues": [
+     "incomplete: 124.1 h of intraday outages"
+    ],
+    "source_spread_points": {
+     "min": 0,
+     "p10": 31,
+     "median": 34,
+     "p90": 39,
+     "max": 225
+    }
+   },
+   {
+    "partition": "2023-05",
+    "window": "excluded (techi-coverage/1)",
+    "state": "verified",
+    "original_sha256": "0d9e920775789173e62f89849ddaa7a5313ddd6bf577ef18f0a49c1403e7cf5b",
+    "derived_m1_sha256": "1f6788e66779829a41afacd101bfba50dc0f3a4f47a2e0e4bfde4fd089fe12e8",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 2667169,
+    "m1_bars": 22586,
+    "first_utc": "2023-05-01T04:00:00.370000+00:00",
+    "last_utc": "2023-06-01T03:59:56.615000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 125,
+     "outage_hours": 158.6,
+     "status": "incomplete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 130,
+    "timestamp_exceptions": 0,
+    "issues": [
+     "incomplete: 158.6 h of intraday outages"
+    ],
+    "source_spread_points": {
+     "min": 0,
+     "p10": 28,
+     "median": 33,
+     "p90": 38,
+     "max": 537
+    }
+   },
+   {
+    "partition": "2023-06",
+    "window": "excluded (techi-coverage/1)",
+    "state": "verified",
+    "original_sha256": "f526c6ab1c4a2b8d7e687c3031a8354bd81bdcb7c4002a9de57cc736676d9318",
+    "derived_m1_sha256": "cf1c04de5c3da08ee849352fe59ced94a011d307286243d96f2f2923ffb78b49",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 2110542,
+    "m1_bars": 21412,
+    "first_utc": "2023-06-01T04:00:00.136000+00:00",
+    "last_utc": "2023-06-30T20:59:58.147000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 119,
+     "outage_hours": 148.1,
+     "status": "incomplete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 126,
+    "timestamp_exceptions": 0,
+    "issues": [
+     "incomplete: 148.1 h of intraday outages"
+    ],
+    "source_spread_points": {
+     "min": 0,
+     "p10": 31,
+     "median": 34,
+     "p90": 38,
+     "max": 589
+    }
+   },
+   {
+    "partition": "2023-07",
+    "window": "excluded (techi-coverage/1)",
+    "state": "verified",
+    "original_sha256": "e831abd73c9148718e7fc4610bfcaae7f9ecd621e299f5f6252d8898c2ae8a5b",
+    "derived_m1_sha256": "189da72ff7948443babfc15befbaffd40f5be8c58c01e3eccf2801525c51bd47",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 1955173,
+    "m1_bars": 21350,
+    "first_utc": "2023-07-02T23:00:01.787000+00:00",
+    "last_utc": "2023-08-01T03:59:49.633000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 107,
+     "outage_hours": 139.1,
+     "status": "incomplete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 114,
+    "timestamp_exceptions": 0,
+    "issues": [
+     "incomplete: 139.1 h of intraday outages"
+    ],
+    "source_spread_points": {
+     "min": 0,
+     "p10": 31,
+     "median": 34,
+     "p90": 37,
+     "max": 573
+    }
+   },
+   {
+    "partition": "2023-08",
+    "window": "V2",
+    "state": "verified",
+    "original_sha256": "3f7960427cc2a24c549cf44c3a961f699de2c647e9ab1187caf10131e7f59f57",
+    "derived_m1_sha256": "6f8deea410a782122533b44067bd379592a70028068aa69bcc7c229ec4fcea0b",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 2370472,
+    "m1_bars": 31674,
+    "first_utc": "2023-08-01T04:00:00.063000+00:00",
+    "last_utc": "2023-09-01T03:59:54.866000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 0,
+     "outage_hours": 0.0,
+     "status": "complete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 19,
+    "timestamp_exceptions": 0,
+    "issues": [],
+    "source_spread_points": {
+     "min": 0,
+     "p10": 29,
+     "median": 32,
+     "p90": 37,
+     "max": 426
+    }
+   },
+   {
+    "partition": "2023-09",
+    "window": "V2",
+    "state": "verified",
+    "original_sha256": "aa0bcf95751334ad31c90211b9635e23e4c01ad05b24ebac3edd2db8affd0499",
+    "derived_m1_sha256": "9e13a066269b163a27f4a592872f1c61427f6cd7434c7e34c66dd8b66a7ddcc1",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 1880797,
+    "m1_bars": 28330,
+    "first_utc": "2023-09-01T04:00:00.191000+00:00",
+    "last_utc": "2023-09-29T20:59:58.184000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 2,
+     "outage_hours": 4.4,
+     "status": "complete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 20,
+    "timestamp_exceptions": 0,
+    "issues": [],
+    "source_spread_points": {
+     "min": 0,
+     "p10": 29,
+     "median": 31,
+     "p90": 35,
+     "max": 229
+    }
+   },
+   {
+    "partition": "2023-10",
+    "window": "V2",
+    "state": "verified",
+    "original_sha256": "dc29013c1f8403d0763de0b5a7462e57eb347b5095c12663da2defb389d58d76",
+    "derived_m1_sha256": "99dc7c2c5bb251dbe1112260ee17dd227b80b4caf560278409a0620ed6999371",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 2861448,
+    "m1_bars": 30764,
+    "first_utc": "2023-10-01T22:00:00.238000+00:00",
+    "last_utc": "2023-11-01T04:59:57.216000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 0,
+     "outage_hours": 0.0,
+     "status": "complete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 18,
+    "timestamp_exceptions": 1,
+    "issues": [],
+    "source_spread_points": {
+     "min": 0,
+     "p10": 29,
+     "median": 32,
+     "p90": 36,
+     "max": 590
+    }
+   },
+   {
+    "partition": "2023-11",
+    "window": "V2",
+    "state": "verified",
+    "original_sha256": "d6cb3e5be053f9d049bf3fd60a2723c8d74a5eb9c8ee2829b82170718cc41383",
+    "derived_m1_sha256": "eb763555711d7c2f51eba0d849fb11a26c07eb526175360b03ab112ee628589e",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 2493176,
+    "m1_bars": 29824,
+    "first_utc": "2023-11-01T05:00:00.059000+00:00",
+    "last_utc": "2023-12-01T04:59:57.882000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 1,
+     "outage_hours": 4.5,
+     "status": "complete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 18,
+    "timestamp_exceptions": 0,
+    "issues": [],
+    "source_spread_points": {
+     "min": 0,
+     "p10": 29,
+     "median": 33,
+     "p90": 36,
+     "max": 469
+    }
+   },
+   {
+    "partition": "2023-12",
+    "window": "V2",
+    "state": "verified",
+    "original_sha256": "aa9937564474a11738c863a9f3498ce94433c0ff2bf93b386d7621cdf9a1b3b7",
+    "derived_m1_sha256": "95f77d238fc397a5b368c0a2f5dc426731d1b2827dd24168e5462d6b7e076419",
+    "clock_rule": "techi-histdata-clock/1",
+    "ticks": 2748304,
+    "m1_bars": 27234,
+    "first_utc": "2023-12-01T05:00:00.192000+00:00",
+    "last_utc": "2023-12-29T21:58:59.074000+00:00",
+    "coverage": {
+     "note": "weekday gaps >= 30 min outside the 17:00 New York daily break; exchange holidays and early closes are included, so a few hours per month are expected",
+     "outage_gaps_over_30min": 0,
+     "outage_hours": 0.0,
+     "status": "complete",
+     "threshold_hours": 24.0
+    },
+    "weekday_gaps_over_5min": 15,
+    "timestamp_exceptions": 0,
+    "issues": [],
+    "source_spread_points": {
+     "min": 0,
+     "p10": 29,
+     "median": 33,
+     "p90": 39,
+     "max": 599
+    }
+   }
+  ]
+ },
+ "calendar": {
+  "candidate": "maq_api.research.holiday_calendar_candidate (techi-xau-holiday-closures-candidate/4, STAGED, 22 entries 2022-01-17 .. 2024-01-01; 9 histdata_gap_match, 13 notice_only)",
+  "engine_calendar": "research_engine/holidays.py stays techi-xau-holiday-closures/3 (no 2022-2023 entries): undocumented 2022-2023 gaps fail closed until an IC Markets export verifies every entry and a reviewed engine version adopts them"
+ },
+ "exposure_known": [
+  "2026-12-03 A6 integrity reads of the HistData originals (timestamps, tick counts; partitions verified)",
+  "2026-12-12 this metadata-only cross-check (partition quality fields; no bar read)",
+  "native IS exports read 2023-11-20 .. 2023-12-31 (server time) as indicator warm-up (G14; V2)",
+  "LLM pre-training exposure possible (span llm_exposure pretraining_possible)"
+ ],
+ "sha256": "ab03e3ab473937b46c8d0bf92dface028a2c5edc07d549f40d4f77f726066d77"
+}
