@@ -1,0 +1,44 @@
+{
+ "format": "techi-validation-protocol-final/1",
+ "created": "2026-12-12",
+ "status": "FROZEN (operator authorization: Final Validation and Operational Closure)",
+ "aggregation_rule_sha256": "5843e25a1cf38dfe6593c0a20e6bde9572d5e354b919c46f2239300181755010",
+ "aggregation_rule": {
+  "id": "techi-validation-aggregation/1",
+  "status": "frozen",
+  "order": [
+   "FAIL: a window's scenario run (base or combined_stress) with >= min_window_trades trades fails G1, G2 or G3",
+   "INCONCLUSIVE: a window run is technically incomplete, a window has < min_window_trades trades, the pooled trades are below G5 or G4 is unavailable (never a silent pass)",
+   "FAIL: G4 fails at the binding N_sel",
+   "PASS: every gate passes"
+  ],
+  "windows_combined": "separately evaluated, never concatenated; only trade counts and daily returns are pooled"
+ },
+ "pooling_rule": {
+  "id": "techi-validation-pooling/1",
+  "calendar": "xau-session-17ny/1 per window",
+  "window_sessions": "from the session of the first evaluated bar to the last session closing (17:00 New York) at or before the evaluated end (the window end, or the export's data end when earlier)",
+  "zero_returns": "only for sessions inside a window's own calendar without an exit",
+  "late_exits": "an exit after the last session close of a window is realized in that last session",
+  "pooled": "disjoint union of the per-window series; the coverage exclusion and any session outside a window contribute no observation"
+ },
+ "min_window_trades": 30,
+ "baseline": "docs/evidence/a6/V_PROTOCOL_PROPOSAL_2026-12-12.json (sha 7d67785b...)",
+ "changes_from_baseline": [
+  "pooled DSR uses observed sessions of each window only: the excluded months and the sessions after each window end contribute no observation (techi-validation-pooling/1)",
+  "a claim requires the existing development_candidate stage (G1, G2, G3, G5 per scenario): a G2-rejected version can never enter validation",
+  "bar_spread_usable per window is part of the frozen body (V1 False, V2 True); a specification reading the bar spread is refused",
+  "warm-up never below the engine's canonical warm-up (recorded)"
+ ],
+ "datasets": {
+  "V1": "ds-5cbbffcf13db3502 (M5, execution source)",
+  "V2": "ds-d6f400bd503bcfd2 (M5, execution source)",
+  "cross_check": "native H1 ds-84d863f180916fc0 / ds-85511e4ed3a061b0 (never substituted for M5)"
+ },
+ "power": "unchanged from the proposal: MDE about 0.11 R (high frequency) .. 0.39 R (low frequency); trade-level expectancy (G1) is distinct from the daily-return DSR (G4: at most about 390 observed sessions pooled); INCONCLUSIVE is an accepted outcome",
+ "register": {
+  "current_sha256": "bc61da428a3c4643e924f6235301c62b6cfb30bb54b2c67109023f15ed4c1159",
+  "prepared_eligible_sha256": "74811b4a5e18e0e4e576a923165e1891c86d37567ffbabed5a1a38ff9c4d8c88"
+ },
+ "sha256": "b787fb3baacf8b079d20df10152ce3ea4593f2050e8c45affdda03c6def0386f"
+}

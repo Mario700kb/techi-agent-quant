@@ -158,7 +158,7 @@ def test_the_shipped_constants_keep_validation_blocked() -> None:
     assert vp.VALIDATION_ACTIVATED is False and ve.ELIGIBILITY_ACTIVATED is False
     assert spans.V_ELIGIBLE_ACTIVATED is False and spans.SPANS == spans.RESERVED_V_SPANS
     assert (
-        vp.AGGREGATION_RULE["status"] == "proposed"
+        vp.AGGREGATION_RULE["status"] == "frozen"
         and vp.activation_problem() == "validation_not_activated"
     )
     assert [s.status for s in spans.SPANS if s.span_class == "V"] == ["reserved"]
@@ -176,7 +176,7 @@ def test_the_protocol_hash_is_stable_and_its_rule_is_frozen() -> None:
     v1, v2 = _export(V1_END, 200), _export(V2_END, 200)
     a, b = _protocol(v1, v2, warmup=60), _protocol(v1, v2, warmup=60)
     assert a == b and vp.verify(a) == a["protocol_sha256"] and len(a["protocol_sha256"]) == 64
-    assert a["aggregation"]["status"] == "proposed" and a["evaluation"]["concatenated"] is False
+    assert a["aggregation"]["status"] == "frozen" and a["evaluation"]["concatenated"] is False
     assert [w["id"] for w in a["windows"]] == ["V1", "V2"] and a["evaluation"]["warmup_bars"] == 60
     assert _protocol(v1, v2, warmup=60, seed=2)["protocol_sha256"] != a["protocol_sha256"]
     tampered = {**a, "evaluation": {**a["evaluation"], "warmup_bars": 10}}
@@ -284,7 +284,7 @@ def test_the_aggregation_rule_pass_fail_and_inconclusive() -> None:
     )
     low = vp.aggregate(p, _runs(), {"available": True, "dsr_n_sel": 0.5, "n_sel": 300})
     assert low["verdict"] == "FAIL" and low["pooled"]["G4"] == "fail"
-    assert ok["rule"] == "techi-validation-aggregation/1" and ok["rule_status"] == "proposed"
+    assert ok["rule"] == "techi-validation-aggregation/1" and ok["rule_status"] == "frozen"
 
 
 def test_pooled_daily_returns_never_overlap() -> None:

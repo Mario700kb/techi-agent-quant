@@ -15,7 +15,7 @@ A protocol is a frozen, hashed document written BEFORE any validation result exi
 * ex-ante power diagnostics (expected trades per window from the development trade frequency, the minimum
   detectable expectancy): REPORTED, never used to pass.
 
-Aggregation rule ``techi-validation-aggregation/1`` (status ``proposed``; ``aggregate`` implements it exactly):
+Aggregation rule ``techi-validation-aggregation/1`` (status ``frozen`` 2026-12-12, operator authorization "Final Validation and Operational Closure"; its sha256 is ``aggregation_rule_sha256()``; ``aggregate`` implements it exactly):
 
 * per window and per scenario (base AND combined_stress): G1 expectancy > 0, G3 max drawdown <= 10 % of the 10 000
   research balance, G2 net above the p95 of the seeded random benchmark (``techi-random-benchmark/1``, provided by every
@@ -107,7 +107,7 @@ GATES: Final = {
 }  # fmt: skip
 AGGREGATION_RULE: Final = {
     "id": "techi-validation-aggregation/1",
-    "status": "proposed",
+    "status": "frozen",
     "order": [
         "FAIL: a window's scenario run (base or combined_stress) with >= min_window_trades trades fails G1, G2 or G3",
         "INCONCLUSIVE: a window run is technically incomplete, a window has < min_window_trades trades, the pooled "
@@ -208,6 +208,12 @@ def power_ex_ante(development: Mapping[str, Any]) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------- the protocol
+def aggregation_rule_sha256() -> str:
+    """The identity of the frozen aggregation and pooling rules (canonical JSON of both constants)."""
+    return hashlib.sha256(json.dumps({"aggregation": AGGREGATION_RULE, "pooling": POOLING_RULE}, sort_keys=True,
+                                     separators=(",", ":")).encode()).hexdigest()  # fmt: skip
+
+
 def canonical_warmup_bars(spec: Mapping[str, Any]) -> int:
     """The engine's own warm-up of a specification in bars of its timeframe (``campaigns.warmup_minutes``, planner 2:
     every indicator on its own timeframe), rounded up and at least 1. The protocol never chooses it freely."""
