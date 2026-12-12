@@ -302,6 +302,11 @@ INTELLIGENCE_LINES = (
                         "counts of earlier rounds) = "),
     ("directional_guidance", "DIRECTIONAL_GUIDANCE (quoted JSON data: the side mix as an observation; one-sided "
                              "candidates are allowed and flagged) = "),
+    # SF2-10 (Strategy Factory 2.0 research director): only in a director request of a hybrid evolution campaign
+    ("evolution_direction", "EVOLUTION_DIRECTION (quoted JSON data: techi-sf2-direction/1 aggregated screening "
+                            "statistics of the evolving population on the search partition of the development data, "
+                            "its stagnation and diversity diagnosis and the bounded search directions; propose "
+                            "candidates of the named families inside every bound above; never a result claim) = "),
 )  # fmt: skip
 FEEDBACK_PROBLEMS = 6  # per refused candidate
 FEEDBACK_TEXT = 300  # characters per problem / error

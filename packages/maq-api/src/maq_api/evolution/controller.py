@@ -15,7 +15,13 @@ State: ``content["population"]`` (small: phase, generation, pending jobs, ledger
 ``evolution_members`` / ``evolution_generations`` rows. Every step is idempotent: a re-run after a crash collects
 finished jobs and never duplicates a member (UNIQUE campaign + fingerprint). Pause / cancel: the campaign status
 (the tick runs only for ``running`` campaigns); ``withdraw`` fails the campaign's queued screening jobs on cancel.
-No AI call is ever made here (hybrid seeds come from the campaign's existing AI generation, answered by the api)."""
+No AI call is ever made here (hybrid seeds come from the campaign's existing AI generation, answered by the api).
+
+SF2-10 (optional, ``generation.evolution``): ``director`` runs ``evolution.director`` after every ``every``-th closed
+generation on the search-partition screening aggregates (deterministic family preference; in hybrid evolution at most
+``ai_rounds`` queued ``direct`` requests whose accepted candidates seed the next generation); ``learning`` freezes
+bounded mechanism-memory priors at initialisation (family sampling weights, structural-versus-parametric operator
+weights). Both only steer the draws: no count, rule, partition or gate changes."""
 
 from __future__ import annotations
 
@@ -31,6 +37,7 @@ from sqlalchemy.orm import Session
 
 from maq_api.evolution import LOCAL_EVOLUTION_RELEASED
 from maq_api.evolution import accounting as acc
+from maq_api.evolution import director as dr
 from maq_api.evolution import fitness as fit
 from maq_api.evolution import selection as sel
 
@@ -59,6 +66,12 @@ SELECTION_RULE: Final = "techi-sf2-selection-rule/1: stress net > 0, stress expe
                         "ceil(min_trades * selection_days / search_days)"
 SCREEN_SECONDS: Final = 840
 MAX_ATTEMPTS_FACTOR: Final = 20  # offspring construction attempts per wanted offspring (bounded)
+#: optional settings beside ``DEFAULTS`` (absent = off; a campaign without them keeps the earlier behaviour)
+OPTIONAL: Final = ("director", "learning")
+LEARNING_FORMAT: Final = "techi-sf2-learning/1"
+#: learning-guided sampling: a family's weight is 1 - its mechanism-memory penalty, never below this floor
+LEARNING_FLOOR: Final = 0.25
+LEARNING_PROBES: Final = 3  # probe candidates per family (seeded) to read the family's mechanism-memory penalty
 
 
 class EvolutionRefused(ValueError):
@@ -91,9 +104,10 @@ def validate_config(generation: Mapping[str, Any]) -> dict[str, Any] | None:
     if len(generation.get("templates") or []) != 1:
         raise EvolutionRefused("generation.templates: an evolution campaign evolves exactly one template")
     raw = dict(raw or {})
-    unknown = set(raw) - set(DEFAULTS)
+    unknown = set(raw) - set(DEFAULTS) - set(OPTIONAL)
     if unknown:
         raise EvolutionRefused(f"generation.evolution: unknown field {sorted(unknown)[0]}")
+    optional = {k: raw.pop(k) for k in OPTIONAL if k in raw}
     out = {**DEFAULTS, **raw}
     for key, (lo, hi) in BOUNDS.items():
         value = out[key]
@@ -104,6 +118,18 @@ def validate_config(generation: Mapping[str, Any]) -> dict[str, Any] | None:
         out[key] = int(value) if key in INTEGERS else float(value)
     if out["mutation_rate"] + out["crossover_rate"] > 1.0:
         raise EvolutionRefused("generation.evolution: mutation_rate + crossover_rate <= 1")
+    if "director" in optional:
+        try:
+            directed = dr.validate(optional["director"], str(mode), generation.get("generator"))
+        except dr.DirectorRefused as error:
+            raise EvolutionRefused(str(error)) from None
+        if directed is not None:
+            out["director"] = directed
+    if "learning" in optional:
+        if not isinstance(optional["learning"], bool):
+            raise EvolutionRefused("generation.evolution.learning: true or false")
+        if optional["learning"]:
+            out["learning"] = True
     return out
 
 
@@ -220,9 +246,11 @@ def withdraw(session: Session, content: Mapping[str, Any], now: datetime) -> int
 
 
 def step(session: Session, key: str, content: dict[str, Any], *, store: Any, now: datetime,
-         actor: str | None) -> dict[str, Any]:  # fmt: skip
+         actor: str | None, ai_available: bool = True) -> dict[str, Any]:  # fmt: skip
     """Advance the evolution of a RUNNING campaign by one idempotent step. Returns ``{"changed", "pending",
-    "events"}``: ``pending`` keeps the campaign from completing; ``changed`` asks the caller to write ``content``."""
+    "events"}``: ``pending`` keeps the campaign from completing; ``changed`` asks the caller to write ``content``.
+    ``ai_available``: whether the campaign's AI generation is open (a director AI round is skipped, never waited
+    for, when it is not)."""
     if not is_evolution(content):
         return {"changed": False, "pending": False, "events": []}
     evo = content.get("population")
@@ -238,7 +266,7 @@ def step(session: Session, key: str, content: dict[str, Any], *, store: Any, now
                 return {"changed": False, "pending": True, "events": []}  # the AI seeds are being generated
             content["population"] = _initialise(session, key, content, store, now)
             return {"changed": True, "pending": True, "events": ["evolution:initialised"]}
-        return _advance(session, key, content, store, now, actor)
+        return _advance(session, key, content, store, now, actor, ai_available)
     except EvolutionRefused as error:
         content["population"] = {**(content.get("population") or {"format": EVOLUTION_FORMAT}), "phase": "stopped",
                                 "stop": {"reason": "refused", "detail": str(error)[:400], "at": _iso(now)},
@@ -256,12 +284,18 @@ def _initialise(session: Session, key: str, content: dict[str, Any], store: Any,
     part = partition(session, content, index, spec)
     costs = _costs(index, content)
     g = _grammar(content, spec)
-    return {"format": EVOLUTION_FORMAT, "phase": "screening", "generation": 0, "config": config, "template": tpl,
-            "grammar_sha256": grammar.grammar_sha256(g), "partition": part, "costs": costs,
-            "gap_policy": content["development"].get("gap_policy"), "started_at": _iso(now),
-            "seed": hashlib.sha256(f"{key}|{config}".encode()).hexdigest()[:16], "pending": [], "offspring": None,
-            "survivors": [], "ledger": acc.Ledger().to_dict(), "history": [], "finalists": None, "stop": None,
-            "selection_rule": SELECTION_RULE}  # fmt: skip
+    seed = hashlib.sha256(f"{key}|{config}".encode()).hexdigest()[:16]
+    out = {"format": EVOLUTION_FORMAT, "phase": "screening", "generation": 0, "config": config, "template": tpl,
+           "grammar_sha256": grammar.grammar_sha256(g), "partition": part, "costs": costs,
+           "gap_policy": content["development"].get("gap_policy"), "started_at": _iso(now),
+           "seed": seed, "pending": [], "offspring": None,
+           "survivors": [], "ledger": acc.Ledger().to_dict(), "history": [], "finalists": None, "stop": None,
+           "selection_rule": SELECTION_RULE}  # fmt: skip
+    if config.get("learning"):  # frozen once, so a restart or a resume never changes the priors
+        out["learning"] = learning_priors(session, key, content, tpl, spec, g, seed)
+    if config.get("director"):
+        out["director"] = {"format": dr.DIRECTION_FORMAT, "rounds": [], "weights": None}
+    return out
 
 
 def _members(session: Session, key: str) -> list[Any]:
@@ -279,11 +313,12 @@ def _member_view(row: Any) -> dict[str, Any]:
 
 
 def _advance(session: Session, key: str, content: dict[str, Any], store: Any, now: datetime,
-             actor: str | None) -> dict[str, Any]:  # fmt: skip
+             actor: str | None, ai_available: bool = True) -> dict[str, Any]:  # fmt: skip
     from maq_api.db.models import ResearchJob
 
     evo = content["population"]
     events: list[str] = []
+    changed = False
     # 1. pending screening jobs: wait, or collect when every one finished
     if evo["pending"]:
         rows = {p["job"]: session.scalars(select(ResearchJob).where(ResearchJob.spec_sha256 == p["job"])).first()
@@ -299,8 +334,15 @@ def _advance(session: Session, key: str, content: dict[str, Any], store: Any, no
         if evo["phase"] == "finalists":
             _start_selection(session, key, content, store, now, actor)
             return {"changed": True, "pending": True, "events": [*events, "evolution:finalists_frozen"]}
-    # 2. no pending job: build and submit the next generation's offspring
+        changed = True
+        if evo.get("director") is not None:  # SF2-10: the research director after a closed generation
+            events.extend(_direct(session, key, content, now, ai_available))
+    # 2. no pending job: build and submit the next generation's offspring (after an open director request)
     if evo["phase"] == "screening":
+        waiting, released_ = _director_wait(content, ai_available, now)
+        changed = changed or released_
+        if waiting:
+            return {"changed": changed, "pending": True, "events": events}
         made = _submit_generation(session, key, content, store, now, actor)
         if not made:  # nothing new could be built (budget / duplicates): close with what exists
             _close_generation(session, key, evo, now, force_stop="no_new_candidates")
@@ -318,32 +360,204 @@ def _known(session: Session, key: str) -> set[str]:
     return set(session.scalars(select(EvolutionMember.member_key).where(EvolutionMember.campaign_key == key)))
 
 
-def _hybrid_seeds(session: Session, content: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Hybrid evolution: the canonical candidates of the campaign's own AI generation (accepted ones; the wire
-    contract translated by the same function the generator uses). Never an AI call here."""
+def child_proposals(session: Session, child: str) -> list[dict[str, Any]]:
+    """The canonical candidates a child factory campaign accepted (the wire contract translated by the same function
+    the generator uses). Never an AI call here."""
     from maq_api.db.models import FactoryCampaign, FactoryCandidate
     from maq_api.factory import generator, wire_v8
 
     out: list[dict[str, Any]] = []
+    camp = session.scalar(select(FactoryCampaign).where(FactoryCampaign.name == child))
+    if camp is None:
+        return out
+    for row in session.scalars(select(FactoryCandidate).where(FactoryCandidate.campaign_id == camp.id,
+                                                              FactoryCandidate.status == "accepted")
+                               .order_by(FactoryCandidate.id)):  # fmt: skip
+        proposal = (row.research or {}).get("proposal")
+        if not isinstance(proposal, dict):
+            continue
+        try:
+            if generator.response_contract_of(camp.preregistration) == wire_v8.WIRE_FORMAT:
+                proposal = wire_v8.to_canonical(proposal, wire_v8.operands_of(generator.allowed_of(
+                    camp.preregistration)))  # fmt: skip
+        except (wire_v8.WireError, generator.GenerationError):
+            continue
+        out.append(proposal)
+    return out
+
+
+def _hybrid_seeds(session: Session, content: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Hybrid evolution: the canonical candidates of the campaign's own initial AI generation (accepted ones)."""
+    out: list[dict[str, Any]] = []
     for req in content.get("ai") or []:
-        child = req.get("child")
-        if not child:
-            continue
-        camp = session.scalar(select(FactoryCampaign).where(FactoryCampaign.name == child))
-        if camp is None:
-            continue
-        for row in session.scalars(select(FactoryCandidate).where(FactoryCandidate.campaign_id == camp.id,
-                                                                  FactoryCandidate.status == "accepted")):  # fmt: skip
-            proposal = (row.research or {}).get("proposal")
-            if not isinstance(proposal, dict):
+        if req.get("child") and req.get("kind") == "generate":
+            out.extend(child_proposals(session, str(req["child"])))
+    return out
+
+
+# --------------------------------------------------------------------------- SF2-10: director and learning
+def _families(g: Any) -> list[str]:
+    from maq_api.evolution import grammar
+
+    return sorted({grammar.family_of(a) for a in g.archetypes})
+
+
+def learning_priors(session: Session, key: str, content: Mapping[str, Any], tpl: str, tpl_spec: Mapping[str, Any],
+                    g: Any, seed: str) -> dict[str, Any]:  # fmt: skip
+    """Learning-guided mutation (frozen at initialisation): the mechanism memory and the development lessons of
+    EARLIER campaigns of the template's instrument and timeframe (``campaigns.earlier_memory``, development
+    observations only, the generator firewall applied) turned into bounded preferences: per grammar family a sampling
+    weight ``max(1 - penalty, LEARNING_FLOOR)`` (the family's mean ``candidate_guidance`` penalty over seeded probe
+    candidates) and, per parent, structural-versus-parametric operator weights (``operators.learned_weights``). A
+    preference only: every family and operator stays possible, nothing is excluded, no count changes. Historical
+    profitability is never treated as evidence of an edge."""
+    from maq_api.evolution import grammar, operators
+    from maq_api.research import campaigns, firewall, mechanism_memory
+
+    base = {"format": LEARNING_FORMAT, "floor": LEARNING_FLOOR,
+            "operator_bounds": [operators.MIN_SHARE, operators.MAX_SHARE],
+            "note": "a bounded sampling preference from earlier campaigns' development observations (the development "
+                    "span, which includes the selection partition's period); never evidence, never a gate, never a "
+                    "change of the trial count"}  # fmt: skip
+    try:
+        _, _, memory, _ = campaigns.earlier_memory(session, key, tpl, content)
+        mechanism_memory.generator_view(memory)  # the generator firewall: development facts only (fail closed)
+    except firewall.FirewallRefused as error:
+        return {**base, "status": "refused", "detail": error.code, "family_weights": None}
+    if not memory.get("mechanisms"):
+        return {**base, "status": "no_memory", "memory_id": memory.get("memory_id"), "family_weights": None}
+    weights: dict[str, float] = {}
+    inputs: dict[str, Any] = {}
+    # the probes depend on the grammar only: equal memory and grammar give equal priors in any campaign
+    probe_seed = grammar.grammar_sha256(g)
+    for fam in _families(g):
+        penalties = []
+        for i in range(LEARNING_PROBES):
+            cand = grammar.sample(grammar.rng_for(probe_seed, "learning", fam, i), g, family=fam)
+            spec, problems = grammar.to_spec(tpl_spec, cand, g, strategy_id="SF-EVO-PROBE")
+            if spec is None or problems:
                 continue
+            ident = mechanism_memory.identity(spec)
+            penalties.append(float(mechanism_memory.candidate_guidance(memory, ident)["penalty"]))
+        penalty = sum(penalties) / len(penalties) if penalties else 0.0
+        weights[fam] = round(max(1.0 - penalty, LEARNING_FLOOR), 6)
+        inputs[fam] = {"probes": len(penalties), "penalty": round(penalty, 6)}
+    return {**base, "status": "applied", "memory_id": memory["memory_id"], "policy_sha256": memory["policy_sha256"],
+            "tries": memory["tries"], "family_weights": weights, "inputs": inputs,
+            "probe_seed": probe_seed}  # fmt: skip
+
+
+def _sampling_weights(evo: Mapping[str, Any], families: Sequence[str]) -> dict[str, float] | None:
+    """The family preference of random and immigrant draws: learning weights x the latest director weights (None:
+    the uniform archetype draw of the grammar)."""
+    learned = ((evo.get("learning") or {}).get("family_weights")) or None
+    directed = ((evo.get("director") or {}).get("weights")) or None
+    if learned is None and directed is None:
+        return None
+    return {f: float((learned or {}).get(f, 1.0)) * float((directed or {}).get(f, 1.0)) for f in families}
+
+
+def _draw(rng: Any, g: Any, weights: Mapping[str, float] | None) -> tuple[str | None, dict[str, Any]]:
+    from maq_api.evolution import grammar
+
+    if weights is None:
+        return None, grammar.sample(rng, g)
+    fams = sorted(weights)
+    fam = rng.choices(fams, weights=[weights[f] for f in fams])[0]
+    return fam, grammar.sample(rng, g, family=fam)
+
+
+def _operator_weights(evo: Mapping[str, Any], parent: Mapping[str, Any] | None) -> dict[str, float] | None:
+    from maq_api.evolution import operators
+
+    learned = ((evo.get("learning") or {}).get("family_weights")) or None
+    if learned is None or parent is None:
+        return None
+    return operators.learned_weights(1.0 - float(learned.get(str(parent.get("family")), 1.0)))
+
+
+def _director_wait(content: dict[str, Any], ai_available: bool, now: datetime) -> tuple[bool, bool]:
+    """(waiting, changed): the next generation waits for an open director request; a request still pending while the
+    AI generation is closed is withdrawn (refused, never paid) so the evolution never stalls on it."""
+    evo = content["population"]
+    rounds = ((evo.get("director") or {}).get("rounds")) or []
+    rid = rounds[-1].get("request") if rounds else None
+    if not rid:
+        return False, False
+    req = next((r for r in content.get("ai") or [] if r.get("id") == rid), None)
+    if req is None or req.get("status") not in ("pending", "running"):
+        return False, False
+    if req["status"] == "pending" and not ai_available:
+        req.update(status="refused", error="the AI generation is unavailable: the director round continues without "
+                                           "AI seeds", finished_at=_iso(now))  # fmt: skip
+        rounds[-1]["ai"] = "unavailable"
+        return False, True
+    return True, False
+
+
+def _direct(session: Session, key: str, content: dict[str, Any], now: datetime, ai_available: bool) -> list[str]:
+    """SF2-10: one director round after a closed generation (search-partition screening aggregates only)."""
+    from maq_api.research import campaigns, firewall
+
+    evo = content["population"]
+    state = evo["director"]
+    cfg = evo["config"]["director"]
+    nxt = int(evo["generation"])
+    if not dr.due(nxt, cfg) or any(r["after_generation"] == nxt - 1 for r in state["rounds"]):
+        return []
+    _, spec = _template(session, content)
+    families = _families(_grammar(content, spec))
+    members = [{"family": (m.candidate or {}).get("family"), "niche": m.niche, "generation": m.generation,
+                "feasible": bool((m.objectives or {}).get("feasible")),
+                "objectives": (m.objectives or {}).get("objectives") or {},
+                "diagnostics": (m.objectives or {}).get("diagnostics") or {}}
+               for m in _members(session, key) if m.status == "screened"]  # fmt: skip
+    analysis = dr.analyse(members, evo["history"], families, nxt - 1)
+    rnd: dict[str, Any] = {"round": len(state["rounds"]) + 1, "after_generation": nxt - 1,
+                           "analysis_sha256": dr.sha256(analysis), "diagnosis": analysis["diagnosis"],
+                           "directions": analysis["directions"], "population": analysis["population"],
+                           "at": _iso(now), "ai": "not_configured" if not cfg["ai_rounds"] else None}  # fmt: skip
+    state["weights"] = dr.family_weights(analysis["directions"], families) if analysis["directions"] else None
+    asked = sum(1 for r in state["rounds"] if r.get("request"))
+    if cfg["ai_rounds"]:
+        if not analysis["directions"]:
+            rnd["ai"] = "not_needed"
+        elif asked >= int(cfg["ai_rounds"]):
+            rnd["ai"] = "round_limit"
+        elif not ai_available:
+            rnd["ai"] = "unavailable"
+        elif not campaigns.is_v8(content):  # the direction block travels only in a techi-generator/8 request
+            rnd["ai"] = "generator_not_v8"
+        else:
+            intel = {"format": campaigns.INTELLIGENCE_FORMAT,
+                     "evolution_direction": dr.block(analysis, int(cfg["candidates"]))}  # fmt: skip
             try:
-                if generator.response_contract_of(camp.preregistration) == wire_v8.WIRE_FORMAT:
-                    proposal = wire_v8.to_canonical(proposal, wire_v8.operands_of(generator.allowed_of(
-                        camp.preregistration)))  # fmt: skip
-            except (wire_v8.WireError, generator.GenerationError):
-                continue
-            out.append(proposal)
+                firewall.check({"intelligence": intel}, "generator")
+            except firewall.FirewallRefused as error:
+                rnd["ai"] = f"refused_by_firewall:{error.code}"
+            else:
+                req = campaigns._ai_request(key, campaigns.DIRECTOR_KIND, str(evo["template"]), int(cfg["candidates"]),
+                                            now, source=f"direction:{rnd['round']}")  # fmt: skip
+                req["intelligence"] = intel
+                content.setdefault("ai", []).append(req)
+                rnd.update(ai="queued", request=req["id"])
+    state["rounds"].append(rnd)
+    return [f"evolution:direction:{rnd['round']}"]
+
+
+def _director_seeds(session: Session, content: dict[str, Any]) -> list[dict[str, Any]]:
+    """The accepted candidates of answered director requests not yet used (marked, so each seeds once)."""
+    evo = content["population"]
+    out: list[dict[str, Any]] = []
+    for rnd in ((evo.get("director") or {}).get("rounds")) or []:
+        if not rnd.get("request") or "seeded" in rnd:
+            continue
+        req = next((r for r in content.get("ai") or [] if r.get("id") == rnd["request"]), None)
+        if req is None or req.get("status") in ("pending", "running"):
+            continue
+        found = child_proposals(session, str(req["child"])) if req.get("status") == "done" and req.get("child") else []
+        rnd["seeded"] = len(found)
+        out.extend(found)
     return out
 
 
@@ -375,6 +589,12 @@ def _submit_generation(session: Session, key: str, content: dict[str, Any], stor
     seeds: list[tuple[str, dict[str, Any]]] = []
     if gen == 0 and research_mode(content) == "hybrid_evolution":
         seeds = [("ai_seed", c) for c in _hybrid_seeds(session, content)]
+    if evo.get("director") is not None:  # SF2-10: the answered director round's candidates (screened like any member)
+        seeds += [("director_seed", c) for c in _director_seeds(session, content)]
+    weights = _sampling_weights(evo, _families(g))
+    draws: dict[str, Any] = {"operators": {}, "families": {}, "weights": weights,
+                             "learning": (evo.get("learning") or {}).get("memory_id"),
+                             "director_round": len(((evo.get("director") or {}).get("rounds")) or []) or None}  # fmt: skip
     attempt = 0
     cand: dict[str, Any] | None
     while len(offspring) < room and attempt < MAX_ATTEMPTS_FACTOR * room:
@@ -385,7 +605,10 @@ def _submit_generation(session: Session, key: str, content: dict[str, Any], stor
             origin, cand = seeds.pop(0)
             counts["ai_generated"] += 1
         elif gen == 0 or not ranked or rng.random() < float(cfg["immigrants"]):
-            origin, cand = ("random" if gen == 0 else "immigrant"), grammar.sample(rng, g)
+            fam, cand = _draw(rng, g, weights)
+            origin = "random" if gen == 0 else "immigrant"
+            if fam is not None:
+                draws["families"][fam] = draws["families"].get(fam, 0) + 1
         else:
             draw = rng.random()
             a = sel.tournament(rng, ranked)
@@ -397,9 +620,10 @@ def _submit_generation(session: Session, key: str, content: dict[str, Any], stor
                 origin, cand = "crossover", operators.crossover(rng, pa, by_key[str(b["id"])].candidate, g)
                 counts["crossovers"] += 1
             else:
-                origin, made = "mutation", operators.mutate_with_name(rng, pa, g)
-                cand = made[1]
+                op, cand = operators.mutate_with_name(rng, pa, g, _operator_weights(evo, pa))
+                origin = "mutation"
                 counts["mutations"] += 1
+                draws["operators"][op] = draws["operators"].get(op, 0) + 1
         counts["generated"] += 1
         if origin == "immigrant":
             counts["immigrants"] += 1
@@ -419,6 +643,7 @@ def _submit_generation(session: Session, key: str, content: dict[str, Any], stor
         offspring.append({"key": fp, "version_id": ident["version_id"], "origin": origin, "parents": parents,
                           "niche": str(ident["mechanism"])[:200], "spec": spec, "candidate": cand})  # fmt: skip
     evo["ledger"] = ledger.add(**counts).to_dict()
+    evo["draws"] = draws  # provenance of this generation's draws (recorded with the generation when it closes)
     if not offspring:
         return 0
     pending: list[dict[str, Any]] = []
@@ -508,6 +733,7 @@ def _close_generation(session: Session, key: str, evo: dict[str, Any], now: date
     survivors = sel.select_survivors([_member_view(m) for m in current], int(cfg["population"]),
                                      niche_cap=float(cfg["niche_cap"]))  # fmt: skip
     summary = sel.generation_summary(survivors) if survivors else {}
+    draws = evo.pop("draws", None)
     exists = session.scalar(select(func.count()).select_from(EvolutionGeneration).where(
         EvolutionGeneration.campaign_key == key, EvolutionGeneration.generation == gen,
         EvolutionGeneration.kind == "generation"))  # fmt: skip
@@ -515,9 +741,11 @@ def _close_generation(session: Session, key: str, evo: dict[str, Any], now: date
         session.add(EvolutionGeneration(campaign_key=key, generation=gen, kind="generation", seed=str(evo["seed"]),
                                         population=[{"id": s["id"], "front": s.get("front"),
                                                      "crowding": _finite(s.get("crowding"))} for s in survivors],
-                                        ledger=dict(evo["ledger"]), stats=summary, created_at=now))  # fmt: skip
+                                        ledger=dict(evo["ledger"]),
+                                        stats={**summary, **({"draws": draws} if draws else {})},
+                                        created_at=now))  # fmt: skip
         session.flush()
-        evo["history"] = [*evo["history"], {"generation": gen, **summary}]
+        evo["history"] = [*evo["history"], {"generation": gen, **summary, **({"draws": draws} if draws else {})}]
     evo["survivors"] = [str(s["id"]) for s in survivors]
     ledger = acc.Ledger.from_dict(evo["ledger"])
     hours = (now - _at(evo["started_at"])).total_seconds() / 3600.0
@@ -649,7 +877,9 @@ def _finish_selection(session: Session, key: str, content: dict[str, Any], store
         registered.append(version.id)
     evo["ledger"] = ledger.add(formally_evaluated=len(registered)).to_dict()
     evo["selection"] = {"looks": looks, "selected": len(selected), "registered": registered, "floor": floor,
-                        "at": _iso(now), "job": job.id}  # fmt: skip
+                        "at": _iso(now), "job": job.id,
+                        # the search was steered by historical learning (earlier campaigns' development observations)
+                        "historical_learning": (evo.get("learning") or {}).get("status") == "applied"}  # fmt: skip
     evo["pending"] = []
     evo["phase"] = "complete"
     evo["outcome"] = {"result": "finalists_registered" if registered else "no_finalist_selected",
@@ -686,7 +916,8 @@ def view(session: Session, key: str, content: Mapping[str, Any]) -> dict[str, An
             "history": evo.get("history"), "ledger": {"format": acc.LEDGER_FORMAT, **ledger.to_dict()["counters"]},
             "burden": acc.ledger_burden(ledger),
             "finalists": evo.get("finalists"), "selection": evo.get("selection"), "stop": evo.get("stop"),
-            "outcome": evo.get("outcome"), "selection_rule": evo.get("selection_rule")}  # fmt: skip
+            "outcome": evo.get("outcome"), "selection_rule": evo.get("selection_rule"),
+            "director": evo.get("director"), "learning": evo.get("learning")}  # fmt: skip
 
 
 def members_view(session: Session, key: str, generation: int | None = None,

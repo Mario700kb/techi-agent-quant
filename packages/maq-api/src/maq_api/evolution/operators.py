@@ -292,11 +292,67 @@ def _parent(cand: Mapping[str, Any], g: Grammar) -> Body | None:
     return None if out is None or gr.validate(out, g) else out
 
 
+#: SF2-10 learning-guided mutation: every operator keeps a probability inside [MIN_SHARE / n, MAX_SHARE / n]
+MIN_SHARE: Final = 0.5
+MAX_SHARE: Final = 2.0
+#: operators that keep the mechanism (parameter or operator tweaks); the others change its structure
+PARAMETRIC: Final = ("point", "op_flip")
+
+
+def bounded_weights(weights: Mapping[str, float]) -> dict[str, float]:
+    """Normalized operator probabilities, each clamped into [MIN_SHARE / n, MAX_SHARE / n] (and renormalized), so no
+    operator is ever switched off or allowed to dominate; an unknown operator or a bad weight is refused."""
+    n = len(OPERATORS)
+    if set(weights) - set(OPERATORS) or any(
+        not isinstance(w, int | float) or isinstance(w, bool) or not w >= 0
+        for w in weights.values()
+    ):
+        raise ValueError("operator weights: known operators with non-negative numbers only")
+    raw = [float(weights.get(op, 1.0)) for op in OPERATORS]
+    total = sum(raw)
+    probs = [w / total for w in raw] if total > 0 else [1.0 / n] * n
+    lo, hi = MIN_SHARE / n, MAX_SHARE / n
+    fixed: dict[int, float] = {}
+    for _ in range(
+        n + 1
+    ):  # water-filling: pin the violators at their bound, rescale the free ones (exact)
+        free = [i for i in range(n) if i not in fixed]
+        mass = 1.0 - sum(fixed.values())
+        base = sum(probs[i] for i in free)
+        scaled = {i: (probs[i] / base * mass if base > 0 else mass / len(free)) for i in free}
+        low = [i for i, p in scaled.items() if p < lo - 1e-12]
+        high = [i for i, p in scaled.items() if p > hi + 1e-12]
+        if not low and not high:
+            probs = [fixed.get(i, scaled.get(i, 0.0)) for i in range(n)]
+            break
+        for i in low:
+            fixed[i] = lo
+        for i in high:
+            fixed[i] = hi
+    return {op: round(p, 6) for op, p in zip(OPERATORS, probs, strict=True)}
+
+
+def learned_weights(penalty: float) -> dict[str, float]:
+    """The operator preference for a parent whose mechanism carries the mechanism-memory ``penalty`` (0 .. <1): the
+    more its mechanism was already tried without success, the more structural operators are preferred over
+    parameter tweaks. Bounded by ``bounded_weights``; penalty 0 is the uniform draw."""
+    p = min(max(float(penalty), 0.0), 1.0)
+    return bounded_weights({op: (1.0 - p) if op in PARAMETRIC else (1.0 + p) for op in OPERATORS})
+
+
 def mutate_with_name(
-    rng: random.Random, cand: Mapping[str, Any], g: Grammar
+    rng: random.Random,
+    cand: Mapping[str, Any],
+    g: Grammar,
+    weights: Mapping[str, float] | None = None,
 ) -> tuple[str, dict[str, Any] | None]:
-    """One mutation operator drawn uniformly from ``OPERATORS`` and its valid offspring (None: discarded)."""
-    name = rng.choice(OPERATORS)
+    """One mutation operator and its valid offspring (None: discarded). Without ``weights`` the operator is drawn
+    uniformly from ``OPERATORS`` (the original draw); with them (``bounded_weights``) by those probabilities."""
+    if weights is None:
+        name = rng.choice(OPERATORS)
+    else:
+        probs = bounded_weights(weights)
+        name = rng.choices(OPERATORS, weights=[probs[op] for op in OPERATORS])[0]
     parent = _parent(cand, g)
     if parent is None:
         return name, None

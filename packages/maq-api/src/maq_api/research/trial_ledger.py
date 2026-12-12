@@ -167,21 +167,26 @@ def _holdout_looks(session: Session) -> int | None:
         return None  # the table is not on this release line
 
 
-def _evolution(session: Session) -> tuple[int, list[float]]:
+def _evolution(session: Session) -> tuple[int, list[float], int]:
     """SF2 (OD-SF2-02, conservative): the number of DISTINCT hypotheses any evolution campaign screened (screened or
-    errored: every attempted evaluation), and the daily Sharpe of each screened one (base scenario, its screening
-    daily P&L on the search partition). Repetition or splitting over campaigns never reduces the count; no effective-N
-    estimate is used (unverified). Missing table (a database before 0023) = 0, never an error of another kind."""
+    errored: every attempted evaluation), the daily Sharpe of each screened one (base scenario, its screening daily P&L
+    on the search partition) and the number of EXECUTIONS (every screening row of every campaign, a hypothesis screened
+    again by another campaign included, plus every finalist evaluation of a recorded selection look). Repetition or
+    splitting over campaigns never reduces either count (deduplication only avoids re-running inside a campaign); no
+    effective-N estimate is used (unverified). Missing table (a database before 0023) = 0, never another error."""
     from sqlalchemy.exc import OperationalError, ProgrammingError
 
-    from maq_api.db.models import EvolutionMember
+    from maq_api.db.models import EvolutionGeneration, EvolutionMember
 
     try:
         rows = session.execute(select(EvolutionMember.member_key, EvolutionMember.status, EvolutionMember.metrics)
                                .order_by(EvolutionMember.id)).all()  # fmt: skip
+        looks = session.scalars(select(EvolutionGeneration.population)
+                                .where(EvolutionGeneration.kind == "selection")).all()  # fmt: skip
     except (OperationalError, ProgrammingError):  # pragma: no cover - a schema before 0023
         session.rollback()
-        return 0, []
+        return 0, [], 0
+    executions = len(rows) + sum(len([x for x in (pop or []) if "selected" in x]) for pop in looks)
     seen: set[str] = set()
     sharpes: list[float] = []
     for key, status, metrics in rows:
@@ -196,7 +201,7 @@ def _evolution(session: Session) -> tuple[int, list[float]]:
                 stats = None
             if stats is not None:
                 sharpes.append(float(stats["daily_sharpe"]))
-    return len(seen), sharpes
+    return len(seen), sharpes, executions
 
 
 def accounting(session: Session, research: Mapping[str, Mapping[date, float]], reruns: set[str],
@@ -234,8 +239,9 @@ def accounting(session: Session, research: Mapping[str, Mapping[date, float]], r
                        "calendar": sessions.SESSION_CALENDAR}
                       for k, v in sorted(selected.items()) for s in [sharpe_stats(v)]]  # fmt: skip
     units = factory_units + research_units
-    evo_n, evo_sharpes = _evolution(session)  # SF2 (OD-SF2-02): every distinct screened hypothesis is a trial
-    n_raw += evo_n
+    # SF2 (OD-SF2-02): every distinct screened hypothesis is a selection trial; every execution is in N_raw
+    evo_n, evo_sharpes, evo_runs = _evolution(session)
+    n_raw += max(evo_runs, evo_n)
     n_sel = len(units) + (looks or 0) + evo_n
     sel_sharpes = [float(u["sharpe"]) for u in units if u["sharpe"] is not None] + evo_sharpes
     return {
@@ -243,7 +249,8 @@ def accounting(session: Session, research: Mapping[str, Mapping[date, float]], r
         "n_raw": n_raw, "components": {"factory_runs": len(factory_sharpes), "research_trials": len(counted),
                                        "technical_reruns_not_counted": len(reruns & set(research)),
                                        "methodology_reevaluations": len(reeval),
-                                       "holdout_looks": looks, "evolution_screened_hypotheses": evo_n},
+                                       "holdout_looks": looks, "evolution_screened_hypotheses": evo_n,
+                                       "evolution_executions": evo_runs},
         "n_sel": n_sel, "selection": {
             "factory_trials": len(factory_units), "research_units": len(research_units), "holdout_looks": looks,
             "evolution_screened_hypotheses": evo_n,

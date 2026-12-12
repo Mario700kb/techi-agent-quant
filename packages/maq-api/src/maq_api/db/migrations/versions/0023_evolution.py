@@ -41,7 +41,7 @@ GENERATIONS = "evolution_generations"
 ALLOW_DROP = "MAQ_ALLOW_DROP_EVOLUTION"
 KINDS_BEFORE = ("backtest", "ea_build")
 KINDS_AFTER = ("backtest", "ea_build", "screen")
-ORIGINS = ("random", "mutation", "crossover", "immigrant", "hypothesis", "ai_seed")
+ORIGINS = ("random", "mutation", "crossover", "immigrant", "hypothesis", "ai_seed", "director_seed")
 GENERATION_KINDS = ("generation", "finalists", "selection")
 # 0019: the guarded columns and message of research_jobs (re-created after a SQLite rebuild)
 IMMUTABLE = ("id", "kind", "spec", "spec_sha256", "created_by", "created_at")

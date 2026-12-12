@@ -186,6 +186,12 @@ AI_OPEN: Final = (
     "running",
 )  # an AI request still to be answered by the api (research campaign AI step)
 AI_PROBLEMS: Final = ("refused", "failed", "interrupted")
+#: SF2-10: a research-director request of a hybrid evolution campaign (``evolution.controller``): its accepted candidates
+#: seed the next evolution generation (screened on the search partition) and are never registered as generated versions
+DIRECTOR_KIND: Final = "direct"
+#: AI requests that guide research but are not part of the campaign's evaluated generation: a technical failure of one
+#: never makes a fully backtested evaluation incomplete
+OPTIONAL_AI_KINDS: Final = ("improve", DIRECTOR_KIND)
 NO_CANDIDATE: Final = "NO_QUALIFIED_CANDIDATE"
 TF_MINUTES: Final = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1": 1440}
 SESSION_MINUTES: Final = 23 * 60  # XAUUSD trades about 23 h per session
@@ -1805,7 +1811,8 @@ def outcome_view(
     # are complete (read so even for an outcome recorded before v03.9.8; the record is unchanged)
     recorded_view: Any = recorded
     if evaluation == "completed_with_technical_errors" and ai_techs and not run_techs and runs and done == len(runs) \
-            and all((f.get("request_kind") or kinds.get(str(f.get("request")))) == "improve" for f in ai_techs):  # fmt: skip
+            and all((f.get("request_kind") or kinds.get(str(f.get("request")))) in OPTIONAL_AI_KINDS
+                    for f in ai_techs):  # fmt: skip
         evaluation, derived = "complete", True
         if recorded == INCONCLUSIVE and not outcome.get("candidates") and outcome.get("rejected"):
             recorded_view = NO_CANDIDATE
@@ -4447,6 +4454,28 @@ def initial_intelligence(session: Session, key: str, template_id: str, content: 
     versions) and the sample guidance. Firewall-checked; [] / none when nothing relevant exists."""
     from maq_api.research import mechanism_memory
 
+    built, order, memory, query = earlier_memory(session, key, template_id, content)
+    selected, stats = _selected_diagnostics(built, query, order)
+    block: dict[str, Any] | None = {
+        "format": INTELLIGENCE_FORMAT, "diagnostic_lessons": _compact_diagnostics(selected),
+        "mechanism_guidance": mechanism_memory.generator_view(memory, max_mechanisms=MAX_GUIDANCE_MECHANISMS),
+        "sample_guidance": sample_guidance(session, {}, {}, None, built),
+    }  # fmt: skip
+    refused = None
+    try:
+        firewall.check({"intelligence": block}, "generator")
+    except firewall.FirewallRefused as error:
+        block, refused = None, error.code
+    return block, _learning_record([], built, selected, stats, memory, block, refused, {})
+
+
+def earlier_memory(session: Session, key: str, template_id: str, content: Mapping[str, Any]
+                   ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, int], dict[str, Any], dict[str, Any]]:  # fmt: skip
+    """The diagnostics (per version), their order, the ``techi-mechanism-memory/1`` and the query of the EARLIER
+    campaigns of the template's instrument and timeframe (development observations only; shared by the initial
+    intelligence and the SF2 learning-guided mutation)."""
+    from maq_api.research import mechanism_memory
+
     template = _spec_of(session, template_id) or {}
     instrument, tf = template.get("instrument"), template.get("timeframe")
     style = (content.get("generation") or {}).get("style")
@@ -4479,18 +4508,7 @@ def initial_intelligence(session: Session, key: str, template_id: str, content: 
     query_ctx = {"timeframe": tf, "style": style, "dataset": (content.get("development") or {}).get("dataset")}
     memory = mechanism_memory.build(observations, query_ctx)
     query = {k: v for k, v in {"instrument": instrument, **query_ctx}.items() if v is not None}
-    selected, stats = _selected_diagnostics(built, query, order)
-    block: dict[str, Any] | None = {
-        "format": INTELLIGENCE_FORMAT, "diagnostic_lessons": _compact_diagnostics(selected),
-        "mechanism_guidance": mechanism_memory.generator_view(memory, max_mechanisms=MAX_GUIDANCE_MECHANISMS),
-        "sample_guidance": sample_guidance(session, {}, {}, None, built),
-    }  # fmt: skip
-    refused = None
-    try:
-        firewall.check({"intelligence": block}, "generator")
-    except firewall.FirewallRefused as error:
-        block, refused = None, error.code
-    return block, _learning_record([], built, selected, stats, memory, block, refused, {})
+    return built, order, memory, query
 
 
 def compact_intelligence(block: Mapping[str, Any]) -> dict[str, Any]:
@@ -4703,7 +4721,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
     # finalists registered as generated versions); idempotent, never an AI call
     evolution_pending = False
     if evolution.is_evolution(content) and not over_time:
-        evo_step = evolution.step(session, key, content, store=store, now=now, actor=actor)
+        evo_step = evolution.step(session, key, content, store=store, now=now, actor=actor, ai_available=ai_ok)
         evolution_pending = bool(evo_step["pending"])
         changed = changed or bool(evo_step["changed"])
         result.events.extend(evo_step["events"])
@@ -4931,7 +4949,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
         evaluated_runs = any(r.get("evidence") for e in evaluations.values()
                              for st in (e.get("stages") or {}).values() for r in st.get("runs") or [])  # fmt: skip
         if ai_problems and outcome["evaluation"] == "complete" and (
-                not evaluated_runs or any(r.get("kind") != "improve" for r in ai_problems)):  # fmt: skip
+                not evaluated_runs or any(r.get("kind") not in OPTIONAL_AI_KINDS for r in ai_problems)):  # fmt: skip
             outcome["evaluation"] = "completed_with_technical_errors"
         outcome["ai"] = {"requests": len(content.get("ai") or []), "problems": len(ai_problems),
                          "spent_usd": ai_spent(session, key)}  # fmt: skip
@@ -5246,6 +5264,10 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
             if it.get("request") in (request_id, req.get("retry_of")):
                 it.update(technical=True, cost_usd=round(float(it.get("cost_usd") or 0) + float(req["cost_usd"]), 6),
                           result=f"technical: {str(req.get('error') or req['status'])[:200]}")  # fmt: skip
+    elif req["kind"] == DIRECTOR_KIND:  # SF2-10: seeds for the evolution only (never registered, never evaluated)
+        from maq_api.evolution import controller as evolution
+
+        req.update(status="done", versions=[], accepted_candidates=len(evolution.child_proposals(s, child)))
     else:
         reg = dynamic_registry.register_campaign(s, child, actor)
         versions = [str(e["version_id"]) for e in reg["candidates"] if e.get("version_id")]
