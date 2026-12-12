@@ -1359,11 +1359,21 @@ export const POPULATION_OUTCOME_TEXT: Record<string, string> = {
 const LEDGER_LABEL: Array<[PopulationLedgerCounter, string]> = [
   ["generated", "Candidates generated"], ["invalid", "Invalid (refused by validation)"], ["duplicate", "Duplicates (not screened again)"],
   ["screened", "Screened"], ["screen_errors", "Screening errors"], ["mutations", "Mutations"], ["crossovers", "Crossovers"],
-  ["immigrants", "Random immigrants"], ["ai_generated", "AI seeds"], ["parameter_variants", "Parameter variants"],
+  ["immigrants", "Random immigrants"], ["ai_generated", "AI candidates (seeds and director)"], ["parameter_variants", "Parameter variants"],
   ["finalists", "Finalists"], ["selection_evaluated", "Selection looks"], ["formally_evaluated", "Formally evaluated"],
   ["formally_qualified", "Formally qualified"],
 ];
-const MEMBER_ORIGIN: Record<string, string> = { random: "random", immigrant: "immigrant", mutation: "mutation", crossover: "crossover", ai_seed: "AI seed" };
+const MEMBER_ORIGIN: Record<string, string> = { random: "random", immigrant: "immigrant", mutation: "mutation", crossover: "crossover", ai_seed: "AI seed",
+  director_seed: "director seed" };
+/** the initial random draws have no counter of their own: generated minus every other origin (never negative) */
+export function ledgerRows(counters: Partial<Record<PopulationLedgerCounter, number>>): Array<{ k: string; label: string; value: number }> {
+  const rows = LEDGER_LABEL.map(([k, label]) => ({ k: k as string, label, value: counters[k] ?? 0 }));
+  const other = (counters.mutations ?? 0) + (counters.crossovers ?? 0) + (counters.immigrants ?? 0) + (counters.ai_generated ?? 0);
+  const at = rows.findIndex((r) => r.k === "immigrants");
+  rows.splice(at, 0, { k: "random_initial", label: "Random initial candidates (generated minus the other origins)",
+    value: Math.max(0, (counters.generated ?? 0) - other) });
+  return rows;
+}
 const isoDay = (s: string | undefined) => (s ? s.slice(0, 10) : DASH);
 
 /** SF2: the population panel of a local / hybrid evolution campaign: phase, generations, screening, niches, trial
@@ -1463,7 +1473,7 @@ export function PopulationPanel({ c, name }: { c: CampaignSummary; name: (v: str
         </div>
       )}
       <TechDetails summary={`${t("Trial accounting")} · ${t("selection burden")} ${p.burden ?? DASH}`}>
-        <DataTable rows={LEDGER_LABEL.map(([k, label]) => ({ k, label, value: counters[k] ?? 0 }))} rowKey={(r) => r.k} dense columns={[
+        <DataTable rows={ledgerRows(counters)} rowKey={(r) => r.k} dense columns={[
           { key: "label", header: "Counter", cell: (r) => t(r.label) },
           { key: "value", header: "Count", align: "right", cell: (r) => r.value },
         ]} />
@@ -1685,7 +1695,7 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
                 { key: "v2", header: "v2 risk-matched median / p95", align: "right", cell: (x) => `${formatNumber(x.run.benchmark_v2?.risk_matched?.median ?? null, 0)} / ${formatNumber(x.run.benchmark_v2?.risk_matched?.p95 ?? null, 0)}` },
                 { key: "ind", header: "v2 independent side/hold p95", align: "right", cell: (x) => formatNumber(x.run.benchmark_v2?.independent_side_hold?.p95 ?? null, 0) },
                 { key: "br", header: "v2 with bracket p95", align: "right", cell: (x) => formatNumber(x.run.benchmark_v2?.bracketed?.p95 ?? null, 0) },
-                { key: "above", header: "Above v2 p95 (diagnostic)", cell: (x) => { const a = x.run.benchmark_v2?.risk_matched?.strategy_above_p95; return a == null ? DASH : t(a ? "yes" : "no"); } },
+                { key: "above", header: "Above v2 risk-matched p95 (diagnostic)", cell: (x) => { const a = x.run.benchmark_v2?.risk_matched?.strategy_above_p95; return a == null ? DASH : t(a ? "yes" : "no"); } },
               ]} />
             </TechDetails>
           )}

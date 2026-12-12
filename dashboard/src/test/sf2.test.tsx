@@ -4,7 +4,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CampaignConfigView, CampaignInput, CampaignPopulation, CampaignValidation } from "../api/types";
-import { directorProblems, evolutionProblems } from "../pages/ResearchCampaigns";
+import { directorProblems, evolutionProblems, ledgerRows } from "../pages/ResearchCampaigns";
 import { mockApi, renderApp, scenarios } from "./render";
 
 afterEach(() => {
@@ -278,6 +278,16 @@ describe("SF2 closure: research director, learning-guided mutation, validation a
     expect(within(panel).getByTestId("population-director")).toHaveTextContent("1 round(s), 1 with an AI request");
     expect(within(panel).getByTestId("population-director")).toHaveTextContent("mean_reversion");
     expect(within(panel).getByTestId("population-learning")).toHaveTextContent("including 2025");
+  });
+});
+
+describe("SF2 closure: ledger origin reconciliation", () => {
+  it("shows the initial random draws as generated minus the other origins (rc-0040: 1095 = 626 + 245 + 152 + 15 + 57)", () => {
+    const rows = ledgerRows({ generated: 1095, mutations: 626, crossovers: 245, immigrants: 152, ai_generated: 15, invalid: 142, duplicate: 53, screened: 900 });
+    const random = rows.find((r) => r.k === "random_initial");
+    expect(random?.value).toBe(57);
+    expect(rows.find((r) => r.k === "ai_generated")?.label).toBe("AI candidates (seeds and director)");
+    expect(ledgerRows({ generated: 10, mutations: 20 }).find((r) => r.k === "random_initial")?.value).toBe(0);
   });
 });
 

@@ -4667,4 +4667,8 @@ export const SQ: Record<string, string> = {
   "Every N generations: diagnoses stagnation and low mechanism diversity on the 2024 screening results and steers the next draws (no AI request in local mode).": "Çdo N gjenerata: diagnostikon ngecjen dhe diversitetin e ulët të mekanizmave në rezultatet e screening-ut 2024 dhe drejton zgjedhjet e ardhshme (pa kërkesë AI në modin lokal).",
   "Every N generations: diagnoses stagnation and low mechanism diversity on the 2024 screening results, steers the next draws and, with AI rounds, asks the AI agent for candidates within the campaign's AI budget.": "Çdo N gjenerata: diagnostikon ngecjen dhe diversitetin e ulët të mekanizmave në rezultatet e screening-ut 2024, drejton zgjedhjet e ardhshme dhe, me raunde AI, i kërkon agjentit AI kandidatë brenda buxhetit AI të fushatës.",
   "off by default": "i fikur si parazgjedhje",
+  "AI candidates (seeds and director)": "Kandidatë AI (farat dhe Director-i)",
+  "director seed": "farë e Director-it",
+  "Random initial candidates (generated minus the other origins)": "Kandidatë fillestarë të rastësishëm (të gjeneruarit minus origjinat e tjera)",
+  "Above v2 risk-matched p95 (diagnostic)": "Mbi p95 risk-matched të v2 (diagnostikë)",
 };
