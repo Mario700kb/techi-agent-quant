@@ -179,6 +179,15 @@ def power_ex_ante(development: Mapping[str, Any]) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------- the protocol
+def canonical_warmup_bars(spec: Mapping[str, Any]) -> int:
+    """The engine's own warm-up of a specification in bars of its timeframe (``campaigns.warmup_minutes``, planner 2:
+    every indicator on its own timeframe), rounded up and at least 1. The protocol never chooses it freely."""
+    from maq_api.research import campaigns
+
+    base = campaigns.TF_MINUTES.get(str(spec.get("timeframe")), 1)
+    return max(1, -(-campaigns.warmup_minutes(spec, planner=2) // base))
+
+
 def build(*, strategy_version: str, parameters: Mapping[str, Any], cost_profile: Mapping[str, Any],
           costs: Mapping[str, str], datasets: Mapping[str, str], warmup_bars: int, seed: int,
           development: Mapping[str, Any]) -> dict[str, Any]:  # fmt: skip
@@ -206,6 +215,10 @@ def build(*, strategy_version: str, parameters: Mapping[str, Any], cost_profile:
         raise ProtocolError(
             "invalid_warmup", f"warmup_bars is an explicit count 1..{MAX_WARMUP_BARS}"
         )
+    canonical = canonical_warmup_bars(parameters)
+    if warmup_bars < canonical:  # never fewer bars than the engine's indicators need (no state from outside V)
+        raise ProtocolError("warmup_below_canonical", f"warmup_bars must be at least the engine's canonical warm-up "
+                                                      f"of this specification ({canonical} bars)")  # fmt: skip
     if not isinstance(seed, int) or not 0 <= seed <= 2**31 - 1:
         raise ProtocolError("invalid_protocol", "seed")
     if set(cost_profile) != {"key", "version", "sha256"}:
@@ -222,7 +235,7 @@ def build(*, strategy_version: str, parameters: Mapping[str, Any], cost_profile:
                      "dataset_sha256": _sha(datasets[w], f"datasets.{w}")} for w, a, b in WINDOWS],
         "evaluation": {"purpose": "validation", "separate_windows": True, "concatenated": False,
                        "state_across_exclusion": "none: each window is its own engine run on its own export",
-                       "warmup_bars": warmup_bars,
+                       "warmup_bars": warmup_bars, "warmup_canonical_bars": canonical,
                        "warmup": "the window's own export only: the first evaluated bar is the bar after the first "
                                  "warmup_bars bars of the export on the strategy timeframe; nothing before the "
                                  "window start is read from another span",

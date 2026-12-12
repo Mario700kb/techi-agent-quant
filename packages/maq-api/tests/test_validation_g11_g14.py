@@ -78,8 +78,9 @@ def _strategy() -> tuple[str, dict[str, Any], bytes]:
     return simple_spec().version_id(), spec, json.dumps(spec).encode()
 
 
-def _protocol(v1: bytes, v2: bytes, *, warmup: int = 60, seed: int = 1) -> dict[str, Any]:
+def _protocol(v1: bytes, v2: bytes, *, warmup: int | None = None, seed: int = 1) -> dict[str, Any]:
     vid, spec, _ = _strategy()
+    warmup = vp.canonical_warmup_bars(spec) if warmup is None else warmup
     costs = _costs()
     return vp.build(
         strategy_version=vid,
@@ -131,11 +132,11 @@ def test_the_shipped_constants_keep_validation_blocked() -> None:
 
 def test_the_protocol_hash_is_stable_and_its_rule_is_frozen() -> None:
     v1, v2 = _export(V1_END, 200), _export(V2_END, 200)
-    a, b = _protocol(v1, v2), _protocol(v1, v2)
+    a, b = _protocol(v1, v2, warmup=60), _protocol(v1, v2, warmup=60)
     assert a == b and vp.verify(a) == a["protocol_sha256"] and len(a["protocol_sha256"]) == 64
     assert a["aggregation"]["status"] == "proposed" and a["evaluation"]["concatenated"] is False
     assert [w["id"] for w in a["windows"]] == ["V1", "V2"] and a["evaluation"]["warmup_bars"] == 60
-    assert _protocol(v1, v2, seed=2)["protocol_sha256"] != a["protocol_sha256"]
+    assert _protocol(v1, v2, warmup=60, seed=2)["protocol_sha256"] != a["protocol_sha256"]
     tampered = {**a, "evaluation": {**a["evaluation"], "warmup_bars": 10}}
     with pytest.raises(vp.ProtocolError) as changed:
         vp.verify(tampered)
@@ -470,7 +471,7 @@ def test_promotion_accepts_only_an_aggregated_pass(client: TestClient, activated
         vid = spec_model.version_id()
         p = vp.build(strategy_version=vid, parameters=spec, cost_profile={"key": "cp-0001", "version": 1,
                      "sha256": PROFILE_SHA}, costs={s: runner.sha256(b) for s, b in _costs().items()},
-                     datasets={"V1": runner.sha256(v1), "V2": runner.sha256(v2)}, warmup_bars=60, seed=1,
+                     datasets={"V1": runner.sha256(v1), "V2": runner.sha256(v2)}, warmup_bars=vp.canonical_warmup_bars(spec), seed=1,
                      development=DEV)  # fmt: skip
         _register_version(client, vid, spec, "evolution:test")
         with _ctx(client).database.session() as db:
@@ -709,3 +710,17 @@ def test_the_eligibility_assessment_never_activates_and_lists_failing_criteria(
                     exposure_scan=scan, acknowledged=acks)  # fmt: skip
     assert {"V2.coverage_acceptable", "V1.hashes_immutable"} <= set(bad["failing"])
     assert bad["eligible_for_operator_review"] is False
+
+
+def test_the_warm_up_is_never_below_the_engines_canonical_one_and_is_recorded() -> None:
+    v1, v2 = b"v1", b"v2"
+    _, spec, _ = _strategy()
+    canonical = vp.canonical_warmup_bars(spec)
+    assert canonical >= 1
+    frozen = _protocol(v1, v2)  # the canonical value is the default and is recorded with the protocol
+    assert frozen["evaluation"]["warmup_canonical_bars"] == canonical
+    if canonical > 1:
+        with pytest.raises(vp.ProtocolError) as below:
+            _protocol(v1, v2, warmup=canonical - 1)
+        assert below.value.code == "warmup_below_canonical"
+
