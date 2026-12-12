@@ -1,0 +1,44 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.15.2-rc1 (read-only historical date-range export GET /bars/{symbol}/range in the MT5 gateway; deployed to the EA terminal service mt5-ea ONLY; api, worker, sandbox, primary mt5, proxy, postgres unchanged; no migration; validation infrastructure not deployed)",
+  "release_commit": "1613174",
+  "commits": [
+    "d182072 (feat(gateway): read-only historical date-range export)",
+    "1613174 (test(gateway): import order)"
+  ],
+  "release_diff_review": "8b5a8b9..1613174: services/mt5-gateway (route + test), packages/maq-brokers (Mt5Broker.rates_range / terminal_facts, ReadOnlyBroker pass-through), tests/fakes; no order, login or account path; gitleaks 0",
+  "approval": "operator, 2026-12-12 (chat): Final Data Infrastructure and Validation Closure (FEATURE FREEZE exception: historical data acquisition and read-only gateway functionality; controlled deployment of the export after security checks)",
+  "images": {
+    "mt5_ea": "sha256:4abf3537c880aa9bfd7eaa94e722ad7d0fda3e50aac1db5040e5251c049cdf27 (techi-mt5:v03.15.2-gateway-range, revision 1613174)",
+    "unchanged": "api 00562749 (v03.15.1-rc1), worker a769a6a6, sandbox 8d41e55c, primary mt5 b455c49a"
+  },
+  "previous_images": {
+    "mt5_ea": "sha256:b455c49a59e93a269dcbad1772644276ea129ffa14aa03c1864287ebf95fc39c (tagged techi-mt5:rollback-pre-v03.15.2)"
+  },
+  "build": "release.py build --image mt5 from a clean clone at 1613174 (dirty false), linux/amd64; grype 0 Critical / 12 High passed (reviewed waivers); syft SBOM; gitleaks 8b5a8b9..1613174 0; verify OK; archive sha256-verified on the host; loaded id equals the manifest",
+  "backups": [
+    "techi-backup-20261212T172222Z (techi-backup.service; techi-backupctl verify rc 0 locally and on the NAS copy)"
+  ],
+  "deploy": [
+    "new env /etc/techi/v031520-mt5ea/techi.env = /opt/techi/techi.env with TECHI_MT5EA_IMAGE only (2 diff lines); rendered compose: only service mt5-ea changes image (mt5 stays b455c49a)",
+    "compose up -d --no-deps --no-build --pull never --wait mt5-ea: healthy; env persisted, previous kept as /opt/techi/techi.env.pre-v031520-mt5ea"
+  ],
+  "rollback": "restore /opt/techi/techi.env.pre-v031520-mt5ea and compose up -d --no-deps mt5-ea (image b455c49a); no data or schema involved",
+  "acceptance": {
+    "deployment": "PASS: mt5-ea healthy, restarts 0, reconnected by itself to ICMarketsSC-Demo (DEMO, session idle); primary mt5 untouched (started 2026-12-09, restarts 2 = residual R-3); api / worker unchanged; techi-healthcheck all OK; observe 5 min clean (R-3 only); 0 gateway errors",
+    "route": "PASS: H1 / M15 / M5 ranges served with server time + UTC by gmt2_gmt3_us_dst; a range reaching 2026-08-10 refused 403 protected_holdout; terminal maxbars 100000 reported; no order, login or account change",
+    "financial_qualification": "NOT ESTABLISHED (no validation run; validation inactive)"
+  },
+  "acquisition": {
+    "V1": "6398 H1 bars 2022-01-03 00:00 .. 2023-01-31 23:00 UTC, sha256 84d863f1..., registered ds-84d863f180916fc0",
+    "V2": "2452 H1 bars 2023-08-02 00:00 .. 2023-12-29 21:00 UTC, sha256 85511e4e..., registered ds-85511e4ed3a061b0",
+    "not_available": "M5 for V1 and V2 and M15 for V1: the terminal's Max bars in chart (100000) limits the served history",
+    "evidence": "docs/evidence/a6/V_ACQUISITION_2026-12-12.json"
+  },
+  "not_done": "no validation run, no eligibility activation (span reserved, VALIDATION_ACTIVATED / ELIGIBILITY_ACTIVATED False and not deployed), no campaign, no paid call, no broker write, locks / PAPER / Gold Bot unchanged",
+  "outstanding": [
+    "M5 V1/V2 needs Max bars in chart = Unlimited on the EA terminal (operator decision) and a repeat export",
+    "engine holiday calendar /4 adoption (16 verified entries) is a reviewed engine change with a new sandbox build",
+    "validation infrastructure deployment and activation remain separate operator decisions"
+  ]
+}

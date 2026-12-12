@@ -14,17 +14,17 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03151_RC1_DEPLOYMENT.json`](evidence/deploy/V03151_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03152_RC1_DEPLOYMENT.json`](evidence/deploy/V03152_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.15.1-rc1 (Strategy Factory 2.0 corrections: screening uses the campaign's evaluation gap policy source_minutes/1, live N_raw / N_sel, research director and learning controls in the dashboard, independent validatio...** |
-| Commits | `def88af (fix(evolution): screening gap policy, live trial counts, validation availability)`; `d7eb9bf (feat(dashboard): director / learning settings, learning exposure warning, validation indicator)` |
-| Image digests (short) | api `00562749`, sandbox `8d41e55c`, worker `a769a6a6` |
-| Sandbox / engine identity | `8d41e55c` (unchanged) |
-| Backups | techi-backup-20261212T154237Z (techi-deploy apply; verified locally and on the NAS copy, rc 0) |
-| Rollback target | previous release `v03.15.0-rc2`; procedure in the record |
-| Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
+| Release | **v03.15.2-rc1 (read-only historical date-range export GET /bars/{symbol}/range in the MT5 gateway; deployed to the EA terminal service mt5-ea ONLY; api, worker, sandbox, primary mt5, proxy, postgres unchanged; no migra...** |
+| Commits | `d182072 (feat(gateway): read-only historical date-range export)`; `1613174 (test(gateway): import order)` |
+| Image digests (short) | mt5_ea `4abf3537` |
+| Sandbox / engine identity | not recorded in this deployment record |
+| Backups | techi-backup-20261212T172222Z (techi-backup.service; techi-backupctl verify rc 0 locally and on the NAS copy) |
+| Rollback target | restore /opt/techi/techi.env.pre-v031520-mt5ea and compose up -d --no-deps mt5-ea (image b455c49a); no data or schema involved |
+| Execution locks | not stated in this record; the code constants in `maq_core.safety` apply |
 
 <!-- state-docs:end -->
 
