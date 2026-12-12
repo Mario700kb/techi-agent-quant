@@ -342,6 +342,16 @@ class FakeMT5(types.ModuleType):
         rates = self.rates.get(symbol)
         return None if rates is None else rates[-count:]
 
+    def copy_rates_range(
+        self, symbol: str, timeframe: int, date_from: datetime, date_to: datetime
+    ) -> np.ndarray | None:
+        """Like MetaTrader5.copy_rates_range: the stored bars whose (server-clock) epoch lies in [from, to]."""
+        rates = self.rates.get(symbol)
+        if rates is None:
+            return None
+        lo, hi = int(date_from.timestamp()), int(date_to.timestamp())
+        return rates[(rates["time"] >= lo) & (rates["time"] <= hi)]
+
     def copy_ticks_from(
         self, symbol: str, date_from: datetime, count: int, flags: int
     ) -> np.ndarray | None:

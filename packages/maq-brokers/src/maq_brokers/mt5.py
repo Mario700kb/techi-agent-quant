@@ -316,6 +316,30 @@ class Mt5Broker:
             for row in rates
         ]
 
+    async def rates_range(self, symbol: str, timeframe: Timeframe, server_from: datetime,
+                          server_to: datetime) -> list[dict[str, Any]]:  # fmt: skip
+        """Read only (historical export): the bars whose open time lies in [server_from, server_to) of the trade
+        SERVER clock, as the terminal stores them: ``server_epoch`` (the server wall clock as epoch seconds) and the
+        raw fields (spread in points). No UTC conversion here: the caller applies the server's documented DST rule
+        (a fixed current offset would shift every bar of the other season). Bounded by what the terminal holds
+        (its "Max bars in chart" setting and the server's history); nothing is filled or interpolated."""
+        await self._symbol_info(symbol)
+        mt5_timeframe = getattr(self._require(), f"TIMEFRAME_{timeframe.value}")
+        rates = await self._call("copy_rates_range", symbol, mt5_timeframe, server_from.replace(tzinfo=UTC),
+                                 server_to.replace(tzinfo=UTC))  # fmt: skip
+        if rates is None:
+            raise BrokerConnectionError(f"copy_rates_range failed: {await self._last_error()}")
+        lo, hi = int(server_from.replace(tzinfo=UTC).timestamp()), int(server_to.replace(tzinfo=UTC).timestamp())
+        return [{"server_epoch": int(row["time"]), "open": float(row["open"]), "high": float(row["high"]),
+                 "low": float(row["low"]), "close": float(row["close"]), "tick_volume": int(row["tick_volume"]),
+                 "spread": int(row["spread"]), "real_volume": int(row["real_volume"])}
+                for row in rates if lo <= int(row["time"]) < hi]  # fmt: skip
+
+    async def terminal_facts(self) -> dict[str, Any]:
+        """Read only: the terminal's history limit ("Max bars in chart") and build, for availability reports."""
+        info = await self._call("terminal_info")
+        return {"maxbars": getattr(info, "maxbars", None), "build": getattr(info, "build", None)}
+
     async def symbol_diagnostics(self, symbol: str, *, move: float | None = None,
                                  volumes: tuple[float, ...] = (0.01, 0.1, 1.0)) -> dict[str, Any]:  # fmt: skip
         """The raw tick-value fields and MT5's own profit calculation (read-only, no order).

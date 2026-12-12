@@ -89,7 +89,7 @@ from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -134,7 +134,7 @@ from maq_core.safety import (
     require_broker_write,
 )
 from maq_mt5_gateway import __version__
-from maq_mt5_gateway.clock import ServerClock
+from maq_mt5_gateway.clock import KNOWN_SERVER_RULES, ServerClock, rule_offset_hours
 from maq_mt5_gateway.ea import EaBridge, EaUnavailable
 
 
@@ -334,6 +334,15 @@ class AccountGuard:
             await self.refresh()
         if self._kind not in self._allowed:
             raise AccountNotAllowedError(self._kind or "unknown")
+
+
+#: Historical date-range export (read only): the protected hold-out starts here (docs/GOVERNANCE.md section 3)
+RANGE_HOLDOUT_FROM = datetime(2026, 8, 10, tzinfo=UTC)
+#: at most this many days per request (about 9 000 M5 bars); pagination is the caller's
+RANGE_MAX_DAYS = {Timeframe.M1: 7, Timeframe.M5: 32, Timeframe.M15: 93, Timeframe.M30: 186, Timeframe.H1: 366,
+                  Timeframe.H4: 1100, Timeframe.D1: 3700}  # fmt: skip
+RANGE_MIN_INTERVAL = 1.0
+RANGE_TIMEOUT = 60.0
 
 
 def create_app(
@@ -780,6 +789,74 @@ def create_app(
         symbol: str, timeframe: Timeframe, count: Annotated[int, Query(gt=0, le=10_000)]
     ) -> list[Bar]:
         return await broker.bars(symbol, timeframe, count)
+
+    range_lock = asyncio.Lock()
+    range_last = [0.0]
+
+    @app.get("/bars/{symbol}/range", dependencies=data)
+    async def bars_range(
+        symbol: str, timeframe: Timeframe, start: datetime, end: datetime
+    ) -> dict[str, Any]:
+        """Read-only historical export (``techi-gateway-rates-range/1``): the completed bars whose open time lies in
+        [start, end) UTC, from the terminal's own history (no order, no account change, no login). Bounded: at most
+        ``RANGE_MAX_DAYS[timeframe]`` days per request, ``end`` never at or after the protected hold-out
+        (``RANGE_HOLDOUT_FROM``), one request at a time at most every ``RANGE_MIN_INTERVAL`` seconds, a
+        ``RANGE_TIMEOUT`` second limit. Each bar carries its broker SERVER time and its UTC time converted by the
+        server's documented DST rule (``clock.KNOWN_SERVER_RULES``; an unknown server is refused, never guessed).
+        ``terminal`` reports the terminal's history limit, so an empty or short answer is explained."""
+        if start.tzinfo is None or end.tzinfo is None:
+            raise HTTPException(status_code=422, detail={"error": "utc_required", "message": "start / end in UTC"})
+        start, end = start.astimezone(UTC), end.astimezone(UTC)
+        if not start < end:
+            raise HTTPException(status_code=422, detail={"error": "bad_range", "message": "start before end"})
+        if end > RANGE_HOLDOUT_FROM:
+            raise HTTPException(status_code=403, detail={"error": "protected_holdout",
+                                                         "message": "the range reaches the protected hold-out"})  # fmt: skip
+        limit = RANGE_MAX_DAYS.get(timeframe)
+        if limit is None or (end - start).total_seconds() > limit * 86400:
+            raise HTTPException(status_code=422, detail={"error": "range_too_long",
+                                                         "message": f"at most {limit} days of {timeframe.value}"})  # fmt: skip
+        reader = getattr(broker, "rates_range", None)
+        if reader is None:
+            raise HTTPException(status_code=501, detail={"error": "not_supported"})
+        async with range_lock:
+            wait = RANGE_MIN_INTERVAL - (time.monotonic() - range_last[0])
+            if wait > 0:
+                await asyncio.sleep(wait)
+            try:
+                account = await broker.account()
+                rule = KNOWN_SERVER_RULES.get(account.server or "")
+                if rule is None:
+                    raise HTTPException(status_code=409, detail={"error": "clock_rule_unknown",
+                                                                 "message": "no documented DST rule for this server"})  # fmt: skip
+                server_from = (start + timedelta(hours=1)).replace(tzinfo=None)  # earliest server time (GMT+2 - 1 h)
+                server_to = (end + timedelta(hours=4)).replace(tzinfo=None)  # latest server time (GMT+3 + 1 h)
+                rows = await asyncio.wait_for(reader(symbol, timeframe, server_from, server_to), RANGE_TIMEOUT)
+                facts_reader = getattr(broker, "terminal_facts", None)
+                facts = dict(await facts_reader()) if facts_reader is not None else {}
+            except TimeoutError:
+                raise HTTPException(status_code=504, detail={"error": "timeout"}) from None
+            finally:
+                range_last[0] = time.monotonic()
+        bars, ambiguous = [], 0
+        for row in rows:
+            server = datetime.fromtimestamp(row["server_epoch"], UTC).replace(tzinfo=None)
+            utcs = [server.replace(tzinfo=UTC) - timedelta(hours=h) for h in (2, 3)
+                    if rule_offset_hours(rule, server.replace(tzinfo=UTC) - timedelta(hours=h)) == h]  # fmt: skip
+            if len(utcs) != 1:
+                ambiguous += 1
+                continue
+            if not start <= utcs[0] < end:
+                continue
+            bars.append({"server_time": server.strftime("%Y-%m-%dT%H:%M:%S"), "time_utc": utcs[0].isoformat(),
+                         **{k: row[k] for k in ("open", "high", "low", "close", "tick_volume", "spread",
+                                                "real_volume")}})  # fmt: skip
+        return {"format": "techi-gateway-rates-range/1", "symbol": symbol, "timeframe": timeframe.value,
+                "start": start.isoformat(), "end": end.isoformat(), "server": account.server, "clock_rule": rule,
+                "count": len(bars), "ambiguous_dropped": ambiguous,
+                "first_bar_utc": bars[0]["time_utc"] if bars else None,
+                "last_bar_utc": bars[-1]["time_utc"] if bars else None,
+                "terminal": {"maxbars": facts.get("maxbars"), "build": facts.get("build")}, "bars": bars}  # fmt: skip
 
     @app.get("/positions", dependencies=data)
     async def positions(symbol: str | None = None) -> list[Position]:
