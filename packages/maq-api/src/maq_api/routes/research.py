@@ -603,12 +603,27 @@ def campaigns_list(
             body[key] = config[key]
     # = trial_view(db), kept while its inputs are unchanged (AQ perf, v03.13.1)
     body["trial_accounting"] = campaigns.trial_view_memo(db)
+    body["validation"] = validation_availability()  # SF2 closure: is an independent validation span released?
     body["exploratory_label"] = qualification.EXPLORATORY_LABEL
     for key in ("statuses", "actions", "lifecycle_policy"):
         if key in config:
             body[key] = config[key]
     body.update(page)
     return _etag_response(request, jsonable_encoder(body))
+
+
+def validation_availability() -> dict[str, Any]:
+    """SF2 closure: whether an independent validation span (class V, not reserved) is registered
+    (``research.spans``, the one reviewed register). Without one, no strategy can pass the validation that formal
+    promotion requires (``factory.promotion`` ``validation_missing``)."""
+    from maq_api.research import spans
+
+    reg = spans.register()
+    available = bool(reg["validation_spans"])
+    return {"available": available, "validation_spans": list(reg["validation_spans"]),
+            "reserved_spans": list(reg["reserved_spans"]),
+            "notice": "independent validation is available" if available else
+            "no independent validation span is released: research results cannot be validated or promoted"}  # fmt: skip
 
 
 @router.get("/research/campaigns/config")

@@ -721,3 +721,49 @@ def test_the_feature_flag_gates_evolution_and_ai_campaigns_are_unchanged(monkeyp
     assert (safety.BROKER_WRITES_LOCKED, safety.MANUAL_DEMO_WRITES_ENABLED, safety.AUTO_DEMO_WRITES_ENABLED) == \
         (True, False, False)  # fmt: skip
     _ = TestClient
+
+
+# =========================================================================== data readiness closure (2026-12-12)
+def test_screening_uses_the_campaigns_recorded_evaluation_gap_policy(plain: dict[str, Any]) -> None:
+    """rc-0039 finding: new campaigns record evaluation.gap_policy source_minutes/1 (WA-1 design R) but the screens ran
+    with the legacy policy (the controller read a key that does not exist). Screening and the formal evaluation of the
+    finalists now share one methodology."""
+    p = plain
+    key = _start(p, _body(p, generations=1, max_evaluations=20, population=10))
+    state = _state(p, key)
+    assert campaigns.gap_policy(state) == jobs.GAP_POLICY_CURRENT
+    _tick(p, key)
+    _tick(p, key)
+    assert _state(p, key)["population"]["gap_policy"] == jobs.GAP_POLICY_CURRENT
+    with _db(p["client"]).session() as db:
+        screens = list(db.scalars(select(ResearchJob).where(ResearchJob.kind == "screen")))
+    assert screens and all(j.spec.get("gap_policy") == jobs.GAP_POLICY_CURRENT for j in screens)
+    legacy = {**state, "evaluation": None}
+    assert controller._gap_policy(legacy) is None  # a campaign recorded before keeps the legacy semantics
+
+
+def test_the_campaign_list_trial_counts_refresh_when_only_screening_rows_change(plain: dict[str, Any]) -> None:
+    p = plain
+    with _db(p["client"]).session() as db:
+        before = campaigns.trial_view_memo(db)
+    key = _start(p, _body(p, generations=1, max_evaluations=20, population=10))
+    _tick(p, key)
+    _tick(p, key)
+    _screen_worker(p)
+    _tick(p, key)  # members collected: only evolution rows changed among the ledger's inputs
+    members = len(_members(p, key))
+    assert members > 0
+    with _db(p["client"]).session() as db:
+        after = campaigns.trial_view_memo(db)
+        fresh = campaigns.trial_view(db)
+    assert after == fresh and after["n_sel"] >= before["n_sel"] + members
+
+
+def test_the_campaign_list_reports_independent_validation_availability(plain: dict[str, Any]) -> None:
+    from maq_api.routes import research as routes
+
+    view = routes.validation_availability()
+    assert view["available"] is False and view["validation_spans"] == []
+    assert "xauusd-histdata-v-candidate" in view["reserved_spans"]
+    body = plain["client"].get("/api/v1/research/campaigns").json()
+    assert body["validation"]["available"] is False

@@ -5862,17 +5862,20 @@ def _trial_inputs(session: Session) -> tuple[int | None, ...]:
     Their row counts therefore change with every new input; the hold-out count is the ledger's input itself."""
     from sqlalchemy import func
 
-    from maq_api.db.models import ConfigVersion, FactoryTrial
+    from maq_api.db.models import ConfigVersion, EvolutionGeneration, EvolutionMember, FactoryTrial
     from maq_api.services import research_experiments as exps
 
     def count(model: Any) -> Any:
         return select(func.count()).select_from(model).scalar_subquery()
 
     experiments = select(func.count()).select_from(ConfigVersion).where(ConfigVersion.kind == exps.KIND)
+    # SF2 (0023): the evolution trials (``trial_ledger._evolution``) are inputs too: append-only screened members and
+    # selection looks; without them the header kept a stale N_raw / N_sel while only screening rows changed
+    looks = select(func.count()).select_from(EvolutionGeneration).where(EvolutionGeneration.kind == "selection")
     row = session.execute(select(
         count(ResearchEvidence), count(ResearchEvidenceTrade), count(FactoryTrial),
         select(func.max(FactoryTrial.id)).scalar_subquery(), count(FactoryStrategyVersion),
-        experiments.scalar_subquery(),
+        experiments.scalar_subquery(), count(EvolutionMember), looks.scalar_subquery(),
     )).one()  # fmt: skip
     return (*(None if v is None else int(v) for v in row), trial_ledger._holdout_looks(session))
 

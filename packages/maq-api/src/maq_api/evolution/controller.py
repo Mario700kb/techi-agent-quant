@@ -224,6 +224,14 @@ def _grammar(content: Mapping[str, Any], template_spec: Mapping[str, Any]) -> An
                                  style=str(style) if style else None)  # fmt: skip
 
 
+def _gap_policy(content: Mapping[str, Any]) -> str | None:
+    """The evaluation gap policy recorded by the campaign (``evaluation.gap_policy``; new campaigns record
+    ``source_minutes/1``); None = the legacy ``techi-aggregate/1`` semantics of a campaign recorded before."""
+    from maq_api.research import campaigns
+
+    return campaigns.gap_policy(content)
+
+
 def _complexity(cand: Mapping[str, Any]) -> int:
     conds = sum(len(e.get("all") or []) for e in cand.get("entries") or [])
     man = ((cand.get("exits") or {}).get("management")) or {}
@@ -287,7 +295,9 @@ def _initialise(session: Session, key: str, content: dict[str, Any], store: Any,
     seed = hashlib.sha256(f"{key}|{config}".encode()).hexdigest()[:16]
     out = {"format": EVOLUTION_FORMAT, "phase": "screening", "generation": 0, "config": config, "template": tpl,
            "grammar_sha256": grammar.grammar_sha256(g), "partition": part, "costs": costs,
-           "gap_policy": content["development"].get("gap_policy"), "started_at": _iso(now),
+           # the campaign's recorded evaluation gap policy (WA-1 design R; ``campaigns.gap_policy``), so that screening
+           # and the formal evaluation of the finalists share one methodology (absent = the legacy semantics)
+           "gap_policy": _gap_policy(content), "started_at": _iso(now),
            "seed": seed, "pending": [], "offspring": None,
            "survivors": [], "ledger": acc.Ledger().to_dict(), "history": [], "finalists": None, "stop": None,
            "selection_rule": SELECTION_RULE}  # fmt: skip

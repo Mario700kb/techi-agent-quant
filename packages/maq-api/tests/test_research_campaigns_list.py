@@ -36,7 +36,7 @@ def _earlier_body(client: TestClient) -> bytes:
     """The list exactly as the handler built it before P1-07 (same functions, same key order, same renderer)."""
     from maq_api.factory import research_lab
     from maq_api.research import lifecycle_policy, qualification, styles
-    from maq_api.routes.research import _ApiStore
+    from maq_api.routes.research import _ApiStore, validation_availability
 
     ctx = _ctx(client)
     with ctx.database.session() as db:
@@ -49,7 +49,9 @@ def _earlier_body(client: TestClient) -> bytes:
             "generation": {"available": available, "reason": reason, "models": research_lab.research_models(),
                            "templates": templates},
             "limits_max": campaigns.HARD_LIMITS, "styles": styles.availability(db, templates=templates, index=index),
-            "trial_accounting": campaigns.trial_view(db), "exploratory_label": qualification.EXPLORATORY_LABEL,
+            "trial_accounting": campaigns.trial_view(db),
+            # SF2 closure (additive): independent validation availability, right after the trial accounting
+            "validation": validation_availability(), "exploratory_label": qualification.EXPLORATORY_LABEL,
             "statuses": list(campaigns.STATUSES), "actions": list(campaigns.ACTIONS),
             "lifecycle_policy": lifecycle_policy.policy()})  # fmt: skip
     return bytes(JSONResponse(content).body)
