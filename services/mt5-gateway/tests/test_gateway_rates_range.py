@@ -107,9 +107,9 @@ async def test_an_unknown_server_rule_and_a_live_account_are_refused() -> None:
 
 
 def test_the_route_is_a_get_and_no_write_route_was_added() -> None:
-    from maq_mt5_gateway import app as gw_app
-
     from pathlib import Path
+
+    from maq_mt5_gateway import app as gw_app
 
     source = Path(gw_app.__file__).read_text()
     block = source[source.index('@app.get("/bars/{symbol}/range"'):source.index('@app.get("/positions"')]
