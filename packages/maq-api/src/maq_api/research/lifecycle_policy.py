@@ -345,6 +345,25 @@ def _has_evaluated_version(content: Mapping[str, Any], summary: Mapping[str, Any
     return any(campaigns.run_merit(evals, v) is not None for v in campaigns.strategies(content))
 
 
+def _has_parent_sample(content: Mapping[str, Any], summary: Mapping[str, Any]) -> bool:
+    """SF21-J1: at least one evaluated version reaches the evolution parent sample (``campaigns.parent_sample``, the
+    G5 trade floor in every development run). A necessary condition of continuation eligibility (the full policy
+    lives in ``campaigns.continuation_parents``); unknown evaluations keep the earlier behaviour (True)."""
+    from maq_api.research import campaigns
+
+    recorded = content.get("outcome")
+    outcome: Mapping[str, Any] = recorded if isinstance(recorded, Mapping) else {}
+    evals = outcome.get("evaluations") if "evaluations" in outcome else summary.get("evaluations")
+    if evals is None:
+        return True
+    floor = campaigns.parent_sample()
+    for version in campaigns.strategies(content):
+        merit = campaigns.run_merit(evals, version)
+        if merit is not None and int(merit.get("trades_min") or 0) >= floor:
+            return True
+    return False
+
+
 def campaign_view(content: Mapping[str, Any], summary: Mapping[str, Any]) -> dict[str, Any]:
     """The automation state of one campaign for the dashboard: opt-in, linked steps, automatic events and the next
     automatic action or the waiting gate. Read only."""
@@ -377,6 +396,12 @@ def campaign_view(content: Mapping[str, Any], summary: Mapping[str, Any]) -> dic
         # nothing_to_continue); never recommend one when the generation produced no version
         nxt = {"kind": "none", "step": None, "gate": None,
                "detail": "no strategy version was evaluated: nothing can be continued; a new campaign is needed"}
+    elif content.get("generation") and not summary.get("continued_by") and not _has_parent_sample(content, summary):
+        # SF2.1 (SF21-J1): every evaluated version is below the G5 parent sample (D1), so a continuation by merit would
+        # stop with no_eligible_parent before its first round; never recommend it
+        nxt = {"kind": "none", "step": None, "gate": None,
+               "detail": "no evaluated version reaches the G5 parent sample: a continuation would stop with "
+                         "no_eligible_parent; a new campaign is needed"}  # fmt: skip
     elif content.get("generation") and not summary.get("continued_by"):
         nxt = {"kind": GATE, "step": "continuation", "gate": "operator_ai_budget",
                "detail": "Continue Research needs a new model and AI budget"}
