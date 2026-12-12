@@ -1,0 +1,103 @@
+{
+ "format": "techi-validation-protocol-proposal/1",
+ "created": "2026-12-12",
+ "status": "PROPOSED (frozen text; operator approval and activation are separate decisions)",
+ "aggregation_rule": {
+  "id": "techi-validation-aggregation/1",
+  "status": "proposed",
+  "order": [
+   "FAIL: a window's scenario run (base or combined_stress) with >= min_window_trades trades fails G1, G2 or G3",
+   "INCONCLUSIVE: a window run is technically incomplete, a window has < min_window_trades trades, the pooled trades are below G5 or G4 is unavailable (never a silent pass)",
+   "FAIL: G4 fails at the binding N_sel",
+   "PASS: every gate passes"
+  ],
+  "windows_combined": "separately evaluated, never concatenated; only trade counts and daily returns are pooled"
+ },
+ "min_window_trades": 30,
+ "windows": {
+  "V1": [
+   "2022-01-03T00:00:00Z",
+   "2023-02-01T00:00:00Z"
+  ],
+  "V2": [
+   "2023-08-02T00:00:00Z",
+   "2024-01-01T00:00:00Z"
+  ],
+  "end": "exclusive",
+  "execution": "two separate exports, two separate engine runs per scenario with identical frozen parameters; never concatenated; no position, indicator state or warm-up across the 2023-02-01 .. 2023-08-02 exclusion; each window warms up only on its own export's first warmup_bars bars (>= the engine's canonical warm-up of the spec, recorded); no future data (point-in-time engine)"
+ },
+ "gates": {
+  "per_window_and_scenario": "G1 expectancy > 0; G2 net > p95 of the 200-seed techi-random-benchmark/1 (v1; v2 stays diagnostic); G3 max drawdown <= 10 %; scenarios base AND combined_stress",
+  "pooled": "G5 trades(V1)+trades(V2) >= 100 (qualification.G5_MIN_TRADES, never lowered); G4 DSR >= 0.95 on the concatenated DAILY return series of the two windows (no daily return is created for the excluded months) at the binding N_sel including this look",
+  "precedence": "1 FAIL if any scenario run with >= 30 trades fails G1/G2/G3; 2 INCONCLUSIVE if a run is technically incomplete, a window has < 30 trades, pooled < 100 or G4 is unavailable; 3 FAIL if G4 < 0.95; 4 PASS"
+ },
+ "dependence": {
+  "treatment": "G4 uses daily returns (intraday clustering collapses into the day); trade-level dependence measured on development evidence is negligible",
+  "measured_lag1_autocorrelation_of_trade_R": {
+   "min": -0.0796,
+   "median": 0.0153,
+   "max": 0.0633
+  },
+  "effective_sample": "n_eff = n (1 - rho) / (1 + rho): 0.88 n .. 1.17 n for the measured rho"
+ },
+ "multiple_testing_and_adaptivity": [
+  "one claim per (strategy version, protocol sha256), committed before any run; a second claim or a later protocol for a claimed version is refused (no re-validation, no protocol shopping)",
+  "the look counts in N_sel (+1) and every window run in N_raw; G4 is computed at that N_sel",
+  "candidates come only from development (D) data; validation results are firewall-forbidden for generation, learning, optimization and selection",
+  "the aggregation rule is fixed in this document before any validation performance exists; changing it is a new protocol version, refused for already-claimed versions",
+  "warm-up never below the engine's canonical warm-up (recorded), so the window start cannot be tuned below the requirement"
+ ],
+ "power": {
+  "assumptions": "one-sided alpha 0.05, power 0.80 (z 1.645 + 0.842 = 2.487); MDE = 2.487 sd_R / sqrt(n_eff)",
+  "measured_sd_R": {
+   "min": 0.5721,
+   "median": 1.108,
+   "max": 1.613,
+   "source": "rc-0039 / rc-0040 finalists, development evidence (D), R = net / (|entry - stop| x volume x 100)"
+  },
+  "measured_trades_per_month": {
+   "min": 5.8,
+   "median": 35.6,
+   "max": 37.7
+  },
+  "mde_table_R": {
+   "sd_0.6_n_100": 0.149,
+   "sd_0.6_n_200": 0.105,
+   "sd_0.6_n_400": 0.075,
+   "sd_0.6_n_650": 0.059,
+   "sd_0.8_n_100": 0.199,
+   "sd_0.8_n_200": 0.141,
+   "sd_0.8_n_400": 0.099,
+   "sd_0.8_n_650": 0.078,
+   "sd_1.0_n_100": 0.249,
+   "sd_1.0_n_200": 0.176,
+   "sd_1.0_n_400": 0.124,
+   "sd_1.0_n_650": 0.098,
+   "sd_1.2_n_100": 0.298,
+   "sd_1.2_n_200": 0.211,
+   "sd_1.2_n_400": 0.149,
+   "sd_1.2_n_650": 0.117,
+   "sd_1.6_n_100": 0.398,
+   "sd_1.6_n_200": 0.281,
+   "sd_1.6_n_400": 0.199,
+   "sd_1.6_n_650": 0.156
+  },
+  "verdict_on_0_25R": "correct for sd_R 1.0 and n 100; with the measured spread the MDE is about 0.11 R for a high-frequency strategy (~650 trades in about 18 months, sd 1.1) and about 0.39 R for a low-frequency one (~105 trades, sd 1.6); the stressed edges seen so far are 0.015 .. 0.15 R: validation can reject such strategies but will rarely confirm them",
+  "window_months": {
+   "V1": 13,
+   "V2": 5
+  },
+  "note": "the power diagnostic is reported, never used to pass"
+ },
+ "exposure_audit": {
+  "production_research_jobs_overlapping_V": 0,
+  "production_research_evidence_overlapping_V": 0,
+  "native_evidence": "1 record, window 2026-05-11 .. 2026-08-01 (no V overlap)",
+  "nov_dec_2023": "native IS exports (SF_MTF section 15, TechiNativeExport.mq5) read H1 2023-11-20 / M15 2023-12-18 / M5 2023-12-26 .. as indicator warm-up for candle and indicator PARITY (MT5 vs Python formulas): integrity-only; no strategy performance, generation, learning, optimization or selection used those bars",
+  "histdata": "integrity reads only (2026-12-03 clock and coverage; 2026-12-12 partition metadata)",
+  "llm": "pre-training exposure of 2022-2023 gold prices is possible for any generator model (span llm_exposure pretraining_possible): independence holds for the research pipeline, not for the model's prior knowledge",
+  "recommendation": "V1: no exposure beyond integrity reads; V2: accept the native warm-up read as integrity-only (operator acknowledgement) or shorten V2 to [2023-08-02, 2023-11-20) (about 3.5 months, lower power); until decided V2 stays reserved"
+ },
+ "activation": "VALIDATION_ACTIVATED False, ELIGIBILITY_ACTIVATED False, span xauusd-histdata-v-candidate reserved; nothing executable",
+ "sha256": "7d67785bffbd7cbabb618dd6e0e6bba42f7f323529847b3fdd7bafab25cbeffc"
+}
