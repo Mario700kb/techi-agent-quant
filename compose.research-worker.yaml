@@ -43,6 +43,15 @@ services:
     pids_limit: 128
     tmpfs:
       - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
+    # F23 (audit 2026-12-13): liveness from the worker's own heartbeat file on the /tmp tmpfs (healthcheck.py, standard
+    # library, no database or network). Unhealthy = the loop has not beaten for the max age, stopped, or keeps failing.
+    # A healthy worker is NOT evidence that a backtest succeeded; stuck leases are reported by GET /research/overview.
+    healthcheck:
+      test: ["CMD", "python", "-I", "/opt/research-worker/healthcheck.py"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     networks: [backend]
     environment:
       # the execution sandbox image (no database driver, no credential): started per job, network none
@@ -56,6 +65,11 @@ services:
       TECHI_WORKER_EVIDENCE_STORE: /var/lib/techi/state/research-evidence
       TMPDIR: /srv/techi/research-work
       TECHI_WORKER_LAUNCH_DIR: /srv/techi/research-launch
+      # F23: heartbeat file + its max age (healthcheck), and the memory admission reserve: a job is leased only when
+      # host MemAvailable >= its sandbox memory limit (backtest 3072, screen 2048 MiB) + this reserve (0..4096 MiB)
+      TECHI_WORKER_HEARTBEAT: /tmp/techi-research-worker.heartbeat.json
+      TECHI_WORKER_HEARTBEAT_MAX_AGE_SECONDS: "900"
+      TECHI_WORKER_HOST_RESERVE_MB: ${TECHI_WORKER_HOST_RESERVE_MB:-512}
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONPATH: /app
     secrets: [techi_db_app_password]

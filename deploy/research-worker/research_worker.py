@@ -23,6 +23,19 @@ Linux). Its batch comes from the input store's ``screen/<sha256>.json`` (``Worke
 sandbox runs with at most 2048 MB (``broker.SCREEN_MEMORY_MB``, the launcher request's ``memory_mb``), and the result
 document is stored on the job ONLY: screening is never sealed as evidence and never imported.
 
+F23 (independent audit 2026-12-13) liveness and admission:
+
+* heartbeat: every loop pass (and every ``HEARTBEAT_EVERY_SECONDS`` while waiting for the launcher) the worker replaces
+  ``TECHI_WORKER_HEARTBEAT`` (default ``/tmp/techi-research-worker.heartbeat.json``, the container's tmpfs) with
+  ``techi-worker-heartbeat/1`` (wall time, phase, job id). ``healthcheck.py`` (stdlib only, the compose healthcheck)
+  fails when it is missing, unreadable or older than ``TECHI_WORKER_HEARTBEAT_MAX_AGE_SECONDS``. A fresh heartbeat
+  says the loop is alive, never that a backtest succeeded;
+* memory admission: before a job is LEASED (so a deferred job stays queued, never dropped or failed), host
+  MemAvailable must cover the job's own sandbox memory limit plus ``TECHI_WORKER_HOST_RESERVE_MB`` (default
+  ``HOST_RESERVE_MB_DEFAULT``, bounded to ``HOST_RESERVE_MB_MAX``). A deferral is logged at most once a minute with its
+  duration; after ``ADMISSION_STARVED_SECONDS`` the line says STARVED. While a backtest is deferred no screening job
+  starts either (backtests keep priority). The launcher protocol is unchanged.
+
 The database password is read from a secret file and never put on a command line. Nothing here reaches a broker.
 """
 
@@ -59,6 +72,21 @@ SCREEN_MAX_CPU_SOME_AVG10 = 20.0
 GUARD_LOG_SECONDS = 60
 _guard_logged = 0.0
 _SHA = re.compile(r"^[0-9a-f]{64}$")
+#: F23 heartbeat (read by deploy/research-worker/healthcheck.py; same format name there)
+HEARTBEAT_FORMAT = "techi-worker-heartbeat/1"
+HEARTBEAT_DEFAULT = "/tmp/techi-research-worker.heartbeat.json"  # noqa: S108 (private tmpfs)
+HEARTBEAT_EVERY_SECONDS = 15
+_heartbeat_path: Path | None = None
+#: job-loop errors in a row (database unreachable, ...): the healthcheck fails above its limit
+_consecutive_errors = 0
+#: F23 memory admission: MemAvailable >= the job's sandbox memory limit + this reserve (MiB) before a job is leased
+HOST_RESERVE_MB_DEFAULT = 512
+HOST_RESERVE_MB_MAX = 4096
+ADMISSION_STARVED_SECONDS = 1800
+host_reserve_mb = HOST_RESERVE_MB_DEFAULT
+_deferred_since: float | None = None
+_deferred_logged = 0.0
+_admission_reason = ""
 
 
 def _stop(*_: Any) -> None:
@@ -80,6 +108,24 @@ def env(name: str) -> str:
     return value
 
 
+def heartbeat(phase: str, job: str | None = None, *, path: Path | None = None) -> None:
+    """F23: atomically replace the heartbeat file (``techi-worker-heartbeat/1``). Never raises: a heartbeat that cannot
+    be written goes stale, and the healthcheck reports it; the work itself is not interrupted."""
+    target = path or _heartbeat_path
+    if target is None:
+        return
+    body = {"format": HEARTBEAT_FORMAT, "at": time.time(), "pid": os.getpid(), "phase": phase, "job": job,
+            "consecutive_errors": _consecutive_errors,
+            "admission_deferred_since": None if _deferred_since is None
+            else round(time.time() - (time.monotonic() - _deferred_since), 3)}  # fmt: skip
+    try:
+        tmp = target.with_name(f".{target.name}.tmp")
+        tmp.write_text(json.dumps(body), encoding="utf-8")
+        os.replace(tmp, target)
+    except OSError as error:
+        log(f"heartbeat not written: {error.__class__.__name__}")
+
+
 def database_url() -> str:
     parts = urllib.parse.urlsplit(env("TECHI_WORKER_DATABASE_URL"))
     password = Path(env("TECHI_WORKER_DB_PASSWORD_FILE")).read_text(encoding="utf-8").strip()
@@ -87,11 +133,14 @@ def database_url() -> str:
     return urllib.parse.urlunsplit(parts._replace(netloc=netloc))
 
 
-def launcher_runner(folder: Path, wall_seconds: int) -> Any:
+def launcher_runner(folder: Path, wall_seconds: int,
+                    beat: Callable[[str], None] | None = None) -> Any:  # fmt: skip
     """A ``broker.Runner`` that hands the sandbox to the host launcher instead of calling Docker.
 
     From the broker's fixed command it takes only the container name, the two staged directories and the image; the
-    launcher rebuilds the command from its own root-owned config and refuses any other image or path."""
+    launcher rebuilds the command from its own root-owned config and refuses any other image or path. ``beat`` (F23)
+    is called with the container name every ``HEARTBEAT_EVERY_SECONDS`` of the (deadline-bounded) wait; the request
+    and result files are unchanged."""
 
     def run(args: list[str]) -> subprocess.CompletedProcess[str]:
         argv = list(args)
@@ -118,7 +167,11 @@ def launcher_runner(folder: Path, wall_seconds: int) -> Any:
         os.replace(tmp, requests / f"{name}.json")
         result_file = results / f"{name}.json"
         deadline = time.monotonic() + wall_seconds + LAUNCH_MARGIN_SECONDS
+        last_beat = 0.0
         while time.monotonic() < deadline:
+            if beat is not None and time.monotonic() - last_beat >= HEARTBEAT_EVERY_SECONDS:
+                last_beat = time.monotonic()
+                beat(name)
             if result_file.exists():
                 body = json.loads(result_file.read_text(encoding="utf-8"))
                 result_file.unlink(missing_ok=True)
@@ -187,6 +240,84 @@ def _guard_log(message: str) -> None:
         log(message)
 
 
+def job_memory_mb(limits: broker.Limits | None, kind: str) -> int:
+    """The sandbox memory limit a job of ``kind`` runs with: the worker's limits (the launcher's own config for a
+    backtest is the same 3072 MiB), a screening job at most ``broker.SCREEN_MEMORY_MB``."""
+    memory = int(getattr(limits, "memory_mb", 0) or broker.HARD_LIMITS.memory_mb)
+    return min(memory, broker.SCREEN_MEMORY_MB) if kind == "screen" else memory
+
+
+def memory_admission(required_mb: int, read: Callable[[str], str] | None = None, *,
+                     platform: str = sys.platform, reserve_mb: int | None = None) -> bool:  # fmt: skip
+    """F23: may a sandbox with ``required_mb`` start now? Host MemAvailable (``/proc/meminfo``; inside the container it
+    is the host's) >= ``required_mb`` + the host reserve. On Linux an unreadable or unparsable file refuses (fail
+    closed: the job only waits); elsewhere (development, tests) there is nothing to read unless a reader is given."""
+    if read is None:
+        if not platform.startswith("linux"):
+            return True
+        read = _read_text
+    global _admission_reason
+    reserve = host_reserve_mb if reserve_mb is None else reserve_mb
+    try:
+        mem = next(
+            line for line in read("/proc/meminfo").splitlines() if line.startswith("MemAvailable:")
+        )
+        available_mb = int(mem.split()[1]) / 1024  # kB
+    except (OSError, StopIteration, ValueError, IndexError):
+        _admission_reason = "host memory unreadable (fail closed)"
+        return False
+    if available_mb < required_mb + reserve:
+        _admission_reason = (
+            f"MemAvailable {available_mb:.0f} MB < sandbox {required_mb} MB + reserve {reserve} MB"
+        )
+        return False
+    return True
+
+
+def _admission_log(reason: str) -> None:
+    """Rate-limited (``GUARD_LOG_SECONDS``) deferral line with how long jobs have been deferred (only logged when a
+    job is actually waiting: ``_defer``)."""
+    global _deferred_logged
+    now = time.monotonic()
+    if _deferred_logged and now - _deferred_logged < GUARD_LOG_SECONDS:
+        return
+    _deferred_logged = now
+    waited = 0.0 if _deferred_since is None else now - _deferred_since
+    starved = " STARVED" if waited >= ADMISSION_STARVED_SECONDS else ""
+    log(f"admission deferred{starved}: {reason}; waiting {waited:.0f} s (the job stays queued)")
+
+
+def _defer(kind: str) -> bool:
+    """A leasable job of ``kind`` is held back by admission: start (or keep) the deferral clock. Returns False (no
+    job leased) for ``run_one``."""
+    global _deferred_since
+    if _deferred_since is None:
+        _deferred_since = time.monotonic()
+        log(f"admission: a queued {kind} job is deferred until the host has memory (never dropped)")
+    _admission_log(f"{kind}: {_admission_reason or 'refused by the admission check'}")
+    return False
+
+
+def _admitted(how: str) -> None:
+    """The deferral (if any) is over: a job was leased, or none is waiting any more."""
+    global _deferred_since, _deferred_logged
+    if _deferred_since is not None:
+        log(f"admission: {how} after {time.monotonic() - _deferred_since:.0f} s of deferral")
+    _deferred_since = None
+    _deferred_logged = 0.0
+
+
+def _leasable(session: Any, kind: str) -> bool:
+    """Read-only peek used only when admission refuses (to log a real deferral). An unreadable answer counts as a
+    waiting job (conservative: nothing is leased either way)."""
+    from maq_api.research import worker_status
+
+    try:
+        return worker_status.leasable(session, kind)
+    except Exception:
+        return True
+
+
 def run_screen(database: Database, store: Path, worker: str, image: str, limits: broker.Limits,
                launch: Any, job_id: str, spec: jobs.ScreenJob) -> None:  # fmt: skip
     """One leased screening job: the result on the job only (never evidence); a failure is a stable code."""
@@ -213,16 +344,30 @@ def run_screen(database: Database, store: Path, worker: str, image: str, limits:
 
 def run_one(database: Database, store: Path, worker: str, image: str, limits: broker.Limits,
             outbox: Path, evidence: EvidenceStore, launch: Any,
-            resources: Callable[[], bool] = screen_resources_ok) -> bool:  # fmt: skip
+            resources: Callable[[], bool] = screen_resources_ok,
+            admission: Callable[[int], bool] | None = None) -> bool:  # fmt: skip
     """One job, if any: a backtest first; a screening job only when no backtest is queued and ``resources`` allow
-    it. Returns whether a job was leased."""
+    it. F23: a job is leased only when ``admission(<its sandbox memory MiB>)`` allows it (default
+    ``memory_admission``); otherwise it stays queued (deferred, logged) and, while a backtest is deferred, no screening
+    job starts. Returns whether a job was leased."""
+    admit = admission or memory_admission
     with database.session() as session:
-        leased = jobs.lease(session, worker, kinds=("backtest",))
+        leased = None
+        if admit(job_memory_mb(limits, "backtest")):
+            leased = jobs.lease(session, worker, kinds=("backtest",))
+        elif _leasable(session, "backtest"):
+            return _defer("backtest")
         if leased is None and resources():
-            leased = jobs.lease(session, worker, kinds=("screen",))
+            if admit(job_memory_mb(limits, "screen")):
+                leased = jobs.lease(session, worker, kinds=("screen",))
+            elif _leasable(session, "screen"):
+                return _defer("screen")
         if leased is None:
+            _admitted("no job is waiting any more")
             return False
+        _admitted("resumed")
         job_id, job_raw, spec = leased.id, dict(leased.spec), jobs.parse_spec(leased.spec)
+        heartbeat("job", job_id)
     if isinstance(spec, jobs.ScreenJob):
         run_screen(database, store, worker, image, limits, launch, job_id, spec)
         return True
@@ -350,39 +495,63 @@ def lifecycle_tick(database: Database, store: Path) -> None:
         log(f"exploratory PAPER: {written} state version(s)")
 
 
+def _reserve_from_env() -> int:
+    """``TECHI_WORKER_HOST_RESERVE_MB``: an integer 0..``HOST_RESERVE_MB_MAX``; absent = the default; anything else is
+    refused at start (a typo never silently disables or inflates the reserve)."""
+    raw = os.environ.get("TECHI_WORKER_HOST_RESERVE_MB", "").strip()
+    if not raw:
+        return HOST_RESERVE_MB_DEFAULT
+    if not raw.isdigit() or int(raw) > HOST_RESERVE_MB_MAX:
+        sys.exit(f"research-worker: TECHI_WORKER_HOST_RESERVE_MB must be 0..{HOST_RESERVE_MB_MAX}")
+    return int(raw)
+
+
 def main() -> int:
+    global _heartbeat_path, host_reserve_mb, _consecutive_errors
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
+    _heartbeat_path = Path(os.environ.get("TECHI_WORKER_HEARTBEAT") or HEARTBEAT_DEFAULT)
+    host_reserve_mb = _reserve_from_env()
+    heartbeat("starting")
     store = Path(env("TECHI_WORKER_STORE"))
     image = env("TECHI_RESEARCH_ENGINE_IMAGE")
     worker = env("TECHI_WORKER_NAME")
     limits = broker.limits_from_manifest(json.loads(Path(env("TECHI_WORKER_LIMITS")).read_bytes()))
     outbox = Path(env("TECHI_WORKER_OUTBOX"))
     evidence = EvidenceStore(Path(env("TECHI_WORKER_EVIDENCE_STORE")))
-    launch = launcher_runner(Path(env("TECHI_WORKER_LAUNCH_DIR")), limits.wall_seconds)
+    launch = launcher_runner(Path(env("TECHI_WORKER_LAUNCH_DIR")), limits.wall_seconds,
+                             beat=lambda name: heartbeat("sandbox", name))  # fmt: skip
     database = Database(database_url())
-    log(f"started: image {image[:19]} limits {limits} store {store}")
+    log(
+        f"started: image {image[:19]} limits {limits} store {store} host reserve {host_reserve_mb} MB"
+    )
     last_lifecycle = 0.0
     try:
         while not STOP:
+            heartbeat("deferred" if _deferred_since is not None else "poll")
             try:
                 busy = run_one(database, store, worker, image, limits, outbox, evidence, launch)
+                _consecutive_errors = 0
             except Exception:
+                _consecutive_errors += 1
                 log("error:\n" + traceback.format_exc(limit=5))
                 busy = False
             if not busy:
                 if time.monotonic() - last_lifecycle >= LIFECYCLE_SECONDS:
                     last_lifecycle = time.monotonic()
+                    heartbeat("lifecycle")
                     try:
                         lifecycle_tick(database, store)
                     except Exception:
                         log("lifecycle error:\n" + traceback.format_exc(limit=5))
+                heartbeat("deferred" if _deferred_since is not None else "idle")
                 for _ in range(POLL_SECONDS):
                     if STOP:
                         break
                     time.sleep(1)
     finally:
         database.dispose()
+        heartbeat("stopped")
         log("stopped")
     return 0
 

@@ -77,6 +77,7 @@ COPY --chown=root:root --chmod=0644 \
     deploy/research-worker/limits.json \
     deploy/research-worker/stage_inputs.py \
     deploy/research-worker/merge_histdata.py \
+    deploy/research-worker/healthcheck.py \
     /opt/research-worker/
 RUN chown root:root /opt/research-worker && chmod 0755 /opt/research-worker \
  && echo "${TECHI_WORKER_CODE_SHA256}  /opt/research-worker/research_worker.py" | sha256sum --check --strict -

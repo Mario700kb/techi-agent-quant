@@ -44,7 +44,7 @@ from maq_api.db.models import (
     ResearchLegacyEvidence,
     ResearchPackageIssue,
 )
-from maq_api.research import importer, jobs
+from maq_api.research import importer, jobs, worker_status
 from maq_api.research.importer import EvidenceStore, ImportRefused
 from maq_api.routes.auth import error_response
 from maq_api.routes.config_center import Reauth, _reauth, _reauth_expires
@@ -153,6 +153,8 @@ def overview(db: Db, ctx: Ctx, request: Request, response: Response) -> dict[str
                          "native_allowlist": ctx.settings.research_ex5_allowlist is not None,
                          "promotion_enabled": ctx.settings.promotion_enabled},
         "reauth_expires_at": _reauth_expires(request, db),
+        # F23: the oldest active lease and stuck jobs (read only, bounded; never evidence that a backtest succeeded)
+        "worker_leases": worker_status.lease_report(db),
     }  # fmt: skip
 
 
