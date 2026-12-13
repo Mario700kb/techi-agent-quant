@@ -1,0 +1,30 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.19.0-rc1 (Market Intelligence P0/P1 + zero-cost P2 infrastructure: development folds techi-dev-folds/1 and diagnostics techi-dev-diagnostics/1 (non-gating), causal regime feature set techi-features-regime/1 with spec techi-strategy/4 (native MT5 refuses it), regime grammar extension, information level per SF2.2 campaign (price_only / price_regimes; price_regimes_external refused: no external source accepted), opt-in selection policy techi-sf22-selection/2, wizard Local budget / lifecycle / allocation fixes; no migration; schema 0023 unchanged)",
+ "release_commit": "d0c8513",
+ "commits": [
+  "71c8fa6 (feat(research): Market Intelligence P0/P1/P2, versioned selection policy)",
+  "d0c8513 (fix(dashboard): Local research budget, lifecycle next step and allocation; Market Intelligence configuration; development diagnostics view) = v03.19.0-rc1"
+ ],
+ "approval": "operator, 2026-12-14 (chat): Market Intelligence & Research Methodology master implementation (P0, P1, feasible zero-cost P2), one controlled deployment after acceptance; no campaign creation",
+ "images": {
+  "api": "sha256:12cfca01f7a23f3172fbe20ce7761cbcb53913892c5577cf23118ea9a74f436d (techi-api:d0c85134a370)",
+  "worker": "sha256:8d101dfb8a32083830f4196b3c2179bc7866e8ac9f4289831806249b206c665c (techi-research-worker:d0c85134a370; code sha256 8f9eb87b8125 = image label; healthy)",
+  "sandbox": "sha256:3335b13eecd4ce5cdb7d2febc5c0d202271a4f08e81ca94299f378e016f9d2f1 (techi-research-engine:d0c85134a370; engine identity 77086478)",
+  "unchanged": "primary mt5 b455c49a, mt5-ea 4abf3537, postgres, proxy"
+ },
+ "previous_images": {
+  "before_rc1": "api 563507f3, worker 10009ed7, sandbox fb3ab719 = v03.18.0-rc1 (tagged rollback-pre-v03.19.0-rc1)"
+ },
+ "build": "release.py build-set --images api,worker,sandbox --release v03.19.0-rc1 from a clean clone at d0c8513, linux/amd64; grype 0 Critical / 89 High, the High set identical CVE by CVE to the accepted v03.18.0-rc1 images (no new finding); syft SBOM; attest gitleaks 0 from 7932887; verify-set --require-supply-chain rc 0; archives sha256-verified on the host",
+ "deploy": "2026-12-13 23:16Z: worker stopped; launcher image fb3ab719 -> 3335b13e (.pre-v031900-rc1 kept); techi-deploy apply --label v031900-rc1 rc 0 with local backup techi-backup-20261213T231611Z verified (NAS off-VM copy disabled by operator policy); worker env image keys updated (.pre-v031900-rc1 kept), verify-worker OK; observe 5 min clean (baseline mt5=2)",
+ "post_checks": "livez 200; 0 error lines; ledger N_sel 3562 / N_raw 4023 (unchanged); 45/45 campaigns summarised; counts unchanged (186 versions, 343 evidence, 3380 members, 42 PAPER trades, 0 open, 0 validation docs); locks True/False/False; AI PAPER schedule a83fa23f unchanged; SCHEDULED_RESEARCH_RELEASED false; formats /1-/4; market intelligence price_only and price_regimes available, external unavailable; Research 012 A and B bodies valid, C refused (rolled-back session)",
+ "rollback": "restore /etc/techi/research-launcher.json and /etc/techi/research-worker.env from .pre-v031900-rc1, techi-deploy apply --label v031900-rc1-rollback with techi-api:rollback-pre-v03.19.0-rc1, recreate the worker; campaigns using information=price_regimes or techi-strategy/4 versions would not be understood by v03.18 (none exists)",
+ "governance": "no campaign created, no financial research, no broker write, no promotion, no validation attempt, no protected hold-out access, no paid AI or data",
+ "backups": [
+  "techi-backup-20261213T231611Z (techi-deploy apply; sealed and verified locally; off-VM (NAS) copy disabled by operator policy since 2026-12-13)"
+ ],
+ "qa": "targeted affected-component regression (no full suite): backend 560 passed / 2 skipped / 1 expected-format failure (updated), then 254 + 147 passed; new tests 31 (P0) + 28 (P1/P2/selection incl. a synthetic end-to-end run); dashboard 144 + 56 passed; tsc clean; ruff / mypy clean on changed modules",
+ "observation": "techi-deploy observe --minutes 5 (23:18-23:23Z): restart baseline api 0 / mt5 2 / proxy 0 / postgres 0, every sample healthy, observation clean (rc 0); market closed (no open-market coexistence claim)",
+ "not_done": "Research 012 not created; external feature sources disabled (FRED vintages need a free API key; VIX licence unverified; historical event schedules unverified; gateway range export answers 404 so broker FX / XAGUSD history unverified; engine single-series)"
+}

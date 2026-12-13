@@ -14,17 +14,17 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03180_RC1_DEPLOYMENT.json`](evidence/deploy/V03180_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03190_RC1_DEPLOYMENT.json`](evidence/deploy/V03190_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.18.0-rc1 (Strategy Factory 2.2 + master remediation of the 2026-12-13 independent audit: financing-aware random nulls techi-benchmark-financing/1, entry_conflict abstain, validation claim authorization, fail-close...** |
-| Commits | `8b5ef40 (fix(engine): financing-aware random nulls, entry_conflict, marked drawdown; F01 F02 F10)`; `34fbf31 (feat(evolution): Strategy Factory 2.2 structured local research; F02 F04-F07 F13 F14 F19 F20)`; `3d3c75c (fix(governance): validation authorization, fail-closed ledger, daily series, power in R; F03 F08 F09 F11 F12 F17)`; `98e4367 (fix(ops): worker heartbeat / health / admission, least-privilege and waiver checks; F23 F27 F18)`; `28465c7 (feat(dashboard): SF2.2 controls, outcome separation, lifecycle envelope, Local allocation mode, i18n test; F07 F21 F22 F25) = v0...` |
-| Image digests (short) | api `563507f3`, sandbox `fb3ab719`, worker `10009ed7` |
-| Sandbox / engine identity | `fb3ab719` (changed or not stated), engine `28465c7c` |
-| Backups | techi-backup-20261213T145436Z (techi-deploy apply; sealed and verified locally; off-VM copy under a time-bounded operator deferral, cleared after the deploym...; techi-backup-20261213T133023Z (sealed locally during the refused 13:30Z attempt) |
-| Rollback target | previous release `v03.17.1`; procedure in the record |
-| Execution locks | not stated in this record; the code constants in `maq_core.safety` apply |
+| Release | **v03.19.0-rc1 (Market Intelligence P0/P1 + zero-cost P2 infrastructure: development folds techi-dev-folds/1 and diagnostics techi-dev-diagnostics/1 (non-gating), causal regime feature set techi-features-regime/1 with s...** |
+| Commits | `71c8fa6 (feat(research): Market Intelligence P0/P1/P2, versioned selection policy)`; `d0c8513 (fix(dashboard): Local research budget, lifecycle next step and allocation; Market Intelligence configuration; development diagno...` |
+| Image digests (short) | api `12cfca01`, sandbox `3335b13e`, worker `8d101dfb` |
+| Sandbox / engine identity | `3335b13e` (changed or not stated), engine `d0c85134` |
+| Backups | techi-backup-20261213T231611Z (techi-deploy apply; sealed and verified locally; off-VM (NAS) copy disabled by operator policy since 2026-12-13) |
+| Rollback target | restore /etc/techi/research-launcher.json and /etc/techi/research-worker.env from .pre-v031900-rc1, techi-deploy apply --label v031900-rc1-rollback with techi-api:rollback-pre-v03.19.0-rc1, recreat... |
+| Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
 
