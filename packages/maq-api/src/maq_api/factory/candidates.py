@@ -569,6 +569,8 @@ def rule_fingerprint(spec: StrategySpec) -> str:
         entries.append((e["side"], conds))
     body = {"indicators": sorted(d["indicators"]), "entries": sorted(entries), "exits": d["exits"],
             "filters": d.get("filters")}  # fmt: skip
+    if d.get("entry_conflict") is not None:  # SF2.2 (F02): another execution semantics = another rule identity
+        body["entry_conflict"] = d["entry_conflict"]  # (absent: every earlier fingerprint, byte for byte)
     return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -927,12 +929,15 @@ _DOWN_OPS: Final = ("lt", "le", "cross_below")
 _LEVEL_KINDS: Final = ("session_high", "session_low", "prev_day_high", "prev_day_low")
 
 
-def _v3_tags(cond: Mapping[str, Any], side: Any, kinds: Mapping[str, Any]) -> set[str] | None:
-    """The /3 tags of one condition (None: the condition reads no /3 indicator and uses no cross op)."""
+def _v3_tags(cond: Mapping[str, Any], side: Any, kinds: Mapping[str, Any],
+             version: int = 1) -> set[str] | None:  # fmt: skip
+    """The /3 tags of one condition (None: the condition reads no /3 indicator and uses no cross op). ``version`` 2
+    (SF2.2, audit F05): a cross of operands that are not /3 indicators is classified by the earlier operand rules
+    (oscillator, channel level, average), never by the generic ``ma_cross`` fallback."""
     left, right, op = cond.get("left"), cond.get("right"), cond.get("op")
     of = right.get("of") if isinstance(right, dict) else right
     found = {n: kinds[n] for n in (left, of) if isinstance(n, str) and (kinds.get(n) or {}).get("kind") in V3_KINDS}
-    if not found and op not in CROSS_OPS:
+    if not found and (op not in CROSS_OPS or version >= 2):
         return None
     values = {str(v.get("kind")) for v in found.values()}
     down = op in _DOWN_OPS
@@ -975,13 +980,13 @@ def _exit_style(exits: Mapping[str, Any]) -> tuple[str, set[str]]:
     return style, modifiers
 
 
-def _condition_tags(spec: Mapping[str, Any]) -> set[str]:
+def _condition_tags(spec: Mapping[str, Any], version: int = 1) -> set[str]:
     tags: set[str] = set()
     averages = {"ema20", "ema50", "ema200", "ema50_h1"}
     kinds = {str(k): v for k, v in (spec.get("indicators") or {}).items() if isinstance(v, Mapping)}
     for e in spec.get("entries") or []:
         for cond in e.get("all") or []:
-            v3 = _v3_tags(cond, e.get("side"), kinds)
+            v3 = _v3_tags(cond, e.get("side"), kinds, version)
             if v3 is not None:  # WS-DE: a /3 condition (never one of an earlier specification)
                 tags |= v3
                 continue
@@ -997,11 +1002,11 @@ def _condition_tags(spec: Mapping[str, Any]) -> set[str]:
             elif {left, of} <= {"high", "low"}:
                 tags.add("range_expansion_bar")
             elif left in averages and of in averages:
-                tags.add("trend_filter")
+                tags.add("ma_cross" if version >= 2 and op in CROSS_OPS else "trend_filter")
             elif left in ("low", "high") and of in averages:
                 tags.add("pullback_touch")
             elif left in OHLC and of in averages:
-                tags.add("price_vs_average")
+                tags.add("ma_cross" if version >= 2 and op in CROSS_OPS else "price_vs_average")
             elif {left, of} <= set(OHLC):
                 tags.add("candle_structure")
             elif left == OSCILLATOR:
@@ -1011,14 +1016,14 @@ def _condition_tags(spec: Mapping[str, Any]) -> set[str]:
     return tags
 
 
-def mechanism_signature(spec: Mapping[str, Any]) -> dict[str, Any]:
+def mechanism_signature(spec: Mapping[str, Any], version: int = 1) -> dict[str, Any]:
     """The executable mechanism of a specification (not its name), read from the rules only, never stored in it.
 
     v03.9.7 (D3): ``signature`` / ``key`` name the MECHANISM: the entry-trigger kinds (``TRIGGER_TAGS``) and the exit
     style. The contextual filters (``CONTEXT_TAGS``) and the traded sides are ``context``; together with the mechanism
     they make the ``variant_key`` (the v03.9.5 key). Two versions with the same signature are variants of one
     mechanism: adding a session, trend or volatility filter never makes a new mechanism."""
-    tags = _condition_tags(spec)
+    tags = _condition_tags(spec, version)
     sides = sorted({e.get("side") for e in spec.get("entries") or []})
     exits = spec.get("exits") or {}
     exit_style, modifiers = _exit_style(exits)
@@ -1125,6 +1130,10 @@ RESEARCH_INDICATORS_V3: Final[dict[str, dict[str, Any]]] = {
 #: oscillators and the unitless z-score
 PRICE_V3: Final = ("bb20_upper", "bb20_lower", "bb20_mid", "asia_high", "asia_low", "prev_day_high", "prev_day_low")
 VOLATILITY_V3: Final = ("stdev20",)
+#: SF2.2 (audit F14): the London / New York opening-range levels of the SF2.2 local grammar extension
+#: (``evolution.grammar.SESSION_RANGES_V22``). Classified as price operands when a candidate's indicators define them;
+#: never part of the AI generator's allowed values (the v8 prompt and contract are unchanged).
+PRICE_SESSION_V22: Final = ("london_high", "london_low", "ny_high", "ny_low")
 OSCILLATORS_V8: Final = ("rsi14", "adx14", "plus_di14", "minus_di14")
 UNITLESS_V8: Final = ("zscore20",)
 ZSCORE_NUMBER: Final = (-5.0, 5.0)  # inclusive
@@ -1309,7 +1318,7 @@ def contract_v8(allowed: Mapping[str, Any]) -> dict[str, Any]:
 def operand_classes_v8(ids: set[str]) -> dict[str, str]:
     """The class of every operand a v8 candidate with indicators ``ids`` may use (price fields are always allowed)."""
     out = operand_classes(ids)
-    out.update({n: "price" for n in PRICE_V3 if n in ids})
+    out.update({n: "price" for n in (*PRICE_V3, *PRICE_SESSION_V22) if n in ids})
     out.update({n: "volatility" for n in VOLATILITY_V3 if n in ids})
     out.update({n: "oscillator" for n in OSCILLATORS_V8 if n in ids})
     out.update({n: "unitless" for n in UNITLESS_V8 if n in ids})

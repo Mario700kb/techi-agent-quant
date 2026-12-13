@@ -67,7 +67,38 @@ SELECTION_RULE: Final = "techi-sf2-selection-rule/1: stress net > 0, stress expe
 SCREEN_SECONDS: Final = 840
 MAX_ATTEMPTS_FACTOR: Final = 20  # offspring construction attempts per wanted offspring (bounded)
 #: optional settings beside ``DEFAULTS`` (absent = off; a campaign without them keeps the earlier behaviour)
-OPTIONAL: Final = ("director", "learning", "fitness")
+OPTIONAL: Final = ("director", "learning", "fitness", "research_schema", "mechanisms")
+#: Strategy Factory 2.2 (master remediation of the 2026-12-13 independent audit). ``research_schema`` selects, for a
+#: NEW campaign, every SF2.2 rule at once; absent = Strategy Factory 2.0 / 2.1 exactly as recorded before:
+#: * structured mechanism controls (``mechanisms``; audit F07): a HARD allow-list of grammar families applied to the
+#:   initial population, mutation, crossover, immigrants, director / AI seeds and learning (an offspring outside it is
+#:   refused with its reason), soft family preferences and a direction policy; the free-text objective stays
+#:   descriptive (it never steers local generation);
+#: * canonical classification (F04 / F05): the family and niche of every member are derived from its rules
+#:   (``evolution.classify``) after every operator; the ancestry is kept separately;
+#: * operator policy (F06): an immigrant with probability ``immigrants``; otherwise crossover with probability
+#:   ``crossover_rate`` (two ranked parents needed), THEN mutation with probability ``mutation_rate``; neither =
+#:   reproduction (the parent already survives: no new hypothesis, not counted as generated);
+#: * simultaneous signals (F02): every specification carries ``entry_conflict: abstain``; identical buy / sell rules
+#:   are refused;
+#: * flat objectives never decide crowding (F20); behavioural duplicates keep a bounded structural archive (F13);
+#:   search-window learning reads only aligned cohorts (F19); the London / New York session ranges (F14).
+RESEARCH_SCHEMA_V22: Final = "techi-sf22-research/1"
+OPERATOR_POLICY_V22: Final = (
+    "techi-sf22-operators/1: immigrant with probability immigrants; else a tournament parent, crossover with "
+    "probability crossover_rate (two ranked parents), then mutation with probability mutation_rate; neither = "
+    "reproduction (the parent survives; no new hypothesis)"
+)
+MECHANISM_FAMILIES: Final = ("trend_following", "momentum", "mean_reversion", "pullback", "breakout",
+                             "volatility_filtered")  # fmt: skip
+DIRECTIONS: Final = ("any", "two_sided", "long_only", "short_only")
+PREFERENCE_BOUNDS: Final = (0.1, 10.0)
+#: F13: the structurally different members kept per behaviour signature (recoverable alternatives; never selected
+#: on the search window they are identical on, never counted twice)
+ARCHIVE_PER_SIGNATURE: Final = 3
+#: the random-null financing of the engine that screens SF2.2 campaigns (``research_engine.protocol.FINANCING``; the
+#: api image has no research engine: pinned by a test)
+BENCHMARK_FINANCING: Final = "techi-benchmark-financing/1"
 #: Strategy Factory 2.1: the accepted ``generation.evolution.fitness`` values (absent = /1, Strategy Factory 2.0)
 FITNESS_ENGINES: Final = (fit.FITNESS_FORMAT, fit.FITNESS_FORMAT_V2)
 #: Strategy Factory 2.1 progressive screening settings (frozen in the campaign at initialisation, with the campaign's
@@ -169,12 +200,90 @@ def validate_config(generation: Mapping[str, Any]) -> dict[str, Any] | None:
             out["learning"] = SEARCH_LEARNING
         elif value:
             out["learning"] = True
+    if "research_schema" in optional or "mechanisms" in optional:
+        _validate_sf22(optional, out)
     if "fitness" in optional:
         if optional["fitness"] not in FITNESS_ENGINES:
             raise EvolutionRefused(f"generation.evolution.fitness: one of {', '.join(FITNESS_ENGINES)}")
         if optional["fitness"] == fit.FITNESS_FORMAT_V2:  # /1 stays the absent default (byte-identical config)
             out["fitness"] = fit.FITNESS_FORMAT_V2
     return out
+
+
+def _validate_sf22(optional: Mapping[str, Any], out: dict[str, Any]) -> None:
+    """SF2.2: ``research_schema`` (exactly ``RESEARCH_SCHEMA_V22``; needs fitness /2) and its ``mechanisms``."""
+    if optional.get("research_schema") != RESEARCH_SCHEMA_V22:
+        raise EvolutionRefused(f"generation.evolution.research_schema: {RESEARCH_SCHEMA_V22} (mechanisms need it)")
+    if optional.get("fitness") != fit.FITNESS_FORMAT_V2:
+        raise EvolutionRefused(f"generation.evolution.research_schema: Strategy Factory 2.2 needs fitness "
+                               f"{fit.FITNESS_FORMAT_V2}")  # fmt: skip
+    if out["mutation_rate"] + out["crossover_rate"] + out["immigrants"] <= 0:
+        raise EvolutionRefused("generation.evolution: mutation_rate, crossover_rate and immigrants are all 0: no "
+                               "offspring can be produced after the first generation")  # fmt: skip
+    if optional.get("learning") is True:
+        raise EvolutionRefused("generation.evolution.learning: Strategy Factory 2.2 learns from the search window only "
+                               f"({SEARCH_LEARNING!r}) or not at all (the development memory overlaps the reused "
+                               "selection period)")  # fmt: skip
+    raw = optional.get("mechanisms") or {}
+    if not isinstance(raw, Mapping):
+        raise EvolutionRefused("generation.evolution.mechanisms: an object")
+    unknown = set(raw) - {"families", "preferences", "direction", "session_ranges"}
+    if unknown:
+        raise EvolutionRefused(f"generation.evolution.mechanisms: unknown field {sorted(unknown)[0]}")
+    families = raw.get("families", list(MECHANISM_FAMILIES))
+    if (not isinstance(families, list) or not families or len(set(families)) != len(families)
+            or any(f not in MECHANISM_FAMILIES for f in families)):  # fmt: skip
+        raise EvolutionRefused(f"generation.evolution.mechanisms.families: a non-empty list of distinct values of "
+                               f"{', '.join(MECHANISM_FAMILIES)}")  # fmt: skip
+    prefs = raw.get("preferences") or {}
+    lo, hi = PREFERENCE_BOUNDS
+    if not isinstance(prefs, Mapping) or any(
+            k not in families or isinstance(v, bool) or not isinstance(v, int | float) or not lo <= v <= hi
+            for k, v in prefs.items()):  # fmt: skip
+        raise EvolutionRefused(f"generation.evolution.mechanisms.preferences: selected families only, each "
+                               f"{lo:g}..{hi:g} (a soft sampling preference)")  # fmt: skip
+    direction = raw.get("direction", "any")
+    if direction not in DIRECTIONS:
+        raise EvolutionRefused(f"generation.evolution.mechanisms.direction: one of {', '.join(DIRECTIONS)}")
+    ranges = raw.get("session_ranges", True)
+    if not isinstance(ranges, bool):
+        raise EvolutionRefused("generation.evolution.mechanisms.session_ranges: true or false")
+    out["research_schema"] = RESEARCH_SCHEMA_V22
+    out["mechanisms"] = {"families": [f for f in MECHANISM_FAMILIES if f in families],
+                         "preferences": {k: float(prefs[k]) for k in sorted(prefs)}, "direction": direction,
+                         "session_ranges": ranges}  # fmt: skip
+
+
+def is_sf22(evo: Mapping[str, Any]) -> bool:
+    return ((evo.get("config") or {}).get("research_schema")) == RESEARCH_SCHEMA_V22
+
+
+def _mechanisms(content: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The validated SF2.2 mechanisms of a campaign (from its frozen evolution config, else its generation)."""
+    cfg = ((content.get("population") or {}).get("config")) or None
+    if cfg is None:
+        try:
+            cfg = validate_config(content.get("generation") or {})
+        except EvolutionRefused:
+            return None
+    if not cfg or cfg.get("research_schema") != RESEARCH_SCHEMA_V22:
+        return None
+    return dict(cfg["mechanisms"])
+
+
+def check_structure(session: Session, generation: Mapping[str, Any]) -> None:
+    """SF2.2: refuse, BEFORE creation, a mechanism selection the campaign template's grammar cannot produce (an
+    actionable message naming the available families). No-op for every earlier configuration."""
+    cfg = validate_config(generation)
+    if not cfg or cfg.get("research_schema") != RESEARCH_SCHEMA_V22:
+        return
+    from maq_api.db.models import FactoryStrategyVersion
+
+    templates = list(generation.get("templates") or [])
+    row = session.get(FactoryStrategyVersion, str(templates[0])) if templates else None
+    if row is None:
+        return  # the template check reports it
+    _grammar({"generation": generation}, dict(row.spec))
 
 
 def fitness_format(evo: Mapping[str, Any]) -> str:
@@ -184,6 +293,11 @@ def fitness_format(evo: Mapping[str, Any]) -> str:
 
 def is_v2(evo: Mapping[str, Any]) -> bool:
     return fitness_format(evo) == fit.FITNESS_FORMAT_V2
+
+
+def _robust(evo: Mapping[str, Any]) -> int:
+    """The crowding rule level: 0 = /1, 1 = SF2.1 (sentinels left out), 2 = SF2.2 (and flat objectives skipped)."""
+    return 2 if is_sf22(evo) else int(is_v2(evo))
 
 
 def _keys(evo: Mapping[str, Any]) -> tuple[str, ...]:
@@ -284,11 +398,24 @@ def _costs(index: Mapping[str, Any], content: Mapping[str, Any]) -> dict[str, st
 
 
 def _grammar(content: Mapping[str, Any], template_spec: Mapping[str, Any]) -> Any:
+    import dataclasses
+
     from maq_api.evolution import grammar
 
     style = (content.get("generation") or {}).get("style")
-    return grammar.build_grammar(template_spec, _exit_bounds(content, str(template_spec["timeframe"])),
-                                 style=str(style) if style else None)  # fmt: skip
+    mech = _mechanisms(content)
+    g = grammar.build_grammar(template_spec, _exit_bounds(content, str(template_spec["timeframe"])),
+                              style=str(style) if style else None,
+                              session_ranges=bool(mech and mech["session_ranges"]))  # fmt: skip
+    if mech is None:
+        return g
+    allowed = set(mech["families"])
+    kept = tuple(a for a in g.archetypes if grammar.family_of(a) in allowed)
+    if not kept:
+        available = sorted({grammar.family_of(a) for a in g.archetypes})
+        raise EvolutionRefused(f"mechanisms.families: none of {', '.join(sorted(allowed))} can be generated on "
+                               f"{g.timeframe} with this template (available: {', '.join(available)})")  # fmt: skip
+    return dataclasses.replace(g, archetypes=kept)
 
 
 def _gap_policy(content: Mapping[str, Any]) -> str | None:
@@ -369,6 +496,14 @@ def _initialise(session: Session, key: str, content: dict[str, Any], store: Any,
            "survivors": [], "ledger": acc.Ledger().to_dict(), "history": [], "finalists": None, "stop": None,
            "selection_rule": SELECTION_RULE_V2 if config.get("fitness") == fit.FITNESS_FORMAT_V2 else SELECTION_RULE}  # fmt: skip
     if config.get("fitness") == fit.FITNESS_FORMAT_V2:
+        if config.get("research_schema") == RESEARCH_SCHEMA_V22:
+            from maq_api.evolution import classify
+
+            out["sf22"] = {"schema": RESEARCH_SCHEMA_V22, "classifier": classify.CLASSIFIER_FORMAT,
+                           "operators": OPERATOR_POLICY_V22, "entry_conflict": "abstain",
+                           "crowding": "techi-sf22-crowding/1: flat objectives skipped",
+                           "archive_per_signature": ARCHIVE_PER_SIGNATURE,
+                           "benchmark_financing": BENCHMARK_FINANCING}  # fmt: skip
         # SF2.1.1: finalist admission (F2) and behavioural deduplication (F3), pre-registered here
         out["finalist_rule"] = FINALIST_RULE
         out["behaviour"] = {"format": BEHAVIOUR_FORMAT, "representative": BEHAVIOUR_REPRESENTATIVE,
@@ -378,7 +513,8 @@ def _initialise(session: Session, key: str, content: dict[str, Any], store: Any,
                        "telemetry": {"jobs": 0, "level1_only": 0, "level2": 0, "level3": 0,
                                      "benchmark_simulations": 0, "benchmark_seconds": 0.0}}  # fmt: skip
     if config.get("learning") == SEARCH_LEARNING:  # frozen once (search-window provenance only)
-        out["learning"] = search_learning_priors(session, key, tpl, g)
+        cohort = learning_cohort(out, content) if config.get("research_schema") == RESEARCH_SCHEMA_V22 else None
+        out["learning"] = search_learning_priors(session, key, tpl, g, cohort=cohort)
     elif config.get("learning"):  # frozen once, so a restart or a resume never changes the priors
         out["learning"] = learning_priors(session, key, content, tpl, spec, g, seed)
     if config.get("director"):
@@ -562,7 +698,23 @@ def learning_priors(session: Session, key: str, content: Mapping[str, Any], tpl:
             "probe_seed": probe_seed}  # fmt: skip
 
 
-def search_learning_priors(session: Session, key: str, tpl: str, g: Any) -> dict[str, Any]:
+def learning_cohort(evo: Mapping[str, Any], content: Mapping[str, Any]) -> dict[str, Any]:
+    """SF2.2 (audit F19): what must be EQUAL for one campaign's search evidence to inform another's priors: the
+    research schema, fitness and screening settings, template, staged cost documents (base + stressed), style, gap
+    policy, grammar extensions and the search partition (engine and benchmark semantics follow the schema)."""
+    cfg = evo.get("config") or {}
+    edge = evo.get("edge") or {}
+    return {"schema": cfg.get("research_schema"), "fitness": cfg.get("fitness"), "template": evo.get("template"),
+            "costs": dict(evo.get("costs") or {}), "style": (content.get("generation") or {}).get("style"),
+            "gap_policy": evo.get("gap_policy"), "session_ranges": bool((cfg.get("mechanisms") or {}).get(
+                "session_ranges")),
+            "edge": {k: edge.get(k) for k in ("format", "l2_seeds", "l3_seeds", "l3_threshold", "quarter_min_trades")},
+            "search": dict((evo.get("partition") or {}).get("search") or {}),
+            "min_trades": cfg.get("min_trades")}  # fmt: skip
+
+
+def search_learning_priors(session: Session, key: str, tpl: str, g: Any,
+                           cohort: Mapping[str, Any] | None = None) -> dict[str, Any]:  # fmt: skip
     """SF2.1 search-window learning (frozen at initialisation): structured signals per grammar family from the
     screening members of EARLIER campaigns that evolved the same template with fitness /2. Every input is a
     search-partition screening entry (``EvolutionMember`` rows; the selection look lives in ``EvolutionGeneration``
@@ -576,6 +728,8 @@ def search_learning_priors(session: Session, key: str, tpl: str, g: Any) -> dict
 
     base: dict[str, Any] = {
         "format": SEARCH_LEARNING_FORMAT, "source": SEARCH_LEARNING, "floor": LEARNING_FLOOR,
+        **({"cohort": dict(cohort), "cohort_rule": "techi-sf22-learning-cohort/1: only campaigns with an equal "
+            "cohort contribute; any other history contributes 0"} if cohort is not None else {}),
         "provenance": "search-partition screening entries [2024-01-15, 2025-01-01) of earlier fitness /2 campaigns of "
                       "the same template; no selection look, formal, robustness, validation or hold-out datum"}  # fmt: skip
     rows = list(session.scalars(select(EvolutionMember).where(EvolutionMember.campaign_key != key,
@@ -590,13 +744,22 @@ def search_learning_priors(session: Session, key: str, tpl: str, g: Any) -> dict
         part = pop.get("partition") or {}
         if (pop.get("template") == tpl and fitness_format(pop) == fit.FITNESS_FORMAT_V2
                 and str((part.get("search") or {}).get("end") or "9") <= _iso(SEARCH_END)):  # fmt: skip
+            if cohort is not None:  # SF2.2 (F19): only an aligned cohort informs the priors (else it contributes 0)
+                try:
+                    other = learning_cohort(pop, campaigns.latest(session, ck)[1])
+                except Exception:  # noqa: S112 - an unreadable campaign contributes nothing (fail closed)
+                    continue
+                if other != dict(cohort):
+                    continue
+            elif is_sf22(pop):
+                continue  # an SF2.1 campaign never learns from SF2.2 evidence (other semantics)
             eligible.add(ck)
     stats: dict[str, dict[str, int]] = {}
     for r in rows:
         obj = r.objectives or {}
         if r.campaign_key not in eligible or obj.get("format") != fit.FITNESS_FORMAT_V2 or obj.get("duplicate_of"):
             continue  # a behavioural duplicate (F3) repeats its representative's observation: counted once
-        fam = str((r.candidate or {}).get("family") or "unknown")
+        fam = _family_of_row(r) if cohort is not None else str((r.candidate or {}).get("family") or "unknown")
         st = stats.setdefault(fam, {"members": 0, "feasible": 0, "benchmark_underperformance": 0,
                                     "insufficient_sample": 0, "weak_period_stability": 0,
                                     "directional_concentration": 0, "cost_sensitivity": 0})  # fmt: skip
@@ -628,9 +791,15 @@ def search_learning_priors(session: Session, key: str, tpl: str, g: Any) -> dict
 
 def _sampling_weights(evo: Mapping[str, Any], families: Sequence[str]) -> dict[str, float] | None:
     """The family preference of random and immigrant draws: learning weights x the latest director weights (None:
-    the uniform archetype draw of the grammar)."""
+    the uniform archetype draw of the grammar). SF2.2: always a family draw (uniform over the selected families x
+    the operator's soft preferences), so that turning learning on or off changes only the learned factor (audit:
+    learning used to switch the draw from archetype-uniform to family-uniform)."""
     learned = ((evo.get("learning") or {}).get("family_weights")) or None
     directed = ((evo.get("director") or {}).get("weights")) or None
+    if is_sf22(evo):
+        prefs = (evo["config"]["mechanisms"].get("preferences")) or {}
+        return {f: float(prefs.get(f, 1.0)) * float((learned or {}).get(f, 1.0)) * float((directed or {}).get(f, 1.0))
+                for f in families}  # fmt: skip
     if learned is None and directed is None:
         return None
     return {f: float((learned or {}).get(f, 1.0)) * float((directed or {}).get(f, 1.0)) for f in families}
@@ -686,7 +855,8 @@ def _direct(session: Session, key: str, content: dict[str, Any], now: datetime, 
         return []
     _, spec = _template(session, content)
     families = _families(_grammar(content, spec))
-    members = [{"family": (m.candidate or {}).get("family"), "niche": m.niche, "generation": m.generation,
+    members = [{"family": _family_of_row(m) if is_sf22(evo) else (m.candidate or {}).get("family"),
+                "niche": m.niche, "generation": m.generation,
                 "feasible": bool((m.objectives or {}).get("feasible")),
                 "objectives": (m.objectives or {}).get("objectives") or {},
                 "diagnostics": (m.objectives or {}).get("diagnostics") or {}}
@@ -760,7 +930,7 @@ def _submit_generation(session: Session, key: str, content: dict[str, Any], stor
         return 0
     known = _known(session, key)
     survivors = [m for m in _members(session, key) if m.member_key in set(evo["survivors"])]
-    ranked = sel.rank([_member_view(m) for m in survivors], _keys(evo), robust=is_v2(evo)) if survivors else []
+    ranked = sel.rank([_member_view(m) for m in survivors], _keys(evo), robust=_robust(evo)) if survivors else []
     by_key = {m.member_key: m for m in survivors}
     offspring: list[dict[str, Any]] = []
     keys: set[str] = set()
@@ -772,7 +942,11 @@ def _submit_generation(session: Session, key: str, content: dict[str, Any], stor
     if evo.get("director") is not None:  # SF2-10: the answered director round's candidates (screened like any member)
         seeds += [("director_seed", c) for c in _director_seeds(session, content)]
     weights = _sampling_weights(evo, _families(g))
-    draws: dict[str, Any] = {"operators": {}, "families": {}, "weights": weights,
+    sf22 = is_sf22(evo)
+    mech = evo["config"].get("mechanisms") if sf22 else None
+    lineage = {m.member_key: _family_of_row(m) for m in survivors}
+    draws: dict[str, Any] = {"operators": {}, "families": {}, "weights": weights, "refused": {},
+                             **({"policy": OPERATOR_POLICY_V22} if sf22 else {}),
                              "learning": (evo.get("learning") or {}).get("memory_id"),
                              "director_round": len(((evo.get("director") or {}).get("rounds")) or []) or None}  # fmt: skip
     attempt = 0
@@ -789,6 +963,28 @@ def _submit_generation(session: Session, key: str, content: dict[str, Any], stor
             origin = "random" if gen == 0 else "immigrant"
             if fam is not None:
                 draws["families"][fam] = draws["families"].get(fam, 0) + 1
+        elif sf22:  # F06: crossover with its probability, then mutation with its probability; neither = reproduction
+            a = sel.tournament(rng, ranked)
+            parents = [str(a["id"])]
+            pa = by_key[str(a["id"])].candidate
+            crossed = len(ranked) > 1 and rng.random() < float(cfg["crossover_rate"])
+            mutated = rng.random() < float(cfg["mutation_rate"])
+            if not crossed and not mutated:
+                draws["operators"]["reproduction"] = draws["operators"].get("reproduction", 0) + 1
+                continue
+            cand = dict(pa) if pa is not None else None
+            if crossed:
+                b = sel.tournament(rng, ranked)
+                parents.append(str(b["id"]))
+                cand = operators.crossover(rng, pa, by_key[str(b["id"])].candidate, g)
+                counts["crossovers"] += 1
+                draws["operators"]["crossover"] = draws["operators"].get("crossover", 0) + 1
+            if mutated and cand is not None:
+                op, cand = operators.mutate_with_name(rng, cand, g, _operator_weights(evo, cand))
+                draws["operators"][op] = draws["operators"].get(op, 0) + 1
+            if mutated:
+                counts["mutations"] += 1
+            origin = "crossover" if crossed else "mutation"
         else:
             draw = rng.random()
             a = sel.tournament(rng, ranked)
@@ -810,18 +1006,42 @@ def _submit_generation(session: Session, key: str, content: dict[str, Any], stor
         if cand is None or grammar.validate(cand, g):
             counts["invalid"] += 1
             continue
+        cls: dict[str, Any] | None = None
+        if sf22:  # F04 / F05 / F07: classify from the rules, then the hard structural constraints
+            from maq_api.evolution import classify
+
+            cls = classify.classify(cand, g)
+            refusal = structure_problem(cls, mech or {})
+            if refusal is not None:
+                counts["invalid"] += 1
+                draws["refused"][refusal] = draws["refused"].get(refusal, 0) + 1
+                continue
+            cand = {**cand, "family": cls["primary"]}
         spec, problems = grammar.to_spec(tpl_spec, cand, g, strategy_id=f"SF-EVO-{key.upper().replace('RC-', 'RC')}")
         if spec is None or problems:
             counts["invalid"] += 1
             continue
+        if sf22:  # F02: simultaneous opposite signals abstain (a techi-strategy/2 element; refused natively)
+            spec = conflict_spec(spec)
+            if spec is None:
+                counts["invalid"] += 1
+                draws["refused"]["conflict_spec"] = draws["refused"].get("conflict_spec", 0) + 1
+                continue
         ident = grammar.identity(spec)
         fp = str(ident["fingerprint"])
         if fp in known or fp in keys:
             counts["duplicate"] += 1
             continue
         keys.add(fp)
-        offspring.append({"key": fp, "version_id": ident["version_id"], "origin": origin, "parents": parents,
-                          "niche": str(ident["mechanism"])[:200], "spec": spec, "candidate": cand})  # fmt: skip
+        item = {"key": fp, "version_id": ident["version_id"], "origin": origin, "parents": parents,
+                "niche": str(ident["mechanism"])[:200], "spec": spec, "candidate": cand}
+        if cls is not None:
+            from maq_api.evolution import classify
+
+            item["niche"] = classify.niche(cls)
+            item["classification"] = {**compact_classification(cls),
+                                      "ancestry": sorted({lineage.get(p_, "seed") for p_ in parents}) or ["seed"]}
+        offspring.append(item)
     evo["ledger"] = ledger.add(**counts).to_dict()
     evo["draws"] = draws  # provenance of this generation's draws (recorded with the generation when it closes)
     if not offspring:
@@ -845,9 +1065,58 @@ def _submit_generation(session: Session, key: str, content: dict[str, Any], stor
         pending.append({"job": job.spec_sha256, "batch": sha, "generation": gen, "purpose": "search"})
         # the canonical candidates travel with the pending generation only (cleared once collected) so that the
         # members keep them for mutation and crossover
-        meta.extend({k: o[k] for k in ("key", "version_id", "origin", "parents", "niche", "candidate")} for o in chunk)
+        meta.extend({k: o[k] for k in ("key", "version_id", "origin", "parents", "niche", "candidate",
+                                       "classification") if k in o} for o in chunk)
     evo["pending"], evo["offspring"] = pending, meta
     return len(offspring)
+
+
+def structure_problem(cls: Mapping[str, Any], mech: Mapping[str, Any]) -> str | None:
+    """SF2.2 (F07): why a classified candidate violates the campaign's hard structure (None: it does not)."""
+    from maq_api.evolution import classify
+
+    if cls.get("identical_sides"):
+        return "identical_buy_sell_rules"
+    per_side = cls.get("per_side") or {}
+    if any(v.get("primary") == classify.UNCLASSIFIED for v in per_side.values()) or not per_side:
+        return "no_recognised_entry_trigger"
+    allowed = set(mech.get("families") or MECHANISM_FAMILIES)
+    if any(v.get("primary") not in allowed for v in per_side.values()):
+        return "family_outside_selection"
+    sides = sorted(per_side)
+    direction = mech.get("direction", "any")
+    if (direction == "long_only" and sides != ["buy"]) or (direction == "short_only" and sides != ["sell"]) or (
+            direction == "two_sided" and sides != ["buy", "sell"]):  # fmt: skip
+        return "direction_policy"
+    return None
+
+
+def compact_classification(cls: Mapping[str, Any]) -> dict[str, Any]:
+    return {k: cls[k] for k in ("format", "primary", "families", "triggers", "contexts", "sides", "exit_style",
+                                "ambiguous")}  # fmt: skip
+
+
+def conflict_spec(spec: Mapping[str, Any]) -> dict[str, Any] | None:
+    """F02: the specification with ``entry_conflict: abstain`` (a techi-strategy/2 element: a /1 version becomes /2;
+    /3 keeps its format). None when the result does not load."""
+    from maq_api.factory import spec as strategy_spec
+
+    out = dict(spec)
+    out["entry_conflict"] = "abstain"
+    if out.get("format") == strategy_spec.FORMAT:
+        out["format"] = strategy_spec.FORMAT_V2
+    try:
+        return strategy_spec.load(out).model_dump(mode="json", exclude_none=True)
+    except ValueError:
+        return None
+
+
+def _family_of_row(row: Any) -> str:
+    """A member's family: its SF2.2 classification when present (derived from the rules), else the stored label."""
+    cls = ((row.objectives or {}).get("classification")) if row is not None else None
+    if isinstance(cls, Mapping) and cls.get("primary"):
+        return str(cls["primary"])
+    return str(((row.candidate or {}) if row is not None else {}).get("family") or "unknown")
 
 
 def _collect(session: Session, key: str, evo: dict[str, Any], store: Any, rows: Mapping[str, Any],
@@ -864,6 +1133,8 @@ def _collect(session: Session, key: str, evo: dict[str, Any], store: Any, rows: 
     behaviour = dict(evo["behaviour"]) if evo.get("behaviour") else None
     seen: dict[str, str] = {}  # behaviour signature -> representative member key
     grouped: set[str] = set()
+    niches: dict[str, set[str]] = {}  # F13: behaviour signature -> the niches already represented or archived
+    sf22 = is_sf22(evo)
     if behaviour is not None:
         for row in _members(session, key):  # in insertion order: the first one is the representative
             sig = behaviour_signature(row.metrics) if row.status == "screened" else None
@@ -871,8 +1142,11 @@ def _collect(session: Session, key: str, evo: dict[str, Any], store: Any, rows: 
                 continue
             if sig in seen:
                 grouped.add(sig)
+                if (row.objectives or {}).get("archived"):
+                    niches.setdefault(sig, set()).add(row.niche)
             else:
                 seen[sig] = row.member_key
+                niches.setdefault(sig, set()).add(row.niche)
     for p in evo["pending"]:
         job = rows[p["job"]]
         raw = store.screen_batch(p["batch"])
@@ -899,8 +1173,18 @@ def _collect(session: Session, key: str, evo: dict[str, Any], store: Any, rows: 
                     if sig not in grouped:
                         grouped.add(sig)
                         behaviour["groups"] = int(behaviour["groups"]) + 1
+                    kept = niches.setdefault(sig, set())
+                    # F13: a structurally different twin (another niche) is ARCHIVED (recoverable for a later,
+                    # predeclared window), bounded per signature; never selected on the window it is identical on
+                    if sf22 and m["niche"] not in kept and len(kept) < ARCHIVE_PER_SIGNATURE:
+                        kept.add(m["niche"])
+                        objectives = {**objectives, "archived": True}
+                        behaviour["archived"] = int(behaviour.get("archived", 0)) + 1
                 else:
                     seen[sig] = m["key"]
+                    niches.setdefault(sig, set()).add(m["niche"])
+            if objectives is not None and m.get("classification"):
+                objectives = {**objectives, "classification": m["classification"]}
             session.add(EvolutionMember(campaign_key=key, member_key=m["key"], version_id=m["version_id"],
                                         generation=int(p["generation"]), origin=m["origin"], niche=m["niche"],
                                         parents=list(m["parents"]), spec=spec, candidate=m.get("candidate"),
@@ -959,7 +1243,7 @@ def _close_generation(session: Session, key: str, evo: dict[str, Any], now: date
                and (m.generation == gen or m.member_key in set(evo["survivors"]))]  # fmt: skip
     v2 = is_v2(evo)
     survivors = sel.select_survivors([_member_view(m) for m in current], int(cfg["population"]),
-                                     niche_cap=float(cfg["niche_cap"]), keys=_keys(evo), robust=v2)  # fmt: skip
+                                     niche_cap=float(cfg["niche_cap"]), keys=_keys(evo), robust=_robust(evo))  # fmt: skip
     if v2:
         summary = sel.generation_summary_v2(survivors, int(cfg["population"])) if survivors else {}
     else:
@@ -1001,7 +1285,7 @@ def _close_generation(session: Session, key: str, evo: dict[str, Any], now: date
         eligible = {m.member_key for m in rows if finalist_eligible(m)}
         feasible = [{**f, "feasible": f["id"] in eligible} for f in feasible]
     chosen = sel.finalists(feasible, int(cfg["finalists"]), niche_cap=float(cfg["niche_cap"]), keys=_keys(evo),
-                           robust=v2)  # fmt: skip
+                           robust=_robust(evo))  # fmt: skip
     frozen = [{"id": c["id"], "version_id": c["version_id"], "niche": c["niche"], "origin": c["origin"],
                "front": c.get("front"), "objectives": c["objectives"]} for c in chosen]  # fmt: skip
     digest = hashlib.sha256(_canonical(frozen)).hexdigest()
@@ -1190,7 +1474,18 @@ def view(session: Session, key: str, content: Mapping[str, Any]) -> dict[str, An
             "outcome": evo.get("outcome"), "selection_rule": evo.get("selection_rule"),
             "director": evo.get("director"), "learning": evo.get("learning"),
             "fitness": fitness_format(evo), "objective_keys": list(_keys(evo)), "edge": evo.get("edge"),
-            "finalist_rule": evo.get("finalist_rule"), "behaviour": evo.get("behaviour")}  # fmt: skip
+            "finalist_rule": evo.get("finalist_rule"), "behaviour": evo.get("behaviour"),
+            "sf22": evo.get("sf22"), "mechanisms": (evo.get("config") or {}).get("mechanisms"),
+            "classified_families": _classified_families(rows) if is_sf22(evo) else None}  # fmt: skip
+
+
+def _classified_families(rows: Sequence[Any]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for r in rows:
+        if r.status == "screened":
+            fam = _family_of_row(r)
+            out[fam] = out.get(fam, 0) + 1
+    return dict(sorted(out.items()))
 
 
 def members_view(session: Session, key: str, generation: int | None = None,

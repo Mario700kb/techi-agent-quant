@@ -37,6 +37,22 @@ MIRROR: Final[dict[str, str]] = {
     "prev_day_high": "prev_day_low", "prev_day_low": "prev_day_high", "plus_di14": "minus_di14",
     "minus_di14": "plus_di14",
 }  # fmt: skip
+#: SF2.2 (audit F14) session-range extension of the local grammar: the completed London and New York opening ranges
+#: (``session_high`` / ``session_low`` over a DST-aware local clock window, frozen once the window completes; the
+#: research engine executes them, never MQL5-verified). Used only by grammars built with ``session_ranges=True``
+#: (SF2.2 campaigns): every earlier grammar, its sha256 and the AI generator's allowed values stay byte-identical.
+SESSION_RANGES_V22: Final[dict[str, dict[str, Any]]] = {
+    "london_high": {"kind": "session_high", "period": 1, "source": "close", "exclude_current": False,
+                    "clock": "london", "start": "07:00", "end": "10:00"},
+    "london_low": {"kind": "session_low", "period": 1, "source": "close", "exclude_current": False,
+                   "clock": "london", "start": "07:00", "end": "10:00"},
+    "ny_high": {"kind": "session_high", "period": 1, "source": "close", "exclude_current": False,
+                "clock": "new_york", "start": "08:00", "end": "11:00"},
+    "ny_low": {"kind": "session_low", "period": 1, "source": "close", "exclude_current": False,
+               "clock": "new_york", "start": "08:00", "end": "11:00"},
+}  # fmt: skip
+SESSION_MIRROR_V22: Final[dict[str, str]] = {"london_high": "london_low", "london_low": "london_high",
+                                             "ny_high": "ny_low", "ny_low": "ny_high"}  # fmt: skip
 FLIP: Final[dict[str, str]] = {"gt": "lt", "lt": "gt", "ge": "le", "le": "ge", "cross_above": "cross_below",
                                "cross_below": "cross_above"}  # fmt: skip
 #: oscillators read as 0-100 strength with a mirror 100 - x (the directional indices are renamed instead)
@@ -123,6 +139,8 @@ class Grammar:
     max_indicators: int
     max_exit_conditions: int = MAX_EXIT_WHEN_CONDITIONS
     archetypes: tuple[str, ...] = field(default=())
+    #: SF2.2 extensions (absent = the earlier grammar, byte for byte): ``session_ranges``
+    extensions: tuple[str, ...] = field(default=())
 
     @property
     def bounds(self) -> dict[str, Any]:
@@ -139,7 +157,7 @@ class Grammar:
 
 
 def build_grammar(template_spec: Mapping[str, Any], exit_bounds: Mapping[str, Any], *, style: str | None = None,
-                  max_conditions: int = 4, max_indicators: int = 8) -> Grammar:  # fmt: skip
+                  max_conditions: int = 4, max_indicators: int = 8, session_ranges: bool = False) -> Grammar:  # fmt: skip
     """The grammar of ``template_spec`` under the campaign ``exit_bounds`` (a style replaces ``max_bars`` with its
     holding range on the template timeframe, as the research campaign does)."""
     timeframe = str(template_spec.get("timeframe") or "")
@@ -155,8 +173,14 @@ def build_grammar(template_spec: Mapping[str, Any], exit_bounds: Mapping[str, An
         raise ValueError(f"max_indicators: 2 to {cands.MAX_INDICATORS_V8}")
     allowed = cands.allowed_values_v8(template_spec, PARITY_INDICATORS, bounds, max_candidates=10)
     catalog = {k: dict(v) for k, v in allowed["indicator_definitions"].items()}
+    extensions: tuple[str, ...] = ()
+    if session_ranges and timeframe in ("M5", "M15", "H1"):  # SF2.2 F14: bar-aligned intraday windows only
+        catalog.update({k: dict(v) for k, v in SESSION_RANGES_V22.items()})
+        extensions = ("session_ranges",)
     classes = cands.operand_classes_v8(set(catalog))
     operands = {k: tuple(v) for k, v in allowed["operands"].items()}
+    if extensions:
+        operands["price"] = (*operands["price"], *SESSION_RANGES_V22)
     osc_lo, osc_hi = allowed["oscillator_number_exclusive"]
     z_lo, z_hi = allowed["zscore_number_inclusive"]
     p_lo, p_hi = allowed["price_band_factor"]
@@ -190,6 +214,7 @@ def build_grammar(template_spec: Mapping[str, Any], exit_bounds: Mapping[str, An
         session_exits={k: v for k, v in SESSION_EXITS.items() if k in man["session_exit_clocks"]},
         max_conditions=max_conditions,
         max_indicators=max_indicators,
+        extensions=extensions,
     )  # fmt: skip
     if not all(g.exits[k] for k in ("stop_loss_atr", "take_profit_atr", "max_bars")):
         raise ValueError(f"the exit bounds leave an empty grid: {bounds}")
@@ -211,7 +236,9 @@ def describe(g: Grammar) -> dict[str, Any]:
             "sampling": {"ranges": {k: list(v) for k, v in SAMPLE_RANGES.items()},
                          "exit_styles": dict(zip(EXIT_STYLES, EXIT_STYLE_WEIGHTS, strict=True)),
                          "one_sided": ONE_SIDED_PROBABILITY, "time_window": TIME_WINDOW_PROBABILITY},
-            "mirror": MIRROR}  # fmt: skip
+            "mirror": MIRROR,
+            **({"extensions": {"session_ranges": {k: SESSION_RANGES_V22[k] for k in sorted(SESSION_RANGES_V22)},
+                               "mirror": SESSION_MIRROR_V22}} if g.extensions else {})}  # fmt: skip
 
 
 def grammar_sha256(g: Grammar) -> str:
@@ -270,7 +297,7 @@ def mirror_condition(c: Cond, g: Grammar) -> Cond:
         lo, hi = (100.0 - hi, 100.0 - lo) if cls == "oscillator" else (-hi, -lo)
         out["low"], out["high"] = round(lo, 4), round(hi, 4)
         return out
-    out["left"] = MIRROR.get(left, left)
+    out["left"] = MIRROR.get(left, SESSION_MIRROR_V22.get(left, left))
     if isinstance(right, bool) or right is None:
         return out
     if isinstance(right, int | float):
@@ -279,7 +306,7 @@ def mirror_condition(c: Cond, g: Grammar) -> Cond:
         else:
             out["right"] = round(-float(right), 4)
     elif isinstance(right, str):
-        out["right"] = MIRROR.get(right, right)
+        out["right"] = MIRROR.get(right, SESSION_MIRROR_V22.get(right, right))
     elif isinstance(right, Mapping):
         factor = float(right["factor"])
         out["right"] = {"factor": round(2.0 - factor, 4) if cls == "price" else factor,
@@ -411,7 +438,7 @@ def _tr_channel_breakout(rng: random.Random, g: Grammar) -> Cond | None:
 
 
 def _tr_session_breakout(rng: random.Random, g: Grammar) -> Cond | None:
-    levels = [n for n in ("asia_high", "prev_day_high") if _has(g, n)]
+    levels = [n for n in ("asia_high", "prev_day_high", "london_high", "ny_high") if _has(g, n)]
     return cond(rng.choice(("gt", "cross_above")), "close", rng.choice(levels)) if levels else None
 
 

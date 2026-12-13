@@ -89,12 +89,13 @@ def non_dominated_sort(points: Sequence[Mapping[str, Any]],
 
 
 def crowding_distance(points: Sequence[Mapping[str, Any]], front: Sequence[int],
-                      keys: Sequence[str] = OBJECTIVE_KEYS, *, robust: bool = False) -> dict[int, float]:  # fmt: skip
+                      keys: Sequence[str] = OBJECTIVE_KEYS, *, robust: bool | int = False) -> dict[int, float]:  # fmt: skip
     """NSGA-II crowding distance of the members of one front: the boundary members of every objective get
     ``math.inf``; interior members sum the normalised gap of their neighbours. Ties in an objective are ordered by
     index, so the result is deterministic for a given index order.
 
-    ``robust`` (Strategy Factory 2.1): a member whose value of an objective is a sentinel (<= ``SENTINEL_FLOOR``) is
+    ``robust`` 2 (SF2.2, audit F20): an objective whose values are all equal is skipped (the /1 and /2 rule made its
+    first and last member, by id order, infinitely crowded). ``robust`` (Strategy Factory 2.1): a member whose value of an objective is a sentinel (<= ``SENTINEL_FLOOR``) is
     left out of that objective (no contribution, never a boundary): in /1 a missing ``concentration`` (-1e18, RC-0042)
     made its member the objective's boundary, i.e. an infinite crowding distance that protected it from truncation,
     and stretched the span so that every other member's gap in that objective was ~0."""
@@ -109,8 +110,10 @@ def crowding_distance(points: Sequence[Mapping[str, Any]], front: Sequence[int],
             continue
         ordered = sorted(members, key=lambda i: (_value(points[i], key), i))
         low, high = _value(points[ordered[0]], key), _value(points[ordered[-1]], key)
-        distance[ordered[0]] = distance[ordered[-1]] = math.inf
         span = high - low
+        if span <= 0.0 and int(robust) >= 2:
+            continue  # SF2.2 (audit F20): a flat objective has no boundary: it never decides crowding (no id order)
+        distance[ordered[0]] = distance[ordered[-1]] = math.inf
         if span <= 0.0:
             continue
         for pos in range(1, len(ordered) - 1):
@@ -144,7 +147,7 @@ def rank(
     members: Sequence[Mapping[str, Any]],
     keys: Sequence[str] = OBJECTIVE_KEYS,
     *,
-    robust: bool = False,
+    robust: bool | int = False,
 ) -> list[dict[str, Any]]:
     """Copies of the members with ``front`` (0 = best) and ``crowding``, sorted by (front, larger crowding, id).
 
@@ -205,7 +208,7 @@ def _check_cap(niche_cap: float) -> None:
 
 def select_survivors(members: Sequence[Mapping[str, Any]], size: int, *, niche_key: str = "niche",
                      niche_cap: float = NICHE_CAP, keys: Sequence[str] = OBJECTIVE_KEYS,
-                     robust: bool = False) -> list[dict[str, Any]]:  # fmt: skip
+                     robust: bool | int = False) -> list[dict[str, Any]]:  # fmt: skip
     """Elitist NSGA-II truncation to ``size`` members (fronts in order; the last admitted front by larger crowding,
     then id) honouring a niche cap: one niche holds at most ``ceil(niche_cap * size)`` survivors unless not enough
     members of other niches exist (then the best capped members fill the rest in rank order). Survivors are returned
@@ -230,7 +233,7 @@ def tournament(rng: Random, ranked: Sequence[Mapping[str, Any]], k: int = 3) -> 
 
 def finalists(members: Sequence[Mapping[str, Any]], limit: int = MAX_FINALISTS, *, niche_key: str = "niche",
               niche_cap: float = NICHE_CAP, keys: Sequence[str] = OBJECTIVE_KEYS,
-              robust: bool = False) -> list[dict[str, Any]]:  # fmt: skip
+              robust: bool | int = False) -> list[dict[str, Any]]:  # fmt: skip
     """At most ``limit`` (hard maximum :data:`MAX_FINALISTS`) FEASIBLE members, best front first, niche diverse
     (same cap rule as :func:`select_survivors`). A larger ``limit`` is refused with ``ValueError``; infeasible members
     are never finalists."""
