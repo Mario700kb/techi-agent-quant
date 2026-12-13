@@ -39,7 +39,12 @@ def test_with_fitness_the_engine_metrics_are_unchanged_and_an_edge_block_is_adde
     pair: Any,
 ) -> None:
     plain, edged = pair
-    assert [r["scenarios"] for r in plain["results"]] == [r["scenarios"] for r in edged["results"]]
+    # v03.17.1 (F3): a fitness job adds ONLY the behavioural fingerprint per scenario; every engine metric is equal
+    stripped = [{name: {k: v for k, v in sc.items() if k != "fingerprint"} for name, sc in r["scenarios"].items()}
+                for r in edged["results"]]  # fmt: skip
+    assert [r["scenarios"] for r in plain["results"]] == stripped
+    assert all("fingerprint" not in sc for r in plain["results"] for sc in r["scenarios"].values())
+    assert all("fingerprint" in sc for r in edged["results"] for sc in r["scenarios"].values())
     tele = edged["fitness"]
     assert tele["engine"] == fit.EDGE_ENGINE
     assert tele["level1_only"] + tele["level2"] == len(edged["results"])

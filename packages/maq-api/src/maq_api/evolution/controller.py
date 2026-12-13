@@ -81,6 +81,20 @@ EDGE_SETTINGS: Final[dict[str, Any]] = {"l2_seeds": 64, "l3_seeds": 200, "l3_thr
 #: selection partition (the finalist must beat its own random median there too). Pre-registered at initialisation.
 SELECTION_RULE_V2: Final = SELECTION_RULE.replace("techi-sf2-selection-rule/1", "techi-sf2-selection-rule/2") + \
     ", worst-scenario edge_z > 0 against the confirmation-bank random null (techi-sf21-edge/1)"
+#: SF2.1.1 (F2): finalist ADMISSION rule of campaigns initialised from v03.17.1 on (recorded in the campaign; absent =
+#: the earlier admission, every feasible member). Search-partition evidence only; the 2025 selection look, the
+#: selection rule and every formal gate are unchanged. Parent selection and survivors are not restricted (exploration
+#: keeps its intermediate diversity); unused finalist slots stay empty, zero finalists is a valid outcome.
+FINALIST_RULE: Final = ("techi-sf21-finalist-rule/1: feasible (status ok, >= min_trades in both scenarios, usable "
+                        "random null), search-partition combined_stress net > 0, stress expectancy_r > 0, worst "
+                        "confirmation-bank edge_z > 0 (level 3), not a behavioural duplicate")  # fmt: skip
+#: SF2.1.1 (F3): behavioural deduplication of campaigns initialised from v03.17.1 on (absent = none). A member whose
+#: base AND combined_stress trade-by-trade fingerprints (``research_engine.screening.behaviour_fingerprint``) equal
+#: an earlier member's is kept, counted (N_sel / N_raw / ledger unchanged) and marked ``duplicate_of``; it never
+#: survives, parents or becomes a finalist. Representative: the FIRST screened member (earlier generation, then the
+#: batch order). A member without a trade in a scenario has no behaviour and is never a duplicate.
+BEHAVIOUR_FORMAT: Final = "techi-sf21-behaviour/1"
+BEHAVIOUR_REPRESENTATIVE: Final = "first screened member (earlier generation, then batch order)"
 LEARNING_FORMAT: Final = "techi-sf2-learning/1"
 #: learning-guided sampling: a family's weight is 1 - its mechanism-memory penalty, never below this floor
 LEARNING_FLOOR: Final = 0.25
@@ -355,6 +369,10 @@ def _initialise(session: Session, key: str, content: dict[str, Any], store: Any,
            "survivors": [], "ledger": acc.Ledger().to_dict(), "history": [], "finalists": None, "stop": None,
            "selection_rule": SELECTION_RULE_V2 if config.get("fitness") == fit.FITNESS_FORMAT_V2 else SELECTION_RULE}  # fmt: skip
     if config.get("fitness") == fit.FITNESS_FORMAT_V2:
+        # SF2.1.1: finalist admission (F2) and behavioural deduplication (F3), pre-registered here
+        out["finalist_rule"] = FINALIST_RULE
+        out["behaviour"] = {"format": BEHAVIOUR_FORMAT, "representative": BEHAVIOUR_REPRESENTATIVE,
+                            "duplicates": 0, "groups": 0, "no_trade": 0}  # fmt: skip
         # the campaign's predeclared screening / confirmation seed bank (never the official G2 seeds 0..199)
         out["edge"] = {"format": fit.EDGE_ENGINE, "bank": _seed(key, "sf21-bank", seed), **EDGE_SETTINGS,
                        "telemetry": {"jobs": 0, "level1_only": 0, "level2": 0, "level3": 0,
@@ -373,6 +391,33 @@ def _members(session: Session, key: str) -> list[Any]:
 
     return list(session.scalars(select(EvolutionMember).where(EvolutionMember.campaign_key == key)
                                 .order_by(EvolutionMember.id)))  # fmt: skip
+
+
+def behaviour_signature(scenarios: Mapping[str, Any] | None) -> str | None:
+    """SF2.1.1 (F3): one member's behaviour = the fingerprints of BOTH screened scenarios (None when either is
+    missing, i.e. a run without a trade or a result written before v03.17.1)."""
+    prints = [((scenarios or {}).get(name) or {}).get("fingerprint") for name in ("base", "combined_stress")]
+    if not all(isinstance(p, str) and len(p) == 64 for p in prints):
+        return None
+    return hashlib.sha256("|".join(str(p) for p in prints).encode()).hexdigest()
+
+
+def duplicate_of(row: Any) -> str | None:
+    value = (row.objectives or {}).get("duplicate_of") if row is not None else None
+    return str(value) if value else None
+
+
+def finalist_eligible(row: Any) -> bool:
+    """SF2.1.1 (F2): ``FINALIST_RULE`` on one screened member's SEARCH-partition evidence."""
+    obj = row.objectives or {}
+    if row.status != "screened" or not obj.get("feasible") or duplicate_of(row):
+        return False
+    if obj.get("format") != fit.FITNESS_FORMAT_V2 or (obj.get("diagnostics") or {}).get("edge_level") != 3:
+        return False
+    stress = ((row.metrics or {}).get("combined_stress")) or {}
+    net, exp_r = _finite(stress.get("net")), _finite(stress.get("expectancy_r"))
+    edge = _finite((obj.get("objectives") or {}).get("edge"))  # bounded worst edge_z: same sign as the raw value
+    return net is not None and net > 0 and exp_r is not None and exp_r > 0 and edge is not None and edge > 0
 
 
 def _member_view(row: Any) -> dict[str, Any]:
@@ -549,8 +594,8 @@ def search_learning_priors(session: Session, key: str, tpl: str, g: Any) -> dict
     stats: dict[str, dict[str, int]] = {}
     for r in rows:
         obj = r.objectives or {}
-        if r.campaign_key not in eligible or obj.get("format") != fit.FITNESS_FORMAT_V2:
-            continue
+        if r.campaign_key not in eligible or obj.get("format") != fit.FITNESS_FORMAT_V2 or obj.get("duplicate_of"):
+            continue  # a behavioural duplicate (F3) repeats its representative's observation: counted once
         fam = str((r.candidate or {}).get("family") or "unknown")
         st = stats.setdefault(fam, {"members": 0, "feasible": 0, "benchmark_underperformance": 0,
                                     "insufficient_sample": 0, "weak_period_stability": 0,
@@ -645,7 +690,7 @@ def _direct(session: Session, key: str, content: dict[str, Any], now: datetime, 
                 "feasible": bool((m.objectives or {}).get("feasible")),
                 "objectives": (m.objectives or {}).get("objectives") or {},
                 "diagnostics": (m.objectives or {}).get("diagnostics") or {}}
-               for m in _members(session, key) if m.status == "screened"]  # fmt: skip
+               for m in _members(session, key) if m.status == "screened" and not duplicate_of(m)]  # fmt: skip
     analysis = dr.analyse(members, evo["history"], families, nxt - 1,
                           history_keys=fit.HISTORY_KEYS_V2 if is_v2(evo) else None)
     rnd: dict[str, Any] = {"round": len(state["rounds"]) + 1, "after_generation": nxt - 1,
@@ -816,6 +861,18 @@ def _collect(session: Session, key: str, evo: dict[str, Any], store: Any, rows: 
     meta = {m["version_id"]: m for m in evo.get("offspring") or []}
     ledger = acc.Ledger.from_dict(evo["ledger"])
     screened = errors = 0
+    behaviour = dict(evo["behaviour"]) if evo.get("behaviour") else None
+    seen: dict[str, str] = {}  # behaviour signature -> representative member key
+    grouped: set[str] = set()
+    if behaviour is not None:
+        for row in _members(session, key):  # in insertion order: the first one is the representative
+            sig = behaviour_signature(row.metrics) if row.status == "screened" else None
+            if sig is None:
+                continue
+            if sig in seen:
+                grouped.add(sig)
+            else:
+                seen[sig] = row.member_key
     for p in evo["pending"]:
         job = rows[p["job"]]
         raw = store.screen_batch(p["batch"])
@@ -832,6 +889,18 @@ def _collect(session: Session, key: str, evo: dict[str, Any], store: Any, rows: 
             scorer = fit.objectives_v2 if is_v2(evo) else fit.objectives
             objectives = scorer(entry or {"status": "error"}, complexity=_complexity(spec_candidate(spec)),
                                 min_trades=int(cfg["min_trades"])) if status == "screened" else None  # fmt: skip
+            if behaviour is not None and objectives is not None:
+                sig = behaviour_signature((entry or {}).get("scenarios"))
+                if sig is None:
+                    behaviour["no_trade"] = int(behaviour["no_trade"]) + 1
+                elif sig in seen:
+                    objectives = {**objectives, "duplicate_of": seen[sig]}
+                    behaviour["duplicates"] = int(behaviour["duplicates"]) + 1
+                    if sig not in grouped:
+                        grouped.add(sig)
+                        behaviour["groups"] = int(behaviour["groups"]) + 1
+                else:
+                    seen[sig] = m["key"]
             session.add(EvolutionMember(campaign_key=key, member_key=m["key"], version_id=m["version_id"],
                                         generation=int(p["generation"]), origin=m["origin"], niche=m["niche"],
                                         parents=list(m["parents"]), spec=spec, candidate=m.get("candidate"),
@@ -844,6 +913,8 @@ def _collect(session: Session, key: str, evo: dict[str, Any], store: Any, rows: 
             errors += status == "error"
     session.flush()
     evo["ledger"] = ledger.add(screened=screened, screen_errors=errors).to_dict()
+    if behaviour is not None:
+        evo["behaviour"] = behaviour
     _edge_telemetry(evo, rows)
 
 
@@ -884,8 +955,8 @@ def _close_generation(session: Session, key: str, evo: dict[str, Any], now: date
     cfg = evo["config"]
     gen = int(evo["generation"])
     rows = _members(session, key)
-    current = [m for m in rows if m.status == "screened" and (m.generation == gen or m.member_key in
-                                                             set(evo["survivors"]))]  # fmt: skip
+    current = [m for m in rows if m.status == "screened" and not duplicate_of(m)
+               and (m.generation == gen or m.member_key in set(evo["survivors"]))]  # fmt: skip
     v2 = is_v2(evo)
     survivors = sel.select_survivors([_member_view(m) for m in current], int(cfg["population"]),
                                      niche_cap=float(cfg["niche_cap"]), keys=_keys(evo), robust=v2)  # fmt: skip
@@ -924,20 +995,34 @@ def _close_generation(session: Session, key: str, evo: dict[str, Any], now: date
         evo["generation"] = gen + 1
         return
     evo["stop"] = {"reason": stop, "at": _iso(now), "generation": gen}
-    feasible = [_member_view(m) for m in rows if m.status == "screened"]
+    feasible = [_member_view(m) for m in rows if m.status == "screened" and not duplicate_of(m)]
+    admission = evo.get("finalist_rule")
+    if admission:  # F2: only search-positive members are admitted (never filled with ineligible ones)
+        eligible = {m.member_key for m in rows if finalist_eligible(m)}
+        feasible = [{**f, "feasible": f["id"] in eligible} for f in feasible]
     chosen = sel.finalists(feasible, int(cfg["finalists"]), niche_cap=float(cfg["niche_cap"]), keys=_keys(evo),
                            robust=v2)  # fmt: skip
     frozen = [{"id": c["id"], "version_id": c["version_id"], "niche": c["niche"], "origin": c["origin"],
                "front": c.get("front"), "objectives": c["objectives"]} for c in chosen]  # fmt: skip
     digest = hashlib.sha256(_canonical(frozen)).hexdigest()
+    admitted = sum(1 for f in feasible if f["feasible"]) if admission else None
     session.add(EvolutionGeneration(campaign_key=key, generation=gen, kind="finalists", seed=digest,
                                     population=frozen, ledger=dict(evo["ledger"]),
-                                    stats={"stop": stop, "frozen_sha256": digest}, created_at=now))  # fmt: skip
+                                    stats={"stop": stop, "frozen_sha256": digest,
+                                           **({"finalist_rule": admission, "eligible": admitted}
+                                              if admission else {})},
+                                    created_at=now))  # fmt: skip
     session.flush()
-    evo["finalists"] = {"frozen_sha256": digest, "members": frozen, "at": _iso(now)}
+    evo["finalists"] = {"frozen_sha256": digest, "members": frozen, "at": _iso(now),
+                        **({"eligible": admitted} if admission else {})}
     evo["ledger"] = ledger.add(finalists=len(frozen)).to_dict()
     evo["phase"] = "finalists" if frozen else "complete"
-    if not frozen:
+    if not frozen and admission:
+        evo["outcome"] = {"result": "no_eligible_finalist", "ineligible": sum(1 for m in rows if m.status ==
+                                                                              "screened" and not duplicate_of(m)),
+                          "detail": "no screened candidate met the finalist admission rule on the search partition "
+                                    "(positive stressed net, expectancy and confirmation edge)"}  # fmt: skip
+    elif not frozen:
         evo["outcome"] = {"result": "no_feasible_finalist", "detail": "no screened candidate met the feasibility floor"}
 
 
@@ -1104,7 +1189,8 @@ def view(session: Session, key: str, content: Mapping[str, Any]) -> dict[str, An
             "finalists": evo.get("finalists"), "selection": evo.get("selection"), "stop": evo.get("stop"),
             "outcome": evo.get("outcome"), "selection_rule": evo.get("selection_rule"),
             "director": evo.get("director"), "learning": evo.get("learning"),
-            "fitness": fitness_format(evo), "objective_keys": list(_keys(evo)), "edge": evo.get("edge")}  # fmt: skip
+            "fitness": fitness_format(evo), "objective_keys": list(_keys(evo)), "edge": evo.get("edge"),
+            "finalist_rule": evo.get("finalist_rule"), "behaviour": evo.get("behaviour")}  # fmt: skip
 
 
 def members_view(session: Session, key: str, generation: int | None = None,
@@ -1113,6 +1199,7 @@ def members_view(session: Session, key: str, generation: int | None = None,
     return [{"id": r.member_key, "version_id": r.version_id, "generation": r.generation, "origin": r.origin,
              "parents": r.parents, "niche": r.niche, "status": r.status,
              "feasible": bool((r.objectives or {}).get("feasible")),
+             "duplicate_of": (r.objectives or {}).get("duplicate_of"),
              "objectives": (r.objectives or {}).get("objectives"),
              "diagnostics": (r.objectives or {}).get("diagnostics")} for r in rows[-limit:]]  # fmt: skip
 

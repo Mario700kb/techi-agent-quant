@@ -30,6 +30,7 @@ bundle, no import, no gate verdict). Purpose ``selection`` is the same computati
 
 from __future__ import annotations
 
+import hashlib
 import json
 import statistics
 import time
@@ -49,6 +50,9 @@ SCENARIOS: Final = ("base", "combined_stress")
 SPAN_PURPOSE: Final = "development"
 TOP_TRADES: Final = 5
 ERROR_DETAIL: Final = 300
+#: SF2.1.1 (F3): the behavioural fingerprint of one scenario run (Strategy Factory 2.1 jobs only)
+FINGERPRINT_FORMAT: Final = "techi-sf21-behaviour/1"
+FINGERPRINT_DECIMALS: Final = 6
 
 
 def parse_batch(raw: bytes) -> list[Any]:
@@ -162,6 +166,24 @@ def metrics(result: engine.Result, contract: engine.Contract) -> dict[str, Any]:
         else None,
         "daily": {k: _r6(v) for k, v in sorted(daily.items())},
     }
+
+
+def behaviour_fingerprint(result: engine.Result, scenario: str) -> str | None:
+    """SF2.1.1 (F3): the sha256 of what a run actually DID, trade by trade in the engine's order: side, entry and exit
+    bar time, entry and exit price, volume, stop, target, exit reason and net, plus the scenario name (prices and
+    money rounded to ``FINGERPRINT_DECIMALS``). Two specs share it only when every trade is identical, never because
+    aggregates (count, net, side split) happen to agree. None for a run without a trade (no behaviour to compare)."""
+    if not result.trades:
+        return None
+
+    def num(value: float | None) -> float | None:
+        return None if value is None else round(float(value), FINGERPRINT_DECIMALS)
+
+    rows = [[t.side, t.entry_time, t.exit_time, num(t.entry_price), num(t.exit_price), num(t.volume), num(t.stop),
+             num(t.target), t.reason, num(t.net)] for t in result.trades]  # fmt: skip
+    raw = json.dumps({"format": FINGERPRINT_FORMAT, "scenario": scenario, "trades": rows},
+                     separators=(",", ":"), ensure_ascii=True)  # fmt: skip
+    return hashlib.sha256(raw.encode()).hexdigest()
 
 
 def screen_edge(job: jobs.ScreenJob, p: runner.Prepared, costing: Mapping[str, runner.Costing],
@@ -288,6 +310,8 @@ def run_screen(job_raw: Any, batch_raw: bytes, dataset_raw: bytes, costs_raw: Ma
             edge_block = None
             if job.fitness is not None:
                 edge_block = screen_edge(job, p, costing, runs, scenarios, telemetry)
+                for name in SCENARIOS:  # SF2.1.1 (F3): behavioural deduplication input (never a gate)
+                    scenarios[name]["fingerprint"] = behaviour_fingerprint(runs[name], name)
         except RunError as error:
             return _error(identity, error.code, str(error).removeprefix(f"{error.code}: "))
         except MemoryError:
