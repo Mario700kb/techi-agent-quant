@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03171_RC1_DEPLOYMENT.json`](evidence/deploy/V03171_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03180_RC1_DEPLOYMENT.json`](evidence/deploy/V03180_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.17.1-rc1 (Strategy Factory 2.1.1 corrective release after Research 010 / rc-0043: finalist admission rule techi-sf21-finalist-rule/1 (F2) and behavioural deduplication techi-sf21-behaviour/1 (F3) for fitness /2 ca...** |
-| Commits | `6b07690 (fix(deploy): observe restart-count baseline and exact health status, R-3; host tool install not part of this deployment)`; `a4f8e21 (fix(dashboard): Strategy Factory 2.1 labels, Local allocation wording, no Continue prompt when nothing can continue, SF2.1.1 fie...`; `7b20fec (fix(evolution): SF2.1.1 finalist admission rule (F2) and behavioural deduplication (F3)) = v03.17.1-rc1` |
-| Image digests (short) | api `9504038d`, sandbox `1e3f2295`, worker `c5c7f6db` |
-| Sandbox / engine identity | `1e3f2295` (changed or not stated), engine `7b20fec0` |
-| Backups | techi-backup-20261213T095315Z (techi-deploy apply; verified) |
-| Rollback target | no schema change: restore /etc/techi/research-launcher.json and /etc/techi/research-worker.env from .pre-v031701-rc1, restart techi-research-launcher, techi-deploy apply --label v031701-rc1-rollbac... |
+| Release | **v03.18.0-rc1 (Strategy Factory 2.2 + master remediation of the 2026-12-13 independent audit: financing-aware random nulls techi-benchmark-financing/1, entry_conflict abstain, validation claim authorization, fail-close...** |
+| Commits | `8b5ef40 (fix(engine): financing-aware random nulls, entry_conflict, marked drawdown; F01 F02 F10)`; `34fbf31 (feat(evolution): Strategy Factory 2.2 structured local research; F02 F04-F07 F13 F14 F19 F20)`; `3d3c75c (fix(governance): validation authorization, fail-closed ledger, daily series, power in R; F03 F08 F09 F11 F12 F17)`; `98e4367 (fix(ops): worker heartbeat / health / admission, least-privilege and waiver checks; F23 F27 F18)`; `28465c7 (feat(dashboard): SF2.2 controls, outcome separation, lifecycle envelope, Local allocation mode, i18n test; F07 F21 F22 F25) = v0...` |
+| Image digests (short) | api `563507f3`, sandbox `fb3ab719`, worker `10009ed7` |
+| Sandbox / engine identity | `fb3ab719` (changed or not stated), engine `28465c7c` |
+| Backups | techi-backup-20261213T145436Z (techi-deploy apply; sealed and verified locally; off-VM copy under a time-bounded operator deferral, cleared after the deploym...; techi-backup-20261213T133023Z (sealed locally during the refused 13:30Z attempt) |
+| Rollback target | previous release `v03.17.1`; procedure in the record |
 | Execution locks | not stated in this record; the code constants in `maq_core.safety` apply |
 
 <!-- state-docs:end -->

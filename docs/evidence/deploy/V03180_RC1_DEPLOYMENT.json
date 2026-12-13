@@ -1,0 +1,48 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.18.0-rc1 (Strategy Factory 2.2 + master remediation of the 2026-12-13 independent audit: financing-aware random nulls techi-benchmark-financing/1, entry_conflict abstain, validation claim authorization, fail-closed trial ledger, SF2.2 structured local research techi-sf22-research/1, worker health and memory admission, dashboard; no migration; schema 0023 unchanged)",
+ "release_commit": "28465c7",
+ "commits": [
+  "8b5ef40 (fix(engine): financing-aware random nulls, entry_conflict, marked drawdown; F01 F02 F10)",
+  "34fbf31 (feat(evolution): Strategy Factory 2.2 structured local research; F02 F04-F07 F13 F14 F19 F20)",
+  "3d3c75c (fix(governance): validation authorization, fail-closed ledger, daily series, power in R; F03 F08 F09 F11 F12 F17)",
+  "98e4367 (fix(ops): worker heartbeat / health / admission, least-privilege and waiver checks; F23 F27 F18)",
+  "28465c7 (feat(dashboard): SF2.2 controls, outcome separation, lifecycle envelope, Local allocation mode, i18n test; F07 F21 F22 F25) = v03.18.0-rc1"
+ ],
+ "approval": "operator, 2026-12-13 (chat): master remediation / SF2.2 program; one-time deployment with a verified local backup; then operator policy: NAS (off-VM) backup disabled until further notice, local verified backups kept",
+ "images": {
+  "api": "sha256:563507f3c9efbba5f0ea1ac2a93d172346713b185ff4d2320c6460c6aef42e9e (techi-api:28465c7ce001, release v03.18.0-rc1)",
+  "worker": "sha256:10009ed795035e7f579dbcb98444a12e3edb1f218df1a27c33a7b3583173ef26 (techi-research-worker:28465c7ce001; code sha256 8f9eb87b8125 = image label; Docker health healthy)",
+  "sandbox": "sha256:fb3ab719614cd47220221504404ea3efd1d110659b05f3fe21ac6cf27157a4da (techi-research-engine:28465c7ce001; engine identity a06353a09e1b; benchmark financing techi-benchmark-financing/1)",
+  "unchanged": "primary mt5 b455c49a, mt5-ea 4abf3537, postgres, proxy"
+ },
+ "previous_images": {
+  "before_rc1": "api 9504038d, worker c5c7f6db, sandbox 1e3f2295 = v03.17.1-rc1 (tagged rollback-pre-v03.18.0-rc1)"
+ },
+ "build": "release.py build-set --images api,worker,sandbox --release v03.18.0-rc1 from a clean clone at 28465c7, linux/amd64; grype 0.121.2 0 Critical / 89 High: the High set is identical CVE by CVE to the accepted v03.17.1-rc1 images (all Debian base packages; 31 fixable by a base refresh), release gate Critical-only, no waivers; syft SBOM; attest gitleaks 0 from 7b20fec; verify-set --require-supply-chain rc 0; archives sha256-verified on the host; loaded ids equal the manifests",
+ "qa": "delivery.py qa --from 7b20fec --run (CRITICAL): python 1293 passed / 17 skipped / 0 failed, web 46 files 545 passed, typecheck; execution lockdown + IP hygiene 185 passed",
+ "backups": [
+  "techi-backup-20261213T145436Z (techi-deploy apply; sealed and verified locally; off-VM copy under a time-bounded operator deferral, cleared after the deployment)",
+  "techi-backup-20261213T133023Z (sealed locally during the refused 13:30Z attempt)"
+ ],
+ "deploy": [
+  "13:30Z first attempt: Tier 1 host tool installed (deploy.py 3f6df0f6, copy deploy.py.pre-20261213T133004Z); techi-deploy apply refused (NAS NFS offline since ~13:02Z, offsite upload failed); launcher reverted, previous worker restarted (consistent v03.17.1-rc1)",
+  "14:54Z: techi-backupctl offsite-defer --hours 2 (operator one-time authorization, NAS_COPY_PENDING); worker stopped; launcher image 1e3f2295 -> fb3ab719 only; techi-deploy apply --label v031800-rc1 --execute rc 0 (backup techi-backup-20261213T145436Z verified, techi_app check ok, env techi.env.pre-v031800-rc1); compose.research-worker.yaml installed from git (backup .pre-v031800-rc1; diff = healthcheck + 3 env lines); research-worker.env 2 image keys (backup .pre-v031800-rc1); worker up, verify-worker OK, Docker health healthy",
+  "after the deployment, operator policy: off-VM (NAS) backup disabled until further notice: techi-backup.service.d/92-offsite.conf and techi-healthcheck.service.d/92-offsite.conf renamed *.disabled-20261213, techi-backup-offsite-prune.timer disabled, deferral cleared; local backup and local prune timers enabled; NAS mount and NAS files untouched (deploy/runbooks/disaster-recovery.md)"
+ ],
+ "rollback": "no schema change: restore /etc/techi/research-launcher.json, /etc/techi/research-worker.env and /opt/techi/compose.research-worker.yaml from .pre-v031800-rc1, restart techi-research-launcher, techi-deploy apply --label v031800-rc1-rollback with the API image tagged techi-api:rollback-pre-v03.18.0-rc1 (id 9504038d), recreate the worker. Campaigns created with research_schema after the deployment would not be understood by v03.17.1 (none exists)",
+ "acceptance": {
+  "deployment": "PASS: api 563507f3 healthy restarts 0, livez ok, dashboard 200; worker 10009ed7 healthy restarts 0; schema 0023_evolution; locks True / False / False; LOCAL_EVOLUTION_RELEASED True, SCHEDULED_RESEARCH_RELEASED False, PAID_GENERATION_FROM_UI True (unchanged); sandbox reports techi-benchmark-financing/1",
+  "compatibility": "PASS: 43/43 campaigns summarised; trial ledger status complete, N_sel 2759 / N_raw 3204, binding_n_sel 2759 (F09 fail-closed rule satisfied); 183 strategy versions, 334 research evidence, 2580 evolution members, 403 campaign job links, 42 signal PAPER trades (0 open), 0 validation documents: unchanged; 409 succeeded / 18 failed jobs, 0 open",
+  "research_011": "SF2.2 bodies 011B (H1 swing, trend_following + pullback, cp-0003 base + combined_stress + swap_stress), 011B-control (all families) and 011A (M15, London / NY ranges) validated in production in rolled-back sessions: valid, mode local, max_ai_usd 0, 15 + 15 / 15 + 15 / 10 + 10 planned backtests; NOT created, NOT started"
+ },
+ "observation": "techi-deploy observe --minutes 5 (14:58-15:03Z) with the corrected R-3 tool: restart baseline api 0 / mt5 2 / proxy 0 / postgres 0, every sample healthy, observation clean (rc 0); 0 api / 0 worker error lines",
+ "data": "no migration, no data rewrite; no campaign, job, trial, evidence or validation row written by the deployment",
+ "not_done": "no campaign created or started, no financial research, no paid AI call, no broker write, no promotion, no validation attempt, no protected / hold-out data access, no DEMO activation, no Gold Bot change, no backup or NAS file deleted",
+ "outstanding": [
+  "NAS off-VM copies disabled by operator policy until further notice (re-enable procedure in deploy/runbooks/disaster-recovery.md)",
+  "Research 011B: operator creates and starts it (password + TOTP)",
+  "base-image refresh for the 31 fixable Debian High findings (separate release)",
+  "F27 host hardening R1-R7 and F12 development folds need operator decisions"
+ ]
+}

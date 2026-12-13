@@ -1,5 +1,14 @@
 # Runbook: backup, restore drills and disaster recovery (R5-B5)
 
+> **Operator policy 2026-12-13 — off-VM (NAS) copy DISABLED until further notice.** Verified LOCAL encrypted backups
+> stay enabled (`techi-backup.timer`, local retention by `techi-backup-prune.timer`). On the VM the off-VM drop-ins
+> `techi-backup.service.d/92-offsite.conf` and `techi-healthcheck.service.d/92-offsite.conf` were renamed to
+> `*.conf.disabled-20261213` and `techi-backup-offsite-prune.timer` was disabled; the NAS mount and every file on the NAS
+> are untouched. NAS availability no longer blocks `techi-deploy apply`. To re-enable: rename both files back to
+> `92-offsite.conf`, `systemctl daemon-reload`, `systemctl enable --now techi-backup-offsite-prune.timer`, then run one
+> backup cycle and `techi-backupctl status --offsite` (operator decision first).
+
+
 Every restore goes into a **new** database. Promotion to live is a separate, confirmed step.
 Drills (D1, D2, D6 in CLOUD_OPERATIONS) need the operator's approval and run on staging data
 until the 3.3 cutover. `BROKER_WRITES_LOCKED: Final = True`.
