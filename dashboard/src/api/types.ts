@@ -3176,6 +3176,8 @@ export interface PopulationFinalist { id: string; version_id: string; niche: str
 export interface PopulationLook { id: string; version_id?: string; status?: string; selected?: boolean; stress?: PopulationStress | null; registration_error?: string;
   /** SF2.1: the confirmation-bank edge of the look (rule /2) and a registration refused for lack of version capacity */
   edge?: { worst_edge_z: number | null; period_edge_z: number | null; level: number | null; status: string | null }; capacity_refused?: boolean }
+/** SF2.1: the behavioural-duplicate grouping of the population (absent on earlier campaigns) */
+export interface PopulationBehaviour { format: string; duplicates: number; groups: number; no_trade: number; representative: string }
 export interface PopulationWindow { start: string; end: string }
 /** SF2: the evolution controller state of a local / hybrid evolution campaign (``population`` of the summary; absent for AI
  * research). A campaign that has not started its first generation reports only format, mode and phase "waiting". */
@@ -3188,8 +3190,11 @@ export interface CampaignPopulation {
   finalists?: { frozen_sha256: string; members: PopulationFinalist[]; at: string } | null;
   selection?: { looks: PopulationLook[]; selected: number; registered: string[]; floor: number; at: string; job: string } | null;
   stop?: { reason: string; detail?: string; at: string; generation?: number } | null;
-  outcome?: { result: string; detail?: string; [k: string]: unknown } | null;
+  /** ``result`` may also be "no_eligible_finalist" (with ``ineligible``: the candidates the finalist rule refused) */
+  outcome?: { result: string; detail?: string; ineligible?: number; [k: string]: unknown } | null;
   selection_rule?: string | null;
+  /** SF2.1: the finalist eligibility rule (e.g. techi-sf21-finalist-rule/1: ...) and the behavioural duplicates; both absent on earlier campaigns */
+  finalist_rule?: string | null; behaviour?: PopulationBehaviour | null;
   /** SF2-10: the research director rounds and the frozen learning priors (absent when not configured) */
   director?: { format: string; rounds: PopulationDirectorRound[]; weights: Record<string, number> | null } | null;
   learning?: { format: string; status: string; memory_id?: string; family_weights?: Record<string, number> | null; note?: string;

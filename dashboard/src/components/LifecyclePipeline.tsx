@@ -4,6 +4,7 @@
 // dashboard shows the policy and the server's next step; it decides nothing.
 import type { LifecycleNext, LifecyclePolicyStep } from "../api/types";
 import { useT } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 import { Badge } from "./ui";
 
 export const LIFECYCLE_STEP_LABEL: Record<string, string> = {
@@ -20,11 +21,13 @@ export const LIFECYCLE_GATE_LABEL: Record<string, string> = {
 /** One line: who takes the next step (the orchestrator, an operator button, or a gate). */
 export function LifecycleNextText({ next }: { next: LifecycleNext }) {
   const t = useT();
+  const st = useServerText();
   const step = next.step ? t(LIFECYCLE_STEP_LABEL[next.step] ?? next.step) : null;
   const text = next.kind === "automatic" ? `${t("automatic: the research orchestrator proceeds")}${step ? ` · ${step}` : ""}`
     : next.kind === "gate" ? `${t("waiting for a gate")}: ${t(LIFECYCLE_GATE_LABEL[next.gate ?? ""] ?? next.gate ?? "")}${step ? ` · ${step}` : ""}`
     : next.kind === "operator" ? `${t("operator action (automatic lifecycle off)")}${step ? ` · ${step}` : ""}`
-    : t("nothing further");
+    // kind "none": nothing can follow; the server's reason (e.g. no evaluated version: a new campaign is needed) is shown
+    : `${t("nothing further")}${next.detail ? `: ${st(next.detail)}` : ""}`;
   const tone = next.kind === "automatic" ? "info" : next.kind === "none" ? "neutral" : "warn";
   return <span data-testid="lifecycle-next"><Badge tone={tone}>{t("Next step")}</Badge> {text}</span>;
 }

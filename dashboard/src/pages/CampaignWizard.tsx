@@ -32,14 +32,23 @@ export type WizardPreset = (typeof WIZARD_PRESETS)[number];
  * one reserved version per AI round, about half of the rest for Python exploration in Hybrid (at least one), the
  * initial generation takes the remainder (at least one); the size is raised to the smallest valid one if needed. */
 export function autoAllocation(maxGenerated: number, maxIterations: number, hybrid: boolean,
-  optCap = OPTIMIZATION_DEFAULTS.campaign, hardTotal = 20, hardRounds = 5, finalists = 0) {
+  optCap = OPTIMIZATION_DEFAULTS.campaign, hardTotal = 20, hardRounds = 5, finalists = 0, local = false, requestedFinalists = finalists) {
   const rounds = Math.max(0, Math.min(Math.trunc(maxIterations), hardRounds));
   let total = Math.max(1, Math.min(Math.trunc(maxGenerated), hardTotal));
   const need = 1 + rounds + (hybrid ? 1 : 0) + finalists; // SF2.1: hybrid evolution's finalists need their own capacity
   const raised = total < need;
   if (raised) total = need;
   const python = hybrid ? Math.min(Math.max(1, Math.floor((total - rounds) / 2)), optCap) : 0;
-  return { max_generated: total, max_iterations: rounds, initial_generated: total - rounds - python - finalists, max_variants_per_round: 1, python, raised };
+  const initial = total - rounds - python - finalists;
+  // the server's own report for this configuration (campaigns.allocation with the generation): local research makes no AI
+  // request, so it has no initial AI versions and no improvement reserve, and the finalists take the version slots.
+  // ``initial_generated`` stays the limits value the body carries (the server ignores it for local research).
+  const preview = local
+    ? { total, initial: 0, reserved_for_improvement: 0, rounds: 0, per_round: 1, finalists: Math.min(requestedFinalists, total),
+      finalists_requested: requestedFinalists, unallocated: total - Math.min(requestedFinalists, total) }
+    : { total, initial, reserved_for_improvement: total - initial - finalists, rounds, per_round: 1,
+      ...(finalists > 0 ? { finalists, finalists_requested: requestedFinalists, unallocated: 0 } : {}) };
+  return { max_generated: total, max_iterations: rounds, initial_generated: initial, max_variants_per_round: 1, python, raised, preview };
 }
 
 const STEPS = ["Objective and market", "AI agent and budget", "Datasets, costs and review"] as const;
@@ -108,7 +117,8 @@ function Wizard({ config }: { config: CampaignConfigView }) {
   const local = mode === "local";
   const rounds = local ? 0 : choice.max_iterations ?? config.defaults?.limits.max_iterations ?? 0;
   const allocation = autoAllocation(choice.max_generated, rounds, Boolean(choice.hybrid) && !evoMode, choice.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign,
-    config.limits_max.max_generated, config.limits_max.max_iterations, mode === "hybrid_evolution" ? choice.evolution?.finalists ?? EVOLUTION_DEFAULTS.finalists : 0);
+    config.limits_max.max_generated, config.limits_max.max_iterations, mode === "hybrid_evolution" ? choice.evolution?.finalists ?? EVOLUTION_DEFAULTS.finalists : 0,
+    local, evoMode ? choice.evolution?.finalists ?? EVOLUTION_DEFAULTS.finalists : 0);
   const allMatching = templates.filter((x) => (x.instrument ?? "XAUUSD") === choice.instrument && x.timeframe === choice.timeframe);
   // an evolution campaign evolves exactly ONE template
   const evoTemplate = allMatching.find((x) => x.template === choice.template) ?? allMatching[0];
@@ -273,7 +283,7 @@ function Wizard({ config }: { config: CampaignConfigView }) {
           </div>
           {evoMode && (
             <div className="mt-3 space-y-3" data-testid="wizard-evolution">
-              <Notice tone="info" title={t("Strategy Factory 2.0")}>{t(EVOLUTION_NOTICE)}</Notice>
+              <Notice tone="info" title={t(choice.fitness === FITNESS_V2 ? "Strategy Factory 2.1 · edge-aware" : "Strategy Factory 2.0")}>{t(EVOLUTION_NOTICE)}</Notice>
               <label className="block text-xs text-ink-3"><T>Template (exactly one)</T>
                 <select className={FIELD} value={matching[0]?.template ?? ""} disabled={allMatching.length < 2} onChange={(e) => set({ template: e.target.value })}>
                   {!allMatching.length && <option value="">{t("none available")}</option>}
@@ -404,12 +414,15 @@ function Wizard({ config }: { config: CampaignConfigView }) {
           </div>
           <p className="mt-3 text-xs text-ink-3" data-testid="wizard-allocation">
             {`${t("Requested versions")}: `}
-            {auto
+            {auto && local
+              ? t("{finalists} evolution finalists · {unallocated} unallocated · {total} versions at most (no AI versions: local research makes no AI request)", { finalists: allocation.preview.finalists ?? 0, unallocated: allocation.preview.unallocated ?? 0, total: allocation.max_generated })
+              : auto
               ? t("{initial} initial · {rounds} improvement rounds × 1 · {python} for Python exploration · {total} versions at most", { initial: allocation.initial_generated, rounds: allocation.max_iterations, python: allocation.python, total: allocation.max_generated })
+                + (mode === "hybrid_evolution" ? ` · ${t("{n} evolution finalists", { n: allocation.preview.finalists ?? 0 })}` : "")
               : t("Manual allocation: the server checks it")}
             {auto && allocation.raised && ` · ${t("maximum versions raised to fit the rounds")}`}
           </p>
-          {ea && <div className="mt-3"><EffectiveAllocationPanel ea={ea} /></div>}
+          {ea && <div className="mt-3"><EffectiveAllocationPanel ea={ea} local={local} /></div>}
           {result && <div className="mt-2"><HybridBacktestsNotice result={result} onUseMinimum={(n) => set({ max_backtests: n })} /></div>}
           {!local && costPreview}
           {!local && <p className="mt-1 text-xs text-ink-3"><T>The budget is a hard limit: every call is reserved before it is sent and refused above the remaining budget. Improvement calls can cost more than the first call.</T></p>}
@@ -431,10 +444,12 @@ function Wizard({ config }: { config: CampaignConfigView }) {
                 [t("Robustness dataset (second D source)"), body.robustness.enabled ? dsLabel(body.robustness.dataset) : t("none")],
                 [t("Cost profile"), `${profileName(body.development.cost_profile)} · ${body.development.gating_scenario} + ${body.development.stress_scenarios.join(", ")}`],
                 [t("Limits"), `${body.limits.max_generated} ${t("versions")} · ${body.limits.max_iterations} ${t("improvement rounds")} · ${body.limits.max_backtests} ${t("backtests")} · ${body.limits.max_duration_hours} h · ${local ? t("no AI budget") : `${body.limits.max_ai_usd} USD`}`],
-                [t("Allocation"), `${body.limits.initial_generated ?? body.limits.max_generated} ${t("initial")} · ${body.limits.max_variants_per_round ?? DASH} ${t("per round")}`],
+                [t("Allocation"), local
+                  ? t("{finalists} evolution finalists · {unallocated} unallocated · {total} versions at most (no AI versions: local research makes no AI request)", { finalists: allocation.preview.finalists ?? 0, unallocated: allocation.preview.unallocated ?? 0, total: allocation.max_generated })
+                  : `${body.limits.initial_generated ?? body.limits.max_generated} ${t("initial")} · ${body.limits.max_variants_per_round ?? DASH} ${t("per round")}`],
               ]} />
               {resolution && choice.style && <EvaluationResolutionPanel res={resolution} profileName={profileName} />}
-              {ea && <EffectiveAllocationPanel ea={ea} />}
+              {ea && <EffectiveAllocationPanel ea={ea} local={local} />}
               {result && <HybridBacktestsNotice result={result} onUseMinimum={(n) => set({ max_backtests: n })} />}
               {!local && costPreview}
               {robustness && robustness.options.length > 0 && (

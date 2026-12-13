@@ -4690,4 +4690,14 @@ export const SQ: Record<string, string> = {
   "Worst quarter edge z": "Avantazhi z i tremujorit më të keq",
   "Strategy Factory 2.1 ranks candidates by their advantage over a matched random-entry null (the same random strategies G2 uses, with separate screening and confirmation seeds), by the worst calendar-quarter advantage, stressed expectancy, drawdown and simplicity. It is a search objective only: G1-G5, the official benchmark and the DSR are unchanged.": "Fabrika e Strategjive 2.1 i rendit kandidatët sipas avantazhit ndaj një null-i me hyrje të rastësishme të përputhur (të njëjtat strategji të rastësishme që përdor G2, me fara të veçanta screening dhe konfirmimi), sipas avantazhit të tremujorit kalendarik më të keq, pritshmërisë nën stres, drawdown-it dhe thjeshtësisë. Është vetëm objektiv kërkimi: G1-G5, benchmark-u zyrtar dhe DSR mbeten të pandryshuar.",
   "Search-window learning reads only the 2024 search-window screening results of earlier Strategy Factory 2.1 campaigns of the same template. It never reads a selection look, a formal result, robustness, validation or the hold-out, and it only biases sampling within bounds.": "Mësimi nga dritarja e kërkimit lexon vetëm rezultatet e screening-ut të dritares së kërkimit 2024 të fushatave të mëparshme Strategy Factory 2.1 të të njëjtit shabllon. Nuk lexon kurrë vështrimin e përzgjedhjes, rezultate formale, robustness, validim ose hold-out, dhe vetëm e anon kampionimin brenda kufijve.",
+  // SF2.1 follow-up: Local mode allocation (no AI versions), the finalist rule, behavioural duplicates, lifecycle "none"
+  "Evolution finalists": "Finalistët e evolucionit",
+  "Evolution finalists (used / allocated)": "Finalistët e evolucionit (përdorur / caktuar)",
+  "unallocated": "të pacaktuara",
+  "{finalists} evolution finalists · {unallocated} unallocated · {total} versions at most (no AI versions: local research makes no AI request)": "{finalists} finalistë evolucioni · {unallocated} të pacaktuara · {total} versione maksimumi (pa versione AI: kërkimi lokal nuk bën kërkesë AI)",
+  "{n} evolution finalists": "{n} finalistë evolucioni",
+  "Finalist rule": "Rregulli i finalistëve",
+  "Behavioural duplicates: {n} (in {g} groups), no-trade: {z}": "Dublikatë sjelljeje: {n} (në {g} grupe), pa tregtime: {z}",
+  "No screened candidate passed the finalist eligibility rule; there are no finalists.": "Asnjë kandidat i shqyrtuar nuk e kaloi rregullin e pranueshmërisë së finalistëve; nuk ka finalistë.",
+  "Ineligible candidates": "Kandidatë të papranueshëm",
 };

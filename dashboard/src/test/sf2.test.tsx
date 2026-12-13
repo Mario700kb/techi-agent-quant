@@ -4,7 +4,8 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CampaignConfigView, CampaignInput, CampaignPopulation, CampaignValidation } from "../api/types";
-import { directorProblems, evolutionProblems, ledgerRows } from "../pages/ResearchCampaigns";
+import { directorProblems, evolutionProblems, ledgerRows, operatorActions } from "../pages/ResearchCampaigns";
+import { autoAllocation } from "../pages/CampaignWizard";
 import { mockApi, renderApp, scenarios } from "./render";
 
 afterEach(() => {
@@ -152,7 +153,7 @@ const POPULATION: CampaignPopulation = {
   selection_rule: "techi-sf2-selection-rule/1",
 };
 
-function campaign(population?: CampaignPopulation) {
+function campaign(population?: CampaignPopulation, extra: Record<string, unknown> = {}) {
   return {
     key: "rc-0050", version: 2, name: "SF2-LOCAL", mode: "generate", status: "completed", strategies: [], roles: {},
     generation: { research_mode: population ? "local" : undefined, templates: [TPL], objective: null, ...(population ? {} : { model: "m" }) },
@@ -164,10 +165,11 @@ function campaign(population?: CampaignPopulation) {
     names: { [REG]: { strategy_id: "SF-EVO-RC0050-M10000", version: "1" } }, progress: { planned: 0, by_state: {}, problems: [] },
     evaluations: {}, outcome: null, outcome_view: null, recoverable: 0, recovered_by: null, ai: [], stop: null, continued_by: null,
     ...(population ? { population } : {}),
+    ...extra,
   };
 }
 
-function openDetail(population?: CampaignPopulation) {
+function openDetail(population?: CampaignPopulation, extra: Record<string, unknown> = {}) {
   mockApi(scenarios.loaded, {
     "research/campaigns": {
       campaigns: [{ key: "rc-0050", version: 2, name: "SF2-LOCAL", mode: "generate", status: "completed", strategies: 0, outcome: null, evaluation: null, recovery_of: null, created_at: "2026-12-12T00:00:00Z" }],
@@ -175,7 +177,7 @@ function openDetail(population?: CampaignPopulation) {
       limits_max: CONFIG.limits_max, trial_accounting: { n_raw: 1, n_sel: 1, binding: "N_sel", format: "techi-trial-accounting/2" },
       exploratory_label: "x", statuses: [], actions: [],
     },
-    "research/campaigns/rc-0050": campaign(population),
+    "research/campaigns/rc-0050": campaign(population, extra),
   });
   renderApp("/research?campaign=rc-0050");
 }
@@ -307,3 +309,117 @@ describe("SF2 closure: ledger origin reconciliation", () => {
   });
 });
 
+
+
+describe("SF2.1 follow-up: fitness label, Local allocation, lifecycle none, finalist rule and behaviour", () => {
+  it("the wizard's evolution notice names the SELECTED fitness: 2.1 by default, 2.0 only when chosen", async () => {
+    await openWizard();
+    fireEvent.click(screen.getByRole("radio", { name: "Local Algorithmic Research" }));
+    const evo = screen.getByTestId("wizard-evolution");
+    expect(within(evo).getByText("Strategy Factory 2.1 · edge-aware")).toBeInTheDocument();
+    expect(within(evo).queryByText("Strategy Factory 2.0")).toBeNull(); // the earlier banner said 2.0 whatever was selected
+    fireEvent.click(screen.getByRole("radio", { name: "Strategy Factory 2.0 (previous objectives)" }));
+    expect(within(evo).getByText("Strategy Factory 2.0")).toBeInTheDocument();
+    expect(within(evo).queryByText("Strategy Factory 2.1 · edge-aware")).toBeNull();
+  });
+
+  it("the population badge shows 2.1 for a recorded fitness /2", async () => {
+    openDetail({ ...POPULATION, fitness: "techi-sf2-fitness/2" });
+    expect(await within(await screen.findByTestId("population-panel")).findByText("Strategy Factory 2.1 · edge-aware")).toBeInTheDocument();
+  });
+
+  it("a waiting 2.1 campaign (no fitness reported yet) is not labelled 2.0; an older campaign stays 2.0", async () => {
+    const waiting: CampaignPopulation = { format: "techi-sf2-evolution/1", mode: "local", phase: "waiting" };
+    openDetail(waiting, { generation: { research_mode: "local", templates: [TPL], objective: null, evolution: { fitness: "techi-sf2-fitness/2" } } });
+    const panel = await screen.findByTestId("population-panel");
+    expect(within(panel).getByText("Strategy Factory 2.1 · edge-aware")).toBeInTheDocument();
+    expect(within(panel).queryByText("Strategy Factory 2.0")).toBeNull();
+  });
+
+  it("an earlier campaign (fitness /1 or absent) keeps the 2.0 label", async () => {
+    openDetail({ ...POPULATION, fitness: "techi-sf2-fitness/1" });
+    const panel = await screen.findByTestId("population-panel");
+    expect(within(panel).getByText("Strategy Factory 2.0")).toBeInTheDocument();
+    expect(within(panel).queryByText("Strategy Factory 2.1 · edge-aware")).toBeNull();
+  });
+
+  it("Local mode: the wizard preview has no AI versions and matches the backend allocation (RC-0043: 10 versions, 5 finalists)", async () => {
+    // campaigns.allocation(limits, "generate", local generation) of RC-0043
+    expect(autoAllocation(10, 0, false, 16, 20, 5, 0, true, 5).preview).toEqual({ total: 10, initial: 0, reserved_for_improvement: 0, rounds: 0,
+      per_round: 1, finalists: 5, finalists_requested: 5, unallocated: 5 });
+    // finalists above the total are capped at the total (min(requested, total))
+    expect(autoAllocation(3, 0, false, 16, 20, 5, 0, true, 5).preview).toMatchObject({ finalists: 3, finalists_requested: 5, unallocated: 0 });
+    // hybrid evolution (AI seeds + finalists): initial = total - rounds - finalists, the reserve = the rounds
+    expect(autoAllocation(10, 2, false, 16, 20, 5, 5, false, 5).preview).toMatchObject({ total: 10, initial: 3, reserved_for_improvement: 2, rounds: 2, finalists: 5, unallocated: 0 });
+    // AI research: no finalist fields (the earlier report)
+    expect(autoAllocation(6, 2, false).preview).toEqual({ total: 6, initial: 4, reserved_for_improvement: 2, rounds: 2, per_round: 1 });
+    await openWizard();
+    fireEvent.click(screen.getByRole("radio", { name: "Local Algorithmic Research" }));
+    fireEvent.click(screen.getByRole("button", { name: "2. AI agent and budget" }));
+    fireEvent.change(screen.getByLabelText("Maximum strategy versions"), { target: { value: "10" } });
+    const text = screen.getByTestId("wizard-allocation");
+    expect(text).toHaveTextContent("5 evolution finalists · 5 unallocated · 10 versions at most (no AI versions: local research makes no AI request)");
+    expect(text).not.toHaveTextContent("initial");
+    // hybrid evolution and AI keep their wording
+    fireEvent.click(screen.getByRole("button", { name: "1. Objective and market" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Hybrid Evolution" }));
+    fireEvent.click(screen.getByRole("button", { name: "2. AI agent and budget" }));
+    expect(screen.getByTestId("wizard-allocation")).toHaveTextContent(/initial · 2 improvement rounds × 1 · 0 for Python exploration · 10 versions at most · 5 evolution finalists/);
+  });
+
+  it("Local mode: the campaign detail shows the evolution finalists, not AI versions (RC-0043 allocation)", async () => {
+    const ea = { format: "techi-effective-allocation/1", mode: "ai_only", backtests_per_version: 2, development_backtests_per_version: 2, robustness_enabled: false,
+      initial_versions: 0, finalist_versions: 5, ai_rounds: 0, ai_versions_per_round: 1, ai_improvement_versions: 0, python_variants_first_opportunity: 0,
+      python_room_limited_by: null, existing_backtests: 0, first_opportunity_planned_backtests: 0, first_opportunity: null, development_backtests: 10,
+      robustness_backtests: 0, reserved_backtests: 0, max_backtests: 24, min_max_backtests: 10, default_max_backtests: 20, rule: "r" };
+    openDetail(POPULATION, { allocation: { total: 10, initial: 0, reserved_for_improvement: 0, rounds: 0, per_round: 1, rounds_guaranteed: 0, rounds_possible: 0,
+      finalists: 5, finalists_requested: 5, unallocated: 5 }, effective_allocation: ea });
+    const detail = await screen.findByTestId("campaign-detail");
+    expect(within(detail).getByText("10 versions · Evolution finalists: 5 · 5 unallocated")).toBeInTheDocument();
+    expect(within(detail).queryByText(/0 initial/)).toBeNull();
+    const workflow = within(detail).getByTestId("research-workflow");
+    expect(within(workflow).getByText("1 / 5")).toBeInTheDocument(); // the one registered local-evolution version of the 5 allocated
+    expect(within(workflow).queryByText("AI versions (used / allocated)")).toBeNull();
+    const panel = within(detail).getByTestId("effective-allocation");
+    expect(within(panel).getByText("Evolution finalists")).toBeInTheDocument();
+    expect(within(panel).queryByText("Initial AI versions")).toBeNull();
+    expect(within(panel).queryByText("AI improvement versions")).toBeNull();
+  });
+
+  const NONE = "no strategy version was evaluated: nothing can be continued; a new campaign is needed";
+  const noneView = { format: "techi-lifecycle-policy/1", automatic: true, recorded: true, inherited_from: null, events: [],
+    steps: [{ id: "continuation", automation: "gate", gate: "operator_ai_budget" }], next: { kind: "none", step: null, gate: null, detail: NONE } };
+
+  it("lifecycle next = none: the detail text is shown and no Continue Research call to action or recommendation remains", async () => {
+    openDetail(undefined, { generation: { templates: [TPL], objective: null, model: "m" }, lifecycle_view: noneView,
+      next_action: { action: "continuation", step: "continuation", gate: "operator_ai_budget", kind: "gate", detail: null, reauth: true, method: "POST",
+        path: "x", performed_by: "operator", blocked: null, params: {} } });
+    const detail = await screen.findByTestId("campaign-detail");
+    expect(within(detail).getByTestId("workflow-next")).toHaveTextContent(`nothing further: ${NONE}`);
+    expect(within(detail).queryByTestId("campaign-next-action")).toBeNull();
+    expect(within(detail).queryAllByText("Continue Research")).toHaveLength(0);
+    expect(within(detail).getByTestId("workflow-next")).not.toHaveTextContent("Continue Research");
+    const c = campaign(undefined, { generation: { templates: [TPL], model: "m" } }) as never;
+    expect(operatorActions(c, (x) => x).map((a) => a.id)).toContain("continue"); // without the lifecycle verdict the earlier rule applies
+    expect(operatorActions({ ...(c as object), lifecycle_view: noneView } as never, (x) => x).map((a) => a.id)).not.toContain("continue");
+  });
+
+  it("the finalist rule, the behavioural duplicates and the no_eligible_finalist outcome render; absent fields render as before", async () => {
+    openDetail({ ...POPULATION, outcome: { result: "no_eligible_finalist", ineligible: 7 },
+      finalist_rule: "techi-sf21-finalist-rule/1: search-window combined-stress net > 0, stress expectancy_r > 0, worst confirmation edge_z > 0 (level 3), feasible",
+      behaviour: { format: "techi-sf21-behaviour/1", duplicates: 14, groups: 5, no_trade: 3, representative: "x" } });
+    const panel = await screen.findByTestId("population-panel");
+    expect(within(panel).getByTestId("population-behaviour")).toHaveTextContent("Behavioural duplicates: 14 (in 5 groups), no-trade: 3");
+    expect(within(panel).getByText(/techi-sf21-finalist-rule\/1: search-window combined-stress net > 0/)).toBeInTheDocument();
+    expect(within(panel).getByText("Finalist rule")).toBeInTheDocument();
+    expect(within(panel).getByText(/No screened candidate passed the finalist eligibility rule; there are no finalists\./)).toHaveTextContent("Ineligible candidates: 7");
+  });
+
+  it("existing campaigns (no finalist_rule / behaviour) render exactly as before", async () => {
+    openDetail(POPULATION);
+    const panel = await screen.findByTestId("population-panel");
+    expect(within(panel).queryByTestId("population-behaviour")).toBeNull();
+    expect(within(panel).queryByText("Finalist rule")).toBeNull();
+    expect(within(panel).getByText("Selection rule")).toBeInTheDocument();
+  });
+});
