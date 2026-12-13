@@ -629,3 +629,47 @@ def test_every_workspace_module_the_worker_imports_plans_a_worker_rebuild() -> N
     assert any(f.startswith("packages/maq-api/src/maq_api/research/") for f in workspace)
     missing = [f for f in workspace if "worker" not in plan(f)["images"]]
     assert missing == []
+
+
+# --------------------------------------------------------------------------- R-3: observe (v03.17.1)
+def _observe(
+    samples: list[dict[str, str]], monkeypatch: pytest.MonkeyPatch
+) -> tuple[int, list[str]]:
+    """Run ``deploy.observe`` over scripted ``docker inspect`` answers (one dict per sample: container -> stdout)."""
+    monkeypatch.setattr(deploy.time, "sleep", lambda _s: None)
+    calls: list[str] = []
+
+    def runner(cmd: list[str]) -> Result:
+        name = cmd[2]
+        calls.append(name)
+        sample = samples[min((len(calls) - 1) // 4, len(samples) - 1)]
+        text = sample.get(name, "")
+        return Result(0 if text else 1, text + ("\n" if text else ""), "")
+
+    lines: list[str] = []
+    rc = deploy.observe(argparse.Namespace(minutes=5), runner=runner, out=lines.append)
+    return rc, lines
+
+
+_OK = {"techi-api-1": "healthy:0", "techi-mt5-1": "healthy:2", "techi-proxy-1": "healthy:0",
+       "techi-postgres-1": "healthy:0"}  # fmt: skip
+
+
+def test_observe_a_static_restart_count_is_a_baseline_not_a_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rc, lines = _observe([_OK], monkeypatch)
+    assert rc == 0 and lines[-1] == "observation: clean"
+    assert "restart baseline: api=0 mt5=2 proxy=0 postgres=0" in lines
+
+
+def test_observe_flags_a_restart_during_the_observation(monkeypatch: pytest.MonkeyPatch) -> None:
+    rc, lines = _observe([_OK, _OK, {**_OK, "techi-mt5-1": "healthy:3"}], monkeypatch)
+    assert rc == 1 and lines[-1] == "observation: 3 unhealthy sample(s)"
+
+
+def test_observe_flags_unhealthy_starting_and_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``unhealthy:0`` contains ``healthy:0``: the earlier substring check let it pass."""
+    for state in ("unhealthy:0", "starting:0", ""):
+        rc, _ = _observe([_OK, {**_OK, "techi-api-1": state}], monkeypatch)
+        assert rc == 1, state

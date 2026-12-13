@@ -392,8 +392,12 @@ def apply(
 def observe(
     args: argparse.Namespace, runner: Runner = run, out: Callable[[str], None] = print
 ) -> int:
+    """Five samples over ``--minutes``. A sample is bad when a container is missing, its health status is not exactly
+    ``healthy``, or its restart count rose above the count of the FIRST sample (R-3: a cumulative restart count from
+    before the observation is a baseline, printed once, never a failure by itself)."""
     containers = ["techi-api-1", "techi-mt5-1", "techi-proxy-1", "techi-postgres-1"]
     samples, bad = 5, 0
+    baseline: dict[str, int | None] = {}
     for i in range(samples):
         states = []
         for name in containers:
@@ -406,8 +410,19 @@ def observe(
                     "{{.State.Health.Status}}:{{.RestartCount}}",
                 ]
             )
-            states.append(f"{name.split('-')[1]}={result.stdout.strip() or 'missing'}")
-            bad += "healthy:0" not in result.stdout
+            text = result.stdout.strip()
+            states.append(f"{name.split('-')[1]}={text or 'missing'}")
+            status, _, count = text.rpartition(":")
+            restarts = int(count) if count.isdigit() else None
+            if i == 0:
+                baseline[name] = restarts
+            first = baseline.get(name)
+            bad += status != "healthy" or restarts is None or first is None or restarts > first
+        if i == 0:
+            out(
+                "restart baseline: "
+                + " ".join(f"{n.split('-')[1]}={baseline[n]}" for n in containers)
+            )
         out(f"{time.strftime('%H:%M:%S')} {' '.join(states)}")
         if i < samples - 1:
             time.sleep(args.minutes * 60 / (samples - 1))
