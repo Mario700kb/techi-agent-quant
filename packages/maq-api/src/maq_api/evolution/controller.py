@@ -1027,7 +1027,17 @@ def _finish_selection(session: Session, key: str, content: dict[str, Any], store
     ledger = acc.Ledger.from_dict(evo["ledger"]).add(selection_evaluated=len(looks))
     already = {g["version"] for g in content.get("generated") or []} | set(content.get("strategies") or [])
     registered = []
+    from maq_api.research import campaigns as research_campaigns
+
     for f in selected:
+        # SF2.1 (SF21-F1, RC-0042 "11 of 10"): a selected finalist is registered only while the campaign's version
+        # allocation has room for finalists (``campaigns.finalist_capacity``, read again for every finalist inside
+        # this transaction); a refusal is recorded on its look, never silently dropped
+        if research_campaigns.finalist_capacity(content) <= 0:
+            for look in looks:
+                if look.get("id") == f["id"]:
+                    look["capacity_refused"] = True
+            continue
         row = session.scalars(select(EvolutionMember).where(EvolutionMember.campaign_key == key,
                                                             EvolutionMember.member_key == f["id"])).first()  # fmt: skip
         assert row is not None

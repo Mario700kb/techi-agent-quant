@@ -12,8 +12,10 @@
   (broker bar spread) before a third-party feed. This replaces the fixed reserved HistData default as the wizard's
   default, which a template reading the bar spread cannot run.
 * ``auto_allocation``: initial / per-round / maximum versions for a requested size, rounds and research mode that the
-  creation rules accept (checked with ``campaigns.round_capacity_problem`` and ``campaigns.hybrid_capacity``): a Hybrid
-  campaign with the defaults is valid out of the box.
+  creation rules accept (checked with ``campaigns.round_capacity_problem``, ``campaigns.hybrid_capacity`` and, SF2.1,
+  ``campaigns.finalist_capacity_problem``): a Hybrid or evolution campaign with the defaults is valid out of the box.
+* ``capacity``: ``campaigns.allocation`` of the body with its generation block (SF2.1: an evolution campaign's
+  ``finalists`` capacity), the same numbers ``campaigns.create`` checks and the created campaign reports.
 * WS-A (additive): ``evaluation`` = the style-aware evaluation resolution (``campaigns.evaluation_resolution``, the
   SAME selection ``campaigns.create`` checks a style campaign against: cost profile, stress scenarios, financing
   assumptions, limitations, staging) and ``effective_allocation`` = the backend-authoritative capacity
@@ -52,22 +54,29 @@ def _problem(error: str, message: str, field: str | None = None) -> dict[str, An
 
 # ---------------------------------------------------------------------------- allocation
 def auto_allocation(max_generated: int, max_iterations: int, *, hybrid: bool,
-                    max_optimization_variants: int | None = None) -> dict[str, Any]:  # fmt: skip
+                    max_optimization_variants: int | None = None,
+                    generation: Mapping[str, Any] | None = None) -> dict[str, Any]:  # fmt: skip
     """Limits the creation rules accept: every configured AI round gets one reserved version (each round creates at
-    least one), a Hybrid campaign keeps about half of the rest for Python exploration (at least one version) and the
-    initial generation takes what remains (at least one). The maximum versions is raised to the smallest valid size
-    only when the requested one cannot hold initial + rounds (+ exploration); never above the hard limit."""
+    least one), a Hybrid campaign keeps about half of the rest for Python exploration (at least one version), an
+    evolution campaign (SF2.1, ``generation`` with research_mode local / hybrid_evolution) keeps its requested
+    finalists, and the initial generation takes what remains (at least one). The maximum versions is raised to the
+    smallest valid size only when the requested one cannot hold initial + rounds (+ exploration, + finalists); never
+    above the hard limit (finalists that cannot fit stay a ``finalist_capacity_problem``, reported, never hidden)."""
     from maq_api.research import campaigns
 
     cap_total = int(campaigns.HARD_LIMITS["max_generated"])
+    evo = campaigns._evolution_of(generation)
+    finalists = evo[1] if evo is not None else 0
     rounds = max(0, min(_int(max_iterations, 0), int(campaigns.HARD_LIMITS["max_iterations"])))
     total = max(1, min(_int(max_generated, 1), cap_total))
     notes: list[str] = []
-    need = 1 + rounds + (1 if hybrid else 0)
+    need = 1 + rounds + (1 if hybrid else 0) + finalists
     if total < need:
-        notes.append(f"maximum versions raised from {total} to {need}: initial generation + {rounds} round(s)"
-                     + (" + Python exploration" if hybrid else ""))  # fmt: skip
-        total = need
+        raised = min(need, cap_total)
+        notes.append(f"maximum versions raised from {total} to {raised}: initial generation + {rounds} round(s)"
+                     + (" + Python exploration" if hybrid else "")
+                     + (f" + {finalists} evolution finalist(s)" if finalists else ""))  # fmt: skip
+        total = raised
     # create's own bound (HARD_LIMITS, 1..24): a suggestion never carries a value create would refuse
     hard_opt = int(campaigns.HARD_LIMITS["max_optimization_variants"])
     requested = _int(max_optimization_variants, OPTIMIZATION_CAP_DEFAULT)
@@ -76,15 +85,20 @@ def auto_allocation(max_generated: int, max_iterations: int, *, hybrid: bool,
         notes.append(
             f"maximum optimization variants {max_optimization_variants!r} is outside 1..{hard_opt}: {opt_cap}"
         )
-    python = min(max(1, (total - rounds) // 2), opt_cap) if hybrid else 0
+    python = min(max(1, (total - rounds - finalists) // 2), opt_cap) if hybrid else 0
     limits: dict[str, Any] = {"max_generated": total, "max_iterations": rounds,
-                              "initial_generated": total - rounds - python, "max_variants_per_round": 1}  # fmt: skip
+                              "initial_generated": max(total - rounds - python - finalists, 1),
+                              "max_variants_per_round": 1}  # fmt: skip
     if hybrid:
         limits["max_optimization_variants"] = opt_cap
-    problem = campaigns.round_capacity_problem(limits, "generate")
-    room = campaigns.hybrid_capacity(limits, "generate") if hybrid else None
-    return {"limits": limits, "python_exploration": room, "valid": problem is None and (room is None or room >= 1),
-            "notes": notes}  # fmt: skip
+    problem = campaigns.round_capacity_problem(limits, "generate") or \
+        campaigns.finalist_capacity_problem(limits, "generate", generation)  # fmt: skip
+    room = campaigns.hybrid_capacity(limits, "generate", generation) if hybrid else None
+    out = {"limits": limits, "python_exploration": room, "valid": problem is None and (room is None or room >= 1),
+           "notes": notes}  # fmt: skip
+    if evo is not None:  # SF2.1: the finalist capacity of the suggestion (evolution campaigns only)
+        out["finalists"] = campaigns.allocation(limits, "generate", generation)["finalists"]
+    return out
 
 
 # ---------------------------------------------------------------------------- robustness default
@@ -140,6 +154,14 @@ def _checks(session: Session, fields: Mapping[str, Any]) -> list[dict[str, Any]]
                 lambda: campaigns.round_capacity_problem(limits, str(mode)),
             )
         )
+        gen = fields.get("generation") if isinstance(fields.get("generation"), Mapping) else None
+        calls.append(  # SF2.1: the evolution finalists' capacity (create refuses the same configuration)
+            (
+                "limits",
+                "finalist_capacity",
+                lambda: campaigns.finalist_capacity_problem(limits, str(mode), gen),
+            )
+        )
     calls.append(
         (
             "development",
@@ -179,10 +201,11 @@ def capacity(fields: Mapping[str, Any]) -> dict[str, Any] | None:
     limits, mode = fields.get("limits"), fields.get("mode")
     if not isinstance(limits, Mapping) or mode not in campaigns.MODES:
         return None
-    try:
-        out: dict[str, Any] = dict(campaigns.allocation(limits, str(mode)))
-        if (fields.get("generation") or {}).get("hybrid") is True:
-            out["python_exploration"] = campaigns.hybrid_capacity(limits, str(mode))
+    gen = fields.get("generation") if isinstance(fields.get("generation"), Mapping) else None
+    try:  # SF2.1: the body's generation (an evolution campaign's finalists), exactly what create checks
+        out: dict[str, Any] = dict(campaigns.allocation(limits, str(mode), gen))
+        if (gen or {}).get("hybrid") is True:
+            out["python_exploration"] = campaigns.hybrid_capacity(limits, str(mode), gen)
     except (KeyError, TypeError, ValueError):
         return None
     return out
@@ -251,7 +274,8 @@ def _suggestions(
         and isinstance(limits.get("max_iterations"), int)
     ):
         allocation = auto_allocation(limits["max_generated"], limits["max_iterations"], hybrid=gen.get("hybrid") is True,
-                                     max_optimization_variants=limits.get("max_optimization_variants"))  # fmt: skip
+                                     max_optimization_variants=limits.get("max_optimization_variants"),
+                                     generation=gen)  # fmt: skip
     robustness: dict[str, Any] | None = None
     if (
         not robustness_wanted

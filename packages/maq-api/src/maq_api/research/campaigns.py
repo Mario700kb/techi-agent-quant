@@ -177,10 +177,12 @@ STATE_KEYS: Final = frozenset(
     {"status", "events", "generated", "iterations", "outcome", "experiment", "ai", "optimization",  # v03.9.9 (H4)
      "dataset_capabilities",  # v03.10.2 (B): the capability view recorded at creation (new campaigns only)
      "style_resolution",  # WS-A D-1: the style-aware evaluation resolution recorded at creation (new style campaigns)
-     "population"}  # SF2: the evolution controller state (evolution.controller; local / hybrid evolution only)
+     "population",  # SF2: the evolution controller state (evolution.controller; local / hybrid evolution only)
+     "version_allocation"}  # SF2.1 (RC-0042): the finalist-aware version allocation (``VERSION_ALLOCATION``)
 )
 #: WS-A: keys a summary lists only when the document carries them (absent on every campaign recorded before)
-ADDITIVE_VIEW_KEYS: Final = frozenset({"allocation_policy", "inherited_spaces", "style_resolution", "population"})
+ADDITIVE_VIEW_KEYS: Final = frozenset({"allocation_policy", "inherited_spaces", "style_resolution", "population",
+                                       "version_allocation"})  # fmt: skip
 AI_OPEN: Final = (
     "pending",
     "running",
@@ -225,24 +227,169 @@ def _validate_allocation(mode: str, limits: Mapping[str, Any]) -> None:
                    f">= 1 ({total} - {initial})", "limits")  # fmt: skip
 
 
-def allocation(limits: Mapping[str, Any], mode: str) -> dict[str, int]:
+#: SF2.1 (Research 009 / RC-0042): the finalist-aware version allocation of NEW campaigns, recorded at creation as
+#: ``version_allocation``. An evolution campaign (research_mode local / hybrid_evolution) reserves explicit capacity for
+#: the evolution's finalists: initial + finalists + reserved_for_improvement <= max_generated. ABSENT (every campaign
+#: recorded before) = the earlier ``allocation`` report, byte for byte; the registration guards (``remaining_capacity``)
+#: apply to every campaign, because ``max_generated`` was always a hard limit.
+VERSION_ALLOCATION: Final = "techi-version-allocation/2"
+#: the origins a generated version is counted under (``capacity_origin``)
+CAPACITY_ORIGINS: Final = ("initial", "finalist", "improvement", "variant")
+
+
+def _generation_of(doc: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    gen = doc.get("generation")
+    return gen if isinstance(gen, Mapping) else None
+
+
+def _evolution_of(generation: Mapping[str, Any] | None) -> tuple[str, int] | None:
+    """(research mode, requested finalists) of an evolution ``generation`` block, else None (AI research)."""
+    if not isinstance(generation, Mapping):
+        return None
+    from maq_api.evolution import controller as evolution
+
+    mode = str(generation.get("research_mode") or "ai")
+    if mode not in evolution.EVOLUTION_MODES:
+        return None
+    evo = generation.get("evolution") if isinstance(generation.get("evolution"), Mapping) else {}
+    requested = evo.get("finalists", evolution.DEFAULTS["finalists"])  # type: ignore[union-attr]
+    return mode, int(requested) if isinstance(requested, int) and not isinstance(requested, bool) else 0
+
+
+def allocation(limits: Mapping[str, Any], mode: str, generation: Mapping[str, Any] | None = None) -> dict[str, int]:
     """The campaign's version allocation (initial generation, improvement reserve, per round), as validated.
-    v03.9.9 (H2): ``rounds_guaranteed`` = the rounds the reserve always allows (every round creating its full
-    ``per_round`` versions); ``rounds_possible`` = the most rounds that can run (each round creates at least one
-    version). ``rounds`` stays the configured maximum."""
+    v03.9.9 (H2): ``rounds_possible`` = the most rounds that can run (each round creates at least one version).
+    ``rounds_guaranteed`` = the rounds the reserved CAPACITY covers (every round creating its full ``per_round``
+    versions); it is capacity, never a promise that a round executes: a round also needs an eligible parent and the
+    other ``STOP_RULES`` (the rounds that ran: ``generation_summary``'s ``improvement_rounds``). ``rounds`` stays the
+    configured maximum.
+
+    SF2.1: with ``generation`` (a body to create, or a campaign recorded with ``VERSION_ALLOCATION``:
+    ``version_allocation``) an EVOLUTION campaign also reserves ``finalists`` = min(requested evolution finalists,
+    max_generated - initial - max_iterations x per_round) and ``reserved_for_improvement`` = max_generated - initial -
+    finalists (``unallocated`` = what no origin may use). Local research makes no AI request: ``initial`` and the
+    improvement reserve are 0. An absent ``initial_generated`` of hybrid evolution leaves the finalists and the rounds
+    their capacity. AI research (and no ``generation``) reports exactly the earlier allocation."""
     total = int(limits["max_generated"])
     initial = int(limits.get("initial_generated", total if mode == "generate" else 0))
-    rounds, per_round, reserved = int(limits["max_iterations"]), int(limits.get("max_variants_per_round", 10)), total - initial
-    return {"total": total, "initial": initial, "reserved_for_improvement": reserved,
-            "rounds": rounds, "per_round": per_round,
-            "rounds_guaranteed": min(rounds, math.ceil(reserved / per_round)) if reserved > 0 and per_round > 0 else 0,
-            "rounds_possible": min(rounds, max(reserved, 0))}  # fmt: skip
+    rounds, per_round = int(limits["max_iterations"]), int(limits.get("max_variants_per_round", 10))
+    evo = _evolution_of(generation)
+    finalists: int | None = None
+    if evo is None:
+        reserved = total - initial
+    else:
+        research_mode, requested = evo
+        local = research_mode == "local"
+        need = 0 if local else rounds * per_round
+        if local:
+            initial = 0
+        elif "initial_generated" not in limits and mode == "generate":
+            initial = max(total - requested - need, 1)
+        finalists = max(min(requested, total - initial - need), 0)
+        reserved = 0 if local else total - initial - finalists
+    out = {"total": total, "initial": initial, "reserved_for_improvement": reserved,
+           "rounds": rounds, "per_round": per_round,
+           "rounds_guaranteed": min(rounds, math.ceil(reserved / per_round)) if reserved > 0 and per_round > 0 else 0,
+           "rounds_possible": min(rounds, max(reserved, 0))}  # fmt: skip
+    if evo is not None and finalists is not None:
+        out.update(finalists=finalists, finalists_requested=evo[1],
+                   unallocated=max(total - initial - finalists - max(reserved, 0), 0))  # fmt: skip
+    return out
 
 
-def hybrid_capacity(limits: Mapping[str, Any], mode: str) -> int:
+def version_allocation(doc: Mapping[str, Any]) -> dict[str, int]:
+    """SF2.1: ``allocation`` of a campaign document or of a body to create. A RECORDED campaign (it has a ``status``)
+    reads the finalist-aware allocation only when it was created with ``VERSION_ALLOCATION`` (absent = the earlier
+    report, never re-interpreted); a body (no ``status``: the validation, the wizard, create) is a new campaign."""
+    recorded = "status" in doc
+    generation = doc.get("generation") if (not recorded or doc.get("version_allocation") == VERSION_ALLOCATION) \
+        else None  # fmt: skip
+    return allocation(doc["limits"], str(doc["mode"]), generation if isinstance(generation, Mapping) else None)
+
+
+def capacity_origin(entry: Mapping[str, Any]) -> str:
+    """The origin a generated version is counted under (``CAPACITY_ORIGINS``): an evolution finalist, a Python
+    variant, an AI improvement (it has a parent) or an initial AI version."""
+    from maq_api.evolution import controller as evolution
+
+    origin = entry.get("origin")
+    if origin == evolution.ORIGIN:
+        return "finalist"
+    if origin == OPTIMIZATION_ORIGIN:
+        return "variant"
+    return "improvement" if entry.get("parent") else "initial"
+
+
+def remaining_capacity(content: Mapping[str, Any], origin: str) -> int:
+    """SF2.1: the versions a campaign may still register for ``origin`` (``CAPACITY_ORIGINS``). Pure: reads only the
+    document. Never above ``max_generated`` - generated (the hard limit, every campaign), and
+
+    * ``initial``: within the initial allocation;
+    * ``finalist``: within the finalist allocation (``VERSION_ALLOCATION`` campaigns; 0 for AI research) and never the
+      versions still owed to the configured improvement rounds (``VERSION_ALLOCATION``: the improvement reserve not yet
+      used; earlier campaigns: rounds left x per round, the ``ai_reserve`` rule without its stop check);
+    * ``improvement`` / ``variant``: never the finalist allocation still owed to an evolution that has not finished.
+
+    The caller re-reads it after every registration (it counts ``content["generated"]``), inside the transaction that
+    writes the document with ``base_version`` (``tick`` / ``ai_step``: a concurrent writer's version wins, the other
+    write is refused and its transaction rolled back, so two writers never both use the last version)."""
+    if origin not in CAPACITY_ORIGINS:
+        raise ValueError(f"origin: one of {', '.join(CAPACITY_ORIGINS)}")
+    limits = content["limits"]
+    generated = content.get("generated") or []
+    hard = int(limits["max_generated"]) - len(generated)
+    used = dict.fromkeys(CAPACITY_ORIGINS, 0)
+    for g in generated:
+        used[capacity_origin(g)] += 1
+    a = version_allocation(content)
+    evo = _evolution_of(content.get("generation"))
+    explicit = "finalists" in a  # the finalist-aware allocation (VERSION_ALLOCATION) of an evolution campaign
+    if origin == "initial":
+        return max(min(a["initial"] - used["initial"], hard), 0)
+    if origin == "finalist":
+        if evo is None:
+            return 0
+        if evo[0] == "local":
+            owed = 0
+        elif explicit:
+            owed = max(a["reserved_for_improvement"] - used["improvement"] - used["variant"], 0)
+        else:
+            owed = max((int(limits["max_iterations"]) - _iterations_used(content)) * a["per_round"], 0)
+        slot = a["finalists"] - used["finalist"] if explicit else hard
+        return max(min(slot, hard - owed), 0)
+    phase = (content.get("population") or {}).get("phase")
+    owed = max(a["finalists"] - used["finalist"], 0) if explicit and phase not in ("complete", "stopped") else 0
+    return max(hard - owed, 0)
+
+
+def finalist_capacity(content: Mapping[str, Any]) -> int:
+    """SF2.1: the evolution finalists a campaign may still register (``remaining_capacity(content, "finalist")``):
+    the evolution controller checks it before registering each selected finalist and records a refusal explicitly."""
+    return remaining_capacity(content, "finalist")
+
+
+def finalist_capacity_problem(limits: Mapping[str, Any], mode: str, generation: Mapping[str, Any] | None) -> str | None:
+    """SF2.1, at creation of a NEW (non-linked) campaign only (recorded campaigns are never re-validated): why the
+    evolution's requested finalists do not fit beside the initial generation and the improvement rounds, or None."""
+    evo = _evolution_of(generation)
+    if evo is None:
+        return None
+    a = allocation(limits, mode, generation)
+    if a["finalists"] >= evo[1]:
+        return None
+    need = 0 if evo[0] == "local" else a["rounds"] * a["per_round"]
+    return (f"limits: the evolution's {evo[1]} finalist(s) do not fit: max_generated {a['total']} - initial_generated "
+            f"{a['initial']} - improvement rounds {a['rounds'] if need else 0} x {a['per_round']} version(s) = "
+            f"{a['total'] - a['initial'] - need} version(s) left for finalists; lower initial_generated, "
+            "generation.evolution.finalists, max_iterations or max_variants_per_round, or raise max_generated "
+            f"(at least {a['initial'] + need + evo[1]})")  # fmt: skip
+
+
+def hybrid_capacity(limits: Mapping[str, Any], mode: str, generation: Mapping[str, Any] | None = None) -> int:
     """v03.9.9 (H6): the versions a hybrid campaign leaves for Python exploration: the improvement reserve minus the
-    configured AI rounds' versions, at most ``max_optimization_variants`` (never extra capacity)."""
-    a = allocation(limits, mode)
+    configured AI rounds' versions, at most ``max_optimization_variants`` (never extra capacity). SF2.1: with
+    ``generation``, an evolution campaign's reserve excludes its finalists."""
+    a = allocation(limits, mode, generation)
     cap = int(limits.get("max_optimization_variants", 16))
     return max(min(a["reserved_for_improvement"] - a["rounds"] * a["per_round"], cap), 0)
 
@@ -317,9 +464,9 @@ def _effective_allocation(spec: Mapping[str, Any], existing_backtests: int | Non
 
     None when the body cannot be read (the validation reports why). Read only."""
     try:
-        limits, mode = spec["limits"], str(spec["mode"])
+        limits = spec["limits"]
         development, robustness = spec["development"], spec["robustness"]
-        alloc = allocation(limits, mode)
+        alloc = version_allocation(spec)  # SF2.1: an evolution campaign's finalists have their own capacity
         dev_pv = development_backtests_per_version(development)
         per_version = backtests_per_version(development, robustness)
         strategies_ = [s for s in spec.get("strategies") or [] if isinstance(s, str)]
@@ -331,24 +478,27 @@ def _effective_allocation(spec: Mapping[str, Any], existing_backtests: int | Non
     except (KeyError, TypeError, ValueError, AttributeError):
         return None
     initial, rounds, per_round = alloc["initial"], alloc["rounds"], alloc["per_round"]
-    reserve = max(min(rounds * per_round, max_generated - initial), 0) if templates else 0
-    planned_first = existing + initial * dev_pv
+    finalists = alloc.get("finalists", 0)  # SF2.1: absent (AI research, earlier campaigns) = none
+    reserve = max(min(rounds * per_round, max_generated - initial - finalists, alloc["reserved_for_improvement"]), 0) \
+        if templates else 0  # fmt: skip
+    planned_first = existing + (initial + finalists) * dev_pv
     python = 0
     limited_by: str | None = None
     room: dict[str, int] | None = None
     if is_hybrid and isinstance(max_backtests, int):
-        room = exploration_room(limits, used=0, generated=initial, reserve=reserve, planned_jobs=planned_first,
-                                per_version=per_version)  # fmt: skip
+        room = exploration_room(limits, used=0, generated=initial + finalists, reserve=reserve,
+                                planned_jobs=planned_first, per_version=per_version)  # fmt: skip
         python = max(room["room"], 0)
         limited_by = min((("optimization_cap", room["left_campaign"]), ("versions", room["left_versions"]),
                           ("backtests", room["left_backtests"])), key=lambda x: x[1])[0]  # fmt: skip
-    versions = initial + reserve + python
+    versions = initial + finalists + reserve + python
     hard = int(HARD_LIMITS["max_backtests"])
     return {"format": EFFECTIVE_ALLOCATION_FORMAT, "mode": "hybrid" if is_hybrid else "ai_only",
             "backtests_per_version": per_version, "development_backtests_per_version": dev_pv,
             "robustness_enabled": bool(robustness.get("enabled")),
             "initial_versions": initial, "ai_rounds": rounds, "ai_versions_per_round": per_round,
             "ai_improvement_versions": reserve, "python_variants_first_opportunity": python,
+            **({"finalist_versions": finalists} if "finalists" in alloc else {}),  # SF2.1 (evolution campaigns only)
             "python_room_limited_by": limited_by if is_hybrid else None,
             "existing_backtests": existing, "first_opportunity_planned_backtests": planned_first,
             "first_opportunity": room,
@@ -477,6 +627,8 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
         raise _bad(f"planner: 1 or {PLANNER}", "planner")
     if content.get("allocation_policy") not in (None, ALLOCATION_POLICY):  # P1-01 / P1-02 (absent = the earlier)
         raise _bad(f"allocation_policy: {ALLOCATION_POLICY}", "allocation_policy")
+    if content.get("version_allocation") not in (None, VERSION_ALLOCATION):  # SF2.1 (absent = the earlier allocation)
+        raise _bad(f"version_allocation: {VERSION_ALLOCATION}", "version_allocation")
     cont = content.get("continuation")
     if cont is not None and (
         not isinstance(cont, dict) or set(cont) != CONTINUATION_KEYS
@@ -710,7 +862,7 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
         if problem:
             raise _bad(problem, "limits")
         if (spec.get("generation") or {}).get("hybrid") is True:  # v03.9.9 (H6): room for Python exploration
-            room = hybrid_capacity(spec["limits"], str(spec["mode"]))
+            room = hybrid_capacity(spec["limits"], str(spec["mode"]), _generation_of(spec))
             if room < 1:
                 raise _bad("limits: a hybrid campaign needs at least one version for Python exploration beyond the "
                            "initial generation and the configured AI rounds (max_generated - initial_generated - "
@@ -724,6 +876,11 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
                    "only by the server's linked-campaign actions (recovery, Continue Research, robustness resumption)",
                    "robustness")  # fmt: skip
     if not linked and isinstance(spec.get("limits"), Mapping) and spec.get("mode") in MODES:
+        # SF2.1 (RC-0042): an evolution's finalists need their own capacity beside the initial generation and the
+        # improvement rounds (NEW campaigns only; recorded and linked campaigns are never re-validated)
+        problem = finalist_capacity_problem(spec["limits"], str(spec["mode"]), _generation_of(spec))
+        if problem:
+            raise _bad(problem, "limits")
         problem = hybrid_backtests_problem(spec)  # WS-A D-2: NEW campaigns only (recorded ones never re-validated)
         if problem:
             raise cv.VersionError(422, "hybrid_backtests_insufficient", problem, "limits")
@@ -780,6 +937,8 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
         content["style_resolution"] = style_record
     # P1-01 / P1-02: a new campaign records the current allocation policy; a linked one keeps its parent's (absent stays
     # absent). An explicit null (code callers only: the route forbids the field) records the earlier behaviour.
+    if not linked:  # SF2.1: a new campaign records the finalist-aware version allocation (absent = the earlier report)
+        content["version_allocation"] = VERSION_ALLOCATION
     if not linked and "allocation_policy" not in spec:
         content["allocation_policy"] = ALLOCATION_POLICY
     elif content.get("allocation_policy") is None:
@@ -3837,6 +3996,10 @@ def optimization_cycle(session: Session, key: str, content: dict[str, Any], plan
             if row is None or not str(row.source_file or "").startswith(f"optimizer:{key}:") or twin in already:
                 skipped.append({"point": point, "reason": f"duplicate of registered version {twin[:12]}"})
                 continue
+        if remaining_capacity(content, "variant") < 1:  # SF2.1: defence in depth before registering (the plan's room bounds it)
+            skipped.append({"point": point, "reason": "capacity_refused: the campaign's version allocation is used",
+                            "capacity_refused": True})  # fmt: skip
+            continue
         try:
             row, _created = registry.register_spec(session, data, source, actor if len(actor) == 32 else None)
         except registry.RegistryError as error:
@@ -4697,7 +4860,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
             result.events.append("completed")
             return result
         templates = list(content["generation"]["templates"])
-        total = allocation(limits, content["mode"])["initial"]  # v03.9.6: never the improvement reserve
+        total = version_allocation(content)["initial"]  # v03.9.6: never the improvement reserve (SF2.1: nor finalists)
         for n, tpl in enumerate(templates):
             share = min(
                 math.ceil(total / len(templates)), total - n * math.ceil(total / len(templates)), 10
@@ -4875,7 +5038,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                     )
                     changed = True
                     continue
-                left = int(limits["max_generated"]) - len(content.get("generated") or [])
+                left = remaining_capacity(content, "improvement")  # SF2.1: the hard limit (and owed finalists)
                 per_round = allocation(limits, content["mode"])["per_round"]
                 earlier = sum(1 for r in content.get("ai") or [] if r.get("kind") == "improve"
                               and r.get("source") == version_id and not r.get("retry_of"))  # fmt: skip
@@ -4965,7 +5128,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                            .get("templates") else None) or ({"reason": "limit_reached", "detail": "a backtest or "
                            "duration limit was reached"} if limit_hit else {"reason": "evaluation_complete",
                            "detail": "every planned evaluation finished"})  # fmt: skip
-        outcome["allocation"] = allocation(limits, content["mode"])
+        outcome["allocation"] = version_allocation(content)  # SF2.1: finalist-aware for VERSION_ALLOCATION campaigns
         if allocation_policy(content) and hybrid(content):  # P1-01: why Python stopped, with every exclusion
             last = optimization_plan(session, content, evaluations, len(executable(planned)), key,
                                      check_storage=False)  # host disk state never enters a recorded outcome
@@ -5168,7 +5331,7 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
                 # initial generations are one-off calls: never a cache write that no read could repay.
                 pre["prompt_layout"] = fgen.PROMPT_LAYOUT_V2
                 if req["kind"] == "improve" and not req.get("retry_of") and \
-                        allocation(content["limits"], content["mode"])["rounds_possible"] >= 2:  # fmt: skip
+                        version_allocation(content)["rounds_possible"] >= 2:  # fmt: skip
                     pre["prompt_cache"] = True
                 # v03.10.2: the recorded dataset capabilities and the trading style (only when the campaign has them:
                 # an earlier campaign's request is byte for byte the earlier one)
@@ -5300,7 +5463,12 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
         known = {g["version"] for g in content.get("generated") or []}
         share = req["cost_usd"] / max(len(versions), 1)
         seen = _known_mechanisms(s, content)
+        refused_capacity: list[str] = []
         for v in versions:
+            if v not in known and v not in content["strategies"] and \
+                    remaining_capacity(content, "improvement" if req["kind"] == "improve" else "initial") < 1:  # fmt: skip
+                refused_capacity.append(v)  # SF2.1: never beyond the allocation; recorded, never silently dropped
+                continue
             if v not in known and v not in content["strategies"]:
                 entry: dict[str, Any] = {"version": v, "parent": req.get("source"), "hypothesis": hyp_key,
                                          "cost_usd": round(share, 6), "factory_campaign": child}  # fmt: skip
@@ -5319,6 +5487,9 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
 
                         seen.add("variant:" + str(cands.mechanism_signature(sp)["variant_signature"]))
                 content.setdefault("generated", []).append(entry)
+        if refused_capacity:
+            versions = [v for v in versions if v not in refused_capacity]
+            req["capacity_refused"] = refused_capacity
         req.update(status="done", versions=versions, refused_candidates=len(refused))
         if allocation_policy(content):  # P1-02: every refusal by reason (``refused_candidates`` stays the recorded
             # count of registration refusals); the structural-diversity ones logged with their reasons
@@ -5700,7 +5871,7 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
             "recoverable": 0 if recovered_by or content["status"] not in ("completed", "stopped_limit")
             else len(_without_evidence(session, _recoverable(planned, state, content))), "recovered_by": recovered_by,
             # v03.9.6: allocation, budget, next request, lineage, live stop reason, continuation links
-            "allocation": allocation(content["limits"], content["mode"]),
+            "allocation": version_allocation(content),  # SF2.1: with the finalists (VERSION_ALLOCATION campaigns)
             # WS-A D-2: the backend-authoritative capacity (the continued / selected versions' runs as existing)
             "effective_allocation": effective_allocation(content, sum(
                 1 for p in executable(planned) if p.strategy_version in set(content.get("strategies") or []))),
@@ -5910,6 +6081,10 @@ class _TrialViewMemo:
 _TRIAL_MEMO: Final = _TrialViewMemo()
 
 
+#: the position of the hold-out look count in ``_trial_inputs`` (after the eight row counts of one statement)
+_HOLDOUT_INPUT: Final = 8
+
+
 def trial_view_memo(session: Session) -> dict[str, Any]:
     """``trial_view(session)`` for the campaign list (AQ perf, v03.13.1): the same values, recomputed only when one of
     its inputs changed (``_trial_inputs``) or another database is used. Methodology and counts are those of
@@ -5927,7 +6102,9 @@ def trial_view_memo(session: Session) -> dict[str, Any]:
         if found is not None:
             return found
         view = trial_view(session)
-        if _trial_inputs(session) == key:
+        # SF21-R1 (R-1): an unknown hold-out count (None: the read failed or the table is absent) is never memoised, so a
+        # transient failure cannot keep an understated N until the next input change
+        if key[_HOLDOUT_INPUT] is not None and _trial_inputs(session) == key:
             _TRIAL_MEMO.put(engine, key, view)
         return view
 

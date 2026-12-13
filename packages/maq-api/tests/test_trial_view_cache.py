@@ -260,3 +260,15 @@ def test_the_list_response_is_byte_identical_with_the_memo(
     assert (
         changed.content == _earlier_body(client) and changed.headers["etag"] != warm.headers["etag"]
     )
+
+
+def test_an_unknown_holdout_count_is_never_memoised(client: TestClient, spy: list[int],
+                                                    monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    """SF21-R1 (R-1): a failed hold-out read (None) must not keep a view: the next request recomputes."""
+    from maq_api.research import trial_ledger
+
+    _populate(client)
+    monkeypatch.setattr(trial_ledger, "_holdout_looks", lambda session: None)
+    _memo(client)
+    _memo(client)
+    assert len(spy) == 2  # computed twice: nothing was kept
