@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03160_RC2_DEPLOYMENT.json`](evidence/deploy/V03160_RC2_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03170_RC1_DEPLOYMENT.json`](evidence/deploy/V03170_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.16.0-rc2 (historical calendar techi-xau-holiday-closures/4, G11/G14 validation workflow, frozen V1/V2 protocol, validation span V eligible and validation workflow ACTIVATED; no migration; schema 0023 unchanged). D...** |
-| Commits | `0135eee (feat(engine): holiday calendar techi-xau-holiday-closures/4, 16 broker-verified 2022-2023 closures)`; `b52aa5b (docs(evidence): final V1/V2 data record)`; `32c6ecd (feat(validation): finish G11/G14 locally)`; `23ab7ed (feat(validation): freeze techi-validation-aggregation/1; final protocol record) = v03.16.0-rc1`; `e4d4730 (feat(validation): activate the V1/V2 validation span and the validation workflow) = v03.16.0-rc2` |
-| Image digests (short) | api `bff3ce8b`, sandbox `2f1cfbce`, worker `66c0bef9` |
-| Sandbox / engine identity | `2f1cfbce` (changed or not stated), engine `9b15f591` |
-| Backups | techi-backup-20261212T182228Z (techi-deploy apply rc1; verify rc 0 locally and on the NAS copy); techi-backup-20261212T184841Z (techi-deploy apply rc2; verify rc 0 locally and on the NAS copy) |
-| Rollback target | no schema change: restore /etc/techi/research-launcher.json and /etc/techi/research-worker.env from .pre-v031600-rc2 (or .pre-v031600-rc1), restart the launcher, techi-deploy apply with the rollbac... |
+| Release | **v03.17.0-rc1 (Strategy Factory 2.1: edge-aware screening fitness techi-sf2-fitness/2 opt-in per campaign, finalist-aware version allocation (RC-0042 fix), search-window learning, continuation recommendation fix, trial...** |
+| Commits | `b7de95d (feat(research): Strategy Factory 2.1 edge-aware screening fitness techi-sf2-fitness/2)`; `8eff2cd (fix(research): never recommend a continuation without a parent-sample version, SF21-J1)`; `8cbd37e (fix(research): the deterministic director reads the fitness /2 stagnation keys)`; `2c92f01 (fix(research): finalist-aware version allocation; never exceed max_generated, RC-0042 SF21-F1; trial-memo R-1)`; `712c4f0 (feat(dashboard): Strategy Factory 2.1 options, population edge telemetry, finalist-aware allocation preview) = v03.17.0-rc1` |
+| Image digests (short) | api `f2ca972b`, sandbox `738b1551`, worker `f5416859` |
+| Sandbox / engine identity | `738b1551` (changed or not stated), engine `712c4f0d` |
+| Backups | techi-backup-20261213T001939Z (techi-deploy apply; verified); scheduled techi-backup 2026-12-13 00:18:38Z completed before the deployment |
+| Rollback target | no schema change: restore /etc/techi/research-launcher.json and /etc/techi/research-worker.env from .pre-v031700-rc1, restart techi-research-launcher, techi-deploy apply --label v031700-rc1-rollbac... |
 | Execution locks | not stated in this record; the code constants in `maq_core.safety` apply |
 
 <!-- state-docs:end -->
