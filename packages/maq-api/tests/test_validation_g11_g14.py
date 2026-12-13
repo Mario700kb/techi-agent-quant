@@ -39,6 +39,7 @@ from maq_api.research import validation_exposure as vx
 from maq_api.research import validation_protocol as vp
 from maq_api.services import config_versions as cv
 from maq_api.services import research_datasets
+from maq_api.services import validation_authorization as authz
 from maq_api.services import validation_evaluations as vals
 from research_engine import runner, validator
 
@@ -160,6 +161,33 @@ def _register_version(client: TestClient, vid: str, spec: dict[str, Any], source
                                           source_file=source))  # fmt: skip
             db.flush()
             _dev_evidence(db, f"dev-{vid[:40]}", vid, g2=g2)
+
+
+def _authorize(client: TestClient, p: dict[str, Any], v1: bytes, v2: bytes, **approve: Any) -> dict[str, Any]:
+    """F03: the operator path before a claim: register the two exports' manifests, assess eligibility (every overlap
+    acknowledged, a covering closure calendar) and record the APPROVED authorization bound to the current inputs."""
+    actor = _actor(client)
+    with _ctx(client).database.session() as db:
+        for data in (v1, v2):
+            if research_datasets.manifest(db, research_datasets.key_for(runner.sha256(data))) is None:
+                research_datasets.register(db, actor, _manifest(data))
+    with _ctx(client).database.session() as db:
+        manifests = {w: research_datasets.manifest(db, research_datasets.key_for(runner.sha256(d)))
+                     for w, d in (("V1", v1), ("V2", v2))}  # fmt: skip
+        scan = vx.scan(db)
+        acks = [r["id"] for rows in scan["overlaps"].values() for r in rows]
+        assessed = ve.assess(protocol=p, protocol_approval={"protocol_sha256": p["protocol_sha256"],
+                             "approved_by": actor}, manifests=manifests, registered=manifests,  # type: ignore[arg-type]
+                             quality={w: _quality(a, b) for w, a, b in vp.WINDOWS},
+                             calendar_periods=("2022-01-01", "2024-01-01"), exposure_scan=scan, acknowledged=acks)  # fmt: skip
+        assert assessed["eligible_for_operator_review"] is True, assessed["failing"]
+        return authz.approve(db, actor, p, assessed, **approve)
+
+
+def _unit_claim(p: dict[str, Any]) -> dict[str, Any]:
+    """An in-memory claim shape for UNIT tests of the engine run only (``run_window`` records nothing; ``record_run``
+    and ``decide`` re-check the authorization against the database)."""
+    return {"protocol_sha256": p["protocol_sha256"], "authorization": {"consumed_version": 2, "binding_sha256": ""}}
 
 
 # ---------------------------------------------------------------------------- 1. the protocol
@@ -316,10 +344,11 @@ def test_v1_and_v2_run_separately_each_warming_up_inside_its_own_export(activate
     p = _protocol(v1, v2, warmup=60)
     _, _, raw = _strategy()
     costs = _costs()
-    a = vals.run_window(p, "V1", "base", strategy_raw=raw, dataset_raw=v1, costs_raw=costs["base"])
-    b = vals.run_window(p, "V2", "base", strategy_raw=raw, dataset_raw=v2, costs_raw=costs["base"])
+    unit = _unit_claim(p)
+    a = vals.run_window(p, "V1", "base", strategy_raw=raw, dataset_raw=v1, costs_raw=costs["base"], claim=unit)
+    b = vals.run_window(p, "V2", "base", strategy_raw=raw, dataset_raw=v2, costs_raw=costs["base"], claim=unit)
     again = vals.run_window(
-        p, "V1", "base", strategy_raw=raw, dataset_raw=v1, costs_raw=costs["base"]
+        p, "V1", "base", strategy_raw=raw, dataset_raw=v1, costs_raw=costs["base"], claim=unit
     )
     assert a["status"] == b["status"] == "complete"
     assert (
@@ -360,7 +389,7 @@ def test_an_export_crossing_the_exclusion_or_starting_in_the_embargo_is_never_ev
                       (embargo, {"unclassified_refused", "validation_data_unavailable"})):  # fmt: skip
         p = _protocol(v1, v2, warmup=10)
         run = vals.run_window(
-            p, "V1", "base", strategy_raw=raw, dataset_raw=v1, costs_raw=costs["base"]
+            p, "V1", "base", strategy_raw=raw, dataset_raw=v1, costs_raw=costs["base"], claim=_unit_claim(p)
         )
         assert (
             run["status"] == "technical_failure"
@@ -396,6 +425,7 @@ def test_the_claim_is_one_time_per_version_and_protocol(
     assert unknown.value.code == "unknown_strategy_version"
     vid, spec, _ = _strategy()
     _register_version(client, vid, spec, "evolution:test")
+    _authorize(client, p, v1, v2)
     with _ctx(client).database.session() as db:
         before = trial_ledger.accounting(db, {}, set())
         vals.claim(db, actor, p)
@@ -441,6 +471,7 @@ def test_the_whole_evaluation_records_claim_runs_and_a_final_verdict(
     vid, spec, raw = _strategy()
     _register_version(client, vid, spec, "evolution:test")
     actor = _actor(client)
+    _authorize(client, p, v1, v2)
     with _ctx(client).database.session() as db:
         before = trial_ledger.accounting(db, {}, set())
     out = vals.evaluate(_ctx(client).database, p, strategy_raw=raw, datasets={"V1": v1, "V2": v2}, costs=_costs(),
@@ -485,6 +516,7 @@ def test_insufficient_trades_give_an_inconclusive_verdict(
     p = _protocol(v1, v2, warmup=80)
     vid, spec, raw = _strategy()
     _register_version(client, vid, spec, "evolution:test")
+    _authorize(client, p, v1, v2)
     out = vals.evaluate(_ctx(client).database, p, strategy_raw=raw, datasets={"V1": v1, "V2": v2}, costs=_costs(),
                         actor=_actor(client))  # fmt: skip
     agg = out["aggregation"]
@@ -501,6 +533,7 @@ def test_validation_records_never_pass_the_generator_firewall(
     p = _protocol(v1, v2)
     vid, spec, _ = _strategy()
     _register_version(client, vid, spec, "x.yaml")
+    _authorize(client, p, v1, v2)
     with _ctx(client).database.session() as db:
         vals.claim(db, _actor(client), p)
         content = cv.get_version(db, vals.KIND, vals.key_for(vid), 1).content
@@ -529,6 +562,7 @@ def test_promotion_accepts_only_an_aggregated_pass(client: TestClient, activated
                      datasets={"V1": runner.sha256(v1), "V2": runner.sha256(v2)}, warmup_bars=vp.canonical_warmup_bars(spec), seed=1,
                      development=DEV, bar_spread_usable=ve.BAR_SPREAD_USABLE)  # fmt: skip
         _register_version(client, vid, spec, "evolution:test")
+        _authorize(client, p, v1, v2)
         with _ctx(client).database.session() as db:
             with pytest.raises(promotion.PromotionError) as before:
                 promotion._require_validation(db, vid)
@@ -855,6 +889,7 @@ def test_only_a_development_candidate_can_claim_g2_failing_or_missing_evidence_i
     # the same version with G2 passing is a candidate and claims
     vid, spec, _ = _strategy()
     _register_version(client, vid, spec, "evolution:test")
+    _authorize(client, _protocol(v1, v2), v1, v2)
     with _ctx(client).database.session() as db:
         found = vals.development_candidate(db, vid)
         row = vals.claim(db, actor, _protocol(v1, v2))
@@ -1034,6 +1069,16 @@ def test_synthetic_end_to_end_acceptance_of_the_validation_chain(
     with _ctx(client).database.session() as db, pytest.raises(promotion.PromotionError) as early:
         promotion._require_validation(db, vid)
     assert early.value.code == "validation_missing"
+    # 2b. F03: the operator's APPROVED decision on this assessment, bound to the current inputs
+    with _ctx(client).database.session() as db:
+        scan = vx.scan(db)
+    acks = [r["id"] for rows in scan["overlaps"].values() for r in rows]
+    assessed = ve.assess(protocol=p, protocol_approval={"protocol_sha256": p["protocol_sha256"], "approved_by": "op"},
+                         manifests=manifests, registered=stored, quality={w: _quality(a, b) for w, a, b in vp.WINDOWS},
+                         calendar_periods=("2022-01-01", "2024-01-01"), exposure_scan=scan, acknowledged=acks)  # fmt: skip
+    with _ctx(client).database.session() as db:
+        approval = authz.approve(db, actor, p, assessed)
+    assert approval["content"]["validation"]["binding"]["eligibility"]["sha256"] == authz.assessment_sha256(assessed)
     with _ctx(client).database.session() as db:
         before = trial_ledger.accounting(db, {}, set())
     # 3. one-time claim, 4. V1 and V2 runs (separately, both scenarios), 5. the aggregated verdict

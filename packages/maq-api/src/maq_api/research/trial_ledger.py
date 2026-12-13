@@ -50,6 +50,10 @@ from maq_markets import sessions
 from maq_markets.backtest.metrics import expected_max_sharpe
 
 FORMAT: Final = "techi-trial-accounting/2"
+#: F09 (SF2.2): the completeness contract of the BINDING computation. Every input read either succeeds completely or the
+#: ledger is ``status: incomplete`` with its reasons; an incomplete ledger is never a binding basis (``dsr_at_bases``
+#: answers unavailable, ``binding_n_sel`` raises). Complete data give exactly the counts of techi-trial-accounting/2.
+COMPLETENESS: Final = "techi-trial-accounting-completeness/1"
 SUPERSEDED: Final = "techi-trial-accounting/1 (OD-17 A, 2026-12-02: N_raw binding; superseded by OD-39 on 2026-12-04)"
 #: the pre-registered representative run of a factory trial (base cost profile, no added slippage)
 FACTORY_REPRESENTATIVE: Final = ("profile_base", 0.0)
@@ -104,28 +108,64 @@ def _correlation(a: Mapping[date, float], b: Mapping[date, float]) -> float | No
         return None
 
 
-def n_eff(series: Sequence[Mapping[date, float]]) -> dict[str, Any]:
+#: F17 (independent audit 2026-12-13): the REPORTED N_eff diagnostic is a bounded projection. At most this many series
+#: (so at most N_EFF_MAX_SERIES * (N_EFF_MAX_SERIES - 1) / 2 pairs) enter the mean pairwise correlation; the binding
+#: N_sel / N_raw and every other total are computed from the full input and never read this.
+N_EFF_MAX_SERIES: Final = 128
+N_EFF_PROJECTION: Final = "even-spread/1"
+
+
+def _n_eff_projection(n: int, cap: int) -> list[int]:
+    """Deterministic, evenly spread indices into the input order (``even-spread/1``): all of them when ``n <= cap``,
+    else ``cap`` distinct indices ``floor(i * n / cap)``, always including the first. Same input, same selection."""
+    if n <= cap:
+        return list(range(n))
+    return [i * n // cap for i in range(cap)]
+
+
+def n_eff(
+    series: Sequence[Mapping[date, float]], *, max_series: int = N_EFF_MAX_SERIES
+) -> dict[str, Any]:
+    """Reported (never binding) N_eff = N / (1 + (N - 1) * mean pairwise correlation). ``N`` is always the full
+    count; above ``max_series`` the mean correlation is estimated on a deterministic evenly spread projection of
+    ``max_series`` series (``truncated: true``), so time and memory stay bounded at any ledger size (F17)."""
+    if max_series < 2:
+        raise ValueError("max_series must be at least 2")
     n = len(series)
+    chosen = _n_eff_projection(n, max_series)
     pairs = [
         c
-        for i in range(n)
-        for j in range(i + 1, n)
+        for x, i in enumerate(chosen)
+        for j in chosen[x + 1 :]
         if (c := _correlation(series[i], series[j])) is not None
     ]
+    bound: dict[str, Any] = {"truncated": n > max_series, "series_considered": len(chosen),
+                             "max_series": max_series, "projection": N_EFF_PROJECTION}  # fmt: skip
     if n < 2 or not pairs:
         return {"n": n, "mean_correlation": None, "n_eff": None, "pairs": len(pairs),
-                "unavailable": "fewer than two trials with 10 shared days"}  # fmt: skip
+                "unavailable": "fewer than two trials with 10 shared days", **bound}  # fmt: skip
     rho = max(0.0, statistics.fmean(pairs))
     return {
         "n": n,
         "mean_correlation": round(rho, 6),
         "n_eff": round(n / (1 + (n - 1) * rho), 3),
         "pairs": len(pairs),
+        **bound,
     }
 
 
-def _factory(session: Session) -> tuple[list[float], dict[str, int], list[dict[str, Any]]]:
-    """(every run's OOS Sharpe, runs per family, one selection unit per trial with its representative Sharpe)."""
+class IncompleteAccounting(RuntimeError):
+    """F09: the trial accounting could not read every input; it is never a binding basis."""
+
+    def __init__(self, reasons: Sequence[str]) -> None:
+        super().__init__("trial accounting incomplete: " + "; ".join(reasons))
+        self.reasons = list(reasons)
+
+
+def _factory_complete(session: Session) -> tuple[list[float], dict[str, int], list[dict[str, Any]], dict[str, Any]]:
+    """``_factory`` plus its completeness (F09): ``attempted_runs`` (every recorded run), ``missing_sharpe_runs``
+    (runs without a readable daily Sharpe, ``trial/index``) and ``trials_without_sharpe`` (trials with no readable
+    run, runs recorded or not). Any missing run or trial makes the ledger incomplete: never a smaller burden."""
     from maq_api.factory.campaign import program_family
 
     programs = dict(
@@ -134,20 +174,27 @@ def _factory(session: Session) -> tuple[list[float], dict[str, int], list[dict[s
     sharpes: list[float] = []
     families: dict[str, int] = defaultdict(int)
     units: list[dict[str, Any]] = []
+    attempted = 0
+    missing: list[str] = []
+    empty: list[str] = []
     for trial in session.scalars(select(FactoryTrial).where(FactoryTrial.kind == "backtest")
                                  .order_by(FactoryTrial.id)):  # fmt: skip
         runs = (trial.result or {}).get("runs", [])
+        runs = runs if isinstance(runs, list) else []
+        attempted += len(runs)
         family = program_family(str(programs.get(trial.strategy_version_id, "unknown")))[0]
         families[family] += len(runs)
         recorded: list[tuple[dict[str, Any], float]] = []
-        for run in runs:
+        for index, run in enumerate(runs):
             try:
                 value = float(run["out_of_sample"]["daily_sharpe"])
             except (KeyError, TypeError, ValueError):
+                missing.append(f"{trial.id}/{index}")
                 continue
             sharpes.append(value)
             recorded.append((run, value))
         if not recorded:
+            empty.append(str(trial.id))
             continue
         base = [v for r, v in recorded
                 if (r.get("scenario"), float(r.get("slippage") or 0.0)) == FACTORY_REPRESENTATIVE]  # fmt: skip
@@ -155,7 +202,14 @@ def _factory(session: Session) -> tuple[list[float], dict[str, int], list[dict[s
                       "runs": len(recorded), "representative": "profile_base/slippage 0.0" if base else
                       "first recorded run (no profile_base/0.0 run)",
                       "sharpe": base[0] if base else recorded[0][1], "calendar": sessions.LEGACY_CALENDAR})  # fmt: skip
-    return sharpes, dict(families), units
+    status = {"attempted_runs": attempted, "missing_sharpe_runs": missing, "trials_without_sharpe": empty}
+    return sharpes, dict(families), units, status
+
+
+def _factory(session: Session) -> tuple[list[float], dict[str, int], list[dict[str, Any]]]:
+    """(every run's OOS Sharpe, runs per family, one selection unit per trial with its representative Sharpe)."""
+    sharpes, families, units, _ = _factory_complete(session)
+    return sharpes, families, units
 
 
 def _holdout_looks(session: Session) -> int | None:
@@ -171,9 +225,17 @@ def _holdout_looks(session: Session) -> int | None:
 
 
 def _validation_looks(session: Session) -> tuple[int, int]:
+    """G11 (conservative): (validation claims, executions); (0, 0) when unreadable (an input fingerprint only:
+    the ledger itself uses ``_validation_looks_complete`` and is incomplete then, F09)."""
+    found = _validation_looks_complete(session)
+    return (0, 0) if found is None else found
+
+
+def _validation_looks_complete(session: Session) -> tuple[int, int] | None:
     """G11 (conservative): (validation claims, executions). Each claim is one selection unit; its executions are its
     recorded window runs, at least one per claim (a claim never counts as less than one look). Read from the
-    immutable ``config_versions`` rows of kind ``validation_evaluation``; no record = (0, 0)."""
+    immutable ``config_versions`` rows of kind ``validation_evaluation``; no record = (0, 0); a failed read = None
+    (F09: never 0)."""
     from maq_api.db.models import ConfigVersion
 
     try:
@@ -181,7 +243,7 @@ def _validation_looks(session: Session) -> tuple[int, int]:
             rows = session.execute(select(ConfigVersion.doc_key, ConfigVersion.content)
                                    .where(ConfigVersion.kind == "validation_evaluation")).all()  # fmt: skip
     except SQLAlchemyError:
-        return 0, 0
+        return None
     claims: set[str] = set()
     runs: dict[str, int] = defaultdict(int)
     for key, content in rows:
@@ -194,24 +256,30 @@ def _validation_looks(session: Session) -> tuple[int, int]:
 
 
 def _evolution(session: Session) -> tuple[int, list[float], int]:
+    """(distinct hypotheses, their daily Sharpe ratios, executions); see ``_evolution_complete`` (a failed read
+    gives zeros here; the ledger uses ``_evolution_complete`` and is incomplete then, F09)."""
+    found = _evolution_complete(session)
+    return (0, [], 0) if found is None else found
+
+
+def _evolution_complete(session: Session) -> tuple[int, list[float], int] | None:
     """SF2 (OD-SF2-02, conservative): the number of DISTINCT hypotheses any evolution campaign screened (screened or
     errored: every attempted evaluation), the daily Sharpe of each screened one (base scenario, its screening daily P&L
     on the search partition) and the number of EXECUTIONS (every screening row of every campaign, a hypothesis screened
     again by another campaign included, plus every finalist evaluation of a recorded selection look). Repetition or
     splitting over campaigns never reduces either count (deduplication only avoids re-running inside a campaign); no
-    effective-N estimate is used (unverified). Missing table (a database before 0023) = 0, never another error."""
-    from sqlalchemy.exc import OperationalError, ProgrammingError
-
+    effective-N estimate is used (unverified). F09: a failed read (a missing table or a transient error) is None,
+    never 0, and is read inside a savepoint (the caller's transaction is never rolled back)."""
     from maq_api.db.models import EvolutionGeneration, EvolutionMember
 
     try:
-        rows = session.execute(select(EvolutionMember.member_key, EvolutionMember.status, EvolutionMember.metrics)
-                               .order_by(EvolutionMember.id)).all()  # fmt: skip
-        looks = session.scalars(select(EvolutionGeneration.population)
-                                .where(EvolutionGeneration.kind == "selection")).all()  # fmt: skip
-    except (OperationalError, ProgrammingError):  # pragma: no cover - a schema before 0023
-        session.rollback()
-        return 0, [], 0
+        with session.begin_nested():
+            rows = session.execute(select(EvolutionMember.member_key, EvolutionMember.status,
+                                          EvolutionMember.metrics).order_by(EvolutionMember.id)).all()  # fmt: skip
+            looks = session.scalars(select(EvolutionGeneration.population)
+                                    .where(EvolutionGeneration.kind == "selection")).all()  # fmt: skip
+    except SQLAlchemyError:
+        return None
     executions = len(rows) + sum(len([x for x in (pop or []) if "selected" in x]) for pop in looks)
     seen: set[str] = set()
     sharpes: list[float] = []
@@ -236,9 +304,16 @@ def accounting(session: Session, research: Mapping[str, Mapping[date, float]], r
     """``research``: evidence id -> daily returns of every accepted, non-synthetic record; ``reruns``: registered
     technical reruns (not counted again); ``stress``: registered stress scenarios (N_raw only, never N_sel);
     ``reevaluations``: registered methodology re-evaluations (N_raw; N_sel only for a version without a unit)."""
-    factory_sharpes, families, factory_units = _factory(session)
+    factory_sharpes, families, factory_units, factory_status = _factory_complete(session)
+    incomplete: list[str] = []
+    if factory_status["missing_sharpe_runs"]:
+        incomplete.append(f"factory runs without a daily Sharpe: {len(factory_status['missing_sharpe_runs'])}")
+    if factory_status["trials_without_sharpe"]:
+        incomplete.append(f"factory trials without any run Sharpe: {len(factory_status['trials_without_sharpe'])}")
     counted = {k: v for k, v in research.items() if k not in reruns}
     looks = _holdout_looks(session)
+    if looks is None:
+        incomplete.append("hold-out looks unreadable")
     research_sharpes = [
         s["daily_sharpe"] for v in counted.values() if (s := sharpe_stats(v)) is not None
     ]
@@ -266,15 +341,29 @@ def accounting(session: Session, research: Mapping[str, Mapping[date, float]], r
                       for k, v in sorted(selected.items()) for s in [sharpe_stats(v)]]  # fmt: skip
     units = factory_units + research_units
     # SF2 (OD-SF2-02): every distinct screened hypothesis is a selection trial; every execution is in N_raw
-    evo_n, evo_sharpes, evo_runs = _evolution(session)
+    evolution = _evolution_complete(session)
+    if evolution is None:
+        incomplete.append("evolution members unreadable")
+    evo_n, evo_sharpes, evo_runs = evolution or (0, [], 0)
     n_raw += max(evo_runs, evo_n)
     # G11: validation looks (N_sel + 1 per claim, N_raw + every window run); none recorded = nothing changes
-    v_looks, v_runs = _validation_looks(session)
+    validation = _validation_looks_complete(session)
+    if validation is None:
+        incomplete.append("validation looks unreadable")
+    v_looks, v_runs = validation or (0, 0)
     n_raw += v_runs
     n_sel = len(units) + (looks or 0) + evo_n + v_looks
     sel_sharpes = [float(u["sharpe"]) for u in units if u["sharpe"] is not None] + evo_sharpes
     return {
         "format": FORMAT, "binding": "N_sel", "superseded": SUPERSEDED,
+        "completeness": COMPLETENESS, "status": "incomplete" if incomplete else "complete",
+        "incomplete": incomplete,
+        "attempted": {"factory_runs": factory_status["attempted_runs"],
+                      "factory_runs_with_sharpe": len(factory_sharpes),
+                      "factory_runs_missing_sharpe": factory_status["missing_sharpe_runs"],
+                      "factory_trials_without_sharpe": factory_status["trials_without_sharpe"],
+                      "notice": "N_raw / N_sel count the readable inputs; when status is incomplete they are a "
+                                "lower bound and never a binding basis"},
         "n_raw": n_raw, "components": {"factory_runs": len(factory_sharpes), "research_trials": len(counted),
                                        "technical_reruns_not_counted": len(reruns & set(research)),
                                        "methodology_reevaluations": len(reeval),
@@ -315,8 +404,20 @@ def _dsr(sr: float, n: int, variance: float, days: int, skew: float, kurt: float
     return NormalDist().cdf((sr - bar) * math.sqrt(days - 1) / math.sqrt(denom))
 
 
+def binding_n_sel(ledger: Mapping[str, Any]) -> int:
+    """F09: the binding N_sel, or ``IncompleteAccounting`` when the ledger is not complete (fail closed)."""
+    if ledger.get("status") != "complete":
+        raise IncompleteAccounting(list(ledger.get("incomplete") or ["completeness unknown"]))
+    return int(ledger["n_sel"])
+
+
 def dsr_at_bases(candidate: Mapping[date, float], ledger: Mapping[str, Any]) -> dict[str, Any]:
-    """DSR of one candidate at the binding N_raw and at the reported N_eff; a pass only at N_eff is CONDITIONAL."""
+    """DSR of one candidate at the binding N_raw and at the reported N_eff; a pass only at N_eff is CONDITIONAL.
+    F09: an incomplete ledger gives ``available: False`` (never a DSR at a reduced burden)."""
+    try:
+        binding_n_sel(ledger)
+    except IncompleteAccounting as error:
+        return {"available": False, "reason": str(error), "status": "incomplete", "incomplete": error.reasons}
     stats = sharpe_stats(candidate)
     if stats is None:
         return {"available": False, "reason": "fewer than three daily returns or no variance"}

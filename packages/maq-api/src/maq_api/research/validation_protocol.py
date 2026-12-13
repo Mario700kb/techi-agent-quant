@@ -188,7 +188,102 @@ def minimum_detectable_expectancy(n: int, sd: float | None) -> float | None:
     return round((t_quantile(1 - ALPHA, n - 1) + t_quantile(POWER, n - 1)) * sd / math.sqrt(n), 6)
 
 
+#: F11 (SF2.2): the units of ``techi-validation-protocol/1``'s recorded power block (never rewritten): its
+#: ``minimum_detectable_expectancy`` is in ACCOUNT CURRENCY per trade (the dispersion of cash nets), not in R.
+POWER_V1_UNITS: Final = "account currency per trade (dispersion of cash nets; not R)"
+POWER_REPORT_FORMAT: Final = "techi-validation-power/2"
+#: R = net / initial risk, initial risk = |entry - stop| x money per price unit of the trade's volume (the stop-distance
+#: R of ``research.diagnostics`` and ``research_engine.screening.expectancy_r``; commission and slippage allowances are
+#: not in the denominator, the numerator is net of every modeled cost)
+R_DEFINITION: Final = "net / (|entry - stop| x money per price unit of the volume): stop-distance R"
+#: lag-1 autocorrelations of trade outcomes for the effective-sample sensitivity (AR(1): n_eff = n (1 - rho) / (1 + rho))
+DEPENDENCE_RHOS: Final = (0.0, 0.1, 0.25, 0.5)
+
+
+def initial_risk(trade: Mapping[str, Any], value_per_price: float | None = None) -> float | None:
+    """The trade's initial risk in account currency (``R_DEFINITION``): an explicit ``initial_risk``, else
+    |entry - stop| x volume x ``value_per_price`` (money per price unit per lot), else |entry - stop| x |gross / move|
+    (the money per price unit of this trade's volume, as ``research.diagnostics``); None when not derivable."""
+    def num(key: str) -> float | None:
+        try:
+            value = float(trade[key])
+        except (KeyError, TypeError, ValueError):
+            return None
+        return value if math.isfinite(value) else None
+
+    explicit = num("initial_risk")
+    if explicit is not None:
+        return explicit if explicit > 0 else None
+    entry, stop = num("entry_price"), num("stop")
+    if entry is None or stop is None or entry == stop:
+        return None
+    if value_per_price is not None:
+        volume = num("volume")
+        risk = None if volume is None else abs(entry - stop) * volume * value_per_price
+        return risk if risk else None
+    exit_, gross = num("exit_price"), num("gross")
+    if exit_ is None or gross is None or exit_ == entry or gross == 0:
+        return None
+    return abs(entry - stop) * abs(gross / (exit_ - entry))
+
+
+def r_multiples(trades: Sequence[Mapping[str, Any]], value_per_price: float | None = None) -> list[float]:
+    out = []
+    for t in trades:
+        risk = initial_risk(t, value_per_price)
+        try:
+            net = float(t.get("net_value", t.get("net")))
+        except (TypeError, ValueError):
+            continue
+        if risk:
+            out.append(net / risk)
+    return out
+
+
+def lag1_autocorrelation(values: Sequence[float]) -> float | None:
+    if len(values) < 10:
+        return None
+    mean = statistics.fmean(values)
+    den = sum((v - mean) ** 2 for v in values)
+    if den == 0:
+        return None
+    return sum((values[i] - mean) * (values[i - 1] - mean) for i in range(1, len(values))) / den
+
+
+def effective_sample(n: int, rho: float) -> int:
+    """AR(1) effective sample size for a mean: n (1 - rho) / (1 + rho) (rho clipped to [0, 0.95]; a diagnostic)."""
+    r = min(max(rho, 0.0), 0.95)
+    return max(int(n * (1 - r) / (1 + r)), 0)
+
+
+def power_report(n: int | None, *, net_sd: float | None, r_sd: float | None,
+                 rho_observed: float | None = None) -> dict[str, Any]:  # fmt: skip
+    """``techi-validation-power/2`` (reported only, never used to pass): the minimum detectable expectancy of a
+    one-sided t test (alpha 0.05, power 0.8) at ``n`` independent trades, in ACCOUNT CURRENCY (cash dispersion) and in
+    R (``R_DEFINITION``), with an effective-sample sensitivity under serial dependence (``DEPENDENCE_RHOS`` and the
+    observed lag-1 autocorrelation when available)."""
+    rhos = sorted({*DEPENDENCE_RHOS, *([round(max(rho_observed, 0.0), 4)] if rho_observed is not None else [])})
+    count = int(n or 0)
+    dependence = [{"rho": rho, "n_eff": (ne := effective_sample(count, rho)),
+                   "mde_currency": minimum_detectable_expectancy(ne, net_sd),
+                   "mde_r": minimum_detectable_expectancy(ne, r_sd)} for rho in rhos]  # fmt: skip
+    return {"format": POWER_REPORT_FORMAT, "n": count, "test": {"kind": "one-sided t", "alpha": ALPHA, "power": POWER},
+            "currency": {"units": "account currency per trade", "sd": net_sd,
+                         "mde": minimum_detectable_expectancy(count, net_sd)},
+            "r": {"units": "R per trade", "definition": R_DEFINITION, "sd": r_sd,
+                  "mde": minimum_detectable_expectancy(count, r_sd)},
+            "dependence": {"model": "AR(1) lag-1 autocorrelation of trade outcomes, n_eff = n (1 - rho) / (1 + rho)",
+                           "rho_observed": None if rho_observed is None else round(rho_observed, 6),
+                           "sensitivity": dependence},
+            "limitations": ["independent trades and a stable trade frequency assumed at rho 0",
+                            "two windows, stressed scenarios and the DSR make the nominal MDE optimistic",
+                            "more seeds or subdivided dates never add independent observations"],
+            "use": "reported only; never used to pass"}  # fmt: skip
+
+
 def power_ex_ante(development: Mapping[str, Any]) -> dict[str, Any]:
+    """The protocol/1 power block (unchanged bytes: part of the frozen protocol body). Its MDE is in account currency
+    (``POWER_V1_UNITS``); the R and dependence view is ``power_report`` (techi-validation-power/2)."""
     trades, days = int(development["trades"]), int(development["open_market_days"])
     rate = trades / days if days > 0 else None
     per_window = {w: {"open_market_days": (d := open_market_days(a, b)),
@@ -372,24 +467,14 @@ def window_daily_returns(trades: Sequence[Mapping[str, Any]], *, first_bar: date
                          balance: float = qualification.BALANCE) -> dict[date, float]:  # fmt: skip
     """``POOLING_RULE`` for ONE window: compounded closed-trade equity returns on the window's own session calendar
     (first evaluated bar's session .. ``last_complete_session``); a later exit is realized in the last session. It
-    never creates a session outside the window (the shared ``trial_ledger.daily_returns`` is unchanged)."""
-    from maq_markets import sessions
+    never creates a session outside the window (the shared ``trial_ledger.daily_returns`` is unchanged).
 
-    first, last = sessions.session_date(first_bar), last_complete_session(window_end)
-    if last < first:
-        return {}
-    closing: dict[date, float] = {}
-    equity = balance
-    for t in sorted(trades, key=lambda t: spans._aware(str(t["exit"]))):
-        equity += float(t["net"])
-        closing[min(max(sessions.session_date(spans._aware(str(t["exit"]))), first), last)] = equity
-    out: dict[date, float] = {}
-    previous = level = balance
-    for day in sessions.sessions_between(first, last):
-        level = closing.get(day, level)
-        out[day] = level / previous - 1 if previous > 0 else 0.0
-        previous = level
-    return out
+    F08 (SF2.2): this IS the common series ``research.daily_series`` ``techi-daily-series/1`` (same calendar, edges,
+    zero sessions and equity basis); it delegates there, so the frozen pooling rule's output is unchanged."""
+    from maq_api.research import daily_series
+
+    return daily_series.series([{"exit": t["exit"], "net": t["net"]} for t in trades], start=first_bar,
+                               end=window_end, capital=balance)  # fmt: skip
 
 
 # ---------------------------------------------------------------------------- per-run summary and aggregation
@@ -410,7 +495,11 @@ def run_summary(
         [{"exit": t["exit_time"], "net": t["net"]} for t in trades if t.get("exit_time")],
         first_bar=window_start, window_end=window_end)  # fmt: skip
     nets = [float(t["net"]) for t in trades]
-    return {"trades": metrics.trades, "net": metrics.net, "expectancy": metrics.expectancy,
+    rs = r_multiples(trades)  # F11: R per trade (stop-distance R), reported beside the currency dispersion
+    return {"trades": metrics.trades, "net_units": "account currency",
+            "r_trades": len(rs), "r_mean": round(statistics.fmean(rs), 6) if rs else None,
+            "r_sd": round(statistics.stdev(rs), 6) if len(rs) > 1 else None,
+            "r_lag1_autocorrelation": None if (ac := lag1_autocorrelation(rs)) is None else round(ac, 6), "net": metrics.net, "expectancy": metrics.expectancy,
             "max_drawdown": metrics.max_drawdown, "net_sd": round(statistics.stdev(nets), 6) if len(nets) > 1
             else None, "g2": None if bench is None else {"g2_pass": bench.get("g2_pass"), "p95": bench.get("p95")},
             "gates": {k: gates[k] for k in ("G1", "G2", "G3")}, "daily_observations": len(returns),
@@ -504,6 +593,11 @@ def aggregate(protocol: Mapping[str, Any], runs: Sequence[Mapping[str, Any]],
     pooled_sd = _pooled_sd(parts)
     observations = {str(r["window"]): len((r.get("summary") or {}).get("daily_returns") or {}) for r in base
                     if r is not None and isinstance(r.get("summary"), Mapping)}  # fmt: skip
+    r_parts = [(int(sm["r_trades"]), sm.get("r_mean"), sm.get("r_sd")) for r in base
+               if r is not None and isinstance(sm := r.get("summary"), Mapping) and sm.get("r_trades")]  # fmt: skip
+    r_sd = _pooled_sd(r_parts) if r_parts else None
+    rhos = [sm["r_lag1_autocorrelation"] for r in base if r is not None and isinstance(sm := r.get("summary"), Mapping)
+            and sm.get("r_lag1_autocorrelation") is not None]  # fmt: skip
     return {"rule": AGGREGATION_RULE["id"], "rule_status": AGGREGATION_RULE["status"], "verdict": verdict,
             "fail_reasons": fail_reasons, "inconclusive_reasons": inconclusive if verdict == "INCONCLUSIVE" else [],
             "windows": windows,
@@ -518,7 +612,10 @@ def aggregate(protocol: Mapping[str, Any], runs: Sequence[Mapping[str, Any]],
                       "observed": {"pooled_base_trades": pooled_n,
                                    "pooled_net_sd": None if pooled_sd is None else round(pooled_sd, 6),
                                    "minimum_detectable_expectancy": minimum_detectable_expectancy(pooled_n,
-                                                                                                   pooled_sd)},
+                                                                                                   pooled_sd),
+                                   "units": POWER_V1_UNITS},
+                      "report": power_report(pooled_n, net_sd=pooled_sd, r_sd=None if r_sd is None else round(r_sd, 6),
+                                             rho_observed=max(rhos) if rhos else None),
                       "use": "reported only; never used to pass"}}  # fmt: skip
 
 

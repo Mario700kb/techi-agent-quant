@@ -18,6 +18,13 @@ deleted). Its versions are, in this order:
 3. the ``verdict`` (once): PASS / FAIL / INCONCLUSIVE of the proposed aggregation rule with full provenance (the
    protocol, every run record, the trial accounting read after the claim).
 
+F03 (SF2.2, ``techi-validation-evaluation/2``): no claim without an open APPROVED operator authorization bound to the
+exact current inputs (``services.validation_authorization``: strategy version and specification, protocol, evidence,
+dataset manifests, engine, benchmark methodology, registers, exposure scan, the eligibility assessment, approver and
+expiry); the claim consumes it atomically. Every run and verdict re-checks that the claim carries a consumed
+authorization (``authorized_claim``); a /1 claim recorded before stays readable (``passed`` unchanged) but authorizes
+nothing new.
+
 Every stored content carries the key ``validation`` (and ``verdict`` / ``gates``): ``research.firewall`` refuses all
 of them for generator-facing payloads. Nothing here writes ``research_evidence``: validation results never reach
 generation, learning, lessons or the lifecycle. Promotion reads only an aggregated PASS (``passed``).
@@ -27,6 +34,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Any, Final
 
 from sqlalchemy.orm import Session
@@ -36,9 +44,14 @@ from maq_api.permissions import Permission
 from maq_api.research import spans
 from maq_api.research import validation_protocol as vp
 from maq_api.services import config_versions as cv
+from maq_api.services import validation_authorization as authz
 
 KIND: Final = "validation_evaluation"
-FORMAT: Final = "techi-validation-evaluation/1"
+#: F03 (SF2.2): new records are written as /2 (the claim carries the consumed operator authorization,
+#: ``services.validation_authorization``); /1 records stay readable exactly as recorded and are never rewritten, but a
+#: /1 claim (no authorization) never authorizes a new run or verdict.
+FORMAT: Final = "techi-validation-evaluation/2"
+LEGACY_FORMATS: Final = ("techi-validation-evaluation/1",)
 RECORDS: Final = ("claim", "window_run", "verdict")
 
 
@@ -58,7 +71,7 @@ def _bad(message: str, field: str = "validation") -> cv.VersionError:
 
 def _validate(content: dict[str, Any], _session: Session) -> dict[str, Any]:
     if set(content) != {"format", "record", "validation"} or content.get("format") != FORMAT:
-        raise _bad("{format, record, validation} of techi-validation-evaluation/1", "content")
+        raise _bad("{format, record, validation} of techi-validation-evaluation/2", "content")
     if content["record"] not in RECORDS or not isinstance(content["validation"], dict):
         raise _bad("unknown record")
     body = content["validation"]
@@ -72,6 +85,10 @@ def _validate(content: dict[str, Any], _session: Session) -> dict[str, Any]:
             or body.get("strategy_version") != body["protocol"]["strategy_version"]
         ):
             raise _bad("the claim names another protocol or version")
+        auth = body.get("authorization")
+        if not isinstance(auth, dict) or not isinstance(auth.get("consumed_version"), int) or \
+                not isinstance(auth.get("binding_sha256"), str):  # fmt: skip
+            raise _bad("a /2 claim names the consumed operator authorization", "authorization")
     elif not isinstance(body.get("protocol_sha256"), str):
         raise _bad("a run or verdict names its protocol")
     if content["record"] == "verdict" and body.get("verdict") not in vp.VERDICTS:
@@ -122,9 +139,12 @@ def passed(session: Session, version: str) -> bool:
 
 
 # ---------------------------------------------------------------------------- writes (each in the caller's session)
-def claim(session: Session, actor: str | None, protocol: Mapping[str, Any]) -> dict[str, Any]:
-    """The one-time claim: refused unless activated, the protocol is frozen and the version registered and unclaimed.
-    The caller COMMITS it before any window is run."""
+def claim(session: Session, actor: str | None, protocol: Mapping[str, Any], *,
+          now: datetime | None = None) -> dict[str, Any]:  # fmt: skip
+    """The one-time claim: refused unless activated, the protocol is frozen, the version registered and unclaimed,
+    and (F03) an open APPROVED operator authorization bound to exactly the current inputs exists
+    (``validation_authorization.check``). The authorization is consumed in the SAME savepoint as the claim (two
+    conditional inserts: both succeed or neither is recorded). The caller COMMITS it before any window is run."""
     problem = vp.activation_problem()
     if problem is not None:
         raise ValidationRefused(problem, "VALIDATION_ACTIVATED is False (a reviewed code constant)")
@@ -145,17 +165,43 @@ def claim(session: Session, actor: str | None, protocol: Mapping[str, Any]) -> d
     if development["status"] != "pass":
         raise ValidationRefused("not_development_candidate", f"the development screen is {development['status']} "
                                                              "(G1, G2, G3, G5 required per scenario)")  # fmt: skip
-    content = {"format": FORMAT, "record": "claim",
-               "validation": {"strategy_version": version, "protocol_sha256": sha, "protocol": dict(protocol),
-                              "development": development}}  # fmt: skip
     try:
-        row = cv.propose(session, actor, KIND, key_for(version), content, base_version=0,
-                         note="validation claimed (one-time)")  # fmt: skip
+        ref = authz.check(session, protocol, now=now)
+    except authz.AuthorizationRefused as error:
+        raise ValidationRefused(error.code, str(error)) from error
+    try:
+        with session.begin_nested():  # the consumption and the claim: one atomic unit
+            used = authz.consume(session, actor, ref, key_for(version))
+            content = {"format": FORMAT, "record": "claim",
+                       "validation": {"strategy_version": version, "protocol_sha256": sha, "protocol": dict(protocol),
+                                      "development": development, "authorization": used}}  # fmt: skip
+            row = cv.propose(session, actor, KIND, key_for(version), content, base_version=0,
+                             note="validation claimed (one-time)")  # fmt: skip
+    except authz.AuthorizationRefused as error:
+        raise ValidationRefused(error.code, str(error)) from error
     except cv.VersionError as error:
         if error.code == "version_conflict":
             raise ValidationRefused("validation_already_claimed", "claimed concurrently") from None
         raise
     return cv.view(row)
+
+
+def authorized_claim(session: Session, version: str) -> dict[str, Any]:
+    """The version's claim when it is a /2 claim whose operator authorization was consumed by it (F03), else
+    ``validation_not_authorized`` (a legacy /1 claim never authorizes a new run or verdict)."""
+    key = key_for(version)
+    if cv.latest_version(session, KIND, key) == 0:
+        raise ValidationRefused(
+            "validation_not_claimed", "nothing is run or decided before the claim"
+        )
+    first = cv.get_version(session, KIND, key, 1).content
+    body = first.get("validation") or {}
+    if first.get("record") != "claim" or first.get("format") != FORMAT or \
+            not authz.consumed_by_claim(session, version, body.get("authorization")):  # fmt: skip
+        raise ValidationRefused(
+            "validation_not_authorized", "the claim carries no consumed operator authorization"
+        )
+    return dict(body)
 
 
 def development_candidate(session: Session, version: str) -> dict[str, Any]:
@@ -189,6 +235,7 @@ def _append(
         raise ValidationRefused(
             "validation_not_claimed", "nothing is run or decided before the claim"
         )
+    authorized_claim(session, version)  # F03: every run and verdict belongs to an authorized claim
     if any(r["record"] == "verdict" for r in rows):
         raise ValidationRefused("validation_already_decided", "the verdict is final")
     if body.get("protocol_sha256") != claim_body["protocol_sha256"]:
@@ -260,15 +307,25 @@ def preflight(protocol: Mapping[str, Any], *, strategy_raw: bytes, datasets: Map
 
 
 def run_window(protocol: Mapping[str, Any], window_id: str, scenario: str, *, strategy_raw: bytes,
-               dataset_raw: bytes, costs_raw: bytes) -> dict[str, Any]:  # fmt: skip
+               dataset_raw: bytes, costs_raw: bytes, claim: Mapping[str, Any] | None = None) -> dict[str, Any]:  # fmt: skip
     """One SEPARATE engine run of one window and scenario (its own export, its own warm-up, purpose ``validation``):
-    a ``window_run`` body. A refusal of the engine is a technical failure (never a pass)."""
+    a ``window_run`` body. A refusal of the engine is a technical failure (never a pass).
+
+    F03: ``claim`` is the authorized claim of this protocol (``authorized_claim``, read from the database by the
+    caller); without it nothing is read (``validation_not_authorized``). The run is recorded only by ``record_run``,
+    which re-checks the authorization against the database."""
     from maq_api.research import jobs
     from research_engine import backtest, runner
 
     if vp.activation_problem() is not None:
         raise ValidationRefused("validation_not_activated")
     sha = vp.verify(protocol)
+    auth = (claim or {}).get("authorization")
+    if not isinstance(claim, Mapping) or claim.get("protocol_sha256") != sha or not isinstance(auth, Mapping) \
+            or not isinstance(auth.get("consumed_version"), int):  # fmt: skip
+        raise ValidationRefused(
+            "validation_not_authorized", "a window runs only under an authorized claim"
+        )
     start, end, dataset = vp.window_bounds(protocol, window_id)
     warmup = int(protocol["evaluation"]["warmup_bars"])
     base = {"strategy_version": protocol["strategy_version"], "protocol_sha256": sha, "window": window_id,
@@ -346,6 +403,7 @@ def decide(session: Session, actor: str | None, version: str) -> dict[str, Any]:
     claim_body = _claim(rows)
     if claim_body is None:
         raise ValidationRefused("validation_not_claimed")
+    authorized_claim(session, version)  # F03: never aggregate the runs of an unauthorized claim
     protocol = claim_body["protocol"]
     runs = [r["validation"] for r in rows if r["record"] == "window_run"]
     ledger = _ledger(session)  # read AFTER the claim: N_sel already counts this look
@@ -365,7 +423,8 @@ def decide(session: Session, actor: str | None, version: str) -> dict[str, Any]:
                       "result_sha256": r["validation"].get("result_sha256")}
                      for r in rows if r["record"] == "window_run"],
             "trial_accounting": {"format": ledger["format"], "n_sel": ledger["n_sel"], "n_raw": ledger["n_raw"],
-                                 "validation_looks": looks, "n_sel_includes_this_look": looks >= 1},
+                                 "validation_looks": looks, "n_sel_includes_this_look": looks >= 1,
+                                 "status": ledger.get("status"), "incomplete": ledger.get("incomplete", [])},
             "activated": vp.VALIDATION_ACTIVATED}  # fmt: skip
     record_verdict(session, actor, version, body)
     return body
@@ -378,11 +437,15 @@ def evaluate(database: Any, protocol: Mapping[str, Any], *, strategy_raw: bytes,
     version = str(protocol["strategy_version"])
     preflight(protocol, strategy_raw=strategy_raw, datasets=datasets, costs=costs)
     with database.session() as session:
-        claim(session, actor, protocol)
+        claim(
+            session, actor, protocol
+        )  # F03: checks and consumes the operator authorization atomically
+    with database.session() as session:
+        claimed = authorized_claim(session, version)
     for window_id, _, _ in vp.WINDOWS:
         for scenario in vp.SCENARIOS:
             run = run_window(protocol, window_id, scenario, strategy_raw=strategy_raw,
-                             dataset_raw=datasets[window_id], costs_raw=costs[scenario])  # fmt: skip
+                             dataset_raw=datasets[window_id], costs_raw=costs[scenario], claim=claimed)  # fmt: skip
             with database.session() as session:
                 record_run(session, actor, version, run)
     with database.session() as session:
@@ -403,6 +466,7 @@ def development_frequency(session: Session, version: str) -> dict[str, Any]:
     stress = exps.stress_scenarios(session)
     trades = days = 0
     nets: list[float] = []
+    rs: list[float] = []
     used: list[str] = []
     for row in session.scalars(select(ResearchEvidence).where(ResearchEvidence.strategy_version == version)
                                .order_by(ResearchEvidence.evidence_id)):  # fmt: skip
@@ -415,8 +479,18 @@ def development_frequency(session: Session, version: str) -> dict[str, Any]:
             continue
         trades += int(row.trades or 0)
         days += vp.open_market_days(spans._aware(row.window_start), spans._aware(row.window_end))
-        nets += [float(t.net_value) for t in session.scalars(select(ResearchEvidenceTrade).where(
-            ResearchEvidenceTrade.evidence_id == row.evidence_id)) if t.net_value is not None]  # fmt: skip
+        rows = list(session.scalars(select(ResearchEvidenceTrade).where(
+            ResearchEvidenceTrade.evidence_id == row.evidence_id).order_by(ResearchEvidenceTrade.seq)))  # fmt: skip
+        nets += [float(t.net_value) for t in rows if t.net_value is not None]
+        rs += vp.r_multiples([{"entry_price": t.entry_price, "exit_price": t.exit_price, "stop": t.stop,
+                               "gross": t.gross, "net": t.net_value} for t in rows if t.net_value is not None])  # fmt: skip
         used.append(row.evidence_id)
-    return {"trades": trades, "open_market_days": days,
-            "net_sd": round(statistics.stdev(nets), 6) if len(nets) > 1 else None, "evidence": used}  # fmt: skip
+    net_sd = round(statistics.stdev(nets), 6) if len(nets) > 1 else None
+    r_sd = round(statistics.stdev(rs), 6) if len(rs) > 1 else None
+    rho = vp.lag1_autocorrelation(rs)
+    # F11: ``net_sd`` keeps its recorded meaning (account currency; the protocol/1 input); R and dependence are added
+    return {"trades": trades, "open_market_days": days, "net_sd": net_sd, "net_sd_units": "account currency",
+            "r_trades": len(rs), "r_sd": r_sd, "r_definition": vp.R_DEFINITION, "evidence": used,
+            "power": vp.power_report(int(expected) if (expected := vp.power_ex_ante(
+                {"trades": trades, "open_market_days": days})["expected_pooled_trades"]) is not None else None,
+                net_sd=net_sd, r_sd=r_sd, rho_observed=rho)}  # fmt: skip
