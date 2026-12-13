@@ -20,3 +20,5 @@ f17d5252e4df46861c07288eafdeec0b5033d581:dashboard/src/test/render.tsx:generic-a
 d1ae6465361a670e133c6ec83879fc1d3d986e6d:docs/evidence/deploy/V03140_RC1_DEPLOYMENT.json:generic-api-key:48
 # public Docker image digest of the v03.14.0-rc1 api (rollback target, "--api-image sha256:1ad12404..."), not a credential
 6b60ecf32e9457918127dcf7a39abcbeaf52cb93:docs/evidence/deploy/V03141_RC1_DEPLOYMENT.json:generic-api-key:38
+# public Docker image digest of the v03.16.0-rc2 api (rollback target of v03.17.0-rc1, "--api-image sha256:bff3ce8b..."), not a credential
+48b282c15c08ce271c6f44b52c90559d4e9a2b5a:docs/evidence/deploy/V03170_RC1_DEPLOYMENT.json:generic-api-key:31
