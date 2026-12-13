@@ -152,7 +152,8 @@ def _complete_counts(bars: Sequence[engine.Bar]) -> list[int] | None:
 
 
 def benchmark(bars: Sequence[engine.Bar], result: engine.Result, contract: engine.Contract,
-              costs: engine.Costs, *, start: int, end: int, seeds: int = BENCHMARK_SEEDS) -> list[float]:  # fmt: skip
+              costs: engine.Costs, *, start: int, end: int, seeds: int = BENCHMARK_SEEDS,
+              financing: bool = True) -> list[float]:  # fmt: skip
     """Net results of ``seeds`` random strategies with the same trades count, side mix, holding
     times and volumes as ``result`` (same costs; entry at a bar open, exit at a later open).
 
@@ -203,14 +204,16 @@ def benchmark(bars: Sequence[engine.Bar], result: engine.Result, contract: engin
                     exit_bar.open + engine.fill_spread(bars, e + hold, costs) + costs.slippage
                 )
                 gross = (fill - exit_price) * vpp * volume
-            net += gross - costs.commission_per_lot * volume
+            carry = (engine.swap_charge(side, volume, entry_bar.time, exit_bar.time, costs, contract)
+                     if financing else 0.0)  # fmt: skip
+            net += gross - costs.commission_per_lot * volume + carry
         out.append(net)
     return out
 
 
 def benchmark_trades(bars: Sequence[engine.Bar], result: engine.Result, contract: engine.Contract,
                      costs: engine.Costs, *, start: int, end: int,
-                     seeds: Sequence[int]) -> list[list[tuple[datetime, float]]]:  # fmt: skip
+                     seeds: Sequence[int], financing: bool = True) -> list[list[tuple[datetime, float]]]:  # fmt: skip
     """SF2.1 screening (never a gate): the SAME random strategies as :func:`benchmark` (``techi-random-benchmark/1``
     semantics, identical draws for an identical seed) for an explicit list of ``seeds``, returned per seed as the list
     of ``(exit bar time, net)`` of every placed random trade, so that a caller can attribute random trades to
@@ -259,9 +262,17 @@ def benchmark_trades(bars: Sequence[engine.Bar], result: engine.Result, contract
                     exit_bar.open + engine.fill_spread(bars, e + hold, costs) + costs.slippage
                 )
                 gross = (fill - exit_price) * vpp * volume
-            placed.append((exit_bar.time, gross - costs.commission_per_lot * volume))
+            carry = (engine.swap_charge(side, volume, entry_bar.time, exit_bar.time, costs, contract)
+                     if financing else 0.0)  # fmt: skip
+            placed.append((exit_bar.time, gross - costs.commission_per_lot * volume + carry))
         out.append(placed)
     return out
+
+
+#: SF2.2 / audit F01: every random-entry null pays the strategy's financing (``engine.swap_charge``: same points,
+#: rollover clock, server-midnight rule and triple day) for the time it holds; with no modelled swap the nets are
+#: bit-identical to the earlier benchmark. Recorded beside every benchmark result from v03.18.0.
+FINANCING: Final = "techi-benchmark-financing/1"
 
 
 # --------------------------------------------------------------------------- random benchmark v2 (diagnostic only)
@@ -273,7 +284,8 @@ V2_LIMITATIONS: Final = (
     "replayed: they depend on the strategy's own trades, not on exogenous time",
     "volumes are risk-sized on the starting balance (the strategy compounds its balance); margin is not re-checked",
     "random trades are independent and may overlap (the strategy holds at most one position)",
-    "swap is not charged (as v1); exits without a bracket leave at a later bar open (as v1)",
+    "swap is charged with the strategy's financing model (techi-benchmark-financing/1); exits without a bracket "
+    "leave at a later bar open (as v1)",
     "the eligible-entry mask is computed on the job's window from the decision bar's information only",
 )  # fmt: skip
 
@@ -285,7 +297,8 @@ def _gap_inside(gaps: Sequence[int], k: int, last: int) -> bool:
 
 
 def _random_trade(bars: Sequence[engine.Bar], costs: engine.Costs, vpp: float, side: str, k: int, hold: int,
-                  volume: float, stop: float | None, target: float | None) -> float:  # fmt: skip
+                  volume: float, stop: float | None, target: float | None,
+                  contract: engine.Contract | None = None) -> float:  # fmt: skip
     """The net of one random trade entered at the open of bar k: with a bracket (``stop``), the engine's exit order
     (gap stop, gap target, stop first inside a bar, target) until the time exit at the open of k + hold; without one,
     the v1 exit at that open. ``k + hold`` is the exit bar's index; a partial bucket on the way (gap policy
@@ -293,6 +306,7 @@ def _random_trade(bars: Sequence[engine.Bar], costs: engine.Costs, vpp: float, s
     spread_k = engine.fill_spread(bars, k, costs)
     fill = bars[k].open + spread_k + costs.slippage if side == "buy" else bars[k].open - costs.slippage
     exit_price = None
+    closed_at = bars[k + hold].time
     if stop is not None:
         for j in range(k, k + hold):
             bar = bars[j]
@@ -300,7 +314,7 @@ def _random_trade(bars: Sequence[engine.Bar], costs: engine.Costs, vpp: float, s
                 spread = 0.0 if side == "buy" else engine.bar_spread(piece, costs)
                 hit = engine.level_exit(side, stop, target, piece, spread, costs.slippage)
                 if hit is not None:
-                    exit_price = hit[0]
+                    exit_price, closed_at = hit[0], piece.time
                     break
             if exit_price is not None:
                 break
@@ -309,7 +323,8 @@ def _random_trade(bars: Sequence[engine.Bar], costs: engine.Costs, vpp: float, s
         exit_price = (out.open - costs.slippage if side == "buy"
                       else out.open + engine.fill_spread(bars, k + hold, costs) + costs.slippage)  # fmt: skip
     gross = ((exit_price - fill) if side == "buy" else (fill - exit_price)) * vpp * volume
-    return gross - costs.commission_per_lot * volume
+    carry = engine.swap_charge(side, volume, bars[k].time, closed_at, costs, contract) if contract is not None else 0.0
+    return gross - costs.commission_per_lot * volume + carry
 
 
 def benchmark_v2(bars: Sequence[engine.Bar], result: engine.Result, contract: engine.Contract,
@@ -368,7 +383,8 @@ def benchmark_v2(bars: Sequence[engine.Bar], result: engine.Result, contract: en
                 if volume + 1e-12 < contract.volume_min:
                     continue
                 net += _random_trade(bars, costs, vpp, side, k, last - k, round(volume, 8),
-                                     stop if bracket else None, target if bracket else None)  # fmt: skip
+                                     stop if bracket else None, target if bracket else None,
+                                     contract)  # fmt: skip
                 placed = True
                 break
             skipped += int(not placed)

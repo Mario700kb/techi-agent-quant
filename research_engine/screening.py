@@ -40,7 +40,7 @@ from typing import Any, Final
 from maq_api.factory.spec import StrategySpec
 from maq_api.factory.spec import load as load_strategy
 from maq_api.research import jobs
-from research_engine import engine, runner
+from research_engine import engine, protocol, runner
 from research_engine.runner import RunError
 
 BATCH_FORMAT: Final = "techi-screen-batch/1"
@@ -168,6 +168,20 @@ def metrics(result: engine.Result, contract: engine.Contract) -> dict[str, Any]:
     }
 
 
+def marked_drawdown(result: engine.Result) -> float:
+    """SF2.2 (audit F10): the peak-to-trough drawdown of the engine's MARKED equity (open positions valued at every bar
+    close), in account currency. ``max_drawdown`` stays the closed-trade drawdown that G3 reads; a large open loss that
+    recovers before the exit shows here only. A diagnostic, never a gate."""
+    peak = drawdown = 0.0
+    first = True
+    for _when, equity in result.equity:
+        if first:
+            peak, first = equity, False
+        peak = max(peak, equity)
+        drawdown = max(drawdown, peak - equity)
+    return _r6(drawdown)
+
+
 def behaviour_fingerprint(result: engine.Result, scenario: str) -> str | None:
     """SF2.1.1 (F3): the sha256 of what a run actually DID, trade by trade in the engine's order: side, entry and exit
     bar time, entry and exit price, volume, stop, target, exit reason and net, plus the scenario name (prices and
@@ -201,7 +215,7 @@ def screen_edge(job: jobs.ScreenJob, p: runner.Prepared, costing: Mapping[str, r
     assert fit is not None
     settings = fit.model_dump()
     started = clock()
-    out: dict[str, Any] = {"format": edge.EDGE_FORMAT, "bank": fit.bank}
+    out: dict[str, Any] = {"format": edge.EDGE_FORMAT, "financing": protocol.FINANCING, "bank": fit.bank}
     trades = {name: int(scenarios[name]["trades"]) for name in SCENARIOS}
     if job.purpose == "search" and min(trades.values()) < fit.min_trades:
         telemetry["level1_only"] += 1
@@ -312,6 +326,8 @@ def run_screen(job_raw: Any, batch_raw: bytes, dataset_raw: bytes, costs_raw: Ma
                 edge_block = screen_edge(job, p, costing, runs, scenarios, telemetry)
                 for name in SCENARIOS:  # SF2.1.1 (F3): behavioural deduplication input (never a gate)
                     scenarios[name]["fingerprint"] = behaviour_fingerprint(runs[name], name)
+                    # SF2.2 (audit F10): the marked-to-market drawdown beside the closed-trade one (never a gate)
+                    scenarios[name]["max_drawdown_marked"] = marked_drawdown(runs[name])
         except RunError as error:
             return _error(identity, error.code, str(error).removeprefix(f"{error.code}: "))
         except MemoryError:

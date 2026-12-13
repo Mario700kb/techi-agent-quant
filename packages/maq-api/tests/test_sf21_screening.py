@@ -39,8 +39,10 @@ def test_with_fitness_the_engine_metrics_are_unchanged_and_an_edge_block_is_adde
     pair: Any,
 ) -> None:
     plain, edged = pair
-    # v03.17.1 (F3): a fitness job adds ONLY the behavioural fingerprint per scenario; every engine metric is equal
-    stripped = [{name: {k: v for k, v in sc.items() if k != "fingerprint"} for name, sc in r["scenarios"].items()}
+    # v03.17.1 (F3) / v03.18.0 (F10): a fitness job adds ONLY the behavioural fingerprint and the marked-equity
+    # drawdown diagnostic per scenario; every engine metric is equal
+    added = ("fingerprint", "max_drawdown_marked")
+    stripped = [{name: {k: v for k, v in sc.items() if k not in added} for name, sc in r["scenarios"].items()}
                 for r in edged["results"]]  # fmt: skip
     assert [r["scenarios"] for r in plain["results"]] == stripped
     assert all("fingerprint" not in sc for r in plain["results"] for sc in r["scenarios"].values())

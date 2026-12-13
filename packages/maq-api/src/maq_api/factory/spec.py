@@ -621,6 +621,10 @@ class StrategySpec(_Model):
     filters: Filters | None = None
     optimisation: Literal["none"] = "none"
     conventions: Annotated[list[Convention], Field(max_length=40)] = []
+    #: SF2.2 / audit F02: what happens when the buy AND the sell conditions are true on the same decision bar.
+    #: ``abstain`` = no entry (counted as ``entry_conflict``), whatever the order of the entries. Absent = the earlier
+    #: (legacy) rule: the first listed entry wins. A techi-strategy/2 element (never MQL5-verified, refused natively).
+    entry_conflict: Literal["abstain"] | None = None
 
     @field_validator("indicators")
     @classmethod
@@ -924,6 +928,8 @@ class StrategySpec(_Model):
         out.update(f"entries.{e.side}.once_per" for e in self.entries if e.once_per is not None)
         if self.filters is not None and self.filters.time_window is not None:
             out.add("filters.time_window")
+        if self.entry_conflict is not None:
+            out.add("entry_conflict")
         return sorted(out)
 
     def bar_spread_readers(self) -> list[str]:

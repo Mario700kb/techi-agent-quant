@@ -304,7 +304,7 @@ WEEKEND_OPEN_NY: Final = (6, time(18, 0))
 #: any other (future) element is refused, never ignored
 SUPPORTED_V2_PREFIXES: Final = ("indicators.", "filters.time_window", "exits.at_time", "exits.stop_level",
                                  "exits.take_profit_r", "exits.min_stop_distance", "exits.max_stop_distance",
-                                 "entries.")  # fmt: skip
+                                 "entries.", "entry_conflict")  # fmt: skip
 #: the exit elements that make the engine take the stop and target from ``primitives.bracket``
 BRACKET_FIELDS: Final = ("stop_level", "take_profit_r", "min_stop_distance", "max_stop_distance")
 
@@ -497,6 +497,32 @@ class Trade:
     commission: float = 0.0
     swap: float = 0.0
     net: float = 0.0
+
+
+def swap_charge(side: str, volume: float, opened: datetime, closed: datetime, costs: Costs,
+                contract: Contract) -> float:  # fmt: skip
+    """The financing (swap) of a position of ``volume`` lots on ``side`` held from ``opened`` to ``closed``: the
+    engine's own rule, shared by every random-entry null (``techi-benchmark-financing/1``) so that a strategy and its
+    benchmark pay the same carry. SF-2C: with a verified ``timezone_rule`` one charge at every server midnight passed
+    (the day that ends decides the triple charge); else at ``rollover_utc`` (the date decides); without either the
+    swap is not modelled (0.0, never invented). Positive points are a credit, negative a debit."""
+    points = costs.swap_long_points if side == "buy" else costs.swap_short_points
+    vpp = contract.value_per_price
+    if costs.timezone_rule is not None:  # SF-2C: server midnight; the day that ends decides x3
+        total = 0.0
+        for instant in tz.server_midnights(costs.timezone_rule, opened, closed):
+            ended = tz.to_server(costs.timezone_rule, instant).date() - timedelta(days=1)
+            total += points * (3 if ended.weekday() == costs.triple_swap_weekday else 1)
+        return total * contract.point * vpp * volume
+    if costs.rollover_utc is None:
+        return 0.0
+    total, d = 0.0, opened.date()
+    while d <= closed.date():
+        instant = datetime.combine(d, costs.rollover_utc, tzinfo=opened.tzinfo)
+        if opened < instant <= closed:
+            total += points * (3 if d.weekday() == costs.triple_swap_weekday else 1)
+        d += timedelta(days=1)
+    return total * contract.point * vpp * volume
 
 
 @dataclass
@@ -879,22 +905,7 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
             cooldown_until = i + risk.cooldown_bars
 
     def _swap(trade: Trade, opened: datetime, closed: datetime) -> float:
-        points = costs.swap_long_points if trade.side == "buy" else costs.swap_short_points
-        if costs.timezone_rule is not None:  # SF-2C: server midnight; the day that ends decides x3
-            total = 0.0
-            for instant in tz.server_midnights(costs.timezone_rule, opened, closed):
-                ended = tz.to_server(costs.timezone_rule, instant).date() - timedelta(days=1)
-                total += points * (3 if ended.weekday() == costs.triple_swap_weekday else 1)
-            return total * contract.point * vpp * trade.volume
-        if costs.rollover_utc is None:
-            return 0.0
-        total, d = 0.0, opened.date()
-        while d <= closed.date():
-            instant = datetime.combine(d, costs.rollover_utc, tzinfo=opened.tzinfo)
-            if opened < instant <= closed:
-                total += points * (3 if d.weekday() == costs.triple_swap_weekday else 1)
-            d += timedelta(days=1)
-        return total * contract.point * vpp * trade.volume
+        return swap_charge(trade.side, trade.volume, opened, closed, costs, contract)
 
     # source_minutes/1: the open position's last known close (on its trigger side)
     last_trigger: float | None = None
@@ -1112,7 +1123,7 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
             pending = _decide(i, bar, bars, values, ready, entries, filters, trailing, last_friday_close,
                               cooldown_until, day_entries, risk, day_realised + unrealised, day_start_balance,
                               skipped, costs.spread_model, clock, primitives, nxt=bars[k],
-                              prev=prev_complete(i))  # fmt: skip
+                              prev=prev_complete(i), conflict=getattr(spec, "entry_conflict", None))  # fmt: skip
             if pending is not None and pending[0] in anchors:  # techi-strategy/2 once_per
                 anchor = anchors[pending[0]][i]
                 if anchor is None or anchor in used_anchors[pending[0]]:
@@ -1255,13 +1266,21 @@ def _decide(i: int, bar: Bar, bars: Sequence[Bar], values: dict[str, list[float 
             entries: dict[str, Any], filters: Any, trailing: TrailingSpreads, last_friday_close: time | None,
             cooldown_until: int, day_entries: int, risk: Any, day_pnl: float, day_start: float,
             skipped: Counter[str], model: SpreadModel | None = None, clock: str | None = None,
-            primitives: Any = None, nxt: Bar | None = None, prev: int | None = None) -> tuple[str, int] | None:  # fmt: skip
+            primitives: Any = None, nxt: Bar | None = None, prev: int | None = None,
+            conflict: str | None = None) -> tuple[str, int] | None:  # fmt: skip
     if i < ready:
         return None
-    side = next(
-        (s for s, e in entries.items() if all(condition_true(c, i, bars, values, prev) for c in e.all)),
-        None,
-    )
+    if conflict == "abstain":  # SF2.2 / F02: both sides true = no entry, independent of the entries' order
+        true = [s for s, e in entries.items() if all(condition_true(c, i, bars, values, prev) for c in e.all)]
+        if len(true) > 1:
+            skipped["entry_conflict"] += 1
+            return None
+        side = true[0] if true else None
+    else:  # legacy (absent): the first listed entry whose conditions hold wins
+        side = next(
+            (s for s, e in entries.items() if all(condition_true(c, i, bars, values, prev) for c in e.all)),
+            None,
+        )
     if side is None:
         return None
     # the fill bar (source_minutes/1: the next COMPLETE bar)

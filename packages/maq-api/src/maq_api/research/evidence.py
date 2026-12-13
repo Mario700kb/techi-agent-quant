@@ -154,6 +154,9 @@ class Benchmark(_Closed):
     """G2 (OD-40): the research engine's seeded random-strategy benchmark, copied from result.json (re-checked)."""
 
     method: str
+    #: SF2.2 / audit F01: the random-null financing rule (``techi-benchmark-financing/1``); absent = evidence written
+    #: before v03.18.0 (its null paid no swap)
+    financing: str | None = None
     seeds: int = Field(ge=1)
     seed_first: int
     seed_last: int
@@ -353,7 +356,10 @@ def build_bundle(source: str, files: Mapping[str, bytes], identity: Identity, en
         "files": {name: {"sha256": sha256(data), "bytes": len(data)} for name, data in sorted(files.items())},
     }  # fmt: skip
     if benchmark is not None:
-        body["benchmark"] = Benchmark.model_validate(dict(benchmark)).model_dump(mode="json")
+        bench: dict[str, Any] = Benchmark.model_validate(dict(benchmark)).model_dump(mode="json")
+        if bench.get("financing") is None:  # evidence without it stays byte-identical
+            bench.pop("financing", None)
+        body["benchmark"] = bench
     manifest = _seal(body)
     Manifest.model_validate(manifest)
     return _zip({**files, MANIFEST: canonical(manifest)})

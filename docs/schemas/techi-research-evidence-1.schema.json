@@ -8,6 +8,18 @@
           "title": "Method",
           "type": "string"
         },
+        "financing": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Financing"
+        },
         "seeds": {
           "minimum": 1,
           "title": "Seeds",

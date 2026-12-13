@@ -935,7 +935,8 @@ def aggregate_export(
 G2_METHOD: Final = (
     "techi-random-benchmark/1: research_engine.protocol.benchmark (the factory G2), 200 random strategies with "
     "seeds 0..199, the strategy's trade count, side mix, holding times and volumes, the same costs (modeled spread, "
-    "slippage, commission), entries at bar opens and exits at later opens strictly inside the job window"
+    "slippage, commission), entries at bar opens and exits at later opens strictly inside the job window; "
+    "techi-benchmark-financing/1: every random trade pays the strategy's swap model for the time it holds"
 )
 
 
@@ -951,7 +952,7 @@ def g2_benchmark(bars: Sequence[engine.Bar], result: engine.Result, contract: en
     ]
     p95 = protocol.percentile(nets, 0.95) if nets else 0.0
     trades = sum(1 for t in result.trades if t.exit_index is not None)
-    return {"method": G2_METHOD, "seeds": protocol.BENCHMARK_SEEDS, "seed_first": 0,
+    return {"method": G2_METHOD, "financing": protocol.FINANCING, "seeds": protocol.BENCHMARK_SEEDS, "seed_first": 0,
             "seed_last": protocol.BENCHMARK_SEEDS - 1, "window_bars": len(bars) - start, "trades": trades,
             "p95": round(p95, 6), "median": round(statistics.median(nets), 6) if nets else 0.0,
             "strategy_net": round(net, 6), "g2_pass": bool(trades > 0 and net > p95),
@@ -976,7 +977,8 @@ def benchmark_v2_diagnostic(bars: Sequence[engine.Bar], result: engine.Result, c
 
     trades = sum(1 for t in result.trades if t.exit_index is not None)
     window = [k for k in ((result.context or {}).get("entries") or {}) if k >= start]
-    out: dict[str, Any] = {"method": G2_V2_METHOD, "format": protocol.BENCHMARK_V2, "gating": False,
+    out: dict[str, Any] = {"method": G2_V2_METHOD, "format": protocol.BENCHMARK_V2, "financing": protocol.FINANCING,
+                           "gating": False,
                            "seeds": protocol.BENCHMARK_SEEDS, "seed_first": 0, "seed_last": protocol.BENCHMARK_SEEDS - 1,
                            "trades": trades, "window_bars": len(bars) - start, "eligible_entry_bars": len(window),
                            "strategy_net": round(net, 6), "percentile": protocol.GATES["benchmark_percentile"]}  # fmt: skip
