@@ -15,7 +15,7 @@ import { DASH, formatNumber } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
 import {
-  AcknowledgeUnavailable, DIRECTOR_BOUNDS, DIRECTOR_DEFAULTS, LEARNING_WARNING, directorProblems, EVOLUTION_ADVANCED, EVOLUTION_BASIC, EVOLUTION_BOUNDS, EVOLUTION_DEFAULTS, EffectiveAllocationPanel, RESEARCH_MODE_LABEL, evolutionProblems, EvaluationResolutionPanel, HybridBacktestsNotice, NO_SERVER_FACTS, OPTIMIZATION_DEFAULTS,
+  AcknowledgeUnavailable, DIRECTOR_BOUNDS, DIRECTOR_DEFAULTS, FITNESS_NOTICE, FITNESS_V2, LEARNING_WARNING, SEARCH_LEARNING, SEARCH_LEARNING_NOTICE, directorProblems, EVOLUTION_ADVANCED, EVOLUTION_BASIC, EVOLUTION_BOUNDS, EVOLUTION_DEFAULTS, EffectiveAllocationPanel, RESEARCH_MODE_LABEL, evolutionProblems, EvaluationResolutionPanel, HybridBacktestsNotice, NO_SERVER_FACTS, OPTIMIZATION_DEFAULTS,
   PENDING_TEXT, StyleSelect, learnFacts, outputLimit, resolutionFor, resolveGeneration, styleDevelopment, useCampaignValidation, useStoreInputs,
   type CampaignCheck, type GenerationChoice, type PendingFact, type ServerFacts,
 } from "./ResearchCampaigns";
@@ -32,14 +32,14 @@ export type WizardPreset = (typeof WIZARD_PRESETS)[number];
  * one reserved version per AI round, about half of the rest for Python exploration in Hybrid (at least one), the
  * initial generation takes the remainder (at least one); the size is raised to the smallest valid one if needed. */
 export function autoAllocation(maxGenerated: number, maxIterations: number, hybrid: boolean,
-  optCap = OPTIMIZATION_DEFAULTS.campaign, hardTotal = 20, hardRounds = 5) {
+  optCap = OPTIMIZATION_DEFAULTS.campaign, hardTotal = 20, hardRounds = 5, finalists = 0) {
   const rounds = Math.max(0, Math.min(Math.trunc(maxIterations), hardRounds));
   let total = Math.max(1, Math.min(Math.trunc(maxGenerated), hardTotal));
-  const need = 1 + rounds + (hybrid ? 1 : 0);
+  const need = 1 + rounds + (hybrid ? 1 : 0) + finalists; // SF2.1: hybrid evolution's finalists need their own capacity
   const raised = total < need;
   if (raised) total = need;
   const python = hybrid ? Math.min(Math.max(1, Math.floor((total - rounds) / 2)), optCap) : 0;
-  return { max_generated: total, max_iterations: rounds, initial_generated: total - rounds - python, max_variants_per_round: 1, python, raised };
+  return { max_generated: total, max_iterations: rounds, initial_generated: total - rounds - python - finalists, max_variants_per_round: 1, python, raised };
 }
 
 const STEPS = ["Objective and market", "AI agent and budget", "Datasets, costs and review"] as const;
@@ -94,7 +94,8 @@ function Wizard({ config }: { config: CampaignConfigView }) {
     return { name: "", instrument, timeframe: templates.find((x) => (x.instrument ?? "XAUUSD") === instrument)?.timeframe ?? "",
       model: models.find((m) => m.default)?.id ?? models[0]?.id ?? "", objective: "", max_generated: p.max_generated, max_ai_usd: p.max_ai_usd,
       effort: null, max_iterations: p.max_iterations, max_backtests: null, max_duration_hours: null, evaluation: null, hybrid: p.hybrid, style: null,
-      research_mode: "ai", template: null, evolution: Object.fromEntries(EVOLUTION_BASIC.map((k) => [k, EVOLUTION_DEFAULTS[k]])) };
+      research_mode: "ai", template: null, evolution: Object.fromEntries(EVOLUTION_BASIC.map((k) => [k, EVOLUTION_DEFAULTS[k]])),
+      fitness: FITNESS_V2 };
   });
   // the server's robustness suggestion for one (templates, development dataset): asked once per key, then reused
   const [suggestion, setSuggestion] = useState<{ key: string; value: RobustnessSuggestion } | null>(null);
@@ -107,7 +108,7 @@ function Wizard({ config }: { config: CampaignConfigView }) {
   const local = mode === "local";
   const rounds = local ? 0 : choice.max_iterations ?? config.defaults?.limits.max_iterations ?? 0;
   const allocation = autoAllocation(choice.max_generated, rounds, Boolean(choice.hybrid) && !evoMode, choice.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign,
-    config.limits_max.max_generated, config.limits_max.max_iterations);
+    config.limits_max.max_generated, config.limits_max.max_iterations, mode === "hybrid_evolution" ? choice.evolution?.finalists ?? EVOLUTION_DEFAULTS.finalists : 0);
   const allMatching = templates.filter((x) => (x.instrument ?? "XAUUSD") === choice.instrument && x.timeframe === choice.timeframe);
   // an evolution campaign evolves exactly ONE template
   const evoTemplate = allMatching.find((x) => x.template === choice.template) ?? allMatching[0];
@@ -293,13 +294,33 @@ function Wizard({ config }: { config: CampaignConfigView }) {
                 </label>
                 {director && <div className="grid gap-3 md:grid-cols-3">{(Object.keys(DIRECTOR_BOUNDS) as Array<keyof DirectorSettings>).map(directorField)}</div>}
               </div>
+              <div className="space-y-2 rounded border border-line p-2" data-testid="wizard-fitness">
+                <span className="text-xs text-ink-2"><b><T>Fitness engine</T></b></span>
+                {([[FITNESS_V2, "Strategy Factory 2.1 · edge-aware (recommended)"], [null, "Strategy Factory 2.0 (previous objectives)"]] as const).map(([value, label]) => (
+                  <label key={label} className="flex items-center gap-2 text-xs text-ink-2">
+                    <input type="radio" name="fitness-engine" checked={(choice.fitness ?? null) === value} aria-label={t(label)}
+                      onChange={() => set({ fitness: value, ...(value === null && choice.learning === SEARCH_LEARNING ? { learning: false } : {}) })} />
+                    <span>{t(label)}</span>
+                  </label>
+                ))}
+                {choice.fitness === FITNESS_V2 && <p className="text-xs text-ink-3" data-testid="wizard-fitness-notice">{t(FITNESS_NOTICE)}</p>}
+              </div>
               <div className="space-y-2 rounded border border-line p-2" data-testid="wizard-learning">
                 <label className="flex items-center gap-2 text-xs text-ink-2">
-                  <input type="checkbox" checked={Boolean(choice.learning)} onChange={(e) => set({ learning: e.target.checked })} />
+                  <input type="checkbox" checked={choice.learning === true} onChange={(e) => set({ learning: e.target.checked })} />
                   <span><b><T>Learning-guided mutation</T></b> · {t("off by default")}</span>
                 </label>
-                {choice.learning && <Notice tone="warn" title={t("Learning-guided mutation")}><span data-testid="wizard-learning-warning">{t(LEARNING_WARNING)}</span></Notice>}
+                {choice.learning === true && <Notice tone="warn" title={t("Learning-guided mutation")}><span data-testid="wizard-learning-warning">{t(LEARNING_WARNING)}</span></Notice>}
               </div>
+              {choice.fitness === FITNESS_V2 && (
+                <div className="space-y-2 rounded border border-line p-2" data-testid="wizard-search-learning-box">
+                  <label className="flex items-center gap-2 text-xs text-ink-2">
+                    <input type="checkbox" checked={choice.learning === SEARCH_LEARNING} data-testid="wizard-search-learning"
+                      onChange={(e) => set({ learning: e.target.checked ? SEARCH_LEARNING : false })} />
+                    <span><b><T>Search-window learning</T></b> · {t(SEARCH_LEARNING_NOTICE)}</span>
+                  </label>
+                </div>
+              )}
               {evoProblems.length > 0 && (
                 <ul role="alert" className="list-disc pl-4 text-xs text-rose-500" data-testid="wizard-evolution-problems">
                   {evoProblems.map((x) => <li key={x}>{x}</li>)}
@@ -401,7 +422,10 @@ function Wizard({ config }: { config: CampaignConfigView }) {
               <KeyValue items={[
                 [t("Research mode"), t(RESEARCH_MODE_LABEL[mode])],
                 ...(evoMode && body.generation?.evolution ? [[t("Evolution settings"), (Object.keys(body.generation.evolution) as Array<keyof EvolutionSettings>)
-                  .map((k) => `${t(EVOLUTION_BOUNDS[k].label)} ${body.generation?.evolution?.[k]}`).join(" · ")] as [string, string]] : []),
+                  .filter((k) => k in EVOLUTION_BOUNDS) // director / learning / fitness are listed on their own lines
+                  .map((k) => `${t(EVOLUTION_BOUNDS[k].label)} ${body.generation?.evolution?.[k]}`).join(" · ")] as [string, string],
+                  [t("Fitness engine"), t(choice.fitness === FITNESS_V2 ? "Strategy Factory 2.1 · edge-aware (techi-sf2-fitness/2)" : "Strategy Factory 2.0 (techi-sf2-fitness/1)")] as [string, string],
+                  [t("Learning-guided mutation"), t(choice.learning === SEARCH_LEARNING && choice.fitness === FITNESS_V2 ? "search window only" : choice.learning === true ? "whole development span (historical)" : "off")] as [string, string]] : []),
                 [t("Strategy families (generator-ready templates)"), resolved.templates.map((x) => `${x.strategy_id} · ${x.timeframe} · ${x.server}`).join(", ")],
                 [t("Development dataset (screen)"), dsLabel(body.development.dataset)],
                 [t("Robustness dataset (second D source)"), body.robustness.enabled ? dsLabel(body.robustness.dataset) : t("none")],

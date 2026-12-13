@@ -13,7 +13,7 @@ import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { DirectorSettings, EvolutionSettings, PopulationLedgerCounter, ResearchMode, CampaignLifecycleView, CampaignValidation, ContinuationParents, EffectiveAllocation, EvaluationResolution, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
+import type { DirectorSettings, EvolutionSettings, PopulationFinalist, PopulationLedgerCounter, ResearchMode, CampaignLifecycleView, CampaignValidation, ContinuationParents, EffectiveAllocation, EvaluationResolution, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { LifecycleNextText, LifecyclePipeline } from "../components/LifecyclePipeline";
 import { FIELD, errorText, type Ask } from "../components/reauth";
@@ -254,9 +254,18 @@ export interface GenerationChoice {
   /** SF2: the research mode (absent / "ai" = AI research, the earlier body), the evolution settings the operator set and,
    * for an evolution campaign, its ONE template (null = the first generator-ready template of the instrument/timeframe) */
   research_mode?: ResearchMode; evolution?: Partial<EvolutionSettings>; template?: string | null;
-  /** SF2-10: the research director (null / absent = none) and learning-guided mutation (absent / false = off) */
-  director?: DirectorSettings | null; learning?: boolean;
+  /** SF2-10: the research director (null / absent = none) and learning-guided mutation (absent / false = off; SF2.1:
+   * "search_window" = only earlier fitness /2 campaigns' 2024 search-window screening members) */
+  director?: DirectorSettings | null; learning?: boolean | typeof SEARCH_LEARNING;
+  /** SF2.1: the evolution fitness (absent / null = techi-sf2-fitness/1, Strategy Factory 2.0) */
+  fitness?: typeof FITNESS_V2 | null;
 }
+
+/** SF2.1: the edge-aware fitness (evolution.fitness.FITNESS_FORMAT_V2) and the search-window learning source */
+export const FITNESS_V2 = "techi-sf2-fitness/2" as const;
+export const SEARCH_LEARNING = "search_window" as const;
+export const FITNESS_NOTICE = "Strategy Factory 2.1 ranks candidates by their advantage over a matched random-entry null (the same random strategies G2 uses, with separate screening and confirmation seeds), by the worst calendar-quarter advantage, stressed expectancy, drawdown and simplicity. It is a search objective only: G1-G5, the official benchmark and the DSR are unchanged.";
+export const SEARCH_LEARNING_NOTICE = "Search-window learning reads only the 2024 search-window screening results of earlier Strategy Factory 2.1 campaigns of the same template. It never reads a selection look, a formal result, robustness, validation or the hold-out, and it only biases sampling within bounds.";
 
 /** SF2-10: the research director defaults and bounds (evolution.director.DEFAULTS / BOUNDS; the server validates again) */
 export const DIRECTOR_DEFAULTS: DirectorSettings = { every: 2, ai_rounds: 0, candidates: 6 };
@@ -326,13 +335,22 @@ export function hybridCapacity(total: number, initial: number, rounds: number, p
   return Math.max(Math.min(total - initial - rounds * perRound, cap), 0);
 }
 
-/** v03.9.6: the version allocation the server enforces (the initial generation never uses the improvement reserve). */
-export function allocationOf(choice: GenerationChoice, rounds: number): { initial: number; reserved: number; perRound: number } {
+/** v03.9.6: the version allocation the server enforces (the initial generation never uses the improvement reserve).
+ * SF2.1 (campaigns.allocation with the generation): an evolution campaign also reserves capacity for its finalists,
+ * min(requested, total - initial - rounds x per round), so initial + finalists + reserved <= total; local research makes
+ * no AI request (0 initial AI versions, no improvement reserve). ``limitInitial`` = the limits' initial_generated. */
+export function allocationOf(choice: GenerationChoice, rounds: number): {
+  initial: number; reserved: number; perRound: number; finalists: number; requestedFinalists: number; limitInitial: number } {
   const total = choice.max_generated;
-  const initial = choice.initial_generated ?? Math.max(1, total - rounds);
-  const reserved = total - initial;
+  const evo = choice.research_mode === "local" || choice.research_mode === "hybrid_evolution" ? choice.research_mode : null;
+  const requested = evo ? choice.evolution?.finalists ?? EVOLUTION_DEFAULTS.finalists : 0;
+  const initial = choice.initial_generated ?? Math.max(1, total - rounds - (evo === "hybrid_evolution" ? requested : 0));
+  const reserved = total - initial - (evo === "hybrid_evolution" ? requested : 0);
   const perRound = choice.max_variants_per_round ?? Math.max(1, rounds > 0 ? Math.floor(reserved / rounds) || 1 : 1);
-  return { initial, reserved, perRound };
+  if (!evo) return { initial, reserved, perRound, finalists: 0, requestedFinalists: 0, limitInitial: initial };
+  if (evo === "local") return { initial: 0, reserved: 0, perRound, finalists: Math.max(Math.min(requested, total), 0), requestedFinalists: requested, limitInitial: initial };
+  const finalists = Math.max(Math.min(requested, total - initial - rounds * perRound), 0);
+  return { initial, reserved: total - initial - finalists, perRound, finalists, requestedFinalists: requested, limitInitial: initial };
 }
 
 /** v03.9.9 (H2): the rounds a version reserve allows: guaranteed (every round creates its full per-round versions)
@@ -416,7 +434,8 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
   if (evoMode && choice.director) problems.push(...directorProblems(choice.director, evoMode, tr));
   const rounds = local ? 0 : choice.max_iterations ?? defaults?.limits.max_iterations ?? 0;
   const alloc = allocationOf(choice, rounds);
-  if (alloc.initial < 1 || alloc.initial > choice.max_generated) problems.push(`initial strategies: 1..${choice.max_generated}`);
+  if (alloc.limitInitial < 1 || alloc.limitInitial > choice.max_generated) problems.push(`initial strategies: 1..${choice.max_generated}`);
+  if (alloc.finalists < alloc.requestedFinalists) problems.push(`the evolution's ${alloc.requestedFinalists} finalist(s) do not fit: ${choice.max_generated} maximum versions - ${alloc.initial} initial - ${rounds} improvement round(s) x ${alloc.perRound} leave ${Math.max(choice.max_generated - alloc.initial - rounds * alloc.perRound, 0)}; lower the initial strategies, the finalists or the rounds, or raise the maximum versions`);
   if (rounds > 0 && alloc.reserved < 1) problems.push("improvement rounds need reserved capacity: maximum versions above the initial strategies");
   else if (rounds > alloc.reserved) problems.push(`${rounds} improvement rounds cannot all run: only ${alloc.reserved} version(s) are reserved for improvement (each round creates at least one); lower the rounds or raise the maximum versions`);
   const optCap = choice.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign;
@@ -435,12 +454,14 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
       templates: matching.map((x) => x.template), ...(!local && choice.retry_on_truncation ? { retry_on_truncation: true } : {}),
       ...(choice.style ? { style: choice.style } : {}), evolution: { ...(choice.evolution ?? {}),
         ...(choice.director ? { director: { ...choice.director, ai_rounds: local ? 0 : choice.director.ai_rounds } } : {}),
-        ...(choice.learning ? { learning: true } : {}) } }
+        ...(choice.learning === SEARCH_LEARNING && choice.fitness === FITNESS_V2 ? { learning: SEARCH_LEARNING }
+          : choice.learning === true ? { learning: true } : {}),
+        ...(choice.fitness === FITNESS_V2 ? { fitness: FITNESS_V2 } : {}) } }
       : { model: choice.model, effort: choice.effort, objective: choice.objective.trim() || null, templates: matching.map((x) => x.template),
         ...(choice.retry_on_truncation ? { retry_on_truncation: true } : {}), ...(choice.hybrid ? { hybrid: true } : {}), ...(choice.style ? { style: choice.style } : {}) },
     development: evaluation.development,
     robustness: choice.acknowledge_unavailable ? { ...evaluation.robustness, acknowledge_unavailable: true } : evaluation.robustness,
-    limits: { max_generated: choice.max_generated, initial_generated: alloc.initial, max_variants_per_round: alloc.perRound,
+    limits: { max_generated: choice.max_generated, initial_generated: alloc.limitInitial, max_variants_per_round: alloc.perRound,
       max_iterations: local ? 0 : choice.max_iterations ?? defaults.limits.max_iterations,
       max_backtests: choice.max_backtests ?? limitsMax.max_backtests,
       max_duration_hours: choice.max_duration_hours ?? defaults.limits.max_duration_hours, max_ai_usd: local ? LOCAL_AI_USD : choice.max_ai_usd,
@@ -1395,12 +1416,16 @@ export function PopulationPanel({ c, name }: { c: CampaignSummary; name: (v: str
   const finalists = p.finalists?.members ?? [];
   const looks = (p.selection?.looks ?? []).filter((l) => l.version_id);
   const registered = p.selection?.registered ?? [];
+  const v2 = p.fitness === FITNESS_V2;
+  const tele = p.edge?.telemetry;
+  const lastHistory = (p.history ?? []).at(-1);
   return (
     <section className="space-y-3 rounded-lg border border-line p-3" aria-label={t("Population")} data-testid="population-panel">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold text-ink-1"><T>Population</T></h3>
         <Badge tone={phase.tone}>{t(phase.label)}</Badge>
         <span className="text-xs text-ink-3">{t(RESEARCH_MODE_LABEL[p.mode] ?? p.mode)}</span>
+        <Badge tone={v2 ? "ok" : "neutral"}>{t(v2 ? "Strategy Factory 2.1 · edge-aware" : "Strategy Factory 2.0")}</Badge>
       </div>
       <KpiRow>
         <KpiTile label="Generation" value={cfg ? `${(p.generation ?? 0) + 1} / ${cfg.generations}` : DASH} hint={p.pending_jobs ? `${p.pending_jobs} ${t("screening jobs pending")}` : undefined} />
@@ -1411,13 +1436,27 @@ export function PopulationPanel({ c, name }: { c: CampaignSummary; name: (v: str
       <Notice tone="info" title={t("Exploratory screening")}>
         {t("Screening results are never qualification evidence: they never reach the gates. Only the selected finalists continue in the existing formal evaluation.")}
       </Notice>
+      {v2 && (
+        <p className="text-xs text-ink-2" data-testid="population-edge">
+          {t("Progressive screening: {l1} stopped at the trade floor, {l2} benchmarked ({l2s} screening seeds), {l3} confirmed ({l3s} confirmation seeds); {sims} random-strategy simulations in {sec} s (never counted as hypotheses).", {
+            l1: tele?.level1_only ?? 0, l2: tele?.level2 ?? 0, l3: tele?.level3 ?? 0, l2s: p.edge?.l2_seeds ?? DASH, l3s: p.edge?.l3_seeds ?? DASH,
+            sims: tele?.benchmark_simulations ?? 0, sec: formatNumber(tele?.benchmark_seconds ?? 0, 1) })}
+          {lastHistory && typeof lastHistory.best_edge === "number" && ` · ${t("best edge")} ${formatNumber(lastHistory.best_edge as number, 2)} z · ${t("first front")} ${lastHistory.front_size}${typeof lastHistory.front_share === "number" ? ` (${formatNumber((lastHistory.front_share as number) * 100, 0)} %)` : ""} · ${t("niches in front")} ${String(lastHistory.front_niches ?? DASH)}`}
+        </p>
+      )}
       {p.director && (
         <p className="text-xs text-ink-2" data-testid="population-director">
           {t("Research director: {n} round(s), {ai} with an AI request", { n: p.director.rounds.length, ai: p.director.rounds.filter((r) => r.request).length })}
           {p.director.rounds.length > 0 && ` · ${t("latest directions")}: ${(p.director.rounds.at(-1)?.directions ?? []).map((d) => d.family).join(", ") || t("none")}`}
         </p>
       )}
-      {p.learning && (
+      {p.learning && p.learning.source === SEARCH_LEARNING && (
+        <Notice tone="info" title={t("Search-window learning")}>
+          <span data-testid="population-search-learning">{t(SEARCH_LEARNING_NOTICE)}{" "}
+            {t(p.learning.status === "applied" ? "Sources: {c}." : "No earlier Strategy Factory 2.1 campaign of this template exists yet: the draws were not biased.", { c: (p.learning.campaigns ?? []).join(", ") })}</span>
+        </Notice>
+      )}
+      {p.learning && p.learning.source !== SEARCH_LEARNING && (
         <Notice tone={p.learning.status === "applied" ? "warn" : "info"} title={t("Learning-guided mutation")}>
           <span data-testid="population-learning">{t(p.learning.status === "applied" ? LEARNING_WARNING : "Learning-guided mutation was enabled but found no usable mechanism memory; the draws were not biased.")}</span>
         </Notice>
@@ -1452,7 +1491,12 @@ export function PopulationPanel({ c, name }: { c: CampaignSummary; name: (v: str
             { key: "origin", header: "Origin", cell: (f) => t(MEMBER_ORIGIN[f.origin] ?? f.origin) },
             { key: "front", header: "Front", align: "right", cell: (f) => (f.front == null ? DASH : f.front + 1) },
             { key: "niche", header: "Niche", wrap: true, cell: (f) => f.niche },
-            { key: "net", header: "Stress net (search)", align: "right", cell: (f) => formatNumber(f.objectives?.stress_net ?? null, 2) },
+            ...(v2 ? [
+              { key: "edge", header: "Edge z (search, worst scenario)", align: "right" as const, cell: (f: PopulationFinalist) => formatNumber(f.objectives?.edge ?? null, 2) },
+              { key: "period", header: "Worst quarter edge z", align: "right" as const, cell: (f: PopulationFinalist) => formatNumber(f.objectives?.period_edge ?? null, 2) },
+            ] : [
+              { key: "net", header: "Stress net (search)", align: "right" as const, cell: (f: PopulationFinalist) => formatNumber(f.objectives?.stress_net ?? null, 2) },
+            ]),
             { key: "r", header: "Stress expectancy R (search)", align: "right", cell: (f) => formatNumber(f.objectives?.expectancy_r ?? null, 3) },
           ]} />
         </div>
@@ -1590,8 +1634,12 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
             ...(c.budget?.next_call ? [[t("Next AI request"), `${c.budget.next_call.model} · ${c.budget.next_call.effort} · ${c.budget.next_call.output_tokens.toLocaleString("en-US")} ${t("output tokens")}`
               + (c.budget.next_call.output_usd != null ? ` · ${t("output alone")} ${formatNumber(c.budget.next_call.output_usd, 2)} USD` : "")
               + (c.budget.next_call.last_reserved_usd != null ? ` · ${t("last reserved worst case")} ${formatNumber(c.budget.next_call.last_reserved_usd, 4)} USD` : "")] as [string, string]] : []),
-            ...(c.allocation && (c.generation || c.allocation.rounds > 0) ? [[t("Allocation"), `${c.allocation.initial} ${t("initial")} · ${c.allocation.reserved_for_improvement} ${t("reserved for improvement")} · ${c.allocation.rounds} ${t("improvement rounds")} · ${c.allocation.per_round} ${t("per round")}`] as [string, string]] : []),
-            ...(c.allocation && c.allocation.rounds > 0 && c.allocation.rounds_possible != null ? [[t("Effective improvement rounds"), `${c.allocation.rounds_guaranteed} ${t("guaranteed")} · ${t("at most")} ${c.allocation.rounds_possible} ${t("possible")} (${t("configured")} ${c.allocation.rounds})`
+            ...(c.allocation && (c.generation || c.allocation.rounds > 0) ? [[t("Allocation"), `${c.allocation.initial} ${t("initial")} · ${c.allocation.reserved_for_improvement} ${t("reserved for improvement")} · ${c.allocation.rounds} ${t("improvement rounds")} · ${c.allocation.per_round} ${t("per round")}`
+              + (c.allocation.finalists != null ? ` · ${t("Finalists")}: ${c.allocation.finalists}` : "")] as [string, string]] : []),
+            // SF2.1: reserved capacity, never a promise that a round runs (that needs an eligible parent: the stop rules);
+            // the rounds that ran are the generation summary's
+            ...(c.allocation && c.allocation.rounds > 0 && c.allocation.rounds_possible != null ? [[t("Effective improvement rounds"), `${c.allocation.reserved_for_improvement} ${t("versions reserved for the configured AI rounds")} · ${t("at most")} ${c.allocation.rounds_possible} ${t("possible")} (${t("configured")} ${c.allocation.rounds})`
+              + (c.generation_summary ? ` · ${c.generation_summary.improvement_rounds} ${t("done")}` : "")
               + (c.allocation.rounds_possible < c.allocation.rounds ? ` · ${t("the version reserve ends the loop first")}` : "")] as [string, string]] : []),
             ...(c.continuation ? [[t("Continuation of"), `${c.continuation.of} · ${c.continuation.parent ? `${t("starting parent")} ${name(c.continuation.parent)}` : t("parents chosen by merit")}`] as [string, string]] : []),
             ...(c.continued_by ? [[t("Continued by"), c.continued_by] as [string, string]] : []),

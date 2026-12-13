@@ -3156,7 +3156,12 @@ export type PopulationPhase = "waiting" | "screening" | "finalists" | "selection
 /** SF2-10: the research director settings (evolution.director.DEFAULTS / BOUNDS; AI rounds only in hybrid evolution) */
 export interface DirectorSettings { every: number; ai_rounds: number; candidates: number }
 /** SF2: the evolution block of a campaign body: the numeric settings plus the optional director and learning */
-export type EvolutionBody = Partial<EvolutionSettings> & { director?: DirectorSettings; learning?: boolean };
+export type EvolutionBody = Partial<EvolutionSettings> & { director?: DirectorSettings; learning?: boolean | "search_window";
+  /** SF2.1: absent = techi-sf2-fitness/1 */
+  fitness?: "techi-sf2-fitness/2" };
+/** SF2.1: the campaign's frozen seed bank, progressive screening settings and telemetry (fitness /2 only) */
+export interface PopulationEdge { format: string; bank: number; l2_seeds: number; l3_seeds: number; l3_threshold: number; quarter_min_trades: number;
+  telemetry?: { jobs: number; level1_only: number; level2: number; level3: number; benchmark_simulations: number; benchmark_seconds: number } }
 export interface PopulationDirectorRound { round: number; after_generation: number; ai: string | null; request?: string; seeded?: number;
   diagnosis?: { stagnation: boolean; low_diversity: boolean; dominant_family: string | null; dominant_share: number };
   directions?: Array<{ family: string; reason: string; members: number }> }
@@ -3168,7 +3173,9 @@ export type PopulationLedgerCounter = "generated" | "invalid" | "duplicate" | "s
 export type PopulationLedger = { format: string; counters?: Partial<Record<PopulationLedgerCounter, number>> } & Partial<Record<PopulationLedgerCounter, number>>;
 export interface PopulationStress { trades: number | null; net: number | null; expectancy_r: number | null; profit_factor: number | null; max_drawdown: number | null }
 export interface PopulationFinalist { id: string; version_id: string; niche: string; origin: string; front: number | null; objectives: Record<string, number | null> | null }
-export interface PopulationLook { id: string; version_id?: string; status?: string; selected?: boolean; stress?: PopulationStress | null; registration_error?: string }
+export interface PopulationLook { id: string; version_id?: string; status?: string; selected?: boolean; stress?: PopulationStress | null; registration_error?: string;
+  /** SF2.1: the confirmation-bank edge of the look (rule /2) and a registration refused for lack of version capacity */
+  edge?: { worst_edge_z: number | null; period_edge_z: number | null; level: number | null; status: string | null }; capacity_refused?: boolean }
 export interface PopulationWindow { start: string; end: string }
 /** SF2: the evolution controller state of a local / hybrid evolution campaign (``population`` of the summary; absent for AI
  * research). A campaign that has not started its first generation reports only format, mode and phase "waiting". */
@@ -3185,7 +3192,11 @@ export interface CampaignPopulation {
   selection_rule?: string | null;
   /** SF2-10: the research director rounds and the frozen learning priors (absent when not configured) */
   director?: { format: string; rounds: PopulationDirectorRound[]; weights: Record<string, number> | null } | null;
-  learning?: { format: string; status: string; memory_id?: string; family_weights?: Record<string, number> | null; note?: string } | null;
+  learning?: { format: string; status: string; memory_id?: string; family_weights?: Record<string, number> | null; note?: string;
+    /** SF2.1 search-window learning (format techi-sf21-search-learning/1) */
+    source?: string; campaigns?: string[]; provenance?: string; signals?: Record<string, Record<string, number>> } | null;
+  /** SF2.1: the fitness format (techi-sf2-fitness/1 | /2), its ranked objectives and the edge settings / telemetry */
+  fitness?: string; objective_keys?: string[]; edge?: PopulationEdge | null;
 }
 export interface PopulationMember { id: string; version_id: string; generation: number; origin: string; parents: string[] | null; niche: string;
   status: string; feasible: boolean; objectives: Record<string, number | null> | null; diagnostics: Record<string, unknown> | null }
@@ -3331,7 +3342,10 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   continuation?: { of: string; parent: string | null; selection: "merit" | "manual"; improved_before: string[]; depths: Record<string, number>;
     experiment: string | null; note: string } | null;
   allocation?: { total: number; initial: number; reserved_for_improvement: number; rounds: number; per_round: number;
-    /** v03.9.9 (H2) */ rounds_guaranteed?: number; rounds_possible?: number };
+    /** v03.9.9 (H2); SF2.1: ``rounds_guaranteed`` = the rounds the reserved capacity covers (never a promise that they run) */
+    rounds_guaranteed?: number; rounds_possible?: number;
+    /** SF2.1: evolution campaigns created with version_allocation only (absent before and for AI research) */
+    finalists?: number; finalists_requested?: number; unallocated?: number };
   /** WS-A D-2: the backend-authoritative capacity (null: unreadable); absent on older servers */
   effective_allocation?: EffectiveAllocation | null;
   /** WS-A D-1: the style-aware evaluation resolution recorded at creation (new style campaigns only) */
@@ -3483,11 +3497,13 @@ export interface CampaignValidation {
   /** further independent checks of the same rules (round capacity, protected span, dataset capability, style) */
   checks: Array<{ check: string; field: string; message: string }>;
   capacity: { total: number; initial: number; reserved_for_improvement: number; rounds: number; per_round: number;
-    rounds_guaranteed: number; rounds_possible: number; python_exploration?: number } | null;
+    rounds_guaranteed: number; rounds_possible: number; python_exploration?: number;
+    /** SF2.1: evolution bodies only */ finalists?: number; finalists_requested?: number; unallocated?: number } | null;
   records: false;
   suggestions: {
     robustness: { dataset: CampaignRobustnessOption | null; options: CampaignRobustnessOption[]; current_compatible: boolean | null } | null;
-    allocation: { limits: Partial<CampaignLimits>; python_exploration: number | null; valid: boolean; notes: string[] } | null;
+    allocation: { limits: Partial<CampaignLimits>; python_exploration: number | null; valid: boolean; notes: string[];
+      /** SF2.1: evolution bodies only */ finalists?: number } | null;
   };
   /** WS-A D-1: the style-aware evaluation resolution of the body's style (null: no generation block); absent on older servers */
   evaluation?: EvaluationResolution | null;
@@ -3504,6 +3520,8 @@ export interface EffectiveAllocation {
   development_backtests_per_version: number;
   robustness_enabled: boolean;
   initial_versions: number;
+  /** SF2.1: the evolution finalists' versions (evolution campaigns created with version_allocation only) */
+  finalist_versions?: number;
   ai_rounds: number;
   ai_versions_per_round: number;
   /** the AI reserve: versions kept for the configured AI rounds */

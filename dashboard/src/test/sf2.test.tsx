@@ -64,7 +64,9 @@ describe("SF2 wizard: research mode", () => {
     await waitFor(() => {
       const last = validations(calls).at(-1)!;
       expect(last.generation?.research_mode).toBe("local");
-      expect(last.generation?.evolution).toEqual({ population: 120, generations: 8, max_evaluations: 1000, max_hours: 6, finalists: 5 });
+      // SF2.1: new campaigns default to the edge-aware fitness (the operator can choose Strategy Factory 2.0)
+      expect(last.generation?.evolution).toEqual({ population: 120, generations: 8, max_evaluations: 1000, max_hours: 6, finalists: 5,
+        fitness: "techi-sf2-fitness/2" });
       expect(last.generation?.templates).toEqual([TPL2]);
     });
     const last = validations(calls).at(-1)!;
@@ -240,6 +242,20 @@ describe("SF2 closure: research director, learning-guided mutation, validation a
     await waitFor(() => expect(validations(calls).at(-1)!.generation?.evolution).toMatchObject({ learning: true }));
     evo = validations(calls).at(-1)!.generation?.evolution;
     expect(evo?.director?.ai_rounds).toBe(1);
+  });
+
+  it("SF2.1: the edge-aware fitness is the default, 2.0 can be chosen, and search-window learning needs 2.1", async () => {
+    const { calls } = await openWizard();
+    fireEvent.click(screen.getByRole("radio", { name: "Local Algorithmic Research" }));
+    await waitFor(() => expect(validations(calls).at(-1)!.generation?.evolution).toMatchObject({ fitness: "techi-sf2-fitness/2" }));
+    expect(screen.getByTestId("wizard-fitness-notice")).toHaveTextContent("G1-G5, the official benchmark and the DSR are unchanged");
+    fireEvent.click(screen.getByTestId("wizard-search-learning"));
+    await waitFor(() => expect(validations(calls).at(-1)!.generation?.evolution).toMatchObject({ learning: "search_window" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Strategy Factory 2.0 (previous objectives)" }));
+    await waitFor(() => expect(validations(calls).at(-1)!.generation?.evolution).not.toHaveProperty("fitness"));
+    const evo = validations(calls).at(-1)!.generation?.evolution;
+    expect(evo).not.toHaveProperty("learning"); // search-window learning is dropped with 2.0
+    expect(screen.queryByTestId("wizard-search-learning")).toBeNull();
   });
 
   it("local research never sends AI director rounds", async () => {

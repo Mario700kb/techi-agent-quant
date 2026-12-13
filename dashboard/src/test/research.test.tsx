@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ContinuationParents } from "../api/types";
 import { mockApi, renderApp, scenarios } from "./render";
-import { hybridCapacity, resolveGeneration, selectedRoles } from "../pages/ResearchCampaigns";
+import { allocationOf, hybridCapacity, resolveGeneration, selectedRoles } from "../pages/ResearchCampaigns";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -630,7 +630,8 @@ it("v03.9.9 H2: effective round limits are shown and the continuation refuses ro
   fireEvent.click(screen.getAllByText("Continue Research")[0]!); // the expandable section's summary
   const form = screen.getByLabelText("Starting parent").closest("div")!; // the continuation form only
   await waitFor(() => expect(within(form).getByLabelText("Starting parent")).toBeEnabled()); // WS-A D-3: the eligible parents are loaded
-  expect(screen.getByText(/1 guaranteed · at most 1 possible \(configured 2\) · the version reserve ends the loop first/)).toBeInTheDocument();
+  // SF2.1: reserved capacity, never "guaranteed" execution
+  expect(screen.getByText(/1 versions reserved for the configured AI rounds · at most 1 possible \(configured 2\) · the version reserve ends the loop first/)).toBeInTheDocument();
   expect(within(form).getByText(/Effective improvement rounds: 3 guaranteed · at most 3 possible \(configured 3\)/)).toBeInTheDocument();
   fireEvent.change(within(form).getByLabelText("Maximum new versions"), { target: { value: 2 } });
   expect(within(form).getByText("Rounds exceed the version reserve")).toBeInTheDocument();
@@ -786,6 +787,39 @@ it("v03.9.9 H6: the hybrid generation body carries the mode and the server-defau
   const ai = resolveGeneration({ ...choice, hybrid: false } as any, defaults, templates, models as any, limitsMax);
   expect(ai.body?.generation && "hybrid" in ai.body.generation).toBe(false);
   expect(ai.body?.limits && "max_optimization_variants" in ai.body.limits).toBe(false);  // AI-only body unchanged
+});
+
+it("SF2.1 (RC-0042): an evolution campaign's finalists get explicit capacity, computed as the server does", () => {
+  const defaults = { development: { dataset: "d".repeat(64), cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+    robustness: { enabled: false, dataset: null }, limits: { max_iterations: 2, max_duration_hours: 72, backtests_per_version: 2 }, problems: [] };
+  const templates = [{ template: "t".repeat(64), strategy_id: "SF-XAU-H1-MOM-001", timeframe: "H1", instrument: "XAUUSD", server: "ICMarketsSC-Demo", snapshot: "s".repeat(64) }];
+  const models = [{ id: "claude-opus-5-5", display_name: "Opus", input_per_mtok: 4, output_per_mtok: 20, default: true, effort_levels: ["low", "medium", "high", "xhigh"],
+    default_effort: "medium", max_output_tokens: 128000 }];
+  const limitsMax = { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 25 };
+  // the recorded RC-0042 configuration: 10 versions, 8 initial, 2 rounds x 1, 5 finalists requested
+  const rc0042 = { name: "rc-0042", instrument: "XAUUSD", timeframe: "H1", model: "claude-opus-5-5", objective: "", max_generated: 10, max_ai_usd: 5,
+    effort: null, max_iterations: 2, max_backtests: 40, max_duration_hours: 72, evaluation: null, initial_generated: 8, max_variants_per_round: 1,
+    research_mode: "hybrid_evolution" as const, evolution: { finalists: 5 } };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  expect(allocationOf(rc0042 as any, 2)).toEqual({ initial: 8, reserved: 2, perRound: 1, finalists: 0, requestedFinalists: 5, limitInitial: 8 });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const refused = resolveGeneration(rc0042 as any, defaults, templates, models as any, limitsMax);
+  expect(refused.body).toBeNull();
+  expect(refused.problems.some((x) => x.startsWith("the evolution's 5 finalist(s) do not fit"))).toBe(true);
+  // the derived default leaves the finalists and the rounds their capacity: 3 initial + 5 finalists + 2 reserved = 10
+  const derived = { ...rc0042, initial_generated: null, max_variants_per_round: null };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  expect(allocationOf(derived as any, 2)).toEqual({ initial: 3, reserved: 2, perRound: 1, finalists: 5, requestedFinalists: 5, limitInitial: 3 });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const ok = resolveGeneration(derived as any, defaults, templates, models as any, limitsMax);
+  expect(ok.problems).toEqual([]);
+  expect(ok.body?.limits).toMatchObject({ max_generated: 10, initial_generated: 3, max_variants_per_round: 1, max_iterations: 2 });
+  // local research: no initial AI version and no improvement reserve; the body's initial_generated is unchanged
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  expect(allocationOf({ ...rc0042, research_mode: "local", initial_generated: null } as any, 0)).toEqual({ initial: 0, reserved: 0, perRound: 1, finalists: 5, requestedFinalists: 5, limitInitial: 10 });
+  // AI research: the earlier allocation, no finalists
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  expect(allocationOf({ ...rc0042, research_mode: "ai" } as any, 2)).toEqual({ initial: 8, reserved: 2, perRound: 1, finalists: 0, requestedFinalists: 0, limitInitial: 8 });
 });
 
 it("v03.9.9 H6: a hybrid continuation sends the mode and the exploration limits", async () => {
