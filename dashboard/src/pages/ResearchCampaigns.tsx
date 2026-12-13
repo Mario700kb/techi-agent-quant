@@ -13,7 +13,7 @@ import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { MechanismDirection, MechanismFamily, MechanismSettings, LifecycleChild, LifecyclePolicy, DirectorSettings, EvolutionSettings, PopulationFinalist, PopulationLedgerCounter, ResearchMode, CampaignLifecycleView, CampaignValidation, ContinuationParents, EffectiveAllocation, EvaluationResolution, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
+import type { InformationLevel, MechanismDirection, MechanismFamily, MechanismSettings, LifecycleChild, LifecyclePolicy, DirectorSettings, EvolutionSettings, PopulationFinalist, PopulationLedgerCounter, ResearchMode, CampaignLifecycleView, CampaignValidation, ContinuationParents, EffectiveAllocation, EvaluationResolution, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { LifecycleNextText, LifecyclePipeline } from "../components/LifecyclePipeline";
 import { FIELD, errorText, type Ask } from "../components/reauth";
@@ -262,6 +262,8 @@ export interface GenerationChoice {
   /** SF2.2: the structured research schema (absent / true = Strategy Factory 2.2, the default of a NEW evolution campaign;
    * false = 2.1 / 2.0 as before) and its mechanism controls (absent = every family, any direction, session ranges on) */
   sf22?: boolean; mechanisms?: MechanismChoice;
+  /** MI: the SF2.2 market information level (absent / "price_only" = the earlier body, no key sent) */
+  information?: InformationLevel | null;
 }
 
 /** SF2.2 (evolution.controller.MECHANISM_FAMILIES): the structured research controls; the server validates again */
@@ -317,6 +319,8 @@ export const FITNESS_V2 = "techi-sf2-fitness/2" as const;
 export const SEARCH_LEARNING = "search_window" as const;
 export const FITNESS_NOTICE = "Strategy Factory 2.1 ranks candidates by their advantage over a matched random-entry null (the same random strategies G2 uses, with separate screening and confirmation seeds), by the worst calendar-quarter advantage, stressed expectancy, drawdown and simplicity. It is a search objective only: G1-G5, the official benchmark and the DSR are unchanged.";
 export const SEARCH_LEARNING_NOTICE = "Search-window learning reads only the 2024 search-window screening results of earlier Strategy Factory 2.1 campaigns of the same template. It never reads a selection look, a formal result, robustness, validation or the hold-out, and it only biases sampling within bounds.";
+/** MI-W8: the Strategy Factory 2.2 wording (evolution.controller.search_learning_priors with the SF2.2 learning cohort) */
+export const SF22_LEARNING_NOTICE = "Strategy Factory 2.2 learns from the 2024 search window only, or not at all (off by default): only earlier campaigns of the same template with an equal research cohort (schema, fitness, costs, style, mechanism settings) contribute. It never reads a selection look, a formal result, robustness, validation or the hold-out, and it only biases sampling within bounds.";
 
 /** SF2-10: the research director defaults and bounds (evolution.director.DEFAULTS / BOUNDS; the server validates again) */
 export const DIRECTOR_DEFAULTS: DirectorSettings = { every: 2, ai_rounds: 0, candidates: 6 };
@@ -359,8 +363,9 @@ export const EVOLUTION_BOUNDS: Record<keyof EvolutionSettings, { lo: number; hi:
 };
 export const EVOLUTION_BASIC: Array<keyof EvolutionSettings> = ["population", "generations", "max_evaluations", "max_hours", "finalists"];
 export const EVOLUTION_ADVANCED: Array<keyof EvolutionSettings> = ["mutation_rate", "crossover_rate", "immigrants", "niche_cap", "batch_size", "min_trades", "patience"];
-/** SF2: the AI budget a local campaign records (no AI request is made; the limits need a positive number) */
-export const LOCAL_AI_USD = 0.01;
+/** MI-W1: the AI budget a local campaign records: 0 (it makes no AI request; the server records 0 for a NEW Local campaign
+ * and reads an earlier record's 0.01 as "not applicable") */
+export const LOCAL_AI_USD = 0;
 type Tr = (text: string, vars?: Record<string, string | number>) => string;
 const english: Tr = (text, vars) => translate(undefined, text, vars);
 /** SF2: the client-side check of the evolution settings (mirrors evolution.controller.validate_config's bounds). */
@@ -487,7 +492,8 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
   if (evoMode && choice.director) problems.push(...directorProblems(choice.director, evoMode, tr));
   const rounds = local ? 0 : choice.max_iterations ?? defaults?.limits.max_iterations ?? 0;
   const alloc = allocationOf(choice, rounds);
-  if (alloc.limitInitial < 1 || alloc.limitInitial > choice.max_generated) problems.push(`initial strategies: 1..${choice.max_generated}`);
+  // MI-W5: local research has no initial AI versions: a hidden initial_generated (another mode's) is neither checked nor sent
+  if (!local && (alloc.limitInitial < 1 || alloc.limitInitial > choice.max_generated)) problems.push(`initial strategies: 1..${choice.max_generated}`);
   if (alloc.finalists < alloc.requestedFinalists) problems.push(`the evolution's ${alloc.requestedFinalists} finalist(s) do not fit: ${choice.max_generated} maximum versions - ${alloc.initial} initial - ${rounds} improvement round(s) x ${alloc.perRound} leave ${Math.max(choice.max_generated - alloc.initial - rounds * alloc.perRound, 0)}; lower the initial strategies, the finalists or the rounds, or raise the maximum versions`);
   if (rounds > 0 && alloc.reserved < 1) problems.push("improvement rounds need reserved capacity: maximum versions above the initial strategies");
   else if (rounds > alloc.reserved) problems.push(`${rounds} improvement rounds cannot all run: only ${alloc.reserved} version(s) are reserved for improvement (each round creates at least one); lower the rounds or raise the maximum versions`);
@@ -510,12 +516,16 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
         ...(choice.learning === SEARCH_LEARNING && choice.fitness === FITNESS_V2 ? { learning: SEARCH_LEARNING }
           : choice.learning === true && !sf22 ? { learning: true } : {}), // SF2.2 refuses whole-span learning
         ...(choice.fitness === FITNESS_V2 ? { fitness: FITNESS_V2 } : {}),
-        ...(sf22 ? { research_schema: SF22_SCHEMA, mechanisms: mechanismsBody(choice.mechanisms) } : {}) } }
+        ...(sf22 ? { research_schema: SF22_SCHEMA, mechanisms: mechanismsBody(choice.mechanisms) } : {}),
+        // MI: price_only (the default) sends no key, so the earlier bodies stay byte-identical
+        ...(sf22 && choice.information && choice.information !== "price_only" ? { information: choice.information } : {}) } }
       : { model: choice.model, effort: choice.effort, objective: choice.objective.trim() || null, templates: matching.map((x) => x.template),
         ...(choice.retry_on_truncation ? { retry_on_truncation: true } : {}), ...(choice.hybrid ? { hybrid: true } : {}), ...(choice.style ? { style: choice.style } : {}) },
     development: evaluation.development,
     robustness: choice.acknowledge_unavailable ? { ...evaluation.robustness, acknowledge_unavailable: true } : evaluation.robustness,
-    limits: { max_generated: choice.max_generated, initial_generated: alloc.limitInitial, max_variants_per_round: alloc.perRound,
+    limits: { max_generated: choice.max_generated,
+      // MI-W5: local research sends no AI allocation fields (no initial AI versions, no improvement rounds)
+      ...(local ? {} : { initial_generated: alloc.limitInitial, max_variants_per_round: alloc.perRound }),
       max_iterations: local ? 0 : choice.max_iterations ?? defaults.limits.max_iterations,
       max_backtests: choice.max_backtests ?? limitsMax.max_backtests,
       max_duration_hours: choice.max_duration_hours ?? defaults.limits.max_duration_hours, max_ai_usd: local ? LOCAL_AI_USD : choice.max_ai_usd,
@@ -576,7 +586,21 @@ export const ALLOCATION_MODE_LABEL: Record<EffectiveAllocation["mode"], string> 
   hybrid: "Hybrid (AI structure + Python parameter exploration)", ai_only: "AI only",
 };
 
-export function EffectiveAllocationPanel({ ea, local: localProp = false }: { ea: EffectiveAllocation; local?: boolean }) {
+/** MI-W6: the server's allocation of exactly the body sent (``POST /research/campaigns/validate`` ``capacity`` =
+ * campaigns.allocation with the generation), in words: the ONE source the wizard and the advanced form show. */
+export function serverAllocationText(cap: NonNullable<CampaignValidation["capacity"]>, local: boolean, t: Tr): string {
+  if (local) return t("{finalists} evolution finalists · {unallocated} unallocated · {total} versions at most (no AI versions: local research makes no AI request)",
+    { finalists: cap.finalists ?? 0, unallocated: cap.unallocated ?? 0, total: cap.total });
+  return `${cap.initial} ${t("initial")} · ${cap.reserved_for_improvement} ${t("reserved for improvement")} · ${cap.rounds} ${t("improvement rounds")} · ${cap.per_round} ${t("per round")}`
+    + (cap.python_exploration != null ? ` · ${cap.python_exploration} ${t("for Python exploration")}` : "")
+    + (cap.finalists != null ? ` · ${t("{n} evolution finalists", { n: cap.finalists })}` : "")
+    + ` · ${t("{n} versions at most", { n: cap.total })}`;
+}
+
+/** WS-A D-2 / MI-W3: the backtest counts are capacity ("at most": every allocated version runs its full plan); the
+ * planned and executed counts of a campaign (``executed``: summary.progress) are shown apart from them. */
+export function EffectiveAllocationPanel({ ea, local: localProp = false, executed }: { ea: EffectiveAllocation; local?: boolean;
+  executed?: { planned: number; done: number } }) {
   const t = useT();
   const local = localProp || ea.mode === "local";
   const hybrid = ea.python_exploration ?? ea.mode === "hybrid";
@@ -594,9 +618,10 @@ export function EffectiveAllocationPanel({ ea, local: localProp = false }: { ea:
         ...(hybrid ? [[t("Python variants at the first opportunity"), `${ea.python_variants_first_opportunity}`
           + (ea.python_room_limited_by ? ` · ${t(PYTHON_LIMIT_LABEL[ea.python_room_limited_by] ?? ea.python_room_limited_by)}` : "")] as [string, string]] : []),
         [t("Backtests per version"), `${ea.backtests_per_version} (${ea.development_backtests_per_version} ${t("development")}${ea.robustness_enabled ? ` × 2 ${t("with robustness")}` : ""})`],
-        [t("Development backtests"), ea.development_backtests],
+        [t("Development backtests (at most)"), ea.development_backtests],
         [t("Robustness backtests (at most)"), ea.robustness_backtests],
-        [t("Backtests reserved for the AI rounds"), ea.reserved_backtests],
+        ...(local ? [] : [[t("Backtests reserved for the AI rounds"), ea.reserved_backtests] as [string, number]]),
+        ...(executed ? [[t("Backtests planned / executed"), `${executed.planned} / ${executed.done} · ${t("only registered versions run: fewer than the allocation when fewer finalists pass the selection rule")}`] as [string, string]] : []),
         [t("Maximum backtests"), `${ea.max_backtests ?? DASH} · ${t("minimum")} ${ea.min_max_backtests} · ${t("default")} ${ea.default_max_backtests}`],
       ]} />
     </div>
@@ -805,7 +830,9 @@ function GenerationForm({ choice, setChoice, view, inputs, resolved, facts, resu
             [t("Cost profile"), `${profileName(b.development.cost_profile)} · ${b.development.gating_scenario} + ${b.development.stress_scenarios.join(", ")}`],
             [t("Effort"), choice.effort ?? `${t("model default")} (${model?.default_effort ?? DASH})`],
             [t("Limits"), `${b.limits.max_generated} ${t("versions")} · ${b.limits.max_iterations} ${t("improvement rounds")} · ${b.limits.max_backtests} ${t("backtests")} · ${b.limits.max_duration_hours} h · ${b.limits.max_ai_usd} USD`],
-            [t("Allocation"), `${b.limits.initial_generated ?? b.limits.max_generated} ${t("initial")} · ${b.limits.max_generated - (b.limits.initial_generated ?? b.limits.max_generated)} ${t("reserved for improvement")} · ${b.limits.max_variants_per_round ?? 10} ${t("per round")}`],
+            // MI-W6: the server's allocation of exactly this body once it answered (the wizard shows the same), else the body's limits
+            [t("Allocation"), result?.capacity ? serverAllocationText(result.capacity, false, t)
+              : `${b.limits.initial_generated ?? b.limits.max_generated} ${t("initial")} · ${b.limits.max_generated - (b.limits.initial_generated ?? b.limits.max_generated)} ${t("reserved for improvement")} · ${b.limits.max_variants_per_round ?? 10} ${t("per round")}`],
             ...(choice.hybrid ? [[t("Python exploration"), `${hybridCapacity(b.limits.max_generated, b.limits.initial_generated ?? 0, b.limits.max_iterations, b.limits.max_variants_per_round ?? 10, b.limits.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign)} ${t("versions at most")} · ${b.limits.optimization_variants_per_parent} ${t("per parent")} · ${t("no API cost; AI only when exploration cannot continue")}`] as [string, string]] : []),
             [t("Output limit per call"), `${limit.toLocaleString("en-US")} ${t("tokens (thinking included)")}`],
             [t("Cost preview"), pv ? `${t("Worst case per call")}: ${formatNumber(pv.cost.first_call_worst_case_usd, 4)} USD · ${t("at most {n} calls", { n: String(calls) })} · ${t("hard budget")}: ${b.limits.max_ai_usd} USD` : (pvError ?? t("calculating…"))],
@@ -1095,6 +1122,20 @@ export function campaignPhase(c: CampaignSummary): CampaignPhase | null {
   return pending ? "backtesting" : "evaluating";
 }
 
+/** MI-W1: Local research has no AI budget (the server's ``budget.applicable`` false; an older server: the research mode). */
+export const noAiBudget = (c: Pick<CampaignSummary, "budget" | "generation">): boolean =>
+  c.budget?.applicable === false || c.generation?.research_mode === "local";
+
+/** MI-W7: "completed" is the technical run only; the financial qualification is a separate statement. */
+export function completionNote(c: Pick<CampaignSummary, "outcome_view" | "outcome">): string {
+  const v = c.outcome_view;
+  if (!v) return "technical completion; financial qualification: not yet recorded";
+  if (v.evaluation !== "complete") return "technical run incomplete; financial qualification: no conclusion";
+  const n = c.outcome?.candidates.length ?? 0;
+  return n > 0 ? "technical run complete; financially qualified candidates: exploratory, not independently validated"
+    : "technical run complete; financially qualified: none";
+}
+
 /** Phase, backtest progress, actual AI cost against the budget, and the candidates so far. */
 export function CampaignProgressHeader({ c }: { c: CampaignSummary }) {
   const t = useT();
@@ -1108,12 +1149,14 @@ export function CampaignProgressHeader({ c }: { c: CampaignSummary }) {
       <div className="flex flex-wrap items-center gap-1 text-xs">
         {phase ? PHASES.map((p) => <Badge key={p} tone={p === phase ? (p === "completed" ? "ok" : "info") : "neutral"}>{t(PHASE_LABEL[p])}</Badge>)
           : <Badge tone="warn">{t(c.status)}</Badge>}
+        {phase === "completed" && <span className="text-ink-3" data-testid="completion-note">{t(completionNote(c))}</span>}
       </div>
       <KpiRow>
         <KpiTile label="Backtests done" value={`${done} / ${c.progress.planned}`} />
-        <KpiTile label="AI cost / budget (USD)" value={`${formatNumber(spent, 4)} / ${formatNumber(c.limits.max_ai_usd, 2)}`}
+        {noAiBudget(c) ? <KpiTile label="AI cost / budget (USD)" value={t("not applicable")} hint={t("local research makes no AI request (0 USD)")} />
+        : <KpiTile label="AI cost / budget (USD)" value={`${formatNumber(spent, 4)} / ${formatNumber(c.limits.max_ai_usd, 2)}`}
           hint={c.budget ? `${t("AI budget left")}: ${formatNumber(c.budget.remaining_usd, 2)}`
-            + (c.budget.unconfirmed_usd ? ` · ${formatNumber(c.budget.unconfirmed_usd, 4)} ${t("USD reserved, billing unconfirmed")}` : "") : undefined} />
+            + (c.budget.unconfirmed_usd ? ` · ${formatNumber(c.budget.unconfirmed_usd, 4)} ${t("USD reserved, billing unconfirmed")}` : "") : undefined} />}
         <KpiTile label="Python exploration" value={opt && opt.mode === "hybrid" ? `${opt.versions.python} ${t("versions")}` : DASH} hint={opt && opt.mode === "hybrid" ? `0 USD ${t("API cost")}` : undefined} />
         <KpiTile label="Candidates" value={out ? out.candidates.length : DASH} hint={out ? `${out.rejected.length} ${t("rejected")} · ${out.incomplete.length} ${t("incomplete")}` : undefined} />
       </KpiRow>
@@ -1441,7 +1484,7 @@ export function ResearchWorkflowPanel({ c, name }: { c: CampaignSummary; name: (
     ...(c.generation ? [[t("AI agent"), c.generation.model ? `${c.generation.model}${c.generation.effort ? ` · ${c.generation.effort}` : ""}` : t("none (local algorithmic research makes no AI request)")] as [string, string]] : []),
     ...(c.generation?.objective ? [[t("Objective"), c.generation.objective] as [string, string]] : []),
     ...(mechanisms.length ? [[t("Strategy mechanisms"), `${mechanisms.slice(0, 3).join(", ")}${mechanisms.length > 3 ? ` · +${mechanisms.length - 3}` : ""}`] as [string, string]] : []),
-    [t("AI spending"), `${formatNumber(spent, 4)} / ${formatNumber(c.limits.max_ai_usd, 2)} USD`
+    [t("AI spending"), noAiBudget(c) ? t("not applicable: local research makes no AI request (0 USD)") : `${formatNumber(spent, 4)} / ${formatNumber(c.limits.max_ai_usd, 2)} USD`
       + (c.budget ? ` · ${t("remaining")} ${formatNumber(c.budget.remaining_usd, 4)} USD` : "")
       + (c.budget?.unconfirmed_usd ? ` · ${formatNumber(c.budget.unconfirmed_usd, 4)} ${t("USD reserved, billing unconfirmed")}` : "")],
     ...(sr ? [[t("Evaluation"), `${sr.style} · ${sr.chosen.cost_profile} · ${sr.chosen.gating_scenario} + ${sr.chosen.stress_scenarios.join(", ")}`
@@ -1452,7 +1495,9 @@ export function ResearchWorkflowPanel({ c, name }: { c: CampaignSummary; name: (
       + (opt ? ` · ${t("campaign cap")} ${opt.limits.max_optimization_variants}` : "")
       + (ea.python_room_limited_by ? ` · ${t(PYTHON_LIMIT_LABEL[ea.python_room_limited_by] ?? ea.python_room_limited_by)}` : "")] as [string, string]] : []),
     [t("Backtests (planned / maximum)"), `${c.progress.planned} / ${c.limits.max_backtests} · ${done} ${t("done")}`
-      + (ea ? ` · ${ea.backtests_per_version} ${t("per version")}` : "")],
+      + (ea ? ` · ${ea.backtests_per_version} ${t("per version")}` : "")
+      // MI-W3: the allocation is capacity; only registered versions run (e.g. the finalists that passed the selection rule)
+      + (ea ? ` · ${t("allocated at most")} ${ea.development_backtests + ea.robustness_backtests}` : "")],
     ...(evo && selectable != null && (c.generation || evo.improvement.rounds > 0) ? [[t("Parent eligibility"), `${selectable} ${t("of")} ${evo.candidates.length} ${t("eligible")} · ${t("parent sample")} ${evo.parent_sample} ${t("trades")}`
       + (evo.elite ? ` · ${t("elite")} ${name(evo.elite.version)}` : "")] as [string, string]] : []),
   ];
@@ -1815,6 +1860,8 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
       const genOf = (v: string) => c.generated.find((g) => g.version === v);
       const runsV2 = Object.values(c.evaluations).flatMap((e) => (e.stages.development?.runs ?? [])
         .filter((r) => r.benchmark_v2).map((r) => ({ version: e.strategy_version, run: r })));
+      const runsDev = Object.values(c.evaluations).flatMap((e) => (e.stages.development?.runs ?? [])
+        .filter((r) => r.development_diagnostics).map((r) => ({ version: e.strategy_version, run: r })));
       return (
         <div className="space-y-3 rounded border border-line p-3" data-testid="campaign-detail">
           {"next_action" in c ? (
@@ -1828,7 +1875,8 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
           {c.population && <PopulationPanel c={c} name={name} />}
           {c.lifecycle_view && <CampaignLifecycle view={c.lifecycle_view} />}
           <KeyValue items={[
-            [t("Campaign"), `${c.key} · ${c.name}`], [t("Status"), t(c.status)],
+            [t("Campaign"), `${c.key} · ${c.name}`],
+            [t("Status"), ["completed", "stopped_limit"].includes(c.status) ? `${t(c.status)} · ${t(completionNote(c))}` : t(c.status)],
             ...(c.campaign_lineage ? [[t("Campaign lineage"), `${c.campaign_lineage.map((x) => x.key).join(" → ")} · ${t("root campaign")}: ${c.root_name ?? DASH}`] as [string, string]] : []),
             ...(c.generation ? [[t("Research mode"), c.generation.research_mode && c.generation.research_mode !== "ai" ? t(RESEARCH_MODE_LABEL[c.generation.research_mode])
               : c.generation.hybrid ? t("Hybrid (AI structure + Python parameter exploration)") : t("AI only")] as [string, string]] : []),
@@ -1894,7 +1942,8 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
           )}
           {c.effective_allocation && (
             <TechDetails summary={`${t("Effective allocation (server)")} · ${c.effective_allocation.backtests_per_version} ${t("backtests per version")}`}>
-              <EffectiveAllocationPanel ea={c.effective_allocation} local={c.generation?.research_mode === "local"} />
+              <EffectiveAllocationPanel ea={c.effective_allocation} local={c.generation?.research_mode === "local"}
+                executed={{ planned: c.progress.planned, done: (c.progress.by_state.succeeded ?? 0) + (c.progress.by_state.failed ?? 0) }} />
             </TechDetails>
           )}
           {(c.lineage ?? []).length > 0 && (
@@ -1951,6 +2000,19 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
                 { key: "ind", header: "v2 independent side/hold p95", align: "right", cell: (x) => formatNumber(x.run.benchmark_v2?.independent_side_hold?.p95 ?? null, 0) },
                 { key: "br", header: "v2 with bracket p95", align: "right", cell: (x) => formatNumber(x.run.benchmark_v2?.bracketed?.p95 ?? null, 0) },
                 { key: "above", header: "Above v2 risk-matched p95 (diagnostic)", cell: (x) => { const a = x.run.benchmark_v2?.risk_matched?.strategy_above_p95; return a == null ? DASH : t(a ? "yes" : "no"); } },
+              ]} />
+            </TechDetails>
+          )}
+          {runsDev.length > 0 && (
+            <TechDetails summary={`${t("Advanced")} · ${t("Development diagnostics (non-gating)")}`}>
+              <Notice tone="info" title={t("Diagnostic only")}>{t("Four chronological development blocks with purge and embargo, the empirical rank among the 200 G2 random strategies, concentration and the conditional minimum detectable effect. Reused development data: descriptive only, never a gate and never independent evidence.")}</Notice>
+              <DataTable rows={runsDev} rowKey={(x) => `${x.version}-${x.run.scenario}`} dense columns={[
+                { key: "strategy", header: "Strategy", cell: (x) => `${name(x.version)} · ${x.run.scenario}` },
+                { key: "folds", header: "Block nets", align: "right", cell: (x) => (x.run.development_diagnostics?.fold_nets ?? []).map((n) => formatNumber(n ?? null, 0)).join(" / ") },
+                { key: "pos", header: "Positive blocks", align: "right", cell: (x) => `${x.run.development_diagnostics?.positive_folds ?? DASH} / ${(x.run.development_diagnostics?.fold_nets ?? []).length}` },
+                { key: "rank", header: "Empirical rank (G2 random)", align: "right", cell: (x) => formatNumber(x.run.development_diagnostics?.empirical_rank ?? null, 3) },
+                { key: "day", header: "Best-day share", align: "right", cell: (x) => formatNumber(x.run.development_diagnostics?.top1_day_share ?? null, 2) },
+                { key: "mde", header: "MDE (R, conditional)", align: "right", cell: (x) => formatNumber(x.run.development_diagnostics?.mde_r ?? null, 3) },
               ]} />
             </TechDetails>
           )}

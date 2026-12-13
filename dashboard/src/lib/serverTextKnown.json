@@ -249,5 +249,6 @@
   "Inconclusive: {failed} AI generation request(s) failed and produced no strategy version; no evaluation run was planned, so there is no financial conclusion.",
   "No qualified candidate after a complete evaluation ({done} runs, {rejected} version(s) rejected).",
   "No qualified candidate after a complete evaluation ({done} runs, {rejected} version(s) rejected). AI improvement incomplete: {failed} failed AI request(s) ({cost} USD) produced no version; the backtests are unaffected.",
-  "{count} candidate(s); evaluation {evaluation}."
+  "{count} candidate(s); evaluation {evaluation}.",
+  "local research makes no AI request and has no AI continuation: review the results; any new campaign is the operator's decision"
 ]

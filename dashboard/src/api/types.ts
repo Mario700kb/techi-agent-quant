@@ -3120,6 +3120,10 @@ export interface CampaignExploration { policy: string; python: string | null; ex
     since?: string | null; reason: string }> }
 /** v03.9.7 (D5): techi-random-benchmark/2, a NON-GATING diagnostic (G2 reads benchmark v1) */
 export interface BenchmarkV2Part { median: number | null; p95: number | null; strategy_above_p95: boolean | null }
+export interface DevelopmentDiagnosticsView { format: string | null; gating: false; scope: string | null;
+  fold_nets: Array<number | null>; fold_trades: Array<number | null>; positive_folds: number;
+  fold_counts?: Record<string, number> | null; empirical_rank: number | null; top1_day_share: number | null;
+  net_without_best_day: number | null; long_short?: Record<string, unknown>; n_eff: number | null; mde_r: number | null }
 export interface BenchmarkV2View { method: string | null; gating: false; eligible_entry_bars: number | null; skipped_trades: number | null;
   risk_matched: BenchmarkV2Part | null; independent_side_hold: BenchmarkV2Part | null; bracketed: BenchmarkV2Part | null }
 export interface CampaignContinuationInput { parent: string | null; model: string; effort: string | null; max_ai_usd: number;
@@ -3160,7 +3164,17 @@ export type EvolutionBody = Partial<EvolutionSettings> & { director?: DirectorSe
   /** SF2.1: absent = techi-sf2-fitness/1 */
   fitness?: "techi-sf2-fitness/2";
   /** SF2.2: opts a NEW campaign into the structured research schema (needs fitness /2) and its mechanism controls */
-  research_schema?: "techi-sf22-research/1"; mechanisms?: MechanismSettings };
+  research_schema?: "techi-sf22-research/1"; mechanisms?: MechanismSettings;
+  /** MI: the market information level (absent = price_only, the earlier body) */
+  information?: InformationLevel };
+/** MI (`techi-market-intelligence/1`): the information levels of SF2.2 evolution research */
+export type InformationLevel = "price_only" | "price_regimes" | "price_regimes_external";
+/** MI: `GET /research/campaigns/config` `market_intelligence` (features.registry.market_intelligence_view; absent on older servers) */
+export interface MarketIntelligenceView {
+  format: string;
+  options: Array<{ id: InformationLevel; available: boolean; reason: string | null; feature_sets: string[] }>;
+  feature_sets: Array<{ id: string; status: string; description?: string | null; provenance?: unknown; coverage?: unknown; warnings?: string[] | null }>;
+}
 /** SF2.2 (evolution.controller.MECHANISM_FAMILIES / DIRECTIONS): a hard allow-list of families, soft preference weights
  * (0.1..10, selected families only), a direction policy and the London / New York opening-range switch */
 export type MechanismFamily = "trend_following" | "momentum" | "mean_reversion" | "pullback" | "breakout" | "volatility_filtered";
@@ -3304,6 +3318,8 @@ export interface CampaignRun { role: string; scenario: string; job_state: string
   trades?: number; net?: number; profit_factor?: number | null; expectancy_r?: number | null; max_drawdown?: number | null;
   benchmark_p95?: number | null; benchmark_median?: number | null; g2_pass?: boolean | null; gates?: Record<string, string>;
   benchmark_v2?: BenchmarkV2View; /** H9 */ unavailable?: CampaignUnavailable;
+  /** Market Intelligence P0: development folds / diagnostics (non-gating; absent for earlier evidence) */
+  development_diagnostics?: DevelopmentDiagnosticsView;
   /** P1-01: execution-adjusted gross (techi-allocation-policy/1 campaigns only; null = diagnostics unavailable) */
   gross?: number | null }
 /** H9: a stage the dataset cannot run (a missing capability; never submitted, never a technical failure). */
@@ -3380,6 +3396,8 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   inherited_spaces?: Record<string, { parameters: Array<{ path: string; values: number[] }>; space_root: string;
     origin?: string | null; parent?: string | null; campaign?: string | null }>;
   budget?: { max_ai_usd: number; spent_usd: number; remaining_usd: number; ceiling_usd: number; /** v03.14.1 */ unconfirmed_usd?: number;
+    /** MI-W1: false for Local research (no AI budget: 0 usable); absent = applicable. ``recorded_max_ai_usd`` = the stored limit */
+    applicable?: false; recorded_max_ai_usd?: number;
     next_call: { model: string; effort: string; output_tokens: number; output_usd: number | null; last_reserved_usd: number | null } | null };
   lineage?: CampaignLineage[];
   evolution?: CampaignEvolution;
@@ -3508,7 +3526,8 @@ export interface PaperDemoLedgerView {
 
 /** P2-02: the creation form's configuration (GET /research/campaigns/config when the server offers it; otherwise the
  * same keys of the campaign list). */
-export type CampaignConfigView = Pick<CampaignsView, "preset" | "defaults" | "generation" | "limits_max" | "styles" | "statuses" | "actions" | "lifecycle_policy">;
+export type CampaignConfigView = Pick<CampaignsView, "preset" | "defaults" | "generation" | "limits_max" | "styles" | "statuses" | "actions" | "lifecycle_policy">
+  & { /** MI: the config route only (absent on older servers and in the campaign list) */ market_intelligence?: MarketIntelligenceView | null };
 /** P2-02: a registered robustness dataset that can run the campaign's templates (an MT5 export ranked first). */
 export interface CampaignRobustnessOption { key: string; sha256: string; source: string | null; source_kind: string; timeframe: string | null;
   server: string | null; first_utc: string; last_utc: string }

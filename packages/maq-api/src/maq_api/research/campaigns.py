@@ -453,6 +453,34 @@ def _allocation_research_mode(spec: Mapping[str, Any]) -> str:
     return mode if mode in ("local", "hybrid_evolution") else "ai"
 
 
+#: MI-W1: the limits a Local campaign never uses (no initial AI versions, no improvement rounds)
+LOCAL_UNUSED_LIMITS: Final = ("initial_generated", "max_variants_per_round")
+
+
+def ai_budget_applies(spec: Mapping[str, Any]) -> bool:
+    """MI-W1: whether the campaign has an external AI budget at all. Local algorithmic research makes no AI request:
+    its budget is not applicable (0 usable), whatever a legacy record stored (rc-0044 / rc-0045 recorded 0.01). Read
+    time only: a recorded document is never rewritten."""
+    return _allocation_research_mode(spec) != "local"
+
+
+def usable_ai_usd(spec: Mapping[str, Any]) -> float:
+    """MI-W1: the AI budget the campaign may spend: ``limits.max_ai_usd``, or 0 for Local research."""
+    return float(spec["limits"]["max_ai_usd"]) if ai_budget_applies(spec) else 0.0
+
+
+def local_limits(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """MI-W1 / MI-W5, NEW campaigns only (``create`` without ``linked``): a Local campaign records ``max_ai_usd`` 0 (no
+    usable AI budget) and none of ``LOCAL_UNUSED_LIMITS`` (``allocation`` ignores them for Local research), so a value
+    left over from another mode or a hidden field can never refuse it. AI / Hybrid bodies are returned unchanged."""
+    limits = spec.get("limits")
+    if ai_budget_applies(spec) or not isinstance(limits, Mapping):
+        return dict(spec)
+    clean = {k: v for k, v in limits.items() if k not in LOCAL_UNUSED_LIMITS}
+    clean["max_ai_usd"] = 0.0
+    return {**spec, "limits": clean}
+
+
 def _effective_allocation(spec: Mapping[str, Any], existing_backtests: int | None = None) -> dict[str, Any] | None:
     """WS-A D-2 (``techi-effective-allocation/1``): the campaign's effective allocation, computed by the backend from
     its limits AND its evaluation (never a fixed backtests-per-version). ``spec`` = a campaign body or document (mode,
@@ -873,6 +901,8 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
     # concurrent creates can no longer compute the same rc-N (PostgreSQL; SQLite: nothing, one writer per process).
     audit.lock_chain(session)
     spec = {k: v for k, v in body.items() if k in SPEC_KEYS and k != "format"}
+    if not linked:  # MI-W1 / MI-W5: a NEW Local campaign records no usable AI budget and no AI allocation fields
+        spec = local_limits(spec)
     if isinstance(spec.get("limits"), Mapping) and spec.get("mode") in MODES:  # v03.9.9 (H2): new campaigns only
         problem = round_capacity_problem(spec["limits"], str(spec["mode"]))
         if problem:
@@ -1671,7 +1701,29 @@ def _metrics(row: ResearchEvidence, diag: Mapping[str, Any] | None, gross: bool 
             "benchmark_p95": bench.get("p95"), "benchmark_median": bench.get("median"), "g2_pass": bench.get("g2_pass"),
             "gates": qualification.gates(_record(row)),
             # v03.9.7 (D5): techi-random-benchmark/2, a NON-GATING diagnostic (G2 reads ``benchmark`` only)
-            **({"benchmark_v2": diagnostic_view(m["benchmark_v2"])} if isinstance(m.get("benchmark_v2"), dict) else {})}  # fmt: skip
+            **({"benchmark_v2": diagnostic_view(m["benchmark_v2"])} if isinstance(m.get("benchmark_v2"), dict) else {}),
+            # Market Intelligence P0: development folds / diagnostics (NON-GATING; absent for earlier evidence)
+            **({"development_diagnostics": development_view(m["development_diagnostics"])}
+               if isinstance(m.get("development_diagnostics"), dict) else {})}  # fmt: skip
+
+
+def development_view(found: Mapping[str, Any]) -> dict[str, Any]:
+    """The dashboard summary of a run's ``techi-dev-run-diagnostics/1`` block: per-fold nets, the empirical rank among
+    the G2 random nets, concentration and the conditional MDE in R. Descriptive, reused development data, never a gate."""
+    folds = found.get("folds") or {}
+    blocks = [b for b in folds.get("blocks") or [] if isinstance(b, Mapping)]
+    trades = found.get("trades") or {}
+    conc = trades.get("concentration") or {}
+    bench = trades.get("benchmark") or {}
+    power = trades.get("power") or {}
+    return {"format": found.get("format"), "gating": False, "scope": found.get("scope"),
+            "fold_nets": [b.get("net") for b in blocks], "fold_trades": [b.get("trades") for b in blocks],
+            "positive_folds": sum(1 for b in blocks if (b.get("net") or 0) > 0 and b.get("sufficient")),
+            "fold_counts": folds.get("counts"), "empirical_rank": bench.get("percentile_rank"),
+            "top1_day_share": conc.get("top1_day_share"),
+            "net_without_best_day": (conc.get("sensitivity") or {}).get("net_without_best_day"),
+            "long_short": {k: (trades.get("exposure") or {}).get(k) for k in ("long", "short")},
+            "n_eff": power.get("n_eff"), "mde_r": (power.get("mde_r") or {}).get("value")}  # fmt: skip
 
 
 def diagnostic_view(found: Mapping[str, Any]) -> dict[str, Any]:
@@ -5891,11 +5943,14 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
             # WS-A D-2: the backend-authoritative capacity (the continued / selected versions' runs as existing)
             "effective_allocation": effective_allocation(content, sum(
                 1 for p in executable(planned) if p.strategy_version in set(content.get("strategies") or []))),
-            "budget": {"max_ai_usd": float(content["limits"]["max_ai_usd"]), "spent_usd": round(spent, 4),
+            # MI-W1: a Local campaign's budget is not applicable (0 usable; legacy records keep their stored value)
+            "budget": {"max_ai_usd": usable_ai_usd(content), "spent_usd": round(spent, 4),
                        # v03.14.1: of spent_usd, reserved estimates without provider usage (billing unconfirmed)
                        "unconfirmed_usd": generation_summary(content)["unconfirmed_cost_usd"],
-                       "remaining_usd": round(max(float(content["limits"]["max_ai_usd"]) - spent, 0.0), 4),
-                       "ceiling_usd": CAMPAIGN_MAX_AI_USD, "next_call": next_call(session, key, content)},
+                       "remaining_usd": round(max(usable_ai_usd(content) - spent, 0.0), 4),
+                       "ceiling_usd": CAMPAIGN_MAX_AI_USD, "next_call": next_call(session, key, content),
+                       **({} if ai_budget_applies(content) else {
+                           "applicable": False, "recorded_max_ai_usd": float(content["limits"]["max_ai_usd"])})},
             "lineage": lineage(content, evaluations, session),
             "evolution": evolution_view(session, content, evaluations),  # v03.9.7 (D1-D4)
             "optimization": optimization_view(session, content, evaluations, len(executable(planned)), key),  # v03.9.9 (H4)

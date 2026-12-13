@@ -44,6 +44,9 @@ FINISHED: Final = ("completed", "stopped_limit")
 EVENT: Final = "lifecycle_automatic"  # one automatic transition (parent and child)
 SETTLED: Final = "lifecycle_settled"  # the automation looked at a finished campaign: what it did and what waits
 KEYS: Final = frozenset({"automatic", "policy", "inherited_from"})
+#: MI-W2: the next step of a finished Local campaign (no AI continuation is its default: Local research has no AI budget)
+LOCAL_REVIEW: Final = ("local research makes no AI request and has no AI continuation: review the results; any new "
+                       "campaign is the operator's decision")
 
 #: gate -> what it takes (never lifted by the orchestrator)
 GATES: Final[dict[str, str]] = {
@@ -203,6 +206,12 @@ def recovery_depth(session: Session, content: Mapping[str, Any]) -> int:
     return depth
 
 
+def _local(content: Mapping[str, Any]) -> bool:
+    """MI-W2: a Local algorithmic research campaign (no AI request, no AI budget)."""
+    generation = content.get("generation")
+    return isinstance(generation, Mapping) and generation.get("research_mode") == "local"
+
+
 def _did(content: Mapping[str, Any], step_id: str) -> bool:
     return any(e.get("event") == EVENT and e.get("step") == step_id for e in content.get("events") or [])
 
@@ -293,7 +302,8 @@ def advance(session: Session, key: str, *, store: Any, now: datetime | None = No
                                         "detail": f"no compatible registered dataset for {len(versions)} "
                                                   "development candidate(s)"})  # fmt: skip
             current = "continuation"
-            if (content.get("generation") or {}).get("templates") and not campaigns._open_continuation(session, key):
+            if (content.get("generation") or {}).get("templates") and not _local(content) \
+                    and not campaigns._open_continuation(session, key):  # MI-W2: Local research waits for no AI budget
                 waiting.append({"step": "continuation", "gate": "operator_ai_budget",
                                 "detail": "Continue Research needs a new model and AI budget (operator)"})  # fmt: skip
             record = {"at": at, "event": SETTLED, "actor": ACTOR, "policy": FORMAT, "waiting": waiting,
@@ -419,6 +429,10 @@ def campaign_view(content: Mapping[str, Any], summary: Mapping[str, Any]) -> dic
                 "detail": "robustness resumption on a compatible registered dataset"} if res.get("datasets") else
                {"kind": GATE, "step": "robustness_resumption", "gate": "dataset_admission",
                 "detail": "no compatible registered dataset"})  # fmt: skip
+    elif _local(content) and not summary.get("continued_by"):
+        # MI-W2: Local research made no AI request and has no AI budget: Continue Research (a new model and AI budget)
+        # is never its default next step; the operator reviews the results and decides on any new campaign
+        nxt = {"kind": "none", "step": None, "gate": None, "detail": LOCAL_REVIEW}
     elif content.get("generation") and not summary.get("continued_by") and not _has_evaluated_version(content, summary):
         # v03.14.1 (rc-0035): a continuation needs an evaluated version (campaigns._continuable refuses
         # nothing_to_continue); never recommend one when the generation produced no version

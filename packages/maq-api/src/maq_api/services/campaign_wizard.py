@@ -70,7 +70,10 @@ def auto_allocation(max_generated: int, max_iterations: int, *, hybrid: bool,
     rounds = max(0, min(_int(max_iterations, 0), int(campaigns.HARD_LIMITS["max_iterations"])))
     total = max(1, min(_int(max_generated, 1), cap_total))
     notes: list[str] = []
-    need = 1 + rounds + (1 if hybrid else 0) + finalists
+    # Local research has no initial AI generation: its versions are the evolution finalists only (the summary
+    # allocation records initial 0), so no initial slot is reserved (5 finalists = 5 versions, not 6)
+    initial_need = 0 if evo is not None and evo[0] == "local" else 1
+    need = max(1, initial_need + rounds + (1 if hybrid else 0) + finalists)
     if total < need:
         raised = min(need, cap_total)
         notes.append(f"maximum versions raised from {total} to {raised}: initial generation + {rounds} round(s)"

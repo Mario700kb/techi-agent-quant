@@ -115,8 +115,9 @@ def test_config_route_serves_the_list_static_parts(client: TestClient, lab: dict
     response = client.get(f"{LIST}/config")
     assert response.status_code == 200
     config = response.json()
-    assert list(config) == list(CONFIG_KEYS)
+    assert list(config) == [*CONFIG_KEYS, "market_intelligence"]  # MI: the config route only (list bytes unchanged)
     assert all(config[k] == listing[k] for k in CONFIG_KEYS)
+    assert "market_intelligence" not in listing
     assert (
         client.get(
             f"{LIST}/config", headers={"If-None-Match": response.headers["etag"]}
@@ -135,7 +136,10 @@ def test_response_sizes(client: TestClient, lab: dict[str, Any]) -> None:
     config = len(client.get(f"{LIST}/config").content)
     print(json.dumps({"campaigns": 12, "list_default": full, "list_without_config": without,
                       "page_of_5_without_config": page, "config": config, "not_modified": 0}))  # fmt: skip
-    assert page < without < full and config < full
+    # MI: the config route alone carries market_intelligence (not part of the list); compare without it
+    mi = len(',"market_intelligence":') + len(json.dumps(client.get(f"{LIST}/config").json()["market_intelligence"],
+                                                          separators=(",", ":"), ensure_ascii=False))  # fmt: skip
+    assert page < without < full and config - mi < full
 
 
 # ---------------------------------------------------------------------------- the change stream's domains

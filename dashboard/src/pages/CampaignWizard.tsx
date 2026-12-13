@@ -4,10 +4,10 @@
 // (POST /research/campaigns/validate: the same problems, never recorded). Creating still needs the reauth and the
 // explicit budget the operator typed; nothing here raises a limit or starts anything.
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
-import type { CampaignConfigView, CampaignInput, CampaignValidation, DirectorSettings, EvolutionSettings, LabPreview, ResearchMode, StyleAvailability } from "../api/types";
+import type { CampaignConfigView, CampaignInput, CampaignLimits, CampaignValidation, DirectorSettings, EvolutionSettings, InformationLevel, LabPreview, MarketIntelligenceView, ResearchMode, StyleAvailability } from "../api/types";
 import { TechDetails } from "../components/kit";
 import { KeyValue, Notice, PageHeader, QueryView, Badge, Button, Card } from "../components/ui";
 import { FIELD, errorText, useReauth, useWindowOpen } from "../components/reauth";
@@ -16,7 +16,7 @@ import { T, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
 import {
   AcknowledgeUnavailable, DIRECTOR_BOUNDS, DIRECTOR_DEFAULTS, FITNESS_NOTICE, FITNESS_V2, LEARNING_WARNING, SEARCH_LEARNING, SEARCH_LEARNING_NOTICE, directorProblems, EVOLUTION_ADVANCED, EVOLUTION_BASIC, EVOLUTION_BOUNDS, EVOLUTION_DEFAULTS, EffectiveAllocationPanel, LifecycleEnvelope, RESEARCH_MODE_LABEL, MECHANISM_DEFAULTS, MECHANISM_DIRECTIONS, MECHANISM_FAMILIES, OBJECTIVE_NOTE, PREFERENCE_BOUNDS, SF22_OPERATOR_TEXT, isSf22, mechanismProblems, evolutionProblems, EvaluationResolutionPanel, HybridBacktestsNotice, NO_SERVER_FACTS, OPTIMIZATION_DEFAULTS,
-  PENDING_TEXT, StyleSelect, learnFacts, outputLimit, resolutionFor, resolveGeneration, styleDevelopment, useCampaignValidation, useStoreInputs,
+  PENDING_TEXT, SF22_LEARNING_NOTICE, StyleSelect, learnFacts, outputLimit, resolutionFor, resolveGeneration, serverAllocationText, styleDevelopment, useCampaignValidation, useStoreInputs,
   type CampaignCheck, type GenerationChoice, type PendingFact, type ServerFacts,
 } from "./ResearchCampaigns";
 
@@ -35,11 +35,15 @@ export function autoAllocation(maxGenerated: number, maxIterations: number, hybr
   optCap = OPTIMIZATION_DEFAULTS.campaign, hardTotal = 20, hardRounds = 5, finalists = 0, local = false, requestedFinalists = finalists) {
   const rounds = Math.max(0, Math.min(Math.trunc(maxIterations), hardRounds));
   let total = Math.max(1, Math.min(Math.trunc(maxGenerated), hardTotal));
-  const need = 1 + rounds + (hybrid ? 1 : 0) + finalists; // SF2.1: hybrid evolution's finalists need their own capacity
+  // SF2.1: an evolution's finalists need their own capacity. MI-W4: in Local mode too (the server's auto_allocation counts
+  // the requested finalists of every evolution mode), so the maximum versions never fall below the requested finalists
+  const held = local ? requestedFinalists : finalists;
+  // Local research has no initial AI generation: no initial slot is reserved (5 finalists = 5 versions; server rule)
+  const need = Math.max(1, (local ? 0 : 1) + rounds + (hybrid ? 1 : 0) + held);
   const raised = total < need;
-  if (raised) total = need;
-  const python = hybrid ? Math.min(Math.max(1, Math.floor((total - rounds) / 2)), optCap) : 0;
-  const initial = total - rounds - python - finalists;
+  if (raised) total = Math.min(need, hardTotal);
+  const python = hybrid ? Math.min(Math.max(1, Math.floor((total - rounds - held) / 2)), optCap) : 0;
+  const initial = Math.max(total - rounds - python - held, 1);
   // the server's own report for this configuration (campaigns.allocation with the generation): local research makes no AI
   // request, so it has no initial AI versions and no improvement reserve, and the finalists take the version slots.
   // ``initial_generated`` stays the limits value the body carries (the server ignores it for local research).
@@ -56,11 +60,61 @@ const STEPS = ["Objective and market", "AI agent and budget", "Datasets, costs a
 /** SF2: the research modes the wizard offers, each with its one-line explanation */
 export const RESEARCH_MODES: Array<{ id: ResearchMode; hint: string }> = [
   { id: "ai", hint: "The AI agent proposes strategies and improves them in rounds (the existing workflow)." },
-  { id: "local", hint: "A local genetic search over one template's rules: no AI request and no AI cost." },
-  { id: "hybrid_evolution", hint: "AI-generated strategies seed the local genetic search; the AI budget applies." },
+  { id: "local", hint: "A local genetic search over one template's structured mechanism families (Strategy Factory 2.2): makes no AI request and has no AI cost." },
+  { id: "hybrid_evolution", hint: "AI-generated strategies seed the local genetic search over structured mechanism families (Strategy Factory 2.2); the AI budget applies." },
 ];
 const EVOLUTION_NOTICE = "Exploratory screening on 2024 data; at most ten finalists get one look at 2025 and then the existing formal evaluation. Screening results are never qualification evidence.";
 const LOCAL_NO_AI = "Local algorithmic research makes no AI request";
+/** MI-W8: what Strategy Factory 2.2 is (evolution.controller: structured mechanism families, search-window learning or none) */
+const SF22_NOTICE = "Strategy Factory 2.2 builds every rule set from the structured mechanism families you check below and classifies it by its mechanism; learning uses the 2024 search window only, or is off.";
+/** MI: the information levels of SF2.2 research (features.registry.INFORMATION_LEVELS) */
+export const INFORMATION_LABEL: Record<InformationLevel, string> = {
+  price_only: "Price only", price_regimes: "Price and market regimes", price_regimes_external: "Price, regimes and external data",
+};
+const MI_TEXT = "Optional: the market information the structured research may use (default: price only). Availability, feature provenance, coverage and warnings come from the server.";
+
+/** MI: the operator's information level if the server offers it as available, else price_only (never an unavailable level) */
+export function informationLevel(mi: MarketIntelligenceView | null | undefined, wanted: InformationLevel | null | undefined): InformationLevel {
+  return wanted && mi?.options.some((o) => o.id === wanted && o.available) ? wanted : "price_only";
+}
+const show = (v: unknown): string => (v == null ? DASH : typeof v === "string" || typeof v === "number" ? String(v) : JSON.stringify(v));
+
+/** MI: the Market Intelligence section of SF2.2 evolution research: the server's options (an unavailable one is disabled
+ * with its reason) and feature sets (status, provenance, coverage, stale / missing warnings). */
+export function MarketIntelligenceSection({ mi, value, onChange }: { mi: MarketIntelligenceView; value: InformationLevel; onChange: (v: InformationLevel) => void }) {
+  const t = useT();
+  const st = useServerText();
+  return (
+    <div className="space-y-2 rounded border border-line p-2" data-testid="wizard-market-intelligence">
+      <span className="text-xs text-ink-2"><b><T>Market Intelligence</T></b> · {t(MI_TEXT)}</span>
+      <div className="space-y-1" role="radiogroup" aria-label={t("Information level")}>
+        {mi.options.map((o) => (
+          <label key={o.id} className="flex items-start gap-2 text-xs text-ink-2">
+            <input type="radio" name="information-level" value={o.id} checked={value === o.id} disabled={!o.available}
+              aria-label={t(INFORMATION_LABEL[o.id] ?? o.id)} onChange={() => onChange(o.id)} />
+            <span><b>{t(INFORMATION_LABEL[o.id] ?? o.id)}</b>{o.feature_sets.length > 0 && ` · ${o.feature_sets.join(", ")}`}
+              {!o.available && <span className="text-ink-3" data-testid={`information-unavailable-${o.id}`}>{` · ${t("unavailable")}: ${o.reason ? st(o.reason) : DASH}`}</span>}</span>
+          </label>
+        ))}
+      </div>
+      {mi.feature_sets.length > 0 && (
+        <ul className="list-disc space-y-1 pl-4 text-xs text-ink-3" data-testid="wizard-feature-sets">
+          {mi.feature_sets.map((f) => (
+            <li key={f.id}>
+              <Badge tone={f.status === "available" || f.status === "accepted" ? "ok" : "warn"}>{t(f.status)}</Badge>{` ${f.id}`}
+              {f.description && ` · ${st(f.description)}`}
+              {` · ${t("provenance")}: ${show(f.provenance)} · ${t("coverage")}: ${show(f.coverage)}`}
+              {(f.warnings ?? []).map((w) => <span key={w} className="block text-amber-600">{st(w)}</span>)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** MI-W6: the request a server allocation suggestion answers (the operator's inputs, never the body it produced) */
+type ServerSuggestion = { key: string; limits: Partial<CampaignLimits> };
 
 type RobustnessSuggestion = NonNullable<CampaignValidation["suggestions"]["robustness"]>;
 
@@ -119,6 +173,16 @@ function Wizard({ config }: { config: CampaignConfigView }) {
   const allocation = autoAllocation(choice.max_generated, rounds, Boolean(choice.hybrid) && !evoMode, choice.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign,
     config.limits_max.max_generated, config.limits_max.max_iterations, mode === "hybrid_evolution" ? choice.evolution?.finalists ?? EVOLUTION_DEFAULTS.finalists : 0,
     local, evoMode ? choice.evolution?.finalists ?? EVOLUTION_DEFAULTS.finalists : 0);
+  // MI-W6: the server's allocation (campaign_wizard.auto_allocation) for exactly the operator's request is what is sent and
+  // shown; the client value above is only the probe until the server answered (they agree: the same rule)
+  const finalistsWanted = evoMode ? choice.evolution?.finalists ?? EVOLUTION_DEFAULTS.finalists : 0;
+  const requestKey = JSON.stringify([mode, choice.max_generated, rounds, Boolean(choice.hybrid) && !evoMode, finalistsWanted, choice.max_optimization_variants ?? null]);
+  const requestRef = useRef(requestKey);
+  requestRef.current = requestKey;
+  const [serverSuggestion, setServerSuggestion] = useState<ServerSuggestion | null>(null);
+  const suggested = auto && serverSuggestion?.key === requestKey ? serverSuggestion.limits : null;
+  const mi = config.market_intelligence ?? null;
+  const information = informationLevel(mi, choice.information);
   const allMatching = templates.filter((x) => (x.instrument ?? "XAUUSD") === choice.instrument && x.timeframe === choice.timeframe);
   // an evolution campaign evolves exactly ONE template
   const evoTemplate = allMatching.find((x) => x.template === choice.template) ?? allMatching[0];
@@ -158,8 +222,11 @@ function Wizard({ config }: { config: CampaignConfigView }) {
   // fixed default; the development evaluation is the style's resolution (D-1) or the default, never an older choice
   const [pick, setPick] = useState<{ key: string; dataset: string } | null>(null);
   const robustnessPick = pick?.key === robustnessKey ? pick.dataset : null; // a pick for other templates is never reused
-  let effective: GenerationChoice = auto ? { ...choice, max_generated: allocation.max_generated, max_iterations: allocation.max_iterations,
-    initial_generated: allocation.initial_generated, max_variants_per_round: allocation.max_variants_per_round } : choice;
+  let effective: GenerationChoice = auto ? { ...choice, max_generated: suggested?.max_generated ?? allocation.max_generated,
+    max_iterations: suggested?.max_iterations ?? allocation.max_iterations,
+    initial_generated: suggested?.initial_generated ?? allocation.initial_generated,
+    max_variants_per_round: suggested?.max_variants_per_round ?? allocation.max_variants_per_round } : choice;
+  effective = { ...effective, information }; // MI: never an unavailable level
   const robustnessDataset = robustnessPick ?? known?.dataset?.sha256 ?? null;
   if (config.defaults && robustnessDataset) {
     effective = { ...effective, evaluation: { development: styleDevelopment(config.defaults, choice.style, facts),
@@ -175,6 +242,8 @@ function Wizard({ config }: { config: CampaignConfigView }) {
   const probe: CampaignInput | null = body ? { ...body, name: body.name || "wizard draft" } : null;
   const { check, result } = useCampaignValidation(probe, { suggest: !known, onResult: (r, p) => {
     setFacts((f) => learnFacts(f, r, p));
+    const s = r.suggestions.allocation;
+    if (s?.valid) setServerSuggestion({ key: requestRef.current, limits: s.limits });
     const sug = r.suggestions.robustness;
     if (sug) setSuggestion({ key: robustnessKey, value: sug });
   } });
@@ -287,7 +356,9 @@ function Wizard({ config }: { config: CampaignConfigView }) {
           </div>
           {evoMode && (
             <div className="mt-3 space-y-3" data-testid="wizard-evolution">
-              <Notice tone="info" title={t(sf22 ? "Strategy Factory 2.2 · structured" : choice.fitness === FITNESS_V2 ? "Strategy Factory 2.1 · edge-aware" : "Strategy Factory 2.0")}>{t(EVOLUTION_NOTICE)}</Notice>
+              <Notice tone="info" title={t(sf22 ? "Strategy Factory 2.2 · structured" : choice.fitness === FITNESS_V2 ? "Strategy Factory 2.1 · edge-aware" : "Strategy Factory 2.0")}>{t(EVOLUTION_NOTICE)}
+                {sf22 && <span className="mt-1 block" data-testid="wizard-sf22-notice">{t(SF22_NOTICE)}</span>}
+                {local && <span className="mt-1 block">{`${t(LOCAL_NO_AI)} (0 USD).`}</span>}</Notice>
               <label className="block text-xs text-ink-3"><T>Template (exactly one)</T>
                 <select className={FIELD} value={matching[0]?.template ?? ""} disabled={allMatching.length < 2} onChange={(e) => set({ template: e.target.value })}>
                   {!allMatching.length && <option value="">{t("none available")}</option>}
@@ -355,6 +426,7 @@ function Wizard({ config }: { config: CampaignConfigView }) {
                   </TechDetails>
                 </div>
               )}
+              {sf22 && mi && <MarketIntelligenceSection mi={mi} value={information} onChange={(v) => set({ information: v })} />}
               {!sf22 && (
               <div className="space-y-2 rounded border border-line p-2" data-testid="wizard-learning">
                 <label className="flex items-center gap-2 text-xs text-ink-2">
@@ -369,7 +441,7 @@ function Wizard({ config }: { config: CampaignConfigView }) {
                   <label className="flex items-center gap-2 text-xs text-ink-2">
                     <input type="checkbox" checked={choice.learning === SEARCH_LEARNING} data-testid="wizard-search-learning"
                       onChange={(e) => set({ learning: e.target.checked ? SEARCH_LEARNING : false })} />
-                    <span><b><T>Search-window learning</T></b> · {t(SEARCH_LEARNING_NOTICE)}</span>
+                    <span><b><T>Search-window learning</T></b> · {t(sf22 ? SF22_LEARNING_NOTICE : SEARCH_LEARNING_NOTICE)}</span>
                   </label>
                 </div>
               )}
@@ -443,7 +515,7 @@ function Wizard({ config }: { config: CampaignConfigView }) {
                 ? (pending.includes("max_backtests") ? t(PENDING_TEXT.max_backtests) : t("the server's default: every version's full plan"))
                 : <button type="button" className="underline" onClick={() => set({ max_backtests: null })}>{t("Use the server default")}</button>}</span>
             </div>
-            {!auto && (
+            {!auto && !local && (
               <>
                 <label className="text-xs text-ink-3"><T>Initial strategies</T>
                   <input type="number" min={1} max={choice.max_generated} className={FIELD} value={body?.limits.initial_generated ?? choice.initial_generated ?? allocation.initial_generated} onChange={(e) => set({ initial_generated: Number(e.target.value) })} />
@@ -456,13 +528,14 @@ function Wizard({ config }: { config: CampaignConfigView }) {
           </div>
           <p className="mt-3 text-xs text-ink-3" data-testid="wizard-allocation">
             {`${t("Requested versions")}: `}
-            {auto && local
+            {result?.capacity ? serverAllocationText(result.capacity, local, t)
+              : auto && local
               ? t("{finalists} evolution finalists · {unallocated} unallocated · {total} versions at most (no AI versions: local research makes no AI request)", { finalists: allocation.preview.finalists ?? 0, unallocated: allocation.preview.unallocated ?? 0, total: allocation.max_generated })
               : auto
               ? t("{initial} initial · {rounds} improvement rounds × 1 · {python} for Python exploration · {total} versions at most", { initial: allocation.initial_generated, rounds: allocation.max_iterations, python: allocation.python, total: allocation.max_generated })
                 + (mode === "hybrid_evolution" ? ` · ${t("{n} evolution finalists", { n: allocation.preview.finalists ?? 0 })}` : "")
               : t("Manual allocation: the server checks it")}
-            {auto && allocation.raised && ` · ${t("maximum versions raised to fit the rounds")}`}
+            {auto && allocation.raised && ` · ${evoMode ? t("maximum versions raised to fit the rounds and the requested finalists") : t("maximum versions raised to fit the rounds")}`}
           </p>
           {ea && <div className="mt-3"><EffectiveAllocationPanel ea={ea} local={local} /></div>}
           {result && <div className="mt-2"><HybridBacktestsNotice result={result} onUseMinimum={(n) => set({ max_backtests: n })} /></div>}
@@ -486,6 +559,7 @@ function Wizard({ config }: { config: CampaignConfigView }) {
                     [t("London and New York opening ranges"), t(mech.session_ranges ? "on" : "off")] as [string, string],
                     ...(Object.keys(body.generation?.evolution?.mechanisms?.preferences ?? {}).length ? [[t("Family preference weights"),
                       Object.entries(body.generation?.evolution?.mechanisms?.preferences ?? {}).map(([k, v]) => `${t(MECHANISM_FAMILIES.find((x) => x.id === k)?.label ?? k)} ${v}`).join(" · ")] as [string, string]] : [])] : []),
+                  ...(sf22 && mi ? [[t("Market Intelligence"), t(INFORMATION_LABEL[information])] as [string, string]] : []),
                   [t("Learning-guided mutation"), t(choice.learning === SEARCH_LEARNING && choice.fitness === FITNESS_V2 ? "search window only" : choice.learning === true ? "whole development span (historical)" : "off")] as [string, string]] : []),
                 [t("Strategy families (generator-ready templates)"), resolved.templates.map((x) => `${x.strategy_id} · ${x.timeframe} · ${x.server}`).join(", ")],
                 [t("Development dataset (screen)"), dsLabel(body.development.dataset)],
@@ -493,7 +567,7 @@ function Wizard({ config }: { config: CampaignConfigView }) {
                 [t("Cost profile"), `${profileName(body.development.cost_profile)} · ${body.development.gating_scenario} + ${body.development.stress_scenarios.join(", ")}`],
                 [t("Limits"), `${body.limits.max_generated} ${t("versions")} · ${body.limits.max_iterations} ${t("improvement rounds")} · ${body.limits.max_backtests} ${t("backtests")} · ${body.limits.max_duration_hours} h · ${local ? t("no AI budget") : `${body.limits.max_ai_usd} USD`}`],
                 [t("Automatic lifecycle"), t(lifecycle.automatic ? "on: zero-AI recovery and robustness campaigns may be created and started automatically (see below)" : "off: no linked campaign is created automatically")],
-                [t("Allocation"), local
+                [t("Allocation"), result?.capacity ? serverAllocationText(result.capacity, local, t) : local
                   ? t("{finalists} evolution finalists · {unallocated} unallocated · {total} versions at most (no AI versions: local research makes no AI request)", { finalists: allocation.preview.finalists ?? 0, unallocated: allocation.preview.unallocated ?? 0, total: allocation.max_generated })
                   : `${body.limits.initial_generated ?? body.limits.max_generated} ${t("initial")} · ${body.limits.max_variants_per_round ?? DASH} ${t("per round")}`],
               ]} />

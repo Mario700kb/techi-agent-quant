@@ -75,8 +75,11 @@ describe("SF2 wizard: research mode", () => {
     expect(last.generation).not.toHaveProperty("model");
     expect(last.generation).not.toHaveProperty("effort");
     expect(last.generation).not.toHaveProperty("hybrid");
-    expect(last.limits.max_ai_usd).toBe(0.01);
+    expect(last.limits.max_ai_usd).toBe(0); // MI-W1: Local research has no AI budget (never 0.01)
     expect(last.limits.max_iterations).toBe(0);
+    // MI-W5: no AI allocation field is sent for Local research (a hidden value can never refuse it)
+    expect(last.limits).not.toHaveProperty("initial_generated");
+    expect(last.limits).not.toHaveProperty("max_variants_per_round");
     expect(last.limits).not.toHaveProperty("max_optimization_variants");
     // step 2: no AI agent and no AI budget input, the explanation instead
     fireEvent.click(screen.getByRole("button", { name: "2. AI agent and budget" }));
@@ -354,8 +357,10 @@ describe("SF2.1 follow-up: fitness label, Local allocation, lifecycle none, fina
     // campaigns.allocation(limits, "generate", local generation) of RC-0043
     expect(autoAllocation(10, 0, false, 16, 20, 5, 0, true, 5).preview).toEqual({ total: 10, initial: 0, reserved_for_improvement: 0, rounds: 0,
       per_round: 1, finalists: 5, finalists_requested: 5, unallocated: 5 });
-    // finalists above the total are capped at the total (min(requested, total))
-    expect(autoAllocation(3, 0, false, 16, 20, 5, 0, true, 5).preview).toMatchObject({ finalists: 3, finalists_requested: 5, unallocated: 0 });
+    // MI-W4: five requested finalists never get fewer versions: the size is raised as the server's auto_allocation does
+    // (Local: no initial slot, rounds + finalists), never "5 requested, 4 versions at most"
+    expect(autoAllocation(3, 0, false, 16, 20, 5, 0, true, 5)).toMatchObject({ max_generated: 5, raised: true });
+    expect(autoAllocation(4, 0, false, 16, 20, 5, 0, true, 5).preview).toMatchObject({ total: 5, finalists: 5, finalists_requested: 5, unallocated: 0 });
     // hybrid evolution (AI seeds + finalists): initial = total - rounds - finalists, the reserve = the rounds
     expect(autoAllocation(10, 2, false, 16, 20, 5, 5, false, 5).preview).toMatchObject({ total: 10, initial: 3, reserved_for_improvement: 2, rounds: 2, finalists: 5, unallocated: 0 });
     // AI research: no finalist fields (the earlier report)

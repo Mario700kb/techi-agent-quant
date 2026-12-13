@@ -536,12 +536,14 @@ class CampaignAction(Reauth):
 # P1-07: the static parts of the campaign list (the creation form's inputs), also served alone by
 # GET /research/campaigns/config. The list keeps them by default (compatibility; the default bytes are unchanged).
 CAMPAIGN_CONFIG_KEYS: Final = ("preset", "defaults", "generation", "limits_max", "styles", "statuses", "actions",
-                               "lifecycle_policy")  # fmt: skip
+                               "lifecycle_policy",
+                               "market_intelligence")  # MI: config route only (the list's bytes are unchanged)  # fmt: skip
 CAMPAIGN_KEY = r"^rc-[0-9]{4,6}$"
 
 
 def _campaign_config(db: Db, ctx: Ctx, index: Mapping[str, Any]) -> dict[str, Any]:
     from maq_api.factory import research_lab
+    from maq_api.features import registry as features
     from maq_api.research import campaigns, lifecycle_policy, styles
 
     available, reason = campaigns.generation_status()
@@ -553,6 +555,8 @@ def _campaign_config(db: Db, ctx: Ctx, index: Mapping[str, Any]) -> dict[str, An
         "limits_max": campaigns.HARD_LIMITS, "styles": styles.availability(db, templates=templates, index=index),
         "statuses": list(campaigns.STATUSES), "actions": list(campaigns.ACTIONS),
         "lifecycle_policy": lifecycle_policy.policy(),
+        # MI: the information levels of SF2.2 evolution research (availability, feature provenance, coverage, warnings)
+        "market_intelligence": features.market_intelligence_view(),
     }  # fmt: skip
 
 
