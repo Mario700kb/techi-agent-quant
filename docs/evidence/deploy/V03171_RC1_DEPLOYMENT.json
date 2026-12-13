@@ -1,0 +1,43 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.17.1-rc1 (Strategy Factory 2.1.1 corrective release after Research 010 / rc-0043: finalist admission rule techi-sf21-finalist-rule/1 (F2) and behavioural deduplication techi-sf21-behaviour/1 (F3) for fitness /2 campaigns initialised from now on; dashboard SF2.1 labels, Local allocation wording, lifecycle 'none' handling; deploy observe R-3 fix (Git only); no migration; schema 0023 unchanged)",
+ "release_commit": "7b20fec",
+ "commits": [
+  "6b07690 (fix(deploy): observe restart-count baseline and exact health status, R-3; host tool install not part of this deployment)",
+  "a4f8e21 (fix(dashboard): Strategy Factory 2.1 labels, Local allocation wording, no Continue prompt when nothing can continue, SF2.1.1 fields)",
+  "7b20fec (fix(evolution): SF2.1.1 finalist admission rule (F2) and behavioural deduplication (F3)) = v03.17.1-rc1"
+ ],
+ "release_diff_review": "92866c2..7b20fec: research_engine/screening.py (behaviour_fingerprint, SF2.1 jobs only; SF2.0 results byte-identical; engine identity changes -> new sandbox), maq_api/evolution/controller.py (finalist_rule + behaviour recorded at initialisation of new fitness /2 campaigns; admission filter at finalist freezing only; duplicates excluded from survivors, finalists, director and search-window learning, never from the ledger / N_sel / N_raw), deploy/techi_ops/deploy.py (observe), dashboard, tests; no migration",
+ "approval": "operator, 2026-12-13 (chat): Strategy Factory 2.1.1 corrective release authorization (implement F2/F3, investigate F4, grammar / objective / learning audits, small pending items, test, push to techi/development, deploy; prepare Research 011 without creating or starting it)",
+ "images": {
+  "api": "sha256:9504038de2acaa79df96884c0d04ede6f9aa40be38c1bd8de18aeaebd4ddd2ad (techi-api:7b20fec031f6, release v03.17.1-rc1)",
+  "worker": "sha256:c5c7f6dbd165137f697665006a582edbbd579137958c4e4516dff20312d1bb4a (techi-research-worker:7b20fec031f6; code sha256 9115d92d82a0 = image label, unchanged code directory)",
+  "sandbox": "sha256:1e3f229504c97b894f59e58498408038a3c4f44c11360da965c0e83699fc4a4e (techi-research-engine:7b20fec031f6; engine identity includes the changed screening.py)",
+  "unchanged": "primary mt5 b455c49a, mt5-ea 4abf3537, postgres, proxy"
+ },
+ "previous_images": {
+  "before_rc1": "api f2ca972b, worker f5416859, sandbox 738b1551 = v03.17.0-rc1 (tagged rollback-pre-v03.17.1-rc1)"
+ },
+ "build": "release.py build-set --images api,worker,sandbox --release v03.17.1-rc1 from a clean clone at 7b20fec, linux/amd64; grype 0.121.2 (checksum-verified) 0 Critical, 89 High (reviewed waivers; identical to v03.17.0-rc1); syft 1.57.2 SBOM; attest gitleaks 0 from 712c4f0; verify-set --require-supply-chain rc 0; archives sha256-verified on the host; loaded ids equal the manifests",
+ "backups": [
+  "techi-backup-20261213T095315Z (techi-deploy apply; verified)"
+ ],
+ "deploy": [
+  "09:49Z baseline: 0 open research jobs (409 succeeded / 18 failed), 0 running campaigns, market closed (Sunday), N_sel 2759 / N_raw 3204",
+  "09:53Z: worker stopped; /etc/techi/research-launcher.json image 738b1551 -> 1e3f2295 only (backup .pre-v031701-rc1); launcher restarted and serving the new id; techi-deploy apply --label v031701-rc1 --execute rc 0 (backup verified, techi_app check ok, env techi.env.pre-v031701-rc1); /etc/techi/research-worker.env 2 image keys (4 diff lines; backup .pre-v031701-rc1); worker up; verify-worker OK"
+ ],
+ "rollback": "no schema change: restore /etc/techi/research-launcher.json and /etc/techi/research-worker.env from .pre-v031701-rc1, restart techi-research-launcher, techi-deploy apply --label v031701-rc1-rollback with the API image tagged techi-api:rollback-pre-v03.17.1-rc1 (id f2ca972b), recreate the worker. Campaigns initialised after the deployment would keep their recorded finalist_rule / behaviour keys, which the previous code ignores (no admission filter, no deduplication)",
+ "acceptance": {
+  "deployment": "PASS: api healthy restarts 0; worker restarts 0; schema 0023_evolution; locks True / False / False; LOCAL_EVOLUTION_RELEASED True, SCHEDULED_RESEARCH_RELEASED False, PAID_GENERATION_FROM_UI True (unchanged)",
+  "compatibility": "PASS: 43/43 campaigns read and summarised; trial view N_sel 2759 / N_raw 3204 unchanged, memo equals fresh; global evolution burden 2580 unchanged; rc-0043 view unchanged (no finalist_rule / behaviour: recorded before); AI PAPER schedule enabled, configuration sha a83fa23f unchanged",
+  "research_011": "options A (M15 intraday) and B (H1 swing, cp-0003 with base / combined_stress / swap_stress staged) validated in production in rolled-back sessions: both valid, 5 finalists of max_generated 10, A 20 / B 30 planned backtests of 40; NOT created, NOT started (operator reauth)"
+ },
+ "observation": "techi-deploy observe --minutes 5 (09:55-10:00Z, installed host tool = previous version): api, proxy, postgres healthy:0 in every sample; primary mt5 healthy with the static RestartCount 2 since 2026-12-09 in every sample, which the installed tool still counts as unhealthy (R-3, fixed in 6b07690, host install pending); worker restarts 0; 0 api / 0 worker error lines",
+ "data": "no migration, no data rewrite; no campaign, job, trial or evidence row written by the deployment",
+ "not_done": "no campaign created or started, no paid AI call, no broker write, no promotion, no validation run, no hold-out access, no DEMO activation, no lock change, no Gold Bot change, no host-tool install",
+ "outstanding": [
+  "install the reviewed host tooling (deploy/) on techi-bot to activate the R-3 observe fix (operator)",
+  "Research 011: operator creates and starts option B or A with password + TOTP",
+  "effective_allocation reports mode 'ai_only' for Local campaigns (label only; the numbers are correct)"
+ ]
+}

@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03170_RC1_DEPLOYMENT.json`](evidence/deploy/V03170_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03171_RC1_DEPLOYMENT.json`](evidence/deploy/V03171_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.17.0-rc1 (Strategy Factory 2.1: edge-aware screening fitness techi-sf2-fitness/2 opt-in per campaign, finalist-aware version allocation (RC-0042 fix), search-window learning, continuation recommendation fix, trial...** |
-| Commits | `b7de95d (feat(research): Strategy Factory 2.1 edge-aware screening fitness techi-sf2-fitness/2)`; `8eff2cd (fix(research): never recommend a continuation without a parent-sample version, SF21-J1)`; `8cbd37e (fix(research): the deterministic director reads the fitness /2 stagnation keys)`; `2c92f01 (fix(research): finalist-aware version allocation; never exceed max_generated, RC-0042 SF21-F1; trial-memo R-1)`; `712c4f0 (feat(dashboard): Strategy Factory 2.1 options, population edge telemetry, finalist-aware allocation preview) = v03.17.0-rc1` |
-| Image digests (short) | api `f2ca972b`, sandbox `738b1551`, worker `f5416859` |
-| Sandbox / engine identity | `738b1551` (changed or not stated), engine `712c4f0d` |
-| Backups | techi-backup-20261213T001939Z (techi-deploy apply; verified); scheduled techi-backup 2026-12-13 00:18:38Z completed before the deployment |
-| Rollback target | no schema change: restore /etc/techi/research-launcher.json and /etc/techi/research-worker.env from .pre-v031700-rc1, restart techi-research-launcher, techi-deploy apply --label v031700-rc1-rollbac... |
+| Release | **v03.17.1-rc1 (Strategy Factory 2.1.1 corrective release after Research 010 / rc-0043: finalist admission rule techi-sf21-finalist-rule/1 (F2) and behavioural deduplication techi-sf21-behaviour/1 (F3) for fitness /2 ca...** |
+| Commits | `6b07690 (fix(deploy): observe restart-count baseline and exact health status, R-3; host tool install not part of this deployment)`; `a4f8e21 (fix(dashboard): Strategy Factory 2.1 labels, Local allocation wording, no Continue prompt when nothing can continue, SF2.1.1 fie...`; `7b20fec (fix(evolution): SF2.1.1 finalist admission rule (F2) and behavioural deduplication (F3)) = v03.17.1-rc1` |
+| Image digests (short) | api `9504038d`, sandbox `1e3f2295`, worker `c5c7f6db` |
+| Sandbox / engine identity | `1e3f2295` (changed or not stated), engine `7b20fec0` |
+| Backups | techi-backup-20261213T095315Z (techi-deploy apply; verified) |
+| Rollback target | no schema change: restore /etc/techi/research-launcher.json and /etc/techi/research-worker.env from .pre-v031701-rc1, restart techi-research-launcher, techi-deploy apply --label v031701-rc1-rollbac... |
 | Execution locks | not stated in this record; the code constants in `maq_core.safety` apply |
 
 <!-- state-docs:end -->
