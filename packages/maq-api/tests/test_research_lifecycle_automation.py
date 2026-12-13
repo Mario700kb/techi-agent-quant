@@ -182,6 +182,10 @@ def test_recovery_is_created_and_started_once_and_bounded(client: TestClient, la
     view = _summary(client, lab, key)
     assert view["recovered_by"] == child and view["lifecycle_view"]["automatic"] is True
     assert view["next_action"] is None  # F5: recovered automatically, nothing for the operator
+    kids = view["lifecycle_view"]["children"]  # F25: the linked child with its stage and cost ceilings
+    assert [(k["key"], k["relation"], k["status"], k["automatic"], k["zero_ai"], k["max_ai_usd"]) for k in kids] \
+        == [(child, "recovery", "running", True, True, 0.0)] and kids[0]["max_backtests"] > 0  # fmt: skip
+    assert view["lifecycle_view"]["max_automatic_recoveries"] == lifecycle_policy.MAX_AUTOMATIC_RECOVERIES
     # the child runs by the ordinary tick, fails again, and recovers once more (attempt 3) ...
     _finish_failing(client, lab, child, bad)
     second = _advance(client, lab, child)

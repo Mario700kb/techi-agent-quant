@@ -15,7 +15,7 @@ import { DASH, formatNumber } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
 import {
-  AcknowledgeUnavailable, DIRECTOR_BOUNDS, DIRECTOR_DEFAULTS, FITNESS_NOTICE, FITNESS_V2, LEARNING_WARNING, SEARCH_LEARNING, SEARCH_LEARNING_NOTICE, directorProblems, EVOLUTION_ADVANCED, EVOLUTION_BASIC, EVOLUTION_BOUNDS, EVOLUTION_DEFAULTS, EffectiveAllocationPanel, RESEARCH_MODE_LABEL, evolutionProblems, EvaluationResolutionPanel, HybridBacktestsNotice, NO_SERVER_FACTS, OPTIMIZATION_DEFAULTS,
+  AcknowledgeUnavailable, DIRECTOR_BOUNDS, DIRECTOR_DEFAULTS, FITNESS_NOTICE, FITNESS_V2, LEARNING_WARNING, SEARCH_LEARNING, SEARCH_LEARNING_NOTICE, directorProblems, EVOLUTION_ADVANCED, EVOLUTION_BASIC, EVOLUTION_BOUNDS, EVOLUTION_DEFAULTS, EffectiveAllocationPanel, LifecycleEnvelope, RESEARCH_MODE_LABEL, MECHANISM_DEFAULTS, MECHANISM_DIRECTIONS, MECHANISM_FAMILIES, OBJECTIVE_NOTE, PREFERENCE_BOUNDS, SF22_OPERATOR_TEXT, isSf22, mechanismProblems, evolutionProblems, EvaluationResolutionPanel, HybridBacktestsNotice, NO_SERVER_FACTS, OPTIMIZATION_DEFAULTS,
   PENDING_TEXT, StyleSelect, learnFacts, outputLimit, resolutionFor, resolveGeneration, styleDevelopment, useCampaignValidation, useStoreInputs,
   type CampaignCheck, type GenerationChoice, type PendingFact, type ServerFacts,
 } from "./ResearchCampaigns";
@@ -104,7 +104,7 @@ function Wizard({ config }: { config: CampaignConfigView }) {
       model: models.find((m) => m.default)?.id ?? models[0]?.id ?? "", objective: "", max_generated: p.max_generated, max_ai_usd: p.max_ai_usd,
       effort: null, max_iterations: p.max_iterations, max_backtests: null, max_duration_hours: null, evaluation: null, hybrid: p.hybrid, style: null,
       research_mode: "ai", template: null, evolution: Object.fromEntries(EVOLUTION_BASIC.map((k) => [k, EVOLUTION_DEFAULTS[k]])),
-      fitness: FITNESS_V2 };
+      fitness: FITNESS_V2, sf22: true, mechanisms: { ...MECHANISM_DEFAULTS, families: [...MECHANISM_DEFAULTS.families] } };
   });
   // the server's robustness suggestion for one (templates, development dataset): asked once per key, then reused
   const [suggestion, setSuggestion] = useState<{ key: string; value: RobustnessSuggestion } | null>(null);
@@ -124,7 +124,10 @@ function Wizard({ config }: { config: CampaignConfigView }) {
   const evoTemplate = allMatching.find((x) => x.template === choice.template) ?? allMatching[0];
   const matching = evoMode ? (evoTemplate ? [evoTemplate] : []) : allMatching;
   const evolution = choice.evolution ?? {};
-  const evoProblems = evoMode ? [...evolutionProblems(evolution, t), ...(choice.director ? directorProblems(choice.director, mode, t) : [])] : [];
+  const sf22 = evoMode && isSf22(choice);
+  const mech = choice.mechanisms ?? MECHANISM_DEFAULTS;
+  const setMech = (next: Partial<typeof MECHANISM_DEFAULTS>) => set({ mechanisms: { ...mech, ...next } });
+  const evoProblems = evoMode ? [...evolutionProblems(evolution, t), ...(sf22 ? mechanismProblems(choice, t) : []), ...(choice.director ? directorProblems(choice.director, mode, t) : [])] : [];
   const setEvolution = (key: keyof EvolutionSettings, raw: string) => set({ evolution: { ...evolution, [key]: raw === "" ? Number.NaN : Number(raw) } });
   const evolutionField = (key: keyof EvolutionSettings) => {
     const b = EVOLUTION_BOUNDS[key];
@@ -268,6 +271,7 @@ function Wizard({ config }: { config: CampaignConfigView }) {
             <label className="text-xs text-ink-3 md:col-span-2"><T>Research objective</T>
               <textarea className={FIELD} rows={2} value={choice.objective} onChange={(e) => set({ objective: e.target.value })} />
             </label>
+            {evoMode && <p className="text-xs text-ink-3 md:col-span-2" data-testid="wizard-objective-note">{t(OBJECTIVE_NOTE[mode as "local" | "hybrid_evolution"])}</p>}
           </div>
         </Card>
       )}
@@ -283,7 +287,7 @@ function Wizard({ config }: { config: CampaignConfigView }) {
           </div>
           {evoMode && (
             <div className="mt-3 space-y-3" data-testid="wizard-evolution">
-              <Notice tone="info" title={t(choice.fitness === FITNESS_V2 ? "Strategy Factory 2.1 · edge-aware" : "Strategy Factory 2.0")}>{t(EVOLUTION_NOTICE)}</Notice>
+              <Notice tone="info" title={t(sf22 ? "Strategy Factory 2.2 · structured" : choice.fitness === FITNESS_V2 ? "Strategy Factory 2.1 · edge-aware" : "Strategy Factory 2.0")}>{t(EVOLUTION_NOTICE)}</Notice>
               <label className="block text-xs text-ink-3"><T>Template (exactly one)</T>
                 <select className={FIELD} value={matching[0]?.template ?? ""} disabled={allMatching.length < 2} onChange={(e) => set({ template: e.target.value })}>
                   {!allMatching.length && <option value="">{t("none available")}</option>}
@@ -294,6 +298,7 @@ function Wizard({ config }: { config: CampaignConfigView }) {
               <TechDetails summary={t("Advanced evolution settings")}>
                 <div className="grid gap-3 md:grid-cols-3">{EVOLUTION_ADVANCED.map(evolutionField)}</div>
                 <p className="mt-2 text-xs text-ink-3"><T>Mutation rate + crossover rate must not exceed 1; the rest of each generation is copied from the survivors.</T></p>
+                {sf22 && <p className="mt-1 text-xs text-ink-3" data-testid="wizard-sf22-operators">{t(SF22_OPERATOR_TEXT)}</p>}
               </TechDetails>
               <div className="space-y-2 rounded border border-line p-2" data-testid="wizard-director">
                 <label className="flex items-center gap-2 text-xs text-ink-2">
@@ -306,15 +311,51 @@ function Wizard({ config }: { config: CampaignConfigView }) {
               </div>
               <div className="space-y-2 rounded border border-line p-2" data-testid="wizard-fitness">
                 <span className="text-xs text-ink-2"><b><T>Fitness engine</T></b></span>
-                {([[FITNESS_V2, "Strategy Factory 2.1 · edge-aware (recommended)"], [null, "Strategy Factory 2.0 (previous objectives)"]] as const).map(([value, label]) => (
-                  <label key={label} className="flex items-center gap-2 text-xs text-ink-2">
-                    <input type="radio" name="fitness-engine" checked={(choice.fitness ?? null) === value} aria-label={t(label)}
-                      onChange={() => set({ fitness: value, ...(value === null && choice.learning === SEARCH_LEARNING ? { learning: false } : {}) })} />
+                {([["sf22", "Strategy Factory 2.2 · structured (recommended)"], ["sf21", "Strategy Factory 2.1 · edge-aware"], ["sf20", "Strategy Factory 2.0 (previous objectives)"]] as const).map(([engine, label]) => (
+                  <label key={engine} className="flex items-center gap-2 text-xs text-ink-2">
+                    <input type="radio" name="fitness-engine" checked={engine === "sf22" ? sf22 : engine === "sf21" ? !sf22 && choice.fitness === FITNESS_V2 : (choice.fitness ?? null) === null} aria-label={t(label)}
+                      onChange={() => set(engine === "sf20" ? { sf22: false, fitness: null, ...(choice.learning === SEARCH_LEARNING ? { learning: false } : {}) }
+                        : { sf22: engine === "sf22", fitness: FITNESS_V2, ...(engine === "sf22" && choice.learning === true ? { learning: false } : {}) })} />
                     <span>{t(label)}</span>
                   </label>
                 ))}
                 {choice.fitness === FITNESS_V2 && <p className="text-xs text-ink-3" data-testid="wizard-fitness-notice">{t(FITNESS_NOTICE)}</p>}
               </div>
+              {sf22 && (
+                <div className="space-y-2 rounded border border-line p-2" data-testid="wizard-mechanisms">
+                  <span className="text-xs text-ink-2"><b><T>Mechanism families</T></b> · {t("only the checked families are generated (a hard allow-list); the server refuses a template that cannot generate any of them on its timeframe.")}</span>
+                  <div className="grid gap-1 md:grid-cols-2">
+                    {MECHANISM_FAMILIES.map((f) => (
+                      <label key={f.id} className="flex items-start gap-2 text-xs text-ink-2">
+                        <input type="checkbox" checked={mech.families.includes(f.id)} aria-label={t(f.label)}
+                          onChange={(e) => setMech({ families: e.target.checked ? [...mech.families, f.id] : mech.families.filter((x) => x !== f.id) })} />
+                        <span><b>{t(f.label)}</b> · {t(f.hint)}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <label className="block text-xs text-ink-3"><T>Direction policy</T>
+                    <select className={FIELD} aria-label={t("Direction policy")} value={mech.direction} onChange={(e) => setMech({ direction: e.target.value as typeof mech.direction })}>
+                      {MECHANISM_DIRECTIONS.map((d) => <option key={d.id} value={d.id}>{t(d.label)}</option>)}
+                    </select>
+                  </label>
+                  <label className="flex items-start gap-2 text-xs text-ink-2">
+                    <input type="checkbox" checked={mech.session_ranges} aria-label={t("London and New York opening ranges")} onChange={(e) => setMech({ session_ranges: e.target.checked })} />
+                    <span><b><T>London and New York opening ranges</T></b> · {t("London 07:00-10:00 London time and New York 08:00-11:00 New York time, daylight-saving aware; used by the research engine only.")}</span>
+                  </label>
+                  <TechDetails summary={t("Advanced: family preference weights")}>
+                    <p className="mb-2 text-xs text-ink-3"><T>A soft sampling preference (default 1; higher draws the family more often). It never adds a family that is not checked.</T></p>
+                    <div className="grid gap-3 md:grid-cols-3">
+                      {MECHANISM_FAMILIES.filter((f) => mech.families.includes(f.id)).map((f) => (
+                        <label key={f.id} className="text-xs text-ink-3">{`${t("Preference")} · ${t(f.label)}`}
+                          <input type="number" min={PREFERENCE_BOUNDS.lo} max={PREFERENCE_BOUNDS.hi} step={0.1} className={FIELD} aria-label={`${t("Preference")} ${t(f.label)}`}
+                            value={mech.preferences[f.id] ?? 1} onChange={(e) => setMech({ preferences: { ...mech.preferences, [f.id]: e.target.value === "" ? Number.NaN : Number(e.target.value) } })} />
+                        </label>
+                      ))}
+                    </div>
+                  </TechDetails>
+                </div>
+              )}
+              {!sf22 && (
               <div className="space-y-2 rounded border border-line p-2" data-testid="wizard-learning">
                 <label className="flex items-center gap-2 text-xs text-ink-2">
                   <input type="checkbox" checked={choice.learning === true} onChange={(e) => set({ learning: e.target.checked })} />
@@ -322,6 +363,7 @@ function Wizard({ config }: { config: CampaignConfigView }) {
                 </label>
                 {choice.learning === true && <Notice tone="warn" title={t("Learning-guided mutation")}><span data-testid="wizard-learning-warning">{t(LEARNING_WARNING)}</span></Notice>}
               </div>
+              )}
               {choice.fitness === FITNESS_V2 && (
                 <div className="space-y-2 rounded border border-line p-2" data-testid="wizard-search-learning-box">
                   <label className="flex items-center gap-2 text-xs text-ink-2">
@@ -437,13 +479,20 @@ function Wizard({ config }: { config: CampaignConfigView }) {
                 ...(evoMode && body.generation?.evolution ? [[t("Evolution settings"), (Object.keys(body.generation.evolution) as Array<keyof EvolutionSettings>)
                   .filter((k) => k in EVOLUTION_BOUNDS) // director / learning / fitness are listed on their own lines
                   .map((k) => `${t(EVOLUTION_BOUNDS[k].label)} ${body.generation?.evolution?.[k]}`).join(" · ")] as [string, string],
-                  [t("Fitness engine"), t(choice.fitness === FITNESS_V2 ? "Strategy Factory 2.1 · edge-aware (techi-sf2-fitness/2)" : "Strategy Factory 2.0 (techi-sf2-fitness/1)")] as [string, string],
+                  [t("Fitness engine"), t(sf22 ? "Strategy Factory 2.2 · structured (techi-sf22-research/1, fitness techi-sf2-fitness/2)" : choice.fitness === FITNESS_V2 ? "Strategy Factory 2.1 · edge-aware (techi-sf2-fitness/2)" : "Strategy Factory 2.0 (techi-sf2-fitness/1)")] as [string, string],
+                  ...(sf22 ? [
+                    [t("Mechanism families"), mech.families.map((f) => t(MECHANISM_FAMILIES.find((x) => x.id === f)?.label ?? f)).join(", ")] as [string, string],
+                    [t("Direction policy"), t(MECHANISM_DIRECTIONS.find((d) => d.id === mech.direction)?.label ?? mech.direction)] as [string, string],
+                    [t("London and New York opening ranges"), t(mech.session_ranges ? "on" : "off")] as [string, string],
+                    ...(Object.keys(body.generation?.evolution?.mechanisms?.preferences ?? {}).length ? [[t("Family preference weights"),
+                      Object.entries(body.generation?.evolution?.mechanisms?.preferences ?? {}).map(([k, v]) => `${t(MECHANISM_FAMILIES.find((x) => x.id === k)?.label ?? k)} ${v}`).join(" · ")] as [string, string]] : [])] : []),
                   [t("Learning-guided mutation"), t(choice.learning === SEARCH_LEARNING && choice.fitness === FITNESS_V2 ? "search window only" : choice.learning === true ? "whole development span (historical)" : "off")] as [string, string]] : []),
                 [t("Strategy families (generator-ready templates)"), resolved.templates.map((x) => `${x.strategy_id} · ${x.timeframe} · ${x.server}`).join(", ")],
                 [t("Development dataset (screen)"), dsLabel(body.development.dataset)],
                 [t("Robustness dataset (second D source)"), body.robustness.enabled ? dsLabel(body.robustness.dataset) : t("none")],
                 [t("Cost profile"), `${profileName(body.development.cost_profile)} · ${body.development.gating_scenario} + ${body.development.stress_scenarios.join(", ")}`],
                 [t("Limits"), `${body.limits.max_generated} ${t("versions")} · ${body.limits.max_iterations} ${t("improvement rounds")} · ${body.limits.max_backtests} ${t("backtests")} · ${body.limits.max_duration_hours} h · ${local ? t("no AI budget") : `${body.limits.max_ai_usd} USD`}`],
+                [t("Automatic lifecycle"), t(lifecycle.automatic ? "on: zero-AI recovery and robustness campaigns may be created and started automatically (see below)" : "off: no linked campaign is created automatically")],
                 [t("Allocation"), local
                   ? t("{finalists} evolution finalists · {unallocated} unallocated · {total} versions at most (no AI versions: local research makes no AI request)", { finalists: allocation.preview.finalists ?? 0, unallocated: allocation.preview.unallocated ?? 0, total: allocation.max_generated })
                   : `${body.limits.initial_generated ?? body.limits.max_generated} ${t("initial")} · ${body.limits.max_variants_per_round ?? DASH} ${t("per round")}`],
@@ -472,6 +521,8 @@ function Wizard({ config }: { config: CampaignConfigView }) {
                 <input type="checkbox" checked={automatic ?? config.lifecycle_policy?.default_automatic ?? true} onChange={(e) => setAutomatic(e.target.checked)} aria-label={t("Automatic lifecycle")} />
                 <span><b>{t("Automatic lifecycle")}</b> · {t("authorized zero-AI research stages proceed automatically after the campaign (recovery of technical failures, robustness on a compatible registered dataset). Continuation (new AI budget), protected validation, promotion and trading activation always wait for you.")}</span>
               </label>
+              <LifecycleEnvelope automatic={lifecycle.automatic} policy={config.lifecycle_policy} maxBacktests={body.limits.max_backtests ?? null}
+                robustnessBacktests={body.robustness.enabled ? ea?.robustness_backtests ?? null : 0} />
             </div>
           ) : (
             <Notice tone="warn" title={t("No eligible configuration")}>

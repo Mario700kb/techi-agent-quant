@@ -2,7 +2,7 @@
 // - no unresolved {placeholder} left in the text (interpolation and rich-text TN complete),
 // - the same API requests (switching language never changes what the dashboard asks the server),
 // - the same financial figures (numbers are not localized by the dictionary).
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResearchOverview } from "../api/types";
 import marketResearch from "./fixtures/marketResearch.json";
@@ -39,7 +39,8 @@ async function render(route: string, language: "en" | "sq") {
   // same clock for both renders: forming bars and relative times depend on "now"
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-14T12:05:00Z") });
   const { calls } = mockApi(scenario(language));
-  renderApp(route);
+  // an isolated QueryClient per render (renderApp): the page's queries never share cache with the other locale's render
+  const { client } = renderApp(route);
   await screen.findAllByText(language === "sq" ? "EKZEKUTIMI I TREGTIMIT: I ÇAKTIVIZUAR" : "TRADING EXECUTION: DISABLED");
   await waitFor(() => expect(screen.queryAllByText(/^(Loading…|Po ngarkohet…)$/)).toHaveLength(0), { timeout: 3000 });
   // text nodes joined with a separator: adjacent elements must not glue a label digit to a figure
@@ -49,14 +50,22 @@ async function render(route: string, language: "en" | "sq") {
     for (let n = walker.nextNode(); n; n = walker.nextNode()) parts.push(n.textContent ?? "");
     return parts.join(" | ");
   };
-  // wait until every query has settled (late quotes update the chart readout)
-  let text = read();
-  for (let i = 0; i < 20; i++) {
-    await new Promise((r) => setTimeout(r, 150));
-    const next = read();
-    if (next === text && i >= 2) break;
-    text = next;
-  }
+  // Settled = this render's QueryClient is idle (no fetch in flight, no mutation), no loading fallback is shown and
+  // neither the requests nor the text change over several consecutive event-loop turns (a late redirect, lazy page or
+  // query that starts after the first paint changes one of them). Condition-based: no wall-clock sleep decides it.
+  const STABLE_TURNS = 8;
+  let stable = 0;
+  let last = `${calls.length}|${read()}`;
+  await waitFor(async () => {
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const idle = client.isFetching() === 0 && client.isMutating() === 0
+      && screen.queryAllByText(/^(Loading…|Po ngarkohet…)$/).length === 0;
+    const now = `${calls.length}|${read()}`;
+    stable = idle && now === last ? stable + 1 : 0;
+    last = now;
+    expect(stable).toBeGreaterThanOrEqual(STABLE_TURNS);
+  }, { timeout: 10000, interval: 1 });
+  const text = read();
   const requests = calls.filter((c) => c.method === "GET").map((c) => c.url).sort();
   cleanup();
   vi.unstubAllGlobals();

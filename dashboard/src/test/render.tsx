@@ -95,11 +95,12 @@ export function json(value: unknown, status = 200): Response {
 
 export function renderApp(path = "/") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchInterval: false, staleTime: Infinity } } });
-  return render(
+  const rendered = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <App />
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { ...rendered, client }; // the client of THIS render only: tests may wait for it to be idle
 }

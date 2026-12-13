@@ -3158,7 +3158,20 @@ export interface DirectorSettings { every: number; ai_rounds: number; candidates
 /** SF2: the evolution block of a campaign body: the numeric settings plus the optional director and learning */
 export type EvolutionBody = Partial<EvolutionSettings> & { director?: DirectorSettings; learning?: boolean | "search_window";
   /** SF2.1: absent = techi-sf2-fitness/1 */
-  fitness?: "techi-sf2-fitness/2" };
+  fitness?: "techi-sf2-fitness/2";
+  /** SF2.2: opts a NEW campaign into the structured research schema (needs fitness /2) and its mechanism controls */
+  research_schema?: "techi-sf22-research/1"; mechanisms?: MechanismSettings };
+/** SF2.2 (evolution.controller.MECHANISM_FAMILIES / DIRECTIONS): a hard allow-list of families, soft preference weights
+ * (0.1..10, selected families only), a direction policy and the London / New York opening-range switch */
+export type MechanismFamily = "trend_following" | "momentum" | "mean_reversion" | "pullback" | "breakout" | "volatility_filtered";
+export type MechanismDirection = "any" | "two_sided" | "long_only" | "short_only";
+export interface MechanismSettings { families: MechanismFamily[]; preferences?: Partial<Record<MechanismFamily, number>>;
+  direction?: MechanismDirection; session_ranges?: boolean }
+/** SF2.2 (``population.sf22``): the recorded rules of a Strategy Factory 2.2 campaign (every field optional) */
+export interface PopulationSf22 { schema?: string; classifier?: string; operators?: string; entry_conflict?: string; crowding?: string;
+  archive_per_signature?: number; benchmark_financing?: string }
+/** SF2.2: what one generation's draws did (``history[].draws``): operators incl. reproduction, refused draws by reason */
+export interface PopulationDraws { operators?: Record<string, number>; refused?: Record<string, number>; families?: Record<string, number> }
 /** SF2.1: the campaign's frozen seed bank, progressive screening settings and telemetry (fitness /2 only) */
 export interface PopulationEdge { format: string; bank: number; l2_seeds: number; l3_seeds: number; l3_threshold: number; quarter_min_trades: number;
   telemetry?: { jobs: number; level1_only: number; level2: number; level3: number; benchmark_simulations: number; benchmark_seconds: number } }
@@ -3177,7 +3190,8 @@ export interface PopulationLook { id: string; version_id?: string; status?: stri
   /** SF2.1: the confirmation-bank edge of the look (rule /2) and a registration refused for lack of version capacity */
   edge?: { worst_edge_z: number | null; period_edge_z: number | null; level: number | null; status: string | null }; capacity_refused?: boolean }
 /** SF2.1: the behavioural-duplicate grouping of the population (absent on earlier campaigns) */
-export interface PopulationBehaviour { format: string; duplicates: number; groups: number; no_trade: number; representative: string }
+export interface PopulationBehaviour { format: string; duplicates: number; groups: number; no_trade: number; representative: string;
+  /** SF2.2: structurally different alternatives archived per behaviour signature */ archived?: number }
 export interface PopulationWindow { start: string; end: string }
 /** SF2: the evolution controller state of a local / hybrid evolution campaign (``population`` of the summary; absent for AI
  * research). A campaign that has not started its first generation reports only format, mode and phase "waiting". */
@@ -3185,7 +3199,7 @@ export interface CampaignPopulation {
   format: string; mode: ResearchMode; phase: PopulationPhase | null; generation?: number | null; config?: EvolutionSettings | null;
   partition?: { dataset: string; search: PopulationWindow; selection: PopulationWindow; rule: string } | null;
   pending_jobs?: number; members?: number; feasible?: number; niches?: Record<string, number>; niche_count?: number;
-  history?: Array<{ generation: number; best_stress_net: number | null; best_expectancy_r: number | null; front_size: number; [k: string]: unknown }> | null;
+  history?: Array<{ generation: number; best_stress_net: number | null; best_expectancy_r: number | null; front_size: number; draws?: PopulationDraws; [k: string]: unknown }> | null;
   ledger?: PopulationLedger | null; burden?: number | null;
   finalists?: { frozen_sha256: string; members: PopulationFinalist[]; at: string } | null;
   selection?: { looks: PopulationLook[]; selected: number; registered: string[]; floor: number; at: string; job: string } | null;
@@ -3202,6 +3216,8 @@ export interface CampaignPopulation {
     source?: string; campaigns?: string[]; provenance?: string; signals?: Record<string, Record<string, number>> } | null;
   /** SF2.1: the fitness format (techi-sf2-fitness/1 | /2), its ranked objectives and the edge settings / telemetry */
   fitness?: string; objective_keys?: string[]; edge?: PopulationEdge | null;
+  /** SF2.2 (absent on earlier campaigns): the recorded rules, the mechanism settings and the families classified from the rules */
+  sf22?: PopulationSf22 | null; mechanisms?: MechanismSettings | null; classified_families?: Record<string, number> | null;
 }
 export interface PopulationMember { id: string; version_id: string; generation: number; origin: string; parents: string[] | null; niche: string;
   status: string; feasible: boolean; objectives: Record<string, number | null> | null; diagnostics: Record<string, unknown> | null }
@@ -3245,8 +3261,13 @@ export interface LifecyclePolicy { format: string; default_automatic: boolean; a
   steps: LifecyclePolicyStep[]; gates: Record<string, string>; never_automatic: string[] }
 /** who takes the next step: the research orchestrator, an operator button (automation off) or a gate */
 export interface LifecycleNext { kind: "automatic" | "gate" | "operator" | "none"; step: string | null; gate: string | null; detail?: string | null }
+/** F25: a campaign linked under this one (recovery / continuation / robustness resumption), its stage and cost ceilings */
+export interface LifecycleChild { key: string; relation: "recovery" | "continuation" | "robustness"; name: string | null; status: string;
+  /** created by the lifecycle automation (a recorded lifecycle_automatic event), not by the operator */ automatic: boolean;
+  zero_ai: boolean; max_ai_usd: number | null; max_backtests: number | null; result: string | null }
 export interface CampaignLifecycleView { format: string; automatic: boolean; recorded: boolean; inherited_from: string | null;
-  steps: LifecyclePolicyStep[]; events: Array<Record<string, unknown> & { at: string; event: string }>; next: LifecycleNext }
+  steps: LifecyclePolicyStep[]; events: Array<Record<string, unknown> & { at: string; event: string }>; next: LifecycleNext;
+  /** F25 (additive, absent on an older server) */ max_automatic_recoveries?: number; children?: LifecycleChild[] }
 export type CampaignEvaluationState = "complete" | "completed_with_technical_errors" | "incomplete";
 export interface CampaignRow { key: string; version: number; name: string; mode: string; status: string; strategies: number; outcome: string | null;
   evaluation: CampaignEvaluationState | null; recovery_of: string | null; created_at: string; /** Workstream 3 */ lifecycle_automatic?: boolean }
@@ -3520,7 +3541,14 @@ export interface CampaignValidation {
  * limits AND its evaluation (never a fixed backtests-per-version). */
 export interface EffectiveAllocation {
   format: string;
-  mode: "hybrid" | "ai_only";
+  /** F21: follows generation.research_mode (local / hybrid_evolution), else Python exploration (hybrid) or AI only */
+  mode: "hybrid" | "ai_only" | "local" | "hybrid_evolution";
+  /** F21 (additive, absent on an older server): the research mode, whether Python exploration runs, whether any AI request is made */
+  research_mode?: ResearchMode;
+  python_exploration?: boolean;
+  uses_ai?: boolean;
+  /** F21: the external AI budget the campaign may spend (0: local research makes no AI request; null: unknown) */
+  max_ai_usd?: number | null;
   backtests_per_version: number;
   development_backtests_per_version: number;
   robustness_enabled: boolean;

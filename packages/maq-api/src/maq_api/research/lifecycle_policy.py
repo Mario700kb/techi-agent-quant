@@ -364,6 +364,34 @@ def _has_parent_sample(content: Mapping[str, Any], summary: Mapping[str, Any]) -
     return False
 
 
+def linked_children(session: Session, key: str) -> list[dict[str, Any]]:
+    """F25: the campaigns linked UNDER ``key`` (recovery / continuation / robustness resumption), oldest first: their
+    stage (status), the cost ceilings they run under (``max_ai_usd`` 0 = zero-AI, ``max_backtests``) and whether the
+    lifecycle automation created them (``automatic``: a recorded ``lifecycle_automatic`` event of ``key`` names the
+    child). Read only; derived from the recorded links, never stored."""
+    from maq_api.research import campaigns
+
+    try:
+        _, content = campaigns.latest(session, key)
+    except cv.VersionError:
+        return []
+    created = {str(e.get("created")) for e in content.get("events") or [] if e.get("event") == EVENT}
+    out: list[dict[str, Any]] = []
+    for row in cv.latest_rows(session, campaigns.KIND):
+        child = row.content
+        link = campaigns.link_of(child)
+        if link is None or link[1] != key:
+            continue
+        limits = child.get("limits") or {}
+        found = child.get("outcome")
+        outcome: Mapping[str, Any] = found if isinstance(found, Mapping) else {}
+        out.append({"key": str(row.doc_key), "relation": link[0], "name": child.get("name"),
+                    "status": child.get("status"), "automatic": str(row.doc_key) in created,
+                    "zero_ai": not limits.get("max_ai_usd"), "max_ai_usd": limits.get("max_ai_usd"),
+                    "max_backtests": limits.get("max_backtests"), "result": outcome.get("result")})  # fmt: skip
+    return sorted(out, key=lambda c: c["key"])
+
+
 def campaign_view(content: Mapping[str, Any], summary: Mapping[str, Any]) -> dict[str, Any]:
     """The automation state of one campaign for the dashboard: opt-in, linked steps, automatic events and the next
     automatic action or the waiting gate. Read only."""
@@ -415,6 +443,7 @@ def campaign_view(content: Mapping[str, Any], summary: Mapping[str, Any]) -> dic
     value = content.get("lifecycle") if isinstance(content.get("lifecycle"), Mapping) else {}
     return {"format": FORMAT, "automatic": auto, "recorded": bool(value),
             "inherited_from": (value or {}).get("inherited_from"),
+            "max_automatic_recoveries": MAX_AUTOMATIC_RECOVERIES,  # F25 (additive)
             "steps": [{**step(s), "performed_by": BY_ID[s]["performed_by"]}
                       for s in ("recovery", "robustness_resumption", "continuation")],
             "events": [e for e in content.get("events") or [] if e.get("event") in (EVENT, SETTLED)

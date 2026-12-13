@@ -65,9 +65,10 @@ describe("SF2 wizard: research mode", () => {
     await waitFor(() => {
       const last = validations(calls).at(-1)!;
       expect(last.generation?.research_mode).toBe("local");
-      // SF2.1: new campaigns default to the edge-aware fitness (the operator can choose Strategy Factory 2.0)
+      // SF2.2: new evolution campaigns default to the structured research schema (fitness /2 + every mechanism family)
       expect(last.generation?.evolution).toEqual({ population: 120, generations: 8, max_evaluations: 1000, max_hours: 6, finalists: 5,
-        fitness: "techi-sf2-fitness/2" });
+        fitness: "techi-sf2-fitness/2", research_schema: "techi-sf22-research/1",
+        mechanisms: { families: ["trend_following", "momentum", "mean_reversion", "pullback", "breakout", "volatility_filtered"], direction: "any", session_ranges: true } });
       expect(last.generation?.templates).toEqual([TPL2]);
     });
     const last = validations(calls).at(-1)!;
@@ -234,6 +235,9 @@ describe("SF2 closure: research director, learning-guided mutation, validation a
     expect(evo).not.toHaveProperty("director");
     expect(evo).not.toHaveProperty("learning");
     expect(screen.queryByTestId("wizard-learning-warning")).toBeNull();
+    expect(screen.queryByTestId("wizard-learning")).toBeNull(); // SF2.2 refuses whole-span learning: no such control
+    fireEvent.click(screen.getByRole("radio", { name: "Strategy Factory 2.1 · edge-aware" })); // the earlier engine keeps it
+    await waitFor(() => expect(validations(calls).at(-1)!.generation?.evolution).not.toHaveProperty("research_schema"));
     const director = screen.getByTestId("wizard-director");
     fireEvent.click(within(director).getByRole("checkbox"));
     fireEvent.change(within(director).getByLabelText("AI director rounds"), { target: { value: "1" } });
@@ -312,15 +316,18 @@ describe("SF2 closure: ledger origin reconciliation", () => {
 
 
 describe("SF2.1 follow-up: fitness label, Local allocation, lifecycle none, finalist rule and behaviour", () => {
-  it("the wizard's evolution notice names the SELECTED fitness: 2.1 by default, 2.0 only when chosen", async () => {
+  it("the wizard's evolution notice names the SELECTED engine: 2.2 by default, 2.1 or 2.0 only when chosen", async () => {
     await openWizard();
     fireEvent.click(screen.getByRole("radio", { name: "Local Algorithmic Research" }));
     const evo = screen.getByTestId("wizard-evolution");
-    expect(within(evo).getByText("Strategy Factory 2.1 · edge-aware")).toBeInTheDocument();
+    expect(within(evo).getByText("Strategy Factory 2.2 · structured")).toBeInTheDocument(); // SF2.2 is the default of a new campaign
+    fireEvent.click(screen.getByRole("radio", { name: "Strategy Factory 2.1 · edge-aware" }));
+    expect(within(evo).queryByText("Strategy Factory 2.2 · structured")).toBeNull();
+    expect(within(evo).getAllByText("Strategy Factory 2.1 · edge-aware")).toHaveLength(2); // the banner and the engine's radio label
     expect(within(evo).queryByText("Strategy Factory 2.0")).toBeNull(); // the earlier banner said 2.0 whatever was selected
     fireEvent.click(screen.getByRole("radio", { name: "Strategy Factory 2.0 (previous objectives)" }));
     expect(within(evo).getByText("Strategy Factory 2.0")).toBeInTheDocument();
-    expect(within(evo).queryByText("Strategy Factory 2.1 · edge-aware")).toBeNull();
+    expect(within(evo).getAllByText("Strategy Factory 2.1 · edge-aware")).toHaveLength(1); // only the radio label remains
   });
 
   it("the population badge shows 2.1 for a recorded fitness /2", async () => {

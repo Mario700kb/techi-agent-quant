@@ -446,6 +446,13 @@ def effective_allocation(spec: Mapping[str, Any], existing_backtests: int | None
         return None
 
 
+def _allocation_research_mode(spec: Mapping[str, Any]) -> str:
+    """F21: the campaign's research mode (``ai`` | ``local`` | ``hybrid_evolution``); absent or unknown = ``ai``."""
+    generation = spec.get("generation")
+    mode = generation.get("research_mode") if isinstance(generation, Mapping) else None
+    return mode if mode in ("local", "hybrid_evolution") else "ai"
+
+
 def _effective_allocation(spec: Mapping[str, Any], existing_backtests: int | None = None) -> dict[str, Any] | None:
     """WS-A D-2 (``techi-effective-allocation/1``): the campaign's effective allocation, computed by the backend from
     its limits AND its evaluation (never a fixed backtests-per-version). ``spec`` = a campaign body or document (mode,
@@ -493,7 +500,15 @@ def _effective_allocation(spec: Mapping[str, Any], existing_backtests: int | Non
                           ("backtests", room["left_backtests"])), key=lambda x: x[1])[0]  # fmt: skip
     versions = initial + finalists + reserve + python
     hard = int(HARD_LIMITS["max_backtests"])
-    return {"format": EFFECTIVE_ALLOCATION_FORMAT, "mode": "hybrid" if is_hybrid else "ai_only",
+    research_mode = _allocation_research_mode(spec)
+    ai_usd = limits.get("max_ai_usd")
+    # F21: ``mode`` follows generation.research_mode (local / hybrid_evolution), else Python exploration (hybrid) or
+    # AI only, exactly as before; ``research_mode`` / ``python_exploration`` / ``uses_ai`` / ``max_ai_usd`` are additive
+    # (a record without generation.research_mode reads as AI research, byte for byte).
+    mode = research_mode if research_mode in ("local", "hybrid_evolution") else "hybrid" if is_hybrid else "ai_only"
+    return {"format": EFFECTIVE_ALLOCATION_FORMAT, "mode": mode,
+            "research_mode": research_mode, "python_exploration": is_hybrid, "uses_ai": research_mode != "local",
+            "max_ai_usd": 0 if research_mode == "local" else ai_usd if isinstance(ai_usd, (int, float)) else None,
             "backtests_per_version": per_version, "development_backtests_per_version": dev_pv,
             "robustness_enabled": bool(robustness.get("enabled")),
             "initial_versions": initial, "ai_rounds": rounds, "ai_versions_per_round": per_round,
@@ -739,6 +754,7 @@ def _validate_generation(generation: Mapping[str, Any], session: Session) -> Non
 
     try:  # SF2: the research mode and its evolution settings (absent = AI research, the earlier behaviour)
         evolution.validate_config(generation)
+        evolution.check_structure(session, generation)  # SF2.2: mechanisms the template's grammar can generate
     except evolution.EvolutionRefused as error:
         raise _bad(str(error), "generation") from None
     if generation.get("research_mode") == "local" and generation.get("model") is None:
@@ -5894,7 +5910,9 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
 
     if evolution.is_evolution(content):  # SF2: the population view (additive key; absent for AI research)
         view["population"] = evolution.view(session, key, content)
-    view["lifecycle_view"] = lifecycle_policy.campaign_view(content, view)  # Workstream 3 (read only)
+    lifecycle_view: dict[str, Any] = dict(lifecycle_policy.campaign_view(content, view))  # Workstream 3 (read only)
+    lifecycle_view["children"] = lifecycle_policy.linked_children(session, key)  # F25 (additive, read only)
+    view["lifecycle_view"] = lifecycle_view
     view["next_action"] = next_action(key, content, view)  # F5: at most one recommended operator action
     chain = campaign_chain(session, key, content)  # F5: the recorded links, root first (derived, never stored)
     view["root_name"] = chain[0]["name"] if len(chain) > 1 else None

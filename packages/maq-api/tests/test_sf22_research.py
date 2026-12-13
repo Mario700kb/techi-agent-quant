@@ -260,3 +260,22 @@ def test_an_earlier_campaign_body_keeps_its_semantics(pilot: dict[str, Any]) -> 
     state = _drive(p, key)
     assert "sf22" not in state["population"]
     assert all("entry_conflict" not in r.spec for r in _rows(p, key))
+
+
+def test_an_impossible_family_selection_is_refused_before_creation(pilot: dict[str, Any],
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    """F07: a selection the template cannot generate is a 400 at creation (actionable message), never a stopped run.
+    (Every family exists on the synthetic template, so the template's grammar is made to lack the selected one.)"""
+    p = pilot
+    real = grammar.family_of
+    monkeypatch.setattr(grammar, "family_of", lambda a: "other" if real(a) == "pullback" else real(a))
+    body = {**_sf22(p, families=["pullback"]), "name": "sf22 impossible"}
+    with _db(p["client"]).session() as db, pytest.raises(campaigns.cv.VersionError, match="available"):
+        campaigns.create(db, p["actor"], body)
+
+
+def _template_spec(p: dict[str, Any]) -> dict[str, Any]:
+    from maq_api.db.models import FactoryStrategyVersion
+
+    with _db(p["client"]).session() as db:
+        return dict(db.get(FactoryStrategyVersion, p["m15"]).spec)

@@ -13,7 +13,7 @@ import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { DirectorSettings, EvolutionSettings, PopulationFinalist, PopulationLedgerCounter, ResearchMode, CampaignLifecycleView, CampaignValidation, ContinuationParents, EffectiveAllocation, EvaluationResolution, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
+import type { MechanismDirection, MechanismFamily, MechanismSettings, LifecycleChild, LifecyclePolicy, DirectorSettings, EvolutionSettings, PopulationFinalist, PopulationLedgerCounter, ResearchMode, CampaignLifecycleView, CampaignValidation, ContinuationParents, EffectiveAllocation, EvaluationResolution, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { LifecycleNextText, LifecyclePipeline } from "../components/LifecyclePipeline";
 import { FIELD, errorText, type Ask } from "../components/reauth";
@@ -259,6 +259,57 @@ export interface GenerationChoice {
   director?: DirectorSettings | null; learning?: boolean | typeof SEARCH_LEARNING;
   /** SF2.1: the evolution fitness (absent / null = techi-sf2-fitness/1, Strategy Factory 2.0) */
   fitness?: typeof FITNESS_V2 | null;
+  /** SF2.2: the structured research schema (absent / true = Strategy Factory 2.2, the default of a NEW evolution campaign;
+   * false = 2.1 / 2.0 as before) and its mechanism controls (absent = every family, any direction, session ranges on) */
+  sf22?: boolean; mechanisms?: MechanismChoice;
+}
+
+/** SF2.2 (evolution.controller.MECHANISM_FAMILIES): the structured research controls; the server validates again */
+export const SF22_SCHEMA = "techi-sf22-research/1" as const;
+export const MECHANISM_FAMILIES: Array<{ id: MechanismFamily; label: string; hint: string }> = [
+  { id: "trend_following", label: "Trend following", hint: "enters in the direction of a sustained trend (moving-average slope or alignment)" },
+  { id: "momentum", label: "Momentum", hint: "enters when price has moved strongly in one direction recently" },
+  { id: "mean_reversion", label: "Mean reversion", hint: "enters against a stretched move, expecting a return to the average" },
+  { id: "pullback", label: "Pullback", hint: "enters a retracement inside an existing trend" },
+  { id: "breakout", label: "Breakout", hint: "enters when price leaves a recent range" },
+  { id: "volatility_filtered", label: "Volatility filtered", hint: "enters only when volatility is in a chosen band" },
+];
+export const MECHANISM_DIRECTIONS: Array<{ id: MechanismDirection; label: string }> = [
+  { id: "any", label: "Any (the search decides)" }, { id: "two_sided", label: "Two-sided (buy and sell rules)" },
+  { id: "long_only", label: "Long only" }, { id: "short_only", label: "Short only" },
+];
+export const PREFERENCE_BOUNDS = { lo: 0.1, hi: 10 } as const;
+/** the wizard's mechanism choice: the families selected (the hard allow-list), optional soft weights, direction, session ranges */
+export interface MechanismChoice { families: MechanismFamily[]; preferences: Partial<Record<MechanismFamily, number>>; direction: MechanismDirection; session_ranges: boolean }
+export const MECHANISM_DEFAULTS: MechanismChoice = { families: MECHANISM_FAMILIES.map((f) => f.id), preferences: {}, direction: "any", session_ranges: true };
+export const SF22_OPERATOR_TEXT = "Immigrant share: probability of a fresh random hypothesis. Crossover: probability a child combines two parents. Mutation: probability the child is then mutated. Neither = the parent simply survives (no new hypothesis).";
+export const OBJECTIVE_NOTE: Record<"local" | "hybrid_evolution", string> = {
+  local: "In Local mode the research objective is descriptive only; generation follows the structured mechanism settings.",
+  hybrid_evolution: "In Hybrid mode the research objective is quoted to the AI only; local generation follows the structured mechanism settings.",
+};
+/** SF2.2: the engine a body of this choice opts into (NEW evolution campaigns default to it; it needs fitness /2) */
+export const isSf22 = (choice: Pick<GenerationChoice, "sf22" | "fitness">): boolean => choice.sf22 !== false && choice.fitness === FITNESS_V2;
+/** the ``mechanisms`` block of a body: families in the server's order, preferences of selected families only */
+export function mechanismsBody(m: MechanismChoice | undefined): MechanismSettings {
+  const c = m ?? MECHANISM_DEFAULTS;
+  const families = MECHANISM_FAMILIES.map((f) => f.id).filter((id) => c.families.includes(id));
+  const preferences = Object.fromEntries(families.filter((f) => typeof c.preferences[f] === "number" && c.preferences[f] !== 1).map((f) => [f, c.preferences[f] as number]));
+  return { families, ...(Object.keys(preferences).length ? { preferences } : {}), direction: c.direction, session_ranges: c.session_ranges };
+}
+/** SF2.2: the client-side check of the structured settings (mirrors controller._validate_sf22) */
+export function mechanismProblems(choice: Pick<GenerationChoice, "mechanisms" | "evolution">, tr: Tr = english): string[] {
+  const out: string[] = [];
+  const m = choice.mechanisms ?? MECHANISM_DEFAULTS;
+  if (m.families.length < 1) out.push(tr("Select at least one mechanism family"));
+  for (const [family, weight] of Object.entries(m.preferences)) {
+    if (!m.families.includes(family as MechanismFamily)) continue;
+    if (typeof weight !== "number" || !Number.isFinite(weight) || weight < PREFERENCE_BOUNDS.lo || weight > PREFERENCE_BOUNDS.hi)
+      out.push(tr("{field}: a number from {lo} to {hi}", { field: `${tr("Preference")} ${tr(MECHANISM_FAMILIES.find((f) => f.id === family)?.label ?? family)}`, lo: PREFERENCE_BOUNDS.lo, hi: PREFERENCE_BOUNDS.hi }));
+  }
+  const evo = choice.evolution ?? {};
+  if ((evo.mutation_rate ?? EVOLUTION_DEFAULTS.mutation_rate) + (evo.crossover_rate ?? EVOLUTION_DEFAULTS.crossover_rate) + (evo.immigrants ?? EVOLUTION_DEFAULTS.immigrants) <= 0)
+    out.push(tr("Mutation rate, crossover rate and immigrants are all 0: no offspring can be produced"));
+  return out;
 }
 
 /** SF2.1: the edge-aware fitness (evolution.fitness.FITNESS_FORMAT_V2) and the search-window learning source */
@@ -431,6 +482,8 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
   if (!(choice.max_generated >= 1 && choice.max_generated <= limitsMax.max_generated)) problems.push(`maximum strategy versions: 1..${limitsMax.max_generated}`);
   if (!local && !(choice.max_ai_usd > 0 && choice.max_ai_usd <= limitsMax.max_ai_usd)) problems.push(`maximum AI budget: more than 0 and at most ${limitsMax.max_ai_usd} USD`);
   if (evoMode) problems.push(...evolutionProblems(choice.evolution ?? {}, tr));
+  const sf22 = Boolean(evoMode) && isSf22(choice);
+  if (sf22) problems.push(...mechanismProblems(choice, tr));
   if (evoMode && choice.director) problems.push(...directorProblems(choice.director, evoMode, tr));
   const rounds = local ? 0 : choice.max_iterations ?? defaults?.limits.max_iterations ?? 0;
   const alloc = allocationOf(choice, rounds);
@@ -455,8 +508,9 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
       ...(choice.style ? { style: choice.style } : {}), evolution: { ...(choice.evolution ?? {}),
         ...(choice.director ? { director: { ...choice.director, ai_rounds: local ? 0 : choice.director.ai_rounds } } : {}),
         ...(choice.learning === SEARCH_LEARNING && choice.fitness === FITNESS_V2 ? { learning: SEARCH_LEARNING }
-          : choice.learning === true ? { learning: true } : {}),
-        ...(choice.fitness === FITNESS_V2 ? { fitness: FITNESS_V2 } : {}) } }
+          : choice.learning === true && !sf22 ? { learning: true } : {}), // SF2.2 refuses whole-span learning
+        ...(choice.fitness === FITNESS_V2 ? { fitness: FITNESS_V2 } : {}),
+        ...(sf22 ? { research_schema: SF22_SCHEMA, mechanisms: mechanismsBody(choice.mechanisms) } : {}) } }
       : { model: choice.model, effort: choice.effort, objective: choice.objective.trim() || null, templates: matching.map((x) => x.template),
         ...(choice.retry_on_truncation ? { retry_on_truncation: true } : {}), ...(choice.hybrid ? { hybrid: true } : {}), ...(choice.style ? { style: choice.style } : {}) },
     development: evaluation.development,
@@ -516,13 +570,23 @@ export const PYTHON_LIMIT_LABEL: Record<string, string> = {
 };
 
 /** WS-A D-2: the backend-authoritative allocation of a configuration (validate) or a campaign (summary). */
-export function EffectiveAllocationPanel({ ea, local = false }: { ea: EffectiveAllocation; local?: boolean }) {
+/** F21: the mode label of the server's effective allocation (``ea.mode`` follows generation.research_mode). */
+export const ALLOCATION_MODE_LABEL: Record<EffectiveAllocation["mode"], string> = {
+  local: "Local Algorithmic Research", hybrid_evolution: "Hybrid Evolution",
+  hybrid: "Hybrid (AI structure + Python parameter exploration)", ai_only: "AI only",
+};
+
+export function EffectiveAllocationPanel({ ea, local: localProp = false }: { ea: EffectiveAllocation; local?: boolean }) {
   const t = useT();
-  const hybrid = ea.mode === "hybrid";
+  const local = localProp || ea.mode === "local";
+  const hybrid = ea.python_exploration ?? ea.mode === "hybrid";
   return (
     <div className="rounded border border-line p-3 text-xs" data-testid="effective-allocation">
       <p className="mb-2 font-medium"><T>Effective allocation (server)</T></p>
       <KeyValue items={[
+        [t("Research mode"), t(ALLOCATION_MODE_LABEL[ea.mode] ?? ea.mode)],
+        ...(ea.uses_ai === undefined ? [] : [[t("External AI budget"), !ea.uses_ai ? t("none (local algorithmic research makes no AI request)")
+          : `${ea.max_ai_usd ?? DASH} USD`] as [string, string]]),
         // local research makes no AI request: no initial / improvement AI versions, the evolution's finalists take the slots
         ...(local ? [[t("Evolution finalists"), ea.finalist_versions ?? DASH] as [string, string | number]] : [
           [t("Initial AI versions"), ea.initial_versions] as [string, string | number],
@@ -1070,11 +1134,60 @@ export function CampaignLifecycle({ view }: { view: CampaignLifecycleView }) {
         <LifecycleNextText next={view.next} />
       </div>
       <LifecyclePipeline steps={view.steps} current={view.next.step} />
+      {view.children && view.children.length > 0 && <LifecycleChildren children={view.children} />}
       {auto.length > 0 && (
         <ul className="list-disc pl-4 text-ink-3">
           {auto.map((e) => <li key={`${e.at}-${String(e.created)}`}>{`${e.at.slice(0, 16).replace("T", " ")} · ${t(String(e.step) === "recovery" ? "recovery created and started" : "robustness resumption created and started")}: ${String(e.created)}`}</li>)}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** F25: what the automatic lifecycle may create and start under a campaign BEFORE it starts: the linked zero-AI children,
+ * their ceilings, and what is never automatic. ``maxBacktests`` = the campaign's limit (a recovery re-runs only
+ * technically failed jobs, so it is bounded by it); ``robustnessBacktests`` = the server's upper bound of robustness runs. */
+export function LifecycleEnvelope({ automatic, policy, maxBacktests, robustnessBacktests }: {
+  automatic: boolean; policy?: LifecyclePolicy; maxBacktests: number | null; robustnessBacktests: number | null;
+}) {
+  const t = useT();
+  const recoveries = policy?.max_automatic_recoveries ?? 2;
+  return (
+    <div className="rounded border border-line p-3" data-testid="lifecycle-envelope">
+      <p className="mb-1 font-medium">
+        <T>Linked jobs after this campaign</T>{": "}
+        <Badge tone={automatic ? "ok" : "neutral"}>{t(automatic ? "automatic lifecycle ON" : "automatic lifecycle OFF")}</Badge>
+      </p>
+      {automatic ? (
+        <ul className="list-disc space-y-0.5 pl-4">
+          <li>{t("Recovery: up to {n} linked recovery campaign(s) of technically failed jobs, created and started without asking you; zero-AI (0 USD), each at most {max} backtests (only the failed jobs re-run).", { n: recoveries, max: maxBacktests ?? DASH })}</li>
+          <li>{t("Robustness resumption: one linked campaign on a compatible registered dataset, created and started without asking you; zero-AI (0 USD), at most {max} backtests (robustness runs only).", { max: robustnessBacktests ?? maxBacktests ?? DASH })}</li>
+        </ul>
+      ) : (
+        <p><T>Off: no linked campaign is created or started automatically; recovery and robustness resumption stay operator buttons.</T></p>
+      )}
+      <p className="mt-1 text-ink-3"><T>Never automatic: continuation (new AI budget), protected validation, promotion and PAPER / DEMO trading activation always wait for you.</T></p>
+    </div>
+  );
+}
+
+const CHILD_RELATION_LABEL: Record<string, string> = { recovery: "Recovery", continuation: "Continuation", robustness: "Robustness resumption" };
+
+/** F25: the campaigns linked under this one with their stage and cost ceilings (zero-AI = no external AI budget). */
+export function LifecycleChildren({ children }: { children: LifecycleChild[] }) {
+  const t = useT();
+  return (
+    <div data-testid="lifecycle-children">
+      <p className="font-medium"><T>Linked campaigns</T></p>
+      <ul className="list-disc pl-4 text-ink-3">
+        {children.map((c) => (
+          <li key={c.key}>
+            {`${c.key} · ${t(CHILD_RELATION_LABEL[c.relation] ?? c.relation)} · ${t("stage")}: ${t(c.status)}${c.result ? ` (${c.result})` : ""} · `}
+            {c.zero_ai ? t("zero-AI (0 USD)") : `${t("AI budget")} ${c.max_ai_usd ?? DASH} USD`}
+            {` · ${t("at most")} ${c.max_backtests ?? DASH} ${t("backtests")} · ${t(c.automatic ? "created automatically" : "created by the operator")}`}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -1381,6 +1494,69 @@ export const POPULATION_STOP_TEXT: Record<string, string> = {
   no_new_candidates: "No new candidate could be built (duplicates or the evaluation budget).",
   refused: "The evolution step was refused by the server.",
 };
+/** SF2.2: the campaign's technical run and its financial qualification are two different statements; a finished campaign
+ * is never presented as successful: "complete" says only that every backtest ran. */
+export function OutcomeSeparation({ view, outcome }: { view: NonNullable<CampaignSummary["outcome_view"]>; outcome: CampaignSummary["outcome"] }) {
+  const t = useT();
+  const complete = view.evaluation === "complete";
+  const candidates = outcome?.candidates.length ?? 0;
+  const none = view.result === "NO_QUALIFIED_CANDIDATE" || (complete && candidates === 0);
+  return (
+    <div data-testid="outcome-separation">
+      <Notice tone={complete && candidates > 0 ? "info" : "warn"} title={t("Technical run and financial qualification are separate")}>
+        <ul className="list-disc pl-4">
+          <li data-testid="outcome-technical">{complete ? t("Technical run complete") : t("Technical run incomplete")}{": "}
+            {t("{n} of {m} runs with evidence", { n: view.runs_with_evidence, m: view.runs })}</li>
+          <li data-testid="outcome-financial">{!complete ? t("Financially qualified: no conclusion (incomplete evaluation)")
+            : candidates > 0 ? t("Financially qualified: {n} candidate(s), exploratory and not independently validated", { n: candidates })
+            : none ? t("Financially qualified: none (NO_QUALIFIED_CANDIDATE)") : t("Financially qualified: {result}", { result: view.result })}</li>
+        </ul>
+      </Notice>
+    </div>
+  );
+}
+
+const SF22_REFUSAL_LABEL: Record<string, string> = {
+  identical_buy_sell_rules: "identical buy and sell rules", no_recognised_entry_trigger: "no recognised entry trigger",
+  family_outside_selection: "family outside the selection", direction_policy: "direction policy", conflict_spec: "conflicting entry specification",
+};
+const SF22_OPERATOR_LABEL: Record<string, string> = {
+  reproduction: "reproduction (parent survives)", crossover: "crossover", mutation: "mutation", immigrant: "immigrant", immigrants: "immigrants",
+};
+const draws = (rec: Record<string, number> | undefined, labels: Record<string, string>, tr: Tr): string =>
+  Object.entries(rec ?? {}).map(([k, n]) => `${tr(labels[k] ?? k)} ${n}`).join(" · ");
+
+/** SF2.2: the recorded rules, mechanisms and classified families of a Strategy Factory 2.2 campaign (every field optional). */
+export function PopulationSf22({ p }: { p: NonNullable<CampaignSummary["population"]> }) {
+  const t = useT();
+  const sf = p.sf22;
+  const mech = p.mechanisms;
+  const classified = Object.entries(p.classified_families ?? {});
+  return (
+    <div className="space-y-1 rounded border border-line p-2 text-xs text-ink-2" data-testid="population-sf22">
+      {sf && (
+        <KeyValue items={[
+          ...(sf.classifier ? [[t("Family classifier"), sf.classifier] as [string, string]] : []),
+          ...(sf.operators ? [[t("Operator policy"), sf.operators] as [string, string]] : []),
+          ...(sf.entry_conflict ? [[t("Entry conflict"), sf.entry_conflict === "abstain" ? t("simultaneous buy/sell signals: no entry") : sf.entry_conflict] as [string, string]] : []),
+          ...(sf.benchmark_financing ? [[t("Benchmark financing"), sf.benchmark_financing] as [string, string]] : []),
+        ]} />
+      )}
+      {mech && (
+        <p data-testid="population-mechanisms">{`${t("Mechanisms")}: ${mech.families.map((f) => t(MECHANISM_FAMILIES.find((x) => x.id === f)?.label ?? f)).join(", ")}`
+          + ` · ${t("direction")}: ${t(MECHANISM_DIRECTIONS.find((d) => d.id === (mech.direction ?? "any"))?.label ?? String(mech.direction))}`
+          + ` · ${t("London and New York opening ranges")}: ${t(mech.session_ranges === false ? "off" : "on")}`}</p>
+      )}
+      {classified.length > 0 && (
+        <p data-testid="population-classified">{`${t("Families classified from the rules")}: ${classified.map(([k, n]) => `${t(MECHANISM_FAMILIES.find((x) => x.id === k)?.label ?? k)} ${n}`).join(" · ")}`}</p>
+      )}
+      {typeof p.behaviour?.archived === "number" && (
+        <p data-testid="population-archived">{`${t("structurally different alternatives archived")}: ${p.behaviour.archived}`}</p>
+      )}
+    </div>
+  );
+}
+
 export const POPULATION_OUTCOME_TEXT: Record<string, string> = {
   finalists_registered: "Selected finalists were registered as strategy versions; they continue in the existing formal evaluation.",
   no_finalist_selected: "No finalist passed the one selection look; nothing was registered.",
@@ -1428,6 +1604,8 @@ export function PopulationPanel({ c, name }: { c: CampaignSummary; name: (v: str
   const registered = p.selection?.registered ?? [];
   // the recorded fitness: a campaign that has not started its first generation reports none, so the body's choice decides
   const v2 = (p.fitness ?? c.generation?.evolution?.fitness) === FITNESS_V2;
+  // SF2.2: recorded rules (population.sf22) or, before the first generation, the body's schema
+  const sf22 = Boolean(p.sf22) || ((p.config as { research_schema?: string } | null | undefined)?.research_schema ?? c.generation?.evolution?.research_schema) === SF22_SCHEMA;
   const tele = p.edge?.telemetry;
   const lastHistory = (p.history ?? []).at(-1);
   return (
@@ -1436,8 +1614,9 @@ export function PopulationPanel({ c, name }: { c: CampaignSummary; name: (v: str
         <h3 className="text-sm font-semibold text-ink-1"><T>Population</T></h3>
         <Badge tone={phase.tone}>{t(phase.label)}</Badge>
         <span className="text-xs text-ink-3">{t(RESEARCH_MODE_LABEL[p.mode] ?? p.mode)}</span>
-        <Badge tone={v2 ? "ok" : "neutral"}>{t(v2 ? "Strategy Factory 2.1 · edge-aware" : "Strategy Factory 2.0")}</Badge>
+        <Badge tone={v2 ? "ok" : "neutral"}>{t(sf22 ? "Strategy Factory 2.2 · structured" : v2 ? "Strategy Factory 2.1 · edge-aware" : "Strategy Factory 2.0")}</Badge>
       </div>
+      {sf22 && <PopulationSf22 p={p} />}
       <KpiRow>
         <KpiTile label="Generation" value={cfg ? `${(p.generation ?? 0) + 1} / ${cfg.generations}` : DASH} hint={p.pending_jobs ? `${p.pending_jobs} ${t("screening jobs pending")}` : undefined} />
         <KpiTile label="Screening" value={cfg ? `${screened} / ${cfg.max_evaluations}` : DASH} hint={t("unique evaluations (search window)")} />
@@ -1561,6 +1740,10 @@ export function PopulationPanel({ c, name }: { c: CampaignSummary; name: (v: str
             { key: "net", header: "Best stress net", align: "right", cell: (h) => formatNumber(h.best_stress_net != null && h.best_stress_net > -1e17 ? h.best_stress_net : null, 2) },
             { key: "r", header: "Best stress expectancy R", align: "right", cell: (h) => formatNumber(h.best_expectancy_r != null && h.best_expectancy_r > -1e17 ? h.best_expectancy_r : null, 3) },
             { key: "front", header: "First front size", align: "right", cell: (h) => h.front_size },
+            ...((p.history ?? []).some((h) => h.draws) ? [
+              { key: "ops", header: "Operators", wrap: true, cell: (h: NonNullable<typeof p.history>[number]) => draws(h.draws?.operators, SF22_OPERATOR_LABEL, t) || DASH },
+              { key: "refused", header: "Refused draws", wrap: true, cell: (h: NonNullable<typeof p.history>[number]) => draws(h.draws?.refused, SF22_REFUSAL_LABEL, t) || DASH },
+            ] : []),
           ]} />
         </TechDetails>
       )}
@@ -1686,6 +1869,7 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
             ...(c.recovered_by ? [[t("Recovered by"), c.recovered_by] as [string, string]] : []),
             ...(c.methodology_change ? [[t("Methodology change"), `${t("gap policy")} ${c.methodology_change.gap_policy.from ?? t("legacy")} → ${c.methodology_change.gap_policy.to} · ${c.methodology_change.reason}`] as [string, string]] : []),
           ]} />
+          {view && view.runs > 0 && <OutcomeSeparation view={view} outcome={outcome} />}
           {view && view.evaluation !== "complete" && (
             <Notice tone="warn" title={t("No financial conclusion")}>
               {st(view.summary)}

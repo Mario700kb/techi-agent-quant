@@ -1177,6 +1177,10 @@ it("W3: the campaign view shows the automatic lifecycle, its next step and the a
       steps: [{ id: "recovery", automation: "automatic", gate: null }, { id: "robustness_resumption", automation: "automatic", gate: null },
         { id: "continuation", automation: "gate", gate: "operator_ai_budget" }],
       events: [{ at: "2026-12-07T09:00:00Z", event: "lifecycle_automatic", step: "recovery", created: "rc-0032", actor: "research-orchestrator" }],
+      children: [{ key: "rc-0032", relation: "recovery", name: "Recovery of rc-0031", status: "running", automatic: true, zero_ai: true,
+        max_ai_usd: 0, max_backtests: 12, result: null },
+      { key: "rc-0033", relation: "continuation", name: "Continuation of rc-0031", status: "draft", automatic: false, zero_ai: false,
+        max_ai_usd: 5, max_backtests: 60, result: null }],
       next: { kind: "none", step: null, gate: null, detail: "nothing further in this campaign" } },
   };
   mockApi(scenarios.loaded, { ...research, "research/campaigns": w3List(), "research/campaigns/rc-0031": campaign });
@@ -1189,6 +1193,9 @@ it("W3: the campaign view shows the automatic lifecycle, its next step and the a
   expect(within(box).getByText("Continuation · gate")).toBeInTheDocument();
   expect(within(box).getByText(/recovery created and started: rc-0032/)).toBeInTheDocument();
   expect(within(box).getByTestId("lifecycle-next")).toHaveTextContent("nothing further");
+  const kids = within(box).getByTestId("lifecycle-children"); // F25: linked children with stage and cost
+  expect(kids).toHaveTextContent("rc-0032 · Recovery · stage: running · zero-AI (0 USD) · at most 12 backtests · created automatically");
+  expect(kids).toHaveTextContent("rc-0033 · Continuation · stage: draft · AI budget 5 USD · at most 60 backtests · created by the operator");
   const { operatorActions } = await import("../pages/ResearchCampaigns");
   const live = { ...campaign, recovered_by: null, status: "completed" } as never;
   expect(operatorActions(live, (s) => s).map((a) => a.id)).not.toContain("recover"); // the orchestrator recovers by itself

@@ -1,6 +1,6 @@
 // P2-02: the 3-step campaign creation wizard (/research/new): presets, the always-valid automatic allocation, the live
 // server validation chip and the compatible robustness default (an MT5 export, not the reserved HistData set).
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CampaignConfigView, CampaignInput, CampaignValidation, EffectiveAllocation } from "../api/types";
 import { autoAllocation } from "../pages/CampaignWizard";
@@ -131,4 +131,66 @@ it("the campaign list links to the wizard and keeps the complete form as the adv
   renderApp("/research");
   expect(await screen.findByRole("link", { name: "New campaign" })).toHaveAttribute("href", "/research/new");
   expect(screen.getByText("Advanced form")).toBeInTheDocument();
+});
+
+async function toReview(config: CampaignConfigView, validation: CampaignValidation) {
+  const { calls } = mockApi(scenarios.loaded, { "research/campaigns/config": config, "research/campaigns/validate": validation });
+  renderApp("/research/new");
+  fireEvent.change(await screen.findByLabelText("Campaign name"), { target: { value: "wizard-f25" } });
+  await screen.findByText("Valid: the server would accept this campaign");
+  fireEvent.click(screen.getByRole("button", { name: "3. Datasets, costs and review" }));
+  return calls;
+}
+
+it("F25: the review shows the linked-job envelope before start and the opt-in is visible and changeable", async () => {
+  const config = { ...CONFIG, lifecycle_policy: { default_automatic: true, max_automatic_recoveries: 2 } as CampaignConfigView["lifecycle_policy"] };
+  const calls = await toReview(config, VALID);
+  const toggle = await screen.findByRole("checkbox", { name: "Automatic lifecycle" });
+  expect(toggle).toBeChecked(); // the operator-approved default, displayed
+  const box = await screen.findByTestId("lifecycle-envelope");
+  expect(box).toHaveTextContent("automatic lifecycle ON");
+  expect(box).toHaveTextContent("up to 2 linked recovery campaign(s)");
+  expect(box).toHaveTextContent("zero-AI (0 USD)");
+  expect(box).toHaveTextContent("Robustness resumption: one linked campaign");
+  expect(box).toHaveTextContent("at most 16 backtests"); // the server's robustness upper bound (effective allocation)
+  expect(box).toHaveTextContent("Never automatic: continuation (new AI budget), protected validation, promotion");
+  expect(screen.getByLabelText("Resolved configuration")).toHaveTextContent("on: zero-AI recovery and robustness campaigns");
+  fireEvent.click(toggle);
+  expect(toggle).not.toBeChecked();
+  expect(screen.getByTestId("lifecycle-envelope")).toHaveTextContent("automatic lifecycle OFF");
+  expect(screen.getByTestId("lifecycle-envelope")).toHaveTextContent("no linked campaign is created or started automatically");
+  expect(screen.getByLabelText("Resolved configuration")).toHaveTextContent("off: no linked campaign is created automatically");
+  await waitFor(() => expect(validations(calls).at(-1)!.lifecycle).toEqual({ automatic: false })); // what is created is what is shown
+});
+
+it("F21: a Local campaign's effective allocation is labelled Local with no AI budget, never AI only", async () => {
+  const local = effectiveAllocation({ mode: "local", research_mode: "local", python_exploration: false, uses_ai: false, max_ai_usd: 0,
+    initial_versions: 0, ai_improvement_versions: 0, finalist_versions: 5, python_room_limited_by: null, first_opportunity: null,
+    python_variants_first_opportunity: 0, reserved_backtests: 0 });
+  await toReview(CONFIG, { ...VALID, effective_allocation: local });
+  const panel = await screen.findByTestId("effective-allocation");
+  expect(within(panel).getByText("Local Algorithmic Research")).toBeInTheDocument();
+  expect(panel).toHaveTextContent("External AI budget");
+  expect(panel).toHaveTextContent("none (local algorithmic research makes no AI request)");
+  expect(panel).toHaveTextContent("Evolution finalists");
+  expect(panel).not.toHaveTextContent("AI only");
+  expect(panel).not.toHaveTextContent("Initial AI versions");
+  expect(panel).not.toHaveTextContent("Python variants at the first opportunity");
+});
+
+it("F21: AI-only, hybrid and an older server's allocation keep their labels", async () => {
+  const ai = effectiveAllocation({ mode: "ai_only", research_mode: "ai", python_exploration: false, uses_ai: true, max_ai_usd: 5 });
+  await toReview(CONFIG, { ...VALID, effective_allocation: ai });
+  let panel = await screen.findByTestId("effective-allocation");
+  expect(panel).toHaveTextContent("AI only");
+  expect(panel).toHaveTextContent("5 USD");
+  expect(panel).toHaveTextContent("Initial AI versions");
+  expect(panel).not.toHaveTextContent("Python variants at the first opportunity");
+  cleanup();
+  const legacy = effectiveAllocation(); // no research_mode / uses_ai: mode "hybrid" as an older server answers
+  await toReview(CONFIG, { ...VALID, effective_allocation: legacy });
+  panel = await screen.findByTestId("effective-allocation");
+  expect(panel).toHaveTextContent("Hybrid (AI structure + Python parameter exploration)");
+  expect(panel).toHaveTextContent("Python variants at the first opportunity");
+  expect(panel).not.toHaveTextContent("External AI budget");
 });
