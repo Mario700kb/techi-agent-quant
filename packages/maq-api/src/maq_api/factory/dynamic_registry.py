@@ -125,7 +125,7 @@ def register_candidate(
     # candidate that uses a higher-timeframe indicator or a time window is techi-strategy/2 (a strict superset)
     catalog = generator.catalog_of(camp.preregistration)
     # WS-DE (techi-generator/8): a /3 candidate is techi-strategy/3 (a strict superset of /2, research engine only)
-    upgraded = (catalog is not None and mine.get("format") in (FORMAT_V2, "techi-strategy/3")
+    upgraded = (catalog is not None and mine.get("format") in (FORMAT_V2, "techi-strategy/3", "techi-strategy/4")
                 and tpl.get("format") == FORMAT_V1)  # fmt: skip
     drift = [k for k in cands.TEMPLATE_KEYS if mine.get(k) != tpl.get(k) and not (upgraded and k == "format")]
     if drift:

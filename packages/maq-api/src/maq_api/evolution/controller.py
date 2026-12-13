@@ -67,7 +67,17 @@ SELECTION_RULE: Final = "techi-sf2-selection-rule/1: stress net > 0, stress expe
 SCREEN_SECONDS: Final = 840
 MAX_ATTEMPTS_FACTOR: Final = 20  # offspring construction attempts per wanted offspring (bounded)
 #: optional settings beside ``DEFAULTS`` (absent = off; a campaign without them keeps the earlier behaviour)
-OPTIONAL: Final = ("director", "learning", "fitness", "research_schema", "mechanisms")
+OPTIONAL: Final = ("director", "learning", "fitness", "research_schema", "mechanisms", "information", "selection_policy")
+#: Market Intelligence P1: the information level of an SF2.2 campaign (absent = price only, byte-identical config).
+#: ``price_regimes`` adds the causal regime contexts (feature set techi-features-regime/1, techi-strategy/4) to the
+#: grammar; ``price_regimes_external`` needs an accepted external feature set (``features.registry``): refused while
+#: none is accepted (fail closed).
+INFORMATION_LEVELS: Final = ("price_only", "price_regimes", "price_regimes_external")
+REGIME_FEATURE_SET: Final = "techi-features-regime/1"
+#: Market Intelligence: the versioned selection policy of an SF2.2 campaign (absent = techi-sf22-selection/1, the
+#: parsimony objective as a full Pareto axis, exactly as before). /2: parsimony leaves the Pareto objectives and
+#: becomes a secondary criterion (after front rank and crowding, before the id).
+SELECTION_POLICIES: Final = ("techi-sf22-selection/1", "techi-sf22-selection/2")
 #: Strategy Factory 2.2 (master remediation of the 2026-12-13 independent audit). ``research_schema`` selects, for a
 #: NEW campaign, every SF2.2 rule at once; absent = Strategy Factory 2.0 / 2.1 exactly as recorded before:
 #: * structured mechanism controls (``mechanisms``; audit F07): a HARD allow-list of grammar families applied to the
@@ -202,12 +212,51 @@ def validate_config(generation: Mapping[str, Any]) -> dict[str, Any] | None:
             out["learning"] = True
     if "research_schema" in optional or "mechanisms" in optional:
         _validate_sf22(optional, out)
+    if "information" in optional or "selection_policy" in optional:
+        _validate_mi(optional, out)
     if "fitness" in optional:
         if optional["fitness"] not in FITNESS_ENGINES:
             raise EvolutionRefused(f"generation.evolution.fitness: one of {', '.join(FITNESS_ENGINES)}")
         if optional["fitness"] == fit.FITNESS_FORMAT_V2:  # /1 stays the absent default (byte-identical config)
             out["fitness"] = fit.FITNESS_FORMAT_V2
     return out
+
+
+def _validate_mi(optional: Mapping[str, Any], out: dict[str, Any]) -> None:
+    """Market Intelligence: ``information`` and ``selection_policy`` (SF2.2 campaigns only; absent = the earlier
+    config, byte for byte)."""
+    if out.get("research_schema") != RESEARCH_SCHEMA_V22:
+        raise EvolutionRefused("generation.evolution.information / selection_policy need research_schema "
+                               f"{RESEARCH_SCHEMA_V22}")  # fmt: skip
+    if "information" in optional:
+        level = optional["information"]
+        if level not in INFORMATION_LEVELS:
+            raise EvolutionRefused(f"generation.evolution.information: one of {', '.join(INFORMATION_LEVELS)}")
+        from maq_api.features import registry
+
+        option = registry.option(str(level))
+        if not option["available"]:
+            raise EvolutionRefused(f"generation.evolution.information: {level} is not available "
+                                   f"({option['reason']})")  # fmt: skip
+        if level != "price_only":
+            out["information"] = str(level)
+            out["feature_sets"] = list(option["feature_sets"])
+    if "selection_policy" in optional:
+        policy = optional["selection_policy"]
+        if policy not in SELECTION_POLICIES:
+            raise EvolutionRefused(f"generation.evolution.selection_policy: one of {', '.join(SELECTION_POLICIES)}")
+        if policy != SELECTION_POLICIES[0]:
+            out["selection_policy"] = str(policy)
+
+
+def information(evo_or_cfg: Mapping[str, Any]) -> str:
+    """The campaign's information level (``price_only`` when absent)."""
+    cfg = evo_or_cfg.get("config") if isinstance(evo_or_cfg.get("config"), Mapping) else evo_or_cfg
+    return str((cfg or {}).get("information") or "price_only")
+
+
+def selection_policy(evo: Mapping[str, Any]) -> str:
+    return str(((evo.get("config") or {}).get("selection_policy")) or SELECTION_POLICIES[0])
 
 
 def _validate_sf22(optional: Mapping[str, Any], out: dict[str, Any]) -> None:
@@ -258,6 +307,17 @@ def is_sf22(evo: Mapping[str, Any]) -> bool:
     return ((evo.get("config") or {}).get("research_schema")) == RESEARCH_SCHEMA_V22
 
 
+def _information(content: Mapping[str, Any]) -> str:
+    """The validated information level of a campaign (frozen evolution config, else its generation)."""
+    cfg = ((content.get("population") or {}).get("config")) or None
+    if cfg is None:
+        try:
+            cfg = validate_config(content.get("generation") or {})
+        except EvolutionRefused:
+            return "price_only"
+    return information(cfg or {})
+
+
 def _mechanisms(content: Mapping[str, Any]) -> dict[str, Any] | None:
     """The validated SF2.2 mechanisms of a campaign (from its frozen evolution config, else its generation)."""
     cfg = ((content.get("population") or {}).get("config")) or None
@@ -301,7 +361,19 @@ def _robust(evo: Mapping[str, Any]) -> int:
 
 
 def _keys(evo: Mapping[str, Any]) -> tuple[str, ...]:
-    return fit.objective_keys(fitness_format(evo))
+    """The Pareto objectives: the fitness format's, without parsimony under selection policy /2 (its secondary)."""
+    keys = fit.objective_keys(fitness_format(evo))
+    if _secondary(evo) is not None:
+        return tuple(k for k in keys if k != sel.SECONDARY_KEY_V2)
+    return keys
+
+
+def _secondary(evo: Mapping[str, Any]) -> str | None:
+    """Selection policy /2: parsimony is the secondary criterion (needs a fitness that defines it)."""
+    if selection_policy(evo) == sel.SELECTION_POLICY_V2 and sel.SECONDARY_KEY_V2 in fit.objective_keys(
+            fitness_format(evo)):  # fmt: skip
+        return sel.SECONDARY_KEY_V2
+    return None
 
 
 def _screen_fitness(evo: Mapping[str, Any]) -> dict[str, Any]:
@@ -406,7 +478,8 @@ def _grammar(content: Mapping[str, Any], template_spec: Mapping[str, Any]) -> An
     mech = _mechanisms(content)
     g = grammar.build_grammar(template_spec, _exit_bounds(content, str(template_spec["timeframe"])),
                               style=str(style) if style else None,
-                              session_ranges=bool(mech and mech["session_ranges"]))  # fmt: skip
+                              session_ranges=bool(mech and mech["session_ranges"]),
+                              regimes=_information(content) in ("price_regimes", "price_regimes_external"))  # fmt: skip
     if mech is None:
         return g
     allowed = set(mech["families"])
@@ -710,7 +783,11 @@ def learning_cohort(evo: Mapping[str, Any], content: Mapping[str, Any]) -> dict[
                 "session_ranges")),
             "edge": {k: edge.get(k) for k in ("format", "l2_seeds", "l3_seeds", "l3_threshold", "quarter_min_trades")},
             "search": dict((evo.get("partition") or {}).get("search") or {}),
-            "min_trades": cfg.get("min_trades")}  # fmt: skip
+            "min_trades": cfg.get("min_trades"),
+            # Market Intelligence: price-only and regime campaigns never inform each other (absent = price only)
+            **({"information": cfg["information"], "feature_sets": list(cfg.get("feature_sets") or [])}
+               if cfg.get("information") else {}),
+            **({"selection_policy": cfg["selection_policy"]} if cfg.get("selection_policy") else {})}  # fmt: skip
 
 
 def search_learning_priors(session: Session, key: str, tpl: str, g: Any,
@@ -930,7 +1007,8 @@ def _submit_generation(session: Session, key: str, content: dict[str, Any], stor
         return 0
     known = _known(session, key)
     survivors = [m for m in _members(session, key) if m.member_key in set(evo["survivors"])]
-    ranked = sel.rank([_member_view(m) for m in survivors], _keys(evo), robust=_robust(evo)) if survivors else []
+    ranked = sel.rank([_member_view(m) for m in survivors], _keys(evo), robust=_robust(evo),
+                      secondary=_secondary(evo)) if survivors else []  # fmt: skip
     by_key = {m.member_key: m for m in survivors}
     offspring: list[dict[str, Any]] = []
     keys: set[str] = set()
@@ -1243,7 +1321,8 @@ def _close_generation(session: Session, key: str, evo: dict[str, Any], now: date
                and (m.generation == gen or m.member_key in set(evo["survivors"]))]  # fmt: skip
     v2 = is_v2(evo)
     survivors = sel.select_survivors([_member_view(m) for m in current], int(cfg["population"]),
-                                     niche_cap=float(cfg["niche_cap"]), keys=_keys(evo), robust=_robust(evo))  # fmt: skip
+                                     niche_cap=float(cfg["niche_cap"]), keys=_keys(evo), robust=_robust(evo),
+                                     secondary=_secondary(evo))  # fmt: skip
     if v2:
         summary = sel.generation_summary_v2(survivors, int(cfg["population"])) if survivors else {}
     else:
@@ -1285,7 +1364,7 @@ def _close_generation(session: Session, key: str, evo: dict[str, Any], now: date
         eligible = {m.member_key for m in rows if finalist_eligible(m)}
         feasible = [{**f, "feasible": f["id"] in eligible} for f in feasible]
     chosen = sel.finalists(feasible, int(cfg["finalists"]), niche_cap=float(cfg["niche_cap"]), keys=_keys(evo),
-                           robust=_robust(evo))  # fmt: skip
+                           robust=_robust(evo), secondary=_secondary(evo))  # fmt: skip
     frozen = [{"id": c["id"], "version_id": c["version_id"], "niche": c["niche"], "origin": c["origin"],
                "front": c.get("front"), "objectives": c["objectives"]} for c in chosen]  # fmt: skip
     digest = hashlib.sha256(_canonical(frozen)).hexdigest()
@@ -1476,7 +1555,11 @@ def view(session: Session, key: str, content: Mapping[str, Any]) -> dict[str, An
             "fitness": fitness_format(evo), "objective_keys": list(_keys(evo)), "edge": evo.get("edge"),
             "finalist_rule": evo.get("finalist_rule"), "behaviour": evo.get("behaviour"),
             "sf22": evo.get("sf22"), "mechanisms": (evo.get("config") or {}).get("mechanisms"),
-            "classified_families": _classified_families(rows) if is_sf22(evo) else None}  # fmt: skip
+            "classified_families": _classified_families(rows) if is_sf22(evo) else None,
+            # Market Intelligence: the information level, its feature sets and the selection policy (absent = price
+            # only, techi-sf22-selection/1)
+            "information": information(evo), "feature_sets": list((evo.get("config") or {}).get("feature_sets") or []),
+            "selection_policy": selection_policy(evo), "secondary_objective": _secondary(evo)}  # fmt: skip
 
 
 def _classified_families(rows: Sequence[Any]) -> dict[str, int]:

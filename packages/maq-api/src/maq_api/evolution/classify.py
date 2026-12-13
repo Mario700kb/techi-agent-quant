@@ -50,6 +50,8 @@ def condition_role(c: Mapping[str, Any]) -> tuple[str, str] | None:
     number = _num(c.get("right"))
     cross = op == "cross_above"
     up = op in ("gt", "ge", "cross_above")
+    if isinstance(left, str) and left.startswith("rg_"):  # Market Intelligence P1: a causal regime is a context filter
+        return "context", f"regime:{left[3:]}"
     # operand kinds first (F05): oscillators, directional indices, channels, sessions, bands
     if left == "rsi14":
         if op == "between":

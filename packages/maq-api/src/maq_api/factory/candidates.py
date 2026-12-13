@@ -525,6 +525,7 @@ def assemble(template: dict[str, Any], c: AiCandidate, *, strategy_id: str, pari
     if c.exits.max_bars is not None:
         exits["max_bars"] = c.exits.max_bars
     v3 = isinstance(c, AiCandidateV8) and bool(v3_used(c, definitions))  # WS-DE: a techi-strategy/3 candidate
+    v4 = isinstance(c, AiCandidateV8) and bool(v4_used(c, definitions))  # Market Intelligence P1: techi-strategy/4
     if isinstance(c, AiCandidateV8):
         exits.update(management_spec(c))
     data = {k: template[k] for k in TEMPLATE_KEYS if k in template}
@@ -533,9 +534,9 @@ def assemble(template: dict[str, Any], c: AiCandidate, *, strategy_id: str, pari
                 entries=entries, exits=exits)  # fmt: skip
     if filters is not None:
         data["filters"] = filters
-    upgraded = v3 or bool(windows) or any("timeframe" in dict(data["indicators"][k]) for k in data["indicators"])
+    upgraded = v3 or v4 or bool(windows) or any("timeframe" in dict(data["indicators"][k]) for k in data["indicators"])
     if upgraded:
-        data["format"] = FORMAT_V3_SPEC if v3 else FORMAT_V2
+        data["format"] = FORMAT_V4_SPEC if v4 else FORMAT_V3_SPEC if v3 else FORMAT_V2
     if problems:
         return None, problems
     try:
@@ -1102,6 +1103,7 @@ def diversity_problems(
 # v2-v7 models, schemas and prompts above are unchanged.
 ALLOWED_VALUES_FORMAT_V8: Final = "techi-allowed-values/3"
 FORMAT_V3_SPEC: Final = "techi-strategy/3"
+FORMAT_V4_SPEC: Final = "techi-strategy/4"
 EXPLANATION_FORMAT: Final = "techi-improvement-explanation/1"
 #: the closed, named /3 indicator definitions (``factory.spec`` techi-strategy/3 kinds; the research engine computes
 #: them on closed bars). Definitions carry the defaults (``source``, ``exclude_current``) so a registered version's
@@ -1134,6 +1136,22 @@ VOLATILITY_V3: Final = ("stdev20",)
 #: (``evolution.grammar.SESSION_RANGES_V22``). Classified as price operands when a candidate's indicators define them;
 #: never part of the AI generator's allowed values (the v8 prompt and contract are unchanged).
 PRICE_SESSION_V22: Final = ("london_high", "london_low", "ny_high", "ny_low")
+#: Market Intelligence P1: the causal regime operands of techi-strategy/4 (feature set techi-features-regime/1,
+#: ``factory.indicators_regime``). Classified only when a candidate's indicators define them (grammars built with the
+#: ``regimes`` extension, or an AI / Hybrid campaign whose frozen catalog includes them); never part of the default
+#: AI generator's allowed values (the v8 prompt and contract are unchanged for price-only campaigns).
+REGIME_INDICATORS_V4: Final[dict[str, dict[str, Any]]] = {
+    **{f"rg_{f}": {"kind": "regime", "period": 1, "source": "close", "exclude_current": False, "feature": f}
+       for f in ("trend_up", "trend_down", "range", "transition", "trending", "ranging", "vol_low", "vol_normal",
+                 "vol_high", "efficiency", "vol_pct")},
+    "rg_trend_up_new": {"kind": "regime", "period": 1, "source": "close", "exclude_current": False,
+                        "feature": "trend_up", "within": 24},
+    "rg_trend_down_new": {"kind": "regime", "period": 1, "source": "close", "exclude_current": False,
+                          "feature": "trend_down", "within": 24},
+}  # fmt: skip
+#: 0 / 1 regime state flags (compared with a number in [0, 1]) and the 0..1 regime fractions (between allowed)
+REGIME_FLAGS_V4: Final = tuple(k for k, v in REGIME_INDICATORS_V4.items() if v["feature"] not in ("efficiency", "vol_pct"))
+REGIME_FRACTIONS_V4: Final = ("rg_efficiency", "rg_vol_pct")
 OSCILLATORS_V8: Final = ("rsi14", "adx14", "plus_di14", "minus_di14")
 UNITLESS_V8: Final = ("zscore20",)
 ZSCORE_NUMBER: Final = (-5.0, 5.0)  # inclusive
@@ -1322,10 +1340,16 @@ def operand_classes_v8(ids: set[str]) -> dict[str, str]:
     out.update({n: "volatility" for n in VOLATILITY_V3 if n in ids})
     out.update({n: "oscillator" for n in OSCILLATORS_V8 if n in ids})
     out.update({n: "unitless" for n in UNITLESS_V8 if n in ids})
+    out.update({n: "flag" for n in REGIME_FLAGS_V4 if n in ids})
+    out.update({n: "fraction" for n in REGIME_FRACTIONS_V4 if n in ids})
     return out
 
 
 def _number_problem(cls: str, value: float) -> str | None:
+    if cls == "flag":  # Market Intelligence P1 regime state flags: 0 / 1 (the specification's flag rule)
+        return None if value in (0.0, 1.0) else "a regime flag is compared only with 0 or 1"
+    if cls == "fraction":  # Market Intelligence P1 regime fractions: 0..1
+        return None if 0.0 <= value <= 1.0 else "a regime fraction is compared only with a number in [0, 1]"
     if cls == "oscillator":
         return None if RSI_LOW < value < RSI_HIGH else f"an oscillator is compared only with a number in ({RSI_LOW}, {RSI_HIGH})"
     if cls == "unitless":
@@ -1335,6 +1359,8 @@ def _number_problem(cls: str, value: float) -> str | None:
 
 
 def _between_ok(cls: str, low: float, high: float) -> bool:
+    if cls == "fraction":
+        return 0.0 <= low < high <= 1.0
     lo, hi = (float(RSI_LOW), float(RSI_HIGH)) if cls == "oscillator" else ZSCORE_NUMBER
     return lo <= low < high <= hi
 
@@ -1352,8 +1378,10 @@ def _conditions_v8(conds: Sequence[AiCondition], where: str, classes: Mapping[st
             problems.append(f"{at}: left operand {cond.left!r} is not an allowed operand of the candidate")
             continue
         if cond.op == "between":
-            if left not in ("oscillator", "unitless") or cond.low is None or cond.high is None or cond.right is not None:
-                problems.append(f"{at}: between is allowed only on an oscillator or the z-score, with low and high")
+            if left not in ("oscillator", "unitless", "fraction") or cond.low is None or cond.high is None \
+                    or cond.right is not None:  # fmt: skip
+                problems.append(f"{at}: between is allowed only on an oscillator, the z-score or a regime fraction, "
+                                "with low and high")  # fmt: skip
             elif not _between_ok(left, cond.low, cond.high):
                 problems.append(f"{at}: between needs low < high inside the operand's range")
             else:
@@ -1463,6 +1491,11 @@ def explanation_problems(c: AiCandidateV8, improvement: bool) -> list[str]:
     if len(set(texts)) != len(texts):
         return ["explanation: every field states its own point (two fields are identical)"]
     return []
+
+
+def v4_used(c: AiCandidateV8, catalog: Mapping[str, Any]) -> list[str]:
+    """The techi-strategy/4 elements (causal regime indicators) a v8 candidate uses (empty: /3 or earlier suffices)."""
+    return [f"indicator {k}" for k in c.indicators if str((catalog.get(k) or {}).get("kind")) == "regime"]
 
 
 def v3_used(c: AiCandidateV8, catalog: Mapping[str, Any]) -> list[str]:

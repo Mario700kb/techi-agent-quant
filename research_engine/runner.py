@@ -839,10 +839,14 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
     calendar = holidays.summary(
         server, [c for c in closures if used[0].time <= c[0] <= used[-1].time]
     )
-    out["benchmark"] = g2_benchmark(used, result, contract, costs, start=start, net=out["net"])
+    g2_nets: list[float] = []
+    out["benchmark"] = g2_benchmark(used, result, contract, costs, start=start, net=out["net"], nets_out=g2_nets)
     # v03.9.7: techi-random-benchmark/2, a separately identified NON-GATING diagnostic (G2 stays the v1 above)
     out["benchmark_v2"] = benchmark_v2_diagnostic(used, result, contract, costs, start=start, net=out["net"],
                                                   risk_per_trade=float(strategy.risk.risk_per_trade))  # fmt: skip
+    # Market Intelligence P0: development folds and diagnostics (NON-GATING, never generator-facing)
+    out["development_diagnostics"] = development_diagnostics(used, result, contract, strategy, start=start,
+                                                             window=job.window, benchmark_nets=g2_nets)  # fmt: skip
     out.update({
         "costs": v2.summary(),
         "dataset_provenance": {**p.source.provenance, "aggregation": aggregation},
@@ -941,7 +945,8 @@ G2_METHOD: Final = (
 
 
 def g2_benchmark(bars: Sequence[engine.Bar], result: engine.Result, contract: engine.Contract,
-                 costs: engine.Costs, *, start: int, net: float) -> dict[str, Any]:  # fmt: skip
+                 costs: engine.Costs, *, start: int, net: float,
+                 nets_out: list[float] | None = None) -> dict[str, Any]:  # fmt: skip
     """G2 (net above the p95 of 200 seeded random strategies) on the window bars only (no warm-up bar, nothing
     after the window): deterministic and reproducible from the recorded seeds. No trade = no edge (fail closed)."""
     from research_engine import protocol
@@ -950,6 +955,8 @@ def g2_benchmark(bars: Sequence[engine.Bar], result: engine.Result, contract: en
         round(x, 6)
         for x in protocol.benchmark(bars, result, contract, costs, start=start, end=len(bars))
     ]
+    if nets_out is not None:
+        nets_out.extend(nets)  # the same nets (Market Intelligence P0 diagnostics read them; G2 is unchanged)
     p95 = protocol.percentile(nets, 0.95) if nets else 0.0
     trades = sum(1 for t in result.trades if t.exit_index is not None)
     return {"method": G2_METHOD, "financing": protocol.FINANCING, "seeds": protocol.BENCHMARK_SEEDS, "seed_first": 0,
@@ -998,6 +1005,52 @@ def benchmark_v2_diagnostic(bars: Sequence[engine.Bar], result: engine.Result, c
 
 def _span_view(found: dict[str, Any]) -> dict[str, Any]:
     return {k: found[k] for k in ("span_class", "spans", "register_sha256")}
+
+
+DEV_DIAGNOSTICS_FORMAT: Final = "techi-dev-run-diagnostics/1"
+#: a fold block needs this many window bars to be read as sufficient (H1: about 4 weeks of open market)
+FOLD_MIN_BARS: Final = 400
+
+
+def development_diagnostics(bars: Sequence[engine.Bar], result: engine.Result, contract: engine.Contract,
+                            strategy: StrategySpec, *, start: int, window: Any,
+                            benchmark_nets: Sequence[float]) -> dict[str, Any]:  # fmt: skip
+    """Market Intelligence P0 (``techi-dev-folds/1`` + ``techi-dev-diagnostics/1``): four chronological blocks of the
+    job window with purge / embargo, per-block statistics, exposure, causal regime attribution at the DECISION bar
+    (the signal bar's close; ``techi-regime/1`` causal features), concentration, sensitivity, the empirical rank among
+    the G2 random nets and the power / effective sample size in R. Descriptive and non-gating: no official gate reads
+    it; it is never evidence about unseen data (the development window is reused research data)."""
+    from maq_api.research import regimes as rg
+    from research_engine import diagnostics as dg
+    from research_engine import folds
+
+    closed = [t for t in result.trades if t.exit_index is not None]
+    out: dict[str, Any] = {"format": DEV_DIAGNOSTICS_FORMAT, "gating": False,
+                           "scope": "reused development data: descriptive only, never independent evidence"}  # fmt: skip
+    try:
+        blocks = folds.boundaries(window.start, window.end)
+        step = timedelta(minutes=engine.bar_step_minutes(strategy))
+        max_bars = strategy.exits.max_bars
+        assigned = folds.assign(closed, blocks, max_hold=step * max_bars if max_bars else None,
+                                value_per_price=contract.value_per_price)  # fmt: skip
+        out["folds"] = {"format": folds.FORMAT, "blocks": folds.block_stats(assigned),
+                        "sufficiency": folds.sufficiency([b.time for b in bars[start:]], blocks, min_bars=FOLD_MIN_BARS),
+                        "boundaries": assigned.get("boundaries"), "counts": assigned.get("counts")}  # fmt: skip
+    except ValueError as error:
+        out["folds"] = {"format": folds.FORMAT, "unavailable": str(error)[:200]}
+    labels: list[dict[str, str]] | None
+    try:
+        feats = rg.causal_features(rg.Bars(time=[b.time for b in bars], open=[b.open for b in bars],
+                                           high=[b.high for b in bars], low=[b.low for b in bars],
+                                           close=[b.close for b in bars], clock="utc"))  # fmt: skip
+        labels = [{"trend_state": feats.trend_state[t.signal_index], "volatility_state":
+                   feats.volatility_state[t.signal_index]} for t in closed]  # fmt: skip
+    except (rg.RegimeError, IndexError):
+        labels = None
+    out["trades"] = dg.diagnostics(closed, regimes_at_entry=labels, benchmark_nets=list(benchmark_nets) or None,
+                                   value_per_price=contract.value_per_price)  # fmt: skip
+    out["regime_definition"] = {"format": rg.FORMAT, "at": "signal bar close (decision time)", "causal": True}
+    return out
 
 
 def _trade_row(index: int, trade: engine.Trade) -> dict[str, Any]:

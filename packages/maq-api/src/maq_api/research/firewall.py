@@ -37,6 +37,8 @@ FORBIDDEN_KEYS: Final = frozenset({
     # v03.9.7: the non-gating benchmark v2 diagnostic, the G2 percentile and its pass flag, and the p95-normalized
     # random-median excess never reach a generator (only the net above the random median, a D observation, does)
     "benchmark_v2", "benchmark_p95", "g2_pass", "random_median_excess",
+    # Market Intelligence P0: development folds / diagnostics (descriptive, reused data) never reach a generator
+    "development_diagnostics",
 })  # fmt: skip
 _DATE = re.compile(r"\b(\d{4})([-./])(\d{2})\2(\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2})?))?")
 #: a month written alone (``2022-03``; never part of a longer date or number)

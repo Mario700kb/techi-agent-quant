@@ -380,6 +380,7 @@ def _import(session: Session, data: bytes, bundle_sha: str, store: EvidenceStore
         _native_holdout(files, rows)
     ref = store.put("bundles", data)
     diagnostic = _benchmark_v2(files) if manifest.source == "docker_engine" else None
+    dev_diag = _development_diagnostics(files) if manifest.source == "docker_engine" else None
     record = ResearchEvidence(
         evidence_id=manifest.evidence_id, format=manifest.format, source=manifest.source,
         duplicate_key=manifest.duplicate_key, package_id=manifest.identity.package_id, nonce=manifest.identity.nonce,
@@ -393,7 +394,8 @@ def _import(session: Session, data: bytes, bundle_sha: str, store: EvidenceStore
         window_end=manifest.dataset.window_end, data_authorization=manifest.dataset.authorization,
         holdout_boundary=manifest.holdout_boundary, trades=manifest.metrics.trades, net=manifest.metrics.net,
         metrics={**manifest.metrics.model_dump(mode="json"), **({"benchmark": manifest.benchmark.model_dump(mode="json")} if manifest.benchmark else {}),
-                 **({"benchmark_v2": diagnostic} if diagnostic else {})}, eligibility=manifest.eligibility.model_dump(mode="json"),
+                 **({"benchmark_v2": diagnostic} if diagnostic else {}),
+                 **({"development_diagnostics": dev_diag} if dev_diag else {})}, eligibility=manifest.eligibility.model_dump(mode="json"),
         eligibility_status=manifest.eligibility.status, engineering_verdict="PASS",
         financial_verdict=financial_verdict(manifest.metrics), learning_eligible=learning_eligible(manifest),
         promotion_eligible=False, manifest=json.loads(files[evidence.MANIFEST]), bundle_sha256=bundle_sha,
@@ -601,6 +603,19 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(main())
+
+
+def _development_diagnostics(files: dict[str, bytes]) -> dict[str, Any] | None:
+    """Market Intelligence P0: the runner's ``techi-dev-run-diagnostics/1`` block (folds, exposure, regimes,
+    concentration, empirical benchmark rank, power in R), copied from the sealed result.json into the evidence metrics:
+    NON-GATING, never generator-facing (the firewall refuses the key). Absent or malformed: nothing is recorded."""
+    try:
+        found = (json.loads(files["result.json"]).get("result") or {}).get("development_diagnostics")
+    except (KeyError, ValueError, AttributeError):
+        return None
+    if not isinstance(found, dict) or found.get("format") != "techi-dev-run-diagnostics/1" or found.get("gating") is not False:
+        return None
+    return found
 
 
 def _benchmark_v2(files: dict[str, bytes]) -> dict[str, Any] | None:

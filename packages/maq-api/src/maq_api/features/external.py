@@ -1,0 +1,168 @@
+"""Market Intelligence P2: external point-in-time feature sources (``techi-feature-source/1``) and their alignment.
+
+Every external observation carries TWO times: ``observed`` (the period it describes, e.g. the trading day of a yield)
+and ``available_at`` (the earliest UTC instant it could have been known: the publication time plus a conservative
+delay). A decision at bar close ``t`` may read only observations with ``available_at <= t`` (an as-of join on
+``available_at``, never on ``observed``): a daily value is never assumed known at midnight, and nothing is back-filled
+into an earlier decision. Missing observations stay missing; a value older than the source's staleness limit is
+``None`` at the decision (the condition is false: fail closed). Revisions: a source either is unrevised (documented) or
+must be read from first-release vintages; a vintage-less revised series is refused.
+
+Sources are ENABLED only when listed in ``ACCEPTED`` (data quality, licence, causal alignment and a registered
+immutable dataset all verified). None is accepted in this release: every source is ``disabled`` with its reason, so the
+``price_regimes_external`` information level stays unavailable (``features.registry``).
+"""
+
+from __future__ import annotations
+
+import bisect
+import hashlib
+import itertools
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Any, Final
+from zoneinfo import ZoneInfo
+
+SOURCE_FORMAT: Final = "techi-feature-source/1"
+DATASET_FORMAT: Final = "techi-feature-dataset/1"
+NEW_YORK: Final = ZoneInfo("America/New_York")
+
+#: the source registry: what each source is, how its availability time is derived and why it is (not) enabled
+SOURCES: Final[dict[str, dict[str, Any]]] = {
+    "fred_dgs10": {
+        "description": "US 10-year nominal Treasury constant-maturity yield (Federal Reserve H.15 via FRED DGS10)",
+        "frequency": "daily (US business days)", "unit": "percent",
+        "publication": "H.15 daily update; FRED posts the value of day d on the next US business day (observed "
+                       "2026-12-08 15:16 CST for 2026-12-07)",
+        "availability_rule": "next_business_day_22utc",
+        "revisions": "unrevised in practice (constant-maturity yields); vintages kept for audit",
+        "licence": "Federal Reserve Board data, public; FRED terms of use (attribution)",
+        "staleness_business_days": 3,
+        "status": "disabled",
+        "reason": "no registered immutable dataset yet: the historical download (and the free FRED API key for ALFRED "
+                  "vintages) is an operator action; acceptance requires the integrity and alignment checks"},
+    "fred_dfii10": {
+        "description": "US 10-year real yield (TIPS constant maturity, H.15 via FRED DFII10)",
+        "frequency": "daily (US business days)", "unit": "percent",
+        "publication": "as fred_dgs10", "availability_rule": "next_business_day_22utc",
+        "revisions": "unrevised in practice; vintages kept for audit",
+        "licence": "Federal Reserve Board data, public; FRED terms of use (attribution)",
+        "staleness_business_days": 3, "status": "disabled",
+        "reason": "as fred_dgs10"},
+    "cboe_vix_close": {
+        "description": "Cboe VIX daily close", "frequency": "daily", "unit": "index points",
+        "publication": "after the 16:15 ET close", "availability_rule": "same_day_close_plus_1h",
+        "revisions": "unrevised", "licence": "UNVERIFIED: Cboe website terms not confirmed; DataShop restricts "
+                                             "internal non-display use",
+        "staleness_business_days": 3, "status": "disabled",
+        "reason": "licence not verified for internal research storage (no paid data, no unverified licence)"},
+    "us_event_schedule": {
+        "description": "CPI, NFP and FOMC scheduled release times (event-window flags)", "frequency": "event",
+        "unit": "flag", "publication": "official BLS / Federal Reserve schedules",
+        "availability_rule": "schedule_known_in_advance_only_if_historically_published",
+        "revisions": "rescheduled and unscheduled events must come from historical publications",
+        "licence": "US government, public",
+        "staleness_business_days": None, "status": "disabled",
+        "reason": "historical publication of the past schedules (and reschedulings) is not yet verified; current "
+                  "calendars are not historical evidence. No surprise values exist (no consensus source)"},
+    "broker_usd_proxy": {
+        "description": "synthetic USD-strength proxy from the broker's FX bars (NOT the ICE DXY index)",
+        "frequency": "bar (same server clock as XAUUSD)", "unit": "log index",
+        "publication": "real time (bar close)", "availability_rule": "bar_close",
+        "revisions": "unrevised", "licence": "broker data under the existing account terms",
+        "staleness_business_days": None, "status": "disabled",
+        "reason": "multi-instrument research datasets are not supported by the engine yet (one bar series per "
+                  "run); symbol availability recorded in P2 acceptance"},
+}  # fmt: skip
+#: the accepted (enabled) external feature sets; empty in this release (fail closed)
+ACCEPTED: Final[tuple[str, ...]] = ()
+
+
+def registry_entries() -> list[dict[str, Any]]:
+    return [{"id": f"techi-features-external/{k}", "status": "available" if k in ACCEPTED else "disabled",
+             "description": v["description"], "provenance": {k2: v[k2] for k2 in
+                                                             ("publication", "availability_rule", "revisions", "licence")},
+             "coverage": None, "warnings": [] if k in ACCEPTED else [v["reason"]]} for k, v in SOURCES.items()]  # fmt: skip
+
+
+def accepted_sets() -> list[str]:
+    return [f"techi-features-external/{k}" for k in ACCEPTED]
+
+
+# --------------------------------------------------------------------------- availability rules
+def _next_business_day(d: date, holidays: frozenset[date]) -> date:
+    n = d + timedelta(days=1)
+    while n.weekday() >= 5 or n in holidays:
+        n += timedelta(days=1)
+    return n
+
+
+def available_at(rule: str, observed: date, *, holidays: frozenset[date] = frozenset()) -> datetime:
+    """The conservative earliest UTC instant an observation of ``observed`` is known under ``rule``."""
+    if rule == "next_business_day_22utc":
+        # FRED posts day d's H.15 value on the next US business day mid-afternoon Central time (about 20:15-21:15
+        # UTC); 22:00 UTC covers both EST and EDT with margin
+        return datetime.combine(_next_business_day(observed, holidays), time(22, 0), tzinfo=UTC)
+    if rule == "same_day_close_plus_1h":
+        local = datetime.combine(observed, time(17, 15), tzinfo=NEW_YORK)  # 16:15 ET close + 1 h, DST-aware
+        return local.astimezone(UTC)
+    raise ValueError(f"unknown availability rule {rule!r}")
+
+
+@dataclass(frozen=True)
+class Observation:
+    observed: date
+    available_at: datetime
+    value: float
+
+
+def observations(rule: str, rows: Sequence[tuple[date, float | None]], *,
+                 holidays: frozenset[date] = frozenset()) -> list[Observation]:  # fmt: skip
+    """Point-in-time observations of a daily series (a missing value is dropped, never filled)."""
+    out = [Observation(d, available_at(rule, d, holidays=holidays), float(v)) for d, v in rows if v is not None]
+    out.sort(key=lambda o: (o.available_at, o.observed))
+    return out
+
+
+def align(decisions: Sequence[datetime], obs: Sequence[Observation], *, staleness: timedelta) -> list[float | None]:
+    """The value known at each decision time (as-of join on ``available_at``; ``None`` before the first publication or
+    when the newest known observation was published more than ``staleness`` earlier). Decisions must be aware."""
+    if any(t.tzinfo is None for t in decisions):
+        raise ValueError("decision times must be timezone-aware (UTC)")
+    times = [o.available_at for o in obs]
+    out: list[float | None] = []
+    for t in decisions:
+        i = bisect.bisect_right(times, t) - 1
+        if i < 0:
+            out.append(None)
+            continue
+        out.append(obs[i].value if t - obs[i].available_at <= staleness else None)
+    return out
+
+
+def manifest(source: str, obs: Sequence[Observation], *, retrieved_at: datetime, origin: str) -> dict[str, Any]:
+    """The immutable ``techi-feature-dataset/1`` manifest of a point-in-time series (row hash over the canonical rows)."""
+    if source not in SOURCES:
+        raise ValueError(f"unknown source {source!r}")
+    rows = [[o.observed.isoformat(), o.available_at.isoformat(), round(o.value, 10)] for o in obs]
+    body = json.dumps(rows, separators=(",", ":"))
+    gaps = sum(1 for a, b in itertools.pairwise(obs) if (b.observed - a.observed).days > 4)
+    return {"format": DATASET_FORMAT, "source": source, "source_format": SOURCE_FORMAT,
+            "availability_rule": SOURCES[source]["availability_rule"], "origin": origin,
+            "retrieved_at": retrieved_at.astimezone(UTC).isoformat(), "rows": len(rows),
+            "first_observed": rows[0][0] if rows else None, "last_observed": rows[-1][0] if rows else None,
+            "gaps_over_4_days": gaps, "rows_sha256": hashlib.sha256(body.encode()).hexdigest()}  # fmt: skip
+
+
+def staleness_problem(newest: datetime | None, now: datetime, limit: timedelta) -> str | None:
+    """A live (PAPER) staleness check: None = fresh, else the refusal reason (fail closed)."""
+    if newest is None:
+        return "no observation available"
+    age = now - newest
+    return None if age <= limit else f"stale: newest observation published {age} ago (limit {limit})"
+
+
+def describe_sources() -> Mapping[str, Any]:
+    return {"format": SOURCE_FORMAT, "sources": SOURCES, "accepted": list(ACCEPTED)}

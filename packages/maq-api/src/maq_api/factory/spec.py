@@ -52,7 +52,10 @@ from maq_core.config.limits import HARD_LIMITS
 FORMAT: Final = "techi-strategy/1"
 FORMAT_V2: Final = "techi-strategy/2"
 FORMAT_V3: Final = "techi-strategy/3"
-FORMATS: Final = (FORMAT, FORMAT_V2, FORMAT_V3)
+#: Market Intelligence P1: /3 plus causal regime indicators (``regime``, feature set techi-features-regime/1); the
+#: Python research engine only (the native interpreter refuses every format but /1)
+FORMAT_V4: Final = "techi-strategy/4"
+FORMATS: Final = (FORMAT, FORMAT_V2, FORMAT_V3, FORMAT_V4)
 PRICE_FIELDS = ("open", "high", "low", "close")
 IDENT = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 V1_KINDS: Final = ("ema", "sma", "rsi", "atr", "highest", "lowest")
@@ -84,6 +87,11 @@ V3_PRICE_ONLY_KINDS: Final = (*DIRECTIONAL_KINDS, *SESSION_KINDS, *DAY_KINDS)
 #: /3 kinds that need a clock (``clock``; ``at`` stays session_open's)
 V3_CLOCK_KINDS: Final = (*SESSION_KINDS, *DAY_KINDS)
 CROSS_OPS: Final = ("cross_above", "cross_below")
+# ---- techi-strategy/4 (Python research engine only): causal regime features (maq_api.factory.indicators_regime)
+V4_KINDS: Final = ("regime",)
+REGIME_FLAGS: Final = ("trend_up", "trend_down", "range", "transition", "trending", "ranging", "vol_low",
+                       "vol_normal", "vol_high")  # fmt: skip
+REGIME_VALUES: Final = ("efficiency", "vol_pct", "ema_slope_atr")
 #: the decision timeframes on which a clock window / day of a /3 element is defined (bar-aligned windows only)
 INTRADAY_MINUTES: Final = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60}
 #: operand classes (techi-strategy/3 conditions): what may be compared with what
@@ -105,12 +113,14 @@ class _V2Model(_Model):
     V2_FIELDS: ClassVar[tuple[str, ...]] = ()
     #: techi-strategy/3 fields: dropped like the /2 ones when absent
     V3_FIELDS: ClassVar[tuple[str, ...]] = ()
+    #: techi-strategy/4 fields: dropped like the /2 and /3 ones when absent
+    V4_FIELDS: ClassVar[tuple[str, ...]] = ()
 
     @model_serializer(mode="wrap")
     def _drop_absent_v2(self, handler: SerializerFunctionWrapHandler) -> Any:
         data = handler(self)
         if isinstance(data, dict):
-            for name in (*self.V2_FIELDS, *self.V3_FIELDS):
+            for name in (*self.V2_FIELDS, *self.V3_FIELDS, *self.V4_FIELDS):
                 if data.get(name, 0) is None:
                     del data[name]
         return data
@@ -121,11 +131,12 @@ class Indicator(_V2Model):
 
     V2_FIELDS: ClassVar[tuple[str, ...]] = ("subtrahend", "clock", "at", "timeframe")
     V3_FIELDS: ClassVar[tuple[str, ...]] = ("band", "k", "start", "end", "level", "direction")
+    V4_FIELDS: ClassVar[tuple[str, ...]] = ("feature", "within")
 
     kind: Literal["ema", "sma", "rsi", "atr", "highest", "lowest",
                   "diff", "session_open", "lowest_since_highest", "highest_since_lowest",
                   "stdev", "bollinger", "zscore", "adx", "plus_di", "minus_di",
-                  "session_high", "session_low", "prev_day_high", "prev_day_low", "retest"]  # fmt: skip
+                  "session_high", "session_low", "prev_day_high", "prev_day_low", "retest", "regime"]  # fmt: skip
     period: Annotated[int, Field(ge=1, le=1000)]
     # a price field or the id of another indicator (e.g. the SMA of an ATR); unused by "atr"
     source: str = "close"
@@ -149,10 +160,16 @@ class Indicator(_V2Model):
     # retest: the price level (a price-class indicator id) and the break direction
     level: str | None = None
     direction: Literal["above", "below"] | None = None
+    # ---- techi-strategy/4 only: regime = one causal feature of techi-features-regime/1; within = a state that began
+    # at most within - 1 bars ago (a state flag only)
+    feature: Literal["trend_up", "trend_down", "range", "transition", "trending", "ranging", "vol_low", "vol_normal",
+                     "vol_high", "efficiency", "vol_pct", "ema_slope_atr"] | None = None  # fmt: skip
+    within: Annotated[int, Field(ge=1, le=500)] | None = None
 
     @model_validator(mode="after")
     def _shape(self) -> Indicator:
         kind = self.kind
+        self._v4_shape()
         if kind in NO_PERIOD_KINDS and self.period != 1:
             raise ValueError(f"{kind}: period is unused and must be 1")
         if (kind == "diff") != (self.subtrahend is not None):
@@ -212,6 +229,23 @@ class Indicator(_V2Model):
                 raise ValueError(f"{kind}: start < end (no wrap past midnight)")
         if kind == "retest" and (self.level is None or self.direction is None):
             raise ValueError("retest needs level and direction")
+
+    def _v4_shape(self) -> None:
+        """techi-strategy/4: ``regime`` needs ``feature`` (``within`` for a state flag only), period 1, no source."""
+        if self.kind not in V4_KINDS:
+            if self.feature is not None or self.within is not None:
+                raise ValueError(f"{self.kind}: feature and within belong to the regime kind")
+            return
+        if self.feature is None:
+            raise ValueError("regime needs feature")
+        if self.within is not None and self.feature not in REGIME_FLAGS:
+            raise ValueError("regime: within applies to a state flag only")
+        if self.period != 1 or self.exclude_current or self.source != "close" or self.timeframe is not None:
+            raise ValueError("regime reads the bars itself: period 1, source close, no exclude_current / timeframe")
+
+    def v4_fields(self) -> list[str]:
+        out = [f"kind {self.kind}"] if self.kind in V4_KINDS else []
+        return out + [f for f in self.V4_FIELDS if getattr(self, f) is not None]
 
     def v2_fields(self) -> list[str]:
         out = [f"kind {self.kind}"] if self.kind in V2_KINDS else []
@@ -603,7 +637,7 @@ class Convention(_Model):
 
 
 class StrategySpec(_Model):
-    format: Literal["techi-strategy/1", "techi-strategy/2", "techi-strategy/3"] = "techi-strategy/1"
+    format: Literal["techi-strategy/1", "techi-strategy/2", "techi-strategy/3", "techi-strategy/4"] = "techi-strategy/1"
     strategy_id: Annotated[str, Field(pattern=r"^SF-[A-Z0-9]+(-[A-Z0-9]+)*$", max_length=48)]
     version: Annotated[str, Field(pattern=r"^\d+\.\d+(\.\d+)?$")]
     status: Literal["RESEARCH", "CANDIDATE", "APPROVED_PAPER", "RETIRED", "REJECTED"]
@@ -638,10 +672,13 @@ class StrategySpec(_Model):
     def _references(self) -> StrategySpec:
         used = self.v2_features()
         v3_used = self.v3_features()
+        v4_used = self.v4_features()
         if self.format == FORMAT and used:
             raise ValueError(f"{FORMAT} does not allow {', '.join(used)} (use {FORMAT_V2})")
-        if self.format != FORMAT_V3 and v3_used:
+        if self.format not in (FORMAT_V3, FORMAT_V4) and v3_used:
             raise ValueError(f"{self.format} does not allow {', '.join(v3_used)} (use {FORMAT_V3})")
+        if self.format != FORMAT_V4 and v4_used:
+            raise ValueError(f"{self.format} does not allow {', '.join(v4_used)} (use {FORMAT_V4})")
         names = set(self.indicators) | set(PRICE_FIELDS)
         for name, ind in self.indicators.items():
             if ind.kind not in PRICE_ONLY_KINDS and ind.source not in names:
@@ -651,9 +688,9 @@ class StrategySpec(_Model):
             if name in (ind.source, ind.subtrahend, ind.level):
                 raise ValueError(f"indicator {name} reads itself")
         self._no_cycles()
-        if self.format in (FORMAT_V2, FORMAT_V3):
+        if self.format in (FORMAT_V2, FORMAT_V3, FORMAT_V4):
             self._v2_rules(names)
-        if self.format == FORMAT_V3:
+        if self.format in (FORMAT_V3, FORMAT_V4):
             self._v3_rules(names)
         refs: list[str] = [self.exits.atr]
         for entry in self.entries:
@@ -760,10 +797,10 @@ class StrategySpec(_Model):
             ex.max_bars,
             ex.at_time,
         )
-        if self.format == FORMAT_V3:
+        if self.format in (FORMAT_V3, FORMAT_V4):
             closing += (ex.trailing_atr, ex.exit_when, ex.session_exit)
         if all(x is None for x in closing):
-            if self.format == FORMAT_V3:
+            if self.format in (FORMAT_V3, FORMAT_V4):
                 raise ValueError(f"{FORMAT_V3} exits need a target, max_bars, at_time, trailing_atr, exit_when or "
                                  "session_exit")  # fmt: skip
             raise ValueError(f"{FORMAT_V2} exits need a target, max_bars or at_time")
@@ -858,6 +895,8 @@ class StrategySpec(_Model):
         if ind is None:
             return "other"
         kind = ind.kind
+        if kind == "regime":
+            return "flag" if ind.feature in REGIME_FLAGS else "unitless"
         if kind in ("atr", "stdev"):
             return "distance"
         if kind in ("rsi", *DIRECTIONAL_KINDS):
@@ -880,7 +919,7 @@ class StrategySpec(_Model):
         price level). None = fine (and always None for a condition outside that scope)."""
         refs = [cond.left] + ([cond.right] if isinstance(cond.right, str) else [])
         refs += [cond.right.of] if isinstance(cond.right, Scaled) else []
-        v3 = any(r in self.indicators and self.indicators[r].kind in V3_KINDS for r in refs)
+        v3 = any(r in self.indicators and self.indicators[r].kind in (*V3_KINDS, *V4_KINDS) for r in refs)
         if not v3 and cond.op not in CROSS_OPS:
             return None
         left = self.operand_class(cond.left)
@@ -916,6 +955,17 @@ class StrategySpec(_Model):
             if cond.op in CROSS_OPS:
                 out.add(f"{where}: op {cond.op}")
         return sorted(out)
+
+    def v4_features(self) -> list[str]:
+        """Every ``techi-strategy/4`` element this version uses (sorted, unique; empty = no regime feature)."""
+        out: set[str] = set()
+        for name, ind in self.indicators.items():
+            out.update(f"indicators.{name}: {f}" for f in ind.v4_fields())
+        return sorted(out)
+
+    def feature_sets(self) -> list[str]:
+        """The Market Intelligence feature sets this version reads (empty = price only)."""
+        return ["techi-features-regime/1"] if self.v4_features() else []
 
     # ------------------------------------------------------------------ techi-strategy/2 features
     def v2_features(self) -> list[str]:

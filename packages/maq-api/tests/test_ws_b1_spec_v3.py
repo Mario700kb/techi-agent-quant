@@ -63,7 +63,8 @@ MEAN_REVERSION = {
 # ============================================================================ format and backward compatibility
 class TestFormat:
     def test_formats(self) -> None:
-        assert FORMATS == ("techi-strategy/1", "techi-strategy/2", "techi-strategy/3")
+        # Market Intelligence P1 added techi-strategy/4 (causal regime indicators); /1-/3 are unchanged
+        assert FORMATS == ("techi-strategy/1", "techi-strategy/2", "techi-strategy/3", "techi-strategy/4")
         spec = load(MEAN_REVERSION)
         assert spec.format == FORMAT_V3 and spec.v2_features() == []
         assert spec.v3_features() == [

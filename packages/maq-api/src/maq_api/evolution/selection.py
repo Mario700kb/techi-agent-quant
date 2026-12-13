@@ -139,8 +139,15 @@ def _canonical(members: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     return ordered
 
 
-def _order(member: Mapping[str, Any]) -> tuple[int, float, str]:
-    return int(member["front"]), -float(member["crowding"]), str(member["id"])
+#: Market Intelligence selection policy techi-sf22-selection/2: the secondary criterion (absent = /1 order, unchanged)
+SELECTION_POLICY_V2: Final = "techi-sf22-selection/2"
+SECONDARY_KEY_V2: Final = "parsimony"
+
+
+def _order(member: Mapping[str, Any]) -> tuple[int, float, float, str]:
+    """(front, larger crowding, larger secondary value, id): the secondary value is absent (0.0 for every member, the
+    /1 order) unless a policy names one (/2: parsimony breaks crowding ties, e.g. between boundary members)."""
+    return int(member["front"]), -float(member["crowding"]), -float(member.get("secondary", 0.0)), str(member["id"])
 
 
 def rank(
@@ -148,8 +155,10 @@ def rank(
     keys: Sequence[str] = OBJECTIVE_KEYS,
     *,
     robust: bool | int = False,
+    secondary: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Copies of the members with ``front`` (0 = best) and ``crowding``, sorted by (front, larger crowding, id).
+    """Copies of the members with ``front`` (0 = best) and ``crowding``, sorted by (front, larger crowding, id); with
+    ``secondary`` (a non-Pareto objective, selection policy /2) by (front, larger crowding, larger secondary, id).
 
     Feasible and infeasible members are sorted separately; every infeasible front number comes after the last
     feasible front, so an infeasible member never outranks a feasible one. The input is not modified."""
@@ -162,7 +171,8 @@ def rank(
         for number, front in enumerate(fronts):
             crowd = crowding_distance(group, front, keys, robust=robust)
             for i in front:
-                out.append({**group[i], "front": offset + number, "crowding": crowd[i]})
+                extra = {"secondary": _value(group[i], secondary)} if secondary is not None else {}
+                out.append({**group[i], "front": offset + number, "crowding": crowd[i], **extra})
         offset += len(fronts)
     out.sort(key=_order)
     return out
@@ -208,7 +218,7 @@ def _check_cap(niche_cap: float) -> None:
 
 def select_survivors(members: Sequence[Mapping[str, Any]], size: int, *, niche_key: str = "niche",
                      niche_cap: float = NICHE_CAP, keys: Sequence[str] = OBJECTIVE_KEYS,
-                     robust: bool | int = False) -> list[dict[str, Any]]:  # fmt: skip
+                     robust: bool | int = False, secondary: str | None = None) -> list[dict[str, Any]]:  # fmt: skip
     """Elitist NSGA-II truncation to ``size`` members (fronts in order; the last admitted front by larger crowding,
     then id) honouring a niche cap: one niche holds at most ``ceil(niche_cap * size)`` survivors unless not enough
     members of other niches exist (then the best capped members fill the rest in rank order). Survivors are returned
@@ -216,7 +226,7 @@ def select_survivors(members: Sequence[Mapping[str, Any]], size: int, *, niche_k
     _check_cap(niche_cap)
     if size <= 0:
         return []
-    return _capped(rank(members, keys, robust=robust), size, niche_key, niche_cap)
+    return _capped(rank(members, keys, robust=robust, secondary=secondary), size, niche_key, niche_cap)
 
 
 def tournament(rng: Random, ranked: Sequence[Mapping[str, Any]], k: int = 3) -> dict[str, Any]:
@@ -233,7 +243,7 @@ def tournament(rng: Random, ranked: Sequence[Mapping[str, Any]], k: int = 3) -> 
 
 def finalists(members: Sequence[Mapping[str, Any]], limit: int = MAX_FINALISTS, *, niche_key: str = "niche",
               niche_cap: float = NICHE_CAP, keys: Sequence[str] = OBJECTIVE_KEYS,
-              robust: bool | int = False) -> list[dict[str, Any]]:  # fmt: skip
+              robust: bool | int = False, secondary: str | None = None) -> list[dict[str, Any]]:  # fmt: skip
     """At most ``limit`` (hard maximum :data:`MAX_FINALISTS`) FEASIBLE members, best front first, niche diverse
     (same cap rule as :func:`select_survivors`). A larger ``limit`` is refused with ``ValueError``; infeasible members
     are never finalists."""
@@ -243,7 +253,7 @@ def finalists(members: Sequence[Mapping[str, Any]], limit: int = MAX_FINALISTS, 
     if limit <= 0:
         return []
     feasible = [m for m in members if m.get("feasible") is True]
-    return _capped(rank(feasible, keys, robust=robust), limit, niche_key, niche_cap)
+    return _capped(rank(feasible, keys, robust=robust, secondary=secondary), limit, niche_key, niche_cap)
 
 
 def generation_summary(ranked: Sequence[Mapping[str, Any]]) -> dict[str, Any]:

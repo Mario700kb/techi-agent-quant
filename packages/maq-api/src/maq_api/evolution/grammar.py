@@ -53,6 +53,23 @@ SESSION_RANGES_V22: Final[dict[str, dict[str, Any]]] = {
 }  # fmt: skip
 SESSION_MIRROR_V22: Final[dict[str, str]] = {"london_high": "london_low", "london_low": "london_high",
                                              "ny_high": "ny_low", "ny_low": "ny_high"}  # fmt: skip
+#: Market Intelligence P1: the causal regime extension (feature set techi-features-regime/1, techi-strategy/4). Used
+#: only by grammars built with ``regimes=True`` (campaigns with ``information: price_regimes``): every earlier grammar,
+#: its sha256 and the default AI generator's allowed values stay byte-identical. Regime conditions are CONTEXT filters
+#: (never an entry trigger): a price mechanism still opens the trade.
+REGIME_MIRROR_V4: Final[dict[str, str]] = {"rg_trend_up": "rg_trend_down", "rg_trend_down": "rg_trend_up",
+                                           "rg_trend_up_new": "rg_trend_down_new",
+                                           "rg_trend_down_new": "rg_trend_up_new"}  # fmt: skip
+#: regime contexts per mechanism family (buy side; the sell side is mirrored): the economically matching regimes only
+REGIME_CONTEXTS_BY_FAMILY: Final[dict[str, tuple[str, ...]]] = {
+    "trend_following": ("regime_trend", "regime_new_trend", "regime_trending", "regime_vol_not_low"),
+    "momentum": ("regime_trend", "regime_trending", "regime_vol_not_low", "regime_efficiency"),
+    "breakout": ("regime_vol_low", "regime_new_trend", "regime_trending", "regime_vol_not_low"),
+    "pullback": ("regime_trend", "regime_trending", "regime_efficiency"),
+    "mean_reversion": ("regime_range", "regime_ranging", "regime_vol_not_high"),
+    "volatility_filtered": ("regime_vol_low", "regime_vol_high", "regime_trending"),
+}  # fmt: skip
+REGIME_PROBABILITY: Final = 0.7  # the share of drawn structures that carry one regime context (regimes grammars)
 FLIP: Final[dict[str, str]] = {"gt": "lt", "lt": "gt", "ge": "le", "le": "ge", "cross_above": "cross_below",
                                "cross_below": "cross_above"}  # fmt: skip
 #: oscillators read as 0-100 strength with a mirror 100 - x (the directional indices are renamed instead)
@@ -139,7 +156,8 @@ class Grammar:
     max_indicators: int
     max_exit_conditions: int = MAX_EXIT_WHEN_CONDITIONS
     archetypes: tuple[str, ...] = field(default=())
-    #: SF2.2 extensions (absent = the earlier grammar, byte for byte): ``session_ranges``
+    #: SF2.2 extensions (absent = the earlier grammar, byte for byte): ``session_ranges``; Market Intelligence P1:
+    #: ``regimes``
     extensions: tuple[str, ...] = field(default=())
 
     @property
@@ -150,6 +168,8 @@ class Grammar:
     def number_grid(self, operand: str) -> tuple[float, ...]:
         if operand == "adx14":
             return self.numbers["adx"]
+        if self.classes.get(operand) in ("flag", "fraction"):  # regimes extension only
+            return self.numbers[str(self.classes[operand])]
         return self.numbers["zscore" if self.classes.get(operand) == "unitless" else "oscillator"]
 
     def band_grid(self, cls: str) -> tuple[float, ...]:
@@ -157,7 +177,8 @@ class Grammar:
 
 
 def build_grammar(template_spec: Mapping[str, Any], exit_bounds: Mapping[str, Any], *, style: str | None = None,
-                  max_conditions: int = 4, max_indicators: int = 8, session_ranges: bool = False) -> Grammar:  # fmt: skip
+                  max_conditions: int = 4, max_indicators: int = 8, session_ranges: bool = False,
+                  regimes: bool = False) -> Grammar:  # fmt: skip
     """The grammar of ``template_spec`` under the campaign ``exit_bounds`` (a style replaces ``max_bars`` with its
     holding range on the template timeframe, as the research campaign does)."""
     timeframe = str(template_spec.get("timeframe") or "")
@@ -177,6 +198,9 @@ def build_grammar(template_spec: Mapping[str, Any], exit_bounds: Mapping[str, An
     if session_ranges and timeframe in ("M5", "M15", "H1"):  # SF2.2 F14: bar-aligned intraday windows only
         catalog.update({k: dict(v) for k, v in SESSION_RANGES_V22.items()})
         extensions = ("session_ranges",)
+    if regimes:  # Market Intelligence P1: causal regime contexts (techi-strategy/4)
+        catalog.update({k: dict(v) for k, v in cands.REGIME_INDICATORS_V4.items()})
+        extensions = (*extensions, "regimes")
     classes = cands.operand_classes_v8(set(catalog))
     operands = {k: tuple(v) for k, v in allowed["operands"].items()}
     if extensions:
@@ -200,7 +224,8 @@ def build_grammar(template_spec: Mapping[str, Any], exit_bounds: Mapping[str, An
         ops=tuple(allowed["ops"]),
         numbers={"oscillator": _within(_frange(20, 80, 5), osc_lo, osc_hi, exclusive=True),
                  "adx": _within(_frange(15, 40, 5), osc_lo, osc_hi, exclusive=True),
-                 "zscore": _within(_frange(-3, 3, 0.5), z_lo, z_hi)},
+                 "zscore": _within(_frange(-3, 3, 0.5), z_lo, z_hi),
+                 **({"flag": (1.0,), "fraction": _frange(0.1, 0.9, 0.1)} if regimes else {})},
         bands={"price": tuple(v for v in _frange(p_lo, p_hi, 0.01) if v != 1.0),
                "volatility": tuple(v for v in _frange(v_lo, v_hi, 0.1) if v != 1.0)},
         exits={"stop_loss_atr": _within(_frange(0.25, 20, 0.25), sl[0], sl[1]),
@@ -237,8 +262,23 @@ def describe(g: Grammar) -> dict[str, Any]:
                          "exit_styles": dict(zip(EXIT_STYLES, EXIT_STYLE_WEIGHTS, strict=True)),
                          "one_sided": ONE_SIDED_PROBABILITY, "time_window": TIME_WINDOW_PROBABILITY},
             "mirror": MIRROR,
-            **({"extensions": {"session_ranges": {k: SESSION_RANGES_V22[k] for k in sorted(SESSION_RANGES_V22)},
-                               "mirror": SESSION_MIRROR_V22}} if g.extensions else {})}  # fmt: skip
+            **({"extensions": _extensions(g)} if g.extensions else {})}  # fmt: skip
+
+
+def _extensions(g: Grammar) -> dict[str, Any]:
+    """The frozen description of the grammar's extensions (a session-ranges-only grammar is described exactly as
+    before the regime extension existed)."""
+    out: dict[str, Any] = {}
+    if "session_ranges" in g.extensions:
+        out.update({"session_ranges": {k: SESSION_RANGES_V22[k] for k in sorted(SESSION_RANGES_V22)},
+                    "mirror": SESSION_MIRROR_V22})  # fmt: skip
+    if "regimes" in g.extensions:
+        out["regimes"] = {"feature_set": "techi-features-regime/1",
+                          "indicators": {k: cands.REGIME_INDICATORS_V4[k] for k in sorted(cands.REGIME_INDICATORS_V4)},
+                          "mirror": REGIME_MIRROR_V4, "by_family": {k: list(v) for k, v in
+                                                                   REGIME_CONTEXTS_BY_FAMILY.items()},
+                          "probability": REGIME_PROBABILITY}  # fmt: skip
+    return out
 
 
 def grammar_sha256(g: Grammar) -> str:
@@ -283,6 +323,9 @@ def mirror_condition(c: Cond, g: Grammar) -> Cond:
     out = copy.deepcopy(c)
     left = str(c["left"])
     cls = g.classes.get(left, "price" if left in cands.OHLC else "")
+    if cls in ("flag", "fraction"):  # a regime: up <-> down trend renamed, every other regime is the same both sides
+        out["left"] = REGIME_MIRROR_V4.get(left, left)
+        return out
     if cls == "volatility" or left in NON_DIRECTIONAL:
         return out
     if left in DIRECTIONAL_INDEX:
@@ -399,6 +442,60 @@ def _ctx_above_average(rng: random.Random, g: Grammar) -> Cond | None:
     options = [n for n in ("ema20", "ema50", "bb20_mid") if _has(g, n)]
     return cond("gt", "close", rng.choice(options)) if options else None
 
+
+def _rg(name: str, g: Grammar) -> bool:
+    return "regimes" in g.extensions and name in g.catalog
+
+
+def _ctx_regime_trend(rng: random.Random, g: Grammar) -> Cond | None:
+    return cond("ge", "rg_trend_up", 1.0) if _rg("rg_trend_up", g) else None
+
+
+def _ctx_regime_new_trend(rng: random.Random, g: Grammar) -> Cond | None:
+    return cond("ge", "rg_trend_up_new", 1.0) if _rg("rg_trend_up_new", g) else None
+
+
+def _ctx_regime_range(rng: random.Random, g: Grammar) -> Cond | None:
+    return cond("ge", "rg_range", 1.0) if _rg("rg_range", g) else None
+
+
+def _ctx_regime_trending(rng: random.Random, g: Grammar) -> Cond | None:
+    return cond("ge", "rg_trending", 1.0) if _rg("rg_trending", g) else None
+
+
+def _ctx_regime_ranging(rng: random.Random, g: Grammar) -> Cond | None:
+    return cond("ge", "rg_ranging", 1.0) if _rg("rg_ranging", g) else None
+
+
+def _ctx_regime_vol_low(rng: random.Random, g: Grammar) -> Cond | None:
+    return cond("ge", "rg_vol_low", 1.0) if _rg("rg_vol_low", g) else None
+
+
+def _ctx_regime_vol_high(rng: random.Random, g: Grammar) -> Cond | None:
+    return cond("ge", "rg_vol_high", 1.0) if _rg("rg_vol_high", g) else None
+
+
+def _ctx_regime_vol_not_low(rng: random.Random, g: Grammar) -> Cond | None:
+    return cond("gt", "rg_vol_pct", pick(rng, g.numbers["fraction"], 0.2, 0.4)) if _rg("rg_vol_pct", g) else None
+
+
+def _ctx_regime_vol_not_high(rng: random.Random, g: Grammar) -> Cond | None:
+    return cond("lt", "rg_vol_pct", pick(rng, g.numbers["fraction"], 0.6, 0.8)) if _rg("rg_vol_pct", g) else None
+
+
+def _ctx_regime_efficiency(rng: random.Random, g: Grammar) -> Cond | None:
+    return cond("gt", "rg_efficiency", pick(rng, g.numbers["fraction"], 0.2, 0.4)) if _rg("rg_efficiency", g) else None
+
+
+#: Market Intelligence P1 regime contexts (regimes grammars only; never in ``CONTEXTS``, whose sorted names drive the
+#: earlier grammars' random draws)
+REGIME_CONTEXTS: Final[dict[str, Piece]] = {
+    "regime_trend": _ctx_regime_trend, "regime_new_trend": _ctx_regime_new_trend, "regime_range": _ctx_regime_range,
+    "regime_trending": _ctx_regime_trending, "regime_ranging": _ctx_regime_ranging,
+    "regime_vol_low": _ctx_regime_vol_low, "regime_vol_high": _ctx_regime_vol_high,
+    "regime_vol_not_low": _ctx_regime_vol_not_low, "regime_vol_not_high": _ctx_regime_vol_not_high,
+    "regime_efficiency": _ctx_regime_efficiency,
+}  # fmt: skip
 
 CONTEXTS: Final[dict[str, Piece]] = {
     "trend_stack": _ctx_trend_stack, "long_trend": _ctx_long_trend, "htf_trend": _ctx_htf_trend,
@@ -537,8 +634,9 @@ def exit_kind(family: str) -> str:
 
 def random_condition(rng: random.Random, g: Grammar) -> Cond | None:
     """One buy-side condition from any context or trigger piece of the grammar (None: the piece is unavailable)."""
-    name = rng.choice(sorted([*CONTEXTS, *TRIGGERS]))
-    piece = CONTEXTS.get(name) or TRIGGERS[name]
+    extra = sorted(REGIME_CONTEXTS) if "regimes" in g.extensions else []
+    name = rng.choice(sorted([*CONTEXTS, *TRIGGERS]) + extra)
+    piece = CONTEXTS.get(name) or TRIGGERS.get(name) or REGIME_CONTEXTS[name]
     return piece(rng, g)
 
 
@@ -746,6 +844,12 @@ def _build(rng: random.Random, g: Grammar, archetype: str) -> dict[str, Any] | N
         c = CONTEXTS[name](rng, g)
         if c is not None:
             buy.append(c)
+    if "regimes" in g.extensions and rng.random() < REGIME_PROBABILITY:  # Market Intelligence P1 (regimes only)
+        options = [n for n in REGIME_CONTEXTS_BY_FAMILY.get(family, ()) if REGIME_CONTEXTS[n](random.Random(0), g)]  # noqa: S311
+        if options:
+            c = REGIME_CONTEXTS[rng.choice(options)](rng, g)
+            if c is not None and len(buy) < g.max_conditions:  # never displaces the trigger or a mandatory context
+                buy.append(c)
     sides = ["buy", "sell"]
     if rng.random() < ONE_SIDED_PROBABILITY:
         sides = [rng.choice(sides)]

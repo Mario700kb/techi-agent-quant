@@ -316,6 +316,8 @@ SUPPORTED_V3_PREFIXES: Final = ("indicators.", "entries.", "exits.trailing_atr",
 V3_KINDS: Final = frozenset({"stdev", "bollinger", "zscore", "adx", "plus_di", "minus_di", "session_high",
                              "session_low", "prev_day_high", "prev_day_low", "retest"})  # fmt: skip
 CROSS_OPS: Final = ("cross_above", "cross_below")
+#: the techi-strategy/4 elements this engine implements (``StrategySpec.v4_features`` names): causal regime features
+SUPPORTED_V4_PREFIXES: Final = ("indicators.",)
 
 
 class UnsupportedFeature(ValueError):
@@ -328,6 +330,8 @@ def check_supported(spec: Any) -> None:
     missing = [f for f in used if not f.startswith(SUPPORTED_V2_PREFIXES)]
     v3 = getattr(spec, "v3_features", None)
     missing += [f for f in (list(v3()) if callable(v3) else []) if not f.startswith(SUPPORTED_V3_PREFIXES)]
+    v4 = getattr(spec, "v4_features", None)
+    missing += [f for f in (list(v4()) if callable(v4) else []) if not f.startswith(SUPPORTED_V4_PREFIXES)]
     if missing:
         raise UnsupportedFeature(f"not implemented by this engine: {', '.join(missing)}")
 
@@ -563,12 +567,19 @@ def compute_indicators(
     prices = {f: [getattr(b, f) for b in bars] for f in PRICE_FIELDS}
     values: dict[str, list[float | None]] = {}
     ready: dict[str, int] = {}
+    regime_cache: dict[str, Any] = {}  # techi-strategy/4: the causal regime features, computed once per bar series
 
     def build(name: str) -> None:
         if name in values:
             return
         spec_ind = spec.indicators[name]
         kind = spec_ind.kind
+        if kind == "regime":  # techi-strategy/4 (Market Intelligence P1): imported only when a specification uses one
+            from maq_api.factory import indicators_regime
+
+            series_, first_ = indicators_regime.compute(spec_ind, [b.time for b in bars], prices, regime_cache)
+            values[name], ready[name] = series_, int(first_)
+            return
         if kind in V3_KINDS:  # techi-strategy/3: imported only when a specification uses one
             from maq_api.factory import indicators_ext  # type: ignore[attr-defined,unused-ignore]
 
