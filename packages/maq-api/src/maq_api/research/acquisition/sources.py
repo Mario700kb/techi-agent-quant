@@ -90,7 +90,8 @@ SOURCES: Final[dict[str, dict[str, Any]]] = {
                       "duplicate hour each October 2019-2023 (marked, excluded from bars); 2023-02..07 incomplete",
         "price_scale": "decimal prices (6 decimals in the file)",
         "licence": "free download, no warranty; redistribution and commercial terms not stated; AD-06 (2026-12-14): no "
-                   "published licence (/terms-of-use/ 404): real downloads refused until usage rights are clarified",
+                   "published licence (/terms-of-use/ 404). MCI (2026-12-14): operator decision, private internal research only, "
+                   "no redistribution (LICENCES['histdata'])",
         "access": "one form POST per month (token from the month page); robots.txt allows the pages",
         "blocked_reason": None,
     },
@@ -296,9 +297,14 @@ LICENCES: Final[dict[str, dict[str, Any]]] = {
     "dukascopy": {"status": "restricted", "decision": None,
                   "reason": "terms: downloads ONLY for personal, non-commercial use; may not be used to construct a "
                             "database of any kind; robots / scrapers need written consent (evidence AD06, 2026-12-14)"},
-    "histdata": {"status": "unresolved", "decision": None,
+    # MCI (2026-12-14) operator decision update: TECHI Quant is PRIVATE INTERNAL research; HistData XAUUSD tick
+    # bid/ask 2010-2017 is prioritized; no redistribution. The written request (HISTDATA_LICENSE_REQUEST.md) is
+    # prepared for the operator; this record is the documented legal basis the operator chose, not a licence grant.
+    "histdata": {"status": "resolved", "decision": "operator 2026-12-14: private internal research only, no "
+                 "redistribution; site's free download form only, no access-restriction bypass",
+                 "scope": "internal_research_no_redistribution",
                  "reason": "no published licence (/terms-of-use/ answers 404; 'use the data at your own will and "
-                           "risk'); expansion blocked until the operator clarifies usage rights (AD-06)"},
+                           "risk'); operator accepted the documented basis for private internal research"},
 }  # fmt: skip
 
 

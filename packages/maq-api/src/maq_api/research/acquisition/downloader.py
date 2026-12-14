@@ -31,6 +31,7 @@ from typing import Any, Final
 from maq_api.research.jobs import PROTECTED_FROM
 
 from . import clock
+from . import parquet_store as pqs
 from . import sources as src
 from . import ticks as tk
 
@@ -211,10 +212,44 @@ def verify(store: Store, st: dict[str, Any], reader: Any) -> dict[str, Any]:
         digest = store.write_once(path, data)
         st["derived"] = {"filename": name, "sha256": digest, "bytes": len(data), "rows": len(bars),
                          "format": "techi-thirdparty-bars/1", "clock_rule": reader.clock}  # fmt: skip
+    # MCI: span tag (provider-independent), compressed Parquet ticks + timing-only clock audit, immutable manifest
+    st["span"] = span_tag(start, end)
+    pq_name = f"{st['symbol']}_ticks_{st['partition']}_{st['source']}.parquet"
+    pq_meta = {"source": st["source"], "symbol": st["symbol"], "partition": st["partition"],
+               "original_sha256": st["original"]["sha256"], "clock_rule": reader.clock,
+               "span_class": st["span"]["class"]}  # fmt: skip
+    st["parquet"] = pqs.write_ticks(folder / "parquet" / pq_name, reader.ticks(original), metadata=pq_meta)
+    check = pqs.verify_file(folder / "parquet" / pq_name, st["parquet"])
+    clock_verdict = st["parquet"]["clock_audit"]["verdict"]
     st["state"] = ("quarantined" if quality["timestamps"]["quarantined"]
+                   else "parquet_failed" if not check["ok"]
+                   else "clock_unverified" if clock_verdict == "inconsistent"
                    else "verified" if quality["derivable"] else "quality_failed")  # fmt: skip
     st["verified_at"] = datetime.now(UTC).isoformat()
+    st["manifest"] = pqs.write_manifest(folder, {
+        "source": st["source"], "symbol": st["symbol"], "partition": st["partition"], "state": st["state"],
+        "span": st["span"], "licence": src.LICENCES.get(st["source"]), "provenance": st.get("provenance"),
+        "original": st["original"], "parquet": {k: v for k, v in st["parquet"].items() if k != "clock_audit"},
+        "parquet_check": check, "derived": st.get("derived"), "clock_rule": reader.clock,
+        "clock_verdict": clock_verdict,
+        "integrity": {k: quality.get(k) for k in ("ticks", "ticks_in_partition", "outside_partition", "exact_duplicates",
+                                                  "same_timestamp", "non_increasing", "ask_below_bid",
+                                                  "weekday_gaps_over_5min", "coverage", "spread_points", "issues")},
+    })  # fmt: skip
     return st
+
+
+def span_tag(start: datetime, end: datetime) -> dict[str, Any]:
+    """The partition's span classes (provider-independent): ``techi-span/1`` and the confirmatory register."""
+    from maq_api.research import confirmatory_spans, spans
+
+    confirm = confirmatory_spans.classify(start, end)
+    if confirm["class"] != "NOT_E":
+        return {"class": confirm["class"], "access": "integrity_only_until_g4c_claim",
+                "confirm_register_sha256": confirm["register_sha256"]}  # fmt: skip
+    found = spans.classify(start, end)
+    return {"class": found["span_class"], "spans": found["spans"], "unclassified_part": found["unclassified_part"],
+            "register_sha256": found["register_sha256"]}  # fmt: skip
 
 
 def reverify(p: Plan, store: Store) -> dict[str, Any]:
@@ -293,6 +328,7 @@ def run(
             and (folder / "original" / st["original"]["filename"]).is_file()
             and (st.get("derived") or {}).get("clock_rule")
             == reader.clock  # else: re-derived below
+            and st.get("parquet") and st.get("manifest")  # MCI: earlier partitions get Parquet + manifest
         ):
             done.append({"partition": partition, "state": "verified", "skipped": True})
             continue
@@ -394,7 +430,7 @@ def preflight(p: Plan, store: Store, limits: Limits, *, free_bytes: Callable[[Pa
     free = free_bytes or (lambda root: shutil.disk_usage(root if root.exists() else root.parent).free)
     todo = [x for x in p.partitions
             if store.state(p.source, p.symbol, x).get("state") not in ("verified", "duplicate")]  # fmt: skip
-    per = int(_expected_bytes(store) * tick_factor) + 3 * 1024**2  # original (high bound) + derived M1 / columns
+    per = int(_expected_bytes(store) * tick_factor * 2) + 3 * 1024**2  # original + Parquet (0.63x measured; 1x bound) + M1
     room = min(limits.max_store_bytes - store.used_bytes(), free(store.root) - limits.min_free_bytes)
     fit = max(0, room // per) if per > 0 else 0
     return {"partitions_to_fetch": len(todo), "projected_bytes_per_partition": per,
@@ -440,11 +476,17 @@ def status(root: Path | None) -> dict[str, Any]:
         view.append({"source": p["source"], "symbol": p["symbol"], "partition": p["partition"], "state": p["state"],
                      "attempts": p.get("attempts", 0), "last_error": p.get("last_error"),
                      "duplicate_of": p.get("duplicate_of"), "original": p.get("original"),
-                     "derived": p.get("derived"), "quality": {k: q.get(k) for k in (
+                     "derived": p.get("derived"), "span": p.get("span"),
+                     "parquet": {k: v for k, v in (p.get("parquet") or {}).items() if k != "clock_audit"} or None,
+                     "clock_verdict": ((p.get("parquet") or {}).get("clock_audit") or {}).get("verdict"),
+                     "manifest": p.get("manifest"), "quality": {k: q.get(k) for k in (
                          "ticks", "ticks_in_partition", "first_utc", "last_utc", "exact_duplicates",
                          "same_timestamp", "non_increasing", "ask_below_bid", "outside_partition",
                          "weekday_gaps_over_5min", "m1_bars", "ok")} | {"spread": q.get("spread_points")}})  # fmt: skip
     return {"configured": root is not None, "partitions": view, "sources": src.SOURCES, "licences": src.LICENCES,
             "estimate_2018_2023": estimate(rows, 72),
             "used_bytes": sum(int((p.get("original") or {}).get("bytes", 0)) + int((p.get("derived") or {})
-                              .get("bytes", 0)) for p in rows)}  # fmt: skip
+                              .get("bytes", 0)) + int((p.get("parquet") or {}).get("bytes", 0)) for p in rows),
+            "datasets": {f"{s}/{y}": pqs.dataset_manifest([p for p in rows if (p["source"], p["symbol"]) == (s, y)
+                                                           and p.get("original")], source=s, symbol=y)["dataset_id"]
+                         for s, y in {(p["source"], p["symbol"]) for p in rows}}}  # fmt: skip

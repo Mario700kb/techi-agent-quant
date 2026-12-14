@@ -164,6 +164,14 @@ def classify_proposal(
     if first is None or last is None:
         return {"proposed_class": "U", "reason": "no verified UTC window: exposure cannot be checked", "exposed_by": [],
                 "operator_decision_required": True}  # fmt: skip
+    from . import (
+        confirmatory_spans,  # MCI: the reserved confirmatory span E wins over every proposal but H
+    )
+
+    if confirmatory_spans.touches_e(first, last + timedelta(minutes=1)):
+        return {"proposed_class": "E", "reason": "touches the reserved confirmatory span E (2010-2017) or its embargo: "
+                "integrity checks and one approved G4-C look only, never development or validation",
+                "exposed_by": [], "operator_decision_required": True}  # fmt: skip
     registered = spans.classify(first, last + timedelta(minutes=1))
     hits = [
         e for e in exposure if spans._aware(e["start"]) < last and first < spans._aware(e["end"])

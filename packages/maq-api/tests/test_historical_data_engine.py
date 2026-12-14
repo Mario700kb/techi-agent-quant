@@ -48,12 +48,16 @@ def test_dukascopy_downloads_stay_blocked_and_the_licence_is_restricted() -> Non
         dl.plan("dukascopy", "XAUUSD", "2024-03", "2024-03")
 
 
-def test_real_downloads_need_a_resolved_licence_and_histdata_expansion_is_blocked() -> None:
-    for key in ("dukascopy", "histdata", "unknown"):
+def test_real_downloads_need_a_resolved_licence() -> None:
+    for key in ("dukascopy", "unknown"):
         with pytest.raises(src.SourceError) as refused:
             src.require_download_licence(key)
         assert refused.value.code == "licence_unresolved"
-    assert src.LICENCES["histdata"]["status"] == "unresolved"
+    # MCI 2026-12-14: the operator's documented basis (private internal research, no redistribution)
+    src.require_download_licence("histdata")
+    lic = src.LICENCES["histdata"]
+    assert lic["status"] == "resolved" and lic["scope"] == "internal_research_no_redistribution"
+    assert "2026-12-14" in lic["decision"]
 
 
 def test_the_hour_path_is_zero_based_and_the_month_plan_skips_the_weekend() -> None:
@@ -140,7 +144,7 @@ def test_the_columnar_store_refuses_disorder_and_detects_tampering(tmp_path: Pat
 def test_the_preflight_reduces_the_batch_instead_of_deleting(tmp_path: Path) -> None:
     p = dl.plan("histdata", "XAUUSD", "2018-01", "2018-12")
     store = dl.Store(tmp_path)
-    per = int(dl.MEASURED_2018_01["zip_bytes"] * 3) + 3 * 1024**2
+    per = int(dl.MEASURED_2018_01["zip_bytes"] * 3 * 2) + 3 * 1024**2  # original + Parquet + M1
     roomy = dl.preflight(p, store, dl.Limits(limit=12, max_store_bytes=10**12, min_free_bytes=0),
                          free_bytes=lambda _: 10**12)  # fmt: skip
     assert roomy["fits"] and roomy["recommended_limit"] == 12

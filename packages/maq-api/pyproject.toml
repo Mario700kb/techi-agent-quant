@@ -25,6 +25,9 @@ dependencies = [
     # was the newest release older than 7 days on 2026-11-17; advisories only cover the unused
     # Memory Tool. The OpenAI SDK (GPT, DeepSeek via NVIDIA) comes from the root project.
     "anthropic==2.7.0",
+    # MCI (2026-12-14): compressed Parquet tick partitions of licensed historical data (research acquisition).
+    # Pinned: 26.0.1 (2026-11-03) was the newest release older than 7 days on 2026-12-14 (D-06 rule).
+    "pyarrow==26.0.1",
 ]
 
 [project.optional-dependencies]

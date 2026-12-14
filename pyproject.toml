@@ -200,3 +200,9 @@ mypy_path = [
     "services/mt5-gateway/src",
     "packages/maq-api/src",
 ]
+
+# MCI (2026-12-14): pyarrow ships no type stubs or py.typed marker; its use is confined to
+# maq_api/research/acquisition/parquet_store.py (Parquet tick partitions).
+[[tool.mypy.overrides]]
+module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true
