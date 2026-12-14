@@ -287,7 +287,7 @@ function renderWithLocation(path: string) {
   );
 }
 const location = () => screen.getByTestId("location").textContent;
-const TAB_NAMES = ["Backtest jobs", "Evidence", "Compare", "Datasets", "Cost profiles", "Market costs", "Market research",
+const TAB_NAMES = ["Backtest jobs", "Evidence", "Compare", "Datasets", "Factor discovery", "Cost profiles", "Market costs", "Market research",
   "Experiments and hypotheses", "Factory campaigns (history)", "Factory backtests (history)", "Factory evidence",
   "Factory overview", "Research engine", "Legacy evidence", "Native Windows tests"];
 const EMPTY: ResearchOverview = { versions: [], backtests: [], artifacts: [], campaigns: [], candidates: [], activity: [], cost_profiles: [],

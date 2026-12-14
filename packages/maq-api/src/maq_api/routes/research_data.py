@@ -10,6 +10,11 @@ Reads (READ):
 Writes (CONFIGURE + reauth; immutable versions):
 * ``POST /research/cost-profiles``       register a cost profile (observed / modeled / unavailable, enforced)
 * ``POST /research/protocols``           store a ``techi-prereg/2`` draft (blockers listed; never executable here)
+AD-05 / AD-06 market factor studies (``techi-factor-study/1``; FS-1 catalog ``techi-fs1/1``):
+* ``GET /research/factor-studies``       the catalog, the frozen protocol, the trial budget, eligible D datasets, studies
+* ``GET /research/factor-studies/{key}`` one study (spans, jobs, rows, frozen classification)
+* ``POST /research/factor-studies``      a DRAFT study (CONFIGURE + reauth; checked D spans, sealed protocol hash)
+* ``POST /research/factor-studies/{key}/actions``  start / cancel (OPERATE + reauth; the looks count from the start)
 
 Datasets are registered by the HOST command ``maq-api research-data register`` only (no web upload of market data).
 Acquisition is separate from validation: nothing here runs a backtest, a validator or a campaign.
@@ -149,3 +154,78 @@ def store_protocol(body: ProtocolBody, request: Request, ctx: Ctx) -> JSONRespon
         )
 
     return _write(ctx, request, body, work)
+
+
+# ---------------------------------------------------------------------------- AD-05 / AD-06 factor studies
+FSKEY = Annotated[str, PathParam(pattern=r"^fs-[0-9]{4}$")]
+
+
+def _eligible_datasets(db: Any) -> list[dict[str, Any]]:
+    """Registered MT5 exports (the broker's own data) with their D span coverage (classification only)."""
+    out = []
+    for item in dsets.listing(db):
+        c = dsets.manifest(db, item["key"]) or {}
+        if str(c.get("source_kind")) != "mt5_export":
+            continue
+        first, last = (c.get("time") or {}).get("first_utc"), (c.get("time") or {}).get("last_utc")
+        found = spans.classify(first, last) if first and last else None
+        out.append({"key": item["key"], "sha256": c.get("sha256"), "source": c.get("source"),
+                    "broker": c.get("broker"), "timeframe": c.get("timeframe"), "first_utc": first, "last_utc": last,
+                    "rows": c.get("rows"), "quality": c.get("quality"),
+                    "span_class": None if found is None else found["span_class"],
+                    "spans": None if found is None else found["spans"]})  # fmt: skip
+    return out
+
+
+@router.get("/research/factor-studies")
+def factor_studies_view(db: Db, response: Response) -> Any:
+    from maq_api.research import factor_studies as fs
+
+    response.headers["Cache-Control"] = "no-store"
+    rows = []
+    for content in fs.studies(db):
+        decision = ((content.get("results") or {}).get("classification") or {}).get("factors") or {}
+        rows.append({"name": content["name"], "status": content["status"], "looks": content["looks"],
+                     "protocol_sha256": content["protocol_sha256"], "spans": [s["span_id"] for s in content["spans"]],
+                     "classes": {k: v["class"] for k, v in decision.items()}, "created_at": content.get("created_at"),
+                     "key": content.get("key")})  # fmt: skip
+    return jsonable_encoder({"catalog": fs.catalog_view(), "budget": fs.budget(db), "studies": rows,
+                             "datasets": _eligible_datasets(db), "notice": fs.NOTICE})  # fmt: skip
+
+
+@router.get("/research/factor-studies/{key}")
+def factor_study_view(db: Db, response: Response, key: FSKEY) -> Any:
+    from maq_api.research import factor_studies as fs
+
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        _, content = fs.latest(db, key)
+    except cv.VersionError as error:
+        raise HTTPException(error.status, error.body()) from error
+    return jsonable_encoder({"key": key, **content, "budget": fs.budget(db)})
+
+
+class FactorStudyBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=3, max_length=120)
+    spans: list[dict[str, Any]] = Field(min_length=1, max_length=2)
+
+
+@router.post("/research/factor-studies")
+def create_factor_study(body: FactorStudyBody, request: Request, ctx: Ctx) -> JSONResponse:
+    from maq_api.research import factor_studies as fs
+
+    return _write(ctx, request, body, lambda db, actor: fs.create(db, actor, {"name": body.name,
+                                                                                "spans": body.spans}))  # fmt: skip
+
+
+class FactorActionBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    action: str = Field(pattern=r"^(start|cancel)$")
+
+
+@router.post("/research/factor-studies/{key}/actions")
+def factor_study_action(key: FSKEY, body: FactorActionBody, request: Request, ctx: Ctx) -> JSONResponse:
+    from maq_api.research import factor_studies as fs
+
+    return _write(ctx, request, body, lambda db, actor: fs.act(db, actor, key, body.action))

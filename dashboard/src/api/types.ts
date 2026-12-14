@@ -3654,3 +3654,45 @@ export interface ContinuationParents {
   /** WS-G: an AI-only (non-hybrid) continuation is refused with this (e.g. development_candidate); hybrid is not */
   ai_only_refusal?: { code: string; message: string } | null;
 }
+
+// AD-05 / AD-06: market factor studies (techi-factor-study/1, FS-1 catalog techi-fs1/1). Exploratory development-data
+// screening: never evidence, a gate, a qualification, a strategy or a generator input.
+export type FactorClass = "PROMISING_EXPLORATORY" | "WEAK" | "REJECTED" | "INCONCLUSIVE";
+export interface FactorRow {
+  factor: string; h: number; n_events: number; n_days: number; n_eff: number; rho1: number;
+  gross: number | null; net_base: number | null; net_combined_stress: number | null;
+  cost_base: number | null; cost_combined_stress: number | null;
+  edge: number | null; edge_ci_low: number | null; edge_ci_high: number | null;
+  p: number; p_bootstrap?: number; p_cluster?: number; blocks?: number; effect_size: number | null; mde: number | null;
+  folds: Array<{ n: number; edge: number | null }>; folds_positive: number;
+  long: { n: number; net_combined_stress: number | null }; short: { n: number; net_combined_stress: number | null };
+  regime: { high_vol: number | null; low_vol: number | null };
+  sessions: Record<string, number | null>; concentration_top5pct_days: number | null; bh_discovery?: boolean;
+}
+export interface FactorSpan {
+  span_id: string; dataset: string; window: { start: string; end: string }; costs: { base: string; combined_stress: string };
+}
+export interface FactorStudy {
+  key: string; format: string; catalog: string; catalog_sha256: string; protocol: Record<string, unknown>;
+  protocol_sha256: string; name: string; status: "draft" | "running" | "finished" | "cancelled"; looks: number;
+  spans: FactorSpan[]; jobs: Array<{ span_id: string; job: string; job_id: string }>;
+  created_at?: string; started_at?: string; notice: string;
+  results: null | {
+    spans: Array<{ span_id: string; state: string; h1_bars: number | null; first_bar: string | null; last_bar: string | null }>;
+    rows: Record<string, FactorRow[]>; complete: boolean; recorded_at: string;
+    classification: { rows_tested: number; bh_q?: number; factors: Record<string, { class: FactorClass; rows: number; bh_discoveries: number }> };
+  };
+  budget?: FactorBudget;
+}
+export interface FactorBudget { catalog: string; cap: number; used: number; left: number; unit: string }
+export interface FactorStudiesView {
+  catalog: { catalog: string; catalog_sha256: string; factors: string[]; mechanisms: Record<string, string>; horizons: number[];
+    protocol: Record<string, unknown>; cap: number; notice: string };
+  budget: FactorBudget;
+  studies: Array<{ key: string | null; name: string; status: string; looks: number; protocol_sha256: string; spans: string[];
+    classes: Record<string, FactorClass>; created_at?: string }>;
+  datasets: Array<{ key: string; sha256: string | null; source: string | null; broker: string | null; timeframe: string | null;
+    first_utc: string | null; last_utc: string | null; rows: number | null; span_class: string | null; spans: string[] | null }>;
+  notice: string;
+}
+export interface FactorStudyInput { name: string; spans: Array<{ dataset: string; costs: { base: string; combined_stress: string }; window: { start: string; end: string } }> }

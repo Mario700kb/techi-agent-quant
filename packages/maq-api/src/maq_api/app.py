@@ -233,6 +233,9 @@ ALLOWED_WRITE_ROUTES = frozenset(
         # A6: cost profiles and v2 protocol drafts (reauth; immutable versions; never executed)
         ("POST", f"{API_PREFIX}/research/cost-profiles"),
         ("POST", f"{API_PREFIX}/research/protocols"),
+        # AD-05 / AD-06: market factor studies (reauth; never a campaign, a strategy or evidence)
+        ("POST", f"{API_PREFIX}/research/factor-studies"),
+        ("POST", f"{API_PREFIX}/research/factor-studies/{{key}}/actions"),
     }
 )
 

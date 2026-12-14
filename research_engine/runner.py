@@ -111,7 +111,7 @@ SESSION_BUCKETS: Final = (
 PURPOSES: Final = ("development", "validation")
 EXIT_REFUSED: Final = 3
 ENGINE_FILES: Final = ("engine.py", "backtest.py", "protocol.py", "runner.py", "holidays.py", "screening.py",
-                            "edge.py", "folds.py", "diagnostics.py")  # SF2: + screening; SF2.1: + edge; MI: + folds, diagnostics
+                            "edge.py", "folds.py", "diagnostics.py", "factors.py")  # SF2: + screening; SF2.1: + edge; MI: + folds, diagnostics; AD-05: + factors
 #: WA-1 / A4-03 (AQ #29): the aggregation the runner derives M15 / H1 with is part of the engine identity (paths relative
 #: to the ``maq_api`` package; hashed after ``ENGINE_FILES`` under their package path)
 AGGREGATION_FILES: Final = ("factory/timeframes.py",)

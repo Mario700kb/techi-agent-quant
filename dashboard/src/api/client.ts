@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { CampaignConfigView, CampaignValidation, ContinuationParents, PaperDemoLedgerView, LedgerMode, OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, CampaignPopulationView, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
+import type { FactorStudiesView, FactorStudy, FactorStudyInput, CampaignConfigView, CampaignValidation, ContinuationParents, PaperDemoLedgerView, LedgerMode, OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, CampaignPopulationView, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
   BackupView, TerminalsView, TerminalDetail, ResearchDashboardOverview, ResearchInputs, ResearchJob, ResearchBacktestSpec, ResearchEquity, ResearchComparison, ResearchPackages, ResearchWriteResult, ResearchEvidenceList, ResearchEvidenceDetail, ResearchTrades, ResearchLegacyList, ResearchResults, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
@@ -266,6 +266,8 @@ export const api = {
   researchDiagnostics: (id: string) => get<StrategyDiagnostics>(`/research/evidence/${encodeURIComponent(id)}/diagnostics`),
   researchLearning: () => get<ResearchLearning>("/research/learning"),
   researchDatasets: () => get<ResearchDatasets>("/research/datasets"),
+  factorStudies: () => get<FactorStudiesView>("/research/factor-studies"),
+  factorStudy: (key: string) => get<FactorStudy>(`/research/factor-studies/${encodeURIComponent(key)}`),
   researchAcquisition: () => get<ResearchAcquisition>("/research/acquisition"),
   researchCostProfiles: () => get<ResearchCostProfiles>("/research/cost-profiles"),
   researchProtocols: () => get<ResearchProtocols>("/research/protocols"),
@@ -557,6 +559,11 @@ export const researchApi = {
     request<AgentEstimate>("POST", "/research/agents/estimate", undefined, body),
   hypothesisStatus: (reauth: Reauth, key: string, body: { status: string; reason: string; evidence_refs: string[]; base_version: number }) =>
     request<HypothesisView>("POST", `/research/hypotheses/${encodeURIComponent(key)}/status`, undefined, { ...body, ...reauth }),
+  /** AD-06: a DRAFT factor study (no job, no N); start counts every look in N_sel; nothing becomes a strategy. */
+  createFactorStudy: (reauth: Reauth, body: FactorStudyInput) =>
+    request<FactorStudy>("POST", "/research/factor-studies", undefined, { ...body, ...reauth }),
+  factorStudyAction: (reauth: Reauth, key: string, action: "start" | "cancel") =>
+    request<FactorStudy>("POST", `/research/factor-studies/${encodeURIComponent(key)}/actions`, undefined, { action, ...reauth }),
 };
 
 const terminalPath = (id: string) => `/terminals/${encodeURIComponent(id)}`;

@@ -35,12 +35,13 @@ import json
 import statistics
 import time
 from collections.abc import Callable, Mapping
+from datetime import timedelta
 from typing import Any, Final
 
 from maq_api.factory.spec import StrategySpec
 from maq_api.factory.spec import load as load_strategy
-from maq_markets import sessions as session_calendar
 from maq_api.research import jobs
+from maq_markets import sessions as session_calendar
 from research_engine import engine, protocol, runner
 from research_engine.runner import RunError
 
@@ -281,6 +282,8 @@ def run_screen(job_raw: Any, batch_raw: bytes, dataset_raw: bytes, costs_raw: Ma
     if runner.sha256(dataset_raw) != job.dataset:
         raise RunError("dataset_mismatch", "the dataset file does not hash to the job's dataset")
     costing = _scenario_costs(job, costs_raw)
+    if job.purpose == "factor_study":  # AD-05: FS-1 market factor discovery (same inputs, never evidence)
+        return run_factor_study(job, batch_raw, dataset_raw, costing, started=started, clock=clock)
     specs = parse_batch(batch_raw)
     base = costing["base"]
     # the dataset once: provenance before any row, clock, hold-out, contract, whole-dataset span
@@ -385,3 +388,61 @@ def run_screen(job_raw: Any, batch_raw: bytes, dataset_raw: bytes, costs_raw: Ma
         # Market Intelligence: the feature file's identity (absent = the earlier document)
         **({"features": runner.features_provenance(features, job.features)} if job.features is not None else {}),
     }
+
+
+# ---------------------------------------------------------------------------- AD-05 FS-1 factor study
+def run_factor_study(job: jobs.ScreenJob, batch_raw: bytes, dataset_raw: bytes, costing: Mapping[str, Any], *,
+                     started: float, clock: Callable[[], float]) -> dict[str, Any]:  # fmt: skip
+    """One D span of the frozen FS-1 study (``research_engine.factors``): the batch is the frozen protocol, refused
+    unless it names this engine's catalog identity; every bar read (warm-up included) must be D."""
+    from research_engine import factors
+
+    try:
+        batch = json.loads(batch_raw)
+    except ValueError as error:
+        raise RunError("invalid_batch", "the factor batch is not JSON") from error
+    if not isinstance(batch, dict) or batch.get("format") != factors.BATCH_FORMAT:
+        raise RunError("invalid_batch", f"a factor study needs a {factors.BATCH_FORMAT} batch")
+    if batch.get("catalog_sha256") != factors.catalog_sha256():
+        raise RunError("catalog_changed", "the frozen catalog identity differs from this engine's catalog")
+    protocol = batch.get("protocol")
+    if not isinstance(protocol, dict) or protocol.get("catalog") != factors.CATALOG:
+        raise RunError("invalid_batch", "the batch carries no techi-fs1/1 protocol")
+    base = costing["base"]
+    third_party, provenance = runner.check_header(dataset_raw, base)
+    if third_party:
+        raise RunError("source_refused", "FS-1 reads the broker's own MT5 exports only (usage rights)")
+    source = runner.parse_source(dataset_raw, base, third_party, provenance, SPAN_PURPOSE)
+    bars, aggregation = runner.aggregate_export(source.export, base.rule, "H1")
+    if not bars:
+        raise RunError("empty_dataset", "no complete H1 bucket")
+    frame = runner.Frame(bars=bars, step=timedelta(hours=1), aggregation=aggregation, source_minutes=5)
+    prepared = runner.place(source, frame, base, job.window, SPAN_PURPOSE)
+    read = runner._span(prepared.used[0].time, job.window.end, SPAN_PURPOSE, "read range")
+    if read["span_class"] != "D":
+        raise RunError("span_refused", f"a factor study reads D data only, not {read['span_class']}")
+    vpp = prepared.contract.value_per_price
+    def spread_of(costs: engine.Costs) -> Callable[[engine.Bar], float]:
+        return lambda bar: engine.bar_spread(bar, costs)
+
+    cost = {name: factors.CostModel(spread_at=spread_of(costing[name].costs), slippage=costing[name].costs.slippage,
+                                    commission_price=costing[name].costs.commission_per_lot / vpp)
+            for name in SCENARIOS}  # fmt: skip
+    try:
+        found = factors.study(prepared.used, window_start=job.window.start, window_end=job.window.end, cost=cost,
+                              protocol=protocol)  # fmt: skip
+    except factors.FactorError as error:
+        raise RunError(error.code, str(error)) from error
+    return {"format": RESULT_FORMAT, "kind": job.kind, "job_sha256": jobs.spec_sha256(job), "batch": job.batch,
+            "dataset": job.dataset,
+            "window": {"start": runner._iso(job.window.start), "end": runner._iso(job.window.end)},
+            "purpose": job.purpose, "engine_sha256": runner.engine_source_sha256(), "complete": True, "processed": 1,
+            "stopped": None, "results": [],
+            "factor_study": {"format": factors.STUDY_FORMAT, "catalog": factors.CATALOG,
+                             "catalog_sha256": factors.catalog_sha256(), "span": _span_view_compact(read),
+                             "aggregation": {k: aggregation.get(k) for k in ("method", "target")},
+                             "seconds": round(clock() - started, 3), **found}}  # fmt: skip
+
+
+def _span_view_compact(found: Mapping[str, Any]) -> dict[str, Any]:
+    return {k: found.get(k) for k in ("span_class", "spans", "register_sha256")}

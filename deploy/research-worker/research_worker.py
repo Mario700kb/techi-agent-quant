@@ -452,6 +452,26 @@ class WorkerStore:
         tmp.write_bytes(raw)
         os.replace(tmp, target)
 
+    def ensure_factor_batch(self, sha: str, raw: bytes) -> None:
+        """AD-05: store a ``techi-factor-batch/1`` file once beside the screening batches (the sandbox stages it as
+        ``batch.json``); refused unless it names this engine's frozen catalog identity."""
+        from research_engine import factors
+
+        target = self._screen_path(sha)
+        if runner.sha256(raw) != sha:
+            raise ValueError(f"factor batch {sha[:12]}: the bytes do not hash to its name")
+        body = json.loads(raw)
+        if body.get("format") != factors.BATCH_FORMAT or body.get("catalog_sha256") != factors.catalog_sha256():
+            raise ValueError(f"factor batch {sha[:12]}: not a {factors.BATCH_FORMAT} of this engine's catalog")
+        if target.exists():
+            if runner.sha256(target.read_bytes()) != sha:
+                raise ValueError(f"factor batch {sha[:12]}: the stored file differs")
+            return
+        target.parent.mkdir(exist_ok=True)
+        tmp = target.with_name(f".{sha}.tmp")
+        tmp.write_bytes(raw)
+        os.replace(tmp, target)
+
     def screen_batch(self, sha: str) -> bytes | None:
         """The stored batch (verified against its sha256), or None when absent."""
         target = self._screen_path(sha)
@@ -489,10 +509,30 @@ def lifecycle_tick(database: Database, store: Path) -> None:
                 moved = lifecycle_policy.advance(session, key, store=access)
             if moved:
                 log(f"campaign {key}: lifecycle {' '.join(moved)}")
+    factor_study_tick(database, access)
     with database.session() as session:
         written = exploratory.tick(session, "research-worker", store)
     if written:
         log(f"exploratory PAPER: {written} state version(s)")
+
+
+def factor_study_tick(database: Database, access: Any) -> None:
+    """AD-05: advance every RUNNING factor study one idempotent step (submit its span jobs; record the classification
+    once every job ended). A failure of one study is logged and never stops the campaigns or the other studies."""
+    from maq_api.research import factor_studies
+    from maq_api.services import config_versions as cv
+    from research_engine import factors
+
+    with database.session() as session:
+        keys = [d["key"] for d in cv.documents(session, factor_studies.KIND)]
+    for key in keys:
+        try:
+            with database.session() as session:
+                events = factor_studies.tick(session, key, store=access, classify=factors.classify)
+            if events:
+                log(f"factor study {key}: {' '.join(events)}")
+        except Exception as error:  # one study never blocks the tick
+            log(f"factor study {key}: tick failed: {type(error).__name__}: {str(error)[:200]}")
 
 
 def _reserve_from_env() -> int:

@@ -281,6 +281,17 @@ def _validation_looks_complete(session: Session) -> tuple[int, int] | None:
     return len(claims), sum(max(1, runs[k]) for k in claims)
 
 
+def _factor_looks(session: Session) -> tuple[int, int] | None:
+    """AD-05: (N_sel units, N_raw executions) of the started factor studies; None on a failed read (F09, never 0)."""
+    from maq_api.research import factor_studies
+
+    try:
+        with session.begin_nested():
+            return factor_studies.counted_looks(session)
+    except SQLAlchemyError:
+        return None
+
+
 def _evolution(session: Session) -> tuple[int, list[float], int]:
     """(distinct hypotheses, their daily Sharpe ratios, executions); see ``_evolution_complete`` (a failed read
     gives zeros here; the ledger uses ``_evolution_complete`` and is incomplete then, F09)."""
@@ -455,7 +466,13 @@ def accounting(session: Session, research: Mapping[str, Mapping[date, float]], r
         incomplete.append("validation looks unreadable")
     v_looks, v_runs = validation or (0, 0)
     n_raw += v_runs
-    n_sel = len(units) + (looks or 0) + evo_n + v_looks
+    # AD-05: every (factor, horizon, span) look of a STARTED factor study (counted from its start, never reset)
+    factor = _factor_looks(session)
+    if factor is None:
+        incomplete.append("factor studies unreadable")
+    f_sel, f_raw = factor or (0, 0)
+    n_raw += f_raw
+    n_sel = len(units) + (looks or 0) + evo_n + v_looks + f_sel
     sel_sharpes = [float(u["sharpe"]) for u in units if u["sharpe"] is not None] + evo_sharpes
     sel_lengths = [u.get("t") for u in units if u["sharpe"] is not None] + [int(u["t"]) for u in evo["units"]]
     legacy_sharpes = [float(u["sharpe"]) for u in units if u["sharpe"] is not None] + list(evo["legacy_sharpes"])
@@ -477,10 +494,11 @@ def accounting(session: Session, research: Mapping[str, Mapping[date, float]], r
                                        "methodology_reevaluations": len(reeval),
                                        "holdout_looks": looks, "evolution_screened_hypotheses": evo_n,
                                        "evolution_executions": evo_runs, "validation_looks": v_looks,
-                                       "validation_executions": v_runs},
+                                       "validation_executions": v_runs, "factor_looks": f_sel,
+                                       "factor_executions": f_raw},
         "n_sel": n_sel, "selection": {
             "factory_trials": len(factory_units), "research_units": len(research_units), "holdout_looks": looks,
-            "evolution_screened_hypotheses": evo_n, "validation_looks": v_looks,
+            "evolution_screened_hypotheses": evo_n, "validation_looks": v_looks, "factor_looks": f_sel,
             "stress_scenarios_not_counted": len(stress & set(counted)),
             "technical_reruns_not_counted": len(reruns & set(research)),
             "methodology_reevaluations_not_counted": len(reeval - set(selected)),

@@ -172,7 +172,8 @@ class ScreenJob(_Spec):
     dataset: SHA256
     costs: ScreenCosts
     window: Window
-    purpose: Literal["search", "selection"]
+    #: AD-05 / AD-06: ``factor_study`` = FS-1 market factor discovery (batch ``techi-factor-batch/1``, D data only)
+    purpose: Literal["search", "selection", "factor_study"]
     seed: int = Field(ge=0, le=2**31 - 1)
     limits: ScreenLimits
     #: as ``BacktestJob.attempt``: a later attempt of the SAME screening after a technical failure. None is never

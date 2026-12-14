@@ -1335,10 +1335,13 @@ def test_gap_policy_engine_identity_includes_the_aggregation_module(
         expected.update(name.encode() + b"\0" + (root / name).read_bytes() + b"\0")
     engine_only = expected.copy().hexdigest()
     expected.update(b"maq_api/factory/timeframes.py\0" + Path(tfs.__file__).read_bytes() + b"\0")
-    # WS-B1 (2026-12-11): the techi-strategy/3 indicator module is hashed after the aggregation module
-    expected.update(b"maq_api/factory/indicators_ext.py\0" + Path(ext.__file__).read_bytes() + b"\0")
+    # WS-B1 (2026-12-11): the techi-strategy/3 indicator module is hashed after the aggregation module; Market
+    # Intelligence (v03.19.2) added the regime and cross-asset feature modules after it (``runner.INDICATOR_FILES``)
+    package = Path(ext.__file__).resolve().parents[1]
+    for name in runner.INDICATOR_FILES:
+        expected.update(f"maq_api/{name}".encode() + b"\0" + (package / name).read_bytes() + b"\0")
     assert runner.AGGREGATION_FILES == ("factory/timeframes.py",)
-    assert runner.INDICATOR_FILES == ("factory/indicators_ext.py",)
+    assert runner.INDICATOR_FILES[0] == "factory/indicators_ext.py"
     assert runner.engine_source_sha256() == expected.hexdigest() != engine_only
     monkeypatch.setattr(runner, "AGGREGATION_FILES", ())
     monkeypatch.setattr(runner, "INDICATOR_FILES", ())

@@ -128,7 +128,7 @@ class TestByteIdentity:
             "exit_index", "exit_time", "exit_price", "reason", "gross", "commission", "swap", "net"]  # fmt: skip
 
     def test_the_engine_identity_binds_the_v3_indicators(self) -> None:
-        assert runner.INDICATOR_FILES == ("factory/indicators_ext.py",)
+        assert runner.INDICATOR_FILES[0] == "factory/indicators_ext.py"  # + the Market Intelligence modules (v03.19.2)
         assert "indicators_ext" not in "".join(runner.ENGINE_FILES)
 
 
