@@ -4111,6 +4111,8 @@ export const SQ: Record<string, string> = {
   "Stress net": "Neto nën stres",
   "Advanced": "Të avancuara",
   "Benchmark v2 diagnostics (non-gating)": "Diagnostikë e benchmark v2 (jo vendimtare)",
+  "Common eligibility floor (bars, optional)": "Pragu i përbashkët i eligibilitetit (bare, opsional)",
+  "Set the same value in every arm of a comparison (780 = the regime warm-up): no strategy signals before that many bars of loaded history.": "Vendosni të njëjtën vlerë në çdo krah të një krahasimi (780 = ngrohja e regjimeve): asnjë strategji nuk jep sinjal para kaq bareve histori të ngarkuar.",
   "Development diagnostics (non-gating)": "Diagnostikë e zhvillimit (jo vendimtare)",
   "Four chronological development blocks with purge and embargo, the empirical rank among the 200 G2 random strategies, concentration and the conditional minimum detectable effect. Reused development data: descriptive only, never a gate and never independent evidence.": "Katër blloqe kronologjike të zhvillimit me purge dhe embargo, renditja empirike midis 200 strategjive të rastit të G2, përqendrimi dhe efekti minimal i zbulueshëm i kushtëzuar. Të dhëna zhvillimi të ripërdorura: vetëm përshkruese, kurrë gate dhe kurrë provë e pavarur.",
   "Block nets": "Neto sipas blloqeve",

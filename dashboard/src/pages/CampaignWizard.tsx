@@ -427,6 +427,14 @@ function Wizard({ config }: { config: CampaignConfigView }) {
                 </div>
               )}
               {sf22 && mi && <MarketIntelligenceSection mi={mi} value={information} onChange={(v) => set({ information: v })} />}
+              {sf22 && mi && (
+                <label className="text-xs text-ink-3"><T>Common eligibility floor (bars, optional)</T>
+                  <input type="number" min={1} max={5000} className={FIELD} data-testid="wizard-eligibility-floor"
+                    value={choice.eligibility_floor ?? ""} placeholder="780"
+                    onChange={(e) => set({ eligibility_floor: e.target.value === "" ? null : Number(e.target.value) })} />
+                  <span className="mt-1 block">{t("Set the same value in every arm of a comparison (780 = the regime warm-up): no strategy signals before that many bars of loaded history.")}</span>
+                </label>
+              )}
               {!sf22 && (
               <div className="space-y-2 rounded border border-line p-2" data-testid="wizard-learning">
                 <label className="flex items-center gap-2 text-xs text-ink-2">

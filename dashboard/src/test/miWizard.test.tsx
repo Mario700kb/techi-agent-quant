@@ -116,6 +116,16 @@ describe("MI wizard: Market Intelligence (SF2.2)", () => {
     await waitFor(() => expect(validations(calls).at(-1)!.generation?.evolution?.information).toBe("price_regimes"));
   });
 
+  it("sends the common eligibility floor only when set (MI-02), the same field in every arm", async () => {
+    const { calls } = await openWizard();
+    fireEvent.click(screen.getByRole("radio", { name: "Local Algorithmic Research" }));
+    await screen.findByTestId("wizard-market-intelligence");
+    await waitFor(() => expect(validations(calls).at(-1)!.generation?.research_mode).toBe("local"));
+    expect(validations(calls).at(-1)!.generation?.evolution).not.toHaveProperty("eligibility_floor");
+    fireEvent.change(screen.getByTestId("wizard-eligibility-floor"), { target: { value: "780" } });
+    await waitFor(() => expect(validations(calls).at(-1)!.generation?.evolution?.eligibility_floor).toBe(780));
+  });
+
   it("an older server without the view shows no section and never sends information; AI research has none", async () => {
     const { market_intelligence: _mi, ...older } = CONFIG;
     const { calls } = await openWizard(VALID, older);

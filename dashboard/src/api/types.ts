@@ -3166,7 +3166,9 @@ export type EvolutionBody = Partial<EvolutionSettings> & { director?: DirectorSe
   /** SF2.2: opts a NEW campaign into the structured research schema (needs fitness /2) and its mechanism controls */
   research_schema?: "techi-sf22-research/1"; mechanisms?: MechanismSettings;
   /** MI: the market information level (absent = price_only, the earlier body) */
-  information?: InformationLevel };
+  information?: InformationLevel;
+  /** MI-02: common eligibility floor in bars (absent = none) */
+  eligibility_floor?: number };
 /** MI (`techi-market-intelligence/1`): the information levels of SF2.2 evolution research */
 export type InformationLevel = "price_only" | "price_regimes" | "price_regimes_external";
 /** MI: `GET /research/campaigns/config` `market_intelligence` (features.registry.market_intelligence_view; absent on older servers) */

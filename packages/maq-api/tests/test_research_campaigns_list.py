@@ -136,10 +136,14 @@ def test_response_sizes(client: TestClient, lab: dict[str, Any]) -> None:
     config = len(client.get(f"{LIST}/config").content)
     print(json.dumps({"campaigns": 12, "list_default": full, "list_without_config": without,
                       "page_of_5_without_config": page, "config": config, "not_modified": 0}))  # fmt: skip
-    # MI: the config route alone carries market_intelligence (not part of the list); compare without it
-    mi = len(',"market_intelligence":') + len(json.dumps(client.get(f"{LIST}/config").json()["market_intelligence"],
-                                                          separators=(",", ":"), ensure_ascii=False))  # fmt: skip
-    assert page < without < full and config - mi < full
+    assert page < without < full
+    # the configuration travels once: the list's embedded configuration is exactly the config route's keys except the
+    # config-route-only market_intelligence view (structural check: robust to payload growth, unlike a byte margin)
+    listed, cfg = client.get(LIST).json(), client.get(f"{LIST}/config").json()
+    embedded = {k: v for k, v in listed.items() if k in cfg}
+    assert "market_intelligence" in cfg and "market_intelligence" not in listed
+    assert embedded == {k: v for k, v in cfg.items() if k != "market_intelligence"}
+    assert "market_intelligence" not in client.get(LIST, params={"include_config": "false"}).json()
 
 
 # ---------------------------------------------------------------------------- the change stream's domains

@@ -264,6 +264,8 @@ export interface GenerationChoice {
   sf22?: boolean; mechanisms?: MechanismChoice;
   /** MI: the SF2.2 market information level (absent / "price_only" = the earlier body, no key sent) */
   information?: InformationLevel | null;
+  /** MI-02: the common eligibility floor (bars of loaded history before the first signal; absent = none) */
+  eligibility_floor?: number | null;
 }
 
 /** SF2.2 (evolution.controller.MECHANISM_FAMILIES): the structured research controls; the server validates again */
@@ -518,7 +520,9 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
         ...(choice.fitness === FITNESS_V2 ? { fitness: FITNESS_V2 } : {}),
         ...(sf22 ? { research_schema: SF22_SCHEMA, mechanisms: mechanismsBody(choice.mechanisms) } : {}),
         // MI: price_only (the default) sends no key, so the earlier bodies stay byte-identical
-        ...(sf22 && choice.information && choice.information !== "price_only" ? { information: choice.information } : {}) } }
+        ...(sf22 && choice.information && choice.information !== "price_only" ? { information: choice.information } : {}),
+        // MI-02: the same floor in every arm of a comparison (absent = each strategy's own warm-up, the earlier body)
+        ...(sf22 && choice.eligibility_floor ? { eligibility_floor: choice.eligibility_floor } : {}) } }
       : { model: choice.model, effort: choice.effort, objective: choice.objective.trim() || null, templates: matching.map((x) => x.template),
         ...(choice.retry_on_truncation ? { retry_on_truncation: true } : {}), ...(choice.hybrid ? { hybrid: true } : {}), ...(choice.style ? { style: choice.style } : {}) },
     development: evaluation.development,
