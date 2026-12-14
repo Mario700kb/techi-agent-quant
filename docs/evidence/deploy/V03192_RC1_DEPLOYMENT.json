@@ -1,0 +1,32 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.19.2-rc1 (Market Intelligence final integration: immutable techi-feature-file/1 delivered to the research sandbox (job features sha, worker staging, launcher optional features.json, runner/screening causal alignment, sealed provenance), feature-file register and additive staging, arm C (price_regimes_external) usable end to end with the registered cross-asset file, MI-01 paired generation fix, engine identity covers regime/feature code; no migration; schema 0023 unchanged)",
+ "release_commit": "c1e30a9",
+ "commits": [
+  "4d75754 (feat(research): immutable feature files delivered to the research sandbox)",
+  "c1e30a9 (fix(worker): additive feature staging) = v03.19.2-rc1"
+ ],
+ "approval": "operator, 2026-12-14 (chat): Market Intelligence Final Integration; controlled cleanup authorized; one controlled release; no campaign creation; gateway deployment only with explicit authorization",
+ "images": {
+  "api": "sha256:5736bf48b6b542e212a8af07051af6f15e5fed245d0ac713e873e693b44569d6 (techi-api:c1e30a96d4c6)",
+  "worker": "sha256:29272114bd8ebeaa0fb3bc590994dbdc796ce63a2603a62d6e5bdbf4fc5f7181 (techi-research-worker:c1e30a96d4c6; code 8f9eb87b; healthy)",
+  "sandbox": "sha256:e92ba1bfd2c5e215f3b48f6a2183b5b95029c88913ee79520aeebf6515af6ee0 (techi-research-engine:c1e30a96d4c6; byte-identical feature run verified in the image)",
+  "unchanged": "primary mt5 b455c49a, mt5-ea 4abf3537 (gateway allowlist NOT deployed), postgres, proxy"
+ },
+ "host_tools": "techi-research-launcher c4919d63 (optional features.json input; .pre-20261214T011617Z kept)",
+ "previous_images": {
+  "before_rc1": "api 45036880, worker 4370f6ae, sandbox 6a1a44d9 = v03.19.1-rc1 (tagged rollback-pre-v03.19.2-rc1)"
+ },
+ "build": "release.py build-set --images api,worker,sandbox --release v03.19.2-rc1 from a clean clone at c1e30a9, linux/amd64; grype 0 Critical / 89 High identical CVE by CVE to the accepted set; syft SBOM; attest gitleaks 0 from ea44d62; verify-set --require-supply-chain rc 0; archives sha256-verified on the host; a first build at 4d75754 was superseded before deployment and removed",
+ "qa": "targeted affected-component regression: backend 590 passed / 2 skipped (1 intended expectation updated, then 6/6); 54 compose / least-privilege; 9 final-integration tests incl. the sandbox-image run; ruff / mypy clean",
+ "backups": [
+  "techi-backup-20261214T011635Z (techi-deploy apply; sealed and verified locally; off-VM (NAS) copy disabled by operator policy)"
+ ],
+ "deploy": "2026-12-14 01:16Z, market OPEN: 0 open PAPER positions, 0 running research jobs, last AI PAPER run 00:56Z completed; launcher host tool installed (sha c4919d63, check ok); launcher image 6a1a44d9 -> e92ba1bf; techi-deploy apply --label v031902-rc1 rc 0; worker env image keys (.pre-v031902-rc1), verify-worker OK",
+ "observation": "techi-deploy observe --minutes 5 (01:18-01:23Z): baseline mt5 2, every sample healthy, clean (rc 0); no research ran (no open-market research coexistence claim)",
+ "data": "feature file c08fa2939fd9d890f9462396ef911052a557189663e0f15bc01aea76bb36dad8 (techi-feature-file/1, EURUSD/GBPUSD/USDJPY/USDCHF 35,666 and XAGUSD 33,895 H1 bars, class-D spans 2018-01-01..2021-12-31 and 2024-01-01..2025-09-25 09:40) registered as fs-c08fa2939fd9d890 v1 (operator mario) and staged additively (stage_inputs --features-only; index costs 31 / datasets 50 / strategies 93 unchanged)",
+ "post_checks": "livez 200; 0 error lines; N_sel 3562 / N_raw 4023 unchanged; 45/45 campaigns; 186 versions, 343 evidence, 3380 members, 42 PAPER trades (0 open), 0 validation docs; locks True/False/False; AI PAPER schedule a83fa23f; SCHEDULED_RESEARCH_RELEASED false; price_only / price_regimes / price_regimes_external available; the real partition resolves to the staged file; Research 012 final bodies (3 arms x 3 seeds) all valid (rolled-back session)",
+ "rollback": "restore /etc/techi/research-launcher.json and /etc/techi/research-worker.env from .pre-v031902-rc1 and the launcher tool from techi-research-launcher.pre-20261214T011617Z, techi-deploy apply --label v031902-rc1-rollback with techi-api:rollback-pre-v03.19.2-rc1, recreate the worker. A job naming a feature file cannot run on v03.19.1 or older; never roll back below v03.19.0 after a /4 campaign",
+ "not_done": "Research 012 not created; gateway allowlist not deployed (needs explicit authorization and a closed-market window); FRED / VIX / events disabled",
+ "governance": "no campaign created, no financial research, no broker write, no promotion, no validation attempt, no protected data, no paid AI or data"
+}

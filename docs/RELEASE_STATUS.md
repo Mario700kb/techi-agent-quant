@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03191_RC1_DEPLOYMENT.json`](evidence/deploy/V03191_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03192_RC1_DEPLOYMENT.json`](evidence/deploy/V03192_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.19.1-rc1 (Market Intelligence completion: common eligibility floor min_history_bars (MI-02), paired-arm independent random streams (MI-01), multi-series dataset contract techi-multiseries-dataset/1, cross-asset fe...** |
-| Commits | `c71df56 (feat(research): MI completion - eligibility floor, paired streams, multi-series, cross-asset, FRED)`; `939babd (fix(gateway): explicit symbol allowlist for the historical range export)`; `68bbe49 (fix(dashboard): eligibility floor field; structural config-size check) = v03.19.1-rc1` |
-| Image digests (short) | api `45036880`, sandbox `6a1a44d9`, worker `4370f6ae` |
-| Sandbox / engine identity | `6a1a44d9` (changed or not stated), engine `68bbe49c` |
-| Backups | techi-backup-20261214T002436Z (techi-deploy apply; sealed and verified locally; off-VM (NAS) copy disabled by operator policy) |
-| Rollback target | previous release `v03.19.0-rc1`; procedure in the record |
+| Release | **v03.19.2-rc1 (Market Intelligence final integration: immutable techi-feature-file/1 delivered to the research sandbox (job features sha, worker staging, launcher optional features.json, runner/screening causal alignme...** |
+| Commits | `4d75754 (feat(research): immutable feature files delivered to the research sandbox)`; `c1e30a9 (fix(worker): additive feature staging) = v03.19.2-rc1` |
+| Image digests (short) | api `5736bf48`, sandbox `e92ba1bf`, worker `29272114` |
+| Sandbox / engine identity | `e92ba1bf` (changed or not stated), engine `c1e30a96` |
+| Backups | techi-backup-20261214T011635Z (techi-deploy apply; sealed and verified locally; off-VM (NAS) copy disabled by operator policy) |
+| Rollback target | previous release `v03.19.1`; procedure in the record |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
