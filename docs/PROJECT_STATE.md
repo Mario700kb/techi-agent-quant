@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03210_RC1_DEPLOYMENT.json`](evidence/deploy/V03210_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03211_RC1_DEPLOYMENT.json`](evidence/deploy/V03211_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.21.0-rc1 (Master Confirmatory Implementation: reserved confirmatory span E techi-confirm-span/1 (2010-01-01..2017-12-01, embargo to 2018-01-01; techi-span/1 unchanged); HistData licence resolved by the operator de...** |
-| Commits | `0695077 (feat(data): span E, Parquet, clock audit, manifests)`; `b295825 (feat(research): G4-C (binding OFF), ledger floor, macro registry)`; `92b29e6 (feat(research-engine): optional tick replay, R013-EV synthetic readiness)`; `f3abf23 (feat(ops): service identities)`; `704a012 (test(a6): span E expectation; test-only, after the build)` |
-| Image digests (short) | api `59efc99a`, worker `63fb644c` |
+| Release | **v03.21.1-rc1 (R013 final readiness: G4-C binding = the operator's activation record (research_g4c_activation; fresh password + TOTP; pinned acceptance a7ac9b28...; no look while inactive); R013-EV one-look runner rese...** |
+| Commits | `7b1bf36 (feat(research): operator G4-C activation, R013-EV one-look runner, confirmatory UI)`; `7fca5d4 (docs(evidence): frozen R013-EV protocol and claim body)`; `007d93f (style(tools): ruff fix, protocol output byte-identical)` |
+| Image digests (short) | api `3253c707`, worker `66b5918e` |
 | Sandbox / engine identity | not recorded in this deployment record |
-| Backups | techi-backup-20261214T173211Z (techi-deploy apply; sealed and verified locally; off-VM (NAS) copy disabled by operator policy) |
-| Rollback target | techi-deploy apply --label v032100-rc1-rollback --api-image sha256:e8abc16f...; worker: restore /etc/techi/research-worker.env.pre-v032100-rc1 and recreate research-worker; no schema change to undo |
+| Backups | techi-backup-20261214T192740Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy) |
+| Rollback target | techi-deploy apply --label v032110-rc1-rollback --api-image sha256:59efc99a...; worker: restore /etc/techi/research-worker.env.pre-v032110-rc1 and recreate research-worker; no schema change |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->

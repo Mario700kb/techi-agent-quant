@@ -1,0 +1,29 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.21.1-rc1 (R013 final readiness: G4-C binding = the operator's activation record (research_g4c_activation; fresh password + TOTP; pinned acceptance a7ac9b28...; no look while inactive); R013-EV one-look runner research_engine/r013ev_look.py (techi-r013ev-look/1; authorization env + sealed protocol + engine identity + partition hashes; not in runner.ENGINE_FILES); confirmatory UI in Advanced Tools -> Factor discovery; frozen protocol docs/evidence/r013ev (f93919b8..., not registered); no migration; schema 0023 unchanged)",
+ "release_commit": "007d93f",
+ "commits": [
+  "7b1bf36 (feat(research): operator G4-C activation, R013-EV one-look runner, confirmatory UI)",
+  "7fca5d4 (docs(evidence): frozen R013-EV protocol and claim body)",
+  "007d93f (style(tools): ruff fix, protocol output byte-identical)"
+ ],
+ "approval": "operator, 2026-12-14 (chat): Confirmatory Research 013 Final Readiness; G4-C direction and R013-EV preparation approved; consumption of span E NOT authorized; D3 replacement needs a separate maintenance approval",
+ "images": {
+  "api": "sha256:3253c707027d84197390f1115f142eb899cf5ec51a769ffb240e34536b521e79 (techi-api:007d93fc9cdd)",
+  "worker": "sha256:66b5918e6e5685b7ef82ef27c2f060ac931c5330f9f903f17f046cf3ec25d9e3 (techi-research-worker:007d93fc9cdd; verify-worker OK)",
+  "unchanged": "sandbox 87c609d8, primary mt5 b455c49a, mt5-ea 4abf3537, postgres, proxy, launcher"
+ },
+ "previous_images": {
+  "before_rc1": "api 59efc99a, worker 63fb644c = v03.21.0-rc1 (tagged rollback-pre-v03.21.1-rc1)"
+ },
+ "build": "release.py build-set --images api,worker --release v03.21.1-rc1 from a clean clone at 007d93f, linux/amd64; grype 0 Critical / 89 High per image (unchanged count); syft SBOM; attest gitleaks from f3abf23 rc 0; verify-set --require-supply-chain rc 0; archives sha256-verified on the host, ids equal after docker load",
+ "qa": "focused: G4-C 13/13, R013-EV look 3/3, API contract + server messages + tick replay + service identities 175 passed, route classification passed; dashboard 560/560 + tsc + Albanian coverage; no full regression (changes confined to the confirmatory module, its routes, a new engine module and the UI)",
+ "backups": [
+  "techi-backup-20261214T192740Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy)"
+ ],
+ "deploy": "2026-12-14 19:27Z: 0 open PAPER positions, 0 AI runs (daily limit reached), 0 jobs/campaigns; rollback tags; worker image key only (.pre-v032110-rc1); techi-deploy apply --label v032110-rc1 rc 0; dbroles check-api ok",
+ "observation": "techi-deploy observe --minutes 5 (19:29-19:34Z): every sample healthy, mt5 baseline 2 unchanged, clean; 0 real error lines (api, worker)",
+ "post_checks": "livez 200; /research/confirmatory 401 without a session; ledger techi-trial-accounting/3 complete 4649 / 5463, factor_looks 72, confirmatory_looks 0, binding_n_sel 4649, 0 floor regressions; G4-C binding_active false, activation null, N_conf 0, 0 claims; no research job created since 17:00Z; econ calendar complete (257); span register 74811b4a unchanged; store 168/168 verified, 0 original hash mismatches, 95/95 E partitions equal to the frozen protocol; locks True/False/False",
+ "d3": "candidate 217bb7e6 staged and loaded on the host (archive d8a5ce2d OK, identity equal); production mt5 b455c49a unchanged and healthy; not switched",
+ "rollback": "techi-deploy apply --label v032110-rc1-rollback --api-image sha256:59efc99a...; worker: restore /etc/techi/research-worker.env.pre-v032110-rc1 and recreate research-worker; no schema change"
+}
