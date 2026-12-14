@@ -1,0 +1,28 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.21.2-rc1 (R013-EV execution workflow closure: confirmatory_exec techi-g4c-exec/1 - look-preflight / fresh-TOTP look authorization with the exact identities echoed and the irreversible acknowledgement, atomic consumption in the claim version, worker launch/resume/record, verdict pass / fail / inconclusive / failed_technical, report; host launcher kind confirmatory_look with per-partition read-only mounts and a root-owned write-once consumption register; frozen R013-EV protocol f93919b8 and claim body d4e9f1b1 packaged byte-exact; dashboard lifecycle panel; no migration; schema 0023 unchanged)",
+ "release_commit": "1caa2c4",
+ "commits": [
+  "1caa2c4 (feat(research): R013-EV one-time confirmatory execution workflow (v03.21.2))"
+ ],
+ "approval": "operator, 2026-12-14 (chat): R013-EV Final Execution Workflow Closure; bounded implementation and controlled deployment of v03.21.2-rc1 approved; no production claim, no activation, no span-E consumption by the agent; D3 replacement excluded",
+ "images": {
+  "api": "sha256:43eb0ab936f1f575b1ddfee5e49a830f2f458e8f6fcd3085d7ed4ea365c307f3 (techi-api:1caa2c426799)",
+  "worker": "sha256:a70c0c31d88e9c80bf6095b0f817d6f818888a222a117e9e569ef9f826654cd4 (techi-research-worker:1caa2c426799; verify-worker OK, code 009a1956)",
+  "sandbox": "sha256:e0f7417b0a25394042d160111c79c8244e3d098ce6ca701aa42524da616104dd (techi-research-engine:1caa2c426799; R013-EV engine 5b6c3ed9 = the frozen identity; changed: the previous sandbox 87c609d8 lacked the parquet reader and the one-look runner)",
+  "unchanged": "primary mt5 b455c49a, mt5-ea 4abf3537, postgres, proxy"
+ },
+ "previous_images": {
+  "before_rc1": "api 3253c707, worker 66b5918e, sandbox 87c609d8 = v03.21.1-rc1 (tagged rollback-pre-v03.21.2-rc1); launcher script/unit/config, worker env and compose kept as *.pre-v03.21.2-rc1"
+ },
+ "build": "release.py build-set --images api,worker,sandbox --release v03.21.2-rc1 from a clean clone at 1caa2c4, linux/amd64; grype 0 Critical / 89 High per image (unchanged count); syft SBOM + gitleaks from 007d93f rc 0 (x3); verify-set --require-supply-chain rc 0; archives sha256-verified on the host, ids equal after docker load",
+ "qa": "focused: R013 execution e2e 12 + PostgreSQL atomicity 1, launcher, G4-C, look runner, worker liveness 59 passed; real-docker sandbox acceptance (launcher + sandbox e0f7417b, network none, read-only, per-partition ro mounts, synthetic store): 105/105 evaluated, second consumption refused already_consumed; consolidated suite: pytest 5923 passed / 3 failed (2 shared-PostgreSQL test-DB artifacts, 1 time-of-day crypto fixture; all 3 pass in isolation on fresh databases) / 30 skipped; dashboard vitest rc 0, tsc, Albanian coverage",
+ "backups": [
+  "techi-backup-20261214T234116Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy)"
+ ],
+ "deploy": "2026-12-14 23:40-23:42Z: 0 open PAPER positions, AI daily limit 44/44 reached (no run until 00:00Z), 0 jobs/campaigns/claims; rollback tags + file copies; launcher script/unit/config (image e0f7417b, confirmatory block, register /srv/techi/research-confirmatory root 0755) restarted, check OK; worker compose + env (worker a70c0c31, engine e0f7417b) recreated, verify-worker OK; techi-deploy apply --label v032120-rc1 rc 0; dbroles check-api ok",
+ "observation": "techi-deploy observe --minutes 5 (23:42-23:47Z): every sample healthy, mt5 baseline 2 unchanged, clean; 0 error lines (api, worker)",
+ "post_checks": "new routes 401 without a session; ledger complete 4649 / 5463, factor_looks 72, confirmatory_looks 0, 0 floor regressions; G4-C binding false, activation null, N_conf 0, 0 claims; host register published by the worker (empty, no error); frozen protocol packaged and verified; no research job created since the deploy; span E unconsumed; locks True/False/False",
+ "d3": "candidate 217bb7e6 preserved on the host; production mt5 b455c49a unchanged; not switched",
+ "rollback": "sh host_steps.sh rollback (restores the five host files and recreates the worker on 66b5918e / sandbox 87c609d8), then techi-deploy apply --label v032120-rc1-rollback --api-image sha256:3253c707...; the confirmatory consumption register is never removed; no schema change"
+}

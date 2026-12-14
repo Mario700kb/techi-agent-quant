@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03211_RC1_DEPLOYMENT.json`](evidence/deploy/V03211_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03212_RC1_DEPLOYMENT.json`](evidence/deploy/V03212_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.21.1-rc1 (R013 final readiness: G4-C binding = the operator's activation record (research_g4c_activation; fresh password + TOTP; pinned acceptance a7ac9b28...; no look while inactive); R013-EV one-look runner rese...** |
-| Commits | `7b1bf36 (feat(research): operator G4-C activation, R013-EV one-look runner, confirmatory UI)`; `7fca5d4 (docs(evidence): frozen R013-EV protocol and claim body)`; `007d93f (style(tools): ruff fix, protocol output byte-identical)` |
-| Image digests (short) | api `3253c707`, worker `66b5918e` |
-| Sandbox / engine identity | not recorded in this deployment record |
-| Backups | techi-backup-20261214T192740Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy) |
-| Rollback target | techi-deploy apply --label v032110-rc1-rollback --api-image sha256:59efc99a...; worker: restore /etc/techi/research-worker.env.pre-v032110-rc1 and recreate research-worker; no schema change |
+| Release | **v03.21.2-rc1 (R013-EV execution workflow closure: confirmatory_exec techi-g4c-exec/1 - look-preflight / fresh-TOTP look authorization with the exact identities echoed and the irreversible acknowledgement, atomic consu...** |
+| Commits | `1caa2c4 (feat(research): R013-EV one-time confirmatory execution workflow (v03.21.2))` |
+| Image digests (short) | api `43eb0ab9`, sandbox `e0f7417b`, worker `a70c0c31` |
+| Sandbox / engine identity | `e0f7417b` (changed or not stated), engine `1caa2c42` |
+| Backups | techi-backup-20261214T234116Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy) |
+| Rollback target | sh host_steps.sh rollback (restores the five host files and recreates the worker on 66b5918e / sandbox 87c609d8), then techi-deploy apply --label v032120-rc1-rollback --api-image sha256:3253c707...... |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
