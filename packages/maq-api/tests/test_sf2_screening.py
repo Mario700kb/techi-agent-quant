@@ -35,7 +35,7 @@ WINDOW = {"start": "2024-03-06T00:00:00+00:00", "end": "2024-03-08T12:00:00+00:0
 DATA = thirdparty_bytes(START, n=7000, minutes=1)
 BASE, STRESS = costs_v2("base"), costs_v2("combined_stress")
 M_KEYS = {"trades", "net", "gross", "profit_factor", "max_drawdown", "expectancy_r", "win_rate", "long", "short",
-          "quarters", "top5_share", "daily"}  # fmt: skip
+          "quarters", "top5_share", "daily", "sessions"}  # fmt: skip
 RESULT_KEYS = {"format", "kind", "job_sha256", "batch", "dataset", "window", "purpose", "engine_sha256", "complete",
                "processed", "stopped", "results"}  # fmt: skip
 
@@ -180,6 +180,7 @@ def test_metric_definitions_on_known_trades() -> None:
     assert m["long"] == {"trades": 2, "net": 30.0} and m["short"] == {"trades": 2, "net": -20.0}
     assert m["quarters"] == {"2024Q1": 10.0, "2024Q2": 0.0}
     assert m["daily"] == {"2024-03-29": 10.0, "2024-04-01": 15.0, "2024-04-02": -15.0}
+    assert sum(m["sessions"].values()) == pytest.approx(m["net"])  # AD-02: the same nets by session (17:00 NY)
     assert m["top5_share"] == 1.0  # four trades: the five best are all of them
     six = [trade("buy", n, nets[0][1]) for n in (8.0, 6.0, 4.0, 2.0, 1.0, -11.0)]
     assert screening.metrics(engine.Result(six, [], {}), gold)["top5_share"] == pytest.approx(

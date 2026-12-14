@@ -83,7 +83,7 @@ def test_a_factory_trial_is_one_selection_unit_with_its_base_run(client: TestCli
         _factory(db)
         ledger = trial_ledger.accounting(db, {}, set())
         db.rollback()
-    assert ledger["format"] == "techi-trial-accounting/2" and ledger["binding"] == "N_sel"
+    assert ledger["format"] == "techi-trial-accounting/3" and ledger["binding"] == "N_sel"
     assert (
         ledger["n_raw"] == 45 and ledger["components"]["factory_runs"] == 45
     )  # 3 versions x 15 runs: history kept
@@ -121,7 +121,7 @@ def test_stress_scenarios_and_reruns_are_executions_not_selection_trials(
     assert (
         dsr["binding_basis"] == "N_sel"
         and dsr["n_sel"] == 2
-        and dsr["methodology"] == "techi-trial-accounting/2"
+        and dsr["methodology"] == "techi-trial-accounting/3"
     )
 
 

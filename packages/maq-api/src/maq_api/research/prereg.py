@@ -150,7 +150,7 @@ def first_v2_draft(
         "cost_profile": cost_profile or "operator decision required (techi-cost-profile/3 with the account type, OD-33)",
         "gating_scenarios": ["base", "combined_stress"],
         "n_accounting": {"binding": "N_sel", "n_sel_at_creation": n_sel, "n_raw_at_creation": n_raw,
-                         "methodology": "techi-trial-accounting/2", "planned_additional": "at most 6 variants"},
+                         "methodology": "techi-trial-accounting/3", "planned_additional": "at most 6 variants"},
         "gates": GATES, "profile": "DEPLOYMENT_PARITY",
         "power": {"k": None, "T": None, "sigma_r": None, "mu_min": None, "power": None, "floor": POWER_FLOOR,
                   "go_no_go": "pending"},

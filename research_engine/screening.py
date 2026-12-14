@@ -39,6 +39,7 @@ from typing import Any, Final
 
 from maq_api.factory.spec import StrategySpec
 from maq_api.factory.spec import load as load_strategy
+from maq_markets import sessions as session_calendar
 from maq_api.research import jobs
 from research_engine import engine, protocol, runner
 from research_engine.runner import RunError
@@ -122,7 +123,7 @@ def metrics(result: engine.Result, contract: engine.Contract) -> dict[str, Any]:
     trade nets (null without a loss); ``max_drawdown`` on the closed-trade equity; ``expectancy_r`` = mean of net /
     planned risk, planned risk = |entry - stop| x volume x the contract's money per price unit (the engine records no R;
     the diagnostics' basis); ``quarters`` / ``daily`` = net by the exit's UTC quarter / date; ``top5_share`` = the share
-    of the net from the 5 best trades (null if net <= 0)."""
+    of the net from the 5 best trades (null if net <= 0); ``sessions`` = net by the exit's xau-session-17ny/1 session."""
     trades = result.trades
     nets = [t.net for t in trades]
     total = sum(nets)
@@ -141,10 +142,14 @@ def metrics(result: engine.Result, contract: engine.Contract) -> dict[str, Any]:
             rs.append(t.net / risk)
     quarters: dict[str, float] = {}
     daily: dict[str, float] = {}
+    by_session: dict[str, float] = {}
     for t in trades:
-        day, quarter = _iso_date(t.exit_time or t.entry_time)
+        stamp = t.exit_time or t.entry_time
+        day, quarter = _iso_date(stamp)
         quarters[quarter] = quarters.get(quarter, 0.0) + t.net
         daily[day] = daily.get(day, 0.0) + t.net
+        session = session_calendar.session_date(runner._when(stamp)).isoformat()
+        by_session[session] = by_session.get(session, 0.0) + t.net
 
     def side(name: str) -> dict[str, Any]:
         chosen = [t.net for t in trades if t.side == name]
@@ -165,6 +170,9 @@ def metrics(result: engine.Result, contract: engine.Contract) -> dict[str, Any]:
         if total > 0
         else None,
         "daily": {k: _r6(v) for k, v in sorted(daily.items())},
+        # AD-02 (techi-trial-accounting/3): the net by the exit's xau-session-17ny/1 session, the key of the canonical
+        # evolution series (every session of the screened window, no exit = 0); ``daily`` stays as before
+        "sessions": {k: _r6(v) for k, v in sorted(by_session.items())},
     }
 
 
