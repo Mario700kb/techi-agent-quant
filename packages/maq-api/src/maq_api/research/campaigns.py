@@ -892,6 +892,39 @@ SPEC = cv.register(cv.KindSpec(KIND, mode="library", validate=_validate, label="
 
 
 # ---------------------------------------------------------------------------- documents
+def protocol_campaigns(session: Session, protocol: str) -> list[dict[str, Any]]:
+    """The evolution settings of every campaign that ever named ``protocol`` (any status; the budget counts all)."""
+    out = []
+    for d in cv.documents(session, KIND):
+        content = cv.get_version(session, KIND, d["key"], d["latest_version"]).content
+        evo = ((content.get("generation") or {}).get("evolution")) or {}
+        if isinstance(evo, Mapping) and evo.get("protocol") == protocol:
+            out.append({"key": d["key"], "pairing_seed": evo.get("pairing_seed"),
+                        "information": evo.get("information")})  # fmt: skip
+    return out
+
+
+def protocol_problem(session: Session, spec: Mapping[str, Any]) -> str | None:
+    """Research 012: the body checks, the evolution checks (``controller.validate_config``) and the experiment-level
+    trial budget of a campaign that names a protocol; None for every other campaign."""
+    from maq_api.evolution import controller as evolution
+    from maq_api.research import protocols
+
+    gen = spec.get("generation") if isinstance(spec.get("generation"), Mapping) else {}
+    evo = (gen or {}).get("evolution") if isinstance((gen or {}).get("evolution"), Mapping) else {}
+    protocol = (evo or {}).get("protocol")
+    if protocol is None:
+        return None
+    problems = protocols.campaign_problems(spec)
+    try:
+        evolution.validate_config(gen or {})
+    except evolution.EvolutionRefused as error:
+        problems.append(str(error))
+    if problems:
+        return f"protocol {protocol}: " + "; ".join(problems)
+    return protocols.budget_problem(str(protocol), protocol_campaigns(session, str(protocol)), evo or {})
+
+
 def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: bool = False) -> dict[str, Any]:
     from maq_api.security import audit
 
@@ -903,6 +936,10 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
     spec = {k: v for k, v in body.items() if k in SPEC_KEYS and k != "format"}
     if not linked:  # MI-W1 / MI-W5: a NEW Local campaign records no usable AI budget and no AI allocation fields
         spec = local_limits(spec)
+    if not linked:  # Research 012 integrity (v03.19.3): a protocol campaign matches its frozen protocol exactly
+        problem = protocol_problem(session, spec)
+        if problem:
+            raise _bad(problem, "generation")
     if isinstance(spec.get("limits"), Mapping) and spec.get("mode") in MODES:  # v03.9.9 (H2): new campaigns only
         problem = round_capacity_problem(spec["limits"], str(spec["mode"]))
         if problem:
@@ -1064,8 +1101,39 @@ def listing(session: Session) -> list[dict[str, Any]]:
                     "status": c["status"], "strategies": len(c["strategies"]) + len(c.get("generated") or []),
                     "outcome": (view or {}).get("result"), "evaluation": (view or {}).get("evaluation"),
                     "recovery_of": (c.get("recovery") or {}).get("of"), "created_at": row.created_at,
-                    "lifecycle_automatic": (c.get("lifecycle") or {}).get("automatic") is True})  # fmt: skip
+                    "lifecycle_automatic": (c.get("lifecycle") or {}).get("automatic") is True,
+                    # v03.19.3: the generation kind (local / hybrid research is not AI generation) and the evidence
+                    # stage of the outcome (CANDIDATES is a development-screen result, never a qualification)
+                    "research_mode": ((c.get("generation") or {}).get("research_mode")
+                                      if isinstance(c.get("generation"), Mapping) else None),
+                    "qualification_stage": qualification_stage(c.get("outcome"))})  # fmt: skip
     return sorted(out, key=lambda r: str(r["key"]), reverse=True)
+
+
+QUALIFICATION_STAGES: Final = ("no_qualified_candidate", "development_passed_robustness_pending",
+                               "development_passed_robustness_failed", "robustness_passed_validation_pending",
+                               "qualified")  # fmt: skip
+
+
+def qualification_stage(outcome: Mapping[str, Any] | None) -> str | None:
+    """Read only: how far the best candidate of a recorded outcome got. A campaign never records an independent
+    validation, so ``qualified`` is reached only when a candidate carries ``validation == "pass"`` (none does today);
+    a robustness pass reads ``robustness_passed_validation_pending``. None = no outcome or an inconclusive one."""
+    if not outcome:
+        return None
+    result = outcome.get("result")
+    if result == NO_CANDIDATE:
+        return "no_qualified_candidate"
+    candidates = [c for c in outcome.get("candidates") or [] if isinstance(c, Mapping)]
+    if result != "CANDIDATES" or not candidates:
+        return None
+    if any(c.get("validation") == "pass" and c.get("robustness") == "pass" for c in candidates):
+        return "qualified"
+    if any(c.get("robustness") == "pass" for c in candidates):
+        return "robustness_passed_validation_pending"
+    if all(c.get("robustness") == "fail" for c in candidates):
+        return "development_passed_robustness_failed"
+    return "development_passed_robustness_pending"
 
 
 # ---------------------------------------------------------------------------- inputs and plan

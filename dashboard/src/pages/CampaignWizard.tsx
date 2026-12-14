@@ -18,6 +18,7 @@ import {
   AcknowledgeUnavailable, DIRECTOR_BOUNDS, DIRECTOR_DEFAULTS, FITNESS_NOTICE, FITNESS_V2, LEARNING_WARNING, SEARCH_LEARNING, SEARCH_LEARNING_NOTICE, directorProblems, EVOLUTION_ADVANCED, EVOLUTION_BASIC, EVOLUTION_BOUNDS, EVOLUTION_DEFAULTS, EffectiveAllocationPanel, LifecycleEnvelope, RESEARCH_MODE_LABEL, MECHANISM_DEFAULTS, MECHANISM_DIRECTIONS, MECHANISM_FAMILIES, OBJECTIVE_NOTE, PREFERENCE_BOUNDS, SF22_OPERATOR_TEXT, isSf22, mechanismProblems, evolutionProblems, EvaluationResolutionPanel, HybridBacktestsNotice, NO_SERVER_FACTS, OPTIMIZATION_DEFAULTS,
   PENDING_TEXT, SF22_LEARNING_NOTICE, StyleSelect, learnFacts, outputLimit, resolutionFor, resolveGeneration, serverAllocationText, styleDevelopment, useCampaignValidation, useStoreInputs,
   type CampaignCheck, type GenerationChoice, type PendingFact, type ServerFacts,
+  RESEARCH_PROTOCOLS, SEED_SEMANTICS, FORMAL_SEED,
 } from "./ResearchCampaigns";
 
 /** The wizard's presets: a starting point only; every value stays editable and the server validates the result. */
@@ -435,6 +436,29 @@ function Wizard({ config }: { config: CampaignConfigView }) {
                   <span className="mt-1 block">{t("Set the same value in every arm of a comparison (780 = the regime warm-up): no strategy signals before that many bars of loaded history.")}</span>
                 </label>
               )}
+              {sf22 && mi && (
+                <div className="space-y-2 rounded border border-line p-2" data-testid="wizard-randomness">
+                  <p className="text-xs font-semibold text-ink-2"><T>Randomness and research protocol</T></p>
+                  <label className="block text-xs text-ink-3"><T>Research protocol</T>
+                    <select className={FIELD} aria-label={t("Research protocol")} data-testid="wizard-protocol" value={choice.protocol ?? ""}
+                      onChange={(e) => set({ protocol: e.target.value || null })}>
+                      <option value="">{t("None (free research)")}</option>
+                      {RESEARCH_PROTOCOLS.map((p) => <option key={p.id} value={p.id}>{t(p.label)}</option>)}
+                    </select>
+                  </label>
+                  <label className="block text-xs text-ink-3"><T>Pairing seed (optional; required by a protocol)</T>
+                    <input type="number" min={1} step={1} className={FIELD} aria-label={t("Pairing seed")} data-testid="wizard-pairing-seed"
+                      value={choice.pairing_seed ?? ""} placeholder={RESEARCH_PROTOCOLS.find((p) => p.id === choice.protocol)?.seeds.join(" / ") ?? ""}
+                      onChange={(e) => set({ pairing_seed: e.target.value === "" ? null : Number(e.target.value) })} />
+                  </label>
+                  <p className="text-xs text-ink-3" data-testid="wizard-seed-semantics">{t(SEED_SEMANTICS)}</p>
+                  <p className="text-xs text-ink-2" data-testid="wizard-effective-seeds">
+                    {t("Effective: pairing seed {ps} · eligibility floor {fl} · information {inf} · formal evaluation seed {fs}", {
+                      ps: choice.pairing_seed ?? t("none (campaign-key streams)"), fl: choice.eligibility_floor ?? t("none"),
+                      inf: choice.information ?? "price_only", fs: FORMAL_SEED })}
+                  </p>
+                </div>
+              )}
               {!sf22 && (
               <div className="space-y-2 rounded border border-line p-2" data-testid="wizard-learning">
                 <label className="flex items-center gap-2 text-xs text-ink-2">
@@ -568,6 +592,11 @@ function Wizard({ config }: { config: CampaignConfigView }) {
                     ...(Object.keys(body.generation?.evolution?.mechanisms?.preferences ?? {}).length ? [[t("Family preference weights"),
                       Object.entries(body.generation?.evolution?.mechanisms?.preferences ?? {}).map(([k, v]) => `${t(MECHANISM_FAMILIES.find((x) => x.id === k)?.label ?? k)} ${v}`).join(" · ")] as [string, string]] : [])] : []),
                   ...(sf22 && mi ? [[t("Market Intelligence"), t(INFORMATION_LABEL[information])] as [string, string]] : []),
+                  ...(sf22 ? [[t("Randomness"), body.generation?.evolution?.pairing_seed
+                    ? `${t("paired")} · ${t("pairing seed")} ${body.generation.evolution.pairing_seed}${body.generation.evolution.protocol ? ` · ${t("protocol")} ${body.generation.evolution.protocol}` : ""}`
+                    : t("campaign-key streams (not paired)")] as [string, string],
+                    [t("Common eligibility floor"), body.generation?.evolution?.eligibility_floor ? `${body.generation.evolution.eligibility_floor} ${t("bars")}` : t("none")] as [string, string],
+                    [t("Formal evaluation seed"), String(body.seed)] as [string, string]] : []),
                   [t("Learning-guided mutation"), t(choice.learning === SEARCH_LEARNING && choice.fitness === FITNESS_V2 ? "search window only" : choice.learning === true ? "whole development span (historical)" : "off")] as [string, string]] : []),
                 [t("Strategy families (generator-ready templates)"), resolved.templates.map((x) => `${x.strategy_id} · ${x.timeframe} · ${x.server}`).join(", ")],
                 [t("Development dataset (screen)"), dsLabel(body.development.dataset)],

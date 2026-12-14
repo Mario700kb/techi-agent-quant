@@ -214,7 +214,7 @@ def build_grammar(template_spec: Mapping[str, Any], exit_bounds: Mapping[str, An
         extensions = (*extensions, "external")
     classes = cands.operand_classes_v8(set(catalog))
     operands = {k: tuple(v) for k, v in allowed["operands"].items()}
-    if extensions:
+    if "session_ranges" in extensions:  # v03.19.3: only the session-range extension adds its price operands
         operands["price"] = (*operands["price"], *SESSION_RANGES_V22)
     osc_lo, osc_hi = allowed["oscillator_number_exclusive"]
     z_lo, z_hi = allowed["zscore_number_inclusive"]
@@ -667,11 +667,22 @@ def exit_kind(family: str) -> str:
 
 def random_condition(rng: random.Random, g: Grammar) -> Cond | None:
     """One buy-side condition from any context or trigger piece of the grammar (None: the piece is unavailable)."""
+    base = sorted([*CONTEXTS, *TRIGGERS])
+    name = rng.choice(base)  # the price draw consumes the main stream exactly as in a price-only grammar
+    piece = CONTEXTS.get(name) or TRIGGERS[name]
+    cond = piece(rng, g)
     extra = sorted(REGIME_CONTEXTS) if "regimes" in g.extensions else []
     extra += sorted(EXTERNAL_CONTEXTS) if "external" in g.extensions else []
-    name = rng.choice(sorted([*CONTEXTS, *TRIGGERS]) + extra)
-    piece = CONTEXTS.get(name) or TRIGGERS.get(name) or REGIME_CONTEXTS.get(name) or EXTERNAL_CONTEXTS[name]
-    return piece(rng, g)
+    if not extra:
+        return cond
+    # Research 012 integrity (v03.19.3): whether an extension context replaces the price draw is decided by an
+    # INDEPENDENT stream keyed by that draw (same overall share as one uniform pick over all pieces), so the main
+    # stream, and every later price draw of the campaign, is identical across the information arms
+    xrng = rng_for("extension-condition", name, json.dumps(cond, sort_keys=True), g.timeframe)
+    if xrng.random() < len(extra) / (len(base) + len(extra)):
+        pick = xrng.choice(extra)
+        return (REGIME_CONTEXTS.get(pick) or EXTERNAL_CONTEXTS[pick])(xrng, g)
+    return cond
 
 
 def exit_rule(rng: random.Random, g: Grammar, kind: str) -> list[Cond] | None:

@@ -68,7 +68,13 @@ SCREEN_SECONDS: Final = 840
 MAX_ATTEMPTS_FACTOR: Final = 20  # offspring construction attempts per wanted offspring (bounded)
 #: optional settings beside ``DEFAULTS`` (absent = off; a campaign without them keeps the earlier behaviour)
 OPTIONAL: Final = ("director", "learning", "fitness", "research_schema", "mechanisms", "information", "selection_policy",
-                   "eligibility_floor")
+                   "eligibility_floor", "pairing_seed", "protocol")
+#: Research 012 integrity (v03.19.3): ``pairing_seed`` makes every random stream of a campaign (population draws,
+#: screening benchmark bank, screening job seeds) a function of the seed and the configuration COMMON to the arms
+#: (everything except the information level and its feature sets), never of the campaign key; absent = the earlier
+#: key-derived streams (historical semantics unchanged)
+PAIRING_FORMAT: Final = "techi-pairing/1"
+PAIRING_EXCLUDED: Final = ("information", "feature_sets")
 #: Market Intelligence P1: the information level of an SF2.2 campaign (absent = price only, byte-identical config).
 #: ``price_regimes`` adds the causal regime contexts (feature set techi-features-regime/1, techi-strategy/4) to the
 #: grammar; ``price_regimes_external`` needs an accepted external feature set (``features.registry``): refused while
@@ -213,13 +219,19 @@ def validate_config(generation: Mapping[str, Any]) -> dict[str, Any] | None:
             out["learning"] = True
     if "research_schema" in optional or "mechanisms" in optional:
         _validate_sf22(optional, out)
-    if "information" in optional or "selection_policy" in optional or "eligibility_floor" in optional:
+    if any(k in optional for k in ("information", "selection_policy", "eligibility_floor", "pairing_seed", "protocol")):
         _validate_mi(optional, out)
     if "fitness" in optional:
         if optional["fitness"] not in FITNESS_ENGINES:
             raise EvolutionRefused(f"generation.evolution.fitness: one of {', '.join(FITNESS_ENGINES)}")
         if optional["fitness"] == fit.FITNESS_FORMAT_V2:  # /1 stays the absent default (byte-identical config)
             out["fitness"] = fit.FITNESS_FORMAT_V2
+    if out.get("protocol"):  # Research 012: the frozen evolution settings, refused on any mismatch (never repaired)
+        from maq_api.research import protocols
+
+        problems = protocols.evolution_problems(str(out["protocol"]), out, optional)
+        if problems:
+            raise EvolutionRefused(f"generation.evolution.protocol {out['protocol']}: " + "; ".join(problems))
     return out
 
 
@@ -248,6 +260,17 @@ def _validate_mi(optional: Mapping[str, Any], out: dict[str, Any]) -> None:
             raise EvolutionRefused("generation.evolution.eligibility_floor: an integer 1..5000 (bars of the loaded "
                                    "series before the first signal; the regime warm-up is 780)")  # fmt: skip
         out["min_history_bars"] = int(floor)
+    if "pairing_seed" in optional:
+        ps = optional["pairing_seed"]
+        if isinstance(ps, bool) or not isinstance(ps, int) or not 1 <= ps <= 2**31 - 1:
+            raise EvolutionRefused("generation.evolution.pairing_seed: an integer 1..2147483647 (never substituted)")
+        out["pairing_seed"] = int(ps)
+    if "protocol" in optional:
+        from maq_api.research import protocols
+
+        if optional["protocol"] not in protocols.PROTOCOLS:
+            raise EvolutionRefused(f"generation.evolution.protocol: one of {', '.join(protocols.PROTOCOLS)}")
+        out["protocol"] = str(optional["protocol"])
     if "selection_policy" in optional:
         policy = optional["selection_policy"]
         if policy not in SELECTION_POLICIES:
@@ -425,6 +448,25 @@ def _canonical(obj: Any) -> bytes:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 
 
+def pairing_stream_seed(config: Mapping[str, Any]) -> str | None:
+    """The population seed of a paired campaign (``techi-pairing/1``): sha256 of the pairing seed and the canonical
+    configuration WITHOUT the information level and its feature sets, so arms A, B and C of one seed share it; None
+    for an unpaired campaign (the earlier key-derived seed applies)."""
+    ps = config.get("pairing_seed")
+    if not ps:
+        return None
+    common = {k: v for k, v in config.items() if k not in PAIRING_EXCLUDED}
+    body = json.dumps(common, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(f"{PAIRING_FORMAT}|{int(ps)}|{body}".encode()).hexdigest()[:16]
+
+
+def _stream_key(key: str, evo: Mapping[str, Any]) -> str:
+    """The identity the derived random streams are keyed by: the campaign key, or for a paired campaign its shared
+    population seed (independent of the campaign key, creation time, worker, job and order)."""
+    cfg = evo.get("config") if isinstance(evo.get("config"), Mapping) else evo
+    return f"paired:{evo['seed']}" if (cfg or {}).get("pairing_seed") and evo.get("seed") else key
+
+
 def _seed(*parts: Any) -> int:
     return int(hashlib.sha256("|".join(map(str, parts)).encode()).hexdigest()[:8], 16) & 0x7FFFFFFF
 
@@ -580,7 +622,7 @@ def _initialise(session: Session, key: str, content: dict[str, Any], store: Any,
     part = partition(session, content, index, spec)
     costs = _costs(index, content)
     g = _grammar(content, spec)
-    seed = hashlib.sha256(f"{key}|{config}".encode()).hexdigest()[:16]
+    seed = pairing_stream_seed(config) or hashlib.sha256(f"{key}|{config}".encode()).hexdigest()[:16]
     out = {"format": EVOLUTION_FORMAT, "phase": "screening", "generation": 0, "config": config, "template": tpl,
            "grammar_sha256": grammar.grammar_sha256(g), "partition": part, "costs": costs,
            # the campaign's recorded evaluation gap policy (WA-1 design R; ``campaigns.gap_policy``), so that screening
@@ -589,6 +631,10 @@ def _initialise(session: Session, key: str, content: dict[str, Any], store: Any,
            "seed": seed, "pending": [], "offspring": None,
            "survivors": [], "ledger": acc.Ledger().to_dict(), "history": [], "finalists": None, "stop": None,
            "selection_rule": SELECTION_RULE_V2 if config.get("fitness") == fit.FITNESS_FORMAT_V2 else SELECTION_RULE}  # fmt: skip
+    if config.get("pairing_seed"):  # v03.19.3: the sealed randomness record of a paired campaign
+        out["randomness"] = {"format": PAIRING_FORMAT, "pairing_seed": config["pairing_seed"],
+                             "protocol": config.get("protocol"), "stream_seed": seed,
+                             "excluded_from_projection": list(PAIRING_EXCLUDED)}  # fmt: skip
     if information(config) == "price_regimes_external":  # Market Intelligence: the accepted feature file of the store
         from maq_api.features import registry
 
@@ -611,7 +657,7 @@ def _initialise(session: Session, key: str, content: dict[str, Any], store: Any,
         out["behaviour"] = {"format": BEHAVIOUR_FORMAT, "representative": BEHAVIOUR_REPRESENTATIVE,
                             "duplicates": 0, "groups": 0, "no_trade": 0}  # fmt: skip
         # the campaign's predeclared screening / confirmation seed bank (never the official G2 seeds 0..199)
-        out["edge"] = {"format": fit.EDGE_ENGINE, "bank": _seed(key, "sf21-bank", seed), **EDGE_SETTINGS,
+        out["edge"] = {"format": fit.EDGE_ENGINE, "bank": _seed(_stream_key(key, out), "sf21-bank", seed), **EDGE_SETTINGS,
                        "telemetry": {"jobs": 0, "level1_only": 0, "level2": 0, "level3": 0,
                                      "benchmark_simulations": 0, "benchmark_seconds": 0.0}}  # fmt: skip
     if config.get("learning") == SEARCH_LEARNING:  # frozen once (search-window provenance only)
@@ -1165,7 +1211,7 @@ def _submit_generation(session: Session, key: str, content: dict[str, Any], stor
         job = jobs.submit(session, {"format": "techi-research-job/1", "kind": "screen", "batch": sha,
                                     "dataset": evo["partition"]["dataset"], "costs": evo["costs"],
                                     "window": evo["partition"]["search"], "purpose": "search",
-                                    "seed": _seed(key, gen, i), "limits": {"max_specs": len(chunk),
+                                    "seed": _seed(_stream_key(key, evo), gen, i), "limits": {"max_specs": len(chunk),
                                                                            "max_seconds": SCREEN_SECONDS},
                                     **({"gap_policy": evo["gap_policy"]} if evo.get("gap_policy") else {}),
                                     **({"features": evo["features"]} if evo.get("features") else {}), **_screen_fitness(evo)},
@@ -1440,7 +1486,7 @@ def _start_selection(session: Session, key: str, content: dict[str, Any], store:
     job = jobs.submit(session, {"format": "techi-research-job/1", "kind": "screen", "batch": sha,
                                 "dataset": evo["partition"]["dataset"], "costs": evo["costs"],
                                 "window": evo["partition"]["selection"], "purpose": "selection",
-                                "seed": _seed(key, "selection"), "limits": {"max_specs": len(specs),
+                                "seed": _seed(_stream_key(key, evo), "selection"), "limits": {"max_specs": len(specs),
                                                                             "max_seconds": SCREEN_SECONDS},
                                 **({"gap_policy": evo["gap_policy"]} if evo.get("gap_policy") else {}),
                                 **({"features": evo["features"]} if evo.get("features") else {}), **_screen_fitness(evo)},
@@ -1566,7 +1612,8 @@ def view(session: Session, key: str, content: Mapping[str, Any]) -> dict[str, An
     if not is_evolution(content):
         return None
     if evo is None:
-        return {"format": EVOLUTION_FORMAT, "phase": "waiting", "mode": research_mode(content)}
+        return {"format": EVOLUTION_FORMAT, "phase": "waiting", "mode": research_mode(content),
+                "randomness": _randomness(None, content)}
     rows = _members(session, key)
     niches: dict[str, int] = {}
     for r in rows:
@@ -1590,7 +1637,25 @@ def view(session: Session, key: str, content: Mapping[str, Any]) -> dict[str, An
             # only, techi-sf22-selection/1)
             "information": information(evo), "feature_sets": list((evo.get("config") or {}).get("feature_sets") or []),
             "selection_policy": selection_policy(evo), "secondary_objective": _secondary(evo),
-            "eligibility_floor": (evo.get("config") or {}).get("min_history_bars")}  # fmt: skip
+            "eligibility_floor": (evo.get("config") or {}).get("min_history_bars"),
+            "randomness": _randomness(evo, content)}  # fmt: skip
+
+
+def _randomness(evo: Mapping[str, Any] | None, content: Mapping[str, Any]) -> dict[str, Any]:
+    """v03.19.3: the effective randomness contract of a campaign (read only). ``paired``: every random stream derives
+    from the explicit pairing seed and the common configuration (``techi-pairing/1``; never the campaign key or the
+    information arm); ``campaign_key``: the earlier key-derived streams. Before initialisation the requested settings."""
+    cfg = (evo or {}).get("config") if evo else None
+    if cfg is None:
+        gen = content.get("generation") if isinstance(content.get("generation"), Mapping) else {}
+        cfg = (gen or {}).get("evolution") if isinstance((gen or {}).get("evolution"), Mapping) else {}
+        floor = (cfg or {}).get("eligibility_floor")
+    else:
+        floor = cfg.get("min_history_bars")
+    ps = (cfg or {}).get("pairing_seed")
+    return {"semantics": "paired" if ps else "campaign_key", "format": PAIRING_FORMAT if ps else None,
+            "pairing_seed": ps, "protocol": (cfg or {}).get("protocol"), "stream_seed": (evo or {}).get("seed"),
+            "eligibility_floor": floor}  # fmt: skip
 
 
 def _classified_families(rows: Sequence[Any]) -> dict[str, int]:

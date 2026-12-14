@@ -3168,7 +3168,13 @@ export type EvolutionBody = Partial<EvolutionSettings> & { director?: DirectorSe
   /** MI: the market information level (absent = price_only, the earlier body) */
   information?: InformationLevel;
   /** MI-02: common eligibility floor in bars (absent = none) */
-  eligibility_floor?: number };
+  eligibility_floor?: number;
+  /** v03.19.3 (techi-pairing/1): every random stream derives from this seed and the common configuration (absent =
+   * the campaign-key streams) and the frozen research protocol the server enforces (absent = none) */
+  pairing_seed?: number; protocol?: string };
+/** v03.19.3: the effective randomness of an evolution campaign (read only) */
+export interface PopulationRandomness { semantics: "paired" | "campaign_key"; format: string | null; pairing_seed: number | null;
+  protocol: string | null; stream_seed: string | null; eligibility_floor: number | null }
 /** MI (`techi-market-intelligence/1`): the information levels of SF2.2 evolution research */
 export type InformationLevel = "price_only" | "price_regimes" | "price_regimes_external";
 /** MI: `GET /research/campaigns/config` `market_intelligence` (features.registry.market_intelligence_view; absent on older servers) */
@@ -3234,6 +3240,7 @@ export interface CampaignPopulation {
   fitness?: string; objective_keys?: string[]; edge?: PopulationEdge | null;
   /** SF2.2 (absent on earlier campaigns): the recorded rules, the mechanism settings and the families classified from the rules */
   sf22?: PopulationSf22 | null; mechanisms?: MechanismSettings | null; classified_families?: Record<string, number> | null;
+  /** v03.19.3 (absent on an older server) */ randomness?: PopulationRandomness | null; eligibility_floor?: number | null;
 }
 export interface PopulationMember { id: string; version_id: string; generation: number; origin: string; parents: string[] | null; niche: string;
   status: string; feasible: boolean; objectives: Record<string, number | null> | null; diagnostics: Record<string, unknown> | null }
@@ -3286,7 +3293,11 @@ export interface CampaignLifecycleView { format: string; automatic: boolean; rec
   /** F25 (additive, absent on an older server) */ max_automatic_recoveries?: number; children?: LifecycleChild[] }
 export type CampaignEvaluationState = "complete" | "completed_with_technical_errors" | "incomplete";
 export interface CampaignRow { key: string; version: number; name: string; mode: string; status: string; strategies: number; outcome: string | null;
-  evaluation: CampaignEvaluationState | null; recovery_of: string | null; created_at: string; /** Workstream 3 */ lifecycle_automatic?: boolean }
+  evaluation: CampaignEvaluationState | null; recovery_of: string | null; created_at: string; /** Workstream 3 */ lifecycle_automatic?: boolean;
+  /** v03.19.3 (absent on an older server): local / hybrid_evolution / null and the evidence stage of the outcome */
+  research_mode?: string | null; qualification_stage?: QualificationStage | null }
+export type QualificationStage = "no_qualified_candidate" | "development_passed_robustness_pending" | "development_passed_robustness_failed"
+  | "robustness_passed_validation_pending" | "qualified";
 export interface CampaignsView {
   campaigns: CampaignRow[]; preset: CampaignInput | null; defaults?: CampaignDefaults;
   generation: { available: boolean; reason: string; models?: CampaignModel[]; templates?: CampaignTemplate[] };

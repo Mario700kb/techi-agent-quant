@@ -13,7 +13,7 @@ import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { InformationLevel, MechanismDirection, MechanismFamily, MechanismSettings, LifecycleChild, LifecyclePolicy, DirectorSettings, EvolutionSettings, PopulationFinalist, PopulationLedgerCounter, ResearchMode, CampaignLifecycleView, CampaignValidation, ContinuationParents, EffectiveAllocation, EvaluationResolution, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
+import type { InformationLevel, MechanismDirection, MechanismFamily, MechanismSettings, LifecycleChild, LifecyclePolicy, DirectorSettings, EvolutionSettings, PopulationFinalist, PopulationLedgerCounter, ResearchMode, CampaignLifecycleView, CampaignValidation, ContinuationParents, EffectiveAllocation, EvaluationResolution, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, CampaignRow, QualificationStage, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { LifecycleNextText, LifecyclePipeline } from "../components/LifecyclePipeline";
 import { FIELD, errorText, type Ask } from "../components/reauth";
@@ -116,7 +116,7 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
           )}
           <DataTable rows={data.campaigns.filter((c) => showCancelled || c.status !== "cancelled")} rowKey={(c) => c.key} dense empty={<EmptyState compact title="No campaigns" />} columns={[
             { key: "name", header: "Campaign", cell: (c) => <button type="button" className="text-left underline" onClick={() => setSelected(c.key)}>{c.name}</button> },
-            { key: "mode", header: "Mode", cell: (c) => t(c.mode === "generate" ? "AI generation" : "existing strategies") },
+            { key: "mode", header: "Mode", cell: (c) => t(campaignModeLabel(c)) },
             { key: "status", header: "Status", cell: (c) => (
               <span className="flex flex-wrap items-center gap-1">
                 <Badge tone={STATUS_TONE[c.status] ?? "info"}>{t(c.status)}</Badge>
@@ -126,7 +126,7 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
             { key: "strategies", header: "Strategies", align: "right", cell: (c) => c.strategies },
             { key: "outcome", header: "Outcome", cell: (c) => (c.outcome ? (
               <span className="flex flex-wrap items-center gap-1">
-                {t(c.outcome)}
+                {t(outcomeLabel(c))}
                 {c.evaluation && c.evaluation !== "complete" && <Badge tone="warn">{t(EVALUATION_LABEL[c.evaluation] ?? c.evaluation)}</Badge>}
               </span>
             ) : c.recovery_of ? `${t("recovery of")} ${c.recovery_of}` : DASH) },
@@ -266,6 +266,51 @@ export interface GenerationChoice {
   information?: InformationLevel | null;
   /** MI-02: the common eligibility floor (bars of loaded history before the first signal; absent = none) */
   eligibility_floor?: number | null;
+  /** v03.19.3: the explicit pairing seed (absent = the campaign-key streams) and the frozen research protocol */
+  pairing_seed?: number | null; protocol?: string | null;
+}
+
+/** v03.19.3: the list's generation kind (local and hybrid research are not AI generation; an older server sends no
+ * research_mode, so a generate campaign without it keeps the earlier label) */
+export function campaignModeLabel(c: Pick<CampaignRow, "mode" | "research_mode">): string {
+  if (c.mode !== "generate") return "existing strategies";
+  return c.research_mode === "local" ? "Local algorithmic research" : c.research_mode === "hybrid_evolution" ? "Hybrid evolution (AI seeds)" : "AI generation";
+}
+/** v03.19.3: the evidence stage of an outcome. CANDIDATES is a development-screen result, never a qualification. */
+export const QUALIFICATION_STAGE_LABEL: Record<QualificationStage, string> = {
+  no_qualified_candidate: "NO_QUALIFIED_CANDIDATE",
+  development_passed_robustness_pending: "development passed · robustness pending · not qualified",
+  development_passed_robustness_failed: "development passed · robustness failed · not qualified",
+  robustness_passed_validation_pending: "robustness passed · independent validation pending · not qualified",
+  qualified: "qualified (independent validation passed)",
+};
+export function outcomeLabel(c: Pick<CampaignRow, "outcome" | "qualification_stage">): string {
+  if (c.qualification_stage) return QUALIFICATION_STAGE_LABEL[c.qualification_stage] ?? c.qualification_stage;
+  return c.outcome === "CANDIDATES" ? "development candidates · not qualified" : c.outcome ?? "";
+}
+
+/** v03.19.3 (research.protocols): the frozen protocols the server enforces; the wizard only pre-checks them */
+export const RESEARCH_PROTOCOLS: Array<{ id: string; label: string; seeds: number[]; floor: number }> = [
+  { id: "techi-mi-r012/4", label: "Research 012 paired comparison (techi-mi-r012/4)", seeds: [12001, 12002, 12003], floor: 780 },
+];
+export const SEED_SEMANTICS = "Without a pairing seed every random stream of the search derives from the campaign key, so two campaigns never share random draws. With a pairing seed the streams derive from that seed and the common configuration only (never the campaign, its creation time or the information level), so the arms of a comparison start from the same random price structures; they still diverge as their fitness differs. The formal evaluation seed (the official G2 random strategies) stays 1 in every campaign.";
+export const FORMAL_SEED = 1;
+/** v03.19.3: the wizard's pre-check of the pairing seed and of a chosen protocol (the server checks every field again
+ * and refuses; nothing is repaired or substituted) */
+export function pairingProblems(choice: Pick<GenerationChoice, "pairing_seed" | "protocol" | "eligibility_floor" | "research_mode">): string[] {
+  const out: string[] = [];
+  const ps = choice.pairing_seed;
+  if (ps != null && !(Number.isInteger(ps) && ps >= 1 && ps < 2 ** 31)) out.push("pairing seed: a whole number 1..2147483647");
+  if (choice.protocol) {
+    const p = RESEARCH_PROTOCOLS.find((x) => x.id === choice.protocol);
+    if (!p) out.push(`unknown research protocol ${choice.protocol}`);
+    else {
+      if (choice.research_mode !== "local") out.push(`${p.id}: local algorithmic research only`);
+      if (ps == null || !p.seeds.includes(ps)) out.push(`${p.id}: pairing seed required, one of ${p.seeds.join(", ")} (never substituted)`);
+      if (choice.eligibility_floor !== p.floor) out.push(`${p.id}: common eligibility floor must be ${p.floor}`);
+    }
+  }
+  return out;
 }
 
 /** SF2.2 (evolution.controller.MECHANISM_FAMILIES): the structured research controls; the server validates again */
@@ -489,6 +534,7 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
   if (!(choice.max_generated >= 1 && choice.max_generated <= limitsMax.max_generated)) problems.push(`maximum strategy versions: 1..${limitsMax.max_generated}`);
   if (!local && !(choice.max_ai_usd > 0 && choice.max_ai_usd <= limitsMax.max_ai_usd)) problems.push(`maximum AI budget: more than 0 and at most ${limitsMax.max_ai_usd} USD`);
   if (evoMode) problems.push(...evolutionProblems(choice.evolution ?? {}, tr));
+  problems.push(...pairingProblems(choice));
   const sf22 = Boolean(evoMode) && isSf22(choice);
   if (sf22) problems.push(...mechanismProblems(choice, tr));
   if (evoMode && choice.director) problems.push(...directorProblems(choice.director, evoMode, tr));
@@ -522,7 +568,10 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
         // MI: price_only (the default) sends no key, so the earlier bodies stay byte-identical
         ...(sf22 && choice.information && choice.information !== "price_only" ? { information: choice.information } : {}),
         // MI-02: the same floor in every arm of a comparison (absent = each strategy's own warm-up, the earlier body)
-        ...(sf22 && choice.eligibility_floor ? { eligibility_floor: choice.eligibility_floor } : {}) } }
+        ...(sf22 && choice.eligibility_floor ? { eligibility_floor: choice.eligibility_floor } : {}),
+        // v03.19.3: paired randomness and the frozen protocol (absent = the earlier body, byte-identical)
+        ...(sf22 && choice.pairing_seed ? { pairing_seed: choice.pairing_seed } : {}),
+        ...(sf22 && choice.protocol ? { protocol: choice.protocol } : {}) } }
       : { model: choice.model, effort: choice.effort, objective: choice.objective.trim() || null, templates: matching.map((x) => x.template),
         ...(choice.retry_on_truncation ? { retry_on_truncation: true } : {}), ...(choice.hybrid ? { hybrid: true } : {}), ...(choice.style ? { style: choice.style } : {}) },
     development: evaluation.development,
@@ -535,7 +584,7 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
       max_duration_hours: choice.max_duration_hours ?? defaults.limits.max_duration_hours, max_ai_usd: local ? LOCAL_AI_USD : choice.max_ai_usd,
       ...(choice.hybrid && !evoMode ? { optimization_variants_per_parent: choice.optimization_variants_per_parent ?? OPTIMIZATION_DEFAULTS.per_parent,
         max_optimization_variants: optCap } : {}) },
-    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null,
+    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: FORMAL_SEED, note: null,
   };
   if (choice.max_backtests == null) { // WS-A D-2: the server's default for exactly this configuration, else still pending
     const known = facts.allocation && facts.allocation.key === allocationKey(body) ? facts.allocation.value : null;
@@ -1666,6 +1715,16 @@ export function PopulationPanel({ c, name }: { c: CampaignSummary; name: (v: str
         <Badge tone={v2 ? "ok" : "neutral"}>{t(sf22 ? "Strategy Factory 2.2 · structured" : v2 ? "Strategy Factory 2.1 · edge-aware" : "Strategy Factory 2.0")}</Badge>
       </div>
       {sf22 && <PopulationSf22 p={p} />}
+      {p.randomness && (
+        <p className="text-xs text-ink-2" data-testid="population-randomness">
+          {p.randomness.semantics === "paired"
+            ? t("Randomness: paired ({f}) · pairing seed {ps} · stream seed {ss}{proto} · eligibility floor {fl} bars · formal evaluation seed {fs}", {
+                f: p.randomness.format ?? "", ps: p.randomness.pairing_seed ?? DASH, ss: p.randomness.stream_seed ?? t("set at the first generation"),
+                proto: p.randomness.protocol ? ` · ${t("protocol")} ${p.randomness.protocol}` : "", fl: p.randomness.eligibility_floor ?? t("none"), fs: c.seed })
+            : t("Randomness: campaign-key streams (not paired) · stream seed {ss} · eligibility floor {fl} · formal evaluation seed {fs}", {
+                ss: p.randomness.stream_seed ?? t("set at the first generation"), fl: p.randomness.eligibility_floor ?? t("none"), fs: c.seed })}
+        </p>
+      )}
       <KpiRow>
         <KpiTile label="Generation" value={cfg ? `${(p.generation ?? 0) + 1} / ${cfg.generations}` : DASH} hint={p.pending_jobs ? `${p.pending_jobs} ${t("screening jobs pending")}` : undefined} />
         <KpiTile label="Screening" value={cfg ? `${screened} / ${cfg.max_evaluations}` : DASH} hint={t("unique evaluations (search window)")} />
