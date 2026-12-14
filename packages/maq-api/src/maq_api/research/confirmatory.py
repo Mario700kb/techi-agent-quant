@@ -25,8 +25,11 @@ data never seen by the program (the reserved span E, ``confirmatory_spans``):
 * Effect: OD-G4C-3, a pass makes a version ELIGIBLE for formal PAPER only after every other gate and the operator's
   approval through ``factory/promotion``; it never promotes, never lifts a lock and never enables DEMO.
 
-``G4C_BINDING_ACTIVE`` is False: until the operator accepts the statistical acceptance report, every decision is
-recorded as ``advisory`` and no qualification path reads it.
+Activation (R013 final readiness, 2026-12-14): the binding is neither a code constant flipped by an agent nor a
+setting. It is the OPERATOR's activation record (kind ``research_g4c_activation``), written only through the
+authenticated route with a FRESH password + TOTP, naming the pinned statistical acceptance evidence
+(``ACCEPTANCE_EVIDENCE`` / ``ACCEPTANCE_SHA256``) and this rule (``FORMAT`` + ``HAC_METHOD``). Without it every
+decision is ``advisory`` and no look may be claimed (a confirmatory span is never consumed for an advisory result).
 """
 
 from __future__ import annotations
@@ -50,8 +53,11 @@ from . import confirmatory_spans as cs
 
 FORMAT: Final = "techi-g4c/1"
 KIND: Final = "research_confirmatory_claim"
-#: reviewed activation constant (operator decision after G4C_STATISTICAL_ACCEPTANCE.md); never a setting
-G4C_BINDING_ACTIVE: Final = False
+ACTIVATION_KIND: Final = "research_g4c_activation"
+ACTIVATION_KEY: Final = "g4c"
+#: the reviewed statistical acceptance an activation must name (bounded Monte Carlo of 2026-12-14)
+ACCEPTANCE_EVIDENCE: Final = "docs/evidence/g4c/G4C_SIMULATION_2026-12-14.json"
+ACCEPTANCE_SHA256: Final = "a7ac9b28a925c7099c18386127e42e047505e627caa8b0b934ed4c7d5a196a67"
 LIFETIME_ALPHA: Final = 0.05
 DSR_THRESHOLD: Final = 0.95  # the G4 threshold, unchanged
 MIN_T: Final = 100  # minimum observations of the primary endpoint
@@ -216,7 +222,7 @@ def dsr_conf(x: Sequence[float], n_conf: int) -> dict[str, float]:
 
 
 def decide(x: Sequence[float], *, n_conf: int, family_index: int, family_size: int,
-           min_t: int = MIN_T) -> dict[str, Any]:  # fmt: skip
+           min_t: int = MIN_T, binding: bool = False) -> dict[str, Any]:  # fmt: skip
     """The G4-C decision of one primary endpoint (positive direction). BOTH the DSR and the HAC test must pass."""
     if family_size < 1 or n_conf < 1:
         raise ValueError("family size and N_conf >= 1")
@@ -230,7 +236,7 @@ def decide(x: Sequence[float], *, n_conf: int, family_index: int, family_size: i
             "family_alpha": alpha_for_family(family_index), "n_conf": n_conf, **d,
             "hac_t": h["t_stat"], "hac_p": h["p_one_sided"], "nw_lag": h["lag"], "ar1_phi": h["phi"],
             "hac_method": HAC_METHOD,
-            "binding": G4C_BINDING_ACTIVE, "status": "binding" if G4C_BINDING_ACTIVE else "advisory"}  # fmt: skip
+            "binding": binding, "status": "binding" if binding else "advisory"}  # fmt: skip
 
 
 # ============================================================================ storage (config_versions)
@@ -244,6 +250,61 @@ def _validate(content: dict[str, Any], _session: Session) -> dict[str, Any]:
 
 SPEC = cv.register(cv.KindSpec(KIND, mode="library", validate=_validate, label="G4-C confirmatory claims",
                                permission=Permission.OPERATE))  # fmt: skip
+
+
+def _validate_activation(content: dict[str, Any], _session: Session) -> dict[str, Any]:
+    if content.get("format") != FORMAT or content.get("status") not in ("active", "inactive"):
+        raise _refuse("invalid_activation", "format and status")
+    if content["status"] == "active" and (content.get("acceptance_sha256") != ACCEPTANCE_SHA256
+                                          or content.get("hac_method") != HAC_METHOD):  # fmt: skip
+        raise _refuse("acceptance_mismatch", "an activation names the pinned acceptance evidence and HAC method")
+    return dict(content)
+
+
+ACTIVATION_SPEC = cv.register(cv.KindSpec(ACTIVATION_KIND, mode="library", validate=_validate_activation,
+                                          label="G4-C activation", permission=Permission.OPERATE))  # fmt: skip
+
+
+def activation(session: Session) -> dict[str, Any] | None:
+    version = cv.latest_version(session, ACTIVATION_KIND, ACTIVATION_KEY)
+    return None if version == 0 else dict(cv.get_version(session, ACTIVATION_KIND, ACTIVATION_KEY, version).content)
+
+
+def binding_active(session: Session) -> bool:
+    """True only with the operator's current activation of THIS rule and THIS acceptance evidence."""
+    act = activation(session)
+    return bool(act and act["status"] == "active" and act.get("acceptance_sha256") == ACCEPTANCE_SHA256
+                and act.get("rule") == FORMAT and act.get("hac_method") == HAC_METHOD)  # fmt: skip
+
+
+def set_activation(session: Session, actor: str, action: str, *, fresh_reauth: bool,
+                   note: str = "") -> dict[str, Any]:  # fmt: skip
+    """``activate`` needs a FRESH password + TOTP (an approval: the reauth window never covers it); ``deactivate``
+    (risk-reducing) is allowed inside the window. Both are new immutable versions with the actor and time."""
+    current = activation(session)
+    now = datetime.now(UTC).isoformat()
+    if action == "activate":
+        if not fresh_reauth:
+            raise _refuse("fresh_reauth_required", "activation needs a fresh password + TOTP", status=403)
+        if current and current["status"] == "active":
+            raise _refuse("already_active", "G4-C is already active", status=409)
+        content = {"format": FORMAT, "status": "active", "rule": FORMAT, "hac_method": HAC_METHOD,
+                   "acceptance_evidence": ACCEPTANCE_EVIDENCE, "acceptance_sha256": ACCEPTANCE_SHA256,
+                   "dsr_threshold": DSR_THRESHOLD, "lifetime_alpha": LIFETIME_ALPHA,
+                   "effect": "OD-G4C-3: a pass makes a version eligible for formal PAPER only after every other gate "
+                             "and the operator's approval; never promotion, DEMO or a lock change",
+                   "activated_at": now, "activated_by": actor, "note": note[:300]}  # fmt: skip
+    elif action == "deactivate":
+        if not current or current["status"] != "active":
+            raise _refuse("not_active", "G4-C is not active", status=409)
+        content = {**current, "status": "inactive", "deactivated_at": now, "deactivated_by": actor,
+                   "note": note[:300]}  # fmt: skip
+    else:
+        raise _refuse("invalid_action", "action: activate or deactivate", "action")
+    version = cv.latest_version(session, ACTIVATION_KIND, ACTIVATION_KEY)
+    cv.propose(session, actor, ACTIVATION_KIND, ACTIVATION_KEY, content, base_version=version or None,
+               note=f"G4-C {action}")  # fmt: skip
+    return content
 
 
 def latest(session: Session, key: str) -> tuple[int, dict[str, Any]]:
@@ -289,7 +350,7 @@ def ledger(session: Session) -> dict[str, Any]:
     n_conf = sum(_units(c) for c in counted)
     return {"format": FORMAT, "n_conf": n_conf, "claims_counted": len(counted), "families": ordered,
             "alpha_spent": round(sum(f["alpha"] for f in ordered), 10), "lifetime_alpha": LIFETIME_ALPHA,
-            "burned_windows": burned, "binding_active": G4C_BINDING_ACTIVE,
+            "burned_windows": burned, "binding_active": binding_active(session),
             "confirm_register_sha256": cs.REGISTER_SHA256,
             "rule": "N_conf never resets; cancelled or failed claims after approval stay counted"}  # fmt: skip
 
@@ -413,6 +474,8 @@ def claim_look(session: Session, actor: str, key: str) -> dict[str, Any]:
         raise _refuse("already_looked", "one look per claim", status=409)
     if content["status"] != "approved":
         raise _refuse("invalid_state", f"a look needs an approved claim ({content['status']})", status=409)
+    if not binding_active(session):  # E is never consumed for an advisory result
+        raise _refuse("g4c_not_active", "a confirmatory look needs the operator's G4-C activation", status=409)
     for w in content["windows"]:
         cs.assert_access(w["start"], w["end"], purpose="confirmatory", claim_id=key)
         for b in ledger(session)["burned_windows"]:
@@ -441,10 +504,11 @@ def record_result(session: Session, actor: str, key: str, endpoint_values: Seque
             raise _refuse("ledger_regressed", "N_conf is below the recorded floor: restore the claims first", status=409)
         idx = family_index(session, content["family"])
         fam = next(f for f in led["families"] if f["family"] == content["family"])
+        binding = binding_active(session)
         result = decide(list(endpoint_values), n_conf=led["n_conf"], family_index=int(idx or 1),
-                        family_size=fam["units"], min_t=content["primary_endpoint"]["min_t"])  # fmt: skip
+                        family_size=fam["units"], min_t=content["primary_endpoint"]["min_t"], binding=binding)  # fmt: skip
         content.update(status="evaluated", result=result, finished_at=datetime.now(UTC).isoformat(),
                        effect="eligible for formal PAPER only after every other gate and operator approval (OD-G4C-3)"
-                       if result["decision"] == "pass" and G4C_BINDING_ACTIVE else "none")  # fmt: skip
+                       if result["decision"] == "pass" and binding else "none")  # fmt: skip
     cv.propose(session, actor, KIND, key, content, base_version=version, note=f"confirmatory result {content['status']}")
     return {"key": key, **content}

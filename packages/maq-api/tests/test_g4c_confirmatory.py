@@ -62,6 +62,7 @@ def test_decision_needs_both_the_dsr_and_the_hac_test() -> None:
     strong = [0.25 + rng.gauss(0, 1) for _ in range(400)]
     got = g4c.decide(strong, n_conf=2, family_index=1, family_size=2)
     assert got["decision"] == "pass" and got["status"] == "advisory" and got["binding"] is False
+    assert g4c.decide(strong, n_conf=2, family_index=1, family_size=2, binding=True)["status"] == "binding"
     null = [rng.gauss(0, 1) for _ in range(400)]
     assert g4c.decide(null, n_conf=2, family_index=1, family_size=2)["decision"] == "fail"
     assert g4c.decide(strong[:50], n_conf=1, family_index=1, family_size=1)["reason"] == "sample_below_minimum"
@@ -72,8 +73,33 @@ def test_decision_needs_both_the_dsr_and_the_hac_test() -> None:
     assert not (late["decision"] == "pass" and first["decision"] == "fail")
 
 
-def test_binding_is_off_until_the_operator_accepts_the_report() -> None:
-    assert g4c.G4C_BINDING_ACTIVE is False
+def test_binding_needs_the_operators_fresh_activation_and_can_be_withdrawn(client: TestClient) -> None:
+    view = client.get(API).json()
+    assert view["binding_active"] is False and view["activation"] is None
+    assert view["acceptance"]["sha256"] == g4c.ACCEPTANCE_SHA256
+    stale = client.post(f"{API}/activation", json={"action": "activate"})  # no credentials: refused
+    assert stale.status_code == 403 and stale.json()["error"] in ("reauth_required", "fresh_reauth_required")
+    client.post(f"{API}/{client.post(API, json=body(client)).json()['key']}/actions",
+                json={"action": "cancel", **reauth(client)})  # opens the session's reauth window
+    windowed = client.post(f"{API}/activation", json={"action": "activate"})  # the window never activates
+    assert windowed.status_code == 403 and windowed.json()["error"] == "fresh_reauth_required"
+    ok = client.post(f"{API}/activation", json={"action": "activate", "note": "accepted", **reauth(client)})
+    assert ok.status_code == 201, ok.text
+    view = client.get(API).json()
+    assert view["binding_active"] is True and view["ledger"]["binding_active"] is True
+    assert view["activation"]["acceptance_sha256"] == g4c.ACCEPTANCE_SHA256 and view["activation"]["activated_by"]
+    again = client.post(f"{API}/activation", json={"action": "activate", **reauth(client)})
+    assert again.status_code == 409
+    off = client.post(f"{API}/activation", json={"action": "deactivate", **reauth(client)})
+    assert off.status_code == 201 and client.get(API).json()["binding_active"] is False
+
+
+def test_the_pinned_acceptance_evidence_exists() -> None:
+    import hashlib
+    from pathlib import Path
+
+    data = (Path(__file__).resolve().parents[3] / g4c.ACCEPTANCE_EVIDENCE).read_bytes()
+    assert hashlib.sha256(data).hexdigest() == g4c.ACCEPTANCE_SHA256
 
 
 # ------------------------------------------------------------------ lifecycle
@@ -116,6 +142,11 @@ def test_one_look_burns_the_windows_and_seals_the_family(client: TestClient) -> 
         assert client.post(f"{API}/{key}/actions", json={"action": action, **reauth(client)}).status_code == 201
     actor = _actor(client)
     with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        with pytest.raises(g4c.ConfirmatoryError) as inactive:  # never a look for an advisory result
+            g4c.claim_look(db, actor, key)
+        assert inactive.value.code == "g4c_not_active"
+    assert client.post(f"{API}/activation", json={"action": "activate", **reauth(client)}).status_code == 201
+    with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
         g4c.claim_look(db, actor, key)
         db.commit()
     with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
@@ -124,7 +155,8 @@ def test_one_look_burns_the_windows_and_seals_the_family(client: TestClient) -> 
         assert again.value.code == "already_looked"
         rng = random.Random(3)
         done = g4c.record_result(db, actor, key, [rng.gauss(0, 1) for _ in range(300)])
-        assert done["status"] == "evaluated" and done["result"]["status"] == "advisory" and done["effect"] == "none"
+        assert done["status"] == "evaluated" and done["result"]["status"] == "binding"
+        assert done["effect"] == "none"  # a null result has no effect
         ledger = trial_ledger.accounting(db, {}, set())
         assert ledger["components"]["confirmatory_looks"] == 1
         db.commit()
@@ -155,6 +187,7 @@ def test_a_failed_look_stays_counted_and_is_never_retried(client: TestClient) ->
     key = client.post(API, json=body(client)).json()["key"]
     for action in ("register", "approve"):
         client.post(f"{API}/{key}/actions", json={"action": action, **reauth(client)})
+    client.post(f"{API}/activation", json={"action": "activate", **reauth(client)})
     actor = _actor(client)
     with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
         g4c.claim_look(db, actor, key)

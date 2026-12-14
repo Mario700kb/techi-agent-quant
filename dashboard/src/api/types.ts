@@ -3696,3 +3696,23 @@ export interface FactorStudiesView {
   notice: string;
 }
 export interface FactorStudyInput { name: string; spans: Array<{ dataset: string; costs: { base: string; combined_stress: string }; window: { start: string; end: string } }> }
+
+// G4-C confirmatory governance (techi-g4c/1): ledger, claims, the operator's activation
+export interface ConfirmatoryClaim {
+  key: string; format: string; status: string; hypothesis: string; family: string; mechanism?: string;
+  strategy_version: string; parameters_sha256: string; cost_model_sha256: string;
+  primary_endpoint: { statistic: string; direction: string; min_t: number };
+  windows: Array<{ start: string; end: string }>; null_controls: Array<Record<string, unknown>>;
+  data: { source: string; dataset_id: string }; preregistration_sha256?: string;
+  approved_at?: string; look_claimed_at?: string; result?: Record<string, unknown> | null;
+}
+export interface ConfirmatoryView {
+  ledger: { n_conf: number; claims_counted: number; alpha_spent: number; lifetime_alpha: number; binding_active: boolean;
+    families: Array<{ family: string; index: number; alpha: number; units: number; members: string[] }>;
+    burned_windows: Array<{ start: string; end: string; claim: string }>; rule: string };
+  claims: ConfirmatoryClaim[];
+  binding_active: boolean;
+  activation: { status: string; activated_at?: string; activated_by?: string; acceptance_sha256?: string; deactivated_at?: string } | null;
+  acceptance: { evidence: string; sha256: string; rule: string; hac_method: string; dsr_threshold: number; lifetime_alpha: number };
+  notice: string;
+}

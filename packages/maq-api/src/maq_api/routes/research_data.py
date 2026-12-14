@@ -18,6 +18,7 @@ AD-05 / AD-06 market factor studies (``techi-factor-study/1``; FS-1 catalog ``te
 * ``GET /research/confirmatory``           G4-C ledger (N_conf, families, alpha spent, burned windows) and claims
 * ``POST /research/confirmatory``          a DRAFT confirmatory claim (CONFIGURE + reauth)
 * ``POST /research/confirmatory/{key}/actions``  register / approve (FRESH password + TOTP) / cancel; never a look
+* ``POST /research/confirmatory/activation``      the operator's G4-C activation (FRESH password + TOTP) / deactivation
 
 Datasets are registered by the HOST command ``maq-api research-data register`` only (no web upload of market data).
 Acquisition is separate from validation: nothing here runs a backtest, a validator or a campaign.
@@ -245,7 +246,11 @@ def confirmatory_view(db: Db, response: Response) -> Any:
 
     response.headers["Cache-Control"] = "no-store"
     return jsonable_encoder({"ledger": g4c.ledger(db), "claims": g4c.claims(db), "register": cs.register(),
-                             "binding_active": g4c.G4C_BINDING_ACTIVE,
+                             "binding_active": g4c.binding_active(db), "activation": g4c.activation(db),
+                             "acceptance": {"evidence": g4c.ACCEPTANCE_EVIDENCE, "sha256": g4c.ACCEPTANCE_SHA256,
+                                            "rule": g4c.FORMAT, "hac_method": g4c.HAC_METHOD,
+                                            "dsr_threshold": g4c.DSR_THRESHOLD,
+                                            "lifetime_alpha": g4c.LIFETIME_ALPHA},
                              "notice": "G4-C is separate from the exploratory G4 (N_sel unchanged); a look runs only "
                                        "from a separately approved protocol, never from this page"})  # fmt: skip
 
@@ -293,3 +298,19 @@ def econ_calendar_view(response: Response) -> Any:
 
     response.headers["Cache-Control"] = "no-store"
     return jsonable_encoder({"completeness": ec.completeness(), "events": list(ec.events())})
+
+
+class ActivationBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    action: str = Field(pattern=r"^(activate|deactivate)$")
+    note: str = Field(default="", max_length=300)
+
+
+@router.post("/research/confirmatory/activation")
+def confirmatory_activation(body: ActivationBody, request: Request, ctx: Ctx) -> JSONResponse:
+    """The operator's G4-C activation (FRESH password + TOTP) or deactivation; never an agent or a setting."""
+    from maq_api.research import confirmatory as g4c
+
+    fresh = body.password is not None and body.code is not None
+    return _write(ctx, request, body, lambda db, actor: g4c.set_activation(db, actor, body.action,
+                                                                           fresh_reauth=fresh, note=body.note))
