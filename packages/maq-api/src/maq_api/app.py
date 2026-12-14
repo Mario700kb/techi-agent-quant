@@ -236,6 +236,8 @@ ALLOWED_WRITE_ROUTES = frozenset(
         # AD-05 / AD-06: market factor studies (reauth; never a campaign, a strategy or evidence)
         ("POST", f"{API_PREFIX}/research/factor-studies"),
         ("POST", f"{API_PREFIX}/research/factor-studies/{{key}}/actions"),
+        ("POST", f"{API_PREFIX}/research/confirmatory"),
+        ("POST", f"{API_PREFIX}/research/confirmatory/{{key}}/actions"),
     }
 )
 

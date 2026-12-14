@@ -292,6 +292,17 @@ def _factor_looks(session: Session) -> tuple[int, int] | None:
         return None
 
 
+def _confirmatory_looks(session: Session) -> int | None:
+    """MCI: claimed G4-C looks are executions (N_raw); they bind N_conf, never N_sel. None on a failed read."""
+    from maq_api.research import confirmatory
+
+    try:
+        with session.begin_nested():
+            return sum(1 for c in confirmatory.claims(session) if c.get("look_claimed_at"))
+    except SQLAlchemyError:
+        return None
+
+
 def _evolution(session: Session) -> tuple[int, list[float], int]:
     """(distinct hypotheses, their daily Sharpe ratios, executions); see ``_evolution_complete`` (a failed read
     gives zeros here; the ledger uses ``_evolution_complete`` and is incomplete then, F09)."""
@@ -472,6 +483,10 @@ def accounting(session: Session, research: Mapping[str, Mapping[date, float]], r
         incomplete.append("factor studies unreadable")
     f_sel, f_raw = factor or (0, 0)
     n_raw += f_raw
+    c_looks = _confirmatory_looks(session)
+    if c_looks is None:
+        incomplete.append("confirmatory claims unreadable")
+    n_raw += c_looks or 0
     n_sel = len(units) + (looks or 0) + evo_n + v_looks + f_sel
     sel_sharpes = [float(u["sharpe"]) for u in units if u["sharpe"] is not None] + evo_sharpes
     sel_lengths = [u.get("t") for u in units if u["sharpe"] is not None] + [int(u["t"]) for u in evo["units"]]
@@ -495,7 +510,7 @@ def accounting(session: Session, research: Mapping[str, Mapping[date, float]], r
                                        "holdout_looks": looks, "evolution_screened_hypotheses": evo_n,
                                        "evolution_executions": evo_runs, "validation_looks": v_looks,
                                        "validation_executions": v_runs, "factor_looks": f_sel,
-                                       "factor_executions": f_raw},
+                                       "factor_executions": f_raw, "confirmatory_looks": c_looks},
         "n_sel": n_sel, "selection": {
             "factory_trials": len(factory_units), "research_units": len(research_units), "holdout_looks": looks,
             "evolution_screened_hypotheses": evo_n, "validation_looks": v_looks, "factor_looks": f_sel,
@@ -538,6 +553,13 @@ def binding_n_sel(ledger: Mapping[str, Any]) -> int:
     """F09: the binding N_sel, or ``IncompleteAccounting`` when the ledger is not complete (fail closed)."""
     if ledger.get("status") != "complete":
         raise IncompleteAccounting(list(ledger.get("incomplete") or ["completeness unknown"]))
+    from maq_api.research import (
+        ledger_floor,  # MCI: never a binding N below the recorded production floor
+    )
+
+    regressed = ledger_floor.regressions(ledger)
+    if regressed:
+        raise IncompleteAccounting(regressed)
     return int(ledger["n_sel"])
 
 

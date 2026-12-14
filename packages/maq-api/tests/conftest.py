@@ -47,6 +47,18 @@ def _fast_argon2() -> Iterator[None]:
     yield
 
 
+@pytest.fixture(autouse=True)
+def _synthetic_ledger_floor() -> Iterator[None]:
+    """MCI: synthetic databases sit below the PRODUCTION ledger floor; tests use a zero floor unless they set one
+    (``test_ledger_floor.py`` checks the real constant)."""
+    from maq_api.research import ledger_floor
+
+    ledger_floor.use_test_floor({"at": "test", "release": "synthetic", "n_sel": 0, "n_raw": 0, "n_conf": 0,
+                                 "components": {}})  # fmt: skip
+    yield
+    ledger_floor.use_test_floor(None)
+
+
 # `maq-api serve` passes these to the app factory through os.environ (cli.py). A test that runs
 # `cli.main(["serve", ...])` would otherwise leave them set for every later test (R4-FIX-01).
 SERVE_ENVIRONMENT = ("MAQ_API_PORT", "MAQ_API_BEHIND_PROXY")

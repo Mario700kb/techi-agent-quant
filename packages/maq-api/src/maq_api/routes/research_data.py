@@ -15,6 +15,9 @@ AD-05 / AD-06 market factor studies (``techi-factor-study/1``; FS-1 catalog ``te
 * ``GET /research/factor-studies/{key}`` one study (spans, jobs, rows, frozen classification)
 * ``POST /research/factor-studies``      a DRAFT study (CONFIGURE + reauth; checked D spans, sealed protocol hash)
 * ``POST /research/factor-studies/{key}/actions``  start / cancel (OPERATE + reauth; the looks count from the start)
+* ``GET /research/confirmatory``           G4-C ledger (N_conf, families, alpha spent, burned windows) and claims
+* ``POST /research/confirmatory``          a DRAFT confirmatory claim (CONFIGURE + reauth)
+* ``POST /research/confirmatory/{key}/actions``  register / approve (FRESH password + TOTP) / cancel; never a look
 
 Datasets are registered by the HOST command ``maq-api research-data register`` only (no web upload of market data).
 Acquisition is separate from validation: nothing here runs a backtest, a validator or a campaign.
@@ -229,3 +232,64 @@ def factor_study_action(key: FSKEY, body: FactorActionBody, request: Request, ct
     from maq_api.research import factor_studies as fs
 
     return _write(ctx, request, body, lambda db, actor: fs.act(db, actor, key, body.action))
+
+
+# ---------------------------------------------------------------------------- G4-C confirmatory claims (MCI)
+G4CKEY = Annotated[str, PathParam(pattern=r"^g4c-[0-9]{4}$")]
+
+
+@router.get("/research/confirmatory")
+def confirmatory_view(db: Db, response: Response) -> Any:
+    from maq_api.research import confirmatory as g4c
+    from maq_api.research import confirmatory_spans as cs
+
+    response.headers["Cache-Control"] = "no-store"
+    return jsonable_encoder({"ledger": g4c.ledger(db), "claims": g4c.claims(db), "register": cs.register(),
+                             "binding_active": g4c.G4C_BINDING_ACTIVE,
+                             "notice": "G4-C is separate from the exploratory G4 (N_sel unchanged); a look runs only "
+                                       "from a separately approved protocol, never from this page"})  # fmt: skip
+
+
+class ConfirmatoryBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    hypothesis: str = Field(min_length=20, max_length=2000)
+    family: str = Field(min_length=3, max_length=63)
+    mechanism: str = Field(default="", max_length=500)
+    strategy_version: str = Field(pattern=r"^[0-9a-f]{64}$")
+    parameters_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    cost_model_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    primary_endpoint: dict[str, Any]
+    horizons: dict[str, Any]
+    windows: list[dict[str, str]] = Field(min_length=1, max_length=8)
+    null_controls: list[dict[str, Any]] = Field(default_factory=list, max_length=8)
+    data: dict[str, str]
+
+
+@router.post("/research/confirmatory")
+def create_confirmatory(body: ConfirmatoryBody, request: Request, ctx: Ctx) -> JSONResponse:
+    from maq_api.research import confirmatory as g4c
+
+    fields = body.model_dump(exclude={"password", "code"})
+    return _write(ctx, request, body, lambda db, actor: g4c.create(db, actor, fields))
+
+
+class ConfirmatoryActionBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    action: str = Field(pattern=r"^(register|approve|cancel)$")
+
+
+@router.post("/research/confirmatory/{key}/actions")
+def confirmatory_action(key: G4CKEY, body: ConfirmatoryActionBody, request: Request, ctx: Ctx) -> JSONResponse:
+    from maq_api.research import confirmatory as g4c
+
+    fresh = body.password is not None and body.code is not None  # the reauth window never approves (OD-G4C-1)
+    return _write(ctx, request, body, lambda db, actor: g4c.act(db, actor, key, body.action, fresh_reauth=fresh))
+
+
+@router.get("/research/econ-calendar")
+def econ_calendar_view(response: Response) -> Any:
+    """MCI: the reviewed 2010-2017 US macro release schedule (CPI, NFP, FOMC): completeness and events; no values."""
+    from maq_api.research import econ_calendar as ec
+
+    response.headers["Cache-Control"] = "no-store"
+    return jsonable_encoder({"completeness": ec.completeness(), "events": list(ec.events())})
