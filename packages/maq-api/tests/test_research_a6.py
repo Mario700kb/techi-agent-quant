@@ -128,7 +128,9 @@ def test_a_file_mixing_spans_is_never_proposed_as_validation() -> None:
     assert proposed("2023-11-20T00:00", "2024-02-01T00:00") == "U"  # V + factory IS
     assert proposed("2022-01-03T00:00", "2023-01-31T21:55") == "V"  # export V1
     assert proposed("2023-08-02T00:00", "2023-12-29T21:55") == "V"  # export V2
-    assert proposed("2017-06-01T00:00", "2017-07-01T00:00") == "V_candidate"
+    # MCI (2026-12-14): 2010-2017 is the reserved confirmatory span E (and its embargo): never a V candidate
+    assert proposed("2017-06-01T00:00", "2017-07-01T00:00") == "E"
+    assert proposed("2009-06-01T00:00", "2009-07-01T00:00") == "V_candidate"
     assert proposed("2024-03-01T00:00", "2024-05-01T00:00") == "D"
 
 
