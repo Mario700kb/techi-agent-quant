@@ -868,7 +868,10 @@ def _listing_per_document(db: Any) -> list[dict[str, Any]]:
                     "status": c["status"], "strategies": len(c["strategies"]) + len(c.get("generated") or []),
                     "outcome": (view or {}).get("result"), "evaluation": (view or {}).get("evaluation"),
                     "recovery_of": (c.get("recovery") or {}).get("of"), "created_at": row.created_at,
-                    "lifecycle_automatic": (c.get("lifecycle") or {}).get("automatic") is True})  # fmt: skip
+                    "lifecycle_automatic": (c.get("lifecycle") or {}).get("automatic") is True,
+                    # v03.19.3: additive fields, read from the same latest version
+                    "research_mode": (c.get("generation") or {}).get("research_mode") if c.get("generation") else None,
+                    "qualification_stage": campaigns.qualification_stage(c.get("outcome"))})  # fmt: skip
     return sorted(out, key=lambda r: str(r["key"]), reverse=True)
 
 
