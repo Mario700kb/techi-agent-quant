@@ -1,0 +1,31 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.21.0-rc1 (Master Confirmatory Implementation: reserved confirmatory span E techi-confirm-span/1 (2010-01-01..2017-12-01, embargo to 2018-01-01; techi-span/1 unchanged); HistData licence resolved by the operator decision of 2026-12-14 (private internal research, no redistribution), Dukascopy restricted; Parquet tick partitions techi-tick-parquet/1 + timing-only clock audit + immutable manifests; G4-C techi-g4c/1 (N_conf ledger, sealed pre-registration, one look, burned windows, alpha spending; binding OFF pending the operator); ledger floor techi-ledger-floor/1; macro schedule registry techi-econ-calendar/1; optional tick replay + R013-EV synthetic readiness (not in ENGINE_FILES); least-privilege service identities; no migration; schema 0023 unchanged)",
+ "release_commit": "f3abf23",
+ "commits": [
+  "0695077 (feat(data): span E, Parquet, clock audit, manifests)",
+  "b295825 (feat(research): G4-C (binding OFF), ledger floor, macro registry)",
+  "92b29e6 (feat(research-engine): optional tick replay, R013-EV synthetic readiness)",
+  "f3abf23 (feat(ops): service identities)",
+  "704a012 (test(a6): span E expectation; test-only, after the build)"
+ ],
+ "approval": "operator, 2026-12-14 (chat): Master Confirmatory Research & Tick Intelligence Implementation + Operator Decision Update; deployment of accepted components authorized; D3 not deployed",
+ "images": {
+  "api": "sha256:59efc99af97aae806d278676b81c4c2bdf92c19c38ebdec31b4749ffddccd420 (techi-api:f3abf2366b01)",
+  "worker": "sha256:63fb644ca620f130123e40d13c53aed47e6390dd38a08d8e9427eec5375fcfac (techi-research-worker:f3abf2366b01; code 7861c9fa; verify-worker OK)",
+  "unchanged": "sandbox 87c609d8 (engine identity unchanged), primary mt5 b455c49a, mt5-ea 4abf3537, postgres, proxy, launcher"
+ },
+ "previous_images": {
+  "before_rc1": "api e8abc16f, worker 0f63fead = v03.20.0-rc1 (tagged rollback-pre-v03.21.0-rc1); sandbox 87c609d8 unchanged"
+ },
+ "build": "release.py build-set --images api,worker --release v03.21.0-rc1 from a clean clone at f3abf23, linux/amd64; grype: 0 Critical / 89 High per image (same count as v03.20.0-rc1; pyarrow 26.0.1 adds none); syft SBOM; attest gitleaks from 04008b6 rc 0; verify-set --require-supply-chain rc 0; archives sha256-verified on the host, ids equal after docker load",
+ "qa": "full backend regression 5825 passed / 113 skipped / 1 failed (test_research_a6 expectation: 2017-06 now proposes E, intended; fixed in 704a012, 9/9); focused suites 86/86; ruff clean on changed files; mypy clean on new modules; G4-C Monte Carlo docs/evidence/g4c (sizes <= alpha in every cell, lifetime FWER 1.9-3.8 %)",
+ "backups": [
+  "techi-backup-20261214T173211Z (techi-deploy apply; sealed and verified locally; off-VM (NAS) copy disabled by operator policy)"
+ ],
+ "deploy": "2026-12-14: worker 17:29Z (image key only, .pre-v032100-rc1 kept; verify-worker OK); api 17:33Z after the open AI PAPER position reached its 1 h limit (0 open, 0 AI runs in progress, 0 running jobs or campaigns); techi-deploy apply --label v032100-rc1 rc 0; dbroles check-api ok",
+ "observation": "techi-deploy observe --minutes 5 (17:33-17:38Z): every sample healthy, mt5 baseline 2 unchanged, clean; 0 real error lines (api, worker)",
+ "post_checks": "livez 200; /research/confirmatory, /research/econ-calendar, /research/acquisition 401 without a session; techi-trial-accounting/3 complete, N_sel 4649 / N_raw 5463 unchanged, factor_looks 72, confirmatory_looks 0; binding_n_sel 4649 with 0 floor regressions; G4-C N_conf 0, 0 claims, binding OFF; econ calendar complete (257); span register 74811b4a unchanged; licences histdata resolved / dukascopy restricted; schema 0023_evolution; locks True/False/False; first AI PAPER run after the deployment not yet observed (route to the host lost from the workstation)",
+ "data": "acquisition store /srv/techi/research-acquisition: 96 HistData XAUUSD tick partitions 2010-01..2017-12 imported (acquired on the workstation through the site's download form; 96/96 verified, 139.6 M ticks, clock audit consistent every year, span E integrity-only); D months 2018-01..2021-12: no-network re-verification (Parquet + manifests) started 17:43Z; completion unconfirmed (the workstation lost its route to the host LAN at 17:4xZ; idempotent, re-run if incomplete); V months 2022-2023 untouched",
+ "rollback": "techi-deploy apply --label v032100-rc1-rollback --api-image sha256:e8abc16f...; worker: restore /etc/techi/research-worker.env.pre-v032100-rc1 and recreate research-worker; no schema change to undo"
+}
