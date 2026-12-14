@@ -342,6 +342,10 @@ RANGE_HOLDOUT_FROM = datetime(2026, 8, 10, tzinfo=UTC)
 RANGE_MAX_DAYS = {Timeframe.M1: 7, Timeframe.M5: 32, Timeframe.M15: 93, Timeframe.M30: 186, Timeframe.H1: 366,
                   Timeframe.H4: 1100, Timeframe.D1: 3700}  # fmt: skip
 RANGE_MIN_INTERVAL = 1.0
+#: Market Intelligence P2: the explicit allowlist of the historical export (the research instrument and the broker
+#: cross-asset series of ``maq_api.features.crossasset``); any other symbol is refused before the terminal is read
+RANGE_SYMBOLS: frozenset[str] = frozenset({"XAUUSD", "XAGUSD", "EURUSD", "GBPUSD", "USDJPY", "USDCHF", "USDCAD",
+                                           "AUDUSD", "USDSEK"})  # fmt: skip
 RANGE_TIMEOUT = 60.0
 
 
@@ -365,6 +369,7 @@ def create_app(
     recalibrate: Callable[[str, str | None], Awaitable[None]] | None = None,
     advance_clock: Callable[[], None] | None = None,
     start_degraded: str | None = None,
+    range_symbols: frozenset[str] = RANGE_SYMBOLS,
 ) -> FastAPI:
     """Build the API around a connected broker.
 
@@ -804,6 +809,10 @@ def create_app(
         ``RANGE_TIMEOUT`` second limit. Each bar carries its broker SERVER time and its UTC time converted by the
         server's documented DST rule (``clock.KNOWN_SERVER_RULES``; an unknown server is refused, never guessed).
         ``terminal`` reports the terminal's history limit, so an empty or short answer is explained."""
+        if symbol not in range_symbols:
+            raise HTTPException(status_code=403, detail={"error": "symbol_not_allowed",
+                                                         "message": "the historical export serves the research "
+                                                                    "allowlist only"})  # fmt: skip
         if start.tzinfo is None or end.tzinfo is None:
             raise HTTPException(status_code=422, detail={"error": "utc_required", "message": "start / end in UTC"})
         start, end = start.astimezone(UTC), end.astimezone(UTC)

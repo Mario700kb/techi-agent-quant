@@ -114,3 +114,16 @@ def test_the_route_is_a_get_and_no_write_route_was_added() -> None:
     source = Path(gw_app.__file__).read_text()
     block = source[source.index('@app.get("/bars/{symbol}/range"'):source.index('@app.get("/positions"')]
     assert "order_send" not in block and "login" not in block.replace("no login", "")
+
+
+async def test_the_export_serves_the_research_allowlist_only(gw: Any) -> None:
+    client, _ = gw
+    refused = await client.get("/bars/BTCUSD/range", params={"timeframe": "H1", "start": "2022-01-03T00:00:00Z",
+                                                              "end": "2022-01-04T00:00:00Z"})  # fmt: skip
+    assert refused.status_code == 403 and refused.json()["detail"]["error"] == "symbol_not_allowed"
+    ok = await _get(client, start="2022-01-03T00:00:00Z", end="2022-01-04T00:00:00Z")
+    assert ok.status_code == 200
+    # the hold-out boundary still refuses an allowed symbol
+    late = await client.get("/bars/EURUSD/range", params={"timeframe": "H1", "start": "2026-08-01T00:00:00Z",
+                                                           "end": "2026-08-11T00:00:00Z"})  # fmt: skip
+    assert late.status_code == 403 and late.json()["detail"]["error"] == "protected_holdout"
