@@ -24,7 +24,7 @@ import lzma
 import re
 import struct
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Protocol
@@ -89,7 +89,8 @@ SOURCES: Final[dict[str, dict[str, Any]]] = {
                       "(evidence-derived): America/New_York to 2018-11, then UTC-5 / UTC-4 in EU summer time; exact "
                       "duplicate hour each October 2019-2023 (marked, excluded from bars); 2023-02..07 incomplete",
         "price_scale": "decimal prices (6 decimals in the file)",
-        "licence": "free download, no warranty; redistribution and commercial terms not stated",
+        "licence": "free download, no warranty; redistribution and commercial terms not stated; AD-06 (2026-12-14): no "
+                   "published licence (/terms-of-use/ 404): real downloads refused until usage rights are clarified",
         "access": "one form POST per month (token from the month page); robots.txt allows the pages",
         "blocked_reason": None,
     },
@@ -192,12 +193,28 @@ class HistData:
                 raise SourceError("bad_row", str(error)) from None
 
 
-# ---------------------------------------------------------------------------- Dukascopy (decoder only)
+# ---------------------------------------------------------------------------- Dukascopy (adapter; downloads BLOCKED)
+#: AD-03 (2026-12-14): the XAUUSD price divisor of the Dukascopy datafeed. Public descriptions of the .bi5 layout give
+#: integer prices in 1/1000 USD for gold (point 0.001), but no XAUUSD file was ever obtained, so the value is UNVERIFIED:
+#: a decode refuses an unverified divisor unless the caller states it is a synthetic fixture.
+DUKASCOPY_DIVISORS: Final[dict[str, dict[str, Any]]] = {
+    "XAUUSD": {"divisor": 1000.0, "status": "unverified",
+               "basis": "public .bi5 layout descriptions (point 0.001); no XAUUSD file obtained"},
+}  # fmt: skip
+DUKASCOPY_CLOCK: Final = "dukascopy-utc/1"
+DUKASCOPY_BASE: Final = "https://datafeed.dukascopy.com/datafeed"
+
+
 class Dukascopy:
+    """AD-03 adapter. One ``.bi5`` file = one UTC hour: LZMA-compressed 20-byte big-endian records (milliseconds from
+    the hour start, ask, bid as integers in 1/divisor price units, ask volume, bid volume as float32 liquidity in
+    millions, never traded volume). ``fetch`` stays BLOCKED (licence: personal, non-commercial use; no database
+    building without written consent); every other part works on files the operator obtains under a licence and on
+    synthetic fixtures."""
+
     key: Final = "dukascopy"
-    record: Final = struct.Struct(
-        ">IIIff"
-    )  # ms, ask, bid, ask volume, bid volume (big-endian, 20 bytes)
+    clock: Final = DUKASCOPY_CLOCK
+    record: Final = struct.Struct(">IIIff")
 
     def fetch(self, *_: Any, **__: Any) -> Downloaded:
         raise SourceError("source_blocked", str(SOURCES["dukascopy"]["blocked_reason"]))
@@ -206,18 +223,83 @@ class Dukascopy:
         start = datetime(year, month, 1, tzinfo=UTC)
         return start, datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=UTC)
 
+    def hour_url(self, symbol: str, hour_utc: datetime) -> str:
+        """The documented datafeed path of one hour (the month is ZERO-based in the path). Planning only."""
+        h = hour_utc.astimezone(UTC)
+        if h.minute or h.second or h.microsecond:
+            raise SourceError("bad_hour", "an hour file starts on the hour")
+        return f"{DUKASCOPY_BASE}/{symbol.upper()}/{h.year:04d}/{h.month - 1:02d}/{h.day:02d}/{h.hour:02d}h_ticks.bi5"
+
+    def hours(self, year: int, month: int) -> list[datetime]:
+        """Every UTC hour of a month whose file can hold ticks (weekend closure Friday 22:00 to Sunday 21:00 UTC is
+        skipped conservatively wide; the exact closure follows New York 17:00 and is checked on the ticks)."""
+        start, end = self.window(year, month)
+        out, h = [], start
+        while h < end:
+            closed = (h.weekday() == 4 and h.hour >= 22) or h.weekday() == 5 or (h.weekday() == 6 and h.hour < 21)
+            if not closed:
+                out.append(h)
+            h += timedelta(hours=1)
+        return out
+
+    def divisor(self, symbol: str, *, synthetic: bool = False) -> float:
+        spec = DUKASCOPY_DIVISORS.get(symbol.upper())
+        if spec is None:
+            raise SourceError("unknown_symbol", f"no Dukascopy divisor for {symbol}")
+        if spec["status"] != "verified" and not synthetic:
+            raise SourceError("divisor_unverified", f"the {symbol} divisor is {spec['status']}: {spec['basis']}")
+        return float(spec["divisor"])
+
     def decode_bi5(self, raw: bytes, *, start_utc: datetime, divisor: float) -> list[Tick]:
-        """Decode an LZMA ``.bi5`` file the operator obtained under a licence. ``start_utc``: the file's day (or hour,
-        for older files) start; ``divisor``: the instrument's price divisor, which must be VERIFIED per instrument."""
+        """Decode one hour file (``start_utc`` = the hour start; ``divisor`` = the instrument's price divisor)."""
         if divisor <= 0:
             raise SourceError("bad_divisor", "a positive, verified price divisor is required")
-        data = lzma.decompress(raw) if raw else b""
+        try:
+            data = lzma.decompress(raw) if raw else b""
+        except lzma.LZMAError:
+            raise SourceError("bad_bi5", "not an LZMA stream") from None
         if len(data) % self.record.size:
             raise SourceError("bad_bi5", "the decompressed size is not a multiple of 20 bytes")
         out: list[Tick] = []
         for ms, ask, bid, _av, _bv in self.record.iter_unpack(data):
+            if ms >= 3_600_000:
+                raise SourceError("bad_bi5", "a record lies outside its hour")
             out.append((start_utc + timedelta(milliseconds=ms), bid / divisor, ask / divisor))
         return out
+
+    def month_ticks(self, files: Mapping[datetime, bytes], *, symbol: str, synthetic: bool = False) -> Iterator[NormTick]:
+        """The month's ticks in hour order as ``NormTick`` (UTC is native: status ``ok``; a tick earlier than the previous
+        one is ``out_of_order`` and quarantines the partition in ``ticks.assess``; an exact repeat of the previous tick is
+        counted there). ``files``: hour start (UTC) -> the raw ``.bi5`` bytes."""
+        div = self.divisor(symbol, synthetic=synthetic)
+        row = 0
+        last: datetime | None = None
+        for hour in sorted(files):
+            for when, bid, ask in self.decode_bi5(files[hour], start_utc=hour.astimezone(UTC), divisor=div):
+                row += 1
+                status = clock.OK if last is None or when >= last else clock.OUT_OF_ORDER
+                last = when if last is None or when > last else last
+                yield NormTick(row, when.isoformat(), when, bid, ask, status, "utc")
+
+
+def require_download_licence(key: str) -> None:
+    """AD-03 / AD-06: a REAL download needs a resolved usage licence for the source (``LICENCES``, one reviewed
+    constant). The download mechanics (tests with a fake transport) do not pass here; the host command does."""
+    lic = LICENCES.get(key)
+    if lic is None or lic["status"] != "resolved":
+        raise SourceError("licence_unresolved", f"{key}: {(lic or {}).get('reason', 'no licence record')}")
+
+
+#: AD-03 / AD-06 (2026-12-14): usage rights for INTERNAL research storage. ``resolved`` only by a reviewed change that
+#: names the operator decision; HistData expansion stays blocked until its rights are clarified separately.
+LICENCES: Final[dict[str, dict[str, Any]]] = {
+    "dukascopy": {"status": "restricted", "decision": None,
+                  "reason": "terms: downloads ONLY for personal, non-commercial use; may not be used to construct a "
+                            "database of any kind; robots / scrapers need written consent (evidence AD06, 2026-12-14)"},
+    "histdata": {"status": "unresolved", "decision": None,
+                 "reason": "no published licence (/terms-of-use/ answers 404; 'use the data at your own will and "
+                           "risk'); expansion blocked until the operator clarifies usage rights (AD-06)"},
+}  # fmt: skip
 
 
 READERS: Final[dict[str, Callable[[], Any]]] = {"histdata": HistData, "dukascopy": Dukascopy}

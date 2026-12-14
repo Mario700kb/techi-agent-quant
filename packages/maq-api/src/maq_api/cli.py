@@ -1302,14 +1302,17 @@ def _research_acquire(args: argparse.Namespace) -> int:
         if args.reverify:  # offline: the stored originals only
             print(json.dumps(dl.reverify(plan, store), indent=2, default=str))
             return 0
+        limits = dl.Limits(limit=max(1, args.limit), max_store_bytes=int(args.max_store_gb * 1024**3),
+                           min_free_bytes=int(args.min_free_gb * 1024**3))  # fmt: skip
         if not args.execute:
             print(json.dumps({"dry_run": True, "source": plan.source, "symbol": plan.symbol,
                               "partitions": plan.partitions, "limit_per_run": args.limit,
                               "estimate": dl.estimate(store.partitions(), len(plan.partitions)),
+                              "preflight": dl.preflight(plan, store, limits),
+                              "licence": src.LICENCES.get(plan.source),
                               "source_evaluation": src.SOURCES[plan.source]}, indent=2, default=str))  # fmt: skip
             return 0
-        limits = dl.Limits(limit=max(1, args.limit), max_store_bytes=int(args.max_store_gb * 1024**3),
-                           min_free_bytes=int(args.min_free_gb * 1024**3))  # fmt: skip
+        src.require_download_licence(plan.source)  # AD-03 / AD-06: no real download without resolved usage rights
         result = dl.run(plan, store, src.urllib_transport(), limits)
     except (dl.AcquisitionRefused, src.SourceError) as error:
         print(f"maq-api research-data: REFUSED {error.code}: {error}", file=sys.stderr)

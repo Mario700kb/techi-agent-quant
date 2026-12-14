@@ -274,6 +274,11 @@ def run(
 ) -> dict[str, Any]:  # fmt: skip
     """Fetch and verify up to ``limits.limit`` partitions of the plan (verified ones are skipped)."""
     reader = src.reader(p.source)
+    check = preflight(p, store, limits, free_bytes=free_bytes)
+    no_room = check["partitions_that_fit"] == 0
+    if 0 < check["recommended_limit"] < limits.limit:  # AD-04: a smaller batch, never a deletion
+        limits = Limits(limit=max(0, check["recommended_limit"]), max_store_bytes=limits.max_store_bytes,
+                        min_free_bytes=limits.min_free_bytes, pause_seconds=limits.pause_seconds)  # fmt: skip
     free = free_bytes or (
         lambda root: shutil.disk_usage(root if root.exists() else root.parent).free
     )
@@ -301,6 +306,9 @@ def run(
             )
             store.save(st)
             continue
+        if no_room:
+            stopped = "storage_limit: preflight: no partition fits under max_store_bytes and min_free_bytes"
+            break
         if fetched >= limits.limit:
             done.append({"partition": partition, "state": st["state"], "deferred": "limit"})
             continue
@@ -377,6 +385,24 @@ def run(
             "results": done, "stopped": stopped}  # fmt: skip
 
 
+def preflight(p: Plan, store: Store, limits: Limits, *, free_bytes: Callable[[Path], int] | None = None,
+              tick_factor: float = 3.0) -> dict[str, Any]:  # fmt: skip
+    """AD-04 capacity check BEFORE any request: the projected bytes of the partitions still to fetch (the largest
+    measured original x ``tick_factor`` as the conservative high bound, plus the derived files) against the room left
+    under ``max_store_bytes`` and above ``min_free_bytes``. Never deletes anything: when the plan does not fit, the
+    batch is REDUCED (``recommended_limit``); zero means nothing may be fetched."""
+    free = free_bytes or (lambda root: shutil.disk_usage(root if root.exists() else root.parent).free)
+    todo = [x for x in p.partitions
+            if store.state(p.source, p.symbol, x).get("state") not in ("verified", "duplicate")]  # fmt: skip
+    per = int(_expected_bytes(store) * tick_factor) + 3 * 1024**2  # original (high bound) + derived M1 / columns
+    room = min(limits.max_store_bytes - store.used_bytes(), free(store.root) - limits.min_free_bytes)
+    fit = max(0, room // per) if per > 0 else 0
+    return {"partitions_to_fetch": len(todo), "projected_bytes_per_partition": per,
+            "projected_bytes": per * len(todo), "room_bytes": max(0, room), "fits": per * len(todo) <= room,
+            "partitions_that_fit": int(fit), "recommended_limit": int(min(limits.limit, fit, len(todo))),
+            "rule": "reduce the batch; never delete unrelated files"}  # fmt: skip
+
+
 def estimate(partitions: list[dict[str, Any]], months: int) -> dict[str, Any]:
     """MODELED storage for ``months`` partitions from the measured ones (tick density may grow in later years: the
     high bound assumes 3x the measured month, an assumption, not a measurement)."""
@@ -418,7 +444,7 @@ def status(root: Path | None) -> dict[str, Any]:
                          "ticks", "ticks_in_partition", "first_utc", "last_utc", "exact_duplicates",
                          "same_timestamp", "non_increasing", "ask_below_bid", "outside_partition",
                          "weekday_gaps_over_5min", "m1_bars", "ok")} | {"spread": q.get("spread_points")}})  # fmt: skip
-    return {"configured": root is not None, "partitions": view, "sources": src.SOURCES,
+    return {"configured": root is not None, "partitions": view, "sources": src.SOURCES, "licences": src.LICENCES,
             "estimate_2018_2023": estimate(rows, 72),
             "used_bytes": sum(int((p.get("original") or {}).get("bytes", 0)) + int((p.get("derived") or {})
                               .get("bytes", 0)) for p in rows)}  # fmt: skip
