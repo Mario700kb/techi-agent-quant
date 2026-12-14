@@ -106,6 +106,8 @@ def test_the_research_worker_has_exactly_its_reviewed_privileges() -> None:
         ("/srv/techi/research-work", "/srv/techi/research-work", False),
         ("/srv/techi/research-outbox", "/srv/techi/research-outbox", False),
         ("/srv/techi/research-launch", "/srv/techi/research-launch", False),
+        # v03.21.2: the launcher's root-owned confirmatory consumption register, read only
+        ("/srv/techi/research-confirmatory", "/srv/techi/research-confirmatory", True),
         ("api_state", "/var/lib/techi/state/research-evidence", False),
     }
     evidence = next(v for v in worker["volumes"] if v["source"] == "api_state")
@@ -165,9 +167,9 @@ def test_the_research_launcher_unit_keeps_its_confinement() -> None:
                        ("PrivateTmp", "yes"), ("ProtectKernelTunables", "yes"), ("ProtectKernelModules", "yes"),
                        ("ProtectControlGroups", "yes"), ("RestrictSUIDSGID", "yes")):  # fmt: skip
         assert unit.get(key) == [value], key
-    assert unit["ReadWritePaths"] == [
-        "/srv/techi/research-launch"
-    ]  # results only; work dirs are read via docker
+    assert (
+        unit["ReadWritePaths"] == ["/srv/techi/research-launch /srv/techi/research-confirmatory"]
+    )  # results and (v03.21.2) the write-once confirmatory consumption register; work dirs are read via docker
     assert unit["ExecStart"] == [
         "/opt/techi/deploy/host/techi-research-launcher serve --config /etc/techi/research-launcher.json"
     ]

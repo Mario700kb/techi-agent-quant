@@ -465,10 +465,11 @@ def act(session: Session, actor: str, key: str, action: str, *, fresh_reauth: bo
     return {"key": key, **content}
 
 
-def claim_look(session: Session, actor: str, key: str) -> dict[str, Any]:
+def claim_look(session: Session, actor: str, key: str, *, execution: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """ONE look: approved -> looking, committed by the caller BEFORE any E observation is read. Refused when the
     claim was already looked at, its windows were burned meanwhile, or the binding is inactive and ``advisory`` was
-    not accepted by the caller (the result is recorded either way)."""
+    not accepted by the caller (the result is recorded either way). v03.21.2: ``execution`` is the operator's immutable
+    execution authorization (``confirmatory_exec``), written in the SAME version as the consumption."""
     version, content = latest(session, key)
     if content.get("look_claimed_at"):
         raise _refuse("already_looked", "one look per claim", status=409)
@@ -482,18 +483,28 @@ def claim_look(session: Session, actor: str, key: str) -> dict[str, Any]:
             if _overlaps(w, b):
                 raise _refuse("window_burned", f"a window was already read by {b['claim']}", status=409)
     content.update(status="looking", look_claimed_at=datetime.now(UTC).isoformat(), look_claimed_by=actor)
+    if execution is not None:
+        content["execution"] = dict(execution)
     cv.propose(session, actor, KIND, key, content, base_version=version, note="confirmatory look claimed")
     return {"key": key, **content}
 
 
-def record_result(session: Session, actor: str, key: str, endpoint_values: Sequence[float] | None, *,
-                  failure: str | None = None) -> dict[str, Any]:  # fmt: skip
-    """The outcome of the claimed look (or its technical failure: counted, never retried as a new look)."""
+def record_result(session: Session, actor: str | None, key: str, endpoint_values: Sequence[float] | None, *,
+                  failure: str | None = None, verdict: str | None = None, evidence: Mapping[str, Any] | None = None,
+                  execution: Mapping[str, Any] | None = None, system: bool = False) -> dict[str, Any]:  # fmt: skip
+    """The outcome of the claimed look (or its technical failure: counted, never retried as a new look).
+    v03.21.2: ``verdict`` (``inconclusive`` / ``failed_technical`` for a failure; a decision is ``pass`` / ``fail``),
+    the sealed result's ``evidence`` reference and the final ``execution`` block; ``system`` = the research worker."""
     version, content = latest(session, key)
     if content["status"] != "looking":
         raise _refuse("invalid_state", f"a result needs a claimed look ({content['status']})", status=409)
+    if execution is not None:
+        content["execution"] = dict(execution)
+    if evidence is not None:
+        content["evidence"] = dict(evidence)
     if failure is not None or endpoint_values is None:
         content.update(status="failed", failure=str(failure or "no result")[:300],
+                       verdict=verdict if verdict in ("inconclusive", "failed_technical") else "failed_technical",
                        finished_at=datetime.now(UTC).isoformat())  # fmt: skip
     else:
         led = ledger(session)
@@ -508,7 +519,9 @@ def record_result(session: Session, actor: str, key: str, endpoint_values: Seque
         result = decide(list(endpoint_values), n_conf=led["n_conf"], family_index=int(idx or 1),
                         family_size=fam["units"], min_t=content["primary_endpoint"]["min_t"], binding=binding)  # fmt: skip
         content.update(status="evaluated", result=result, finished_at=datetime.now(UTC).isoformat(),
+                       verdict=result["decision"],
                        effect="eligible for formal PAPER only after every other gate and operator approval (OD-G4C-3)"
                        if result["decision"] == "pass" and binding else "none")  # fmt: skip
-    cv.propose(session, actor, KIND, key, content, base_version=version, note=f"confirmatory result {content['status']}")
+    cv.propose(session, actor, KIND, key, content, base_version=version, note=f"confirmatory result {content['status']}",
+               system=system)  # fmt: skip
     return {"key": key, **content}

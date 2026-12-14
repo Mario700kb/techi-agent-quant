@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { ConfirmatoryClaim, ConfirmatoryView, FactorStudiesView, FactorStudy, FactorStudyInput, CampaignConfigView, CampaignValidation, ContinuationParents, PaperDemoLedgerView, LedgerMode, OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, CampaignPopulationView, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
+import type { ConfirmatoryClaim, ConfirmatoryView, ConfirmatoryFrozen, ConfirmatoryExecution, FactorStudiesView, FactorStudy, FactorStudyInput, CampaignConfigView, CampaignValidation, ContinuationParents, PaperDemoLedgerView, LedgerMode, OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, CampaignPopulationView, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
   BackupView, TerminalsView, TerminalDetail, ResearchDashboardOverview, ResearchInputs, ResearchJob, ResearchBacktestSpec, ResearchEquity, ResearchComparison, ResearchPackages, ResearchWriteResult, ResearchEvidenceList, ResearchEvidenceDetail, ResearchTrades, ResearchLegacyList, ResearchResults, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
@@ -269,6 +269,9 @@ export const api = {
   factorStudies: () => get<FactorStudiesView>("/research/factor-studies"),
   factorStudy: (key: string) => get<FactorStudy>(`/research/factor-studies/${encodeURIComponent(key)}`),
   confirmatory: () => get<ConfirmatoryView>("/research/confirmatory"),
+  confirmatoryFrozen: () => get<ConfirmatoryFrozen>("/research/confirmatory/frozen"),
+  confirmatoryExecution: (key: string) => get<ConfirmatoryExecution>(`/research/confirmatory/${encodeURIComponent(key)}/look-preflight`),
+  confirmatoryReport: (key: string) => get<Record<string, unknown>>(`/research/confirmatory/${encodeURIComponent(key)}/report`),
   researchAcquisition: () => get<ResearchAcquisition>("/research/acquisition"),
   researchCostProfiles: () => get<ResearchCostProfiles>("/research/cost-profiles"),
   researchProtocols: () => get<ResearchProtocols>("/research/protocols"),
@@ -573,6 +576,10 @@ export const researchApi = {
   /** The operator's G4-C activation (fresh password + code) or deactivation; never an agent or a setting. */
   confirmatoryActivation: (reauth: Reauth, action: "activate" | "deactivate", note: string) =>
     request<Record<string, unknown>>("POST", "/research/confirmatory/activation", undefined, { action, note, ...reauth }),
+  /** v03.21.2: the ONE-TIME confirmatory look (fresh password + code, the exact identities echoed): irreversible. */
+  confirmatoryExecute: (reauth: Reauth, key: string, confirm: ConfirmatoryExecution["confirm"]) =>
+    request<ConfirmatoryClaim>("POST", `/research/confirmatory/${encodeURIComponent(key)}/look`, undefined,
+      { ...confirm, acknowledge_irreversible: true, ...reauth }),
 };
 
 const terminalPath = (id: string) => `/terminals/${encodeURIComponent(id)}`;

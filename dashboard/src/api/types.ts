@@ -3704,7 +3704,39 @@ export interface ConfirmatoryClaim {
   primary_endpoint: { statistic: string; direction: string; min_t: number };
   windows: Array<{ start: string; end: string }>; null_controls: Array<Record<string, unknown>>;
   data: { source: string; dataset_id: string }; preregistration_sha256?: string;
-  approved_at?: string; look_claimed_at?: string; result?: Record<string, unknown> | null;
+  approved_at?: string; look_claimed_at?: string; result?: ConfirmatoryResult | null;
+  /** v03.21.2: the one-time execution (authorization, launch, recording) and its outcome. */
+  execution?: { format: string; phase: "authorized" | "launched" | "recorded"; authorized_at: string; authorized_by?: string;
+    protocol_sha256: string; engine_sha256: string; dataset_id: string; cost_model_sha256: string; execution_id: string;
+    launched_at?: string; launch_name?: string; recorded_at?: string;
+    launcher?: { returncode?: number | null; refused?: string | null; started?: string; finished?: string; stderr?: string } } | null;
+  verdict?: "pass" | "fail" | "inconclusive" | "failed_technical" | "advisory" | null;
+  failure?: string | null; finished_at?: string | null;
+  evidence?: { file: string; sha256: string; bytes: number; digest?: string | null } | null;
+}
+export interface ConfirmatoryResult {
+  decision: string; reason?: string; t?: number; min_t?: number; alpha?: number; family_alpha?: number; n_conf?: number;
+  dsr?: number; sharpe?: number; t_eff?: number; hac_t?: number; hac_p?: number; binding?: boolean; status?: string;
+  checks?: Record<string, boolean>;
+}
+export interface ConfirmatoryProtocolSummary {
+  protocol_sha256: string; claim: string; engine_sha256: string; cost_model_sha256: string; cost_recomputed: string;
+  dataset_id: string; source: string; symbol: string; partitions: number; first_partition: string; last_partition: string;
+  rows: number; primary_events: number; control_events: number; primary_by_kind: Record<string, number>;
+  read_window: { pre_s: number; post_s: number }; read_span: [string, string]; parameters: Record<string, number>;
+  cost_scenarios: Record<string, Record<string, unknown>>; endpoint_scenario: string;
+  endpoint?: Record<string, unknown>; statistics?: Record<string, unknown>;
+}
+export interface ConfirmatoryFrozen {
+  claim_body: Record<string, unknown>; claim_body_sha256: string; protocol: ConfirmatoryProtocolSummary | null;
+}
+export interface ConfirmatoryExecution {
+  format: string; claim: string; status: string; ready: boolean;
+  checks: Array<{ id: string; ok: boolean; detail: string }>;
+  protocol: ConfirmatoryProtocolSummary | null;
+  confirm: { claim: string; protocol_sha256: string; engine_sha256: string; dataset_id: string; cost_model_sha256: string };
+  warning: string;
+  host_register: { reported_at: string; entries: Array<Record<string, unknown>>; error?: string | null } | null;
 }
 export interface ConfirmatoryView {
   ledger: { n_conf: number; claims_counted: number; alpha_spent: number; lifetime_alpha: number; binding_active: boolean;

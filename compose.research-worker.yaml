@@ -65,6 +65,7 @@ services:
       TECHI_WORKER_EVIDENCE_STORE: /var/lib/techi/state/research-evidence
       TMPDIR: /srv/techi/research-work
       TECHI_WORKER_LAUNCH_DIR: /srv/techi/research-launch
+      TECHI_WORKER_CONFIRM_REGISTER: /srv/techi/research-confirmatory
       # F23: heartbeat file + its max age (healthcheck), and the memory admission reserve: a job is leased only when
       # host MemAvailable >= its sandbox memory limit (backtest 3072, screen 2048 MiB) + this reserve (0..4096 MiB)
       TECHI_WORKER_HEARTBEAT: /tmp/techi-research-worker.heartbeat.json
@@ -83,6 +84,9 @@ services:
       - {type: bind, source: /srv/techi/research-work, target: /srv/techi/research-work}
       - {type: bind, source: /srv/techi/research-outbox, target: /srv/techi/research-outbox}
       - {type: bind, source: /srv/techi/research-launch, target: /srv/techi/research-launch}
+      # v03.21.2: the launcher's ROOT-owned confirmatory consumption register (read only; create it as root 0755 before
+      # `up`): the worker publishes it so a restored database cannot make a consumed span executable again
+      - {type: bind, source: /srv/techi/research-confirmatory, target: /srv/techi/research-confirmatory, read_only: true}
       - type: volume
         source: api_state
         target: /var/lib/techi/state/research-evidence

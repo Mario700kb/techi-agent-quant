@@ -28,6 +28,19 @@ the job kind (a screen job: `--kind screen` with its fixed input paths). No requ
 paths, the name, the kind's fixed argument set and a validated lower memory limit reaches it. Never --privileged, a host network,
 a device, a capability or another mount. A run longer than the wall limit is killed (`docker kill <name>`, 124).
 
+v03.21.2 (R013-EV execution workflow), kind `confirmatory_look`, only with the config's optional `confirmatory`
+block {"store_root", "register"} (root-owned register directory): `inputs` holds exactly job.json
+({"format": "techi-confirm-look-job/1", "claim", "protocol_sha256", "execution_id"}) and protocol.json, whose sha256
+must equal the job's and whose claim must equal the job's. Every partition the protocol names must be a regular,
+non-symlinked file <store_root>/<source>/<symbol>/<YYYY-MM>/parquet/<file>.parquet with the protocol's sha256. The
+ROOT-OWNED consumption register refuses a protocol already consumed or a read span overlapping a consumed one
+(`already_consumed`); otherwise ONE register entry is written (O_EXCL, 0444) BEFORE the container starts, and is never
+removed: a restored database, image or backup cannot make the span executable again. The fixed command then adds one
+read-only mount per partition (at /store/<source>/<symbol>/<month>/parquet/<file>), the claim as
+MAQ_CONFIRMATORY_LOOK_AUTHORIZED, `--entrypoint python` and the frozen runner `-m research_engine.r013ev_look` with the
+validated sha256; its wall and CPU limits are the hard caps (`CONFIRM_LIMITS`); network none, read-only, no
+capability, as every kind.
+
 Result (`<results>/<name>.json`, 0640, worker uid): returncode, the last 2000 characters of stderr, the image, times.
 The request file is removed after processing. One request at a time (the worker sends one job at a time).
 """
@@ -35,6 +48,7 @@ The request file is removed after processing. One request at a time (the worker 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -53,7 +67,9 @@ OPTIONAL_KEYS: Final = frozenset({"kind", "memory_mb"})
 INPUT_FILES: Final = frozenset({"job.json", "strategy.json", "dataset.csv", "costs.json"})
 #: SF2-04: the screening sandbox's inputs and fixed runner arguments
 SCREEN_INPUT_FILES: Final = frozenset({"job.json", "batch.json", "dataset.csv", "costs-base.json", "costs-stress.json"})
-KIND_INPUTS: Final = {"backtest": INPUT_FILES, "screen": SCREEN_INPUT_FILES}
+#: v03.21.2: the one-time confirmatory look (only with the config's `confirmatory` block)
+CONFIRM_INPUT_FILES: Final = frozenset({"job.json", "protocol.json"})
+KIND_INPUTS: Final = {"backtest": INPUT_FILES, "screen": SCREEN_INPUT_FILES, "confirmatory_look": CONFIRM_INPUT_FILES}
 #: Market Intelligence (v03.19.2): the ONE optional input of either kind, the job's immutable feature file (the runner
 #: refuses it unless it hashes to the job's ``features``); no new mount and no new argument
 OPTIONAL_INPUT_FILES: Final = frozenset({"features.json"})
@@ -63,6 +79,18 @@ SCREEN_ARGS: Final = ("--job", "/in/job.json", "--kind", "screen", "--batch", "/
                       "--dataset", "/in/dataset.csv", "--costs-base", "/in/costs-base.json",
                       "--costs-stress", "/in/costs-stress.json", "--out", "/out/result.json")
 KIND_ARGS: Final = {"backtest": BACKTEST_ARGS, "screen": SCREEN_ARGS}
+CONFIRM_JOB_FORMAT: Final = "techi-confirm-look-job/1"
+CONFIRM_REGISTER_FORMAT: Final = "techi-confirm-register-entry/1"
+CONFIRM_KEYS: Final = frozenset({"store_root", "register"})
+#: the look reads the whole reserved span once: the hard caps (never above them)
+CONFIRM_LIMITS: Final = {"wall_seconds": 3600, "cpu_seconds": 3600}
+MAX_PROTOCOL: Final = 4 * 1024 * 1024
+CLAIM: Final = re.compile(r"^g4c-[0-9]{4}$")
+HEX64: Final = re.compile(r"^[0-9a-f]{64}$")
+EXEC_ID: Final = re.compile(r"^[0-9a-f]{24}$")
+MONTH: Final = re.compile(r"^[0-9]{4}-[0-9]{2}$")
+PART_FILE: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.parquet$")
+SEGMENT: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
 MIN_MEMORY_MB: Final = 256
 NAME: Final = re.compile(r"^techi-research-[0-9a-f]{12}-[0-9a-f]{8}$")
 IMAGE: Final = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -72,6 +100,7 @@ HARD_CAPS: Final = {"cpus": 2.0, "memory_mb": 3072, "pids": 64, "wall_seconds": 
 #: A fixed constant, not a config value: no config can make a job outlive the trading or database services.
 SANDBOX_OOM_SCORE_ADJ: Final = 1000
 CONFIG_KEYS: Final = frozenset({"image", "uid", "work_root", "requests", "results", "limits"})
+OPTIONAL_CONFIG_KEYS: Final = frozenset({"confirmatory"})
 MAX_REQUEST: Final = 4096
 POLL_SECONDS: Final = 2
 
@@ -94,8 +123,15 @@ def load_config(path: Path) -> dict[str, Any]:
 
 
 def check_config(cfg: Any) -> dict[str, Any]:
-    if not isinstance(cfg, dict) or set(cfg) != CONFIG_KEYS:
-        raise SystemExit(f"config: exactly {sorted(CONFIG_KEYS)}")
+    if not isinstance(cfg, dict) or not CONFIG_KEYS <= set(cfg) <= CONFIG_KEYS | OPTIONAL_CONFIG_KEYS:
+        raise SystemExit(f"config: exactly {sorted(CONFIG_KEYS)} (optional {sorted(OPTIONAL_CONFIG_KEYS)})")
+    if "confirmatory" in cfg:
+        conf = cfg["confirmatory"]
+        if not isinstance(conf, dict) or set(conf) != CONFIRM_KEYS:
+            raise SystemExit(f"config confirmatory: exactly {sorted(CONFIRM_KEYS)}")
+        for key in CONFIRM_KEYS:
+            if not str(conf[key]).startswith("/") or os.path.realpath(conf[key]) != str(conf[key]).rstrip("/"):
+                raise SystemExit(f"config confirmatory.{key}: an absolute real path")
     if not IMAGE.fullmatch(str(cfg["image"])):
         raise SystemExit("config image: a sha256 image id")
     if not isinstance(cfg["uid"], int) or cfg["uid"] <= 0:
@@ -114,19 +150,137 @@ def check_config(cfg: Any) -> dict[str, Any]:
 
 
 def command(cfg: dict[str, Any], name: str, inputs: str, output: str, kind: str = "backtest",
-            memory_mb: int | None = None) -> list[str]:
+            memory_mb: int | None = None, look: dict[str, Any] | None = None) -> list[str]:
     """The ONE command this launcher runs; only the validated name and paths, the kind's fixed argument set and a
-    validated lower memory limit vary."""
-    lim, uid = cfg["limits"], int(cfg["uid"])
+    validated lower memory limit vary (a confirmatory look: its validated partitions, claim and sha256)."""
+    lim, uid = dict(cfg["limits"]), int(cfg["uid"])
+    if kind == "confirmatory_look":
+        if look is None:
+            raise Refused("confirmatory_unvalidated")
+        lim.update({k: min(v, HARD_CAPS[k]) for k, v in CONFIRM_LIMITS.items()})
     if memory_mb is not None and not MIN_MEMORY_MB <= memory_mb <= int(lim["memory_mb"]):
         raise Refused("memory_above_limit", f"memory_mb {memory_mb} outside {MIN_MEMORY_MB}..{lim['memory_mb']}")
     memory = f"{int(lim['memory_mb']) if memory_mb is None else memory_mb}m"
-    return ["docker", "run", "--rm", "--name", name, "--network", "none", "--read-only", "--cap-drop", "ALL",
+    base = ["docker", "run", "--rm", "--name", name, "--network", "none", "--read-only", "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges", "--cpus", f"{float(lim['cpus']):g}", "--memory", memory,
             "--memory-swap", memory, "--oom-score-adj", str(SANDBOX_OOM_SCORE_ADJ), "--pids-limit", str(int(lim["pids"])),
             "--ulimit", f"cpu={int(lim['cpu_seconds'])}:{int(lim['cpu_seconds'])}", "--user", f"{uid}:{uid}",
             "--tmpfs", "/tmp:size=64m",  # noqa: S108 - a tmpfs inside the container
-            "-v", f"{inputs}:/in:ro", "-v", f"{output}:/out:rw", str(cfg["image"]), *KIND_ARGS[kind]]  # fmt: skip
+            "-v", f"{inputs}:/in:ro", "-v", f"{output}:/out:rw"]  # fmt: skip
+    if kind != "confirmatory_look":
+        return [*base, str(cfg["image"]), *KIND_ARGS[kind]]
+    assert look is not None
+    mounts = [arg for host, target in look["mounts"] for arg in ("-v", f"{host}:{target}:ro")]
+    return [*base, *mounts, "-e", f"MAQ_CONFIRMATORY_LOOK_AUTHORIZED={look['claim']}", "--entrypoint", "python",
+            str(cfg["image"]), "-m", "research_engine.r013ev_look", "--protocol", "/in/protocol.json",
+            "--expect-protocol-sha256", look["protocol_sha256"], "--store", "/store", "--out", "/out/result.json"]
+
+
+def _file_sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _iso(value: str) -> datetime:
+    when = datetime.fromisoformat(value)
+    if when.tzinfo is None:
+        raise ValueError("naive timestamp")
+    return when.astimezone(UTC)
+
+
+def register_entries(folder: str) -> list[dict[str, Any]]:
+    """The root-owned consumption register (an unreadable entry refuses every look: fail closed)."""
+    out = []
+    for entry in sorted(os.listdir(folder)):
+        if not entry.endswith(".json") or entry.startswith("."):
+            continue
+        path = os.path.join(folder, entry)
+        try:
+            out.append(json.loads(Path(path).read_text(encoding="utf-8")))
+        except (OSError, ValueError) as error:
+            raise Refused("register_unreadable", f"{entry}: {error}") from error
+    return out
+
+
+def validate_look(cfg: dict[str, Any], inputs: str) -> dict[str, Any]:
+    """The confirmatory look's job, protocol and partitions (every check before anything is consumed)."""
+    conf = cfg.get("confirmatory")
+    if not isinstance(conf, dict):
+        raise Refused("confirmatory_not_configured")
+    job_path, proto_path = os.path.join(inputs, "job.json"), os.path.join(inputs, "protocol.json")
+    if os.lstat(job_path).st_size > MAX_REQUEST or os.lstat(proto_path).st_size > MAX_PROTOCOL:
+        raise Refused("bad_inputs", "job.json <= 4 KiB, protocol.json <= 4 MiB")
+    try:
+        job = json.loads(Path(job_path).read_text(encoding="utf-8"))
+        raw = Path(proto_path).read_bytes()
+        proto = json.loads(raw)
+    except (UnicodeDecodeError, ValueError) as error:
+        raise Refused("bad_json", "job.json / protocol.json") from error
+    if (not isinstance(job, dict) or set(job) != {"format", "claim", "protocol_sha256", "execution_id"}
+            or job["format"] != CONFIRM_JOB_FORMAT or not CLAIM.fullmatch(str(job["claim"]))
+            or not HEX64.fullmatch(str(job["protocol_sha256"])) or not EXEC_ID.fullmatch(str(job["execution_id"]))):
+        raise Refused("bad_job", f"exactly the {CONFIRM_JOB_FORMAT} keys")  # fmt: skip
+    if hashlib.sha256(raw).hexdigest() != job["protocol_sha256"]:
+        raise Refused("protocol_changed", "protocol.json is not the job's protocol")
+    if not isinstance(proto, dict) or proto.get("claim") != job["claim"]:
+        raise Refused("protocol_claim", "the protocol names another claim")
+    try:
+        dataset = proto["dataset"]
+        source, symbol = str(dataset["source"]), str(dataset["symbol"])
+        partitions = list(dataset["partitions"])
+        pre, post = float(proto["read_window"]["pre_s"]), float(proto["read_window"]["post_s"])
+        times = [_iso(str(e["utc"])) for e in proto["events"]]
+    except (KeyError, TypeError, ValueError) as error:
+        raise Refused("bad_protocol", str(error)[:80]) from error
+    if not SEGMENT.fullmatch(source) or not SEGMENT.fullmatch(symbol) or not partitions or not times:
+        raise Refused("bad_protocol", "source, symbol, partitions and events")
+    root = str(conf["store_root"]).rstrip("/")
+    mounts, seen = [], set()
+    for part in partitions:
+        month, filename, digest = str(part.get("partition")), str(part.get("filename")), str(part.get("parquet_sha256"))
+        if not MONTH.fullmatch(month) or not PART_FILE.fullmatch(filename) or not HEX64.fullmatch(digest) \
+                or month in seen:  # fmt: skip
+            raise Refused("bad_partition", month[:7])
+        seen.add(month)
+        host = f"{root}/{source}/{symbol}/{month}/parquet/{filename}"
+        if os.path.realpath(host) != host or not stat.S_ISREG(os.lstat(host).st_mode):
+            raise Refused("partition_missing", month)
+        if _file_sha256(host) != digest:
+            raise Refused("partition_changed", month)
+        mounts.append((host, f"/store/{source}/{symbol}/{month}/parquet/{filename}"))
+    from datetime import timedelta
+
+    span = (min(times) - timedelta(seconds=pre), max(times) + timedelta(seconds=post))
+    for entry in register_entries(str(conf["register"])):
+        try:
+            a, b = _iso(str(entry["span_start"])), _iso(str(entry["span_end"]))
+        except (KeyError, TypeError, ValueError) as error:
+            raise Refused("register_unreadable", str(entry)[:80]) from error
+        if entry.get("protocol_sha256") == job["protocol_sha256"] or (a < span[1] and span[0] < b):
+            raise Refused("already_consumed", f"{entry.get('claim')} {str(entry.get('protocol_sha256'))[:12]}")
+    return {"claim": job["claim"], "protocol_sha256": job["protocol_sha256"], "execution_id": job["execution_id"],
+            "mounts": mounts, "span": [span[0].isoformat(), span[1].isoformat()]}  # fmt: skip
+
+
+def consume(cfg: dict[str, Any], name: str, look: dict[str, Any]) -> Path:
+    """ONE register entry, written once BEFORE the container starts (never removed by this service)."""
+    folder = Path(cfg["confirmatory"]["register"])
+    target = folder / f"{look['protocol_sha256']}.json"
+    body = {"format": CONFIRM_REGISTER_FORMAT, "claim": look["claim"], "protocol_sha256": look["protocol_sha256"],
+            "execution_id": look["execution_id"], "name": name, "span_start": look["span"][0],
+            "span_end": look["span"][1], "started_at": datetime.now(UTC).isoformat()}  # fmt: skip
+    try:
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
+    except FileExistsError as error:
+        raise Refused("already_consumed", look["protocol_sha256"][:12]) from error
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(body, fh, sort_keys=True)
+        fh.flush()
+        os.fsync(fh.fileno())
+    return target
 
 
 def _owned_dir(path: str, uid: int, what: str) -> os.stat_result:
@@ -172,6 +326,8 @@ def validate(cfg: dict[str, Any], path: Path) -> dict[str, Any]:
     _owned_dir(inputs, uid, "inputs")
     _owned_dir(output, uid, "output")
     entries = set(os.listdir(inputs))
+    if kind == "confirmatory_look" and entries != CONFIRM_INPUT_FILES:
+        raise Refused("unexpected_inputs", f"exactly {sorted(CONFIRM_INPUT_FILES)}")
     if entries - OPTIONAL_INPUT_FILES != KIND_INPUTS[kind]:
         raise Refused("unexpected_inputs", f"exactly {sorted(KIND_INPUTS[kind])} (optionally {sorted(OPTIONAL_INPUT_FILES)})")
     for entry in entries:
@@ -179,7 +335,8 @@ def validate(cfg: dict[str, Any], path: Path) -> dict[str, Any]:
             raise Refused("unexpected_inputs", f"{entry} is not a regular file")
     if os.listdir(output):
         raise Refused("output_not_empty")
-    return {"name": name, "inputs": inputs, "output": output, "kind": kind, "memory_mb": memory_mb}
+    look = validate_look(cfg, inputs) if kind == "confirmatory_look" else None
+    return {"name": name, "inputs": inputs, "output": output, "kind": kind, "memory_mb": memory_mb, "look": look}
 
 
 def _write_result(cfg: dict[str, Any], name: str, body: dict[str, Any]) -> None:
@@ -200,8 +357,11 @@ def process(cfg: dict[str, Any], path: Path, run: Any = subprocess.run) -> dict[
     name = path.name.removesuffix(".json") if NAME.fullmatch(path.name.removesuffix(".json")) else None
     try:
         req = validate(cfg, path)
-        argv = command(cfg, req["name"], req["inputs"], req["output"], req["kind"], req["memory_mb"])
+        argv = command(cfg, req["name"], req["inputs"], req["output"], req["kind"], req["memory_mb"], req["look"])
         wall = float(cfg["limits"]["wall_seconds"])
+        if req["kind"] == "confirmatory_look":
+            wall = float(min(CONFIRM_LIMITS["wall_seconds"], HARD_CAPS["wall_seconds"]))
+            consume(cfg, req["name"], req["look"])  # the span is consumed from here on, whatever follows
         try:
             done = run(argv, capture_output=True, text=True, check=False, timeout=wall)
             body = {"returncode": done.returncode, "stderr": (done.stderr or "")[-2000:]}

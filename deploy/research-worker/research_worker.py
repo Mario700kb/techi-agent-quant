@@ -491,6 +491,7 @@ def lifecycle_tick(database: Database, store: Path) -> None:
     from maq_api.services import config_versions as cv
     from research_engine import exploratory
 
+    confirmatory_tick(database)
     access = WorkerStore(store)
     with database.session() as session:
         keys = [d["key"] for d in cv.documents(session, campaigns.KIND)]
@@ -514,6 +515,27 @@ def lifecycle_tick(database: Database, store: Path) -> None:
         written = exploratory.tick(session, "research-worker", store)
     if written:
         log(f"exploratory PAPER: {written} state version(s)")
+
+
+#: v03.21.2: the root-owned consumption register of the host launcher (read-only mount; absent = looks wait)
+CONFIRM_REGISTER_DEFAULT = "/srv/techi/research-confirmatory"
+CONFIRM_MEMORY_MB = 3072  # the launcher's configured sandbox memory (the look uses it whole)
+_confirm_host: Any = None
+
+
+def confirmatory_tick(database: Database) -> None:
+    """v03.21.2: publish the host consumption register and run / resume every claimed one-time confirmatory look
+    (``confirmatory_exec.worker_tick``: launched once, recorded once, never retried). Blocks while a look runs (one
+    sandbox at a time); a failure is logged and the look is resumed or recorded on a later pass."""
+    from maq_api.research import confirmatory_exec as cx
+
+    if _confirm_host is None:
+        return
+    try:
+        for event in cx.worker_tick(database, _confirm_host, admit=lambda: memory_admission(CONFIRM_MEMORY_MB)):
+            log(f"confirmatory: {event}")
+    except Exception as error:  # never stops the campaigns; the claim keeps its phase
+        log(f"confirmatory: tick failed: {type(error).__name__}: {str(error)[:300]}")
 
 
 def factor_study_tick(database: Database, access: Any) -> None:
@@ -547,7 +569,7 @@ def _reserve_from_env() -> int:
 
 
 def main() -> int:
-    global _heartbeat_path, host_reserve_mb, _consecutive_errors
+    global _heartbeat_path, host_reserve_mb, _consecutive_errors, _confirm_host
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
     _heartbeat_path = Path(os.environ.get("TECHI_WORKER_HEARTBEAT") or HEARTBEAT_DEFAULT)
@@ -562,6 +584,14 @@ def main() -> int:
     launch = launcher_runner(Path(env("TECHI_WORKER_LAUNCH_DIR")), limits.wall_seconds,
                              beat=lambda name: heartbeat("sandbox", name))  # fmt: skip
     database = Database(database_url())
+    from maq_api.research import confirmatory_exec as cx
+
+    _confirm_host = cx.HostRun(launch_dir=Path(env("TECHI_WORKER_LAUNCH_DIR")),
+                               work_root=Path(os.environ.get("TMPDIR") or "/srv/techi/research-work"),
+                               register_dir=Path(os.environ.get("TECHI_WORKER_CONFIRM_REGISTER")
+                                                 or CONFIRM_REGISTER_DEFAULT),
+                               evidence_dir=Path(env("TECHI_WORKER_EVIDENCE_STORE")), image=image, worker=worker,
+                               beat=lambda name: heartbeat("sandbox", name))  # fmt: skip
     log(
         f"started: image {image[:19]} limits {limits} store {store} host reserve {host_reserve_mb} MB"
     )

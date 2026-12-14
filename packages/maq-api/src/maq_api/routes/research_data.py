@@ -19,6 +19,11 @@ AD-05 / AD-06 market factor studies (``techi-factor-study/1``; FS-1 catalog ``te
 * ``POST /research/confirmatory``          a DRAFT confirmatory claim (CONFIGURE + reauth)
 * ``POST /research/confirmatory/{key}/actions``  register / approve (FRESH password + TOTP) / cancel; never a look
 * ``POST /research/confirmatory/activation``      the operator's G4-C activation (FRESH password + TOTP) / deactivation
+* ``GET /research/confirmatory/frozen``             v03.21.2: the frozen claim bodies this release can execute (draft import)
+* ``GET /research/confirmatory/{key}/look-preflight``  every check of the one-time look, the identities to confirm
+* ``POST /research/confirmatory/{key}/look``        the ONE-TIME look (FRESH password + TOTP, identities echoed): consumes
+  the claim atomically; the research worker runs the frozen protocol in the isolated sandbox and records the outcome
+* ``GET /research/confirmatory/{key}/report``       the sealed claim and the verified result file of a recorded look
 
 Datasets are registered by the HOST command ``maq-api research-data register`` only (no web upload of market data).
 Acquisition is separate from validation: nothing here runs a backtest, a validator or a campaign.
@@ -289,6 +294,91 @@ def confirmatory_action(key: G4CKEY, body: ConfirmatoryActionBody, request: Requ
 
     fresh = body.password is not None and body.code is not None  # the reauth window never approves (OD-G4C-1)
     return _write(ctx, request, body, lambda db, actor: g4c.act(db, actor, key, body.action, fresh_reauth=fresh))
+
+
+# ---------------------------------------------------------------------------- v03.21.2: the one-time execution
+def _global_ledger(db: Any) -> dict[str, Any] | None:
+    from maq_api.research import trial_ledger
+    from maq_api.routes.research_learning import _all_returns
+    from maq_api.services import research_experiments as exps
+
+    try:
+        return dict(trial_ledger.accounting(db, _all_returns(db), exps.reruns(db), exps.stress_scenarios(db),
+                                            exps.reevaluations(db)))  # fmt: skip
+    except Exception:  # an unreadable ledger never authorizes an execution (fail closed)
+        return None
+
+
+@router.get("/research/confirmatory/frozen")
+def confirmatory_frozen(response: Response) -> Any:
+    """The frozen claim bodies this release can execute (draft import only: creating the draft stays an operator
+    action) and the summary of their protocols; no observation."""
+    import json as _json
+
+    from maq_api.research import confirmatory_exec as cx
+
+    response.headers["Cache-Control"] = "no-store"
+    body = cx.frozen_claim_body()
+    raw = cx.protocol_bytes(body["parameters_sha256"])
+    return jsonable_encoder({"claim_body": body, "claim_body_sha256": cx.FROZEN_CLAIM_BODY_SHA256,
+                             "protocol": cx.summary(_json.loads(raw), body["parameters_sha256"]) if raw else None})
+
+
+@router.get("/research/confirmatory/{key}/look-preflight")
+def confirmatory_execution(key: G4CKEY, db: Db, response: Response) -> Any:
+    """The final execution confirmation: every check, the identities to confirm and the irreversible warning."""
+    from maq_api.research import confirmatory_exec as cx
+
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        view = cx.preflight(db, key, global_ledger=_global_ledger(db))
+    except cv.VersionError as error:
+        return JSONResponse(error.body(), error.status)
+    view["host_register"] = cx.register_state(db)
+    return jsonable_encoder(view)
+
+
+class ExecuteBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    claim: str = Field(pattern=r"^g4c-[0-9]{4}$")
+    protocol_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    engine_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    dataset_id: str = Field(min_length=1, max_length=64)
+    cost_model_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    acknowledge_irreversible: bool
+
+
+@router.post("/research/confirmatory/{key}/look")
+def confirmatory_execute(key: G4CKEY, body: ExecuteBody, request: Request, ctx: Ctx) -> JSONResponse:
+    """The operator's ONE-TIME execution authorization (FRESH password + TOTP, the exact identities echoed): consumes
+    the claim atomically; the research worker runs the frozen protocol in the isolated sandbox."""
+    from maq_api.research import confirmatory_exec as cx
+
+    fresh = body.password is not None and body.code is not None  # the reauth window never executes
+    confirm = body.model_dump(include={"claim", "protocol_sha256", "engine_sha256", "dataset_id", "cost_model_sha256"})
+    if confirm["claim"] != key:
+        return JSONResponse({"error": "confirmation_mismatch", "message": "the confirmed claim is not this claim"}, 422)
+    return _write(ctx, request, body, lambda db, actor: cx.authorize(
+        db, actor, key, confirm, fresh_reauth=fresh, acknowledged=body.acknowledge_irreversible,
+        global_ledger=_global_ledger(db)))  # fmt: skip
+
+
+@router.get("/research/confirmatory/{key}/report")
+def confirmatory_report(key: G4CKEY, ctx: Ctx, db: Db, response: Response) -> Any:
+    """The downloadable report of a recorded look (the sealed claim and the verified result file)."""
+    from maq_api.research import confirmatory as g4c
+    from maq_api.research import confirmatory_exec as cx
+
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        _, content = g4c.latest(db, key)
+    except cv.VersionError as error:
+        return JSONResponse(error.body(), error.status)
+    if content["status"] not in ("evaluated", "failed") or not content.get("look_claimed_at"):
+        return JSONResponse({"error": "no_result", "message": "the look has no recorded result"}, 409)
+    folder = ctx.settings.research_evidence_dir
+    response.headers["Content-Disposition"] = f'attachment; filename="{key}-report.json"'
+    return jsonable_encoder(cx.report({**content, "key": key}, folder))
 
 
 @router.get("/research/econ-calendar")

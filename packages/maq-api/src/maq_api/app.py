@@ -239,6 +239,7 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/research/confirmatory"),
         ("POST", f"{API_PREFIX}/research/confirmatory/{{key}}/actions"),
         ("POST", f"{API_PREFIX}/research/confirmatory/activation"),
+        ("POST", f"{API_PREFIX}/research/confirmatory/{{key}}/look"),
     }
 )
 
