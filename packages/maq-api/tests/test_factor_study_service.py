@@ -48,11 +48,11 @@ def _body(client: TestClient, a: str, b: str, **over: Any) -> dict[str, Any]:
 
 
 def test_the_api_constants_pin_the_engine_catalog_and_protocol() -> None:
-    assert factor_studies.CATALOG_SHA256 == factors.catalog_sha256()
+    assert factors.catalog_sha256() == factor_studies.CATALOG_SHA256
     assert factor_studies.PROTOCOL == factors.PROTOCOL_DEFAULTS
-    assert factor_studies.FACTORS == tuple(factors.FACTORS) and factor_studies.HORIZONS == factors.HORIZONS
+    assert tuple(factors.FACTORS) == factor_studies.FACTORS and factor_studies.HORIZONS == factors.HORIZONS
     assert factor_studies.NSEL_CAP == 72 and factor_studies.BATCH_FORMAT == factors.BATCH_FORMAT
-    assert factor_studies.MECHANISMS == {k: m for k, (m, _) in factors.FACTORS.items()}
+    assert {k: m for k, (m, _) in factors.FACTORS.items()} == factor_studies.MECHANISMS
 
 
 def test_a_draft_counts_nothing_a_start_counts_every_look_and_the_cap_holds(client: TestClient) -> None:
