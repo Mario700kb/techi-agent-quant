@@ -1,0 +1,31 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.19.1-rc1 (Market Intelligence completion: common eligibility floor min_history_bars (MI-02), paired-arm independent random streams (MI-01), multi-series dataset contract techi-multiseries-dataset/1, cross-asset features techi-features-crossasset/1 with techi-usd-proxy/2, spec external kind and grammar extension (disabled end to end), FRED point-in-time vintages techi-fred-pit/1, gateway range symbol allowlist (code; gateway image not redeployed), wizard eligibility floor; no migration; schema 0023 unchanged)",
+ "release_commit": "68bbe49",
+ "commits": [
+  "c71df56 (feat(research): MI completion - eligibility floor, paired streams, multi-series, cross-asset, FRED)",
+  "939babd (fix(gateway): explicit symbol allowlist for the historical range export)",
+  "68bbe49 (fix(dashboard): eligibility floor field; structural config-size check) = v03.19.1-rc1"
+ ],
+ "approval": "operator, 2026-12-14 (chat): Market Intelligence Completion & Research 012 Acceptance; one controlled release after acceptance; no campaign creation",
+ "images": {
+  "api": "sha256:45036880684bc50450280838dd04d782fdc495ac573d52c25d563e0dc41a7b61 (techi-api:68bbe49cd8d4)",
+  "worker": "sha256:4370f6ae9ac523de048f7ce529d86b5b20a0e951795388a6614edf349a1c1a6f (techi-research-worker:68bbe49cd8d4; code sha256 8f9eb87b8125; healthy)",
+  "sandbox": "sha256:6a1a44d9b61f7ac6da40905ca802bb76b1f537404229a9c6ed6f53937e71d7f2 (techi-research-engine:68bbe49cd8d4)",
+  "unchanged": "primary mt5 b455c49a (gateway without the range route), mt5-ea 4abf3537 (range route, allowlist not yet deployed), postgres, proxy"
+ },
+ "previous_images": {
+  "before_rc1": "api 12cfca01, worker 8d101dfb, sandbox 3335b13e = v03.19.0-rc1 (tagged rollback-pre-v03.19.1-rc1)"
+ },
+ "build": "release.py build-set --images api,worker,sandbox --release v03.19.1-rc1 from a clean clone at 68bbe49, linux/amd64; grype 0 Critical / 89 High identical CVE by CVE to the accepted v03.19.0-rc1 set (the newest upstream base still carries the same 31 fixable Debian 13.8 findings); syft SBOM; attest gitleaks 0 from a164112; verify-set --require-supply-chain rc 0; archives sha256-verified on the host",
+ "qa": "targeted affected-component regression: backend 508 passed / 2 skipped; gateway 210 passed; new tests 10 (completion) + 32 (multi-series / cross-asset) + 5 gateway range; dashboard 20 + 49 passed; tsc, ruff, mypy clean",
+ "backups": [
+  "techi-backup-20261214T002436Z (techi-deploy apply; sealed and verified locally; off-VM (NAS) copy disabled by operator policy)"
+ ],
+ "deploy": "2026-12-14 00:24Z, market OPEN (Monday session): 0 open PAPER positions, 0 running research jobs, last AI PAPER run completed 23:45Z; worker stopped; launcher 3335b13e -> 6a1a44d9 (.pre-v031901-rc1 kept); techi-deploy apply --label v031901-rc1 rc 0; worker env image keys (.pre-v031901-rc1 kept), verify-worker OK",
+ "observation": "techi-deploy observe --minutes 5 (00:26-00:31Z): restart baseline api 0 / mt5 2 / proxy 0 / postgres 0, every sample healthy, clean (rc 0); no open-market research coexistence claimed (no research ran)",
+ "post_checks": "livez 200; 0 error lines; N_sel 3562 / N_raw 4023 unchanged; 45/45 campaigns summarised; 186 versions, 343 evidence, 3380 members, 42 PAPER trades (0 open), 0 validation docs; locks True/False/False; AI PAPER schedule unchanged; sandbox carries techi-usd-proxy/2, techi-multiseries-dataset/1, techi-fred-pit/1; Research 012 revised bodies (Design R 6, Design D 2) valid, arm C refused (rolled-back session)",
+ "rollback": "restore /etc/techi/research-launcher.json and /etc/techi/research-worker.env from .pre-v031901-rc1, techi-deploy apply --label v031901-rc1-rollback with techi-api:rollback-pre-v03.19.1-rc1, recreate the worker. Once a campaign registers techi-strategy/4 versions (eligibility floor or regimes), never roll back below v03.19.0-rc1",
+ "not_done": "Research 012 not created; arm C unavailable (sandbox transport of the multi-series dataset pending); gateway allowlist not deployed (gateway image rebuild needs a separate approved gateway deployment); VIX and event schedules disabled; no cleanup performed (list prepared)",
+ "governance": "no campaign created, no financial research, no broker write, no promotion, no validation attempt, no protected-period data requested, no paid AI or data"
+}

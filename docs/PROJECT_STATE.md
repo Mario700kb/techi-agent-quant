@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03190_RC1_DEPLOYMENT.json`](evidence/deploy/V03190_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03191_RC1_DEPLOYMENT.json`](evidence/deploy/V03191_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.19.0-rc1 (Market Intelligence P0/P1 + zero-cost P2 infrastructure: development folds techi-dev-folds/1 and diagnostics techi-dev-diagnostics/1 (non-gating), causal regime feature set techi-features-regime/1 with s...** |
-| Commits | `71c8fa6 (feat(research): Market Intelligence P0/P1/P2, versioned selection policy)`; `d0c8513 (fix(dashboard): Local research budget, lifecycle next step and allocation; Market Intelligence configuration; development diagno...` |
-| Image digests (short) | api `12cfca01`, sandbox `3335b13e`, worker `8d101dfb` |
-| Sandbox / engine identity | `3335b13e` (changed or not stated), engine `d0c85134` |
-| Backups | techi-backup-20261213T231611Z (techi-deploy apply; sealed and verified locally; off-VM (NAS) copy disabled by operator policy since 2026-12-13) |
-| Rollback target | restore /etc/techi/research-launcher.json and /etc/techi/research-worker.env from .pre-v031900-rc1, techi-deploy apply --label v031900-rc1-rollback with techi-api:rollback-pre-v03.19.0-rc1, recreat... |
+| Release | **v03.19.1-rc1 (Market Intelligence completion: common eligibility floor min_history_bars (MI-02), paired-arm independent random streams (MI-01), multi-series dataset contract techi-multiseries-dataset/1, cross-asset fe...** |
+| Commits | `c71df56 (feat(research): MI completion - eligibility floor, paired streams, multi-series, cross-asset, FRED)`; `939babd (fix(gateway): explicit symbol allowlist for the historical range export)`; `68bbe49 (fix(dashboard): eligibility floor field; structural config-size check) = v03.19.1-rc1` |
+| Image digests (short) | api `45036880`, sandbox `6a1a44d9`, worker `4370f6ae` |
+| Sandbox / engine identity | `6a1a44d9` (changed or not stated), engine `68bbe49c` |
+| Backups | techi-backup-20261214T002436Z (techi-deploy apply; sealed and verified locally; off-VM (NAS) copy disabled by operator policy) |
+| Rollback target | previous release `v03.19.0-rc1`; procedure in the record |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
