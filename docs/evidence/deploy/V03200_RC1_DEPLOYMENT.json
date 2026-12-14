@@ -1,0 +1,32 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.20.0-rc1 (Master Alpha Implementation: G4 inputs techi-trial-accounting/3 (canonical evolution series, selection variance at the candidate's T); Dukascopy adapter (downloads blocked, licence restricted), licence gate, capacity preflight, columnar tick store; market factor discovery FS-1 (techi-factor-study/1, catalog techi-fs1/1) in the Research Laboratory (Advanced Tools: Factor discovery); no migration; schema 0023 unchanged)",
+ "release_commit": "90d3d5c",
+ "commits": [
+  "c0ca53a (fix(research): G4 inputs, techi-trial-accounting/3)",
+  "bc36ff9 (feat(data): Dukascopy adapter, licence gate, capacity preflight, columnar tick store)",
+  "a06a040 (feat(research): market factor discovery FS-1)",
+  "90d3d5c (style: tests)"
+ ],
+ "approval": "operator, 2026-12-14 (chat): Master Autonomous Implementation & Alpha Discovery, bounded scope AD-01..AD-09; deployment authorized once release acceptance passes",
+ "images": {
+  "api": "sha256:e8abc16fe34566c8d8c97edf448a76c368152eeb720630ce629765092011897c (techi-api:90d3d5c1f850)",
+  "worker": "sha256:0f63feade61d8100f61ba3d38c923eafb409e535608c9b25cff1eae4cfea685e (techi-research-worker:90d3d5c1f850; code 7861c9fa; verify-worker OK)",
+  "sandbox": "sha256:87c609d8a273ea06ec991bc9d30fe78046978eba221b0b17caf261a24c765798 (techi-research-engine:90d3d5c1f850)",
+  "unchanged": "primary mt5 (b455c49a), mt5-ea (4abf3537), postgres, proxy; launcher host tool unchanged"
+ },
+ "previous_images": {
+  "before_rc1": "api eb8f6fb4, worker be3217bf, sandbox 7dba213c = v03.19.3-rc1 (tagged rollback-pre-v03.20.0-rc1)"
+ },
+ "build": "release.py build-set --images api,worker,sandbox --release v03.20.0-rc1 from a clean clone at 90d3d5c, linux/amd64; grype 0.121.2: 0 Critical / 89 High per image (same count as the accepted v03.19.3 set); syft SBOM; attest gitleaks 0 from 897f297; verify-set --require-supply-chain rc 0; archives sha256-verified on the host, ids equal after docker load",
+ "qa": "full backend regression 5753 passed / 112 skipped (PostgreSQL-only, Windows, opt-in) / 0 failed; dashboard 560 tests (2 test expectations updated: tab list, Albanian dictionary) + tsc; container tests 3/3 with the new sandbox; FS-1 in the sandbox container = in process (rows identical; only the runtime field differs); ruff clean on changed files; mypy errors only in untouched files (pre-existing)",
+ "backups": [
+  "techi-backup-20261214T151818Z (techi-deploy apply; sealed and verified locally; off-VM (NAS) copy disabled by operator policy)"
+ ],
+ "deploy": "2026-12-14 15:18Z: 0 open PAPER positions, 0 queued/running jobs, 0 running campaigns, 0 AI runs in progress; rollback tags set; worker stopped; launcher image 7dba213c -> 87c609d8 (.pre-v032000-rc1); techi-deploy apply --label v032000-rc1 rc 0; worker env image keys (.pre-v032000-rc1); verify-worker OK",
+ "observation": "techi-deploy observe --minutes 5 (15:19-15:24Z): every sample healthy, mt5 baseline 2 unchanged, clean",
+ "post_checks": "livez 200; 0 real error lines (api, worker); techi-trial-accounting/3 complete, N_sel 4577 / N_raw 5391 unchanged, evolution series window_zero_filled 4255; 55 campaigns listed; 45 PAPER trades closed (0 open) unchanged; schema 0023_evolution; locks True/False/False; /research/factor-studies 401 without a session; Advanced Tools 'Factor discovery' in the bundle; FS-1 fs-0001 (protocol 9f02ae64, frozen before deployment) started by the host command pattern under the operator mandate and finished 15:26Z: 2 sandbox jobs succeeded (12.1 s, 14.1 s), 0 BH discoveries, 0 promising factors; N_sel 4577 -> 4649, N_raw 5391 -> 5463 (+72 each, the FS-1 cap)",
+ "rollback": "restore /etc/techi/research-launcher.json and /etc/techi/research-worker.env from .pre-v032000-rc1, restart techi-research-launcher, techi-deploy apply --label v032000-rc1-rollback with techi-api:rollback-pre-v03.20.0-rc1, recreate the worker. Factor study documents (config_versions kind research_factor_study) are unknown to v03.19.3 and ignored by it; its ledger would no longer count their looks (/2), so after FS-1 started a rollback must record that N_sel +72 is held by the factor study (documented, never reset)",
+ "not_done": "no campaign created; no Strategy Factory change; Dukascopy and HistData real downloads blocked (licence); tick replay deferred",
+ "governance": "no broker write, no PAPER/DEMO change, no promotion, no validation, no protected data, no paid AI, no trial-counter reset; G4 threshold 0.95 and G2 unchanged"
+}

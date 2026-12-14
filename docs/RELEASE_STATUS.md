@@ -13,15 +13,15 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03193_RC1_DEPLOYMENT.json`](evidence/deploy/V03193_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03200_RC1_DEPLOYMENT.json`](evidence/deploy/V03200_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.19.3-rc1 (Research 012 protocol integrity: explicit paired randomness techi-pairing/1 independent of the campaign key; independent context stream and the session-range operand leak fixed in the grammar; frozen pro...** |
-| Commits | `897f297 (fix(research): Research 012 protocol integrity) = v03.19.3-rc1`; `bb3a171 (test: listing reference carries the additive list fields; test only, not in the images)` |
-| Image digests (short) | api `eb8f6fb4`, sandbox `7dba213c`, worker `be3217bf` |
-| Sandbox / engine identity | `7dba213c` (changed or not stated), engine `897f297a` |
-| Backups | techi-backup-20261214T023539Z (techi-deploy apply; sealed and verified locally; off-VM (NAS) copy disabled by operator policy) |
+| Release | **v03.20.0-rc1 (Master Alpha Implementation: G4 inputs techi-trial-accounting/3 (canonical evolution series, selection variance at the candidate's T); Dukascopy adapter (downloads blocked, licence restricted), licence g...** |
+| Commits | `c0ca53a (fix(research): G4 inputs, techi-trial-accounting/3)`; `bc36ff9 (feat(data): Dukascopy adapter, licence gate, capacity preflight, columnar tick store)`; `a06a040 (feat(research): market factor discovery FS-1)`; `90d3d5c (style: tests)` |
+| Image digests (short) | api `e8abc16f`, sandbox `87c609d8`, worker `0f63fead` |
+| Sandbox / engine identity | `87c609d8` (changed or not stated), engine `90d3d5c1` |
+| Backups | techi-backup-20261214T151818Z (techi-deploy apply; sealed and verified locally; off-VM (NAS) copy disabled by operator policy) |
 | Rollback target | previous release `v03.19.3`; procedure in the record |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
