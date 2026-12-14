@@ -67,7 +67,8 @@ SELECTION_RULE: Final = "techi-sf2-selection-rule/1: stress net > 0, stress expe
 SCREEN_SECONDS: Final = 840
 MAX_ATTEMPTS_FACTOR: Final = 20  # offspring construction attempts per wanted offspring (bounded)
 #: optional settings beside ``DEFAULTS`` (absent = off; a campaign without them keeps the earlier behaviour)
-OPTIONAL: Final = ("director", "learning", "fitness", "research_schema", "mechanisms", "information", "selection_policy")
+OPTIONAL: Final = ("director", "learning", "fitness", "research_schema", "mechanisms", "information", "selection_policy",
+                   "eligibility_floor")
 #: Market Intelligence P1: the information level of an SF2.2 campaign (absent = price only, byte-identical config).
 #: ``price_regimes`` adds the causal regime contexts (feature set techi-features-regime/1, techi-strategy/4) to the
 #: grammar; ``price_regimes_external`` needs an accepted external feature set (``features.registry``): refused while
@@ -212,7 +213,7 @@ def validate_config(generation: Mapping[str, Any]) -> dict[str, Any] | None:
             out["learning"] = True
     if "research_schema" in optional or "mechanisms" in optional:
         _validate_sf22(optional, out)
-    if "information" in optional or "selection_policy" in optional:
+    if "information" in optional or "selection_policy" in optional or "eligibility_floor" in optional:
         _validate_mi(optional, out)
     if "fitness" in optional:
         if optional["fitness"] not in FITNESS_ENGINES:
@@ -241,6 +242,12 @@ def _validate_mi(optional: Mapping[str, Any], out: dict[str, Any]) -> None:
         if level != "price_only":
             out["information"] = str(level)
             out["feature_sets"] = list(option["feature_sets"])
+    if "eligibility_floor" in optional:  # MI-02: one first-eligible bar for every arm of a comparison
+        floor = optional["eligibility_floor"]
+        if isinstance(floor, bool) or not isinstance(floor, int) or not 1 <= floor <= 5000:
+            raise EvolutionRefused("generation.evolution.eligibility_floor: an integer 1..5000 (bars of the loaded "
+                                   "series before the first signal; the regime warm-up is 780)")  # fmt: skip
+        out["min_history_bars"] = int(floor)
     if "selection_policy" in optional:
         policy = optional["selection_policy"]
         if policy not in SELECTION_POLICIES:
@@ -316,6 +323,18 @@ def _information(content: Mapping[str, Any]) -> str:
         except EvolutionRefused:
             return "price_only"
     return information(cfg or {})
+
+
+def _floor(content: Mapping[str, Any]) -> int | None:
+    """MI-02: the campaign's common eligibility floor (absent = None)."""
+    cfg = ((content.get("population") or {}).get("config")) or None
+    if cfg is None:
+        try:
+            cfg = validate_config(content.get("generation") or {})
+        except EvolutionRefused:
+            return None
+    value = (cfg or {}).get("min_history_bars")
+    return int(value) if value else None
 
 
 def _mechanisms(content: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -479,7 +498,9 @@ def _grammar(content: Mapping[str, Any], template_spec: Mapping[str, Any]) -> An
     g = grammar.build_grammar(template_spec, _exit_bounds(content, str(template_spec["timeframe"])),
                               style=str(style) if style else None,
                               session_ranges=bool(mech and mech["session_ranges"]),
-                              regimes=_information(content) in ("price_regimes", "price_regimes_external"))  # fmt: skip
+                              regimes=_information(content) in ("price_regimes", "price_regimes_external"),
+                              external=_information(content) == "price_regimes_external",
+                              min_history_bars=_floor(content))  # fmt: skip
     if mech is None:
         return g
     allowed = set(mech["families"])
@@ -787,7 +808,8 @@ def learning_cohort(evo: Mapping[str, Any], content: Mapping[str, Any]) -> dict[
             # Market Intelligence: price-only and regime campaigns never inform each other (absent = price only)
             **({"information": cfg["information"], "feature_sets": list(cfg.get("feature_sets") or [])}
                if cfg.get("information") else {}),
-            **({"selection_policy": cfg["selection_policy"]} if cfg.get("selection_policy") else {})}  # fmt: skip
+            **({"selection_policy": cfg["selection_policy"]} if cfg.get("selection_policy") else {}),
+            **({"min_history_bars": cfg["min_history_bars"]} if cfg.get("min_history_bars") else {})}  # fmt: skip
 
 
 def search_learning_priors(session: Session, key: str, tpl: str, g: Any,
@@ -1559,7 +1581,8 @@ def view(session: Session, key: str, content: Mapping[str, Any]) -> dict[str, An
             # Market Intelligence: the information level, its feature sets and the selection policy (absent = price
             # only, techi-sf22-selection/1)
             "information": information(evo), "feature_sets": list((evo.get("config") or {}).get("feature_sets") or []),
-            "selection_policy": selection_policy(evo), "secondary_objective": _secondary(evo)}  # fmt: skip
+            "selection_policy": selection_policy(evo), "secondary_objective": _secondary(evo),
+            "eligibility_floor": (evo.get("config") or {}).get("min_history_bars")}  # fmt: skip
 
 
 def _classified_families(rows: Sequence[Any]) -> dict[str, int]:

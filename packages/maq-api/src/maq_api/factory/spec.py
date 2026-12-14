@@ -88,7 +88,10 @@ V3_PRICE_ONLY_KINDS: Final = (*DIRECTIONAL_KINDS, *SESSION_KINDS, *DAY_KINDS)
 V3_CLOCK_KINDS: Final = (*SESSION_KINDS, *DAY_KINDS)
 CROSS_OPS: Final = ("cross_above", "cross_below")
 # ---- techi-strategy/4 (Python research engine only): causal regime features (maq_api.factory.indicators_regime)
-V4_KINDS: Final = ("regime",)
+V4_KINDS: Final = ("regime", "external")
+#: Market Intelligence P2: the external (cross-asset) features a techi-strategy/4 ``external`` indicator may read
+#: (``maq_api.features.crossasset`` techi-features-crossasset/1); values arrive aligned to the decision bars
+EXTERNAL_FEATURES: Final = ("usd_ret_z", "xau_xag_corr_120")
 REGIME_FLAGS: Final = ("trend_up", "trend_down", "range", "transition", "trending", "ranging", "vol_low",
                        "vol_normal", "vol_high")  # fmt: skip
 REGIME_VALUES: Final = ("efficiency", "vol_pct", "ema_slope_atr")
@@ -136,7 +139,8 @@ class Indicator(_V2Model):
     kind: Literal["ema", "sma", "rsi", "atr", "highest", "lowest",
                   "diff", "session_open", "lowest_since_highest", "highest_since_lowest",
                   "stdev", "bollinger", "zscore", "adx", "plus_di", "minus_di",
-                  "session_high", "session_low", "prev_day_high", "prev_day_low", "retest", "regime"]  # fmt: skip
+                  "session_high", "session_low", "prev_day_high", "prev_day_low", "retest", "regime",
+                  "external"]  # fmt: skip
     period: Annotated[int, Field(ge=1, le=1000)]
     # a price field or the id of another indicator (e.g. the SMA of an ATR); unused by "atr"
     source: str = "close"
@@ -163,7 +167,8 @@ class Indicator(_V2Model):
     # ---- techi-strategy/4 only: regime = one causal feature of techi-features-regime/1; within = a state that began
     # at most within - 1 bars ago (a state flag only)
     feature: Literal["trend_up", "trend_down", "range", "transition", "trending", "ranging", "vol_low", "vol_normal",
-                     "vol_high", "efficiency", "vol_pct", "ema_slope_atr"] | None = None  # fmt: skip
+                     "vol_high", "efficiency", "vol_pct", "ema_slope_atr", "usd_ret_z",
+                     "xau_xag_corr_120"] | None = None  # fmt: skip
     within: Annotated[int, Field(ge=1, le=500)] | None = None
 
     @model_validator(mode="after")
@@ -237,11 +242,15 @@ class Indicator(_V2Model):
                 raise ValueError(f"{self.kind}: feature and within belong to the regime kind")
             return
         if self.feature is None:
-            raise ValueError("regime needs feature")
+            raise ValueError(f"{self.kind} needs feature")
+        if (self.kind == "external") != (self.feature in EXTERNAL_FEATURES):
+            raise ValueError(f"{self.kind}: feature {self.feature} belongs to the other kind")
+        if self.kind == "external" and self.within is not None:
+            raise ValueError("external: within is not used")
         if self.within is not None and self.feature not in REGIME_FLAGS:
             raise ValueError("regime: within applies to a state flag only")
         if self.period != 1 or self.exclude_current or self.source != "close" or self.timeframe is not None:
-            raise ValueError("regime reads the bars itself: period 1, source close, no exclude_current / timeframe")
+            raise ValueError(f"{self.kind}: period 1, source close, no exclude_current / timeframe")
 
     def v4_fields(self) -> list[str]:
         out = [f"kind {self.kind}"] if self.kind in V4_KINDS else []
@@ -659,6 +668,11 @@ class StrategySpec(_Model):
     #: ``abstain`` = no entry (counted as ``entry_conflict``), whatever the order of the entries. Absent = the earlier
     #: (legacy) rule: the first listed entry wins. A techi-strategy/2 element (never MQL5-verified, refused natively).
     entry_conflict: Literal["abstain"] | None = None
+    #: Market Intelligence MI-02 (techi-strategy/4): no signal before this many bars of the loaded series (the
+    #: dataset's own history, never protected data). A comparative experiment sets ONE value for every arm (the regime
+    #: warm-up), so price-only and regime strategies share the same first eligible decision on every dataset. Absent =
+    #: each strategy's own indicator warm-up (the earlier rule).
+    min_history_bars: Annotated[int, Field(ge=1, le=5000)] | None = None
 
     @field_validator("indicators")
     @classmethod
@@ -895,7 +909,7 @@ class StrategySpec(_Model):
         if ind is None:
             return "other"
         kind = ind.kind
-        if kind == "regime":
+        if kind in ("regime", "external"):
             return "flag" if ind.feature in REGIME_FLAGS else "unitless"
         if kind in ("atr", "stdev"):
             return "distance"
@@ -961,11 +975,15 @@ class StrategySpec(_Model):
         out: set[str] = set()
         for name, ind in self.indicators.items():
             out.update(f"indicators.{name}: {f}" for f in ind.v4_fields())
+        if self.min_history_bars is not None:
+            out.add("min_history_bars")
         return sorted(out)
 
     def feature_sets(self) -> list[str]:
         """The Market Intelligence feature sets this version reads (empty = price only)."""
-        return ["techi-features-regime/1"] if self.v4_features() else []
+        kinds = {i.kind for i in self.indicators.values()}
+        return (["techi-features-regime/1"] if "regime" in kinds else []) + \
+            (["techi-features-crossasset/1"] if "external" in kinds else [])  # fmt: skip
 
     # ------------------------------------------------------------------ techi-strategy/2 features
     def v2_features(self) -> list[str]:

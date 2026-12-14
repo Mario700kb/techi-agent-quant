@@ -241,14 +241,14 @@ def test_selection_v1_is_unchanged_and_v2_uses_parsimony_as_secondary() -> None:
 
 # --------------------------------------------------------------------------- P2: point-in-time alignment
 def test_daily_values_are_known_only_after_publication() -> None:
-    fri = date(2024, 3, 1)  # a Friday: published Monday 22:00 UTC
-    assert ext.available_at("next_business_day_22utc", fri) == datetime(2024, 3, 4, 22, 0, tzinfo=UTC)
-    assert ext.available_at("next_business_day_22utc", date(2024, 3, 4),
-                            holidays=frozenset({date(2024, 3, 5)})) == datetime(2024, 3, 6, 22, tzinfo=UTC)  # fmt: skip
+    fri = date(2024, 3, 1)  # a Friday: published Monday (23:00 UTC, the ALFRED-verified next-business-day rule)
+    assert ext.available_at("next_business_day_23utc", fri) == datetime(2024, 3, 4, 23, 0, tzinfo=UTC)
+    assert ext.available_at("next_business_day_23utc", date(2024, 3, 4),
+                            holidays=frozenset({date(2024, 3, 5)})) == datetime(2024, 3, 6, 23, tzinfo=UTC)  # fmt: skip
     # DST-aware close + 1 h: 22:15 UTC in winter, 21:15 UTC in summer
     assert ext.available_at("same_day_close_plus_1h", date(2024, 1, 10)).hour == 22
     assert ext.available_at("same_day_close_plus_1h", date(2024, 7, 10)).hour == 21
-    obs = ext.observations("next_business_day_22utc", [(date(2024, 3, 1), 4.2), (date(2024, 3, 4), None),
+    obs = ext.observations("next_business_day_23utc", [(date(2024, 3, 1), 4.2), (date(2024, 3, 4), None),
                                                       (date(2024, 3, 5), 4.3)])  # fmt: skip
     decisions = [datetime(2024, 3, 4, 21, tzinfo=UTC), datetime(2024, 3, 4, 23, tzinfo=UTC),
                  datetime(2024, 3, 6, 23, tzinfo=UTC), datetime(2024, 3, 20, tzinfo=UTC)]  # fmt: skip
@@ -258,7 +258,7 @@ def test_daily_values_are_known_only_after_publication() -> None:
 
 
 def test_manifest_is_deterministic_and_unaccepted_sources_stay_disabled() -> None:
-    obs = ext.observations("next_business_day_22utc", [(date(2024, 3, 1), 4.2), (date(2024, 3, 5), 4.3)])
+    obs = ext.observations("next_business_day_23utc", [(date(2024, 3, 1), 4.2), (date(2024, 3, 5), 4.3)])
     at = datetime(2026, 12, 14, tzinfo=UTC)
     a = ext.manifest("fred_dgs10", obs, retrieved_at=at, origin="fixture")
     assert a == ext.manifest("fred_dgs10", obs, retrieved_at=at, origin="fixture") and a["rows"] == 2

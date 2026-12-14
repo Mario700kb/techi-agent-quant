@@ -1152,6 +1152,13 @@ REGIME_INDICATORS_V4: Final[dict[str, dict[str, Any]]] = {
 #: 0 / 1 regime state flags (compared with a number in [0, 1]) and the 0..1 regime fractions (between allowed)
 REGIME_FLAGS_V4: Final = tuple(k for k, v in REGIME_INDICATORS_V4.items() if v["feature"] not in ("efficiency", "vol_pct"))
 REGIME_FRACTIONS_V4: Final = ("rg_efficiency", "rg_vol_pct")
+#: Market Intelligence P2: the cross-asset operands of techi-strategy/4 (techi-features-crossasset/1, USD proxy
+#: techi-usd-proxy/2 and silver), unitless; values are supplied aligned with the run (never computed from the bars)
+EXTERNAL_INDICATORS_V4: Final[dict[str, dict[str, Any]]] = {
+    "x_usd_ret_z": {"kind": "external", "period": 1, "source": "close", "exclude_current": False, "feature": "usd_ret_z"},
+    "x_xau_xag_corr": {"kind": "external", "period": 1, "source": "close", "exclude_current": False,
+                       "feature": "xau_xag_corr_120"},
+}  # fmt: skip
 OSCILLATORS_V8: Final = ("rsi14", "adx14", "plus_di14", "minus_di14")
 UNITLESS_V8: Final = ("zscore20",)
 ZSCORE_NUMBER: Final = (-5.0, 5.0)  # inclusive
@@ -1342,6 +1349,7 @@ def operand_classes_v8(ids: set[str]) -> dict[str, str]:
     out.update({n: "unitless" for n in UNITLESS_V8 if n in ids})
     out.update({n: "flag" for n in REGIME_FLAGS_V4 if n in ids})
     out.update({n: "fraction" for n in REGIME_FRACTIONS_V4 if n in ids})
+    out.update({n: "unitless" for n in EXTERNAL_INDICATORS_V4 if n in ids})
     return out
 
 
@@ -1495,7 +1503,7 @@ def explanation_problems(c: AiCandidateV8, improvement: bool) -> list[str]:
 
 def v4_used(c: AiCandidateV8, catalog: Mapping[str, Any]) -> list[str]:
     """The techi-strategy/4 elements (causal regime indicators) a v8 candidate uses (empty: /3 or earlier suffices)."""
-    return [f"indicator {k}" for k in c.indicators if str((catalog.get(k) or {}).get("kind")) == "regime"]
+    return [f"indicator {k}" for k in c.indicators if str((catalog.get(k) or {}).get("kind")) in ("regime", "external")]
 
 
 def v3_used(c: AiCandidateV8, catalog: Mapping[str, Any]) -> list[str]:

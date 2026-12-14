@@ -36,17 +36,18 @@ SOURCES: Final[dict[str, dict[str, Any]]] = {
         "frequency": "daily (US business days)", "unit": "percent",
         "publication": "H.15 daily update; FRED posts the value of day d on the next US business day (observed "
                        "2026-12-08 15:16 CST for 2026-12-07)",
-        "availability_rule": "next_business_day_22utc",
+        "availability_rule": "next_business_day_23utc",
         "revisions": "unrevised in practice (constant-maturity yields); vintages kept for audit",
         "licence": "Federal Reserve Board data, public; FRED terms of use (attribution)",
         "staleness_business_days": 3,
         "status": "disabled",
-        "reason": "no registered immutable dataset yet: the historical download (and the free FRED API key for ALFRED "
-                  "vintages) is an operator action; acceptance requires the integrity and alignment checks"},
+        "reason": "point-in-time semantics VERIFIED keyless via ALFRED vintages (next-business-day availability, 0 "
+                  "revisions 2018-01..2024-03; maq_api.features.fred); not enabled: no grammar operand and no "
+                  "registered vintage dataset transported to the research sandbox yet"},
     "fred_dfii10": {
         "description": "US 10-year real yield (TIPS constant maturity, H.15 via FRED DFII10)",
         "frequency": "daily (US business days)", "unit": "percent",
-        "publication": "as fred_dgs10", "availability_rule": "next_business_day_22utc",
+        "publication": "as fred_dgs10", "availability_rule": "next_business_day_23utc",
         "revisions": "unrevised in practice; vintages kept for audit",
         "licence": "Federal Reserve Board data, public; FRED terms of use (attribution)",
         "staleness_business_days": 3, "status": "disabled",
@@ -57,7 +58,8 @@ SOURCES: Final[dict[str, dict[str, Any]]] = {
         "revisions": "unrevised", "licence": "UNVERIFIED: Cboe website terms not confirmed; DataShop restricts "
                                              "internal non-display use",
         "staleness_business_days": 3, "status": "disabled",
-        "reason": "licence not verified for internal research storage (no paid data, no unverified licence)"},
+        "reason": "licence NOT demonstrated: the Cboe website terms require prior written consent for use beyond fair "
+                  "use (no paid data, no unapproved licence)"},
     "us_event_schedule": {
         "description": "CPI, NFP and FOMC scheduled release times (event-window flags)", "frequency": "event",
         "unit": "flag", "publication": "official BLS / Federal Reserve schedules",
@@ -73,8 +75,9 @@ SOURCES: Final[dict[str, dict[str, Any]]] = {
         "publication": "real time (bar close)", "availability_rule": "bar_close",
         "revisions": "unrevised", "licence": "broker data under the existing account terms",
         "staleness_business_days": None, "status": "disabled",
-        "reason": "multi-instrument research datasets are not supported by the engine yet (one bar series per "
-                  "run); symbol availability recorded in P2 acceptance"},
+        "reason": "implemented (techi-usd-proxy/2, four legs; features.crossasset) and broker H1 history acquired "
+                  "read-only for the D spans; not enabled: the research sandbox does not yet receive the registered "
+                  "multi-series dataset (job transport pending), so a campaign cannot use it end to end"},
 }  # fmt: skip
 #: the accepted (enabled) external feature sets; empty in this release (fail closed)
 ACCEPTED: Final[tuple[str, ...]] = ()
@@ -101,10 +104,10 @@ def _next_business_day(d: date, holidays: frozenset[date]) -> date:
 
 def available_at(rule: str, observed: date, *, holidays: frozenset[date] = frozenset()) -> datetime:
     """The conservative earliest UTC instant an observation of ``observed`` is known under ``rule``."""
-    if rule == "next_business_day_22utc":
-        # FRED posts day d's H.15 value on the next US business day mid-afternoon Central time (about 20:15-21:15
-        # UTC); 22:00 UTC covers both EST and EDT with margin
-        return datetime.combine(_next_business_day(observed, holidays), time(22, 0), tzinfo=UTC)
+    if rule == "next_business_day_23utc":
+        # ALFRED-verified (2026-12-14): day d's H.15 value is in the vintage of the next US business day; FRED posts
+        # it mid-afternoon Central time (about 20:15-21:15 UTC); 23:00 UTC covers EST and EDT with margin
+        return datetime.combine(_next_business_day(observed, holidays), time(23, 0), tzinfo=UTC)
     if rule == "same_day_close_plus_1h":
         local = datetime.combine(observed, time(17, 15), tzinfo=NEW_YORK)  # 16:15 ET close + 1 h, DST-aware
         return local.astimezone(UTC)

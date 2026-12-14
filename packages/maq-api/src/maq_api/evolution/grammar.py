@@ -70,6 +70,10 @@ REGIME_CONTEXTS_BY_FAMILY: Final[dict[str, tuple[str, ...]]] = {
     "volatility_filtered": ("regime_vol_low", "regime_vol_high", "regime_trending"),
 }  # fmt: skip
 REGIME_PROBABILITY: Final = 0.7  # the share of drawn structures that carry one regime context (regimes grammars)
+#: Market Intelligence P2: the cross-asset extension (``external``): one context filter, never a trigger. USD weakness
+#: (buy) / strength (sell, mirrored) and a positive gold-silver co-movement (the same on both sides)
+EXTERNAL_NONDIRECTIONAL: Final = ("x_xau_xag_corr",)
+EXTERNAL_PROBABILITY: Final = 0.5
 FLIP: Final[dict[str, str]] = {"gt": "lt", "lt": "gt", "ge": "le", "le": "ge", "cross_above": "cross_below",
                                "cross_below": "cross_above"}  # fmt: skip
 #: oscillators read as 0-100 strength with a mirror 100 - x (the directional indices are renamed instead)
@@ -159,6 +163,9 @@ class Grammar:
     #: SF2.2 extensions (absent = the earlier grammar, byte for byte): ``session_ranges``; Market Intelligence P1:
     #: ``regimes``
     extensions: tuple[str, ...] = field(default=())
+    #: Market Intelligence MI-02: the common eligibility floor stamped on every assembled specification (absent =
+    #: each specification's own indicator warm-up; the description and sha256 are then unchanged)
+    min_history_bars: int | None = None
 
     @property
     def bounds(self) -> dict[str, Any]:
@@ -178,7 +185,8 @@ class Grammar:
 
 def build_grammar(template_spec: Mapping[str, Any], exit_bounds: Mapping[str, Any], *, style: str | None = None,
                   max_conditions: int = 4, max_indicators: int = 8, session_ranges: bool = False,
-                  regimes: bool = False) -> Grammar:  # fmt: skip
+                  regimes: bool = False, min_history_bars: int | None = None,
+                  external: bool = False) -> Grammar:  # fmt: skip
     """The grammar of ``template_spec`` under the campaign ``exit_bounds`` (a style replaces ``max_bars`` with its
     holding range on the template timeframe, as the research campaign does)."""
     timeframe = str(template_spec.get("timeframe") or "")
@@ -201,6 +209,9 @@ def build_grammar(template_spec: Mapping[str, Any], exit_bounds: Mapping[str, An
     if regimes:  # Market Intelligence P1: causal regime contexts (techi-strategy/4)
         catalog.update({k: dict(v) for k, v in cands.REGIME_INDICATORS_V4.items()})
         extensions = (*extensions, "regimes")
+    if external:  # Market Intelligence P2: cross-asset contexts (techi-strategy/4 external kind)
+        catalog.update({k: dict(v) for k, v in cands.EXTERNAL_INDICATORS_V4.items()})
+        extensions = (*extensions, "external")
     classes = cands.operand_classes_v8(set(catalog))
     operands = {k: tuple(v) for k, v in allowed["operands"].items()}
     if extensions:
@@ -240,6 +251,7 @@ def build_grammar(template_spec: Mapping[str, Any], exit_bounds: Mapping[str, An
         max_conditions=max_conditions,
         max_indicators=max_indicators,
         extensions=extensions,
+        min_history_bars=min_history_bars,
     )  # fmt: skip
     if not all(g.exits[k] for k in ("stop_loss_atr", "take_profit_atr", "max_bars")):
         raise ValueError(f"the exit bounds leave an empty grid: {bounds}")
@@ -262,7 +274,8 @@ def describe(g: Grammar) -> dict[str, Any]:
                          "exit_styles": dict(zip(EXIT_STYLES, EXIT_STYLE_WEIGHTS, strict=True)),
                          "one_sided": ONE_SIDED_PROBABILITY, "time_window": TIME_WINDOW_PROBABILITY},
             "mirror": MIRROR,
-            **({"extensions": _extensions(g)} if g.extensions else {})}  # fmt: skip
+            **({"extensions": _extensions(g)} if g.extensions else {}),
+            **({"eligibility": {"min_history_bars": g.min_history_bars}} if g.min_history_bars else {})}  # fmt: skip
 
 
 def _extensions(g: Grammar) -> dict[str, Any]:
@@ -272,6 +285,10 @@ def _extensions(g: Grammar) -> dict[str, Any]:
     if "session_ranges" in g.extensions:
         out.update({"session_ranges": {k: SESSION_RANGES_V22[k] for k in sorted(SESSION_RANGES_V22)},
                     "mirror": SESSION_MIRROR_V22})  # fmt: skip
+    if "external" in g.extensions:
+        out["external"] = {"feature_set": "techi-features-crossasset/1",
+                           "indicators": {k: cands.EXTERNAL_INDICATORS_V4[k] for k in sorted(cands.EXTERNAL_INDICATORS_V4)},
+                           "nondirectional": list(EXTERNAL_NONDIRECTIONAL), "probability": EXTERNAL_PROBABILITY}
     if "regimes" in g.extensions:
         out["regimes"] = {"feature_set": "techi-features-regime/1",
                           "indicators": {k: cands.REGIME_INDICATORS_V4[k] for k in sorted(cands.REGIME_INDICATORS_V4)},
@@ -323,6 +340,8 @@ def mirror_condition(c: Cond, g: Grammar) -> Cond:
     out = copy.deepcopy(c)
     left = str(c["left"])
     cls = g.classes.get(left, "price" if left in cands.OHLC else "")
+    if left in EXTERNAL_NONDIRECTIONAL:  # gold-silver co-movement: the same condition on both sides
+        return out
     if cls in ("flag", "fraction"):  # a regime: up <-> down trend renamed, every other regime is the same both sides
         out["left"] = REGIME_MIRROR_V4.get(left, left)
         return out
@@ -487,6 +506,20 @@ def _ctx_regime_efficiency(rng: random.Random, g: Grammar) -> Cond | None:
     return cond("gt", "rg_efficiency", pick(rng, g.numbers["fraction"], 0.2, 0.4)) if _rg("rg_efficiency", g) else None
 
 
+def _ctx_ext_usd_weak(rng: random.Random, g: Grammar) -> Cond | None:
+    ok = "external" in g.extensions and "x_usd_ret_z" in g.catalog
+    return cond("lt", "x_usd_ret_z", pick(rng, g.numbers["zscore"], -1.5, -0.5)) if ok else None
+
+
+def _ctx_ext_silver_confirms(rng: random.Random, g: Grammar) -> Cond | None:
+    ok = "external" in g.extensions and "x_xau_xag_corr" in g.catalog
+    return cond("gt", "x_xau_xag_corr", pick(rng, g.numbers["zscore"], 0.0, 0.5)) if ok else None
+
+
+EXTERNAL_CONTEXTS: Final[dict[str, Piece]] = {"ext_usd_weak": _ctx_ext_usd_weak,
+                                               "ext_silver_confirms": _ctx_ext_silver_confirms}  # fmt: skip
+
+
 #: Market Intelligence P1 regime contexts (regimes grammars only; never in ``CONTEXTS``, whose sorted names drive the
 #: earlier grammars' random draws)
 REGIME_CONTEXTS: Final[dict[str, Piece]] = {
@@ -635,8 +668,9 @@ def exit_kind(family: str) -> str:
 def random_condition(rng: random.Random, g: Grammar) -> Cond | None:
     """One buy-side condition from any context or trigger piece of the grammar (None: the piece is unavailable)."""
     extra = sorted(REGIME_CONTEXTS) if "regimes" in g.extensions else []
+    extra += sorted(EXTERNAL_CONTEXTS) if "external" in g.extensions else []
     name = rng.choice(sorted([*CONTEXTS, *TRIGGERS]) + extra)
-    piece = CONTEXTS.get(name) or TRIGGERS.get(name) or REGIME_CONTEXTS[name]
+    piece = CONTEXTS.get(name) or TRIGGERS.get(name) or REGIME_CONTEXTS.get(name) or EXTERNAL_CONTEXTS[name]
     return piece(rng, g)
 
 
@@ -844,11 +878,20 @@ def _build(rng: random.Random, g: Grammar, archetype: str) -> dict[str, Any] | N
         c = CONTEXTS[name](rng, g)
         if c is not None:
             buy.append(c)
-    if "regimes" in g.extensions and rng.random() < REGIME_PROBABILITY:  # Market Intelligence P1 (regimes only)
+    if "regimes" in g.extensions:  # Market Intelligence P1 (regimes only)
+        # MI-01: an INDEPENDENT stream keyed by the drawn price structure, so the main draw sequence (and with the
+        # same seed every price structure) is identical with and without the regime extension (paired arms)
+        rrng = rng_for("regime", family, json.dumps(buy, sort_keys=True))
         options = [n for n in REGIME_CONTEXTS_BY_FAMILY.get(family, ()) if REGIME_CONTEXTS[n](random.Random(0), g)]  # noqa: S311
-        if options:
-            c = REGIME_CONTEXTS[rng.choice(options)](rng, g)
-            if c is not None and len(buy) < g.max_conditions:  # never displaces the trigger or a mandatory context
+        c = REGIME_CONTEXTS[rrng.choice(options)](rrng, g) if options and rrng.random() < REGIME_PROBABILITY else None
+        if c is not None:
+            if len(buy) < g.max_conditions:  # never displaces the trigger or a mandatory context
+                buy.append(c)
+    if "external" in g.extensions:  # Market Intelligence P2 (independent stream, like the regime one)
+        xrng = rng_for("external", family, json.dumps(buy, sort_keys=True))
+        if xrng.random() < EXTERNAL_PROBABILITY and len(buy) < g.max_conditions:
+            c = EXTERNAL_CONTEXTS[xrng.choice(sorted(EXTERNAL_CONTEXTS))](xrng, g)
+            if c is not None:
                 buy.append(c)
     sides = ["buy", "sell"]
     if rng.random() < ONE_SIDED_PROBABILITY:
@@ -926,6 +969,12 @@ def to_spec(template_spec: Mapping[str, Any], cand: Mapping[str, Any], g: Gramma
     if spec is None:
         return None, problems
     out = spec.model_dump(mode="json", exclude_none=True)
+    if g.min_history_bars:  # MI-02: the common eligibility floor (a techi-strategy/4 element)
+        try:
+            out = load({**out, "format": "techi-strategy/4", "min_history_bars": int(g.min_history_bars)}).model_dump(
+                mode="json", exclude_none=True)
+        except ValueError as error:
+            return None, [f"eligibility floor: {error}"[:300]]
     if g.style is not None:
         problems = styles.spec_problems(g.style, out)
         if problems:

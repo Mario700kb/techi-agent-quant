@@ -121,7 +121,7 @@ import json
 import math
 import statistics
 from collections import Counter, deque
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, time, timedelta
 from typing import Any, Final
@@ -317,7 +317,7 @@ V3_KINDS: Final = frozenset({"stdev", "bollinger", "zscore", "adx", "plus_di", "
                              "session_low", "prev_day_high", "prev_day_low", "retest"})  # fmt: skip
 CROSS_OPS: Final = ("cross_above", "cross_below")
 #: the techi-strategy/4 elements this engine implements (``StrategySpec.v4_features`` names): causal regime features
-SUPPORTED_V4_PREFIXES: Final = ("indicators.",)
+SUPPORTED_V4_PREFIXES: Final = ("indicators.", "min_history_bars")
 
 
 class UnsupportedFeature(ValueError):
@@ -561,7 +561,8 @@ def _references(spec_ind: Any, names: Any) -> list[str]:
 
 
 def compute_indicators(
-    spec: StrategySpec, bars: Sequence[Bar], timezone_rule: str | None = None
+    spec: StrategySpec, bars: Sequence[Bar], timezone_rule: str | None = None,
+    external: Mapping[str, Sequence[float | None]] | None = None,
 ) -> tuple[dict[str, list[float | None]], int]:
     """Every indicator of the specification over ``bars``, and the first index a signal may use."""
     prices = {f: [getattr(b, f) for b in bars] for f in PRICE_FIELDS}
@@ -574,6 +575,13 @@ def compute_indicators(
             return
         spec_ind = spec.indicators[name]
         kind = spec_ind.kind
+        if kind == "external":  # Market Intelligence P2: aligned cross-asset values supplied with the run (fail closed)
+            column = None if external is None else external.get(str(spec_ind.feature))
+            if column is None or len(column) != len(bars):
+                raise UnsupportedFeature(f"external feature {spec_ind.feature}: no aligned values supplied with the run")
+            values[name] = list(column)
+            ready[name] = next((i for i, v in enumerate(column) if v is not None), len(bars))
+            return
         if kind == "regime":  # techi-strategy/4 (Market Intelligence P1): imported only when a specification uses one
             from maq_api.factory import indicators_regime
 
@@ -633,7 +641,9 @@ def compute_indicators(
 
     for name in spec.indicators:
         build(name)
-    return values, max(ready.values(), default=0)
+    # MI-02: a declared common eligibility floor (techi-strategy/4 min_history_bars) delays the first signal
+    floor = int(getattr(spec, "min_history_bars", None) or 0)
+    return values, max(max(ready.values(), default=0), floor)
 
 
 def _operand(value: float | str | Scaled | None, t: int, bars: Sequence[Bar],
@@ -730,7 +740,8 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
         balance: float = 10_000.0, start: int = 0, end: int | None = None,
         reject_unsupported_gaps: bool = False, clock_rule: str | None = None,
         holiday_closures: Sequence[tuple[datetime, datetime]] = (), benchmark_context: bool = False,
-        gap_policy: str | None = None, source_minutes: int | None = None) -> Result:  # fmt: skip
+        gap_policy: str | None = None, source_minutes: int | None = None,
+        external: Mapping[str, Sequence[float | None]] | None = None) -> Result:  # fmt: skip
     """Trade ``bars[start:end]`` (indicators read from bar 0); a position open at ``end`` is
     closed at the last bar's close at the exit-side price (reason ``boundary``).
 
@@ -776,7 +787,8 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
             if not bars[i].partial:
                 upcoming = i
         cbars = [bars[i] for i in cidx]
-        cvalues, cready = compute_indicators(spec, cbars, clock)
+        cext = None if external is None else {k: [v[i] for i in cidx] for k, v in external.items()}
+        cvalues, cready = compute_indicators(spec, cbars, clock, cext)
         values: dict[str, list[float | None]] = {}
         for name, series in cvalues.items():
             full: list[float | None] = [None] * n_all
@@ -785,7 +797,7 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
             values[name] = full
         ready = cidx[cready] if cready < len(cidx) else n_all
     else:
-        values, ready = compute_indicators(spec, bars, clock)
+        values, ready = compute_indicators(spec, bars, clock, external)
 
     def next_complete(i: int) -> int:
         return nxt_c[i] if partial_any else i + 1
