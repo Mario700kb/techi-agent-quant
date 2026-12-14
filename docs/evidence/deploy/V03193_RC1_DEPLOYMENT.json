@@ -1,0 +1,30 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.19.3-rc1 (Research 012 protocol integrity: explicit paired randomness techi-pairing/1 independent of the campaign key; independent context stream and the session-range operand leak fixed in the grammar; frozen protocol techi-mi-r012/4 enforced at creation with an experiment-level trial budget (cap 1,300 N_sel, RC-0046 130 prior, 130 per campaign, one campaign per seed and arm); effective randomness in the population view and a sealed randomness record; wizard protocol / pairing-seed controls; campaign list shows Local / Hybrid research and the evidence stage; no migration; schema 0023 unchanged)",
+  "release_commit": "897f297",
+  "commits": [
+    "897f297 (fix(research): Research 012 protocol integrity) = v03.19.3-rc1",
+    "bb3a171 (test: listing reference carries the additive list fields; test only, not in the images)"
+  ],
+  "approval": "operator, 2026-12-14 (chat): Research 012 Protocol Integrity Hotfix; one controlled corrective release; no campaign creation; no gateway deployment",
+  "images": {
+    "api": "sha256:eb8f6fb4139a0382098cd17ad292a492d7b85f14b81c59b5a770af25d8873a92 (techi-api:897f297a755d)",
+    "worker": "sha256:be3217bfcc6bc642966b03d51d04b4e17c47968f0ac6a05668c66c7f19fcf859 (techi-research-worker:897f297a755d; code 8f9eb87b; verify-worker OK)",
+    "sandbox": "sha256:7dba213c76c3a1afc340a9f453301056979cff1832284af361e2f3e1f544c0be (techi-research-engine:897f297a755d)",
+    "unchanged": "primary mt5, mt5-ea (gateway allowlist NOT deployed), postgres, proxy; launcher host tool c4919d63 unchanged"
+  },
+  "previous_images": {
+    "before_rc1": "api 5736bf48, worker 29272114, sandbox e92ba1bf = v03.19.2-rc1 (tagged rollback-pre-v03.19.3-rc1)"
+  },
+  "build": "release.py build-set --images api,worker,sandbox --release v03.19.3-rc1 from a clean clone at 897f297, linux/amd64; grype 0 Critical / 89 High identical CVE by CVE to the accepted v03.19.2 set; syft SBOM; attest gitleaks 0 from 40c8a81; verify-set --require-supply-chain rc 0; archives sha256-verified on the host",
+  "qa": "protocol hotfix suite 20/20; isolated end-to-end acceptance PASS (system Chrome on the built dashboard -> API over HTTP with password + TOTP -> persistence -> production worker lifecycle_tick / run_one -> research-engine containers -> sealed evidence; 3 campaign ids share one stream seed; formal branch 10/10 runs sealed and imported); affected backend regression 628 passed / 1 skipped / 1 failed (a test-side listing reference, updated in bb3a171, then passing); dashboard 130 tests + tsc; ruff / mypy clean",
+  "backups": [
+    "techi-backup-20261214T023539Z (techi-deploy apply; sealed and verified locally; off-VM (NAS) copy disabled by operator policy)"
+  ],
+  "deploy": "2026-12-14 02:35Z, market OPEN: 0 open PAPER positions, 0 queued or running research jobs, last AI PAPER run 02:11Z completed; worker stopped; launcher image e92ba1bf -> 7dba213c (.pre-v031903-rc1); techi-deploy apply --label v031903-rc1 rc 0; worker env image keys (.pre-v031903-rc1); verify-worker OK",
+  "observation": "techi-deploy observe --minutes 5 (02:37-02:43Z): baseline mt5 2, every sample healthy, clean (rc 0); no research ran (no open-market research coexistence claim)",
+  "post_checks": "livez 200; 0 error lines (api, worker, 10 min); N_sel 3692 / N_raw 4158 unchanged; 46/46 campaigns listed and summarised; 186 versions, 343 evidence, 3510 members, 42 PAPER trades (0 open), 0 validation docs; locks True/False/False; AI PAPER schedule a83fa23f; SCHEDULED_RESEARCH_RELEASED false; RC-0046 reads semantics campaign_key (unchanged, seed 1); techi-mi-r012/4: 9/9 bodies valid (15 + 15 backtests each), 4 invalid bodies refused (no pairing seed, floor 500, formal seed 12001, population 26), budget 130 reserved / 1,170 remaining / 9 campaigns left; no protocol campaign exists",
+  "rollback": "restore /etc/techi/research-launcher.json and /etc/techi/research-worker.env from .pre-v031903-rc1, restart techi-research-launcher, techi-deploy apply --label v031903-rc1-rollback with techi-api:rollback-pre-v03.19.3-rc1, recreate the worker. A campaign with pairing_seed / protocol created on v03.19.3 would be read by v03.19.2 as an unknown evolution key (refused by validate_config): roll back only before any protocol campaign exists, or cancel it first",
+  "not_done": "Research 012 not created; gateway allowlist not deployed; the production budget refusal of a tenth campaign was not exercised in production (a rolled-back creation as the operator was declined by the session safety classifier; covered by the isolated tests)",
+  "governance": "no campaign created, no financial research, no broker write, no promotion, no validation attempt, no protected data, no paid AI or data"
+}
