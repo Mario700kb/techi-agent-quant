@@ -10,6 +10,8 @@ maq-api audit head              # "<id> <hash>" of the newest audit event (keep 
 maq-api audit verify-config [--anchor "<id> <hash>"]   # exit 1 if the chain was altered
 maq-api ready [--json] [--require-postgres] [--no-auth]  # readiness (exit 0 ready, 1 not)
 maq-api state snapshot --state-dir DIR --out DIR   # consistent copy of the api state (R5-B5)
+maq-api service-identity create|list|disable ...   # MCI least-privilege service identities (no trading authority)
+maq-api research-admin factor-study|ledger-snapshot --token-file F [--execute]   # as a service identity
 maq-api research-campaign-jobs check | backfill [--execute] [--store DIR]
                                 # P1-10 campaign -> job links: check is read only (exit 0 ok, 1 findings, 2 cannot
                                 # run); backfill records the missing links (dry run unless --execute)
@@ -174,6 +176,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     rcjobs.add_argument("action", choices=["check", "backfill"])
     rcjobs.add_argument("--store", type=Path, help="the research input store (default MAQ_RESEARCH_STORE_DIR)")
     rcjobs.add_argument("--execute", action="store_true", help="backfill: write the missing links (default: dry run)")
+    from maq_api import service_cli
+
+    service_cli.register(sub)  # MCI: service identities + research administration (host only)
     rnative = sub.add_parser(
         "research", help="H8 native MT5 research chain (offline, no DB): research native capability|plan|compare|executor"
     )
@@ -433,6 +438,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         from maq_api.research import evidence_check
 
         return evidence_check.run(settings.database_url, store, args.kinds)
+    if args.command in ("service-identity", "research-admin"):
+        from maq_api import service_cli as svc
+
+        return svc.run(args, settings.database_url)
     if args.command == "research-campaign-jobs":
         from maq_api.research import campaign_jobs
 

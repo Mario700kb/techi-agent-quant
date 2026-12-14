@@ -170,7 +170,8 @@ def _check_span(session: Session, span: Mapping[str, Any], index: int) -> dict[s
             "costs": {"base": costs.base, "combined_stress": costs.combined_stress}}  # fmt: skip
 
 
-def create(session: Session, actor: str, body: Mapping[str, Any]) -> dict[str, Any]:
+def create(session: Session, actor: str | None, body: Mapping[str, Any], *,
+           service: str | None = None) -> dict[str, Any]:  # fmt: skip
     """A DRAFT study: the frozen protocol, the checked D spans and the sealed protocol hash (no job, no N yet)."""
     name = str(body.get("name") or "").strip()
     if not (3 <= len(name) <= 120):
@@ -191,11 +192,13 @@ def create(session: Session, actor: str, body: Mapping[str, Any]) -> dict[str, A
     if content["looks"] > b["left"]:
         raise _refuse("budget_exceeded", f"{content['looks']} looks > {b['left']} left of the FS-1 cap {NSEL_CAP}")
     key = f"fs-{cv.document_count(session, KIND) + 1:04d}"
-    cv.propose(session, actor, KIND, key, content, note=f"factor study created: {name}"[:200])
+    if service:  # MCI: a service identity (created_by NULL + its name; never an operator account)
+        content["created_by_service"] = service
+    cv.propose(session, actor, KIND, key, content, note=f"factor study created: {name}"[:200], system=bool(service))
     return {"key": key, **content, "budget": b}
 
 
-def act(session: Session, actor: str, key: str, action: str) -> dict[str, Any]:
+def act(session: Session, actor: str | None, key: str, action: str, *, service: str | None = None) -> dict[str, Any]:
     """``start`` (draft -> running: the looks count from now, re-checked against the cap) or ``cancel`` (a draft, or
     a running study whose queued jobs are withdrawn; a started study's looks stay counted)."""
     version, content = latest(session, key)
@@ -206,6 +209,8 @@ def act(session: Session, actor: str, key: str, action: str) -> dict[str, Any]:
         if content["looks"] > b["left"]:
             raise _refuse("budget_exceeded", f"{content['looks']} looks > {b['left']} left of the FS-1 cap")
         content.update(status="running", started_at=datetime.now(UTC).isoformat(), started_by=actor)
+        if service:
+            content["started_by_service"] = service
     elif action == "cancel":
         if content["status"] not in ("draft", "running"):
             raise _refuse("invalid_state", f"cancel needs a draft or running study (status {content['status']})",
@@ -215,7 +220,10 @@ def act(session: Session, actor: str, key: str, action: str) -> dict[str, Any]:
         content.update(status="cancelled", cancelled_at=datetime.now(UTC).isoformat())
     else:
         raise _refuse("invalid_action", "action: start or cancel", "action")
-    cv.propose(session, actor, KIND, key, content, base_version=version, note=f"factor study {action}")
+    if service and action == "cancel":
+        content["cancelled_by_service"] = service
+    cv.propose(session, actor, KIND, key, content, base_version=version, note=f"factor study {action}",
+               system=bool(service))  # fmt: skip
     return {"key": key, **content}
 
 
@@ -241,7 +249,8 @@ def tick(session: Session, key: str, *, store: Any, classify: Any) -> list[str]:
     version, content = latest(session, key)
     if content["status"] != "running":
         return []
-    actor = str(content.get("started_by") or cv.get_version(session, KIND, key, 1).created_by)  # the starting operator
+    service = bool(content.get("started_by_service"))  # MCI: a service-started study writes as the system
+    actor = None if service else str(content.get("started_by") or cv.get_version(session, KIND, key, 1).created_by)
     events: list[str] = []
     if not content.get("jobs"):
         raw = batch_bytes(key, content)
@@ -257,7 +266,8 @@ def tick(session: Session, key: str, *, store: Any, classify: Any) -> list[str]:
             submitted.append({"span_id": span["span_id"], "job": job.spec_sha256, "job_id": job.id})
         content["jobs"], content["batch"] = submitted, sha
         events.append(f"submitted {len(submitted)}")
-        cv.propose(session, actor, KIND, key, content, base_version=version, note="factor study jobs submitted")
+        cv.propose(session, actor, KIND, key, content, base_version=version, note="factor study jobs submitted",
+                   system=service)  # fmt: skip
         return events
     by_sha = {j.spec_sha256: j for j in session.scalars(
         select(ResearchJob).where(ResearchJob.spec_sha256.in_([j["job"] for j in content["jobs"]])))}  # fmt: skip
@@ -282,6 +292,6 @@ def tick(session: Session, key: str, *, store: Any, classify: Any) -> list[str]:
                           "complete": len(rows) == len(content["jobs"]),
                           "recorded_at": datetime.now(UTC).isoformat(), "notice": NOTICE}  # fmt: skip
     content["status"] = "finished"
-    cv.propose(session, actor, KIND, key, content, base_version=version, note="factor study finished")
+    cv.propose(session, actor, KIND, key, content, base_version=version, note="factor study finished", system=service)
     events.append("finished")
     return events
