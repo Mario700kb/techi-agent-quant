@@ -1,0 +1,35 @@
+{
+ "hypothesis": "Scheduled US macro releases (CPI, NFP, FOMC) start a directional XAUUSD move that a pre-placed OCO stop pair captures with a positive mean R per event after stressed costs.",
+ "family": "r013-ev",
+ "mechanism": "techi-r013ev/1 OCO event breakout; protocol sha256 f93919b8ee84e678c6eec4f9d9880cb8a03ee67d19f1bc2795939c6c827df930",
+ "strategy_version": "5b6c3ed934add6656479f6433bc04a0d49b33f5f3c3ad879285c52ac00be35a7",
+ "parameters_sha256": "f93919b8ee84e678c6eec4f9d9880cb8a03ee67d19f1bc2795939c6c827df930",
+ "cost_model_sha256": "ceabbec01f8b93c8d57abe7e2782e4b47e1d8d7284bd0860d4037d14c47d0c1c",
+ "primary_endpoint": {
+  "statistic": "mean_r_per_event",
+  "direction": "positive",
+  "min_t": 100
+ },
+ "horizons": {
+  "lookback_sessions": 1,
+  "holding_sessions": 0.1
+ },
+ "windows": [
+  {
+   "start": "2010-01-01T00:00:00+00:00",
+   "end": "2017-12-01T00:00:00+00:00"
+  }
+ ],
+ "null_controls": [
+  {
+   "id": "previous-business-day",
+   "fixed": true,
+   "influences_selection": false,
+   "acceptance_route": false
+  }
+ ],
+ "data": {
+  "source": "histdata",
+  "dataset_id": "tds-ff6d1bc1f864f635"
+ }
+}

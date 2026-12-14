@@ -85,3 +85,23 @@ def test_reads_outside_e_changed_partitions_and_engines_are_refused(tmp_path: Pa
     with pytest.raises(look.LookRefused, match="engine_changed"):
         look.run(tmp_path / "c.json", write(tmp_path / "c.json", eng), tmp_path / "store", tmp_path / "o3.json")
     assert not any((tmp_path / n).exists() for n in ("o1.json", "o2.json", "o3.json"))
+
+
+def test_the_frozen_protocol_and_claim_body_are_consistent_and_accepted(client: Any) -> None:
+    from tests.auth_support import PASSWORD, fresh_code
+
+    root = Path(__file__).resolve().parents[3] / "docs" / "evidence" / "r013ev"
+    raw = (root / "R013_EV_PROTOCOL.json").read_bytes()
+    proto = json.loads(raw)
+    claim = json.loads((root / "R013_EV_CLAIM_BODY.json").read_text())
+    assert claim["parameters_sha256"] == hashlib.sha256(raw).hexdigest()
+    assert claim["strategy_version"] == proto["engine_sha256"] == look.engine_sha256()
+    assert claim["cost_model_sha256"] == proto["cost_scenarios_sha256"]
+    assert proto["parameters"]["entry_k"] == 0.5 and proto["endpoint_scenario"] == "stress"
+    primary = [e for e in proto["events"] if e["role"] == "primary"]
+    assert len(primary) == 253 and all("2010-01-01" <= e["utc"] < "2017-12-01" for e in proto["events"])
+    assert len(proto["dataset"]["partitions"]) == 95
+    made = client.post("/api/v1/research/confirmatory",
+                       json={**claim, "password": PASSWORD, "code": fresh_code(client, client.operator.secret)})
+    assert made.status_code == 201, made.text
+    assert made.json()["status"] == "draft"  # a draft counts nothing
