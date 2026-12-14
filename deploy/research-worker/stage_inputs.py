@@ -64,6 +64,36 @@ def database_url() -> str:
     return urllib.parse.urlunsplit(parts._replace(netloc=netloc))
 
 
+def stage_features_only(args: argparse.Namespace) -> int:
+    """Market Intelligence (v03.19.2): the additive feature staging. The existing index is kept byte-for-byte except
+    its ``features`` key; costs, datasets and strategies are neither re-derived nor touched."""
+    if args.features_dir is None:
+        raise SystemExit("stage_inputs --features-only: --features-dir is required")
+    (args.store / "features").mkdir(parents=True, exist_ok=True)
+    index_path = args.store / "index.json"
+    index: dict[str, Any] = json.loads(index_path.read_text(encoding="utf-8"))
+    found: dict[str, Any] = dict(index.get("features") or {})
+    database = Database(database_url())
+    try:
+        with database.session() as session:
+            features = research_feature_datasets.registered(session)
+    finally:
+        database.dispose()
+    for path in sorted(args.features_dir.glob("*.json")):
+        data = path.read_bytes()
+        digest = sha256(data)
+        if digest in features:
+            state = write_once(args.store / "features" / digest, data)
+            found[digest] = {**features.pop(digest), "file": state}
+    index["features"] = found
+    tmp = index_path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(index, indent=1, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, index_path)
+    print(json.dumps({"features": {k[:16]: v.get("file") for k, v in found.items()},
+                      "registered_not_found": sorted(k[:16] for k in features)}, indent=1))  # fmt: skip
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--store", type=Path, required=True)
@@ -75,7 +105,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--features-dir", type=Path,
                         help="a folder of registered techi-feature-file/1 files (*.json, read only)")  # fmt: skip
+    parser.add_argument("--features-only", action="store_true",
+                        help="ADDITIVE: stage only the registered feature files and add them to the existing "
+                             "index.json; every other index entry and store file stays exactly as it is")  # fmt: skip
     args = parser.parse_args(argv)
+    if args.features_only:
+        return stage_features_only(args)
     for folder in ("strategies", "datasets", "costs", "features"):
         (args.store / folder).mkdir(parents=True, exist_ok=True)
     index: dict[str, Any] = {"format": "techi-research-store-index/1", "strategies": {}, "datasets": {},

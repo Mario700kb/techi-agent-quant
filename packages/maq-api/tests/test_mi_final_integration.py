@@ -221,3 +221,38 @@ def test_the_sandbox_image_runs_the_staged_feature_file_like_the_in_process_runn
     document = broker.execute(spec, store, image=os.environ["TECHI_RESEARCH_ENGINE_IMAGE"])
     local = runner.run_backtest(i["job"], i["strategy"], i["dataset"], i["costs"], features_raw=raw)
     assert document["result"] == local and document["result"]["features"]["sha256"] == featurefile.sha256(raw)
+
+
+def test_additive_feature_staging_keeps_every_other_index_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from .test_research_launcher import load as load_module
+
+    stage = load_module(ROOT / "deploy" / "research-worker" / "stage_inputs.py", "stage_inputs_mi")
+    raw = _file()
+    sha = featurefile.sha256(raw)
+    store, folder = tmp_path / "store", tmp_path / "features"
+    store.mkdir()
+    folder.mkdir()
+    (folder / "f.json").write_bytes(raw)
+    (folder / "unregistered.json").write_bytes(b"{}")
+    before = {"format": "techi-research-store-index/1", "datasets": {"d" * 64: {"key": "ds-x"}},
+              "costs": {"c" * 64: {"profile": "cp-0003"}}, "strategies": {"s": {}}, "skipped": []}  # fmt: skip
+    (store / "index.json").write_text(json.dumps(before))
+
+    class _Db:
+        def __init__(self, *_: Any) -> None: ...
+        def session(self) -> Any:
+            import contextlib
+
+            return contextlib.nullcontext(None)
+        def dispose(self) -> None: ...
+
+    monkeypatch.setattr(stage, "Database", _Db)
+    monkeypatch.setattr(stage, "database_url", lambda: "sqlite://")
+    monkeypatch.setattr(stage.research_feature_datasets, "registered",
+                        lambda _s: {sha: {"key": "fs-x", "feature_set": "techi-features-crossasset/1", "spans": []}})  # fmt: skip
+    assert stage.main(["--store", str(store), "--acquisition", str(tmp_path), "--features-dir", str(folder),
+                       "--features-only"]) == 0  # fmt: skip
+    after = json.loads((store / "index.json").read_text())
+    assert {k: v for k, v in after.items() if k != "features"} == before  # nothing else changed
+    assert after["features"][sha]["file"] == "written" and (store / "features" / sha).read_bytes() == raw
+    assert len(after["features"]) == 1  # the unregistered file is never staged
