@@ -589,6 +589,14 @@ def _initialise(session: Session, key: str, content: dict[str, Any], store: Any,
            "seed": seed, "pending": [], "offspring": None,
            "survivors": [], "ledger": acc.Ledger().to_dict(), "history": [], "finalists": None, "stop": None,
            "selection_rule": SELECTION_RULE_V2 if config.get("fitness") == fit.FITNESS_FORMAT_V2 else SELECTION_RULE}  # fmt: skip
+    if information(config) == "price_regimes_external":  # Market Intelligence: the accepted feature file of the store
+        from maq_api.features import registry
+
+        found = registry.feature_file_for(index, part)
+        if found is None:
+            raise EvolutionRefused("information price_regimes_external: no accepted feature file in the research store "
+                                   "covers the development dataset's search and selection windows")  # fmt: skip
+        out["features"] = found
     if config.get("fitness") == fit.FITNESS_FORMAT_V2:
         if config.get("research_schema") == RESEARCH_SCHEMA_V22:
             from maq_api.evolution import classify
@@ -1160,7 +1168,7 @@ def _submit_generation(session: Session, key: str, content: dict[str, Any], stor
                                     "seed": _seed(key, gen, i), "limits": {"max_specs": len(chunk),
                                                                            "max_seconds": SCREEN_SECONDS},
                                     **({"gap_policy": evo["gap_policy"]} if evo.get("gap_policy") else {}),
-                                    **_screen_fitness(evo)},
+                                    **({"features": evo["features"]} if evo.get("features") else {}), **_screen_fitness(evo)},
                           operator_id=actor if actor and len(actor) == 32 else None)  # fmt: skip
         pending.append({"job": job.spec_sha256, "batch": sha, "generation": gen, "purpose": "search"})
         # the canonical candidates travel with the pending generation only (cleared once collected) so that the
@@ -1435,7 +1443,7 @@ def _start_selection(session: Session, key: str, content: dict[str, Any], store:
                                 "seed": _seed(key, "selection"), "limits": {"max_specs": len(specs),
                                                                             "max_seconds": SCREEN_SECONDS},
                                 **({"gap_policy": evo["gap_policy"]} if evo.get("gap_policy") else {}),
-                                **_screen_fitness(evo)},
+                                **({"features": evo["features"]} if evo.get("features") else {}), **_screen_fitness(evo)},
                       operator_id=actor if actor and len(actor) == 32 else None)  # fmt: skip
     evo["pending"] = [{"job": job.spec_sha256, "batch": sha, "generation": evo["generation"], "purpose": "selection"}]
     evo["phase"] = "selection"

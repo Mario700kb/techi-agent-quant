@@ -260,7 +260,8 @@ def _error(spec_sha256: str, code: str, detail: str) -> dict[str, Any]:
 
 
 def run_screen(job_raw: Any, batch_raw: bytes, dataset_raw: bytes, costs_raw: Mapping[str, bytes], *,
-               clock: Callable[[], float] = time.monotonic) -> dict[str, Any]:  # fmt: skip
+               clock: Callable[[], float] = time.monotonic,
+               features_raw: bytes | None = None) -> dict[str, Any]:  # fmt: skip
     """The ``techi-screen-result/1`` document of one screening job (module docstring); ``RunError`` refuses the whole
     job (inputs not bound to it, invalid batch or costs, a dataset the backtest rules refuse, data not visible)."""
     started = clock()
@@ -284,6 +285,8 @@ def run_screen(job_raw: Any, batch_raw: bytes, dataset_raw: bytes, costs_raw: Ma
             "screen_span_refused", f"screening reads released D data only, not {read['spans']}"
         )
     prepared: dict[str, runner.Prepared | RunError] = {}
+    features = runner.load_features(job, features_raw)  # Market Intelligence: verified once per job
+    external_cache: dict[Any, Any] = {}
 
     def prepare(strategy: StrategySpec) -> runner.Prepared:
         found = prepared.get(strategy.timeframe)
@@ -316,8 +319,8 @@ def run_screen(job_raw: Any, batch_raw: bytes, dataset_raw: bytes, costs_raw: Ma
             scenarios = {}
             runs = {}
             for name in SCENARIOS:
-                result = runner.execute_run(strategy, p, costing[name], job.gap_policy,
-                                            benchmark_context=False)  # fmt: skip
+                result = runner.execute_run(strategy, p, costing[name], job.gap_policy, benchmark_context=False,
+                                            external=runner.external_for(strategy, p, features, external_cache))  # fmt: skip
                 runner.check_inside_window(result, job.window)
                 scenarios[name] = metrics(result, p.contract)
                 runs[name] = result
@@ -371,4 +374,6 @@ def run_screen(job_raw: Any, batch_raw: bytes, dataset_raw: bytes, costs_raw: Ma
         "processed": len(results),
         "stopped": stopped,
         "results": results,
+        # Market Intelligence: the feature file's identity (absent = the earlier document)
+        **({"features": runner.features_provenance(features, job.features)} if job.features is not None else {}),
     }

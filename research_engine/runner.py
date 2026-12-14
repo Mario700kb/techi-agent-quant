@@ -81,7 +81,7 @@ import json
 import re
 import statistics
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -111,12 +111,15 @@ SESSION_BUCKETS: Final = (
 PURPOSES: Final = ("development", "validation")
 EXIT_REFUSED: Final = 3
 ENGINE_FILES: Final = ("engine.py", "backtest.py", "protocol.py", "runner.py", "holidays.py", "screening.py",
-                            "edge.py")  # SF2: + screening; SF2.1: + edge
+                            "edge.py", "folds.py", "diagnostics.py")  # SF2: + screening; SF2.1: + edge; MI: + folds, diagnostics
 #: WA-1 / A4-03 (AQ #29): the aggregation the runner derives M15 / H1 with is part of the engine identity (paths relative
 #: to the ``maq_api`` package; hashed after ``ENGINE_FILES`` under their package path)
 AGGREGATION_FILES: Final = ("factory/timeframes.py",)
 #: WS-B1: the techi-strategy/3 indicators (same rule as ``AGGREGATION_FILES``; hashed after them)
-INDICATOR_FILES: Final = ("factory/indicators_ext.py",)
+INDICATOR_FILES: Final = ("factory/indicators_ext.py",
+                           # Market Intelligence (v03.19.2): the regime and cross-asset feature code that decides values
+                           "factory/indicators_regime.py", "research/regimes.py", "features/crossasset.py",
+                           "features/multiseries.py", "features/featurefile.py")
 
 
 class RunError(ValueError):
@@ -751,8 +754,63 @@ def prepare_run(strategy: StrategySpec, dataset_raw: bytes, costing: Costing, wi
     return place(source, frame, costing, window, purpose)
 
 
+#: Market Intelligence: a secondary bar older than this many decision bars is stale at a decision (None, fail closed)
+FEATURE_STALENESS_BARS: Final = 3
+
+
+def load_features(job: Any, features_raw: bytes | None) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """The job's verified feature file (``techi-feature-file/1``) or None when the job names none. A job that names a
+    file it was not given, a file given to a job that names none, a hash mismatch, tampered rows or a bar in a
+    protected period refuse the run."""
+    from maq_api.features import featurefile
+
+    wanted = getattr(job, "features", None)
+    if wanted is None:
+        if features_raw is not None:
+            raise RunError("unexpected_features", "a feature file was staged for a job that names none")
+        return None
+    if features_raw is None:
+        raise RunError("features_missing", "the job names a feature file that was not staged")
+    try:
+        return featurefile.parse(features_raw, expected_sha256=wanted, protected_from=jobs.PROTECTED_FROM)
+    except featurefile.FeatureFileError as error:
+        raise RunError(error.code, str(error)[:200]) from error
+
+
+def external_for(strategy: StrategySpec, p: Prepared, features: tuple[dict[str, Any], dict[str, Any]] | None,
+                 cache: dict[Any, Any] | None = None) -> dict[str, list[float | None]] | None:  # fmt: skip
+    """The aligned external columns a strategy reads (None when it reads none). Decisions are the closes of the
+    prepared bars; a strategy that reads an external feature without a feature file is refused."""
+    from maq_api.features import featurefile
+
+    reads = any(i.kind == "external" for i in strategy.indicators.values())
+    if not reads:
+        return None
+    if features is None:
+        raise RunError("features_missing", "the strategy reads external features and the job names no feature file")
+    key = (id(p), "external")
+    if cache is not None and key in cache:
+        return dict(cache[key])
+    step = p.frame.step
+    decisions = [b.time + step for b in p.used]
+    cols = featurefile.external_columns(decisions, [b.close for b in p.used], features[1],
+                                        max_staleness=step * FEATURE_STALENESS_BARS)  # fmt: skip
+    if cache is not None:
+        cache[key] = cols
+    return cols
+
+
+def features_provenance(features: tuple[dict[str, Any], dict[str, Any]] | None, sha: str | None) -> dict[str, Any]:
+    header = features[0] if features else {}
+    return {"sha256": sha, "format": header.get("format"), "feature_set": header.get("feature_set"),
+            "params_sha256": header.get("params_sha256"), "proxy_format": header.get("proxy_format"),
+            "instruments": {k: v.get("rows_sha256") for k, v in (header.get("instruments") or {}).items()},
+            "staleness_bars": FEATURE_STALENESS_BARS}  # fmt: skip
+
+
 def execute_run(strategy: StrategySpec, p: Prepared, costing: Costing, gap_policy: str | None, *,
-                benchmark_context: bool | None = None) -> engine.Result:  # fmt: skip
+                benchmark_context: bool | None = None,
+                external: Mapping[str, Sequence[float | None]] | None = None) -> engine.Result:  # fmt: skip
     """``engine.run`` on prepared bars; the engine's refusals as run errors. ``benchmark_context`` defaults to the
     backtest rule (costs/2)."""
     v2 = costing.v2 is not None
@@ -761,7 +819,8 @@ def execute_run(strategy: StrategySpec, p: Prepared, costing: Costing, gap_polic
                           reject_unsupported_gaps=v2, clock_rule=costing.rule,
                           holiday_closures=p.closures, benchmark_context=v2 if benchmark_context is None
                           else benchmark_context, gap_policy=gap_policy,
-                          source_minutes=p.frame.source_minutes if gap_policy else None)  # fmt: skip
+                          source_minutes=p.frame.source_minutes if gap_policy else None,
+                          external=external)  # fmt: skip
     except engine.GapRejected as error:
         raise RunError("gap_open_position", str(error)) from error
     except engine.UnsupportedFeature as error:
@@ -779,7 +838,7 @@ def check_inside_window(result: engine.Result, window: jobs.Window) -> None:
 
 
 def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_raw: bytes, *,
-                 purpose: str = "development") -> dict[str, Any]:  # fmt: skip
+                 purpose: str = "development", features_raw: bytes | None = None) -> dict[str, Any]:  # fmt: skip
     if purpose not in PURPOSES:
         raise RunError("invalid_purpose", purpose)
     job = jobs.parse_spec(job_raw)  # 1. the window ends at or before the boundary
@@ -800,7 +859,8 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
         strategy, dataset_raw, costing, job.window, purpose=purpose, gap_policy=gap_policy
     )
     used, start, contract, closures = p.used, p.start, p.contract, p.closures
-    result = execute_run(strategy, p, costing, gap_policy)
+    features = load_features(job, features_raw)
+    result = execute_run(strategy, p, costing, gap_policy, external=external_for(strategy, p, features))
     check_inside_window(result, job.window)
     window_end = _iso(job.window.end)
     trades = [_trade_row(i, t) for i, t in enumerate(result.trades)]
@@ -827,6 +887,8 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
         "trades_sha256": sha256(canonical(trades)),
         "trade_list": trades,
     }
+    if job.features is not None:  # Market Intelligence: the feature file's identity (absent = the earlier document)
+        out["features"] = features_provenance(features, job.features)
     if v2 is None:
         return out  # techi-research-result/1: the costs/1 document, byte for byte as before
     server, aggregation, source_minutes = p.server, p.frame.aggregation, p.frame.source_minutes
@@ -1073,6 +1135,13 @@ KIND_INPUTS: Final = {"backtest": ("strategy", "costs"),
                       "screen": ("batch", "costs_base", "costs_stress")}  # fmt: skip
 
 
+def _features_beside(dataset: Path) -> bytes | None:
+    """The optional ``features.json`` staged in the same read-only input folder as the dataset (fixed name: the
+    launcher's argument set is unchanged)."""
+    path = dataset.parent / "features.json"
+    return path.read_bytes() if path.is_file() and not path.is_symlink() else None
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="research-engine")
     parser.add_argument("--kind", choices=tuple(KIND_INPUTS), default="backtest")
@@ -1095,10 +1164,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = screening.run_screen(json.loads(args.job.read_bytes()), args.batch.read_bytes(),
                                           args.dataset.read_bytes(),
                                           {"base": args.costs_base.read_bytes(),
-                                           "combined_stress": args.costs_stress.read_bytes()})  # fmt: skip
+                                           "combined_stress": args.costs_stress.read_bytes()},
+                                          features_raw=_features_beside(args.dataset))  # fmt: skip
         else:
             result = run_backtest(json.loads(args.job.read_bytes()), args.strategy.read_bytes(),
-                                  args.dataset.read_bytes(), args.costs.read_bytes())  # fmt: skip
+                                  args.dataset.read_bytes(), args.costs.read_bytes(),
+                                  features_raw=_features_beside(args.dataset))  # fmt: skip
     except (RunError, jobs.JobError, mt5_export.ExportError, backtest.BacktestError) as error:
         code = getattr(error, "code", "invalid_dataset")
         args.out.write_bytes(canonical({"error": code, "detail": str(error)[:300]}))

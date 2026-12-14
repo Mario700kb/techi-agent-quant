@@ -202,8 +202,10 @@ def test_information_levels_and_selection_policy_are_validated(monkeypatch: pyte
     assert cfg is not None and cfg["information"] == "price_regimes"
     assert cfg["feature_sets"] == ["techi-features-regime/1"] and cfg["selection_policy"] == "techi-sf22-selection/2"
     assert "information" not in (ctl.validate_config(_gen(information="price_only")) or {})
-    with pytest.raises(ctl.EvolutionRefused, match="not available"):
-        ctl.validate_config(_gen(information="price_regimes_external"))
+    # v03.19.2: the external level passes the configuration (code-level acceptance); its availability depends on the
+    # research store and is refused at creation / initialisation without a staged accepted feature file
+    assert (ctl.validate_config(_gen(information="price_regimes_external")) or {})["information"] == "price_regimes_external"
+    assert registry.creation_problem({"generation": {"evolution": {"information": "price_regimes_external"}}}, {})
     with pytest.raises(ctl.EvolutionRefused):
         ctl.validate_config(_gen(information="macro"))
     with pytest.raises(ctl.EvolutionRefused, match="research_schema"):
@@ -263,9 +265,10 @@ def test_manifest_is_deterministic_and_unaccepted_sources_stay_disabled() -> Non
     a = ext.manifest("fred_dgs10", obs, retrieved_at=at, origin="fixture")
     assert a == ext.manifest("fred_dgs10", obs, retrieved_at=at, origin="fixture") and a["rows"] == 2
     view = registry.market_intelligence_view()
-    assert {o["id"]: o["available"] for o in view["options"]} == {
-        "price_only": True, "price_regimes": True, "price_regimes_external": False}
-    assert all(e["status"] == "disabled" for e in view["feature_sets"] if e["id"].startswith("techi-features-external/"))
+    assert {o["id"]: o["available"] for o in registry.market_intelligence_view({})["options"]} == {
+        "price_only": True, "price_regimes": True, "price_regimes_external": False}  # nothing staged
+    assert {e["id"] for e in view["feature_sets"] if e["status"] == "available"} == {
+        "techi-features-regime/1", "techi-features-external/broker_crossasset"}  # FRED, VIX, events stay disabled
     assert ext.staleness_problem(None, at, timedelta(days=1)) is not None
 
 

@@ -54,6 +54,9 @@ INPUT_FILES: Final = frozenset({"job.json", "strategy.json", "dataset.csv", "cos
 #: SF2-04: the screening sandbox's inputs and fixed runner arguments
 SCREEN_INPUT_FILES: Final = frozenset({"job.json", "batch.json", "dataset.csv", "costs-base.json", "costs-stress.json"})
 KIND_INPUTS: Final = {"backtest": INPUT_FILES, "screen": SCREEN_INPUT_FILES}
+#: Market Intelligence (v03.19.2): the ONE optional input of either kind, the job's immutable feature file (the runner
+#: refuses it unless it hashes to the job's ``features``); no new mount and no new argument
+OPTIONAL_INPUT_FILES: Final = frozenset({"features.json"})
 BACKTEST_ARGS: Final = ("--job", "/in/job.json", "--strategy", "/in/strategy.json", "--dataset", "/in/dataset.csv",
                         "--costs", "/in/costs.json", "--out", "/out/result.json")
 SCREEN_ARGS: Final = ("--job", "/in/job.json", "--kind", "screen", "--batch", "/in/batch.json",
@@ -169,8 +172,8 @@ def validate(cfg: dict[str, Any], path: Path) -> dict[str, Any]:
     _owned_dir(inputs, uid, "inputs")
     _owned_dir(output, uid, "output")
     entries = set(os.listdir(inputs))
-    if entries != KIND_INPUTS[kind]:
-        raise Refused("unexpected_inputs", f"exactly {sorted(KIND_INPUTS[kind])}")
+    if entries - OPTIONAL_INPUT_FILES != KIND_INPUTS[kind]:
+        raise Refused("unexpected_inputs", f"exactly {sorted(KIND_INPUTS[kind])} (optionally {sorted(OPTIONAL_INPUT_FILES)})")
     for entry in entries:
         if not stat.S_ISREG(os.lstat(os.path.join(inputs, entry)).st_mode):
             raise Refused("unexpected_inputs", f"{entry} is not a regular file")

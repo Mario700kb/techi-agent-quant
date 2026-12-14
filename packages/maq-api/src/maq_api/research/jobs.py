@@ -107,6 +107,10 @@ class BacktestJob(_Spec):
     #: source-timeline gap semantics; absent = the legacy ``techi-aggregate/1`` semantics. None is never serialized, so
     #: every existing specification and its hash are unchanged.
     gap_policy: Literal["source_minutes/1"] | None = None
+    #: Market Intelligence: the sha256 of the immutable ``techi-feature-file/1`` the sandbox aligns the external
+    #: (cross-asset) features from; staged as ``features.json`` beside the dataset and refused unless it hashes to this.
+    #: None is never serialized: every existing specification and its hash are unchanged.
+    features: SHA256 | None = None
 
 
 class EaBuildJob(_Spec):
@@ -177,6 +181,10 @@ class ScreenJob(_Spec):
     #: as ``BacktestJob.gap_policy`` (absent = the legacy techi-aggregate/1 semantics; None is never serialized), so a
     #: screening can use the same semantics as the full evaluation of its finalists
     gap_policy: Literal["source_minutes/1"] | None = None
+    #: Market Intelligence: the sha256 of the immutable ``techi-feature-file/1`` the sandbox aligns the external
+    #: (cross-asset) features from; staged as ``features.json`` beside the dataset and refused unless it hashes to this.
+    #: None is never serialized: every existing specification and its hash are unchanged.
+    features: SHA256 | None = None
     #: Strategy Factory 2.1 (absent = 2.0 screening; None is never serialized)
     fitness: ScreenFitness | None = None
 

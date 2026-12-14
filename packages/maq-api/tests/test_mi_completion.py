@@ -127,22 +127,25 @@ def test_eligibility_floor_config(monkeypatch: pytest.MonkeyPatch) -> None:
 def _strip_regimes(cand: dict[str, Any]) -> str:
     c = copy.deepcopy(cand)
     for e in c["entries"]:
-        e["all"] = [x for x in e["all"] if not str(x.get("left")).startswith("rg_")]
+        e["all"] = [x for x in e["all"] if not str(x.get("left")).startswith(("rg_", "x_"))]
     return json.dumps({"entries": c["entries"], "exits": c["exits"], "family": c["family"],
                        "time_windows": c.get("time_windows")}, sort_keys=True)  # fmt: skip
 
 
 def test_paired_seeds_draw_identical_initial_price_structures() -> None:
-    a, b = _grammar(False, 780), _grammar(True, 780)
-    ra, rb = random.Random(12001), random.Random(12001)
-    pairs = [(gr.sample(ra, a), gr.sample(rb, b)) for _ in range(40)]
-    same = sum(1 for x, y in pairs if _strip_regimes(x) == _strip_regimes(y))
-    with_regime = sum(1 for _, y in pairs if any(str(c["left"]).startswith("rg_") for e in y["entries"] for c in e["all"]))
-    assert with_regime > 10
-    # the price structure is the same draw in both arms; only a regime context can be added on top. A structure that
-    # is rejected in one arm (e.g. the regime context exceeds an indicator limit) re-samples and may shift the pairing:
-    # recorded, never hidden
-    assert same >= 30, same
+    """MI-01 (v03.19.2 investigation): the 30 of 200 differences of seed 12002 came from ONE re-sample (draw 170: the
+    regime context added a 9th indicator above the limit, the structure was re-drawn and every later draw shifted).
+    A structure failing only because of its added context now keeps its price structure: the arms stay paired."""
+    bounds = day_exit_bounds("H1").model_dump(mode="json")
+    arms = [gr.build_grammar(_template(), bounds, min_history_bars=780),
+            gr.build_grammar(_template(), bounds, regimes=True, min_history_bars=780),
+            gr.build_grammar(_template(), bounds, regimes=True, external=True, min_history_bars=780)]  # fmt: skip
+    for seed in (12001, 12002, 12003):
+        rngs = [random.Random(seed) for _ in arms]
+        draws = [[gr.sample(r, g) for _ in range(200)] for r, g in zip(rngs, arms, strict=True)]
+        keys = [[_strip_regimes(c) for c in d] for d in draws]
+        assert keys[0] == keys[1] == keys[2], seed  # 200 of 200 identical price structures in all three arms
+        assert sum(any(str(c["left"]).startswith("rg_") for e in x["entries"] for c in e["all"]) for x in draws[1]) > 60
 
 
 # --------------------------------------------------------------------------- P2 external features end to end (engine)

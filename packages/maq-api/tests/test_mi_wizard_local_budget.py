@@ -154,5 +154,7 @@ def test_the_config_route_serves_the_market_intelligence_view(pilot: dict[str, A
     response = pilot["client"].get("/api/v1/research/campaigns/config")
     assert response.status_code == 200, response.text
     view = response.json()["market_intelligence"]
-    assert view == features.market_intelligence_view()
+    # v03.19.2: the route evaluates availability against its research store (no feature file staged in the pilot)
+    assert view == features.market_intelligence_view({})
     assert view["options"][0]["id"] == "price_only"
+    assert {o["id"]: o["available"] for o in view["options"]}["price_regimes_external"] is False

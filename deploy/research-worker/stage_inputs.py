@@ -9,6 +9,8 @@ Runs once in the research-engine image, as 10001, with the store writable (``REA
   partition can enter the store (the job gate and the runner refuse such windows again);
 * ``costs/<sha256>``: ``techi-research-costs/2`` for every published ``research_cost_profile``, scenario ``base`` and
   each stress scenario the profile declares; a profile the runner refuses is reported and skipped (never patched);
+* ``features/<sha256>``: every registered ``research_feature_dataset`` (``techi-feature-file/1``, all spans class D),
+  copied from ``--features-dir`` (``*.json``) only when the file hashes to the registered sha256 (Market Intelligence);
 * ``index.json``: what each file is (for the operator; the dashboard lists the hashes).
 """
 
@@ -29,7 +31,7 @@ from maq_api.db.models import FactoryStrategyVersion
 from maq_api.db.session import Database
 from maq_api.factory.spec import load as load_strategy
 from maq_api.services import config_versions as cv
-from maq_api.services import research_costs, research_datasets
+from maq_api.services import research_costs, research_datasets, research_feature_datasets
 from research_engine import runner
 
 #: XAUUSD contract (IC Markets): 0.01 point and tick, 1 USD per tick per lot, 100 oz, 0.01 lot grid
@@ -71,11 +73,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--extra", type=Path, help="a folder of further registered dataset files (*.csv, read only)"
     )
+    parser.add_argument("--features-dir", type=Path,
+                        help="a folder of registered techi-feature-file/1 files (*.json, read only)")  # fmt: skip
     args = parser.parse_args(argv)
-    for folder in ("strategies", "datasets", "costs"):
+    for folder in ("strategies", "datasets", "costs", "features"):
         (args.store / folder).mkdir(parents=True, exist_ok=True)
     index: dict[str, Any] = {"format": "techi-research-store-index/1", "strategies": {}, "datasets": {},
-                             "costs": {}, "skipped": []}  # fmt: skip
+                             "costs": {}, "features": {}, "skipped": []}  # fmt: skip
     database = Database(database_url())
     try:
         with database.session() as session:
@@ -126,6 +130,14 @@ def main(argv: list[str] | None = None) -> int:
             index["skipped"] += [
                 {"dataset": k, "why": "registered file not found"} for k in registered
             ]
+            features = research_feature_datasets.registered(session)
+            for path in sorted(args.features_dir.glob("*.json")) if args.features_dir is not None else []:
+                data = path.read_bytes()
+                digest = sha256(data)
+                if digest in features:
+                    state = write_once(args.store / "features" / digest, data)
+                    index["features"][digest] = {**features.pop(digest), "file": state}
+            index["skipped"] += [{"feature_file": k, "why": "registered file not found"} for k in features]
             for doc in cv.documents(session, research_costs.KIND):
                 view = cv.view(
                     cv.get_version(session, research_costs.KIND, doc["key"], doc["latest_version"])

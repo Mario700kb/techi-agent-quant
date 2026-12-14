@@ -556,7 +556,7 @@ def _campaign_config(db: Db, ctx: Ctx, index: Mapping[str, Any]) -> dict[str, An
         "statuses": list(campaigns.STATUSES), "actions": list(campaigns.ACTIONS),
         "lifecycle_policy": lifecycle_policy.policy(),
         # MI: the information levels of SF2.2 evolution research (availability, feature provenance, coverage, warnings)
-        "market_intelligence": features.market_intelligence_view(),
+        "market_intelligence": features.market_intelligence_view(index),
     }  # fmt: skip
 
 
@@ -702,6 +702,11 @@ def campaign_create(body: CampaignBody, request: Request, ctx: Ctx) -> JSONRespo
                 cv.VersionError(409, "generation_unavailable", reason, "mode").body(), 409
             )
     fields = body.model_dump(exclude={"password", "code"})
+    from maq_api.features import registry as features
+
+    refused = features.creation_problem(fields, _ApiStore(ctx.settings.research_store_dir).index())
+    if refused is not None:  # Market Intelligence: an external level needs a staged accepted feature file
+        return JSONResponse(cv.VersionError(422, "invalid_campaign", refused, "generation").body(), 422)
     return _campaign_write(
         ctx, request, body, lambda db, actor: campaigns.create(db, actor, fields), reauth=True
     )

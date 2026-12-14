@@ -1234,6 +1234,27 @@ def _spec_of(session: Session, version: str) -> dict[str, Any] | None:
     return dict(row.spec) if row is not None else None
 
 
+def _feature_file(session: Session, index: Mapping[str, Any], version: str,
+                  win: tuple[datetime, datetime]) -> str | None:  # fmt: skip
+    """Market Intelligence: None when the version reads no external feature; else the lowest-sha accepted feature
+    file staged in the store whose spans cover the job window, or ``"missing"`` (the job is not planned)."""
+    from maq_api.factory.spec import load as load_spec
+    from maq_api.features import registry
+
+    spec = _spec_of(session, version)
+    if spec is None:
+        return None
+    try:
+        reads = "techi-features-crossasset/1" in load_spec(dict(spec)).feature_sets()
+    except ValueError:
+        return None
+    if not reads:
+        return None
+    start, end = _iso(win[0]), _iso(win[1])
+    fits = sorted(sha for sha, e in registry.staged_feature_files(index).items() if registry._covers(e, start, end))
+    return fits[0] if fits else "missing"
+
+
 def _job(
     version: str,
     dataset: str,
@@ -1315,6 +1336,14 @@ def plan(session: Session, content: Mapping[str, Any], index: Mapping[str, Any],
                 job: dict[str, Any] | None = _job(
                     version, dataset, cost, win, int(content["seed"]), gap
                 )
+                feature_need = _feature_file(session, index, version, win)  # Market Intelligence (v03.19.2)
+                if feature_need == "missing":
+                    problems.append({"stage": stage, "strategy": version, "scenario": scenario,
+                                     "problem": "the strategy reads external features and no accepted feature file "
+                                                "covering the window is staged"})  # fmt: skip
+                    continue
+                if feature_need is not None and job is not None:
+                    job["features"] = feature_need
                 if rec is not None and stage == "development" and job is not None:
                     job = _recovery_job(session, job, rec, problems, version, scenario, change)
                 elif (rec is not None and job is not None and rec.get("scope") == RECOVERY_SCOPE_ALL

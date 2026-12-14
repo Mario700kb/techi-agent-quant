@@ -318,6 +318,13 @@ def validate(
             return _result(fields, valid=False, problems=[_problem("generation_unavailable", reason, "mode")],
                            checks=[], suggestions=_suggestions(session, fields, robustness_wanted=suggest),
                            resolved=resolved)  # fmt: skip
+    from maq_api.features import registry as features
+
+    refused = features.creation_problem(fields, index)  # the create route refuses it first and alone, as below
+    if refused is not None:
+        return _result(fields, valid=False, problems=[_problem("invalid_campaign", refused, "generation")],
+                       checks=[], suggestions=_suggestions(session, fields, robustness_wanted=suggest),
+                       resolved=resolved)  # fmt: skip
     problems: list[dict[str, Any]] = []
     savepoint = session.begin_nested()
     try:

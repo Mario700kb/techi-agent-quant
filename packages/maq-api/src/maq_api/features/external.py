@@ -69,6 +69,17 @@ SOURCES: Final[dict[str, dict[str, Any]]] = {
         "staleness_business_days": None, "status": "disabled",
         "reason": "historical publication of the past schedules (and reschedulings) is not yet verified; current "
                   "calendars are not historical evidence. No surprise values exist (no consensus source)"},
+    "broker_crossasset": {
+        "description": "broker cross-asset series (EURUSD, USDJPY, GBPUSD, USDCHF, XAGUSD; H1, same server clock as "
+                       "XAUUSD): USD-strength proxy techi-usd-proxy/2 (NOT the ICE DXY) and the silver features of "
+                       "techi-features-crossasset/1, delivered to the sandbox as an immutable techi-feature-file/1",
+        "frequency": "bar (H1)", "unit": "log index / z / correlation",
+        "publication": "bar close on the broker server", "availability_rule": "bar_close",
+        "revisions": "unrevised", "licence": "broker data under the existing account terms (internal research)",
+        "staleness_business_days": None, "status": "available",
+        "reason": "accepted in v03.19.2-rc1: end-to-end sandbox delivery, hash and tamper refusal, protected-period "
+                  "isolation, causal alignment and staleness verified (MULTI_SERIES_SANDBOX_ACCEPTANCE); usable only "
+                  "when a registered feature file is staged in the research store"},
     "broker_usd_proxy": {
         "description": "synthetic USD-strength proxy from the broker's FX bars (NOT the ICE DXY index)",
         "frequency": "bar (same server clock as XAUUSD)", "unit": "log index",
@@ -80,11 +91,12 @@ SOURCES: Final[dict[str, dict[str, Any]]] = {
                   "multi-series dataset (job transport pending), so a campaign cannot use it end to end"},
 }  # fmt: skip
 #: the accepted (enabled) external feature sets; empty in this release (fail closed)
-ACCEPTED: Final[tuple[str, ...]] = ()
+ACCEPTED: Final[tuple[str, ...]] = ("broker_crossasset",)
 
 
 def registry_entries() -> list[dict[str, Any]]:
     return [{"id": f"techi-features-external/{k}", "status": "available" if k in ACCEPTED else "disabled",
+             "feature_set": "techi-features-crossasset/1" if k == "broker_crossasset" else None,
              "description": v["description"], "provenance": {k2: v[k2] for k2 in
                                                              ("publication", "availability_rule", "revisions", "licence")},
              "coverage": None, "warnings": [] if k in ACCEPTED else [v["reason"]]} for k, v in SOURCES.items()]  # fmt: skip
@@ -92,6 +104,10 @@ def registry_entries() -> list[dict[str, Any]]:
 
 def accepted_sets() -> list[str]:
     return [f"techi-features-external/{k}" for k in ACCEPTED]
+
+
+#: the feature sets whose delivery path (techi-feature-file/1 to the sandbox) is accepted
+ACCEPTED_FEATURE_SETS: Final[tuple[str, ...]] = ("techi-features-crossasset/1",)
 
 
 # --------------------------------------------------------------------------- availability rules

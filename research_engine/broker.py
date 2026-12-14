@@ -133,7 +133,24 @@ def stage(job: jobs.BacktestJob, store: Path, into: Path) -> None:
     shutil.copyfile(strategy, into / "strategy.json")
     shutil.copyfile(dataset, into / "dataset.csv")
     shutil.copyfile(costs, into / "costs.json")
+    stage_features(job.features, store, into)
     (into / "job.json").write_bytes(runner.canonical(job.model_dump(mode="json")))
+
+
+FEATURES_FILE: Final = "features.json"
+
+
+def stage_features(features: str | None, store: Path, into: Path) -> None:
+    """Market Intelligence: the job's immutable feature file (``store/features/<sha256>``), checked against the job's
+    hash and staged read-only beside the dataset as ``features.json``; nothing when the job names none."""
+    if features is None:
+        return
+    path = store / "features" / features
+    if not path.is_file() or path.is_symlink():
+        raise BrokerError(f"missing_input: features/{features}")
+    if runner.sha256(path.read_bytes()) != features:
+        raise BrokerError("input_hash_mismatch")
+    shutil.copyfile(path, into / FEATURES_FILE)
 
 
 def screen_limits(limits: Limits) -> Limits:
@@ -161,6 +178,7 @@ def stage_screen(job: jobs.ScreenJob, store: Path, into: Path) -> None:
     into.mkdir(parents=True, exist_ok=True)
     for name, (path, _) in files.items():
         shutil.copyfile(path, into / name)
+    stage_features(job.features, store, into)
     (into / "job.json").write_bytes(
         runner.canonical(job.model_dump(mode="json", exclude_none=True))
     )

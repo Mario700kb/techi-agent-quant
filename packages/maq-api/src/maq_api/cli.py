@@ -108,7 +108,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="A6 historical datasets: inspect (no DB) or register (dry run unless --execute); the hold-out is refused "
              "from the header before any row is read",
     )  # fmt: skip
-    rdata.add_argument("action", choices=["inspect", "register", "acquire", "acquisition-status"])
+    rdata.add_argument("action", choices=["inspect", "register", "acquire", "acquisition-status", "feature-inspect",
+                                          "feature-register"])  # fmt: skip
     rdata.add_argument("--file", type=Path,
                        help="inspect/register: a techi-mt5-export/1 or /2 file or techi-thirdparty-bars/1 bars")  # fmt: skip
     rdata.add_argument(
@@ -345,6 +346,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _research_native(args)
     if args.command == "research-data" and args.action == "inspect":  # offline: no settings, no DB
         return _research_data(args, None)
+    if args.command == "research-data" and args.action == "feature-inspect":  # offline: no settings, no DB
+        return _research_features(args, None)
     if args.command == "research-financing" and args.action == "inspect":  # offline: no settings, no DB
         return _research_financing(args, None)
 
@@ -416,6 +419,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _factory(args, settings)
     if args.command == "a7":
         return _a7_record(args, settings)
+    if args.command == "research-data" and args.action == "feature-register":
+        return _research_features(args, settings)
     if args.command == "research-data":
         return _research_data(args, settings)
     if args.command == "research-financing":
@@ -1370,6 +1375,55 @@ def _research_data(args: argparse.Namespace, settings: ApiSettings | None) -> in
         print(f"maq-api research-data: REFUSED: {error.message}", file=sys.stderr)
         return 2
     print(json.dumps(row, indent=2, default=str))
+    return 0
+
+
+def _research_features(args: argparse.Namespace, settings: ApiSettings | None) -> int:
+    """Market Intelligence host command: a ``techi-feature-file/1`` header (feature-inspect, no DB) or its immutable
+    registration (feature-register: dry run unless ``--execute --operator``). ``--file -`` reads standard input (the
+    api container's root filesystem is read only). Refused (exit 3): a protected or non-D span, tampered rows, a
+    missing instrument or another feature definition."""
+    from maq_api.features import featurefile
+    from maq_api.services import research_feature_datasets as rfd
+
+    if args.file is None:
+        print("maq-api research-data: --file is required", file=sys.stderr)
+        return 2
+    data = sys.stdin.buffer.read() if str(args.file) == "-" else args.file.read_bytes()
+    try:
+        content = rfd.inspect(data)
+    except (featurefile.FeatureFileError, ValueError) as error:
+        print(f"maq-api research-data: REFUSED {getattr(error, 'code', 'invalid_feature_dataset')}: {error}",
+              file=sys.stderr)  # fmt: skip
+        return 3
+    summary = {k: content[k] for k in ("sha256", "bytes", "feature_set", "proxy_format", "spans", "rows")}
+    if args.action == "feature-inspect" or not args.execute or settings is None:
+        print(json.dumps({"dry_run": args.action == "feature-register", **summary}, indent=2, default=str))
+        return 0
+    if not args.operator:
+        print("maq-api research-data feature-register --execute: --operator is required", file=sys.stderr)
+        return 2
+    from sqlalchemy import select
+
+    from maq_api.db.models import Operator
+    from maq_api.db.session import Database
+    from maq_api.services.config_versions import VersionError
+
+    try:
+        with Database(settings.database_url).session() as session:
+            actor = session.scalar(select(Operator.id).where(Operator.username == args.operator))
+            if actor is None:
+                print("maq-api research-data: unknown operator", file=sys.stderr)
+                return 2
+            row = rfd.register(session, str(actor), content)
+            if settings.research_evidence_dir:
+                from maq_api.research.importer import EvidenceStore
+
+                row["stored"] = EvidenceStore(Path(settings.research_evidence_dir)).put("datasets", data)
+    except VersionError as error:
+        print(f"maq-api research-data: REFUSED: {error.message}", file=sys.stderr)
+        return 2
+    print(json.dumps({**row, **summary}, indent=2, default=str))
     return 0
 
 

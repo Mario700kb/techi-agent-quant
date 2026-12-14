@@ -923,9 +923,28 @@ def sample(rng: random.Random, g: Grammar, *, family: str | None = None) -> dict
         cand = None if body is None else finish(body, g)
         if cand is not None and not validate(cand, g):
             return cand
+        # MI-01 (v03.19.2): a structure that fails only because of its added regime / external context (e.g. the 9th
+        # indicator above the limit) keeps its price structure without that context: no re-sample, so the main draw
+        # sequence stays paired with the price-only arm (re-sampling here shifted every later draw)
+        plain = None if body is None else _without_extension_contexts(body)
+        if plain is not None:
+            cand = finish(plain, g)
+            if cand is not None and not validate(cand, g):
+                return cand
     raise RuntimeError(
         "the grammar produced no valid candidate (a grammar defect)"
     )  # pragma: no cover
+
+
+def _without_extension_contexts(body: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The body without its regime (``rg_``) / external (``x_``) entry contexts; None when it has none."""
+    out = copy.deepcopy(dict(body))
+    removed = False
+    for e in out.get("entries") or []:
+        kept = [c for c in e.get("all") or [] if not str(c.get("left")).startswith(("rg_", "x_"))]
+        removed = removed or len(kept) != len(e.get("all") or [])
+        e["all"] = kept
+    return out if removed else None
 
 
 def validate(cand: Mapping[str, Any], g: Grammar) -> list[str]:
