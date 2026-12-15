@@ -20,6 +20,7 @@ import { useSearchParam } from "../components/factory/Tabs";
 import { Badge, Button, Card, DataTable, EmptyState, Grid, KeyValue, Notice, PageHeader, QueryView, Timestamp } from "../components/ui";
 import { DASH, formatNumber, formatPercent, formatSigned } from "../lib/format";
 import { CampaignsCard } from "./ResearchCampaigns";
+import { DataGovernanceCard, ProgramOverviewCard } from "../components/research/ProgramOverview";
 import { T, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
 import type { Tone } from "../lib/status";
@@ -66,6 +67,7 @@ export function ResearchPage() {
   return (
     <>
       <PageHeader title="Strategy Research" description="Create a campaign, choose the AI model, the objective, the strategy families, the limits and the budget, and start it: generation, registration, backtests, stress, robustness, learning, improvement and ranking then run automatically. Research records only: nothing here sends an order." />
+      <div className="mb-4"><ProgramOverviewCard /></div>
       <CampaignsCard ask={reauth.ask} />
       {reauth.dialog}
     </>
@@ -1130,6 +1132,7 @@ export function DataPanel() {
   const pr = useQuery({ queryKey: ["research-protocols"], queryFn: api.researchProtocols });
   return (
     <div className="space-y-4">
+      <DataGovernanceCard />
       <AcquisitionCard />
       <Card title="Historical datasets" subtitle={t("Registered by the host command research-data; the hold-out is refused from the file header before any row is read.")}>
         <QueryView query={ds}>{(d) => (

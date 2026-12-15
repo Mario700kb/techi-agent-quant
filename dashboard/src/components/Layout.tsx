@@ -9,6 +9,7 @@ import { usePreferences } from "../lib/preferences";
 import { useLanguage, useT } from "../lib/i18n";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
+import { ActiveExecutionsIndicator } from "./ExecutionsIndicator";
 import { Badge, cx, ExecutionDisabledBadge, StatusPill } from "./ui";
 import { ControlStateRibbon } from "./ControlState";
 import { BrandMark } from "./BrandMark";
@@ -56,6 +57,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { to: "/signals", label: "Signals & Fusion", icon: Signal },
     { to: "/agents", label: "AI Agents", icon: Bot, match: (p) => p === "/agents" || p.startsWith("/agents/") || p.startsWith("/runs/") },
     { to: "/diagnostics", label: "AI Diagnostics", icon: ChartNoAxesCombined },
+    { to: "/executions", label: "Execution Monitor", icon: Activity },
     { to: "/scheduler", label: "AI Scheduler", icon: CalendarClock },
     { to: "/advanced", label: "Advanced Tools", icon: Wrench, match: (p, q) => p === "/advanced" && !archiveTab(q) },
     { to: `/advanced?tab=${ADVANCED_ARCHIVE_TABS[0]}`, label: "History archive", icon: Archive, match: (p, q) => p === "/advanced" && archiveTab(q) },
@@ -412,6 +414,7 @@ export function Layout({ children }: { children: ReactNode }) {
             {/* the link states: their own scrollable row on a phone, inline from sm up; never hidden */}
             <div className="order-last -mx-1 flex w-full items-center gap-1.5 overflow-x-auto px-1 sm:order-none sm:mx-0 sm:ml-auto sm:w-auto sm:gap-2 sm:px-0">
               <UtcClock />
+              <ActiveExecutionsIndicator />
               <span className="hidden 2xl:inline-flex"><Badge tone="neutral">{t("MONITORING ONLY")}</Badge></span>
               <span className="hidden xl:inline-flex">
                 <Badge tone="neutral" title={t("Times are shown in this zone; hover a time for both UTC and local")}>{timezone === "utc" ? "UTC" : localZoneName()}</Badge>

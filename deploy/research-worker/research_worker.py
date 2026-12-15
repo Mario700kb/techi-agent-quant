@@ -134,7 +134,8 @@ def database_url() -> str:
 
 
 def launcher_runner(folder: Path, wall_seconds: int,
-                    beat: Callable[[str], None] | None = None) -> Any:  # fmt: skip
+                    beat: Callable[[str], None] | None = None,
+                    on_result: Callable[[str, dict[str, Any]], None] | None = None) -> Any:  # fmt: skip
     """A ``broker.Runner`` that hands the sandbox to the host launcher instead of calling Docker.
 
     From the broker's fixed command it takes only the container name, the two staged directories and the image; the
@@ -175,6 +176,8 @@ def launcher_runner(folder: Path, wall_seconds: int,
             if result_file.exists():
                 body = json.loads(result_file.read_text(encoding="utf-8"))
                 result_file.unlink(missing_ok=True)
+                if on_result is not None:  # v03.22.0: the finished sandbox into the execution monitor
+                    on_result(name, body)
                 if body.get("image") != image:
                     return subprocess.CompletedProcess(argv, 126, "", "launcher ran another image")
                 stderr = str(body.get("stderr", ""))
@@ -523,6 +526,41 @@ CONFIRM_MEMORY_MB = 3072  # the launcher's configured sandbox memory (the look u
 _confirm_host: Any = None
 
 
+def publish_live(database: Database, launch_dir: Path, name: str) -> None:
+    """v03.22.0: the launcher's latest cgroup sample of the running sandbox into the execution monitor (best effort:
+    telemetry never stops or fails a job)."""
+    from maq_api.research import executions
+
+    path = launch_dir / "results" / f".{name}.live.json"
+    try:
+        sample = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+        if sample:
+            with database.session() as session:
+                executions.publish_live(session, sample)
+    except Exception as error:
+        log(f"telemetry: {type(error).__name__}")
+
+
+def record_finished(database: Database, name: str, body: dict[str, Any]) -> None:
+    """v03.22.0: one finished sandbox (outcome, duration, last cgroup sample) into the monitor's bounded ring."""
+    from maq_api.research import executions
+
+    tel = dict(body.get("telemetry") or {})
+    try:
+        started, finished = body.get("started"), body.get("finished")
+        duration = None
+        if started and finished:
+            from datetime import datetime
+
+            duration = round((datetime.fromisoformat(finished) - datetime.fromisoformat(started)).total_seconds(), 1)
+        with database.session() as session:
+            executions.record_finished(session, {**tel, "name": name, "started": started, "finished": finished,
+                                                 "returncode": body.get("returncode"), "refused": body.get("refused"),
+                                                 "duration_s": duration})  # fmt: skip
+    except Exception as error:
+        log(f"telemetry: {type(error).__name__}")
+
+
 def confirmatory_tick(database: Database) -> None:
     """v03.21.2: publish the host consumption register and run / resume every claimed one-time confirmatory look
     (``confirmatory_exec.worker_tick``: launched once, recorded once, never retried). Blocks while a look runs (one
@@ -581,17 +619,25 @@ def main() -> int:
     limits = broker.limits_from_manifest(json.loads(Path(env("TECHI_WORKER_LIMITS")).read_bytes()))
     outbox = Path(env("TECHI_WORKER_OUTBOX"))
     evidence = EvidenceStore(Path(env("TECHI_WORKER_EVIDENCE_STORE")))
-    launch = launcher_runner(Path(env("TECHI_WORKER_LAUNCH_DIR")), limits.wall_seconds,
-                             beat=lambda name: heartbeat("sandbox", name))  # fmt: skip
     database = Database(database_url())
+    launch_dir = Path(env("TECHI_WORKER_LAUNCH_DIR"))
+
+    def beat(name: str) -> None:
+        heartbeat("sandbox", name)
+        publish_live(database, launch_dir, name)
+
+    def finished(name: str, body: dict[str, Any]) -> None:
+        record_finished(database, name, body)
+
+    launch = launcher_runner(launch_dir, limits.wall_seconds, beat=beat, on_result=finished)
     from maq_api.research import confirmatory_exec as cx
 
-    _confirm_host = cx.HostRun(launch_dir=Path(env("TECHI_WORKER_LAUNCH_DIR")),
+    _confirm_host = cx.HostRun(launch_dir=launch_dir,
                                work_root=Path(os.environ.get("TMPDIR") or "/srv/techi/research-work"),
                                register_dir=Path(os.environ.get("TECHI_WORKER_CONFIRM_REGISTER")
                                                  or CONFIRM_REGISTER_DEFAULT),
                                evidence_dir=Path(env("TECHI_WORKER_EVIDENCE_STORE")), image=image, worker=worker,
-                               beat=lambda name: heartbeat("sandbox", name))  # fmt: skip
+                               beat=beat, on_result=finished)  # fmt: skip
     log(
         f"started: image {image[:19]} limits {limits} store {store} host reserve {host_reserve_mb} MB"
     )

@@ -57,7 +57,7 @@ const PREFLIGHT: ConfirmatoryExecution = {
 
 it("keeps the one-time look disabled until the key is typed back and the consumption is acknowledged", async () => {
   mockApi(scenarios.loaded, { "research/confirmatory": view(CLAIM), "research/confirmatory/g4c-0001/look-preflight": PREFLIGHT });
-  renderApp("/advanced?tab=factor-studies");
+  renderApp("/advanced?tab=factor-studies&section=confirmatory");
   fireEvent.click(await screen.findByRole("button", { name: "Execution" }));
   const go = await screen.findByRole("button", { name: "Execute One-Time Confirmatory Look" });
   expect(go).toBeDisabled();
@@ -79,10 +79,44 @@ it("shows a consumed claim as permanent, with its verdict and the report", async
     evidence: { file: "confirmatory/g4c-0001-x.json", sha256: H("e"), bytes: 1000 } };
   mockApi(scenarios.loaded, { "research/confirmatory": view(done),
     "research/confirmatory/g4c-0001/look-preflight": { ...PREFLIGHT, status: "evaluated", ready: false } });
-  renderApp("/advanced?tab=factor-studies");
-  fireEvent.click(await screen.findByRole("button", { name: "Execution" }));
+  renderApp("/advanced?tab=factor-studies&section=history&claim=g4c-0001");
   expect(await screen.findByText("This claim can never be executed again.")).toBeInTheDocument();
+  expect(screen.getByText(/Technical PASS/)).toBeInTheDocument();
+  expect(screen.getByText(/FAIL · binding/)).toBeInTheDocument();
   expect(screen.getByText("Span E consumed for this claim: permanent")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Download report" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Execute One-Time Confirmatory Look" })).toBeNull();
+  expect(screen.queryByText("Not executed")).toBeNull();  // the stale pre-execution text of v03.21.2 never shows
+});
+
+it("a stale list never shows the pre-execution screen for a claim the server reports consumed", async () => {
+  mockApi(scenarios.loaded, { "research/confirmatory": view(CLAIM),
+    "research/confirmatory/g4c-0001/look-preflight": { ...PREFLIGHT, status: "looking", ready: false } });
+  renderApp("/advanced?tab=factor-studies&section=confirmatory");
+  fireEvent.click(await screen.findByRole("button", { name: "Execution" }));
+  expect(await screen.findByText("This claim is no longer awaiting execution")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Execute One-Time Confirmatory Look" })).toBeNull();
+});
+
+it("the Execution Monitor separates the technical outcome from the verdict and shows missing telemetry", async () => {
+  mockApi(scenarios.loaded, { monitor: {
+    format: "techi-execution-monitor/1", at: "2026-12-15T01:00:00Z", states: [], active: 1,
+    counts: { draft: 0, awaiting_approval: 0, queued: 0, preparing: 0, running: 1, waiting: 0, finalizing: 0, completed: 1, failed: 0, interrupted: 0, cancelled: 0, inconclusive: 0, stale: 0 },
+    items: [
+      { id: "claim:g4c-0001", type: "confirmatory", ref: "g4c-0001", title: "g4c-0001 · r013-ev", state: "completed", backend_state: "evaluated", phase: "recorded",
+        started_at: "2026-12-15T00:32:59Z", finished_at: "2026-12-15T00:44:13Z", elapsed_s: 674, heartbeat_at: null, worker: "w", progress: null, telemetry: null,
+        queue_position: null, wait_reason: null, last_event: null, technical_outcome: "completed", financial_verdict: "fail", verdict_basis: "G4-C", link: null, irreversible: true },
+      { id: "job:abc", type: "backtest_job", ref: "abc", title: "backtest abc", state: "running", backend_state: "leased", phase: null, started_at: null, finished_at: null,
+        elapsed_s: null, heartbeat_at: null, worker: "w", progress: null, telemetry: null, queue_position: null, wait_reason: null, last_event: null,
+        technical_outcome: null, financial_verdict: null, verdict_basis: null, link: null, irreversible: null },
+    ],
+    worker: { last_seen: "2026-12-15T00:59:00Z", stale: false, sandbox: null, leases: { active: 1, expired: 0, stuck: false } },
+    ai_schedule: { enabled: true, interval_minutes: 30, max_runs_per_day: 44, runs_today: 3, instruments: ["XAUUSD"] }, recent_sandboxes: [], notice: "n" },
+    "monitor/active": { format: "x", at: "x", active: 1, jobs_queued: 0, jobs_running: 1, analysis: 0, confirmatory_looks: [], campaigns_running: 0, studies_running: 0 } });
+  renderApp("/executions");
+  expect(await screen.findByText("1 executing")).toBeInTheDocument();
+  expect(await screen.findByText("g4c-0001 · r013-ev")).toBeInTheDocument();
+  expect(screen.getByText("fail")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("backtest abc"));
+  expect((await screen.findAllByText("Not available")).length).toBeGreaterThan(3);
 });

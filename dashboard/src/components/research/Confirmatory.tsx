@@ -3,10 +3,10 @@
 // fresh password + code) and, v03.21.2, the ONE-TIME execution of an approved claim (techi-g4c-exec/1: every check,
 // the exact identities typed back, an irreversible-action warning, a fresh password + code; then progress, the sealed
 // verdict and the report). The page never reads span E itself, never promotes and never reaches a broker.
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { api, researchApi } from "../../api/client";
-import type { ConfirmatoryClaim, ConfirmatoryExecution, ConfirmatoryProtocolSummary, ConfirmatoryView } from "../../api/types";
+import type { ConfirmatoryClaim, ConfirmatoryExecution, ConfirmatoryProtocolSummary, ConfirmatoryResultSummary, ConfirmatoryView, ResultStats } from "../../api/types";
 import { FIELD, type Ask } from "../reauth";
 import { Badge, Button, Card, DataTable, KeyValue, Notice, QueryView } from "../ui";
 import { DASH } from "../../lib/format";
@@ -14,14 +14,39 @@ import { T, useT } from "../../lib/i18n";
 
 const short = (s?: string) => (s ? `${s.slice(0, 12)}…` : DASH);
 
-export function ConfirmatoryPanel({ ask }: { ask: Ask }) {
+export type ConfirmatorySection = "confirmatory" | "history";
+
+/** v03.22.0 (U2.4): "confirmatory" = activation, ledger, claims and the pre-execution screen; "history" = the consumed
+ * claims with their execution status and sealed results. The claim list polls while a look runs. */
+export function ConfirmatoryPanel({ ask, section = "confirmatory", initialClaim = null }: { ask: Ask; section?: ConfirmatorySection; initialClaim?: string | null }) {
   const view = useQuery({
     queryKey: ["confirmatory"], queryFn: api.confirmatory,
     refetchInterval: (q) => (q.state.data?.claims.some((c) => c.status === "looking") ? 10_000 : false),
   });
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(initialClaim);
   return (
     <QueryView query={view}>{(v) => {
+      const consumed = v.claims.filter((c) => c.look_claimed_at);
+      if (section === "history") {
+        const claim = consumed.find((c) => c.key === selected) ?? consumed[0] ?? null;
+        return (
+          <div className="space-y-4">
+            <LedgerCard v={v} />
+            {consumed.length === 0 ? <Card title="Confirmatory executions"><p className="text-xs text-ink-3"><T>No confirmatory look has been executed.</T></p></Card> : (
+              <Card title="Confirmatory executions">
+                <DataTable rows={consumed} rowKey={(c) => c.key} dense onRowClick={(c) => setSelected(c.key)} selected={claim?.key ?? null} columns={[
+                  { key: "k", header: "Claim", cell: (c) => <code>{c.key}</code> },
+                  { key: "f", header: "Family", cell: (c) => <code>{c.family}</code> },
+                  { key: "s", header: "Status", cell: (c) => <Badge tone="neutral">{c.status}</Badge> },
+                  { key: "v", header: "Verdict", cell: (c) => c.verdict ? <Badge tone={verdictTone(c.verdict)}>{c.verdict}</Badge> : "" },
+                  { key: "t", header: "Authorized", cell: (c) => (c.look_claimed_at ?? "").slice(0, 16).replace("T", " ") },
+                ]} />
+              </Card>
+            )}
+            {claim && <LookStatusCard claim={claim} />}
+          </div>
+        );
+      }
       const claim = v.claims.find((c) => c.key === selected) ?? null;
       return (
         <div className="space-y-4">
@@ -29,7 +54,7 @@ export function ConfirmatoryPanel({ ask }: { ask: Ask }) {
           <ActivationCard v={v} ask={ask} />
           <LedgerCard v={v} />
           <Claims v={v} ask={ask} onOpen={setSelected} />
-          {claim && <ExecutionCard claim={claim} ask={ask} />}
+          {claim && (claim.look_claimed_at ? <LookStatusCard claim={claim} /> : <ExecutionCard claim={claim} ask={ask} />)}
         </div>
       );
     }}</QueryView>
@@ -81,82 +106,142 @@ function download(name: string, body: unknown) {
 
 function ExecutionCard({ claim, ask }: { claim: ConfirmatoryClaim; ask: Ask }) {
   const t = useT();
-  const view = useQuery({
-    queryKey: ["confirmatory-execution", claim.key], queryFn: () => api.confirmatoryExecution(claim.key),
-    refetchInterval: claim.status === "looking" ? 10_000 : false,
-  });
+  const client = useQueryClient();
+  const view = useQuery({ queryKey: ["confirmatory-execution", claim.key], queryFn: () => api.confirmatoryExecution(claim.key) });
   const [typed, setTyped] = useState("");
   const [ack, setAck] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const consumed = Boolean(claim.look_claimed_at);
-  const ex = claim.execution;
-  const result = claim.result;
-  const sealed = Boolean(claim.evidence?.sha256) && result?.status === "binding";
+  const refresh = () => {
+    for (const key of [["confirmatory"], ["confirmatory-execution", claim.key], ["executions"], ["executions-active"]]) void client.invalidateQueries({ queryKey: key });
+  };
   return (
-    <Card title={t("One-time confirmatory look: {key}", { key: claim.key })}
-      subtitle={consumed ? t("Span E consumed for this claim: permanent") : t("Not executed")}>
-      <QueryView query={view}>{(x: ConfirmatoryExecution) => (
+    <Card title={t("One-time confirmatory look: {key}", { key: claim.key })} subtitle={t("Not executed")}>
+      <QueryView query={view}>{(x: ConfirmatoryExecution) => x.status !== "approved" ? (
+        // the authoritative server state moved on (another tab, a refresh, a stale list): never the pre-execution screen
+        <Notice tone="warn" title="This claim is no longer awaiting execution">
+          {t("The server reports the claim as {status}. Open Execution history and results for its status.", { status: x.status })}
+        </Notice>
+      ) : (
         <div className="space-y-4">
           {x.protocol ? <ProtocolSummary p={x.protocol} /> : <Notice tone="bad" title="Protocol"><T>This release has no frozen protocol for this claim.</T></Notice>}
-          {!consumed && (
-            <DataTable rows={x.checks} rowKey={(c) => c.id} dense columns={[
-              { key: "o", header: "", cell: (c) => <Badge tone={c.ok ? "ok" : "bad"}>{c.ok ? "OK" : "NO"}</Badge> },
-              { key: "i", header: "Check", cell: (c) => <code>{c.id}</code> },
-              { key: "d", header: "Detail", cell: (c) => c.detail, wrap: true },
-            ]} />
-          )}
-          {!consumed && claim.status === "approved" && (
-            <div className="space-y-2 rounded-md border border-red-500/60 p-3">
-              <Notice tone="bad" title="Irreversible action"><T>{x.warning}</T></Notice>
-              <label className="block text-xs text-ink-3">{t("Type the claim key {key} to confirm", { key: claim.key })}
-                <input className={FIELD} value={typed} onChange={(e) => setTyped(e.target.value.trim())} />
-              </label>
-              <label className="flex items-center gap-2 text-xs text-ink-2">
-                <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
-                <T>I understand that span E is consumed once and for all, that N_conf stays counted and that the look is never repeated.</T>
-              </label>
-              {error && <p className="text-xs text-red-500">{error}</p>}
-              <Button tone="danger" disabled={!x.ready || typed !== claim.key || !ack} onClick={() => {
-                setError(null);
-                ask({ title: t("Execute the one-time confirmatory look of {key}", { key: claim.key }), confirmLabel: "Execute once", danger: true, fresh: true,
-                  detail: <code className="break-all text-xs">{x.confirm.protocol_sha256}</code>,
-                  run: (r) => researchApi.confirmatoryExecute(r, claim.key, x.confirm), done: () => { void view.refetch(); } });
-              }}><T>Execute One-Time Confirmatory Look</T></Button>
-              {!x.ready && <p className="text-xs text-ink-3"><T>Every check must pass before the execution can be authorized.</T></p>}
-            </div>
-          )}
-          {consumed && (
-            <div className="space-y-2">
-              <KeyValue items={[
-                [t("Status"), <Badge key="s" tone={claim.status === "looking" ? "accent" : verdictTone(claim.verdict)}>{claim.status}</Badge>],
-                [t("Phase"), ex?.phase ?? DASH],
-                [t("Authorized"), ex?.authorized_at ? `${ex.authorized_at.slice(0, 19)} · ${ex.authorized_by ?? DASH}` : (claim.look_claimed_at ?? DASH)],
-                [t("Launched"), ex?.launched_at ? `${ex.launched_at.slice(0, 19)} · ${ex.launch_name ?? ""}` : DASH],
-                [t("Recorded"), ex?.recorded_at ? ex.recorded_at.slice(0, 19) : DASH],
-                [t("Verdict"), claim.verdict ? <Badge key="v" tone={verdictTone(claim.verdict)}>{claim.verdict}</Badge> : DASH],
-                [t("Failure"), claim.failure ?? DASH],
-                [t("Sealed result"), claim.evidence ? `${claim.evidence.file} · ${short(claim.evidence.sha256)}` : DASH],
-              ]} />
-              {result && (
-                <KeyValue items={Object.entries(result).filter(([, val]) => typeof val === "number" || typeof val === "string" || typeof val === "boolean")
-                  .map(([k, val]) => [k, String(val)] as [string, string])} />
-              )}
-              {claim.verdict === "pass" && (
-                <Notice tone={sealed ? "info" : "warn"} title={sealed ? "G4-C confirmatory pass (sealed)" : "Pass not verified as binding"}>
-                  <T>A G4-C pass is not a qualification: formal PAPER eligibility only after every other gate and the operator's approval. No promotion, DEMO or lock change follows from it.</T>
-                </Notice>
-              )}
-              {["evaluated", "failed"].includes(claim.status) && (
-                <Button onClick={() => { void api.confirmatoryReport(claim.key).then((body) => download(`${claim.key}-report.json`, body)); }}>
-                  <T>Download report</T>
-                </Button>
-              )}
-              <p className="text-xs text-ink-3"><T>This claim can never be executed again.</T></p>
-            </div>
-          )}
+          <DataTable rows={x.checks} rowKey={(c) => c.id} dense columns={[
+            { key: "o", header: "", cell: (c) => <Badge tone={c.ok ? "ok" : "bad"}>{c.ok ? "OK" : "NO"}</Badge> },
+            { key: "i", header: "Check", cell: (c) => <code>{c.id}</code> },
+            { key: "d", header: "Detail", cell: (c) => c.detail, wrap: true },
+          ]} />
+          <div className="space-y-2 rounded-md border border-red-500/60 p-3">
+            <Notice tone="bad" title="Irreversible action"><T>{x.warning}</T></Notice>
+            <label className="block text-xs text-ink-3">{t("Type the claim key {key} to confirm", { key: claim.key })}
+              <input className={FIELD} value={typed} onChange={(e) => setTyped(e.target.value.trim())} />
+            </label>
+            <label className="flex items-center gap-2 text-xs text-ink-2">
+              <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
+              <T>I understand that span E is consumed once and for all, that N_conf stays counted and that the look is never repeated.</T>
+            </label>
+            <Button tone="danger" disabled={!x.ready || typed !== claim.key || !ack} onClick={() => {
+              ask({ title: t("Execute the one-time confirmatory look of {key}", { key: claim.key }), confirmLabel: "Execute once", danger: true, fresh: true,
+                detail: <code className="break-all text-xs">{x.confirm.protocol_sha256}</code>,
+                run: (r) => researchApi.confirmatoryExecute(r, claim.key, x.confirm), done: refresh });
+            }}><T>Execute One-Time Confirmatory Look</T></Button>
+            {!x.ready && <p className="text-xs text-ink-3"><T>Every check must pass before the execution can be authorized.</T></p>}
+          </div>
         </div>
       )}</QueryView>
     </Card>
+  );
+}
+
+const PHASES = [["authorized", "Authorized (claim consumed)"], ["launched", "Running in the isolated sandbox"], ["recorded", "Result sealed and recorded"]] as const;
+
+/** v03.22.0 (U2.1/U2.2): a consumed claim. Never the pre-execution screen; never a second execution. */
+function LookStatusCard({ claim }: { claim: ConfirmatoryClaim }) {
+  const t = useT();
+  const running = claim.status === "looking";
+  const monitor = useQuery({ queryKey: ["executions"], queryFn: api.executions, enabled: running, refetchInterval: running ? 10_000 : false });
+  const item = monitor.data?.items.find((i) => i.id === `claim:${claim.key}`);
+  const recorded = ["evaluated", "failed"].includes(claim.status);
+  const summary = useQuery({ queryKey: ["confirmatory-result", claim.key], queryFn: () => api.confirmatoryResultSummary(claim.key), enabled: recorded && Boolean(claim.evidence) });
+  const ex = claim.execution;
+  const launcher = ex?.launcher;
+  const technical = claim.status === "evaluated" || claim.verdict === "inconclusive" ? "completed" : recorded ? "failed" : null;
+  const r = claim.result;
+  const reached = ex?.phase ? PHASES.findIndex(([p]) => p === ex.phase) : (recorded ? 2 : 0);
+  const na = <span className="text-ink-3"><T>Not available</T></span>;
+  return (
+    <Card title={t("One-time confirmatory look: {key}", { key: claim.key })} subtitle={t("Span E consumed for this claim: permanent")}>
+      <div className="space-y-4">
+        <ol className="flex flex-wrap gap-2 text-xs" aria-label={t("Execution phases")}>
+          {PHASES.map(([p, label], i) => (
+            <li key={p} className={`rounded-md px-2 py-1 ${i <= reached ? "bg-sky-500/15 text-ink" : "bg-surface-2 text-ink-3"}`}>
+              {i + 1}. {t(label)}{i === reached && running ? ` · ${t("current")}` : ""}
+            </li>
+          ))}
+        </ol>
+        <KeyValue items={[
+          [t("Authorized"), ex?.authorized_at ? `${ex.authorized_at.slice(0, 19).replace("T", " ")} UTC` : (claim.look_claimed_at ?? DASH)],
+          [t("Execution started"), ex?.launched_at ? `${ex.launched_at.slice(0, 19).replace("T", " ")} UTC` : (running ? t("not yet (waiting for the research worker)") : DASH)],
+          [t("Recorded"), ex?.recorded_at ? `${ex.recorded_at.slice(0, 19).replace("T", " ")} UTC` : (running ? t("running") : DASH)],
+          [t("Elapsed"), item?.elapsed_s != null ? `${Math.round(item.elapsed_s / 60)} min` : (summary.data?.duration_s != null ? `${Math.round(summary.data.duration_s / 60)} min ${Math.round(summary.data.duration_s % 60)} s` : na)],
+          [t("Memory (now / peak)"), item?.telemetry ? `${fmtBytes(item.telemetry.memory_current_bytes)} / ${fmtBytes(item.telemetry.memory_peak_bytes)}` : (launcher?.telemetry ? `${t("peak")} ${fmtBytes(launcher.telemetry.memory_peak_bytes)}` : na)],
+          [t("Technical outcome"), technical ? <Badge key="t" tone={technical === "completed" ? "ok" : "bad"}>{technical === "completed" ? t("Technical PASS: the frozen protocol ran to the end") : t("Technical FAILURE (not a rejected hypothesis)")}</Badge> : t("running")],
+          [t("Statistical verdict"), claim.verdict ? <Badge key="v" tone={verdictTone(claim.verdict)}>{claim.verdict.toUpperCase()}{r?.status === "binding" ? ` · ${t("binding")}` : ""}</Badge> : (running ? t("sealed only when the look ends") : na)],
+          [t("Sealed result"), claim.evidence ? <code key="e" className="break-all">{`${claim.evidence.file} · sha256 ${claim.evidence.sha256}`}</code> : na],
+          [t("Failure"), claim.failure ?? DASH],
+        ]} />
+        {r && r.checks && (
+          <Notice tone={claim.verdict === "pass" ? "info" : "warn"} title="Why this verdict">
+            {t("DSR {dsr} (threshold 0.95) · HAC p {p} (alpha {a}) · mean {dir} · T {n}: {passed} of 3 statistical conditions met.", {
+              dsr: (r.dsr ?? 0).toFixed(3), p: (r.hac_p ?? 1).toFixed(4), a: (r.alpha ?? 0).toFixed(4),
+              dir: r.checks.direction ? "> 0" : "≤ 0", n: r.t ?? "?", passed: Object.values(r.checks).filter(Boolean).length })}
+          </Notice>
+        )}
+        {summary.data && <ResultSummary s={summary.data} />}
+        {recorded && (
+          <Button onClick={() => { void api.confirmatoryReport(claim.key).then((body) => download(`${claim.key}-report.json`, body)); }}>
+            <T>Download report</T>
+          </Button>
+        )}
+        <p className="text-xs text-ink-3"><T>This claim can never be executed again.</T></p>
+      </div>
+    </Card>
+  );
+}
+
+function fmtBytes(v: number | null | undefined): string {
+  return v == null ? "–" : v >= 1024 ** 3 ? `${(v / 1024 ** 3).toFixed(2)} GiB` : `${Math.round(v / 1024 ** 2)} MiB`;
+}
+
+function ResultSummary({ s }: { s: ConfirmatoryResultSummary }) {
+  const t = useT();
+  const fmt = (x: ResultStats | null | undefined, k: keyof ResultStats, digits = 3) => (x && x[k] != null ? Number(x[k]).toFixed(digits) : "–");
+  const scen = Object.keys(s.scenarios.primary);
+  const rows = scen.map((sc) => ({ sc, p: s.scenarios.primary[sc], c: s.scenarios.control[sc] }));
+  const breakdown = (o: Record<string, ResultStats | null>) => Object.entries(o).map(([k, v]) => ({ k, v }));
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-ink-3">{t("{e} of {p} primary events evaluated · {c} fixed controls · refused: {r}", { e: s.evaluated, p: s.primary_events, c: s.controls_evaluated, r: Object.entries(s.refused).map(([k, v]) => `${k} ${v}`).join(", ") || "0" })}</p>
+      <DataTable rows={rows} rowKey={(r) => r.sc} dense columns={[
+        { key: "s", header: "Cost scenario", cell: (r) => <code>{r.sc}{r.sc === s.endpoint_scenario ? " (endpoint)" : ""}</code> },
+        { key: "m", header: "Mean R (events)", cell: (r) => fmt(r.p, "mean_r"), align: "right" },
+        { key: "pf", header: "Profit factor", cell: (r) => fmt(r.p, "profit_factor", 2), align: "right" },
+        { key: "w", header: "Win rate", cell: (r) => (r.p ? `${(r.p.win_rate * 100).toFixed(1)} %` : "–"), align: "right" },
+        { key: "cm", header: "Mean R (controls)", cell: (r) => fmt(r.c, "mean_r"), align: "right" },
+      ]} />
+      <div className="grid gap-3 md:grid-cols-2">
+        <DataTable rows={breakdown(s.by_year)} rowKey={(r) => r.k} dense columns={[
+          { key: "k", header: "Year", cell: (r) => r.k },
+          { key: "n", header: "n", cell: (r) => r.v?.n ?? "–", align: "right" },
+          { key: "m", header: "Mean R", cell: (r) => fmt(r.v, "mean_r"), align: "right" },
+          { key: "pf", header: "PF", cell: (r) => fmt(r.v, "profit_factor", 2), align: "right" },
+        ]} />
+        <DataTable rows={breakdown(s.by_kind)} rowKey={(r) => r.k} dense columns={[
+          { key: "k", header: "Release", cell: (r) => r.k },
+          { key: "n", header: "n", cell: (r) => r.v?.n ?? "–", align: "right" },
+          { key: "m", header: "Mean R", cell: (r) => fmt(r.v, "mean_r"), align: "right" },
+          { key: "pf", header: "PF", cell: (r) => fmt(r.v, "profit_factor", 2), align: "right" },
+        ]} />
+      </div>
+      <p className="text-xs text-ink-3"><T>{s.notice}</T></p>
+    </div>
   );
 }
 

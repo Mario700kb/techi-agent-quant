@@ -19,6 +19,7 @@ const num = (v: number | null | undefined, d = 3) => (v === null || v === undefi
 const short = (s: string) => `${s.slice(0, 10)}…`;
 
 export function FactorStudiesPanel({ ask }: { ask: Ask }) {
+  const t = useT();
   const view = useQuery({ queryKey: ["factor-studies"], queryFn: api.factorStudies });
   const [open, setOpen] = useState<string | null>(null);
   return (
@@ -26,7 +27,11 @@ export function FactorStudiesPanel({ ask }: { ask: Ask }) {
       <div className="space-y-4">
         <Notice tone="info" title="Exploratory factor screening"><T>{v.notice}</T></Notice>
         <CatalogCard v={v} />
-        <CreateStudy v={v} ask={ask} />
+        {v.budget.left > 0 ? <CreateStudy v={v} ask={ask} /> : (
+          <Notice tone="neutral" title="FS-1 is complete: its trial budget is spent">
+            {t("All {cap} looks of the FS-1 catalog are used. No new FS-1 study can start (the budget is never raised); the studies below stay readable.", { cap: v.budget.cap })}
+          </Notice>
+        )}
         <Card title="Factor studies">
           {v.studies.length === 0 ? <p className="text-xs text-ink-3"><T>No factor study yet.</T></p> : (
             <DataTable rows={v.studies} rowKey={(r) => r.key ?? r.protocol_sha256} dense onRowClick={(r) => setOpen(r.key)} selected={open}

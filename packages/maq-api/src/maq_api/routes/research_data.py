@@ -381,6 +381,67 @@ def confirmatory_report(key: G4CKEY, ctx: Ctx, db: Db, response: Response) -> An
     return jsonable_encoder(cx.report({**content, "key": key}, folder))
 
 
+# ---------------------------------------------------------------------------- v03.22.0: monitoring and overviews
+_PROGRAM_CACHE: dict[str, Any] = {}
+
+
+@router.get("/monitor")
+def executions_monitor(db: Db, response: Response) -> Any:
+    """U1: every execution (research jobs, campaigns, factor studies, confirmatory looks, AI PAPER analyses) in one
+    presentation model; technical outcome and verdict apart; telemetry only where recorded. Read only."""
+    from maq_api.research import executions
+
+    response.headers["Cache-Control"] = "no-store"
+    return jsonable_encoder(executions.monitor(db))
+
+
+@router.get("/monitor/active")
+def executions_active(db: Db, response: Response) -> Any:
+    """U1: the compact header indicator (active executions only; cheap)."""
+    from maq_api.research import executions
+
+    response.headers["Cache-Control"] = "no-store"
+    return jsonable_encoder(executions.active_summary(db))
+
+
+@router.get("/research/program-summary")
+def program_summary(db: Db, response: Response) -> Any:
+    """U2.3: the research program overview (authoritative ledgers and records; the global ledger is cached 60 s)."""
+    import time as _time
+
+    from maq_api.research import program_view
+
+    response.headers["Cache-Control"] = "no-store"
+    cached = _PROGRAM_CACHE.get("ledger")
+    if not cached or _time.monotonic() - cached[0] > 60:
+        cached = (_time.monotonic(), _global_ledger(db))
+        _PROGRAM_CACHE["ledger"] = cached
+    return jsonable_encoder(program_view.program_summary(db, global_ledger=cached[1]))
+
+
+@router.get("/research/data-governance")
+def data_governance(db: Db, response: Response) -> Any:
+    """U4.3: every XAUUSD span with class, provider, coverage, exposure and permitted use (registers only)."""
+    from maq_api.research import program_view
+
+    response.headers["Cache-Control"] = "no-store"
+    return jsonable_encoder(program_view.data_governance(db))
+
+
+@router.get("/research/confirmatory/{key}/result-summary")
+def confirmatory_result_summary(key: G4CKEY, ctx: Ctx, db: Db, response: Response) -> Any:
+    """U2.2: summary statistics of a RECORDED look from its sealed result file (sha256 verified); never before."""
+    from maq_api.research import confirmatory as g4c
+    from maq_api.research import confirmatory_exec as cx
+
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        _, content = g4c.latest(db, key)
+        return jsonable_encoder(cx.result_summary({**content, "key": key}, ctx.settings.research_evidence_dir))
+    except cv.VersionError as error:
+        return JSONResponse(error.body(), error.status)
+
+
 @router.get("/research/econ-calendar")
 def econ_calendar_view(response: Response) -> Any:
     """MCI: the reviewed 2010-2017 US macro release schedule (CPI, NFP, FOMC): completeness and events; no values."""

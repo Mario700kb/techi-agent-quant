@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { ConfirmatoryClaim, ConfirmatoryView, ConfirmatoryFrozen, ConfirmatoryExecution, FactorStudiesView, FactorStudy, FactorStudyInput, CampaignConfigView, CampaignValidation, ContinuationParents, PaperDemoLedgerView, LedgerMode, OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, CampaignPopulationView, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
+import type { ConfirmatoryClaim, ConfirmatoryView, ConfirmatoryFrozen, ConfirmatoryExecution, ConfirmatoryResultSummary, ExecutionMonitor, ExecutionsActive, ProgramSummary, DataGovernance, FactorStudiesView, FactorStudy, FactorStudyInput, CampaignConfigView, CampaignValidation, ContinuationParents, PaperDemoLedgerView, LedgerMode, OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, CampaignPopulationView, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
   BackupView, TerminalsView, TerminalDetail, ResearchDashboardOverview, ResearchInputs, ResearchJob, ResearchBacktestSpec, ResearchEquity, ResearchComparison, ResearchPackages, ResearchWriteResult, ResearchEvidenceList, ResearchEvidenceDetail, ResearchTrades, ResearchLegacyList, ResearchResults, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
@@ -272,6 +272,11 @@ export const api = {
   confirmatoryFrozen: () => get<ConfirmatoryFrozen>("/research/confirmatory/frozen"),
   confirmatoryExecution: (key: string) => get<ConfirmatoryExecution>(`/research/confirmatory/${encodeURIComponent(key)}/look-preflight`),
   confirmatoryReport: (key: string) => get<Record<string, unknown>>(`/research/confirmatory/${encodeURIComponent(key)}/report`),
+  confirmatoryResultSummary: (key: string) => get<ConfirmatoryResultSummary>(`/research/confirmatory/${encodeURIComponent(key)}/result-summary`),
+  executions: () => get<ExecutionMonitor>("/monitor"),
+  executionsActive: () => get<ExecutionsActive>("/monitor/active"),
+  programSummary: () => get<ProgramSummary>("/research/program-summary"),
+  dataGovernance: () => get<DataGovernance>("/research/data-governance"),
   researchAcquisition: () => get<ResearchAcquisition>("/research/acquisition"),
   researchCostProfiles: () => get<ResearchCostProfiles>("/research/cost-profiles"),
   researchProtocols: () => get<ResearchProtocols>("/research/protocols"),

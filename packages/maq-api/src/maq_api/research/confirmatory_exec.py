@@ -511,13 +511,14 @@ class HostRun:
     replaceable in tests (``write_request``, ``sleep``, ``clock``)."""
 
     def __init__(self, *, launch_dir: Path, work_root: Path, register_dir: Path, evidence_dir: Path, image: str,
-                 worker: str, beat: Any = None, sleep: Any = None, clock: Any = None,
+                 worker: str, beat: Any = None, on_result: Any = None, sleep: Any = None, clock: Any = None,
                  wall_seconds: int = WALL_SECONDS, margin_seconds: int = MARGIN_SECONDS) -> None:  # fmt: skip
         import time
 
         self.launch_dir, self.work_root, self.register_dir = launch_dir, work_root, register_dir
         self.evidence_dir, self.image, self.worker = evidence_dir, image, worker
         self.beat = beat or (lambda _name: None)
+        self.on_result = on_result
         self.sleep = sleep or time.sleep
         self.clock = clock or time.time
         self.wall_seconds, self.margin_seconds = wall_seconds, margin_seconds
@@ -542,6 +543,11 @@ class HostRun:
             if result.exists():
                 body = json.loads(result.read_text(encoding="utf-8"))
                 result.unlink(missing_ok=True)
+                if self.on_result is not None:  # v03.22.0: the execution monitor (best effort)
+                    import contextlib
+
+                    with contextlib.suppress(Exception):
+                        self.on_result(name, body)
                 return dict(body)
             self.sleep(1)
         return None
@@ -630,7 +636,7 @@ def _finish(
     if launched is not None and launched.get("image") not in (None, host.image):
         body, failure = None, "the launcher ran another image"
     launch = None if launched is None else {k: launched.get(k) for k in ("returncode", "refused", "started", "finished",
-                                                                        "image")} | {"stderr": str(launched.get("stderr", ""))[-500:]}  # fmt: skip
+                                                                        "image", "telemetry")} | {"stderr": str(launched.get("stderr", ""))[-500:]}  # fmt: skip
     with database.session() as session:
         out = record(session, key, body=body, failure=failure, evidence=evidence, launch=launch)
     return f"{key} recorded: {out.get('verdict')}"
@@ -690,3 +696,80 @@ def worker_tick(database: Any, host: HostRun, *, admit: Any = None) -> list[str]
         with database.session() as session:
             publish_register(session, entries, error=error)
     return events
+
+
+# ---------------------------------------------------------------------------- v03.22.0 (U2.2): the sealed result
+def _stats(rs: list[float]) -> dict[str, Any] | None:
+    import statistics as st
+
+    if not rs:
+        return None
+    wins, losses = sum(r for r in rs if r > 0), -sum(r for r in rs if r < 0)
+    return {"n": len(rs), "mean_r": round(st.mean(rs), 4), "median_r": round(st.median(rs), 4),
+            "sd_r": round(st.pstdev(rs), 4), "win_rate": round(sum(r > 0 for r in rs) / len(rs), 4),
+            "profit_factor": round(wins / losses, 4) if losses else None, "sum_r": round(sum(rs), 2)}  # fmt: skip
+
+
+def result_summary(content: Mapping[str, Any], evidence_dir: Path | None) -> dict[str, Any]:
+    """Summary statistics of a RECORDED look, computed only from its sealed result file (sha256 verified against the
+    claim) and the packaged protocol (event kinds); never from market data. Refused before the result is sealed."""
+    if content.get("status") not in ("evaluated", "failed") or not content.get("look_claimed_at"):
+        raise _refuse("no_result", "the look has no recorded result")
+    body = report(content, evidence_dir)["result_file"]
+    if body is None:
+        raise _refuse("result_unavailable", "the sealed result file is not readable or its sha256 differs", 409)
+    raw = protocol_bytes(str(content.get("parameters_sha256")))
+    kinds = {e["id"]: e.get("kind") for e in json.loads(raw)["events"]} if raw else {}
+    scenarios = sorted({s for e in body["events"] for s in e["scenarios"]})
+    groups: dict[str, Any] = {}
+    for role in ("primary", "control"):
+        groups[role] = {}
+        for sc in scenarios:
+            rs = [e["scenarios"][sc]["r"] for e in body["events"] if e["role"] == role
+                  and e["scenarios"][sc]["status"] == "evaluated" and e["scenarios"][sc]["r"] is not None]  # fmt: skip
+            groups[role][sc] = _stats([float(r) for r in rs])
+    endpoint = body["endpoint_scenario"]
+
+    def split(key: Any) -> dict[str, Any]:
+        bucket: dict[str, list[float]] = {}
+        for e in body["events"]:
+            s = e["scenarios"][endpoint]
+            if e["role"] == "primary" and s["status"] == "evaluated" and s["r"] is not None:
+                bucket.setdefault(str(key(e)), []).append(float(s["r"]))
+        return {k: _stats(v) for k, v in sorted(bucket.items())}
+
+    counters: dict[str, dict[str, int]] = {}
+    fills: dict[str, dict[str, int]] = {}
+    for sc in scenarios:
+        counters[sc], fills[sc] = {}, {}
+        for e in body["events"]:
+            if e["role"] != "primary":
+                continue
+            s = e["scenarios"][sc]
+            fills[sc][str(s.get("fills"))] = fills[sc].get(str(s.get("fills")), 0) + 1
+            for k, v in (s.get("counters") or {}).items():
+                counters[sc][k] = counters[sc].get(k, 0) + int(v)
+    refused: dict[str, int] = {}
+    for r in body.get("refused") or []:
+        refused[str(r.get("reason"))] = refused.get(str(r.get("reason")), 0) + 1
+    launcher = ((content.get("execution") or {}).get("launcher") or {})
+    started, finished = _aware_ts(launcher.get("started")), _aware_ts(launcher.get("finished"))
+    return {"format": "techi-g4c-result-summary/1", "claim": content.get("key"), "verdict": content.get("verdict"),
+            "technical_outcome": "completed" if content.get("status") == "evaluated" or content.get("verdict") == "inconclusive"
+            else "failed", "decision": content.get("result"), "evidence": content.get("evidence"),
+            "protocol_sha256": body.get("protocol_sha256"), "engine_sha256": body.get("engine_sha256"),
+            "endpoint_scenario": endpoint, "primary_events": body.get("primary_events"), "evaluated": body.get("evaluated"),
+            "controls_evaluated": len(body.get("control_sample") or []), "refused": refused, "scenarios": groups,
+            "by_kind": split(lambda e: kinds.get(e["event"], "?")), "by_year": split(lambda e: str(e["utc"])[:4]),
+            "fills": fills, "counters": counters,
+            "duration_s": round((finished - started).total_seconds(), 1) if started and finished else None,
+            "telemetry": launcher.get("telemetry"),
+            "notice": "statistics: the G4-C decision on the frozen endpoint scenario; the scenarios are MODELED execution "
+                      "costs (rebuilt ask, event spread, slippage, latency, commission), not observed IC Markets fills"}  # fmt: skip
+
+
+def _aware_ts(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value)) if value else None
+    except ValueError:
+        return None

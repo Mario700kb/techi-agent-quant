@@ -4,8 +4,7 @@
 // F9: under Diagnostics. The History archive (factory history and legacy evidence, read-only records) has its own
 // navigation link and notice; every former ?tab= link still opens its tab.
 import { CostProfilesPanel, LabCampaigns } from "../components/factory/Lab";
-import { FactorStudiesPanel } from "../components/research/FactorStudies";
-import { ConfirmatoryPanel } from "../components/research/Confirmatory";
+import { FactorDiscovery } from "../components/research/FactorDiscovery";
 import { BacktestsPanel, CampaignsPanel, EvidencePanel as FactoryEvidencePanel, OverviewPanel as FactoryOverviewPanel, ResearchPanel } from "../components/factory/Panels";
 import { TabBar, TabPanels, useTab, type TabDef } from "../components/factory/Tabs";
 import { Notice, PageHeader } from "../components/ui";
@@ -57,7 +56,7 @@ export function AdvancedToolsPage() {
           case "evidence": return <EvidencePanel ask={tools.reauth.ask} compare={tools.compare} toggle={tools.toggle} storeReady={Boolean(caps?.evidence_store)} />;
           case "compare": return <ComparePanel ids={tools.compare} clear={() => tools.setCompare([])} />;
           case "data": return <DataPanel />;
-          case "factor-studies": return <div className="space-y-6"><FactorStudiesPanel ask={tools.reauth.ask} /><ConfirmatoryPanel ask={tools.reauth.ask} /></div>;
+          case "factor-studies": return <FactorDiscovery ask={tools.reauth.ask} />;
           case "cost-profiles": return <CostProfilesPanel />;
           case "market-costs": return <MarketCostsPanel />;
           case "market-research": return <WithResearch>{(data) => <ResearchPanel data={data} go={go} />}</WithResearch>;

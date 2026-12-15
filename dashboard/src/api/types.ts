@@ -3709,7 +3709,8 @@ export interface ConfirmatoryClaim {
   execution?: { format: string; phase: "authorized" | "launched" | "recorded"; authorized_at: string; authorized_by?: string;
     protocol_sha256: string; engine_sha256: string; dataset_id: string; cost_model_sha256: string; execution_id: string;
     launched_at?: string; launch_name?: string; recorded_at?: string;
-    launcher?: { returncode?: number | null; refused?: string | null; started?: string; finished?: string; stderr?: string } } | null;
+    launcher?: { returncode?: number | null; refused?: string | null; started?: string; finished?: string; stderr?: string;
+      telemetry?: ExecutionTelemetry | null } } | null;
   verdict?: "pass" | "fail" | "inconclusive" | "failed_technical" | "advisory" | null;
   failure?: string | null; finished_at?: string | null;
   evidence?: { file: string; sha256: string; bytes: number; digest?: string | null } | null;
@@ -3747,4 +3748,67 @@ export interface ConfirmatoryView {
   activation: { status: string; activated_at?: string; activated_by?: string; acceptance_sha256?: string; deactivated_at?: string } | null;
   acceptance: { evidence: string; sha256: string; rule: string; hac_method: string; dsr_threshold: number; lifetime_alpha: number };
   notice: string;
+}
+
+// v03.22.0 (U1): the unified execution monitor (techi-execution-monitor/1). Missing values are null = "Not available".
+export type ExecutionState = "draft" | "awaiting_approval" | "queued" | "preparing" | "running" | "waiting" | "finalizing"
+  | "completed" | "failed" | "interrupted" | "cancelled" | "inconclusive" | "stale";
+export interface ExecutionTelemetry {
+  name?: string | null; kind?: string | null; started?: string | null; sampled_at?: string | null;
+  memory_current_bytes?: number | null; memory_peak_bytes?: number | null; cpu_usec?: number | null;
+  memory_limit_bytes?: number | null; cpus?: number | null; wall_seconds?: number | null; container?: string | null;
+  finished?: string | null; returncode?: number | null; refused?: string | null; duration_s?: number | null;
+  live?: boolean; stale?: boolean;
+}
+export interface ExecutionItem {
+  id: string; type: string; ref: string | null; title: string | null; state: ExecutionState; backend_state: string | null;
+  phase: string | null; started_at: string | null; finished_at: string | null; elapsed_s: number | null;
+  heartbeat_at: string | null; worker: string | null; progress: { done: number | null; total: number | null } | null;
+  telemetry: ExecutionTelemetry | null; queue_position: number | null; wait_reason: string | null; last_event: string | null;
+  technical_outcome: string | null; financial_verdict: string | null; verdict_basis: string | null; link: string | null;
+  irreversible: boolean | null;
+}
+export interface ExecutionMonitor {
+  format: string; at: string; states: ExecutionState[]; counts: Record<ExecutionState, number>; active: number;
+  items: ExecutionItem[];
+  worker: { last_seen: string | null; stale: boolean; sandbox: ExecutionTelemetry | null;
+    leases: { active?: number; expired?: number; stuck?: boolean; oldest_queued_age_seconds?: number | null } & Record<string, unknown> };
+  ai_schedule: { enabled: boolean; interval_minutes: number | null; max_runs_per_day: number | null; runs_today: number; instruments: string[] | null };
+  recent_sandboxes: ExecutionTelemetry[]; notice: string;
+}
+export interface ExecutionsActive {
+  format: string; at: string; active: number; jobs_queued: number; jobs_running: number; analysis: number;
+  confirmatory_looks: string[]; campaigns_running: number; studies_running: number;
+}
+export interface ProgramSummary {
+  format: string; at: string;
+  campaigns: { total: number; by_status: Record<string, number>; by_mode: Record<string, number>; by_outcome: Record<string, number>; qualification_stages: Record<string, number> };
+  strategy_versions: number;
+  ledger: { status: string | null; n_sel: number | null; n_raw: number | null; components: Record<string, number | null> };
+  confirmatory: { n_conf: number; alpha_spent: number; lifetime_alpha: number; alpha_left: number; binding_active: boolean;
+    claims: Array<{ key: string; status: string; verdict: string | null; family: string }> };
+  factor_studies: { total: number; by_status: Record<string, number>; budget: { cap: number; used: number; left: number } };
+  jobs: Record<string, number>; qualified_strategies: number;
+  failed_hypotheses: { confirmatory: number; campaigns_without_candidate: number };
+  budgets: { campaign_ai_ceiling_usd: number; fs1_looks_left: number; confirmatory_alpha_left: number };
+  stages: Array<{ id: string; meaning: string }>; notice: string;
+}
+export interface DataGovernanceSpan {
+  id: string; class: string; label: string; start: string; end: string | null; status: string; provider: string;
+  permitted_use: string | null; exposure: string; source: string | null;
+}
+export interface DataGovernance {
+  format: string; spans: DataGovernanceSpan[]; validation_exclusions: Array<{ start: string; end: string; reason: string }>;
+  span_register_sha256: string; confirm_register_sha256: string; remaining_confirmatory: string; notice: string;
+}
+export interface ResultStats { n: number; mean_r: number; median_r: number; sd_r: number; win_rate: number; profit_factor: number | null; sum_r: number }
+export interface ConfirmatoryResultSummary {
+  format: string; claim: string; verdict: string | null; technical_outcome: string; decision: ConfirmatoryResult | null;
+  evidence: { file: string; sha256: string; bytes: number; digest?: string | null } | null;
+  protocol_sha256: string; engine_sha256: string; endpoint_scenario: string; primary_events: number; evaluated: number;
+  controls_evaluated: number; refused: Record<string, number>;
+  scenarios: Record<"primary" | "control", Record<string, ResultStats | null>>;
+  by_kind: Record<string, ResultStats | null>; by_year: Record<string, ResultStats | null>;
+  fills: Record<string, Record<string, number>>; counters: Record<string, Record<string, number>>;
+  duration_s: number | null; telemetry: ExecutionTelemetry | null; notice: string;
 }

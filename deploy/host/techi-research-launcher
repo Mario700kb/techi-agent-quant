@@ -42,6 +42,10 @@ validated sha256; its wall and CPU limits are the hard caps (`CONFIRM_LIMITS`); 
 capability, as every kind.
 
 Result (`<results>/<name>.json`, 0640, worker uid): returncode, the last 2000 characters of stderr, the image, times.
+v03.22.0 (telemetry, read only): while the sandbox runs, the launcher samples ITS cgroup every `SAMPLE_SECONDS`
+(memory.current, memory.peak, cpu.stat usage_usec under /sys/fs/cgroup/system.slice/docker-<id>.scope) into
+`<results>/.<name>.live.json` (0640, worker uid; replaced atomically; removed at the end); the result carries the last
+sample as `telemetry`. Sampling never changes the command, the limits or the outcome; a missing cgroup is "unavailable".
 The request file is removed after processing. One request at a time (the worker sends one job at a time).
 """
 
@@ -103,6 +107,8 @@ CONFIG_KEYS: Final = frozenset({"image", "uid", "work_root", "requests", "result
 OPTIONAL_CONFIG_KEYS: Final = frozenset({"confirmatory"})
 MAX_REQUEST: Final = 4096
 POLL_SECONDS: Final = 2
+SAMPLE_SECONDS: Final = 10
+CGROUP_ROOT: Final = "/sys/fs/cgroup/system.slice"
 
 
 class Refused(Exception):
@@ -351,6 +357,72 @@ def _write_result(cfg: dict[str, Any], name: str, body: dict[str, Any]) -> None:
     os.replace(tmp, target)
 
 
+def sample_cgroup(container_id: str, root: str = CGROUP_ROOT) -> dict[str, Any]:
+    """The container's cgroup v2 counters (bytes, microseconds); absent files give None."""
+    base = os.path.join(root, f"docker-{container_id}.scope")
+
+    def read(name: str) -> str | None:
+        try:
+            with open(os.path.join(base, name), encoding="ascii") as fh:
+                return fh.read()
+        except OSError:
+            return None
+
+    cpu = read("cpu.stat") or ""
+    usage = next((int(line.split()[1]) for line in cpu.splitlines() if line.startswith("usage_usec ")), None)
+    current, peak = read("memory.current"), read("memory.peak")
+    return {"memory_current_bytes": int(current) if current and current.strip().isdigit() else None,
+            "memory_peak_bytes": int(peak) if peak and peak.strip().isdigit() else None, "cpu_usec": usage}
+
+
+def _write_live(cfg: dict[str, Any], name: str, body: dict[str, Any]) -> None:
+    results = Path(cfg["results"])
+    tmp = results / f".{name}.live.tmp"
+    tmp.write_text(json.dumps(body), encoding="utf-8")
+    if os.geteuid() == 0:
+        os.chown(tmp, int(cfg["uid"]), int(cfg["uid"]))
+    tmp.chmod(0o640)
+    os.replace(tmp, results / f".{name}.live.json")
+
+
+def run_monitored(cfg: dict[str, Any], argv: list[str], name: str, kind: str, wall: float,
+                  popen: Any = subprocess.Popen, inspect: Any = None, sample: Any = sample_cgroup,
+                  clock: Any = time.monotonic) -> tuple[int, str, dict[str, Any] | None]:  # fmt: skip
+    """The fixed command, its wall limit, and a cgroup sample every ``SAMPLE_SECONDS`` (telemetry only)."""
+    inspect = inspect or (lambda: subprocess.run(["docker", "inspect", "--format", "{{.Id}}", name],  # noqa: S603, S607 - fixed argv, validated name
+                                                 capture_output=True, text=True, check=False, timeout=20).stdout.strip())
+    lim = cfg["limits"]
+    started_iso, start = datetime.now(UTC).isoformat(), clock()
+    proc = popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    container, last, stderr = "", None, ""
+    while True:
+        try:
+            _, stderr = proc.communicate(timeout=SAMPLE_SECONDS)
+            break
+        except subprocess.TimeoutExpired:
+            if clock() - start > wall:
+                subprocess.run(["docker", "kill", name], capture_output=True, text=True, check=False, timeout=60)  # noqa: S603, S607
+                proc.communicate()
+                _cleanup_live(cfg, name)
+                return 124, f"timeout: wall-clock limit {wall:g} s, container killed", last
+            try:
+                container = container or str(inspect() or "")
+                if container and re.fullmatch(r"[0-9a-f]{64}", container):
+                    last = {"name": name, "kind": kind, "started": started_iso,
+                            "sampled_at": datetime.now(UTC).isoformat(), "container": container[:12],
+                            "memory_limit_bytes": int(lim["memory_mb"]) * 1024 * 1024, "cpus": lim["cpus"],
+                            "wall_seconds": wall, **sample(container)}  # fmt: skip
+                    _write_live(cfg, name, last)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass  # telemetry is best effort; the run is never affected
+    _cleanup_live(cfg, name)
+    return int(proc.returncode), stderr or "", last
+
+
+def _cleanup_live(cfg: dict[str, Any], name: str) -> None:
+    (Path(cfg["results"]) / f".{name}.live.json").unlink(missing_ok=True)
+
+
 def process(cfg: dict[str, Any], path: Path, run: Any = subprocess.run) -> dict[str, Any]:
     """Validate one request, run the fixed command, write the result, remove the request."""
     started = datetime.now(UTC).isoformat()
@@ -362,12 +434,16 @@ def process(cfg: dict[str, Any], path: Path, run: Any = subprocess.run) -> dict[
         if req["kind"] == "confirmatory_look":
             wall = float(min(CONFIRM_LIMITS["wall_seconds"], HARD_CAPS["wall_seconds"]))
             consume(cfg, req["name"], req["look"])  # the span is consumed from here on, whatever follows
-        try:
-            done = run(argv, capture_output=True, text=True, check=False, timeout=wall)
-            body = {"returncode": done.returncode, "stderr": (done.stderr or "")[-2000:]}
-        except subprocess.TimeoutExpired:
-            run(["docker", "kill", req["name"]], capture_output=True, text=True, check=False, timeout=60)
-            body = {"returncode": 124, "stderr": f"timeout: wall-clock limit {wall:g} s, container killed"}
+        if run is subprocess.run:  # production: the same command, sampled (v03.22.0 telemetry)
+            rc, err, telemetry = run_monitored(cfg, argv, req["name"], req["kind"], wall)
+            body = {"returncode": rc, "stderr": err[-2000:], "telemetry": telemetry}
+        else:
+            try:
+                done = run(argv, capture_output=True, text=True, check=False, timeout=wall)
+                body = {"returncode": done.returncode, "stderr": (done.stderr or "")[-2000:]}
+            except subprocess.TimeoutExpired:
+                run(["docker", "kill", req["name"]], capture_output=True, text=True, check=False, timeout=60)
+                body = {"returncode": 124, "stderr": f"timeout: wall-clock limit {wall:g} s, container killed"}
     except Refused as error:
         body = {"returncode": 126, "refused": error.code, "stderr": str(error)[:500]}
     body.update(started=started, finished=datetime.now(UTC).isoformat())

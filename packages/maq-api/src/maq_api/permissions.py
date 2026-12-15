@@ -97,6 +97,11 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("GET", f"{API}/research/confirmatory/frozen"): _R,
     ("GET", f"{API}/research/confirmatory/{{key}}/look-preflight"): _R,
     ("GET", f"{API}/research/confirmatory/{{key}}/report"): _R,
+    ("GET", f"{API}/research/confirmatory/{{key}}/result-summary"): _R,
+    ("GET", f"{API}/monitor"): _R,
+    ("GET", f"{API}/monitor/active"): _R,
+    ("GET", f"{API}/research/program-summary"): _R,
+    ("GET", f"{API}/research/data-governance"): _R,
     ("POST", f"{API}/research/confirmatory/{{key}}/look"): _O,
     # UI-4 research dashboard (A3 + A4)
     ("GET", f"{API}/terminals"): _R,  # multi-terminal view (read only)

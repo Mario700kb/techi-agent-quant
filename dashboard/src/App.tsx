@@ -18,6 +18,7 @@ const AiProvidersPage = lazy(() => import("./pages/AiProviders").then((m) => ({ 
 const ControlPage = lazy(() => import("./pages/Control").then((m) => ({ default: m.ControlPage })));
 const ConfigHistoryPage = lazy(() => import("./pages/ConfigHistory").then((m) => ({ default: m.ConfigHistoryPage })));
 const FactoryPage = lazy(() => import("./pages/Factory").then((m) => ({ default: m.FactoryPage })));
+const ExecutionsPage = lazy(() => import("./pages/Executions").then((m) => ({ default: m.ExecutionsPage })));
 const ResearchPage = lazy(() => import("./pages/Research").then((m) => ({ default: m.ResearchPage })));
 const AdvancedToolsPage = lazy(() => import("./pages/AdvancedTools").then((m) => ({ default: m.AdvancedToolsPage })));
 const LearningPage = lazy(() => import("./pages/Learning").then((m) => ({ default: m.LearningPage })));
@@ -71,6 +72,7 @@ export function App() {
           <Route path="/runs/:runId" element={<RunPage />} />
           <Route path="/factory" element={<FactoryPage />} />
           <Route path="/research" element={<ResearchPage />} />
+          <Route path="/executions" element={<ExecutionsPage />} />
           <Route path="/research/new" element={<CampaignWizardPage />} />
           <Route path="/strategies" element={<StrategyManagerPage />} />
           <Route path="/strategies/:id" element={<StrategyDetailPage />} />
