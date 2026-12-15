@@ -30,7 +30,7 @@ from maq_api.db.models import (
     Fusion2Event,
     ShadowExperiment,
 )
-from maq_api.fusion2 import flags, intelligence, plans, resources, s0, shadow
+from maq_api.fusion2 import flags, plans, position_advice, resources, s0, shadow
 from maq_api.fusion2.contracts import INSTRUMENT
 from maq_api.scheduling import settings as modes
 from maq_api.services import config_versions as cv
@@ -108,7 +108,7 @@ def plan() -> dict[str, Any]:
         "environment": "baseline PAPER rules unchanged; isolated shadow ledger; no DEMO or REAL execution",
         "stages": [dict(s) for s in STAGES], "data_use": DATA_USE,
         "experiments": {**protocols, s0.EXPERIMENT: plans.sha256_json(s0.PROTOCOL)},
-        "management_request": {"max_added_usd_per_day": intelligence.MAX_ADDED_USD_PER_DAY,
+        "management_request": {"max_added_usd_per_day": position_advice.MAX_ADDED_USD_PER_DAY,
                                "basis": "estimate, all agents together; above it the question is left out"},
         "never": ["more analyses than the schedule allows", "a change of weights, consensus, regime filter or risk",
                   "a promotion", "a change of a baseline position"],
@@ -208,7 +208,7 @@ def _cycle_rows(db: Session, *where: Any, limit: int) -> list[dict[str, Any]]:
     facts = AnalysisRun.provenance
     rows = db.execute(
         select(AnalysisRun.id, AnalysisRun.started_at, AnalysisRun.duration_ms, facts["timing"], facts["calls"],
-               facts[intelligence.KEY])
+               facts[position_advice.KEY])
         .where(AnalysisRun.simulated.is_(False), AnalysisRun.instrument == INSTRUMENT, *where)
         .order_by(AnalysisRun.started_at.desc()).limit(limit)
     ).all()  # fmt: skip
@@ -468,7 +468,7 @@ class Tick:
         since = datetime.fromisoformat(stage["switched_at"])
         cycles = _cycle_rows(self.db, AnalysisRun.started_at >= since, limit=200)
         asked, plain = [c for c in cycles if c["asked"]], [c for c in cycles if not c["asked"]]
-        found = intelligence.rounds(self.db, since)
+        found = position_advice.rounds(self.db, since)
         found = [r for r in found if r.get("code") != "position_not_open"]  # closed meanwhile: says nothing about the answers
         given = [(a, s) for r in found for a, s in (r.get("answers") or {}).items()]
         usable = sum(s == "ok" for _, s in given)
@@ -477,8 +477,8 @@ class Tick:
             "usable_rate": round(usable / len(given), 4) if given else None,
             "usable_by_agent": {a: sum(x == a and s == "ok" for x, s in given) for a in sorted({a for a, _ in given})},
             "with_question": cycle_summary(asked), "without_question": cycle_summary(plain),
-            "added_usd_today": round(intelligence.added_today(self.db, self.now), 4),
-            "added_usd_limit_per_day": intelligence.MAX_ADDED_USD_PER_DAY,
+            "added_usd_today": round(position_advice.added_today(self.db, self.now), 4),
+            "added_usd_limit_per_day": position_advice.MAX_ADDED_USD_PER_DAY,
         }  # fmt: skip
         problem = _low_valid_rate(asked[:RECENT_CYCLES])
         if problem is not None:

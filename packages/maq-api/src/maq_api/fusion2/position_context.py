@@ -1,6 +1,6 @@
 """The position-management context ``techi-position-context/1`` of one open baseline PAPER position. Read only.
 
-It is what a management decision needs (``intelligence`` sends a reduced copy) and what the dashboard shows. A
+It is what a management decision needs (``position_advice`` sends a reduced copy) and what the dashboard shows. A
 fact the ledger does not hold is ``None`` and listed in ``unavailable``; nothing is estimated. Extremes come from the
 shadow ledger's observations only when a pair exists; they are never complete tick extremes.
 """

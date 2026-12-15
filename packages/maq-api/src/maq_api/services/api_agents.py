@@ -459,7 +459,7 @@ class ApiSignalAgent:
         self.provider_label = provider_label
         self.last_usage: dict[str, int] | None = None
         self.last_diagnostics: dict[str, Any] | None = None
-        # v03.24.0: a second question appended to the unchanged request, and its raw answer (``fusion2.intelligence``)
+        # v03.24.0: a second question appended to the unchanged request, and its raw answer (``fusion2.position_advice``)
         self.extra_section: str | None = None
         self.extra_key: str | None = None
         self.last_extra: Any = None

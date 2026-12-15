@@ -1045,7 +1045,7 @@ code reads, add it to the schema too.
   stages (`dashboard_settings` `fusion2_activation`, 60 s tick, savepoint per stage). A stage switches its capability on once:
   an operator's off stands. Gates and rollback limits are part of the plan sha: never tune them after results. Never approve
   on the operator's behalf, never start it from a script.
-- Position intelligence (`fusion2/intelligence.py`): the question is one section appended to the SAME scheduled request while a
+- Position intelligence (`fusion2/position_advice.py`): the question is one section appended to the SAME scheduled request while a
   baseline XAUUSD position is open; the key `position_management` is removed before the entry answer is used. Any problem, a
   missing price or the daily added-cost limit sends the baseline request byte for byte. Advice acts only on the `P-AI` shadow
   arm (once per round, on the expected state version), never on a baseline position.

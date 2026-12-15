@@ -20,7 +20,7 @@ from maq_api.db.models import (
     Signal,
     SignalPaperTrade,
 )
-from maq_api.fusion2 import activation, costs, flags, intelligence, profiles, shadow
+from maq_api.fusion2 import activation, costs, flags, position_advice, profiles, shadow
 from maq_api.fusion2 import position_manager as pm
 from maq_api.fusion2.contracts import INSTRUMENT, finite
 from maq_api.fusion2.position_context import build
@@ -87,7 +87,7 @@ def latest_analysis(db: Session, now: datetime) -> dict[str, Any] | None:
                    "thresholds": details.get("thresholds"),
                    "agreement": fusion.agreement_ratio} if fusion else None,
         "cost_usd": round(sum(o.cost_usd or 0.0 for o in run.outputs), 5) if run.outputs else None,
-        "management": facts.get(intelligence.KEY),
+        "management": facts.get(position_advice.KEY),
         "risk_outcome": signal.risk_outcome if signal else None, "outcome": no_trade_reason(run, fusion, signal),
         "plan_source": facts.get("plan_source"),
         "timing": {**(facts.get("timing") or {}), "context_publication_ms": published,
@@ -220,7 +220,7 @@ def management_view(db: Session, trade: SignalPaperTrade, active: bool) -> dict[
     copies = db.scalars(select(ShadowPosition).where(
         ShadowPosition.pair_id == trade.id, ShadowPosition.arm != "A0").order_by(ShadowPosition.arm))  # fmt: skip
     return {
-        "active": active, "rounds": intelligence.history(db, trade.id, 10),
+        "active": active, "rounds": position_advice.history(db, trade.id, 10),
         "copies": [{"arm": c.arm, "experiment": c.experiment_key, "status": c.status, "close_reason": c.close_reason,
                     "stop": c.stop, "stop_moved": c.stop_moved_at is not None, "state_version": c.state_version}
                    for c in copies],

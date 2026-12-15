@@ -1319,36 +1319,36 @@ class AnalysisService:
     def _management_question(self, instrument: str,
                              agents: list[SignalAgent]) -> tuple[Any, dict[str, Any] | None]:  # fmt: skip
         """v03.24.0: (the question or None, its provenance). Any problem sends the baseline request unchanged."""
-        from maq_api.fusion2 import flags, intelligence
+        from maq_api.fusion2 import flags, position_advice
 
         ceiling: frozenset[str] = getattr(self.monitor.settings, "fusion2_capabilities", frozenset())
         if flags.POSITION_INTELLIGENCE not in ceiling:
             return None, None
         try:
             with self.database.session() as session:
-                found = intelligence.prepare(session, self.monitor, instrument, [a.model for a in agents])
+                found = position_advice.prepare(session, self.monitor, instrument, [a.model for a in agents])
         except Exception:
             log.exception("the management question could not be built; sending the baseline request")
-            return None, intelligence.skipped("not_built")
+            return None, position_advice.skipped("not_built")
         if found is None or isinstance(found, dict):
             return None, found
         if not all(hasattr(a, "extra_section") for a in agents):  # one question for all, or none
-            return None, intelligence.skipped("transport_unsupported")
+            return None, position_advice.skipped("transport_unsupported")
         for agent in agents:
-            agent.extra_section, agent.extra_key = found.section, intelligence.KEY  # type: ignore[attr-defined]
+            agent.extra_section, agent.extra_key = found.section, position_advice.KEY  # type: ignore[attr-defined]
         return found, found.record()
 
     def _record_management(self, session: Session, run: Any, ask: Any, results: list[ProviderResult],
                            expected: list[str]) -> None:  # fmt: skip
         """Store one round of management advice. It never changes the run's decision or a baseline position."""
-        from maq_api.fusion2 import intelligence
+        from maq_api.fusion2 import position_advice
 
         try:
             with session.begin_nested():
                 answers = {r.agent.name: r.extra for r in results if r.status == "ok"}
-                outcome = intelligence.record(session, ask, run.id, answers, expected)
+                outcome = position_advice.record(session, ask, run.id, answers, expected)
                 facts = run.provenance or {}
-                run.provenance = {**facts, intelligence.KEY: {**(facts.get(intelligence.KEY) or {}), **outcome}}
+                run.provenance = {**facts, position_advice.KEY: {**(facts.get(position_advice.KEY) or {}), **outcome}}
         except Exception:
             log.exception("the management advice of this analysis was not recorded")
 

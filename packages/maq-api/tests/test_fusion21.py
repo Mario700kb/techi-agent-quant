@@ -25,7 +25,16 @@ from maq_api.db.models import (
     ShadowPosition,
     SignalPaperTrade,
 )
-from maq_api.fusion2 import activation, costs, flags, intelligence, resources, results, s0, shadow
+from maq_api.fusion2 import (
+    activation,
+    costs,
+    flags,
+    position_advice,
+    resources,
+    results,
+    s0,
+    shadow,
+)
 from maq_api.fusion2 import position_manager as pm
 from maq_api.scheduling import settings as modes
 from maq_api.scheduling import state_aware
@@ -128,7 +137,7 @@ def paper_trade(client: TestClient, instrument: str = "EURUSD") -> str:
 @pytest.fixture
 def asked(build: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch) -> Callable[..., Any]:  # noqa: F811
     """The running analysis service with the question switched on (the synthetic terminal trades EURUSD)."""
-    monkeypatch.setattr(intelligence, "INSTRUMENT", "EURUSD")
+    monkeypatch.setattr(position_advice, "INSTRUMENT", "EURUSD")
     monkeypatch.setattr(ai_costs, "prices", lambda _db: {f"fake-{n}": PRICE for n in NAMES})
 
     def make(*on: str, **special: Any) -> tuple[TestClient, Factory]:
@@ -183,11 +192,11 @@ def test_without_the_question_the_request_is_the_baseline_request(
     if case != "no_position":
         paper_trade(client)
     if case == "cost_limit":
-        monkeypatch.setattr(intelligence, "MAX_ADDED_USD_PER_DAY", 0.0001)
+        monkeypatch.setattr(position_advice, "MAX_ADDED_USD_PER_DAY", 0.0001)
     if case == "no_price":
         monkeypatch.setattr(ai_costs, "prices", lambda _db: {})
     if case == "broken":
-        monkeypatch.setattr(intelligence, "prepare", lambda *a, **k: 1 / 0)
+        monkeypatch.setattr(position_advice, "prepare", lambda *a, **k: 1 / 0)
     assert run_research(client, NAMES)["state"] == "completed"
     assert all(a.sections == [None] for a in factory.agents.values())  # type: ignore[attr-defined]
     record = last_run(client)[0].get("position_management")
@@ -222,8 +231,8 @@ def test_the_daily_added_cost_is_summed_over_the_recorded_runs(asked: Any) -> No
     run_research(client, NAMES)
     each = last_run(client)[0]["position_management"]["estimated_added_usd"]
     with db(client).session() as session:
-        assert intelligence.added_today(session, datetime.now(UTC)) == pytest.approx(2 * each, rel=0.05)
-        rounds = intelligence.rounds(session, datetime.now(UTC) - timedelta(hours=1))
+        assert position_advice.added_today(session, datetime.now(UTC)) == pytest.approx(2 * each, rel=0.05)
+        rounds = position_advice.rounds(session, datetime.now(UTC) - timedelta(hours=1))
     assert len(rounds) == 2 and 0 < each < 0.05
 
 
@@ -242,7 +251,7 @@ def test_every_provider_transport_appends_the_section_and_returns_the_plain_entr
 
     def complete(system: str, prompt: str) -> api_agents.ApiCall:
         seen.append((system, prompt))
-        return api_agents.ApiCall(json.dumps({**entry, intelligence.KEY: question}), "m", None, {})
+        return api_agents.ApiCall(json.dumps({**entry, position_advice.KEY: question}), "m", None, {})
 
     monkeypatch.setattr(api_agents, "completion_for", lambda *a, **k: complete)
     accounts = {n: api_agents.ResolvedAccount(n, n, "m", 30, "not-a-key") for n in NAMES}
@@ -251,11 +260,11 @@ def test_every_provider_transport_appends_the_section_and_returns_the_plain_entr
     snapshot = {"symbol": "XAUUSD", "rates": [{"close": 1.0}, {"close": 2.0}]}
     for agent in agents:
         agent.generate_signal(dict(snapshot))
-        agent.extra_section, agent.extra_key = "\nSECOND", intelligence.KEY  # type: ignore[attr-defined]
+        agent.extra_section, agent.extra_key = "\nSECOND", position_advice.KEY  # type: ignore[attr-defined]
         answer = agent.generate_signal(dict(snapshot))
         (system, plain), (system_again, extended) = seen[-2:]
         assert system == system_again and extended == plain + "\nSECOND"  # the baseline text is an exact prefix
-        assert intelligence.KEY not in answer and answer["action"] == "HOLD"
+        assert position_advice.KEY not in answer and answer["action"] == "HOLD"
         assert agent.last_extra == question  # type: ignore[attr-defined]
     assert len(agents) == 4 and len(seen) == 8
 
@@ -267,14 +276,14 @@ def test_an_unreadable_second_block_never_costs_the_entry_answer(monkeypatch: py
     from .conftest import REPO_ROOT
 
     entry = json.dumps(research_signal(symbol="XAUUSD", action="BUY"))
-    text = entry[:-1] + f', "{intelligence.KEY}": {block}}}'
+    text = entry[:-1] + f', "{position_advice.KEY}": {block}}}'
     monkeypatch.setattr(api_agents, "completion_for", lambda *a, **k: lambda *_: api_agents.ApiCall(text, "m", None, {}))
     account = {"claude": api_agents.ResolvedAccount("c", "claude", "m", 30, "not-a-key")}
     (agent,) = analysis.build_provider_agents(load_config(REPO_ROOT / "config", {}), ["claude"], str(REPO_ROOT),
                                               accounts=account)  # fmt: skip
-    agent.extra_section, agent.extra_key = "?", intelligence.KEY  # type: ignore[attr-defined]
+    agent.extra_section, agent.extra_key = "?", position_advice.KEY  # type: ignore[attr-defined]
     answer = agent.generate_signal({"symbol": "XAUUSD"})
-    assert answer["action"] == "BUY" and intelligence.KEY not in answer
+    assert answer["action"] == "BUY" and position_advice.KEY not in answer
     agent.extra_key = None  # type: ignore[attr-defined]
     with pytest.raises(api_agents.MalformedResponseError):  # without the question the rule is the old one
         agent.generate_signal({"symbol": "XAUUSD"})
@@ -290,15 +299,15 @@ def test_the_cut_finds_only_the_top_level_key() -> None:
 def advise(desk: Desk, action: str, **extra: Any) -> dict[str, Any]:  # noqa: F811
     """One recorded management round about the open baseline position."""
     with desk.ctx.database.session() as session:
-        trade = intelligence.open_trade(session)
+        trade = position_advice.open_trade(session)
         assert trade is not None
-        row = intelligence.managed_row(session, trade.id)
-        facts = intelligence.context(session, trade, row, None, desk.clock)
-        ask = intelligence.Ask(trade.id, row.id if row else trade.id, "shadow" if row else "baseline",
+        row = position_advice.managed_row(session, trade.id)
+        facts = position_advice.context(session, trade, row, None, desk.clock)
+        ask = position_advice.Ask(trade.id, row.id if row else trade.id, "shadow" if row else "baseline",
                                facts["state_version"], "", facts, 0.0)  # fmt: skip
         answer = {"position_id": facts["position_id"], "expected_state_version": facts["state_version"],
                   "action": action, "reason": "r", "confidence": 0.7, **extra}  # fmt: skip
-        return intelligence.record(session, ask, "run", dict.fromkeys(NAMES, answer), NAMES, now=desk.clock)
+        return position_advice.record(session, ask, "run", dict.fromkeys(NAMES, answer), NAMES, now=desk.clock)
 
 
 def arms(desk: Desk, key: str) -> dict[str, ShadowPosition]:  # noqa: F811
@@ -465,7 +474,7 @@ def cycle(desk: Desk, at: datetime, *, mode: str = "parallel", valid: int = 4, a
     facts: dict[str, Any] = {"timing": {"providers_mode": mode, "providers_wall_ms": 12000.0},
                              "calls": [{"agent": n, "attempts": attempts} for n in NAMES]}  # fmt: skip
     if asked is not None:
-        facts[intelligence.KEY] = {"requested": True, "estimated_added_usd": 0.006, "answers": asked}
+        facts[position_advice.KEY] = {"requested": True, "estimated_added_usd": 0.006, "answers": asked}
     with desk.ctx.database.session() as session:
         run = AnalysisRun(source_key=f"c:{at.isoformat()}:{mode}", source="operator", data_origin="demo", instrument="XAUUSD",
                           timeframe="M15", started_at=at, completed_at=at, status="completed", simulated=False,
@@ -752,7 +761,7 @@ def test_new_trades_name_their_cost_model_and_old_ones_stay_unknown() -> None:
 
 
 def test_the_question_tells_the_model_exactly_the_contract() -> None:
-    text = intelligence.INSTRUCTION
+    text = position_advice.INSTRUCTION
     for word in ("KEEP", "CLOSE", "PROTECT", "INVALIDATE", "position_id", "expected_state_version", "breakeven", "trail", "stop"):
         assert word in text
     assert re.search(r"as if this section did not exist", text) and len(text) < 2600
