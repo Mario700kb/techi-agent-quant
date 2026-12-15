@@ -1027,6 +1027,20 @@ code reads, add it to the schema too.
   append-only event (`lifecycle_automatic` / `lifecycle_settled`, actor `research-orchestrator`, written by the
   operator who opted in). Evidence-derived lifecycle states are untouched (research results never move them).
 
+### AI Fusion 2.0 (v03.23.0, 2026-12-15; deployed with everything new OFF; migration 0024_fusion2)
+- `maq_api.fusion2.flags`: a capability is active only with the server ceiling `MAQ_API_FUSION2_CAPABILITIES` (default empty:
+  no DB read) AND the operator switch (reauth, audited) AND its prerequisites. `SCALPING_S1_RELEASED: Final = False`. Never
+  add another switch; `position_intelligence` has no production path (`wired=False`): no AI request asks for management.
+- The baseline PAPER engine is unchanged and always enters at MARKET (`entry.baseline_semantics` records the mismatch).
+  LIMIT semantics (`techi-entry-exec/2`), plans, P4 and the position manager act on the shadow ledger only. A LIMIT is never
+  converted to MARKET; CLOSE never opens the other side; a HOLD is not KEEP and an opposite vote is not CLOSE.
+- `signal_paper.sized_entry` is the one entry check and sizing rule (baseline and shadow); changing it changes the baseline.
+- `paper_tick` only appends to a bounded in-memory queue; `shadow_tick` works in its own task. Never do shadow work inside the
+  baseline poll or its session, and never read shadow tables from risk, fusion, scheduler, diagnostics or learning code.
+- Parallel provider calls keep one call per agent and the call order for fusion ties; facts are read when each call ends
+  (`ProviderResult`). `scheduling/state_aware.refine` may only turn a start into a skip.
+- A shadow protocol is frozen by its sha256 and an experiment key runs once; changing `PROTOCOLS` text is a new protocol.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

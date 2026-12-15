@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03220_RC1_DEPLOYMENT.json`](evidence/deploy/V03220_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03230_RC1_DEPLOYMENT.json`](evidence/deploy/V03230_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.22.0-rc1 (overnight observability and research recovery: unified execution monitor techi-execution-monitor/1 (/monitor, /monitor/active, header indicator, Execution Monitor page); launcher cgroup telemetry (memory...** |
-| Commits | `5705c4e (feat(monitor): unified execution monitor, confirmatory result view, factor discovery sections, overviews)`; `12c183d (perf(research): batch hypothesis read, display caches)`; `dafe6ff (test(research): tick-replay cost semantics, synthetic)` |
-| Image digests (short) | api `9657a36b`, sandbox `e0f7417b`, worker `ad7b920f` |
+| Release | **v03.23.0-rc1 (AI Fusion 2.0 and intelligent trade management: dashboard AI Fusion overview, decision funnel, position intelligence, local plans, performance and cost evidence, agent operations, shadow and profiles; re...** |
+| Commits | `6050ee5 (feat(fusion2): AI Fusion 2.0, everything new off by default)`; `0b02fb7 (fix(fusion2): independent review findings, visual acceptance, header indicator after a restart)` |
+| Image digests (short) | api `d2ba4aec`, sandbox `e0f7417b`, worker `ad7b920f` |
 | Sandbox / engine identity | `e0f7417b` (unchanged), engine `5b6c3ed9` |
-| Backups | techi-backup-20261215T014514Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy) |
-| Rollback target | sh host_steps.sh rollback (launcher script + worker env back, worker recreated on a70c0c31), then techi-deploy apply --label v032200-rc1-rollback --api-image sha256:43eb0ab9...; no schema change; t... |
+| Backups | techi-backup-20261215T120752Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy) |
+| Rollback target | sh host_steps.sh rollback: maq-api db downgrade --to 0023_evolution with the new image (refuses while a fusion2 table holds rows), then techi-deploy apply --label v032300-rc1-rollback --api-image s... |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->

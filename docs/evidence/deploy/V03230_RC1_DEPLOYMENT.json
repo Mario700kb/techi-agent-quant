@@ -1,0 +1,29 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.23.0-rc1 (AI Fusion 2.0 and intelligent trade management: dashboard AI Fusion overview, decision funnel, position intelligence, local plans, performance and cost evidence, agent operations, shadow and profiles; recorded stage timing, plan source and entry semantics; everything that changes behaviour is implemented and OFF (empty server ceiling); baseline PAPER, providers, scheduler and budget unchanged; /monitor/active 500 after a restart fixed; migration 0024_fusion2 (four additive, empty tables))",
+ "release_commit": "0b02fb7",
+ "commits": [
+  "6050ee5 (feat(fusion2): AI Fusion 2.0, everything new off by default)",
+  "0b02fb7 (fix(fusion2): independent review findings, visual acceptance, header indicator after a restart)"
+ ],
+ "approval": "operator, 2026-12-15 (chat): Master Development, Integration, Acceptance and Production Deployment Directive for AI Fusion 2.0; one conditional production deployment authorized after the acceptance gates; experimental activation NOT authorized; observation window set to 5 minutes by the operator",
+ "images": {
+  "api": "sha256:d2ba4aecaba811cfe245161547682b84df1f4f785f55b118cc379276348891d1 (techi-api:0b02fb7136f6)",
+  "worker": "sha256:ad7b920febfad6248e7d0f817f3ed86d9a5284307e2e53df454a25ec52d0e3d1 (unchanged)",
+  "sandbox": "sha256:e0f7417b0a25394042d160111c79c8244e3d098ce6ca701aa42524da616104dd (unchanged; R013-EV engine 5b6c3ed9)",
+  "unchanged": "worker, sandbox, launcher, compose files, primary mt5 b455c49a, mt5-ea 4abf3537, postgres, proxy"
+ },
+ "previous_images": {
+  "before_rc1": "api 9657a36b = v03.22.0-rc1 (tagged rollback-pre-v03.23.0-rc1)"
+ },
+ "build": "release.py build --image api --release v03.23.0-rc1 from a clean clone at 0b02fb7, linux/amd64; grype 0 Critical / 89 High (unchanged count); syft SBOM + gitleaks from aafd6ed rc 0; verify --require-supply-chain rc 0; archive sha256-verified on the host",
+ "qa": "backend regression on 0b02fb7: 5925 passed / 0 failed / 116 skipped (PostgreSQL-only, platform and lab-gated); dashboard vitest 570/570, tsc clean; PostgreSQL 18.7: migrations 76, fusion2 integration 29 passed; independent review: no blocker, 7 findings fixed (8000 randomized old-versus-new entry decisions identical); visual acceptance in Chrome on synthetic data 2/2; migration, refusal and downgrade rehearsed with both production images",
+ "backups": [
+  "techi-backup-20261215T120752Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy)"
+ ],
+ "deploy": "2026-12-15 12:07:49-12:09:10Z: 0 open PAPER, 0 analyses, 0 jobs, inside the scheduler cooldown; techi-deploy apply --label v032300-rc1 --migrate rc 0 (backup verified, 0024 applied, grants verified, only api recreated)",
+ "observation": "techi-deploy observe --minutes 5 (12:09-12:14Z): clean; 0 error lines, 0 HTTP 5xx; mt5 baseline 2 unchanged",
+ "post_checks": "schedule, mode, AI accounts, AI config versions, paid switch, PAPER history, research counts, ledger 4649 / 5464 / N_conf 1 and locks True/False/False equal before and after; ceiling empty, 0 switches, 0 rows in the four new tables, both experiments not started; overview 571 ms, agents 107 ms",
+ "d3": "candidate 217bb7e6 preserved on the host; production mt5 b455c49a unchanged; not switched",
+ "rollback": "sh host_steps.sh rollback: maq-api db downgrade --to 0023_evolution with the new image (refuses while a fusion2 table holds rows), then techi-deploy apply --label v032300-rc1-rollback --api-image sha256:9657a36b..."
+}
