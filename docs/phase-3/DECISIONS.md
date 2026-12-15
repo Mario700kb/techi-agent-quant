@@ -1117,7 +1117,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-04 | P0 | Host remote management on the production VM (M-05) | B (full RMM kept) | DECIDED 2026-12-09: residual risk accepted; token removed from the unit; platform token actions pending |
 | OD-05 | P0 | AI-agent privileges on production | — | Existing access retained; privilege acceptance pending |
 | OD-06 | P0 | Canonical hold-out boundary | — | **APPROVED A 2026-11-30** (implementation pending) |
-| OD-07 | P0 | Hold-out custody and budget | OD-06 | OPEN |
+| OD-07 | P0 | Hold-out custody and budget | OD-06 | OPEN; **narrow scope directed 2026-12-15** (AI Fusion 2.1): new XAUUSD quotes after the operator's approval of the activation plan, for the listed shadow experiments and S0 only. Effective only from that approval (`config_versions` `data_use_authorization`). Historical protected data, custody and budget stay OPEN |
 | OD-08 | P1 | Role of the hold-out | OD-06 | **DECIDED 2026-12-03** (B: pre-registered confirmation + forward PAPER; qualification gates G1–G5 are not bypassed) |
 | OD-09 | P1 | Host of the research engine and hold-out evaluator | OD-07 | **DECIDED 2026-12-02**; **production Research Worker AUTHORIZED and INSTALLED 2026-12-04** on techi-bot (Docker; capacity checked); hold-out evaluator NOT covered |
 | OD-10 | P1 | How v03.5.1 ships (split Part A / Part B) | — | OPEN |

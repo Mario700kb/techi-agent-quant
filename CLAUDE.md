@@ -1027,7 +1027,7 @@ code reads, add it to the schema too.
   append-only event (`lifecycle_automatic` / `lifecycle_settled`, actor `research-orchestrator`, written by the
   operator who opted in). Evidence-derived lifecycle states are untouched (research results never move them).
 
-### AI Fusion 2.0 / 2.1 (v03.23.0, v03.24.0, 2026-12-15; migration 0024_fusion2, no new migration in 2.1)
+### AI Fusion 2.0 / 2.1 (v03.23.0, v03.24.0 deployed 2026-12-15; migration 0024_fusion2, no new migration in 2.1; the ceiling is set on the host, switches wait for the operator)
 - `maq_api.fusion2.flags`: a capability is active only with the server ceiling `MAQ_API_FUSION2_CAPABILITIES` (default empty:
   no DB read) AND the operator switch (reauth, audited) AND its prerequisites. `SCALPING_S1_RELEASED: Final = False`. Never
   add another switch. Since v03.24.0 the approved activation plan may set a switch on the operator's behalf.

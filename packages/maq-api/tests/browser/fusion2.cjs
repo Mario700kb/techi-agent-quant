@@ -37,6 +37,7 @@ async function code() {
   for (const { route, regions, name, width } of cfg.pages) {
     await page.setViewportSize({ width: width || 1440, height: 1000 });
     await page.goto(`${cfg.base}${route}`);
+    await page.addStyleTag({ content: "header, nav { position: static !important; }" }); // not over the captured regions
     for (const label of regions) {
       const region = page.getByRole("region", { name: label, exact: true });
       try { await region.waitFor({ timeout: 20000 }); } catch (e) {
