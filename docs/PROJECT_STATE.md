@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03212_RC1_DEPLOYMENT.json`](evidence/deploy/V03212_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03220_RC1_DEPLOYMENT.json`](evidence/deploy/V03220_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.21.2-rc1 (R013-EV execution workflow closure: confirmatory_exec techi-g4c-exec/1 - look-preflight / fresh-TOTP look authorization with the exact identities echoed and the irreversible acknowledgement, atomic consu...** |
-| Commits | `1caa2c4 (feat(research): R013-EV one-time confirmatory execution workflow (v03.21.2))` |
-| Image digests (short) | api `43eb0ab9`, sandbox `e0f7417b`, worker `a70c0c31` |
-| Sandbox / engine identity | `e0f7417b` (changed or not stated), engine `1caa2c42` |
-| Backups | techi-backup-20261214T234116Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy) |
-| Rollback target | sh host_steps.sh rollback (restores the five host files and recreates the worker on 66b5918e / sandbox 87c609d8), then techi-deploy apply --label v032120-rc1-rollback --api-image sha256:3253c707...... |
+| Release | **v03.22.0-rc1 (overnight observability and research recovery: unified execution monitor techi-execution-monitor/1 (/monitor, /monitor/active, header indicator, Execution Monitor page); launcher cgroup telemetry (memory...** |
+| Commits | `5705c4e (feat(monitor): unified execution monitor, confirmatory result view, factor discovery sections, overviews)`; `12c183d (perf(research): batch hypothesis read, display caches)`; `dafe6ff (test(research): tick-replay cost semantics, synthetic)` |
+| Image digests (short) | api `9657a36b`, sandbox `e0f7417b`, worker `ad7b920f` |
+| Sandbox / engine identity | `e0f7417b` (unchanged), engine `5b6c3ed9` |
+| Backups | techi-backup-20261215T014514Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy) |
+| Rollback target | sh host_steps.sh rollback (launcher script + worker env back, worker recreated on a70c0c31), then techi-deploy apply --label v032200-rc1-rollback --api-image sha256:43eb0ab9...; no schema change; t... |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->

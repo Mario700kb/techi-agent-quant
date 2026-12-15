@@ -1,0 +1,30 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.22.0-rc1 (overnight observability and research recovery: unified execution monitor techi-execution-monitor/1 (/monitor, /monitor/active, header indicator, Execution Monitor page); launcher cgroup telemetry (memory now/peak, CPU) published by the worker; confirmatory status/result view (technical PASS vs statistical verdict, sealed result summary sha256-verified); Factor discovery sections and FS-1 completed state; program overview and XAUUSD data-governance timeline; performance: per-request hypothesis read in factory.manager, display cache of the global ledger and the strategy catalog; no migration; schema 0023 unchanged)",
+ "release_commit": "dafe6ff",
+ "commits": [
+  "5705c4e (feat(monitor): unified execution monitor, confirmatory result view, factor discovery sections, overviews)",
+  "12c183d (perf(research): batch hypothesis read, display caches)",
+  "dafe6ff (test(research): tick-replay cost semantics, synthetic)"
+ ],
+ "approval": "operator, 2026-12-15 (chat): Overnight Master Implementation, Observability & Research Recovery; production deployment authorized after the acceptance gates; plus the operator's request to analyse functions/UI/AI fusion, fix slow research pages, improve generators where justified, deploy for morning testing",
+ "images": {
+  "api": "sha256:9657a36b47454190be595fd38fb23ddef082aaccd2cd2a10db28a8ecd34051f4 (techi-api:dafe6ff2d9c4)",
+  "worker": "sha256:ad7b920febfad6248e7d0f817f3ed86d9a5284307e2e53df454a25ec52d0e3d1 (techi-research-worker:dafe6ff2d9c4; verify-worker OK, code ffb3b996)",
+  "sandbox": "sha256:e0f7417b0a25394042d160111c79c8244e3d098ce6ca701aa42524da616104dd (unchanged; R013-EV engine 5b6c3ed9)",
+  "unchanged": "sandbox e0f7417b, launcher config and unit, worker compose, primary mt5 b455c49a, mt5-ea 4abf3537, postgres, proxy"
+ },
+ "previous_images": {
+  "before_rc1": "api 43eb0ab9, worker a70c0c31 = v03.21.2-rc1 (tagged rollback-pre-v03.22.0-rc1); launcher script and worker env kept as *.pre-v03.22.0-rc1"
+ },
+ "build": "release.py build-set --images api,worker --release v03.22.0-rc1 from a clean clone at dafe6ff, linux/amd64; grype 0 Critical / 89 High per image (unchanged count); syft SBOM + gitleaks from 0221d6d rc 0; verify-set --require-supply-chain rc 0; archives sha256-verified on the host, ids equal after docker load",
+ "qa": "focused: monitor 7, ledger cache 2, cost semantics 3, R013 e2e 12, launcher/security/least-privilege; consolidated: pytest 5854 passed / 0 failed / 114 skipped (PostgreSQL-only and platform-only); dashboard vitest 564/564; tsc clean; Albanian coverage",
+ "backups": [
+  "techi-backup-20261215T014514Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy)"
+ ],
+ "deploy": "2026-12-15 01:45-01:46Z: 0 sandboxes, 0 jobs/campaigns, 0 open PAPER, AI PAPER between cycles (next 02:00Z); rollback tags + file copies; launcher script (check ok, active); worker image key only (verify-worker OK); techi-deploy apply --label v032200-rc1 rc 0; dbroles check-api ok",
+ "observation": "techi-deploy observe --minutes 16 (01:46-02:02Z): every sample healthy, mt5 baseline 2 unchanged, clean; 0 real error lines (api, worker), 0 HTTP 5xx; the natural 02:00Z AI PAPER cycle completed with 4/4 agents (schedule unchanged)",
+ "post_checks": "ledger complete 4649 / 5464 (confirmatory_looks 1), 0 floor regressions; G4-C binding, N_conf 1, g4c-0001 evaluated/fail, re-execution blocked (claim_approved, not_consumed, host_register), E consumed; monitor 290 ms, header indicator 88 ms, result summary 18 ms; research_results 8.3 -> 1.7 s, strategy_catalog 10.9 -> 3.5 s (then cached); AI PAPER schedule unchanged (30 min, 44/day); locks True/False/False",
+ "d3": "candidate 217bb7e6 preserved on the host; production mt5 b455c49a unchanged; not switched",
+ "rollback": "sh host_steps.sh rollback (launcher script + worker env back, worker recreated on a70c0c31), then techi-deploy apply --label v032200-rc1-rollback --api-image sha256:43eb0ab9...; no schema change; the confirmatory consumption register is never removed"
+}
