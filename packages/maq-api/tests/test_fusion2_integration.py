@@ -560,7 +560,7 @@ def test_start_and_emergency_stop(make_client: Callable[..., TestClient]) -> Non
         "missing_prerequisite")  # fmt: skip
     assert (
         client.put(put, json={"flags": {"position_intelligence": True}}).json()["error"]
-        == "missing_prerequisite"
+        == "needs_activation"
     )
     assert client.put(put, json={"flags": {"parallel_ai": False}}).status_code == 200
     assert (

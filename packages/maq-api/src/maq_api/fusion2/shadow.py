@@ -153,6 +153,8 @@ PROTOCOLS.update({
         "unit": "a risk-approved directional decision; both arms use the same decision", "profile": ACTIVE.name,
         "isolation": "every pair is sized on the same fixed virtual balance; no position limit and no reversal between pairs",
         "exits": "both arms: the A0 rules (stop loss, take profit, time limit, flatten)",
+        "coverage": f"a pair with more than {MAX_PAIR_GAP_SECONDS:g} s between two observations of either position or of "
+        "the waiting plan is not compared",
         "primary_endpoint": "share of E1 plans by terminal state (technical)",
         "secondary": ["fill rate", "entry price difference in R", "initial risk difference",
                       "net R(E1) minus net R(E0), an unfilled plan counts 0", "result of E0 where E1 was not filled"],
@@ -560,6 +562,8 @@ class Runner:
             covered = (
                 row.close_reason != "unobserved"
                 and (row.max_gap_seconds or 0.0) <= MAX_PAIR_GAP_SECONDS
+                # the baseline's flatten reads the quote once more after its poll: another price is not a wrong copy
+                and not (not same and trade.close_reason == row.close_reason == "kill_switch")
             )
             db.execute(update(ShadowPosition).where(ShadowPosition.id == row.id)
                        .values(details={**(row.details or {}), "reproduced": same, "evaluable": same and covered})
@@ -643,7 +647,7 @@ class Runner:
         if not poll.halted:
             if not hold:
                 self._new_plans(db, exp, config.risk, now)
-            if quote is not None and "E0" in exp.protocol["arms"]:
+            if quote is not None and not hold and "E0" in exp.protocol["arms"]:
                 self._market_arm(db, exp, quote, config.risk, now)
         for row in db.scalars(select(ShadowPosition).where(ShadowPosition.experiment_key == exp.key,
                                                            ShadowPosition.status == "open")):  # fmt: skip

@@ -102,6 +102,16 @@ def active(ceiling: frozenset[str], db: Session) -> frozenset[str]:
     return effective(ceiling, switched_on(db)) if ceiling else frozenset()
 
 
+# v03.24.0: these change the live analysis; they are only switched on under an approved activation, whose rollback rules
+# then watch them
+GUARDED: Final = (PARALLEL_AI, POSITION_INTELLIGENCE, STATE_SCHEDULER)
+
+
+def lock(db: Session) -> None:
+    """One writer of the switches at a time. Always taken before the audit chain's lock."""
+    db.get(DashboardSetting, SETTINGS_KEY, with_for_update=True, populate_existing=True)
+
+
 def view(ceiling: frozenset[str], db: Session) -> list[dict[str, Any]]:
     switches = switched_on(db)
     on = effective(ceiling, switches)
@@ -128,7 +138,7 @@ def update(
     db: Session, actor: str | None, ceiling: frozenset[str], changes: dict[str, bool], reason: str = ""
 ) -> frozenset[str]:
     """Store switches (the caller did the reauth). Refuses what the server ceiling does not allow."""
-    db.get(DashboardSetting, SETTINGS_KEY, with_for_update=True, populate_existing=True)  # one writer at a time
+    lock(db)
     unknown = sorted(set(changes) - BY_NAME.keys())
     if unknown:
         raise ConfigError(422, "unknown_capability", ", ".join(unknown), unknown[0])

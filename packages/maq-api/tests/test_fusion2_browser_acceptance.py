@@ -1,4 +1,4 @@
-"""v03.23.0 AI Fusion 2.0: ISOLATED visual acceptance of the dashboard (synthetic data; opt-in, never in CI).
+"""AI Fusion 2.0 / 2.1: ISOLATED visual acceptance of the dashboard (synthetic data; opt-in, never in CI).
 
 TECHI_BROWSER_ACCEPTANCE=1 TECHI_PLAYWRIGHT_CORE=<.../playwright-core> TECHI_ACCEPTANCE_OUT=<dir> \
     uv run pytest packages/maq-api/tests/test_fusion2_browser_acceptance.py
@@ -18,23 +18,29 @@ from pathlib import Path
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
+from sqlalchemy import select, update
 
-from maq_api.db.models import DashboardSetting, SignalPaperTrade
-from maq_api.fusion2 import flags, shadow
+from maq_api.db.models import DashboardSetting, ShadowExperiment, SignalPaperTrade
+from maq_api.fusion2 import activation, shadow
+from maq_api.scheduling import settings as modes
 from maq_api.security import totp
+from maq_api.services.analysis_schedule import MT5_PROFILE
 from maq_api.services.market import QuoteState
 from maq_api.status import ConnectionState
 
-from .test_fusion2_integration import ALL, Desk, record_run, switch
+from .test_fusion2_integration import ALL, Desk, reauth, record_run
+from .test_fusion21 import advise, cycle
 
 pytestmark = pytest.mark.skipif(os.environ.get("TECHI_BROWSER_ACCEPTANCE") != "1",
                                 reason="isolated browser acceptance: opt-in (TECHI_BROWSER_ACCEPTANCE=1)")  # fmt: skip
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = Path(__file__).parent / "browser" / "fusion2.cjs"
 LANGUAGES = {"en": ["AI Fusion overview", "Decision funnel", "Position intelligence", "Local plans",
-                    "Performance and cost evidence", "Agent operations", "Shadow and operating profiles"],
+                    "Controlled activation", "Performance and cost evidence", "Agent operations",
+                    "Shadow and operating profiles"],
              "sq": ["Përmbledhja e AI Fusion", "Gypi i vendimeve", "Pasqyra e pozicionit", "Planet lokale",
-                    "Rezultati dhe evidenca e kostove", "Puna e agjentëve", "Shadow dhe profilet e punës"]}  # fmt: skip
+                    "Aktivizimi i kontrolluar", "Rezultati dhe evidenca e kostove", "Puna e agjentëve",
+                    "Shadow dhe profilet e punës"]}  # fmt: skip
 
 
 def story(desk: Desk, experimental: bool) -> None:
@@ -52,14 +58,19 @@ def story(desk: Desk, experimental: bool) -> None:
             desk.poll(path[0], seconds=3600)
         record_run(desk, market, action="HOLD")
     if experimental:
-        switch(
-            desk.client,
-            flags.SHADOW_PAPER,
-            flags.POSITION_MANAGEMENT,
-            flags.VERSIONED_ENTRY,
-            flags.LOCAL_PLANS,
-        )
-        for key in shadow.PROTOCOLS:
+        with desk.ctx.database.session() as session:
+            session.add(DashboardSetting(key=MT5_PROFILE.config_key, value={"enabled": True, "max_runs_per_day": 44}))
+            session.add(DashboardSetting(key=modes.SETTINGS_KEY, value={"dry_run": False}))
+        body = {"plan_sha256": activation.plan_sha256(), "data_use_confirmed": True, **reauth(desk.client)}
+        assert desk.client.post("/api/v1/fusion2/activation/start", json=body).status_code == 201
+        for i in range(activation.PARALLEL_CHECKPOINT):
+            cycle(desk, datetime.now(UTC) + timedelta(seconds=i + 1))
+        activation.tick(desk.ctx)
+        with desk.ctx.database.session() as session:  # the first pass used the real clock, the story its own
+            for row in session.scalars(select(ShadowExperiment)):
+                session.execute(update(ShadowExperiment).where(ShadowExperiment.key == row.key)
+                                .values(observation_start=desk.clock))  # fmt: skip
+        for key in (shadow.EXIT_EXPERIMENT, shadow.TRAIL_EXPERIMENT, shadow.AI_EXPERIMENT):
             desk.start(key)
     desk.clock += timedelta(seconds=1)
     run = record_run(desk, limit)
@@ -70,6 +81,10 @@ def story(desk: Desk, experimental: bool) -> None:
         row.run_id = run
     for bid in (1001.0, 1004.0, 1002.0):
         desk.poll(bid)
+    if experimental:
+        advise(desk, "PROTECT", protection={"kind": "breakeven"})
+        desk.poll(1004.0)
+        advise(desk, "KEEP")
     record_run(desk, market, action="HOLD")
 
 
@@ -93,6 +108,7 @@ def test_visual_acceptance(make_client: Callable[..., TestClient], monkeypatch: 
     prefs = client.get("/api/v1/settings").json()["preferences"]
     with desk.ctx.database.session() as session:
         session.merge(DashboardSetting(key="preferences", value={**prefs, "language": language}))
+    monkeypatch.setattr("maq_api.context.datetime", datetime)  # the story's clock ends here
     server = uvicorn.Server(
         uvicorn.Config(client.app, host="127.0.0.1", port=port, lifespan="off", log_level="error")
     )  # type: ignore[arg-type]
@@ -108,6 +124,7 @@ def test_visual_acceptance(make_client: Callable[..., TestClient], monkeypatch: 
            "pages": [{"route": "/signals", "regions": names[:2], "name": f"{tag}-signals"},
                      {"route": "/trading", "regions": names[2:4], "name": f"{tag}-trading"},
                      {"route": "/diagnostics", "regions": names[4:], "name": f"{tag}-diagnostics"},
+                     {"route": "/diagnostics", "regions": names[4:5], "name": f"{tag}-diagnostics-mobile", "width": 390},
                      {"route": "/signals", "regions": names[:1], "name": f"{tag}-signals-mobile", "width": 390},
                      {"route": "/trading", "regions": names[2:3], "name": f"{tag}-trading-mobile", "width": 390}]}  # fmt: skip
     config = (
@@ -122,4 +139,4 @@ def test_visual_acceptance(make_client: Callable[..., TestClient], monkeypatch: 
     assert done.returncode == 0, done.stderr[-3000:]
     result = json.loads(done.stdout.strip().splitlines()[-1])
     assert result["problems"] == []
-    assert len(result["pages"]) == 9
+    assert len(result["pages"]) == 11

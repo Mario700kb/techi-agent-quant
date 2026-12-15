@@ -39,6 +39,7 @@ const ADVICE_CODE: Record<string, string> = {
 };
 const SKIPPED: Record<string, string> = { added_cost_limit: "Not asked: the daily extra cost limit is reached", price_unknown: "Not asked: a model has no price", context_too_large: "Not asked: the position data are too long", transport_unsupported: "Not asked: one agent cannot answer it", not_built: "Not asked: the question could not be built" };
 const ANSWER_STATUS: Record<string, string> = { missing_response: "no answer", invalid_response: "wrong structure", not_a_management_answer: "wrong structure", wrong_position: "wrong position", stale_state_version: "the position had changed", recommendation_expired: "expired" };
+const num = (v: unknown) => (typeof v === "number" ? v : DASH);
 const r = (v: number | null | undefined) => (v === null || v === undefined ? DASH : `${formatSigned(v, 2)} R`);
 
 function StateTag({ tone, label }: { tone: Tone; label: string }) {
@@ -375,6 +376,11 @@ export function ShadowAndProfiles() {
     setStopping(true);
     try { await api.fusionEmergencyStop("operator stop from the dashboard"); await query.refetch(); } finally { setStopping(false); }
   };
+  // switching off only reduces what is active: no password or code
+  const switchOff = async (name: string) => {
+    setStopping(true);
+    try { await api.fusionFlags({}, { [name]: false }); await query.refetch(); } finally { setStopping(false); }
+  };
   return (
     <section aria-label={t("Shadow and operating profiles")}>
       <QueryView query={query}>{(view) => {
@@ -394,9 +400,9 @@ export function ShadowAndProfiles() {
                   { key: "name", header: "Function", wrap: true, cell: (c) => <span className="font-medium text-ink">{t(c.label)}<span className="block text-xs font-normal text-ink-3">{t(c.note)}</span></span> },
                   { key: "state", header: "Status", cell: (c) => <StateTag tone={c.active ? "warn" : "neutral"} label={c.active ? "Experimental, on" : !c.wired ? "Not connected" : c.server_allowed ? "Off" : "Off, locked by the server"} /> },
                   { key: "act", header: "", align: "right", cell: (c) => (c.wired && c.server_allowed ? (
-                    <Button tone={c.switched_on ? "neutral" : "danger"} onClick={() => reauth.ask({
-                      title: c.switched_on ? "Switch this function off?" : "Switch this experimental function on?", detail: t(c.label), danger: !c.switched_on,
-                      confirmLabel: c.switched_on ? "Switch off" : "Switch on", run: (credentials) => api.fusionFlags(credentials, { [c.name]: !c.switched_on }) })}>
+                    <Button tone={c.switched_on ? "neutral" : "danger"} disabled={stopping} onClick={() => (c.switched_on ? void switchOff(c.name) : reauth.ask({
+                      title: "Switch this experimental function on?", detail: t(c.label), danger: true,
+                      confirmLabel: "Switch on", run: (credentials) => api.fusionFlags(credentials, { [c.name]: true }) }))}>
                       {t(c.switched_on ? "Switch off" : "Switch on")}
                     </Button>) : null) },
                 ]} />
@@ -441,8 +447,8 @@ function Experiment({ e, onAct, onResume }: { e: ShadowExperimentView; onAct: (a
     ["Observation start", e.observation_start ? <Timestamp iso={e.observation_start} /> : e.blocked_by ? t(BLOCKED[e.blocked_by] ?? e.blocked_by) : t("After the activation plan is approved")],
   ];
   if (e.counts && e.kind === "exit_pair") items.push(["Pairs: comparable / not comparable / excluded", `${e.counts.pairs_evaluable} / ${e.counts.pairs_not_evaluable} / ${e.counts.excluded}`]);
-  if (e.counts && e.kind === "entry_plan") items.push(["Plans: total / executed", `${Object.values(e.counts.plans).reduce((a, b) => a + b, 0)} / ${e.counts.plans.EXECUTED ?? 0}`], ["Executed share", typeof rate === "number" ? formatPercent(rate, 0) : DASH]);
-  if (excursions && excursions.trades > 0) items.push(["Median best / worst / given back", `${r(excursions.mfe_r_median)} / ${r(excursions.mae_r_median)} / ${r(excursions.given_back_r_median)}`]);
+  if (e.counts && e.kind === "entry_plan") items.push(["Plans: total / executed", `${Object.values(e.counts.plans).reduce((a, b) => a + b, 0)} / ${e.counts.plans.EXECUTED ?? 0}`], ["Executed share", typeof rate === "number" ? formatPercent(rate, 0) : DASH], ["Not comparable: quotes were missing", num(technical.not_comparable)]);
+  if (excursions && excursions.trades > 0) items.push(["Median best / worst / given back", `${r(excursions.mfe_r_median)} / ${r(excursions.mae_r_median)} / ${excursions.given_back_r_median === undefined ? t("hidden") : r(excursions.given_back_r_median)}`]);
   if (comparison) items.push(["Comparison with the baseline", comparison.mean_difference_r === null
     ? t("hidden until {m} pairs ({n} so far)", { m: comparison.pairs_needed_to_show, n: comparison.evaluable_pairs })
     : `${r(comparison.mean_difference_r)}${comparison.interval_95 ? ` [${r(comparison.interval_95[0])}, ${r(comparison.interval_95[1])}]` : ""} · ${t("not a conclusion")}`]);

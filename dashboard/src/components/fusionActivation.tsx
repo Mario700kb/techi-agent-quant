@@ -18,7 +18,7 @@ const STATE: Record<string, [Tone, string]> = {
 };
 const CODE: Record<string, string> = {
   not_approved: "Needs the approval of the plan", not_reached: "An earlier stage comes first", healthy: "All checks in order", collecting: "Collecting evidence", checkpoint_reached: "Checkpoint reached", observing: "Reading new quotes",
-  accepted: "Accepted", measuring: "Measuring", active_skips_only: "Active: it can only skip an analysis", measured_waiting_for_earlier_stages: "Measured; waits for the earlier stages", measured_waiting_time: "Measured; waits one day",
+  accepted: "Accepted", switched_on_by_operator: "Switched on again by the operator", measuring: "Measuring", active_skips_only: "Active: it can only skip an analysis", measured_waiting_for_earlier_stages: "Measured; waits for the earlier stages", measured_waiting_time: "Measured; waits one day",
   would_skip_too_much: "It would skip too many analyses", low_disk: "Not enough free disk", a0_mismatch: "The copy did not match the baseline", low_valid_answer_rate: "Too many unusable answers", two_cycles_without_quorum: "Two analyses without enough answers",
   repeated_provider_call: "An agent was called twice", daily_limit_exceeded: "The daily limit was exceeded", switched_off_by_operator: "It stays off until you switch it on", server_ceiling: "Not allowed by the server", s0_accepted: "S0 limits not met yet",
   plan_source: "No scalping plan source", finished: "Finished", broker_locks_closed: "A broker lock is open", schedule_on: "The schedule is off", daily_limit_44_or_less: "The daily limit is above 44", risk_configuration_readable: "The risk configuration cannot be read", disk: "Not enough free disk",
@@ -59,7 +59,7 @@ function Activation({ view, refetch }: { view: ActivationView; refetch: () => Pr
   const idle = view.status === "not_approved" || view.status === "stopped";
   const pause = () => { setBusy(true); void api.fusionActivationPause("operator pause from the dashboard").then(() => Promise.all([refetch(), overview.refetch()])).finally(() => setBusy(false)); };
   const approve = () => reauth.ask({
-    title: "Approve the activation plan?", danger: true, confirmLabel: "Approve and start",
+    title: "Approve the activation plan?", danger: true, fresh: true, confirmLabel: "Approve and start",
     detail: (
       <div className="space-y-2">
         <p>{t("You approve plan {sha} and the use of new XAUUSD quotes from this moment on.", { sha: view.plan_sha256.slice(0, 12) })}</p>
@@ -92,9 +92,9 @@ function Activation({ view, refetch }: { view: ActivationView; refetch: () => Pr
           </Grid>
           <DataTable rows={view.stages} rowKey={(s) => s.key}
             columns={[
-              { key: "stage", header: "Stage", wrap: true, cell: (s) => <span className="font-medium text-ink">{t(s.title)}<span className="block text-xs font-normal text-ink-3">{t(s.does)}</span></span> },
+              { key: "stage", header: "Stage", wrap: true, cell: (s) => <span className="font-medium text-ink">{t(s.title)}<span className="block text-xs font-normal text-ink-3">{t(s.does)}</span><span className="block text-xs font-normal text-ink-2 sm:hidden">{t(CODE[s.code] ?? s.code)}</span></span> },
               { key: "state", header: "Status", cell: (s) => <Badge tone={(STATE[s.state] ?? ["neutral"])[0] as Tone}>{t((STATE[s.state] ?? ["", s.state])[1])}</Badge> },
-              { key: "why", header: "Now", wrap: true, cell: (s) => { const line = evidenceLine(s, t); return <span className="text-sm text-ink-2">{t(CODE[s.code] ?? s.code)}{line && <span className="block text-xs text-ink-3">{line}</span>}</span>; } },
+              { key: "why", header: "Now", wrap: true, hideBelow: "sm", cell: (s) => { const line = evidenceLine(s, t); return <span className="text-sm text-ink-2">{t(CODE[s.code] ?? s.code)}{line && <span className="block text-xs text-ink-3">{line}</span>}</span>; } },
               { key: "gate", header: "Condition", wrap: true, hideBelow: "lg", cell: (s) => <span className="text-xs text-ink-3">{t(s.gate)}{s.rollback && <span className="block">{t("Return rule")}: {t(s.rollback)}</span>}</span> },
             ]} />
           {view.checkpoints.length > 0 && (

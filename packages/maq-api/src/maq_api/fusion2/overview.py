@@ -291,5 +291,5 @@ def view(
         "shadow": shadow.report(db, active),
         "measurement": {"s0_active": flags.SCALPING_S0 in active,
                         "s0_hours": int(db.scalar(select(func.count()).select_from(Fusion2Event).where(
-                            Fusion2Event.entity_kind == "measurement")) or 0)},
+                            Fusion2Event.entity_kind == "measurement", Fusion2Event.event == "s0_hour")) or 0)},
     }  # fmt: skip

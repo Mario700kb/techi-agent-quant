@@ -1027,10 +1027,10 @@ code reads, add it to the schema too.
   append-only event (`lifecycle_automatic` / `lifecycle_settled`, actor `research-orchestrator`, written by the
   operator who opted in). Evidence-derived lifecycle states are untouched (research results never move them).
 
-### AI Fusion 2.0 (v03.23.0, 2026-12-15; deployed with everything new OFF; migration 0024_fusion2)
+### AI Fusion 2.0 / 2.1 (v03.23.0, v03.24.0, 2026-12-15; migration 0024_fusion2, no new migration in 2.1)
 - `maq_api.fusion2.flags`: a capability is active only with the server ceiling `MAQ_API_FUSION2_CAPABILITIES` (default empty:
   no DB read) AND the operator switch (reauth, audited) AND its prerequisites. `SCALPING_S1_RELEASED: Final = False`. Never
-  add another switch; `position_intelligence` has no production path (`wired=False`): no AI request asks for management.
+  add another switch. Since v03.24.0 the approved activation plan may set a switch on the operator's behalf.
 - The baseline PAPER engine is unchanged and always enters at MARKET (`entry.baseline_semantics` records the mismatch).
   LIMIT semantics (`techi-entry-exec/2`), plans, P4 and the position manager act on the shadow ledger only. A LIMIT is never
   converted to MARKET; CLOSE never opens the other side; a HOLD is not KEEP and an opposite vote is not CLOSE.
@@ -1040,6 +1040,18 @@ code reads, add it to the schema too.
 - Parallel provider calls keep one call per agent and the call order for fusion ties; facts are read when each call ends
   (`ProviderResult`). `scheduling/state_aware.refine` may only turn a start into a skip.
 - A shadow protocol is frozen by its sha256 and an experiment key runs once; changing `PROTOCOLS` text is a new protocol.
+- Activation (`fusion2/activation.py`): ONE reauthenticated approval of the plan's sha256 records the data-use authorization
+  (`config_versions` kind `data_use_authorization`, OD-07 narrow scope: only quotes after the approval) and starts persistent
+  stages (`dashboard_settings` `fusion2_activation`, 60 s tick, savepoint per stage). A stage switches its capability on once:
+  an operator's off stands. Gates and rollback limits are part of the plan sha: never tune them after results. Never approve
+  on the operator's behalf, never start it from a script.
+- Position intelligence (`fusion2/intelligence.py`): the question is one section appended to the SAME scheduled request while a
+  baseline XAUUSD position is open; the key `position_management` is removed before the entry answer is used. Any problem, a
+  missing price or the daily added-cost limit sends the baseline request byte for byte. Advice acts only on the `P-AI` shadow
+  arm (once per round, on the expected state version), never on a baseline position.
+- Experiments: `SQ-XAU-A0-00` accepts the copy first; `EXIT-01` P4, `EXIT-02` P5 and `EXIT-03` P-AI each keep their own A0;
+  `ENTRY-01` pairs E0 MARKET with E1 as proposed. Results in R stay hidden before 50 pairs (`results.MIN_PAIRS`): never print
+  them earlier. S1 has no plan source: converting an Intraday plan or adding a paid call is not one.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

@@ -291,6 +291,16 @@ class ModeRunner:
         live = flags.STATE_SCHEDULER in flags.active(ceiling, db)
         if not live and not activation.running(db):
             return None, decision
+        try:
+            with db.begin_nested():
+                return self._compare(db, instrument, decision, starts, state, cfg, now, live)
+        except Exception:  # the schedule never depends on this comparison
+            log.exception("state-aware scheduler: the gate's own decision is used")
+            return None, decision
+
+    def _compare(self, db: Session, instrument: str | None, decision: gate.Decision, starts: list[datetime],
+                 state: dict[str, Any], cfg: dict[str, Any], now: datetime,
+                 live: bool) -> tuple[state_aware.TradingState | None, gate.Decision]:  # fmt: skip
         position = db.scalars(select(SignalPaperTrade).where(
             SignalPaperTrade.engine == "mt5", SignalPaperTrade.status == "open",
             SignalPaperTrade.instrument == instrument).order_by(SignalPaperTrade.opened_at.desc())).first()  # fmt: skip

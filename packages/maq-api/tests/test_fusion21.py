@@ -260,6 +260,32 @@ def test_every_provider_transport_appends_the_section_and_returns_the_plain_entr
     assert len(agents) == 4 and len(seen) == 8
 
 
+@pytest.mark.parametrize("block", ['{"action": KEEP}', '{"reason": "said "no""}', '<object>', '{"action": "KEEP", }, x'])
+def test_an_unreadable_second_block_never_costs_the_entry_answer(monkeypatch: pytest.MonkeyPatch, block: str) -> None:
+    from maq_core.config import load_config
+
+    from .conftest import REPO_ROOT
+
+    entry = json.dumps(research_signal(symbol="XAUUSD", action="BUY"))
+    text = entry[:-1] + f', "{intelligence.KEY}": {block}}}'
+    monkeypatch.setattr(api_agents, "completion_for", lambda *a, **k: lambda *_: api_agents.ApiCall(text, "m", None, {}))
+    account = {"claude": api_agents.ResolvedAccount("c", "claude", "m", 30, "not-a-key")}
+    (agent,) = analysis.build_provider_agents(load_config(REPO_ROOT / "config", {}), ["claude"], str(REPO_ROOT),
+                                              accounts=account)  # fmt: skip
+    agent.extra_section, agent.extra_key = "?", intelligence.KEY  # type: ignore[attr-defined]
+    answer = agent.generate_signal({"symbol": "XAUUSD"})
+    assert answer["action"] == "BUY" and intelligence.KEY not in answer
+    agent.extra_key = None  # type: ignore[attr-defined]
+    with pytest.raises(api_agents.MalformedResponseError):  # without the question the rule is the old one
+        agent.generate_signal({"symbol": "XAUUSD"})
+
+
+def test_the_cut_finds_only_the_top_level_key() -> None:
+    cut = api_agents.without_top_level_key
+    assert cut('{"a": {"k": 1}, "s": "\\"k\\": 2", "k": ?}', "k") == '{"a": {"k": 1}, "s": "\\"k\\": 2"}'
+    assert cut('{"a": "k"}', "k") is None and cut("no json", "k") is None
+
+
 # ================================================================ shadow arms
 def advise(desk: Desk, action: str, **extra: Any) -> dict[str, Any]:  # noqa: F811
     """One recorded management round about the open baseline position."""
@@ -391,6 +417,30 @@ def test_a_paused_experiment_takes_nothing_new_and_finishes_what_is_open(desk: D
     assert desk.client.post(resume, json=reauth(desk.client)).status_code == 200
 
 
+def test_a_pair_with_missing_quotes_is_not_compared(desk: Desk) -> None:  # noqa: F811
+    desk.start(shadow.ENTRY_EXPERIMENT)
+    record_run(desk, {"type": "market", "price": None})
+    desk.poll(1000.0)
+    desk.poll(1000.0)
+    desk.poll(980.0, seconds=1200)  # both arms close at the first quote after the gap
+    record_run(desk, {"type": "market", "price": None})
+    desk.poll(1000.0)
+    desk.poll(1000.0)
+    desk.poll(980.0)
+    with desk.ctx.database.session() as session:
+        seen = results.entry_pairs(session, shadow.ENTRY_EXPERIMENT)
+    assert seen["technical"]["not_comparable"] == 1 and seen["comparison"]["evaluable_pairs"] == 1
+
+
+def test_a_pause_before_the_first_quote_opens_neither_arm(desk: Desk) -> None:  # noqa: F811
+    desk.start(shadow.ENTRY_EXPERIMENT)
+    record_run(desk, {"type": "limit", "price": 995.0})
+    desk.poll(1000.0)
+    desk.client.post(f"{BASE}/experiments/{shadow.ENTRY_EXPERIMENT}/pause", json={"reason": "test pause"})
+    desk.poll(994.0)
+    assert desk.rows(ShadowPosition) == []
+
+
 def test_low_disk_pauses_the_collection_and_not_the_baseline(
     desk: Desk, monkeypatch: pytest.MonkeyPatch  # noqa: F811
 ) -> None:
@@ -460,7 +510,13 @@ def test_nothing_activates_without_one_authenticated_approval_of_the_exact_plan(
     assert activation.tick(live.ctx) is False and on(live) == frozenset()
     start = f"{BASE}/activation/start"
     body = {"plan_sha256": activation.plan_sha256(), "data_use_confirmed": True}
-    assert live.client.post(start, json=body).status_code == 403
+    assert live.client.put(f"{BASE}/flags", json={"flags": {"parallel_ai": False}, **reauth(live.client)}).status_code == 200
+    assert live.client.post(start, json=body).status_code == 422  # the reauthentication window is not enough
+    wrong = {**body, "password": "wrong", "code": "000000"}
+    assert live.client.post(start, json=wrong).status_code in (401, 403)
+    for name in flags.GUARDED:  # nothing that changes the live analysis without the plan that watches it
+        refused = live.client.put(f"{BASE}/flags", json={"flags": {name: True}, **reauth(live.client)})
+        assert refused.json()["error"] == "needs_activation"
     assert approve(live, plan_sha256="0" * 64).json()["error"] == "plan_changed"
     assert approve(live, data_use_confirmed=False).status_code == 422
     closed = make_client(fusion2_capabilities=frozenset({flags.SHADOW_PAPER}), background_tasks=False)
@@ -545,6 +601,49 @@ def test_a_bad_parallel_run_returns_to_sequential_by_itself_and_stays_there(live
     assert seen["parallel_ai"] == ("reverted", code) and seen["intelligence"][0] == "waiting"
 
 
+def test_one_failing_stage_never_blocks_the_rollback_of_another(live: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    approve(live)
+    for i in range(4):
+        cycle(live, live.clock + timedelta(minutes=20 * (i + 1)), valid=1)
+    for name in ("health", "observation", "checkpoints"):
+        monkeypatch.setattr(activation.Tick, name, lambda self: 1 / 0)
+    assert stages(live)["parallel_ai"][0] == "reverted" and flags.PARALLEL_AI not in on(live)
+
+
+def test_a_reverted_function_is_watched_again_when_the_operator_returns_it(live: Desk) -> None:
+    approve(live)
+    for i in range(4):
+        cycle(live, live.clock + timedelta(minutes=i + 1), valid=1)
+    assert stages(live)["parallel_ai"][0] == "reverted"
+    body = {"flags": {"parallel_ai": True}, **reauth(live.client)}
+    assert live.client.put(f"{BASE}/flags", json=body).status_code == 200
+    later = live.clock + timedelta(hours=1)
+    assert stages(live, later)["parallel_ai"] == ("active", "collecting")  # the old cycles no longer count
+    for i in range(2):
+        cycle(live, later + timedelta(minutes=i + 1), valid=1)
+    assert stages(live, later + timedelta(minutes=5))["parallel_ai"] == ("reverted", "two_cycles_without_quorum")
+
+
+def test_one_stage_never_undoes_an_operator_off_of_another(live: Desk) -> None:
+    approve(live)
+    with live.ctx.database.session() as session:
+        state = activation.load(session)
+        state["stages"]["a0"].update(state="passed", code="accepted")
+        activation._save(session, state)
+    live_a0 = activation.Tick.a0
+    activation.Tick.a0 = lambda self: None  # type: ignore[method-assign]
+    try:
+        assert stages(live)["exits"][0] == "active" and flags.POSITION_MANAGEMENT in on(live)
+        live.client.put(f"{BASE}/flags", json={"flags": {"position_management": False}})
+        for i in range(10):
+            cycle(live, live.clock + timedelta(minutes=i + 1))
+        seen = stages(live, live.clock + timedelta(hours=1))
+    finally:
+        activation.Tick.a0 = live_a0  # type: ignore[method-assign]
+    assert seen["parallel_ai"][0] == "passed" and flags.POSITION_MANAGEMENT not in on(live)
+    assert seen["exits"] == seen["intelligence"] == ("off", "switched_off_by_operator")
+
+
 def test_damaged_entry_answers_switch_the_question_off_again(live: Desk) -> None:
     approve(live)
     for i in range(10):
@@ -593,6 +692,9 @@ def test_the_scheduler_is_measured_before_it_may_change_anything(live: Desk) -> 
     measured = state["state_measure"]
     assert measured["gate_starts"] == 1 and measured["would_skip"] == {"state_position_new": 1}
     assert measured["would_ask"] == {"position_expiring": 1}
+    with live.ctx.database.session() as session:  # an unusable row never stops the schedule
+        session.execute(update(SignalPaperTrade).values(stop_loss=2000.0))
+    assert refine(start, near) == "start"
     held = state_aware.TradingState("p", T0 - timedelta(hours=2))
     assert state_aware.wanted(held, now=T0, last_start=None, expires_at=None, current_r=-0.6) == "position_adverse"
     assert state_aware.wanted(held, now=T0, last_start=T0 - timedelta(minutes=5), expires_at=None, current_r=-0.6) is None

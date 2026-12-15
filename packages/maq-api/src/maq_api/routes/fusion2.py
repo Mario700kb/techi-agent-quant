@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from maq_api.fusion2 import activation, agents, flags, overview, shadow
 from maq_api.routes.auth import error_response
@@ -81,7 +81,11 @@ class StartBody(Reauth):
 
 
 class ActivationBody(Reauth):
+    """An approval decision: always a new password and code, never the reauthentication window."""
+
     model_config = ConfigDict(extra="forbid")
+    password: SecretStr = Field(min_length=1, max_length=256)
+    code: str = Field(min_length=1, max_length=16)
     plan_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     data_use_confirmed: Literal[True]
 
@@ -108,6 +112,10 @@ def put_flags(body: FlagsBody, request: Request, ctx: Ctx) -> JSONResponse:
             # switching off only reduces what is active: no reauthentication
             actor = (_reauth(ctx, request, db, body).id if any(body.flags.values())
                      else getattr(request.state, "operator_id", None))  # fmt: skip
+            guarded = [n for n in flags.GUARDED if body.flags.get(n)]
+            if guarded and not activation.running(db):
+                raise ConfigError(409, "needs_activation", "approve the activation plan first: its rules watch this "
+                                  "function", guarded[0])  # fmt: skip
             flags.update(db, actor, ceiling, body.flags)
         except (AuthError, ConfigError) as error:
             refused = error

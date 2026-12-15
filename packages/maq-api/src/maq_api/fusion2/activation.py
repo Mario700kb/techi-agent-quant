@@ -12,7 +12,9 @@ stage switches its capability on once, and a later operator decision stands.
 
 from __future__ import annotations
 
+import logging
 import statistics
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
@@ -30,8 +32,11 @@ from maq_api.db.models import (
 )
 from maq_api.fusion2 import flags, intelligence, plans, resources, s0, shadow
 from maq_api.fusion2.contracts import INSTRUMENT
+from maq_api.scheduling import settings as modes
 from maq_api.services import config_versions as cv
 from maq_api.services.ai_accounts import ConfigError
+
+log = logging.getLogger(__name__)
 
 STATE_KEY: Final = "fusion2_activation"
 AUTHORIZATION_KIND: Final = "data_use_authorization"
@@ -88,8 +93,8 @@ STAGES: Final[tuple[dict[str, str], ...]] = (
     {"key": "management_ai", "title": "AI management on a copy (P-AI)", "does": "Applies agreed advice to virtual copies.",
      "gate": "position intelligence accepted and the baseline copy accepted"},
     {"key": "scheduler", "title": "Adaptive scheduler", "does": "First measures; then may only skip analyses.",
-     "gate": f"{SCHEDULER_STARTS} measured starts over at least {SCHEDULER_HOURS} h after the parallel checkpoint, at "
-     f"most {SCHEDULER_MAX_SKIP:.0%} of them skipped, position intelligence accepted"},
+     "gate": f"{SCHEDULER_STARTS} measured starts, at most {SCHEDULER_MAX_SKIP:.0%} of them skipped; at least "
+     f"{SCHEDULER_HOURS} h after the parallel checkpoint; position intelligence accepted"},
     {"key": "s0", "title": "Scalping S0 measurement", "does": "Hourly quote statistics without prices.",
      "gate": "observation is on; judged after 10 complete trading days"},
     {"key": "s1", "title": "Scalping S1", "does": "Virtual scalping plans.", "gate": "all 15 conditions"},
@@ -160,19 +165,20 @@ def start(db: Session, *, actor: str | None, sha256: str, ceiling: frozenset[str
         raise ConfigError(409, "already_running", "the activation is already running")
     content = {"format": "techi-data-use-authorization/1", "scope": DATA_USE, "plan_sha256": sha256,
                "experiments": plan()["experiments"], "observation_start": now.isoformat(),
-               "statement": "Approved by the operator in the dashboard with password and code."}  # fmt: skip
+               "statement": "Approved by the operator in the dashboard with a fresh password and code."}  # fmt: skip
     try:
         row = cv.propose(db, actor, AUTHORIZATION_KIND, AUTHORIZATION_KEY, content, note="AI Fusion 2.1 activation")
         cv.activate(db, actor, AUTHORIZATION_KIND, AUTHORIZATION_KEY, row.version)
     except cv.VersionError as error:
         raise ConfigError(error.status, error.code, error.message, error.field) from None
-    fresh = {
+    fresh: dict[str, Any] = {
         "status": "running", "plan_sha256": sha256, "approved_by": actor, "approved_at": now.isoformat(),
         "authorization": {"version": row.version, "sha256": row.content_sha256, "observation_start": now.isoformat()},
         "stages": {s["key"]: {"state": "waiting", "code": "not_reached", "since": now.isoformat()} for s in STAGES},
-        "checkpoints": {},
+        "checkpoints": {}, "switched": [],
     }  # fmt: skip
     _save(db, fresh)
+    modes.put_state(db, state_measure=None)  # the scheduler comparison starts with this approval
     plans.add_event(db, "experiment", "activation", "approved", now, {"plan_sha256": sha256})
     audit.append(db, action="fusion2.activation_approved", target_type="fusion2", target_id=STATE_KEY, actor=actor,
                  severity="warning", summary="AI Fusion 2.1 controlled activation approved (PAPER and shadow only)",
@@ -305,17 +311,19 @@ class Tick:
             stage["evidence"] = evidence
 
     def switch(self, key: str, *names: str) -> bool:
-        """Switch a stage's capabilities on, once in the life of an approval. False: not possible or not wanted."""
+        """Switch a stage's capabilities on. Each capability once in the life of an approval, whichever stage asks: one that
+        was on and is now off was switched off by the operator. False: not possible or not wanted."""
         stage = self.stages[key]
+        done = set(self.state.get("switched") or [])
         if all(self.on(n) for n in names):
             stage.setdefault("switched_at", self.now.isoformat())
             return True
-        if stage.get("switched_at"):
+        missing = [n for n in names if not self.on(n)]
+        if stage.get("switched_at") or done & set(missing):
             self.set(key, "off", "switched_off_by_operator")
             return False
         if not self.advance:
             return False
-        missing = [n for n in names if not self.on(n)]
         try:
             flags.update(self.db, self.state["approved_by"], self.ceiling, dict.fromkeys(missing, True),
                          reason=f"approved activation, stage {key}")  # fmt: skip
@@ -323,6 +331,15 @@ class Tick:
             self.set(key, "blocked", error.code)
             return False
         stage["switched_at"] = self.now.isoformat()
+        self.state["switched"] = sorted(done | set(names))
+        return True
+
+    def watch_again(self, key: str, name: str) -> bool:
+        """A reverted stage: True when the operator switched it on again; its rules then judge the cycles from now on."""
+        if not self.on(name):
+            return False
+        self.stages[key]["switched_at"] = self.now.isoformat()
+        self.set(key, "active", "switched_on_by_operator")
         return True
 
     def revert(self, key: str, name: str, code: str, evidence: dict[str, Any]) -> None:
@@ -347,7 +364,6 @@ class Tick:
 
     # -- stages
     def health(self) -> None:
-        from maq_api.scheduling import settings as modes
         from maq_api.services import analysis_schedule
         from maq_core import safety
 
@@ -369,7 +385,9 @@ class Tick:
 
     def parallel_ai(self) -> None:
         stage = self.stages["parallel_ai"]
-        if stage["state"] == "reverted" or (not self.passed("health") and not stage.get("switched_at")):
+        if stage["state"] == "reverted" and not self.watch_again("parallel_ai", flags.PARALLEL_AI):
+            return
+        if not self.passed("health") and not stage.get("switched_at"):
             return
         if not self.switch("parallel_ai", flags.PARALLEL_AI):
             return
@@ -439,7 +457,9 @@ class Tick:
 
     def intelligence(self) -> None:
         stage = self.stages["intelligence"]
-        if stage["state"] == "reverted" or (not self.passed("parallel_ai") and not stage.get("switched_at")):
+        if stage["state"] == "reverted" and not self.watch_again("intelligence", flags.POSITION_INTELLIGENCE):
+            return
+        if not self.passed("parallel_ai") and not stage.get("switched_at"):
             return
         if self.stages["observation"]["state"] != "active" and not stage.get("switched_at"):
             return
@@ -449,6 +469,7 @@ class Tick:
         cycles = _cycle_rows(self.db, AnalysisRun.started_at >= since, limit=200)
         asked, plain = [c for c in cycles if c["asked"]], [c for c in cycles if not c["asked"]]
         found = intelligence.rounds(self.db, since)
+        found = [r for r in found if r.get("code") != "position_not_open"]  # closed meanwhile: says nothing about the answers
         given = [(a, s) for r in found for a, s in (r.get("answers") or {}).items()]
         usable = sum(s == "ok" for _, s in given)
         evidence = {
@@ -479,8 +500,6 @@ class Tick:
             self.set("management_ai", "active", "collecting", evidence)
 
     def scheduler(self) -> None:
-        from maq_api.scheduling import settings as modes
-
         stage = self.stages["scheduler"]
         measured = modes.state(self.db).get("state_measure") or {}
         starts, skipped = int(measured.get("gate_starts") or 0), sum((measured.get("would_skip") or {}).values())
@@ -528,11 +547,6 @@ class Tick:
         # with every gate met the experiment still needs a released plan source: ``shadow.NOT_STARTABLE`` is code
         self.set("s1", "blocked", open_gates[0] if open_gates else "not_released", {"gates": gates, "open": len(open_gates)})
 
-    def enforce_limits(self) -> None:
-        for row in self.db.scalars(select(ShadowExperiment).where(ShadowExperiment.status == "running")):
-            if self.now - row.observation_start > timedelta(days=shadow.MAX_DAYS.get(row.key, 180)):
-                shadow.stop(self.db, row.key, None, "automatic: the protocol's time limit", self.now)
-
     def checkpoints(self) -> None:
         since = datetime.fromisoformat(self.state["approved_at"])
         cycles = int(self.db.scalar(select(func.count(AnalysisRun.id)).where(
@@ -551,10 +565,16 @@ class Tick:
     def run(self) -> bool:
         order: tuple[Callable[[], None], ...] = (
             self.health, self.parallel_ai, self.observation, self.a0, self.entry, self.exits, self.intelligence,
-            self.management_ai, self.scheduler, self.s0, self.s1, self.enforce_limits, self.checkpoints,
+            self.management_ai, self.scheduler, self.s0, self.s1, self.checkpoints,
         )  # fmt: skip
         for step in order:
-            step()
+            before = {k: dict(v) for k, v in self.stages.items()}
+            try:
+                with self.db.begin_nested():
+                    step()
+            except Exception:  # one stage never stops the rollback rule of another; it is tried again next time
+                self.stages = before
+                log.exception("activation stage %s failed; the other stages go on", getattr(step, "__name__", step))
         _save(self.db, {**self.state, "stages": self.stages, "checked_at": self.now.isoformat()})
         return self.changed
 
@@ -563,11 +583,25 @@ def tick(ctx: Any, now: datetime | None = None) -> bool:
     """One pass; True when a stage changed. Nothing happens without an approval, and a stopped one stays stopped."""
     if not ctx.settings.fusion2_capabilities:
         return False
+    now = now or datetime.now(UTC)
     with ctx.database.session() as db:
         state = load(db, lock=True)
         if state.get("status") not in ("running", "paused"):
             return False
-        return Tick(ctx, db, state, now or datetime.now(UTC)).run()
+        flags.lock(db)  # before the audit chain, like every other writer of the switches
+        changed = Tick(ctx, db, state, now).run()
+    return enforce_limits(ctx, now) or changed
+
+
+def enforce_limits(ctx: Any, now: datetime) -> bool:
+    """Stop an experiment at its protocol's time limit. Its own transaction: an experiment row comes before the audit."""
+    with ctx.database.session() as db:
+        old = [r.key for r in db.scalars(select(ShadowExperiment).where(ShadowExperiment.status == "running"))
+               if now - r.observation_start > timedelta(days=shadow.MAX_DAYS.get(r.key, 180))]  # fmt: skip
+        stopped = 0
+        for key in old:
+            stopped += shadow.stop(db, key, None, "automatic: the protocol's time limit", now)
+        return stopped > 0
 
 
 # ---------------------------------------------------------------- scalping S1
@@ -617,9 +651,8 @@ def summary(db: Session, since: datetime, now: datetime) -> dict[str, Any]:
     from maq_api.db.models import SignalPaperTrade
 
     cycles = _cycle_rows(db, AnalysisRun.started_at >= since, limit=500)
-    advice = db.execute(select(Fusion2Event.details["action"].as_string(), func.count()).where(
-        Fusion2Event.event == "management_advice", Fusion2Event.at >= since)
-        .group_by(Fusion2Event.details["action"].as_string())).all()  # fmt: skip
+    advice = Counter(str(a or "no_consensus") for a in db.scalars(select(Fusion2Event.details["action"].as_string()).where(
+        Fusion2Event.event == "management_advice", Fusion2Event.at >= since)))  # fmt: skip
     trades = db.execute(select(SignalPaperTrade.status, func.count()).where(
         SignalPaperTrade.engine == "mt5", SignalPaperTrade.opened_at >= since).group_by(SignalPaperTrade.status)).all()  # fmt: skip
     return {
@@ -628,7 +661,7 @@ def summary(db: Session, since: datetime, now: datetime) -> dict[str, Any]:
         "sequential": cycle_summary([c for c in cycles if c["mode"] != "parallel"]),
         "ai_cost_usd": round(sum(c["cost"] for c in cycles), 4),
         "paper_trades": {str(k): int(n) for k, n in trades},
-        "management_rounds": {str(k or "no_consensus"): int(n) for k, n in advice},
+        "management_rounds": dict(advice),
         "experiments": {k: {"status": r.status, **shadow.pair_counts(db, k)}
                         for k in shadow.PROTOCOLS if (r := db.get(ShadowExperiment, k)) is not None},
         "plans": {str(k): int(n) for k, n in db.execute(select(AiTradePlan.state, func.count())

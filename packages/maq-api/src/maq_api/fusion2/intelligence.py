@@ -194,8 +194,11 @@ def record(db: Session, ask: Ask, run_id: str, answers: Mapping[str, Any], expec
         trade = db.get(SignalPaperTrade, ask.trade_id)
         position = position_of(trade) if trade is not None and trade.status == "open" else None
     outcome = management.aggregate(candidates, expected, position, now)
-    given = {}
+    given: dict[str, dict[str, Any]] = {}
     for agent in expected:
+        if position is None:
+            given[agent] = {"status": "position_not_open"}
+            continue
         parsed = management.parse(agent, candidates.get(agent))
         given[agent] = (
             {"status": parsed} if isinstance(parsed, str)

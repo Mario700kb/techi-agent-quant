@@ -17,10 +17,11 @@ from typing import Any, Final
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from maq_api.db.models import AiTradePlan, ShadowPosition
+from maq_api.db.models import PLAN_ACTIVE, AiTradePlan, ShadowPosition
 from maq_api.fusion2 import costs
 
 MIN_PAIRS: Final = 50
+MAX_PAIR_GAP_SECONDS: Final = 30.0  # the protocols' coverage rule
 MIN_FOR_SPREAD: Final = 10
 MIN_DAYS: Final = 10
 RESAMPLES: Final = 2000
@@ -127,7 +128,9 @@ def exit_pairs(db: Session, key: str) -> dict[str, Any]:
         != (p["A0"].close_reason, p["A0"].exit_price)
         for p in good
     )
-    if len(good) >= MIN_PAIRS:
+    if len(good) < MIN_PAIRS:  # what was given back contains the exit result
+        out["excursions"].pop("given_back_r_median", None)
+    else:
         out["arms"] = {a: arm_result([p[a] for p in good]) for a in arms}
     return out
 
@@ -136,7 +139,7 @@ def entry_pairs(db: Session, key: str) -> dict[str, Any]:
     rows = list(db.scalars(select(AiTradePlan).where(AiTradePlan.experiment_key == key)))
     states = Counter(r.state for r in rows)
     done = sum(states[s] for s in ("EXECUTED", "REJECTED", "EXPIRED", "INVALIDATED", "CANCELLED"))
-    limits = [r for r in rows if r.entry_type == "LIMIT"]
+    limits = [r for r in rows if r.entry_type == "LIMIT" and r.state not in PLAN_ACTIVE]
     waited = [(r.updated_at - r.armed_at).total_seconds() for r in rows if r.state == "EXECUTED" and r.armed_at]
     entered: dict[str, dict[str, ShadowPosition]] = defaultdict(dict)
     for row in db.scalars(select(ShadowPosition).where(ShadowPosition.experiment_key == key)):
@@ -150,12 +153,20 @@ def entry_pairs(db: Session, key: str) -> dict[str, Any]:
         risk.append(one.initial_risk - zero.initial_risk)
     # a pair is decided when E0 is closed and the plan has ended (filled and closed, or never filled)
     by_plan = {r.id: r for r in rows}
-    decided = []
-    missed = 0
+    decided: list[tuple[datetime, float]] = []
+    compared: list[ShadowPosition] = []
+    missed = uncovered = 0
     for plan_id, pair in entered.items():
         market, source, limit = pair.get("E0"), by_plan.get(plan_id), pair.get("E1")
         if market is None or market.status != "closed" or source is None:
             continue
+        finished = (limit is not None and limit.status == "closed") or (
+            limit is None and source.state in ("REJECTED", "EXPIRED", "INVALIDATED", "CANCELLED"))  # fmt: skip
+        if finished and max(x.max_gap_seconds or 0.0 for x in (market, source, limit) if x) > MAX_PAIR_GAP_SECONDS:
+            uncovered += 1  # a fill or an exit may have been missed
+            continue
+        if finished:
+            compared += [x for x in (market, limit) if x is not None]
         if limit is not None and limit.status == "closed":
             decided.append((market.opened_at, (limit.realized_r or 0.0) - (market.realized_r or 0.0)))
         elif limit is None and source.state in ("REJECTED", "EXPIRED", "INVALIDATED", "CANCELLED"):
@@ -163,9 +174,10 @@ def entry_pairs(db: Session, key: str) -> dict[str, Any]:
             decided.append((market.opened_at, -(market.realized_r or 0.0)))
     out: dict[str, Any] = {
         "technical": {
-            "eligible_plans": len(rows), "limit_plans": len(limits), "finished": done,
+            "eligible_plans": len(rows), "finished_limit_plans": len(limits), "finished": done,
             "executed": states["EXECUTED"], "fill_rate": round(states["EXECUTED"] / done, 4) if done else None,
             "limit_fill_rate": round(sum(r.state == "EXECUTED" for r in limits) / len(limits), 4) if limits else None,
+            "not_comparable": uncovered,
             "seconds_to_fill_median": round(statistics.median(waited), 1) if waited else None,
             "entry_improvement_r_median": round(statistics.median(better), 4) if better else None,
             "initial_risk_difference_median": round(statistics.median(risk), 2) if risk else None,
@@ -175,9 +187,7 @@ def entry_pairs(db: Session, key: str) -> dict[str, Any]:
         "comparison": comparison(decided), "arms": None, "excursions": None,
     }  # fmt: skip
     if len(decided) >= MIN_PAIRS:
-        closed = [r for p in entered.values() for r in p.values() if r.status == "closed"]
-        arms = sorted({r.arm for r in closed})
-        out["arms"] = {a: arm_result([r for r in closed if r.arm == a]) for a in arms}
+        out["arms"] = {a: arm_result([r for r in compared if r.arm == a]) for a in ("E0", "E1")}
     return out
 
 

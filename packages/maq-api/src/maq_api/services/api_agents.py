@@ -23,6 +23,7 @@ cut-off even when its visible text is empty (an exhausted token budget is not "n
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -413,6 +414,35 @@ def completion_for(account: ResolvedAccount, deepseek: DeepSeekParams | None, *,
     raise ValueError(f"unknown provider {account.provider!r}")
 
 
+def without_top_level_key(text: str, key: str) -> str | None:
+    """``text`` cut before its top-level ``"key"`` and closed again; None when that key is not there.
+
+    Used only after the whole answer could not be parsed: what stands before the second question's block is the complete
+    entry answer (the block was asked for last). Nothing is repaired or guessed; the normal validation follows."""
+    start = text.find("{")
+    if start < 0:
+        return None
+    depth, i, quoted = 0, start, False
+    token = json.dumps(key)
+    while i < len(text):
+        char = text[i]
+        if quoted:
+            if char == "\\":
+                i += 1
+            elif char == '"':
+                quoted = False
+        elif char == '"':
+            if depth == 1 and text.startswith(token, i) and text[i + len(token) :].lstrip().startswith(":"):
+                return text[start:i].rstrip().rstrip(",") + "}"
+            quoted = True
+        elif char in "{[":
+            depth += 1
+        elif char in "}]":
+            depth -= 1
+        i += 1
+    return None
+
+
 class ApiSignalAgent:
     """A ``SignalAgent`` backed by one provider API call per ``generate_signal``."""
 
@@ -444,7 +474,7 @@ class ApiSignalAgent:
             raise
         self.model, self.last_usage = call.model, call.usage
         try:
-            signal = self._parse(call.text)
+            signal = self._parse_answer(call.text)
         except (
             ValueError
         ) as error:  # billed, unusable: describe it without keeping the answer; never retried
@@ -464,3 +494,17 @@ class ApiSignalAgent:
         if call.meta:  # kept in AgentOutput.payload (no schema change, after validation)
             signal["provider_meta"] = dict(call.meta)
         return signal
+
+    def _parse_answer(self, text: str) -> dict[str, Any]:
+        """The entry answer. With a second question, its unreadable block is dropped instead of the whole answer."""
+        try:
+            return self._parse(text)
+        except ValueError:
+            rest = without_top_level_key(text, self.extra_key) if self.extra_key is not None else None
+            if rest is None:
+                raise
+            try:
+                return self._parse(rest)
+            except ValueError:
+                pass
+            raise

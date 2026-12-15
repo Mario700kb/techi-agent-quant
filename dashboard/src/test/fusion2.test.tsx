@@ -134,7 +134,7 @@ it("shows a stage that returned to sequential calls and the open S1 conditions",
   renderApp("/diagnostics");
   const section = await screen.findByRole("region", { name: "Controlled activation" });
   expect(await within(section).findByText("Returned to the earlier behaviour")).toBeInTheDocument();
-  expect(within(section).getByText("Too many unusable answers")).toBeInTheDocument();
+  expect(within(section).getAllByText("Too many unusable answers").length).toBeGreaterThan(0);
   expect(within(section).getByText("A structured scalping plan source")).toBeInTheDocument();
   expect(within(section).getByRole("button", { name: "Pause new stages" })).toBeInTheDocument();
 });

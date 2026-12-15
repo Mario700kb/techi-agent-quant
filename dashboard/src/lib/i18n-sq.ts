@@ -5289,7 +5289,9 @@ export const SQ: Record<string, string> = {
   "position intelligence accepted and the baseline copy accepted": "këshillat për pozicionin dhe kopja e bazës të pranuara",
   "Adaptive scheduler": "Planifikuesi adaptiv",
   "First measures; then may only skip analyses.": "Fillimisht mat; pastaj mund vetëm të kapërcejë analiza.",
-  "30 measured starts over at least 24 h after the parallel checkpoint, at most 50% of them skipped, position intelligence accepted": "30 nisje të matura, të paktën 24 orë pas kontrollit paralel, jo më shumë se 50% të kapërcyera, këshillat për pozicionin të pranuara",
+  "30 measured starts, at most 50% of them skipped; at least 24 h after the parallel checkpoint; position intelligence accepted": "30 nisje të matura, jo më shumë se 50% të kapërcyera; të paktën 24 orë pas kontrollit paralel; këshillat për pozicionin të pranuara",
+  "Switched on again by the operator": "I ndezur përsëri nga operatori",
+  "Not comparable: quotes were missing": "Të pakrahasueshme: mungonin kuotat",
   "Hourly quote statistics without prices.": "Statistika kuotash për orë, pa çmime.",
   "observation is on; judged after 10 complete trading days": "vrojtimi i ndezur; vlerësohet pas 10 ditëve të plota tregtimi",
   "Scalping S1": "Scalping S1",
@@ -5495,4 +5497,5 @@ export const SQ: Record<string, string> = {
   "Not approved": "I pamiratuar",
   "No AI is asked to manage the position.": "Asnjë AI nuk pyetet për menaxhimin e pozicionit.",
   "None": "Asnjë",
+  "hidden": "e fshehur",
 };
