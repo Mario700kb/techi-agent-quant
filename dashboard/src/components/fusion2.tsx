@@ -1,0 +1,385 @@
+// AI Fusion 2.0 (v03.23.0): what the AI is doing, why a trade was or was not opened, the active plan, the open position,
+// and what is baseline, experimental or off. Read only, except the emergency stop of experimental functions.
+import { useQuery } from "@tanstack/react-query";
+import { useState, type ReactNode } from "react";
+import { Link } from "react-router";
+import { api } from "../api/client";
+import { useRefresh } from "../api/hooks";
+import type { FunnelCohort, FusionOverviewView, FusionPlan, PositionContext } from "../api/fusion2";
+import { DASH, formatDuration, formatLatency, formatMoney, formatNumber, formatPercent, formatPrice, formatSigned, titleCase } from "../lib/format";
+import { T, useT } from "../lib/i18n";
+import type { Tone } from "../lib/status";
+import { KpiRow, KpiTile, Meter, TechDetails } from "./kit";
+import { useReauth, useWindowOpen } from "./reauth";
+import { ActionBadge, Badge, Button, Card, DataTable, EmptyState, Grid, KeyValue, Notice, QueryView, Stat, StatusPill, Timestamp } from "./ui";
+
+const MIN_REFRESH = 30_000; // the live price has its own cards; this view changes with analyses and plans
+export const useFusionOverview = () => {
+  const refresh = useRefresh();
+  return useQuery({ queryKey: ["fusion2-overview"], queryFn: api.fusionOverview, refetchInterval: refresh ? Math.max(refresh, MIN_REFRESH) : false });
+};
+
+const OUTCOME: Record<string, string> = {
+  opened: "A PAPER position was opened",
+  no_fusion_decision: "No agent gave a usable answer",
+  all_agents_hold: "All agents said HOLD",
+  below_threshold: "Score below the threshold",
+  quorum_not_met: "Quorum not met",
+  regime_disagreement: "Regime disagreement",
+  risk_rejected: "The Risk Engine rejected the decision",
+  entry_refused: "Approved, but refused at the entry check",
+};
+const STAGE: Record<string, string> = { providers: "AI providers", fusion: "Fusion", risk: "Risk Engine", execution: "PAPER entry" };
+const EXITS: Record<string, string> = { take_profit: "Take profit", stop_loss: "Stop loss", expired: "Time limit", opposite_signal: "Opposite signal", kill_switch: "Kill switch" };
+const r = (v: number | null | undefined) => (v === null || v === undefined ? DASH : `${formatSigned(v, 2)} R`);
+
+function StateTag({ tone, label }: { tone: Tone; label: string }) {
+  const t = useT();
+  return <Badge tone={tone}>{t(label)}</Badge>;
+}
+
+// ------------------------------------------------------------------ J1 + J2 (Signals page)
+export function FusionOverviewSection() {
+  const query = useFusionOverview();
+  return <QueryView query={query}>{(view) => <><FusionStatus view={view} /><DecisionFunnel view={view} /></>}</QueryView>;
+}
+
+function FusionStatus({ view }: { view: FusionOverviewView }) {
+  const t = useT();
+  const { latest, budget, market } = view;
+  const next = budget.cooldown_until ?? budget.next_periodic_due;
+  return (
+    <section aria-label={t("AI Fusion overview")} className="space-y-4">
+      {view.kill_switch && <Notice tone="bad" title="Kill switch engaged">{view.kill_switch}</Notice>}
+      <KpiRow>
+        <KpiTile label="Operating profile" value={view.operating.active} hint={t("{tf} analysis · context {ctx}", { tf: budget.analysis_timeframe, ctx: budget.context_timeframes.join(" + ") || DASH })} />
+        <KpiTile label="Market" value={market.freshness === "fresh" ? "Open, quote current" : titleCase(market.freshness)} hint={market.quote_age_seconds !== null ? t("quote age {age}", { age: formatDuration(market.quote_age_seconds) }) : undefined} />
+        <KpiTile label="AI analyses left today" value={`${budget.left_today} / ${budget.max_per_day}`} hint={t("{n} used · resets 00:00 UTC", { n: budget.used_today })} />
+        <KpiTile label="Next eligible analysis" value={!budget.schedule_enabled ? "Schedule off" : next ? <Timestamp iso={next} /> : "On the next trigger"}
+          hint={budget.started_last_hour !== null && budget.max_per_hour !== null ? t("{n} of {m} started in the last hour", { n: budget.started_last_hour, m: budget.max_per_hour }) : undefined} />
+      </KpiRow>
+      <Card title="Latest AI decision" subtitle={latest?.completed_at ? <>{view.instrument} {latest.timeframe} · <Timestamp iso={latest.completed_at} /></> : undefined}
+        actions={<StateTag tone="info" label="Baseline PAPER" />}>
+        {!latest ? <EmptyState title="No real AI analysis yet" compact /> : (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="fusion-outcome">
+              <span className="rounded-md border border-line px-2 py-1 text-base"><ActionBadge action={latest.fusion?.action} /></span>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-ink">{t(OUTCOME[latest.outcome.code] ?? latest.outcome.code)}</div>
+                <div className="text-xs text-ink-3">{t("Decided at: {stage}", { stage: t(STAGE[latest.outcome.stage] ?? latest.outcome.stage) })}{latest.outcome.detail && <> · <span className="[overflow-wrap:anywhere]">{latest.outcome.detail}</span></>}</div>
+              </div>
+            </div>
+            <Grid className="lg:grid-cols-2">
+              <DataTable
+                rows={latest.providers} rowKey={(p) => p.agent} dense
+                columns={[
+                  { key: "agent", header: "Agent", cell: (p) => <span className="font-medium text-ink">{p.agent}<span className="block text-[11px] font-normal text-ink-3">{p.model ?? DASH}</span></span> },
+                  { key: "vote", header: "Vote", cell: (p) => (p.action ? <ActionBadge action={p.action} /> : <StatusPill state={p.status} />) },
+                  { key: "score", header: "Own score", align: "right", cell: (p) => formatNumber(p.score, 2) },
+                  { key: "latency", header: "Latency", align: "right", cell: (p) => formatLatency(p.latency_ms) },
+                ]}
+              />
+              <div className="space-y-3">
+                <KeyValue items={[
+                  ["Fusion score", formatSigned(latest.fusion?.score, 2)],
+                  ["Market regime", latest.fusion ? t(titleCase(latest.fusion.regime)) : DASH],
+                  ["Risk Engine", <StatusPill key="risk" state={latest.risk_outcome} />],
+                  ["AI market context", latest.context ? `${latest.context.state}${latest.context.expired ? ` · ${t("expired")}` : ""}` : DASH],
+                  ["Whole cycle", formatLatency(latest.duration_ms)],
+                ]} />
+                {latest.plan_source?.matches_proposal === false && latest.fusion?.action !== "HOLD" && (
+                  <Notice tone="warn" title="Proposed entry: LIMIT, executed as MARKET">{t("The baseline PAPER engine always enters at the current quote. A LIMIT plan is only possible in the separate Shadow ledger.")}</Notice>
+                )}
+              </div>
+            </Grid>
+            <TechDetails summary="Where the time went">
+              {latest.timing.recorded ? (
+                <KeyValue items={[
+                  ["Provider calls", latest.timing.providers_mode === "parallel" ? "at the same time" : "one after another"],
+                  ["All providers", formatLatency(latest.timing.providers_wall_ms)],
+                  ["Fusion", `${formatNumber(latest.timing.fusion_ms, 2)} ms`],
+                  ["Risk checks", `${formatNumber(latest.timing.risk_ms, 1)} ms`],
+                  ["PAPER entry", `${formatNumber(latest.timing.paper_entry_ms, 1)} ms`],
+                  ["Quote age when the analysis started", `${formatNumber(latest.timing.quote_age_at_snapshot_s, 1)} s`],
+                  ["Context published after", formatLatency(latest.timing.context_publication_ms)],
+                ]} />
+              ) : <p className="text-ink-3"><T>Not recorded: this analysis ran before v03.23.0.</T></p>}
+            </TechDetails>
+          </div>
+        )}
+      </Card>
+    </section>
+  );
+}
+
+const STEPS: Array<[keyof FunnelCohort, string]> = [
+  ["analysis_cycles", "Analysis cycles"],
+  ["fusion_decisions", "Fusion decisions"],
+  ["directional_candidates", "Directional score reached"],
+  ["regime_and_quorum_approved", "Regime and quorum passed"],
+  ["risk_approved", "Approved by the Risk Engine"],
+  ["paper_entries", "PAPER positions opened"],
+];
+
+function DecisionFunnel({ view }: { view: FusionOverviewView }) {
+  const t = useT();
+  const { all, current_configuration: current } = view.funnel;
+  const share = (n: number, of: number) => (of ? formatPercent(n / of, 1) : DASH);
+  return (
+    <section aria-label={t("Decision funnel")}>
+      <Card title="Decision funnel" subtitle="Real XAUUSD analyses. Each percentage is of the analysis cycles in the same column." padded={false}>
+        <DataTable
+          rows={STEPS.map(([key, label]) => ({ key, label }))} rowKey={(s) => s.key}
+          columns={[
+            { key: "step", header: "Step", cell: (s) => <span className="text-ink">{t(s.label)}</span> },
+            { key: "current", header: "Current configuration", align: "right", cell: (s) => (current ? `${current[s.key]} · ${share(current[s.key], current.analysis_cycles)}` : DASH) },
+            { key: "all", header: "All recorded", align: "right", cell: (s) => `${all[s.key]} · ${share(all[s.key], all.analysis_cycles)}` },
+          ]}
+        />
+        <p className="border-t border-line px-3 py-2 text-xs text-ink-3 sm:px-4">
+          {t("Agent answers: {valid} valid of {n}. AI market contexts are a different population and are not counted here. More trades do not mean better performance.", { valid: all.valid_provider_answers, n: all.provider_answers })}
+        </p>
+      </Card>
+    </section>
+  );
+}
+
+// ------------------------------------------------------------------ J3 + J4 (Trading page)
+export function TradeIntelligence() {
+  const query = useFusionOverview();
+  return <QueryView query={query}>{(view) => <div className="space-y-4"><PositionCard position={view.position} /><PlansCard view={view} /></div>}</QueryView>;
+}
+
+const PROTECTION: Record<string, string> = { active: "Active", none: "None", "not in the baseline": "Not in the baseline" };
+const PROTECTION_LABEL: Record<string, string> = { stop_loss: "Stop loss", take_profit: "Take profit", time_limit: "Time limit", breakeven: "Breakeven", trailing: "Trailing stop" };
+
+function PositionCard({ position: p }: { position: PositionContext | null }) {
+  const t = useT();
+  return (
+    <section aria-label={t("Position intelligence")}>
+      <Card title="Position intelligence" subtitle="The open baseline PAPER position: why it was opened, where it stands and what protects it" actions={<StateTag tone="info" label="Baseline PAPER" />}>
+        {!p ? <EmptyState title="No open PAPER position on XAUUSD" compact /> : (
+          <div className="space-y-4">
+            <Grid className="grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
+              <Stat label="Side · lots" value={<><ActionBadge action={p.side} /> {p.volume.toFixed(2)}</>} />
+              <Stat label="Result now (net)" value={formatMoney(p.unrealized_net)} hint={p.exit_quote === null ? "no current quote" : undefined} />
+              <Stat label="Result in R" value={r(p.current_r)} />
+              <Stat label="Risk at the start" value={formatMoney(p.initial_risk)} />
+              <Stat label="Time left" value={p.remaining_minutes > 0 ? formatDuration(p.remaining_minutes * 60) : "Time limit passed"} hint={p.remaining_minutes > 0 ? undefined : "closes on the next current quote"} />
+              <Stat label="Best / worst seen" value={p.observed_mfe_r === null ? "not recorded" : `${r(p.observed_mfe_r)} / ${r(p.observed_mae_r)}`} hint="observed polls only" />
+            </Grid>
+            <Grid className="lg:grid-cols-2">
+              <div>
+                <h3 className="mb-2 text-sm font-semibold text-ink-2"><T>Entry thesis</T></h3>
+                {p.thesis ? (
+                  <div className="space-y-2 text-sm text-ink-2">
+                    <p className="[overflow-wrap:anywhere]">{p.thesis.setup ?? DASH}</p>
+                    {p.thesis.invalidation.length > 0 && <p className="text-xs text-ink-3">{t("Invalidated when")}: {p.thesis.invalidation.join(" · ")}</p>}
+                    <div className="flex flex-wrap gap-2 text-xs">{p.thesis.votes.map((v) => <span key={v.agent} className="rounded-md border border-line px-1.5 py-0.5">{v.agent} <ActionBadge action={v.action} /></span>)}</div>
+                    <Link className="text-xs font-medium text-accent hover:underline" to={`/runs/${p.thesis.run_id}`}><T>Open the analysis →</T></Link>
+                  </div>
+                ) : <p className="text-sm text-ink-3"><T>Not recorded for this position.</T></p>}
+              </div>
+              <div>
+                <h3 className="mb-2 text-sm font-semibold text-ink-2"><T>Protections</T></h3>
+                <KeyValue items={[
+                  ["Entry", formatPrice(p.entry_price, p.instrument)],
+                  ["Stop loss now / at the start", `${formatPrice(p.current_stop, p.instrument)} / ${formatPrice(p.initial_stop, p.instrument)}`],
+                  ...Object.entries(p.protections).map(([key, state]): [ReactNode, ReactNode] => [PROTECTION_LABEL[key] ?? key, <Badge key={key} tone={state === "active" ? "ok" : "neutral"}>{t(PROTECTION[state] ?? state)}</Badge>]),
+                  ["Proposed / executed entry", `${p.entry_semantics.proposed_type.toUpperCase().replaceAll("_", " ")} / ${p.entry_semantics.executed_as.toUpperCase()}`],
+                ]} />
+              </div>
+            </Grid>
+            <div>
+              <h3 className="mb-2 text-sm font-semibold text-ink-2"><T>Analyses since the entry</T></h3>
+              <p className="mb-2 text-xs text-ink-3"><T>These are entry decisions, not management advice: HOLD does not mean keep, and an opposite vote does not mean close. No AI is asked to manage the position.</T></p>
+              <DataTable rows={p.timeline} rowKey={(x) => x.run_id} dense empty={<p className="p-3 text-sm text-ink-3"><T>No completed analysis since the entry.</T></p>}
+                columns={[
+                  { key: "at", header: "Time", cell: (x) => <Timestamp iso={x.at} /> },
+                  { key: "d", header: "Entry decision", cell: (x) => <ActionBadge action={x.entry_decision} /> },
+                  { key: "e", header: "Effect on the position", wrap: true, cell: (x) => (x.entry_decision === "HOLD" ? t("None: the plan did not change") : x.effect ?? DASH) },
+                ]} />
+            </div>
+          </div>
+        )}
+      </Card>
+    </section>
+  );
+}
+
+const PLAN_TONE: Record<string, Tone> = { ARMED: "info", VALIDATED: "info", CREATED: "neutral", TRIGGERED: "info", EXECUTED: "ok", REJECTED: "bad", EXPIRED: "neutral", INVALIDATED: "warn", CANCELLED: "neutral" };
+const PLAN_REASON: Record<string, string> = {
+  plan_expired: "Expired", plan_expired_incomplete_coverage: "Expired; quotes were missing, so a touch cannot be ruled out", replaced: "Replaced by a newer plan",
+  limit_already_marketable: "The price had already passed the limit", invalidation_price_reached: "The invalidation price was reached", kill_switch: "Kill switch",
+  shadow_position_open: "A virtual position was already open", experiment_stopped: "The experiment was stopped",
+};
+
+function PlansCard({ view }: { view: FusionOverviewView }) {
+  const t = useT();
+  const { items, capability_active: active } = view.plans;
+  return (
+    <section aria-label={t("Local plans")}>
+      <Card title="Local plans" subtitle="Conditional entries waiting for their price. Virtual ledger only, never the PAPER account" actions={<StateTag tone={active ? "warn" : "neutral"} label={active ? "Experimental" : "Disabled"} />} padded={false}>
+        <DataTable<FusionPlan> rows={items} rowKey={(p) => p.id}
+          empty={<EmptyState title={active ? "No plan yet" : "Local plans are switched off"} compact><T>The baseline PAPER engine decides at once and keeps no waiting plan.</T></EmptyState>}
+          columns={[
+            { key: "state", header: "Status", cell: (p) => <Badge tone={PLAN_TONE[p.state] ?? "neutral"}>{p.state}</Badge> },
+            { key: "entry", header: "Entry", cell: (p) => <><ActionBadge action={p.side} /> {p.entry_type} {p.entry_price !== null && formatPrice(p.entry_price, view.instrument)}</> },
+            { key: "distance", header: "Distance", align: "right", cell: (p) => (p.distance_to_entry === null ? DASH : formatNumber(p.distance_to_entry, 2)) },
+            { key: "left", header: "Valid for", align: "right", cell: (p) => (p.remaining_seconds === null ? DASH : formatDuration(p.remaining_seconds)) },
+            { key: "sltp", header: "SL / TP (pips)", align: "right", cell: (p) => `${formatNumber(p.stop_loss_pips, 0)} / ${formatNumber(p.take_profit_pips, 0)}`, hideBelow: "md" },
+            { key: "rule", header: "Activates when", wrap: true, hideBelow: "lg", cell: (p) => t(p.entry_type === "LIMIT" ? "The price reaches the limit" : "The first current quote after arming") },
+            { key: "invalid", header: "Invalidated when", wrap: true, hideBelow: "lg", cell: (p) => (p.invalidation_price !== null ? formatPrice(p.invalidation_price, view.instrument) : p.invalidation_notes?.join(" · ") || DASH) },
+            { key: "reason", header: "Reason", wrap: true, cell: (p) => (p.reason ? t(PLAN_REASON[p.reason] ?? p.reason) : DASH) },
+          ]} />
+      </Card>
+    </section>
+  );
+}
+
+// ------------------------------------------------------------------ J5 + J6 (Diagnostics page)
+const COST_PART: Record<string, string> = { tick_value: "Contract value", spread_at_entry: "Spread at entry", exit_slippage: "Exit slippage", commission: "Commission", entry_slippage: "Entry slippage", swap: "Swap", profit: "Result" };
+const OVERRUN: Record<string, string> = {
+  none: "Closed at the stop", gap_or_move_between_polls: "Price gap or movement between two reads", old_quote: "Old quote", quote_source_changed: "Quote source changed",
+  unknown_no_exit_evidence: "Unknown: no exit evidence recorded", unknown_no_quote_time: "Unknown: no quote time recorded",
+};
+
+export function PerformanceAndCost() {
+  const query = useFusionOverview();
+  return <QueryView query={query}>{(view) => <PerformanceCard view={view} />}</QueryView>;
+}
+
+function PerformanceCard({ view }: { view: FusionOverviewView }) {
+  const t = useT();
+  const p = view.performance;
+  const n = p.costs.trades;
+  return (
+    <section aria-label={t("Performance and cost evidence")}>
+      <Card title="Performance and cost evidence" subtitle="Closed baseline PAPER trades on XAUUSD" actions={<>{!p.sample_ok && <StateTag tone="warn" label="Small sample" />}<StateTag tone="info" label="Baseline PAPER" /></>}>
+        {n === 0 ? <EmptyState title="No closed PAPER trade yet" compact /> : (
+          <div className="space-y-4">
+            <Grid className="grid-cols-2 sm:grid-cols-4 lg:grid-cols-7">
+              <Stat label="Trades" value={p.trades} />
+              <Stat label="Net / gross" value={`${formatMoney(p.net)} / ${formatMoney(p.gross)}`} />
+              <Stat label="Profit factor (money)" value={formatNumber(p.profit_factor_money, 2)} />
+              <Stat label="Profit factor (R)" value={formatNumber(p.profit_factor_r, 2)} />
+              <Stat label="Average per trade" value={r(p.expectancy_r)} />
+              <Stat label="Largest realized drawdown" value={formatPercent(p.max_realized_drawdown, 1)} />
+              <Stat label="Median holding time" value={p.holding_minutes_median === null ? DASH : formatDuration(p.holding_minutes_median * 60)} />
+            </Grid>
+            <Notice tone="info" title="No profitability conclusion"><T>The sample is small and the trades are not independent.</T></Notice>
+            <Grid className="lg:grid-cols-3">
+              <div><h3 className="mb-2 text-sm font-semibold text-ink-2"><T>How trades ended</T></h3>
+                <KeyValue items={Object.entries(p.exits).map(([k, v]) => [EXITS[k] ?? k, `${v} · ${formatPercent(v / n, 0)}`])} /></div>
+              <div><h3 className="mb-2 text-sm font-semibold text-ink-2"><T>Trades with recorded cost evidence</T></h3>
+                {Object.entries(p.costs.recorded).map(([k, v]) => <Meter key={k} label={COST_PART[k] ?? k} used={v} limit={n} format={String} />)}</div>
+              <div><h3 className="mb-2 text-sm font-semibold text-ink-2"><T>Losses beyond the planned stop</T></h3>
+                <KeyValue items={[["Total beyond the plan", formatMoney(p.costs.stop_overrun_money)], ...Object.entries(p.costs.stop_overrun_causes).map(([k, v]): [ReactNode, ReactNode] => [OVERRUN[k] ?? k, v])]} />
+                <p className="mt-2 text-xs text-ink-3"><T>A stop loss is an exit rule, not a guaranteed maximum loss.</T></p></div>
+            </Grid>
+            <KeyValue items={[["AI cost per analysis (estimate)", formatMoney(p.ai_cost.per_analysis_usd)], ["AI cost per PAPER trade (estimate)", formatMoney(p.ai_cost.per_paper_trade_usd)]]} />
+          </div>
+        )}
+      </Card>
+    </section>
+  );
+}
+
+export function AgentOperationsSection() {
+  const t = useT();
+  const query = useQuery({ queryKey: ["fusion2-agents"], queryFn: api.fusionAgents, refetchInterval: 60_000 });
+  const count = (o: Record<string, number>) => Object.entries(o).map(([k, v]) => `${t(INVALID[k] ?? k)} ${v}`).join(", ") || DASH;
+  return (
+    <section aria-label={t("Agent operations")}>
+      <Card title="Agent operations" subtitle="Reliability, speed, cost and part in the decisions. Agreement with Fusion is not accuracy." padded={false}>
+        <QueryView query={query}>{(view) => (
+          <>
+            <DataTable rows={view.agents} rowKey={(a) => a.agent} empty={<EmptyState title="No real AI analysis yet" compact />}
+              columns={[
+                { key: "agent", header: "Agent", cell: (a) => <span className="font-medium text-ink">{a.agent}<span className="block text-[11px] font-normal text-ink-3">{Object.keys(a.models).join(", ")}</span></span> },
+                { key: "valid", header: "Valid answers", align: "right", cell: (a) => `${a.operational.valid} / ${a.operational.answers}` },
+                { key: "invalid", header: "Unusable answers", wrap: true, cell: (a) => count(a.operational.invalid), hideBelow: "lg" },
+                { key: "stance", header: "BUY / SELL / HOLD", align: "right", cell: (a) => `${a.stance.buy} / ${a.stance.sell} / ${a.stance.hold}` },
+                { key: "lat", header: "Latency P50 / P95", align: "right", cell: (a) => `${formatLatency(a.operational.latency_ms_p50)} / ${formatLatency(a.operational.latency_ms_p95)}`, hideBelow: "md" },
+                { key: "cost", header: "Cost (estimate)", align: "right", cell: (a) => <>{formatMoney(a.operational.cost_usd_estimate)}<span className="block text-[11px] text-ink-3">{t("{p} of calls priced", { p: formatPercent(a.operational.cost_coverage, 0) })}</span></>, hideBelow: "md" },
+                { key: "agree", header: "Same side as Fusion", align: "right", cell: (a) => `${a.agreement.with_fusion} / ${a.agreement.compared}` },
+                { key: "part", header: "Supported: decided / approved / opened", align: "right", cell: (a) => `${a.contribution.supported_decisions} / ${a.contribution.supported_and_risk_approved} / ${a.contribution.supported_and_opened}`, hideBelow: "lg" },
+              ]} />
+            <p className="border-t border-line px-3 py-2 text-xs text-ink-3 sm:px-4"><T>Predictive and financial results per agent are not available: there is no approved outcome data for every decision, and executed trades were chosen by Fusion itself. An agent score is not a probability.</T></p>
+          </>
+        )}</QueryView>
+      </Card>
+    </section>
+  );
+}
+const INVALID: Record<string, string> = { timeout: "timeout", cut_off: "cut off", schema: "wrong structure", content: "unreadable", rate_limit: "rate limit", transport: "connection", other: "other" };
+
+const PROFILE_REQUIREMENT_NONE = "Running baseline";
+export function ShadowAndProfiles() {
+  const t = useT();
+  const query = useFusionOverview();
+  const windowOpen = useWindowOpen(query.data?.reauth_expires_at ?? null);
+  const reauth = useReauth(windowOpen, [["fusion2-overview"]]);
+  const [stopping, setStopping] = useState(false);
+  const stop = async () => {
+    setStopping(true);
+    try { await api.fusionEmergencyStop("operator stop from the dashboard"); await query.refetch(); } finally { setStopping(false); }
+  };
+  return (
+    <section aria-label={t("Shadow and operating profiles")}>
+      <QueryView query={query}>{(view) => {
+        const running = view.shadow.some((e) => e.status === "running") || view.capabilities.some((c) => c.switched_on);
+        return (
+          <div className="space-y-4">
+            <Card title="Shadow experiments (virtual ledger)" subtitle="Prospective only. Separate from the PAPER account; a result never changes a live rule by itself."
+              actions={running ? <Button tone="danger" disabled={stopping} onClick={() => void stop()}><T>Stop all experimental functions</T></Button> : <StateTag tone="neutral" label="Nothing is running" />}>
+              <Grid className="lg:grid-cols-2">
+                {view.shadow.map((e) => (
+                  <div key={e.key} className="min-w-0 space-y-2 rounded-lg border border-line p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-mono text-sm font-semibold text-ink">{e.key}</span><StateTag tone={e.status === "running" ? "warn" : "neutral"} label={EXPERIMENT[e.status] ?? e.status} /></div>
+                    <p className="text-sm text-ink-2">{t(e.question)}</p>
+                    <KeyValue items={[
+                      ["Arms", Object.keys(e.arms).join(" · ")],
+                      ["Protocol", <span key="sha" className="font-mono text-xs">{e.protocol_sha256.slice(0, 12)}</span>],
+                      ["Observation start", e.observation_start ? <Timestamp iso={e.observation_start} /> : t("Needs operator approval")],
+                      ...(e.counts ? [["Pairs: reproduced / differ / excluded", `${e.counts.pairs_reproduced} / ${e.counts.pairs_mismatched} / ${e.counts.excluded}`] as [ReactNode, ReactNode]] : []),
+                    ]} />
+                  </div>
+                ))}
+              </Grid>
+            </Card>
+            <Card title="Functions" subtitle="A function runs only when the server configuration allows it and the operator switches it on" padded={false}>
+              <DataTable rows={view.capabilities} rowKey={(c) => c.name}
+                columns={[
+                  { key: "name", header: "Function", wrap: true, cell: (c) => <span className="font-medium text-ink">{t(c.label)}<span className="block text-xs font-normal text-ink-3">{t(c.note)}</span></span> },
+                  { key: "state", header: "Status", cell: (c) => <StateTag tone={c.active ? "warn" : "neutral"} label={c.active ? "Experimental, on" : !c.wired ? "Not connected" : c.server_allowed ? "Off" : "Off, locked by the server"} /> },
+                  { key: "act", header: "", align: "right", cell: (c) => (c.wired && c.server_allowed ? (
+                    <Button tone={c.switched_on ? "neutral" : "danger"} onClick={() => reauth.ask({
+                      title: c.switched_on ? "Switch this function off?" : "Switch this experimental function on?", detail: t(c.label), danger: !c.switched_on,
+                      confirmLabel: c.switched_on ? "Switch off" : "Switch on", run: (credentials) => api.fusionFlags(credentials, { [c.name]: !c.switched_on }) })}>
+                      {t(c.switched_on ? "Switch off" : "Switch on")}
+                    </Button>) : null) },
+                ]} />
+            </Card>
+            <Card title="Operating profiles" subtitle="All profiles trade XAUUSD only" padded={false}>
+              <DataTable rows={view.operating.profiles} rowKey={(p) => p.name}
+                columns={[
+                  { key: "name", header: "Profile", cell: (p) => <span className="font-medium text-ink">{p.name}</span> },
+                  { key: "status", header: "Status", cell: (p) => <StateTag tone={p.status === "baseline" ? "ok" : "neutral"} label={p.status === "baseline" ? "Active baseline" : "Inactive"} /> },
+                  { key: "tf", header: "Analysis", cell: (p) => p.analysis_timeframes.join(" + "), hideBelow: "sm" },
+                  { key: "req", header: "Needed before activation", wrap: true, cell: (p) => (p.requirements.length ? <ul className="list-disc space-y-0.5 pl-4 text-xs">{p.requirements.map((x) => <li key={x}>{t(x)}</li>)}</ul> : t(PROFILE_REQUIREMENT_NONE)) },
+                ]} />
+              <div className="grid gap-4 border-t border-line p-3 sm:grid-cols-3 sm:p-4">
+                <Stat label="Direct AI scalping" value={<StateTag tone="bad" label="NO-GO" />} />
+                <Stat label="S0 quote measurement" value={<StateTag tone={view.measurement.s0_active ? "warn" : "neutral"} label={view.measurement.s0_active ? "Measuring" : "Ready, not started"} />} hint={t("{n} hours recorded", { n: view.measurement.s0_hours })} />
+                <Stat label="S1 virtual scalping" value={<StateTag tone="bad" label={view.operating.scalping.s1 === "off_no_go" ? "Off, NO-GO" : "Released"} />} />
+              </div>
+            </Card>
+          </div>
+        );
+      }}</QueryView>
+      {reauth.dialog}
+    </section>
+  );
+}
+const EXPERIMENT: Record<string, string> = { not_started: "Ready, not started", running: "Running", stopped: "Stopped" };

@@ -63,6 +63,8 @@ ROUTES = [
     "factory/lab", "factory/cost-models",
     # v03.5.0 scheduler modes
     "scheduler", "scheduler/hold-analytics", "control-state",
+    # v03.23.0 AI Fusion 2.0 read model
+    "fusion2/overview", "fusion2/agents",
     # multi-terminal view (read only)
     "terminals",
     # F4 (wave 4): the operator actions inbox (read only)

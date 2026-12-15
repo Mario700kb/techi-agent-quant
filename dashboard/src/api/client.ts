@@ -5,6 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
+import type { AgentOperations, FusionCapability, FusionOverviewView } from "./fusion2";
 import type { ConfirmatoryClaim, ConfirmatoryView, ConfirmatoryFrozen, ConfirmatoryExecution, ConfirmatoryResultSummary, ExecutionMonitor, ExecutionsActive, ProgramSummary, DataGovernance, FactorStudiesView, FactorStudy, FactorStudyInput, CampaignConfigView, CampaignValidation, ContinuationParents, PaperDemoLedgerView, LedgerMode, OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, CampaignPopulationView, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
@@ -314,6 +315,10 @@ export const api = {
   aiSnapshots: () => get<SnapshotStatus>("/ai-diagnostics/snapshots"),
   aiLearningGate: () => get<LearningGate>("/ai-diagnostics/learning-evidence"),
   aiCostOptimization: () => get<CostOptimization>("/ai-diagnostics/cost-optimization"),
+  fusionOverview: () => get<FusionOverviewView>("/fusion2/overview"),
+  fusionAgents: () => get<AgentOperations>("/fusion2/agents"),
+  fusionFlags: (reauth: Reauth, flags: Record<string, boolean>) => request<{ capabilities: FusionCapability[] }>("PUT", "/fusion2/flags", undefined, { flags, ...reauth }),
+  fusionEmergencyStop: (reason: string) => request<{ stopped: string[] }>("POST", "/fusion2/emergency-stop", undefined, { reason }),
   aiDiagnostics: (since?: string) => get<AiDiagnostics>(`/ai-diagnostics${since ? `?since=${encodeURIComponent(since)}` : ""}`),
   factoryStrategies: () => get<FactoryStrategies>("/factory/strategies"),
   factoryResearch: () => get<ResearchOverview>("/factory/research"),

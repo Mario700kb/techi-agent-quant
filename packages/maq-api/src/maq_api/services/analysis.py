@@ -52,7 +52,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -65,6 +65,7 @@ from sqlalchemy.orm import Session
 
 from maq_api.db.models import Agent, AiAccount, AnalysisRequest, DashboardSetting
 from maq_api.db.session import Database
+from maq_api.fusion2.entry import baseline_semantics
 from maq_api.market_provenance import AccountIdentity
 from maq_api.redaction import redact
 from maq_api.services import ai_accounts, ai_context, ai_costs, ai_profiles, ai_registry, api_agents
@@ -99,6 +100,7 @@ TERMINAL_STATES = frozenset(
 DEFAULT_TIMEOUT_SECONDS = 180
 SIMULATED_TIMEOUT_SECONDS = 10
 TIMEOUT_GRACE_SECONDS = 15  # the provider's own timeout should fire first
+MAX_PARALLEL_PROVIDERS = 4  # v03.23.0: one thread per configured provider, never more
 _SYMBOL = re.compile(r"^[A-Z0-9._#-]{2,20}$")
 _IDEMPOTENCY_KEY = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 _ACTIONS = {"BUY", "SELL", "HOLD"}
@@ -129,6 +131,24 @@ class SignalAgent(Protocol):
 
 
 AgentFactory = Callable[[str, list[str]], list[SignalAgent]]
+
+
+@dataclass
+class ProviderResult:
+    """The one call of one agent in one run."""
+
+    agent: SignalAgent
+    status: str
+    signal: dict[str, Any] | None
+    error: str | None
+    called_at: datetime
+    latency_ms: float
+    queue_ms: float  # from the start of the provider stage to this call
+    timeout: float
+
+    @property
+    def progress(self) -> str:
+        return {"ok": "done", "timeout": "timeout"}.get(self.status, "failed")
 
 
 @dataclass
@@ -1091,19 +1111,31 @@ class AnalysisService:
         malformed: list[dict[str, Any]] = []  # sanitized diagnostics of unparseable answers (A7)
         progress = dict.fromkeys(agent_ids, "pending")
         called: set[str] = set()
+        unique: list[SignalAgent] = []
         for agent in agents:
             if agent.name in called or agent.name not in progress:
                 continue  # never call a provider twice, never call one that was not selected
             called.add(agent.name)
-            with self._lock:
-                self.running = {**progress, agent.name: "running"}
-            self._progress(request_id, {**progress, agent.name: "running"})
-            timeout = float(timeouts.get(agent.name, DEFAULT_TIMEOUT_SECONDS) if paid
-                            else SIMULATED_TIMEOUT_SECONDS)  # fmt: skip
-            called_at = datetime.now(UTC)
-            t0 = time.perf_counter()
-            status, signal, error_text = self._call_once(agent, market.snapshot, timeout, paid)
-            latency = round((time.perf_counter() - t0) * 1000, 1)
+            unique.append(agent)
+        parallel = paid and len(unique) > 1 and self._parallel_ai()
+        providers_started = time.perf_counter()
+        if parallel:
+            results = self._call_parallel(request_id, unique, market, timeouts, progress)
+        else:
+            results = []
+            for agent in unique:
+                with self._lock:
+                    self.running = {**progress, agent.name: "running"}
+                self._progress(request_id, {**progress, agent.name: "running"})
+                result = self._timed_call(agent, market, self._timeout(timeouts, agent, paid), paid,
+                                          providers_started)  # fmt: skip
+                results.append(result)
+                progress[agent.name] = result.progress
+                self._progress(request_id, progress)
+        providers_wall = (time.perf_counter() - providers_started) * 1000
+        # One order for both paths (the call order): fusion ties, records and costs are the same.
+        for result in results:
+            agent, status, signal, error_text = result.agent, result.status, result.signal, result.error
             if signal is not None:
                 signal["symbol"] = instrument
                 if not paid:
@@ -1112,7 +1144,7 @@ class AnalysisService:
             else:
                 errors.append({"agent": agent.name, "error": error_text})
             runs.append({"agent": agent.name, "model": agent.model, "status": status,
-                         "latency_ms": latency, "error": error_text})  # fmt: skip
+                         "latency_ms": result.latency_ms, "error": error_text})  # fmt: skip
             calls.append({
                 "agent": agent.name, "model": agent.model,
                 "provider": (getattr(agent, "provider_label", None) or PROVIDERS[agent.name][0]
@@ -1120,26 +1152,36 @@ class AnalysisService:
                 "transport": (getattr(agent, "transport", None) or PROVIDERS[agent.name][1]
                               if paid else "in-process"),
                 "ai_account_id": getattr(agent, "ai_account_id", None) if paid else None,
-                "timeout_seconds": timeout if paid else SIMULATED_TIMEOUT_SECONDS,
-                "called_at": _iso(called_at), "latency_ms": latency, "status": status,
+                "timeout_seconds": result.timeout if paid else SIMULATED_TIMEOUT_SECONDS,
+                "called_at": _iso(result.called_at), "latency_ms": result.latency_ms, "status": status,
                 "attempts": 1, "error": error_text,
             })  # fmt: skip
             if getattr(agent, "last_usage", None):
                 usage[agent.name] = dict(agent.last_usage)  # type: ignore[attr-defined]
             if paid and getattr(agent, "last_diagnostics", None):
                 malformed.append(dict(agent.last_diagnostics))  # type: ignore[attr-defined]
-            progress[agent.name] = (
-                "done" if status == "ok" else ("timeout" if status == "timeout" else "failed")
-            )
-            self._progress(request_id, progress)
+        stages: dict[str, float] = {}
         try:
-            payload = self._fuse_and_check(instrument, timeframe, market, signals, errors, runs)
+            payload = self._fuse_and_check(instrument, timeframe, market, signals, errors, runs, stages)
         except Exception as error:  # agent results are kept even if fusion/risk fails
             log.exception("fusion or risk check failed")
             payload = {**self._base_payload(instrument, timeframe, market, signals, errors, runs),
                        "error": redact(f"fusion/risk failed: {type(error).__name__}: {error}")[:500]}  # fmt: skip
         duration = (time.perf_counter() - started) * 1000
         provenance = self._provenance(mode, request_id, market, calls, confirmed_at, acknowledged)
+        # v03.23.0, record only: where the time of this cycle went, and whose plan the decision uses
+        provenance["timing"] = timing = {
+            "schema": "techi-analysis-timing/1", "providers_mode": "parallel" if parallel else "sequential",
+            "quote_age_at_snapshot_s": market.age_seconds,
+            "snapshot_taken_at": market.provenance.get("snapshot_taken_at"),
+            "provider_queue_ms": {r.agent.name: r.queue_ms for r in results},
+            "providers_wall_ms": round(providers_wall, 1), **stages,
+        }  # fmt: skip
+        source = (payload.get("fusion") or {}).get("representative_signal") or {}
+        if source:
+            provenance["plan_source"] = {"agent": source.get("model"), "model": source.get("model_name"),
+                                         "action": source.get("action"),
+                                         **baseline_semantics(source)}  # fmt: skip
         with self.database.session() as session:
             request = self._get(session, request_id)
             run = CycleIngestor(Path(self.project_root), self.recorder).build_run(
@@ -1181,8 +1223,11 @@ class AnalysisService:
             request.progress = {"agents": progress}
             request.provenance = {**(request.provenance or {}), "calls": redact(calls)}
             if paid and not payload.get("error") and trigger != "veto":
+                entry_started = time.perf_counter()
                 paper = self._open_paper(session, run.id, request_id, instrument, payload,
                                          market.snapshot)  # fmt: skip
+                timing["paper_entry_ms"] = round((time.perf_counter() - entry_started) * 1000, 1)
+                run.provenance = {**(run.provenance or {}), "timing": dict(timing)}
                 request.provenance = {**request.provenance, "paper_trade": paper}
                 run.provenance = {**(run.provenance or {}), "paper_trade": paper}
             elif trigger == "veto":  # crypto plan phase 2: the trend ledgers act on the votes
@@ -1249,7 +1294,7 @@ class AnalysisService:
                     timeframe=(snapshot or {}).get("timeframe"),
                     last_bar_time=_last_bar_time(snapshot),
                     structure_bars=bars, structure_cfg=structure_cfg, entry_cfg=entry_cfg,
-                    **paper_cfg,
+                    entry_semantics=baseline_semantics(final), **paper_cfg,
                 )  # fmt: skip
         except Exception as error:  # paper trading never breaks a run
             log.exception("paper trade could not be opened")
@@ -1259,6 +1304,57 @@ class AnalysisService:
             return {"opened": False, "reason": str(result),
                     **({"reason_code": code} if code else {})}  # fmt: skip
         return {"opened": True, "trade_id": result.id}
+
+    def _parallel_ai(self) -> bool:
+        """Parallel provider calls: only when the server AND the operator switched them on."""
+        from maq_api.fusion2 import flags
+
+        ceiling: frozenset[str] = getattr(self.monitor.settings, "fusion2_capabilities", frozenset())
+        if flags.PARALLEL_AI not in ceiling:
+            return False
+        try:
+            with self.database.session() as session:
+                return flags.PARALLEL_AI in flags.active(ceiling, session)
+        except Exception:  # an unreadable switch is off
+            log.exception("could not read the parallel AI switch; calling the agents one after another")
+            return False
+
+    @staticmethod
+    def _timeout(timeouts: dict[str, int], agent: SignalAgent, paid: bool) -> float:
+        return float(timeouts.get(agent.name, DEFAULT_TIMEOUT_SECONDS) if paid
+                     else SIMULATED_TIMEOUT_SECONDS)  # fmt: skip
+
+    def _timed_call(self, agent: SignalAgent, market: MarketContext, timeout: float, paid: bool,
+                    queued_at: float) -> ProviderResult:  # fmt: skip
+        called_at, t0 = datetime.now(UTC), time.perf_counter()
+        status, signal, error = self._call_once(agent, market.snapshot, timeout, paid)
+        return ProviderResult(agent, status, signal, error, called_at, round((time.perf_counter() - t0) * 1000, 1),
+                              round((t0 - queued_at) * 1000, 1), timeout)  # fmt: skip
+
+    def _call_parallel(self, request_id: str, agents: list[SignalAgent], market: MarketContext,
+                       timeouts: dict[str, int], progress: dict[str, str]) -> list[ProviderResult]:  # fmt: skip
+        """Call every agent once at the same time; returns the results in ``agents`` order.
+
+        Each agent keeps its own timeout, thread and snapshot copy (``_call_once``): a slow or failed
+        provider neither cancels nor repeats another. Fusion runs only after the last one ended.
+        """
+        progress.update({a.name: "running" for a in agents})
+        with self._lock:
+            self.running = dict(progress)
+        self._progress(request_id, progress)
+        started = time.perf_counter()
+        done: dict[str, ProviderResult] = {}
+        with ThreadPoolExecutor(min(len(agents), MAX_PARALLEL_PROVIDERS), thread_name_prefix="provider") as pool:
+            futures = [pool.submit(self._timed_call, a, market, self._timeout(timeouts, a, True), True, started)
+                       for a in agents]  # fmt: skip
+            for future in as_completed(futures):
+                result = future.result()  # _call_once never raises for a provider failure
+                done[result.agent.name] = result
+                progress[result.agent.name] = result.progress
+                with self._lock:
+                    self.running = dict(progress)
+                self._progress(request_id, progress)
+        return [done[a.name] for a in agents]
 
     def _call_once(
         self, agent: SignalAgent, snapshot: dict[str, Any], timeout: float, paid: bool
@@ -1374,6 +1470,7 @@ class AnalysisService:
         signals: list[dict[str, Any]],
         errors: list[dict[str, Any]],
         runs: list[dict[str, Any]],
+        stages: dict[str, float] | None = None,
     ) -> dict[str, Any]:
         root = self.project_root
         base = self._base_payload(instrument, timeframe, market, signals, errors, runs)
@@ -1391,8 +1488,12 @@ class AnalysisService:
             patch
         ):  # v03.5.0: the live AI profile's Fusion overrides (MT5 engine; bounded, validated)
             fusion_cfg = ai_profiles.merged_fusion(fusion_cfg, patch)
+        stage = time.perf_counter()
         fused = fusion.fuse_signals(signals, fusion_cfg)
         final = fusion.decision_signal(fused)
+        if stages is not None:
+            stages["fusion_ms"] = round((time.perf_counter() - stage) * 1000, 3)
+            stage = time.perf_counter()
         voting, regime_cfg = fusion_cfg.get("voting", {}), fusion_cfg.get("regime_agreement", {})
         fused = {  # recorded so the dashboard can explain the decision
             **fused,
@@ -1444,6 +1545,8 @@ class AnalysisService:
                     final = {**final, "risk": risk}
                     notes.append(f"drawdown_throttle:{multiplier:g}")
         ledger = {k: v for k, v in paper.items() if k != "positions"}
+        if stages is not None:
+            stages["risk_ms"] = round((time.perf_counter() - stage) * 1000, 3)
         return {**base, "fusion": fused, "final_signal": final, "risk_notes": notes,
                 "daily_stats": ledger, "risk_ledger": "paper" if engine == "mt5" else f"paper:{engine}",
                 "demo_daily_stats": market.daily_stats or None}  # fmt: skip

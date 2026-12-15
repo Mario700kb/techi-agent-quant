@@ -2,6 +2,7 @@ import { T, translate, useT, type Vars } from "../lib/i18n";
 import { Drawer, KpiRow, KpiTile, PathStep, SectionTitle, TechDetails } from "../components/kit";
 import { agentColor, InstrumentChart } from "../components/market";
 import { CryptoChart } from "../components/crypto";
+import { FusionOverviewSection } from "../components/fusion2";
 import { CheckCircle2, Circle, X, XCircle } from "lucide-react";
 import { useMemo } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -55,8 +56,9 @@ export function SignalsPage() {
 
   return (
     <>
-      <PageHeader title="Signals & Fusion" description="Every fused signal, what each agent recommended, what the risk layer decided and how far it went. Phase 1: nothing is executed." />
+      <PageHeader title="Signals & Fusion" description="What the AI is doing now, why a PAPER trade was or was not opened, and every past decision. Nothing is ever sent to a broker." />
       <div className="space-y-4">
+        <FusionOverviewSection />
         <SignalKpis />
         <Filters filters={filters} onChange={update} onReset={() => setSearch(new URLSearchParams(), { replace: true })} />
         <Card title="Signal history" subtitle={signals.data ? t("{n} signal(s) · select a row for the decision path", { n: signals.data.total }) : undefined} padded={false}>

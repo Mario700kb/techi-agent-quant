@@ -1,0 +1,140 @@
+"""Aggregation of position-management recommendations. Its own rules, not the entry vote.
+
+An action needs strictly more evidence than doing nothing:
+
+* CLOSE / INVALIDATE: at least ``min_exit`` (3) usable agents want out and no more than one usable agent says KEEP
+  or PROTECT. INVALIDATE is the result only when a majority of those agents say the thesis is invalid.
+* PROTECT: at least ``min_protect`` (2) usable agents propose the SAME kind, nobody wants to keep the stop
+  unchanged more than protect it, and the least aggressive proposal is used (breakeven: the manager computes the
+  level; trail: the widest distance).
+* Anything else: no action. The deterministic stop, target and time limit stay exactly as they are.
+
+Missing, invalid, stale or misaddressed answers never count for any side and are reported with the reason.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Final
+
+from pydantic import ValidationError
+
+from maq_api.fusion2.contracts import (
+    POSITION_INTELLIGENCE,
+    ManagementAction,
+    ManagementRecommendation,
+    Protection,
+)
+from maq_api.fusion2.position_manager import Position, Quote, unusable
+
+AGGREGATION: Final = "techi-management-fusion/1"
+MIN_EXIT: Final = 3
+MIN_PROTECT: Final = 2
+MAX_DISSENT: Final = 1
+
+
+@dataclass(frozen=True)
+class Outcome:
+    action: str | None  # CLOSE | INVALIDATE | PROTECT | KEEP | None (no consensus)
+    code: str
+    recommendation: ManagementRecommendation | None = None
+    counts: dict[str, int] = field(default_factory=dict)
+    refused: dict[str, str] = field(default_factory=dict)
+
+    def record(self) -> dict[str, Any]:
+        rec = self.recommendation
+        return {"aggregation": AGGREGATION, "action": self.action, "code": self.code, "counts": self.counts,
+                "refused": self.refused, "recommendation": rec.model_dump(mode="json") if rec else None}  # fmt: skip
+
+
+def parse(agent: str, raw: Any) -> ManagementRecommendation | str:
+    """A raw answer as a recommendation, or why not. A legacy entry signal is never reinterpreted."""
+    if not isinstance(raw, Mapping):
+        return "missing_response"
+    if raw.get("contract") != POSITION_INTELLIGENCE:
+        return "not_a_management_answer"
+    try:
+        rec = ManagementRecommendation.model_validate(dict(raw))
+    except ValidationError:
+        return "invalid_response"
+    return rec if rec.agent == agent else "agent_mismatch"
+
+
+def _combined(action: ManagementAction, chosen: Sequence[ManagementRecommendation],
+              protection: Protection | None = None) -> ManagementRecommendation:  # fmt: skip
+    first = chosen[0]
+    return ManagementRecommendation(
+        contract="techi-position-intelligence/1", agent="management_fusion", position_id=first.position_id,
+        expected_state_version=first.expected_state_version, action=action,
+        decided_at=max(r.decided_at for r in chosen), valid_until=min(r.valid_until for r in chosen),
+        reason=f"{len(chosen)} agreeing agents: " + ", ".join(sorted(r.agent for r in chosen)),
+        model_score=sum(r.model_score for r in chosen) / len(chosen), protection=protection,
+    )  # fmt: skip
+
+
+def aggregate(answers: Mapping[str, Any], expected_agents: Sequence[str], position: Position | None,
+              quote: Quote) -> Outcome:  # fmt: skip
+    """Combine one round of answers for ``position`` (None: it is already closed or was replaced)."""
+    if position is None:
+        return Outcome(None, "position_not_open")
+    usable: list[ManagementRecommendation] = []
+    refused: dict[str, str] = {a: "unexpected_agent" for a in answers if a not in expected_agents}
+    for agent in dict.fromkeys(expected_agents):
+        parsed = parse(agent, answers.get(agent))
+        why = parsed if isinstance(parsed, str) else unusable(parsed, position, quote)
+        if why is not None:
+            refused[agent] = why
+        elif not isinstance(parsed, str):
+            usable.append(parsed)
+    counts: dict[str, int] = dict(Counter(str(r.action) for r in usable))
+    out = [r for r in usable if r.action in ("CLOSE", "INVALIDATE")]
+    stay = len(usable) - len(out)
+
+    def result(
+        action: str | None, code: str, rec: ManagementRecommendation | None = None
+    ) -> Outcome:
+        return Outcome(action, code, rec, counts, refused)
+
+    if not usable:
+        return result(None, "no_usable_response")
+    if len(out) >= MIN_EXIT and stay <= MAX_DISSENT:
+        invalid = sum(r.action == "INVALIDATE" for r in out)
+        action: ManagementAction = "INVALIDATE" if invalid * 2 > len(out) else "CLOSE"
+        overlap = _overlaps(out)
+        return (
+            result(action, "consensus", _combined(action, out))
+            if overlap
+            else result(None, "validity_disjoint")
+        )
+    if out:
+        return result(None, "exit_without_consensus")
+    protect = [r for r in usable if r.action == "PROTECT"]
+    keep = len(usable) - len(protect)
+    if len(protect) >= MIN_PROTECT and keep <= len(protect):
+        kinds = {r.protection.kind for r in protect if r.protection}
+        if len(kinds) != 1:
+            return result(None, "conflicting_protection")
+        if not _overlaps(protect):
+            return result(None, "validity_disjoint")
+        distances = [
+            r.protection.distance
+            for r in protect
+            if r.protection and r.protection.distance is not None
+        ]
+        proposal = (
+            Protection(kind="trail", distance=max(distances))
+            if distances
+            else Protection(kind="breakeven")
+        )
+        return result("PROTECT", "consensus", _combined("PROTECT", protect, proposal))
+    if protect:
+        return result(None, "protect_without_consensus")
+    return result("KEEP", "consensus") if keep >= MIN_PROTECT else result(None, "too_few_responses")
+
+
+def _overlaps(chosen: Sequence[ManagementRecommendation]) -> bool:
+    start: datetime = max(r.decided_at for r in chosen)
+    return start < min(r.valid_until for r in chosen)

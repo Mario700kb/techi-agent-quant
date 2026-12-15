@@ -1,3 +1,4 @@
+import { TradeIntelligence } from "../components/fusion2";
 import { T, TN, useT } from "../lib/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -154,6 +155,7 @@ function Mt5Terminal() {
             <div className="border-t border-line p-2"><QuoteHistory instrument={selected} /></div>
           </details>
         )}
+        <TradeIntelligence />
         <SignalPaperCard />
         <BrokerCard />
         <Grid className="xl:grid-cols-2">

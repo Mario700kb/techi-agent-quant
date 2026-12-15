@@ -44,9 +44,10 @@ from maq_api.db.models import (
     FusionDecision,
     SchedulerScanEvent,
     Signal,
+    SignalPaperTrade,
 )
 from maq_api.scheduling import context as ctxmod
-from maq_api.scheduling import gate, scanner
+from maq_api.scheduling import gate, scanner, state_aware
 from maq_api.scheduling import settings as modes
 
 log = logging.getLogger(__name__)
@@ -235,6 +236,7 @@ class ModeRunner:
                 recent_triggers=dict(state.get("triggers") or {}), pending=state.get("pending"),
                 account_block="; ".join(f"{k}: {v}" for k, v in blocked.items()) or None,
             ))  # fmt: skip
+            trading, decision = self._refine(db, config, decision, starts, state, cfg, now)
             trigger = decision.trigger or {}
             if decision.action != "idle" and trigger.get("events"):
                 first = db.scalars(select(SchedulerScanEvent).where(
@@ -264,6 +266,8 @@ class ModeRunner:
             if result == "started":
                 self._started(state, trigger, now)
                 state["pending"] = None
+                if trading is not None:
+                    state["state_key"] = trading.key(trigger)
             else:  # nothing was called; maybe retry (never a provider retry)
                 attempts = int(trigger.get("attempts") or 0)
                 state["pending"] = ({**{k: v for k, v in trigger.items() if k != "retry"},
@@ -272,6 +276,25 @@ class ModeRunner:
             state["last_decision"] = {**record, "code": f"start:{result}"}
             modes._put(db, modes.STATE_KEY, state)
         return f"mode:{result}"
+
+    def _refine(self, db: Session, config: dict[str, Any], decision: gate.Decision, starts: list[datetime],
+                state: dict[str, Any], cfg: dict[str, Any],
+                now: datetime) -> tuple[state_aware.TradingState | None, gate.Decision]:  # fmt: skip
+        """v03.23.0: the state-aware skip. The gate's own decision unless the capability is active."""
+        from maq_api.fusion2 import flags
+
+        ceiling = self.ctx.settings.fusion2_capabilities
+        if flags.STATE_SCHEDULER not in ceiling or flags.STATE_SCHEDULER not in flags.active(ceiling, db):
+            return None, decision
+        position = db.scalars(select(SignalPaperTrade).where(
+            SignalPaperTrade.engine == "mt5", SignalPaperTrade.status == "open",
+            SignalPaperTrade.instrument.in_(config["instruments"]))).first()  # fmt: skip
+        # shadow plans never steer the live schedule: plan_id stays empty until a baseline plan exists
+        trading = state_aware.TradingState(position.id if position else None,
+                                           position.opened_at if position else None)  # fmt: skip
+        return trading, state_aware.refine(
+            decision, trading, now=now, last_start=max(starts) if starts else None,
+            last_state_key=state.get("state_key"), settings=cfg)  # fmt: skip
 
     @staticmethod
     def _instrument_for(config: dict[str, Any], trigger: Mapping[str, Any],

@@ -19,6 +19,10 @@ class Permission(StrEnum):
     CONFIGURE = "configure"
     MANAGE_CREDENTIALS = "manage_credentials"
     MANAGE_OPERATORS = "manage_operators"
+    # v03.23.0 (AI Fusion 2.0): separate from CONFIGURE so a later role can hold one without the others
+    START_EXPERIMENT = "start_experiment"
+    ACTIVATE_POLICY = "activate_policy"
+    EMERGENCY_STOP = "emergency_stop"
 
 
 # Reachable without a session. Nothing else is (B1/B2).
@@ -249,6 +253,14 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("GET", f"{API}/scheduler"): _R,
     ("GET", f"{API}/scheduler/hold-analytics"): _R,
     ("PUT", f"{API}/scheduler/settings"): _C,
+    # v03.23.0 AI Fusion 2.0: view / activate a capability / start an experiment / stop are separate permissions
+    ("GET", f"{API}/fusion2/overview"): _R,
+    ("GET", f"{API}/fusion2/agents"): _R,
+    ("GET", f"{API}/fusion2/protocols"): _R,
+    ("PUT", f"{API}/fusion2/flags"): Permission.ACTIVATE_POLICY,
+    ("POST", f"{API}/fusion2/experiments/{{key}}/start"): Permission.START_EXPERIMENT,
+    ("POST", f"{API}/fusion2/experiments/{{key}}/stop"): Permission.EMERGENCY_STOP,
+    ("POST", f"{API}/fusion2/emergency-stop"): Permission.EMERGENCY_STOP,
     # settings
     ("GET", f"{API}/settings"): _R,
     ("PUT", f"{API}/settings/preferences"): _C,

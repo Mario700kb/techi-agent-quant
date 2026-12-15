@@ -44,6 +44,8 @@
                                    ICMarketsSC-Demo). Empty or malformed: refused (v03.4.8 F-04).
 ``MAQ_API_ENABLE_PAID_ANALYSIS``   ``1`` lets the operator start AI analysis runs
                                    (each run still needs its own confirmation).
+``MAQ_API_FUSION2_CAPABILITIES``   comma-separated AI Fusion 2.0 capabilities the operator may switch
+                                   on (default empty: everything new stays off)
 ``MAQ_API_ENABLE_PROMOTION``       ``1`` enables v03.5.1 strategy promotion approvals and the
                                    promotion transitions (OD-10: off; the routes answer 403
                                    ``promotion_disabled``).
@@ -208,6 +210,17 @@ def parse_compact_providers(value: str | None) -> frozenset[str] | None:
     return names
 
 
+def _fusion2_capabilities(value: str | None) -> frozenset[str]:
+    if not (value or "").strip():
+        return frozenset()
+    from maq_api.fusion2.flags import parse_ceiling
+
+    try:
+        return parse_ceiling(value)
+    except ValueError as error:
+        raise SettingsError(f"MAQ_API_FUSION2_CAPABILITIES: {error}") from None
+
+
 def normalize_origin(value: str, key: str) -> str:
     """``scheme://host[:port]`` with no path, query or credentials."""
     parts = urlsplit(value.strip())
@@ -306,6 +319,8 @@ class ApiSettings:
     terminal_gateways_file: str | None = None
     terminal_ledger_recording: bool = False
     mt5_candle_recording: bool = False
+    # v03.23.0 MAQ_API_FUSION2_CAPABILITIES: what the operator MAY switch on (maq_api.fusion2.flags). Empty = nothing.
+    fusion2_capabilities: frozenset[str] = frozenset()
     # v03.7.1: the host lifecycle request directory (api_state) and the terminals the host may restart
     terminal_lifecycle_dir: str | None = None
     terminal_lifecycle_terminals: tuple[str, ...] = ()
@@ -519,6 +534,7 @@ class ApiSettings:
             terminal_gateways_file=env.get("MAQ_TERMINAL_GATEWAYS_FILE") or None,
             terminal_ledger_recording=env.get("MAQ_TERMINAL_LEDGER_RECORDING") == "1",
             mt5_candle_recording=env.get("MAQ_API_MT5_CANDLE_RECORDING") == "1",
+            fusion2_capabilities=_fusion2_capabilities(env.get("MAQ_API_FUSION2_CAPABILITIES")),
             terminal_lifecycle_dir=env.get("MAQ_TERMINAL_LIFECYCLE_DIR") or None,
             terminal_lifecycle_terminals=_list(env, "MAQ_TERMINAL_LIFECYCLE_TERMINALS", ()),
             terminal_lifecycle_public_key=env.get("MAQ_TERMINAL_LIFECYCLE_PUBLIC_KEY") or None,

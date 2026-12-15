@@ -103,6 +103,7 @@ class AppContext:
     _config_error: str | None = None
     _config_mtime: float | None = None
     _kill_state: str | None = None
+    _s0: Any = None  # the running hour of the scalping S0 measurement (v03.23.0, off by default)
     # P1-07: (version, domain) of the latest changes, for the stream's `domains` field
     _changes: deque[tuple[int, str]] = field(
         default_factory=lambda: deque(maxlen=CHANGE_LOG_SIZE), repr=False
@@ -390,11 +391,17 @@ class AppContext:
 
     def paper_tick(self) -> None:
         """Close PAPER positions on SL / TP / time limit from live quotes (plan step 3)."""
+        from maq_api.fusion2.shadow import Runner
         from maq_api.services import signal_paper
         from maq_api.services.engine_guard import halted
 
+        # v03.23.0: None (no shadow work, no extra read) unless the server configuration allows it
+        shadow = Runner(self)
+        observed: list[signal_paper.Observation] | None = [] if shadow.possible else None
+        now = datetime.now(UTC)
         with self.database.session() as session:
-            closed = signal_paper.evaluate(session, self.recorder, self.monitor)
+            closed = signal_paper.evaluate(session, self.recorder, self.monitor, now=now,
+                                           observed=observed)  # fmt: skip
             halt = halted(signal_paper.MT5)
             if halt is not None and halt.flatten:
                 closed += signal_paper.flatten(session, self.recorder, self.monitor,
@@ -410,6 +417,33 @@ class AppContext:
                         )
             if closed:
                 self.bump()
+        if observed is not None:  # the baseline has committed: the shadow ledger can never change it
+            shadow.tick(observed, flatten=halt is not None and halt.flatten, halted=halt is not None, now=now)
+
+    def scalping_s0_tick(self) -> None:
+        """Scalping S0: sample the quote the monitor already holds. Nothing unless the capability is active."""
+        from maq_api.fusion2 import flags, plans
+        from maq_api.fusion2.contracts import INSTRUMENT
+
+        if flags.SCALPING_S0 not in self.settings.fusion2_capabilities:
+            return
+        now = datetime.now(UTC)
+        with self.database.session() as session:
+            if flags.SCALPING_S0 not in flags.active(self.settings.fusion2_capabilities, session):
+                self._s0 = None  # switched off: the unfinished hour is discarded
+                return
+            if self._s0 is None:
+                from maq_api.fusion2.s0 import Collector
+
+                self._s0 = Collector()
+            quote = self.monitor.snapshot.quotes.get(INSTRUMENT)
+            fresh = quote is not None and self.monitor.verdict(INSTRUMENT, now=now).current
+            finished = self._s0.sample(now, quote.bid if quote and fresh else None,
+                                       quote.ask if quote and fresh else None,
+                                       quote.quote_time if quote else None)  # fmt: skip
+            if finished is not None:
+                hour, record = finished
+                plans.add_event(session, "measurement", f"s0:{hour:%Y%m%dT%H}", "s0_hour", now, record)
 
     def sync_agents(self, session: Session) -> None:
         if self.config() is not None:

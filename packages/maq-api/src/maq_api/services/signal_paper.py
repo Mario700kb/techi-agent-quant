@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import logging
 import math
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -572,48 +573,36 @@ def structure_stop(side: str, entry: float, distance: float, spread: float, atr_
     return record
 
 
-def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
-                     run_id: str | None, request_id: str | None, instrument: str,
-                     final_signal: dict[str, Any], per_trade_risk: float | None,
-                     atr_value: float | None = None, timeframe: str | None = None,
-                     last_bar_time: datetime | None = None,
-                     structure_bars: list[dict[str, Any]] | None = None,
-                     structure_cfg: dict[str, Any] | None = None,
-                     entry_cfg: dict[str, Any] | None = None,
-                     now: datetime | None = None,
-                     engine: str = MT5,
-                     max_position_fraction: float | None = None,
-                     default_ttl_minutes: int = DEFAULT_TTL_MINUTES,
-                     max_margin_usage: float | None = None) -> SignalPaperTrade | str:  # fmt: skip
-    """Open a paper position for an approved signal, or return why not (never raises).
+@dataclass(frozen=True)
+class SizedEntry:
+    """An entry that passed every price, stop, reward/risk, sizing and margin check at one quote."""
 
-    Final release gate (2026-11-20): every BUY/SELL needs a valid stop and take profit, and the
-    reward/risk at the real entry, with the final stop and the modelled cost (commission per
-    lot, round trip), must reach ``min_reward_risk`` (at least 1.0), widened stop or not.
+    bid: float
+    ask: float
+    broker_symbol: str | None
+    spec: dict[str, Any]
+    entry: float
+    stop: float
+    target: float | None
+    volume: float
+    risk_money: float
+    details: dict[str, Any]
 
-    v03.4.8: the symbol's volume grid, tick size and tick value must be valid (no default grid),
-    the risk size is rounded down in integer steps and never raised to the minimum lot, and an
-    MT5 position must fit the PAPER free margin (``_margin_check``; ``max_margin_usage`` from
-    ``risk_config`` ``pre_trade``). A refusal is a ``Refusal`` (a ``str`` with ``code``).
+
+def sized_entry(session: Session, monitor: Any, *, side: str, instrument: str,
+                final_signal: dict[str, Any], per_trade_risk: float | None,
+                atr_value: float | None, timeframe: str | None = None,
+                last_bar_time: datetime | None = None,
+                structure_bars: list[dict[str, Any]] | None = None,
+                structure_cfg: dict[str, Any] | None = None, checks: dict[str, Any],
+                now: datetime, engine: str = MT5, max_position_fraction: float | None = None,
+                max_margin_usage: float | None = None, entry_price: float | None = None,
+                account_balance: float | None = None) -> SizedEntry | str:  # fmt: skip
+    """The entry checks and the risk sizing of ``open_from_signal``; writes nothing.
+
+    ``entry_price`` and ``account_balance`` are for the shadow ledger (v03.23.0: a LIMIT fill, its own
+    balance); the baseline passes neither and enters at the live quote with its own ledger's balance.
     """
-    checks = {**DEFAULT_ENTRY_CHECKS, **(entry_cfg or {})}
-    now = now or _now()
-    spot = engine == BINANCE_SPOT
-    side = str(final_signal.get("action") or "").upper()
-    if side not in ("BUY", "SELL"):
-        return "not a BUY/SELL signal"
-    if spot and side == "SELL":  # Binance Spot: no short selling (operator decision 2026-11-22)
-        held = session.scalars(select(SignalPaperTrade).where(
-            SignalPaperTrade.engine == engine, SignalPaperTrade.instrument == instrument,
-            SignalPaperTrade.status == "open")).first()  # fmt: skip
-        if held is None:
-            return "spot: a SELL opens nothing (no short selling on Binance Spot)"
-        quote_now = _fresh_quote(monitor, instrument)
-        if quote_now is None:
-            return "spot: a SELL would close the open BUY, but there is no fresh quote"
-        _close(session, recorder, held, quote_now[0], "opposite_signal",
-               monitor.snapshot.specs.get(instrument), now)  # fmt: skip
-        return "spot: the SELL closed the open BUY (no short selling on Binance Spot)"
     raw_risk = final_signal.get("risk")
     risk: dict[str, Any] = raw_risk if isinstance(raw_risk, dict) else {}
     sl_value, tp_value = _pips(risk.get("stop_loss_pips")), _pips(risk.get("take_profit_pips"))
@@ -635,8 +624,9 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
     except SizingRefused as error:
         return _refused(error)
     bid, ask, broker_symbol = quote
+    spot = engine == BINANCE_SPOT
     pip = pip_size(spec)
-    entry = ask if side == "BUY" else bid
+    entry = entry_price if entry_price is not None else (ask if side == "BUY" else bid)
     direction = 1.0 if side == "BUY" else -1.0
     # Point A: ATR from completed bars of this timeframe, still current now; no ATR, no position.
     if not atr_value or atr_value <= 0:
@@ -694,7 +684,7 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
             return (f"reward/risk {reward_risk:.2f} below the minimum {min_rr:g}: take profit "
                     f"{tp_pips * pip:g} and stop {distance:g} from the entry {entry:g}"
                     + (f" (commission {commission:g} per lot)" if commission else ""))  # fmt: skip
-    account = balance(session, engine)
+    account = balance(session, engine) if account_balance is None else account_balance
     budget = account * fraction
     step = grid.volume_step
     # Review M-1 (v03.4.5): the loss at the stop includes the trading costs paid on the way in and out
@@ -750,25 +740,11 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
         if isinstance(margin, str):
             return margin
         margin_facts = margin
-    open_trade = session.scalars(select(SignalPaperTrade).where(
-        SignalPaperTrade.engine == engine, SignalPaperTrade.instrument == instrument,
-        SignalPaperTrade.status == "open")).first()  # fmt: skip
-    if open_trade is not None:
-        if open_trade.side == side:
-            return f"a PAPER {side} {instrument} position is already open"
-        _close(session, recorder, open_trade, bid if open_trade.side == "BUY" else ask,
-               "opposite_signal", spec, now)  # fmt: skip
-    ttl = int(final_signal.get("ttl_minutes") or default_ttl_minutes)
-    ttl = max(1, min(ttl, MAX_TTL_MINUTES))
-    provenance = quote_provenance(monitor, instrument)  # v03.4.8 F-06 (new rows only)
-    trade = SignalPaperTrade(
-        run_id=run_id, request_id=request_id, instrument=instrument, broker_symbol=broker_symbol,
-        side=side, volume=volume, entry_price=entry, stop_loss=stop, take_profit=target,
-        risk_money=round(loss_at_stop, 2), confidence=final_signal.get("confidence"),
-        opened_at=now, expires_at=now + timedelta(minutes=ttl), status="open",
-        last_price=entry, last_checked_at=now, data_origin="paper", engine=engine,
+    return SizedEntry(
+        bid=bid, ask=ask, broker_symbol=broker_symbol, spec=spec, entry=entry, stop=stop,
+        target=target, volume=volume, risk_money=round(loss_at_stop, 2),
         details={"sizing_version": SIZING_VERSION, "stop_loss_pips": sl_pips,
-                 "take_profit_pips": tp_pips, "ttl_minutes": ttl, "risk_fraction": fraction,
+                 "take_profit_pips": tp_pips, "risk_fraction": fraction,
                  "balance_at_open": round(account, 2), "account_currency": currency,
                  "tick_value_used": tick_value, "loss_at_stop": round(loss_at_stop, 2),
                  "risk_pct": round(loss_at_stop / account, 5) if account else None,
@@ -782,21 +758,112 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
                  "commission_per_lot": commission,
                  "structure_stop": structure,
                  "minimum_sl_distance": round(minimum, 10), **facts, **spot_facts,
-                 **margin_facts,
-                 **({"quote_provenance": provenance} if provenance is not None else {})},
+                 **margin_facts},
+    )  # fmt: skip
+
+
+def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
+                     run_id: str | None, request_id: str | None, instrument: str,
+                     final_signal: dict[str, Any], per_trade_risk: float | None,
+                     atr_value: float | None = None, timeframe: str | None = None,
+                     last_bar_time: datetime | None = None,
+                     structure_bars: list[dict[str, Any]] | None = None,
+                     structure_cfg: dict[str, Any] | None = None,
+                     entry_cfg: dict[str, Any] | None = None,
+                     now: datetime | None = None,
+                     engine: str = MT5,
+                     max_position_fraction: float | None = None,
+                     default_ttl_minutes: int = DEFAULT_TTL_MINUTES,
+                     max_margin_usage: float | None = None,
+                     entry_semantics: dict[str, Any] | None = None) -> SignalPaperTrade | str:  # fmt: skip
+    """Open a paper position for an approved signal, or return why not (never raises).
+
+    Final release gate (2026-11-20): every BUY/SELL needs a valid stop and take profit, and the
+    reward/risk at the real entry, with the final stop and the modelled cost (commission per
+    lot, round trip), must reach ``min_reward_risk`` (at least 1.0), widened stop or not.
+
+    v03.4.8: the symbol's volume grid, tick size and tick value must be valid (no default grid),
+    the risk size is rounded down in integer steps and never raised to the minimum lot, and an
+    MT5 position must fit the PAPER free margin (``_margin_check``; ``max_margin_usage`` from
+    ``risk_config`` ``pre_trade``). A refusal is a ``Refusal`` (a ``str`` with ``code``).
+
+    v03.23.0: ``entry_semantics`` is record only (the proposed entry type and that this engine enters
+    at the market quote); it never changes the decision.
+    """
+    checks = {**DEFAULT_ENTRY_CHECKS, **(entry_cfg or {})}
+    now = now or _now()
+    spot = engine == BINANCE_SPOT
+    side = str(final_signal.get("action") or "").upper()
+    if side not in ("BUY", "SELL"):
+        return "not a BUY/SELL signal"
+    if spot and side == "SELL":  # Binance Spot: no short selling (operator decision 2026-11-22)
+        held = session.scalars(select(SignalPaperTrade).where(
+            SignalPaperTrade.engine == engine, SignalPaperTrade.instrument == instrument,
+            SignalPaperTrade.status == "open")).first()  # fmt: skip
+        if held is None:
+            return "spot: a SELL opens nothing (no short selling on Binance Spot)"
+        quote_now = _fresh_quote(monitor, instrument)
+        if quote_now is None:
+            return "spot: a SELL would close the open BUY, but there is no fresh quote"
+        _close(session, recorder, held, quote_now[0], "opposite_signal",
+               monitor.snapshot.specs.get(instrument), now)  # fmt: skip
+        return "spot: the SELL closed the open BUY (no short selling on Binance Spot)"
+    sized = sized_entry(
+        session, monitor, side=side, instrument=instrument, final_signal=final_signal,
+        per_trade_risk=per_trade_risk, atr_value=atr_value, timeframe=timeframe,
+        last_bar_time=last_bar_time, structure_bars=structure_bars, structure_cfg=structure_cfg,
+        checks=checks, now=now, engine=engine, max_position_fraction=max_position_fraction,
+        max_margin_usage=max_margin_usage)  # fmt: skip
+    if isinstance(sized, str):
+        return sized
+    open_trade = session.scalars(select(SignalPaperTrade).where(
+        SignalPaperTrade.engine == engine, SignalPaperTrade.instrument == instrument,
+        SignalPaperTrade.status == "open")).first()  # fmt: skip
+    if open_trade is not None:
+        if open_trade.side == side:
+            return f"a PAPER {side} {instrument} position is already open"
+        _close(session, recorder, open_trade, sized.bid if open_trade.side == "BUY" else sized.ask,
+               "opposite_signal", sized.spec, now)  # fmt: skip
+    ttl = int(final_signal.get("ttl_minutes") or default_ttl_minutes)
+    ttl = max(1, min(ttl, MAX_TTL_MINUTES))
+    provenance = quote_provenance(monitor, instrument)  # v03.4.8 F-06 (new rows only)
+    trade = SignalPaperTrade(
+        run_id=run_id, request_id=request_id, instrument=instrument,
+        broker_symbol=sized.broker_symbol, side=side, volume=sized.volume,
+        entry_price=sized.entry, stop_loss=sized.stop, take_profit=sized.target,
+        risk_money=sized.risk_money, confidence=final_signal.get("confidence"),
+        opened_at=now, expires_at=now + timedelta(minutes=ttl), status="open",
+        last_price=sized.entry, last_checked_at=now, data_origin="paper", engine=engine,
+        details={**sized.details, "ttl_minutes": ttl,
+                 **({"quote_provenance": provenance} if provenance is not None else {}),
+                 **({"entry_semantics": entry_semantics} if entry_semantics else {})},
     )  # fmt: skip
     session.add(trade)
     session.flush()
     _record(recorder, session, "paper_trade_opened",
-            f"PAPER {side} {volume:g} {instrument} at {entry:g} (SL {stop:g}"
-            + (f", TP {target:g}" if target else "") + f", {ttl} min)",
+            f"PAPER {side} {sized.volume:g} {instrument} at {sized.entry:g} (SL {sized.stop:g}"
+            + (f", TP {sized.target:g}" if sized.target else "") + f", {ttl} min)",
             {"trade_id": trade.id, "run_id": run_id})  # fmt: skip
     return trade
 
 
+@dataclass(frozen=True)
+class Observation:
+    """What one poll saw for one open position, before any close (v03.23.0, shadow ledger input)."""
+
+    trade_id: str
+    at: datetime
+    bid: float
+    ask: float
+    quote_time: datetime | None
+
+
 def evaluate(session: Session, recorder: EventRecorder, monitor: Any,
-             now: datetime | None = None, engine: str = MT5) -> int:  # fmt: skip
-    """Close open paper positions of one ledger on SL / TP / time limit; returns how many."""
+             now: datetime | None = None, engine: str = MT5,
+             observed: list[Observation] | None = None) -> int:  # fmt: skip
+    """Close open paper positions of one ledger on SL / TP / time limit; returns how many.
+
+    ``observed`` (v03.23.0) only collects the quote each position was evaluated at."""
     now = now or _now()
     closed = 0
     open_rows = select(SignalPaperTrade).where(SignalPaperTrade.status == "open",
@@ -813,6 +880,9 @@ def evaluate(session: Session, recorder: EventRecorder, monitor: Any,
             continue  # market closed or no data: decide on the next fresh quote
         bid, ask, _ = quote
         evidence = _quote_evidence(monitor, trade.instrument, now, bid, ask)
+        if observed is not None:
+            quoted = getattr(monitor.snapshot.quotes.get(trade.instrument), "quote_time", None)
+            observed.append(Observation(trade.id, now, bid, ask, quoted))
         price = bid if trade.side == "BUY" else ask
         trade.last_price, trade.last_checked_at = price, now
         spec = monitor.snapshot.specs.get(trade.instrument)

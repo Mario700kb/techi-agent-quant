@@ -41,6 +41,7 @@ from maq_api.routes import (
     crypto,
     ea,
     factory,
+    fusion2,
     host_health,
     mt5_accounts,
     operator,
@@ -148,6 +149,11 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/ea/portfolios/{{portfolio_id}}/restore-prev-state"),
         # v03.5.0 scheduler modes: reauth; never turns the schedule on, never reaches a broker
         ("PUT", f"{API_PREFIX}/scheduler/settings"),
+        # v03.23.0 AI Fusion 2.0: switches and virtual experiments only (reauth + server ceiling); stop needs none
+        ("PUT", f"{API_PREFIX}/fusion2/flags"),
+        ("POST", f"{API_PREFIX}/fusion2/experiments/{{key}}/start"),
+        ("POST", f"{API_PREFIX}/fusion2/experiments/{{key}}/stop"),
+        ("POST", f"{API_PREFIX}/fusion2/emergency-stop"),
         # crypto plan phase 0: stop / resume the crypto engine (stop: no reauth; resume: reauth)
         ("PUT", f"{API_PREFIX}/config/crypto-halt"),
         ("PUT", f"{API_PREFIX}/settings/analysis"),
@@ -307,6 +313,10 @@ def create_app(
             # PAPER only: SL / TP / time limit checked as often as the broker link is read
             paper_every = max(2, min(10, app_settings.market_poll_seconds))
             tasks.append(asyncio.create_task(_repeat(context.paper_tick, paper_every)))
+            from maq_api.fusion2.flags import SCALPING_S0
+
+            if SCALPING_S0 in app_settings.fusion2_capabilities:  # v03.23.0: never started by default
+                tasks.append(asyncio.create_task(_repeat(context.scalping_s0_tick, paper_every)))
             tasks.append(asyncio.create_task(_schedule_loop(context)))  # off unless enabled
             # crypto plan phase 2: the D1 trend ensemble (decides once per closed daily candle)
             tasks.append(asyncio.create_task(_strategy_loop(context)))
@@ -481,6 +491,7 @@ def create_app(
         strategy_router.router,
         ea.router,
         scheduler.router,
+        fusion2.router,
         research_evidence.router,
         research.router,
         research_learning.router,

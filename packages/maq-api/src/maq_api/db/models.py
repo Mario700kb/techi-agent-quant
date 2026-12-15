@@ -1926,3 +1926,163 @@ class SchedulerScanEvent(Base):
     decision: Mapped[str | None] = mapped_column(String(32))  # gate code when it was the trigger
     mode: Mapped[str] = mapped_column(String(24))
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+# =========================================================================== 0024 AI Fusion 2.0
+# v03.23.0: local entry plans, the isolated shadow ledger and their append-only event log. None of these tables
+# is read by the baseline PAPER engine, its risk state, the fusion weights or any learning export.
+PLAN_STATES = ("CREATED", "VALIDATED", "ARMED", "TRIGGERED", "EXECUTED", "REJECTED", "EXPIRED", "INVALIDATED",
+               "CANCELLED")  # fmt: skip
+PLAN_ACTIVE = ("CREATED", "VALIDATED", "ARMED", "TRIGGERED")
+_ACTIVE_SQL = "state IN ('CREATED', 'VALIDATED', 'ARMED', 'TRIGGERED')"
+
+
+class ShadowExperiment(Base):
+    """One started shadow experiment. The frozen protocol never changes; only its status does."""
+
+    __tablename__ = "shadow_experiments"
+    __table_args__ = (
+        CheckConstraint("status IN ('running', 'stopped')", name="ck_shadow_experiments_status"),
+        CheckConstraint("kind IN ('exit_pair', 'entry_plan')", name="ck_shadow_experiments_kind"),
+    )
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    protocol: Mapped[dict[str, Any]]
+    protocol_sha256: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(12), default="running")
+    observation_start: Mapped[datetime]
+    data_use_reference: Mapped[str] = mapped_column(String(255))
+    started_by: Mapped[str | None] = mapped_column(String(64))
+    stopped_at: Mapped[datetime | None]
+    stop_reason: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class AiTradePlan(Base):
+    """A structured local entry plan (``techi-entry-plan/1``) and its lifecycle state."""
+
+    __tablename__ = "ai_trade_plans"
+    __table_args__ = (
+        UniqueConstraint("experiment_key", "run_id", name="uq_ai_trade_plans_run"),
+        CheckConstraint("state IN ({})".format(", ".join(f"'{s}'" for s in PLAN_STATES)),
+                        name="ck_ai_trade_plans_state"),
+        CheckConstraint("side IN ('BUY', 'SELL')", name="ck_ai_trade_plans_side"),
+        CheckConstraint("instrument = 'XAUUSD'", name="ck_ai_trade_plans_instrument"),
+        CheckConstraint("state_version >= 1", name="ck_ai_trade_plans_version"),
+        Index("uq_ai_trade_plans_one_active", "experiment_key", "instrument", unique=True,
+              postgresql_where=text(_ACTIVE_SQL), sqlite_where=text(_ACTIVE_SQL)),
+    )  # fmt: skip
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    experiment_key: Mapped[str] = mapped_column(ForeignKey("shadow_experiments.key"))
+    analysis_id: Mapped[str] = mapped_column(String(64))
+    run_id: Mapped[str] = mapped_column(String(64))
+    fusion_decision_id: Mapped[str | None] = mapped_column(String(64))
+    instrument: Mapped[str] = mapped_column(String(32))
+    profile: Mapped[str] = mapped_column(String(16))
+    side: Mapped[str] = mapped_column(String(4))
+    entry_type: Mapped[str] = mapped_column(String(8))
+    body: Mapped[dict[str, Any]]
+    body_sha256: Mapped[str] = mapped_column(String(64))
+    valid_from: Mapped[datetime]
+    valid_until: Mapped[datetime]
+    state: Mapped[str] = mapped_column(String(12), default="CREATED")
+    state_version: Mapped[int] = mapped_column(Integer, default=1)
+    reason: Mapped[str | None] = mapped_column(String(255))
+    armed_at: Mapped[datetime | None]
+    last_observed_at: Mapped[datetime | None]
+    max_gap_seconds: Mapped[float | None] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ShadowPosition(Base):
+    """One virtual position of one experiment arm. Never a PAPER row, never a broker order."""
+
+    __tablename__ = "shadow_positions"
+    __table_args__ = (
+        UniqueConstraint("experiment_key", "arm", "pair_id", name="uq_shadow_positions_pair"),
+        CheckConstraint("side IN ('BUY', 'SELL')", name="ck_shadow_positions_side"),
+        CheckConstraint("status IN ('open', 'closed')", name="ck_shadow_positions_status"),
+        CheckConstraint("volume > 0 AND initial_risk > 0", name="ck_shadow_positions_size"),
+        CheckConstraint("(side = 'BUY' AND stop >= initial_stop) OR (side = 'SELL' AND stop <= initial_stop)",
+                        name="ck_shadow_positions_stop_never_widened"),
+        Index("ix_shadow_positions_status", "experiment_key", "status"),
+    )  # fmt: skip
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    experiment_key: Mapped[str] = mapped_column(ForeignKey("shadow_experiments.key"))
+    arm: Mapped[str] = mapped_column(String(8))
+    pair_id: Mapped[str] = mapped_column(String(64))  # the baseline trade or the plan it came from
+    instrument: Mapped[str] = mapped_column(String(32))
+    side: Mapped[str] = mapped_column(String(4))
+    volume: Mapped[float] = mapped_column(Float)
+    entry_price: Mapped[float] = mapped_column(Float)
+    initial_stop: Mapped[float] = mapped_column(Float)
+    stop: Mapped[float] = mapped_column(Float)
+    take_profit: Mapped[float | None] = mapped_column(Float)
+    initial_risk: Mapped[float] = mapped_column(Float)
+    money_per_price: Mapped[float] = mapped_column(Float)
+    opened_at: Mapped[datetime]
+    expires_at: Mapped[datetime]
+    status: Mapped[str] = mapped_column(String(8), default="open")
+    state_version: Mapped[int] = mapped_column(Integer, default=1)
+    breakeven_done: Mapped[bool] = mapped_column(default=False)
+    stop_moved_at: Mapped[datetime | None]
+    best_price: Mapped[float | None] = mapped_column(Float)
+    worst_price: Mapped[float | None] = mapped_column(Float)
+    last_observed_at: Mapped[datetime | None]
+    max_gap_seconds: Mapped[float | None] = mapped_column(Float)
+    exit_price: Mapped[float | None] = mapped_column(Float)
+    closed_at: Mapped[datetime | None]
+    close_reason: Mapped[str | None] = mapped_column(String(24))
+    gross: Mapped[float | None] = mapped_column(Float)
+    net: Mapped[float | None] = mapped_column(Float)
+    realized_r: Mapped[float | None] = mapped_column(Float)
+    details: Mapped[dict[str, Any] | None]
+
+
+class Fusion2Event(Base):
+    """Append-only: every plan, shadow position and experiment transition, and S0 measurement buckets."""
+
+    __tablename__ = "fusion2_events"
+    __table_args__ = (
+        UniqueConstraint("entity_kind", "entity_id", "seq", name="uq_fusion2_events_seq"),
+        CheckConstraint("entity_kind IN ('experiment', 'plan', 'position', 'measurement')",
+                        name="ck_fusion2_events_kind"),
+        Index("ix_fusion2_events_at", "at"),
+    )  # fmt: skip
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    entity_kind: Mapped[str] = mapped_column(String(16))
+    entity_id: Mapped[str] = mapped_column(String(64))
+    seq: Mapped[int] = mapped_column(Integer)
+    event: Mapped[str] = mapped_column(String(48))
+    at: Mapped[datetime]
+    details: Mapped[dict[str, Any] | None]
+
+
+def _frozen_fields(*names: str) -> Any:
+    def check(_mapper: Any, _connection: Any, target: Any) -> None:
+        from sqlalchemy import inspect
+
+        state = inspect(target)
+        changed = [n for n in names if state.attrs[n].history.has_changes()]
+        if changed:
+            raise RuntimeError(f"{target.__tablename__}: {', '.join(changed)} never change after insert")
+
+    return check
+
+
+event.listen(Fusion2Event, "before_update", _factory_append_only)
+event.listen(Fusion2Event, "before_delete", _factory_append_only)
+event.listen(ShadowExperiment, "before_update",
+             _frozen_fields("key", "kind", "protocol", "protocol_sha256", "observation_start",
+                            "data_use_reference"))  # fmt: skip
+event.listen(AiTradePlan, "before_update",
+             _frozen_fields("experiment_key", "run_id", "side", "entry_type", "body", "body_sha256", "valid_from",
+                            "valid_until"))  # fmt: skip
+event.listen(ShadowPosition, "before_update",
+             _frozen_fields("experiment_key", "arm", "pair_id", "side", "volume", "entry_price", "initial_stop",
+                            "take_profit", "initial_risk", "money_per_price", "opened_at", "expires_at"))  # fmt: skip
