@@ -47,10 +47,12 @@ PLAN_EXPERIMENT: Final = "SQ-XAU-PLAN-01"
 FIRST_OBSERVATION_LIMIT: Final = timedelta(seconds=30)
 RUN_LOOKBACK: Final = timedelta(minutes=15)
 PRICE_EPS: Final = 1e-9
+MAX_PAIR_GAP_SECONDS: Final = 30.0  # part of the frozen protocol
 
 PROTOCOLS: Final[dict[str, dict[str, Any]]] = {
     EXIT_EXPERIMENT: {
         "format": "techi-shadow-protocol/1", "key": EXIT_EXPERIMENT, "kind": "exit_pair", "instrument": INSTRUMENT,
+        "coverage": f"a pair with more than {MAX_PAIR_GAP_SECONDS:g} s between two observations is not evaluable",
         "question": "Does one cost-covering breakeven move change the net result of the same entries?",
         "arms": {"A0": pm.POLICIES["A0"], "P4": pm.POLICIES["P4"]}, "manager": pm.MANAGER,
         "unit": "the same baseline entry (pair)", "initial_risk": "frozen at entry, identical in both arms",
@@ -141,7 +143,7 @@ def stop(
     from maq_api.security import audit
 
     now = now or datetime.now(UTC)
-    row = db.get(ShadowExperiment, key)
+    row = db.get(ShadowExperiment, key, with_for_update=True)
     if row is None or row.status != "running":
         return False
     row.status, row.stopped_at, row.stop_reason = "stopped", now, reason[:255]
@@ -240,6 +242,17 @@ def _same_time(one: datetime | None, two: datetime | None) -> bool:
     return one is not None and two is not None and abs(one - two) <= timedelta(seconds=1)
 
 
+@dataclass(frozen=True)
+class Poll:
+    """One finished baseline poll, handed over in memory."""
+
+    observed: tuple[Observation, ...]
+    quote: pm.Quote | None
+    flatten: bool
+    halted: bool
+    now: datetime
+
+
 @dataclass
 class Runner:
     """The in-process driver. ``ctx`` is the AppContext; the baseline only hands over what it already observed."""
@@ -254,19 +267,18 @@ class Runner:
         """Cheap test on every poll: with an empty server ceiling nothing here reads the database."""
         return flags.SHADOW_PAPER in self.ctx.settings.fusion2_capabilities
 
-    def tick(
-        self, observed: list[Observation], *, flatten: bool, halted: bool, now: datetime
-    ) -> None:
-        """After the baseline committed. Never raises. Each experiment is its own transaction."""
+    def tick(self, poll: Poll) -> None:
+        """One baseline poll, in order. Never raises. Each experiment is its own transaction and holds its
+        experiment row, so a stop waits for a fill in progress and no plan is created after it."""
         for key, run in ((EXIT_EXPERIMENT, self._exit_pair), (PLAN_EXPERIMENT, self._entry_plan)):
             try:
                 with self.ctx.database.session() as db:
-                    row = db.get(ShadowExperiment, key)
-                    if row is None or row.status != "running" or now < row.observation_start:
+                    row = db.get(ShadowExperiment, key, with_for_update=True)
+                    if row is None or row.status != "running" or poll.now < row.observation_start:
                         continue
                     if not set(REQUIRES[key]) <= self.active(db):
                         continue
-                    run(db, row, observed, flatten=flatten, halted=halted, now=now)
+                    run(db, row, poll)
             except Exception:
                 log.exception("shadow experiment %s: this observation was lost", key)
 
@@ -307,9 +319,8 @@ class Runner:
             )
         return rows
 
-    def _exit_pair(self, db: Session, exp: ShadowExperiment, observed: list[Observation], *, flatten: bool,
-                   halted: bool, now: datetime) -> None:  # fmt: skip
-        for seen in observed:
+    def _exit_pair(self, db: Session, exp: ShadowExperiment, poll: Poll) -> None:
+        for seen in poll.observed:
             trade = db.get(SignalPaperTrade, seen.trade_id)
             if trade is None or trade.instrument != INSTRUMENT:
                 continue
@@ -318,15 +329,20 @@ class Runner:
             distance = (finite(spec.get("stops_level")) or 0.0) * (finite(spec.get("point")) or 0.0)
             for row in self._pair(db, exp, trade, seen.at):
                 if row.status == "open":
-                    observe_position(db, row, quote, flatten=flatten, min_stop_distance=distance)
-        self._settle(db, exp.key)
+                    observe_position(
+                        db, row, quote, flatten=poll.flatten, min_stop_distance=distance
+                    )
+        self._settle(db, exp.key, poll.now)
 
-    def _settle(self, db: Session, key: str) -> None:
-        """Pairs whose baseline trade has closed: mirror a reversal, then check that A0 reproduced the close."""
+    def _settle(self, db: Session, key: str, now: datetime) -> None:
+        """Pairs whose baseline trade closed up to this poll: mirror a reversal, then judge the pair.
+
+        A trade that closed later than ``now`` is left alone: its closing quote is still in the queue."""
         rows = db.execute(
             select(ShadowPosition, SignalPaperTrade)
             .join(SignalPaperTrade, SignalPaperTrade.id == ShadowPosition.pair_id)
             .where(ShadowPosition.experiment_key == key, SignalPaperTrade.status == "closed",
+                   SignalPaperTrade.closed_at <= now,
                    (ShadowPosition.status == "open") | (ShadowPosition.arm == "A0"))
             .order_by(SignalPaperTrade.closed_at.desc()).limit(50)
         ).all()  # fmt: skip
@@ -336,26 +352,20 @@ class Runner:
                 and trade.exit_price is not None
                 and trade.closed_at is not None
             ):
-                if (
-                    trade.close_reason == "opposite_signal"
-                ):  # an event of the baseline's entry path, same for both arms
-                    close_position(db, row, trade.exit_price, "opposite_signal", trade.closed_at)
-                else:  # the closing quote was lost (a restart): close for the ledger, never for the comparison
-                    close_position(
-                        db,
-                        row,
-                        trade.exit_price,
-                        "unobserved",
-                        trade.closed_at,
-                        {"evaluable": False},
-                    )
+                # a reversal is an event of the baseline's entry path, the same for both arms; any other close
+                # means the closing quote was lost (a restart): the pair is closed but never compared
+                mirrored = trade.close_reason == "opposite_signal"
+                close_position(db, row, trade.exit_price, "opposite_signal" if mirrored else "unobserved",
+                               trade.closed_at)  # fmt: skip
             if row.arm != "A0" or "reproduced" in (row.details or {}):
                 continue
             same = (row.close_reason == trade.close_reason and row.exit_price is not None
                     and trade.exit_price is not None and abs(row.exit_price - trade.exit_price) < PRICE_EPS
                     and _same_time(row.closed_at, trade.closed_at))  # fmt: skip
+            gap = row.max_gap_seconds or 0.0
             db.execute(update(ShadowPosition).where(ShadowPosition.id == row.id)
-                       .values(details={**(row.details or {}), "reproduced": same})
+                       .values(details={**(row.details or {}), "reproduced": same,
+                                        "evaluable": same and gap <= MAX_PAIR_GAP_SECONDS})
                        .execution_options(synchronize_session=False))  # fmt: skip
             db.refresh(row)
             if not same:
@@ -363,7 +373,8 @@ class Runner:
                                 {"baseline": trade.close_reason, "shadow": row.close_reason})  # fmt: skip
 
     # ------------------------------------------------------------ SQ-XAU-PLAN-01
-    def _quote(self, now: datetime) -> pm.Quote | None:
+    def quote(self, now: datetime) -> pm.Quote | None:
+        """The monitor's fresh quote at the poll (memory only)."""
         from maq_api.services.freshness import Freshness
 
         monitor = self.ctx.monitor
@@ -377,7 +388,8 @@ class Runner:
     def _new_plans(self, db: Session, exp: ShadowExperiment, risk: Any, now: datetime) -> None:
         since = max(exp.observation_start, now - RUN_LOOKBACK)
         runs = db.scalars(select(AnalysisRun).where(
-            AnalysisRun.instrument == INSTRUMENT, AnalysisRun.simulated.is_(False), AnalysisRun.completed_at >= since)
+            AnalysisRun.instrument == INSTRUMENT, AnalysisRun.simulated.is_(False), AnalysisRun.completed_at >= since,
+            AnalysisRun.completed_at <= now)
             .order_by(AnalysisRun.completed_at))  # fmt: skip
         for run in runs:
             entity = f"run:{run.id}"[:64]
@@ -398,22 +410,21 @@ class Runner:
             plans.add_event(db, "plan", entity, "planned" if row else "not_planned", now,
                             {"plan": row.id} if row else {"reason": "conflict"})  # fmt: skip
 
-    def _entry_plan(self, db: Session, exp: ShadowExperiment, observed: list[Observation], *, flatten: bool,
-                    halted: bool, now: datetime) -> None:  # fmt: skip
+    def _entry_plan(self, db: Session, exp: ShadowExperiment, poll: Poll) -> None:
+        now, quote = poll.now, poll.quote
         config = self.ctx.config()
         if config is None:
             return  # no readable risk configuration: no plan, no fill
-        if not halted:
+        if not poll.halted:
             self._new_plans(db, exp, config.risk, now)
-        quote = self._quote(now)
         for row in db.scalars(select(ShadowPosition).where(ShadowPosition.experiment_key == exp.key,
                                                            ShadowPosition.status == "open")):  # fmt: skip
             if quote is not None:
-                observe_position(db, row, quote, flatten=flatten)
+                observe_position(db, row, quote, flatten=poll.flatten)
         plan = plans.active_plan(db, exp.key)
         if plan is None:
             return
-        if halted:
+        if poll.halted:
             plans.transition(db, plan, "CANCELLED", now, "kill_switch")
         elif now >= plan.valid_until:
             gap = plan.max_gap_seconds or 0.0
@@ -536,6 +547,8 @@ def report(db: Session, active: frozenset[str]) -> list[dict[str, Any]]:
                 "positions": [{"arm": a, "status": s, "n": int(n)} for a, s, n in rows],
                 "plans": {s: int(n) for s, n in states},
                 "pairs_reproduced": sum(d.get("reproduced") is True for d in a0),
+                "pairs_evaluable": sum(d.get("evaluable") is True for d in a0),
+                "pairs_not_evaluable": sum(d.get("evaluable") is False for d in a0),
                 "pairs_mismatched": sum(d.get("reproduced") is False for d in a0),
                 "excluded": int(db.scalar(select(func.count()).select_from(Fusion2Event).where(
                     Fusion2Event.event == "excluded")) or 0) if key == EXIT_EXPERIMENT else 0,

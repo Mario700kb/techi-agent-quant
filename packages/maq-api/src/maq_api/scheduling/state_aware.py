@@ -4,7 +4,8 @@ It runs AFTER ``gate.decide`` and can only turn a ``start`` into a ``skip``: no 
 interval or account budget is read, raised or bypassed here, so the number of paid analyses can only fall.
 
 States, first match: ``plan_active``, ``position_new`` (younger than 15 minutes), ``position_stable``,
-``no_position``. A material market change always passes. Starvation protection: when the last analysis is older than
+``no_position``. With a position or a plan, the same trigger for the same state is not analysed twice; any other
+material market change passes. Starvation protection: when the last analysis is older than
 twice the periodic interval, whatever the gate allowed passes.
 """
 
@@ -26,6 +27,9 @@ class TradingState:
     position_id: str | None = None
     position_opened_at: datetime | None = None
     plan_id: str | None = None
+    symbol: str | None = (
+        None  # the trigger's instrument: another instrument's position never counts
+    )
 
     def name(self, now: datetime) -> str:
         if self.plan_id is not None:
@@ -36,7 +40,14 @@ class TradingState:
         return "position_new" if new else "position_stable"
 
     def key(self, trigger: Mapping[str, Any]) -> str:
-        return "|".join((self.plan_id or "-", self.position_id or "-", str(trigger.get("key"))))
+        return "|".join(
+            (
+                self.symbol or "-",
+                self.plan_id or "-",
+                self.position_id or "-",
+                str(trigger.get("key")),
+            )
+        )
 
 
 def refine(decision: Decision, state: TradingState, *, now: datetime, last_start: datetime | None,

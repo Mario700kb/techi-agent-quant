@@ -145,6 +145,10 @@ class ProviderResult:
     latency_ms: float
     queue_ms: float  # from the start of the provider stage to this call
     timeout: float
+    # read when the call ends: an abandoned (timed out) thread may still change its agent later
+    model: str | None = None
+    usage: dict[str, int] | None = None
+    diagnostics: dict[str, Any] | None = None
 
     @property
     def progress(self) -> str:
@@ -1143,10 +1147,10 @@ class AnalysisService:
                 signals.append(signal)
             else:
                 errors.append({"agent": agent.name, "error": error_text})
-            runs.append({"agent": agent.name, "model": agent.model, "status": status,
+            runs.append({"agent": agent.name, "model": result.model, "status": status,
                          "latency_ms": result.latency_ms, "error": error_text})  # fmt: skip
             calls.append({
-                "agent": agent.name, "model": agent.model,
+                "agent": agent.name, "model": result.model,
                 "provider": (getattr(agent, "provider_label", None) or PROVIDERS[agent.name][0]
                              if paid else "simulated (no provider)"),
                 "transport": (getattr(agent, "transport", None) or PROVIDERS[agent.name][1]
@@ -1156,10 +1160,10 @@ class AnalysisService:
                 "called_at": _iso(result.called_at), "latency_ms": result.latency_ms, "status": status,
                 "attempts": 1, "error": error_text,
             })  # fmt: skip
-            if getattr(agent, "last_usage", None):
-                usage[agent.name] = dict(agent.last_usage)  # type: ignore[attr-defined]
-            if paid and getattr(agent, "last_diagnostics", None):
-                malformed.append(dict(agent.last_diagnostics))  # type: ignore[attr-defined]
+            if result.usage:
+                usage[agent.name] = result.usage
+            if paid and result.diagnostics:
+                malformed.append(result.diagnostics)
         stages: dict[str, float] = {}
         try:
             payload = self._fuse_and_check(instrument, timeframe, market, signals, errors, runs, stages)
@@ -1329,7 +1333,9 @@ class AnalysisService:
         called_at, t0 = datetime.now(UTC), time.perf_counter()
         status, signal, error = self._call_once(agent, market.snapshot, timeout, paid)
         return ProviderResult(agent, status, signal, error, called_at, round((time.perf_counter() - t0) * 1000, 1),
-                              round((t0 - queued_at) * 1000, 1), timeout)  # fmt: skip
+                              round((t0 - queued_at) * 1000, 1), timeout, agent.model,
+                              dict(getattr(agent, "last_usage", None) or {}) or None,
+                              dict(getattr(agent, "last_diagnostics", None) or {}) or None)  # fmt: skip
 
     def _call_parallel(self, request_id: str, agents: list[SignalAgent], market: MarketContext,
                        timeouts: dict[str, int], progress: dict[str, str]) -> list[ProviderResult]:  # fmt: skip

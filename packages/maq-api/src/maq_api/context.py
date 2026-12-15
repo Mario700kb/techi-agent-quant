@@ -103,6 +103,8 @@ class AppContext:
     _config_error: str | None = None
     _config_mtime: float | None = None
     _kill_state: str | None = None
+    # v03.23.0: polls waiting for the shadow ledger. Bounded: when it falls behind, the oldest are lost (a recorded gap)
+    _shadow_polls: deque[Any] = field(default_factory=lambda: deque(maxlen=150), repr=False)
     _s0: Any = None  # the running hour of the scalping S0 measurement (v03.23.0, off by default)
     # P1-07: (version, domain) of the latest changes, for the stream's `domains` field
     _changes: deque[tuple[int, str]] = field(
@@ -391,7 +393,7 @@ class AppContext:
 
     def paper_tick(self) -> None:
         """Close PAPER positions on SL / TP / time limit from live quotes (plan step 3)."""
-        from maq_api.fusion2.shadow import Runner
+        from maq_api.fusion2.shadow import Poll, Runner
         from maq_api.services import signal_paper
         from maq_api.services.engine_guard import halted
 
@@ -417,8 +419,18 @@ class AppContext:
                         )
             if closed:
                 self.bump()
-        if observed is not None:  # the baseline has committed: the shadow ledger can never change it
-            shadow.tick(observed, flatten=halt is not None and halt.flatten, halted=halt is not None, now=now)
+        if observed is not None:  # handed over in memory; ``shadow_tick`` works in its own task, so a slow
+            # or blocked shadow statement can never delay the next stop loss check
+            self._shadow_polls.append(Poll(tuple(observed), shadow.quote(now), halt is not None and halt.flatten,
+                                           halt is not None, now))  # fmt: skip
+
+    def shadow_tick(self) -> None:
+        """Process the polls the baseline handed over (its own background task; never started by default)."""
+        from maq_api.fusion2.shadow import Runner
+
+        shadow = Runner(self)
+        while self._shadow_polls:
+            shadow.tick(self._shadow_polls.popleft())
 
     def scalping_s0_tick(self) -> None:
         """Scalping S0: sample the quote the monitor already holds. Nothing unless the capability is active."""

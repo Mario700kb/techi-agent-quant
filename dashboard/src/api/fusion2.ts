@@ -44,7 +44,7 @@ export interface PositionContext {
 export interface ShadowExperimentView {
   key: string; kind: string; question: string; arms: Record<string, string>; primary_endpoint: string; protocol_sha256: string; status: string;
   requires: string[]; capabilities_active: boolean; observation_start: string | null; stopped_at: string | null; stop_reason: string | null;
-  counts: { positions: Array<{ arm: string; status: string; n: number }>; plans: Record<string, number>; pairs_reproduced: number; pairs_mismatched: number; excluded: number } | null;
+  counts: { positions: Array<{ arm: string; status: string; n: number }>; plans: Record<string, number>; pairs_reproduced: number; pairs_evaluable: number; pairs_not_evaluable: number; pairs_mismatched: number; excluded: number } | null;
 }
 export interface FusionOverviewView {
   schema: string; now: string; instrument: string; kill_switch: string | null; reauth_expires_at: string | null;

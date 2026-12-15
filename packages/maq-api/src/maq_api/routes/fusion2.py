@@ -135,6 +135,9 @@ def emergency_stop(body: StopBody, request: Request, ctx: Ctx) -> JSONResponse:
     actor = getattr(request.state, "operator_id", None)
     with ctx.database.session() as db:
         flags.emergency_stop(db, actor, body.reason)
+    with (
+        ctx.database.session() as db
+    ):  # the switches are off for good before any experiment lock is waited for
         stopped = [
             k
             for k in shadow.PROTOCOLS

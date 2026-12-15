@@ -151,6 +151,9 @@ def update(
             f"{', '.join(missing)} also needs {', '.join(needs)}",
             missing[0],
         )
+    # dependents of a switched-off prerequisite and names outside the ceiling are cleared, so nothing comes back later
+    # without its own confirmation
+    flags = {n: n in on for n in BY_NAME}
     _store(db, actor, flags, "config.fusion2_flags", f"AI Fusion 2.0 switches: {', '.join(sorted(on)) or 'all off'}",
            "warning")  # fmt: skip
     return on

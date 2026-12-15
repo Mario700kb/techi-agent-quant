@@ -236,7 +236,8 @@ class ModeRunner:
                 recent_triggers=dict(state.get("triggers") or {}), pending=state.get("pending"),
                 account_block="; ".join(f"{k}: {v}" for k, v in blocked.items()) or None,
             ))  # fmt: skip
-            trading, decision = self._refine(db, config, decision, starts, state, cfg, now)
+            trading, decision = self._refine(
+                db, self._instrument_for(config, decision.trigger or {}, events), decision, starts, state, cfg, now)  # fmt: skip
             trigger = decision.trigger or {}
             if decision.action != "idle" and trigger.get("events"):
                 first = db.scalars(select(SchedulerScanEvent).where(
@@ -277,7 +278,7 @@ class ModeRunner:
             modes._put(db, modes.STATE_KEY, state)
         return f"mode:{result}"
 
-    def _refine(self, db: Session, config: dict[str, Any], decision: gate.Decision, starts: list[datetime],
+    def _refine(self, db: Session, instrument: str | None, decision: gate.Decision, starts: list[datetime],
                 state: dict[str, Any], cfg: dict[str, Any],
                 now: datetime) -> tuple[state_aware.TradingState | None, gate.Decision]:  # fmt: skip
         """v03.23.0: the state-aware skip. The gate's own decision unless the capability is active."""
@@ -288,10 +289,10 @@ class ModeRunner:
             return None, decision
         position = db.scalars(select(SignalPaperTrade).where(
             SignalPaperTrade.engine == "mt5", SignalPaperTrade.status == "open",
-            SignalPaperTrade.instrument.in_(config["instruments"]))).first()  # fmt: skip
+            SignalPaperTrade.instrument == instrument).order_by(SignalPaperTrade.opened_at.desc())).first()  # fmt: skip
         # shadow plans never steer the live schedule: plan_id stays empty until a baseline plan exists
         trading = state_aware.TradingState(position.id if position else None,
-                                           position.opened_at if position else None)  # fmt: skip
+                                           position.opened_at if position else None, symbol=instrument)  # fmt: skip
         return trading, state_aware.refine(
             decision, trading, now=now, last_start=max(starts) if starts else None,
             last_state_key=state.get("state_key"), settings=cfg)  # fmt: skip

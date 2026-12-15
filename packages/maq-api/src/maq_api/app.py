@@ -313,8 +313,10 @@ def create_app(
             # PAPER only: SL / TP / time limit checked as often as the broker link is read
             paper_every = max(2, min(10, app_settings.market_poll_seconds))
             tasks.append(asyncio.create_task(_repeat(context.paper_tick, paper_every)))
-            from maq_api.fusion2.flags import SCALPING_S0
+            from maq_api.fusion2.flags import SCALPING_S0, SHADOW_PAPER
 
+            if SHADOW_PAPER in app_settings.fusion2_capabilities:  # v03.23.0: never started by default
+                tasks.append(asyncio.create_task(_repeat(context.shadow_tick, 1)))
             if SCALPING_S0 in app_settings.fusion2_capabilities:  # v03.23.0: never started by default
                 tasks.append(asyncio.create_task(_repeat(context.scalping_s0_tick, paper_every)))
             tasks.append(asyncio.create_task(_schedule_loop(context)))  # off unless enabled

@@ -87,8 +87,8 @@ def agents(**special: FakeAgent) -> Factory:
 
 
 def test_parallel_calls_overlap_and_give_the_sequential_decision(
-    build: Callable[..., TestClient],
-) -> None:  # noqa: F811
+    build: Callable[..., TestClient],  # noqa: F811
+) -> None:
     sequential = build(agents())
     run_research(sequential, NAMES)
     one = decision(sequential)  # both apps use the same test database
@@ -192,6 +192,7 @@ class Desk:
         self.clock += timedelta(seconds=seconds)
         self.monitor.quote(bid, bid + spread, self.clock)
         self.ctx.paper_tick()
+        self.ctx.shadow_tick()
 
     def open(self, side: str = "BUY", at: float = 1000.0) -> str:
         self.monitor.quote(at, at + 0.2, self.clock)
@@ -307,17 +308,21 @@ def test_a_reversal_expiry_flatten_and_a_lost_close_are_handled(
     second = [r for r in desk.rows(ShadowPosition) if r.pair_id != first]
     assert {r.close_reason for r in second} == {"expired"}
     assert max(r.max_gap_seconds for r in second) == 3700  # the coverage gap is recorded
+    judged = next(r for r in second if r.arm == "A0").details
+    assert (
+        judged["reproduced"] is True and judged["evaluable"] is False
+    )  # P4 may have missed its move
     third = desk.open()
     desk.poll(1000.5)
     with desk.ctx.database.session() as session:  # the baseline closed while the shadow was down
         signal_paper.evaluate(
             session, desk.ctx.recorder, desk.monitor, now=desk.clock + timedelta(hours=2)
         )
+    desk.clock += timedelta(hours=2)
     desk.poll(1000.5)
     lost = [r for r in desk.rows(ShadowPosition) if r.pair_id == third]
-    assert {r.close_reason for r in lost} == {"unobserved"} and all(
-        r.details["evaluable"] is False for r in lost
-    )
+    assert {r.close_reason for r in lost} == {"unobserved"} and len(lost) == 2
+    assert next(r for r in lost if r.arm == "A0").details["evaluable"] is False
     assert next(r for r in lost if r.arm == "A0").details["reproduced"] is False
     fourth = desk.open()
     halt = SimpleNamespace(flatten=True)
@@ -325,6 +330,9 @@ def test_a_reversal_expiry_flatten_and_a_lost_close_are_handled(
         "maq_api.services.engine_guard.halted", lambda engine: halt if engine == "mt5" else None
     )
     desk.poll(1000.4)
+    desk.poll(
+        1000.4
+    )  # the baseline stamps a flatten milliseconds after the poll: judged at the next one
     halted = [r for r in desk.rows(ShadowPosition) if r.pair_id == fourth]
     assert {r.close_reason for r in halted} == {"kill_switch"}
     assert next(r for r in halted if r.arm == "A0").details["reproduced"] is True
@@ -662,17 +670,71 @@ def test_s0_records_one_aggregate_per_hour_and_stops_with_its_switch(desk: Desk)
 def test_the_scheduler_is_refined_only_when_switched_on(desk: Desk) -> None:
     from maq_api.scheduling.gate import Decision
 
-    runner, config = desk.ctx.scheduler.modes, {"instruments": ["XAUUSD"]}
     desk.open()
     start = Decision("start", "start", {"kind": "context_expired", "key": "context_expired|M15"})
     starts = [desk.clock - timedelta(minutes=20)]
 
-    def refine() -> str:
+    def refine(instrument: str = "XAUUSD") -> str:
         with desk.ctx.database.session() as session:
-            return runner._refine(
-                session, config, start, starts, {}, {"periodic_context_minutes": 60}, desk.clock
-            )[1].code
+            settings = {"periodic_context_minutes": 60}
+            refined = desk.ctx.scheduler.modes._refine(
+                session, instrument, start, starts, {}, settings, desk.clock
+            )
+            return refined[1].code
 
     assert refine() == "start"
     switch(desk.client, flags.STATE_SCHEDULER)
     assert refine() == "state_position_new"
+    assert refine("EURUSD") == "start"  # a position in another instrument never counts
+
+
+def test_a_blocked_shadow_never_delays_the_baseline_and_queued_closes_are_not_lost(
+    desk: Desk,
+) -> None:
+    """The poll only hands over; the shadow catches up later, in order, with the same result."""
+    desk.start(shadow.EXIT_EXPERIMENT)
+    desk.open()
+    for bid in (1001.0, 1011.0, 1004.0, 988.0, 988.0):  # the shadow task is stuck meanwhile
+        desk.clock += timedelta(seconds=2)
+        desk.monitor.quote(bid, bid + 0.2, desk.clock)
+        desk.ctx.paper_tick()
+    assert desk.rows(SignalPaperTrade)[0].close_reason == "stop_loss"
+    assert desk.rows(ShadowPosition) == []
+    desk.ctx.shadow_tick()
+    arms = {r.arm: r for r in desk.rows(ShadowPosition)}
+    assert arms["A0"].close_reason == "stop_loss" and arms["A0"].details["evaluable"] is True
+    assert arms["P4"].breakeven_done and arms["P4"].close_reason == "stop_loss"
+    for _ in range(200):
+        desk.ctx.paper_tick()
+    assert len(desk.ctx._shadow_polls) == 150  # bounded
+
+
+def test_switching_a_prerequisite_off_clears_its_dependents(desk: Desk) -> None:
+    ceiling = desk.ctx.settings.fusion2_capabilities
+    with desk.ctx.database.session() as session:
+        flags.update(session, None, ceiling, {flags.SHADOW_PAPER: False})
+        assert flags.switched_on(session) == frozenset()
+        again = flags.update(session, None, ceiling, {flags.SHADOW_PAPER: True})
+        assert again == {flags.SHADOW_PAPER}
+
+
+def test_the_usage_of_an_abandoned_call_is_not_read_later(
+    build: Callable[..., TestClient],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A timed-out thread that ends during a later call must not change the record."""
+    from maq_api.services import analysis
+
+    class Late(FakeAgent):
+        def generate_signal(self, snapshot: dict[str, Any]) -> dict[str, Any]:
+            time.sleep(1.3)
+            self.last_usage = {"prompt_tokens": 1000, "completion_tokens": 10}
+            return super().generate_signal(snapshot)
+
+    monkeypatch.setattr(analysis, "TIMEOUT_GRACE_SECONDS", 0)
+    factory = Factory(gpt=Late("gpt"), claude=FakeAgent("claude", sleep=1.0))
+    client = build(factory, provider_timeouts={"gpt": 1, "claude": 10})
+    run_research(client, ["gpt", "claude"])
+    with db(client).session() as session:
+        rows = {o.agent_id: o for o in session.scalars(select(AgentOutput))}
+        assert rows["gpt"].status == "timeout" and rows["gpt"].tokens_in is None

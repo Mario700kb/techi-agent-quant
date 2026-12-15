@@ -9,7 +9,7 @@ import type { FunnelCohort, FusionOverviewView, FusionPlan, PositionContext } fr
 import { DASH, formatDuration, formatLatency, formatMoney, formatNumber, formatPercent, formatPrice, formatSigned, titleCase } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import type { Tone } from "../lib/status";
-import { KpiRow, KpiTile, Meter, TechDetails } from "./kit";
+import { KpiRow, KpiTile, TechDetails } from "./kit";
 import { useReauth, useWindowOpen } from "./reauth";
 import { ActionBadge, Badge, Button, Card, DataTable, EmptyState, Grid, KeyValue, Notice, QueryView, Stat, StatusPill, Timestamp } from "./ui";
 
@@ -53,9 +53,9 @@ function FusionStatus({ view }: { view: FusionOverviewView }) {
       {view.kill_switch && <Notice tone="bad" title="Kill switch engaged">{view.kill_switch}</Notice>}
       <KpiRow>
         <KpiTile label="Operating profile" value={view.operating.active} hint={t("{tf} analysis · context {ctx}", { tf: budget.analysis_timeframe, ctx: budget.context_timeframes.join(" + ") || DASH })} />
-        <KpiTile label="Market" value={market.freshness === "fresh" ? "Open, quote current" : titleCase(market.freshness)} hint={market.quote_age_seconds !== null ? t("quote age {age}", { age: formatDuration(market.quote_age_seconds) }) : undefined} />
+        <KpiTile label="Market" value={market.freshness === "fresh" ? "Open" : titleCase(market.freshness)} hint={market.quote_age_seconds !== null ? t("quote age {age}", { age: formatDuration(market.quote_age_seconds) }) : undefined} />
         <KpiTile label="AI analyses left today" value={`${budget.left_today} / ${budget.max_per_day}`} hint={t("{n} used · resets 00:00 UTC", { n: budget.used_today })} />
-        <KpiTile label="Next eligible analysis" value={!budget.schedule_enabled ? "Schedule off" : next ? <Timestamp iso={next} /> : "On the next trigger"}
+        <KpiTile label="Next eligible analysis" value={!budget.schedule_enabled ? "Off" : next ? <Timestamp iso={next} /> : "On trigger"}
           hint={budget.started_last_hour !== null && budget.max_per_hour !== null ? t("{n} of {m} started in the last hour", { n: budget.started_last_hour, m: budget.max_per_hour }) : undefined} />
       </KpiRow>
       <Card title="Latest AI decision" subtitle={latest?.completed_at ? <>{view.instrument} {latest.timeframe} · <Timestamp iso={latest.completed_at} /></> : undefined}
@@ -165,8 +165,8 @@ function PositionCard({ position: p }: { position: PositionContext | null }) {
               <Stat label="Result now (net)" value={formatMoney(p.unrealized_net)} hint={p.exit_quote === null ? "no current quote" : undefined} />
               <Stat label="Result in R" value={r(p.current_r)} />
               <Stat label="Risk at the start" value={formatMoney(p.initial_risk)} />
-              <Stat label="Time left" value={p.remaining_minutes > 0 ? formatDuration(p.remaining_minutes * 60) : "Time limit passed"} hint={p.remaining_minutes > 0 ? undefined : "closes on the next current quote"} />
-              <Stat label="Best / worst seen" value={p.observed_mfe_r === null ? "not recorded" : `${r(p.observed_mfe_r)} / ${r(p.observed_mae_r)}`} hint="observed polls only" />
+              <Stat label="Time left" value={p.remaining_minutes > 0 ? formatDuration(p.remaining_minutes * 60) : t("Time limit passed")} hint={p.remaining_minutes > 0 ? undefined : "closes on the next current quote"} />
+              <Stat label="Best / worst seen" value={p.observed_mfe_r === null ? t("not recorded") : `${r(p.observed_mfe_r)} / ${r(p.observed_mae_r)}`} hint="observed polls only" />
             </Grid>
             <Grid className="lg:grid-cols-2">
               <div>
@@ -186,7 +186,7 @@ function PositionCard({ position: p }: { position: PositionContext | null }) {
                   ["Entry", formatPrice(p.entry_price, p.instrument)],
                   ["Stop loss now / at the start", `${formatPrice(p.current_stop, p.instrument)} / ${formatPrice(p.initial_stop, p.instrument)}`],
                   ...Object.entries(p.protections).map(([key, state]): [ReactNode, ReactNode] => [PROTECTION_LABEL[key] ?? key, <Badge key={key} tone={state === "active" ? "ok" : "neutral"}>{t(PROTECTION[state] ?? state)}</Badge>]),
-                  ["Proposed / executed entry", `${p.entry_semantics.proposed_type.toUpperCase().replaceAll("_", " ")} / ${p.entry_semantics.executed_as.toUpperCase()}`],
+                  ["Proposed / executed entry", `${p.entry_semantics.matches_proposal === null ? t("not recorded") : p.entry_semantics.proposed_type.toUpperCase().replaceAll("_", " ")} / ${p.entry_semantics.executed_as.toUpperCase()}`],
                 ]} />
               </div>
             </Grid>
@@ -272,7 +272,7 @@ function PerformanceCard({ view }: { view: FusionOverviewView }) {
               <div><h3 className="mb-2 text-sm font-semibold text-ink-2"><T>How trades ended</T></h3>
                 <KeyValue items={Object.entries(p.exits).map(([k, v]) => [EXITS[k] ?? k, `${v} · ${formatPercent(v / n, 0)}`])} /></div>
               <div><h3 className="mb-2 text-sm font-semibold text-ink-2"><T>Trades with recorded cost evidence</T></h3>
-                {Object.entries(p.costs.recorded).map(([k, v]) => <Meter key={k} label={COST_PART[k] ?? k} used={v} limit={n} format={String} />)}</div>
+                <KeyValue items={Object.entries(p.costs.recorded).map(([k, v]) => [COST_PART[k] ?? k, v === 0 ? <Badge key={k} tone="warn">{t("not recorded")}</Badge> : t("{n} of {m}", { n: v, m: n })])} /></div>
               <div><h3 className="mb-2 text-sm font-semibold text-ink-2"><T>Losses beyond the planned stop</T></h3>
                 <KeyValue items={[["Total beyond the plan", formatMoney(p.costs.stop_overrun_money)], ...Object.entries(p.costs.stop_overrun_causes).map(([k, v]): [ReactNode, ReactNode] => [OVERRUN[k] ?? k, v])]} />
                 <p className="mt-2 text-xs text-ink-3"><T>A stop loss is an exit rule, not a guaranteed maximum loss.</T></p></div>
@@ -342,7 +342,7 @@ export function ShadowAndProfiles() {
                       ["Arms", Object.keys(e.arms).join(" · ")],
                       ["Protocol", <span key="sha" className="font-mono text-xs">{e.protocol_sha256.slice(0, 12)}</span>],
                       ["Observation start", e.observation_start ? <Timestamp iso={e.observation_start} /> : t("Needs operator approval")],
-                      ...(e.counts ? [["Pairs: reproduced / differ / excluded", `${e.counts.pairs_reproduced} / ${e.counts.pairs_mismatched} / ${e.counts.excluded}`] as [ReactNode, ReactNode]] : []),
+                      ...(e.counts ? [["Pairs: comparable / not comparable / excluded", `${e.counts.pairs_evaluable} / ${e.counts.pairs_not_evaluable} / ${e.counts.excluded}`] as [ReactNode, ReactNode]] : []),
                     ]} />
                   </div>
                 ))}

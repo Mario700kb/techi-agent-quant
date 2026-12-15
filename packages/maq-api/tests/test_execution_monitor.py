@@ -265,3 +265,21 @@ def test_the_launcher_samples_the_cgroup_without_changing_the_run(tmp_path: Path
                                        sample=lambda c: seen.append(c) or host.sample_cgroup(c, root=str(tmp_path)))  # fmt: skip
     assert (rc, err) == (0, "done") and seen == [cid] and last["memory_peak_bytes"] == 2097152
     assert not list(results.glob(".*.live.json"))  # removed at the end
+
+
+def test_the_header_indicator_works_in_a_fresh_process(tmp_path: Any) -> None:
+    """v03.23.0: after an API restart nothing had registered the factor study kind yet and every page got a 500."""
+    import subprocess
+    import sys
+
+    code = (
+        "import maq_api.app\n"
+        "from maq_api.db.session import Database\n"
+        "from maq_api.research import executions\n"
+        f"db = Database('sqlite:///{(tmp_path / 'fresh.db').as_posix()}')\n"
+        "db.upgrade()\n"
+        "with db.session() as session:\n"
+        "    print(sorted(executions.active_summary(session)))\n"
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=False)
+    assert done.returncode == 0, done.stderr[-1500:]

@@ -387,7 +387,9 @@ def monitor(session: Session, *, now: datetime | None = None) -> dict[str, Any]:
 
 def active_summary(session: Session, *, now: datetime | None = None) -> dict[str, Any]:
     """The compact header indicator: only what is active (cheap: no campaign or study scan)."""
+    # importing them registers their document kinds: a fresh process may not have done it yet
     from maq_api.db.models import AnalysisRequest, ResearchJob
+    from maq_api.research import campaigns, factor_studies
     from maq_api.research import confirmatory as g4c
 
     now = now or datetime.now(UTC)
@@ -400,12 +402,12 @@ def active_summary(session: Session, *, now: datetime | None = None) -> dict[str
 
     running_campaigns = sum(
         1
-        for r in cv.latest_rows(session, "research_campaign")
+        for r in cv.latest_rows(session, campaigns.KIND)
         if r.content.get("status") == "running"
     )
     running_studies = sum(
         1
-        for r in cv.latest_rows(session, "research_factor_study")
+        for r in cv.latest_rows(session, factor_studies.KIND)
         if r.content.get("status") == "running"
     )
     total = (
