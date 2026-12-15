@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { FusionOverviewView } from "../api/fusion2";
+import type { ActivationView, FusionOverviewView, PositionManagement } from "../api/fusion2";
 import { mockApi, renderApp, scenarios } from "./render";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -9,7 +9,7 @@ const cohort = { analysis_cycles: 100, provider_answers: 400, valid_provider_ans
 const latest: FusionOverviewView["latest"] = {
   run_id: "run-1", status: "completed", timeframe: "M15", completed_at: "2026-12-15T10:00:00+00:00", duration_ms: 31000,
   providers: [{ agent: "gpt", model: "m-1", status: "ok", action: "BUY", score: 0.6, latency_ms: 7970, cost_usd: 0.01 }, { agent: "gemini", model: "m-2", status: "timeout", action: null, score: null, latency_ms: 90000, cost_usd: null }],
-  fusion: { action: "BUY", score: 0.5, regime: "trending_up", regime_ok: true, counts: null, thresholds: null, agreement: 0.5 }, risk_outcome: "approved",
+  fusion: { action: "BUY", score: 0.5, regime: "trending_up", regime_ok: true, counts: null, thresholds: null, agreement: 0.5 }, risk_outcome: "approved", cost_usd: 0.052, management: null,
   outcome: { stage: "execution", code: "entry_refused", detail: "reward/risk 0.80 below the minimum 1" },
   plan_source: { agent: "gpt", model: "m-1", action: "BUY", engine: "techi-paper-entry/1", proposed_type: "limit", executed_as: "market", matches_proposal: false },
   timing: { recorded: true, providers_mode: "sequential", providers_wall_ms: 30800, fusion_ms: 0.01, risk_ms: 4, paper_entry_ms: 9, quote_age_at_snapshot_s: 0.3, context_publication_ms: 8000 }, context: null,
@@ -69,8 +69,7 @@ it("labels everything new as off and offers no switch the server does not allow"
   mockApi(scenarios.loaded, { "fusion2/overview": view() });
   renderApp("/diagnostics");
   const section = await screen.findByRole("region", { name: "Shadow and operating profiles" });
-  expect(await within(section).findAllByText("Off, locked by the server")).toHaveLength(7);
-  expect(within(section).getByText("Not connected")).toBeInTheDocument();
+  expect(await within(section).findAllByText("Off, locked by the server")).toHaveLength(8);
   expect(within(section).queryByRole("button", { name: "Switch on" })).toBeNull();
   expect(within(section).getByText("Nothing is running")).toBeInTheDocument();
   expect(within(section).getByText("Off, NO-GO")).toBeInTheDocument();
@@ -91,4 +90,64 @@ it("shows an error state instead of empty data when the read model fails", async
   renderApp("/signals");
   expect((await screen.findAllByRole("alert")).length).toBeGreaterThan(0);
   expect(screen.queryByRole("region", { name: "Decision funnel" })).toBeNull();
+});
+
+const activation = scenarios.loaded["fusion2/activation"] as ActivationView;
+
+it("shows what each agent advised and that only a virtual copy follows it", async () => {
+  const management: PositionManagement = {
+    active: true, copies: [{ arm: "P-AI", experiment: "SQ-XAU-EXIT-03", status: "open", close_reason: null, stop: 1000, stop_moved: true, state_version: 2 }],
+    rounds: [{ at: "2026-12-15T10:00:00+00:00", run_id: "run-1", ledger: "shadow", action: "PROTECT", code: "consensus", counts: {}, answers: {
+      gpt: { status: "ok", action: "PROTECT", score: 0.7, reason: "Synthetic reason", protection: { kind: "breakeven" } }, claude: { status: "stale_state_version" } } }],
+  };
+  mockApi(scenarios.loaded, { "fusion2/overview": view({ position: { ...position!, management } }) });
+  renderApp("/trading");
+  const card = await screen.findByRole("region", { name: "Position intelligence" });
+  expect(within(card).getByText("The PAPER position never follows this advice. Only a virtual copy does.")).toBeInTheDocument();
+  expect(within(card).getByText("Tighten the stop")).toBeInTheDocument();
+  expect(within(card).getByText(/the position had changed/)).toBeInTheDocument();
+  expect(within(card).getByText(/Virtual copy P-AI/)).toBeInTheDocument();
+});
+
+it("offers one approval only when the server allows the whole plan", async () => {
+  mockApi(scenarios.loaded, { "fusion2/activation": { ...activation, server_ready: false } });
+  renderApp("/diagnostics");
+  const section = await screen.findByRole("region", { name: "Controlled activation" });
+  expect(await within(section).findByRole("button", { name: "Review and approve" })).toBeDisabled();
+});
+
+it("approves the exact plan with password and code", async () => {
+  const { calls } = mockApi(scenarios.loaded, { "fusion2/activation": { ...activation, server_ready: true }, "fusion2/activation/start": { ...activation, status: "running" } });
+  renderApp("/diagnostics");
+  fireEvent.click(await screen.findByRole("button", { name: "Review and approve" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("at most $0.15 a day");
+  fireEvent.change(within(dialog).getByLabelText(/Password/), { target: { value: "synthetic" } });
+  fireEvent.change(within(dialog).getByLabelText(/code/i, { selector: "input" }), { target: { value: "123456" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Approve and start" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/fusion2/activation/start")).toBe(true));
+});
+
+it("shows a stage that returned to sequential calls and the open S1 conditions", async () => {
+  const stages = activation.stages.map((s) => (s.key === "parallel_ai" ? { ...s, state: "reverted", code: "low_valid_answer_rate" } : s));
+  mockApi(scenarios.loaded, { "fusion2/activation": { ...activation, status: "running", server_ready: true, stages } });
+  renderApp("/diagnostics");
+  const section = await screen.findByRole("region", { name: "Controlled activation" });
+  expect(await within(section).findByText("Returned to the earlier behaviour")).toBeInTheDocument();
+  expect(within(section).getByText("Too many unusable answers")).toBeInTheDocument();
+  expect(within(section).getByText("A structured scalping plan source")).toBeInTheDocument();
+  expect(within(section).getByRole("button", { name: "Pause new stages" })).toBeInTheDocument();
+});
+
+it("keeps a comparison hidden before enough pairs and pauses one experiment alone", async () => {
+  const shadow = base.shadow.map((e) => (e.key === "SQ-XAU-EXIT-01" ? { ...e, status: "running", observation_start: "2026-12-15T10:00:00+00:00",
+    counts: { positions: [], plans: {}, pairs_reproduced: 3, pairs_evaluable: 3, pairs_not_evaluable: 0, pairs_mismatched: 0, excluded: 0 },
+    evidence: { technical: {}, excursions: null, arms: null, comparison: { evaluable_pairs: 3, pairs_needed_to_show: 50, sd_difference_r: null, mean_difference_r: null, interval_95: null, status: "collecting" } } } : e));
+  const { calls } = mockApi(scenarios.loaded, { "fusion2/overview": view({ shadow }), "fusion2/experiments/SQ-XAU-EXIT-01/pause": {} });
+  renderApp("/diagnostics");
+  const card = await screen.findByTestId("experiment-SQ-XAU-EXIT-01");
+  expect(within(card).getByText("hidden until 50 pairs (3 so far)")).toBeInTheDocument();
+  fireEvent.click(within(card).getByRole("button", { name: "Pause" }));
+  await waitFor(() => expect(calls.some((c) => c.url === "/api/v1/fusion2/experiments/SQ-XAU-EXIT-01/pause")).toBe(true));
+  expect(within(screen.getByTestId("experiment-SQ-XAU-SCALP-01")).getByText("Cannot start")).toBeInTheDocument();
 });

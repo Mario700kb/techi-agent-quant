@@ -193,38 +193,38 @@ def answers(*actions: str | None, **extra: Any) -> dict[str, Any]:
 def test_management_aggregation(
     actions: tuple[str | None, ...], action: str | None, code: str
 ) -> None:
-    out = management.aggregate(answers(*actions), AGENTS, position(), quote(1001.0))
+    out = management.aggregate(answers(*actions), AGENTS, position(), T0 + timedelta(minutes=1))
     assert (out.action, out.code) == (action, code)
     assert (out.recommendation is None) == (action in (None, "KEEP"))
 
 
 def test_aggregation_refuses_stale_conflicting_and_misaddressed_answers() -> None:
     closed = management.aggregate(
-        answers("CLOSE", "CLOSE", "CLOSE", "CLOSE"), AGENTS, None, quote(1001.0)
+        answers("CLOSE", "CLOSE", "CLOSE", "CLOSE"), AGENTS, None, T0 + timedelta(minutes=1)
     )
     assert closed.action is None and closed.code == "position_not_open"
     stale = management.aggregate(answers("CLOSE", "CLOSE", "CLOSE", "CLOSE"), AGENTS, position(state_version=2),
-                                 quote(1001.0))  # fmt: skip
+                                 T0 + timedelta(minutes=1))  # fmt: skip
     assert stale.code == "no_usable_response" and set(stale.refused.values()) == {
         "stale_state_version"
     }
     mixed = answers("PROTECT", "PROTECT", None, None)
     mixed["deepseek"]["protection"] = {"kind": "trail", "distance": 3.0}
     assert (
-        management.aggregate(mixed, AGENTS, position(), quote(1001.0)).code
+        management.aggregate(mixed, AGENTS, position(), T0 + timedelta(minutes=1)).code
         == "conflicting_protection"
     )
     trails = answers("PROTECT", "PROTECT", None, None)
     for agent, distance in (("claude", 2.0), ("deepseek", 5.0)):
         trails[agent]["protection"] = {"kind": "trail", "distance": distance}
-    out = management.aggregate(trails, AGENTS, position(), quote(1001.0))
+    out = management.aggregate(trails, AGENTS, position(), T0 + timedelta(minutes=1))
     assert (
         out.recommendation
         and out.recommendation.protection
         and out.recommendation.protection.distance == 5.0
     )
     extra = management.aggregate(
-        {"intruder": rec("CLOSE", "intruder")}, AGENTS, position(), quote(1001.0)
+        {"intruder": rec("CLOSE", "intruder")}, AGENTS, position(), T0 + timedelta(minutes=1)
     )
     assert extra.refused["intruder"] == "unexpected_agent" and extra.action is None
 
@@ -340,8 +340,8 @@ def test_every_capability_is_off_by_default_and_needs_both_levels() -> None:
     assert flags.effective(frozenset(), every) == flags.effective(every, frozenset()) == frozenset()
     assert flags.effective(every, {flags.LOCAL_PLANS}) == frozenset()  # prerequisites
     on = flags.effective(every, every)
-    assert flags.POSITION_INTELLIGENCE not in on  # no production path in this release
-    assert on == every - {flags.POSITION_INTELLIGENCE}
+    assert on == every
+    assert flags.POSITION_INTELLIGENCE not in flags.effective(every, every - {flags.SHADOW_PAPER})
     with pytest.raises(SettingsError):
         ApiSettings.from_env({"MAQ_API_FUSION2_CAPABILITIES": "shadow_paper,scalping_s1"})
     assert flags.SCALPING_S1_RELEASED is False

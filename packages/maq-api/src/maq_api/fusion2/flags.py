@@ -1,13 +1,14 @@
-"""Capabilities of AI Fusion 2.0: what exists, what is allowed, what is switched on.
+"""Capabilities of AI Fusion 2.x: what exists, what is allowed, what is switched on.
 
 A capability is ON only when both agree:
 
 1. the server ceiling ``MAQ_API_FUSION2_CAPABILITIES`` (comma-separated names; default empty = nothing), and
-2. the operator's stored switch (``dashboard_settings`` ``fusion2_flags``; reauth, audited).
+2. the operator's stored switch (``dashboard_settings`` ``fusion2_flags``; reauth, audited). Since v03.24.0 the approved
+   activation plan (``activation``, one reauthenticated approval of its sha256) may set a switch on the operator's behalf.
 
 With an empty ceiling no database row is read, so a deployment, restart or migration can never activate
-anything. ``emergency_stop`` clears every stored switch. S1 (a virtual scalping experiment) is a code constant:
-no setting reaches it (AF11: NO-GO).
+anything. ``emergency_stop`` clears every stored switch. S1 (a virtual scalping experiment) is a code constant: no
+setting reaches it. It stays False until a structured scalping plan source exists (``activation.s1_gates``).
 """
 
 from __future__ import annotations
@@ -52,16 +53,15 @@ CAPABILITIES: Final[tuple[Capability, ...]] = (
                note="Can only skip or delay an analysis the existing gate already allowed; never adds one."),
     Capability(SHADOW_PAPER, "Shadow PAPER ledger", "shadow_ledger",
                note="Also needs a started experiment. Never writes the baseline ledger."),
-    Capability(POSITION_MANAGEMENT, "Active position management (P4)", "shadow_ledger", (SHADOW_PAPER,),
+    Capability(POSITION_MANAGEMENT, "Active position management (P4, P5)", "shadow_ledger", (SHADOW_PAPER,),
                note="Moves virtual stops of the shadow ledger only."),
     Capability(LOCAL_PLANS, "Local plan manager", "shadow_ledger", (SHADOW_PAPER, VERSIONED_ENTRY),
                note="Arms and triggers virtual plans; fills go to the shadow ledger only."),
     Capability(VERSIONED_ENTRY, "Versioned MARKET / LIMIT entry", "shadow_ledger", (SHADOW_PAPER,),
                note="The baseline PAPER engine keeps its recorded v1 semantics."),
-    Capability(POSITION_INTELLIGENCE, "Position intelligence", "shadow_ledger", (SHADOW_PAPER, POSITION_MANAGEMENT),
-               wired=False,
-               note="Contracts, context, aggregation and validation exist. No AI request asks for them: a prompt "
-               "change needs its own approval and budget decision."),
+    Capability(POSITION_INTELLIGENCE, "Position intelligence", "live_analysis", (SHADOW_PAPER, POSITION_MANAGEMENT),
+               note="While a position is open, the scheduled request also asks how to manage it. Advice only; no extra "
+               "request, a small extra cost with a daily limit."),
     Capability(SCALPING_S0, "Scalping S0 measurement", "measurement",
                note="Passive statistics of quotes already read by the monitor. No extra gateway request."),
 )  # fmt: skip
@@ -125,9 +125,10 @@ def _store(db: Session, actor: str | None, flags: dict[str, bool], action: str, 
 
 
 def update(
-    db: Session, actor: str | None, ceiling: frozenset[str], changes: dict[str, bool]
+    db: Session, actor: str | None, ceiling: frozenset[str], changes: dict[str, bool], reason: str = ""
 ) -> frozenset[str]:
     """Store switches (the caller did the reauth). Refuses what the server ceiling does not allow."""
+    db.get(DashboardSetting, SETTINGS_KEY, with_for_update=True, populate_existing=True)  # one writer at a time
     unknown = sorted(set(changes) - BY_NAME.keys())
     if unknown:
         raise ConfigError(422, "unknown_capability", ", ".join(unknown), unknown[0])
@@ -154,8 +155,9 @@ def update(
     # dependents of a switched-off prerequisite and names outside the ceiling are cleared, so nothing comes back later
     # without its own confirmation
     flags = {n: n in on for n in BY_NAME}
-    _store(db, actor, flags, "config.fusion2_flags", f"AI Fusion 2.0 switches: {', '.join(sorted(on)) or 'all off'}",
-           "warning")  # fmt: skip
+    why = f" ({reason})" if reason else ""
+    _store(db, actor, flags, "config.fusion2_flags",
+           f"AI Fusion switches: {', '.join(sorted(on)) or 'all off'}{why}"[:250], "warning")  # fmt: skip
     return on
 
 

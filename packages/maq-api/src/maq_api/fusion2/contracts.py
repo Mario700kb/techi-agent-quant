@@ -40,13 +40,16 @@ def utc(value: datetime) -> datetime:
 class Protection(Closed):
     """A proposed stop change. Only the deterministic manager decides whether and where the stop moves."""
 
-    kind: Literal["breakeven", "trail"]
+    kind: Literal["breakeven", "trail", "stop"]
     distance: float | None = Field(default=None, gt=0, allow_inf_nan=False)  # trail: price distance
+    price: float | None = Field(default=None, gt=0, allow_inf_nan=False)  # stop: the tighter level
 
     @model_validator(mode="after")
     def _shape(self) -> Protection:
-        if (self.kind == "trail") != (self.distance is not None):
-            raise ValueError("a trail needs a distance; breakeven takes none")
+        if (self.kind == "trail") != (self.distance is not None) or (self.kind == "stop") != (
+            self.price is not None
+        ):
+            raise ValueError("a trail needs a distance, a stop needs a price, breakeven takes neither")
         return self
 
 

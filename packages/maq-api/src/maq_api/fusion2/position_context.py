@@ -1,6 +1,6 @@
 """The position-management context ``techi-position-context/1`` of one open baseline PAPER position. Read only.
 
-It is what a management decision would need, and what the dashboard shows. No AI request uses it in this release. A
+It is what a management decision needs (``intelligence`` sends a reduced copy) and what the dashboard shows. A
 fact the ledger does not hold is ``None`` and listed in ``unavailable``; nothing is estimated. Extremes come from the
 shadow ledger's observations only when a pair exists; they are never complete tick extremes.
 """
@@ -25,6 +25,18 @@ def _money_per_price(trade: SignalPaperTrade) -> float | None:
     facts = trade.details or {}
     size, value = finite(facts.get("tick_size")), finite(facts.get("tick_value_used"))
     return value / size * trade.volume if size and value else None
+
+
+def position_of(trade: SignalPaperTrade) -> pm.Position | None:
+    """The baseline position for the management checks (state version 1: its stop never moves). None: not sized facts."""
+    per_price, risk = _money_per_price(trade), finite(trade.risk_money)
+    if not per_price or not risk:
+        return None
+    return pm.Position(
+        position_id=trade.id, side=trade.side, volume=trade.volume, entry_price=trade.entry_price,  # type: ignore[arg-type]
+        initial_stop=trade.stop_loss, stop=trade.stop_loss, take_profit=trade.take_profit, opened_at=trade.opened_at,
+        expires_at=trade.expires_at, initial_risk=risk, money_per_price=per_price,
+    )  # fmt: skip
 
 
 def thesis(run: AnalysisRun | None, side: str) -> dict[str, Any] | None:

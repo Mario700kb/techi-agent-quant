@@ -65,6 +65,7 @@ from sqlalchemy.orm import Session
 
 from maq_api.db.models import Agent, AiAccount, AnalysisRequest, DashboardSetting
 from maq_api.db.session import Database
+from maq_api.fusion2.costs import entry_record
 from maq_api.fusion2.entry import baseline_semantics
 from maq_api.market_provenance import AccountIdentity
 from maq_api.redaction import redact
@@ -149,6 +150,7 @@ class ProviderResult:
     model: str | None = None
     usage: dict[str, int] | None = None
     diagnostics: dict[str, Any] | None = None
+    extra: Any = None  # v03.24.0: the raw ``position_management`` block of this answer
 
     @property
     def progress(self) -> str:
@@ -1121,6 +1123,7 @@ class AnalysisService:
                 continue  # never call a provider twice, never call one that was not selected
             called.add(agent.name)
             unique.append(agent)
+        ask, asked = self._management_question(instrument, unique) if paid else (None, None)
         parallel = paid and len(unique) > 1 and self._parallel_ai()
         providers_started = time.perf_counter()
         if parallel:
@@ -1181,6 +1184,8 @@ class AnalysisService:
             "provider_queue_ms": {r.agent.name: r.queue_ms for r in results},
             "providers_wall_ms": round(providers_wall, 1), **stages,
         }  # fmt: skip
+        if asked is not None:  # v03.24.0: this request also carried (or had to leave out) the management question
+            provenance["position_management"] = asked
         source = (payload.get("fusion") or {}).get("representative_signal") or {}
         if source:
             provenance["plan_source"] = {"agent": source.get("model"), "model": source.get("model_name"),
@@ -1238,6 +1243,8 @@ class AnalysisService:
                 paper = {"opened": False, "reason": "veto run: the trend ledgers decide"}
                 request.provenance = {**request.provenance, "paper_trade": paper}
                 run.provenance = {**(run.provenance or {}), "paper_trade": paper}
+            if ask is not None:  # after the baseline has acted: advice about the position as it is now
+                self._record_management(session, run, ask, results, [a.name for a in unique])
             self.recorder.record(
                 session, EventCategory.ANALYSIS,
                 Severity.INFO if request.state == "completed" else Severity.WARNING,
@@ -1298,7 +1305,7 @@ class AnalysisService:
                     timeframe=(snapshot or {}).get("timeframe"),
                     last_bar_time=_last_bar_time(snapshot),
                     structure_bars=bars, structure_cfg=structure_cfg, entry_cfg=entry_cfg,
-                    entry_semantics=baseline_semantics(final), **paper_cfg,
+                    entry_semantics={**baseline_semantics(final), **entry_record(snapshot)}, **paper_cfg,
                 )  # fmt: skip
         except Exception as error:  # paper trading never breaks a run
             log.exception("paper trade could not be opened")
@@ -1308,6 +1315,42 @@ class AnalysisService:
             return {"opened": False, "reason": str(result),
                     **({"reason_code": code} if code else {})}  # fmt: skip
         return {"opened": True, "trade_id": result.id}
+
+    def _management_question(self, instrument: str,
+                             agents: list[SignalAgent]) -> tuple[Any, dict[str, Any] | None]:  # fmt: skip
+        """v03.24.0: (the question or None, its provenance). Any problem sends the baseline request unchanged."""
+        from maq_api.fusion2 import flags, intelligence
+
+        ceiling: frozenset[str] = getattr(self.monitor.settings, "fusion2_capabilities", frozenset())
+        if flags.POSITION_INTELLIGENCE not in ceiling:
+            return None, None
+        try:
+            with self.database.session() as session:
+                found = intelligence.prepare(session, self.monitor, instrument, [a.model for a in agents])
+        except Exception:
+            log.exception("the management question could not be built; sending the baseline request")
+            return None, intelligence.skipped("not_built")
+        if found is None or isinstance(found, dict):
+            return None, found
+        if not all(hasattr(a, "extra_section") for a in agents):  # one question for all, or none
+            return None, intelligence.skipped("transport_unsupported")
+        for agent in agents:
+            agent.extra_section, agent.extra_key = found.section, intelligence.KEY  # type: ignore[attr-defined]
+        return found, found.record()
+
+    def _record_management(self, session: Session, run: Any, ask: Any, results: list[ProviderResult],
+                           expected: list[str]) -> None:  # fmt: skip
+        """Store one round of management advice. It never changes the run's decision or a baseline position."""
+        from maq_api.fusion2 import intelligence
+
+        try:
+            with session.begin_nested():
+                answers = {r.agent.name: r.extra for r in results if r.status == "ok"}
+                outcome = intelligence.record(session, ask, run.id, answers, expected)
+                facts = run.provenance or {}
+                run.provenance = {**facts, intelligence.KEY: {**(facts.get(intelligence.KEY) or {}), **outcome}}
+        except Exception:
+            log.exception("the management advice of this analysis was not recorded")
 
     def _parallel_ai(self) -> bool:
         """Parallel provider calls: only when the server AND the operator switched them on."""
@@ -1335,7 +1378,8 @@ class AnalysisService:
         return ProviderResult(agent, status, signal, error, called_at, round((time.perf_counter() - t0) * 1000, 1),
                               round((t0 - queued_at) * 1000, 1), timeout, agent.model,
                               dict(getattr(agent, "last_usage", None) or {}) or None,
-                              dict(getattr(agent, "last_diagnostics", None) or {}) or None)  # fmt: skip
+                              dict(getattr(agent, "last_diagnostics", None) or {}) or None,
+                              getattr(agent, "last_extra", None) if status == "ok" else None)  # fmt: skip
 
     def _call_parallel(self, request_id: str, agents: list[SignalAgent], market: MarketContext,
                        timeouts: dict[str, int], progress: dict[str, str]) -> list[ProviderResult]:  # fmt: skip

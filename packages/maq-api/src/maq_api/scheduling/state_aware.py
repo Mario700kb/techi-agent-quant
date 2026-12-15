@@ -7,6 +7,9 @@ States, first match: ``plan_active``, ``position_new`` (younger than 15 minutes)
 ``no_position``. With a position or a plan, the same trigger for the same state is not analysed twice; any other
 material market change passes. Starvation protection: when the last analysis is older than
 twice the periodic interval, whatever the gate allowed passes.
+
+While the capability is off, ``measure`` records what this policy WOULD have done next to what the gate did: the starts it
+would have skipped and the moments it would have asked for an analysis of an open position. Nothing is started for them.
 """
 
 from __future__ import annotations
@@ -89,3 +92,43 @@ def refine(decision: Decision, state: TradingState, *, now: datetime, last_start
             "a stable position was analysed within the period",
         )
     return decision
+
+
+EXPIRING: Final = timedelta(minutes=30)
+ADVERSE_R: Final = -0.5
+RECENT: Final = timedelta(minutes=30)
+KEEP_SEEN: Final = 60
+
+
+def wanted(state: TradingState, *, now: datetime, last_start: datetime | None, expires_at: datetime | None,
+           current_r: float | None) -> str | None:  # fmt: skip
+    """The position event that would deserve an analysis of its own, highest priority first; None: no such event."""
+    if state.position_id is None or (last_start is not None and now - last_start < RECENT):
+        return None
+    if current_r is not None and current_r <= ADVERSE_R:
+        return "position_adverse"
+    if expires_at is not None and timedelta(0) < expires_at - now <= EXPIRING:
+        return "position_expiring"
+    return None
+
+
+def measure(record: Mapping[str, Any] | None, gate: Decision, refined: Decision, extra: str | None,
+            state: TradingState, now: datetime) -> dict[str, Any]:  # fmt: skip
+    """The comparison counters after one scheduler tick (a pure function of the stored record)."""
+    old = dict(record or {})
+    out: dict[str, Any] = {
+        "since": old.get("since") or now.isoformat(), "gate_starts": int(old.get("gate_starts") or 0),
+        "would_skip": dict(old.get("would_skip") or {}), "would_ask": dict(old.get("would_ask") or {}),
+        "seen": list(old.get("seen") or []), "last": old.get("last"),
+    }  # fmt: skip
+    if gate.action == "start":
+        out["gate_starts"] += 1
+        if refined.action != "start":
+            out["would_skip"][refined.code] = int(out["would_skip"].get(refined.code) or 0) + 1
+        out["last"] = {"at": now.isoformat(), "gate": gate.code, "policy": refined.code}
+    elif extra is not None:
+        key = f"{extra}|{state.position_id}"  # one event per position, however many ticks see it
+        if key not in out["seen"]:
+            out["seen"] = [*out["seen"], key][-KEEP_SEEN:]
+            out["would_ask"][extra] = int(out["would_ask"].get(extra) or 0) + 1
+    return out

@@ -281,11 +281,15 @@ class ModeRunner:
     def _refine(self, db: Session, instrument: str | None, decision: gate.Decision, starts: list[datetime],
                 state: dict[str, Any], cfg: dict[str, Any],
                 now: datetime) -> tuple[state_aware.TradingState | None, gate.Decision]:  # fmt: skip
-        """v03.23.0: the state-aware skip. The gate's own decision unless the capability is active."""
-        from maq_api.fusion2 import flags
+        """v03.23.0: the state-aware skip. The gate's own decision unless the capability is active; while an approved
+        activation is running (v03.24.0) the difference is measured and the gate's decision stays."""
+        from maq_api.fusion2 import activation, flags
 
         ceiling = self.ctx.settings.fusion2_capabilities
-        if flags.STATE_SCHEDULER not in ceiling or flags.STATE_SCHEDULER not in flags.active(ceiling, db):
+        if flags.STATE_SCHEDULER not in ceiling:
+            return None, decision
+        live = flags.STATE_SCHEDULER in flags.active(ceiling, db)
+        if not live and not activation.running(db):
             return None, decision
         position = db.scalars(select(SignalPaperTrade).where(
             SignalPaperTrade.engine == "mt5", SignalPaperTrade.status == "open",
@@ -293,9 +297,24 @@ class ModeRunner:
         # shadow plans never steer the live schedule: plan_id stays empty until a baseline plan exists
         trading = state_aware.TradingState(position.id if position else None,
                                            position.opened_at if position else None, symbol=instrument)  # fmt: skip
-        return trading, state_aware.refine(
-            decision, trading, now=now, last_start=max(starts) if starts else None,
-            last_state_key=state.get("state_key"), settings=cfg)  # fmt: skip
+        last = max(starts) if starts else None
+        refined = state_aware.refine(decision, trading, now=now, last_start=last,
+                                     last_state_key=state.get("state_key"), settings=cfg)  # fmt: skip
+        extra = state_aware.wanted(trading, now=now, last_start=last, expires_at=position.expires_at if position else None,
+                                   current_r=self._current_r(position))  # fmt: skip
+        state["state_measure"] = state_aware.measure(state.get("state_measure"), decision, refined, extra, trading, now)
+        return trading, refined if live else decision
+
+    @staticmethod
+    def _current_r(position: SignalPaperTrade | None) -> float | None:
+        """Unrealized R at the price the last PAPER poll saw (memory of the ledger; no new quote)."""
+        from maq_api.fusion2 import position_manager as pm
+        from maq_api.fusion2.position_context import position_of
+
+        held = position_of(position) if position is not None else None
+        if position is None or held is None or position.last_price is None:
+            return None
+        return pm.gross(held, position.last_price) / held.initial_risk
 
     @staticmethod
     def _instrument_for(config: dict[str, Any], trigger: Mapping[str, Any],

@@ -429,12 +429,16 @@ class ApiSignalAgent:
         self.provider_label = provider_label
         self.last_usage: dict[str, int] | None = None
         self.last_diagnostics: dict[str, Any] | None = None
+        # v03.24.0: a second question appended to the unchanged request, and its raw answer (``fusion2.intelligence``)
+        self.extra_section: str | None = None
+        self.extra_key: str | None = None
+        self.last_extra: Any = None
         self._complete, self._system = complete, system_prompt
         self._prompt_for, self._parse = prompt_for, parse
 
     def generate_signal(self, snapshot: dict[str, Any]) -> dict[str, Any]:
         try:
-            call = self._complete(self._system, self._prompt_for(snapshot))
+            call = self._complete(self._system, self._prompt_for(snapshot) + (self.extra_section or ""))
         except ProviderOutputError as error:  # billed, but no signal: keep the tokens for the cost
             self.last_usage = error.usage
             raise
@@ -454,6 +458,8 @@ class ApiSignalAgent:
             reason = self.last_diagnostics["parser_error"]
             raise MalformedResponseError(f"malformed answer ({type(error).__name__}): {reason}",
                                          usage=call.usage, diagnostics=self.last_diagnostics) from error  # fmt: skip
+        if self.extra_key is not None:  # never part of the entry answer
+            self.last_extra = signal.pop(self.extra_key, None)
         signal["model"] = self.name
         if call.meta:  # kept in AgentOutput.payload (no schema change, after validation)
             signal["provider_meta"] = dict(call.meta)

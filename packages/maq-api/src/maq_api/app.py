@@ -154,6 +154,11 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/fusion2/experiments/{{key}}/start"),
         ("POST", f"{API_PREFIX}/fusion2/experiments/{{key}}/stop"),
         ("POST", f"{API_PREFIX}/fusion2/emergency-stop"),
+        ("POST", f"{API_PREFIX}/fusion2/experiments/{{key}}/pause"),
+        ("POST", f"{API_PREFIX}/fusion2/experiments/{{key}}/resume"),
+        ("POST", f"{API_PREFIX}/fusion2/activation/start"),
+        ("POST", f"{API_PREFIX}/fusion2/activation/pause"),
+        ("POST", f"{API_PREFIX}/fusion2/activation/resume"),
         # crypto plan phase 0: stop / resume the crypto engine (stop: no reauth; resume: reauth)
         ("PUT", f"{API_PREFIX}/config/crypto-halt"),
         ("PUT", f"{API_PREFIX}/settings/analysis"),
@@ -319,6 +324,8 @@ def create_app(
                 tasks.append(asyncio.create_task(_repeat(context.shadow_tick, 1)))
             if SCALPING_S0 in app_settings.fusion2_capabilities:  # v03.23.0: never started by default
                 tasks.append(asyncio.create_task(_repeat(context.scalping_s0_tick, paper_every)))
+            if app_settings.fusion2_capabilities:  # v03.24.0: the approved activation plan; idle without an approval
+                tasks.append(asyncio.create_task(_repeat(context.activation_tick, 60)))
             tasks.append(asyncio.create_task(_schedule_loop(context)))  # off unless enabled
             # crypto plan phase 2: the D1 trend ensemble (decides once per closed daily candle)
             tasks.append(asyncio.create_task(_strategy_loop(context)))

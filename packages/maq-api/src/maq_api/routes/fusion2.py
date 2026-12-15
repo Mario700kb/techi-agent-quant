@@ -1,19 +1,20 @@
 """AI Fusion 2.0: the read model, the capability switches and the shadow experiments (v03.23.0).
 
 No route here can place, change or close a baseline PAPER position, reach a broker or call an AI provider. Switching a
-capability on and starting an experiment need a fresh reauthentication AND the server ceiling; stopping does not.
+capability on, approving the activation plan, starting and resuming need a reauthentication AND the server ceiling;
+switching off, pausing and stopping do not.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from maq_api.fusion2 import agents, flags, overview, shadow
+from maq_api.fusion2 import activation, agents, flags, overview, shadow
 from maq_api.routes.auth import error_response
 from maq_api.routes.config_center import Reauth, _config_error, _reauth, _reauth_expires
 from maq_api.routes.deps import Ctx, Db
@@ -60,6 +61,13 @@ def get_protocols() -> dict[str, Any]:
     }
 
 
+@router.get("/activation")
+def get_activation(ctx: Ctx, db: Db, request: Request, response: Response) -> dict[str, Any]:
+    """The activation plan, its stages with their evidence, the S1 gates and the recorded checkpoints."""
+    response.headers["Cache-Control"] = "no-store"
+    return {**activation.view(ctx, db), "reauth_expires_at": _reauth_expires(request, db)}
+
+
 class FlagsBody(Reauth):
     model_config = ConfigDict(extra="forbid")
     flags: dict[str, bool] = Field(min_length=1, max_length=len(flags.CAPABILITIES))
@@ -70,6 +78,16 @@ class StartBody(Reauth):
     protocol_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     observation_start: datetime
     data_use_reference: str = Field(min_length=8, max_length=255)
+
+
+class ActivationBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    plan_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    data_use_confirmed: Literal[True]
+
+
+class ResumeBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
 
 
 class StopBody(BaseModel):
@@ -87,8 +105,10 @@ def put_flags(body: FlagsBody, request: Request, ctx: Ctx) -> JSONResponse:
     ceiling = ctx.settings.fusion2_capabilities
     with ctx.database.session() as db:
         try:
-            operator = _reauth(ctx, request, db, body)
-            flags.update(db, operator.id, ceiling, body.flags)
+            # switching off only reduces what is active: no reauthentication
+            actor = (_reauth(ctx, request, db, body).id if any(body.flags.values())
+                     else getattr(request.state, "operator_id", None))  # fmt: skip
+            flags.update(db, actor, ceiling, body.flags)
         except (AuthError, ConfigError) as error:
             refused = error
         capabilities = flags.view(ceiling, db)
@@ -135,6 +155,9 @@ def emergency_stop(body: StopBody, request: Request, ctx: Ctx) -> JSONResponse:
     actor = getattr(request.state, "operator_id", None)
     with ctx.database.session() as db:
         flags.emergency_stop(db, actor, body.reason)
+    with ctx.database.session() as db:  # a running activation pass ends first; then it can switch nothing on again
+        if activation.set_status(db, "stopped", actor, f"emergency stop: {body.reason}") and flags.switched_on(db):
+            flags.emergency_stop(db, actor, body.reason)
     with (
         ctx.database.session() as db
     ):  # the switches are off for good before any experiment lock is waited for
@@ -146,3 +169,80 @@ def emergency_stop(body: StopBody, request: Request, ctx: Ctx) -> JSONResponse:
         capabilities = flags.view(ctx.settings.fusion2_capabilities, db)
     ctx.bump()
     return JSONResponse({"stopped": stopped, "capabilities": capabilities})
+
+
+def _experiment_pause(key: str, pause: bool, actor: str | None, ctx: Ctx, db: Db) -> JSONResponse:
+    if not shadow.set_paused(db, key, pause, actor):
+        code = "not_running" if pause else "not_paused"
+        return JSONResponse({"error": code, "message": "nothing to change for this experiment"}, 409)
+    return JSONResponse({"experiments": shadow.report(db, flags.active(ctx.settings.fusion2_capabilities, db))})
+
+
+@router.post("/experiments/{key}/pause")
+def pause_experiment(key: str, body: StopBody, request: Request, ctx: Ctx) -> JSONResponse:
+    """No new pair or plan; open virtual positions are observed to their end. The baseline is not touched."""
+    with ctx.database.session() as db:
+        answer = _experiment_pause(key, True, getattr(request.state, "operator_id", None), ctx, db)
+    ctx.bump()
+    return answer
+
+
+@router.post("/experiments/{key}/resume")
+def resume_experiment(key: str, body: ResumeBody, request: Request, ctx: Ctx) -> JSONResponse:
+    refused: AuthError | None = None
+    answer = JSONResponse({})
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+            answer = _experiment_pause(key, False, operator.id, ctx, db)
+        except AuthError as error:
+            refused = error
+    if refused is not None:
+        return _refused(refused)
+    ctx.bump()
+    return answer
+
+
+@router.post("/activation/start")
+def start_activation(body: ActivationBody, request: Request, ctx: Ctx) -> JSONResponse:
+    """One approval of the exact plan and its data-use scope. The stages then advance on their own evidence."""
+    refused: AuthError | ConfigError | None = None
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+            activation.start(db, actor=operator.id, sha256=body.plan_sha256, ceiling=ctx.settings.fusion2_capabilities)
+        except (AuthError, ConfigError) as error:
+            refused = error
+    if refused is not None:
+        return _refused(refused)
+    ctx.activation_tick()
+    ctx.bump()
+    with ctx.database.session() as db:
+        return JSONResponse(activation.view(ctx, db), 201)
+
+
+@router.post("/activation/pause")
+def pause_activation(body: StopBody, request: Request, ctx: Ctx) -> JSONResponse:
+    """No further stage. What is on stays on; the automatic rollback rules stay armed."""
+    with ctx.database.session() as db:
+        done = activation.set_status(db, "paused", getattr(request.state, "operator_id", None), body.reason)
+    if not done:
+        return JSONResponse({"error": "not_running", "message": "the activation is not running"}, 409)
+    ctx.bump()
+    return JSONResponse({"status": "paused"})
+
+
+@router.post("/activation/resume")
+def resume_activation(body: ResumeBody, request: Request, ctx: Ctx) -> JSONResponse:
+    refused: AuthError | ConfigError | None = None
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+            if not activation.set_status(db, "running", operator.id, "resumed by the operator"):
+                raise ConfigError(409, "not_paused", "the activation is not paused")
+        except (AuthError, ConfigError) as error:
+            refused = error
+    if refused is not None:
+        return _refused(refused)
+    ctx.bump()
+    return JSONResponse({"status": "running"})

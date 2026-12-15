@@ -6,7 +6,7 @@ An action needs strictly more evidence than doing nothing:
   or PROTECT. INVALIDATE is the result only when a majority of those agents say the thesis is invalid.
 * PROTECT: at least ``min_protect`` (2) usable agents propose the SAME kind, nobody wants to keep the stop
   unchanged more than protect it, and the least aggressive proposal is used (breakeven: the manager computes the
-  level; trail: the widest distance).
+  level; trail: the widest distance; stop: the level farthest from the price).
 * Anything else: no action. The deterministic stop, target and time limit stay exactly as they are.
 
 Missing, invalid, stale or misaddressed answers never count for any side and are reported with the reason.
@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Final
 
 from pydantic import ValidationError
@@ -28,12 +28,13 @@ from maq_api.fusion2.contracts import (
     ManagementRecommendation,
     Protection,
 )
-from maq_api.fusion2.position_manager import Position, Quote, unusable
+from maq_api.fusion2.position_manager import Position, unusable
 
 AGGREGATION: Final = "techi-management-fusion/1"
 MIN_EXIT: Final = 3
 MIN_PROTECT: Final = 2
 MAX_DISSENT: Final = 1
+VALIDITY: Final = timedelta(minutes=15)  # of one round: shorter than the distance between two analyses
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,19 @@ def parse(agent: str, raw: Any) -> ManagementRecommendation | str:
     return rec if rec.agent == agent else "agent_mismatch"
 
 
+def from_answer(agent: str, raw: Any, decided_at: datetime) -> dict[str, Any] | None:
+    """One provider's ``position_management`` block as a contract candidate. The server adds who and when: a model's own
+    clock or name is never trusted. Every other key must belong to the contract (``parse`` refuses the rest)."""
+    if not isinstance(raw, Mapping):
+        return None
+    body = {k: v for k, v in raw.items() if v is not None or k != "protection"}
+    body["model_score"] = body.pop("confidence", None)
+    if body.get("protection") is not None and isinstance(body["protection"], Mapping):
+        body["protection"] = {k: v for k, v in body["protection"].items() if v is not None}
+    return {**body, "contract": POSITION_INTELLIGENCE, "agent": agent, "decided_at": decided_at,
+            "valid_until": decided_at + VALIDITY}  # fmt: skip
+
+
 def _combined(action: ManagementAction, chosen: Sequence[ManagementRecommendation],
               protection: Protection | None = None) -> ManagementRecommendation:  # fmt: skip
     first = chosen[0]
@@ -76,7 +90,7 @@ def _combined(action: ManagementAction, chosen: Sequence[ManagementRecommendatio
 
 
 def aggregate(answers: Mapping[str, Any], expected_agents: Sequence[str], position: Position | None,
-              quote: Quote) -> Outcome:  # fmt: skip
+              at: datetime) -> Outcome:  # fmt: skip
     """Combine one round of answers for ``position`` (None: it is already closed or was replaced)."""
     if position is None:
         return Outcome(None, "position_not_open")
@@ -84,7 +98,7 @@ def aggregate(answers: Mapping[str, Any], expected_agents: Sequence[str], positi
     refused: dict[str, str] = {a: "unexpected_agent" for a in answers if a not in expected_agents}
     for agent in dict.fromkeys(expected_agents):
         parsed = parse(agent, answers.get(agent))
-        why = parsed if isinstance(parsed, str) else unusable(parsed, position, quote)
+        why = parsed if isinstance(parsed, str) else unusable(parsed, position, at)
         if why is not None:
             refused[agent] = why
         elif not isinstance(parsed, str):
@@ -119,16 +133,15 @@ def aggregate(answers: Mapping[str, Any], expected_agents: Sequence[str], positi
             return result(None, "conflicting_protection")
         if not _overlaps(protect):
             return result(None, "validity_disjoint")
-        distances = [
-            r.protection.distance
-            for r in protect
-            if r.protection and r.protection.distance is not None
-        ]
-        proposal = (
-            Protection(kind="trail", distance=max(distances))
-            if distances
-            else Protection(kind="breakeven")
-        )
+        proposals = [r.protection for r in protect if r.protection]
+        distances = [p.distance for p in proposals if p.distance is not None]
+        levels = [p.price for p in proposals if p.price is not None]
+        if distances:
+            proposal = Protection(kind="trail", distance=max(distances))
+        elif levels:  # the level farthest from the price
+            proposal = Protection(kind="stop", price=min(levels) if position.side == "BUY" else max(levels))
+        else:
+            proposal = Protection(kind="breakeven")
         return result("PROTECT", "consensus", _combined("PROTECT", protect, proposal))
     if protect:
         return result(None, "protect_without_consensus")

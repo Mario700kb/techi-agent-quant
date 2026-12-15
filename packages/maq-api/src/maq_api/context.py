@@ -434,8 +434,14 @@ class AppContext:
 
     def scalping_s0_tick(self) -> None:
         """Scalping S0: sample the quote the monitor already holds. Nothing unless the capability is active."""
-        from maq_api.fusion2 import flags, plans
+        from datetime import timedelta
+
+        from sqlalchemy import func, select
+
+        from maq_api.db.models import AiTradePlan
+        from maq_api.fusion2 import flags, plans, resources
         from maq_api.fusion2.contracts import INSTRUMENT
+        from maq_api.fusion2.s0 import with_load
 
         if flags.SCALPING_S0 not in self.settings.fusion2_capabilities:
             return
@@ -448,14 +454,28 @@ class AppContext:
                 from maq_api.fusion2.s0 import Collector
 
                 self._s0 = Collector()
+                resources.METRICS.drain()
             quote = self.monitor.snapshot.quotes.get(INSTRUMENT)
-            fresh = quote is not None and self.monitor.verdict(INSTRUMENT, now=now).current
+            verdict = self.monitor.verdict(INSTRUMENT, now=now)
+            fresh = quote is not None and verdict.current
             finished = self._s0.sample(now, quote.bid if quote and fresh else None,
                                        quote.ask if quote and fresh else None,
-                                       quote.quote_time if quote else None)  # fmt: skip
-            if finished is not None:
+                                       quote.quote_time if quote else None,
+                                       market_open=verdict.session.state == "open")  # fmt: skip
+            if finished is not None and not resources.collection_paused():
                 hour, record = finished
+                seen = session.scalar(select(func.count(AiTradePlan.id)).where(
+                    AiTradePlan.created_at >= hour, AiTradePlan.created_at < hour + timedelta(hours=1)))  # fmt: skip
+                record = with_load(record, resources.METRICS.drain(), resources.memory_mb(), resources.free_gb(),
+                                   int(seen or 0))  # fmt: skip
                 plans.add_event(session, "measurement", f"s0:{hour:%Y%m%dT%H}", "s0_hour", now, record)
+
+    def activation_tick(self) -> None:
+        """Advance the approved activation plan (v03.24.0). Nothing happens without the operator's approval."""
+        from maq_api.fusion2 import activation
+
+        if activation.tick(self):
+            self.bump()
 
     def sync_agents(self, session: Session) -> None:
         if self.config() is not None:

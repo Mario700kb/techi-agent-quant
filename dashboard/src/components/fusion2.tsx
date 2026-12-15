@@ -1,11 +1,11 @@
 // AI Fusion 2.0 (v03.23.0): what the AI is doing, why a trade was or was not opened, the active plan, the open position,
-// and what is baseline, experimental or off. Read only, except the emergency stop of experimental functions.
+// and what is baseline, experimental or off. Controls: the function switches, and pause or stop of an experiment.
 import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { api } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { FunnelCohort, FusionOverviewView, FusionPlan, PositionContext } from "../api/fusion2";
+import type { FunnelCohort, FusionOverviewView, FusionPlan, ManagementAnswer, PositionContext, PositionManagement, ShadowExperimentView } from "../api/fusion2";
 import { DASH, formatDuration, formatLatency, formatMoney, formatNumber, formatPercent, formatPrice, formatSigned, titleCase } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import type { Tone } from "../lib/status";
@@ -31,6 +31,14 @@ const OUTCOME: Record<string, string> = {
 };
 const STAGE: Record<string, string> = { providers: "AI providers", fusion: "Fusion", risk: "Risk Engine", execution: "PAPER entry" };
 const EXITS: Record<string, string> = { take_profit: "Take profit", stop_loss: "Stop loss", expired: "Time limit", opposite_signal: "Opposite signal", kill_switch: "Kill switch" };
+const AGENT_STATE: Record<string, string> = { pending: "waiting", running: "answering", done: "answered", failed: "failed", timeout: "timeout" };
+const ADVICE: Record<string, string> = { KEEP: "Keep", CLOSE: "Close", PROTECT: "Tighten the stop", INVALIDATE: "Thesis no longer valid" };
+const ADVICE_CODE: Record<string, string> = {
+  exit_without_consensus: "Some want to close, not enough", protect_without_consensus: "Some want a tighter stop, not enough", conflicting_protection: "Different stop proposals",
+  too_few_responses: "Too few answers", no_usable_response: "No usable answer", position_not_open: "The position had already closed", validity_disjoint: "Answers from different times",
+};
+const SKIPPED: Record<string, string> = { added_cost_limit: "Not asked: the daily extra cost limit is reached", price_unknown: "Not asked: a model has no price", context_too_large: "Not asked: the position data are too long", transport_unsupported: "Not asked: one agent cannot answer it", not_built: "Not asked: the question could not be built" };
+const ANSWER_STATUS: Record<string, string> = { missing_response: "no answer", invalid_response: "wrong structure", not_a_management_answer: "wrong structure", wrong_position: "wrong position", stale_state_version: "the position had changed", recommendation_expired: "expired" };
 const r = (v: number | null | undefined) => (v === null || v === undefined ? DASH : `${formatSigned(v, 2)} R`);
 
 function StateTag({ tone, label }: { tone: Tone; label: string }) {
@@ -51,6 +59,12 @@ function FusionStatus({ view }: { view: FusionOverviewView }) {
   return (
     <section aria-label={t("AI Fusion overview")} className="space-y-4">
       {view.kill_switch && <Notice tone="bad" title="Kill switch engaged">{view.kill_switch}</Notice>}
+      {view.activation.status === "not_approved" && view.activation.server_ready && (
+        <Notice tone="info" title="AI Fusion 2.1 waits for your approval"><Link className="font-medium text-accent hover:underline" to="/diagnostics"><T>Review and approve the activation plan →</T></Link></Notice>
+      )}
+      {Object.keys(view.running_agents).length > 0 && (
+        <Notice tone="info" title="An analysis is running">{Object.entries(view.running_agents).map(([agent, state]) => `${agent}: ${t(AGENT_STATE[state] ?? state)}`).join(" · ")}</Notice>
+      )}
       <KpiRow>
         <KpiTile label="Operating profile" value={view.operating.active} hint={t("{tf} analysis · context {ctx}", { tf: budget.analysis_timeframe, ctx: budget.context_timeframes.join(" + ") || DASH })} />
         <KpiTile label="Market" value={market.freshness === "fresh" ? "Open" : titleCase(market.freshness)} hint={market.quote_age_seconds !== null ? t("quote age {age}", { age: formatDuration(market.quote_age_seconds) }) : undefined} />
@@ -77,6 +91,7 @@ function FusionStatus({ view }: { view: FusionOverviewView }) {
                   { key: "vote", header: "Vote", cell: (p) => (p.action ? <ActionBadge action={p.action} /> : <StatusPill state={p.status} />) },
                   { key: "score", header: "Own score", align: "right", cell: (p) => formatNumber(p.score, 2) },
                   { key: "latency", header: "Latency", align: "right", cell: (p) => formatLatency(p.latency_ms) },
+                  { key: "cost", header: "Cost", align: "right", hideBelow: "sm", cell: (p) => (p.cost_usd === null ? DASH : `$${formatNumber(p.cost_usd, 4)}`) },
                 ]}
               />
               <div className="space-y-3">
@@ -85,7 +100,10 @@ function FusionStatus({ view }: { view: FusionOverviewView }) {
                   ["Market regime", latest.fusion ? t(titleCase(latest.fusion.regime)) : DASH],
                   ["Risk Engine", <StatusPill key="risk" state={latest.risk_outcome} />],
                   ["AI market context", latest.context ? `${latest.context.state}${latest.context.expired ? ` · ${t("expired")}` : ""}` : DASH],
-                  ["Whole cycle", formatLatency(latest.duration_ms)],
+                  ["Whole cycle", `${formatLatency(latest.duration_ms)}${latest.cost_usd === null ? "" : ` · $${formatNumber(latest.cost_usd, 3)}`}`],
+                  ...(latest.management ? [["Position question", latest.management.requested
+                    ? `${t(ADVICE[latest.management.action ?? ""] ?? ADVICE_CODE[latest.management.code ?? ""] ?? "No agreement")} · ${t("{n} usable answers", { n: latest.management.usable ?? 0 })}`
+                    : t(SKIPPED[latest.management.reason ?? ""] ?? "Not asked")] as [ReactNode, ReactNode]] : []),
                 ]} />
                 {latest.plan_source?.matches_proposal === false && latest.fusion?.action !== "HOLD" && (
                   <Notice tone="warn" title="Proposed entry: LIMIT, executed as MARKET">{t("The baseline PAPER engine always enters at the current quote. A LIMIT plan is only possible in the separate Shadow ledger.")}</Notice>
@@ -190,9 +208,10 @@ function PositionCard({ position: p }: { position: PositionContext | null }) {
                 ]} />
               </div>
             </Grid>
+            {p.management && <ManagementAdvice management={p.management} instrument={p.instrument} />}
             <div>
               <h3 className="mb-2 text-sm font-semibold text-ink-2"><T>Analyses since the entry</T></h3>
-              <p className="mb-2 text-xs text-ink-3"><T>These are entry decisions, not management advice: HOLD does not mean keep, and an opposite vote does not mean close. No AI is asked to manage the position.</T></p>
+              <p className="mb-2 text-xs text-ink-3"><T>These are entry decisions, not management advice: HOLD does not mean keep, and an opposite vote does not mean close.</T></p>
               <DataTable rows={p.timeline} rowKey={(x) => x.run_id} dense empty={<p className="p-3 text-sm text-ink-3"><T>No completed analysis since the entry.</T></p>}
                 columns={[
                   { key: "at", header: "Time", cell: (x) => <Timestamp iso={x.at} /> },
@@ -207,12 +226,40 @@ function PositionCard({ position: p }: { position: PositionContext | null }) {
   );
 }
 
+const COPY_REASON: Record<string, string> = { ...EXITS, ai_close: "Closed on AI advice", thesis_invalidated: "Thesis no longer valid", unobserved: "Quotes were missing" };
+const proposal = (a: ManagementAnswer, instrument: string, t: ReturnType<typeof useT>) =>
+  !a.protection ? "" : a.protection.kind === "breakeven" ? ` (${t("breakeven")})` : a.protection.kind === "trail" ? ` (${t("trailing")} ${formatNumber(a.protection.distance, 2)})` : ` (${formatPrice(a.protection.price, instrument)})`;
+
+function ManagementAdvice({ management, instrument }: { management: PositionManagement; instrument: string }) {
+  const t = useT();
+  return (
+    <div>
+      <div className="mb-2 flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold text-ink-2"><T>AI advice about this position</T></h3><StateTag tone={management.active ? "warn" : "neutral"} label={management.active ? "Advice only" : "Off"} /></div>
+      <p className="mb-2 text-xs text-ink-3"><T>The PAPER position never follows this advice. Only a virtual copy does.</T></p>
+      <DataTable rows={management.rounds} rowKey={(x) => `${x.run_id}${x.at}`} dense
+        empty={<p className="p-3 text-sm text-ink-3"><T>{management.active ? "The next scheduled analysis will ask." : "No AI is asked to manage the position."}</T></p>}
+        columns={[
+          { key: "at", header: "Time", cell: (x) => <Timestamp iso={x.at} /> },
+          { key: "action", header: "Together", cell: (x) => <span className="font-medium text-ink">{t(ADVICE[x.action ?? ""] ?? ADVICE_CODE[x.code] ?? "No agreement")}</span> },
+          { key: "agents", header: "Each agent", wrap: true, cell: (x) => (
+            <ul className="space-y-0.5 text-xs">{Object.entries(x.answers).map(([agent, a]) => (
+              <li key={agent}><span className="font-medium text-ink">{agent}</span>: {a.status === "ok" ? `${t(ADVICE[a.action ?? ""] ?? a.action ?? "")}${proposal(a, instrument, t)}` : t(ANSWER_STATUS[a.status] ?? a.status)}{a.status === "ok" && a.reason && <span className="text-ink-3"> · {a.reason}</span>}</li>))}</ul>) },
+        ]} />
+      {management.copies.length > 0 && (
+        <div className="mt-3"><KeyValue items={management.copies.map((c): [ReactNode, ReactNode] => [`${t("Virtual copy")} ${c.arm}`,
+          c.status === "closed" ? `${t("closed")}: ${t(COPY_REASON[c.close_reason ?? ""] ?? c.close_reason ?? "")}` : `${t("open")} · ${t("stop")} ${formatPrice(c.stop, instrument)}${c.stop_moved ? ` (${t("moved")})` : ""}`])} /></div>
+      )}
+    </div>
+  );
+}
+
 const PLAN_TONE: Record<string, Tone> = { ARMED: "info", VALIDATED: "info", CREATED: "neutral", TRIGGERED: "info", EXECUTED: "ok", REJECTED: "bad", EXPIRED: "neutral", INVALIDATED: "warn", CANCELLED: "neutral" };
 const PLAN_REASON: Record<string, string> = {
   plan_expired: "Expired", plan_expired_incomplete_coverage: "Expired; quotes were missing, so a touch cannot be ruled out", replaced: "Replaced by a newer plan",
   limit_already_marketable: "The price had already passed the limit", invalidation_price_reached: "The invalidation price was reached", kill_switch: "Kill switch",
-  shadow_position_open: "A virtual position was already open", experiment_stopped: "The experiment was stopped",
+  shadow_position_open: "A virtual position was already open", experiment_stopped: "The experiment was stopped", experiment_paused: "The experiment was paused",
 };
+const BASIS: Record<string, string> = { observed: "observed", configured: "configured", modelled: "modelled", unknown: "unknown", not_applicable: "not applicable" };
 
 function PlansCard({ view }: { view: FusionOverviewView }) {
   const t = useT();
@@ -272,7 +319,9 @@ function PerformanceCard({ view }: { view: FusionOverviewView }) {
               <div><h3 className="mb-2 text-sm font-semibold text-ink-2"><T>How trades ended</T></h3>
                 <KeyValue items={Object.entries(p.exits).map(([k, v]) => [EXITS[k] ?? k, `${v} · ${formatPercent(v / n, 0)}`])} /></div>
               <div><h3 className="mb-2 text-sm font-semibold text-ink-2"><T>Trades with recorded cost evidence</T></h3>
-                <KeyValue items={Object.entries(p.costs.recorded).map(([k, v]) => [COST_PART[k] ?? k, v === 0 ? <Badge key={k} tone="warn">{t("not recorded")}</Badge> : t("{n} of {m}", { n: v, m: n })])} /></div>
+                <KeyValue items={Object.entries(p.costs.recorded).map(([k, v]) => [COST_PART[k] ?? k, v === 0 ? <Badge key={k} tone="warn">{t("not recorded")}</Badge> : t("{n} of {m}", { n: v, m: n })])} />
+                <h3 className="mb-2 mt-4 text-sm font-semibold text-ink-2"><T>What each cost rests on</T></h3>
+                <KeyValue items={Object.entries(p.costs.basis).map(([k, v]) => [COST_PART[k === "spread" ? "spread_at_entry" : k] ?? k, Object.entries(v).map(([b, c]) => `${t(BASIS[b] ?? b)} ${c}`).join(" · ")])} /></div>
               <div><h3 className="mb-2 text-sm font-semibold text-ink-2"><T>Losses beyond the planned stop</T></h3>
                 <KeyValue items={[["Total beyond the plan", formatMoney(p.costs.stop_overrun_money)], ...Object.entries(p.costs.stop_overrun_causes).map(([k, v]): [ReactNode, ReactNode] => [OVERRUN[k] ?? k, v])]} />
                 <p className="mt-2 text-xs text-ink-3"><T>A stop loss is an exit rule, not a guaranteed maximum loss.</T></p></div>
@@ -303,6 +352,7 @@ export function AgentOperationsSection() {
                 { key: "lat", header: "Latency P50 / P95", align: "right", cell: (a) => `${formatLatency(a.operational.latency_ms_p50)} / ${formatLatency(a.operational.latency_ms_p95)}`, hideBelow: "md" },
                 { key: "cost", header: "Cost (estimate)", align: "right", cell: (a) => <>{formatMoney(a.operational.cost_usd_estimate)}<span className="block text-[11px] text-ink-3">{t("{p} of calls priced", { p: formatPercent(a.operational.cost_coverage, 0) })}</span></>, hideBelow: "md" },
                 { key: "agree", header: "Same side as Fusion", align: "right", cell: (a) => `${a.agreement.with_fusion} / ${a.agreement.compared}` },
+                { key: "advice", header: "Position advice: usable / asked", align: "right", hideBelow: "lg", cell: (a) => (a.contribution.position_management ? `${a.contribution.position_management.usable} / ${a.contribution.position_management.asked}` : DASH) },
                 { key: "part", header: "Supported: decided / approved / opened", align: "right", cell: (a) => `${a.contribution.supported_decisions} / ${a.contribution.supported_and_risk_approved} / ${a.contribution.supported_and_opened}`, hideBelow: "lg" },
               ]} />
             <p className="border-t border-line px-3 py-2 text-xs text-ink-3 sm:px-4"><T>Predictive and financial results per agent are not available: there is no approved outcome data for every decision, and executed trades were chosen by Fusion itself. An agent score is not a probability.</T></p>
@@ -334,18 +384,8 @@ export function ShadowAndProfiles() {
             <Card title="Shadow experiments (virtual ledger)" subtitle="Prospective only. Separate from the PAPER account; a result never changes a live rule by itself."
               actions={running ? <Button tone="danger" disabled={stopping} onClick={() => void stop()}><T>Stop all experimental functions</T></Button> : <StateTag tone="neutral" label="Nothing is running" />}>
               <Grid className="lg:grid-cols-2">
-                {view.shadow.map((e) => (
-                  <div key={e.key} className="min-w-0 space-y-2 rounded-lg border border-line p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-mono text-sm font-semibold text-ink">{e.key}</span><StateTag tone={e.status === "running" ? "warn" : "neutral"} label={EXPERIMENT[e.status] ?? e.status} /></div>
-                    <p className="text-sm text-ink-2">{t(e.question)}</p>
-                    <KeyValue items={[
-                      ["Arms", Object.keys(e.arms).join(" · ")],
-                      ["Protocol", <span key="sha" className="font-mono text-xs">{e.protocol_sha256.slice(0, 12)}</span>],
-                      ["Observation start", e.observation_start ? <Timestamp iso={e.observation_start} /> : t("Needs operator approval")],
-                      ...(e.counts ? [["Pairs: comparable / not comparable / excluded", `${e.counts.pairs_evaluable} / ${e.counts.pairs_not_evaluable} / ${e.counts.excluded}`] as [ReactNode, ReactNode]] : []),
-                    ]} />
-                  </div>
-                ))}
+                {view.shadow.map((e) => <Experiment key={e.key} e={e} onAct={async (act) => { await act(); await query.refetch(); }} onResume={() => reauth.ask({
+                  title: "Resume this experiment?", detail: e.key, confirmLabel: "Resume", run: (credentials) => api.fusionExperimentResume(credentials, e.key) })} />)}
               </Grid>
             </Card>
             <Card title="Functions" subtitle="A function runs only when the server configuration allows it and the operator switches it on" padded={false}>
@@ -365,7 +405,7 @@ export function ShadowAndProfiles() {
               <DataTable rows={view.operating.profiles} rowKey={(p) => p.name}
                 columns={[
                   { key: "name", header: "Profile", cell: (p) => <span className="font-medium text-ink">{p.name}</span> },
-                  { key: "status", header: "Status", cell: (p) => <StateTag tone={p.status === "baseline" ? "ok" : "neutral"} label={p.status === "baseline" ? "Active baseline" : "Inactive"} /> },
+                  { key: "status", header: "Status", cell: (p) => <StateTag tone={(AVAILABILITY[p.availability] ?? ["neutral", ""])[0]} label={(AVAILABILITY[p.availability] ?? ["neutral", p.availability])[1]} /> },
                   { key: "tf", header: "Analysis", cell: (p) => p.analysis_timeframes.join(" + "), hideBelow: "sm" },
                   { key: "req", header: "Needed before activation", wrap: true, cell: (p) => (p.requirements.length ? <ul className="list-disc space-y-0.5 pl-4 text-xs">{p.requirements.map((x) => <li key={x}>{t(x)}</li>)}</ul> : t(PROFILE_REQUIREMENT_NONE)) },
                 ]} />
@@ -382,4 +422,43 @@ export function ShadowAndProfiles() {
     </section>
   );
 }
-const EXPERIMENT: Record<string, string> = { not_started: "Ready, not started", running: "Running", stopped: "Stopped" };
+const EXPERIMENT: Record<string, string> = { not_started: "Ready, not started", running: "Running", paused: "Paused", stopped: "Stopped" };
+const BLOCKED: Record<string, string> = { "S1 gates are not met": "S1 conditions are not met", "replaced by SQ-XAU-ENTRY-01": "Replaced by SQ-XAU-ENTRY-01" };
+const AVAILABILITY: Record<string, [Tone, string]> = { active: ["ok", "Active baseline"], blocked: ["bad", "Blocked"], available: ["neutral", "Available, not active"] };
+
+function Experiment({ e, onAct, onResume }: { e: ShadowExperimentView; onAct: (act: () => Promise<unknown>) => Promise<void>; onResume: () => void }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const act = (run: () => Promise<unknown>) => { setBusy(true); setFailed(false); void onAct(run).catch(() => setFailed(true)).finally(() => setBusy(false)); };
+  const technical = e.evidence?.technical ?? {};
+  const comparison = e.evidence?.comparison;
+  const excursions = e.evidence?.excursions;
+  const rate = technical.fill_rate;
+  const items: Array<[ReactNode, ReactNode]> = [
+    ["Arms", Object.keys(e.arms).join(" · ")],
+    ["Protocol", <span key="sha" className="font-mono text-xs">{e.protocol_sha256.slice(0, 12)}</span>],
+    ["Observation start", e.observation_start ? <Timestamp iso={e.observation_start} /> : e.blocked_by ? t(BLOCKED[e.blocked_by] ?? e.blocked_by) : t("After the activation plan is approved")],
+  ];
+  if (e.counts && e.kind === "exit_pair") items.push(["Pairs: comparable / not comparable / excluded", `${e.counts.pairs_evaluable} / ${e.counts.pairs_not_evaluable} / ${e.counts.excluded}`]);
+  if (e.counts && e.kind === "entry_plan") items.push(["Plans: total / executed", `${Object.values(e.counts.plans).reduce((a, b) => a + b, 0)} / ${e.counts.plans.EXECUTED ?? 0}`], ["Executed share", typeof rate === "number" ? formatPercent(rate, 0) : DASH]);
+  if (excursions && excursions.trades > 0) items.push(["Median best / worst / given back", `${r(excursions.mfe_r_median)} / ${r(excursions.mae_r_median)} / ${r(excursions.given_back_r_median)}`]);
+  if (comparison) items.push(["Comparison with the baseline", comparison.mean_difference_r === null
+    ? t("hidden until {m} pairs ({n} so far)", { m: comparison.pairs_needed_to_show, n: comparison.evaluable_pairs })
+    : `${r(comparison.mean_difference_r)}${comparison.interval_95 ? ` [${r(comparison.interval_95[0])}, ${r(comparison.interval_95[1])}]` : ""} · ${t("not a conclusion")}`]);
+  if (e.stop_reason) items.push(["Stop reason", e.stop_reason]);
+  return (
+    <div className="min-w-0 space-y-2 rounded-lg border border-line p-3" data-testid={`experiment-${e.key}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-mono text-sm font-semibold text-ink">{e.key}</span><StateTag tone={e.status === "running" ? "warn" : "neutral"} label={e.status === "not_started" && !e.startable ? "Cannot start" : EXPERIMENT[e.status] ?? e.status} /></div>
+      <p className="text-sm text-ink-2">{t(e.question)}</p>
+      <KeyValue items={items} />
+      {(e.status === "running" || e.status === "paused") && (
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {e.status === "running" ? <Button disabled={busy} onClick={() => act(() => api.fusionExperimentPause(e.key, "operator pause from the dashboard"))}><T>Pause</T></Button> : <Button disabled={busy} onClick={onResume}><T>Resume</T></Button>}
+          <Button tone="danger" disabled={busy} onClick={() => { if (window.confirm(t("Stop {key} for good? It cannot be started again.", { key: e.key }))) act(() => api.fusionExperimentStop(e.key, "operator stop from the dashboard")); }}><T>Stop for good</T></Button>
+          {failed && <span role="alert" className="text-xs text-bad"><T>The request failed. Check the connection to the API.</T></span>}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -11,6 +11,7 @@ import { ShadowExperiments } from "../components/ShadowExperiments";
 import { CostAndReplay } from "../components/CostAndReplay";
 import { AiUsagePanel } from "../components/AiUsagePanel";
 import { AgentOperationsSection, PerformanceAndCost, ShadowAndProfiles } from "../components/fusion2";
+import { ActivationSection } from "../components/fusionActivation";
 
 // A7: read-only diagnostics of the AI agents, their consensus and the PAPER trade plans, computed by the API from
 // recorded outcomes only (no replay, no live change).
@@ -267,6 +268,8 @@ function DiagnosticsBody({ view }: { view: AiDiagnostics }) {
           </div>
         </Card>
       </section>
+
+      <ActivationSection />
 
       <PerformanceAndCost />
 

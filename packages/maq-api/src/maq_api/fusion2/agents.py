@@ -18,7 +18,14 @@ from typing import Any, Final
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from maq_api.db.models import AgentOutput, AnalysisRun, FusionDecision, Signal, SignalPaperTrade
+from maq_api.db.models import (
+    AgentOutput,
+    AnalysisRun,
+    Fusion2Event,
+    FusionDecision,
+    Signal,
+    SignalPaperTrade,
+)
 from maq_api.fusion2.contracts import INSTRUMENT
 
 SCHEMA: Final = "techi-agent-operations/1"
@@ -64,8 +71,11 @@ def operations(db: Session, *, since: datetime | None = None) -> dict[str, Any]:
     runs = db.execute(query.order_by(AnalysisRun.started_at.desc()).limit(MAX_RUNS)).all()
     ids = [r[0] for r in runs]
     if not ids:
-        return {"schema": SCHEMA, "runs": 0, "agents": [], "management": _management()}
+        return {"schema": SCHEMA, "runs": 0, "agents": [], "management": _management([])}
     in_window = AnalysisRun.id.in_(ids)
+    advice = [e.details or {} for e in db.scalars(select(Fusion2Event).where(
+        Fusion2Event.event == "management_advice").order_by(Fusion2Event.id.desc()).limit(MAX_RUNS))
+        if (e.details or {}).get("run_id") in set(ids)]  # fmt: skip
     fused = dict(db.execute(select(FusionDecision.run_id, FusionDecision.action)
                             .join(AnalysisRun, AnalysisRun.id == FusionDecision.run_id).where(in_window)).all())  # fmt: skip
     approved = set(db.scalars(select(Signal.run_id).join(AnalysisRun, AnalysisRun.id == Signal.run_id)
@@ -122,11 +132,11 @@ def operations(db: Session, *, since: datetime | None = None) -> dict[str, Any]:
                 "supported_and_opened": sum(r.run_id in opened for r in backed),
                 "plan_source": sum(recorded.get(i) == agent and fused.get(i) in ("BUY", "SELL") for i in ids),
                 "plan_source_known_runs": len(recorded),
-                "position_management": None,
+                "position_management": _by_agent(advice, agent),
             },
         })  # fmt: skip
     return {
-        "schema": SCHEMA, "runs": len(ids), "limit": MAX_RUNS, "agents": agents, "management": _management(),
+        "schema": SCHEMA, "runs": len(ids), "limit": MAX_RUNS, "agents": agents, "management": _management(advice),
         "predictive": {"available": False, "reason": "No approved outcome data for all decisions (HOLD included)."},
         "financial": {"available": False, "reason": "Executed trades were selected by the fusion; no per-agent result."},
         "notes": ["Agreement with the fusion is not predictive accuracy.",
@@ -135,9 +145,18 @@ def operations(db: Session, *, since: datetime | None = None) -> dict[str, Any]:
     }  # fmt: skip
 
 
-def _management() -> dict[str, Any]:
-    return {
-        "enabled": False,
-        "distribution": None,
-        "reason": "No AI request asks for position management.",
-    }
+def _by_agent(advice: list[dict[str, Any]], agent: str) -> dict[str, Any] | None:
+    given = [a for a in ((r.get("answers") or {}).get(agent) for r in advice) if isinstance(a, dict)]
+    if not given:
+        return None
+    return {"asked": len(given), "usable": sum(a.get("status") == "ok" for a in given),
+            "actions": dict(Counter(a["action"] for a in given if a.get("status") == "ok" and a.get("action"))),
+            "refused": dict(Counter(a["status"] for a in given if a.get("status") != "ok"))}  # fmt: skip
+
+
+def _management(advice: list[dict[str, Any]]) -> dict[str, Any]:
+    """Rounds of management advice. Advice is not accuracy: no outcome is attributed to an agent."""
+    if not advice:
+        return {"enabled": False, "rounds": 0, "distribution": None, "reason": "No AI request has asked for position management yet."}
+    return {"enabled": True, "rounds": len(advice), "reason": None,
+            "distribution": dict(Counter(str(r.get("action") or "no_consensus") for r in advice))}  # fmt: skip

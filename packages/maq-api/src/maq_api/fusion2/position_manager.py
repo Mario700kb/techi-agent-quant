@@ -26,12 +26,20 @@ from maq_api.fusion2.contracts import ManagementRecommendation, Protection
 MANAGER: Final = "techi-position-manager/1"
 EPS: Final = 1e-9
 
-Policy = Literal["A0", "P4"]
+Policy = Literal["A0", "P4", "P5", "P-AI"]
 POLICIES: Final[dict[str, str]] = {
     "A0": "Baseline: stop loss, take profit, time limit, flatten. The stop never moves.",
     "P4": "A0 plus one stop move to the cost-covering breakeven after +1 R net at the executable price.",
+    "P5": "A0 plus a trailing stop: armed at +1 R net, 1 R of price behind the executable price, moved only in steps "
+    "of at least 0.1 R. It never loosens.",
+    "P-AI": "A0 plus validated AI management recommendations (CLOSE, INVALIDATE, PROTECT). Without one it equals A0.",
 }
 BREAKEVEN_TRIGGER_R: Final = 1.0
+TRAIL_TRIGGER_R: Final = 1.0
+TRAIL_DISTANCE_R: Final = 1.0
+TRAIL_STEP: Final = 0.1  # of the trail distance: fewer, larger moves
+# PROTECT needs less agreement than CLOSE, so a proposed stop may not sit so close that it is a close in disguise
+MIN_PROPOSED_DISTANCE_R: Final = 0.25
 
 
 @dataclass(frozen=True)
@@ -67,6 +75,7 @@ class Position:
         None  # best / worst executable exit price OBSERVED (not tick extrema)
     )
     worst_price: float | None = None
+    trail_distance: float | None = None  # an armed trail (price distance); only ever smaller
 
     def __post_init__(self) -> None:
         numbers = (
@@ -85,6 +94,8 @@ class Position:
             raise ValueError("the stop is wider than the initial stop")
         if self.expires_at <= self.opened_at:
             raise ValueError("the time limit is not after the opening")
+        if self.trail_distance is not None and not (math.isfinite(self.trail_distance) and self.trail_distance > 0):
+            raise ValueError("a trail distance is a positive number")
 
     @property
     def sign(self) -> float:
@@ -156,17 +167,17 @@ def tighten(
     return wanted, "ok"
 
 
-def unusable(rec: ManagementRecommendation, position: Position, quote: Quote) -> str | None:
-    """Why a recommendation may not act on this position now."""
+def unusable(rec: ManagementRecommendation, position: Position, at: datetime) -> str | None:
+    """Why a recommendation may not act on this position at this time."""
     if rec.position_id != position.position_id:
         return "wrong_position"
     if rec.expected_state_version != position.state_version:
         return "stale_state_version"
-    if rec.decided_at > quote.at:
+    if rec.decided_at > at:
         return "decided_in_the_future"
     if rec.decided_at < position.opened_at:
         return "decided_before_the_position"
-    if quote.at >= rec.valid_until:
+    if at >= rec.valid_until:
         return "recommendation_expired"
     return None
 
@@ -207,7 +218,7 @@ def step(position: Position, quote: Quote, *, policy: Policy = "A0", costs: Cost
     notes: list[str] = []
     proposal: Protection | None = None
     if recommendation is not None:
-        problem = unusable(recommendation, position, quote)
+        problem = unusable(recommendation, position, quote.at)
         if problem is not None:
             notes.append(f"recommendation_refused:{problem}")
         elif recommendation.action in ("CLOSE", "INVALIDATE"):
@@ -219,21 +230,53 @@ def step(position: Position, quote: Quote, *, policy: Policy = "A0", costs: Cost
         else:
             proposal = recommendation.protection  # None for KEEP: nothing changes
 
-    wanted: float | None = None
-    breakeven = False
+    unit = abs(position.entry_price - position.initial_stop)  # the price distance of 1 R at the entry
+    trail = position.trail_distance
+    candidates: list[tuple[float, bool]] = []  # (stop, is the breakeven move)
     if (
         policy == "P4"
         and not position.breakeven_done
         and net_r(position, price, costs) >= BREAKEVEN_TRIGGER_R - EPS
-    ) or (proposal is not None and proposal.kind == "breakeven" and not position.breakeven_done):
-        wanted, breakeven = breakeven_stop(position, costs), True
-    elif proposal is not None and proposal.distance is not None:
-        wanted = price - sign * proposal.distance
-    if wanted is None:
-        return Step(seen, notes=tuple(notes))
-    stop, why = tighten(position, wanted, quote, min_stop_distance)
-    if stop is None:
-        return Step(seen, notes=(*notes, f"protection_refused:{why}"))
-    moved = replace(seen, stop=stop, state_version=position.state_version + 1, stop_moved_at=quote.at,
-                    breakeven_done=position.breakeven_done or breakeven)  # fmt: skip
-    return Step(moved, stop_moved=(position.stop, stop), notes=tuple(notes))
+    ):
+        candidates.append((breakeven_stop(position, costs), True))
+    if policy == "P5" and trail is None and net_r(position, price, costs) >= TRAIL_TRIGGER_R - EPS:
+        trail = unit * TRAIL_DISTANCE_R
+    if proposal is not None:
+        level = {
+            "breakeven": breakeven_stop(position, costs),
+            "stop": proposal.price,
+            "trail": price - sign * (proposal.distance or 0.0),
+        }[proposal.kind]
+        assert level is not None  # the contract's own rule
+        if proposal.kind == "breakeven" and position.breakeven_done:
+            pass  # once
+        elif sign * (price - level) < MIN_PROPOSED_DISTANCE_R * unit - EPS:
+            notes.append("protection_refused:proposed_stop_too_close")
+        elif tighten(position, level, quote, min_stop_distance)[0] is None:
+            notes.append(
+                f"protection_refused:{tighten(position, level, quote, min_stop_distance)[1]}"
+            )
+        elif proposal.kind == "trail" and proposal.distance is not None:
+            trail = min(trail, proposal.distance) if trail is not None else proposal.distance
+        else:
+            candidates.append((level, proposal.kind == "breakeven"))
+    armed = trail != position.trail_distance
+    if trail is not None:
+        level = price - sign * trail
+        if armed or sign * (level - position.stop) >= TRAIL_STEP * trail - EPS:
+            candidates.append((level, False))
+
+    # the tightest permitted level wins; a refused one changes nothing
+    candidates.sort(key=lambda c: sign * c[0], reverse=True)
+    for level, breakeven in candidates:
+        stop, why = tighten(position, level, quote, min_stop_distance)
+        if stop is None:
+            notes.append(f"protection_refused:{why}")
+            continue
+        moved = replace(seen, stop=stop, state_version=position.state_version + 1, stop_moved_at=quote.at,
+                        breakeven_done=position.breakeven_done or breakeven, trail_distance=trail)  # fmt: skip
+        return Step(moved, stop_moved=(position.stop, stop), notes=tuple(notes))
+    if armed:  # the trail waits for a better price: a state change, so a new version
+        return Step(replace(seen, trail_distance=trail, state_version=position.state_version + 1),
+                    notes=tuple(notes))  # fmt: skip
+    return Step(seen, notes=tuple(notes))

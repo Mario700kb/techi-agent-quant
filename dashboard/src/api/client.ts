@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { AgentOperations, FusionCapability, FusionOverviewView } from "./fusion2";
+import type { ActivationView, AgentOperations, FusionCapability, FusionOverviewView } from "./fusion2";
 import type { ConfirmatoryClaim, ConfirmatoryView, ConfirmatoryFrozen, ConfirmatoryExecution, ConfirmatoryResultSummary, ExecutionMonitor, ExecutionsActive, ProgramSummary, DataGovernance, FactorStudiesView, FactorStudy, FactorStudyInput, CampaignConfigView, CampaignValidation, ContinuationParents, PaperDemoLedgerView, LedgerMode, OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, CampaignPopulationView, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
@@ -318,6 +318,13 @@ export const api = {
   fusionOverview: () => get<FusionOverviewView>("/fusion2/overview"),
   fusionAgents: () => get<AgentOperations>("/fusion2/agents"),
   fusionFlags: (reauth: Reauth, flags: Record<string, boolean>) => request<{ capabilities: FusionCapability[] }>("PUT", "/fusion2/flags", undefined, { flags, ...reauth }),
+  fusionActivation: () => get<ActivationView>("/fusion2/activation"),
+  fusionActivationStart: (reauth: Reauth, plan_sha256: string) => request<ActivationView>("POST", "/fusion2/activation/start", undefined, { plan_sha256, data_use_confirmed: true, ...reauth }),
+  fusionActivationPause: (reason: string) => request<{ status: string }>("POST", "/fusion2/activation/pause", undefined, { reason }),
+  fusionActivationResume: (reauth: Reauth) => request<{ status: string }>("POST", "/fusion2/activation/resume", undefined, { ...reauth }),
+  fusionExperimentPause: (key: string, reason: string) => request<unknown>("POST", `/fusion2/experiments/${key}/pause`, undefined, { reason }),
+  fusionExperimentResume: (reauth: Reauth, key: string) => request<unknown>("POST", `/fusion2/experiments/${key}/resume`, undefined, { ...reauth }),
+  fusionExperimentStop: (key: string, reason: string) => request<unknown>("POST", `/fusion2/experiments/${key}/stop`, undefined, { reason }),
   fusionEmergencyStop: (reason: string) => request<{ stopped: string[] }>("POST", "/fusion2/emergency-stop", undefined, { reason }),
   aiDiagnostics: (since?: string) => get<AiDiagnostics>(`/ai-diagnostics${since ? `?since=${encodeURIComponent(since)}` : ""}`),
   factoryStrategies: () => get<FactoryStrategies>("/factory/strategies"),

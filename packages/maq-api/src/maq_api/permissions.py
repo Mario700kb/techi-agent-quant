@@ -261,6 +261,12 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("POST", f"{API}/fusion2/experiments/{{key}}/start"): Permission.START_EXPERIMENT,
     ("POST", f"{API}/fusion2/experiments/{{key}}/stop"): Permission.EMERGENCY_STOP,
     ("POST", f"{API}/fusion2/emergency-stop"): Permission.EMERGENCY_STOP,
+    ("GET", f"{API}/fusion2/activation"): _R,
+    ("POST", f"{API}/fusion2/experiments/{{key}}/pause"): Permission.EMERGENCY_STOP,
+    ("POST", f"{API}/fusion2/experiments/{{key}}/resume"): Permission.START_EXPERIMENT,
+    ("POST", f"{API}/fusion2/activation/start"): Permission.ACTIVATE_POLICY,
+    ("POST", f"{API}/fusion2/activation/pause"): Permission.EMERGENCY_STOP,
+    ("POST", f"{API}/fusion2/activation/resume"): Permission.ACTIVATE_POLICY,
     # settings
     ("GET", f"{API}/settings"): _R,
     ("PUT", f"{API}/settings/preferences"): _C,

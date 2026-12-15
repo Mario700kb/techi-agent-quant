@@ -16,10 +16,11 @@ from maq_api.db.models import (
     AnalysisRun,
     Fusion2Event,
     FusionDecision,
+    ShadowPosition,
     Signal,
     SignalPaperTrade,
 )
-from maq_api.fusion2 import costs, flags, profiles, shadow
+from maq_api.fusion2 import activation, costs, flags, intelligence, profiles, shadow
 from maq_api.fusion2 import position_manager as pm
 from maq_api.fusion2.contracts import INSTRUMENT, finite
 from maq_api.fusion2.position_context import build
@@ -28,11 +29,11 @@ from maq_api.services.signal_paper import EXCLUDED_REASONS, INITIAL_BALANCE, MT5
 SCHEMA: Final = "techi-fusion-overview/1"
 
 
-def live_quote(ctx: Any, now: datetime) -> pm.Quote | None:
-    state = ctx.monitor.snapshot.quotes.get(INSTRUMENT)
+def quote_of(monitor: Any, now: datetime) -> pm.Quote | None:
+    state = monitor.snapshot.quotes.get(INSTRUMENT)
     if state is None or not state.bid or not state.ask or state.ask < state.bid:
         return None
-    if not ctx.monitor.verdict(INSTRUMENT, now=now).current:
+    if not monitor.verdict(INSTRUMENT, now=now).current:
         return None
     return pm.Quote(float(state.bid), float(state.ask), now, state.quote_time)
 
@@ -85,6 +86,8 @@ def latest_analysis(db: Session, now: datetime) -> dict[str, Any] | None:
                    "regime_ok": fusion.regime_ok, "counts": details.get("counts"),
                    "thresholds": details.get("thresholds"),
                    "agreement": fusion.agreement_ratio} if fusion else None,
+        "cost_usd": round(sum(o.cost_usd or 0.0 for o in run.outputs), 5) if run.outputs else None,
+        "management": facts.get(intelligence.KEY),
         "risk_outcome": signal.risk_outcome if signal else None, "outcome": no_trade_reason(run, fusion, signal),
         "plan_source": facts.get("plan_source"),
         "timing": {**(facts.get("timing") or {}), "context_publication_ms": published,
@@ -176,7 +179,8 @@ def performance(db: Session) -> dict[str, Any]:
         SignalPaperTrade.engine == MT5, SignalPaperTrade.instrument == INSTRUMENT, SignalPaperTrade.status == "closed")
         .order_by(SignalPaperTrade.closed_at)) if t.close_reason not in EXCLUDED_REASONS]  # fmt: skip
     rows = [costs.breakdown(side=t.side, volume=t.volume, profit=t.profit, risk_money=t.risk_money,
-                            close_reason=t.close_reason, details=t.details) for t in trades]  # fmt: skip
+                            close_reason=t.close_reason, details=t.details, opened_at=t.opened_at,
+                            closed_at=t.closed_at, entry_price=t.entry_price) for t in trades]  # fmt: skip
     net = [r["net_recorded"] for r in rows if r["net_recorded"] is not None]
     gross = [r["gross"] for r in rows if r["gross"] is not None]
     multiples = [r["realized_r"] for r in rows if r["realized_r"] is not None]
@@ -208,6 +212,18 @@ def performance(db: Session) -> dict[str, Any]:
         "conclusion": "No profitability conclusion: the sample is small and the trades overlap in time.",
         "ai_cost": {"per_analysis_usd": ai["cost_per_analysis"], "per_paper_trade_usd": ai["cost_per_paper_trade"],
                     "total_usd": ai["total_cost_usd"], "basis": "estimate from tokens and list prices"},
+    }  # fmt: skip
+
+
+def management_view(db: Session, trade: SignalPaperTrade, active: bool) -> dict[str, Any]:
+    """Recorded advice about the open position and the state of its virtual copies. No result in R (blinded)."""
+    copies = db.scalars(select(ShadowPosition).where(
+        ShadowPosition.pair_id == trade.id, ShadowPosition.arm != "A0").order_by(ShadowPosition.arm))  # fmt: skip
+    return {
+        "active": active, "rounds": intelligence.history(db, trade.id, 10),
+        "copies": [{"arm": c.arm, "experiment": c.experiment_key, "status": c.status, "close_reason": c.close_reason,
+                    "stop": c.stop, "stop_moved": c.stop_moved_at is not None, "state_version": c.state_version}
+                   for c in copies],
     }  # fmt: skip
 
 
@@ -247,7 +263,7 @@ def view(
 ) -> dict[str, Any]:
     now = now or datetime.now(UTC)
     ceiling = ctx.settings.fusion2_capabilities
-    quote = live_quote(ctx, now)
+    quote = quote_of(ctx.monitor, now)
     verdict = ctx.monitor.verdict(INSTRUMENT, now=now)
     trade = db.scalars(select(SignalPaperTrade).where(
         SignalPaperTrade.engine == MT5, SignalPaperTrade.instrument == INSTRUMENT, SignalPaperTrade.status == "open")
@@ -255,18 +271,25 @@ def view(
     from maq_api.services.engine_guard import halted
 
     halt = halted(MT5)
+    active = flags.active(ceiling, db)
+    position = build(db, trade, quote, now) if trade else None
+    if position is not None and trade is not None:
+        position["management"] = management_view(db, trade, flags.POSITION_INTELLIGENCE in active)
     return {
         "schema": SCHEMA, "now": now.isoformat(), "instrument": INSTRUMENT,
         "market": {"session": verdict.session.state, "freshness": verdict.state.value, "detail": verdict.detail,
                    "quote_age_seconds": verdict.age_seconds},
-        "kill_switch": halt.reason() if halt else None, "operating": profiles.view(),
+        "kill_switch": halt.reason() if halt else None, "operating": profiles.view(flags.SCALPING_S0 in active),
+        "activation": {"status": activation.load(db).get("status") or "not_approved",
+                       "server_ready": flags.BY_NAME.keys() <= ceiling},
+        "running_agents": dict(ctx.analysis.running),
         "latest": latest_analysis(db, now), "budget": budget(db, now), "funnel": funnel(db, since),
-        "position": build(db, trade, quote, now) if trade else None,
-        "plans": {"capability_active": flags.LOCAL_PLANS in flags.active(ceiling, db),
+        "position": position,
+        "plans": {"capability_active": flags.LOCAL_PLANS in active,
                   "items": plan_list(db, quote, now)},
         "performance": performance(db), "capabilities": flags.view(ceiling, db),
-        "shadow": shadow.report(db, flags.active(ceiling, db)),
-        "measurement": {"s0_active": flags.SCALPING_S0 in flags.active(ceiling, db),
+        "shadow": shadow.report(db, active),
+        "measurement": {"s0_active": flags.SCALPING_S0 in active,
                         "s0_hours": int(db.scalar(select(func.count()).select_from(Fusion2Event).where(
                             Fusion2Event.entity_kind == "measurement")) or 0)},
     }  # fmt: skip

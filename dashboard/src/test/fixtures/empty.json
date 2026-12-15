@@ -801,7 +801,7 @@
       "opened_paper": 0,
       "runs_considered": 0
     },
-    "generated_at": "2026-12-15T11:11:16.319880+00:00",
+    "generated_at": "2026-12-15T14:18:48.348605+00:00",
     "pairwise": [],
     "plan": {
       "entry": {
@@ -1369,7 +1369,7 @@
     ],
     "by_provider": [],
     "currency": "USD",
-    "generated_at": "2026-12-15T11:11:16.348054+00:00",
+    "generated_at": "2026-12-15T14:18:48.378442+00:00",
     "month": {
       "actionable_signals": 0,
       "analyses": 0,
@@ -1481,7 +1481,7 @@
       "detail": null,
       "last": null,
       "operation": null,
-      "since": "2026-12-15T11:11:15.679870+00:00",
+      "since": "2026-12-15T14:18:47.677902+00:00",
       "started_at": null,
       "state": "idle"
     },
@@ -1598,7 +1598,7 @@
           "analysis:claude",
           "research_generator"
         ],
-        "updated_at": "2026-12-15T11:11:15.882198+00:00",
+        "updated_at": "2026-12-15T14:18:47.870879+00:00",
         "version": 1
       },
       {
@@ -1670,7 +1670,7 @@
           "analysis:claude",
           "research_generator"
         ],
-        "updated_at": "2026-12-15T11:11:15.885055+00:00",
+        "updated_at": "2026-12-15T14:18:47.873998+00:00",
         "version": 1
       },
       {
@@ -1735,7 +1735,7 @@
         "roles": [
           "analysis:claude"
         ],
-        "updated_at": "2026-12-15T11:11:15.886730+00:00",
+        "updated_at": "2026-12-15T14:18:47.875603+00:00",
         "version": 1
       },
       {
@@ -1787,7 +1787,7 @@
         "roles": [
           "analysis:deepseek"
         ],
-        "updated_at": "2026-12-15T11:11:15.888304+00:00",
+        "updated_at": "2026-12-15T14:18:47.877063+00:00",
         "version": 1
       },
       {
@@ -1852,7 +1852,7 @@
         "roles": [
           "analysis:deepseek"
         ],
-        "updated_at": "2026-12-15T11:11:15.889589+00:00",
+        "updated_at": "2026-12-15T14:18:47.878488+00:00",
         "version": 1
       },
       {
@@ -1917,7 +1917,7 @@
         "roles": [
           "analysis:gemini"
         ],
-        "updated_at": "2026-12-15T11:11:15.890964+00:00",
+        "updated_at": "2026-12-15T14:18:47.881513+00:00",
         "version": 1
       },
       {
@@ -1982,7 +1982,7 @@
         "roles": [
           "analysis:gemini"
         ],
-        "updated_at": "2026-12-15T11:11:15.892219+00:00",
+        "updated_at": "2026-12-15T14:18:47.883088+00:00",
         "version": 1
       },
       {
@@ -2047,7 +2047,7 @@
         "roles": [
           "analysis:gemini"
         ],
-        "updated_at": "2026-12-15T11:11:15.893466+00:00",
+        "updated_at": "2026-12-15T14:18:47.884420+00:00",
         "version": 1
       },
       {
@@ -2112,7 +2112,7 @@
         "roles": [
           "analysis:gpt"
         ],
-        "updated_at": "2026-12-15T11:11:15.894767+00:00",
+        "updated_at": "2026-12-15T14:18:47.886137+00:00",
         "version": 1
       }
     ],
@@ -2385,7 +2385,7 @@
             },
             "style": "imported"
           },
-          "created_at": "2026-12-15T11:11:15.898544+00:00",
+          "created_at": "2026-12-15T14:18:47.890648+00:00",
           "created_by": null,
           "decided_at": null,
           "decided_by": null,
@@ -2400,7 +2400,7 @@
         "latest_version": 1,
         "live_version": 1,
         "pending_versions": [],
-        "updated_at": "2026-12-15T11:11:15.898544+00:00",
+        "updated_at": "2026-12-15T14:18:47.890648+00:00",
         "versions": 1
       }
     ],
@@ -2410,12 +2410,12 @@
         "key": "analysis-system",
         "latest_version": 1,
         "pending_versions": [],
-        "updated_at": "2026-12-15T11:11:15.897223+00:00",
+        "updated_at": "2026-12-15T14:18:47.889178+00:00",
         "versions": 1,
         "versions_list": [
           {
             "chars": 2484,
-            "created_at": "2026-12-15T11:11:15.897223+00:00",
+            "created_at": "2026-12-15T14:18:47.889178+00:00",
             "created_by": null,
             "decided_at": null,
             "decided_by": null,
@@ -2440,9 +2440,9 @@
         "profile": "current-imported",
         "version": 1
       },
-      "created_at": "2026-12-15T11:11:15.899706+00:00",
+      "created_at": "2026-12-15T14:18:47.891821+00:00",
       "created_by": null,
-      "decided_at": "2026-12-15T11:11:15.900700+00:00",
+      "decided_at": "2026-12-15T14:18:47.892784+00:00",
       "decided_by": null,
       "key": "live",
       "kind": "ai_profile_selection",
@@ -2567,7 +2567,7 @@
       "detail": null,
       "last": null,
       "operation": null,
-      "since": "2026-12-15T11:11:15.679870+00:00",
+      "since": "2026-12-15T14:18:47.677902+00:00",
       "started_at": null,
       "state": "idle"
     }
@@ -2587,7 +2587,7 @@
             "key": "claude.claude-fable-5-2",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-15T11:11:15.882198+00:00",
+            "updated_at": "2026-12-15T14:18:47.870879+00:00",
             "versions": 1
           },
           {
@@ -2595,7 +2595,7 @@
             "key": "claude.claude-opus-5-5",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-15T11:11:15.885055+00:00",
+            "updated_at": "2026-12-15T14:18:47.873998+00:00",
             "versions": 1
           },
           {
@@ -2603,7 +2603,7 @@
             "key": "claude.claude-sonnet-5-5",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-15T11:11:15.886730+00:00",
+            "updated_at": "2026-12-15T14:18:47.875603+00:00",
             "versions": 1
           },
           {
@@ -2611,7 +2611,7 @@
             "key": "deepseek.deepseek-ai_deepseek-v3.2",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-15T11:11:15.888304+00:00",
+            "updated_at": "2026-12-15T14:18:47.877063+00:00",
             "versions": 1
           },
           {
@@ -2619,7 +2619,7 @@
             "key": "deepseek.deepseek-flash",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-15T11:11:15.889589+00:00",
+            "updated_at": "2026-12-15T14:18:47.878488+00:00",
             "versions": 1
           },
           {
@@ -2627,7 +2627,7 @@
             "key": "gemini.gemini-2.5-flash",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-15T11:11:15.890964+00:00",
+            "updated_at": "2026-12-15T14:18:47.881513+00:00",
             "versions": 1
           },
           {
@@ -2635,7 +2635,7 @@
             "key": "gemini.gemini-3.8-flash",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-15T11:11:15.892219+00:00",
+            "updated_at": "2026-12-15T14:18:47.883088+00:00",
             "versions": 1
           },
           {
@@ -2643,7 +2643,7 @@
             "key": "gemini.gemini-4-hydrogen",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-15T11:11:15.893466+00:00",
+            "updated_at": "2026-12-15T14:18:47.884420+00:00",
             "versions": 1
           },
           {
@@ -2651,7 +2651,7 @@
             "key": "gpt.gpt-6.1-terra",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-15T11:11:15.894767+00:00",
+            "updated_at": "2026-12-15T14:18:47.886137+00:00",
             "versions": 1
           }
         ],
@@ -2666,7 +2666,7 @@
             "key": "current-imported",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-15T11:11:15.898544+00:00",
+            "updated_at": "2026-12-15T14:18:47.890648+00:00",
             "versions": 1
           }
         ],
@@ -2681,7 +2681,7 @@
             "key": "live",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-15T11:11:15.899706+00:00",
+            "updated_at": "2026-12-15T14:18:47.891821+00:00",
             "versions": 1
           }
         ],
@@ -2696,13 +2696,19 @@
             "key": "analysis-system",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-15T11:11:15.897223+00:00",
+            "updated_at": "2026-12-15T14:18:47.889178+00:00",
             "versions": 1
           }
         ],
         "kind": "ai_prompt",
         "label": "AI prompts",
         "mode": "library"
+      },
+      {
+        "documents": [],
+        "kind": "data_use_authorization",
+        "label": "Data-use authorization (prospective quotes)",
+        "mode": "single"
       },
       {
         "documents": [],
@@ -2960,7 +2966,7 @@
     "symbols": {}
   },
   "crypto/ticks": {
-    "observed_at": "2026-12-15T11:11:16.299064Z",
+    "observed_at": "2026-12-15T14:18:48.322828Z",
     "origin": "unavailable",
     "state": "not_configured",
     "ticks": [
@@ -3002,7 +3008,7 @@
       "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-12-15T11:11:15.926547Z"
+      "ts": "2026-12-15T14:18:47.916282Z"
     }
   ],
   "events/engine": {
@@ -3352,17 +3358,374 @@
     "versions": []
   },
   "fusion-decisions": [],
+  "fusion2/activation": {
+    "approved_at": null,
+    "authorization": null,
+    "checked_at": null,
+    "checkpoints": [],
+    "plan": {
+      "data_use": {
+        "decision": "OD-07, narrow scope",
+        "excluded": [
+          "any quote or bar from before the approval",
+          "protected historical price paths",
+          "historical replay",
+          "strategy research, factory campaigns and learning exports",
+          "other instruments"
+        ],
+        "from": "the approval time; nothing observed earlier is included",
+        "instrument": "XAUUSD",
+        "purposes": [
+          "baseline reconstruction",
+          "position lifecycle",
+          "observed MFE and MAE",
+          "transaction costs",
+          "LIMIT execution",
+          "breakeven comparison",
+          "trailing comparison",
+          "position intelligence",
+          "scalping S0",
+          "scalping S1 only when every gate is met"
+        ],
+        "retention": {
+          "existing_quote_history": "unchanged (its own row limit)",
+          "pause_below_free_disk_gb": 5.0,
+          "positions_plans_events": "kept as the append-only record of the experiment",
+          "raw_quotes": "none stored by the experiments",
+          "s0": "one aggregate per hour without prices, at most 30 trading days"
+        },
+        "source": "new XAUUSD quotes of the DEMO terminal, as the monitor already reads them"
+      },
+      "environment": "baseline PAPER rules unchanged; isolated shadow ledger; no DEMO or REAL execution",
+      "experiments": {
+        "SQ-XAU-A0-00": "5c216059fa78bc1dbaf3225024c91eaa3687476058023efd0dc507a4d218d173",
+        "SQ-XAU-ENTRY-01": "2a15293c4ec388e92d4714524062bcb1ff7704f629f67ac90f71954ee6552df1",
+        "SQ-XAU-EXIT-01": "459d5a9c79c61addaf67e8a3b076df1d88a53ca9267e8866583720e7be4c2854",
+        "SQ-XAU-EXIT-02": "4026ae0ce8290ee1948a6c60993e4a3eb0db1303c9764be43ec59bc1d5ea99b1",
+        "SQ-XAU-EXIT-03": "bf47ed773e1bfc5b366a3556d8f2ef1ceaf5a155b1dd53d662628fd913f2b9e4",
+        "SQ-XAU-S0-01": "fb6a14df4213daa0e47233632edfffdc013953beada9ab5fe8c2735572d719a0",
+        "SQ-XAU-SCALP-01": "cdedfc6e8cf11276b0efa463d3883ce2fb6044c9c52277f678e2979c246e5db4"
+      },
+      "format": "techi-activation-plan/1",
+      "instrument": "XAUUSD",
+      "key": "AI-FUSION-2.1",
+      "management_request": {
+        "basis": "estimate, all agents together; above it the question is left out",
+        "max_added_usd_per_day": 0.15
+      },
+      "never": [
+        "more analyses than the schedule allows",
+        "a change of weights, consensus, regime filter or risk",
+        "a promotion",
+        "a change of a baseline position"
+      ],
+      "stages": [
+        {
+          "does": "Checks only.",
+          "gate": "locks closed, schedule on, limits unchanged, enough free disk",
+          "key": "health",
+          "title": "Baseline health"
+        },
+        {
+          "does": "The same four calls, sent at the same time.",
+          "gate": "baseline health; checkpoint after 10 scheduled cycles",
+          "key": "parallel_ai",
+          "rollback": "valid answers below 85% in the recent cycles, two cycles in a row with fewer than two valid answers, a repeated call, or more cycles than the daily limit: back to one after another",
+          "title": "Parallel AI providers"
+        },
+        {
+          "does": "Opens the isolated shadow ledger.",
+          "gate": "baseline health and the recorded data-use approval",
+          "key": "observation",
+          "title": "Prospective observation"
+        },
+        {
+          "does": "Copies new baseline trades and closes them independently.",
+          "gate": "accepted after 5 trades reproduced exactly",
+          "key": "a0",
+          "rollback": "one unexplained mismatch stops the experiment",
+          "title": "Baseline copy (A0)"
+        },
+        {
+          "does": "Virtual entries as the AI proposed them.",
+          "gate": "observation is on",
+          "key": "entry",
+          "title": "MARKET / LIMIT comparison and local plans"
+        },
+        {
+          "does": "Virtual stops on copies of baseline trades.",
+          "gate": "the baseline copy is accepted",
+          "key": "exits",
+          "title": "Breakeven (P4) and trailing stop (P5)"
+        },
+        {
+          "does": "Asks all four agents about an open position inside the scheduled request. Advice only.",
+          "gate": "parallel checkpoint passed; accepted after 5 rounds with at least 75% usable answers",
+          "key": "intelligence",
+          "rollback": "valid entry answers below 85% in the cycles that carried the question: switched off",
+          "title": "Position intelligence"
+        },
+        {
+          "does": "Applies agreed advice to virtual copies.",
+          "gate": "position intelligence accepted and the baseline copy accepted",
+          "key": "management_ai",
+          "title": "AI management on a copy (P-AI)"
+        },
+        {
+          "does": "First measures; then may only skip analyses.",
+          "gate": "30 measured starts over at least 24 h after the parallel checkpoint, at most 50% of them skipped, position intelligence accepted",
+          "key": "scheduler",
+          "title": "Adaptive scheduler"
+        },
+        {
+          "does": "Hourly quote statistics without prices.",
+          "gate": "observation is on; judged after 10 complete trading days",
+          "key": "s0",
+          "title": "Scalping S0 measurement"
+        },
+        {
+          "does": "Virtual scalping plans.",
+          "gate": "all 15 conditions",
+          "key": "s1",
+          "title": "Scalping S1"
+        }
+      ]
+    },
+    "plan_sha256": "6823e8f080aa05c3d3e7186e28ff515325245d641bd9bf12e1a079abb6818b5d",
+    "reauth_expires_at": null,
+    "resources": {
+      "api_memory_mb": 182.1,
+      "collection_paused": false,
+      "disk_free_gb": 48.41,
+      "pause_below_gb": 5.0,
+      "resume_above_gb": 6.0
+    },
+    "s1_gates": [
+      {
+        "key": "data_use",
+        "label": "Data use approved",
+        "note": "",
+        "ok": false
+      },
+      {
+        "key": "s0_accepted",
+        "label": "S0 limits met",
+        "note": "needs 10 complete trading days",
+        "ok": false
+      },
+      {
+        "key": "entry_semantics",
+        "label": "MARKET / LIMIT semantics in use",
+        "note": "",
+        "ok": false
+      },
+      {
+        "key": "plan_lifecycle",
+        "label": "Local plans finished without a defect",
+        "note": "needs 10 finished plans, 5 of them executed",
+        "ok": false
+      },
+      {
+        "key": "executable_prices",
+        "label": "Fills only at observed executable prices",
+        "note": "by construction",
+        "ok": true
+      },
+      {
+        "key": "cost_assumptions",
+        "label": "Commission and slippage documented",
+        "note": "assumptions, not broker evidence",
+        "ok": true
+      },
+      {
+        "key": "cost_aware_risk",
+        "label": "Risk check includes these costs",
+        "note": "the running risk configuration has a commission of 0",
+        "ok": false
+      },
+      {
+        "key": "isolated_ledger",
+        "label": "Isolated virtual ledger",
+        "note": "",
+        "ok": false
+      },
+      {
+        "key": "emergency_stop",
+        "label": "Emergency stop verified",
+        "note": "automated test",
+        "ok": true
+      },
+      {
+        "key": "no_broker_route",
+        "label": "No broker route",
+        "note": "",
+        "ok": true
+      },
+      {
+        "key": "no_extra_calls",
+        "label": "No additional paid AI request",
+        "note": "no separate scalping call exists",
+        "ok": true
+      },
+      {
+        "key": "frozen_protocol",
+        "label": "Protocol frozen",
+        "note": "cdedfc6e8cf1",
+        "ok": true
+      },
+      {
+        "key": "resources",
+        "label": "Enough server resources",
+        "note": "",
+        "ok": true
+      },
+      {
+        "key": "plan_source",
+        "label": "A structured scalping plan source",
+        "note": "the AI gives M15 Intraday plans; asking for scalping plans would change every baseline request or take cycles from it, and needs an operator decision",
+        "ok": false
+      },
+      {
+        "key": "no_tick_dependency",
+        "label": "No dependency on missing tick data",
+        "note": "judged with S0",
+        "ok": false
+      }
+    ],
+    "server_ready": false,
+    "stages": [
+      {
+        "code": "not_approved",
+        "does": "Checks only.",
+        "evidence": null,
+        "gate": "locks closed, schedule on, limits unchanged, enough free disk",
+        "key": "health",
+        "since": null,
+        "state": "waiting",
+        "title": "Baseline health"
+      },
+      {
+        "code": "not_approved",
+        "does": "The same four calls, sent at the same time.",
+        "evidence": null,
+        "gate": "baseline health; checkpoint after 10 scheduled cycles",
+        "key": "parallel_ai",
+        "rollback": "valid answers below 85% in the recent cycles, two cycles in a row with fewer than two valid answers, a repeated call, or more cycles than the daily limit: back to one after another",
+        "since": null,
+        "state": "waiting",
+        "title": "Parallel AI providers"
+      },
+      {
+        "code": "not_approved",
+        "does": "Opens the isolated shadow ledger.",
+        "evidence": null,
+        "gate": "baseline health and the recorded data-use approval",
+        "key": "observation",
+        "since": null,
+        "state": "waiting",
+        "title": "Prospective observation"
+      },
+      {
+        "code": "not_approved",
+        "does": "Copies new baseline trades and closes them independently.",
+        "evidence": null,
+        "gate": "accepted after 5 trades reproduced exactly",
+        "key": "a0",
+        "rollback": "one unexplained mismatch stops the experiment",
+        "since": null,
+        "state": "waiting",
+        "title": "Baseline copy (A0)"
+      },
+      {
+        "code": "not_approved",
+        "does": "Virtual entries as the AI proposed them.",
+        "evidence": null,
+        "gate": "observation is on",
+        "key": "entry",
+        "since": null,
+        "state": "waiting",
+        "title": "MARKET / LIMIT comparison and local plans"
+      },
+      {
+        "code": "not_approved",
+        "does": "Virtual stops on copies of baseline trades.",
+        "evidence": null,
+        "gate": "the baseline copy is accepted",
+        "key": "exits",
+        "since": null,
+        "state": "waiting",
+        "title": "Breakeven (P4) and trailing stop (P5)"
+      },
+      {
+        "code": "not_approved",
+        "does": "Asks all four agents about an open position inside the scheduled request. Advice only.",
+        "evidence": null,
+        "gate": "parallel checkpoint passed; accepted after 5 rounds with at least 75% usable answers",
+        "key": "intelligence",
+        "rollback": "valid entry answers below 85% in the cycles that carried the question: switched off",
+        "since": null,
+        "state": "waiting",
+        "title": "Position intelligence"
+      },
+      {
+        "code": "not_approved",
+        "does": "Applies agreed advice to virtual copies.",
+        "evidence": null,
+        "gate": "position intelligence accepted and the baseline copy accepted",
+        "key": "management_ai",
+        "since": null,
+        "state": "waiting",
+        "title": "AI management on a copy (P-AI)"
+      },
+      {
+        "code": "not_approved",
+        "does": "First measures; then may only skip analyses.",
+        "evidence": null,
+        "gate": "30 measured starts over at least 24 h after the parallel checkpoint, at most 50% of them skipped, position intelligence accepted",
+        "key": "scheduler",
+        "since": null,
+        "state": "waiting",
+        "title": "Adaptive scheduler"
+      },
+      {
+        "code": "not_approved",
+        "does": "Hourly quote statistics without prices.",
+        "evidence": null,
+        "gate": "observation is on; judged after 10 complete trading days",
+        "key": "s0",
+        "since": null,
+        "state": "waiting",
+        "title": "Scalping S0 measurement"
+      },
+      {
+        "code": "not_approved",
+        "does": "Virtual scalping plans.",
+        "evidence": null,
+        "gate": "all 15 conditions",
+        "key": "s1",
+        "since": null,
+        "state": "waiting",
+        "title": "Scalping S1"
+      }
+    ],
+    "status": "not_approved"
+  },
   "fusion2/agents": {
     "agents": [],
     "management": {
       "distribution": null,
       "enabled": false,
-      "reason": "No AI request asks for position management."
+      "reason": "No AI request has asked for position management yet.",
+      "rounds": 0
     },
     "runs": 0,
     "schema": "techi-agent-operations/1"
   },
   "fusion2/overview": {
+    "activation": {
+      "server_ready": false,
+      "status": "not_approved"
+    },
     "budget": {
       "analysis_timeframe": "M15",
       "context_timeframes": [
@@ -3418,7 +3781,7 @@
       },
       {
         "active": false,
-        "label": "Active position management (P4)",
+        "label": "Active position management (P4, P5)",
         "name": "position_management",
         "note": "Moves virtual stops of the shadow ledger only.",
         "requires": [
@@ -3460,15 +3823,15 @@
         "active": false,
         "label": "Position intelligence",
         "name": "position_intelligence",
-        "note": "Contracts, context, aggregation and validation exist. No AI request asks for them: a prompt change needs its own approval and budget decision.",
+        "note": "While a position is open, the scheduled request also asks how to manage it. Advice only; no extra request, a small extra cost with a daily limit.",
         "requires": [
           "shadow_paper",
           "position_management"
         ],
-        "scope": "shadow_ledger",
+        "scope": "live_analysis",
         "server_allowed": false,
         "switched_on": false,
-        "wired": false
+        "wired": true
       },
       {
         "active": false,
@@ -3511,7 +3874,7 @@
       "s0_active": false,
       "s0_hours": 0
     },
-    "now": "2026-12-15T11:11:16.508195+00:00",
+    "now": "2026-12-15T14:18:48.556321+00:00",
     "operating": {
       "active": "INTRADAY",
       "profiles": [
@@ -3519,6 +3882,7 @@
           "analysis_timeframes": [
             "M5"
           ],
+          "availability": "blocked",
           "entry_validity_minutes": 10,
           "instrument": "XAUUSD",
           "max_position_minutes": 60,
@@ -3526,7 +3890,7 @@
           "requirements": [
             "S0 technical measurement approved, run and reviewed",
             "Verified quote coverage and a measured spread and cost per session",
-            "A separate written approval for S1 (currently NO-GO)"
+            "A structured scalping plan source within the AI budget (operator decision)"
           ],
           "status": "inactive"
         },
@@ -3535,6 +3899,7 @@
             "M15",
             "H1"
           ],
+          "availability": "active",
           "entry_validity_minutes": 60,
           "instrument": "XAUUSD",
           "max_position_minutes": 1440,
@@ -3546,6 +3911,7 @@
           "analysis_timeframes": [
             "H1"
           ],
+          "availability": "available",
           "entry_validity_minutes": 240,
           "instrument": "XAUUSD",
           "max_position_minutes": 1440,
@@ -3572,6 +3938,17 @@
       },
       "conclusion": "No profitability conclusion: the sample is small and the trades overlap in time.",
       "costs": {
+        "basis": {
+          "commission": {},
+          "entry_slippage": {},
+          "exit_slippage": {},
+          "spread": {},
+          "swap": {}
+        },
+        "decision_to_entry": {
+          "money": 0,
+          "trades": 0
+        },
         "note": "A stop loss is an exit rule, not a guaranteed maximum loss.",
         "recorded": {
           "commission": 0,
@@ -3603,6 +3980,7 @@
     },
     "position": null,
     "reauth_expires_at": null,
+    "running_agents": {},
     "schema": "techi-fusion-overview/1",
     "shadow": [
       {
@@ -3610,18 +3988,21 @@
           "A0": "Baseline: stop loss, take profit, time limit, flatten. The stop never moves.",
           "P4": "A0 plus one stop move to the cost-covering breakeven after +1 R net at the executable price."
         },
+        "blocked_by": null,
         "capabilities_active": false,
         "counts": null,
+        "evidence": null,
         "key": "SQ-XAU-EXIT-01",
         "kind": "exit_pair",
         "observation_start": null,
         "primary_endpoint": "mean of net R(P4) minus net R(A0) over evaluable pairs",
-        "protocol_sha256": "a1a3f03795888c431a475b672ea0d1853a0249e952ec784cb31f39a393ceb7c4",
+        "protocol_sha256": "459d5a9c79c61addaf67e8a3b076df1d88a53ca9267e8866583720e7be4c2854",
         "question": "Does one cost-covering breakeven move change the net result of the same entries?",
         "requires": [
           "shadow_paper",
           "position_management"
         ],
+        "startable": true,
         "status": "not_started",
         "stop_reason": null,
         "stopped_at": null
@@ -3630,8 +4011,10 @@
         "arms": {
           "E2": "techi-entry-exec/2: MARKET at the first fresh quote, LIMIT only when the price reaches it"
         },
+        "blocked_by": "replaced by SQ-XAU-ENTRY-01",
         "capabilities_active": false,
         "counts": null,
+        "evidence": null,
         "key": "SQ-XAU-PLAN-01",
         "kind": "entry_plan",
         "observation_start": null,
@@ -3643,6 +4026,127 @@
           "versioned_entry",
           "local_plans"
         ],
+        "startable": false,
+        "status": "not_started",
+        "stop_reason": null,
+        "stopped_at": null
+      },
+      {
+        "arms": {
+          "A0": "Baseline: stop loss, take profit, time limit, flatten. The stop never moves."
+        },
+        "blocked_by": null,
+        "capabilities_active": false,
+        "counts": null,
+        "evidence": null,
+        "key": "SQ-XAU-A0-00",
+        "kind": "exit_pair",
+        "observation_start": null,
+        "primary_endpoint": "close reason, exit price and close time equal to the baseline",
+        "protocol_sha256": "5c216059fa78bc1dbaf3225024c91eaa3687476058023efd0dc507a4d218d173",
+        "question": "Does the virtual copy reproduce how the baseline closes its own trades?",
+        "requires": [
+          "shadow_paper"
+        ],
+        "startable": true,
+        "status": "not_started",
+        "stop_reason": null,
+        "stopped_at": null
+      },
+      {
+        "arms": {
+          "A0": "Baseline: stop loss, take profit, time limit, flatten. The stop never moves.",
+          "P5": "A0 plus a trailing stop: armed at +1 R net, 1 R of price behind the executable price, moved only in steps of at least 0.1 R. It never loosens."
+        },
+        "blocked_by": null,
+        "capabilities_active": false,
+        "counts": null,
+        "evidence": null,
+        "key": "SQ-XAU-EXIT-02",
+        "kind": "exit_pair",
+        "observation_start": null,
+        "primary_endpoint": "mean of net R(P5) minus net R(A0) over evaluable pairs",
+        "protocol_sha256": "4026ae0ce8290ee1948a6c60993e4a3eb0db1303c9764be43ec59bc1d5ea99b1",
+        "question": "Does a trailing stop change the net result of the same entries?",
+        "requires": [
+          "shadow_paper",
+          "position_management"
+        ],
+        "startable": true,
+        "status": "not_started",
+        "stop_reason": null,
+        "stopped_at": null
+      },
+      {
+        "arms": {
+          "A0": "Baseline: stop loss, take profit, time limit, flatten. The stop never moves.",
+          "P-AI": "A0 plus validated AI management recommendations (CLOSE, INVALIDATE, PROTECT). Without one it equals A0."
+        },
+        "blocked_by": null,
+        "capabilities_active": false,
+        "counts": null,
+        "evidence": null,
+        "key": "SQ-XAU-EXIT-03",
+        "kind": "exit_pair",
+        "observation_start": null,
+        "primary_endpoint": "mean of net R(P-AI) minus net R(A0) over evaluable pairs",
+        "protocol_sha256": "bf47ed773e1bfc5b366a3556d8f2ef1ceaf5a155b1dd53d662628fd913f2b9e4",
+        "question": "Do validated AI management recommendations change the net result of the same entries?",
+        "requires": [
+          "shadow_paper",
+          "position_management",
+          "position_intelligence"
+        ],
+        "startable": true,
+        "status": "not_started",
+        "stop_reason": null,
+        "stopped_at": null
+      },
+      {
+        "arms": {
+          "E0": "the baseline interpretation: MARKET at the first fresh quote after the decision, whatever was proposed",
+          "E1": "techi-entry-exec/2: MARKET at the first fresh quote, LIMIT only when the price reaches it"
+        },
+        "blocked_by": null,
+        "capabilities_active": false,
+        "counts": null,
+        "evidence": null,
+        "key": "SQ-XAU-ENTRY-01",
+        "kind": "entry_plan",
+        "observation_start": null,
+        "primary_endpoint": "share of E1 plans by terminal state (technical)",
+        "protocol_sha256": "2a15293c4ec388e92d4714524062bcb1ff7704f629f67ac90f71954ee6552df1",
+        "question": "Does entering the way the AI proposed (MARKET or LIMIT) differ from always entering at MARKET?",
+        "requires": [
+          "shadow_paper",
+          "versioned_entry",
+          "local_plans"
+        ],
+        "startable": true,
+        "status": "not_started",
+        "stop_reason": null,
+        "stopped_at": null
+      },
+      {
+        "arms": {
+          "S1": "techi-entry-exec/2 with the SCALPING profile, exits by the A0 rules"
+        },
+        "blocked_by": "S1 gates are not met",
+        "capabilities_active": false,
+        "counts": null,
+        "evidence": null,
+        "key": "SQ-XAU-SCALP-01",
+        "kind": "entry_plan",
+        "observation_start": null,
+        "primary_endpoint": "share of plans by terminal state (technical; no profitability claim)",
+        "protocol_sha256": "cdedfc6e8cf11276b0efa463d3883ce2fb6044c9c52277f678e2979c246e5db4",
+        "question": "Do time-limited AI scalping plans, triggered locally, execute as specified?",
+        "requires": [
+          "shadow_paper",
+          "versioned_entry",
+          "local_plans"
+        ],
+        "startable": false,
         "status": "not_started",
         "stop_reason": null,
         "stopped_at": null
@@ -3653,7 +4157,7 @@
     "configured": false,
     "endpoint_transport": "refused",
     "passed": false,
-    "ran_at": "2026-12-15T11:11:16.542976Z",
+    "ran_at": "2026-12-15T14:18:48.596302Z",
     "steps": [
       {
         "detail": "set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN",
@@ -3683,7 +4187,7 @@
     "checkout_commit": null,
     "components": [
       {
-        "checked_at": "2026-12-15T11:11:16.061345Z",
+        "checked_at": "2026-12-15T14:18:48.064388Z",
         "detail": "maq-api, uptime 0s",
         "detail_msg": {
           "code": "health.backend_uptime",
@@ -3696,10 +4200,10 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-12-15T11:11:16.061345Z",
+        "checked_at": "2026-12-15T14:18:48.064388Z",
         "detail": "sqlite",
         "detail_msg": null,
-        "latency_ms": 0.0832080258987844,
+        "latency_ms": 0.09208399569615722,
         "name": "database",
         "state": "ok"
       },
@@ -3712,7 +4216,7 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-12-15T11:11:16.061345Z",
+        "checked_at": "2026-12-15T14:18:48.064388Z",
         "detail": "config/ is valid",
         "detail_msg": {
           "code": "health.config_valid",
@@ -3725,7 +4229,7 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-12-15T11:11:16.061345Z",
+        "checked_at": "2026-12-15T14:18:48.064388Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "detail_msg": {
           "code": "health.execution_disabled",
@@ -3833,9 +4337,9 @@
     "restart_required": null,
     "schema_head": "0024_fusion2",
     "schema_revision": "0024_fusion2",
-    "started_at": "2026-12-15T11:11:15.647392Z",
+    "started_at": "2026-12-15T14:18:47.646775Z",
     "status": "ok",
-    "uptime_seconds": 0.413952,
+    "uptime_seconds": 0.417611,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -4153,7 +4657,7 @@
     }
   ],
   "market/ticks": {
-    "observed_at": "2026-12-15T11:11:16.141220Z",
+    "observed_at": "2026-12-15T14:18:48.152677Z",
     "origin": "unavailable",
     "state": "not_configured",
     "ticks": [
@@ -4300,7 +4804,7 @@
         "optional": 0
       }
     ],
-    "generated_at": "2026-12-15T11:11:16.528040+00:00",
+    "generated_at": "2026-12-15T14:18:48.581586+00:00",
     "notice": "Read only: this list never performs an action. Each action is taken on its own page, with a fresh re-authentication where that page requires one.",
     "notice_msg": {
       "code": "operator_actions.notice",
@@ -4335,7 +4839,7 @@
         "detail": null,
         "last": null,
         "operation": null,
-        "since": "2026-12-15T11:11:15.679870+00:00",
+        "since": "2026-12-15T14:18:47.677902+00:00",
         "started_at": null,
         "state": "idle"
       },
@@ -4388,7 +4892,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-12-15T11:11:16.056112Z",
+    "generated_at": "2026-12-15T14:18:48.058078Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -4430,13 +4934,13 @@
         "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-12-15T11:11:15.926547Z"
+        "ts": "2026-12-15T14:18:47.916282Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-12-15T11:11:16.055183Z",
+        "checked_at": "2026-12-15T14:18:48.057272Z",
         "detail": "maq-api, uptime 0s",
         "detail_msg": {
           "code": "health.backend_uptime",
@@ -4449,10 +4953,10 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-12-15T11:11:16.055183Z",
+        "checked_at": "2026-12-15T14:18:48.057272Z",
         "detail": "sqlite",
         "detail_msg": null,
-        "latency_ms": 0.06920902524143457,
+        "latency_ms": 0.07183302659541368,
         "name": "database",
         "state": "ok"
       },
@@ -4465,7 +4969,7 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-12-15T11:11:16.055183Z",
+        "checked_at": "2026-12-15T14:18:48.057272Z",
         "detail": "config/ is valid",
         "detail_msg": {
           "code": "health.config_valid",
@@ -4478,7 +4982,7 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-12-15T11:11:16.055183Z",
+        "checked_at": "2026-12-15T14:18:48.057272Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "detail_msg": {
           "code": "health.execution_disabled",
@@ -4807,9 +5311,9 @@
       "uptime_seconds": null,
       "version": null
     },
-    "generated_at": "2026-12-15T11:11:16.171552Z",
+    "generated_at": "2026-12-15T14:18:48.269455Z",
     "restart_required": null,
-    "started_at": "2026-12-15T11:11:15.647392Z",
+    "started_at": "2026-12-15T14:18:47.646775Z",
     "timezone": {
       "api": "UTC",
       "note": "every timestamp from the API is UTC; the dashboard can show local time",
@@ -4855,7 +5359,7 @@
       "override": null,
       "warnings": []
     },
-    "uptime_seconds": 0.52416
+    "uptime_seconds": 0.62268
   },
   "scheduler": {
     "applied_profile": null,
@@ -4931,7 +5435,7 @@
         "code": "schedule_off"
       }
     ],
-    "now": "2026-12-15T11:11:16.495064+00:00",
+    "now": "2026-12-15T14:18:48.541733+00:00",
     "paid_analysis_enabled": false,
     "profiles": [
       {
@@ -5074,9 +5578,9 @@
       "days": 7,
       "instrument": null,
       "runs": 0,
-      "since": "2026-12-08T11:11:16.501084+00:00",
+      "since": "2026-12-08T14:18:48.548796+00:00",
       "truncated": false,
-      "until": "2026-12-15T11:11:16.501084+00:00"
+      "until": "2026-12-15T14:18:48.548796+00:00"
     }
   },
   "settings": {

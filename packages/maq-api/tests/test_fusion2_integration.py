@@ -221,6 +221,8 @@ class Desk:
 @pytest.fixture
 def desk(make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch) -> Desk:
     client = make_client(fusion2_capabilities=ALL, background_tasks=False)
+    # the earlier technical protocol keeps its engine tests; the product starts SQ-XAU-ENTRY-01 instead
+    monkeypatch.delitem(shadow.NOT_STARTABLE, shadow.PLAN_EXPERIMENT)
     switch(
         client,
         flags.SHADOW_PAPER,
@@ -558,8 +560,9 @@ def test_start_and_emergency_stop(make_client: Callable[..., TestClient]) -> Non
         "missing_prerequisite")  # fmt: skip
     assert (
         client.put(put, json={"flags": {"position_intelligence": True}}).json()["error"]
-        == "not_released"
+        == "missing_prerequisite"
     )
+    assert client.put(put, json={"flags": {"parallel_ai": False}}).status_code == 200
     assert (
         client.put(
             put, json={"flags": {"shadow_paper": True, "position_management": True}}
