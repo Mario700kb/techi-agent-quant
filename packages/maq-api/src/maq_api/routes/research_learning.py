@@ -196,13 +196,11 @@ def learning(db: Db, ctx: Ctx, response: Response) -> Any:
     hypotheses, experiments, stress = hyp.listing(db), exps.listing(db), exps.stress_scenarios(db)
     # D5: the ledger and the qualification DSR basis count every accepted record, not only the comparison window
     all_returns = _all_returns(db, reads)
-    ledger = trial_ledger.accounting(
-        db,
-        all_returns,
-        exps.reruns(db),
-        stress,
-        exps.reevaluations(db),
-    )
+    from maq_api.research import ledger_cache  # v03.22.0: display only (stale-while-revalidate)
+
+    ledger = ledger_cache.get(db, sessions=ctx.database.session, refresh_build=ledger_cache.compute,
+                              build=lambda s: dict(trial_ledger.accounting(s, all_returns, exps.reruns(s), stress,
+                                                                           exps.reevaluations(s))))  # fmt: skip
     return jsonable_encoder({
         "comparison": diagnostics.compare(corpus["diagnostics"]), "refused": corpus["refused"],
         "lessons": corpus["lessons"], "hypotheses": hypotheses, "experiments": experiments,
@@ -484,13 +482,9 @@ def dossier(db: Db, ctx: Ctx, response: Response, strategy_version: SHA) -> Any:
         state: str | None = lifecycle.lifecycle_state(strategy_version, db)
     except Exception:  # not a registered factory version (fail closed: unknown, never "eligible")
         state = None
-    ledger = trial_ledger.accounting(
-        db,
-        _all_returns(db),
-        exps.reruns(db),
-        exps.stress_scenarios(db),
-        exps.reevaluations(db),
-    )
+    from maq_api.research import ledger_cache  # v03.22.0: display only (stale-while-revalidate)
+
+    ledger = ledger_cache.get(db, sessions=ctx.database.session)
     dsr = {eid: trial_ledger.dsr_at_bases(r, ledger) for eid, r in corpus["returns"].items()}
     tier_g = lessons.tier_g(corpus["lessons"])
     hyps = [h for h in hyp.listing(db) if strategy_version in h["content"].get("applies_to", [])]

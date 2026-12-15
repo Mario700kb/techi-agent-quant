@@ -123,19 +123,11 @@ def create_cost_profile(body: CostBody, request: Request, ctx: Ctx) -> JSONRespo
 
 
 @router.get("/research/protocols")
-def protocols(db: Db, response: Response) -> Any:
+def protocols(db: Db, ctx: Ctx, response: Response) -> Any:
     response.headers["Cache-Control"] = "no-store"
-    from maq_api.research import trial_ledger
-    from maq_api.routes.research_learning import _all_returns
-    from maq_api.services import research_experiments as exps
+    from maq_api.research import ledger_cache, trial_ledger  # noqa: F401 (trial_ledger used below)
 
-    ledger = trial_ledger.accounting(
-        db,
-        _all_returns(db),
-        exps.reruns(db),
-        exps.stress_scenarios(db),
-        exps.reevaluations(db),
-    )
+    ledger = ledger_cache.get(db, sessions=ctx.database.session)  # v03.22.0: display only (stale-while-revalidate)
     drafts = []
     for d in cv.documents(db, prereg.KIND):
         row = cv.get_version(db, prereg.KIND, d["key"], d["latest_version"])
@@ -325,13 +317,15 @@ def confirmatory_frozen(response: Response) -> Any:
 
 
 @router.get("/research/confirmatory/{key}/look-preflight")
-def confirmatory_execution(key: G4CKEY, db: Db, response: Response) -> Any:
+def confirmatory_execution(key: G4CKEY, db: Db, request: Request, response: Response) -> Any:
     """The final execution confirmation: every check, the identities to confirm and the irreversible warning."""
     from maq_api.research import confirmatory_exec as cx
 
     response.headers["Cache-Control"] = "no-store"
-    try:
-        view = cx.preflight(db, key, global_ledger=_global_ledger(db))
+    from maq_api.research import ledger_cache
+
+    try:  # display only: the authorization (POST .../look) recomputes the ledger fresh
+        view = cx.preflight(db, key, global_ledger=ledger_cache.get(db, sessions=_ctx_sessions(request)))
     except cv.VersionError as error:
         return JSONResponse(error.body(), error.status)
     view["host_register"] = cx.register_state(db)
@@ -382,9 +376,6 @@ def confirmatory_report(key: G4CKEY, ctx: Ctx, db: Db, response: Response) -> An
 
 
 # ---------------------------------------------------------------------------- v03.22.0: monitoring and overviews
-_PROGRAM_CACHE: dict[str, Any] = {}
-
-
 @router.get("/monitor")
 def executions_monitor(db: Db, response: Response) -> Any:
     """U1: every execution (research jobs, campaigns, factor studies, confirmatory looks, AI PAPER analyses) in one
@@ -404,19 +395,23 @@ def executions_active(db: Db, response: Response) -> Any:
     return jsonable_encoder(executions.active_summary(db))
 
 
-@router.get("/research/program-summary")
-def program_summary(db: Db, response: Response) -> Any:
-    """U2.3: the research program overview (authoritative ledgers and records; the global ledger is cached 60 s)."""
-    import time as _time
+def _ctx_sessions(request: Request) -> Any:
+    return request.app.state.context.database.session
 
+
+@router.get("/research/program-summary")
+def program_summary(db: Db, request: Request, response: Response) -> Any:
+    """U2.3: the research program overview (authoritative records; the global ledger from the display cache)."""
     from maq_api.research import program_view
 
     response.headers["Cache-Control"] = "no-store"
-    cached = _PROGRAM_CACHE.get("ledger")
-    if not cached or _time.monotonic() - cached[0] > 60:
-        cached = (_time.monotonic(), _global_ledger(db))
-        _PROGRAM_CACHE["ledger"] = cached
-    return jsonable_encoder(program_view.program_summary(db, global_ledger=cached[1]))
+    from maq_api.research import ledger_cache
+
+    try:
+        ledger: dict[str, Any] | None = ledger_cache.get(db, sessions=_ctx_sessions(request))
+    except Exception:
+        ledger = None
+    return jsonable_encoder(program_view.program_summary(db, global_ledger=ledger))
 
 
 @router.get("/research/data-governance")

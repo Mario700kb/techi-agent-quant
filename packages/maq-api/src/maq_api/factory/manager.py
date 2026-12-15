@@ -177,6 +177,12 @@ def research_results(session: Session, only: str | None = None) -> dict[str, dic
                                           "hypothesis": g.get("hypothesis"), "lessons": len(g.get("lessons") or []),
                                           "factory_campaign": g.get("factory_campaign")}  # fmt: skip
     paper = paper_paths(session)
+    # v03.22.0 (performance): the hypotheses and the registered stress scenarios are read ONCE per request (AQ #30
+    # seam of ``preregistered_results``), not once per version (182 versions x every hypothesis = ~6,600 queries)
+    from maq_api.services import research_hypotheses as hyp
+
+    hypotheses = hyp.listing(session)
+    stress_once = exps.stress_scenarios(session)
     out = {}
     for version in set(records) | set(in_campaigns) | set(paper):
         if only is not None and version != only:
@@ -184,7 +190,8 @@ def research_results(session: Session, only: str | None = None) -> dict[str, dic
         mine = records.get(version, [])
         a = qualification.assess(version, mine, lifecycle_state=None, stress=set(parents), executions=len(mine),
                                  selection_trials=0, dsr=None,
-                                 preregistered=qualification.preregistered_results(session, version))  # fmt: skip
+                                 preregistered=qualification.preregistered_results(session, version, hypotheses=hypotheses,
+                                                                                   stress=stress_once))  # fmt: skip
         out[version] = {"stage": a["stage"], "next_blocked_by": a["next_blocked_by"],
                         "development": a["screens"]["development"].get("status"),
                         "robustness": a["screens"]["robustness"].get("status"),

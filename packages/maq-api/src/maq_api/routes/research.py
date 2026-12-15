@@ -171,7 +171,6 @@ def inputs(ctx: Ctx, db: Db, response: Response) -> dict[str, Any]:
     """The broker store's registered inputs: names only (and the strategy's own id / label); never the data.
     v03.9.4-rc3: each strategy carries its organisation (``campaigns.strategy_catalog``: template, generated, variant,
     hypothesis, archived; failed), read from existing records."""
-    from maq_api.research import campaigns
     response.headers["Cache-Control"] = "no-store"
     root = ctx.settings.research_store_dir
     if root is None or not root.is_dir():
@@ -188,7 +187,7 @@ def inputs(ctx: Ctx, db: Db, response: Response) -> dict[str, Any]:
         root / "index.json"
     )  # written by the staging tool (names only; the hashes below decide)
     strategies = []
-    catalog = campaigns.strategy_catalog(db)
+    catalog = _catalog(db)
     for sha in names("strategies", ".json"):
         body = _json_file(root / "strategies" / f"{sha}.json")
         org = catalog.get(sha) or {"category": "unregistered", "failed": False, "generator_ready": False, "parent": None}
@@ -217,6 +216,25 @@ def inputs(ctx: Ctx, db: Db, response: Response) -> dict[str, Any]:
         ],
         "boundaries": _boundaries(),
     }
+
+
+_CATALOG: dict[str, Any] = {"at": 0.0, "value": None}
+CATALOG_FRESH: Final = 60.0
+
+
+def _catalog(db: Any) -> dict[str, Any]:
+    """v03.22.0 (performance): ``campaigns.strategy_catalog`` (organisation labels for the input list; display only)
+    reused for ``CATALOG_FRESH`` seconds; under pytest always fresh (tests register versions within one test)."""
+    import sys
+    import time
+
+    from maq_api.research import campaigns
+
+    if "pytest" in sys.modules:
+        return dict(campaigns.strategy_catalog(db))
+    if _CATALOG["value"] is None or time.monotonic() - float(_CATALOG["at"]) > CATALOG_FRESH:
+        _CATALOG.update(value=dict(campaigns.strategy_catalog(db)), at=time.monotonic())
+    return dict(_CATALOG["value"])
 
 
 def _warmup_bars(body: dict[str, Any]) -> int | None:
