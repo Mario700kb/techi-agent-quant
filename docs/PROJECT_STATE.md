@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03240_RC1_DEPLOYMENT.json`](evidence/deploy/V03240_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03241_RC1_DEPLOYMENT.json`](evidence/deploy/V03241_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.24.0-rc1 (AI Fusion 2.1: position intelligence inside the scheduled AI request for all four agents, controlled activation with one operator approval and evidence-driven stages with automatic rollback, experiments...** |
-| Commits | `caf11a5 (feat(fusion2): AI Fusion 2.1, position intelligence in the scheduled request and controlled activation)`; `7e7ed09 (fix(fusion2): independent review findings and PostgreSQL checkpoint query)`; `50f0c4b (refactor(fusion2): name the management question module position_advice)` |
-| Image digests (short) | api `69044bd4`, sandbox `e0f7417b`, worker `ad7b920f` |
+| Release | **v03.24.1-rc1 (AI Fusion 2.1.1 corrective release: bounded memory of the research, diagnostics and balance reads with identical results, the protection rule of SQ-XAU-EXIT-03 exactly as frozen, the PAPER result of ever...** |
+| Commits | `8310682 (fix: AI Fusion 2.1.1 corrective release)` |
+| Image digests (short) | api `a8a10827`, sandbox `e0f7417b`, worker `ad7b920f` |
 | Sandbox / engine identity | `e0f7417b` (unchanged), engine `5b6c3ed9` |
-| Backups | techi-backup-20261215T150637Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy) |
-| Rollback target | sh host_steps.sh rollback: techi-deploy apply --label v032400-rc1-rollback --api-image sha256:d2ba4aec... --set TECHI_FUSION2_CAPABILITIES= (empty ceiling: every new function off; no schema change,... |
+| Backups | techi-backup-20261216T143150Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy) |
+| Rollback target | sh host_steps.sh rollback: techi-deploy apply --label v032401-rc1-rollback --api-image sha256:69044bd4... --set TECHI_FUSION2_CAPABILITIES=<the same 7 names> (no schema change, no data touched; the... |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->

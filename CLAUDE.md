@@ -1053,7 +1053,7 @@ code reads, add it to the schema too.
   `ENTRY-01` pairs E0 MARKET with E1 as proposed. Results in R stay hidden before 50 pairs (`results.MIN_PAIRS`): never print
   them earlier. S1 has no plan source: converting an Intraday plan or adding a paid call is not one.
 
-### AI Fusion 2.1.1 corrective release (v03.24.1; no migration, no protocol or plan sha changed)
+### AI Fusion 2.1.1 corrective release (v03.24.1, deployed 2026-12-16; no migration, no protocol or plan sha changed)
 - Research history is never loaded as a whole: `research_learning._Reads` holds the trades of ONE record, `cv.documents` reads no
   content, `trial_ledger` reads in `READ_PORTION`s. Display pages get the ledger only through `ledger_cache.shared` (one
   computation at a time, kept per `campaigns._trial_inputs`; a request passes `read_at` taken BEFORE its reads; a ledger with an

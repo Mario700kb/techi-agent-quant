@@ -1,0 +1,28 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.24.1-rc1 (AI Fusion 2.1.1 corrective release: bounded memory of the research, diagnostics and balance reads with identical results, the protection rule of SQ-XAU-EXIT-03 exactly as frozen, the PAPER result of every decision as its own step, one-step start of paid analyses, the adaptive scheduler in measurement only; no migration, no protocol, threshold, weight or limit changed)",
+ "release_commit": "8310682",
+ "commits": [
+  "8310682 (fix: AI Fusion 2.1.1 corrective release)"
+ ],
+ "approval": "operator, 2026-12-16 (chat): directive AI Fusion 2.1.1 Corrective Release and Fusion 2.2 Preparation; conditional production deployment authorized after the open PAPER position closed naturally and every gate passed",
+ "images": {
+  "api": "sha256:a8a10827ea355d98dbd63b0858836d9f5c7b9158f05ecb45671ffd7dc5a4b1b8 (techi-api:83106826b22a)",
+  "worker": "sha256:ad7b920febfad6248e7d0f817f3ed86d9a5284307e2e53df454a25ec52d0e3d1 (unchanged)",
+  "sandbox": "sha256:e0f7417b0a25394042d160111c79c8244e3d098ce6ca701aa42524da616104dd (unchanged; R013-EV engine 5b6c3ed9)",
+  "unchanged": "worker, sandbox, launcher, primary mt5 b455c49a, mt5-ea 4abf3537, postgres, proxy"
+ },
+ "previous_images": {
+  "before_rc1": "api 69044bd4 = v03.24.0-rc1 (tagged rollback-pre-v03.24.1-rc1)"
+ },
+ "build": "release.py build --image api --release v03.24.1-rc1 from a clean clone at 8310682, linux/amd64; grype 0 Critical / 92 High (the previous image has the same 92 under the same database); syft SBOM + gitleaks from 50f0c4b rc 0; verify --require-supply-chain rc 0; archive sha256-verified on the host",
+ "qa": "backend regression on 8310682 in six shards: 6117 passed / 0 failed / 32 skipped of 6149 (20 PostgreSQL files rerun on fresh databases after the driver was installed in the clean clone); dashboard vitest 586/586, tsc clean; 60,000 entry decisions and 374,722 policy steps identical to the previous image; audit memory workload 910 -> 210 MB; independent review: 0 blockers, 3 major, 5 minor, all fixed or recorded; visual acceptance in Chrome on synthetic data 2/2; upgrade and rollback rehearsed with both images",
+ "backups": [
+  "techi-backup-20261216T143150Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy)"
+ ],
+ "deploy": "2026-12-16 14:31:45-14:32:58Z: 0 open PAPER, 0 open shadow positions, 0 armed plans, 0 analyses, 0 jobs, inside the scheduler cooldown; techi-deploy apply --label v032401-rc1 --set TECHI_FUSION2_CAPABILITIES=<7 names, without state_scheduler> rc 0 (only api recreated, no migration, no host file changed)",
+ "observation": "techi-deploy observe --minutes 15 (14:33-14:48Z): clean; 0 error or warning lines, 0 HTTP 5xx until 15:01Z; natural AI cycle 15:00:04Z on the new version: 4/4 agents, one call each, parallel, HOLD, 16.0 s; API memory 158 MiB after the start, 480 MiB after 28 minutes of heavy dashboard use (peak 543 MiB)",
+ "post_checks": "schedule, AI accounts, AI config versions, paid switch, PAPER history, research counts, shadow positions, plans and locks True/False/False equal before and after; ledger recomputed on the real evidence 4649 / 5464 / N_conf 1; schema 0024_fusion2; activation plan 5c435167861f14ed running, 2 experiments running, SQ-XAU-EXIT-03 never started; max_cycles_per_hour 3 -> 4 at 14:48:47Z is an operator change in the dashboard, not part of this release",
+ "d3": "candidate 217bb7e6 preserved on the host; production mt5 b455c49a unchanged; not switched",
+ "rollback": "sh host_steps.sh rollback: techi-deploy apply --label v032401-rc1-rollback --api-image sha256:69044bd4... --set TECHI_FUSION2_CAPABILITIES=<the same 7 names> (no schema change, no data touched; the operator also presses Pause: the previous image has the stricter protection rule)"
+}
