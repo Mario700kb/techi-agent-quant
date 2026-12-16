@@ -34,10 +34,19 @@ async function code() {
   await page.locator('input[autocomplete="one-time-code"]').waitFor({ state: "detached", timeout: 20000 });
   await page.waitForTimeout(500);
   const pages = [];
-  for (const { route, regions, name, width } of cfg.pages) {
+  for (const { route, regions, name, width, dialog } of cfg.pages) {
     await page.setViewportSize({ width: width || 1440, height: 1000 });
     await page.goto(`${cfg.base}${route}`);
     await page.addStyleTag({ content: "header, nav { position: static !important; }" }); // not over the captured regions
+    if (dialog) { // a signal's decision steps
+      const steps = page.getByRole("dialog").getByTestId("paper-path");
+      await steps.waitFor({ timeout: 20000 });
+      await page.waitForTimeout(400);
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      if (wide > 1) problems.push(`${name}: the page scrolls sideways by ${wide}px`);
+      await page.screenshot({ path: path.join(cfg.out, `${name}.png`) });
+      pages.push({ file: `${name}.png`, label: "decision steps", height: Math.round((await steps.boundingBox()).height) });
+    }
     for (const label of regions) {
       const region = page.getByRole("region", { name: label, exact: true });
       try { await region.waitFor({ timeout: 20000 }); } catch (e) {

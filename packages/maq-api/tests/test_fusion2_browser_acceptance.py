@@ -20,7 +20,7 @@ import uvicorn
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 
-from maq_api.db.models import DashboardSetting, ShadowExperiment, SignalPaperTrade
+from maq_api.db.models import DashboardSetting, ShadowExperiment, Signal, SignalPaperTrade
 from maq_api.fusion2 import activation, shadow
 from maq_api.scheduling import settings as modes
 from maq_api.security import totp
@@ -115,6 +115,15 @@ def test_visual_acceptance(make_client: Callable[..., TestClient], monkeypatch: 
     threading.Thread(target=server.run, daemon=True).start()
     while not server.started:
         time.sleep(0.05)
+    with desk.ctx.database.session() as session:  # AF21-08: a pre-approved decision that the final entry check refused
+        signal = session.scalars(select(Signal).where(Signal.research_action == "BUY").order_by(Signal.created_at)).first()
+        assert signal is not None
+        session.execute(update(SignalPaperTrade).where(SignalPaperTrade.run_id == signal.run_id).values(run_id=None))
+        signal.run.provenance = {**(signal.run.provenance or {}), "paper_trade": {
+            "opened": False, "reason": "reward/risk 0.69 below the minimum 1", "reason_code": "reward_risk_below_minimum",
+            "facts": {"proposed_stop_distance": 6.0, "effective_stop_distance": 17.46, "target_distance": 12.0,
+                      "reward_risk": 0.69, "min_reward_risk": 1.0}}}  # fmt: skip
+        refused = signal.id
     out = Path(os.environ.get("TECHI_ACCEPTANCE_OUT", str(tmp_path)))
     names = LANGUAGES[language]
     tag = f"{'experimental' if experimental else 'production-defaults'}-{language}"
@@ -126,7 +135,10 @@ def test_visual_acceptance(make_client: Callable[..., TestClient], monkeypatch: 
                      {"route": "/diagnostics", "regions": names[4:], "name": f"{tag}-diagnostics"},
                      {"route": "/diagnostics", "regions": names[4:5], "name": f"{tag}-diagnostics-mobile", "width": 390},
                      {"route": "/signals", "regions": names[:1], "name": f"{tag}-signals-mobile", "width": 390},
-                     {"route": "/trading", "regions": names[2:3], "name": f"{tag}-trading-mobile", "width": 390}]}  # fmt: skip
+                     {"route": "/trading", "regions": names[2:3], "name": f"{tag}-trading-mobile", "width": 390},
+                     {"route": f"/signals/{refused}", "dialog": True, "regions": [], "name": f"{tag}-refused-signal"},
+                     {"route": f"/signals/{refused}", "dialog": True, "regions": [], "name": f"{tag}-refused-signal-mobile",
+                      "width": 390}]}  # fmt: skip
     config = (
         tmp_path / "browser.json"
     )  # holds the synthetic test secret: stays in the temporary directory
@@ -139,4 +151,4 @@ def test_visual_acceptance(make_client: Callable[..., TestClient], monkeypatch: 
     assert done.returncode == 0, done.stderr[-3000:]
     result = json.loads(done.stdout.strip().splitlines()[-1])
     assert result["problems"] == []
-    assert len(result["pages"]) == 11
+    assert len(result["pages"]) == 13
