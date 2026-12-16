@@ -64,6 +64,8 @@ SUPERSEDED: Final = ("techi-trial-accounting/1 (OD-17 A, 2026-12-02: N_raw bindi
                      "techi-trial-accounting/2 (same counts; G4 inputs corrected by /3 on 2026-12-14, AD-02)")
 #: the pre-registered representative run of a factory trial (base cost profile, no added slippage)
 FACTORY_REPRESENTATIVE: Final = ("profile_base", 0.0)
+#: AF21-05: how many stored records (trials, screenings) are in memory at once while the ledger reads them
+READ_PORTION: Final = 100
 G4_MIN_DSR: Final = 0.95  # research_engine.protocol.GATES["min_dsr"], unchanged
 MIN_SHARED_DAYS: Final = 10
 #: AD-02: the date keys of evolution screenings recorded before techi-trial-accounting/3 (the UTC date of each exit)
@@ -190,8 +192,9 @@ def _factory_complete(session: Session) -> tuple[list[float], dict[str, int], li
     attempted = 0
     missing: list[str] = []
     empty: list[str] = []
-    for trial in session.scalars(select(FactoryTrial).where(FactoryTrial.kind == "backtest")
-                                 .order_by(FactoryTrial.id)):  # fmt: skip
+    for trial in session.execute(select(FactoryTrial.id, FactoryTrial.strategy_version_id, FactoryTrial.result)
+                                 .where(FactoryTrial.kind == "backtest").order_by(FactoryTrial.id)
+                                 .execution_options(yield_per=READ_PORTION)):  # fmt: skip
         runs = (trial.result or {}).get("runs", [])
         runs = runs if isinstance(runs, list) else []
         attempted += len(runs)
@@ -376,49 +379,62 @@ def _evolution_detail(session: Session) -> dict[str, Any] | None:
     sample length T and basis, plus the legacy exit-day Sharpe (reported, /2). None on a failed read (F09)."""
     from maq_api.db.models import EvolutionGeneration, EvolutionMember, ResearchJob
 
-    try:
-        with session.begin_nested():
-            rows = session.execute(select(EvolutionMember.member_key, EvolutionMember.status,
-                                          EvolutionMember.metrics, EvolutionMember.screen_job_id)
-                                   .order_by(EvolutionMember.id)).all()  # fmt: skip
-            looks = session.scalars(select(EvolutionGeneration.population)
-                                    .where(EvolutionGeneration.kind == "selection")).all()  # fmt: skip
-            job_ids = {r[3] for r in rows if r[3]}
-            windows = {jid: (spec or {}).get("window") for jid, spec in session.execute(
-                select(ResearchJob.id, ResearchJob.spec).where(ResearchJob.id.in_(job_ids)))} if job_ids else {}
-    except SQLAlchemyError:
-        return None
-    executions = len(rows) + sum(len([x for x in (pop or []) if "selected" in x]) for pop in looks)
+    portion = {"yield_per": READ_PORTION}
+    executions = 0
     seen: set[str] = set()
     units: list[dict[str, Any]] = []
     legacy: list[float] = []
-    for key, status, metrics, job_id in rows:
-        if key in seen:
-            continue
-        seen.add(key)
-        base = (metrics or {}).get("base") or {} if status == "screened" else {}
-        by_session = base.get("sessions") if isinstance(base, Mapping) else None
-        daily = by_session if isinstance(by_session, Mapping) and by_session else (
-            base.get("daily") if isinstance(base, Mapping) else None)
-        if not (isinstance(daily, Mapping) and daily):
-            continue
-        calendar = sessions.SESSION_CALENDAR if daily is by_session else EVOLUTION_LEGACY_CALENDAR
-        try:
-            old = sharpe_stats({date.fromisoformat(str(d)): float(v) for d, v in daily.items()})
-        except (TypeError, ValueError):
-            old = None
-        if old is not None:
-            legacy.append(float(old["daily_sharpe"]))
-        found = canonical_series(daily, _window_sessions(windows.get(job_id), calendar),
-                                 fold_weekends=calendar == EVOLUTION_LEGACY_CALENDAR)
-        if found is None:
-            continue
-        series, basis = found
-        stats = sharpe_stats(series)
-        if stats is not None:
-            units.append({"sharpe": float(stats["daily_sharpe"]), "t": int(stats["days"]), "basis": basis,
-                          "calendar": calendar})  # fmt: skip
+    try:
+        with session.begin_nested():
+            for pop in session.scalars(select(EvolutionGeneration.population)
+                                       .where(EvolutionGeneration.kind == "selection")
+                                       .execution_options(**portion)):  # fmt: skip
+                executions += len([x for x in (pop or []) if "selected" in x])
+            screened_by = select(EvolutionMember.screen_job_id).where(EvolutionMember.screen_job_id.is_not(None))
+            windows = {jid: (spec or {}).get("window") for jid, spec in session.execute(
+                select(ResearchJob.id, ResearchJob.spec).where(ResearchJob.id.in_(screened_by))
+                .execution_options(**portion))}  # fmt: skip
+            # AF21-05: the daily series of every screening are tens of megabytes: read and reduced in portions
+            for key, status, metrics, job_id in session.execute(
+                    select(EvolutionMember.member_key, EvolutionMember.status, EvolutionMember.metrics,
+                           EvolutionMember.screen_job_id).order_by(EvolutionMember.id)
+                    .execution_options(**portion)):  # fmt: skip
+                executions += 1
+                if key in seen:
+                    continue
+                seen.add(key)
+                unit, old = _screening_unit(status, metrics, windows.get(job_id))
+                if old is not None:
+                    legacy.append(old)
+                if unit is not None:
+                    units.append(unit)
+    except SQLAlchemyError:
+        return None
     return {"n": len(seen), "units": units, "legacy_sharpes": legacy, "executions": executions}
+
+
+def _screening_unit(status: str, metrics: Mapping[str, Any] | None,
+                    window: Mapping[str, Any] | None) -> tuple[dict[str, Any] | None, float | None]:  # fmt: skip
+    """One screening as (its selection unit, its legacy exit-day Sharpe); None where it has no readable series."""
+    base = (metrics or {}).get("base") or {} if status == "screened" else {}
+    by_session = base.get("sessions") if isinstance(base, Mapping) else None
+    daily = by_session if isinstance(by_session, Mapping) and by_session else (
+        base.get("daily") if isinstance(base, Mapping) else None)  # fmt: skip
+    if not (isinstance(daily, Mapping) and daily):
+        return None, None
+    calendar = sessions.SESSION_CALENDAR if daily is by_session else EVOLUTION_LEGACY_CALENDAR
+    try:
+        old = sharpe_stats({date.fromisoformat(str(d)): float(v) for d, v in daily.items()})
+    except (TypeError, ValueError):
+        old = None
+    legacy = float(old["daily_sharpe"]) if old is not None else None
+    found = canonical_series(daily, _window_sessions(window, calendar),
+                             fold_weekends=calendar == EVOLUTION_LEGACY_CALENDAR)  # fmt: skip
+    stats = sharpe_stats(found[0]) if found is not None else None
+    if found is None or stats is None:
+        return None, legacy
+    return {"sharpe": float(stats["daily_sharpe"]), "t": int(stats["days"]), "basis": found[1],
+            "calendar": calendar}, legacy  # fmt: skip
 
 
 def accounting(session: Session, research: Mapping[str, Mapping[date, float]], reruns: set[str],

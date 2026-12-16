@@ -16,10 +16,12 @@ reported apart; no diagnostic, comparison or hypothesis is ever a qualification.
 
 from __future__ import annotations
 
+import copy
 import re
+import threading
 from collections import Counter, defaultdict
 from collections.abc import Mapping
-from typing import Annotated, Any, Final
+from typing import Annotated, Any, Final, NoReturn
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi import Path as PathParam
@@ -110,45 +112,80 @@ def _rows(db: Any, evidence_id: str) -> list[dict[str, Any]]:
 
 
 class _Reads:
-    """AQ #30: one request's trade rows, prepared trades and diagnostics per evidence record, built ONCE and shared by
-    every reader of the same request (``_corpus``, ``campaigns_monitor``). Request-scoped (one per request, on the
-    request's session): nothing is kept between requests. The shared values are only read by their consumers; a
-    refusal (``DiagnosticsError``) is remembered and raised again, exactly as a rebuild would raise it."""
+    """AQ #30: what one request derives from the stored trades of each evidence record, built ONCE and shared by every
+    reader of the same request (``_corpus``, ``_all_returns``, ``campaigns_monitor``). Request-scoped: nothing is kept
+    between requests. A refusal (``DiagnosticsError``) is remembered and raised again, as a rebuild would raise it.
 
-    def __init__(self, db: Any) -> None:
+    AF21-05 (v03.24.1): the trades themselves are kept for ONE record only, the latest one read. What stays per record is
+    small and derived: its diagnostics, its daily returns and its cost breakdown. A reader that needs several of them
+    asks for them while the record is at hand, so the history is read once and is never in memory as a whole."""
+
+    def __init__(self, db: Any, assumptions: Mapping[tuple[str, str], dict[str, Any]] | None = None) -> None:
         self.db = db
-        self._rows: dict[str, list[dict[str, Any]]] = {}
-        self._prepared: dict[str, list[dict[str, Any]] | diagnostics.DiagnosticsError] = {}
-        self._built: dict[str, dict[str, Any] | diagnostics.DiagnosticsError] = {}
+        self.assumptions = assumptions  # set: the cost breakdown is derived together with the diagnostics
+        self._latest: tuple[str, list[dict[str, Any]], list[dict[str, Any]] | None] | None = None
+        self._refused: dict[str, diagnostics.DiagnosticsError] = {}
+        self._built: dict[str, dict[str, Any]] = {}
+        self._returns: dict[str, dict[Any, float]] = {}
+        self._costs: dict[str, dict[str, Any]] = {}
+
+    def _check(self, key: str) -> None:
+        if key in self._refused:
+            raise copy.copy(self._refused[key])
+
+    def _refuse(self, key: str, error: diagnostics.DiagnosticsError) -> NoReturn:
+        """Remember a refusal. A raised exception holds its frames, and they hold the trades: only copies are raised."""
+        self._refused.setdefault(key, copy.copy(error))
+        raise copy.copy(self._refused[key]) from None
 
     def rows(self, evidence_id: str) -> list[dict[str, Any]]:
-        if evidence_id not in self._rows:
-            self._rows[evidence_id] = _rows(self.db, evidence_id)
-        return self._rows[evidence_id]
+        if self._latest is None or self._latest[0] != evidence_id:
+            self._latest = None  # the earlier record is released before the next one is read
+            self._latest = (evidence_id, _rows(self.db, evidence_id), None)
+        return self._latest[1]
 
     def prepared(self, evidence_id: str) -> list[dict[str, Any]]:
-        if evidence_id not in self._prepared:
+        self._check(evidence_id)
+        rows = self.rows(evidence_id)
+        assert self._latest is not None
+        found = self._latest[2]
+        if found is None:
             try:
-                self._prepared[evidence_id] = diagnostics._prepare(self.rows(evidence_id))
+                found = diagnostics._prepare(rows)
             except diagnostics.DiagnosticsError as error:
-                self._prepared[evidence_id] = error
-        found = self._prepared[evidence_id]
-        if isinstance(found, diagnostics.DiagnosticsError):
-            raise found
+                self._refuse(evidence_id, error)
+            self._latest = (evidence_id, rows, found)
         return found
+
+    def returns(self, row: Any) -> dict[Any, float]:
+        """``trial_ledger.daily_returns`` of one record over its own window."""
+        key = str(row.evidence_id)
+        if key not in self._returns:
+            self._returns[key] = trial_ledger.daily_returns(self.prepared(key), window=(row.window_start, row.window_end))
+        return self._returns[key]
+
+    def costs(self, row: Any) -> dict[str, Any]:
+        """``_breakdown`` of one record under ``assumptions``."""
+        key = str(row.evidence_id)
+        if key not in self._costs:
+            assumption = (self.assumptions or {}).get((str(row.cost_model_sha256 or ""), str(row.dataset_sha256)))
+            self._costs[key] = _breakdown(self.rows(key), assumption, row.source)
+        return self._costs[key]
 
     def diagnostics(self, row: Any) -> dict[str, Any]:
         """``diagnostics.build(_record(row), rows)`` of one record (the record is the same row in every reader)."""
         key = str(row.evidence_id)
+        self._check(key)
         if key not in self._built:
             try:
                 self._built[key] = diagnostics.build(_record(row), (), prepared=self.prepared(key))
             except diagnostics.DiagnosticsError as error:
-                self._built[key] = error
-        found = self._built[key]
-        if isinstance(found, diagnostics.DiagnosticsError):
-            raise found
-        return found
+                self._refuse(key, error)
+            if row.data_authorization != "synthetic":
+                self.returns(row)
+            if self.assumptions is not None:
+                self.costs(row)
+        return self._built[key]
 
 
 def _corpus(
@@ -171,9 +208,7 @@ def _corpus(
             continue
         built.append(d)
         if row.data_authorization != "synthetic":
-            returns[row.evidence_id] = trial_ledger.daily_returns(
-                reads.prepared(row.evidence_id), window=(row.window_start, row.window_end)
-            )
+            returns[row.evidence_id] = reads.returns(row)
     return {"diagnostics": built, "lessons": lesson_list, "refused": refused, "returns": returns,
             "validations": validations}  # fmt: skip
 
@@ -186,21 +221,36 @@ def _agent_gates(db: Any, ctx: Any) -> dict[str, Any]:
             "max_run_usd": agents.MAX_RUN_USD, "default_run_usd": agents.DEFAULT_RUN_USD}  # fmt: skip
 
 
+#: AF21-05: the learning page and a strategy's dossier read the whole research history; overlapping requests take turns
+_ONE_AT_A_TIME: Final = threading.Lock()
+
+
 @router.get("/research/learning")
 def learning(db: Db, ctx: Ctx, response: Response) -> Any:
     response.headers["Cache-Control"] = "no-store"
+    db.commit()  # a waiting request holds no pooled connection
+    with _ONE_AT_A_TIME:
+        return _learning(db, ctx)
+
+
+def _learning(db: Any, ctx: Any) -> Any:
+    from maq_api.research import ledger_cache  # v03.22.0: display only (stale-while-revalidate)
+
+    read_at = ledger_cache.inputs(db)
     # AQ #30: every record's rows and diagnostics are built once for this request
-    reads = _Reads(db)
+    reads = _Reads(db, _cost_assumptions(db))
     corpus = _corpus(db, reads=reads)
     # AQ #30: the hypotheses, the experiments and the stress scenarios are read once and shared within the request
     hypotheses, experiments, stress = hyp.listing(db), exps.listing(db), exps.stress_scenarios(db)
     # D5: the ledger and the qualification DSR basis count every accepted record, not only the comparison window
     all_returns = _all_returns(db, reads)
-    from maq_api.research import ledger_cache  # v03.22.0: display only (stale-while-revalidate)
 
-    ledger = ledger_cache.get(db, sessions=ctx.database.session, refresh_build=ledger_cache.compute,
-                              build=lambda s: dict(trial_ledger.accounting(s, all_returns, exps.reruns(s), stress,
-                                                                           exps.reevaluations(s))))  # fmt: skip
+    def from_this_request(session: Any) -> dict[str, Any]:
+        return dict(trial_ledger.accounting(session, all_returns, exps.reruns(session), stress,
+                                            exps.reevaluations(session)))  # fmt: skip
+
+    ledger = ledger_cache.get(db, sessions=ctx.database.session, refresh_build=ledger_cache.shared,
+                              build=lambda s: ledger_cache.shared(s, from_this_request, read_at))  # fmt: skip
     return jsonable_encoder({
         "comparison": diagnostics.compare(corpus["diagnostics"]), "refused": corpus["refused"],
         "lessons": corpus["lessons"], "hypotheses": hypotheses, "experiments": experiments,
@@ -238,17 +288,15 @@ def campaigns_monitor(
     cross-timeframe mechanism preview (never sent anywhere)."""
     from maq_api.research import campaigns, dev_lessons
 
-    reads = _Reads(db) if reads is None else reads
+    reads = _Reads(db, _cost_assumptions(db)) if reads is None else reads
     contents = sorted(((d["key"], cv.get_version(db, campaigns.KIND, d["key"], d["latest_version"]).content)
                        for d in cv.documents(db, campaigns.KIND)), key=lambda x: str(x[0]))  # fmt: skip
     pairs = _stress_pairs(contents)
-    assumptions = _cost_assumptions(db)
     rows, metrics, current, eligible, costs, values = [], {}, set(), set(), {}, {}
     total = int(db.scalar(select(func.count()).select_from(ResearchEvidence)) or 0)
     newest = db.execute(select(*_EVIDENCE).order_by(ResearchEvidence.imported_at.desc(),
                                                     ResearchEvidence.evidence_id.desc()).limit(MAX_MONITORED))  # fmt: skip
     for row in reversed(list(newest)):  # oldest first, as before
-        trades = reads.rows(row.evidence_id)
         try:
             diag = reads.diagnostics(row)
         except diagnostics.DiagnosticsError:
@@ -275,11 +323,7 @@ def campaigns_monitor(
         metrics[row.evidence_id] = {"gross": m.get("gross"), "net": row.net, "trades": row.trades,
                                     "expectancy": m.get("expectancy"), "win_rate": m.get("win_rate"),
                                     "commission": m.get("commission"), "timeframe": row.timeframe}  # fmt: skip
-        breakdown = _breakdown(
-            trades,
-            assumptions.get((str(row.cost_model_sha256 or ""), str(row.dataset_sha256))),
-            row.source,
-        )
+        breakdown = reads.costs(row)
         if breakdown.get("status") == "consistent" and breakdown.get("totals"):
             costs[row.evidence_id] = breakdown["totals"]
         rows.append({"evidence_id": row.evidence_id, "strategy_version": row.strategy_version,
@@ -473,6 +517,12 @@ def dossier(db: Db, ctx: Ctx, response: Response, strategy_version: SHA) -> Any:
     """OD-19: one strategy version's research dossier: lineage, evidence, lessons, experiments, hypotheses, validation,
     trial accounting and the firewall-checked generator context preview (never sent anywhere)."""
     response.headers["Cache-Control"] = "no-store"
+    db.commit()  # a waiting request holds no pooled connection
+    with _ONE_AT_A_TIME:
+        return _dossier(db, ctx, strategy_version)
+
+
+def _dossier(db: Any, ctx: Any, strategy_version: str) -> Any:
     from maq_api.factory import lifecycle
 
     corpus = _corpus(db, strategy_version)
@@ -594,9 +644,7 @@ def _all_returns(db: Any, reads: _Reads | None = None) -> dict[str, Any]:
     ).where(ResearchEvidence.data_authorization != "synthetic")
     for row in db.execute(query):
         try:
-            out[row.evidence_id] = trial_ledger.daily_returns(
-                reads.prepared(row.evidence_id), window=(row.window_start, row.window_end)
-            )
+            out[row.evidence_id] = reads.returns(row)
         except diagnostics.DiagnosticsError:
             continue
     return out

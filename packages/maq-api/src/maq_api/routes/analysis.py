@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import UTC, datetime, time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import func, select
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import Session, selectinload
 
 from maq_api.db.models import Agent, AgentOutput, AnalysisRun, FusionDecision, Signal
 from maq_api.explain import fusion_explanation, risk_explanations, votes
@@ -25,6 +26,7 @@ from maq_api.schemas import (
     SignalView,
     Vote,
 )
+from maq_api.services import paper_outcome
 from maq_api.views import (
     agent_view,
     fusion_view,
@@ -155,7 +157,7 @@ def get_run(run_id: str, db: Db) -> RunDetail:
         run=run_summary(run),
         outputs=[output_view(o, run.instrument) for o in run.outputs],
         fusion=fusion_view(run.fusion),
-        signal=signal_view(signal, with_agents=False) if signal else None,
+        signal=_with_paper(db, [signal], with_agents=False)[0] if signal else None,
         risk=risk_view(signal.risk) if signal and signal.risk else None,
         votes=[Vote.model_validate(v) for v in votes(list(run.outputs), weights)],
         fusion_explanation=fusion_explanation(
@@ -175,6 +177,12 @@ def list_fusion(db: Db, instrument: str | None = None, limit: Limit = 50) -> lis
 
 
 # --------------------------------------------------------------------------- signals
+def _with_paper(db: Session, signals: Iterable[Signal], *, with_agents: bool = True) -> list[SignalView]:
+    rows = list(signals)  # a query result can be read only once
+    found = paper_outcome.outcomes(db, rows)
+    return [signal_view(s, with_agents=with_agents, paper=found[s.id]) for s in rows]
+
+
 @router.get("/signals", response_model=Page[SignalView])
 def list_signals(
     db: Db,
@@ -228,7 +236,7 @@ def list_signals(
         .offset(offset)
     )
     return Page[SignalView](
-        items=[signal_view(s) for s in signals], total=total, limit=limit, offset=offset
+        items=_with_paper(db, signals), total=total, limit=limit, offset=offset
     )
 
 
@@ -237,7 +245,7 @@ def get_signal(signal_id: str, db: Db) -> SignalView:
     signal = db.get(Signal, signal_id)
     if signal is None:
         raise HTTPException(404, detail="unknown signal")
-    return signal_view(signal)
+    return _with_paper(db, [signal])[0]
 
 
 @router.get("/timeframes/analysed", response_model=list[str])

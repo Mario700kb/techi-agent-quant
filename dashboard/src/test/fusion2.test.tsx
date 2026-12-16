@@ -11,6 +11,11 @@ const latest: FusionOverviewView["latest"] = {
   providers: [{ agent: "gpt", model: "m-1", status: "ok", action: "BUY", score: 0.6, latency_ms: 7970, cost_usd: 0.01 }, { agent: "gemini", model: "m-2", status: "timeout", action: null, score: null, latency_ms: 90000, cost_usd: null }],
   fusion: { action: "BUY", score: 0.5, regime: "trending_up", regime_ok: true, counts: null, thresholds: null, agreement: 0.5 }, risk_outcome: "approved", cost_usd: 0.052, management: null,
   outcome: { stage: "execution", code: "entry_refused", detail: "reward/risk 0.80 below the minimum 1" },
+  paper_execution: {
+    status: "REJECTED", code: "reward_risk_below_minimum", reason: "reward/risk 0.80 below the minimum 1", trade_id: null, trade_status: null, ledger: "baseline_paper",
+    facts: { proposed_stop_distance: 6, effective_stop_distance: 15, target_distance: 12, reward_risk: 0.8, min_reward_risk: 1 },
+    steps: [{ key: "fusion", state: "passed" }, { key: "risk", state: "passed" }, { key: "entry", state: "stopped" }, { key: "paper", state: "not_reached" }],
+  },
   plan_source: { agent: "gpt", model: "m-1", action: "BUY", engine: "techi-paper-entry/1", proposed_type: "limit", executed_as: "market", matches_proposal: false },
   timing: { recorded: true, providers_mode: "sequential", providers_wall_ms: 30800, fusion_ms: 0.01, risk_ms: 4, paper_entry_ms: 9, quote_age_at_snapshot_s: 0.3, context_publication_ms: 8000 }, context: null,
 };
@@ -31,7 +36,7 @@ it("explains why no trade was opened, with the funnel in one population", async 
   renderApp("/signals");
   const overview = await screen.findByRole("region", { name: "AI Fusion overview" });
   const outcome = within(overview).getByTestId("fusion-outcome");
-  expect(outcome).toHaveTextContent("Approved, but refused at the entry check");
+  expect(outcome).toHaveTextContent("Pre-approved, but refused at the final entry check");
   expect(outcome).toHaveTextContent("reward/risk 0.80 below the minimum 1");
   expect(within(overview).getByText("Proposed entry: LIMIT, executed as MARKET")).toBeInTheDocument();
   const funnel = screen.getByRole("region", { name: "Decision funnel" });

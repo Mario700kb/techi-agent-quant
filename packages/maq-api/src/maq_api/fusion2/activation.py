@@ -507,6 +507,9 @@ class Tick:
         evidence = {"measured_since": measured.get("since"), "gate_starts": starts, "would_skip": measured.get("would_skip") or {},
                     "would_ask": measured.get("would_ask") or {}, "skip_share": share,
                     "needed_starts": SCHEDULER_STARTS}  # fmt: skip
+        if flags.STATE_SCHEDULER not in self.ceiling:  # AF21-10: the host allows the measurement only
+            self.set("scheduler", "active", "measurement_only", evidence)
+            return
         if stage.get("switched_at"):
             if self.switch("scheduler", flags.STATE_SCHEDULER):
                 self.set("scheduler", "passed", "active_skips_only", evidence)

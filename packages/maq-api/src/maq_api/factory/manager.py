@@ -74,8 +74,9 @@ def rows(session: Session) -> list[dict[str, Any]]:
             select(FactoryStrategyVersion).order_by(FactoryStrategyVersion.registered_at)
         )
     )
-    trials: dict[str, list[FactoryTrial]] = {}
-    for t in session.scalars(select(FactoryTrial).where(FactoryTrial.kind == evidence.BACKTEST_KIND)
+    trials: dict[str, list[Any]] = {}
+    for t in session.execute(select(FactoryTrial.id, FactoryTrial.strategy_version_id, FactoryTrial.settings,
+                                    FactoryTrial.verdict).where(FactoryTrial.kind == evidence.BACKTEST_KIND)
                              .order_by(FactoryTrial.id)):  # fmt: skip
         trials.setdefault(t.strategy_version_id, []).append(t)
     families = _families(session)

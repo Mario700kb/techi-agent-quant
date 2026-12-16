@@ -1053,6 +1053,19 @@ code reads, add it to the schema too.
   `ENTRY-01` pairs E0 MARKET with E1 as proposed. Results in R stay hidden before 50 pairs (`results.MIN_PAIRS`): never print
   them earlier. S1 has no plan source: converting an Intraday plan or adding a paid call is not one.
 
+### AI Fusion 2.1.1 corrective release (v03.24.1; no migration, no protocol or plan sha changed)
+- Research history is never loaded as a whole: `research_learning._Reads` holds the trades of ONE record, `cv.documents` reads no
+  content, `trial_ledger` reads in `READ_PORTION`s. Display pages get the ledger only through `ledger_cache.shared` (one
+  computation at a time, kept per `campaigns._trial_inputs`; a request passes `read_at` taken BEFORE its reads; a ledger with an
+  unreadable input is never kept). A new ledger input must be added to `_trial_inputs`. Gates and host commands compute fresh.
+- `management.aggregate` follows the frozen text of SQ-XAU-EXIT-03: the largest group of at least 2 equal protection kinds decides,
+  equal groups are a conflict (`PROTECT_RULE` in every record; absent = judged by the earlier, stricter rule).
+- `services/paper_outcome.py` is the only source of "was this decision executed": recorded evidence, else `UNKNOWN`. `risk_outcome`
+  `approved` is a PRELIMINARY check; never show it as an entry. Every entry refusal carries a code (`signal_paper.Refusal`).
+- `analysis._claim_start`: a paid start is checked and confirmed as one step (PostgreSQL advisory try-lock, never waits).
+- The server ceiling without `state_scheduler` = measurement only (stage code `measurement_only`). A NEW approval of the activation
+  plan still needs every capability in the ceiling.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

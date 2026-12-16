@@ -1,3 +1,4 @@
+import { PaperStatus, RISK_STEP } from "../components/paperExecution";
 import { TradeIntelligence } from "../components/fusion2";
 import { T, TN, useT } from "../lib/i18n";
 import { useQuery } from "@tanstack/react-query";
@@ -285,7 +286,7 @@ function AiPanel({ instrument }: { instrument: string }) {
           </div>
         )}
       </Card>
-      <Card title="Risk decision" subtitle="Analysis only — not an execution permission" actions={s && <StatusPill state={s.risk_outcome} />}>
+      <Card title="Risk decision" subtitle="Analysis only — not an execution permission" actions={s && <StatusPill state={s.risk_outcome} label={RISK_STEP[s.risk_outcome]} />}>
         {!s ? (
           <EmptyState title="Nothing evaluated" compact />
         ) : (
@@ -293,6 +294,7 @@ function AiPanel({ instrument }: { instrument: string }) {
             <KeyValue items={[
               ["Fusion", <ActionBadge key="f" action={s.research_action} />],
               ["After risk", <ActionBadge key="r" action={s.final_action} />],
+              ["PAPER result", <PaperStatus key="p" paper={s.paper_execution} />],
             ]} />
             {(s.warnings?.items ?? []).length > 0 && (
               <ul className="space-y-1 border-t border-line pt-2 text-xs text-ink-2">
@@ -581,13 +583,13 @@ function SignalPaperCard() {
   const tt = useT();
   const paper = useSignalPaper();
   return (
-    <Card title="Signal paper trading" subtitle="Approved real AI signals, simulated on live DEMO quotes — never sent to a broker"
+    <Card title="Signal paper trading" subtitle="Real AI signals that passed the final entry check, simulated on live DEMO quotes — never sent to a broker"
       actions={<OriginBadge origin="paper" />} padded={false}>
       <QueryView query={paper}>
         {(p) => p.open.length === 0 && p.closed_trades === 0 && !(p.excluded?.length) ? (
           <div className="p-4">
             <EmptyState title="No signal paper positions yet" compact>
-              <T>A real analysis whose final signal is BUY or SELL (two agreeing agents, approved by the risk layer) opens one here.</T>
+              <T>A real analysis whose final signal is BUY or SELL can open one here: two agreeing agents, the preliminary risk check and the final entry check at the live price.</T>
             </EmptyState>
           </div>
         ) : (

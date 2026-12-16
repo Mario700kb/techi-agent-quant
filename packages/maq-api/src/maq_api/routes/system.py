@@ -29,6 +29,7 @@ from maq_api.schemas import (
     RuntimeView,
     SignalsToday,
 )
+from maq_api.services import paper_outcome
 from maq_api.services.engine_log import read_engine_events
 from maq_api.services.events import list_events
 from maq_api.services.runtime import detect_topology
@@ -114,7 +115,8 @@ def overview(ctx: Ctx, db: Db) -> Overview:
             disabled=states.count(AgentState.DISABLED),
         ),
         latest_fusion=fusion_view(latest_fusion),
-        latest_signal=signal_view(latest_signal) if latest_signal else None,
+        latest_signal=signal_view(latest_signal, paper=paper_outcome.outcomes(db, [latest_signal])[latest_signal.id])
+        if latest_signal else None,
         signals_today=SignalsToday(
             total=sum(int(v) for v in counts.values()),
             buy=int(counts.get("BUY", 0)),

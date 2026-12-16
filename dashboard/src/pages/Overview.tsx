@@ -1,3 +1,4 @@
+import { PaperStatus, RISK_STEP } from "../components/paperExecution";
 import { Lock, Play } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
@@ -206,7 +207,7 @@ function OverviewBody({ data }: { data: Overview }) {
 
       <div className="grid gap-4 lg:grid-cols-12">
         <Card className="lg:col-span-8" title="Paper equity & drawdown"
-          subtitle={(stats?.curve.length ?? 0) >= 2 ? "PAPER positions from approved AI signals, valued on recorded DEMO quotes" : "Recorded paper-trading equity points only"}
+          subtitle={(stats?.curve.length ?? 0) >= 2 ? "PAPER positions opened from AI signals, valued on recorded DEMO quotes" : "Recorded paper-trading equity points only"}
           actions={<OriginBadge origin="paper" />}>
           {sp && stats && stats.curve.length >= 2 ? (
             <div className="space-y-2">
@@ -375,7 +376,8 @@ function LatestSignalCard({ data }: { data: Overview }) {
             items={[
               ["Fusion", <ActionBadge key="f" action={data.latest_fusion.action} />],
               ["After risk", <ActionBadge key="r" action={data.latest_signal.final_action} />],
-              ["Risk", <StatusPill key="o" state={data.latest_signal.risk_outcome} />],
+              ["Risk (preliminary)", <StatusPill key="o" state={data.latest_signal.risk_outcome} label={RISK_STEP[data.latest_signal.risk_outcome]} />],
+              ["PAPER result", <PaperStatus key="p" paper={data.latest_signal.paper_execution} />],
               ["Agreement", formatPercent(data.latest_fusion.agreement_ratio)],
               ["Confidence", <ConfidenceBar key="c" value={data.latest_fusion.average_confidence} basis={data.latest_fusion.simulated ? "simulated_heuristic" : undefined} />],
               ["Regime", <T key="g">{titleCase(data.latest_fusion.regime)}</T>],

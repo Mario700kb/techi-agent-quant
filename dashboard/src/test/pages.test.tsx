@@ -100,7 +100,7 @@ describe("Signals & Fusion", () => {
     renderApp("/signals");
     expect(await screen.findByText("Signal history")).toBeInTheDocument();
     expect(await screen.findByText("Rejected")).toBeInTheDocument();
-    expect(screen.getAllByText("Approved").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Pre-approved").length).toBeGreaterThan(0);
   });
 
   it("sends filters to the API", async () => {
@@ -117,7 +117,7 @@ describe("Signals & Fusion", () => {
     mockApi(scenarios.loaded);
     renderApp("/signals/some-id");
     expect(await screen.findByText("Reasons and warnings")).toBeInTheDocument();
-    expect(screen.getByTestId("fusion-explanation")).toHaveTextContent(/Nothing was executed: broker writes are locked/);
+    expect(screen.getByTestId("fusion-explanation")).toHaveTextContent(/Nothing was sent to a broker: broker writes are locked/);
   });
 });
 

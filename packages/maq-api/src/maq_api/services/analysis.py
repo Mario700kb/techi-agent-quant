@@ -59,7 +59,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -188,6 +188,19 @@ def _file_sha256(path: Path) -> str | None:
         return hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError:
         return None
+
+
+START_LOCK = 724003  # pg advisory lock key: one paid analysis is confirmed at a time (audit chains: 724001, 724002)
+
+
+def _claim_start(session: Session) -> bool:
+    """AF21-12 (v03.24.1): the check "nothing is running and the daily limit has room" and the confirmation that follows
+    are one step. Without this, two confirmations at the same moment both passed the check (reproduced on PostgreSQL), so
+    two analyses ran together and the limit could be passed by one. Held until the caller's transaction ends; never
+    waits. SQLite has one writer, so the second confirmation there already sees the first."""
+    if session.get_bind().dialect.name != "postgresql":
+        return True
+    return bool(session.scalar(select(func.pg_try_advisory_xact_lock(START_LOCK))))
 
 
 class AnalysisService:
@@ -617,6 +630,8 @@ class AnalysisService:
             request.confirmation_hash, _hash(code)
         ):
             raise AnalysisError("invalid", "wrong confirmation code")
+        if not _claim_start(session):
+            raise AnalysisError("busy", "another analysis is being started")
         if self.active(session) is not None:
             raise AnalysisError("busy", "another analysis is queued or running")
         limited = self.usage_limits(session, list(request.agents.get("ids", [])),
@@ -1240,7 +1255,7 @@ class AnalysisService:
                 request.provenance = {**request.provenance, "paper_trade": paper}
                 run.provenance = {**(run.provenance or {}), "paper_trade": paper}
             elif trigger == "veto":  # crypto plan phase 2: the trend ledgers act on the votes
-                paper = {"opened": False, "reason": "veto run: the trend ledgers decide"}
+                paper = {"opened": False, "reason": "veto run: the trend ledgers decide", "reason_code": "veto_run"}
                 request.provenance = {**request.provenance, "paper_trade": paper}
                 run.provenance = {**(run.provenance or {}), "paper_trade": paper}
             if ask is not None:  # after the baseline has acted: advice about the position as it is now
@@ -1262,12 +1277,12 @@ class AnalysisService:
 
         final = payload.get("final_signal") or {}
         if str(final.get("action") or "").upper() not in ("BUY", "SELL"):
-            return {"opened": False, "reason": "the final signal is HOLD"}
+            return {"opened": False, "reason": "the final signal is HOLD", "reason_code": "final_hold"}
         from maq_api.services.engine_guard import halted
 
         halt = halted(self.market_for(instrument)[0])
         if halt is not None:  # engaged while the agents were answering
-            return {"opened": False, "reason": halt.reason()}
+            return {"opened": False, "reason": halt.reason(), "reason_code": "kill_switch"}
         try:
             engine, market = self.market_for(instrument)
             profile = self._profile(engine)
@@ -1309,11 +1324,11 @@ class AnalysisService:
                 )  # fmt: skip
         except Exception as error:  # paper trading never breaks a run
             log.exception("paper trade could not be opened")
-            return {"opened": False, "reason": f"error: {type(error).__name__}"}
+            return {"opened": False, "reason": f"error: {type(error).__name__}", "reason_code": "entry_error"}
         if isinstance(result, str):
-            code = getattr(result, "code", None)
-            return {"opened": False, "reason": str(result),
-                    **({"reason_code": code} if code else {})}  # fmt: skip
+            code, facts = getattr(result, "code", None), getattr(result, "facts", None)
+            return {"opened": False, "reason": str(result), **({"reason_code": code} if code else {}),
+                    **({"facts": {k: round(float(v), 10) for k, v in facts.items()}} if facts else {})}  # fmt: skip
         return {"opened": True, "trade_id": result.id}
 
     def _management_question(self, instrument: str,

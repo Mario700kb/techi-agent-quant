@@ -230,9 +230,11 @@ def document_count(session: Session, kind: str) -> int:
 def documents(session: Session, kind: str) -> list[dict[str, Any]]:
     """Every document of a kind: its active/latest version and how many are pending."""
     spec(kind)
-    rows = session.scalars(select(ConfigVersion).where(ConfigVersion.kind == kind)
+    # AF21-05: the identity columns only; the content of every version of a kind is tens of megabytes
+    rows = session.execute(select(ConfigVersion.doc_key, ConfigVersion.version, ConfigVersion.status,
+                                  ConfigVersion.created_at).where(ConfigVersion.kind == kind)
                            .order_by(ConfigVersion.doc_key, ConfigVersion.version)).all()  # fmt: skip
-    grouped: dict[str, list[ConfigVersion]] = {}
+    grouped: dict[str, list[Any]] = {}
     for row in rows:
         grouped.setdefault(row.doc_key, []).append(row)
     out = []

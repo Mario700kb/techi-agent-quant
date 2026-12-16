@@ -160,7 +160,7 @@ export function CryptoPaperCard() {
           <div className="p-4">
             <EmptyState title="No crypto paper positions yet" compact>
               {ledger === "binance_spot"
-                ? t("A real analysis of BTCUSDT or ETHUSDT whose final signal is BUY (two agreeing agents, approved by the risk layer) opens one here. A SELL only closes an open position.")
+                ? t("A real analysis of BTCUSDT or ETHUSDT whose final signal is BUY can open one here: two agreeing agents, the preliminary risk check and the final entry check at the live price. A SELL only closes an open position.")
                 : t("The daily trend rule opens one here when at least 6 of its 12 rules are long, and closes it when fewer are, or at the stop.")}
             </EmptyState>
           </div>

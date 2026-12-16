@@ -1,4 +1,6 @@
 // AI Fusion 2.0 (v03.23.0): the read model of GET /fusion2/overview and /fusion2/agents.
+import type { PaperExecution } from "./types";
+
 export interface FusionProvider { agent: string; model: string | null; status: string; action: string | null; score: number | null; latency_ms: number | null; cost_usd: number | null }
 export interface EntrySemantics { engine: string; proposed_type: string; executed_as: string; matches_proposal: boolean | null }
 export interface FusionLatest {
@@ -7,7 +9,7 @@ export interface FusionLatest {
   fusion: { action: string; score: number | null; regime: string | null; regime_ok: boolean | null; counts: Record<string, number> | null; thresholds: Record<string, number> | null; agreement: number | null } | null;
   risk_outcome: string | null; cost_usd: number | null;
   management: { requested: boolean; reason?: string; action?: string | null; code?: string; usable?: number; estimated_added_usd?: number } | null;
-  outcome: { stage: string; code: string; detail: string | null };
+  outcome: { stage: string; code: string; detail: string | null }; paper_execution: PaperExecution | null;
   plan_source: (EntrySemantics & { agent: string | null; model: string | null; action: string | null }) | null;
   timing: {
     recorded: boolean; providers_mode?: string; providers_wall_ms?: number; fusion_ms?: number; risk_ms?: number; paper_entry_ms?: number;
@@ -19,6 +21,8 @@ export interface FusionBudget {
   schedule_enabled: boolean; mode: string; dry_run: boolean; used_today: number; max_per_day: number; left_today: number;
   started_last_hour: number | null; max_per_hour: number | null; cooldown_until: string | null; next_periodic_due: string | null;
   analysis_timeframe: string; context_timeframes: string[]; resets: string;
+  /** The hard limit of each AI account: every analysis counts, scheduled or manual. */
+  provider_calls: Array<{ agent: string; used_today: number; limit: number }>;
   last_decision: { at: string; code: string; detail?: string } | null;
 }
 export interface FunnelCohort {

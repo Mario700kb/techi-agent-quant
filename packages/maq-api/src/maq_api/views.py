@@ -35,6 +35,7 @@ from maq_api.schemas import (
     FusionView,
     KillSwitchView,
     MessageRefView,
+    PaperExecution,
     PaperOrderView,
     PaperView,
     QuoteView,
@@ -219,8 +220,10 @@ def fusion_view(fusion: FusionDecision | None) -> FusionView | None:
     return view
 
 
-def signal_view(signal: Signal, *, with_agents: bool = True) -> SignalView:
+def signal_view(signal: Signal, *, with_agents: bool = True, paper: dict[str, Any] | None = None) -> SignalView:
+    """``paper``: the signal's ``paper_outcome.outcome`` (absent: not shown, never guessed)."""
     view = SignalView.model_validate(signal, from_attributes=True)
+    view.paper_execution = PaperExecution.model_validate(paper) if paper is not None else None
     view.simulated = bool(signal.run.simulated) if signal.run is not None else False
     if with_agents:
         view.agents = [output_view(o, signal.instrument) for o in signal.run.outputs]

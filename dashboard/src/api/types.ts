@@ -168,6 +168,14 @@ export interface LifecycleStage {
   detail: string | null;
 }
 
+export interface PaperStep { key: "fusion" | "risk" | "entry" | "paper"; state: "passed" | "stopped" | "not_reached" | "waiting" | "unknown" }
+/** AF21-08: the baseline PAPER result of a decision, from recorded evidence only. */
+export interface PaperExecution {
+  status: "EXECUTED" | "REJECTED" | "NOT_EXECUTED" | "PENDING" | "UNKNOWN"; code: string; reason: string | null;
+  facts: Partial<Record<"proposed_stop_distance" | "effective_stop_distance" | "min_stop_distance" | "max_stop_distance" | "target_distance" | "reward_risk" | "min_reward_risk", number>>;
+  trade_id: string | null; trade_status: string | null; ledger: "baseline_paper"; steps: PaperStep[];
+}
+
 export interface SignalView {
   id: string;
   run_id: string;
@@ -185,6 +193,7 @@ export interface SignalView {
   agents: AgentOutputView[];
   fusion: FusionView | null;
   simulated: boolean;
+  paper_execution: PaperExecution | null;
   /** Always false: a risk approval is never an execution permission. */
   execution_permitted: false;
 }

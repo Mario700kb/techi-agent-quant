@@ -257,7 +257,7 @@ def test_errors_timeouts_cut_offs_and_malformed_output_never_vote(
     assert fusion["details"]["counts"] == {"BUY": 0, "HOLD": 0, "SELL": 1}
     assert fusion["directional_score"] == pytest.approx(-0.25)  # 1 vote / configured weight 1.0
     assert result["detail"]["signal"]["final_action"] == "HOLD"
-    assert result["paper"] == {"opened": False, "reason": "the final signal is HOLD"}
+    assert result["paper"] == {"opened": False, "reason": "the final signal is HOLD", "reason_code": "final_hold"}
     outputs = result["outputs"]
     assert outputs["gpt"][:2] == ("ok", "SELL")
     for name, status in (("claude", "error"), ("gemini", "timeout"), ("deepseek", "error")):
@@ -322,7 +322,7 @@ def test_one_to_four_providers_failing(run: Callable[..., dict[str, Any]], faili
     assert sum(fusion["details"]["counts"].values()) == len(AGENTS) - failing
     assert fusion["directional_score"] == pytest.approx(-0.25 * (len(AGENTS) - failing))
     if expected == "HOLD":
-        assert result["paper"] == {"opened": False, "reason": "the final signal is HOLD"}
+        assert result["paper"] == {"opened": False, "reason": "the final signal is HOLD", "reason_code": "final_hold"}
 
 
 def test_the_regime_gate_with_a_failed_provider(run: Callable[..., dict[str, Any]]) -> None:
@@ -334,4 +334,4 @@ def test_the_regime_gate_with_a_failed_provider(run: Callable[..., dict[str, Any
     split = run(Agent("gpt", "SELL", "trending_down"), Agent("claude", "SELL", "volatile"),
                 Agent("gemini", "HOLD", "ranging"), Agent("deepseek", error=RuntimeError("down")))  # fmt: skip
     assert fusion_of(split)["action"] == "HOLD" and fusion_of(split)["regime_ok"] is False
-    assert split["paper"] == {"opened": False, "reason": "the final signal is HOLD"}
+    assert split["paper"] == {"opened": False, "reason": "the final signal is HOLD", "reason_code": "final_hold"}

@@ -3,6 +3,7 @@ import { Drawer, KpiRow, KpiTile, PathStep, SectionTitle, TechDetails } from "..
 import { agentColor, InstrumentChart } from "../components/market";
 import { CryptoChart } from "../components/crypto";
 import { FusionOverviewSection } from "../components/fusion2";
+import { PaperPath, paperReason, PaperStatus, RISK_STEP } from "../components/paperExecution";
 import { CheckCircle2, Circle, X, XCircle } from "lucide-react";
 import { useMemo } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -74,8 +75,8 @@ export function SignalsPage() {
                     { key: "when", header: "Time", cell: (s) => <Timestamp iso={s.created_at} /> },
                     { key: "instrument", header: "Instrument", cell: (s) => <span className="font-semibold text-ink">{s.instrument}{s.simulated && <span className="ml-1.5 align-middle"><Badge tone="warn"><T>SIM</T></Badge></span>}</span> },
                     { key: "fusion", header: "Fusion", cell: (s) => <ActionBadge action={s.research_action} /> },
-                    { key: "risk", header: "Risk", cell: (s) => <StatusPill state={s.risk_outcome} /> },
-                    { key: "final", header: "Outcome", cell: (s) => <ActionBadge action={s.final_action} /> },
+                    { key: "risk", header: "Risk (preliminary)", hideBelow: "sm", cell: (s) => <StatusPill state={s.risk_outcome} label={RISK_STEP[s.risk_outcome]} /> },
+                    { key: "paper", header: "PAPER result", cell: (s) => <PaperStatus paper={s.paper_execution} /> },
                     { key: "votes", header: "Votes", cell: (s) => <VoteBar signal={s} />, hideBelow: "sm" },
                     { key: "agents", header: "Agent votes", cell: (s) => <Votes signal={s} />, hideBelow: "lg" },
                     { key: "confidence", header: "Confidence", cell: (s) => <ConfidenceBar value={s.confidence} />, hideBelow: "md" },
@@ -109,7 +110,7 @@ function SignalKpis() {
     <KpiRow>
       <KpiTile label="Real AI signals" value={show(n(all))} hint="simulated runs excluded" />
       <KpiTile label="Directional (BUY / SELL)" value={show(directional)} hint={n(all) ? t("{p} of fused decisions", { p: formatPercent((directional ?? 0) / n(all)!) }) : "—"} />
-      <KpiTile label="Approved by risk" value={show(n(approved))} hint="analysis only: never an execution permission" />
+      <KpiTile label="Pre-approved by risk" value={show(n(approved))} hint="not an entry: each one is checked again at the live price" />
       <KpiTile label="Rejected by risk" value={show(n(rejected))} hint={<Link to="/risk" className="text-accent hover:underline"><T>reasons in Risk Center →</T></Link>} />
     </KpiRow>
   );
@@ -152,7 +153,7 @@ function Filters({ filters, onChange, onReset }: { filters: SignalFilters; onCha
         </label>
         <label className="text-xs font-medium text-ink-3">{t("Risk")}
           <select className={field} value={filters.risk ?? ""} onChange={(e) => onChange("risk", e.target.value)}>
-            <option value="">{t("All")}</option><option value="approved">{t("Approved")}</option><option value="rejected">{t("Rejected")}</option><option value="not_applicable">{t("N/A (hold)")}</option>
+            <option value="">{t("All")}</option><option value="approved">{t("Pre-approved")}</option><option value="rejected">{t("Rejected")}</option><option value="not_applicable">{t("N/A (hold)")}</option>
           </select>
         </label>
         <label className="text-xs font-medium text-ink-3">{t("From (UTC)")}
@@ -258,11 +259,16 @@ export function explainFusion(signal: SignalView, t: (text: string, vars?: Vars)
   if (signal.risk_outcome === "rejected") {
     parts.push(t("The risk layer turned {from} into {to}: {reasons}.", { from: signal.research_action, to: signal.final_action, reasons: (signal.warnings?.items ?? []).filter((w) => !w.startsWith("execution:")).join(", ") || t("see risk notes") }));
   } else if (signal.risk_outcome === "approved") {
-    parts.push(t("The risk layer approved the signal."));
+    parts.push(t("The preliminary risk check let the signal through."));
   } else {
     parts.push(t("Nothing to check in the risk layer (HOLD)."));
   }
-  parts.push(t("Nothing was executed: broker writes are locked."));
+  const paper = signal.paper_execution;
+  if (paper && signal.risk_outcome === "approved") {
+    // pending and unknown say only that: without a recorded result nothing is claimed about a position
+    parts.push(paper.status === "REJECTED" || paper.status === "NOT_EXECUTED" ? t("No PAPER position was opened: {reason}", { reason: paperReason(paper, t) }) : paperReason(paper, t));
+  }
+  parts.push(t("Nothing was sent to a broker: broker writes are locked."));
   return parts.join(" ");
 }
 
@@ -297,13 +303,14 @@ function SignalDetail({ signalId, onClose }: { signalId: string; onClose: () => 
           <>
             <section>
               <SectionTitle><T>Decision path</T></SectionTitle>
-              <div className="grid gap-2 sm:grid-cols-3">
-                <PathStep step={1} title="Fusion" value={<ActionBadge action={signal.research_action} />}
-                  detail={t("agreement {agreement} · score {score}", { agreement: formatPercent(signal.fusion?.agreement_ratio), score: formatNumber(signal.fusion?.directional_score) })} />
-                <PathStep step={2} title="Risk layer" value={<StatusPill state={signal.risk_outcome} />}
-                  detail={signal.risk_outcome === "rejected" ? (signal.warnings?.items ?? []).filter((w) => !w.startsWith("execution:")).join(", ") || "see the notes below" : signal.risk_outcome === "approved" ? "all guards passed" : "nothing to evaluate (HOLD)"} />
-                <PathStep step={3} title="Outcome" value={<ActionBadge action={signal.final_action} />} detail={titleCase(signal.execution_status ?? "not executed")} />
-              </div>
+              {signal.paper_execution ? <PaperPath paper={signal.paper_execution} signal={signal} /> : (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <PathStep step={1} title="Fusion" value={<ActionBadge action={signal.research_action} />}
+                    detail={t("agreement {agreement} · score {score}", { agreement: formatPercent(signal.fusion?.agreement_ratio), score: formatNumber(signal.fusion?.directional_score) })} />
+                  <PathStep step={2} title="Preliminary risk approval" value={<StatusPill state={signal.risk_outcome} label={RISK_STEP[signal.risk_outcome]} />} />
+                </div>
+              )}
+              {signal.risk_outcome === "rejected" && <p className="mt-2 text-xs text-ink-3">{(signal.warnings?.items ?? []).filter((w) => !w.startsWith("execution:")).join(", ")}</p>}
             </section>
             {!signal.simulated && (
               <section>
@@ -369,17 +376,20 @@ function SignalDetail({ signalId, onClose }: { signalId: string; onClose: () => 
                 ["Run", <Link key="r" to={`/runs/${signal.run_id}`} className="text-accent hover:underline"><T>Open analysis run →</T></Link>],
                 ["Confidence", <ConfidenceBar key="c" value={signal.confidence} />],
                 ["Trading dept.", titleCase(signal.trading_decision)],
-                ["Execution", titleCase(signal.execution_status ?? "not executed")],
+                ["Broker execution", titleCase(signal.execution_status ?? "not executed")],
                 ["Data origin", <OriginBadge key="o" origin={signal.data_origin} />],
               ]} />
             </TechDetails>
-            <Notice tone="info" title="Analysis only — not an execution permission"><T>Broker writes are locked in code. An approved signal can only open a PAPER position.</T></Notice>
+            <Notice tone="info" title="Analysis only — not an execution permission"><T>Broker writes are locked in code. A pre-approved signal can at most open a PAPER position, after the final entry check.</T></Notice>
           </>
         )}
       </QueryView>
     </Drawer>
   );
 }
+
+/** The stages the analysis itself records. The PAPER result is not one of them: it has its own step. */
+const LIFECYCLE: Record<string, string> = { risk: "Risk (preliminary)", execution: "Broker execution" };
 
 export function Lifecycle({ signal }: { signal: SignalView }) {
   const t = useT();
@@ -395,7 +405,7 @@ export function Lifecycle({ signal }: { signal: SignalView }) {
           <li key={stage.stage} className="flex gap-2 text-sm">
             <Icon className={cx("mt-0.5 size-4 shrink-0", bad ? "text-rose-500" : done ? "text-emerald-500" : "text-ink-3")} aria-hidden />
             <div>
-              <div className="text-ink"><span className="font-medium">{titleCase(stage.stage)}</span> · <span className="text-ink-2">{titleCase(stage.status)}</span></div>
+              <div className="text-ink"><span className="font-medium">{t(LIFECYCLE[stage.stage] ?? titleCase(stage.stage))}</span> · <span className="text-ink-2">{t((stage.stage === "risk" && RISK_STEP[stage.status]) || titleCase(stage.status))}</span></div>
               {stage.detail && <div className="text-xs text-ink-3">{stage.detail}</div>}
             </div>
           </li>

@@ -1,9 +1,10 @@
 // Shared market widgets: the instrument candle chart with its AI markers and PAPER levels,
 // the agent consensus heatmap and the semicircle limit gauge.
+import { RISK_STEP } from "./paperExecution";
 import { Link } from "react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAgents, useBars, useLiveTick, useSignalPaper, useSignals } from "../api/hooks";
-import type { LiveTickView, SignalPaperTradeView, SignalView } from "../api/types";
+import type { LiveTickView, PaperExecution, SignalPaperTradeView, SignalView } from "../api/types";
 import { formatPercent, priceDigits } from "../lib/format";
 import { T, translate, useT, type Vars } from "../lib/i18n";
 import { CandleChart, toCandles, type Candle, type ChartLevels, type ChartMarker } from "./CandleChart";
@@ -13,6 +14,8 @@ export const TIMEFRAMES = ["M5", "M15", "H1", "H4", "D1"] as const;
 export type ChartTimeframe = (typeof TIMEFRAMES)[number];
 export const TF_MINUTES: Record<string, number> = { M1: 1, M5: 5, M15: 15, M30: 30, H1: 60, H4: 240, D1: 1440 };
 
+const MARK: Record<PaperExecution["status"], string> = { EXECUTED: "PAPER position opened", REJECTED: "no PAPER position", NOT_EXECUTED: "no PAPER position", PENDING: "PAPER result pending", UNKNOWN: "PAPER result not recorded" };
+
 /** Real (non-simulated) BUY/SELL signals as chart markers. HOLD has nothing to mark. */
 export function signalMarkers(signals: SignalView[] | undefined, t: (text: string, vars?: Vars) => string = (text, vars) => translate("en", text, vars)): ChartMarker[] {
   return (signals ?? [])
@@ -21,6 +24,7 @@ export function signalMarkers(signals: SignalView[] | undefined, t: (text: strin
       t: Date.parse(s.created_at),
       action: s.research_action as "BUY" | "SELL",
       approved: s.risk_outcome === "approved",
+      paper: s.paper_execution ? t(MARK[s.paper_execution.status]) : undefined,
       detail: s.fusion ? t("{agreement} agreement", { agreement: formatPercent(s.fusion.agreement_ratio) }) : undefined,
     }));
 }
@@ -195,10 +199,10 @@ export function ConsensusHeatmap({ limit = 12 }: { limit?: number }) {
               </Link>
             ))}
           </Row>
-          <Row label={<T>Risk</T>}>
+          <Row label={<T>Risk (preliminary)</T>}>
             {rows.map((s) => (
               <span key={s.id} className={cx("text-center text-xs font-bold", s.risk_outcome === "approved" ? "text-emerald-400" : s.risk_outcome === "rejected" ? "text-rose-400" : "text-ink-3")}
-                title={s.risk_outcome}>{s.risk_outcome === "approved" ? "✓" : s.risk_outcome === "rejected" ? "✕" : "·"}</span>
+                title={t(RISK_STEP[s.risk_outcome] ?? s.risk_outcome)}>{s.risk_outcome === "approved" ? "✓" : s.risk_outcome === "rejected" ? "✕" : "·"}</span>
             ))}
           </Row>
         </div>
@@ -207,7 +211,7 @@ export function ConsensusHeatmap({ limit = 12 }: { limit?: number }) {
         <span className="inline-flex items-center gap-1"><i className="size-2.5 rounded-sm bg-emerald-500/75" />B BUY</span>
         <span className="inline-flex items-center gap-1"><i className="size-2.5 rounded-sm bg-rose-500/75" />S SELL</span>
         <span className="inline-flex items-center gap-1"><i className="size-2.5 rounded-sm bg-slate-600/60" />H HOLD</span>
-        <span><T>– abstained · ✓ approved · ✕ rejected · click Fusion to open</T></span>
+        <span><T>– abstained · ✓ pre-approved by risk, not an entry · ✕ rejected · click Fusion to open</T></span>
       </div>
     </div>
   );

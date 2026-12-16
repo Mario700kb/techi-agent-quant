@@ -181,7 +181,7 @@ function RiskBody({ data }: { data: RiskOverview }) {
         { label: "Risk enforcement", value: <StatusPill state={data.enforcement_enabled === null ? "unknown" : data.enforcement_enabled ? "enforced" : "enforcement_off"} />, hint: "risk_config.yaml · enforcement.enabled" },
         { label: "Kill switch", value: <StatusPill state={ks.engaged ? "halted" : "ok"} label={ks.engaged ? t("Engaged ({mode})", { mode: String(ks.mode) }) : "Released"} />, hint: ks.engaged ? ks.reason : "operated from the host CLI only" },
         { label: "Broker writes", value: <Badge tone="bad"><Lock className="size-3" aria-hidden /><T>DISABLED@writes</T></Badge>, hint: `${exec.phase} · ${t("mode")} ${exec.mode}` },
-        { label: "Decisions today (UTC)", value: <span className="text-sm text-ink"><b className="text-emerald-400">{data.decisions_today.approved}</b> {t("approved")} · <b className="text-rose-400">{data.decisions_today.rejected}</b> {t("rejected")} · {data.decisions_today.not_applicable} HOLD</span>, hint: t("{r} refused execution(s) · {s} safety event(s)", { r: data.refused_executions, s: data.safety_events.length }) },
+        { label: "Decisions today (UTC)", value: <span className="text-sm text-ink"><b className="text-emerald-400">{data.decisions_today.approved}</b> {t("pre-approved")} · <b className="text-rose-400">{data.decisions_today.rejected}</b> {t("rejected")} · {data.decisions_today.not_applicable} HOLD</span>, hint: t("{r} refused execution(s) · {s} safety event(s)", { r: data.refused_executions, s: data.safety_events.length }) },
       ]} />
 
       <Grid className="lg:grid-cols-3">

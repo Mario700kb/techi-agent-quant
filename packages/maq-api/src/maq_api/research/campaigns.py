@@ -6174,27 +6174,28 @@ def _resumption_view(session: Session, key: str, content: Mapping[str, Any],
             "datasets": robustness_datasets(session, content, versions), "open": _open_robustness(session, key)}
 
 
+class _View(dict[str, Any]):
+    """The header's numbers; ``keep`` is False when an input of their ledger could not be read."""
+
+    keep = True
+
+
 def trial_view(session: Session) -> dict[str, Any]:
     """N_raw / N_sel for the dashboard header of the campaign view (techi-trial-accounting/2)."""
-    from maq_api.routes.research_learning import _all_returns
-    from maq_api.services import research_experiments as exps
+    from maq_api.research import ledger_cache
 
-    led = trial_ledger.accounting(
-        session,
-        _all_returns(session),
-        exps.reruns(session),
-        exps.stress_scenarios(session),
-        exps.reevaluations(session),
-    )
-    return {
+    led = ledger_cache.shared(session)  # AF21-05: the research pages read the same ledger
+    view = _View({
         "n_raw": led["n_raw"],
         "n_sel": led["n_sel"],
         "binding": led["binding"],
         "format": led["format"],
-    }
+    })
+    view.keep = ledger_cache.readable(led)
+    return view
 
 
-def _trial_inputs(session: Session) -> tuple[int | None, ...]:
+def _trial_inputs(session: Session) -> tuple[Any, ...]:
     """An exact fingerprint of everything ``trial_view`` reads, on the request's own session (one statement and the
     ledger's own hold-out count; no second pooled connection). Every source is append-only (insert-only triggers):
     ``research_evidence`` and its ``research_evidence_trades`` (0020), ``factory_trials`` and
@@ -6219,8 +6220,15 @@ def _trial_inputs(session: Session) -> tuple[int | None, ...]:
         experiments.scalar_subquery(), count(EvolutionMember), looks.scalar_subquery(),
     )).one()  # fmt: skip
     # G11: validation claims and window runs (config_versions kind validation_evaluation) are ledger inputs too
+    # AD-05 / MCI (v03.24.1): started factor studies and claimed confirmatory looks are ledger inputs as well
     return (*(None if v is None else int(v) for v in row), trial_ledger._holdout_looks(session),
-            *trial_ledger._validation_looks(session))
+            *(trial_ledger._validation_looks_complete(session) or (None, None)), trial_ledger._factor_looks(session),
+            trial_ledger._confirmatory_looks(session))
+
+
+def _inputs_readable(key: tuple[Any, ...]) -> bool:
+    """False when a count could not be read: such a fingerprint never keeps a ledger or a view."""
+    return all(v is not None for v in key[_HOLDOUT_INPUT:])
 
 
 class _TrialViewMemo:
@@ -6230,16 +6238,16 @@ class _TrialViewMemo:
         self.entry_lock = threading.Lock()
         # single flight: one computation at a time, the others wait for it
         self.compute_lock = threading.Lock()
-        self.entry: tuple[weakref.ref[Any], tuple[int | None, ...], dict[str, Any]] | None = None
+        self.entry: tuple[weakref.ref[Any], tuple[Any, ...], dict[str, Any]] | None = None
 
-    def get(self, engine: Any, key: tuple[int | None, ...]) -> dict[str, Any] | None:
+    def get(self, engine: Any, key: tuple[Any, ...]) -> dict[str, Any] | None:
         with self.entry_lock:
             entry = self.entry
         if entry is None or entry[0]() is not engine or entry[1] != key:
             return None
         return dict(entry[2])
 
-    def put(self, engine: Any, key: tuple[int | None, ...], view: Mapping[str, Any]) -> None:
+    def put(self, engine: Any, key: tuple[Any, ...], view: Mapping[str, Any]) -> None:
         with self.entry_lock:
             self.entry = (weakref.ref(engine), key, dict(view))
 
@@ -6274,7 +6282,7 @@ def trial_view_memo(session: Session) -> dict[str, Any]:
         view = trial_view(session)
         # SF21-R1 (R-1): an unknown hold-out count (None: the read failed or the table is absent) is never memoised, so a
         # transient failure cannot keep an understated N until the next input change
-        if key[_HOLDOUT_INPUT] is not None and _trial_inputs(session) == key:
+        if getattr(view, "keep", True) and _inputs_readable(key) and _trial_inputs(session) == key:
             _TRIAL_MEMO.put(engine, key, view)
         return view
 

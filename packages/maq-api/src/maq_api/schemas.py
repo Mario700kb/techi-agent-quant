@@ -183,6 +183,24 @@ class RiskEvaluationView(Model):
     created_at: datetime
 
 
+class PaperStep(Model):
+    key: Literal["fusion", "risk", "entry", "paper"]
+    state: Literal["passed", "stopped", "not_reached", "waiting", "unknown"]
+
+
+class PaperExecution(Model):
+    """AF21-08: the baseline PAPER result of a decision, from recorded evidence only (``services.paper_outcome``)."""
+
+    status: Literal["EXECUTED", "REJECTED", "NOT_EXECUTED", "PENDING", "UNKNOWN"]
+    code: str
+    reason: str | None = None  # the recorded English text
+    facts: dict[str, float] = Field(default_factory=dict)  # distances from the entry and reward/risk
+    trade_id: str | None = None
+    trade_status: str | None = None
+    ledger: Literal["baseline_paper"] = "baseline_paper"
+    steps: list[PaperStep]
+
+
 class SignalView(Model):
     id: str
     run_id: str
@@ -200,6 +218,7 @@ class SignalView(Model):
     agents: list[AgentOutputView] = Field(default_factory=list)
     fusion: FusionView | None = None
     simulated: bool = False
+    paper_execution: PaperExecution | None = None
     # A risk approval is never an execution permission: broker writes are locked.
     execution_permitted: Literal[False] = False
 

@@ -1,3 +1,4 @@
+import { PaperStatus, RISK_STEP } from "../components/paperExecution";
 import { T, useT } from "../lib/i18n";
 import { ArrowLeft } from "lucide-react";
 import { Link, useParams } from "react-router";
@@ -112,7 +113,8 @@ function RunBody({ detail }: { detail: RunDetail }) {
             <div className="space-y-3">
               <KeyValue
                 items={[
-                  ["Risk", <StatusPill key="r" state={signal.risk_outcome} />],
+                  ["Risk (preliminary)", <StatusPill key="r" state={signal.risk_outcome} label={RISK_STEP[signal.risk_outcome]} />],
+                  ["PAPER result", <PaperStatus key="p" paper={signal.paper_execution} />],
                   ["Fusion → after risk", <span key="f" className="inline-flex gap-1"><ActionBadge action={signal.research_action} /> → <ActionBadge action={signal.final_action} /></span>],
                   ["Execution permitted", <Badge key="e" tone="bad"><T>NO</T></Badge>],
                 ]}

@@ -8,8 +8,10 @@ import { useRefresh } from "../api/hooks";
 import type { FunnelCohort, FusionOverviewView, FusionPlan, ManagementAnswer, PositionContext, PositionManagement, ShadowExperimentView } from "../api/fusion2";
 import { DASH, formatDuration, formatLatency, formatMoney, formatNumber, formatPercent, formatPrice, formatSigned, titleCase } from "../lib/format";
 import { T, useT } from "../lib/i18n";
+import type { Action } from "../api/types";
 import type { Tone } from "../lib/status";
 import { KpiRow, KpiTile, TechDetails } from "./kit";
+import { PaperPath, RISK_STEP } from "./paperExecution";
 import { useReauth, useWindowOpen } from "./reauth";
 import { ActionBadge, Badge, Button, Card, DataTable, EmptyState, Grid, KeyValue, Notice, QueryView, Stat, StatusPill, Timestamp } from "./ui";
 
@@ -27,7 +29,10 @@ const OUTCOME: Record<string, string> = {
   quorum_not_met: "Quorum not met",
   regime_disagreement: "Regime disagreement",
   risk_rejected: "The Risk Engine rejected the decision",
-  entry_refused: "Approved, but refused at the entry check",
+  entry_refused: "Pre-approved, but refused at the final entry check",
+  not_executed: "Pre-approved, but nothing was opened",
+  entry_pending: "Pre-approved; the final entry check is not finished",
+  entry_not_recorded: "Pre-approved; no entry result was recorded",
 };
 const STAGE: Record<string, string> = { providers: "AI providers", fusion: "Fusion", risk: "Risk Engine", execution: "PAPER entry" };
 const EXITS: Record<string, string> = { take_profit: "Take profit", stop_loss: "Stop loss", expired: "Time limit", opposite_signal: "Opposite signal", kill_switch: "Kill switch" };
@@ -69,10 +74,17 @@ function FusionStatus({ view }: { view: FusionOverviewView }) {
       <KpiRow>
         <KpiTile label="Operating profile" value={view.operating.active} hint={t("{tf} analysis · context {ctx}", { tf: budget.analysis_timeframe, ctx: budget.context_timeframes.join(" + ") || DASH })} />
         <KpiTile label="Market" value={market.freshness === "fresh" ? "Open" : titleCase(market.freshness)} hint={market.quote_age_seconds !== null ? t("quote age {age}", { age: formatDuration(market.quote_age_seconds) }) : undefined} />
-        <KpiTile label="AI analyses left today" value={`${budget.left_today} / ${budget.max_per_day}`} hint={t("{n} used · resets 00:00 UTC", { n: budget.used_today })} />
+        <KpiTile label="Scheduled analyses left today" value={`${budget.left_today} / ${budget.max_per_day}`} hint={t("{n} used · resets 00:00 UTC", { n: budget.used_today })} />
         <KpiTile label="Next eligible analysis" value={!budget.schedule_enabled ? "Off" : next ? <Timestamp iso={next} /> : "On trigger"}
           hint={budget.started_last_hour !== null && budget.max_per_hour !== null ? t("{n} of {m} started in the last hour", { n: budget.started_last_hour, m: budget.max_per_hour }) : undefined} />
       </KpiRow>
+      <TechDetails summary="Daily limits: the schedule and each AI account">
+        <p className="mb-2 text-xs text-ink-2">{t("The schedule starts at most {n} analyses a day. Separately, each AI account has a hard limit of calls that counts every analysis, scheduled or manual. A manual analysis may only use calls the schedule does not still need today. A refused or failed call is never repeated.", { n: budget.max_per_day })}</p>
+        <KeyValue items={[
+          [t("Scheduled analyses"), <span key="s" className="num">{budget.used_today} / {budget.max_per_day}</span>],
+          ...budget.provider_calls.map((c): [ReactNode, ReactNode] => [t("Calls of {agent}", { agent: c.agent }), <span key={c.agent} className="num">{c.used_today} / {c.limit}</span>]),
+        ]} />
+      </TechDetails>
       <Card title="Latest AI decision" subtitle={latest?.completed_at ? <>{view.instrument} {latest.timeframe} · <Timestamp iso={latest.completed_at} /></> : undefined}
         actions={<StateTag tone="info" label="Baseline PAPER" />}>
         {!latest ? <EmptyState title="No real AI analysis yet" compact /> : (
@@ -84,6 +96,7 @@ function FusionStatus({ view }: { view: FusionOverviewView }) {
                 <div className="text-xs text-ink-3">{t("Decided at: {stage}", { stage: t(STAGE[latest.outcome.stage] ?? latest.outcome.stage) })}{latest.outcome.detail && <> · <span className="[overflow-wrap:anywhere]">{latest.outcome.detail}</span></>}</div>
               </div>
             </div>
+            {latest.paper_execution && latest.fusion && <PaperPath paper={latest.paper_execution} signal={{ research_action: latest.fusion.action as Action }} />}
             <Grid className="lg:grid-cols-2">
               <DataTable
                 rows={latest.providers} rowKey={(p) => p.agent} dense
@@ -99,7 +112,7 @@ function FusionStatus({ view }: { view: FusionOverviewView }) {
                 <KeyValue items={[
                   ["Fusion score", formatSigned(latest.fusion?.score, 2)],
                   ["Market regime", latest.fusion ? t(titleCase(latest.fusion.regime)) : DASH],
-                  ["Risk Engine", <StatusPill key="risk" state={latest.risk_outcome} />],
+                  ["Risk (preliminary)", <StatusPill key="risk" state={latest.risk_outcome} label={RISK_STEP[latest.risk_outcome ?? ""]} />],
                   ["AI market context", latest.context ? `${latest.context.state}${latest.context.expired ? ` · ${t("expired")}` : ""}` : DASH],
                   ["Whole cycle", `${formatLatency(latest.duration_ms)}${latest.cost_usd === null ? "" : ` · $${formatNumber(latest.cost_usd, 3)}`}`],
                   ...(latest.management ? [["Position question", latest.management.requested
@@ -136,7 +149,7 @@ const STEPS: Array<[keyof FunnelCohort, string]> = [
   ["fusion_decisions", "Fusion decisions"],
   ["directional_candidates", "Directional score reached"],
   ["regime_and_quorum_approved", "Regime and quorum passed"],
-  ["risk_approved", "Approved by the Risk Engine"],
+  ["risk_approved", "Pre-approved by the Risk Engine"],
   ["paper_entries", "PAPER positions opened"],
 ];
 
@@ -354,7 +367,7 @@ export function AgentOperationsSection() {
                 { key: "cost", header: "Cost (estimate)", align: "right", cell: (a) => <>{formatMoney(a.operational.cost_usd_estimate)}<span className="block text-[11px] text-ink-3">{t("{p} of calls priced", { p: formatPercent(a.operational.cost_coverage, 0) })}</span></>, hideBelow: "md" },
                 { key: "agree", header: "Same side as Fusion", align: "right", cell: (a) => `${a.agreement.with_fusion} / ${a.agreement.compared}` },
                 { key: "advice", header: "Position advice: usable / asked", align: "right", hideBelow: "lg", cell: (a) => (a.contribution.position_management ? `${a.contribution.position_management.usable} / ${a.contribution.position_management.asked}` : DASH) },
-                { key: "part", header: "Supported: decided / approved / opened", align: "right", cell: (a) => `${a.contribution.supported_decisions} / ${a.contribution.supported_and_risk_approved} / ${a.contribution.supported_and_opened}`, hideBelow: "lg" },
+                { key: "part", header: "Supported: decided / pre-approved / opened", align: "right", cell: (a) => `${a.contribution.supported_decisions} / ${a.contribution.supported_and_risk_approved} / ${a.contribution.supported_and_opened}`, hideBelow: "lg" },
               ]} />
             <p className="border-t border-line px-3 py-2 text-xs text-ink-3 sm:px-4"><T>Predictive and financial results per agent are not available: there is no approved outcome data for every decision, and executed trades were chosen by Fusion itself. An agent score is not a probability.</T></p>
           </>

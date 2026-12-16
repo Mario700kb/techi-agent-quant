@@ -6,8 +6,13 @@ An action needs strictly more evidence than doing nothing:
   or PROTECT. INVALIDATE is the result only when a majority of those agents say the thesis is invalid.
 * PROTECT: at least ``min_protect`` (2) usable agents propose the SAME kind, nobody wants to keep the stop
   unchanged more than protect it, and the least aggressive proposal is used (breakeven: the manager computes the
-  level; trail: the widest distance; stop: the level farthest from the price).
+  level; trail: the widest distance; stop: the level farthest from the price). The largest group of one kind decides;
+  two groups of the same size are a conflict and nothing happens.
 * Anything else: no action. The deterministic stop, target and time limit stay exactly as they are.
+
+AF21-04 (v03.24.1): the frozen text of SQ-XAU-EXIT-03 asks for "2 equal proposals to protect". Up to v03.24.0 this module
+wanted EVERY protection proposal to be of one kind, so a third, different proposal blocked two or three equal ones. The
+protocol and its sha256 are unchanged; ``PROTECT_RULE`` in every record tells which rule judged a round.
 
 Missing, invalid, stale or misaddressed answers never count for any side and are reported with the reason.
 """
@@ -31,6 +36,7 @@ from maq_api.fusion2.contracts import (
 from maq_api.fusion2.position_manager import Position, unusable
 
 AGGREGATION: Final = "techi-management-fusion/1"
+PROTECT_RULE: Final = "largest-equal-group/1"  # absent in a record: judged before v03.24.1 (all proposals of one kind)
 MIN_EXIT: Final = 3
 MIN_PROTECT: Final = 2
 MAX_DISSENT: Final = 1
@@ -47,7 +53,7 @@ class Outcome:
 
     def record(self) -> dict[str, Any]:
         rec = self.recommendation
-        return {"aggregation": AGGREGATION, "action": self.action, "code": self.code, "counts": self.counts,
+        return {"aggregation": AGGREGATION, "protect_rule": PROTECT_RULE, "action": self.action, "code": self.code, "counts": self.counts,
                 "refused": self.refused, "recommendation": rec.model_dump(mode="json") if rec else None}  # fmt: skip
 
 
@@ -128,9 +134,11 @@ def aggregate(answers: Mapping[str, Any], expected_agents: Sequence[str], positi
     protect = [r for r in usable if r.action == "PROTECT"]
     keep = len(usable) - len(protect)
     if len(protect) >= MIN_PROTECT and keep <= len(protect):
-        kinds = {r.protection.kind for r in protect if r.protection}
-        if len(kinds) != 1:
+        ranked = Counter(r.protection.kind for r in protect if r.protection).most_common()
+        kind, size = ranked[0]
+        if size < MIN_PROTECT or (len(ranked) > 1 and ranked[1][1] == size):
             return result(None, "conflicting_protection")
+        protect = [r for r in protect if r.protection and r.protection.kind == kind]
         if not _overlaps(protect):
             return result(None, "validity_disjoint")
         proposals = [r.protection for r in protect if r.protection]

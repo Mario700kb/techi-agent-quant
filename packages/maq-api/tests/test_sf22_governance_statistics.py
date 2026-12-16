@@ -364,9 +364,14 @@ def test_f09_a_missing_table_is_incomplete_never_zero_and_never_rolls_back_the_c
 
 
 @pytest.mark.parametrize(
-    "target", ["evolution_members", "config_versions", "strategy_holdout_evaluations"]
+    ("target", "reasons"),
+    [
+        ("evolution_members", 1),
+        ("config_versions", 3),  # v03.24.1: validation, factor and confirmatory looks all read it by column
+        ("strategy_holdout_evaluations", 1),
+    ],
 )
-def test_f09_a_transient_read_error_is_incomplete(client: TestClient, target: str) -> None:
+def test_f09_a_transient_read_error_is_incomplete(client: TestClient, target: str, reasons: int) -> None:
     with _ctx(client).database.session() as db:
         real = db.execute
 
@@ -379,7 +384,7 @@ def test_f09_a_transient_read_error_is_incomplete(client: TestClient, target: st
 
         db.execute = flaky  # type: ignore[method-assign]
         ledger = trial_ledger.accounting(db, {}, set())
-    assert ledger["status"] == "incomplete" and len(ledger["incomplete"]) == 1
+    assert ledger["status"] == "incomplete" and len(ledger["incomplete"]) == reasons
     assert trial_ledger.dsr_at_bases({date(2025, 1, 6) + timedelta(days=d): (d % 5 - 2) / 100 for d in range(30)},
                                      ledger)["available"] is False  # fmt: skip
 

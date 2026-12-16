@@ -282,11 +282,12 @@ class ModeRunner:
                 state: dict[str, Any], cfg: dict[str, Any],
                 now: datetime) -> tuple[state_aware.TradingState | None, gate.Decision]:  # fmt: skip
         """v03.23.0: the state-aware skip. The gate's own decision unless the capability is active; while an approved
-        activation is running (v03.24.0) the difference is measured and the gate's decision stays."""
+        activation is running (v03.24.0) the difference is measured and the gate's decision stays. AF21-10 (v03.24.1): the
+        measurement goes on when the server ceiling leaves the scheduler out; such a server can never act on it."""
         from maq_api.fusion2 import activation, flags
 
         ceiling = self.ctx.settings.fusion2_capabilities
-        if flags.STATE_SCHEDULER not in ceiling:
+        if not ceiling:
             return None, decision
         live = flags.STATE_SCHEDULER in flags.active(ceiling, db)
         if not live and not activation.running(db):

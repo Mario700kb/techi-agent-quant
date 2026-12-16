@@ -24,6 +24,7 @@ from maq_api.fusion2 import activation, costs, flags, position_advice, profiles,
 from maq_api.fusion2 import position_manager as pm
 from maq_api.fusion2.contracts import INSTRUMENT, finite
 from maq_api.fusion2.position_context import build
+from maq_api.services import paper_outcome
 from maq_api.services.signal_paper import EXCLUDED_REASONS, INITIAL_BALANCE, MT5
 
 SCHEMA: Final = "techi-fusion-overview/1"
@@ -38,13 +39,18 @@ def quote_of(monitor: Any, now: datetime) -> pm.Quote | None:
     return pm.Quote(float(state.bid), float(state.ask), now, state.quote_time)
 
 
+#: the recorded PAPER result -> the headline of the latest decision
+_RESULT = {"EXECUTED": "opened", "REJECTED": "entry_refused", "NOT_EXECUTED": "not_executed", "PENDING": "entry_pending",
+           "UNKNOWN": "entry_not_recorded"}  # fmt: skip
+
+
 def no_trade_reason(
-    run: AnalysisRun, fusion: FusionDecision | None, signal: Signal | None
+    run: AnalysisRun, fusion: FusionDecision | None, signal: Signal | None, paper: dict[str, Any] | None
 ) -> dict[str, Any]:
-    """Why the latest analysis did or did not open a PAPER position: the first gate that stopped it."""
+    """Why the latest analysis did or did not open a PAPER position: the first gate that stopped it. ``paper``: its
+    ``paper_outcome``."""
     from maq_api.services.ai_diagnostics import fused_hold_reason
 
-    paper = (run.provenance or {}).get("paper_trade") or {}
     if fusion is None:
         return {"stage": "providers", "code": "no_fusion_decision", "detail": run.error}
     if fusion.action not in ("BUY", "SELL"):
@@ -56,9 +62,8 @@ def no_trade_reason(
             "code": "risk_rejected",
             "detail": ", ".join(str(i) for i in items)[:300] or None,
         }
-    if paper.get("opened") is True:
-        return {"stage": "execution", "code": "opened", "detail": None}
-    return {"stage": "execution", "code": "entry_refused", "detail": paper.get("reason")}
+    status = paper["status"] if paper is not None else "UNKNOWN"
+    return {"stage": "execution", "code": _RESULT[status], "detail": paper["reason"] if paper is not None else None}
 
 
 def latest_analysis(db: Session, now: datetime) -> dict[str, Any] | None:
@@ -72,6 +77,7 @@ def latest_analysis(db: Session, now: datetime) -> dict[str, Any] | None:
         select(AiMarketContext).where(AiMarketContext.run_id == run.id).limit(1)
     ).first()
     facts = run.provenance or {}
+    paper = paper_outcome.outcomes(db, [signal])[signal.id] if signal else None
     published = None
     if context is not None and run.completed_at is not None:
         published = round((context.created_at - run.completed_at).total_seconds() * 1000)
@@ -88,7 +94,8 @@ def latest_analysis(db: Session, now: datetime) -> dict[str, Any] | None:
                    "agreement": fusion.agreement_ratio} if fusion else None,
         "cost_usd": round(sum(o.cost_usd or 0.0 for o in run.outputs), 5) if run.outputs else None,
         "management": facts.get(position_advice.KEY),
-        "risk_outcome": signal.risk_outcome if signal else None, "outcome": no_trade_reason(run, fusion, signal),
+        "paper_execution": paper,
+        "risk_outcome": signal.risk_outcome if signal else None, "outcome": no_trade_reason(run, fusion, signal, paper),
         "plan_source": facts.get("plan_source"),
         "timing": {**(facts.get("timing") or {}), "context_publication_ms": published,
                    "recorded": "timing" in facts},
@@ -99,7 +106,8 @@ def latest_analysis(db: Session, now: datetime) -> dict[str, Any] | None:
 
 def budget(db: Session, now: datetime) -> dict[str, Any]:
     from maq_api.scheduling import settings as modes
-    from maq_api.services import analysis_schedule
+    from maq_api.services import ai_accounts, analysis_schedule
+    from maq_api.services.analysis import AnalysisService
 
     schedule, cfg, state = analysis_schedule.load(db), modes.load(db), modes.state(db)
     starts = [datetime.fromisoformat(s) for s in state.get("starts") or []]
@@ -123,6 +131,10 @@ def budget(db: Session, now: datetime) -> dict[str, Any]:
             minutes=int(cfg["periodic_context_minutes"]))).isoformat() if adaptive and periodic else None,
         "analysis_timeframe": schedule["timeframe"], "context_timeframes": cfg["context_timeframes"],
         "last_decision": state.get("last_decision"), "resets": "00:00 UTC",
+        # AF21-09: the schedule's limit and the hard limit of each AI account are two different limits
+        "provider_calls": [{"agent": name, "used_today": ai_accounts.calls_today(db, account.id, now),
+                            "limit": account.daily_call_limit}
+                           for name, account in sorted(AnalysisService.enabled_accounts(db).items())],
     }  # fmt: skip
 
 

@@ -18,7 +18,7 @@ const STATE: Record<string, [Tone, string]> = {
 };
 const CODE: Record<string, string> = {
   not_approved: "Needs the approval of the plan", not_reached: "An earlier stage comes first", healthy: "All checks in order", collecting: "Collecting evidence", checkpoint_reached: "Checkpoint reached", observing: "Reading new quotes",
-  accepted: "Accepted", switched_on_by_operator: "Switched on again by the operator", measuring: "Measuring", active_skips_only: "Active: it can only skip an analysis", measured_waiting_for_earlier_stages: "Measured; waits for the earlier stages", measured_waiting_time: "Measured; waits one day",
+  accepted: "Accepted", switched_on_by_operator: "Switched on again by the operator", measuring: "Measuring", active_skips_only: "Active: it can only skip an analysis", measured_waiting_for_earlier_stages: "Measured; waits for the earlier stages", measured_waiting_time: "Measured; waits one day", measurement_only: "Measurement only: it cannot skip an analysis",
   would_skip_too_much: "It would skip too many analyses", low_disk: "Not enough free disk", a0_mismatch: "The copy did not match the baseline", low_valid_answer_rate: "Too many unusable answers", two_cycles_without_quorum: "Two analyses without enough answers",
   repeated_provider_call: "An agent was called twice", daily_limit_exceeded: "The daily limit was exceeded", switched_off_by_operator: "It stays off until you switch it on", server_ceiling: "Not allowed by the server", s0_accepted: "S0 limits not met yet",
   plan_source: "No scalping plan source", finished: "Finished", broker_locks_closed: "A broker lock is open", schedule_on: "The schedule is off", daily_limit_44_or_less: "The daily limit is above 44", risk_configuration_readable: "The risk configuration cannot be read", disk: "Not enough free disk",
@@ -80,7 +80,7 @@ function Activation({ view, refetch }: { view: ActivationView; refetch: () => Pr
           : view.status === "running" ? <Button disabled={busy} onClick={pause}><T>Pause new stages</T></Button>
           : <Button onClick={() => reauth.ask({ title: "Continue the activation?", confirmLabel: "Continue", run: (credentials) => api.fusionActivationResume(credentials) })}><T>Continue</T></Button>}>
         <div className="space-y-4">
-          {!view.server_ready && <Notice tone="warn" title="Not allowed by the server"><T>The server configuration does not allow every function of the plan yet.</T></Notice>}
+          {!view.server_ready && idle && <Notice tone="warn" title="Not allowed by the server"><T>The server configuration does not allow every function of the plan yet.</T></Notice>}
           {view.server_ready && idle && <Notice tone="info" title={view.status === "stopped" ? "Stopped: a new approval is needed" : "Ready: nothing new is on yet"}><T>One approval with password and code starts the whole sequence.</T></Notice>}
           {view.status === "paused" && <Notice tone="warn" title="Paused"><T>No new stage starts. What is on stays on, and the automatic returns stay armed.</T></Notice>}
           {view.resources.collection_paused && <Notice tone="bad" title="Collection paused: low disk space"><T>The virtual experiments write nothing until there is enough free space. The PAPER account is not affected.</T></Notice>}

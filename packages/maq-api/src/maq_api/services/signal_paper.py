@@ -398,14 +398,16 @@ class Refusal(str):
     """Why no position was opened: the English reason (a ``str``, as before) plus ``code``.
 
     ``code`` is a ``maq_risk.sizing.RefusalCode`` value for the v03.4.8 sizing and margin
-    refusals, None for the older free-text reasons.
+    refusals; since v03.24.1 (AF21-08) every refusal names one. ``facts``: the distances from the entry and the
+    reward/risk that were compared, as far as they were known (record only).
     """
 
     code: str | None
+    facts: dict[str, float]
 
-    def __new__(cls, text: str, code: str | None = None) -> Refusal:
+    def __new__(cls, text: str, code: str | None = None, facts: dict[str, float] | None = None) -> Refusal:
         value = super().__new__(cls, text)
-        value.code = code
+        value.code, value.facts = code, dict(facts or {})
         return value
 
 
@@ -548,8 +550,9 @@ def structure_stop(side: str, entry: float, distance: float, spread: float, atr_
         return None
     max_atr = float(cfg.get("max_stop_atr", 3.0))
     if distance > max_atr * atr_value + RISK_EPSILON:  # any stop, widened or not
-        return (f"stop too far: {distance:g} from the entry, above {max_atr:g} x ATR "
-                f"{atr_value:g}")  # fmt: skip
+        return Refusal(f"stop too far: {distance:g} from the entry, above {max_atr:g} x ATR "
+                       f"{atr_value:g}", "stop_too_far",
+                       {"proposed_stop_distance": distance, "max_stop_distance": max_atr * atr_value})  # fmt: skip
     if not bars:
         return None
     from maq_api.services.bar_context import nearest_level
@@ -567,8 +570,10 @@ def structure_stop(side: str, entry: float, distance: float, spread: float, atr_
     if distance >= required:
         return record
     if required > max_atr * atr_value + RISK_EPSILON:
-        return (f"structure stop too far: the swing at {level['price']:g} needs "
-                f"{required:g} from the entry, above {max_atr:g} x ATR {atr_value:g}")  # fmt: skip
+        return Refusal(f"structure stop too far: the swing at {level['price']:g} needs "
+                       f"{required:g} from the entry, above {max_atr:g} x ATR {atr_value:g}", "structure_stop_too_far",
+                       {"proposed_stop_distance": distance, "effective_stop_distance": required,
+                        "max_stop_distance": max_atr * atr_value})  # fmt: skip
     record.update(adjusted=True, used_distance=required)
     return record
 
@@ -607,16 +612,16 @@ def sized_entry(session: Session, monitor: Any, *, side: str, instrument: str,
     risk: dict[str, Any] = raw_risk if isinstance(raw_risk, dict) else {}
     sl_value, tp_value = _pips(risk.get("stop_loss_pips")), _pips(risk.get("take_profit_pips"))
     if sl_value is None:
-        return "the signal has no valid stop loss"
+        return Refusal("the signal has no valid stop loss", "no_stop_loss")
     if tp_value is None and checks.get("require_take_profit", True):
-        return "the signal has no valid take profit"
+        return Refusal("the signal has no valid take profit", "no_take_profit")
     sl_pips, tp_pips = sl_value, tp_value or 0.0
     quote = _fresh_quote(monitor, instrument)
     spec = monitor.snapshot.specs.get(instrument)
     if quote is None:
-        return "no fresh live quote"
+        return Refusal("no fresh live quote", "no_fresh_quote")
     if not spec:
-        return "no symbol specification"
+        return Refusal("no symbol specification", "no_symbol_spec")
     try:  # v03.4.8: a spec without a usable grid or tick is refused, never defaulted
         grid = VolumeGrid.from_spec(spec)
         positive_field(spec, "tick_size")
@@ -630,13 +635,13 @@ def sized_entry(session: Session, monitor: Any, *, side: str, instrument: str,
     direction = 1.0 if side == "BUY" else -1.0
     # Point A: ATR from completed bars of this timeframe, still current now; no ATR, no position.
     if not atr_value or atr_value <= 0:
-        return "no ATR(14): not enough completed bars"
+        return Refusal("no ATR(14): not enough completed bars", "atr_unavailable")
     if timeframe is not None:
         from maq_api.services.freshness import bars_current
 
         current, why = bars_current(instrument, timeframe, last_bar_time, now=now)
         if not current:
-            return f"bars are not current at opening: {why}"
+            return Refusal(f"bars are not current at opening: {why}", "bars_not_current")
     # Point B: the stop is placed from the entry price of this moment (ask/bid above) and its
     # distance is checked now, with the current spread and the broker's minimum stop level.
     distance = sl_pips * pip
@@ -646,8 +651,10 @@ def sized_entry(session: Session, monitor: Any, *, side: str, instrument: str,
     minimum = max(minimum_distance(spread, atr_value),
                   float(spec.get("stops_level") or 0) * float(spec.get("point") or 0))  # fmt: skip
     if distance < minimum:
-        return (f"stop too tight: {distance:g} from the entry, minimum {minimum:g} "
-                f"(5 x spread {spread:g}, 0.5 x ATR {atr_value:g}, broker stop level)")  # fmt: skip
+        return Refusal(f"stop too tight: {distance:g} from the entry, minimum {minimum:g} "
+                       f"(5 x spread {spread:g}, 0.5 x ATR {atr_value:g}, broker stop level)", "stop_too_tight",
+                       {"proposed_stop_distance": distance, "min_stop_distance": minimum})  # fmt: skip
+    proposed = distance
     structure = structure_stop(side, entry, distance, spread, atr_value, structure_bars,
                                structure_cfg)  # fmt: skip
     if isinstance(structure, str):
@@ -657,16 +664,16 @@ def sized_entry(session: Session, monitor: Any, *, side: str, instrument: str,
     stop = entry - direction * distance
     target = entry + direction * tp_pips * pip if tp_pips > 0 else None
     if target is not None and target <= 0:
-        return f"the take profit ({target:g}) is not a valid price"
+        return Refusal(f"the take profit ({target:g}) is not a valid price", "target_not_a_price")
     fraction = min(float(risk.get("risk_fraction_of_initial") or DEFAULT_RISK_FRACTION),
                    per_trade_risk or DEFAULT_RISK_FRACTION, MAX_RISK_FRACTION)  # fmt: skip
     currency = _account_currency(monitor)
     tick_value, problem, facts = checked_tick_value(spec, currency, (bid + ask) / 2)
     if tick_value is None:
-        return problem or "no tick value"
+        return Refusal(problem or "no tick value", "tick_value_unavailable")
     one_lot_loss = money(spec, distance, 1.0, tick_value)
     if not one_lot_loss or one_lot_loss <= 0 or fraction <= 0:
-        return "cannot size: no tick value"
+        return Refusal("cannot size: no tick value", "tick_value_unavailable")
     # Reward/risk per lot from the real entry, the final stop and the modelled cost. Exits are
     # measured on the closing side (SELL: ask, BUY: bid) from an entry taken on the opening side,
     # so the spread is already inside both distances.
@@ -678,12 +685,15 @@ def sized_entry(session: Session, monitor: Any, *, side: str, instrument: str,
     if target is not None:
         gross = money(spec, tp_pips * pip, 1.0, tick_value)
         if gross is None:
-            return "cannot value the take profit: no tick value"
+            return Refusal("cannot value the take profit: no tick value", "tick_value_unavailable")
         reward_risk = (gross - commission) / (one_lot_loss + commission)
         if reward_risk + 1e-9 < min_rr:
-            return (f"reward/risk {reward_risk:.2f} below the minimum {min_rr:g}: take profit "
-                    f"{tp_pips * pip:g} and stop {distance:g} from the entry {entry:g}"
-                    + (f" (commission {commission:g} per lot)" if commission else ""))  # fmt: skip
+            return Refusal(f"reward/risk {reward_risk:.2f} below the minimum {min_rr:g}: take profit "
+                           f"{tp_pips * pip:g} and stop {distance:g} from the entry {entry:g}"
+                           + (f" (commission {commission:g} per lot)" if commission else ""), "reward_risk_below_minimum",
+                           {"proposed_stop_distance": proposed, "effective_stop_distance": distance,
+                            "target_distance": tp_pips * pip, "reward_risk": reward_risk,
+                            "min_reward_risk": min_rr})  # fmt: skip
     account = balance(session, engine) if account_balance is None else account_balance
     budget = account * fraction
     step = grid.volume_step
@@ -721,7 +731,7 @@ def sized_entry(session: Session, monitor: Any, *, side: str, instrument: str,
         notional = volume * entry
         minimum_value = float(spec.get("min_notional") or 0.0)
         if notional < minimum_value:
-            return f"order value {notional:.2f} below Binance's minimum {minimum_value:g}"
+            return Refusal(f"order value {notional:.2f} below Binance's minimum {minimum_value:g}", "notional_below_minimum")
         spot_facts["notional"] = round(notional, 2)
     loss_at_stop = volume * loss_per_lot
     # Independent check from the contract size (no tick value involved).
@@ -730,8 +740,8 @@ def sized_entry(session: Session, monitor: Any, *, side: str, instrument: str,
     contract_loss = None if contract_move is None else contract_move + volume * stop_cost
     for loss in (loss_at_stop, contract_loss):  # point C: never above the budget
         if loss is not None and loss > budget + RISK_EPSILON:
-            return (f"sizing check failed: the loss at the stop ({loss:.2f}) exceeds the risk "
-                    f"budget ({budget:.2f})")  # fmt: skip
+            return Refusal(f"sizing check failed: the loss at the stop ({loss:.2f}) exceeds the risk "
+                           f"budget ({budget:.2f})", "sizing_check_failed")  # fmt: skip
     margin_facts: dict[str, Any] = {}
     if not spot:  # spot never borrows: the free-cash cap above is its margin (no leverage)
         margin = _margin_check(session, monitor, spec, instrument=instrument, volume=volume,
@@ -795,19 +805,19 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
     spot = engine == BINANCE_SPOT
     side = str(final_signal.get("action") or "").upper()
     if side not in ("BUY", "SELL"):
-        return "not a BUY/SELL signal"
+        return Refusal("not a BUY/SELL signal", "final_hold")
     if spot and side == "SELL":  # Binance Spot: no short selling (operator decision 2026-11-22)
         held = session.scalars(select(SignalPaperTrade).where(
             SignalPaperTrade.engine == engine, SignalPaperTrade.instrument == instrument,
             SignalPaperTrade.status == "open")).first()  # fmt: skip
         if held is None:
-            return "spot: a SELL opens nothing (no short selling on Binance Spot)"
+            return Refusal("spot: a SELL opens nothing (no short selling on Binance Spot)", "spot_no_short")
         quote_now = _fresh_quote(monitor, instrument)
         if quote_now is None:
-            return "spot: a SELL would close the open BUY, but there is no fresh quote"
+            return Refusal("spot: a SELL would close the open BUY, but there is no fresh quote", "no_fresh_quote")
         _close(session, recorder, held, quote_now[0], "opposite_signal",
                monitor.snapshot.specs.get(instrument), now)  # fmt: skip
-        return "spot: the SELL closed the open BUY (no short selling on Binance Spot)"
+        return Refusal("spot: the SELL closed the open BUY (no short selling on Binance Spot)", "spot_closed_long")
     sized = sized_entry(
         session, monitor, side=side, instrument=instrument, final_signal=final_signal,
         per_trade_risk=per_trade_risk, atr_value=atr_value, timeframe=timeframe,
@@ -821,7 +831,7 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
         SignalPaperTrade.status == "open")).first()  # fmt: skip
     if open_trade is not None:
         if open_trade.side == side:
-            return f"a PAPER {side} {instrument} position is already open"
+            return Refusal(f"a PAPER {side} {instrument} position is already open", "position_already_open")
         _close(session, recorder, open_trade, sized.bid if open_trade.side == "BUY" else sized.ask,
                "opposite_signal", sized.spec, now)  # fmt: skip
     ttl = int(final_signal.get("ttl_minutes") or default_ttl_minutes)
@@ -939,6 +949,37 @@ def _trade_server(trade: SignalPaperTrade) -> str | None:
     return str(server) if server else None
 
 
+QUOTE_POINTS = 200  # points looked up in one statement
+
+
+def _last_quotes(session: Session, instrument: str, server: str | None, points: list[float],
+                 since: datetime) -> dict[float, tuple[float, float]]:  # fmt: skip
+    """The last recorded (bid, ask) at or before each point, none older than ``since``. One index lookup per point: the
+    cost follows the length of the curve, never the number of recorded quotes."""
+    from sqlalchemy import Integer, column, values
+
+    from maq_api.db.models import MarketSnapshot
+
+    found: dict[float, tuple[float, float]] = {}
+    for first in range(0, len(points), QUOTE_POINTS):
+        part = points[first : first + QUOTE_POINTS]
+        wanted = values(column("k", Integer), column("at", MarketSnapshot.observed_at.type), name="wanted").data(
+            [(k, datetime.fromtimestamp(at, UTC)) for k, at in enumerate(part)]).cte("wanted_points")  # fmt: skip
+        quote = select(MarketSnapshot.id).where(MarketSnapshot.instrument == instrument,
+                                                MarketSnapshot.observed_at >= since,
+                                                MarketSnapshot.observed_at <= wanted.c.at)  # fmt: skip
+        if server is not None:
+            quote = quote.where(server_clause(server))
+        last = (quote.order_by(MarketSnapshot.observed_at.desc(), MarketSnapshot.id.desc()).limit(1)
+                .correlate(wanted).scalar_subquery())  # fmt: skip
+        picked = select(wanted.c.k, last.label("quote_id")).cte("picked")
+        for k, bid, ask in session.execute(
+                select(picked.c.k, MarketSnapshot.bid, MarketSnapshot.ask)
+                .join(MarketSnapshot, MarketSnapshot.id == picked.c.quote_id)):  # fmt: skip
+            found[part[k]] = (float(bid), float(ask))
+    return found
+
+
 def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime | None = None,
                  base: float = 0.0, start_floor: datetime | None = None,
                  ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:  # fmt: skip
@@ -953,10 +994,6 @@ def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime
     SELL at the ask) with the tick value each position was sized with. Marks: one per close.
     Cached for a minute (the dashboard polls it).
     """
-    import bisect
-
-    from maq_api.db.models import MarketSnapshot
-
     if not trades:
         return [], []
     now = now or _now()
@@ -970,31 +1007,6 @@ def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime
         start = max(start, _aware(start_floor))
     span = max((now - start).total_seconds(), 1.0)
     bucket = max(MIN_BUCKET_SECONDS, span / MAX_CURVE_POINTS)
-    # v03.4.8 F-02: a position that records its broker server is marked with that server's quotes
-    # only (rows of unknown provenance never count); a legacy position without one keeps the
-    # instrument's quotes, as before.
-    prices: dict[tuple[str, str | None], tuple[list[float], list[tuple[float, float]]]] = {}
-    for instrument, server in {(t.instrument, _trade_server(t)) for t in trades}:
-        query = (select(MarketSnapshot.observed_at, MarketSnapshot.bid, MarketSnapshot.ask)
-                 .where(MarketSnapshot.instrument == instrument,
-                        MarketSnapshot.observed_at >= start - timedelta(seconds=bucket),
-                        MarketSnapshot.observed_at <= now)
-                 .order_by(MarketSnapshot.observed_at))  # fmt: skip
-        if server is not None:
-            query = query.where(server_clause(server))
-        rows = session.execute(query).all()
-        prices[(instrument, server)] = ([_aware(r[0]).timestamp() for r in rows],
-                                        [(float(r[1]), float(r[2])) for r in rows])  # fmt: skip
-
-    def price(trade: SignalPaperTrade, at: float) -> float | None:
-        side = trade.side
-        stamps, quotes = prices.get((trade.instrument, _trade_server(trade)), ([], []))
-        index = bisect.bisect_right(stamps, at) - 1
-        if index < 0:
-            return None
-        bid, ask = quotes[index]
-        return bid if side == "BUY" else ask
-
     # Plus the exact open and close times (and a second before each close), so the balance step
     # and its mark fall on the same time instead of the next 5-minute sample.
     events: list[float] = []
@@ -1006,6 +1018,24 @@ def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime
     grid = [start.timestamp() + k * bucket for k in range(int(span // bucket) + 1)]
     times = sorted({*grid, *(e for e in events if start.timestamp() <= e <= now.timestamp()),
                     now.timestamp()})  # fmt: skip
+    # v03.4.8 F-02: a position that records its broker server is marked with that server's quotes only (rows of unknown
+    # provenance never count); a legacy position without one keeps the instrument's quotes, as before.
+    # AF21-06 (v03.24.1): only the quotes the curve shows are read, one per point with an open position.
+    needed: dict[tuple[str, str | None], set[float]] = {}
+    for t in trades:
+        first = _aware(t.opened_at).timestamp()
+        until = _aware(t.closed_at).timestamp() if t.closed_at else math.inf
+        needed.setdefault((t.instrument, _trade_server(t)), set()).update(at for at in times if first <= at < until)
+    since = start - timedelta(seconds=bucket)
+    prices = {key: _last_quotes(session, *key, sorted(points), since) for key, points in needed.items()}
+
+    def price(trade: SignalPaperTrade, at: float) -> float | None:
+        quote = prices[(trade.instrument, _trade_server(trade))].get(at)
+        if quote is None:
+            return None
+        bid, ask = quote
+        return bid if trade.side == "BUY" else ask
+
     curve: list[dict[str, Any]] = []
     for at in times:
         realized = INITIAL_BALANCE + base + sum(t.profit or 0 for t in trades if t.status == "closed"
