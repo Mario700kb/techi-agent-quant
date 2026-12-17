@@ -17,7 +17,13 @@ from typing import Any, Final
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from maq_api.db.models import PLAN_ACTIVE, AiTradePlan, ShadowPosition
+from maq_api.db.models import (
+    PLAN_ACTIVE,
+    AiTradePlan,
+    AnalysisRun,
+    ShadowPosition,
+    SignalPaperTrade,
+)
 from maq_api.fusion2 import costs
 
 MIN_PAIRS: Final = 50
@@ -104,6 +110,22 @@ def excursions(rows: Sequence[ShadowPosition]) -> dict[str, Any]:
             "given_back_r_median": round(statistics.median(given_back), 4), "basis": "observed polls only, not tick extremes"}  # fmt: skip
 
 
+def five_agent_pairs(db: Session, key: str) -> frozenset[str]:
+    """The pairs whose entry was decided by five agents (v03.25.0). The experiments started on four-agent entries, so these
+    are never pooled with them: they are counted and compared apart, each epoch against its own ``MIN_PAIRS``."""
+    epoch = AnalysisRun.provenance["config"]["decision_epoch"].as_string().is_not(None)
+    ids = select(ShadowPosition.pair_id).where(ShadowPosition.experiment_key == key)
+    trades = select(SignalPaperTrade.id).join(AnalysisRun, AnalysisRun.id == SignalPaperTrade.run_id)
+    planned = select(AiTradePlan.id).join(AnalysisRun, AnalysisRun.id == AiTradePlan.run_id)
+    return frozenset(db.scalars(trades.where(epoch, SignalPaperTrade.id.in_(ids)))) | frozenset(
+        db.scalars(planned.where(epoch, AiTradePlan.experiment_key == key)))  # fmt: skip
+
+
+def _apart(differences: Sequence[tuple[datetime, float]], pairs: int) -> dict[str, Any] | None:
+    """The second epoch of an experiment, or None while it has no pair."""
+    return {"pairs": pairs, "comparison": comparison(differences)} if pairs else None
+
+
 def exit_pairs(db: Session, key: str) -> dict[str, Any]:
     from maq_api.fusion2.shadow import PROTOCOLS
 
@@ -112,21 +134,28 @@ def exit_pairs(db: Session, key: str) -> dict[str, Any]:
     good = [p for p in pairs.values() if (p.get("A0") and (p["A0"].details or {}).get("evaluable") is True
                                           and all(a in p for a in arms))]  # fmt: skip
     judged = sum(bool(p.get("A0")) for p in pairs.values())
+    later = five_agent_pairs(db, key)
+    every, good = good, [p for p in good if p["A0"].pair_id not in later]
     out: dict[str, Any] = {
-        "technical": {"judged_pairs": judged, "evaluable_pairs": len(good),
-                      "not_evaluable_share": round(1 - len(good) / judged, 4) if judged else None,
-                      "held_over_rollover": swap_exposure(db, key), "quality_review": judged >= 20 and 1 - len(good) / judged > 0.05},
-        "excursions": excursions([p["A0"] for p in good]), "comparison": None, "arms": None,
+        "technical": {"judged_pairs": judged, "evaluable_pairs": len(every),
+                      "not_evaluable_share": round(1 - len(every) / judged, 4) if judged else None,
+                      "held_over_rollover": swap_exposure(db, key), "quality_review": judged >= 20 and 1 - len(every) / judged > 0.05},
+        "excursions": excursions([p["A0"] for p in good]), "comparison": None, "arms": None, "five_agent_epoch": None,
     }  # fmt: skip
     if len(arms) == 1:
         return out
     policy = arms[1]
-    differences = [(p["A0"].opened_at, (p[policy].realized_r or 0.0) - (p["A0"].realized_r or 0.0)) for p in good]
-    out["comparison"] = comparison(differences)
+
+    def differences(chosen: Sequence[dict[str, ShadowPosition]]) -> list[tuple[datetime, float]]:
+        return [(p["A0"].opened_at, (p[policy].realized_r or 0.0) - (p["A0"].realized_r or 0.0)) for p in chosen]
+
+    out["comparison"] = comparison(differences(good))
+    apart = [p for p in every if p["A0"].pair_id in later]
+    out["five_agent_epoch"] = _apart(differences(apart), len(apart))
     out["technical"]["changed_exits"] = sum(
         (p[policy].close_reason, p[policy].exit_price)
         != (p["A0"].close_reason, p["A0"].exit_price)
-        for p in good
+        for p in every
     )
     if len(good) < MIN_PAIRS:  # what was given back contains the exit result
         out["excursions"].pop("given_back_r_median", None)
@@ -153,7 +182,9 @@ def entry_pairs(db: Session, key: str) -> dict[str, Any]:
         risk.append(one.initial_risk - zero.initial_risk)
     # a pair is decided when E0 is closed and the plan has ended (filled and closed, or never filled)
     by_plan = {r.id: r for r in rows}
+    later = five_agent_pairs(db, key)
     decided: list[tuple[datetime, float]] = []
+    second: list[tuple[datetime, float]] = []
     compared: list[ShadowPosition] = []
     missed = uncovered = 0
     for plan_id, pair in entered.items():
@@ -165,13 +196,14 @@ def entry_pairs(db: Session, key: str) -> dict[str, Any]:
         if finished and max(x.max_gap_seconds or 0.0 for x in (market, source, limit) if x) > MAX_PAIR_GAP_SECONDS:
             uncovered += 1  # a fill or an exit may have been missed
             continue
-        if finished:
+        into = second if plan_id in later else decided
+        if finished and plan_id not in later:
             compared += [x for x in (market, limit) if x is not None]
         if limit is not None and limit.status == "closed":
-            decided.append((market.opened_at, (limit.realized_r or 0.0) - (market.realized_r or 0.0)))
+            into.append((market.opened_at, (limit.realized_r or 0.0) - (market.realized_r or 0.0)))
         elif limit is None and source.state in ("REJECTED", "EXPIRED", "INVALIDATED", "CANCELLED"):
             missed += 1
-            decided.append((market.opened_at, -(market.realized_r or 0.0)))
+            into.append((market.opened_at, -(market.realized_r or 0.0)))
     out: dict[str, Any] = {
         "technical": {
             "eligible_plans": len(rows), "finished_limit_plans": len(limits), "finished": done,
@@ -185,6 +217,7 @@ def entry_pairs(db: Session, key: str) -> dict[str, Any]:
             "reasons": dict(Counter(r.reason for r in rows if r.reason)),
         },
         "comparison": comparison(decided), "arms": None, "excursions": None,
+        "five_agent_epoch": _apart(second, len(second)),
     }  # fmt: skip
     if len(decided) >= MIN_PAIRS:
         out["arms"] = {a: arm_result([r for r in compared if r.arm == a]) for a in ("E0", "E1")}

@@ -145,9 +145,11 @@ def fusion_explanation(
         lines.append(f"{fusion.agreement_ratio:.0%} of the voting weight supports {fusion.action}.")
     if fusion.regime_ok is False:
         min_ratio = details.get("regime_min_agreement_ratio")
+        needed = details.get("regime_min_agreeing")  # an explicit head count (five-agent decisions)
+        share = f" (needed {float(min_ratio):.0%})" if isinstance(min_ratio, int | float) else ""
         lines.append(
             "The agents did not agree on the market regime"
-            + (f" (needed {float(min_ratio):.0%})" if isinstance(min_ratio, int | float) else "")
+            + (f" (needed {needed} agents)" if isinstance(needed, int) else share)
             + ", so the ensemble falls back to HOLD."
         )
     elif fusion.regime:

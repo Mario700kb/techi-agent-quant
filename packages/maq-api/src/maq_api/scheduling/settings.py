@@ -57,7 +57,7 @@ NON_TRIGGERS = frozenset({"candle_closed", "spread_widened"})
 SCAN_TIMEFRAMES = ("M5", "M15", "H1")
 
 MIN_COOLDOWN, MAX_COOLDOWN = 10, 240  # minutes; 10 is the floor for AI (operator spec)
-MAX_CYCLES_CAP = 6
+MAX_CYCLES_CAP = 3  # operator decision 2026-12-17: a hard limit an hour; a higher stored value counts as 3
 MAX_RETRY_BUDGET = 3
 MIN_PERIODIC, MAX_PERIODIC = 30, 240
 MIN_TTL, MAX_TTL = 5, 240
@@ -139,6 +139,7 @@ def load(db: Session) -> dict[str, Any]:
     merged = {**DEFAULTS, **{k: v for k, v in stored(db).items() if k in DEFAULTS}}
     if merged["mode"] not in Mode.__members__:
         merged["mode"] = Mode.FIXED_INTERVAL.value
+    merged["max_cycles_per_hour"] = min(int(merged["max_cycles_per_hour"]), MAX_CYCLES_CAP)
     return merged
 
 

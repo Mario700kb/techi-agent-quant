@@ -55,6 +55,24 @@ describe("Settings → AI Providers", () => {
     expect(JSON.stringify(window.sessionStorage)).not.toContain("test-not-a-real-key");
   });
 
+  it("asks for NVIDIA's terms before its account can be enabled", async () => {
+    const list = scenarios.loaded["config/ai-accounts"] as { accounts: object[] };
+    const nvidia = { ...list.accounts[0], id: "nv", provider: "nvidia", provider_label: "NVIDIA", name: "NVIDIA main", enabled: false, default_model: "nvidia/nemotron-3-ultra-550b-a55b", usage_approval: null };
+    const { calls } = mockApi({ ...scenarios.loaded, "config/ai-accounts": { ...list, accounts: [...list.accounts, nvidia] } });
+    renderApp("/settings/ai-providers");
+    const panel = await screen.findByRole("region", { name: /NVIDIA account NVIDIA main/ });
+    const enable = within(panel).getByRole("button", { name: "Enable" });
+    expect(enable).toBeDisabled();
+    await userEvent.selectOptions(within(panel).getByLabelText("Basis of use"), "evaluation");
+    expect(enable).toBeDisabled();
+    await userEvent.click(within(panel).getByRole("checkbox"));
+    await userEvent.click(enable);
+    const dialog = await reauthWith();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Test and enable" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.url.endsWith("/ai-accounts/nv"))).toBe(true));
+    expect(calls.find((c) => c.method === "PUT")!.body).toMatchObject({ enabled: true, usage_basis: "evaluation", data_handling_confirmed: true });
+  });
+
   it("shows a generic message when the password or code is wrong and keeps the dialog open", async () => {
     const account = loadedAccount();
     mockApi(scenarios.loaded, {

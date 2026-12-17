@@ -117,7 +117,13 @@ def fuse_signals(signals: Iterable[dict[str, Any]], config: dict[str, Any]) -> d
     fallback_action = regime_cfg.get("fallback_action", "HOLD")
 
     regime_value, regime_ratio = _majority(regimes)
-    regime_ok = (not required) or (regime_ratio >= min_ratio)
+    # An explicit head count for a given number of valid answers (operator decision 2026-12-17: five valid agents need
+    # three). Absent, as in fusion_config.yaml, the ratio decides exactly as before.
+    needed = (regime_cfg.get("min_agreeing_by_valid") or {}).get(len(regimes))
+    agreed = (
+        regime_ratio >= min_ratio if needed is None else regimes.count(str(regime_value)) >= needed
+    )
+    regime_ok = (not required) or agreed
     if required and not regime_ok:
         action = fallback_action
 
@@ -146,6 +152,7 @@ def fuse_signals(signals: Iterable[dict[str, Any]], config: dict[str, Any]) -> d
         "regime": regime_value,
         "regime_agreement_ratio": regime_ratio,
         "regime_ok": regime_ok,
+        **({"regime_min_agreeing": needed} if needed is not None else {}),
         "quorum": {
             "ok": quorum_ok,
             "min_agreeing_agents": min_agreeing,

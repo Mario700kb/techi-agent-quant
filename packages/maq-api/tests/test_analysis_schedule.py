@@ -370,3 +370,17 @@ def test_the_scheduled_run_is_refused_only_at_the_limit_itself(
     assert tick(paid, datetime.now(UTC) + timedelta(minutes=16)) == "refused"
     state = paid.get(URL).json()["state"]
     assert "gpt: daily limit reached (5/5" in state["last_result"]
+
+
+def test_a_fixed_interval_never_starts_a_fourth_run_within_an_hour(paid: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The hard limit of 2026-12-17: every 15 minutes would be four an hour; the fourth waits until there is room."""
+    quote_check_at_the_real_time(paid, monkeypatch)
+    enable(paid)
+    start = datetime.now(UTC)
+    for minutes in (0, 16, 32):
+        assert tick(paid, start + timedelta(minutes=minutes)) == "started"
+        wait_idle(paid)
+    assert tick(paid, start + timedelta(minutes=48)) == "max_per_hour"
+    assert tick(paid, start + timedelta(minutes=61, seconds=30)) == "started"  # it kept its place
+    wait_idle(paid)
+    assert paid.get(URL).json()["runs_today"] == 4

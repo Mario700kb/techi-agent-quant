@@ -21,6 +21,7 @@ import { Badge, Button, Card, Grid, KeyValue, PageHeader, QueryView, Timestamp }
 import type { Tone } from "../lib/status";
 
 
+const NVIDIA_TERMS_URL = "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf";
 const UNTESTED = { tone: "neutral" as Tone, label: "NOT TESTED" };
 const STATUS: Record<string, { tone: Tone; label: string }> = {
   ready: { tone: "ok", label: "KEY OK" },
@@ -317,6 +318,10 @@ function AccountPanel({ account, ask }: { account: AiAccountView; ask: Ask }) {
   const options = modelOptions(account);
   const status = STATUS[account.status ?? "untested"] ?? UNTESTED;
   const changed = Object.keys(draft).length > 0;
+  const nvidia = account.provider === "nvidia"; // enabling it needs the operator's statement about NVIDIA's terms
+  const [basis, setBasis] = useState<AiAccountSettings["usage_basis"]>();
+  const [accepted, setAccepted] = useState(false);
+  const unconfirmed = nvidia && (!basis || !accepted);
   const update = (title: string, changes: AiAccountSettings, confirmLabel: string, danger = false) =>
     ask({ title, confirmLabel, danger, run: (r) => aiConfig.update(account.id, account.version, r, changes) });
 
@@ -377,13 +382,31 @@ function AccountPanel({ account, ask }: { account: AiAccountView; ask: Ask }) {
           <Button onClick={() => setNewKey(null)}><T>Cancel</T></Button>
         </form>
       )}
+      {nvidia && !account.enabled && (
+        <fieldset className="space-y-2 rounded-md border border-amber-500/40 p-3 text-xs text-ink-2">
+          <legend className="px-1 font-semibold text-ink"><T>Before enabling: NVIDIA's terms of use</T></legend>
+          <p><T>NVIDIA's free trial access is for testing and evaluation, not for production. Prompts and answers may be logged and used to improve NVIDIA products, and no confidential or personal data may be sent.</T></p>
+          <a className="underline" href={NVIDIA_TERMS_URL} target="_blank" rel="noreferrer"><T>Read NVIDIA's terms</T></a>
+          <label className="block">{t("Basis of use")}
+            <select className={FIELD} value={basis ?? ""} onChange={(e) => setBasis((e.target.value || undefined) as AiAccountSettings["usage_basis"])}>
+              <option value="">{t("Choose…")}</option>
+              <option value="subscription">{t("I have an NVIDIA subscription that allows production use")}</option>
+              <option value="evaluation">{t("Evaluation only: PAPER, no real money, under the trial terms")}</option>
+            </select>
+          </label>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" className="mt-0.5" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
+            <span><T>I read the terms and accept that market data and PAPER account figures are sent to NVIDIA.</T></span>
+          </label>
+        </fieldset>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button tone="primary" disabled={!changed} onClick={() => update("Save account settings", draft, "Save")}><T>Save settings</T></Button>
         {account.enabled ? (
           <Button onClick={() => update(t("Disable {name}", { name: account.name }), { enabled: false }, "Disable")}><T>Disable</T></Button>
         ) : (
-          <Button disabled={!account.key || !model} title={!account.key ? t("Store a key first") : !model ? t("Choose a model first") : undefined}
-            onClick={() => update(t("Enable {name}", { name: account.name }), { ...draft, enabled: true }, "Test and enable")}><T>Enable</T></Button>
+          <Button disabled={!account.key || !model || unconfirmed} title={!account.key ? t("Store a key first") : !model ? t("Choose a model first") : unconfirmed ? t("Confirm NVIDIA's terms first") : undefined}
+            onClick={() => update(t("Enable {name}", { name: account.name }), { ...draft, enabled: true, ...(nvidia ? { usage_basis: basis, data_handling_confirmed: accepted } : {}) }, "Test and enable")}><T>Enable</T></Button>
         )}
         <Button disabled={!account.key} onClick={() => ask({
           title: t("Test the {provider} key", { provider: account.provider_label }), confirmLabel: "Run free test",

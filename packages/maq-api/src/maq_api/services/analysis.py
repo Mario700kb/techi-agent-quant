@@ -88,6 +88,11 @@ MODES = {"research": True, "offline_simulation": False}  # mode -> may cost mone
 TIMEFRAMES = ("M5", "M15", "M30", "H1", "H4", "D1")
 CORE_AGENTS = ("gpt", "claude", "gemini", "deepseek")  # ``models`` of fusion_config.yaml
 EXTRA_AGENTS = ("nvidia",)  # v03.25.0: in the fusion of a run only when that run selected it
+#: the entry decisions of a run that selected the fifth agent are their own baseline epoch (diagnostics, experiments)
+FIVE_AGENT_EPOCH = "five-agent-entry/1"
+#: operator decision 2026-12-17: with five valid answers three agents must agree on the regime. Four or fewer keep the
+#: 0.66 ratio of fusion_config.yaml (3 of 4, 2 of 3, 2 of 2), which is never lowered.
+FIVE_AGENT_REGIME = {5: 3}
 RESEARCH_AGENTS = (*CORE_AGENTS, *EXTRA_AGENTS)
 PROVIDERS = {
     "gpt": ("OpenAI (Codex CLI)", "cli"),
@@ -124,10 +129,12 @@ def extra_agents(selected: Sequence[str]) -> list[str]:
 
 
 def with_extra_agents(config: dict[str, Any], extra: Sequence[str]) -> dict[str, Any]:
-    """The fusion configuration of a run that also selected ``extra`` agents: the same rules, one more equal voice.
+    """The fusion configuration of a run that also selected ``extra`` agents: the same rules, one more equal voice, and
+    the explicit regime count for five valid answers.
 
     The agent joins ``models`` (a failed answer then abstains like any other) with the mean weight of the configured
-    models; the fusion engine would count a voter without a weight as 1.0. Nothing selected: ``config`` itself."""
+    models; the fusion engine would count a voter without a weight as 1.0. An AI profile that asks for MORE regime
+    agreement than 3 of 4 keeps its own ratio. Nothing selected: ``config`` itself."""
     models = list(config.get("models") or [])
     new = [a for a in extra if a not in models]
     if not new:
@@ -137,7 +144,11 @@ def with_extra_agents(config: dict[str, Any], extra: Sequence[str]) -> dict[str,
     known = [float(weights.get(m, 1.0)) for m in models]
     share = sum(known) / len(known) if known else 1.0
     voting["default_weights"] = {**weights, **dict.fromkeys(new, share)}
-    return {**config, "models": [*models, *new], "voting": voting}
+    out = {**config, "models": [*models, *new], "voting": voting}
+    regime = dict(config.get("regime_agreement") or {})
+    if float(regime.get("min_agreement_ratio", 1.0)) <= 3 / 4:
+        out["regime_agreement"] = {**regime, "min_agreeing_by_valid": dict(FIVE_AGENT_REGIME)}
+    return out
 
 
 class AnalysisError(Exception):
@@ -495,6 +506,8 @@ class AnalysisService:
                 limits = self.usage_limits(session, list(accounts))
             for name in accounts:
                 out[name] = limits.get(name)
+                if name == "nvidia" and out[name] is None and ai_accounts.usage_approval(session) is None:
+                    out[name] = "its terms of use are not confirmed (Settings → AI Providers)"
         except Exception:
             log.exception("could not read AI accounts")
         try:  # v03.5.0: the live AI profile can switch a slot off or point it at a registry model
@@ -1219,9 +1232,9 @@ class AnalysisService:
         extra = extra_agents(agent_ids)
         if extra:  # the fusion configuration of this run is the file plus these agents: its own cohort
             config = provenance["config"]
-            config["fusion_extra_agents"] = extra
+            config["fusion_extra_agents"], config["decision_epoch"] = extra, FIVE_AGENT_EPOCH
             config["fusion_config_sha256"] = hashlib.sha256(
-                f"{config['fusion_config_sha256']}+{','.join(extra)}".encode()).hexdigest()  # fmt: skip
+                f"{config['fusion_config_sha256']}+{','.join(extra)}+{FIVE_AGENT_EPOCH}".encode()).hexdigest()  # fmt: skip
         # v03.23.0, record only: where the time of this cycle went, and whose plan the decision uses
         provenance["timing"] = timing = {
             "schema": "techi-analysis-timing/1", "providers_mode": "parallel" if parallel else "sequential",

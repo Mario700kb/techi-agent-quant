@@ -223,6 +223,8 @@
   "enable the NVIDIA account first (Settings → AI Providers)",
   "raise the NVIDIA account's daily limit to at least {n} first: without calls left, every scheduled analysis would be refused",
   "NVIDIA does not list {model}; choose a model from the list",
+  "confirm NVIDIA's terms of use and data handling first",
+  "its terms of use are not confirmed (Settings → AI Providers)",
   "deterministic reconstruction of the recorded trial (all run digests reproduced): metrics derived from it, never the original trial output",
   "recorded only: the live analysis keeps one call per agent with no retries (max_retries=0); a non-zero value needs a reviewed ADR amendment",
   "no enabled {provider} AI account: nothing was checked (Settings → AI Providers)",

@@ -1069,11 +1069,17 @@ code reads, add it to the schema too.
 ### NVIDIA, the fifth research agent (v03.25.0, development; not deployed; migration 0025_nvidia_agent)
 - Agent and provider id `nvidia` (its own account next to `deepseek`; any chat model NVIDIA lists, default Nemotron 3 Ultra without
   reasoning). One entry per provider stays the rule. It has no CLI or environment transport: no enabled account = not selectable.
-- Fusion: `config/fusion_config.yaml` keeps its four models. `analysis.with_extra_agents` adds `nvidia` (mean weight, same thresholds,
-  quorum and 0.66 regime ratio = 4 of 5) ONLY to a run that selected it; such a run records `fusion_extra_agents` and its own
-  `fusion_config_sha256`. Never let a voter reach `fuse_signals` without a configured weight (it would count 1.0).
+- Fusion: `config/fusion_config.yaml` keeps its four models. `analysis.with_extra_agents` adds `nvidia` (mean weight, same thresholds
+  and quorum) ONLY to a run that selected it. Regime (operator decision 2026-12-17): five valid answers need 3 agreeing agents, an
+  explicit count (`FIVE_AGENT_REGIME`, `regime_agreement.min_agreeing_by_valid`); four or fewer keep the 0.66 ratio, never lowered.
+  Such a run records `fusion_extra_agents`, `decision_epoch` `five-agent-entry/1` and its own `fusion_config_sha256`. Never let a voter reach `fuse_signals` without a configured weight (it would count 1.0).
 - AI Fusion 2.1 stays a four-agent plan: `position_advice.AGENTS` are the only agents asked about a position, and `activation`
-  judges its limits on their answers only. Adding a fifth there is a new protocol.
+  judges its limits on their answers only. Adding a fifth there is a new protocol. `results.five_agent_pairs`: pairs of five-agent
+  entries are counted and compared apart, never pooled with the four-agent pairs the experiments started on.
+- Enabling the account needs the operator's statement about NVIDIA's terms (`ai_accounts.check_usage`, audited, ended by every
+  switch-off); without a stored one `selectable_agents` refuses the agent. Never confirm it on the operator's behalf.
+- Hard limits of the MT5 schedule (operator decision 2026-12-17): 44 runs a day (`MT5_RUNS_CAP`) and 3 an hour (`MAX_CYCLES_CAP`,
+  `MAX_PER_HOUR`); a higher stored value counts as the limit.
 - The AI profile slots stay four; `nvidia` uses its account's model and the shipped prompt. The schedule refuses it without an enabled
   account or with a daily limit below the runs a day. NVIDIA's trial terms allow testing and evaluation only, not production.
 - The legacy "trading department" card is gone (`agents.listed`); its stored row stays.

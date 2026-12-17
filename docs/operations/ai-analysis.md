@@ -40,6 +40,10 @@ bar range that was analysed.
    - a CLI agent must be on `PATH` and signed in;
    - DeepSeek needs `NVIDIA_API_KEY` in the API's environment, or an account in Settings → AI Providers.
    - NVIDIA (the fifth agent, v03.25.0) needs an account in Settings → AI Providers; there is no environment variable for it.
+     Enabling it asks for the basis of use (a subscription that allows production, or evaluation only) and for the acceptance of
+     the data handling: NVIDIA's trial terms (version 2025-09-19) allow testing and evaluation only, let NVIDIA log prompts and
+     answers and use them to improve its products, and forbid confidential or personal data. What is sent: bars, quotes, levels
+     and the PAPER account figures; never a login, a key or a broker account number.
 2. Check readiness without spending tokens: **AI Agents → Check connectivity (free)**. Each dimension is reported separately:
 
    | Dimension | Codex CLI | Claude Code CLI | Gemini CLI | NVIDIA NIM (DeepSeek) |

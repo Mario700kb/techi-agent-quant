@@ -196,7 +196,7 @@ function StatusBar({ data, state, ask }: { data: SchedulerView; state?: ControlS
 // --------------------------------------------------------------------------- mode and controls
 const NUMBER_FIELDS: Array<{ key: keyof SchedulerSettings; label: string; min: number; max: number; step?: number }> = [
   { key: "cooldown_minutes", label: "Cooldown between AI analyses (min)", min: 10, max: 240 },
-  { key: "max_cycles_per_hour", label: "Maximum AI analyses per hour", min: 1, max: 6 },
+  { key: "max_cycles_per_hour", label: "Maximum AI analyses per hour", min: 1, max: 3 },
   { key: "retry_budget", label: "Retry budget (no provider retries)", min: 0, max: 3 },
   { key: "dedup_minutes", label: "Deduplication window (min)", min: 5, max: 1440 },
   { key: "periodic_context_minutes", label: "Periodic context every (min)", min: 30, max: 240 },

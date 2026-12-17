@@ -21,7 +21,14 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from maq_api.db.models import AgentOutput, AiAccount, AiAccountTest, AnalysisRun, Credential
+from maq_api.db.models import (
+    AgentOutput,
+    AiAccount,
+    AiAccountTest,
+    AnalysisRun,
+    Credential,
+    DashboardSetting,
+)
 from maq_api.security import audit
 from maq_api.security.envelope import SealedSecret, SecretStore
 from maq_api.security.rotation import sealed_of
@@ -32,6 +39,15 @@ OWNER = "ai_account"
 MODEL_PATTERN = re.compile(r"^[A-Za-z0-9._:/-]{1,64}$")
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9 ._-]{1,64}$")
 MAX_DAILY_LIMIT = 1000
+
+
+#: v03.25.0: what the operator confirms before the NVIDIA agent can be enabled (docs/operations/ai-analysis.md)
+USAGE_KEY = "nvidia_usage_approval"
+USAGE_BASES = ("subscription", "evaluation")
+NVIDIA_TERMS = {
+    "name": "NVIDIA API Trial Terms of Service", "version": "2025-09-19",
+    "url": "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf",
+}  # fmt: skip
 
 
 class ConfigError(Exception):
@@ -94,6 +110,29 @@ def _credential(db: Session, account: AiAccount) -> Credential | None:
     return row if row is not None and row.deleted_at is None else None
 
 
+# --------------------------------------------------------------------------- NVIDIA terms of use
+def usage_approval(db: Session) -> dict[str, Any] | None:
+    """The recorded confirmation of the terms of use, or None (then the agent cannot run)."""
+    row = db.get(DashboardSetting, USAGE_KEY)
+    value = row.value if row is not None and isinstance(row.value, dict) else {}
+    return dict(value) if value.get("basis") in USAGE_BASES and value.get("data_handling") is True else None
+
+
+def check_usage(account: AiAccount, basis: str | None, data_handling: bool | None) -> None:
+    """NVIDIA's trial access is for testing and evaluation, not production: enabling needs the operator's own statement."""
+    if account.provider == "nvidia" and (basis not in USAGE_BASES or data_handling is not True):
+        raise ConfigError(409, "usage_terms_unconfirmed", "confirm NVIDIA's terms of use and data handling first",
+                          "enabled")  # fmt: skip
+
+
+def _put_usage(db: Session, value: dict[str, Any]) -> None:
+    row = db.get(DashboardSetting, USAGE_KEY)
+    if row is None:
+        db.add(DashboardSetting(key=USAGE_KEY, value=value))
+    else:
+        row.value = value
+
+
 # --------------------------------------------------------------------------- views
 def calls_today(db: Session, account_id: str, now: datetime | None = None) -> int:
     """Real (non-simulated) calls this account made since 00:00 UTC."""
@@ -134,6 +173,7 @@ def view(db: Session, account: AiAccount) -> dict[str, Any]:
             "models": list((last.models or {}).get("ids", [])),
             "at": last.created_at.isoformat() if last.created_at else None,
         },
+        "usage_approval": usage_approval(db) if account.provider == "nvidia" else None,
         "version": account.version,
         "updated_at": account.updated_at.isoformat() if account.updated_at else None,
     }  # fmt: skip
@@ -173,8 +213,8 @@ def create(db: Session, actor: str, *, provider: str, name: str, default_model: 
     return account
 
 
-def update(db: Session, actor: str, account_id: str, *, version: int,
-           changes: dict[str, Any]) -> AiAccount:  # fmt: skip
+def update(db: Session, actor: str, account_id: str, *, version: int, changes: dict[str, Any],
+           usage_basis: str | None = None, data_handling: bool | None = None) -> AiAccount:  # fmt: skip
     account = get(db, account_id)
     if version != account.version:
         raise ConfigError(409, "version_conflict", "the account changed meanwhile; reload it")
@@ -190,6 +230,7 @@ def update(db: Session, actor: str, account_id: str, *, version: int,
     if changes.get("enabled") is not None:
         new["enabled"] = bool(changes["enabled"])
         if new["enabled"] and not account.enabled:
+            check_usage(account, usage_basis, data_handling)
             _check_can_enable(db, account, new.get("default_model", account.default_model))
     changed = {k: v for k, v in new.items() if getattr(account, k) != v}
     if not changed:
@@ -202,9 +243,13 @@ def update(db: Session, actor: str, account_id: str, *, version: int,
     action = ("credential.enabled" if changed.get("enabled") is True else
               "credential.disabled" if changed.get("enabled") is False else
               "config.ai_account_updated")  # fmt: skip
+    details: dict[str, Any] = {"changed": changed, "version": account.version}
+    if account.provider == "nvidia" and "enabled" in changed:  # each activation is its own confirmation
+        details["usage_approval"] = {"basis": usage_basis, "data_handling": True, "terms": NVIDIA_TERMS, "by": actor,
+                                     "at": account.updated_at.isoformat()} if changed["enabled"] else {}  # fmt: skip
+        _put_usage(db, details["usage_approval"])
     audit.append(db, action=action, target_type="ai_account", target_id=account.id, actor=actor,
-                 summary=f"{account.provider} account {account.name}: {', '.join(changed)}",
-                 details={"changed": changed, "version": account.version})  # fmt: skip
+                 summary=f"{account.provider} account {account.name}: {', '.join(changed)}", details=details)  # fmt: skip
     return account
 
 

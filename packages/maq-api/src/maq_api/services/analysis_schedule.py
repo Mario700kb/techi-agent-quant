@@ -40,6 +40,8 @@ CONFIG_KEY = "analysis_schedule"
 STATE_KEY = "analysis_schedule_state"
 MIN_INTERVAL, MAX_INTERVAL = 15, 240
 MAX_RUNS_CAP = 200
+MAX_PER_HOUR = 3  # MT5, FIXED_INTERVAL; the other modes: ``scheduling.settings.MAX_CYCLES_CAP``
+MT5_RUNS_CAP = 44  # operator decision 2026-12-17: a hard limit a day; a higher stored value counts as 44
 KEY_PREFIX = "sched-"
 
 
@@ -50,9 +52,10 @@ class Profile:
     state_key: str
     key_prefix: str
     label: str
+    runs_cap: int = MAX_RUNS_CAP
 
 
-MT5_PROFILE = Profile("mt5", CONFIG_KEY, STATE_KEY, KEY_PREFIX, "MT5")
+MT5_PROFILE = Profile("mt5", CONFIG_KEY, STATE_KEY, KEY_PREFIX, "MT5", MT5_RUNS_CAP)
 CRYPTO_PROFILE = Profile("binance_spot", "analysis_schedule_crypto",
                          "analysis_schedule_crypto_state", "schedc-", "Binance crypto")  # fmt: skip
 PROFILES = {p.name: p for p in (MT5_PROFILE, CRYPTO_PROFILE)}
@@ -79,7 +82,9 @@ def _put(db: Session, key: str, value: dict[str, Any]) -> None:
 
 
 def load(db: Session, profile: Profile = MT5_PROFILE) -> dict[str, Any]:
-    return {**DEFAULTS, **_get(db, profile.config_key)}
+    config = {**DEFAULTS, **_get(db, profile.config_key)}
+    config["max_runs_per_day"] = min(int(config["max_runs_per_day"]), profile.runs_cap)
+    return config
 
 
 def runs_today(db: Session, now: datetime | None = None, profile: Profile = MT5_PROFILE) -> int:
@@ -87,6 +92,11 @@ def runs_today(db: Session, now: datetime | None = None, profile: Profile = MT5_
     return int(db.scalar(select(func.count(AnalysisRequest.id)).where(
         AnalysisRequest.idempotency_key.like(f"{profile.key_prefix}%"),
         AnalysisRequest.created_at >= start)) or 0)  # fmt: skip
+
+
+def _starts_since(db: Session, since: datetime, profile: Profile) -> int:
+    return int(db.scalar(select(func.count(AnalysisRequest.id)).where(
+        AnalysisRequest.idempotency_key.like(f"{profile.key_prefix}%"), AnalysisRequest.created_at > since)) or 0)  # fmt: skip
 
 
 def planned_runs(db: Session, now: datetime | None = None, profile: Profile = MT5_PROFILE) -> int:
@@ -143,11 +153,11 @@ def view(db: Session, paid_enabled: bool, profile: Profile = MT5_PROFILE,
             "runs_today": runs_today(db, profile=profile), "paid_analysis_enabled": paid_enabled,
             "instruments": instruments,
             "limits": {"min_interval": MIN_INTERVAL, "max_interval": MAX_INTERVAL,
-                       "max_runs_cap": MAX_RUNS_CAP}}  # fmt: skip
+                       "max_runs_cap": profile.runs_cap}}  # fmt: skip
 
 
 def validate(changes: dict[str, Any], *, instruments: list[str], timeframes: list[str],
-             agents: list[str]) -> dict[str, Any]:  # fmt: skip
+             agents: list[str], runs_cap: int = MAX_RUNS_CAP) -> dict[str, Any]:  # fmt: skip
     clean: dict[str, Any] = {}
     if "enabled" in changes and changes["enabled"] is not None:
         clean["enabled"] = bool(changes["enabled"])
@@ -176,8 +186,8 @@ def validate(changes: dict[str, Any], *, instruments: list[str], timeframes: lis
         clean["agents"] = chosen
     if changes.get("max_runs_per_day") is not None:
         value = int(changes["max_runs_per_day"])
-        if not 1 <= value <= MAX_RUNS_CAP:
-            raise ConfigError(422, "invalid_max_runs", f"1 to {MAX_RUNS_CAP} a day",
+        if not 1 <= value <= runs_cap:
+            raise ConfigError(422, "invalid_max_runs", f"1 to {runs_cap} a day",
                               "max_runs_per_day")  # fmt: skip
         clean["max_runs_per_day"] = value
     return clean
@@ -345,6 +355,11 @@ class AnalysisScheduler:
                     self._outcome(db, f"skipped: {config['max_runs_per_day']} scheduled runs today "
                                   "(the daily maximum)", now, repeat=False, queue=[])  # fmt: skip
                     return "max_runs"
+                if profile is MT5_PROFILE and _starts_since(db, now - timedelta(hours=1), profile) >= MAX_PER_HOUR:
+                    self._state(db, queue=queue)  # it waits for the next tick that has room
+                    self._outcome(db, f"waiting: {MAX_PER_HOUR} scheduled runs in the last hour (the hourly maximum)",
+                                  now, repeat=False)  # fmt: skip
+                    return "max_per_hour"
                 # A closed market (weekend, holiday, the metals' daily break) is not a failed run:
                 # skip it without any call, and when nothing is open, restart at the reopening.
                 from maq_api.services.freshness import Freshness

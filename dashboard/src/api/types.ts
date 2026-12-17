@@ -1038,6 +1038,9 @@ export interface AiAccountSettings {
   timeout_seconds?: number;
   daily_call_limit?: number;
   enabled?: boolean;
+  /** Needed only to enable an NVIDIA account; recorded in the audit log. */
+  usage_basis?: "subscription" | "evaluation";
+  data_handling_confirmed?: boolean;
 }
 
 // ---------------------------------------------------------------- Settings → MT5 accounts (ADR-0018 §5)

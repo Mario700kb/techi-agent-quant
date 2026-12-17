@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
@@ -58,6 +58,9 @@ class AccountUpdate(Reauth):
     timeout_seconds: int | None = None
     daily_call_limit: int | None = None
     enabled: bool | None = None
+    # v03.25.0: needed only to enable an NVIDIA account (recorded in the audit log)
+    usage_basis: Literal["subscription", "evaluation"] | None = None
+    data_handling_confirmed: bool | None = None
 
 
 class PaidSwitchBody(Reauth):
@@ -209,7 +212,8 @@ def set_schedule(body: ScheduleBody, request: Request, ctx: Ctx,
             operator = _reauth(ctx, request, db, body)
             clean = analysis_schedule.validate(
                 changes, instruments=_schedule_instruments(ctx, profile),
-                timeframes=list(TIMEFRAMES), agents=list(RESEARCH_AGENTS))  # fmt: skip
+                timeframes=list(TIMEFRAMES), agents=list(RESEARCH_AGENTS),
+                runs_cap=analysis_schedule.PROFILES[profile].runs_cap)  # fmt: skip
             if "nvidia" in clean.get("agents", []):
                 # an agent that cannot be selected, or runs out of calls, refuses every scheduled analysis of the day
                 account = ctx.analysis.enabled_accounts(db).get("nvidia")
@@ -363,7 +367,8 @@ def create_account(body: AccountCreate, request: Request, ctx: Ctx) -> JSONRespo
 def update_account(account_id: str, body: AccountUpdate, request: Request,
                    ctx: Ctx) -> JSONResponse:  # fmt: skip
     """Settings and enable/disable. Enabling runs the free test first and needs it to pass."""
-    changes = body.model_dump(exclude={"password", "code", "version"}, exclude_unset=True)
+    changes = body.model_dump(exclude={"password", "code", "version", "usage_basis", "data_handling_confirmed"},
+                              exclude_unset=True)  # fmt: skip
     enabling = changes.get("enabled") is True
     refused: AuthError | ConfigError | CredentialError | None = None
     pending: _Pending | None = None
@@ -376,6 +381,7 @@ def update_account(account_id: str, body: AccountUpdate, request: Request,
                 raise ConfigError(409, "version_conflict",
                                   "the account changed meanwhile; reload it")  # fmt: skip
             if enabling and not account.enabled:
+                ai_accounts.check_usage(account, body.usage_basis, body.data_handling_confirmed)
                 pending = _Pending(account.id, account.provider,
                                    ai_accounts.sealed_key(db, account))  # fmt: skip
             else:
@@ -399,7 +405,8 @@ def update_account(account_id: str, body: AccountUpdate, request: Request,
             ai_accounts.record_test(db, actor, account, result)
             if result.state == "no":
                 raise ConfigError(409, "test_failed", f"not enabled: {result.detail}", "enabled")
-            ai_accounts.update(db, actor, account_id, version=account.version, changes=changes)
+            ai_accounts.update(db, actor, account_id, version=account.version, changes=changes,
+                               usage_basis=body.usage_basis, data_handling=body.data_handling_confirmed)  # fmt: skip
         except ConfigError as error:
             refused = error
     if refused is not None:
