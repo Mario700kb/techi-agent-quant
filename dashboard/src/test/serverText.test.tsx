@@ -148,7 +148,7 @@ describe("coded messages in the pages", () => {
     renderApp("/health");
     expect(await screen.findByText(/^maq-api, në punë prej \d+s$/)).toBeInTheDocument();
     expect(screen.getByText("I ÇAKTIVIZUAR: shkrimet te brokeri janë të bllokuara në kod (Faza 1)")).toBeInTheDocument();
-    expect(screen.getAllByText("variabla e çelësit API NVIDIA_API_KEY nuk është vendosur").length).toBe(2);
+    expect(screen.getAllByText("variabla e çelësit API NVIDIA_API_KEY nuk është vendosur").length).toBe(1);
     expect(screen.getByText("llogaria API 'Claude main' (e çaktivizuar, çelësi i ruajtur; Cilësimet → Ofruesit AI)")).toBeInTheDocument();
   });
 

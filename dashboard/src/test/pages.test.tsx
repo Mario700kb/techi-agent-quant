@@ -73,7 +73,8 @@ describe("AI Agents", () => {
     mockApi(scenarios.loaded);
     renderApp("/agents");
     expect(await screen.findByText("GPT / Codex")).toBeInTheDocument();
-    expect(screen.getAllByText("DeepSeek (trading department)").length).toBeGreaterThan(0);
+    expect(screen.queryByText("DeepSeek (trading department)")).toBeNull();
+    expect(screen.getAllByText("NVIDIA").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Missing").length).toBeGreaterThan(0); // the Configured dimension
     expect(screen.getByText("Recent analysis runs")).toBeInTheDocument();
   });

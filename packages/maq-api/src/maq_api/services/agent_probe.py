@@ -115,14 +115,7 @@ class AgentProber:
 
     def probe_all(self) -> list[ProbeResult]:
         results = [self.probe_cli(name) for name in ("gpt", "claude", "gemini")]
-        api = self.probe_nvidia()
-        results += [
-            api,
-            ProbeResult(
-                "trading", api.available, api.detail, api.latency_ms, api.checked_at, api.readiness
-            ),
-        ]
-        return results
+        return [*results, self.probe_nvidia()]
 
     # ------------------------------------------------------------------ CLI agents
     def probe_cli(self, name: str) -> ProbeResult:

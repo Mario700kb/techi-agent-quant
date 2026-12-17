@@ -61,6 +61,10 @@ direction. A field listed in "unavailable" is unknown: do not guess it. If there
 Open position (JSON): """
 
 
+#: who is asked: the approved plan and the frozen SQ-XAU-EXIT-03 count "all four agents" (3 to close, 2 equal to protect)
+AGENTS: Final = ("gpt", "claude", "gemini", "deepseek")
+
+
 @dataclass(frozen=True)
 class Ask:
     """One management question: the same text for every provider of one analysis."""

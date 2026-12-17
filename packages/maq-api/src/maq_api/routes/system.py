@@ -15,7 +15,7 @@ from sqlalchemy.orm import selectinload
 
 from maq_api import __version__
 from maq_api.context import ALL_DOMAINS
-from maq_api.db.models import Agent, AnalysisRun, FusionDecision, Signal, SystemEvent
+from maq_api.db.models import AnalysisRun, FusionDecision, Signal, SystemEvent
 from maq_api.routes.deps import Ctx, Db
 from maq_api.schemas import (
     AgentSummary,
@@ -30,6 +30,7 @@ from maq_api.schemas import (
     SignalsToday,
 )
 from maq_api.services import paper_outcome
+from maq_api.services.agents import listed
 from maq_api.services.engine_log import read_engine_events
 from maq_api.services.events import list_events
 from maq_api.services.runtime import detect_topology
@@ -56,7 +57,7 @@ def overview(ctx: Ctx, db: Db) -> Overview:
     today = start_of_day()
     ctx.sync_agents(db)
     db.flush()
-    agents = list(db.scalars(select(Agent)))
+    agents = list(db.scalars(listed()))
     states = [agent_state(a) for a in agents]
     latest_fusion = db.scalars(
         select(FusionDecision).order_by(FusionDecision.created_at.desc()).limit(1)

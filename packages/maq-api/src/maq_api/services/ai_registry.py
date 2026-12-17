@@ -66,8 +66,8 @@ MAX_BUDGET_USD = 10_000.0
 Price = Annotated[float, Field(ge=0, le=1000)]  # USD per million tokens
 Effort = Literal["minimal", "low", "medium", "high", "xhigh", "max"]
 Role = Literal["analysis:gpt", "analysis:claude", "analysis:gemini", "analysis:deepseek",
-               "research_generator"]  # fmt: skip
-Provider = Literal["claude", "gpt", "gemini", "deepseek"]
+               "analysis:nvidia", "research_generator"]  # fmt: skip
+Provider = Literal["claude", "gpt", "gemini", "deepseek", "nvidia"]
 RETRY_NOTE = ("recorded only: the live analysis keeps one call per agent with no retries "
               "(max_retries=0); a non-zero value needs a reviewed ADR amendment")  # fmt: skip
 

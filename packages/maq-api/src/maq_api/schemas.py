@@ -11,6 +11,8 @@ from typing import Annotated, Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from maq_api.settings import AI_AGENTS
+
 
 class Model(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -761,7 +763,7 @@ class ProbeResultView(Model):
 class AnalysisPreferences(Model):
     model_config = ConfigDict(extra="forbid")
 
-    default_agents: list[str] = Field(default_factory=list, max_length=4)
+    default_agents: list[str] = Field(default_factory=list, max_length=5)
     default_timeframe: Literal["M5", "M15", "M30", "H1", "H4", "D1"] = "M15"
     default_mode: Literal["research", "offline_simulation"] = "offline_simulation"
     cost_per_call_usd: dict[str, Annotated[float, Field(ge=0, le=100)]] = Field(
@@ -771,8 +773,7 @@ class AnalysisPreferences(Model):
     @field_validator("default_agents")
     @classmethod
     def _agents(cls, value: list[str]) -> list[str]:
-        allowed = {"gpt", "claude", "gemini", "deepseek"}
-        bad = [a for a in value if a not in allowed]
+        bad = [a for a in value if a not in AI_AGENTS]
         if bad:
             raise ValueError(f"not research agents: {', '.join(bad)}")
         return list(dict.fromkeys(value))
@@ -780,7 +781,7 @@ class AnalysisPreferences(Model):
     @field_validator("cost_per_call_usd")
     @classmethod
     def _cost_keys(cls, value: dict[str, float]) -> dict[str, float]:
-        bad = [k for k in value if k not in {"gpt", "claude", "gemini", "deepseek"}]
+        bad = [k for k in value if k not in AI_AGENTS]
         if bad:
             raise ValueError(f"not research agents: {', '.join(bad)}")
         return value
@@ -792,7 +793,7 @@ class AnalysisRequestCreate(Model):
     instrument: str = Field(min_length=2, max_length=20)
     timeframe: str
     mode: str
-    agents: list[str] = Field(min_length=1, max_length=4)
+    agents: list[str] = Field(min_length=1, max_length=5)
     # Idempotency: a repeated create with the same id returns the first request (no second run,
     # no second charge). The Idempotency-Key header does the same.
     client_request_id: str | None = Field(default=None, min_length=8, max_length=64)

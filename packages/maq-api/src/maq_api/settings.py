@@ -194,7 +194,7 @@ def normalize_host(value: str) -> str:
     return host
 
 
-AI_AGENTS: frozenset[str] = frozenset({"gpt", "claude", "gemini", "deepseek"})
+AI_AGENTS: frozenset[str] = frozenset({"gpt", "claude", "gemini", "deepseek", "nvidia"})
 
 
 def parse_compact_providers(value: str | None) -> frozenset[str] | None:

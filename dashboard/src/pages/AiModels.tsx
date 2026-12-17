@@ -18,7 +18,7 @@ import { DASH } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
 
-const PROVIDER_LABEL: Record<string, string> = { claude: "Claude", gpt: "GPT", gemini: "Gemini", deepseek: "DeepSeek" };
+const PROVIDER_LABEL: Record<string, string> = { claude: "Claude", gpt: "GPT", gemini: "Gemini", deepseek: "DeepSeek", nvidia: "NVIDIA" };
 const INVALIDATE = [["ai-models"], ["ai-profiles"], ["config-versions"], ["ai-costs"]];
 
 export const usd = (value: number | null | undefined, digits = 2) =>

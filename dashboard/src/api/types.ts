@@ -961,7 +961,7 @@ export interface AnalysisConfigView {
 }
 
 // ---------------------------------------------------------------- Settings → AI Providers (ADR-0018)
-export type AiProviderId = "claude" | "gpt" | "gemini" | "deepseek";
+export type AiProviderId = "claude" | "gpt" | "gemini" | "deepseek" | "nvidia";
 
 export interface AiProviderInfo {
   id: AiProviderId;

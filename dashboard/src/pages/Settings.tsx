@@ -16,6 +16,7 @@ const RESEARCH = [
   ["claude", "Claude"],
   ["gemini", "Gemini"],
   ["deepseek", "DeepSeek (research)"],
+  ["nvidia", "NVIDIA"],
 ] as const;
 import { DASH, formatPercent, titleCase } from "../lib/format";
 

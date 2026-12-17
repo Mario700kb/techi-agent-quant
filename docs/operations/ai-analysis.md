@@ -38,7 +38,8 @@ bar range that was analysed.
 
 1. Configure provider access on the machine that runs `maq-api`:
    - a CLI agent must be on `PATH` and signed in;
-   - DeepSeek needs `NVIDIA_API_KEY` in the API's environment.
+   - DeepSeek needs `NVIDIA_API_KEY` in the API's environment, or an account in Settings → AI Providers.
+   - NVIDIA (the fifth agent, v03.25.0) needs an account in Settings → AI Providers; there is no environment variable for it.
 2. Check readiness without spending tokens: **AI Agents → Check connectivity (free)**. Each dimension is reported separately:
 
    | Dimension | Codex CLI | Claude Code CLI | Gemini CLI | NVIDIA NIM (DeepSeek) |

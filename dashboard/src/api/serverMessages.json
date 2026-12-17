@@ -1,6 +1,7 @@
 {
   "agents.account_disabled": "disabled",
   "agents.account_enabled": "enabled",
+  "agents.account_missing": "no account yet: add an API key in Settings → AI Providers",
   "agents.api_disabled": "disabled in config/deepseek_config.yaml",
   "agents.api_key_missing": "API key variable {variable} is not set",
   "agents.api_key_set": "API key variable {variable} is set",

@@ -215,7 +215,9 @@ def _cycle_rows(db: Session, *where: Any, limit: int) -> list[dict[str, Any]]:
     answers: dict[str, list[Any]] = {r[0]: [] for r in rows}
     for out in db.execute(select(AgentOutput.run_id, AgentOutput.agent_id, AgentOutput.status, AgentOutput.latency_ms,
                                  AgentOutput.tokens_in, AgentOutput.tokens_out, AgentOutput.cost_usd)
-                          .where(AgentOutput.run_id.in_(answers))):  # fmt: skip
+                          .where(AgentOutput.run_id.in_(answers),
+                                 # the plan's limits were approved for these four; a fifth agent never trips or meets one
+                                 AgentOutput.agent_id.in_(position_advice.AGENTS))):  # fmt: skip
         answers[out.run_id].append(out)
     found = []
     for run_id, at, duration, timing, calls, asked in rows:

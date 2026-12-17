@@ -150,8 +150,8 @@ export function InstrumentChart({ instrument, timeframe = "M15", height, compact
   );
 }
 
-const AGENT_ORDER = ["gpt", "claude", "gemini", "deepseek"];
-const AGENT_COLORS: Record<string, string> = { gpt: "#3987e5", claude: "#d95926", gemini: "#9085e9", deepseek: "#d55181" };
+const AGENT_ORDER = ["gpt", "claude", "gemini", "deepseek"]; // a fifth agent (NVIDIA) gets its row with its first answer
+const AGENT_COLORS: Record<string, string> = { gpt: "#3987e5", claude: "#d95926", gemini: "#9085e9", deepseek: "#d55181", nvidia: "#c98500" };
 export const agentColor = (id: string) => AGENT_COLORS[id] ?? "#818c9e";
 
 const CELL: Record<string, string> = {

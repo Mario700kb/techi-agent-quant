@@ -85,24 +85,36 @@ def agent_definitions(
         detail, detail_msg = messages.coded("agents.api_key_set", variable=key_env)
     else:
         detail, detail_msg = messages.coded("agents.api_key_missing", variable=key_env or "?")
-    for agent_id, display, role in (
-        ("deepseek", "DeepSeek (research)", "research"),
-        ("trading", "DeepSeek (trading department)", "trading"),
-    ):
-        out.append(
-            AgentDefinition(
-                id=agent_id,
-                display_name=display,
-                role=role,
-                provider="NVIDIA NIM (DeepSeek)",
-                model=deepseek.api.model or "deepseek",
-                transport="api",
-                enabled=deepseek.enabled,
-                configured=key_set,
-                configuration_detail=detail,
-                configuration_detail_msg=detail_msg,
-            )
+    out.append(
+        AgentDefinition(
+            id="deepseek",
+            display_name="DeepSeek (research)",
+            role="research",
+            provider="NVIDIA NIM (DeepSeek)",
+            model=deepseek.api.model or "deepseek",
+            transport="api",
+            enabled=deepseek.enabled,
+            configured=key_set,
+            configuration_detail=detail,
+            configuration_detail_msg=detail_msg,
         )
+    )
+    # v03.25.0: the fifth agent exists only through its account (Settings → AI Providers)
+    detail, detail_msg = messages.coded("agents.account_missing")
+    out.append(
+        AgentDefinition(
+            id="nvidia",
+            display_name="NVIDIA",
+            role="research",
+            provider="NVIDIA API",
+            model="(no model chosen)",
+            transport="api",
+            enabled=False,
+            configured=False,
+            configuration_detail=detail,
+            configuration_detail_msg=detail_msg,
+        )
+    )
     return out
 
 
@@ -203,6 +215,12 @@ def _real_outputs(*conditions: Any) -> Select[AgentOutput]:
         .order_by(_NEWEST)
         .limit(1)
     )
+
+
+def listed() -> Select[Agent]:
+    """The agents the dashboard shows. The stored row of the legacy loop's trading department (removed from the inventory
+    in v03.25.0: it read ``NVIDIA_API_KEY`` and never took part in an analysis) stays in the table, unseen."""
+    return select(Agent).where(Agent.role == "research")
 
 
 def sync_agents(session: Session, definitions: list[AgentDefinition]) -> list[Agent]:

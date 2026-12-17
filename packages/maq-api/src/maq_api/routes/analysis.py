@@ -27,6 +27,7 @@ from maq_api.schemas import (
     Vote,
 )
 from maq_api.services import paper_outcome
+from maq_api.services.agents import listed
 from maq_api.views import (
     agent_view,
     fusion_view,
@@ -62,7 +63,7 @@ def _day(value: str | None, *, end: bool = False) -> datetime | None:
 def list_agents(ctx: Ctx, db: Db) -> list[AgentView]:
     ctx.sync_agents(db)
     db.flush()
-    agents = db.scalars(select(Agent).order_by(Agent.role, Agent.id))  # research first
+    agents = db.scalars(listed().order_by(Agent.id))
     running, selectable = ctx.analysis.running, ctx.analysis.selectable_agents(db)
     return [agent_view(db, a, running=running, selectable=selectable) for a in agents]
 

@@ -210,6 +210,18 @@ def set_schedule(body: ScheduleBody, request: Request, ctx: Ctx,
             clean = analysis_schedule.validate(
                 changes, instruments=_schedule_instruments(ctx, profile),
                 timeframes=list(TIMEFRAMES), agents=list(RESEARCH_AGENTS))  # fmt: skip
+            if "nvidia" in clean.get("agents", []):
+                # an agent that cannot be selected, or runs out of calls, refuses every scheduled analysis of the day
+                account = ctx.analysis.enabled_accounts(db).get("nvidia")
+                if account is None:
+                    raise ConfigError(409, "agent_not_ready", "enable the NVIDIA account first (Settings → AI Providers)",
+                                      "agents")  # fmt: skip
+                stored = analysis_schedule.load(db, analysis_schedule.PROFILES[profile])
+                runs = int(clean.get("max_runs_per_day") or stored["max_runs_per_day"])
+                if account.daily_call_limit < runs:
+                    raise ConfigError(409, "agent_limit_too_low",
+                                      f"raise the NVIDIA account's daily limit to at least {runs} first: without calls "
+                                      "left, every scheduled analysis would be refused", "agents")  # fmt: skip
             analysis_schedule.update(db, operator.id, clean, paid_allowed=ctx.analysis.paid_allowed,
                                      profile=analysis_schedule.PROFILES[profile],
                                      allowed=_schedule_instruments(ctx, profile))  # fmt: skip

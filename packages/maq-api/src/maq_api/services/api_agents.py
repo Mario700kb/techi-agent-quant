@@ -28,6 +28,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from maq_api.services.providers import NVIDIA_API_URL
+
 CLAUDE_MAX_TOKENS = 16_000
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
@@ -374,6 +376,16 @@ def gemini_completion(key: str, model: str, timeout: float) -> Complete:
     return complete
 
 
+def nvidia_request(model: str) -> dict[str, Any]:
+    """Request settings of the NVIDIA agent (v03.25.0): the sampling of NVIDIA's own samples and the output limit DeepSeek
+    has. Nemotron 3 reasons unless told not to; like DeepSeek it answers directly, so reasoning cannot use up the
+    output limit or the timeout. Other models have other switches: none is sent for them."""
+    out: dict[str, Any] = {"temperature": 1.0, "top_p": 0.95, "max_tokens": 8192}
+    if model.startswith("nvidia/nemotron-3"):
+        out["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+    return out
+
+
 def completion_for(account: ResolvedAccount, deepseek: DeepSeekParams | None, *,
                    prompt_cache: bool = False) -> Complete:  # fmt: skip
     """``prompt_cache`` (A7, off by default) only adds Claude's explicit cache marker; the other providers
@@ -411,6 +423,9 @@ def completion_for(account: ResolvedAccount, deepseek: DeepSeekParams | None, *,
                     extra[name] = value
         return openai_completion(account.key, account.model, timeout,
                                  base_url=base_url, extra=extra)  # fmt: skip
+    if account.provider == "nvidia":
+        return openai_completion(account.key, account.model, timeout, base_url=NVIDIA_API_URL,
+                                 extra=nvidia_request(account.model))  # fmt: skip
     raise ValueError(f"unknown provider {account.provider!r}")
 
 

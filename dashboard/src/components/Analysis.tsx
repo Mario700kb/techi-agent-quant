@@ -73,7 +73,7 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
   const selected = config.modes.find((m) => m.id === mode);
   const paid = Boolean(selected?.paid);
   const usable = (id: string) => !paid || Boolean(config.agents.find((a) => a.id === id)?.selectable);
-  const chosen = agents.filter((a) => a !== "trading" && usable(a));
+  const chosen = agents.filter(usable);
   const create = useMutation({
     mutationFn: () => api.createAnalysis({ instrument, timeframe, mode, agents: chosen }, submissionKey.current),
     onSuccess: (request) => {
@@ -127,7 +127,7 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
           <legend><T>Agents</T></legend>
           <div className="mt-1 flex flex-wrap gap-2">
             {config.agents.map((a) => {
-              const disabled = a.id === "trading" || (paid && !a.selectable);
+              const disabled = paid && !a.selectable;
               return (
                 <label key={a.id} title={a.reason ? st(a.reason) : undefined} className={cx("flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-sm", disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer text-ink")}>
                   <input
@@ -141,7 +141,7 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
               );
             })}
           </div>
-          {paid && config.agents.some((a) => a.id !== "trading" && !a.selectable) && (
+          {paid && config.agents.some((a) => !a.selectable) && (
             <p className="mt-1 text-[11px] text-ink-3"><T>Greyed-out agents are not configured on the API server (hover for the reason).</T></p>
           )}
         </fieldset>

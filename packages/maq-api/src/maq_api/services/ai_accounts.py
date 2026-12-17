@@ -219,6 +219,13 @@ def _check_can_enable(db: Session, account: AiAccount, model: str | None) -> Non
         raise ConfigError(
             409, "test_required", "run a successful connection test before enabling", "enabled"
         )
+    if account.provider == "nvidia":  # its catalogue changes: never enable a model it no longer lists
+        last = db.scalars(select(AiAccountTest).where(AiAccountTest.ai_account_id == account.id)
+                          .order_by(AiAccountTest.created_at.desc()).limit(1)).first()  # fmt: skip
+        listed = list((last.models or {}).get("ids", [])) if last is not None else []
+        if listed and model not in listed:
+            raise ConfigError(409, "model_not_listed",
+                              f"NVIDIA does not list {model}; choose a model from the list", "default_model")  # fmt: skip
     other = db.scalars(select(AiAccount).where(
         AiAccount.provider == account.provider, AiAccount.enabled.is_(True),
         AiAccount.deleted_at.is_(None), AiAccount.id != account.id)).first()  # fmt: skip

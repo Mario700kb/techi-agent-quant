@@ -399,7 +399,7 @@ class TestDelete:
 def test_providers_view(client: TestClient) -> None:
     body = client.get(f"{API}/config/ai-providers").json()
     ids = [p["id"] for p in body["providers"]]
-    assert ids == ["claude", "gpt", "gemini", "deepseek"]
+    assert ids == ["claude", "gpt", "gemini", "deepseek", "nvidia"]
     claude = body["providers"][0]
     assert claude["default_model"] == "claude-opus-5-5"
     assert body["paid_analysis_enabled"] is False and body["paid_analysis_allowed"] is False

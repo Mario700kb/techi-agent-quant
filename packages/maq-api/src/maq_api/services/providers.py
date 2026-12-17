@@ -18,11 +18,17 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-PROVIDER_IDS = ("claude", "gpt", "gemini", "deepseek")
+PROVIDER_IDS = ("claude", "gpt", "gemini", "deepseek", "nvidia")
 DEFAULT_TEST_TIMEOUT = 15.0
 GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 DEEPSEEK_API_URL = "https://api.deepseek.com"  # official API (OpenAI-compatible)
 NVIDIA_KEY_PREFIX = "nvapi-"
+NVIDIA_API_URL = "https://integrate.api.nvidia.com/v1"  # OpenAI-compatible; the fifth agent (v03.25.0)
+
+
+NVIDIA_UNVERIFIED = (
+    "NVIDIA: the catalogue answers without a key, so a listing does not prove it; a real call will"
+)
 
 
 def deepseek_endpoint(key: str, nvidia_base_url: str | None) -> tuple[str, str | None]:
@@ -51,10 +57,13 @@ PROVIDERS: dict[str, ProviderInfo] = {
     "gemini": ProviderInfo("gemini", "Google (Gemini)", "Google", None, (),
                            "from Google AI Studio"),
     # Two endpoints: an NVIDIA key (nvapi-) uses NVIDIA NIM (config/deepseek_config.yaml), any
-    # other key the official DeepSeek API. ``deepseek_endpoint`` decides.
-    "deepseek": ProviderInfo("deepseek", "DeepSeek (NVIDIA or DeepSeek API)", "DeepSeek",
-                             "deepseek-ai/deepseek-v3.2", (),
-                             "nvapi-… (NVIDIA) or sk-… (DeepSeek)"),
+    # other key the official DeepSeek API. ``deepseek_endpoint`` decides. NVIDIA listed no DeepSeek model on
+    # 2026-12-17, so the hint names the DeepSeek API only.
+    "deepseek": ProviderInfo("deepseek", "DeepSeek", "DeepSeek", "deepseek-ai/deepseek-v3.2", (),
+                             "sk-… (DeepSeek); an NVIDIA key belongs to the NVIDIA card"),
+    # v03.25.0: the fifth research agent, any chat model of NVIDIA's catalogue, next to DeepSeek
+    "nvidia": ProviderInfo("nvidia", "NVIDIA", "NVIDIA", "nvidia/nemotron-3-ultra-550b-a55b",
+                           (NVIDIA_KEY_PREFIX,), "starts with nvapi-"),
 }  # fmt: skip
 
 
@@ -190,11 +199,13 @@ def free_test(provider: str, key: str, *, deepseek_base_url: str | None = None,
             endpoint, base_url = deepseek_endpoint(key, deepseek_base_url)
             models = _test_openai(key, timeout, base_url=base_url)
             if endpoint == "nvidia":
-                result = TestResult("unverified", "NVIDIA: the catalogue answers without a key, so "
-                                    "a listing does not prove it; a real call will", models=models)  # fmt: skip
+                result = TestResult("unverified", NVIDIA_UNVERIFIED, models=models)
             else:  # api.deepseek.com answers 401 to a bad key: a listing proves it
                 result = TestResult("yes", "DeepSeek API: key accepted (models listed; no prompt "
                                     "sent)", models=models)  # fmt: skip
+        elif provider == "nvidia":
+            result = TestResult("unverified", NVIDIA_UNVERIFIED,
+                                models=_test_openai(key, timeout, base_url=NVIDIA_API_URL))  # fmt: skip
         else:
             result = TestResult("no", "unknown provider")
     except Exception as error:  # classified; never re-raised with key material

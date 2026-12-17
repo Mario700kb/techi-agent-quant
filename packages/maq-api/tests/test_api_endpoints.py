@@ -66,7 +66,8 @@ class TestEmptyState:
 
     def test_agents_are_listed_from_config_without_running_them(self, client: TestClient) -> None:
         agents = {a["id"]: a for a in client.get("/api/v1/agents").json()}
-        assert set(agents) == {"gpt", "claude", "gemini", "deepseek", "trading"}
+        assert set(agents) == {"gpt", "claude", "gemini", "deepseek", "nvidia"}
+        assert agents["nvidia"]["enabled"] is agents["nvidia"]["configured"] is False  # no account yet
         assert agents["deepseek"]["configured"] is False  # no NVIDIA_API_KEY in the test env
         assert agents["deepseek"]["state"] == "unavailable"
         assert all(a["stats"]["outputs"] == 0 for a in agents.values())
@@ -384,7 +385,7 @@ def test_cli_commands(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: An
 
     monkeypatch.setenv("MAQ_API_DATABASE_URL", f"sqlite:///{project / 'logs' / 'cli.db'}")
     assert main(["db", "upgrade"]) == 0
-    assert "revision: 0024_fusion2" in capsys.readouterr().out
+    assert "revision: 0025_nvidia_agent" in capsys.readouterr().out
     assert main(["ingest"]) == 0
     assert '"cycles_scanned": 0' in capsys.readouterr().out
     assert main(["fixtures", "seed"]) == 0

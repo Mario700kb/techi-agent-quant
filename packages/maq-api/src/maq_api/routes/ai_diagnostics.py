@@ -60,7 +60,7 @@ def get_replay(ctx: Ctx, db: Db, response: Response, since: str | None = None) -
     """Recorded live answers re-fused with the V1 fusion variants (zero AI calls, no outcomes)."""
     from maq_api.intelligence.replay import replay_recorded
     from maq_api.services import ai_profiles
-    from maq_api.services.analysis import legacy
+    from maq_api.services.analysis import legacy, with_extra_agents
 
     response.headers["Cache-Control"] = "no-store"
     root = ctx.analysis.project_root
@@ -71,7 +71,7 @@ def get_replay(ctx: Ctx, db: Db, response: Response, since: str | None = None) -
     if patch:  # exactly as the live MT5 fusion: the live AI profile's bounded overrides
         config = ai_profiles.merged_fusion(config, patch)
     engine = legacy("fusion.fusion_engine", root)
-    return replay_recorded(db, engine.fuse_signals, config, since=_since(since))
+    return replay_recorded(db, engine.fuse_signals, config, since=_since(since), extend=with_extra_agents)
 
 
 @router.get("/ai-diagnostics/cost-optimization")

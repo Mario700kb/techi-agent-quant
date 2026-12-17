@@ -79,7 +79,7 @@ export function AiProvidersPage() {
 }
 
 
-const AGENT_LABELS: Record<string, string> = { gpt: "GPT", claude: "Claude", gemini: "Gemini", deepseek: "DeepSeek" };
+const AGENT_LABELS: Record<string, string> = { gpt: "GPT", claude: "Claude", gemini: "Gemini", deepseek: "DeepSeek", nvidia: "NVIDIA" };
 
 /** Scheduled real analysis (ADR-0018 Amendment 3): off by default; turning it on is the cost confirmation. */
 function ScheduleCard({ ask, paidEnabled, profile }: { ask: Ask; paidEnabled: boolean; profile?: "binance_spot" }) {
@@ -172,7 +172,7 @@ function ScheduleCard({ ask, paidEnabled, profile }: { ask: Ask; paidEnabled: bo
       <fieldset className="text-xs text-ink-3">
         <legend><T>Agents</T></legend>
         <div className="mt-1 flex flex-wrap gap-2">
-          {["claude", "gpt", "gemini", "deepseek"].map((a) => (
+          {["claude", "gpt", "gemini", "deepseek", "nvidia"].map((a) => (
             <label key={a} className="flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-sm text-ink">
               <input type="checkbox" checked={value.agents.includes(a)} onChange={() => setDraft({ ...draft, agents: toggle(value.agents, a) })} />{AGENT_LABELS[a]}
             </label>

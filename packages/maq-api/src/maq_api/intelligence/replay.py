@@ -25,13 +25,18 @@ Fuse = Callable[[list[dict[str, Any]], dict[str, Any]], dict[str, Any]]
 
 
 def replay_recorded(session: Session, fuse: Fuse, base_config: dict[str, Any], *,
-                    since: datetime | None = None, limit: int = 500) -> dict[str, Any]:  # fmt: skip
+                    since: datetime | None = None, limit: int = 500,
+                    extend: Callable[[dict[str, Any], list[str]], dict[str, Any]] | None = None,
+                    ) -> dict[str, Any]:  # fmt: skip
+    """``extend``: the live rule for a run that recorded ``fusion_extra_agents`` (v03.25.0: a fifth agent)."""
     query = select(AnalysisRun).where(AnalysisRun.simulated.is_(False))
     if since is not None:
         query = query.where(AnalysisRun.started_at >= since)
     runs = [r for r in session.scalars(query.order_by(AnalysisRun.started_at.desc()).limit(limit))
             if isinstance((r.provenance or {}).get("decision_snapshot"), dict)]  # fmt: skip
     ids = [r.id for r in runs]
+    extra = {r.id: list(((r.provenance or {}).get("config") or {}).get("fusion_extra_agents") or [])
+             for r in runs}  # fmt: skip
     recorded = dict(session.execute(select(FusionDecision.run_id, FusionDecision.action)
                                     .where(FusionDecision.run_id.in_(ids))).all()) if ids else {}  # fmt: skip
     answers: dict[str, list[dict[str, Any]]] = {}
@@ -47,7 +52,8 @@ def replay_recorded(session: Session, fuse: Fuse, base_config: dict[str, Any], *
         same = changed = 0
         for run_id in ids:
             signals = answers.get(run_id) or []
-            action = fuse(signals, config).get("action", "HOLD") if signals else "HOLD"
+            used = extend(config, extra[run_id]) if extend is not None and extra[run_id] else config
+            action = fuse(signals, used).get("action", "HOLD") if signals else "HOLD"
             action = action if action in ("BUY", "SELL") else "HOLD"
             actions[action] += 1
             before = recorded.get(run_id)

@@ -200,6 +200,7 @@ _TEMPLATES: dict[str, str] = {
     "agents.account_disabled": "disabled",
     "agents.key_stored": "key stored",
     "agents.no_key": "no key",
+    "agents.account_missing": "no account yet: add an API key in Settings → AI Providers",
     # ----------------------------------------------------------------- operator actions inbox (F4, wave 4)
     "operator_actions.notice": (
         "Read only: this list never performs an action. Each action is taken on its own page, with a fresh "

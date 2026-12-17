@@ -996,13 +996,13 @@ def _audit_is_append_only_delete(*_: Any) -> None:
 # =========================================================================== 0005 config_center
 # ADR-0018 / CONFIGURATION_CENTER §4: AI accounts. The API key lives in `credentials`
 # (kind "ai_api_key"); this table holds only non-secret settings and state.
-AI_PROVIDERS = ("gpt", "claude", "gemini", "deepseek")
+AI_PROVIDERS = ("gpt", "claude", "gemini", "deepseek", "nvidia")
 
 
 class AiAccount(Base):
     __tablename__ = "ai_accounts"
     __table_args__ = (
-        CheckConstraint("provider IN ('gpt', 'claude', 'gemini', 'deepseek')",
+        CheckConstraint("provider IN ('gpt', 'claude', 'gemini', 'deepseek', 'nvidia')",
                         name="ck_ai_accounts_provider"),
         CheckConstraint("auth_method IN ('api_key', 'cli_subscription')",
                         name="ck_ai_accounts_auth_method"),

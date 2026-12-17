@@ -186,6 +186,8 @@ def paid_probe(entry: ai_registry.ModelEntry, key: str, deepseek_base_url: str |
         base_url = (
             providers.deepseek_endpoint(key, deepseek_base_url)[1]
             if entry.provider == "deepseek"
+            else providers.NVIDIA_API_URL
+            if entry.provider == "nvidia"
             else None
         )
         complete = api_agents.openai_completion(key, entry.model_id, timeout, base_url=base_url)
@@ -276,7 +278,7 @@ def _run_test(ctx: Ctx, entry: ai_registry.ModelEntry, sealed: SealedSecret | No
                     "prompt_sent": True,
                     **paid_probe(entry, key, base_url, timeout),
                 }
-            nvidia = (
+            nvidia = entry.provider == "nvidia" or (
                 entry.provider == "deepseek"
                 and providers.deepseek_endpoint(key, base_url)[0] == "nvidia"
             )

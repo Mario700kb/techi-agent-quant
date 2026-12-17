@@ -378,7 +378,7 @@ code reads, add it to the schema too.
   file in `config/strategies/` (never code, never posted as free text); its version id is the
   SHA-256 of the canonical JSON. Open points are `conventions` (`unresolved` = backtest blocked);
   never fill them silently: a decision is a new version file.
-- Migration head: development is at `0022_campaign_jobs` (2026-12-09, P1-10; see "Campaign job links" below; before it `0021_trading_terminals`, multi-terminal MT-1, see "Multi-terminal" below); production is at 0020_research_evidence since v03.6.0-rc1 (2026-12-01 16:03 UTC): 0018 v03.5.1 Part B schema (promotion disabled: MAQ_API_ENABLE_PROMOTION unset), 0019 research_jobs, 0020 A4-1 research evidence (append-only, never a permission). RC8 refuses schema 0020: a rollback needs a guarded `db downgrade --to 0017a_operator_passkeys` first. The A4-1 importer (`maq_api.research.importer`) runs as `techi_app`; W8 S01/S02 archives are LEGACY_UNVERIFIED only. Before 0017 (v03.5.0 linear chain 0013 -> 0014_ea_portfolios -> 0015_strategy_lifecycle -> 0016_ai_model_registry -> 0017_scheduler_context; each written on its own branch after 0013 and re-chained at integration, `down_revision` only), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
+- Migration head: development is at `0025_nvidia_agent` (2026-12-17); earlier heads: `0022_campaign_jobs` (2026-12-09, P1-10; see "Campaign job links" below; before it `0021_trading_terminals`, multi-terminal MT-1, see "Multi-terminal" below); production is at 0020_research_evidence since v03.6.0-rc1 (2026-12-01 16:03 UTC): 0018 v03.5.1 Part B schema (promotion disabled: MAQ_API_ENABLE_PROMOTION unset), 0019 research_jobs, 0020 A4-1 research evidence (append-only, never a permission). RC8 refuses schema 0020: a rollback needs a guarded `db downgrade --to 0017a_operator_passkeys` first. The A4-1 importer (`maq_api.research.importer`) runs as `techi_app`; W8 S01/S02 archives are LEGACY_UNVERIFIED only. Before 0017 (v03.5.0 linear chain 0013 -> 0014_ea_portfolios -> 0015_strategy_lifecycle -> 0016_ai_model_registry -> 0017_scheduler_context; each written on its own branch after 0013 and re-chained at integration, `down_revision` only), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
   0011 adds the Phase B campaign tables (docs/phase-3/SF_B_AI_GENERATOR.md).
 - Phase B (AI generator): the AI returns DATA only (closed pydantic models in `factory/candidates.py`);
   it fills indicators (campaign parity allow-list), entries, exits (campaign bounds) and stricter
@@ -1065,6 +1065,18 @@ code reads, add it to the schema too.
 - `analysis._claim_start`: a paid start is checked and confirmed as one step (PostgreSQL advisory try-lock, never waits).
 - The server ceiling without `state_scheduler` = measurement only (stage code `measurement_only`). A NEW approval of the activation
   plan still needs every capability in the ceiling.
+
+### NVIDIA, the fifth research agent (v03.25.0, development; not deployed; migration 0025_nvidia_agent)
+- Agent and provider id `nvidia` (its own account next to `deepseek`; any chat model NVIDIA lists, default Nemotron 3 Ultra without
+  reasoning). One entry per provider stays the rule. It has no CLI or environment transport: no enabled account = not selectable.
+- Fusion: `config/fusion_config.yaml` keeps its four models. `analysis.with_extra_agents` adds `nvidia` (mean weight, same thresholds,
+  quorum and 0.66 regime ratio = 4 of 5) ONLY to a run that selected it; such a run records `fusion_extra_agents` and its own
+  `fusion_config_sha256`. Never let a voter reach `fuse_signals` without a configured weight (it would count 1.0).
+- AI Fusion 2.1 stays a four-agent plan: `position_advice.AGENTS` are the only agents asked about a position, and `activation`
+  judges its limits on their answers only. Adding a fifth there is a new protocol.
+- The AI profile slots stay four; `nvidia` uses its account's model and the shipped prompt. The schedule refuses it without an enabled
+  account or with a daily limit below the runs a day. NVIDIA's trial terms allow testing and evaluation only, not production.
+- The legacy "trading department" card is gone (`agents.listed`); its stored row stays.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

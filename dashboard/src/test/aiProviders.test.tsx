@@ -19,11 +19,11 @@ async function reauthWith(code = "123456") {
 }
 
 describe("Settings → AI Providers", () => {
-  it("lists all four providers and the stored key only by its last four characters", async () => {
+  it("lists all five providers and the stored key only by its last four characters", async () => {
     mockApi(scenarios.loaded);
     renderApp("/settings/ai-providers");
-    for (const label of ["Anthropic (Claude)", "OpenAI (GPT)", "Google (Gemini)", "DeepSeek (NVIDIA or DeepSeek API)"]) {
-      expect(await screen.findByText(label)).toBeInTheDocument();
+    for (const label of ["Anthropic (Claude)", "OpenAI (GPT)", "Google (Gemini)", "DeepSeek", "NVIDIA"]) {
+      expect((await screen.findAllByText(label)).length).toBeGreaterThan(0);
     }
     const panel = screen.getByRole("region", { name: /Anthropic \(Claude\) account Claude main/ });
     expect(within(panel).getByText("…0000")).toBeInTheDocument();

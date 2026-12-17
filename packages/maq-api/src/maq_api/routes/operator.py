@@ -33,7 +33,7 @@ from maq_api.services import ai_costs
 from maq_api.services import operator_actions as actions_inbox
 from maq_api.services.agent_probe import AgentProber, ProbeResult
 from maq_api.services.agents import account_readiness, apply_probes, provider_accounts
-from maq_api.services.analysis import MODES, TIMEFRAMES, AnalysisError
+from maq_api.services.analysis import MODES, RESEARCH_AGENTS, TIMEFRAMES, AnalysisError
 from maq_api.status import ConnectionState, EventCategory, Severity
 
 router = APIRouter(tags=["operator"])
@@ -121,6 +121,7 @@ def analysis_config(ctx: Ctx, db: Db) -> AnalysisConfigView:
         "claude": "Claude",
         "gemini": "Gemini",
         "deepseek": "DeepSeek (research)",
+        "nvidia": "NVIDIA",
     }
     active = service.active(db)
     snap = ctx.monitor.snapshot
@@ -156,21 +157,13 @@ def analysis_config(ctx: Ctx, db: Db) -> AnalysisConfigView:
         timeframes=list(TIMEFRAMES),
         instruments=ctx.analysis.instruments(),  # MT5 + Binance symbols while the feed runs
         agents=[
-            *[
-                AnalysisAgentOption(
-                    id=a,
-                    display_name=names[a],
-                    selectable=selectable.get(a) is None,
-                    reason=selectable.get(a),
-                )
-                for a in ("gpt", "claude", "gemini", "deepseek")
-            ],
             AnalysisAgentOption(
-                id="trading",
-                display_name="DeepSeek (trading department)",
-                selectable=False,
-                reason="needs MT5 tools on the Windows machine; not part of Phase 2 analysis",
-            ),
+                id=a,
+                display_name=names[a],
+                selectable=selectable.get(a) is None,
+                reason=selectable.get(a),
+            )
+            for a in RESEARCH_AGENTS
         ],
         active_request=AnalysisRequestView.model_validate(active) if active else None,
         preferences=analysis_preferences(db),

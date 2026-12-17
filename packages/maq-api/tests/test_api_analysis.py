@@ -155,7 +155,7 @@ class TestDisabledByDefault:
     ) -> None:
         client = make_client()
         options = {a["id"]: a for a in client.get("/api/v1/analysis/config").json()["agents"]}
-        assert options["trading"]["selectable"] is False
+        assert "trading" not in options  # removed from the inventory in v03.25.0
         assert create(client, "offline_simulation", ["trading"]).status_code == 422
 
 
@@ -514,7 +514,7 @@ class TestProbes:
         fake = self.prober(project).probe_all()
         monkeypatch.setattr(AgentProber, "probe_all", lambda self: fake)
         probed = client.post("/api/v1/agents/probe").json()
-        assert {p["agent_id"] for p in probed} == {"gpt", "claude", "gemini", "deepseek", "trading"}
+        assert {p["agent_id"] for p in probed} == {"gpt", "claude", "gemini", "deepseek"}
         agents = {a["id"]: a for a in client.get("/api/v1/agents").json()}
         assert agents["claude"]["availability"] == "available"
         assert agents["deepseek"]["availability"] == "unavailable"  # no key in this environment

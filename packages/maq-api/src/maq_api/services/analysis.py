@@ -51,7 +51,7 @@ import secrets
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
@@ -86,12 +86,15 @@ log = logging.getLogger(__name__)
 
 MODES = {"research": True, "offline_simulation": False}  # mode -> may cost money
 TIMEFRAMES = ("M5", "M15", "M30", "H1", "H4", "D1")
-RESEARCH_AGENTS = ("gpt", "claude", "gemini", "deepseek")
+CORE_AGENTS = ("gpt", "claude", "gemini", "deepseek")  # ``models`` of fusion_config.yaml
+EXTRA_AGENTS = ("nvidia",)  # v03.25.0: in the fusion of a run only when that run selected it
+RESEARCH_AGENTS = (*CORE_AGENTS, *EXTRA_AGENTS)
 PROVIDERS = {
     "gpt": ("OpenAI (Codex CLI)", "cli"),
     "claude": ("Anthropic (Claude Code CLI)", "cli"),
     "gemini": ("Google (Gemini CLI)", "cli"),
     "deepseek": ("NVIDIA NIM (DeepSeek)", "api"),
+    "nvidia": ("NVIDIA API", "api"),
 }
 CONFIRMATION_TTL = timedelta(minutes=10)
 PAID_SWITCH_KEY = "paid_analysis_switch"  # dashboard_settings row; absent or unreadable = off
@@ -101,7 +104,7 @@ TERMINAL_STATES = frozenset(
 DEFAULT_TIMEOUT_SECONDS = 180
 SIMULATED_TIMEOUT_SECONDS = 10
 TIMEOUT_GRACE_SECONDS = 15  # the provider's own timeout should fire first
-MAX_PARALLEL_PROVIDERS = 4  # v03.23.0: one thread per configured provider, never more
+MAX_PARALLEL_PROVIDERS = 5  # v03.23.0: one thread per configured provider, never more
 _SYMBOL = re.compile(r"^[A-Z0-9._#-]{2,20}$")
 _IDEMPOTENCY_KEY = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 _ACTIONS = {"BUY", "SELL", "HOLD"}
@@ -114,6 +117,27 @@ EXECUTION_NOTE = (
     "Analysis only. Broker writes are locked; a risk approval is not an execution permission "
     "and no order was or can be sent from this run."
 )
+
+
+def extra_agents(selected: Sequence[str]) -> list[str]:
+    return [a for a in EXTRA_AGENTS if a in selected]
+
+
+def with_extra_agents(config: dict[str, Any], extra: Sequence[str]) -> dict[str, Any]:
+    """The fusion configuration of a run that also selected ``extra`` agents: the same rules, one more equal voice.
+
+    The agent joins ``models`` (a failed answer then abstains like any other) with the mean weight of the configured
+    models; the fusion engine would count a voter without a weight as 1.0. Nothing selected: ``config`` itself."""
+    models = list(config.get("models") or [])
+    new = [a for a in extra if a not in models]
+    if not new:
+        return config
+    voting = dict(config.get("voting") or {})
+    weights = dict(voting.get("default_weights") or {})
+    known = [float(weights.get(m, 1.0)) for m in models]
+    share = sum(known) / len(known) if known else 1.0
+    voting["default_weights"] = {**weights, **dict.fromkeys(new, share)}
+    return {**config, "models": [*models, *new], "voting": voting}
 
 
 class AnalysisError(Exception):
@@ -347,7 +371,7 @@ class AnalysisService:
                     or DEFAULT_TIMEOUT_SECONDS
                 )
             out[name] = seconds
-        out["deepseek"] = DEFAULT_TIMEOUT_SECONDS
+        out["deepseek"] = out["nvidia"] = DEFAULT_TIMEOUT_SECONDS
         for name, seconds in self._timeout_overrides.items():
             if name in out:
                 out[name] = int(seconds)
@@ -453,6 +477,7 @@ class AnalysisService:
             out["deepseek"] = f"API key variable {key_env or '?'} is not set"
         else:
             out["deepseek"] = None
+        out["nvidia"] = "needs an enabled NVIDIA account (Settings → AI Providers)"  # no other transport
         # A free readiness check that *failed* (not signed in, key rejected, unreachable) blocks
         # selection; UNVERIFIED does not (it cannot be proven for free), but is shown to the user.
         try:
@@ -520,8 +545,7 @@ class AnalysisService:
             raise AnalysisError("invalid", "select at least one research agent")
         unknown = [a for a in chosen if a not in RESEARCH_AGENTS]
         if unknown:
-            raise AnalysisError("invalid", f"not research agents: {', '.join(unknown)} "
-                                "(the trading department needs MT5 tools on Windows; Phase 3)")  # fmt: skip
+            raise AnalysisError("invalid", f"not research agents: {', '.join(unknown)}")
         reason = self.disabled_reason(mode, session)
         if reason:
             raise AnalysisError("disabled", reason)
@@ -1184,13 +1208,20 @@ class AnalysisService:
                 malformed.append(result.diagnostics)
         stages: dict[str, float] = {}
         try:
-            payload = self._fuse_and_check(instrument, timeframe, market, signals, errors, runs, stages)
+            payload = self._fuse_and_check(instrument, timeframe, market, signals, errors, runs, stages,
+                                           selected=agent_ids)  # fmt: skip
         except Exception as error:  # agent results are kept even if fusion/risk fails
             log.exception("fusion or risk check failed")
             payload = {**self._base_payload(instrument, timeframe, market, signals, errors, runs),
                        "error": redact(f"fusion/risk failed: {type(error).__name__}: {error}")[:500]}  # fmt: skip
         duration = (time.perf_counter() - started) * 1000
         provenance = self._provenance(mode, request_id, market, calls, confirmed_at, acknowledged)
+        extra = extra_agents(agent_ids)
+        if extra:  # the fusion configuration of this run is the file plus these agents: its own cohort
+            config = provenance["config"]
+            config["fusion_extra_agents"] = extra
+            config["fusion_config_sha256"] = hashlib.sha256(
+                f"{config['fusion_config_sha256']}+{','.join(extra)}".encode()).hexdigest()  # fmt: skip
         # v03.23.0, record only: where the time of this cycle went, and whose plan the decision uses
         provenance["timing"] = timing = {
             "schema": "techi-analysis-timing/1", "providers_mode": "parallel" if parallel else "sequential",
@@ -1339,6 +1370,8 @@ class AnalysisService:
         ceiling: frozenset[str] = getattr(self.monitor.settings, "fusion2_capabilities", frozenset())
         if flags.POSITION_INTELLIGENCE not in ceiling:
             return None, None
+        # v03.25.0: the approved plan and the frozen SQ-XAU-EXIT-03 ask "all four agents"; a fifth one is not asked
+        agents = [a for a in agents if a.name in position_advice.AGENTS]
         try:
             with self.database.session() as session:
                 found = position_advice.prepare(session, self.monitor, instrument, [a.model for a in agents])
@@ -1360,7 +1393,9 @@ class AnalysisService:
 
         try:
             with session.begin_nested():
-                answers = {r.agent.name: r.extra for r in results if r.status == "ok"}
+                expected = [a for a in expected if a in position_advice.AGENTS]
+                answers = {r.agent.name: r.extra for r in results
+                           if r.status == "ok" and r.agent.name in expected}  # fmt: skip
                 outcome = position_advice.record(session, ask, run.id, answers, expected)
                 facts = run.provenance or {}
                 run.provenance = {**facts, position_advice.KEY: {**(facts.get(position_advice.KEY) or {}), **outcome}}
@@ -1536,6 +1571,7 @@ class AnalysisService:
         errors: list[dict[str, Any]],
         runs: list[dict[str, Any]],
         stages: dict[str, float] | None = None,
+        selected: Sequence[str] = (),
     ) -> dict[str, Any]:
         root = self.project_root
         base = self._base_payload(instrument, timeframe, market, signals, errors, runs)
@@ -1553,6 +1589,7 @@ class AnalysisService:
             patch
         ):  # v03.5.0: the live AI profile's Fusion overrides (MT5 engine; bounded, validated)
             fusion_cfg = ai_profiles.merged_fusion(fusion_cfg, patch)
+        fusion_cfg = with_extra_agents(fusion_cfg, extra_agents(selected))
         stage = time.perf_counter()
         fused = fusion.fuse_signals(signals, fusion_cfg)
         final = fusion.decision_signal(fused)
