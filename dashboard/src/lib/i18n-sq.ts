@@ -2215,7 +2215,7 @@ export const SQ: Record<string, string> = {
   "lot size from the risk budget and stop distance; an LLM volume can only shrink it; a failed size never falls back to a default lot": "madhësia e lotit nga buxheti i rrezikut dhe distanca e stop-it; një volum i propozuar nga LLM vetëm mund ta zvogëlojë; një madhësi e dështuar nuk kalon kurrë te një lot i paracaktuar",
   "needs an enabled NVIDIA account (Settings → AI Providers)": "kërkon një llogari NVIDIA të aktivizuar (Cilësimet → Ofruesit AI)",
   "enable the NVIDIA account first (Settings → AI Providers)": "aktivizo më parë llogarinë NVIDIA (Cilësimet → Ofruesit AI)",
-  "raise the NVIDIA account's daily limit to at least {n} first: without calls left, every scheduled analysis would be refused": "rrit më parë kufirin ditor të llogarisë NVIDIA të paktën në {n}: pa thirrje të mbetura do të refuzohej çdo analizë e planifikuar",
+  "raise the NVIDIA account's daily limit to at least {n} first: without calls left, it would be left out of the later analyses of the day": "rrit më parë kufirin ditor të llogarisë NVIDIA të paktën në {n}: pa thirrje të mbetura do të lihej jashtë analizave të mëvonshme të ditës",
   "NVIDIA does not list {model}; choose a model from the list": "NVIDIA nuk e ka në listë {model}; zgjidh një model nga lista",
   "NVIDIA did not list its models; run the connection test again": "NVIDIA nuk i listoi modelet; bëj përsëri testin e lidhjes",
   "confirm NVIDIA's terms of use and data handling first": "konfirmo më parë kushtet e përdorimit dhe trajtimin e të dhënave të NVIDIA-s",

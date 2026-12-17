@@ -134,8 +134,9 @@ def _put_usage(db: Session, value: dict[str, Any]) -> None:
 
 
 def end_usage(db: Session, account: AiAccount) -> None:
-    """Every way an NVIDIA account stops being enabled ends its confirmation; the audit log keeps it."""
-    if account.provider == "nvidia":
+    """Every way the enabled NVIDIA account stops being enabled ends its confirmation (the audit log keeps it). Called
+    before ``enabled`` changes: stopping a spare account never touches the confirmation of the enabled one."""
+    if account.provider == "nvidia" and account.enabled:
         _put_usage(db, {})
 
 
@@ -342,8 +343,8 @@ def delete_key(db: Session, actor: str, account_id: str) -> AiAccount:
     if old is None:
         raise ConfigError(404, "key_missing", "no key is stored for this account")
     old.deleted_at = _now()
-    account.credential_id, account.enabled = None, False
     end_usage(db, account)
+    account.credential_id, account.enabled = None, False
     account.readiness, account.status = None, "untested"
     account.version += 1
     account.updated_by, account.updated_at = actor, _now()
@@ -360,8 +361,8 @@ def delete(db: Session, actor: str, account_id: str) -> None:
     cred = _credential(db, account)
     if cred is not None:
         cred.deleted_at = now
-    account.deleted_at, account.enabled, account.credential_id = now, False, None
     end_usage(db, account)
+    account.deleted_at, account.enabled, account.credential_id = now, False, None
     account.updated_by, account.updated_at = actor, now
     audit.append(db, action="config.ai_account_deleted", target_type="ai_account",
                  target_id=account.id, actor=actor, severity="warning",
@@ -393,8 +394,8 @@ def record_test(db: Session, actor: str | None, account: AiAccount,
     if result.state == "yes":
         account.last_success_at = now
     if result.state == "no" and account.enabled:
-        account.enabled = False  # a rejected key never stays selectable
         end_usage(db, account)
+        account.enabled = False  # a rejected key never stays selectable
         account.version += 1
     audit.append(db, action="credential.tested", target_type="ai_account",
                  target_id=account.id, actor=actor,

@@ -441,7 +441,9 @@ class AnalysisScheduler:
                                         f"scheduled analysis of {instrument} {config['timeframe']} started",
                                         details={"request_id": request_id})  # fmt: skip
                 self._state(db, last_run_at=now.isoformat(), last_request_id=request_id,
-                            last_result=f"started {instrument}", last_checked_at=now.isoformat())  # fmt: skip
+                            last_result=f"started {instrument}" + "".join(
+                                f"; left out: {a}: {why}" for a, why in
+                                ((request.provenance or {}).get("agents_left_out") or {}).items())[:300], last_checked_at=now.isoformat())  # fmt: skip
             except AnalysisError as error:  # e.g. a daily account limit: recorded, no call made
                 db.rollback()
                 self._outcome(db, f"not started {instrument}: {error}", now, warning=True)

@@ -403,11 +403,19 @@ def test_the_migration_keeps_accounts_and_their_tests_both_ways(
     monkeypatch.setenv("MAQ_ALLOW_DROP_NVIDIA_ACCOUNTS", "1")
     agents = [*CORE_AGENTS, "nvidia"]
     with db.session() as session:
-        session.add(DashboardSetting(key="analysis_schedule", value={"enabled": True, "agents": agents}))
-        session.add(DashboardSetting(key="analysis", value={"default_agents": agents, "cost_per_call_usd": {"nvidia": 1}}))
+        session.add(
+            DashboardSetting(key="analysis_schedule", value={"enabled": True, "agents": agents})
+        )
+        session.add(
+            DashboardSetting(
+                key="analysis", value={"default_agents": agents, "cost_per_call_usd": {"nvidia": 1}}
+            )
+        )
         session.add(DashboardSetting(key="preferences", value={"note": "nvidia"}))
     db.downgrade("0024_fusion2")
-    with db.session() as session:  # an older build refuses a schedule that names an agent it does not know
+    with (
+        db.session() as session
+    ):  # an older build refuses a schedule that names an agent it does not know
         left = {r.key: r.value for r in session.scalars(select(DashboardSetting))}
         assert left["analysis_schedule"] == {"enabled": True, "agents": list(CORE_AGENTS)}
         assert left["analysis"] == {"default_agents": list(CORE_AGENTS), "cost_per_call_usd": {}}
@@ -523,11 +531,18 @@ def test_the_frozen_protocols_and_the_plan_have_the_deployed_hashes() -> None:
 
 
 # ================================================================ findings of the independent review (2026-12-17)
-def enabled_account(client: TestClient, monkeypatch: pytest.MonkeyPatch, **fields: Any) -> dict[str, Any]:
+def enabled_account(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, **fields: Any
+) -> dict[str, Any]:
     listing = providers.TestResult("unverified", "listed", 5.0, [MODEL])
     monkeypatch.setattr(providers, "free_test", lambda *_, **__: listing)
     account = create(client, key=NVIDIA_KEY, provider="nvidia", name="NVIDIA main", **fields).json()
-    body = {"version": account["version"], "enabled": True, "usage_basis": "evaluation", "data_handling_confirmed": True}
+    body = {
+        "version": account["version"],
+        "enabled": True,
+        "usage_basis": "evaluation",
+        "data_handling_confirmed": True,
+    }
     done: dict[str, Any] = client.put(f"{ACCOUNTS}/{account['id']}", json=body).json()
     assert done.get("enabled") is True, done
     return done
@@ -544,32 +559,54 @@ def test_the_real_parser_accepts_the_fifth_agent_whatever_it_calls_itself(
     def completion(account: Any, _params: Any, **_: Any) -> Any:
         def complete(system: str, prompt: str) -> api_agents.ApiCall:
             sent[account.provider] = system + prompt
-            return api_agents.ApiCall(json.dumps(research_signal(model=named, action="BUY")), account.model, None)
+            return api_agents.ApiCall(
+                json.dumps(research_signal(model=named, action="BUY")), account.model, None
+            )
 
         return complete
 
     monkeypatch.setattr(api_agents, "completion_for", completion)
-    accounts = {n: api_agents.ResolvedAccount(n, n, f"m-{n}", 60, "k" * 24) for n in ("gpt", "nvidia")}
+    accounts = {
+        n: api_agents.ResolvedAccount(n, n, f"m-{n}", 60, "k" * 24) for n in ("gpt", "nvidia")
+    }
     fmt = ai_context.RequestFormat(compact_context=compact)
     gpt, nvidia = build_provider_agents(
-        load_config(ROOT / "config"), ["gpt", "nvidia"], str(ROOT), accounts=accounts, request_format=fmt
+        load_config(ROOT / "config"),
+        ["gpt", "nvidia"],
+        str(ROOT),
+        accounts=accounts,
+        request_format=fmt,
     )
     signal = nvidia.generate_signal({"symbol": "XAUUSD", "timeframe": "M15", "rates": []})
     assert signal["model"] == "nvidia" and signal["action"] == "BUY"
     if named == "gpt":
-        assert gpt.generate_signal({"symbol": "XAUUSD", "timeframe": "M15", "rates": []})["model"] == "gpt"
-        assert "nvidia" not in sent["gpt"] and '"deepseek"' in sent["gpt"]  # the four agents' requests are untouched
+        assert (
+            gpt.generate_signal({"symbol": "XAUUSD", "timeframe": "M15", "rates": []})["model"]
+            == "gpt"
+        )
+        assert (
+            "nvidia" not in sent["gpt"] and '"deepseek"' in sent["gpt"]
+        )  # the four agents' requests are untouched
     shared = json.loads((ROOT / "agents/prompts/output_schema.json").read_text())
-    assert schema_for("gpt", shared) is shared and schema_for("nvidia", shared)["properties"]["model"]["enum"] == ["nvidia"]
+    assert schema_for("gpt", shared) is shared and schema_for("nvidia", shared)["properties"][
+        "model"
+    ]["enum"] == ["nvidia"]
     assert shared["properties"]["model"]["enum"] == ["gpt", "claude", "gemini", "deepseek"]
 
 
-def test_an_unavailable_fifth_agent_is_left_out_of_a_scheduled_run(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_unavailable_fifth_agent_is_left_out_of_a_scheduled_run(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     service = client.app.state.context.analysis  # type: ignore[attr-defined]
     monkeypatch.setattr(service, "disabled_reason", lambda *_: None)
     monkeypatch.setattr(service, "selectable_agents",
                         lambda *_: {**dict.fromkeys(CORE_AGENTS), "nvidia": "needs an enabled NVIDIA account"})  # fmt: skip
-    ask = {"instrument": "XAUUSD", "timeframe": "M15", "mode": "research", "agents": list(RESEARCH_AGENTS)}
+    ask = {
+        "instrument": "XAUUSD",
+        "timeframe": "M15",
+        "mode": "research",
+        "agents": list(RESEARCH_AGENTS),
+    }
     with client.app.state.context.database.session() as session:  # type: ignore[attr-defined]
         request, _ = service.create(session, **ask, scheduled=True)
         assert request.agents["ids"] == list(CORE_AGENTS) and request.paid_calls == 4
@@ -598,10 +635,15 @@ def test_a_run_of_the_fifth_agent_alone_asks_nothing_about_the_position(asked: A
     factory.agents["nvidia"] = managed("nvidia")
     paper_trade(client)
     run_research(client, ["nvidia"])
-    assert "position_management" not in last_run(client)[0] and events(client, "management_advice") == []
+    assert (
+        "position_management" not in last_run(client)[0]
+        and events(client, "management_advice") == []
+    )
 
 
-def test_every_way_to_stop_the_account_ends_the_confirmation(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_every_way_to_stop_the_account_ends_the_confirmation(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from maq_api.services import ai_accounts
 
     def approval() -> Any:
@@ -610,17 +652,38 @@ def test_every_way_to_stop_the_account_ends_the_confirmation(client: TestClient,
 
     account = enabled_account(client, monkeypatch)
     assert account["timeout_seconds"] == 60 and approval() is not None
-    changed = client.put(f"{ACCOUNTS}/{account['id']}", json={"version": account["version"], "default_model": "nvidia/other"})
+    changed = client.put(
+        f"{ACCOUNTS}/{account['id']}",
+        json={"version": account["version"], "default_model": "nvidia/other"},
+    )
     assert changed.json()["error"] == "model_not_listed"  # also while it is enabled
-    monkeypatch.setattr(providers, "free_test", lambda *_, **__: providers.TestResult("no", "key rejected", 5.0, []))
-    assert client.post(f"{ACCOUNTS}/{account['id']}/test", json={}).json()["enabled"] is False and approval() is None
-    monkeypatch.setattr(providers, "free_test", lambda *_, **__: providers.TestResult("unverified", "not reachable", 5.0, []))
+    monkeypatch.setattr(
+        providers, "free_test", lambda *_, **__: providers.TestResult("no", "key rejected", 5.0, [])
+    )
+    assert (
+        client.post(f"{ACCOUNTS}/{account['id']}/test", json={}).json()["enabled"] is False
+        and approval() is None
+    )
+    monkeypatch.setattr(
+        providers,
+        "free_test",
+        lambda *_, **__: providers.TestResult("unverified", "not reachable", 5.0, []),
+    )
     version = next(a for a in client.get(ACCOUNTS).json()["accounts"])["version"]
-    body = {"version": version, "enabled": True, "usage_basis": "evaluation", "data_handling_confirmed": True}
-    assert client.put(f"{ACCOUNTS}/{account['id']}", json=body).json()["error"] == "test_required"  # nothing was listed
+    body = {
+        "version": version,
+        "enabled": True,
+        "usage_basis": "evaluation",
+        "data_handling_confirmed": True,
+    }
+    assert (
+        client.put(f"{ACCOUNTS}/{account['id']}", json=body).json()["error"] == "test_required"
+    )  # nothing was listed
 
 
-def test_deleting_the_account_ends_the_confirmation(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_deleting_the_account_ends_the_confirmation(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     account = enabled_account(client, monkeypatch)
     assert client.post(f"{ACCOUNTS}/{account['id']}/delete", json={}).status_code == 200
     again = create(client, key=NVIDIA_KEY, provider="nvidia", name="NVIDIA main").json()
@@ -630,3 +693,20 @@ def test_deleting_the_account_ends_the_confirmation(client: TestClient, monkeypa
 def test_the_recorded_name_of_the_deepseek_provider_is_unchanged() -> None:
     info = providers.PROVIDERS["deepseek"]
     assert info.label == "DeepSeek (NVIDIA or DeepSeek API)" and info.shown == "DeepSeek"
+
+
+@pytest.mark.parametrize("stop", ["delete", "delete_key", "disable"])
+def test_stopping_a_spare_account_keeps_the_confirmation_of_the_enabled_one(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, stop: str
+) -> None:
+    enabled_account(client, monkeypatch)
+    spare = create(client, key=NVIDIA_KEY, provider="nvidia", name="NVIDIA spare").json()
+    url = f"{ACCOUNTS}/{spare['id']}"
+    done = (
+        client.put(url, json={"version": spare["version"], "enabled": False})
+        if stop == "disable"
+        else client.post(f"{url}/delete" if stop == "delete" else f"{url}/key/delete", json={})
+    )
+    assert done.status_code == 200
+    service = client.app.state.context.analysis  # type: ignore[attr-defined]
+    assert service.selectable_agents()["nvidia"] is None

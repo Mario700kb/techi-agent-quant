@@ -79,6 +79,10 @@ RUN groupadd --system --gid 10001 techi \
  && useradd --system --uid 10001 --gid 10001 --home-dir /var/lib/techi --no-create-home \
       --shell /usr/sbin/nologin techi \
  && install -d -o 10001 -g 10001 -m 0700 /var/lib/techi /var/lib/techi/state
+# Nothing at run time uses Perl; only Debian's package scripts do, and no package is installed after this line. The package
+# is removed, not waived (GOVERNANCE: no waiver for a Critical finding; CVE-2026-151128 / -151129, no Debian fix on 2026-12-17).
+RUN dpkg --purge --force-remove-essential --force-depends perl-base \
+ && ! command -v perl
 WORKDIR /app
 COPY --from=build /opt/venv /opt/venv
 # Application code the api reads at run time (config schema, legacy agent modules for the
