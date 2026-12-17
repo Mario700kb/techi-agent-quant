@@ -46,6 +46,11 @@ class ProviderInfo:
     default_model: str | None
     key_prefixes: tuple[str, ...]
     key_hint: str
+    title: str | None = None  # what the dashboard shows when the recorded ``label`` would mislead
+
+    @property
+    def shown(self) -> str:
+        return self.title or self.label
 
 
 PROVIDERS: dict[str, ProviderInfo] = {
@@ -59,8 +64,9 @@ PROVIDERS: dict[str, ProviderInfo] = {
     # Two endpoints: an NVIDIA key (nvapi-) uses NVIDIA NIM (config/deepseek_config.yaml), any
     # other key the official DeepSeek API. ``deepseek_endpoint`` decides. NVIDIA listed no DeepSeek model on
     # 2026-12-17, so the hint names the DeepSeek API only.
-    "deepseek": ProviderInfo("deepseek", "DeepSeek", "DeepSeek", "deepseek-ai/deepseek-v3.2", (),
-                             "sk-… (DeepSeek); an NVIDIA key belongs to the NVIDIA card"),
+    "deepseek": ProviderInfo("deepseek", "DeepSeek (NVIDIA or DeepSeek API)", "DeepSeek",
+                             "deepseek-ai/deepseek-v3.2", (),
+                             "sk-… (DeepSeek); an NVIDIA key belongs to the NVIDIA card", "DeepSeek"),
     # v03.25.0: the fifth research agent, any chat model of NVIDIA's catalogue, next to DeepSeek
     "nvidia": ProviderInfo("nvidia", "NVIDIA", "NVIDIA", "nvidia/nemotron-3-ultra-550b-a55b",
                            (NVIDIA_KEY_PREFIX,), "starts with nvapi-"),
@@ -217,5 +223,5 @@ def free_test(provider: str, key: str, *, deepseek_base_url: str | None = None,
 
 def info_view(provider: str) -> dict[str, Any]:
     info = PROVIDERS[provider]
-    return {"id": info.id, "label": info.label, "vendor": info.vendor,
+    return {"id": info.id, "label": info.shown, "vendor": info.vendor,
             "default_model": info.default_model, "key_hint": info.key_hint}  # fmt: skip

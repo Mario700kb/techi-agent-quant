@@ -8,11 +8,13 @@ Only the CHECK on ``ai_accounts.provider`` changes: it also accepts ``nvidia``. 
 
 The downgrade refuses while an NVIDIA account exists (removed ones included: outputs refer to them) unless
 ``MAQ_ALLOW_DROP_NVIDIA_ACCOUNTS=<count>``. With it the rows stay, as disabled and removed ``deepseek`` accounts without a
-key, so the history keeps its references and an older build can read the table.
+key, so the history keeps its references and an older build can read the table. The downgrade also takes ``nvidia`` out of the
+stored schedules and analysis preferences: an older build refuses every analysis that names an agent it does not know.
 """
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Sequence
 
@@ -55,6 +57,26 @@ def upgrade() -> None:
     _check(OLD, NEW)
 
 
+def _without_nvidia(value: dict[str, object]) -> dict[str, object]:
+    out = dict(value)
+    for key in ("agents", "default_agents"):
+        if isinstance(out.get(key), list):
+            out[key] = [a for a in out[key] if a != "nvidia"]  # type: ignore[attr-defined]
+    if isinstance(out.get("cost_per_call_usd"), dict):
+        out["cost_per_call_usd"] = {k: v for k, v in out["cost_per_call_usd"].items() if k != "nvidia"}  # type: ignore[attr-defined]
+    if out.get("agents") == []:
+        out["enabled"] = False
+    return out
+
+
+def _clean_settings(bind: sa.Connection) -> None:
+    table = sa.table("dashboard_settings", sa.column("key", sa.String), sa.column("value", sa.JSON))
+    keys = ("analysis_schedule", "analysis_schedule_crypto", "analysis")
+    for key, value in bind.execute(sa.select(table.c.key, table.c.value).where(table.c.key.in_(keys))).all():
+        if isinstance(value, dict) and "nvidia" in json.dumps(value):
+            bind.execute(table.update().where(table.c.key == key).values(value=_without_nvidia(value)))
+
+
 def downgrade() -> None:
     bind = op.get_bind()
     count = int(
@@ -72,4 +94,5 @@ def downgrade() -> None:
         bind.execute(sa.text(
             "UPDATE ai_accounts SET provider = 'deepseek', enabled = :off, credential_id = NULL, "
             "deleted_at = COALESCE(deleted_at, CURRENT_TIMESTAMP) WHERE provider = 'nvidia'"), {"off": False})  # fmt: skip
+    _clean_settings(bind)
     _check(NEW, OLD)

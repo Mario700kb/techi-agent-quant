@@ -139,6 +139,7 @@ def exit_pairs(db: Session, key: str) -> dict[str, Any]:
     out: dict[str, Any] = {
         "technical": {"judged_pairs": judged, "evaluable_pairs": len(every),
                       "not_evaluable_share": round(1 - len(every) / judged, 4) if judged else None,
+                      "mixed_epochs": bool(later),
                       "held_over_rollover": swap_exposure(db, key), "quality_review": judged >= 20 and 1 - len(every) / judged > 0.05},
         "excursions": excursions([p["A0"] for p in good]), "comparison": None, "arms": None, "five_agent_epoch": None,
     }  # fmt: skip
@@ -213,6 +214,7 @@ def entry_pairs(db: Session, key: str) -> dict[str, Any]:
             "seconds_to_fill_median": round(statistics.median(waited), 1) if waited else None,
             "entry_improvement_r_median": round(statistics.median(better), 4) if better else None,
             "initial_risk_difference_median": round(statistics.median(risk), 2) if risk else None,
+            "mixed_epochs": bool(later),  # counts and medians of this block cover both epochs; comparisons never do
             "entered_only_at_market": missed, "held_over_rollover": swap_exposure(db, key),
             "reasons": dict(Counter(r.reason for r in rows if r.reason)),
         },

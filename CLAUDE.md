@@ -1076,6 +1076,10 @@ code reads, add it to the schema too.
 - AI Fusion 2.1 stays a four-agent plan: `position_advice.AGENTS` are the only agents asked about a position, and `activation`
   judges its limits on their answers only. Adding a fifth there is a new protocol. `results.five_agent_pairs`: pairs of five-agent
   entries are counted and compared apart, never pooled with the four-agent pairs the experiments started on.
+- `agents/prompts/output_schema.json` names the four agents and stays as it is (it is inside their requests); `nvidia` gets its own copy
+  (`analysis.schema_for`, prompt and validation). Test the fifth agent through the real parser, never only with a fake agent.
+- A scheduled run leaves an unavailable fifth agent out (`agents_left_out` in the request; the run is then a four-agent run); it never
+  waits for it. A run chosen by hand is refused with the reason.
 - Enabling the account needs the operator's statement about NVIDIA's terms (`ai_accounts.check_usage`, audited, ended by every
   switch-off); without a stored one `selectable_agents` refuses the agent. Never confirm it on the operator's behalf.
 - Hard limits of the MT5 schedule (operator decision 2026-12-17): 44 runs a day (`MT5_RUNS_CAP`) and 3 an hour (`MAX_CYCLES_CAP`,

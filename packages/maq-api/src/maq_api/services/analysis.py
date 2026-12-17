@@ -128,6 +128,16 @@ def extra_agents(selected: Sequence[str]) -> list[str]:
     return [a for a in EXTRA_AGENTS if a in selected]
 
 
+def schema_for(name: str, schema: dict[str, Any]) -> dict[str, Any]:
+    """The output schema of one agent. The shared file lists the four original names; a fifth agent gets a copy that names
+    it, for its prompt and its validation, so the requests of the other four stay byte for byte."""
+    if name not in EXTRA_AGENTS:
+        return schema
+    own = copy.deepcopy(schema)
+    own["properties"]["model"]["enum"] = [name]
+    return own
+
+
 def with_extra_agents(config: dict[str, Any], extra: Sequence[str]) -> dict[str, Any]:
     """The fusion configuration of a run that also selected ``extra`` agents: the same rules, one more equal voice, and
     the explicit regime count for five valid answers.
@@ -505,9 +515,12 @@ class AnalysisService:
                 accounts = self.enabled_accounts(session)
                 limits = self.usage_limits(session, list(accounts))
             for name in accounts:
-                out[name] = limits.get(name)
-                if name == "nvidia" and out[name] is None and ai_accounts.usage_approval(session) is None:
+                if name != "nvidia":
+                    out[name] = limits.get(name)
+                else:  # refused until the stored confirmation was read (a failed read keeps the refusal)
                     out[name] = "its terms of use are not confirmed (Settings → AI Providers)"
+                    if ai_accounts.usage_approval(session) is not None:
+                        out[name] = limits.get(name)
         except Exception:
             log.exception("could not read AI accounts")
         try:  # v03.5.0: the live AI profile can switch a slot off or point it at a registry model
@@ -563,6 +576,14 @@ class AnalysisService:
         if reason:
             raise AnalysisError("disabled", reason)
         paid = MODES[mode]
+        left_out: dict[str, str] = {}
+        if paid and scheduled:  # the schedule of the four agents never waits for a fifth one
+            extra = extra_agents(chosen)
+            refused = {**self.selectable_agents(session), **self.usage_limits(session, extra)} if extra else {}
+            left_out = {a: str(refused[a]) for a in extra if refused.get(a)}
+            chosen = [a for a in chosen if a not in left_out]
+            if not chosen:
+                raise AnalysisError("invalid", "; ".join(f"{a}: {r}" for a, r in left_out.items()))
         if paid:
             from maq_api.services.engine_guard import halted
 
@@ -615,6 +636,7 @@ class AnalysisService:
                 ],
                 "retries": 0,
                 "cost_estimate_usd": estimate,
+                **({"agents_left_out": left_out} if left_out else {}),
             },
         )
         code = None
@@ -632,7 +654,8 @@ class AnalysisService:
         self.recorder.record(
             session, EventCategory.ANALYSIS, Severity.INFO, "analysis_requested",
             f"{mode} analysis of {instrument} {timeframe} requested ({len(chosen)} agent(s)"
-            + (", awaiting confirmation" if paid else "") + ")",
+            + (", awaiting confirmation" if paid else "") + ")"
+            + "".join(f"; left out: {a}: {r}" for a, r in left_out.items()),
             details={"request_id": request.id, "agents": chosen, "paid_calls": request.paid_calls},
         )  # fmt: skip
         return request, code
@@ -1385,6 +1408,8 @@ class AnalysisService:
             return None, None
         # v03.25.0: the approved plan and the frozen SQ-XAU-EXIT-03 ask "all four agents"; a fifth one is not asked
         agents = [a for a in agents if a.name in position_advice.AGENTS]
+        if not agents:
+            return None, None
         try:
             with self.database.session() as session:
                 found = position_advice.prepare(session, self.monitor, instrument, [a.model for a in agents])
@@ -1536,7 +1561,7 @@ class AnalysisService:
             shipped, schema = loader.load_system_prompt(), loader.load_output_schema()
             live = self.live_profile().system_prompts() or {}
             agents = [str(c.get("agent")) for c in calls if isinstance(c, dict) and c.get("agent")]
-            prompts = {a: ai_context.build(live.get(a, shipped), schema,
+            prompts = {a: ai_context.build(live.get(a, shipped), schema_for(a, schema),
                                            self.request_format.for_agent(a))[0]
                        for a in agents}  # fmt: skip
         except Exception:  # the record is best effort; it never blocks or changes a run
@@ -1544,6 +1569,9 @@ class AnalysisService:
             prompts, schema = {}, None
         record = decision_snapshot.record(market.snapshot, prompts=prompts, schema=schema)
         if record is not None:
+            own = {a: decision_snapshot.sha256_json(schema_for(a, schema)) for a in extra_agents(list(prompts))}
+            if own:  # the shared hash above is the one of the four original agents
+                record["output_schema_sha256_by_agent"] = own
             record["request_format"] = self.request_format.label
             # the effective format of every agent of this run (per-provider compact context, 2026-12-01)
             record["request_format_by_agent"] = {
@@ -1791,10 +1819,18 @@ def build_provider_agents(
         extract = legacy("agents.json_utils", root).extract_json_object
         validate = legacy("agents.schema_validator", root).validate_signal
 
-        def parse(text: str) -> dict[str, Any]:
-            signal: dict[str, Any] = extract(text)
-            validate(signal, schema)
-            return signal
+        def parser(name: str, own: dict[str, Any]) -> Callable[[str], dict[str, Any]]:
+            def parse(text: str) -> dict[str, Any]:
+                signal: dict[str, Any] = extract(text)
+                if name in EXTRA_AGENTS and isinstance(signal, dict):
+                    signal["model"] = name  # the server knows who answered; a model's own name is never trusted
+                validate(signal, own)
+                return signal
+
+            return parse
+
+        def prompter(own: dict[str, Any]) -> Callable[[dict[str, Any]], str]:
+            return lambda snapshot: build_prompt(snapshot, own)
 
         api, defaults = config.deepseek.api, config.deepseek.request_defaults
         deepseek = api_agents.DeepSeekParams(api.base_url, defaults.temperature, defaults.top_p,
@@ -1803,16 +1839,17 @@ def build_provider_agents(
         system_prompt = prompts.get(name, shipped_prompt)
         if name in accounts:
             account = accounts[name]
-            prompt_for: Callable[[dict[str, Any]], str] = lambda snapshot: build_prompt(snapshot, schema)  # noqa: E731  # fmt: skip
+            own = schema_for(name, schema)
+            prompt_for = prompter(own)
             effective = request_format.for_agent(name)  # per-provider compact context (2026-12-01)
             if effective.compact_context:  # A7 experimental, off by default
-                system_prompt, prompt_for = ai_context.build(system_prompt, schema, effective)
+                system_prompt, prompt_for = ai_context.build(system_prompt, own, effective)
             agents.append(api_agents.ApiSignalAgent(
                 name=name, account=account,
                 provider_label=f"{ai_providers.PROVIDERS[name].label} API",
                 complete=api_agents.completion_for(account, deepseek,
                                                    prompt_cache=effective.prompt_cache),
-                system_prompt=system_prompt, prompt_for=prompt_for, parse=parse,
+                system_prompt=system_prompt, prompt_for=prompt_for, parse=parser(name, own),
             ))  # fmt: skip
         elif name in ("gpt", "claude", "gemini"):
             settings = getattr(cli, name)

@@ -2217,6 +2217,7 @@ export const SQ: Record<string, string> = {
   "enable the NVIDIA account first (Settings → AI Providers)": "aktivizo më parë llogarinë NVIDIA (Cilësimet → Ofruesit AI)",
   "raise the NVIDIA account's daily limit to at least {n} first: without calls left, every scheduled analysis would be refused": "rrit më parë kufirin ditor të llogarisë NVIDIA të paktën në {n}: pa thirrje të mbetura do të refuzohej çdo analizë e planifikuar",
   "NVIDIA does not list {model}; choose a model from the list": "NVIDIA nuk e ka në listë {model}; zgjidh një model nga lista",
+  "NVIDIA did not list its models; run the connection test again": "NVIDIA nuk i listoi modelet; bëj përsëri testin e lidhjes",
   "confirm NVIDIA's terms of use and data handling first": "konfirmo më parë kushtet e përdorimit dhe trajtimin e të dhënave të NVIDIA-s",
   "its terms of use are not confirmed (Settings → AI Providers)": "kushtet e përdorimit nuk janë konfirmuar (Cilësimet → Ofruesit AI)",
   "Before enabling: NVIDIA's terms of use": "Para aktivizimit: kushtet e përdorimit të NVIDIA-s",

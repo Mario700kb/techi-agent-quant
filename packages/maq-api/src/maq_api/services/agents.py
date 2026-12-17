@@ -155,7 +155,7 @@ def with_accounts(definitions: list[AgentDefinition],
         )
         out.append(AgentDefinition(
             id=definition.id, display_name=definition.display_name, role=definition.role,
-            provider=f"{providers.PROVIDERS[definition.id].label} API",
+            provider=f"{providers.PROVIDERS[definition.id].shown} API",
             model=account.default_model or "(no model chosen)", transport="api",
             enabled=account.enabled, configured=account.credential_id is not None,
             configuration_detail=detail, configuration_detail_msg=detail_msg,

@@ -133,6 +133,12 @@ def _put_usage(db: Session, value: dict[str, Any]) -> None:
         row.value = value
 
 
+def end_usage(db: Session, account: AiAccount) -> None:
+    """Every way an NVIDIA account stops being enabled ends its confirmation; the audit log keeps it."""
+    if account.provider == "nvidia":
+        _put_usage(db, {})
+
+
 # --------------------------------------------------------------------------- views
 def calls_today(db: Session, account_id: str, now: datetime | None = None) -> int:
     """Real (non-simulated) calls this account made since 00:00 UTC."""
@@ -151,7 +157,7 @@ def view(db: Session, account: AiAccount) -> dict[str, Any]:
     return {
         "id": account.id,
         "provider": account.provider,
-        "provider_label": providers.PROVIDERS[account.provider].label,
+        "provider_label": providers.PROVIDERS[account.provider].shown,
         "name": account.name,
         "auth_method": account.auth_method,
         "billing_mode": "api_metered" if account.auth_method == "api_key" else "subscription",
@@ -200,7 +206,9 @@ def create(db: Session, actor: str, *, provider: str, name: str, default_model: 
     _check_limits(timeout_seconds, daily_call_limit)
     now = _now()
     account = AiAccount(provider=provider, name=clean_name, auth_method="api_key", enabled=False,
-                        default_model=model, timeout_seconds=timeout_seconds or 120,
+                        default_model=model,
+                        # a slow fifth agent must not hold back the entry the other four decided
+                        timeout_seconds=timeout_seconds or (60 if provider == "nvidia" else 120),
                         daily_call_limit=10 if daily_call_limit is None else daily_call_limit,
                         status="untested", created_at=now, updated_at=now, updated_by=actor,
                         version=1)  # fmt: skip
@@ -232,7 +240,11 @@ def update(db: Session, actor: str, account_id: str, *, version: int, changes: d
         if new["enabled"] and not account.enabled:
             check_usage(account, usage_basis, data_handling)
             _check_can_enable(db, account, new.get("default_model", account.default_model))
+        elif new["enabled"] is False:
+            end_usage(db, account)
     changed = {k: v for k, v in new.items() if getattr(account, k) != v}
+    if account.enabled and new.get("enabled") is not False and "default_model" in changed:
+        _check_listed(db, account, changed["default_model"])
     if not changed:
         return account
     for key, value in changed.items():
@@ -253,6 +265,20 @@ def update(db: Session, actor: str, account_id: str, *, version: int, changes: d
     return account
 
 
+def _check_listed(db: Session, account: AiAccount, model: str | None) -> None:
+    """NVIDIA's catalogue changes: an enabled account only ever uses a model the last free test listed."""
+    if account.provider != "nvidia":
+        return
+    last = db.scalars(select(AiAccountTest).where(AiAccountTest.ai_account_id == account.id)
+                      .order_by(AiAccountTest.created_at.desc()).limit(1)).first()  # fmt: skip
+    listed = list((last.models or {}).get("ids", [])) if last is not None else []
+    if not listed:
+        raise ConfigError(409, "test_required", "NVIDIA did not list its models; run the connection test again", "enabled")  # fmt: skip
+    if model not in listed:
+        raise ConfigError(409, "model_not_listed", f"NVIDIA does not list {model}; choose a model from the list",
+                          "default_model")  # fmt: skip
+
+
 def _check_can_enable(db: Session, account: AiAccount, model: str | None) -> None:
     if _credential(db, account) is None:
         raise ConfigError(409, "key_missing", "store an API key first", "enabled")
@@ -264,13 +290,7 @@ def _check_can_enable(db: Session, account: AiAccount, model: str | None) -> Non
         raise ConfigError(
             409, "test_required", "run a successful connection test before enabling", "enabled"
         )
-    if account.provider == "nvidia":  # its catalogue changes: never enable a model it no longer lists
-        last = db.scalars(select(AiAccountTest).where(AiAccountTest.ai_account_id == account.id)
-                          .order_by(AiAccountTest.created_at.desc()).limit(1)).first()  # fmt: skip
-        listed = list((last.models or {}).get("ids", [])) if last is not None else []
-        if listed and model not in listed:
-            raise ConfigError(409, "model_not_listed",
-                              f"NVIDIA does not list {model}; choose a model from the list", "default_model")  # fmt: skip
+    _check_listed(db, account, model)
     other = db.scalars(select(AiAccount).where(
         AiAccount.provider == account.provider, AiAccount.enabled.is_(True),
         AiAccount.deleted_at.is_(None), AiAccount.id != account.id)).first()  # fmt: skip
@@ -323,6 +343,7 @@ def delete_key(db: Session, actor: str, account_id: str) -> AiAccount:
         raise ConfigError(404, "key_missing", "no key is stored for this account")
     old.deleted_at = _now()
     account.credential_id, account.enabled = None, False
+    end_usage(db, account)
     account.readiness, account.status = None, "untested"
     account.version += 1
     account.updated_by, account.updated_at = actor, _now()
@@ -340,6 +361,7 @@ def delete(db: Session, actor: str, account_id: str) -> None:
     if cred is not None:
         cred.deleted_at = now
     account.deleted_at, account.enabled, account.credential_id = now, False, None
+    end_usage(db, account)
     account.updated_by, account.updated_at = actor, now
     audit.append(db, action="config.ai_account_deleted", target_type="ai_account",
                  target_id=account.id, actor=actor, severity="warning",
@@ -372,6 +394,7 @@ def record_test(db: Session, actor: str | None, account: AiAccount,
         account.last_success_at = now
     if result.state == "no" and account.enabled:
         account.enabled = False  # a rejected key never stays selectable
+        end_usage(db, account)
         account.version += 1
     audit.append(db, action="credential.tested", target_type="ai_account",
                  target_id=account.id, actor=actor,

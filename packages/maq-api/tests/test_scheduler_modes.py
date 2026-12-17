@@ -364,3 +364,23 @@ def test_hold_analytics_counts_the_real_runs(paid: TestClient) -> None:
     assert {a["agent"] for a in data["agents"]} == {"gpt", "deepseek"}
     assert data["hold_themes"]["themes"] == {"no_edge": 2}
     assert paid.get("/api/v1/scheduler/hold-analytics", params={"days": 99}).status_code == 422
+
+
+def test_a_mode_switch_does_not_forget_the_starts_of_the_last_hour(
+    paid: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """v03.25.0: three an hour is a hard limit; switching the mode clears its state, not what was already started."""
+    enable(paid)
+    now = datetime.now(UTC)
+    with paid.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        for i in range(3):
+            db.add(AnalysisRequest(instrument="EURUSD", timeframe="M15", mode="research", agents={"ids": ["gpt"]},
+                                   state="completed", idempotency_key=f"sched-earlier{i}",
+                                   created_at=now - timedelta(minutes=20 + i)))  # fmt: skip
+    assert set_mode(paid, mode="ADAPTIVE_HYBRID", dry_run=False, max_cycles_per_hour=3).status_code == 200
+    holder = {"now": now}
+    fake_bars(paid, monkeypatch, holder)
+    tick(paid, now)
+    holder["now"] = later = now + timedelta(minutes=15)
+    assert tick(paid, later) == "mode:max_cycles_per_hour"
+    assert len(requests(paid)) == 3

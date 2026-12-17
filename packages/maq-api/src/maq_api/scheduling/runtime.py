@@ -210,6 +210,7 @@ class ModeRunner:
     # ------------------------------------------------------------------ the tick
     async def tick(self, config: dict[str, Any], now: datetime) -> str:
         from maq_api.services import analysis_schedule
+        from maq_api.services.analysis import EXTRA_AGENTS
 
         service = self.ctx.analysis
         with self.ctx.database.session() as db:
@@ -224,7 +225,10 @@ class ModeRunner:
             self._store_events(db, events, mode.value)
             db.flush()
             starts = [d for d in (_dt(s) for s in state.get("starts") or []) if d is not None]
-            agents = list(config["agents"])
+            since = _dt(state.get("mode_since"))
+            if since is not None and now - since < timedelta(hours=1):  # starts of the mode before this one count as well
+                starts += [at for at in analysis_schedule.starts_after(db, now - timedelta(hours=1)) if at < since]
+            agents = [a for a in config["agents"] if a not in EXTRA_AGENTS]  # a fifth agent is left out, never waited for
             blocked = service.usage_limits(db, agents, scheduled=True)
             decision = gate.decide(gate.GateInput(
                 mode=mode, settings=cfg, now=now, events=events,

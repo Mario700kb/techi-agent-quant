@@ -94,9 +94,11 @@ def runs_today(db: Session, now: datetime | None = None, profile: Profile = MT5_
         AnalysisRequest.created_at >= start)) or 0)  # fmt: skip
 
 
-def _starts_since(db: Session, since: datetime, profile: Profile) -> int:
-    return int(db.scalar(select(func.count(AnalysisRequest.id)).where(
-        AnalysisRequest.idempotency_key.like(f"{profile.key_prefix}%"), AnalysisRequest.created_at > since)) or 0)  # fmt: skip
+def starts_after(db: Session, since: datetime, profile: Profile = MT5_PROFILE) -> list[datetime]:
+    """When the scheduled requests after ``since`` were created (the database, not the state of a scheduler mode)."""
+    found = db.scalars(select(AnalysisRequest.created_at).where(
+        AnalysisRequest.idempotency_key.like(f"{profile.key_prefix}%"), AnalysisRequest.created_at > since))  # fmt: skip
+    return [at if at.tzinfo else at.replace(tzinfo=UTC) for at in found if at is not None]
 
 
 def planned_runs(db: Session, now: datetime | None = None, profile: Profile = MT5_PROFILE) -> int:
@@ -355,7 +357,7 @@ class AnalysisScheduler:
                     self._outcome(db, f"skipped: {config['max_runs_per_day']} scheduled runs today "
                                   "(the daily maximum)", now, repeat=False, queue=[])  # fmt: skip
                     return "max_runs"
-                if profile is MT5_PROFILE and _starts_since(db, now - timedelta(hours=1), profile) >= MAX_PER_HOUR:
+                if profile is MT5_PROFILE and len(starts_after(db, now - timedelta(hours=1), profile)) >= MAX_PER_HOUR:
                     self._state(db, queue=queue)  # it waits for the next tick that has room
                     self._outcome(db, f"waiting: {MAX_PER_HOUR} scheduled runs in the last hour (the hourly maximum)",
                                   now, repeat=False)  # fmt: skip

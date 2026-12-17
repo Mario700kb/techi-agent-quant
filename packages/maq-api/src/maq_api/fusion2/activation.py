@@ -223,6 +223,9 @@ def _cycle_rows(db: Session, *where: Any, limit: int) -> list[dict[str, Any]]:
     for run_id, at, duration, timing, calls, asked in rows:
         outs = answers[run_id]
         called = [c.get("agent") for c in calls or [] if isinstance(c, dict)]
+        core = [a for a in called if a in position_advice.AGENTS]
+        if len(core) < len(called) and len(core) < 2:  # e.g. a manual run of the fifth agent and one other: two of the
+            continue  # four can never answer in it, so it says nothing about the plan's rules
         found.append({
             "run_id": run_id, "at": at, "duration_ms": duration, "mode": (timing or {}).get("providers_mode"),
             "wall_ms": (timing or {}).get("providers_wall_ms"), "timing": timing or {}, "answers": len(outs),
