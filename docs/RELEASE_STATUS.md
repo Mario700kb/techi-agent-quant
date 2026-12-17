@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03241_RC1_DEPLOYMENT.json`](evidence/deploy/V03241_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03250_RC1_DEPLOYMENT.json`](evidence/deploy/V03250_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.24.1-rc1 (AI Fusion 2.1.1 corrective release: bounded memory of the research, diagnostics and balance reads with identical results, the protection rule of SQ-XAU-EXIT-03 exactly as frozen, the PAPER result of ever...** |
-| Commits | `8310682 (fix: AI Fusion 2.1.1 corrective release)` |
-| Image digests (short) | api `a8a10827`, sandbox `e0f7417b`, worker `ad7b920f` |
-| Sandbox / engine identity | `e0f7417b` (unchanged), engine `5b6c3ed9` |
-| Backups | techi-backup-20261216T143150Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy) |
-| Rollback target | sh host_steps.sh rollback: techi-deploy apply --label v032401-rc1-rollback --api-image sha256:69044bd4... --set TECHI_FUSION2_CAPABILITIES=<the same 7 names> (no schema change, no data touched; the... |
+| Release | **v03.25.0-rc1 (NVIDIA as a provider and fifth research agent of its own, deployed disabled: no NVIDIA account exists; explicit regime rule for five valid answers (3 of 5) with the 0.66 ratio unchanged for four or fewer...** |
+| Commits | `c11089b (feat: NVIDIA as the fifth research agent)`; `eafbea3 (feat: five-agent consensus rule, terms gate, hard limits)`; `776804f (fix: first independent review)`; `8ae453d (fix: second independent review; no Perl in the API image)` |
+| Image digests (short) | api `625e7c54`, sandbox `e0f7417b`, worker `ad7b920f` |
+| Sandbox / engine identity | `e0f7417b` (unchanged) |
+| Backups | techi-backup-20261217T182505Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy) |
+| Rollback target | take nvidia out of the schedule and disable its account first (nothing to do while none exists), then sh host_steps.sh rollback [number of NVIDIA accounts]: maq-api db downgrade --to 0024_fusion2 w... |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->

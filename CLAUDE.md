@@ -1066,7 +1066,7 @@ code reads, add it to the schema too.
 - The server ceiling without `state_scheduler` = measurement only (stage code `measurement_only`). A NEW approval of the activation
   plan still needs every capability in the ceiling.
 
-### NVIDIA, the fifth research agent (v03.25.0, development; not deployed; migration 0025_nvidia_agent)
+### NVIDIA, the fifth research agent (v03.25.0, deployed 2026-12-17; enabled by the operator; migration 0025_nvidia_agent)
 - Agent and provider id `nvidia` (its own account next to `deepseek`; any chat model NVIDIA lists, default Nemotron 3 Ultra without
   reasoning). One entry per provider stays the rule. It has no CLI or environment transport: no enabled account = not selectable.
 - Fusion: `config/fusion_config.yaml` keeps its four models. `analysis.with_extra_agents` adds `nvidia` (mean weight, same thresholds

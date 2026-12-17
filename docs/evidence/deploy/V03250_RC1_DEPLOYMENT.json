@@ -1,0 +1,31 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.25.0-rc1 (NVIDIA as a provider and fifth research agent of its own, deployed disabled: no NVIDIA account exists; explicit regime rule for five valid answers (3 of 5) with the 0.66 ratio unchanged for four or fewer; five-agent entries are their own epoch, never pooled with the four-agent pairs of the running experiments; enabling needs the operator's statement about NVIDIA's terms; hard schedule limits 44 a day and 3 an hour; legacy trading department card removed; no Perl in the API image; migration 0025_nvidia_agent (one CHECK widened))",
+ "release_commit": "8ae453d",
+ "commits": [
+  "c11089b (feat: NVIDIA as the fifth research agent)",
+  "eafbea3 (feat: five-agent consensus rule, terms gate, hard limits)",
+  "776804f (fix: first independent review)",
+  "8ae453d (fix: second independent review; no Perl in the API image)"
+ ],
+ "approval": "operator, 2026-12-17 (chat): directive NVIDIA Fifth Agent Deployment, addendum Preserve Consensus Requirements, and the instruction to deploy now; activation of NVIDIA NOT authorized",
+ "images": {
+  "api": "sha256:625e7c5416dffb2500d3055ab353819faeaeca7b96c1ab9f15570efe4530535c (techi-api:8ae453d463a9)",
+  "worker": "sha256:ad7b920febfad6248e7d0f817f3ed86d9a5284307e2e53df454a25ec52d0e3d1 (unchanged)",
+  "sandbox": "sha256:e0f7417b0a25394042d160111c79c8244e3d098ce6ca701aa42524da616104dd (unchanged)",
+  "unchanged": "worker, sandbox, launcher, primary mt5 b455c49a, mt5-ea 4abf3537, postgres, proxy"
+ },
+ "previous_images": {
+  "before_rc1": "api a8a10827 = v03.24.1-rc1 (tagged rollback-pre-v03.25.0-rc1)"
+ },
+ "build": "release.py build --image api --release v03.25.0-rc1 from a clean clone at 8ae453d, linux/amd64; grype 0 Critical / 89 High (previous image: 2 Critical / 92 High under the same database of 2026-12-17, both in perl-base, removed); syft SBOM + gitleaks from 8310682 rc 0 (six explained false positives in .gitleaksignore, commit 1130d41); verify --require-supply-chain rc 0; archive sha256-verified on the host",
+ "qa": "backend regression on 8ae453d from a clean clone: 6155 passed / 0 failed / 32 skipped of 6187 (the same 32 as v03.24.1; 38 tests added, none removed); 20 PostgreSQL 18.7 files on fresh databases; dashboard vitest 587/587, tsc clean; all 65,280 four-agent vote x regime x failure outcomes and the request bytes of the four agents identical to the previous code; two independent reviews: no blocker for the deployment, every finding on activation fixed; upgrade, refusal and rollback rehearsed with both images",
+ "backups": [
+  "techi-backup-20261217T182505Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy)"
+ ],
+ "deploy": "2026-12-17 18:25:03-18:26:22Z: 0 open PAPER, 0 open shadow positions, 0 armed plans, 0 analyses, 0 jobs, 39 scheduled runs of the day; the operator asked to deploy at once, so the preferred window right after an analysis was not waited for; techi-deploy apply --label v032500-rc1 --migrate rc 0 (0025 applied, grants verified, only api recreated)",
+ "observation": "techi-deploy observe --minutes 10 (18:26-18:37Z): clean; 0 errors, 0 restarts. The operator enabled the NVIDIA account at 18:30Z (basis: subscription; model nvidia/nemotron-3.5-super-vl-120b-a12b) and added it to the schedule at 18:31Z, so no four-agent analysis ran on this version. First analysis 18:34:15Z (by hand): 5/5 agents, HOLD, 12.1 s. First scheduled analysis 18:45:20Z: 5/5 agents, one call each, parallel, HOLD, 18.8 s, epoch five-agent-entry/1, regime rule 3 of 5 applied; API memory 507 MiB",
+ "post_checks": "DeepSeek accounts, all AI accounts, AI config versions, paid switch, scheduler mode, PAPER history, research counts, shadow positions, experiments, plans and locks True/False/False equal before and after; ledger 4649 / 5464 / N_conf 1; the stored daily limit 60 (set in the dashboard on 2026-12-16 19:34Z) now counts as 44, so the activation health check reads healthy; 0 NVIDIA accounts, no terms confirmation stored",
+ "d3": "candidate 217bb7e6 preserved on the host; production mt5 b455c49a unchanged; not switched",
+ "rollback": "take nvidia out of the schedule and disable its account first (nothing to do while none exists), then sh host_steps.sh rollback [number of NVIDIA accounts]: maq-api db downgrade --to 0024_fusion2 with the new image, techi-deploy apply --label v032500-rc1-rollback --api-image sha256:a8a10827..."
+}
