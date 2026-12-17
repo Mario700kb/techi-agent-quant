@@ -22,3 +22,10 @@ d1ae6465361a670e133c6ec83879fc1d3d986e6d:docs/evidence/deploy/V03140_RC1_DEPLOYM
 6b60ecf32e9457918127dcf7a39abcbeaf52cb93:docs/evidence/deploy/V03141_RC1_DEPLOYMENT.json:generic-api-key:38
 # public Docker image digest of the v03.16.0-rc2 api (rollback target of v03.17.0-rc1, "--api-image sha256:bff3ce8b..."), not a credential
 48b282c15c08ce271c6f44b52c90559d4e9a2b5a:docs/evidence/deploy/V03170_RC1_DEPLOYMENT.json:generic-api-key:31
+# public model registry key in the generated dashboard fixtures ("key": "nvidia.nvidia_nemotron-3-ultra-550b-a55b"), not a credential
+c11089b7095cfd7c17fb814c996a48a20e6c6ac2:dashboard/src/test/fixtures/empty.json:generic-api-key:2152
+c11089b7095cfd7c17fb814c996a48a20e6c6ac2:dashboard/src/test/fixtures/empty.json:generic-api-key:2391
+c11089b7095cfd7c17fb814c996a48a20e6c6ac2:dashboard/src/test/fixtures/empty.json:generic-api-key:2730
+c11089b7095cfd7c17fb814c996a48a20e6c6ac2:dashboard/src/test/fixtures/loaded.json:generic-api-key:3640
+c11089b7095cfd7c17fb814c996a48a20e6c6ac2:dashboard/src/test/fixtures/loaded.json:generic-api-key:3879
+c11089b7095cfd7c17fb814c996a48a20e6c6ac2:dashboard/src/test/fixtures/loaded.json:generic-api-key:4243
