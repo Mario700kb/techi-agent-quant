@@ -32,4 +32,12 @@ echo all | sudo tee /etc/techi/mt5-autostart.hold
 ## Check after a reboot
 
 `systemctl is-system-running` (running), `systemctl status techi-mt5-autostart`, six healthy containers in `docker ps`, both
-DEMO accounts in the dashboard. A terminal installs a self-update it has downloaded at its next start (`MT5-LU`).
+DEMO accounts in the dashboard. The primary terminal first opens the account saved in its own files and the API then logs it
+into the active one: allow two minutes before judging the account. Market data is held until then. A terminal installs a self-update it has downloaded at its next start (`MT5-LU`).
+
+## Test record
+
+2026-12-18 22:51:49 UTC, plain `systemctl reboot` with all containers running, nothing started by hand: SSH back after 46 s, both
+terminals started by `techi-mt5-autostart`, six containers healthy after 85 s, the active DEMO account back after 1 min 54 s.
+Hyper-V handed the guest a clock 3601 s behind; chrony stepped it 10 s after it took effect (seen on all three boots of that day, not
+on 2026-12-05). Container start times in `docker inspect` are therefore one hour early.
