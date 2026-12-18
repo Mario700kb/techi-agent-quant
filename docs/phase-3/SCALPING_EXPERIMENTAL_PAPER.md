@@ -1,0 +1,104 @@
+# Scalping Experimental PAPER
+
+Protocol `SQ-XAU-SCALP-PAPER-01`, format `techi-scalping-paper-protocol/1`. Issues #31 to #37. Status: built and tested in
+development; not deployed, not activated.
+
+| Identity | sha256 |
+|---|---|
+| Protocol | `d94752f2ac4f770d4ba4372d2f8953db3a5e367b4b1942f4e0ae3732fcdf732f` |
+| Approved default configuration | `ef095f1b97946c5108d37c77730eaee1a366a6e04b2ba0e0c52308f8633c1c7f` |
+
+The authoritative text is `maq_api.scalping.protocol.PROTOCOL`. `test_scalping_continuity.py` pins both hashes: a change is a
+new protocol and needs a new activation.
+
+## What it is
+
+A local engine that opens and closes **virtual** XAUUSD positions on its own USD 10,000 account, next to Intraday PAPER. It has no
+broker route and asks no AI provider. Meeting its conditions means technical readiness for an experiment, not a trading edge.
+
+## Limits (operator decision 2026-12-19, #31)
+
+| Limit | Value | An operator may |
+|---|---|---|
+| Planned loss per position, modelled costs included | 0.25 % of the lower of balance and equity | lower it |
+| Open and pending positions | 5 | lower it |
+| Planned loss of all of them together | 1.25 % | lower it |
+| Daily equity loss (realized, unrealized, costs; UTC day) | 3 % | lower it |
+| Holding time | 15 minutes | lower it |
+| Planned reward/risk after costs | at least 1 | raise it |
+| Entries | 2 per minute, 30 s apart; no daily quota | change within bounds |
+
+- The running global risk limits apply as well when they are stricter. Two of them describe the Intraday account and are not
+  applied here, because they contradict the approved five positions: `max_positions_per_symbol: 2` and `max_same_direction: 4`.
+- A stop is an exit rule. A gap, or a move between two polls, can lose more than planned. The same holds for the daily limit.
+
+## Daily breaker
+
+The day's baseline is the higher of balance and equity at the first pass of the UTC day. It never changes. When the loss reaches the
+limit, every virtual position is closed at the observed price and nothing opens until the next day. This is a virtual close: no
+broker action exists.
+
+## What the results can show
+
+- The monitor reads a quote about every 2 seconds. This is not a tick stream.
+- An entry fills at the first later quote, at the ask (BUY) or bid (SELL) plus slippage. A stop fills at the observed price or
+  worse. A target never fills better than its level.
+- After more than 10 seconds without an observation the order of events is unknown. A reached target is then booked as the stop.
+
+| Evidence class | When |
+|---|---|
+| reliable | none of the cases below |
+| inconclusive | an observation gap above 10 s, another quote source, or held for less than 10 s |
+| administrative | closed by the daily breaker, the emergency stop or the kill switch |
+
+The classes are reported apart and never dropped. Commission (7.00 per lot, round trip) and slippage (0.10 per side) are
+assumptions, not broker evidence.
+
+## Activation
+
+Two separate approvals: the deployment with `TECHI_SCALPING_PAPER=1`, then the activation in the dashboard with a new password and
+code. The activation names both hashes, records the data-use statement and needs every gate:
+
+1. allowed by the server configuration
+2. no broker route (all execution locks closed)
+3. a valid configuration with costs
+4. readable global risk limits
+5. a consistent virtual ledger
+6. no position left from an earlier run
+7. the global kill switch released
+8. measured quote coverage (below)
+9. the XAUUSD specification known
+10. enough server resources
+
+**Quote coverage** reads the hourly S0 records of the last 7 days: at least 20 market hours; 95 % of them with a poll interval and
+a quote age of at most 5 s at p95; at most 2 % gaps; at most 5 % unavailable polls; a spread of at most 3 bps at p95 in 95 % of the
+Europe and overlap records. These limits were fixed before any result.
+
+## Stops
+
+| Action | New entries | Open virtual positions | Intraday PAPER |
+|---|---|---|---|
+| Stop | none | run to stop, target or time limit | unchanged |
+| Emergency stop | none | closed at the next observed price | unchanged |
+| Global kill switch, `halt_new` | none | run to their exit | its own rule |
+| Global kill switch, `flatten` | none | closed at the next observed price | its own rule |
+| Contradicting ledger (automatic) | none | still protected | unchanged |
+
+A stop is final for that activation. After a restart, waiting intents are dropped and open positions stay protected.
+
+## Continuity of the earlier experiments
+
+- A0, ENTRY-01, EXIT-01 (P4), EXIT-02 (P5), EXIT-03 (P-AI), S0 and S1 keep their protocols, hashes, gates and records. No
+  code of `maq_api.fusion2` changed.
+- S0 still needs its 10 complete trading days. This protocol reads the S0 records and does not judge S0. S1 stays not startable.
+- Four-agent and five-agent entries stay apart, as before. Since #35 a scheduled run can also leave out a provider that cannot be
+  called. That provider abstains exactly as after a failed call, and `agents_left_out` in the request names it.
+- No protected or historical price was read for development. Signal parameters are fixed constants, not fitted.
+- `test_scalping_continuity.py` compares the earlier tables before and after the migration, a full run and the rollback.
+
+## Rollback
+
+1. Stop the engine in the dashboard, or remove `TECHI_SCALPING_PAPER`.
+2. The previous API image refuses a newer schema. Run `maq-api db downgrade --to 0025_nvidia_agent` first. It refuses while
+   the scalping tables hold rows, unless `MAQ_ALLOW_DROP_SCALPING=<account>+<experiments>+<days>+<positions>+<events>` confirms the
+   exact counts. Export the rows before that.

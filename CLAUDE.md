@@ -378,7 +378,7 @@ code reads, add it to the schema too.
   file in `config/strategies/` (never code, never posted as free text); its version id is the
   SHA-256 of the canonical JSON. Open points are `conventions` (`unresolved` = backtest blocked);
   never fill them silently: a decision is a new version file.
-- Migration head: development is at `0025_nvidia_agent` (2026-12-17); earlier heads: `0022_campaign_jobs` (2026-12-09, P1-10; see "Campaign job links" below; before it `0021_trading_terminals`, multi-terminal MT-1, see "Multi-terminal" below); production is at 0020_research_evidence since v03.6.0-rc1 (2026-12-01 16:03 UTC): 0018 v03.5.1 Part B schema (promotion disabled: MAQ_API_ENABLE_PROMOTION unset), 0019 research_jobs, 0020 A4-1 research evidence (append-only, never a permission). RC8 refuses schema 0020: a rollback needs a guarded `db downgrade --to 0017a_operator_passkeys` first. The A4-1 importer (`maq_api.research.importer`) runs as `techi_app`; W8 S01/S02 archives are LEGACY_UNVERIFIED only. Before 0017 (v03.5.0 linear chain 0013 -> 0014_ea_portfolios -> 0015_strategy_lifecycle -> 0016_ai_model_registry -> 0017_scheduler_context; each written on its own branch after 0013 and re-chained at integration, `down_revision` only), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
+- Migration head: development is at `0026_scalping_paper` (2026-12-19); earlier heads: `0025_nvidia_agent` (2026-12-17), `0022_campaign_jobs` (2026-12-09, P1-10; see "Campaign job links" below; before it `0021_trading_terminals`, multi-terminal MT-1, see "Multi-terminal" below); production is at 0020_research_evidence since v03.6.0-rc1 (2026-12-01 16:03 UTC): 0018 v03.5.1 Part B schema (promotion disabled: MAQ_API_ENABLE_PROMOTION unset), 0019 research_jobs, 0020 A4-1 research evidence (append-only, never a permission). RC8 refuses schema 0020: a rollback needs a guarded `db downgrade --to 0017a_operator_passkeys` first. The A4-1 importer (`maq_api.research.importer`) runs as `techi_app`; W8 S01/S02 archives are LEGACY_UNVERIFIED only. Before 0017 (v03.5.0 linear chain 0013 -> 0014_ea_portfolios -> 0015_strategy_lifecycle -> 0016_ai_model_registry -> 0017_scheduler_context; each written on its own branch after 0013 and re-chained at integration, `down_revision` only), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
   0011 adds the Phase B campaign tables (docs/phase-3/SF_B_AI_GENERATOR.md).
 - Phase B (AI generator): the AI returns DATA only (closed pydantic models in `factory/candidates.py`);
   it fills indicators (campaign parity allow-list), entries, exits (campaign bounds) and stricter
@@ -1087,6 +1087,22 @@ code reads, add it to the schema too.
 - The AI profile slots stay four; `nvidia` uses its account's model and the shipped prompt. The schedule refuses it without an enabled
   account or with a daily limit below the runs a day. NVIDIA's trial terms allow testing and evaluation only, not production.
 - The legacy "trading department" card is gone (`agents.listed`); its stored row stays.
+
+### Scalping Experimental PAPER (v03.26.0, development; not deployed; migration 0026_scalping_paper; docs/phase-3/SCALPING_EXPERIMENTAL_PAPER.md)
+- `maq_api.scalping` is a second, isolated virtual account (`scalp_*` tables). It never reads or writes the Intraday ledger, the
+  shadow experiments or a provider, and holds no broker. `services.scalping_bars` hands it completed M1 / M5 bars (read-only
+  DEMO reader, only while the engine runs). Never import `maq_brokers`, `api_agents` or `SignalPaperTrade` in the package.
+- Off unless `MAQ_API_SCALPING_PAPER=1` AND an activation of the exact `PROTOCOL_SHA256` + configuration sha (new password +
+  code, every gate of `protocol.gates`). Never activate on the operator's behalf and never start it from a script.
+- `ScalpingConfig` bounds ARE the hard limits (0.25 % / 5 / 1.25 % / 3 % / 900 s / R >= 1): never raise one. `PROTOCOL`,
+  `SIGNALS` and the bounds are inside the protocol sha (pinned in `test_scalping_continuity.py`): a change is a new protocol.
+- Every ledger write goes through `scalping.ledger` after `ledger.lock` (account row first). Plan, stop, target and time limit of
+  a position, a day's baseline and a tripped breaker never change (triggers).
+- Fills stay conservative: a target after a gap above 10 s is booked as the stop; results held for less than 10 s are
+  inconclusive. Never report evidence classes added together or as a performance claim: quotes are polled, not ticks.
+- Provider isolation (AQ #35): a SCHEDULED run leaves an unavailable provider out while `MIN_SCHEDULED_AGENTS` (3) remain
+  (`analysis.scheduled_panel`); an account whose key cannot be opened becomes an `UnavailableAgent` (nothing sent, no fallback
+  transport). Votes, weights, quorum, regime rule and budgets are unchanged; a run started by hand is still refused.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

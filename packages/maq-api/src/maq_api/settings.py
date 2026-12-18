@@ -46,6 +46,8 @@
                                    (each run still needs its own confirmation).
 ``MAQ_API_FUSION2_CAPABILITIES``   comma-separated AI Fusion 2.0 capabilities the operator may switch
                                    on (default empty: everything new stays off)
+``MAQ_API_SCALPING_PAPER``         ``1`` lets the operator activate Scalping Experimental PAPER (a virtual
+                                   account; default off, and the setting alone starts nothing)
 ``MAQ_API_ENABLE_PROMOTION``       ``1`` enables v03.5.1 strategy promotion approvals and the
                                    promotion transitions (OD-10: off; the routes answer 403
                                    ``promotion_disabled``).

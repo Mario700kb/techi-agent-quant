@@ -57,6 +57,8 @@ services:
       MAQ_API_SNAPSHOT_RETENTION: ${TECHI_SNAPSHOT_RETENTION:-50000}
       # v03.23.0: AI Fusion 2.0 capabilities the operator may switch on (empty = all new behaviour stays off)
       MAQ_API_FUSION2_CAPABILITIES: ${TECHI_FUSION2_CAPABILITIES:-}
+      # v03.26.0: 1 = the operator may activate Scalping Experimental PAPER (virtual account); it starts nothing
+      MAQ_API_SCALPING_PAPER: ${TECHI_SCALPING_PAPER:-0}
       # Phase 3.4: Binance Spot PUBLIC market data (no key, no account, no orders). Off unless
       # the host env sets TECHI_ENABLE_BINANCE=1; the feed also refuses to start until the
       # reachability gate T-BINR-01 date is recorded (TECHI_BINANCE_REACHABILITY_PASSED).
