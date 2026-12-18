@@ -6,6 +6,7 @@
 // an order.
 
 import type { ActivationView, AgentOperations, FusionCapability, FusionOverviewView } from "./fusion2";
+import type { ScalpActivation, ScalpingView } from "./scalping";
 import type { ConfirmatoryClaim, ConfirmatoryView, ConfirmatoryFrozen, ConfirmatoryExecution, ConfirmatoryResultSummary, ExecutionMonitor, ExecutionsActive, ProgramSummary, DataGovernance, FactorStudiesView, FactorStudy, FactorStudyInput, CampaignConfigView, CampaignValidation, ContinuationParents, PaperDemoLedgerView, LedgerMode, OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, CampaignPopulationView, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
@@ -326,6 +327,12 @@ export const api = {
   fusionExperimentResume: (reauth: Reauth, key: string) => request<unknown>("POST", `/fusion2/experiments/${key}/resume`, undefined, { ...reauth }),
   fusionExperimentStop: (key: string, reason: string) => request<unknown>("POST", `/fusion2/experiments/${key}/stop`, undefined, { reason }),
   fusionEmergencyStop: (reason: string) => request<{ stopped: string[] }>("POST", "/fusion2/emergency-stop", undefined, { reason }),
+  // Scalping Experimental PAPER (v03.26.0): virtual only; no function here can reach a broker or the Intraday PAPER engine.
+  scalping: () => get<ScalpingView>("/scalping"),
+  scalpingConfig: (reauth: Reauth, values: Record<string, number>, base_version: number) => request<{ version: number; sha256: string }>("PUT", "/scalping/config", undefined, { values, base_version, ...reauth }),
+  scalpingActivate: (body: ScalpActivation) => request<{ status: string; experiment_id: string }>("POST", "/scalping/activate", undefined, body),
+  scalpingStop: (reason: string) => request<{ status: string }>("POST", "/scalping/stop", undefined, { reason }),
+  scalpingEmergencyStop: (reason: string) => request<{ status: string }>("POST", "/scalping/emergency-stop", undefined, { reason }),
   aiDiagnostics: (since?: string) => get<AiDiagnostics>(`/ai-diagnostics${since ? `?since=${encodeURIComponent(since)}` : ""}`),
   factoryStrategies: () => get<FactoryStrategies>("/factory/strategies"),
   factoryResearch: () => get<ResearchOverview>("/factory/research"),

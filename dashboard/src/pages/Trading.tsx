@@ -10,6 +10,7 @@ import { CandleLegend } from "../components/CandleChart";
 import { agentColor, InstrumentChart, TIMEFRAMES, type ChartTimeframe } from "../components/market";
 import type { MarketView, ServerTime } from "../api/types";
 import { CryptoTerminal } from "../components/crypto";
+import { ScalpingPanel } from "../components/scalping";
 import { EquityChart } from "../components/EquityChart";
 import { LineChart } from "../components/LineChart";
 import {
@@ -71,7 +72,52 @@ export function TradingPage() {
           </button>
         ))}
       </div>
-      {venue === "binance" ? <CryptoTerminal /> : <Mt5Terminal />}
+      {venue === "binance" ? <CryptoTerminal /> : <Mt5Sections />}
+    </>
+  );
+}
+
+type PaperSection = "intraday" | "scalping";
+const SECTION_KEY = "techi.trading.paper-section";
+
+/** MT5: two separate PAPER engines, each in its own clearly titled section. Intraday (the default) is the page as it always was. */
+function Mt5Sections() {
+  const t = useT();
+  const [section, setSection] = useState<PaperSection>(() => {
+    try {
+      return window.localStorage.getItem(SECTION_KEY) === "scalping" ? "scalping" : "intraday";
+    } catch {
+      return "intraday";
+    }
+  });
+  const choose = (next: PaperSection) => {
+    setSection(next);
+    try {
+      window.localStorage.setItem(SECTION_KEY, next);
+    } catch {
+      /* private mode: the choice lasts for this page only */
+    }
+  };
+  return (
+    <>
+      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5" role="tablist" aria-label={t("PAPER engine")}>
+          {([["intraday", "Intraday PAPER"], ["scalping", "Scalping Experimental PAPER"]] as const).map(([key, label]) => (
+            <button key={key} type="button" role="tab" id={`paper-tab-${key}`} aria-selected={section === key} aria-controls={`paper-panel-${key}`} onClick={() => choose(key)}
+              className={cx("min-h-9 rounded-md px-3 text-sm font-semibold", section === key ? "bg-surface text-ink shadow-sm ring-1 ring-line" : "text-ink-3 hover:text-ink")}>
+              {t(label)}
+            </button>
+          ))}
+        </div>
+        <p className="min-w-0 text-xs text-ink-3">
+          {section === "scalping"
+            ? <T>Virtual XAUUSD scalping on its own USD 10,000 account, off by default. It does not change the Intraday PAPER engine.</T>
+            : <T>AI-signal positions on the Intraday PAPER account. The Scalping Experimental PAPER engine is a separate section.</T>}
+        </p>
+      </div>
+      <div role="tabpanel" id={`paper-panel-${section}`} aria-labelledby={`paper-tab-${section}`}>
+        {section === "scalping" ? <ScalpingPanel /> : <Mt5Terminal />}
+      </div>
     </>
   );
 }

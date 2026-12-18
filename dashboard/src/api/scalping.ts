@@ -1,0 +1,48 @@
+// Scalping Experimental PAPER (v03.26.0): the read model of GET /scalping and the four operator writes.
+// A virtual XAUUSD engine on its own USD 10,000 account. Nothing here reaches a broker; an unknown value is null, never zero.
+import { useQuery } from "@tanstack/react-query";
+import { api } from "./client";
+
+export const SCALPING_REFRESH_MS = 2_500;
+
+export type ScalpStatus = "off" | "running" | "stopped" | "halted";
+export type Evidence = "reliable" | "inconclusive" | "administrative";
+
+export interface ScalpGate { key: string; label: string; ok: boolean; note: string }
+export interface ScalpPosition {
+  id: string; experiment_id: string; strategy: string; side: "BUY" | "SELL"; status: "reserved" | "open" | "closed" | "cancelled"; slot: number;
+  volume: number; risk_money: number | null; reward_risk: number; reserved_at: string | null; opened_at: string | null; expires_at: string | null;
+  closed_at: string | null; entry_price: number | null; stop_loss: number | null; take_profit: number | null; exit_price: number | null;
+  close_reason: string | null; entry_quote_age: number | null; max_gap_seconds: number | null; observations: number | null;
+  held_seconds: number | null; net: number | null; evidence: Evidence | null; notes: string[];
+  modelled_costs: { commission: number; slippage: number; spread: number } | null;
+}
+export interface ScalpConfigValues { [field: string]: number }
+export interface ScalpBound { min: number | null; max: number; default: number }
+export interface ScalpingView {
+  data_origin: string; notice: string; server_allowed: boolean; status: ScalpStatus | string; status_reason: string | null; status_at: string | null;
+  closing_all: boolean; problem: string | null; blockers: string[]; last_tick_at: string | null; eligible: boolean; gates: ScalpGate[];
+  quote: { bid: number | null; ask: number | null; spread: number | null; age_seconds: number | null; freshness: string; usable: boolean; max_age_seconds: number };
+  account: { initial_balance: number; balance: number | null; equity: number | null; margin_used: number | null };
+  risk: {
+    positions: number; max_positions: number; open_risk: number | null; reserved_risk: number | null; aggregate_limit: number | null; day: string;
+    day_baseline: number | null; day_loss: number | null; day_limit: number | null; day_remaining: number | null; breaker_at: string | null;
+  };
+  today: { opened: number; closed: number; net: number | null };
+  active: ScalpPosition[]; recent: ScalpPosition[];
+  results: Array<{ experiment_id: string; evidence: Evidence | null; reason: string | null; n: number; net: number | null; commission: number | null }>;
+  refusals_24h: Record<string, number>; last_duplicate_at: string | null;
+  decisions: Array<{ at: string; event: string; code: string | null; strategy?: string | null; side?: string | null }>;
+  config: { values: ScalpConfigValues; sha256: string; bounds: Record<string, ScalpBound>; version: number; stored: boolean };
+  experiment: { id: string; activated_at: string | null; config: ScalpConfigValues; config_sha256: string; protocol_sha256: string; trading_days: number } | null;
+  protocol: { key: string; sha256: string; body: Record<string, unknown> };
+  reauth_expires_at: string | null;
+}
+
+export interface ScalpActivation {
+  password: string; code: string; protocol_sha256: string; config_sha256: string; data_use_reference: string;
+  data_use_confirmed: true; virtual_only_confirmed: true;
+}
+
+/** The panel's one read, about every 2.5 s while the page is visible (the monitor polls the gateway about every 2 s). */
+export const useScalping = () => useQuery({ queryKey: ["scalping"], queryFn: api.scalping, refetchInterval: SCALPING_REFRESH_MS });
