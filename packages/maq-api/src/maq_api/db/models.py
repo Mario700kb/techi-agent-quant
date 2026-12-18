@@ -2086,3 +2086,158 @@ event.listen(AiTradePlan, "before_update",
 event.listen(ShadowPosition, "before_update",
              _frozen_fields("experiment_key", "arm", "pair_id", "side", "volume", "entry_price", "initial_stop",
                             "take_profit", "initial_risk", "money_per_price", "opened_at", "expires_at"))  # fmt: skip
+
+
+# =========================================================================== 0026 Scalping Experimental PAPER
+# v03.26.0 (AQ #32): one virtual account of its own. No Intraday PAPER, shadow, risk, fusion or learning code reads these
+# tables, and the scalping engine writes no other table except the operator's audit records.
+SCALP_ACTIVE = "status IN ('reserved', 'open')"
+
+
+class ScalpAccount(Base):
+    """The single virtual scalping account. A missing row means the engine was never activated (OFF)."""
+
+    __tablename__ = "scalp_account"
+    __table_args__ = (
+        CheckConstraint("key = 'xauusd-paper'", name="ck_scalp_account_single"),
+        CheckConstraint("status IN ('off', 'running', 'stopped', 'halted')", name="ck_scalp_account_status"),
+        CheckConstraint("status <> 'running' OR (experiment_id IS NOT NULL AND flatten_requested = false)",
+                        name="ck_scalp_account_running"),
+    )  # fmt: skip
+
+    key: Mapped[str] = mapped_column(String(16), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)  # every writer moves it first: that serialises them
+    status: Mapped[str] = mapped_column(String(8), default="off")
+    status_reason: Mapped[str | None] = mapped_column(String(255))
+    status_at: Mapped[datetime]
+    flatten_requested: Mapped[bool] = mapped_column(Boolean, default=False)
+    initial_balance: Mapped[float] = mapped_column(Float)
+    balance: Mapped[float] = mapped_column(Float)  # initial + the net of every closed position; checked on every tick
+    peak_balance: Mapped[float] = mapped_column(Float)
+    experiment_id: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ScalpExperiment(Base):
+    """One activation: the exact protocol and configuration the operator approved. Never changed or deleted."""
+
+    __tablename__ = "scalp_experiments"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    protocol: Mapped[dict[str, Any]]
+    protocol_sha256: Mapped[str] = mapped_column(String(64))
+    config: Mapped[dict[str, Any]]
+    config_sha256: Mapped[str] = mapped_column(String(64))
+    eligibility: Mapped[dict[str, Any]]  # the gates as they were at the approval
+    data_use_reference: Mapped[str] = mapped_column(String(255))
+    activated_by: Mapped[str | None] = mapped_column(String(64))
+    activated_at: Mapped[datetime]
+
+
+class ScalpDay(Base):
+    """One UTC day: its start equity never changes and a tripped breaker never resets (triggers)."""
+
+    __tablename__ = "scalp_days"
+    __table_args__ = (CheckConstraint("baseline_equity > 0", name="ck_scalp_days_baseline"),)
+
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    baseline_equity: Mapped[float] = mapped_column(Float)
+    created_at: Mapped[datetime]
+    breaker_at: Mapped[datetime | None]
+    breaker_equity: Mapped[float | None] = mapped_column(Float)
+
+
+class ScalpPosition(Base):
+    """One intent and the virtual position it became: reserved -> open -> closed, or reserved -> cancelled."""
+
+    __tablename__ = "scalp_positions"
+    __table_args__ = (
+        UniqueConstraint("signal_id", name="uq_scalp_positions_signal"),
+        CheckConstraint("instrument = 'XAUUSD'", name="ck_scalp_positions_instrument"),
+        CheckConstraint("side IN ('BUY', 'SELL')", name="ck_scalp_positions_side"),
+        CheckConstraint("status IN ('reserved', 'open', 'closed', 'cancelled')", name="ck_scalp_positions_status"),
+        CheckConstraint("slot BETWEEN 1 AND 5", name="ck_scalp_positions_slot"),
+        CheckConstraint("volume > 0 AND risk_money > 0 AND money_per_price > 0 AND stop_distance > 0 "
+                        "AND target_distance > 0 AND reward_risk >= 1", name="ck_scalp_positions_plan"),
+        CheckConstraint("status IN ('reserved', 'cancelled') OR (entry_price IS NOT NULL AND opened_at IS NOT NULL "
+                        "AND stop_loss IS NOT NULL AND take_profit IS NOT NULL AND expires_at > opened_at AND "
+                        "((side = 'BUY' AND stop_loss < entry_price AND take_profit > entry_price) OR "
+                        "(side = 'SELL' AND stop_loss > entry_price AND take_profit < entry_price)))",
+                        name="ck_scalp_positions_protected"),
+        CheckConstraint("status <> 'closed' OR (exit_price IS NOT NULL AND net IS NOT NULL AND closed_at IS NOT NULL "
+                        "AND close_reason IS NOT NULL)", name="ck_scalp_positions_closed"),
+        Index("uq_scalp_positions_active_slot", "slot", unique=True, postgresql_where=text(SCALP_ACTIVE),
+              sqlite_where=text(SCALP_ACTIVE)),
+        Index("ix_scalp_positions_status", "status"),
+        Index("ix_scalp_positions_reserved_at", "reserved_at"),
+        Index("ix_scalp_positions_closed_at", "closed_at"),
+    )  # fmt: skip
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    experiment_id: Mapped[str] = mapped_column(ForeignKey("scalp_experiments.id"))
+    signal_id: Mapped[str] = mapped_column(String(64))
+    strategy: Mapped[str] = mapped_column(String(32))
+    instrument: Mapped[str] = mapped_column(String(16))
+    side: Mapped[str] = mapped_column(String(4))
+    status: Mapped[str] = mapped_column(String(10))
+    slot: Mapped[int] = mapped_column(Integer)
+    # the plan, frozen with the reservation
+    volume: Mapped[float] = mapped_column(Float)
+    stop_distance: Mapped[float] = mapped_column(Float)
+    target_distance: Mapped[float] = mapped_column(Float)
+    risk_money: Mapped[float] = mapped_column(Float)  # planned loss at the stop, modelled costs included
+    reward_risk: Mapped[float] = mapped_column(Float)
+    money_per_price: Mapped[float] = mapped_column(Float)
+    margin: Mapped[float] = mapped_column(Float)
+    signal_bid: Mapped[float] = mapped_column(Float)
+    signal_ask: Mapped[float] = mapped_column(Float)
+    signal_quote_time: Mapped[datetime]
+    reserved_at: Mapped[datetime]
+    reserve_expires_at: Mapped[datetime]
+    # the virtual fill
+    entry_bid: Mapped[float | None] = mapped_column(Float)
+    entry_ask: Mapped[float | None] = mapped_column(Float)
+    entry_quote_time: Mapped[datetime | None]
+    entry_quote_age: Mapped[float | None] = mapped_column(Float)
+    entry_price: Mapped[float | None] = mapped_column(Float)
+    stop_loss: Mapped[float | None] = mapped_column(Float)
+    take_profit: Mapped[float | None] = mapped_column(Float)
+    opened_at: Mapped[datetime | None]
+    expires_at: Mapped[datetime | None]
+    # observation
+    last_bid: Mapped[float | None] = mapped_column(Float)
+    last_ask: Mapped[float | None] = mapped_column(Float)
+    last_observed_at: Mapped[datetime | None]
+    max_gap_seconds: Mapped[float] = mapped_column(Float, default=0.0)
+    observations: Mapped[int] = mapped_column(Integer, default=0)
+    best_price: Mapped[float | None] = mapped_column(Float)
+    worst_price: Mapped[float | None] = mapped_column(Float)
+    # the result
+    exit_price: Mapped[float | None] = mapped_column(Float)
+    closed_at: Mapped[datetime | None]
+    close_reason: Mapped[str | None] = mapped_column(String(32))
+    gross: Mapped[float | None] = mapped_column(Float)
+    commission: Mapped[float | None] = mapped_column(Float)
+    net: Mapped[float | None] = mapped_column(Float)
+    evidence: Mapped[str | None] = mapped_column(String(16))  # reliable | inconclusive | administrative
+    details: Mapped[dict[str, Any] | None]
+
+
+class ScalpEvent(Base):
+    """Append-only: every accepted and refused decision, lifecycle step and operator action."""
+
+    __tablename__ = "scalp_events"
+    __table_args__ = (Index("ix_scalp_events_kind_id", "kind", "id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime]
+    kind: Mapped[str] = mapped_column(String(16))  # decision | position | day | account
+    event: Mapped[str] = mapped_column(String(48))
+    entity_id: Mapped[str | None] = mapped_column(String(64))
+    code: Mapped[str | None] = mapped_column(String(48))
+    details: Mapped[dict[str, Any] | None]
+
+
+for _scalp_model in (ScalpEvent, ScalpExperiment):
+    event.listen(_scalp_model, "before_update", _factory_append_only)
+    event.listen(_scalp_model, "before_delete", _factory_append_only)

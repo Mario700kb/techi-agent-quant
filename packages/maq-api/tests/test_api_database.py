@@ -27,7 +27,7 @@ EXPECTED_TABLES = {
     "analysis_requests", "operators", "operator_sessions", "operator_recovery_codes",
     "credentials", "config_audit_events",
 }  # fmt: skip
-HEAD = "0025_nvidia_agent"
+HEAD = "0026_scalping_paper"
 
 
 def sqlite_url(tmp_path: Path) -> str:
@@ -158,7 +158,7 @@ def test_api_refuses_an_old_schema_without_auto_migrate(settings: Any, tmp_path:
     url = sqlite_url(tmp_path)
     command.upgrade(alembic_config(url), "0003")
     app = create_app(replace(settings, database_url=url, auto_migrate=False))
-    with pytest.raises(RuntimeError, match="needs 0025_nvidia_agent"), TestClient(app):
+    with pytest.raises(RuntimeError, match="needs 0026_scalping_paper"), TestClient(app):
         pass
     untouched = Database(url)
     assert untouched.current_revision() == "0003"  # untouched

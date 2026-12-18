@@ -1,0 +1,91 @@
+"""The experimental configuration. The bounds ARE the hard limits: an operator can only choose inside them.
+
+Operator decision 2026-12-19 (AQ #31, authoritative): USD 10,000 virtual, 0.25 % risk per position, at most 5 positions,
+1.25 % aggregate stop risk, 3 % daily equity drawdown, at most 15 minutes, reward/risk of at least 1 after costs.
+A configuration is identified by its sha256; a running experiment never changes its configuration.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Final
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from sqlalchemy.orm import Session
+
+from maq_api.services import config_versions as cv
+
+INSTRUMENT: Final = "XAUUSD"
+INITIAL_BALANCE: Final = 10_000.0
+MAX_SLOTS: Final = 5  # also a CHECK and a partial unique index in the database
+KIND: Final = "scalping_config"
+KEY: Final = "paper"
+
+
+class ScalpingConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
+
+    risk_per_position: float = Field(default=0.0025, gt=0, le=0.0025)
+    max_positions: int = Field(default=5, ge=1, le=MAX_SLOTS)
+    max_aggregate_risk: float = Field(default=0.0125, gt=0, le=0.0125)
+    daily_drawdown_limit: float = Field(default=0.03, gt=0, le=0.03)
+    max_holding_seconds: int = Field(default=900, ge=30, le=900)
+    min_reward_risk: float = Field(default=1.0, ge=1.0, le=5.0)
+    # anti-churn: a safety limit, not a daily trade quota
+    entry_cooldown_seconds: int = Field(default=30, ge=10, le=3600)
+    max_entries_per_minute: int = Field(default=2, ge=1, le=3)
+    strategy_loss_cooldown_seconds: int = Field(default=300, ge=60, le=3600)
+    entry_spacing_atr: float = Field(default=0.5, ge=0.25, le=5.0)
+    # market data
+    max_quote_age_seconds: float = Field(default=5.0, ge=1.0, le=5.0)
+    max_spread: float = Field(default=0.40, gt=0, le=0.40)
+    intent_validity_seconds: int = Field(default=10, ge=4, le=15)
+    # modelled costs: assumptions, never below the recorded ones (SQ-XAU-SCALP-01)
+    commission_per_lot: float = Field(default=7.0, ge=7.0, le=50.0)
+    slippage_per_side: float = Field(default=0.10, ge=0.10, le=2.0)
+    # entries only inside these UTC hours; both ends leave the daily break and the weekend out
+    session_start_hour: int = Field(default=7, ge=1, le=19)
+    session_end_hour: int = Field(default=20, ge=2, le=20)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> ScalpingConfig:
+        if self.session_end_hour <= self.session_start_hour:
+            raise ValueError("the session ends before it starts")
+        if self.max_aggregate_risk < self.risk_per_position:
+            raise ValueError("the aggregate risk cap is below the risk of one position")
+        return self
+
+
+def content(config: ScalpingConfig) -> dict[str, Any]:
+    return config.model_dump(mode="json")
+
+
+def sha256(config: ScalpingConfig) -> str:
+    return cv.sha256(content(config))
+
+
+def _validate(value: dict[str, Any], _: Session) -> dict[str, Any]:
+    try:
+        return content(ScalpingConfig.model_validate(value))
+    except ValidationError as error:
+        first = error.errors()[0]
+        field = ".".join(str(p) for p in first["loc"]) or None
+        raise cv.VersionError(422, "invalid_scalping_config", f"{field or 'configuration'}: {first['msg']}",
+                              field) from None  # fmt: skip
+
+
+cv.register(cv.KindSpec(KIND, mode="single", validate=_validate, label="Scalping Experimental PAPER"))
+
+
+def stored(db: Session) -> ScalpingConfig:
+    """The saved configuration, else the approved defaults. An unreadable one raises: the caller fails closed."""
+    value = cv.active_content(db, KIND, KEY)
+    return ScalpingConfig() if value is None else ScalpingConfig.model_validate(value)
+
+
+def bounds() -> dict[str, dict[str, float]]:
+    """The hard bounds for the operator form, read from the model itself."""
+    out: dict[str, dict[str, float]] = {}
+    for name, info in ScalpingConfig.model_json_schema()["properties"].items():
+        low = info.get("minimum", info.get("exclusiveMinimum"))
+        out[name] = {"min": low, "max": info["maximum"], "default": info["default"]}
+    return out

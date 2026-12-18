@@ -1,0 +1,290 @@
+"""The virtual scalping ledger: the only code that writes the ``scalp_*`` tables.
+
+Concurrency: every writer first moves ``scalp_account.version`` (``lock``). That UPDATE takes the row lock on PostgreSQL and
+the write lock on SQLite, so the reads after it see every earlier commit and a decision and its reservation are one step.
+The database repeats the hard rules (five slots, one position per signal, protection that never changes).
+
+Fills are conservative: entries pay the spread and the modelled slippage, a take profit never fills better than its level, a
+stop fills at the observed price or worse, and every exit pays the modelled slippage.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
+from typing import Any, Final
+
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from maq_api.db.models import ScalpAccount, ScalpDay, ScalpEvent, ScalpExperiment, ScalpPosition
+from maq_api.scalping.config import INITIAL_BALANCE, INSTRUMENT, MAX_SLOTS, ScalpingConfig
+from maq_api.scalping.risk import Approved, Candidate, Exposure, Market, Portfolio
+
+ACCOUNT: Final = "xauusd-paper"
+MONEY_EPS: Final = 0.005
+MAX_GAP_SECONDS: Final = 10.0  # five polls without an observation: what happened in between is unknown
+MIN_RELIABLE_HOLD_SECONDS: Final = 10.0  # below five polls the simulated sequence is not evidence
+ADMINISTRATIVE: Final = frozenset({"daily_breaker", "emergency_stop", "kill_switch"})
+
+
+class LedgerError(RuntimeError):
+    """The stored state contradicts itself: the engine must halt, never repair or guess."""
+
+
+def event(db: Session, at: datetime, kind: str, name: str, *, entity: str | None = None, code: str | None = None,
+          details: dict[str, Any] | None = None) -> None:  # fmt: skip
+    db.add(ScalpEvent(at=at, kind=kind, event=name, entity_id=entity, code=code, details=details))
+
+
+# ---------------------------------------------------------------- account
+def account(db: Session) -> ScalpAccount | None:
+    return db.get(ScalpAccount, ACCOUNT, populate_existing=True)
+
+
+def lock(db: Session) -> ScalpAccount | None:
+    """Serialise with every other writer; call it before reading anything the decision depends on."""
+    moved = db.execute(update(ScalpAccount).where(ScalpAccount.key == ACCOUNT)
+                       .values(version=ScalpAccount.version + 1).execution_options(synchronize_session=False))  # fmt: skip
+    return account(db) if moved.rowcount == 1 else None  # type: ignore[attr-defined]
+
+
+def create_account(db: Session, now: datetime) -> ScalpAccount:
+    row = ScalpAccount(key=ACCOUNT, version=1, status="off", status_at=now, flatten_requested=False,
+                       initial_balance=INITIAL_BALANCE, balance=INITIAL_BALANCE, peak_balance=INITIAL_BALANCE,
+                       created_at=now)  # fmt: skip
+    db.add(row)
+    db.flush()
+    return row
+
+
+def set_status(db: Session, row: ScalpAccount, status: str, reason: str, now: datetime, *, flatten: bool | None = None,
+               actor: str | None = None) -> None:  # fmt: skip
+    before = row.status
+    row.status, row.status_reason, row.status_at = status, reason[:255], now
+    if flatten is not None:
+        row.flatten_requested = flatten
+    db.flush()
+    event(db, now, "account", status, code=before, details={"reason": reason[:255], "actor": actor,
+                                                            "flatten": row.flatten_requested})  # fmt: skip
+
+
+def experiment(db: Session, row: ScalpAccount) -> ScalpExperiment | None:
+    return db.get(ScalpExperiment, row.experiment_id) if row.experiment_id else None
+
+
+def active_positions(db: Session) -> list[ScalpPosition]:
+    return list(db.scalars(select(ScalpPosition).where(ScalpPosition.status.in_(("reserved", "open")))
+                           .order_by(ScalpPosition.reserved_at, ScalpPosition.id)
+                           .execution_options(populate_existing=True)))  # fmt: skip
+
+
+def verify(db: Session, row: ScalpAccount, active: list[ScalpPosition]) -> None:
+    """The balance is the initial one plus every closed result, and the active rows are complete and inside the limits."""
+    realized = float(db.scalar(select(func.coalesce(func.sum(ScalpPosition.net), 0.0))
+                               .where(ScalpPosition.status == "closed")) or 0.0)  # fmt: skip
+    if row.initial_balance != INITIAL_BALANCE or abs(row.initial_balance + realized - row.balance) > MONEY_EPS:
+        raise LedgerError("the balance does not match the closed positions")
+    if row.peak_balance < row.balance - MONEY_EPS:
+        raise LedgerError("the peak balance is below the balance")
+    if len(active) > MAX_SLOTS or len({p.slot for p in active}) != len(active):
+        raise LedgerError("more active positions than slots")
+    for p in active:
+        if p.status == "open" and None in (p.entry_price, p.stop_loss, p.take_profit, p.expires_at, p.last_observed_at):
+            raise LedgerError("an open position is incomplete")
+
+
+# ---------------------------------------------------------------- valuation
+def gross_at(p: ScalpPosition, price: float) -> float:
+    sign = 1.0 if p.side == "BUY" else -1.0
+    return sign * (price - float(p.entry_price or 0.0)) * p.money_per_price
+
+
+def commission(p: ScalpPosition, config: ScalpingConfig) -> float:
+    return config.commission_per_lot * p.volume
+
+
+def exit_fill(side: str, price: float, config: ScalpingConfig) -> float:
+    return price - config.slippage_per_side if side == "BUY" else price + config.slippage_per_side
+
+
+def net_at(p: ScalpPosition, market: Market, config: ScalpingConfig) -> float:
+    """What closing now would leave, all modelled costs paid."""
+    return gross_at(p, exit_fill(p.side, market.exit_side(p.side), config)) - commission(p, config)
+
+
+def portfolio(db: Session, row: ScalpAccount, active: list[ScalpPosition], market: Market | None,
+              config: ScalpingConfig, now: datetime) -> Portfolio | None:  # fmt: skip
+    """The state a decision is made on. None while an open position cannot be valued: no price, no decision."""
+    if market is None and any(p.status == "open" for p in active):
+        return None
+    exposures = []
+    for p in active:
+        pending = p.status == "reserved"
+        reference = (p.signal_ask if p.side == "BUY" else p.signal_bid) if pending else float(p.entry_price or 0.0)
+        value = 0.0 if pending or market is None else net_at(p, market, config)
+        exposures.append(Exposure(p.strategy, p.side, reference, p.risk_money, value))  # type: ignore[arg-type]
+    day = db.get(ScalpDay, day_key(now), populate_existing=True)
+    recent = list(db.scalars(select(ScalpPosition.reserved_at).where(
+        ScalpPosition.reserved_at > now - timedelta(hours=1))))  # fmt: skip
+    losses = db.execute(select(ScalpPosition.strategy, func.max(ScalpPosition.closed_at)).where(
+        ScalpPosition.closed_at > now - timedelta(hours=1), ScalpPosition.net < 0)
+        .group_by(ScalpPosition.strategy)).all()  # fmt: skip
+    return Portfolio(balance=row.balance, peak_balance=row.peak_balance,
+                     baseline=day.baseline_equity if day else None,
+                     breaker_tripped=bool(day and day.breaker_at), exposures=tuple(exposures), entries=tuple(recent),
+                     strategy_losses={s: _aware(t) for s, t in losses if t is not None})  # fmt: skip
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+# ---------------------------------------------------------------- the day
+def day_key(now: datetime) -> str:
+    return now.astimezone(UTC).date().isoformat()
+
+
+def ensure_day(db: Session, state: Portfolio, now: datetime) -> Portfolio:
+    """Freeze the day's start equity once: the higher of balance and equity, so a carried loss is never hidden."""
+    if state.baseline is not None:
+        return state
+    baseline = max(state.balance, state.equity)
+    db.add(ScalpDay(day=day_key(now), baseline_equity=baseline, created_at=now))
+    db.flush()
+    event(db, now, "day", "baseline", entity=day_key(now), details={"equity": round(baseline, 2)})
+    return Portfolio(**{**state.__dict__, "baseline": baseline})
+
+
+def trip_breaker(db: Session, state: Portfolio, now: datetime) -> bool:
+    done = db.execute(update(ScalpDay).where(ScalpDay.day == day_key(now), ScalpDay.breaker_at.is_(None))
+                      .values(breaker_at=now, breaker_equity=state.equity)
+                      .execution_options(synchronize_session=False))  # fmt: skip
+    if done.rowcount != 1:  # type: ignore[attr-defined]
+        return False
+    event(db, now, "day", "breaker_tripped", entity=day_key(now),
+          details={"baseline": round(state.baseline or 0.0, 2), "equity": round(state.equity, 2)})  # fmt: skip
+    return True
+
+
+# ---------------------------------------------------------------- one position
+def known_signal(db: Session, signal_id: str) -> bool:
+    return db.scalar(select(ScalpPosition.id).where(ScalpPosition.signal_id == signal_id)) is not None
+
+
+def reserve(db: Session, row: ScalpAccount, active: list[ScalpPosition], candidate: Candidate, approved: Approved,
+            market: Market, margin: float, config: ScalpingConfig, now: datetime,
+            facts: Mapping[str, Any] | None = None) -> ScalpPosition:  # fmt: skip
+    """Hold the slot and the risk for one intent. It can only fill at a LATER quote."""
+    used = {p.slot for p in active}
+    slot = next(s for s in range(1, MAX_SLOTS + 1) if s not in used)
+    assert row.experiment_id is not None
+    position = ScalpPosition(
+        experiment_id=row.experiment_id, signal_id=candidate.signal_id, strategy=candidate.strategy,
+        instrument=INSTRUMENT, side=candidate.side, status="reserved", slot=slot, volume=approved.volume,
+        stop_distance=candidate.stop_distance, target_distance=candidate.target_distance,
+        risk_money=approved.risk_money, reward_risk=approved.reward_risk, money_per_price=approved.money_per_price,
+        margin=margin, signal_bid=market.bid, signal_ask=market.ask, signal_quote_time=market.quote_time,
+        reserved_at=now, reserve_expires_at=now + timedelta(seconds=config.intent_validity_seconds),
+        max_gap_seconds=0.0, observations=0,
+        details={"signal": {**candidate.facts, "bar_time": candidate.bar_time.isoformat(), "atr_m1": candidate.atr},
+                 "risk": approved.facts, **dict(facts or {})},
+    )  # fmt: skip
+    db.add(position)
+    db.flush()
+    event(db, now, "position", "reserved", entity=position.id,
+          details={"strategy": candidate.strategy, "side": candidate.side, "slot": slot,
+                   "volume": approved.volume, "risk": round(approved.risk_money, 2)})  # fmt: skip
+    return position
+
+
+def _move(db: Session, p: ScalpPosition, before: str, **values: Any) -> bool:
+    """Compare-and-set on the status this caller read."""
+    done = db.execute(update(ScalpPosition).where(ScalpPosition.id == p.id, ScalpPosition.status == before)
+                      .values(**values).execution_options(synchronize_session=False))  # fmt: skip
+    db.refresh(p)
+    return bool(done.rowcount == 1)  # type: ignore[attr-defined]
+
+
+def cancel(db: Session, p: ScalpPosition, reason: str, now: datetime) -> bool:
+    """Release the slot and the risk of an intent that never filled."""
+    if not _move(db, p, "reserved", status="cancelled", closed_at=now, close_reason=reason):
+        return False
+    event(db, now, "position", "cancelled", entity=p.id, code=reason)
+    return True
+
+
+def fill(db: Session, p: ScalpPosition, market: Market, config: ScalpingConfig, now: datetime) -> bool:
+    """The virtual fill at the first later executable quote: the ask plus slippage for a BUY, the bid minus it for a SELL."""
+    entry = market.entry_fill(p.side, config.slippage_per_side)
+    sign = 1.0 if p.side == "BUY" else -1.0
+    if not _move(db, p, "reserved", status="open", entry_bid=market.bid, entry_ask=market.ask,
+                 entry_quote_time=market.quote_time,
+                 entry_quote_age=max((now - market.quote_time).total_seconds(), 0.0), entry_price=entry,
+                 stop_loss=entry - sign * p.stop_distance, take_profit=entry + sign * p.target_distance, opened_at=now,
+                 expires_at=now + timedelta(seconds=config.max_holding_seconds), last_bid=market.bid,
+                 last_ask=market.ask, last_observed_at=market.observed_at, observations=1,
+                 best_price=market.exit_side(p.side), worst_price=market.exit_side(p.side)):  # fmt: skip
+        return False
+    event(db, now, "position", "opened", entity=p.id, details={"latency_s": round((now - p.reserved_at).total_seconds(), 1)})
+    return True
+
+
+def close(db: Session, row: ScalpAccount, p: ScalpPosition, level: float, reason: str, market: Market,
+          config: ScalpingConfig, now: datetime, notes: list[str]) -> bool:  # fmt: skip
+    """Close once at ``level`` minus the modelled slippage and book the result on the virtual balance."""
+    price = exit_fill(p.side, level, config)
+    gross, paid = gross_at(p, price), commission(p, config)
+    net = gross - paid
+    held = (now - _aware(p.opened_at or now)).total_seconds()
+    if held < MIN_RELIABLE_HOLD_SECONDS:
+        notes = [*notes, "held_shorter_than_five_polls"]
+    evidence = "administrative" if reason in ADMINISTRATIVE else "inconclusive" if notes else "reliable"
+    size = p.money_per_price
+    costs = {"commission": round(paid, 4), "slippage": round(2 * config.slippage_per_side * size, 4),
+             "spread": round(((p.entry_ask or 0.0) - (p.entry_bid or 0.0)) * size, 4)}  # fmt: skip
+    done = _move(db, p, "open", status="closed", exit_price=price, closed_at=now, close_reason=reason, gross=gross,
+                 commission=paid, net=net, evidence=evidence, last_bid=market.bid, last_ask=market.ask,
+                 last_observed_at=market.observed_at,
+                 details={**(p.details or {}), "held_seconds": round(held, 1), "notes": notes, "modelled_costs": costs,
+                          "exit_quote": {"bid": market.bid, "ask": market.ask,
+                                         "quote_time": market.quote_time.isoformat()},
+                          "realized_r": round(net / p.risk_money, 4)})  # fmt: skip
+    if not done:
+        return False
+    row.balance += net
+    row.peak_balance = max(row.peak_balance, row.balance)
+    db.flush()
+    event(db, now, "position", "closed", entity=p.id, code=reason,
+          details={"net": round(net, 2), "evidence": evidence, "risk_released": round(p.risk_money, 2)})  # fmt: skip
+    return True
+
+
+def observe(db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, config: ScalpingConfig,
+            now: datetime) -> str | None:  # fmt: skip
+    """Apply one observed quote to an open position; returns the close reason when it closed.
+
+    Order: stop loss, take profit, time limit. After an unobserved gap the order of events is unknown: a target reached
+    after a gap is booked as a stop loss at the stop (the worst case), and every result after a gap is inconclusive.
+    """
+    assert p.stop_loss is not None and p.take_profit is not None and p.expires_at is not None
+    sign = 1.0 if p.side == "BUY" else -1.0
+    price = market.exit_side(p.side)
+    gap = max((market.observed_at - _aware(p.last_observed_at or market.observed_at)).total_seconds(), 0.0)
+    longest = max(p.max_gap_seconds, gap)
+    notes = ["unobserved_gap"] if longest > MAX_GAP_SECONDS else []
+    p.max_gap_seconds, p.observations = longest, p.observations + (gap > 0)
+    p.best_price = price if p.best_price is None or sign * (price - p.best_price) > 0 else p.best_price
+    p.worst_price = price if p.worst_price is None or sign * (price - p.worst_price) < 0 else p.worst_price
+    p.last_bid, p.last_ask, p.last_observed_at = market.bid, market.ask, market.observed_at
+    db.flush()
+    if sign * (price - p.stop_loss) <= 0:
+        return "stop_loss" if close(db, row, p, price, "stop_loss", market, config, now, notes) else None
+    if sign * (price - p.take_profit) >= 0:
+        if gap > MAX_GAP_SECONDS:
+            notes.append("target_after_gap_booked_at_the_stop")
+            return "stop_loss" if close(db, row, p, p.stop_loss, "stop_loss", market, config, now, notes) else None
+        return "take_profit" if close(db, row, p, p.take_profit, "take_profit", market, config, now, notes) else None
+    if now >= _aware(p.expires_at):
+        return "expired" if close(db, row, p, price, "expired", market, config, now, notes) else None
+    return None

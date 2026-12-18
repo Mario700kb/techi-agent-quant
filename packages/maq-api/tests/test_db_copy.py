@@ -112,7 +112,7 @@ class TestCopy:
         assert not source.with_name("source.db-wal").exists()  # never opened in place
         target = Database(target_url)
         try:
-            assert target.current_revision() == "0025_nvidia_agent"
+            assert target.current_revision() == "0026_scalping_paper"
             with target.session() as session:  # sequences continue after the copied ids
                 session.add(SystemEvent(category="system", severity="info", code="after_copy",
                                         message="new row", source="test", details={}))  # fmt: skip
@@ -136,7 +136,7 @@ class TestCopy:
         report = copy_database(url, target_url, upgrade_target=True)
         assert report.ok and report.source_revision == "0003"
         assert report.checks["target_revision"] == "0003"
-        assert report.checks["target_revision_after_upgrade"] == "0025_nvidia_agent"
+        assert report.checks["target_revision_after_upgrade"] == "0026_scalping_paper"
         assert "operators" not in report.tables  # created empty by the upgrade, not copied
         target = Database(target_url)
         assert {"operators", "credentials"} <= set(inspect(target.engine).get_table_names())
