@@ -194,6 +194,8 @@ def test_verify_runs_the_research_probes_when_the_tables_exist() -> None:
                     "DELETE FROM terminal",
                     "UPDATE terminal",
                     "DELETE FROM trading",
+                    "DELETE FROM scalp",
+                    "UPDATE scalp_events",
                 )
             )
             return Result(3, "", "ERROR: permission denied") if refused else Result(0, "", "")

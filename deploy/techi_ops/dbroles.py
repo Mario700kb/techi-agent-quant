@@ -81,7 +81,10 @@ NO_DELETE_TABLES = (
     "research_jobs",
     "trading_terminals",
     "terminal_account_bindings",
-)  # research_jobs: IRE-2, 0019; terminals and bindings: 0021 (guarded, never deleted)
+    "scalp_account",
+    "scalp_days",
+    "scalp_positions",
+)  # research_jobs: IRE-2, 0019; terminals and bindings: 0021; scalp_*: 0026 (guarded, never deleted)
 # Tables the application role may UPDATE only in these columns (OD-36 A: a passkey's identity and
 # public key never change; the 0017a trigger refuses it for every writer as well).
 COLUMN_UPDATE_ONLY = {
@@ -94,6 +97,7 @@ COLUMN_UPDATE_ONLY = {
 OPTIONAL_TABLES = frozenset({
     "operator_passkeys", "research_jobs", "trading_terminals", "terminal_account_bindings",
     "account_risk_limits", "execution_orders", "execution_deals", "account_position_snapshots",
+    "scalp_account", "scalp_days", "scalp_positions",
 })  # fmt: skip  # research_* (0020): append-only, detected; 0021 tables listed for the guarded statements
 # Append-only tables the API row-locks (SELECT ... FOR UPDATE needs an UPDATE privilege): only the
 # id column is granted, so the lock works and the append-only trigger still refuses every update.
@@ -310,6 +314,11 @@ OPTIONAL_PROBES: list[tuple[str, str, str, bool]] = [
     ("terminal_account_bindings", "bindings_account_update_refused",
      "UPDATE terminal_account_bindings SET account_id = account_id WHERE false;", False),
     ("trading_terminals", "terminals_delete_refused", "DELETE FROM trading_terminals WHERE false;", False),
+    # 0026 Scalping Experimental PAPER (virtual account: never deleted; its events and experiments are append-only)
+    ("scalp_positions", "scalp_position_update_ok", "UPDATE scalp_positions SET status = status WHERE false;", True),
+    ("scalp_positions", "scalp_positions_delete_refused", "DELETE FROM scalp_positions WHERE false;", False),
+    ("scalp_days", "scalp_days_delete_refused", "DELETE FROM scalp_days WHERE false;", False),
+    ("scalp_events", "scalp_events_update_refused", "UPDATE scalp_events SET code = code WHERE false;", False),
 ]  # fmt: skip
 
 
