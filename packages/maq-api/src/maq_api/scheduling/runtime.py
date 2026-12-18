@@ -230,6 +230,9 @@ class ModeRunner:
                 starts += [at for at in analysis_schedule.starts_after(db, now - timedelta(hours=1)) if at < since]
             agents = [a for a in config["agents"] if a not in EXTRA_AGENTS]  # a fifth agent is left out, never waited for
             blocked = service.usage_limits(db, agents, scheduled=True)
+            if blocked:  # one provider at its limit is left out of the run; too few left still stops it here
+                left, _ = service.scheduled_panel(db, list(config["agents"]))
+                blocked = {a: why for a, why in blocked.items() if a in left}
             decision = gate.decide(gate.GateInput(
                 mode=mode, settings=cfg, now=now, events=events,
                 analysis_timeframe=config["timeframe"],

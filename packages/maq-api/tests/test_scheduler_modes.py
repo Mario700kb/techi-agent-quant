@@ -384,3 +384,34 @@ def test_a_mode_switch_does_not_forget_the_starts_of_the_last_hour(
     holder["now"] = later = now + timedelta(minutes=15)
     assert tick(paid, later) == "mode:max_cycles_per_hour"
     assert len(requests(paid)) == 3
+
+
+def test_one_provider_at_its_limit_never_stops_the_scheduler(paid: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """AQ #35: both start paths go on with the three others; with two providers missing the run is still refused."""
+    from maq_api.db.models import AnalysisRequest
+    from maq_api.scheduling import gate
+    from maq_api.scheduling import settings as scheduler_settings
+
+    names = ["gpt", "claude", "gemini", "deepseek"]
+    blocked = {"gpt"}
+    service = paid.app.state.context.analysis  # type: ignore[attr-defined]
+    monkeypatch.setattr(service, "selectable_agents", lambda *_a, **_k: dict.fromkeys(names))
+    monkeypatch.setattr(service, "usage_limits", lambda _db, ids, **_k: {a: "daily limit reached" for a in ids if a in blocked})
+    enable(paid, agents=names)
+    assert tick(paid) == "started"
+    wait_idle(paid)
+    with paid.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        request = db.scalars(select(AnalysisRequest)).one()
+        assert request.agents["ids"] == names[1:] and request.paid_calls == 3
+        assert request.provenance["agents_left_out"] == {"gpt": "daily limit reached"}
+
+    seen: list[str | None] = []
+    decide = gate.decide
+    monkeypatch.setattr(gate, "decide", lambda found: (seen.append(found.account_block), decide(found))[1])
+    now = datetime.now(UTC)
+    fake_bars(paid, monkeypatch, {"now": now})
+    assert set_mode(paid, mode=scheduler_settings.Mode.ADAPTIVE_HYBRID.value).status_code == 200
+    tick(paid, now)
+    blocked.add("claude")
+    tick(paid, now + timedelta(minutes=1))
+    assert seen[0] is None and seen[1] is not None and "gpt" in seen[1] and "claude" in seen[1]

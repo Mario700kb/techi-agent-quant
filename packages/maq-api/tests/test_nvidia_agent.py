@@ -394,7 +394,10 @@ def test_the_migration_keeps_accounts_and_their_tests_both_ways(
         with db.session() as session:
             return int(session.execute(text("SELECT count(*) FROM ai_account_tests")).scalar() or 0)
 
-    db.upgrade()
+    with db.engine.begin() as connection:  # this test is about 0025 alone, whatever the newest revision is
+        config = alembic_config(db.url)
+        config.attributes["connection"] = connection
+        command.upgrade(config, "0025_nvidia_agent")
     assert tests() == 1  # a rebuilt table would have deleted it (ON DELETE CASCADE)
     with db.session() as session:
         session.execute(insert, {"id": "n", "provider": "nvidia"})

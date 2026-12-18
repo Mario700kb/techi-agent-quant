@@ -69,6 +69,7 @@ from maq_api.fusion2.costs import entry_record
 from maq_api.fusion2.entry import baseline_semantics
 from maq_api.market_provenance import AccountIdentity
 from maq_api.redaction import redact
+from maq_api.security.envelope import CredentialError
 from maq_api.services import ai_accounts, ai_context, ai_costs, ai_profiles, ai_registry, api_agents
 from maq_api.services import providers as ai_providers
 from maq_api.services.events import EventRecorder
@@ -117,6 +118,11 @@ BARS = 100  # synthetic bars (offline simulation)
 # F17-B2 (operator decision 2026-11-19): 50 completed bars of the analysed timeframe go to the
 # models (was 100), plus the forming bar, the last M5 bars and the levels (bar_context).
 PROMPT_BARS = 50
+
+# v03.26.0 (AQ #35): a scheduled run goes on without a provider that cannot be called at all, as it does when a call fails.
+# It needs this many agents left; with fewer the whole run is refused before anything is paid. Votes, weights, the quorum of
+# 2 and the regime rule are unchanged: an agent left out abstains exactly like one whose call failed.
+MIN_SCHEDULED_AGENTS = 3
 
 EXECUTION_NOTE = (
     "Analysis only. Broker writes are locked; a risk approval is not an execution permission "
@@ -167,6 +173,21 @@ class AnalysisError(Exception):
     def __init__(self, code: str, message: str) -> None:
         self.code = code
         super().__init__(message)
+
+
+class UnavailableAgent:
+    """An agent whose enabled account cannot be used. Nothing is sent: it is recorded as failed and abstains.
+
+    It exists so that the agent never falls back to another transport or key (v03.26.0, AQ #35)."""
+
+    transport = "none (nothing was sent)"
+
+    def __init__(self, name: str, problem: Exception) -> None:
+        self.name, self.model = name, "unavailable"
+        self._reason = str(problem) if isinstance(problem, AnalysisError) else "the stored key could not be opened"
+
+    def generate_signal(self, snapshot: dict[str, Any]) -> dict[str, Any]:
+        raise RuntimeError(f"not called: {self._reason}")
 
 
 class SignalAgent(Protocol):
@@ -461,6 +482,17 @@ class AnalysisService:
                              "limit in Settings → AI Providers")  # fmt: skip
         return out
 
+    def scheduled_panel(self, session: Session, chosen: list[str]) -> tuple[list[str], dict[str, str]]:
+        """The agents a scheduled run calls, and the ones it leaves out with the reason.
+
+        An original agent is left out only while ``MIN_SCHEDULED_AGENTS`` remain; otherwise it stays in the list, so the
+        normal checks refuse the run and name it. A fifth agent is always left out when it is unavailable."""
+        refused = {**self.selectable_agents(session), **self.usage_limits(session, chosen)}
+        out = {a: str(refused[a]) for a in chosen if refused.get(a)}
+        if len(chosen) - len(out) < MIN_SCHEDULED_AGENTS:
+            out = {a: why for a, why in out.items() if a in EXTRA_AGENTS}
+        return [a for a in chosen if a not in out], out
+
     @staticmethod
     def provider_label(name: str, account: AiAccount | None) -> str:
         if account is None:
@@ -577,11 +609,8 @@ class AnalysisService:
             raise AnalysisError("disabled", reason)
         paid = MODES[mode]
         left_out: dict[str, str] = {}
-        if paid and scheduled:  # the schedule of the four agents never waits for a fifth one
-            extra = extra_agents(chosen)
-            refused = {**self.selectable_agents(session), **self.usage_limits(session, extra)} if extra else {}
-            left_out = {a: str(refused[a]) for a in extra if refused.get(a)}
-            chosen = [a for a in chosen if a not in left_out]
+        if paid and scheduled:  # the schedule never waits for one provider that cannot be called
+            chosen, left_out = self.scheduled_panel(session, chosen)
             if not chosen:
                 raise AnalysisError("invalid", "; ".join(f"{a}: {r}" for a, r in left_out.items()))
         if paid:
@@ -1698,18 +1727,29 @@ class AnalysisService:
     def _default_factory(self, mode: str, agent_ids: list[str]) -> list[SignalAgent]:
         if mode == "offline_simulation":
             return [SimulatedAgent(name) for name in agent_ids]
-        return build_provider_agents(
+        failed: dict[str, Exception] = {}
+        accounts = self.resolve_accounts(agent_ids, failed)
+        if failed and len(failed) == len(set(agent_ids)):
+            raise next(iter(failed.values()))
+        built = build_provider_agents(
             self._config(),
-            agent_ids,
+            [a for a in agent_ids if a not in failed],
             self.project_root,
             timeouts=self.provider_timeouts(),
-            accounts=self.resolve_accounts(agent_ids),
+            accounts=accounts,
             system_prompts=self.live_profile().system_prompts(),
             request_format=self.request_format,
         )
+        by_name: dict[str, SignalAgent] = {a.name: a for a in built}
+        by_name |= {a: UnavailableAgent(a, failed[a]) for a in failed}
+        return [by_name[a] for a in dict.fromkeys(agent_ids) if a in by_name]
 
-    def resolve_accounts(self, agent_ids: list[str]) -> dict[str, api_agents.ResolvedAccount]:
-        """Open the keys of the selected agents' enabled accounts for this one run."""
+    def resolve_accounts(self, agent_ids: list[str],
+                         failed: dict[str, Exception] | None = None) -> dict[str, api_agents.ResolvedAccount]:  # fmt: skip
+        """Open the keys of the selected agents' enabled accounts for this one run.
+
+        ``failed`` collects the accounts whose key or model cannot be used, so one of them does not stop the others;
+        without it the first problem is raised."""
         store = self._secret_store() if self._secret_store else None
         with self.database.session() as session:
             accounts = {name: account for name, account in self.enabled_accounts(session).items()
@@ -1731,11 +1771,17 @@ class AnalysisService:
         for name, (_, secret) in sealed.items():
             assert store is not None
             account_id, model, timeout, provider = facts[name]
-            if not model:
-                raise AnalysisError("invalid", f"{name}: the enabled account has no model")
-            with store.use(secret) as value:
-                out[name] = api_agents.ResolvedAccount(account_id, provider, model, timeout,
-                                                       bytes(value).decode())  # fmt: skip
+            try:
+                if not model:
+                    raise AnalysisError("invalid", f"{name}: the enabled account has no model")
+                with store.use(secret) as value:
+                    out[name] = api_agents.ResolvedAccount(account_id, provider, model, timeout,
+                                                           bytes(value).decode())  # fmt: skip
+            except (AnalysisError, CredentialError, UnicodeDecodeError) as error:
+                if failed is None:
+                    raise
+                log.warning("%s: the enabled account cannot be used (%s)", name, type(error).__name__)
+                failed[name] = error
         return out
 
     def shutdown(self) -> None:
