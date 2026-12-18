@@ -319,6 +319,8 @@ class ApiSettings:
     terminal_gateways_file: str | None = None
     terminal_ledger_recording: bool = False
     mt5_candle_recording: bool = False
+    # v03.26.0 MAQ_API_SCALPING_PAPER=1: the operator MAY activate Scalping Experimental PAPER. It starts nothing.
+    scalping_paper: bool = False
     # v03.23.0 MAQ_API_FUSION2_CAPABILITIES: what the operator MAY switch on (maq_api.fusion2.flags). Empty = nothing.
     fusion2_capabilities: frozenset[str] = frozenset()
     # v03.7.1: the host lifecycle request directory (api_state) and the terminals the host may restart
@@ -534,6 +536,7 @@ class ApiSettings:
             terminal_gateways_file=env.get("MAQ_TERMINAL_GATEWAYS_FILE") or None,
             terminal_ledger_recording=env.get("MAQ_TERMINAL_LEDGER_RECORDING") == "1",
             mt5_candle_recording=env.get("MAQ_API_MT5_CANDLE_RECORDING") == "1",
+            scalping_paper=env.get("MAQ_API_SCALPING_PAPER") == "1",
             fusion2_capabilities=_fusion2_capabilities(env.get("MAQ_API_FUSION2_CAPABILITIES")),
             terminal_lifecycle_dir=env.get("MAQ_TERMINAL_LIFECYCLE_DIR") or None,
             terminal_lifecycle_terminals=_list(env, "MAQ_TERMINAL_LIFECYCLE_TERMINALS", ()),

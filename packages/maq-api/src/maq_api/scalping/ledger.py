@@ -214,7 +214,8 @@ def cancel(db: Session, p: ScalpPosition, reason: str, now: datetime) -> bool:
     return True
 
 
-def fill(db: Session, p: ScalpPosition, market: Market, config: ScalpingConfig, now: datetime) -> bool:
+def fill(db: Session, p: ScalpPosition, market: Market, config: ScalpingConfig, now: datetime,
+         server: str | None = None) -> bool:  # fmt: skip
     """The virtual fill at the first later executable quote: the ask plus slippage for a BUY, the bid minus it for a SELL."""
     entry = market.entry_fill(p.side, config.slippage_per_side)
     sign = 1.0 if p.side == "BUY" else -1.0
@@ -224,7 +225,8 @@ def fill(db: Session, p: ScalpPosition, market: Market, config: ScalpingConfig, 
                  stop_loss=entry - sign * p.stop_distance, take_profit=entry + sign * p.target_distance, opened_at=now,
                  expires_at=now + timedelta(seconds=config.max_holding_seconds), last_bid=market.bid,
                  last_ask=market.ask, last_observed_at=market.observed_at, observations=1,
-                 best_price=market.exit_side(p.side), worst_price=market.exit_side(p.side)):  # fmt: skip
+                 best_price=market.exit_side(p.side), worst_price=market.exit_side(p.side),
+                 details={**(p.details or {}), "broker_server": server}):  # fmt: skip
         return False
     event(db, now, "position", "opened", entity=p.id, details={"latency_s": round((now - p.reserved_at).total_seconds(), 1)})
     return True
@@ -260,6 +262,22 @@ def close(db: Session, row: ScalpAccount, p: ScalpPosition, level: float, reason
     return True
 
 
+def same_source(db: Session, p: ScalpPosition, server: str | None) -> None:
+    """A position priced by another broker server than its entry is no evidence any more."""
+    facts = p.details or {}
+    if facts.get("broker_server") != server and "quote_source_changed" not in (facts.get("taints") or []):
+        p.details = {**facts, "taints": [*(facts.get("taints") or []), "quote_source_changed"]}
+        db.flush()
+
+
+def trading_days(db: Session, experiment_id: str) -> int:
+    """UTC days since the activation on which the engine set a baseline."""
+    started = db.scalar(select(ScalpExperiment.activated_at).where(ScalpExperiment.id == experiment_id))
+    if started is None:
+        return 0
+    return int(db.scalar(select(func.count()).select_from(ScalpDay).where(ScalpDay.day >= day_key(_aware(started)))) or 0)
+
+
 def observe(db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, config: ScalpingConfig,
             now: datetime) -> str | None:  # fmt: skip
     """Apply one observed quote to an open position; returns the close reason when it closed.
@@ -272,7 +290,9 @@ def observe(db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, co
     price = market.exit_side(p.side)
     gap = max((market.observed_at - _aware(p.last_observed_at or market.observed_at)).total_seconds(), 0.0)
     longest = max(p.max_gap_seconds, gap)
-    notes = ["unobserved_gap"] if longest > MAX_GAP_SECONDS else []
+    notes = list((p.details or {}).get("taints") or [])
+    if longest > MAX_GAP_SECONDS:
+        notes.append("unobserved_gap")
     p.max_gap_seconds, p.observations = longest, p.observations + (gap > 0)
     p.best_price = price if p.best_price is None or sign * (price - p.best_price) > 0 else p.best_price
     p.worst_price = price if p.worst_price is None or sign * (price - p.worst_price) < 0 else p.worst_price

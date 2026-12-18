@@ -49,6 +49,7 @@ from maq_api.routes import (
     research_data,
     research_evidence,
     research_learning,
+    scalping,
     scheduler,
     settings,
     strategy_router,
@@ -159,6 +160,11 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/fusion2/activation/start"),
         ("POST", f"{API_PREFIX}/fusion2/activation/pause"),
         ("POST", f"{API_PREFIX}/fusion2/activation/resume"),
+        # v03.26.0 Scalping Experimental PAPER: a virtual account only (activation: new password + code; stops: none)
+        ("PUT", f"{API_PREFIX}/scalping/config"),
+        ("POST", f"{API_PREFIX}/scalping/activate"),
+        ("POST", f"{API_PREFIX}/scalping/stop"),
+        ("POST", f"{API_PREFIX}/scalping/emergency-stop"),
         # crypto plan phase 0: stop / resume the crypto engine (stop: no reauth; resume: reauth)
         ("PUT", f"{API_PREFIX}/config/crypto-halt"),
         ("PUT", f"{API_PREFIX}/settings/analysis"),
@@ -326,6 +332,11 @@ def create_app(
                 tasks.append(asyncio.create_task(_repeat(context.scalping_s0_tick, paper_every)))
             if app_settings.fusion2_capabilities:  # v03.24.0: the approved activation plan; idle without an approval
                 tasks.append(asyncio.create_task(_repeat(context.activation_tick, 60)))
+            if app_settings.scalping_paper:  # v03.26.0: idle until the operator activates it
+                from maq_api.services import scalping_bars
+
+                tasks.append(asyncio.create_task(scalping_bars.run_forever(context)))
+                tasks.append(asyncio.create_task(_repeat(context.scalping_tick, paper_every)))
             tasks.append(asyncio.create_task(_schedule_loop(context)))  # off unless enabled
             # crypto plan phase 2: the D1 trend ensemble (decides once per closed daily candle)
             tasks.append(asyncio.create_task(_strategy_loop(context)))
@@ -501,6 +512,7 @@ def create_app(
         ea.router,
         scheduler.router,
         fusion2.router,
+        scalping.router,
         research_evidence.router,
         research.router,
         research_learning.router,

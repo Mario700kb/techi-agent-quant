@@ -90,6 +90,7 @@ class AppContext:
     # v03.5.0: the EA bridge's techi-ai-context/1 transport (scheduling.context.ContextSender);
     # the default sends nothing. The bridge branch replaces it with the gateway client.
     context_sender: Any = field(init=False, default=None)
+    scalping: Any = field(init=False)  # scalping.engine.Engine (v03.26.0; idle unless the operator activated it)
     auth: AuthService = field(init=False)
     build: BuildInfo = field(init=False)
     head: HeadWatcher = field(init=False)
@@ -212,6 +213,9 @@ class AppContext:
         from maq_api.services.analysis_schedule import AnalysisScheduler
 
         context.scheduler = AnalysisScheduler(context)
+        from maq_api.scalping.engine import Engine as ScalpingEngine
+
+        context.scalping = ScalpingEngine(context)
         # v03.5.0 integration: the scheduler's techi-ai-context/1 transport is the EA bridge. It sends
         # nothing unless the gateway admin route is configured AND an active HYBRID EA assignment
         # exists for the symbol (none today); the scheduler's context pass is off by default.
@@ -469,6 +473,11 @@ class AppContext:
                 record = with_load(record, resources.METRICS.drain(), resources.memory_mb(), resources.free_gb(),
                                    int(seen or 0))  # fmt: skip
                 plans.add_event(session, "measurement", f"s0:{hour:%Y%m%dT%H}", "s0_hour", now, record)
+
+    def scalping_tick(self) -> None:
+        """One pass of Scalping Experimental PAPER: its own task, transaction and tables (v03.26.0)."""
+        if self.scalping.tick():
+            self.bump()
 
     def activation_tick(self) -> None:
         """Advance the approved activation plan (v03.24.0). Nothing happens without the operator's approval."""

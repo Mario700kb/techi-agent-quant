@@ -267,6 +267,12 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("POST", f"{API}/fusion2/activation/start"): Permission.ACTIVATE_POLICY,
     ("POST", f"{API}/fusion2/activation/pause"): Permission.EMERGENCY_STOP,
     ("POST", f"{API}/fusion2/activation/resume"): Permission.ACTIVATE_POLICY,
+    # v03.26.0 Scalping Experimental PAPER (virtual account, no broker route)
+    ("GET", f"{API}/scalping"): _R,
+    ("PUT", f"{API}/scalping/config"): Permission.ACTIVATE_POLICY,
+    ("POST", f"{API}/scalping/activate"): Permission.START_EXPERIMENT,
+    ("POST", f"{API}/scalping/stop"): Permission.EMERGENCY_STOP,
+    ("POST", f"{API}/scalping/emergency-stop"): Permission.EMERGENCY_STOP,
     # settings
     ("GET", f"{API}/settings"): _R,
     ("PUT", f"{API}/settings/preferences"): _C,

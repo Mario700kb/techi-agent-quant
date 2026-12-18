@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import ScalpAccount, ScalpExperiment
-from maq_api.scalping import ledger
+from maq_api.scalping import ledger, protocol
 from maq_api.scalping.config import ScalpingConfig, content, sha256
 from maq_api.scalping.risk import Approved, Candidate, Limits, Market, decide
 
@@ -30,10 +30,11 @@ def candidate(name: str, side: Any = "BUY", strategy: str | None = None, stop: f
                      target_distance=target, atr=atr, bar_time=NOW)  # fmt: skip
 
 
-def activate(db: Session, config: ScalpingConfig = CONFIG, at: datetime = NOW) -> ScalpAccount:
+def activate(db: Session, config: ScalpingConfig = CONFIG, at: datetime = NOW,
+             protocol_sha256: str = protocol.PROTOCOL_SHA256) -> ScalpAccount:  # fmt: skip
     """A running account without the operator route (the route has its own tests)."""
     row = ledger.account(db) or ledger.create_account(db, at)
-    made = ScalpExperiment(protocol={}, protocol_sha256="0" * 64, config=content(config), config_sha256=sha256(config),
+    made = ScalpExperiment(protocol={}, protocol_sha256=protocol_sha256, config=content(config), config_sha256=sha256(config),
                            eligibility={}, data_use_reference="synthetic test data", activated_by=None, activated_at=at)  # fmt: skip
     db.add(made)
     db.flush()
