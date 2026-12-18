@@ -9,93 +9,127 @@ Meeting every gate means technical readiness for a virtual experiment. It says n
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from datetime import datetime, timedelta
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from maq_api.db.models import Fusion2Event
+from maq_api.db.models import Fusion2Event, MarketSnapshot
 from maq_api.scalping import config as cfg
-from maq_api.scalping import ledger
+from maq_api.scalping import ledger, session
 from maq_api.scalping.signals import SIGNALS
 from maq_api.services import config_versions as cv
 
 EXPERIMENT: Final = "SQ-XAU-SCALP-PAPER-01"
+MAX_TRADING_DAYS: Final = 60
 COVERAGE: Final[dict[str, float]] = {
-    "window_days": 7, "market_hours_min": 20, "hours_within_limits_share": 0.95, "poll_interval_p95_s": 5.0,
-    "quote_age_p95_s": 5.0, "gap_share_max": 0.02, "unavailable_share_max": 0.05, "spread_p95_bps": 3.0,
+    "window_days": 7, "good_session_hours_min": 20, "session_days_min": 2, "polls_per_hour_min": 700,
+    "complete_hours_share": 0.90, "good_hours_share": 0.95, "latest_hours": 3, "sampling_interval_p95_s": 5.0,
+    "quote_age_p95_s": 5.0, "quote_interval_p95_s": 10.0, "gap_share_max": 0.02, "unavailable_share_max": 0.05,
+    "spread_p95_bps": 3.0,
 }  # fmt: skip
+COVERAGE_CACHE: Final = timedelta(minutes=10)  # for the panel only
 PROTOCOL: Final[dict[str, Any]] = {
     "format": "techi-scalping-paper-protocol/1", "key": EXPERIMENT, "instrument": cfg.INSTRUMENT,
     "question": "Does the local engine execute, limit and record short virtual XAUUSD positions as specified?",
     "account": {"initial_balance_usd": cfg.INITIAL_BALANCE, "separate_from": "Intraday PAPER, shadow experiments, DEMO"},
     "hard_limits": cfg.bounds(), "signals": SIGNALS,
     "sizing": "planned loss = stop distance + exit slippage + commission, on the lower of balance and equity, rounded down",
+    "sessions": "weekdays inside the configured UTC hours; no entry when the market closes within the holding time, and none on "
+                "US and year-end holidays with a closed or shortened session",
     "entry_rules": ["one position per signal", "no opposite position while one is open", "no entry at a worse or near-equal "
-                    "price than an open one on the same side (no grid, no averaging)", "all positions count as fully "
+                    "price than an open one on the same side (no grid, no averaging), checked for the signal and again at the fill", "all positions count as fully "
                     "correlated"],
     "fills": {"entry": "the first later quote: ask (BUY) or bid (SELL) plus slippage", "stop_loss": "the observed price or "
               "worse, plus slippage", "take_profit": "the level, never better, less slippage",
               "time_limit": "the observed price, less slippage"},
     "protection": "the stop, the target and the time limit never change; no breakeven move, no trailing",
-    "ambiguity": f"after more than {ledger.MAX_GAP_SECONDS:g} s without an observation a reached target is booked as the "
-                 "stop; every result after such a gap is inconclusive",
+    "ambiguity": f"after more than {ledger.MAX_GAP_SECONDS:g} s without a new quote a reached target is booked as the "
+                 "stop, and every result after such a gap is inconclusive; a quote older than that closes and values nothing",
     "evidence": f"inconclusive: a gap, a changed quote source or a holding time below {ledger.MIN_RELIABLE_HOLD_SECONDS:g} s; "
                 "administrative: daily breaker, emergency stop, kill switch. Both are reported apart, never dropped",
-    "daily_breaker": "UTC day; baseline = the higher of balance and equity at its first tick; realized + unrealized + costs; "
+    "daily_breaker": "UTC day; baseline = the higher of balance and equity at its first usable quote, before any exit; realized + unrealized + costs; "
                      "at the limit every virtual position is closed and no entry follows until the next day",
     "quotes": "the monitor's poll about every 2 s; not a tick stream. No claim about fills, stops or targets within a poll",
     "costs": "commission and slippage are assumptions, not broker evidence",
     "coverage_gate": COVERAGE,
     "primary_endpoint": "share of positions by close reason and evidence class (technical; no profitability claim)",
     "data_use": "prospective quotes after the activation only; no historical replay, no protected data",
-    "stopping": ["any isolation, ledger or limit violation (automatic halt)", "60 trading days"],
+    "stopping": ["any isolation, ledger or limit violation (automatic halt)", f"{MAX_TRADING_DAYS} completed trading days"],
     "promotion": "none; a result only supports a separate operator decision",
 }  # fmt: skip
 PROTOCOL_SHA256: Final = cv.sha256(PROTOCOL)
 
 
-def coverage(db: Session, now: datetime) -> dict[str, Any]:
+def coverage(db: Session, ctx: Any, config: cfg.ScalpingConfig, now: datetime) -> dict[str, Any]:
     """The recorded S0 hours of the last days against this protocol's own limits. Reads only."""
+    since = now - timedelta(days=COVERAGE["window_days"])
     rows = db.scalars(select(Fusion2Event).where(
-        Fusion2Event.entity_kind == "measurement", Fusion2Event.event == "s0_hour",
-        Fusion2Event.at >= now - timedelta(days=COVERAGE["window_days"])))  # fmt: skip
-    return judge_coverage([r.details or {} for r in rows])
+        Fusion2Event.entity_kind == "measurement", Fusion2Event.event == "s0_hour", Fusion2Event.at >= since))  # fmt: skip
+    hours = {datetime.strptime(r.entity_id, "s0:%Y%m%dT%H").replace(tzinfo=UTC): r.details or {} for r in rows}
+    server = ctx.scalping.server()
+    other = select(MarketSnapshot.id).where(
+        MarketSnapshot.instrument == cfg.INSTRUMENT, MarketSnapshot.observed_at >= since,
+        MarketSnapshot.broker_server.is_not(None), MarketSnapshot.broker_server != server).limit(1)  # fmt: skip
+    one_server = server is not None and db.scalar(other) is None  # S0 does not name the server its quotes came from
+    return judge_coverage(hours, now, config.session_start_hour, config.session_end_hour, one_server)
 
 
-def judge_coverage(hours: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    market = [h for h in hours if h.get("polls")]
-    polls = sum(int(h["polls"]) for h in market)
-    intervals = sum(int((h.get("distinct_quote_interval_s") or {}).get("n") or 0) for h in market)
+def good_hour(hour: Mapping[str, Any]) -> bool:
+    """One recorded hour inside every limit. A missing value counts as outside."""
 
-    def share(name: str, limit: float) -> float | None:
-        values = [(h.get(name) or {}).get("p95") for h in market]
-        known = [float(v) for v in values if v is not None]
-        return sum(v <= limit for v in known) / len(market) if known else None  # a missing value counts as outside
+    def p95(name: str, limit: str) -> bool:
+        value = (hour.get(name) or {}).get("p95")
+        return value is not None and float(value) <= COVERAGE[limit]
 
-    spreads = [float(q["p95"]) for h in market for s, q in (h.get("spread_bps_by_session") or {}).items()
-               if s in ("europe", "overlap") and q.get("p95") is not None]  # fmt: skip
-    need = COVERAGE["hours_within_limits_share"]
-    measured: dict[str, tuple[float | None, bool]] = {"market_hours": (float(len(market)),
-                                                                       len(market) >= COVERAGE["market_hours_min"])}  # fmt: skip
-    for name, limit in (("poll_interval_s", "poll_interval_p95_s"), ("quote_age_s", "quote_age_p95_s")):
-        value = share(name, COVERAGE[limit])
-        measured[name] = (value, value is not None and value >= need)
-    gaps = sum(int(h.get("gaps_over_10s") or 0) for h in market) / intervals if intervals else None
-    measured["gap_share"] = (gaps, gaps is not None and gaps <= COVERAGE["gap_share_max"])
-    lost = sum(int(h.get("unavailable") or 0) for h in market) / polls if polls else None
-    measured["unavailable_share"] = (lost, lost is not None and lost <= COVERAGE["unavailable_share_max"])
-    narrow = sum(v <= COVERAGE["spread_p95_bps"] for v in spreads) / len(spreads) if spreads else None
-    measured["spread_bps"] = (narrow, narrow is not None and narrow >= need)
-    return {"ok": all(ok for _, ok in measured.values()),
-            "checks": [{"name": k, "value": None if v is None else round(v, 4), "ok": ok}
-                       for k, (v, ok) in measured.items()]}  # fmt: skip
+    polls, intervals = int(hour.get("polls") or 0), int((hour.get("distinct_quote_interval_s") or {}).get("n") or 0)
+    spreads = [q.get("p95") for q in (hour.get("spread_bps_by_session") or {}).values()]
+    return (complete_hour(hour) and intervals > 0 and bool(spreads)
+            and int(hour.get("unavailable") or 0) / polls <= COVERAGE["unavailable_share_max"]
+            and int(hour.get("gaps_over_10s") or 0) / intervals <= COVERAGE["gap_share_max"]
+            and all(v is not None and float(v) <= COVERAGE["spread_p95_bps"] for v in spreads)
+            and p95("poll_interval_s", "sampling_interval_p95_s") and p95("quote_age_s", "quote_age_p95_s")
+            and p95("distinct_quote_interval_s", "quote_interval_p95_s"))  # fmt: skip
 
 
-def gates(db: Session, ctx: Any, now: datetime) -> list[dict[str, Any]]:
-    """The technical conditions, each from a measured or coded fact. Every one is mandatory; none can be waived here."""
+def complete_hour(hour: Mapping[str, Any]) -> bool:
+    return int(hour.get("polls") or 0) >= COVERAGE["polls_per_hour_min"]
+
+
+def judge_coverage(hours: Mapping[datetime, Mapping[str, Any]], now: datetime, start: int, end: int,
+                   one_server: bool) -> dict[str, Any]:  # fmt: skip
+    """Only hours in which the engine may trade. An hour without a record counts as missing, from the first record on."""
+    inside = sorted(h for h in hours if session.entry_hour(h, start, end))
+    expected: list[datetime] = []
+    at = inside[0] if inside else now
+    while at + timedelta(hours=1, minutes=2) <= now:  # S0 stores an hour just after it ended
+        if session.entry_hour(at, start, end):
+            expected.append(at)
+        at += timedelta(hours=1)
+    complete = [h for h in expected if complete_hour(hours.get(h) or {})]
+    good = [h for h in complete if good_hour(hours[h])]
+    latest = expected[-int(COVERAGE["latest_hours"]) :]
+    whole = len(complete) / len(expected) if expected else None
+    share = len(good) / len(complete) if complete else None
+    checks: list[tuple[str, float | None, bool]] = [
+        ("good_session_hours", float(len(good)), len(good) >= COVERAGE["good_session_hours_min"]),
+        ("session_days", float(len({h.date() for h in good})), len({h.date() for h in good}) >= COVERAGE["session_days_min"]),
+        ("complete_hours_share", whole, whole is not None and whole >= COVERAGE["complete_hours_share"]),
+        ("good_hours_share", share, share is not None and share >= COVERAGE["good_hours_share"]),
+        ("latest_hours_good", float(sum(h in good for h in latest)),
+         len(latest) == COVERAGE["latest_hours"] and all(h in good for h in latest)),
+        ("one_broker_server", None, one_server),
+    ]  # fmt: skip
+    return {"ok": all(ok for *_, ok in checks),
+            "checks": [{"name": k, "value": None if v is None else round(v, 4), "ok": ok} for k, v, ok in checks]}  # fmt: skip
+
+
+def gates(db: Session, ctx: Any, now: datetime, *, cached: bool = False) -> list[dict[str, Any]]:
+    """``cached``: the panel may show a coverage measured up to 10 minutes ago; an activation always measures again.
+
+    The technical conditions, each from a measured or coded fact. Every one is mandatory; none can be waived here."""
     from maq_api.fusion2 import resources
     from maq_api.services.engine_guard import halted
     from maq_core import safety
@@ -108,6 +142,7 @@ def gates(db: Session, ctx: Any, now: datetime) -> list[dict[str, Any]]:
     gate("server", "Allowed by the server configuration", ctx.settings.scalping_paper, "MAQ_API_SCALPING_PAPER is not set")
     gate("no_broker_route", "No broker route", safety.BROKER_WRITES_LOCKED and not safety.MANUAL_DEMO_WRITES_ENABLED
          and not safety.AUTO_DEMO_WRITES_ENABLED, "an execution lock is open")  # fmt: skip
+    config = cfg.ScalpingConfig()
     try:
         config = cfg.stored(db)
         costs_known = config.commission_per_lot > 0 and config.slippage_per_side > 0
@@ -126,10 +161,13 @@ def gates(db: Session, ctx: Any, now: datetime) -> list[dict[str, Any]]:
     settled = row is None or (not row.flatten_requested and not ledger.active_positions(db))
     gate("settled", "No position left from an earlier run", settled, "positions are still being closed")
     gate("kill_switch", "Global kill switch released", halted("mt5") is None, "the global kill switch is engaged")
-    measured = coverage(db, now)
+    kept = ctx.scalping.coverage
+    if not cached or kept is None or not timedelta(0) <= now - kept[0] < COVERAGE_CACHE:
+        kept = ctx.scalping.coverage = (now, coverage(db, ctx, config, now))
+    measured = kept[1]
     missing = [c["name"] for c in measured["checks"] if not c["ok"]]
     gate("quote_coverage", "Measured quote coverage", measured["ok"],
-         f"needs {COVERAGE['market_hours_min']:g} market hours of S0 records in 7 days within the limits; open: "
+         f"needs {COVERAGE['good_session_hours_min']:g} good trading-session hours of S0 records in 7 days; open: "
          + ", ".join(missing))  # fmt: skip
     gate("instrument", "XAUUSD specification known", bool(ctx.monitor.snapshot.specs.get(cfg.INSTRUMENT)),
          "no symbol specification from the terminal yet")  # fmt: skip

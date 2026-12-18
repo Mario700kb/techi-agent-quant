@@ -1,7 +1,7 @@
 """Completed XAUUSD M1 and M5 bars for the local scalping engine, through the monitor's read-only DEMO broker.
 
-Only while the engine runs: at most one M1 read per closed minute and one M5 read per closed five minutes. The engine itself
-holds no broker; it receives finished bars.
+Only while the engine runs: one M1 read per closed minute and one M5 read per closed five minutes. While a closed bar is not
+there yet, the read is repeated every 4 seconds. The engine itself holds no broker; it receives finished bars.
 """
 
 from __future__ import annotations

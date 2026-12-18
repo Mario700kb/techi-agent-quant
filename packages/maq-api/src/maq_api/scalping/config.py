@@ -7,6 +7,7 @@ A configuration is identified by its sha256; a running experiment never changes 
 
 from __future__ import annotations
 
+import math
 from typing import Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -80,6 +81,18 @@ def stored(db: Session) -> ScalpingConfig:
     """The saved configuration, else the approved defaults. An unreadable one raises: the caller fails closed."""
     value = cv.active_content(db, KIND, KEY)
     return ScalpingConfig() if value is None else ScalpingConfig.model_validate(value)
+
+
+def for_protection(value: Any) -> ScalpingConfig:
+    """Only for closing positions of an experiment whose configuration this release cannot use: its own costs, never lower than
+    the approved ones. Nothing may be opened with it."""
+    stored = value if isinstance(value, dict) else {}
+    base = content(ScalpingConfig())
+    for name in ("commission_per_lot", "slippage_per_side"):
+        cost = stored.get(name)
+        if isinstance(cost, int | float) and not isinstance(cost, bool) and math.isfinite(cost):
+            base[name] = max(base[name], float(cost))
+    return ScalpingConfig.model_construct(**base)
 
 
 def bounds() -> dict[str, dict[str, float]]:

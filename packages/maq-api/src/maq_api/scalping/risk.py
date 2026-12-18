@@ -50,6 +50,11 @@ class Market:
     def spread(self) -> float:
         return self.ask - self.bid
 
+    @property
+    def seen_at(self) -> datetime:
+        """When this price was last known to be the market's. Reading an unchanged quote again is not a new observation."""
+        return min(self.observed_at, self.quote_time)
+
     def exit_side(self, side: str) -> float:
         return self.bid if side == "BUY" else self.ask
 
@@ -173,17 +178,31 @@ def refuse_entry(config: ScalpingConfig, limits: Limits, portfolio: Portfolio, c
     lost = portfolio.strategy_losses.get(candidate.strategy)
     if lost is not None and now - lost < timedelta(seconds=config.strategy_loss_cooldown_seconds):
         return Refused("strategy_loss_cooldown", {"strategy": candidate.strategy})
-    if any(e.side != candidate.side for e in portfolio.exposures):
-        return Refused("opposite_exposure")  # no reversal and no hedge
-    price = market.ask if candidate.side == "BUY" else market.bid
-    spacing = max(config.entry_spacing_atr * candidate.atr, MIN_STOP_SPREADS * market.spread)
-    for e in portfolio.exposures:
+    return entry_conflict(config, candidate.side, candidate.atr, market, portfolio.exposures)
+
+
+def entry_conflict(config: ScalpingConfig, side: str, atr: float, market: Market,
+                   others: Sequence[Exposure]) -> Refused | None:  # fmt: skip
+    """No reversal, no hedge, no grid and no averaging. Checked for the signal and AGAIN at the price of the fill."""
+    if any(e.side != side for e in others):
+        return Refused("opposite_exposure")
+    price = market.ask if side == "BUY" else market.bid
+    spacing = max(config.entry_spacing_atr * atr, MIN_STOP_SPREADS * market.spread)
+    for e in others:
         if abs(price - e.reference_price) < spacing - EPS:
             return Refused("same_price_entry", {"distance": round(abs(price - e.reference_price), 3),
                                                 "minimum": round(spacing, 3)})  # fmt: skip
-        if _worse(candidate.side, price, e.reference_price):  # a grid step, even while the other one is pending
+        if _worse(side, price, e.reference_price):  # a grid step, even while the other one is pending
             return Refused("averaging_down", {"entry": round(price, 3), "open_at": round(e.reference_price, 3)})
     return None
+
+
+def day_worst_case(portfolio: Portfolio) -> float | None:
+    """The day's loss if every open and pending stop were hit, counted from the balance: a floating profit never helps, and a
+    position already beyond its planned loss counts with its real one."""
+    if portfolio.baseline is None:
+        return None
+    return portfolio.baseline - portfolio.balance + sum(max(e.risk_money, -e.unrealized) for e in portfolio.exposures)
 
 
 def _worse(side: str, price: float, reference: float) -> bool:
@@ -222,10 +241,7 @@ def decide(config: ScalpingConfig, limits: Limits, portfolio: Portfolio, candida
         if portfolio.drawdown >= level:
             per_position = min(per_position, eligible * min(config.risk_per_position, limits.per_trade_risk) * factor)
     aggregate = eligible * min(config.max_aggregate_risk, limits.open_risk) - portfolio.open_risk
-    # the day's worst case: every open and pending stop hit, counted from the balance (a floating profit never helps); a
-    # position already beyond its planned loss counts with its real one
-    worst = portfolio.baseline - portfolio.balance + sum(max(e.risk_money, -e.unrealized) for e in portfolio.exposures)
-    daily = daily_limit(config, limits, portfolio.baseline) - worst
+    daily = daily_limit(config, limits, portfolio.baseline) - (day_worst_case(portfolio) or 0.0)
     budget = min(per_position, aggregate, daily)
     facts = {"eligible_equity": round(eligible, 2), "budget_position": round(per_position, 2),
              "budget_aggregate": round(aggregate, 2), "budget_daily": round(daily, 2)}  # fmt: skip

@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import ScalpAccount, ScalpExperiment
@@ -43,7 +44,13 @@ def activate(db: Session, ctx: Any, *, actor: str, protocol_sha256: str, config_
              now: datetime | None = None) -> ScalpExperiment:  # fmt: skip
     """Start one experiment under exactly the protocol and configuration the operator confirmed."""
     now = now or datetime.now(UTC)
-    row = ledger.lock(db) or ledger.create_account(db, now)
+    row = ledger.lock(db)
+    if row is None:
+        try:
+            with db.begin_nested():
+                row = ledger.create_account(db, now)
+        except IntegrityError:
+            raise ConfigError(409, "already_running", "another activation was faster; reload the page") from None
     if row.status == "running":
         raise ConfigError(409, "already_running", "the engine is already running")
     if protocol_sha256 != protocol.PROTOCOL_SHA256:

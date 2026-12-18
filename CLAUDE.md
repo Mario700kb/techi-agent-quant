@@ -1098,7 +1098,9 @@ code reads, add it to the schema too.
   `SIGNALS` and the bounds are inside the protocol sha (pinned in `test_scalping_continuity.py`): a change is a new protocol.
 - Every ledger write goes through `scalping.ledger` after `ledger.lock` (account row first). Plan, stop, target and time limit of
   a position, a day's baseline and a tripped breaker never change (triggers).
-- Fills stay conservative: a target after a gap above 10 s is booked as the stop; results held for less than 10 s are
+- One pass is two transactions: `Engine._protect` (baseline, exits, breaker, stops) commits before `_enter_step` (fills, signals). Never
+  let an entry share a transaction with an exit. The entry rules run again at the fill (`risk.entry_conflict`).
+- Fills stay conservative: gaps are measured between different quote times; a target after a gap above 10 s is booked as the stop; results held for less than 10 s are
   inconclusive. Never report evidence classes added together or as a performance claim: quotes are polled, not ticks.
 - Provider isolation (AQ #35): a SCHEDULED run leaves an unavailable provider out while `MIN_SCHEDULED_AGENTS` (3) remain
   (`analysis.scheduled_panel`); an account whose key cannot be opened becomes an `UnavailableAgent` (nothing sent, no fallback

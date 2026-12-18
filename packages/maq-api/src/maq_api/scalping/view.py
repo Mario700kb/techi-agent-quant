@@ -90,7 +90,7 @@ def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
         ScalpEvent.kind == "decision", ScalpEvent.code.in_(("duplicate_signal", "same_price_entry"))))  # fmt: skip
     verdict = ctx.monitor.verdict(cfg.INSTRUMENT, now=now)
     quote = ctx.monitor.snapshot.quotes.get(cfg.INSTRUMENT)
-    gates = protocol.gates(db, ctx, now)
+    gates = protocol.gates(db, ctx, now, cached=True)
     stored = cv.active(db, cfg.KIND, cfg.KEY)
     open_risk = sum(p.risk_money for p in active)
     return {

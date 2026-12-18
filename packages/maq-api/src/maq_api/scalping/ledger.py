@@ -10,8 +10,8 @@ stop fills at the observed price or worse, and every exit pays the modelled slip
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
+from collections.abc import Mapping, Sequence
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final
 
 from sqlalchemy import func, select, update
@@ -23,7 +23,7 @@ from maq_api.scalping.risk import Approved, Candidate, Exposure, Market, Portfol
 
 ACCOUNT: Final = "xauusd-paper"
 MONEY_EPS: Final = 0.005
-MAX_GAP_SECONDS: Final = 10.0  # five polls without an observation: what happened in between is unknown
+MAX_GAP_SECONDS: Final = 10.0  # between two different quotes: what happened in between is unknown
 MIN_RELIABLE_HOLD_SECONDS: Final = 10.0  # below five polls the simulated sequence is not evidence
 ADMINISTRATIVE: Final = frozenset({"daily_breaker", "emergency_stop", "kill_switch"})
 
@@ -113,17 +113,22 @@ def net_at(p: ScalpPosition, market: Market, config: ScalpingConfig) -> float:
     return gross_at(p, exit_fill(p.side, market.exit_side(p.side), config)) - commission(p, config)
 
 
+def exposures(active: Sequence[ScalpPosition], market: Market | None, config: ScalpingConfig) -> tuple[Exposure, ...]:
+    out = []
+    for p in active:
+        pending = p.status == "reserved"
+        reference = (p.signal_ask if p.side == "BUY" else p.signal_bid) if pending else float(p.entry_price or 0.0)
+        value = 0.0 if pending or market is None else net_at(p, market, config)
+        out.append(Exposure(p.strategy, p.side, reference, p.risk_money, value))  # type: ignore[arg-type]
+    return tuple(out)
+
+
 def portfolio(db: Session, row: ScalpAccount, active: list[ScalpPosition], market: Market | None,
               config: ScalpingConfig, now: datetime) -> Portfolio | None:  # fmt: skip
     """The state a decision is made on. None while an open position cannot be valued: no price, no decision."""
     if market is None and any(p.status == "open" for p in active):
         return None
-    exposures = []
-    for p in active:
-        pending = p.status == "reserved"
-        reference = (p.signal_ask if p.side == "BUY" else p.signal_bid) if pending else float(p.entry_price or 0.0)
-        value = 0.0 if pending or market is None else net_at(p, market, config)
-        exposures.append(Exposure(p.strategy, p.side, reference, p.risk_money, value))  # type: ignore[arg-type]
+    held = exposures(active, market, config)
     day = db.get(ScalpDay, day_key(now), populate_existing=True)
     recent = list(db.scalars(select(ScalpPosition.reserved_at).where(
         ScalpPosition.reserved_at > now - timedelta(hours=1))))  # fmt: skip
@@ -132,7 +137,7 @@ def portfolio(db: Session, row: ScalpAccount, active: list[ScalpPosition], marke
         .group_by(ScalpPosition.strategy)).all()  # fmt: skip
     return Portfolio(balance=row.balance, peak_balance=row.peak_balance,
                      baseline=day.baseline_equity if day else None,
-                     breaker_tripped=bool(day and day.breaker_at), exposures=tuple(exposures), entries=tuple(recent),
+                     breaker_tripped=bool(day and day.breaker_at), exposures=held, entries=tuple(recent),
                      strategy_losses={s: _aware(t) for s, t in losses if t is not None})  # fmt: skip
 
 
@@ -146,7 +151,8 @@ def day_key(now: datetime) -> str:
 
 
 def ensure_day(db: Session, state: Portfolio, now: datetime) -> Portfolio:
-    """Freeze the day's start equity once: the higher of balance and equity, so a carried loss is never hidden."""
+    """Freeze the day's start equity once, BEFORE the first exit of the day: the higher of balance and equity, so the loss of a
+    position carried over midnight belongs to this day."""
     if state.baseline is not None:
         return state
     baseline = max(state.balance, state.equity)
@@ -154,6 +160,11 @@ def ensure_day(db: Session, state: Portfolio, now: datetime) -> Portfolio:
     db.flush()
     event(db, now, "day", "baseline", entity=day_key(now), details={"equity": round(baseline, 2)})
     return Portfolio(**{**state.__dict__, "baseline": baseline})
+
+
+def breaker_tripped(db: Session, now: datetime) -> bool:
+    day = db.get(ScalpDay, day_key(now), populate_existing=True)
+    return bool(day and day.breaker_at)
 
 
 def trip_breaker(db: Session, state: Portfolio, now: datetime) -> bool:
@@ -224,7 +235,7 @@ def fill(db: Session, p: ScalpPosition, market: Market, config: ScalpingConfig, 
                  entry_quote_age=max((now - market.quote_time).total_seconds(), 0.0), entry_price=entry,
                  stop_loss=entry - sign * p.stop_distance, take_profit=entry + sign * p.target_distance, opened_at=now,
                  expires_at=now + timedelta(seconds=config.max_holding_seconds), last_bid=market.bid,
-                 last_ask=market.ask, last_observed_at=market.observed_at, observations=1,
+                 last_ask=market.ask, last_observed_at=market.seen_at, observations=1,
                  best_price=market.exit_side(p.side), worst_price=market.exit_side(p.side),
                  details={**(p.details or {}), "broker_server": server}):  # fmt: skip
         return False
@@ -247,7 +258,7 @@ def close(db: Session, row: ScalpAccount, p: ScalpPosition, level: float, reason
              "spread": round(((p.entry_ask or 0.0) - (p.entry_bid or 0.0)) * size, 4)}  # fmt: skip
     done = _move(db, p, "open", status="closed", exit_price=price, closed_at=now, close_reason=reason, gross=gross,
                  commission=paid, net=net, evidence=evidence, last_bid=market.bid, last_ask=market.ask,
-                 last_observed_at=market.observed_at,
+                 last_observed_at=market.seen_at,
                  details={**(p.details or {}), "held_seconds": round(held, 1), "notes": notes, "modelled_costs": costs,
                           "exit_quote": {"bid": market.bid, "ask": market.ask,
                                          "quote_time": market.quote_time.isoformat()},
@@ -270,12 +281,13 @@ def same_source(db: Session, p: ScalpPosition, server: str | None) -> None:
         db.flush()
 
 
-def trading_days(db: Session, experiment_id: str) -> int:
-    """UTC days since the activation on which the engine set a baseline."""
+def trading_days(db: Session, experiment_id: str, before: str | None = None) -> int:
+    """Weekdays since the activation on which the engine saw a usable quote (a day's row needs one); ``before`` a day."""
     started = db.scalar(select(ScalpExperiment.activated_at).where(ScalpExperiment.id == experiment_id))
     if started is None:
         return 0
-    return int(db.scalar(select(func.count()).select_from(ScalpDay).where(ScalpDay.day >= day_key(_aware(started)))) or 0)
+    days = db.scalars(select(ScalpDay.day).where(ScalpDay.day >= day_key(_aware(started))))
+    return sum(date.fromisoformat(d).weekday() < 5 for d in days if before is None or d < before)
 
 
 def observe(db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, config: ScalpingConfig,
@@ -288,7 +300,7 @@ def observe(db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, co
     assert p.stop_loss is not None and p.take_profit is not None and p.expires_at is not None
     sign = 1.0 if p.side == "BUY" else -1.0
     price = market.exit_side(p.side)
-    gap = max((market.observed_at - _aware(p.last_observed_at or market.observed_at)).total_seconds(), 0.0)
+    gap = max((market.seen_at - _aware(p.last_observed_at or market.seen_at)).total_seconds(), 0.0)
     longest = max(p.max_gap_seconds, gap)
     notes = list((p.details or {}).get("taints") or [])
     if longest > MAX_GAP_SECONDS:
@@ -296,7 +308,8 @@ def observe(db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, co
     p.max_gap_seconds, p.observations = longest, p.observations + (gap > 0)
     p.best_price = price if p.best_price is None or sign * (price - p.best_price) > 0 else p.best_price
     p.worst_price = price if p.worst_price is None or sign * (price - p.worst_price) < 0 else p.worst_price
-    p.last_bid, p.last_ask, p.last_observed_at = market.bid, market.ask, market.observed_at
+    if gap > 0:  # an unchanged quote read again proves nothing about the time in between
+        p.last_bid, p.last_ask, p.last_observed_at = market.bid, market.ask, market.seen_at
     db.flush()
     if sign * (price - p.stop_loss) <= 0:
         return "stop_loss" if close(db, row, p, price, "stop_loss", market, config, now, notes) else None

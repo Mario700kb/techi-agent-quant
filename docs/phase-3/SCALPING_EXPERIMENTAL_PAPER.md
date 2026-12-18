@@ -5,7 +5,7 @@ development; not deployed, not activated.
 
 | Identity | sha256 |
 |---|---|
-| Protocol | `d94752f2ac4f770d4ba4372d2f8953db3a5e367b4b1942f4e0ae3732fcdf732f` |
+| Protocol | `7d9579121ae0c3bfbe81c32fcb52cf2a2279748f3cb61cca95e34fbd7b2d720e` |
 | Approved default configuration | `ef095f1b97946c5108d37c77730eaee1a366a6e04b2ba0e0c52308f8633c1c7f` |
 
 The authoritative text is `maq_api.scalping.protocol.PROTOCOL`. `test_scalping_continuity.py` pins both hashes: a change is a
@@ -34,7 +34,8 @@ broker route and asks no AI provider. Meeting its conditions means technical rea
 
 ## Daily breaker
 
-The day's baseline is the higher of balance and equity at the first pass of the UTC day. It never changes. When the loss reaches the
+The day's baseline is the higher of balance and equity at the first usable quote of the UTC day, before any exit. The loss of a
+position carried over midnight therefore belongs to the new day. The baseline never changes. When the loss reaches the
 limit, every virtual position is closed at the observed price and nothing opens until the next day. This is a virtual close: no
 broker action exists.
 
@@ -43,12 +44,21 @@ broker action exists.
 - The monitor reads a quote about every 2 seconds. This is not a tick stream.
 - An entry fills at the first later quote, at the ask (BUY) or bid (SELL) plus slippage. A stop fills at the observed price or
   worse. A target never fills better than its level.
-- After more than 10 seconds without an observation the order of events is unknown. A reached target is then booked as the stop.
+- After more than 10 seconds without a **new** quote the order of events is unknown. A reached target is then booked as the stop.
+  Reading the same quote again is not a new observation.
+- A quote older than 10 seconds closes and values nothing, not even for an emergency stop. The close waits for the next quote.
+- The rules against reversal, grid and averaging down are checked for the signal and again at the price of the fill.
+
+## When it enters
+
+Weekdays, 07:00 to 20:00 UTC by default. There is no entry when the market closes within the holding time (the daily break starts
+earlier in summer), and none on US and year-end holidays with a closed or shortened session, such as 24 to 26 December, 31
+December and 1 January.
 
 | Evidence class | When |
 |---|---|
 | reliable | none of the cases below |
-| inconclusive | an observation gap above 10 s, another quote source, or held for less than 10 s |
+| inconclusive | more than 10 s without a new quote, another quote source, or held for less than 10 s |
 | administrative | closed by the daily breaker, the emergency stop or the kill switch |
 
 The classes are reported apart and never dropped. Commission (7.00 per lot, round trip) and slippage (0.10 per side) are
@@ -70,9 +80,20 @@ code. The activation names both hashes, records the data-use statement and needs
 9. the XAUUSD specification known
 10. enough server resources
 
-**Quote coverage** reads the hourly S0 records of the last 7 days: at least 20 market hours; 95 % of them with a poll interval and
-a quote age of at most 5 s at p95; at most 2 % gaps; at most 5 % unavailable polls; a spread of at most 3 bps at p95 in 95 % of the
-Europe and overlap records. These limits were fixed before any result.
+**Quote coverage** reads the hourly S0 records of the last 7 days, and only the hours in which the engine may enter. These limits were
+fixed before any recorded value was read.
+
+| Check | Limit |
+|---|---|
+| Good hours | at least 20, on at least 2 days |
+| Complete hours (at least 700 samples); a missing hour counts as incomplete | 90 % |
+| Good hours among the complete ones | 95 % |
+| The last 3 trading hours | all good |
+| Broker server | one, the current one, for the whole window |
+
+A good hour has a quote age of at most 5 s, a quote interval of at most 10 s, a sampling interval of at most 5 s and a spread of at
+most 3 bps (each at p95), at most 2 % gaps and at most 5 % unavailable samples. An API restart during trading hours makes that
+hour incomplete, so the activation then waits for three full hours.
 
 ## Stops
 
@@ -82,9 +103,11 @@ Europe and overlap records. These limits were fixed before any result.
 | Emergency stop | none | closed at the next observed price | unchanged |
 | Global kill switch, `halt_new` | none | run to their exit | its own rule |
 | Global kill switch, `flatten` | none | closed at the next observed price | its own rule |
-| Contradicting ledger (automatic) | none | still protected | unchanged |
+| Contradicting ledger or unusable configuration (automatic halt) | none | still protected | unchanged |
+| 10 failed passes within 5 minutes (automatic halt) | none | still protected | unchanged |
+| Server setting removed | none; needs a new activation | still protected | unchanged |
 
-A stop is final for that activation. After a restart, waiting intents are dropped and open positions stay protected.
+The observation also ends by itself after 60 completed trading days. A stop is final for that activation. After a restart, waiting intents are dropped and open positions stay protected.
 
 ## Continuity of the earlier experiments
 
@@ -98,7 +121,7 @@ A stop is final for that activation. After a restart, waiting intents are droppe
 
 ## Rollback
 
-1. Stop the engine in the dashboard, or remove `TECHI_SCALPING_PAPER`.
+1. Use the emergency stop in the dashboard and wait until no position is open. Then remove `TECHI_SCALPING_PAPER`.
 2. The previous API image refuses a newer schema. Run `maq-api db downgrade --to 0025_nvidia_agent` first. It refuses while
    the scalping tables hold rows, unless `MAQ_ALLOW_DROP_SCALPING=<account>+<experiments>+<days>+<positions>+<events>` confirms the
    exact counts. Export the rows before that.

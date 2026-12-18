@@ -336,6 +336,7 @@ def create_app(
                 from maq_api.services import scalping_bars
 
                 tasks.append(asyncio.create_task(scalping_bars.run_forever(context)))
+            if app_settings.scalping_paper or context.scalping.unfinished():  # without it: only closes what is still open
                 tasks.append(asyncio.create_task(_repeat(context.scalping_tick, paper_every)))
             tasks.append(asyncio.create_task(_schedule_loop(context)))  # off unless enabled
             # crypto plan phase 2: the D1 trend ensemble (decides once per closed daily candle)

@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -27,10 +28,11 @@ from maq_api.db.models import (
     SignalPaperTrade,
 )
 from maq_api.permissions import Permission, permission_for
-from maq_api.scalping import ledger, protocol, signals
+from maq_api.scalping import control, ledger, protocol, session, signals
 from maq_api.scalping.config import ScalpingConfig, sha256
 from maq_api.scalping.engine import Bars, Engine
 from maq_api.services import signal_paper
+from maq_api.services.ai_accounts import ConfigError
 from maq_api.services.freshness import Freshness
 from tests.factories import research_signal
 
@@ -85,6 +87,7 @@ class Rig:
         self.client, self.patch = client, monkeypatch
         self.ctx = client.app.state.context  # type: ignore[attr-defined]
         self.monitor = Monitor(self.ctx.monitor)
+        self.monitor.snapshot.identity = SimpleNamespace(server="Synthetic-Demo")
         monkeypatch.setattr(self.ctx, "monitor", self.monitor)
         self.engine: Engine = self.ctx.scalping
         self.now = NOW
@@ -102,11 +105,12 @@ class Rig:
         self.engine.last_tick = None  # the clock jumps here are not an overload
         self.engine.tick(self.now)
 
-    def signal(self, name: str, bid: float, seconds: float = 40, side: str = "BUY", target: float = 4.0) -> None:
+    def signal(self, name: str, bid: float, seconds: float = 40, side: str = "BUY", target: float = 4.0,
+               **plan: float) -> None:  # fmt: skip
         """One signal on a bar that closed just before this pass."""
         closed = self.now + timedelta(seconds=seconds - 1)
-        self.found = [candidate(name, side, target=target)]
-        self.engine.bars = Bars((bar(closed - timedelta(minutes=1), bid),), (bar(closed - timedelta(minutes=5), bid),), None)
+        self.found = [candidate(name, side, target=target, **plan)]
+        self.engine.bars = Bars((bar(closed - timedelta(minutes=1), bid),), (bar(closed - timedelta(minutes=5), bid),), "Synthetic-Demo")
         self.tick(bid, seconds)
         self.found = []
 
@@ -194,7 +198,7 @@ def test_the_same_signal_or_price_never_opens_twice(rig: Rig) -> None:
 def test_opposite_signals_of_one_bar_cancel_each_other(rig: Rig) -> None:
     rig.start()
     rig.found = [candidate("a", "BUY"), candidate("b", "SELL")]
-    rig.engine.bars = Bars((bar(rig.now - timedelta(seconds=59), 1000),), (bar(rig.now - timedelta(minutes=5), 1000),), None)
+    rig.engine.bars = Bars((bar(rig.now - timedelta(seconds=59), 1000),), (bar(rig.now - timedelta(minutes=5), 1000),), "Synthetic-Demo")
     rig.tick(1000)
     assert rig.codes() == ["conflicting_signals"] * 2 and rig.statuses() == []
 
@@ -270,16 +274,165 @@ def test_a_contradicting_ledger_halts_the_engine(rig: Rig) -> None:
     assert rig.rows(ScalpPosition) == []
 
 
-def test_an_error_is_contained_and_repeated_errors_block_entries(rig: Rig) -> None:
+def test_an_error_is_contained_blocks_entries_and_finally_halts(rig: Rig) -> None:
     rig.start()
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(ledger, "verify", lambda *_: 1 / 0)
         for _ in range(3):
             rig.tick(1000)
     rig.signal("one", 1000)
-    assert rig.rows(ScalpPosition) == []  # the first good pass after three errors opens nothing
-    rig.signal("two", 1000)
+    assert rig.rows(ScalpPosition) == [] and "repeated_errors" in rig.engine.blockers
+    rig.signal("two", 1000, seconds=360)
     assert rig.statuses() == ["reserved"]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ledger, "verify", lambda *_: 1 / 0)
+        for _ in range(10):
+            rig.tick(1000)
+    assert rig.account().status == "halted"
+
+
+# ---------------------------------------------------------------- findings of the independent review (2026-12-19)
+def test_a_fill_is_checked_against_the_open_positions_again(rig: Rig) -> None:
+    rig.start()
+    rig.signal("one", 1000, target=20, stop=6, atr=4)
+    rig.tick(1000)
+    rig.signal("two", 1002.5, target=20, stop=6, atr=4)
+    assert rig.statuses() == ["open", "reserved"]
+    rig.tick(999.7)  # inside the tolerated move of the signal, yet below the open entry
+    assert rig.statuses() == ["open", "cancelled"]
+    assert max(rig.rows(ScalpPosition), key=lambda p: p.reserved_at).close_reason in ("same_price_entry", "averaging_down")
+
+
+def test_a_loss_carried_over_midnight_trips_the_new_day(rig: Rig) -> None:
+    rig.start()
+    for n in range(3):
+        rig.signal(f"s{n}", 1000 + 1.2 * n, target=20)
+        rig.tick(1000 + 1.2 * n)
+    rig.now = NOW + timedelta(days=1)
+    rig.tick(960)
+    assert rig.statuses() == ["closed"] * 3
+    today = max(rig.rows(ScalpDay), key=lambda d: d.day)
+    assert today.baseline_equity == 10_000 and today.breaker_at is not None
+    rig.signal("next", 960)
+    assert len(rig.rows(ScalpPosition)) == 3 and "daily_loss_breaker" in rig.engine.blockers
+
+
+def test_reading_the_same_old_quote_again_is_no_observation(rig: Rig) -> None:
+    rig.start()
+    rig.signal("one", 1000)
+    rig.tick(1000)
+    frozen = rig.now
+    for _ in range(51):
+        rig.now += timedelta(seconds=2)
+        rig.monitor.quote(1000, 1000.2, frozen)
+        rig.monitor.snapshot.quotes["XAUUSD"].observed_at = rig.now
+        rig.engine.tick(rig.now)
+    assert "quote_unavailable" in rig.engine.blockers
+    rig.client.post("/api/v1/scalping/emergency-stop", json={"reason": "no price to close at"})
+    rig.engine.tick(rig.now)
+    assert rig.statuses() == ["open"]  # never closed at a price that is two minutes old
+    rig.tick(1010)
+    row = rig.rows(ScalpPosition)[0]
+    assert (row.close_reason, row.evidence) == ("stop_loss", "inconclusive") and row.max_gap_seconds > 100
+
+
+def test_a_failing_entry_never_undoes_an_exit(rig: Rig) -> None:
+    rig.start()
+    rig.signal("one", 1000)
+    rig.tick(1000)
+    rig.patch.setattr(Engine, "_signals", lambda *_: 1 / 0)
+    rig.tick(997)
+    row = rig.rows(ScalpPosition)[0]
+    assert (row.status, row.close_reason) == ("closed", "stop_loss") and len(rig.engine.failures) == 1
+
+
+def test_one_unreadable_position_never_keeps_another_from_its_stop(rig: Rig) -> None:
+    rig.start()
+    for n in range(2):
+        rig.signal(f"s{n}", 1000 + 1.2 * n, target=20)
+        rig.tick(1000 + 1.2 * n)
+    first = min(rig.rows(ScalpPosition), key=lambda p: p.reserved_at).id
+    real = ledger.observe
+    rig.patch.setattr(ledger, "observe", lambda db, row, p, *rest: 1 / 0 if p.id == first else real(db, row, p, *rest))
+    rig.tick(995)
+    assert sorted(rig.statuses()) == ["closed", "open"]
+
+
+@pytest.mark.parametrize("emergency", [False, True])
+def test_an_unusable_configuration_halts_but_still_protects(rig: Rig, emergency: bool) -> None:
+    rig.start()
+    rig.signal("one", 1000)
+    rig.tick(1000)
+
+    def refuse(*_: Any, **__: Any) -> Any:
+        raise ValueError("a release narrowed a bound")
+
+    rig.patch.setattr(ScalpingConfig, "model_validate", refuse)
+    rig.tick(1000)
+    assert rig.account().status == "halted" and rig.statuses() == ["open"]
+    if emergency:
+        assert rig.client.post("/api/v1/scalping/emergency-stop", json={"reason": "operator test"}).status_code == 200
+    rig.tick(1000 if emergency else 900)
+    assert rig.rows(ScalpPosition)[0].close_reason == ("emergency_stop" if emergency else "stop_loss")
+
+
+def test_without_the_server_setting_positions_are_protected_and_nothing_resumes(rig: Rig) -> None:
+    allowed = rig.ctx.settings
+    assert not rig.engine.unfinished()
+    rig.start()
+    rig.signal("one", 1000)
+    rig.tick(1000)
+    rig.ctx.settings = replace(allowed, scalping_paper=False)
+    assert rig.engine.unfinished()
+    rig.signal("two", 1002)
+    assert rig.account().status == "stopped" and rig.statuses() == ["open"]
+    rig.tick(990)
+    assert rig.statuses() == ["closed"] and not rig.engine.unfinished()
+    rig.ctx.settings = allowed
+    rig.signal("three", 1000)
+    assert rig.account().status == "stopped" and rig.statuses() == ["closed"]
+
+
+def test_the_observation_ends_after_sixty_completed_weekdays(rig: Rig) -> None:
+    rig.start()
+
+    def days(count: int) -> None:
+        with rig.ctx.database.session() as db:
+            for _ in range(count):
+                day[0] += timedelta(days=1)
+                while day[0].weekday() > 4:
+                    db.add(ScalpDay(day=day[0].date().isoformat(), baseline_equity=10_000, created_at=NOW))  # Sunday evening
+                    day[0] += timedelta(days=1)
+                db.add(ScalpDay(day=day[0].date().isoformat(), baseline_equity=10_000, created_at=NOW))
+
+    day = [NOW]
+    days(58)  # with the first one: 59 completed
+    rig.now = day[0] + timedelta(days=1)
+    rig.tick(1000)
+    assert rig.account().status == "running"
+    day[0] = rig.now
+    days(1)
+    rig.now = day[0] + timedelta(days=3)
+    rig.tick(1000)
+    assert rig.account().status == "stopped" and "60 trading days" in (rig.account().status_reason or "")
+
+
+def test_no_entry_when_the_market_closes_within_the_holding_time() -> None:
+    friday = datetime(2026, 7, 10, 19, 50, tzinfo=UTC)
+    assert session.closes_within(friday, 900, 3) and not session.closes_within(friday - timedelta(hours=1), 900, 3)
+    closed = ["2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31",
+              "2027-09-06", "2027-11-25", "2027-11-26"]  # fmt: skip
+    assert all(session.no_entry_date(date.fromisoformat(d)) for d in closed)
+    assert not any(session.no_entry_date(date(2026, 12, d)) for d in (21, 22, 23, 28, 29, 30))
+    assert not session.entry_hour(datetime(2026, 12, 24, 10, tzinfo=UTC), 7, 20)
+
+
+def test_an_intent_never_fills_on_another_broker_server(rig: Rig) -> None:
+    rig.start()
+    rig.signal("one", 1000)
+    rig.monitor.snapshot.identity = SimpleNamespace(server="Other-Demo")
+    rig.tick(1000)
+    assert rig.rows(ScalpPosition)[0].close_reason == "quote_source_changed"
 
 
 def test_outside_the_session_at_a_wide_spread_and_under_overload_nothing_opens(rig: Rig) -> None:
@@ -289,7 +442,7 @@ def test_outside_the_session_at_a_wide_spread_and_under_overload_nothing_opens(r
     assert rig.engine.blockers == ("overload",)
     rig.engine.overload_until = None
     rig.found = [candidate("wide")]
-    rig.engine.bars = Bars((bar(rig.now - timedelta(seconds=58), 1000),), (bar(rig.now - timedelta(minutes=5), 1000),), None)
+    rig.engine.bars = Bars((bar(rig.now - timedelta(seconds=58), 1000),), (bar(rig.now - timedelta(minutes=5), 1000),), "Synthetic-Demo")
     rig.tick(1000, spread=0.5)
     assert rig.codes() == ["spread_too_wide"]
     rig.now = NOW.replace(hour=21)
@@ -422,19 +575,47 @@ HOUR = {"polls": 1800, "unavailable": 0, "gaps_over_10s": 0, "poll_interval_s": 
         "spread_bps_by_session": {"europe": {"n": 900, "p95": 1.0}}}  # fmt: skip
 
 
-def test_the_coverage_gate_fails_on_anything_missing() -> None:
-    assert protocol.judge_coverage([HOUR] * 20)["ok"]
-    assert not protocol.judge_coverage([])["ok"] and not protocol.judge_coverage([HOUR] * 19)["ok"]
+def recorded(now: datetime) -> dict[datetime, dict[str, Any]]:
+    """Every trading-session hour of the last days, all of them good."""
+    last = now.replace(minute=0, second=0, microsecond=0)
+    hours = [last - timedelta(hours=n) for n in range(1, 7 * 24)]
+    return {h: HOUR for h in hours if session.entry_hour(h, 7, 20)}
+
+
+def test_the_coverage_gate_measures_the_hours_the_engine_trades_in() -> None:
+    now = NOW + timedelta(minutes=5)
+
+    def ok(hours: dict[datetime, dict[str, Any]], one_server: bool = True) -> bool:
+        return bool(protocol.judge_coverage(hours, now, 7, 20, one_server)["ok"])
+
+    full = recorded(now)
+    assert ok(full) and not ok(full, one_server=False) and not ok({})
+    assert not ok({h.replace(hour=3): v for h, v in full.items()})  # Asia only
+    assert not ok({h: {**v, "polls": 2} for h, v in full.items()})
+    assert not ok(dict(sorted(full.items())[-19:]))
+    assert not ok({**full, max(full): {**HOUR, "quote_age_s": {"p95": 60}}})  # the newest hour is bad
+    assert not ok({h: v for h, v in full.items() if h != max(full)})  # ... or missing
+    assert not ok({h: v for n, (h, v) in enumerate(sorted(full.items())) if n % 5 != 1})  # an outage every few hours
     for change in ({"quote_age_s": {"p95": 9}}, {"quote_age_s": {}}, {"gaps_over_10s": 200}, {"unavailable": 900},
-                   {"spread_bps_by_session": {"europe": {"p95": 9}}}, {"spread_bps_by_session": {}}):  # fmt: skip
-        assert not protocol.judge_coverage([{**HOUR, **change}] * 20)["ok"], change
+                   {"distinct_quote_interval_s": {"n": 1500, "p95": 30}}, {"spread_bps_by_session": {"europe": {"p95": 9}}},
+                   {"spread_bps_by_session": {}}):  # fmt: skip
+        assert not ok({h: {**v, **change} for h, v in full.items()}), change
 
 
 def eligible(rig: Rig) -> None:
-    at = datetime.now(UTC) - timedelta(hours=1)
+    now = datetime.now(UTC)
     with rig.ctx.database.session() as db:
-        for n in range(20):
-            db.add(Fusion2Event(entity_kind="measurement", entity_id=f"s0:{n}", seq=1, event="s0_hour", at=at, details=HOUR))
+        for hour, details in recorded(now).items():
+            db.add(Fusion2Event(entity_kind="measurement", entity_id=f"s0:{hour:%Y%m%dT%H}", seq=1, event="s0_hour", at=hour + timedelta(hours=1),
+                                details=details))  # fmt: skip
+
+
+def test_a_second_first_activation_is_refused_cleanly(rig: Rig) -> None:
+    rig.start()
+    rig.patch.setattr(ledger, "lock", lambda _db: None)  # as the slower of two requests sees it
+    with rig.ctx.database.session() as db, pytest.raises(ConfigError) as refused:
+        control.activate(db, rig.ctx, actor="x", protocol_sha256="", config_sha256="", data_use_reference="synthetic")
+    assert refused.value.status == 409
 
 
 def approval(rig: Rig, **change: Any) -> dict[str, Any]:
