@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03250_RC1_DEPLOYMENT.json`](evidence/deploy/V03250_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03250_WEEKEND1_DEPLOYMENT.json`](evidence/deploy/V03250_WEEKEND1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.25.0-rc1 (NVIDIA as a provider and fifth research agent of its own, deployed disabled: no NVIDIA account exists; explicit regime rule for five valid answers (3 of 5) with the 0.66 ratio unchanged for four or fewer...** |
-| Commits | `c11089b (feat: NVIDIA as the fifth research agent)`; `eafbea3 (feat: five-agent consensus rule, terms gate, hard limits)`; `776804f (fix: first independent review)`; `8ae453d (fix: second independent review; no Perl in the API image)` |
-| Image digests (short) | api `625e7c54`, sandbox `e0f7417b`, worker `ad7b920f` |
+| Release | **v03.25.0-rc1 with the D3 clock correction on the primary MT5 gateway (2026-12-18 maintenance: Ubuntu kernel 7.0.0-48, 42 package updates, Docker 29.10.2, two controlled reboots; then the primary gateway image b455c49a...** |
+| Commits | `3423d23 (D3: recalibrate the server clock on a verified login and follow the server's DST rule)` |
+| Image digests (short) | api `625e7c54`, mt5_ea `4abf3537`, mt5_primary `217bb7e6`, sandbox `e0f7417b`, worker `ad7b920f` |
 | Sandbox / engine identity | `e0f7417b` (unchanged) |
-| Backups | techi-backup-20261217T182505Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy) |
-| Rollback target | take nvidia out of the schedule and disable its account first (nothing to do while none exists), then sh host_steps.sh rollback [number of NVIDIA accounts]: maq-api db downgrade --to 0024_fusion2 w... |
+| Backups | techi-backup-20261218T211709Z; techi-backup-20261218T212708Z; cold copies of both MT5 prefixes in /var/lib/techi-maintenance/20261218 on the host |
+| Rollback target | ~/maintenance-20261218/phase3_host.sh rollback on the host (image b455c49a), after the waiting terminal self-update was set aside |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
@@ -37,7 +37,7 @@ Generated from [`V03250_RC1_DEPLOYMENT.json`](evidence/deploy/V03250_RC1_DEPLOYM
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
-| Hard deadline | Gateway D3 offset defect must be fixed before **2027-03-14**. OD-25 option A is approved for local implementation and synthetic tests | M-23, [OD-25](phase-3/DECISIONS.md#od-25) |
+| Hard deadline | **Met 2026-12-18:** the gateway D3 fix runs on primary (`217bb7e6`, [record](evidence/deploy/V03250_WEEKEND1_DEPLOYMENT.json)); the deadline was 2027-03-14. Observe the DST switch on that day | M-23, [OD-25](phase-3/DECISIONS.md#od-25) |
 | CI | **Blocked since 2026-11-21** (GitHub Actions billing). No run on any v03.4.x or v03.5.x line | doc 09 §6.1; M-24 |
 | Source custody | All release lines pushed to the private origin in A2a.1 Stage 3 (local = `origin/*`). **No tags.** The M-01 acceptance item "restore from the copy builds the same image digest" is NOT VERIFIED | Stage 3; `git tag` empty; M-01 |
 | Image signing | **Optional, never a deployment gate** (OD-38, permanent, 2026-12-04). `release.py verify` checks archive SHA-256, scan and platform; a signature only with `--allowed-signers` | OD-38 |
@@ -130,6 +130,9 @@ M-30 and M-08; A2b closes M-07, M-20 and M-24).
   - do not name F17 as a rollback target in new bundles.
 
 ## 6. Gateway D3 deadline: 2027-03-14
+
+> **Deployed 2026-12-18** on the primary gateway with the operator's explicit approval ([record](evidence/deploy/V03250_WEEKEND1_DEPLOYMENT.json)). The text below
+> describes the candidate before its deployment.
 
 During the US/EU DST gap (2027-03-14 → 2027-03-28), the MetaQuotes-Demo bootstrap and IC Markets account have
 different UTC offsets (M-23, A0 doc 02 row MT5-D3). The existing free-running tick estimator can mistake an hour-old

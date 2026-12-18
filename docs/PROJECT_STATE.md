@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03250_RC1_DEPLOYMENT.json`](evidence/deploy/V03250_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03250_WEEKEND1_DEPLOYMENT.json`](evidence/deploy/V03250_WEEKEND1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.25.0-rc1 (NVIDIA as a provider and fifth research agent of its own, deployed disabled: no NVIDIA account exists; explicit regime rule for five valid answers (3 of 5) with the 0.66 ratio unchanged for four or fewer...** |
-| Commits | `c11089b (feat: NVIDIA as the fifth research agent)`; `eafbea3 (feat: five-agent consensus rule, terms gate, hard limits)`; `776804f (fix: first independent review)`; `8ae453d (fix: second independent review; no Perl in the API image)` |
-| Image digests (short) | api `625e7c54`, sandbox `e0f7417b`, worker `ad7b920f` |
+| Release | **v03.25.0-rc1 with the D3 clock correction on the primary MT5 gateway (2026-12-18 maintenance: Ubuntu kernel 7.0.0-48, 42 package updates, Docker 29.10.2, two controlled reboots; then the primary gateway image b455c49a...** |
+| Commits | `3423d23 (D3: recalibrate the server clock on a verified login and follow the server's DST rule)` |
+| Image digests (short) | api `625e7c54`, mt5_ea `4abf3537`, mt5_primary `217bb7e6`, sandbox `e0f7417b`, worker `ad7b920f` |
 | Sandbox / engine identity | `e0f7417b` (unchanged) |
-| Backups | techi-backup-20261217T182505Z (techi-deploy apply; sealed and verified locally; NAS copy disabled by operator policy) |
-| Rollback target | take nvidia out of the schedule and disable its account first (nothing to do while none exists), then sh host_steps.sh rollback [number of NVIDIA accounts]: maq-api db downgrade --to 0024_fusion2 w... |
+| Backups | techi-backup-20261218T211709Z; techi-backup-20261218T212708Z; cold copies of both MT5 prefixes in /var/lib/techi-maintenance/20261218 on the host |
+| Rollback target | ~/maintenance-20261218/phase3_host.sh rollback on the host (image b455c49a), after the waiting terminal self-update was set aside |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
@@ -499,8 +499,8 @@ OD-32; detail in restricted `work/a0-full-system-audit/07_…` §6).
 - monitoring and alerting (M-20);
 - CI (blocked since 2026-11-21, M-24).
 
-**Time-bound defect:** D3 remains a production release blocker (M-23, deadline 2027-03-14). The gateway correction
-is integrated in development at `3423d23`; local synthetic validation and release gates are recorded in
+**D3 (M-23) is deployed** on the primary gateway since 2026-12-18 ([record](evidence/deploy/V03250_WEEKEND1_DEPLOYMENT.json)), before its deadline of 2027-03-14.
+The DST transition itself is still to be observed on 2027-03-14. Background:
 [RELEASE_STATUS §6](RELEASE_STATUS.md#6-gateway-d3-deadline-2027-03-14).
 
 **Research:** no component has demonstrated an edge (M-14).

@@ -76,7 +76,7 @@ restricted evidence named in the row (`18_…` = `work/a0-full-system-audit/18_R
 | M-20 | HIGH · P1 | No monitoring or alerting; healthcheck timer not installed; "System OK" ignores scheduler, providers, EA bridge, backups | OPEN | A2b | OD-27 |
 | M-21 | HIGH · P1 | The effective scheduler state is hidden from the operator (matches ~23 h without automatic runs on 2026-11-26/27) | OPEN | A8 | OD-26 |
 | M-22 | HIGH · P1 | The "F17 final safe point" rollback would destroy data (schema 0006 vs 0017, unguarded downgrades) | OPEN | A1 | OD-13 |
-| M-23 | MEDIUM · P1 | Gateway server-time offset defect D3; hard deadline 2027-03-14 | OPEN | A1 | OD-25 |
+| M-23 | MEDIUM · P1 | Gateway server-time offset defect D3; hard deadline 2027-03-14 | FIXED in production 2026-12-18; observe the DST switch | A1 | OD-25 |
 | M-24 | MEDIUM · P2 | No CI since 2026-11-21 (billing); repository dependency alerts and secret scanning off; 82 / 12 High CVEs (api / gateway) accepted by standing exception; PostgreSQL-only tests never ran on v03.5.x | OPEN | A2b | OD-29 |
 | M-25 | MEDIUM · P2 | Dashboard freezes from the `operator_sessions` row lock; no DB timeouts | OPEN | A2b | — |
 | M-26 | MEDIUM · P2 | The factory learns only what was tried, not why it failed | OPEN | A5 | — |

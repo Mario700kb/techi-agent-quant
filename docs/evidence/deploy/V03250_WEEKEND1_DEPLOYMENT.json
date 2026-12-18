@@ -1,0 +1,35 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.25.0-rc1 with the D3 clock correction on the primary MT5 gateway (2026-12-18 maintenance: Ubuntu kernel 7.0.0-48, 42 package updates, Docker 29.10.2, two controlled reboots; then the primary gateway image b455c49a -> 217bb7e6; api, worker, database schema and MT5-EA images unchanged)",
+ "release_commit": "8ae453d (api); 3423d23 (primary gateway)",
+ "commits": [
+  "3423d23 (D3: recalibrate the server clock on a verified login and follow the server's DST rule)"
+ ],
+ "approval": "operator, 2026-12-18 (chat): directive Final Weekend Infrastructure Maintenance; reboot approved at once although the market was still open (nothing was open); Ubuntu updates and a second reboot requested; D3 approved separately after the reboot acceptance",
+ "images": {
+  "api": "sha256:625e7c5416dffb2500d3055ab353819faeaeca7b96c1ab9f15570efe4530535c (techi-api:8ae453d463a9)",
+  "worker": "sha256:ad7b920febfad6248e7d0f817f3ed86d9a5284307e2e53df454a25ec52d0e3d1 (unchanged)",
+  "sandbox": "sha256:e0f7417b0a25394042d160111c79c8244e3d098ce6ca701aa42524da616104dd (unchanged)",
+  "mt5_primary": "sha256:217bb7e61c9775efdf16e87910a295ab89d19a56725cbe08ab6257b4ea830145 (techi-mt5:d3-3423d23-rebuilt)",
+  "mt5_ea": "sha256:4abf3537c880aa9bfd7eaa94e722ad7d0fda3e50aac1db5040e5251c049cdf27 (unchanged)",
+  "unchanged": "api, worker, sandbox, mt5-ea, postgres, proxy"
+ },
+ "previous_images": {
+  "mt5_primary": "sha256:b455c49a59e93a269dcbad1772644276ea129ffa14aa03c1864287ebf95fc39c (f397d0b; kept on the host)"
+ },
+ "build": "offline candidate rebuilt and re-accepted on 2026-12-14; archive sha256 d8a5ce2d... equal on the host; base layers are a prefix of the new image, one added layer with app.py, cli.py, clock.py; running files equal commit 3423d23; grype 0 Critical / 22 High, the same findings as b455c49a under the database of 2026-12-18",
+ "qa": "gateway tests at HEAD 210 passed; offline Wine probe of 2026-12-14 covers the DST gap; the DST transition itself was not observed in production (first one 2027-03-14)",
+ "backups": [
+  "techi-backup-20261218T211709Z",
+  "techi-backup-20261218T212708Z",
+  "cold copies of both MT5 prefixes in /var/lib/techi-maintenance/20261218 on the host"
+ ],
+ "deploy": "2026-12-18 21:52:57-21:53:35Z: 0 open PAPER, 0 shadow positions, 0 broker positions and orders on both DEMO accounts, 0 analyses, 0 jobs; only techi-mt5-1 recreated, one line of techi.env changed",
+ "observation": "techi-deploy observe --minutes 5: clean; offset UTC+2 detected from live ticks (source auto) and equal to the server rule",
+ "post_checks": "same DEMO account, terminal build 6380, session idle, gateway execution locked; locks True/False/False; AI accounts, schedule, flags, experiments, pairs and PAPER evidence equal before and after; 0 provider calls during the maintenance; audit chain intact",
+ "deviations": [
+  "the first hold of the terminal self-update missed its helper parts: five helper files of the primary terminal went to build 6414 and were restored from the cold copy before D3",
+  "the second reboot left the services down for about 14 minutes because the client script hung on a dead SSH connection"
+ ],
+ "rollback": "~/maintenance-20261218/phase3_host.sh rollback on the host (image b455c49a), after the waiting terminal self-update was set aside"
+}

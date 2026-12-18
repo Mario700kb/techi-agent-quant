@@ -906,7 +906,7 @@ Current status per phase (2026-11-28) is in [roadmap/PHASE_REGISTRY.json](roadma
 |---|---|---|---|---|---|---|
 | `R6.4.1` | R6.4 DEMO-path fixes F-3, F-4 (optional F-2) | PENDING | P0 | B1 | OD-14 | yes |
 | `R6.4` | R6.4 simplified DEMO operation package | IMPLEMENTED_NOT_DEPLOYED | P0 | B1 | OD-14 | yes |
-| `MT5-D3` | Gateway server-time offset detected on the MetaQuotes bootstrap | PENDING | P1 | A1 | OD-25 | yes |
+| `MT5-D3` | Gateway server-time offset detected on the MetaQuotes bootstrap | DEPLOYED 2026-12-18 (observe the DST switch on 2027-03-14) | P1 | A1 | OD-25 | yes |
 | `SCH` | AI Scheduler modes (0017), ADAPTIVE_HYBRID live | IMPLEMENTED_NOT_ACCEPTED | P2 | A8, A2 (stabilization track) | — | yes |
 | `AIR` | AI model registry gaps (max_retries, effort/thinking, Fusion overrides MT5-only) | IMPLEMENTED_NOT_ACCEPTED | P3 | A7 | — | yes |
 | `MT5-D2` | Provenance broker_company shows the terminal distributor | PENDING | P3 | A1 | — | yes |
