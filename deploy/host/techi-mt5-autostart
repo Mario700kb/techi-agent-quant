@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Start the MT5 terminal containers after Docker started (host boot, Docker upgrade or restart).
+
+Their Compose policy stays ``on-failure:5`` (ADR-0016): a wrong configuration must not loop and a terminal that was logged
+into a non-DEMO account must stay down. When its daemon starts, Docker starts an ``on-failure`` container again only if it had
+ended with an error. After a power cut it did; after a normal reboot or a Docker upgrade the supervisor was asked to stop and
+ended with 0, so both terminals stayed off until somebody started them (proved with Docker 29, 2026-12-18). Run by
+techi-mt5-autostart.service (root).
+
+For each terminal, once per start of Docker: nothing when it runs; otherwise ``docker start`` of the EXISTING container (never
+created, recreated or updated here), refused when
+- the operator's hold file names it (``/etc/techi/mt5-autostart.hold``, one container name or ``all`` a line: for maintenance),
+- its volume is not mounted (an empty directory would look like a terminal that was never installed), or
+- the NON-DEMO sentinel exists.
+Exit 0: every terminal runs healthy or is held on purpose; 1: at least one is not (the unit is then ``failed``).
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+TERMINALS = (("techi-mt5-1", Path("/srv/techi/mt5")), ("techi-mt5-ea-1", Path("/srv/techi/mt5-ea")))
+HOLD = Path("/etc/techi/mt5-autostart.hold")
+SENTINEL = "NON-DEMO-REFUSED"
+HEALTH_TIMEOUT = 420.0  # a terminal that installs its own update at the start exits twice before it stays up
+POLL = 5.0
+Runner = Callable[[Sequence[str]], "subprocess.CompletedProcess[str]"]
+
+
+def docker(arguments: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["/usr/bin/docker", *arguments], capture_output=True, text=True, timeout=120, check=False)  # noqa: S603
+
+
+def held(path: Path) -> set[str]:
+    """Container names on hold. A hold file that exists and cannot be read holds everything."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return set()
+    except (OSError, UnicodeDecodeError):
+        return {"all"}
+    return {line.split("#", 1)[0].strip() for line in lines} - {""}
+
+
+def state(run: Runner, name: str) -> str:
+    """``healthy``, ``starting``, ``unhealthy``, another container status, or ``missing``."""
+    found = run(["inspect", "-f", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}", name])
+    if found.returncode != 0:
+        return "missing"
+    status, _, health = found.stdout.strip().partition(" ")
+    return health or status if status == "running" else status
+
+
+def refusal(volume: Path, is_mount: Callable[[Path], bool]) -> str | None:
+    if not is_mount(volume):
+        return f"{volume} is not mounted"
+    if os.path.lexists(volume / SENTINEL):
+        return "the terminal was logged into a NON-DEMO account: check it, then remove the sentinel"
+    return None
+
+
+def start_all(terminals: Sequence[tuple[str, Path]] = TERMINALS, *, run: Runner = docker, hold_file: Path = HOLD,
+              is_mount: Callable[[Path], bool] = os.path.ismount, clock: Callable[[], float] = time.monotonic,
+              sleep: Callable[[float], None] = time.sleep, log: Callable[[str], None] = print) -> int:  # fmt: skip
+    hold, failed, waiting = held(hold_file), False, []
+    for name, volume in terminals:
+        if name in hold or "all" in hold:
+            log(f"{name}: held by {hold_file}")
+            continue
+        now = state(run, name)
+        if now in ("healthy", "starting", "unhealthy", "running"):
+            waiting.append(name)
+            continue
+        why = "no such container" if now == "missing" else refusal(volume, is_mount)
+        if why is None:
+            started = run(["start", name])
+            why = None if started.returncode == 0 else f"docker start failed: {started.stderr.strip()[:200]}"
+        if why is not None:
+            log(f"{name}: NOT started: {why}")
+            failed = True
+            continue
+        log(f"{name}: started (it was {now})")
+        waiting.append(name)
+    deadline = clock() + HEALTH_TIMEOUT
+    while waiting:
+        for name in list(waiting):
+            if state(run, name) == "healthy":
+                log(f"{name}: healthy")
+                waiting.remove(name)
+        if not waiting:
+            break
+        if clock() >= deadline:
+            for name in waiting:
+                log(f"{name}: not healthy after {HEALTH_TIMEOUT:.0f} s ({state(run, name)})")
+            return 1
+        sleep(POLL)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(start_all(log=lambda line: print(f"techi-mt5-autostart: {line}", flush=True)))

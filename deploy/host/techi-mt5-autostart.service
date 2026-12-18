@@ -1,0 +1,23 @@
+[Unit]
+Description=TECHI: start the MT5 terminal containers after Docker (DEMO only, writes locked)
+Documentation=file:///opt/techi/deploy/host/techi-mt5-autostart
+After=docker.service techi-mt5-egress-firewall.service srv-techi-mt5.mount srv-techi-mt5\x2dea.mount
+Requires=docker.service techi-mt5-egress-firewall.service
+# PartOf: a restart of Docker (an upgrade) runs it again; WantedBy docker.service: so does a later start of Docker
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/techi/deploy/host/techi-mt5-autostart
+TimeoutStartSec=600
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectSystem=strict
+Environment=DOCKER_CONFIG=/run/techi-mt5-autostart
+RuntimeDirectory=techi-mt5-autostart
+RuntimeDirectoryMode=0700
+
+[Install]
+WantedBy=docker.service

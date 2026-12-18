@@ -135,7 +135,8 @@
 7. **Crash and restart recovery.**
    - Supervisor: it waits on Xvfb, the terminal and the gateway. If one of them exits, it stops
      the others (`wineserver -k`) and exits with that child's status.
-   - Restart policy: Compose uses `restart: on-failure:5`.
+   - Restart policy: Compose uses `restart: on-failure:5`. After a normal reboot the host service
+     `techi-mt5-autostart` starts the terminals (2026-12-18, `deploy/runbooks/host-reboot.md`).
      - exit 2 (configuration) stops after 5 tries;
      - exit 3 (non-DEMO account) never restarts: a sentinel file is written and an alert raised.
    - Stuck terminal: a host check `mt5_link` (to implement) restarts `mt5` at most once per 15 min
