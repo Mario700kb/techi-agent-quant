@@ -260,3 +260,37 @@ def test_a_reliable_gain_and_every_loss_do_count(rig: Rig) -> None:
         state = ledger.portfolio(db, account, [], None, CONFIG, rig.now)
     assert state is not None and state.unproven_gain == 0 and state.balance == pytest.approx(10_000 + gain + loss.net)
     assert state.peak_balance == pytest.approx(10_000 + gain)
+
+
+@pytest.mark.parametrize("side", ["BUY", "SELL"])
+def test_an_open_gain_counts_only_once_it_could_close_as_evidence(rig: Rig, side: str) -> None:
+    rig.start()
+    rig.signal("one", 1000, side=side)
+    rig.tick(1000)
+    entry = rig.rows(ScalpPosition)[0].entry_price
+    bid = entry + 1 if side == "BUY" else entry - 1 - SPREAD
+    counted: dict[bool, list[float]] = {True: [], False: []}
+    for _ in range(8):
+        rig.tick(bid)
+        with rig.ctx.database.session() as db:
+            row = ledger.account(db)
+            assert row is not None
+            active = ledger.active_positions(db)
+            market = risk.Market(bid, bid + SPREAD, rig.now, rig.now)
+            state = ledger.portfolio(db, row, active, market, CONFIG, rig.now)
+            assert state is not None and ledger.net_at(active[0], market, CONFIG) > 0
+            counted[ledger.held_seconds(active[0], rig.now) < 10].append(risk.daily_loss(state))
+    assert counted[True] and all(v == pytest.approx(0) for v in counted[True])
+    assert counted[False] and all(v < 0 for v in counted[False])
+
+
+def test_a_closed_gain_without_an_evidence_class_is_unproven(rig: Rig) -> None:
+    bid = opened(rig, "BUY")
+    rig.tick(bid(9), seconds=30)
+    with rig.ctx.database.session() as db:
+        row = db.query(ScalpPosition).one()
+        known = {c.key: getattr(row, c.key) for c in ScalpPosition.__table__.columns}
+        db.add(ScalpPosition(**{**known, "id": "no-class", "signal_id": "no-class", "evidence": None}))
+        db.flush()
+        assert ledger.unproven_gain(db) == pytest.approx(2 * row.net)
+        db.rollback()

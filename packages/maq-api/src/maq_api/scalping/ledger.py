@@ -129,14 +129,19 @@ def unseen_gap(p: ScalpPosition, market: Market) -> bool:
     return step > MAX_GAP_SECONDS or step < 0 or bool((p.details or {}).get("gap_open"))
 
 
-def exposures(active: Sequence[ScalpPosition], market: Market | None, config: ScalpingConfig) -> tuple[Exposure, ...]:
+def held_seconds(p: ScalpPosition, now: datetime) -> float:
+    return (now - _aware(p.opened_at or now)).total_seconds()
+
+
+def exposures(active: Sequence[ScalpPosition], market: Market | None, config: ScalpingConfig, now: datetime) -> tuple[Exposure, ...]:
     out = []
     for p in active:
         pending = p.status == "reserved"
         reference = (p.signal_ask if p.side == "BUY" else p.signal_bid) if pending else float(p.entry_price or 0.0)
         value = 0.0 if pending or market is None else net_at(p, market, config)
-        if not pending and market is not None and (unseen_gap(p, market) or position_notes(p)):
-            value = min(value, 0.0)  # it can only close without reliable evidence: no equity, not even for the day's baseline
+        if not pending and market is not None and (
+            unseen_gap(p, market) or position_notes(p) or held_seconds(p, now) < MIN_RELIABLE_HOLD_SECONDS):  # fmt: skip
+            value = min(value, 0.0)  # closed now it has no reliable evidence: no equity, not even for the day's baseline
         out.append(Exposure(p.strategy, p.side, reference, p.risk_money, value))  # type: ignore[arg-type]
     return tuple(out)
 
@@ -145,7 +150,7 @@ def unproven_gain(db: Session) -> float:
     """Closed gains without reliable evidence. They stay on the booked balance, but never make a position larger, the day's loss
     smaller or the peak higher. A loss always counts, whatever its evidence."""
     return float(db.scalar(select(func.coalesce(func.sum(ScalpPosition.net), 0.0)).where(
-        ScalpPosition.status == "closed", ScalpPosition.net > 0, ScalpPosition.evidence != "reliable")) or 0.0)  # fmt: skip
+        ScalpPosition.status == "closed", ScalpPosition.net > 0, ScalpPosition.evidence.is_distinct_from("reliable"))) or 0.0)  # fmt: skip
 
 
 def portfolio(db: Session, row: ScalpAccount, active: list[ScalpPosition], market: Market | None,
@@ -153,7 +158,7 @@ def portfolio(db: Session, row: ScalpAccount, active: list[ScalpPosition], marke
     """The state a decision is made on. None while an open position cannot be valued: no price, no decision."""
     if market is None and any(p.status == "open" for p in active):
         return None
-    held = exposures(active, market, config)
+    held = exposures(active, market, config, now)
     day = db.get(ScalpDay, day_key(now), populate_existing=True)
     recent = list(db.scalars(select(ScalpPosition.reserved_at).where(
         ScalpPosition.reserved_at > now - timedelta(hours=1))))  # fmt: skip
@@ -275,7 +280,7 @@ def close(db: Session, row: ScalpAccount, p: ScalpPosition, level: float, reason
     price = exit_fill(p.side, level, config)
     gross, paid = gross_at(p, price), commission(p, config)
     net = gross - paid
-    held = (now - _aware(p.opened_at or now)).total_seconds()
+    held = held_seconds(p, now)
     if held < MIN_RELIABLE_HOLD_SECONDS:
         notes = [*notes, "held_shorter_than_five_polls"]
     evidence = "administrative" if reason in ADMINISTRATIVE else "inconclusive" if notes else "reliable"

@@ -386,7 +386,7 @@ class Engine:
             return "price_moved"
         active = ledger.active_positions(db)
         atr = float(((p.details or {}).get("signal") or {}).get("atr_m1") or 0.0)
-        others = ledger.exposures([q for q in active if q.id != p.id], market, config)
+        others = ledger.exposures([q for q in active if q.id != p.id], market, config, now)
         conflict = risk.entry_conflict(config, p.side, atr, market, others)
         if conflict is not None:
             return conflict.code
