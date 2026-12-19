@@ -329,9 +329,9 @@ class Engine:
 
     @staticmethod
     def _kill_switch() -> Any:
-        from maq_api.services.engine_guard import halted
+        from maq_api.services.engine_guard import SCALPING, halted
 
-        return halted("mt5")  # the global switch; an unreadable file counts as engaged
+        return halted(SCALPING)  # the global switch only; an unreadable file counts as engaged
 
     def _begin_day(self, db: Session, row: ScalpAccount, market: Market, config: ScalpingConfig, now: datetime) -> None:
         state = ledger.portfolio(db, row, ledger.active_positions(db), market, config, now)

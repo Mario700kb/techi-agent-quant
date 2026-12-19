@@ -167,6 +167,8 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/scalping/emergency-stop"),
         # crypto plan phase 0: stop / resume the crypto engine (stop: no reauth; resume: reauth)
         ("PUT", f"{API_PREFIX}/config/crypto-halt"),
+        # OD-47: stop / resume Intraday PAPER only (stop: no reauth; resume: reauth); Scalping has its own stops
+        ("PUT", f"{API_PREFIX}/config/intraday-halt"),
         ("PUT", f"{API_PREFIX}/settings/analysis"),
         ("PUT", f"{API_PREFIX}/settings/ai-prices"),
         ("PUT", f"{API_PREFIX}/settings/ai-budget"),  # A7: warnings only, never read by a run

@@ -18,7 +18,12 @@ export interface ChartPosition {
   net: number | null; net_r: number | null; evidence: ChartEvidence | null; notes: string[]; source: ChartSource;
 }
 export interface ChartSignal { at: string; side: "BUY" | "SELL"; strategy: string | null; accepted: boolean; code: string | null; source: ChartSource }
+export interface HaltState { mode: "halt_new" | "flatten"; reason: string; engaged_at: string }
+/** What stops Intraday PAPER now: its own switch and the global one, each apart. */
+export interface IntradayHalt { halted: boolean; own: HaltState | null; global: HaltState | null }
 export interface TradeChartView {
+  /** Intraday only (Scalping's stops are in its own ledger); absent from a server older than this page. */
+  halt?: IntradayHalt | null;
   portfolio: ChartPortfolio; data_origin: string; instrument: string; as_of: string; notice: string;
   status: "running" | "stopped" | "halted" | "off"; status_reason: string | null; currency: string | null; source: MarketSource;
   positions: ChartPosition[]; signals: ChartSignal[]; blockers: string[];

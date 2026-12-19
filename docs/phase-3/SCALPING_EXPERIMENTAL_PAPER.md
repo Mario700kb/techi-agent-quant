@@ -133,6 +133,7 @@ restart more than about 9 minutes into a trading hour makes it incomplete, and t
 |---|---|---|---|
 | Stop | none | run to stop, target or time limit | unchanged |
 | Emergency stop | none | closed at the next observed price | unchanged |
+| Intraday PAPER's own stop (`/charts/intraday`, since v03.27.0-rc3) | unchanged | unchanged | stopped; its emergency stop also closes its position |
 | Global kill switch, `halt_new` | none | run to their exit | its own rule |
 | Global kill switch, `flatten` | none | closed at the next observed price | its own rule |
 | Contradicting ledger or unusable configuration (automatic halt) | none | still protected | unchanged |

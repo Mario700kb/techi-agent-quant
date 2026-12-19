@@ -1120,6 +1120,9 @@ code reads, add it to the schema too.
 - `services/trade_views.py` + `GET /charts/{intraday|scalping}`: never Fusion 2 data, never results of two experiments or evidence classes added up.
   Every position and scalping signal names the terminal that priced it; the page draws it on THAT terminal's candles only (an unknown or another
   source is listed and named, never drawn).
+- Stops: `PUT /config/intraday-halt` engages Intraday's OWN switch (`kill_switch_mt5.json`; stop without reauth, resume with it); Scalping reads the
+  global switch only (`engine_guard.SCALPING`) and has its own stops. Never let one engine's stop reach the other. Releases before v03.27.0-rc3
+  ignore that file: after a rollback an Intraday stop must be set again (schedule off).
 - Gateway `GET /bars/{symbol}/before` is for the operator's chart only, never research. With a documented server rule every time is
   converted by the offset valid THEN (`Mt5Broker.set_server_time_rule`).
 

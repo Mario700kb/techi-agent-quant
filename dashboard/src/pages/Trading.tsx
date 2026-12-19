@@ -113,6 +113,7 @@ function Mt5Sections() {
           {section === "scalping"
             ? <T>Virtual XAUUSD scalping on its own USD 10,000 account, off by default. It does not change the Intraday PAPER engine.</T>
             : <T>AI-signal positions on the Intraday PAPER account. The Scalping Experimental PAPER engine is a separate section.</T>}
+          {section === "intraday" && <>{" "}<Link to="/charts/intraday" className="font-semibold text-sky-400 hover:underline">{t("Stop or resume Intraday PAPER")}</Link></>}
         </p>
       </div>
       <div role="tabpanel" id={`paper-panel-${section}`} aria-labelledby={`paper-tab-${section}`}>

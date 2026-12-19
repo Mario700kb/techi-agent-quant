@@ -88,7 +88,7 @@ def intraday_evidence(trade: SignalPaperTrade) -> tuple[str | None, list[str]]:
 
 def _intraday(db: Session, ctx: Any, now: datetime) -> dict[str, Any]:
     from maq_api.services import signal_paper
-    from maq_api.services.engine_guard import halted
+    from maq_api.services.engine_guard import intraday_halt
 
     whole = signal_paper.view(db, ctx.monitor, recent=CLOSED)
     rows = [*whole["open"], *(r for r in whole["recent_closed"] if r["instrument"] == "XAUUSD")]
@@ -110,9 +110,10 @@ def _intraday(db: Session, ctx: Any, now: datetime) -> dict[str, Any]:
             "source": {"terminal_id": PRIMARY, "broker_server": priced.get("broker_server"), "account_type": None,  # no other terminal ever priced it
                        "account_login_masked": priced.get("account_login_masked")}})  # fmt: skip
     equity = [float(p["equity"]) for p in whole["equity_curve"]]
-    halt = halted(signal_paper.MT5)
-    return {"notice": whole["notice"], "status": "running" if halt is None else "halted",
-            "status_reason": None if halt is None else "the kill switch is engaged", "source": source_of(db, ctx, PRIMARY), "positions": positions,
+    halt = intraday_halt()
+    return {"notice": whole["notice"], "status": "halted" if halt["halted"] else "running", "halt": halt,
+            "status_reason": "the kill switch is engaged" if halt["global"] else "Intraday PAPER is stopped by the operator" if halt["own"] else None,
+            "source": source_of(db, ctx, PRIMARY), "positions": positions,
             "signals": [],  # the AI signals come from /signals, as on every Intraday chart
             "blockers": [], "currency": "USD",
             "account": {"initial_balance": whole["initial_balance"], "balance": whole["balance"],

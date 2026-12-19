@@ -242,15 +242,14 @@ def set_schedule(body: ScheduleBody, request: Request, ctx: Ctx,
                                                    _schedule_instruments(ctx, profile)))  # fmt: skip
 
 
-class CryptoHaltBody(Reauth):
+class EngineHaltBody(Reauth):
     halted: bool
     mode: str = Field(default="halt_new", pattern="^(halt_new|flatten)$")
     reason: str = Field(default="", max_length=200)
 
 
-@router.put("/crypto-halt")
-def set_crypto_halt(body: CryptoHaltBody, request: Request, ctx: Ctx) -> JSONResponse:
-    """Stop or resume the Binance crypto engine only (crypto plan phase 0); MT5 is untouched.
+def _set_halt(engine: str, name: str, body: EngineHaltBody, request: Request, ctx: Ctx) -> JSONResponse | None:
+    """Engage or release one engine's own kill switch. The answer of a refusal, else None.
 
     Stopping needs no reauth (safety first). Resuming needs the admin reauth. Recorded in the
     audit log and as a kill-switch event. The global kill switch is not changed from here.
@@ -260,7 +259,7 @@ def set_crypto_halt(body: CryptoHaltBody, request: Request, ctx: Ctx) -> JSONRes
     from maq_api.status import EventCategory, Severity
     from maq_risk.models import KillSwitchMode
 
-    switch = engine_switch("binance_spot")
+    switch = engine_switch(engine)
     refused: AuthError | None = None
     with ctx.database.session() as db:
         row = db.get(OperatorSession, request.state.session_id)
@@ -273,23 +272,43 @@ def set_crypto_halt(body: CryptoHaltBody, request: Request, ctx: Ctx) -> JSONRes
             if body.halted:
                 state = switch.engage(KillSwitchMode(body.mode), body.reason or "stopped from the dashboard",
                                       by="dashboard")  # fmt: skip
-                summary = f"crypto engine stopped ({state.mode.value}): {state.reason}"
+                summary = f"{name} engine stopped ({state.mode.value}): {state.reason}"
             else:
                 switch.release()
-                summary = "crypto engine resumed"
-            audit.append(db, action="config.crypto_halt" if body.halted else "config.crypto_resume",
-                         target_type="engine", target_id="binance_spot", actor=actor,
+                summary = f"{name} engine resumed"
+            audit.append(db, action=f"config.{name}_halt" if body.halted else f"config.{name}_resume",
+                         target_type="engine", target_id=engine, actor=actor,
                          ip=client_ip(request), severity="warning", summary=summary)  # fmt: skip
             ctx.recorder.record(db, EventCategory.KILL_SWITCH,
                                 Severity.CRITICAL if body.halted else Severity.WARNING,
-                                "crypto_engine_halted" if body.halted else "crypto_engine_resumed",
+                                f"{name}_engine_halted" if body.halted else f"{name}_engine_resumed",
                                 summary)  # fmt: skip
-    if refused is not None:
-        return error_response(refused)
+    return error_response(refused) if refused is not None else None
+
+
+@router.put("/crypto-halt")
+def set_crypto_halt(body: EngineHaltBody, request: Request, ctx: Ctx) -> JSONResponse:
+    """Stop or resume the Binance crypto engine only (crypto plan phase 0); MT5 is untouched."""
+    refusal = _set_halt("binance_spot", "crypto", body, request, ctx)
+    if refusal is not None:
+        return refusal
     ctx.bump_market()
     from fastapi.encoders import jsonable_encoder
 
     return JSONResponse(jsonable_encoder(ctx.binance.health()))
+
+
+@router.put("/intraday-halt")
+def set_intraday_halt(body: EngineHaltBody, request: Request, ctx: Ctx) -> JSONResponse:
+    """Stop or resume Intraday PAPER only (OD-47). ``flatten`` also closes its open virtual position at the next
+    fresh quote of its terminal. Scalping, crypto and the global kill switch are untouched; nothing reaches a broker."""
+    from maq_api.services.engine_guard import intraday_halt
+
+    refusal = _set_halt("mt5", "intraday", body, request, ctx)
+    if refusal is not None:
+        return refusal
+    ctx.bump()
+    return JSONResponse(intraday_halt())
 
 
 @router.put("/paid-analysis")

@@ -264,6 +264,8 @@
   "activated by the operator",
   "this release has another protocol: it needs a new activation",
   "the kill switch is engaged",
+  "Intraday PAPER is stopped by the operator",
+  "stopped from the dashboard",
   "this server does not read prices from the scalping terminal",
   "the terminal's account is not known",
   "the account type is not declared as Raw Spread (Settings, MT5 accounts)",

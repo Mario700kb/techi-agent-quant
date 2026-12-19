@@ -177,7 +177,7 @@ def gates(db: Session, ctx: Any, now: datetime, *, cached: bool = False) -> list
 
     The technical conditions, each from a measured or coded fact. Every one is mandatory; none can be waived here."""
     from maq_api.fusion2 import resources
-    from maq_api.services.engine_guard import halted
+    from maq_api.services.engine_guard import SCALPING, halted
     from maq_core import safety
 
     out: list[dict[str, Any]] = []
@@ -206,7 +206,7 @@ def gates(db: Session, ctx: Any, now: datetime, *, cached: bool = False) -> list
     gate("ledger", "Virtual ledger consistent", not problem, problem)
     settled = row is None or (not row.flatten_requested and not ledger.active_positions(db))
     gate("settled", "No position left from an earlier run", settled, "positions are still being closed")
-    gate("kill_switch", "Global kill switch released", halted("mt5") is None, "the global kill switch is engaged")
+    gate("kill_switch", "Global kill switch released", halted(SCALPING) is None, "the global kill switch is engaged")
     kept = ctx.scalping.coverage
     if not cached or kept is None or not timedelta(0) <= now - kept[0] < COVERAGE_CACHE:
         kept = ctx.scalping.coverage = (now, coverage(db, ctx, config, now))

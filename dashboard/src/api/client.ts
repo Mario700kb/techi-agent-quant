@@ -6,7 +6,7 @@
 // an order.
 
 import type { ActivationView, AgentOperations, FusionCapability, FusionOverviewView } from "./fusion2";
-import type { TradeChartView, ChartPortfolio } from "./charts";
+import type { TradeChartView, ChartPortfolio, IntradayHalt } from "./charts";
 import type { ScalpActivation, ScalpingView } from "./scalping";
 import type { ConfirmatoryClaim, ConfirmatoryView, ConfirmatoryFrozen, ConfirmatoryExecution, ConfirmatoryResultSummary, ExecutionMonitor, ExecutionsActive, ProgramSummary, DataGovernance, FactorStudiesView, FactorStudy, FactorStudyInput, CampaignConfigView, CampaignValidation, ContinuationParents, PaperDemoLedgerView, LedgerMode, OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, CampaignPopulationView, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
@@ -414,6 +414,8 @@ export const aiConfig = {
     request<AiUsage>("PUT", "/settings/ai-budget", undefined, { ...budget, limit_mode: "warn_only" }),
   setCryptoHalt: (reauth: Reauth, halted: boolean, mode: "halt_new" | "flatten" = "halt_new", reason = "") =>
     request<CryptoHealth>("PUT", "/config/crypto-halt", undefined, { halted, mode, reason, ...reauth }),
+  setIntradayHalt: (reauth: Reauth, halted: boolean, mode: "halt_new" | "flatten" = "halt_new", reason = "") =>
+    request<IntradayHalt>("PUT", "/config/intraday-halt", undefined, { halted, mode, reason, ...reauth }),
   setPaidAnalysis: (reauth: Reauth, enabled: boolean) =>
     request<Pick<AiProvidersView, "paid_analysis_allowed" | "paid_analysis_switch" | "paid_analysis_enabled">>(
       "PUT", "/config/paid-analysis", undefined, { enabled, ...reauth }),
