@@ -723,6 +723,8 @@ def test_bars_are_read_only_while_running_and_once_per_closed_bar(rig: Rig) -> N
     class Broker:
         async def bars(self, symbol: str, timeframe: Any, count: int) -> list[Any]:
             calls.append(timeframe.value)
+            if getattr(Broker, "switch", False):
+                rig.monitor.snapshot.identity = SimpleNamespace(server="Synthetic-Demo", login_masked="*****111")
             minutes = {"M1": 1, "M5": 5}[timeframe.value]
             floor = rig.now.replace(second=0, microsecond=0)
             floor -= timedelta(minutes=floor.minute % minutes)
@@ -743,6 +745,10 @@ def test_bars_are_read_only_while_running_and_once_per_closed_bar(rig: Rig) -> N
     rig.monitor.snapshot.identity = SimpleNamespace(server="Synthetic-Demo", login_masked="*****999")
     rig.now += timedelta(seconds=5)
     assert asyncio.run(reader.tick(rig.now)) and calls[-2:] == ["M1", "M5"]  # bars of the other account are never kept
+    Broker.switch = True  # type: ignore[attr-defined]
+    rig.now += timedelta(minutes=1)
+    assert not asyncio.run(reader.tick(rig.now))  # another login of the same server while the bars were read
+    Broker.switch = False  # type: ignore[attr-defined]
     rig.engine.terminal = "primary"
     with rig.ctx.database.session() as db:
         rig.engine.follow(db, None)

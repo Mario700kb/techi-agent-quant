@@ -15,7 +15,7 @@ import pytest
 from maq_brokers.gateway import HistoryUnsupported, Mt5GatewayBroker
 from maq_brokers.mt5 import Mt5Broker
 from maq_core.clock import ManualClock
-from maq_core.domain import Timeframe
+from maq_core.domain import OrderRequest, OrderType, Side, Timeframe
 from maq_mt5_gateway.app import create_app
 from maq_mt5_gateway.cli import apply_clock, calibrate_clock
 from maq_mt5_gateway.clock import ServerClock
@@ -218,4 +218,41 @@ async def test_a_failed_detection_after_a_login_drops_the_other_servers_rule() -
     clock.source = "auto_unverified"
     apply_clock(broker, clock)
     assert (await broker.bars("XAUUSD", Timeframe.H1, 2))[0].time == WINTER - timedelta(hours=1)  # one offset: the winter rule is gone
+    await broker.close()
+
+
+async def test_older_candles_are_read_at_most_once_a_second(monkeypatch: pytest.MonkeyPatch) -> None:
+    from maq_mt5_gateway import app as module
+
+    client, broker = await gateway(terminal())
+    pauses: list[float] = []
+    real = asyncio.sleep
+
+    async def sleep(seconds: float) -> None:
+        pauses.append(seconds)
+        await real(0)
+
+    monkeypatch.setattr(module.asyncio, "sleep", sleep)
+    good = {"timeframe": "H1", "before": NOW.isoformat()}
+    for _ in range(2):
+        assert (await client.get("/bars/XAUUSD/before", params=good)).status_code == 200
+    assert 0.5 < max(pauses) <= module.BEFORE_MIN_INTERVAL
+    await client.aclose()
+    await broker.close()
+
+
+async def test_a_pending_order_expires_at_the_hour_it_names(simulated_broker_writes: Any) -> None:
+    """Written and read back across the clock change: the server's clock at the expiry counts, not today's."""
+    sim = terminal()
+    sim.now = datetime(2027, 3, 12, 12, tzinfo=UTC)
+    broker, clock = Mt5Broker(sim, clock=ManualClock(sim.now), server_time_offset=timedelta(hours=2)), ServerClock(2.0, utc_clock=ManualClock(sim.now))
+    await broker.connect()
+    await calibrate_clock(broker, clock, trigger="startup", auto=True, server="ICMarketsSC-Demo", now=sim.now)
+    assert broker._to_server(SUMMER) - SUMMER == timedelta(hours=3)
+    sent: list[dict[str, Any]] = []
+    real = sim.order_send
+    sim.order_send = lambda request: sent.append(request) or real(request)  # type: ignore[method-assign,func-returns-value]
+    await broker.submit(OrderRequest(client_order_id="maq-exp", symbol="XAUUSD", side=Side.BUY, type=OrderType.LIMIT, volume=0.1, price=990.0,
+                                     sl=980.0, expires_at=SUMMER))  # fmt: skip
+    assert sent[0]["expiration"] == _server_epoch("2027-03-16T18:00:00")
     await broker.close()

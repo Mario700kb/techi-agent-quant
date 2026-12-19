@@ -79,18 +79,19 @@ def assign(s: Any, at: datetime, name: str = "v1", portfolio: str = "gold-a", ma
 
 
 def event(s: Any, at: datetime, action: str, assignment: int | None, portfolio: str = "gold-a", outcome: str = "delivered",
-          until: datetime | None = None, reported: timedelta | None = timedelta(0), **facts: Any) -> None:  # fmt: skip
+          until: datetime | None = None, reported: timedelta | None = timedelta(0), **facts: Any) -> str:  # fmt: skip
     """One control event; a delivered start is reported by the EA as running after ``reported`` (None: never)."""
-    seq = next(NUMBERS) if outcome == "delivered" else None
+    name = f"manifest-{next(NUMBERS)}"
     s.add(EaEvent(portfolio_id=portfolio, assignment_id=assignment, kind="control", action=action, outcome=outcome, reason="synthetic",
-                  created_at=at, valid_until=until, details=facts, seq=seq))  # fmt: skip
+                  created_at=at, valid_until=until, details=facts, file_id=name))  # fmt: skip
     s.flush()
-    if seq is not None and action == "start" and reported is not None:
-        report(s, at + reported, seq, portfolio)
+    if outcome == "delivered" and action == "start" and reported is not None:
+        report(s, at + reported, {"manifest_id": name, "seq": 1, "refusal": None}, portfolio)
+    return name
 
 
-def report(s: Any, at: datetime, seq: int, portfolio: str = "gold-a") -> None:
-    s.add(EaStatusSnapshot(portfolio_id=portfolio, received_at=at, state="running", digest="0" * 64, body={"manifest": {"seq": seq}}))
+def report(s: Any, at: datetime, manifest: Any, portfolio: str = "gold-a", state: str = "running") -> None:
+    s.add(EaStatusSnapshot(portfolio_id=portfolio, received_at=at, state=state, digest="0" * 64, body={"manifest": manifest}))
     s.flush()
 
 
@@ -141,13 +142,51 @@ def test_a_started_strategy_owns_nothing_before_the_ea_reports_it(db: Database) 
     assert owner(db, T + timedelta(hours=3)) is None
 
 
+@pytest.mark.parametrize(("refusal", "state"), [("session_mismatch", "running"), (None, "refused")])
+def test_a_manifest_the_ea_refused_never_ran(db: Database, refusal: str | None, state: str) -> None:
+    with db.session() as s:
+        event(s, T, "start", assign(s, T))
+        name = event(s, T + timedelta(hours=1), "start", assign(s, T + timedelta(hours=1), "v2"), reported=None)
+        report(s, T + timedelta(hours=1), {"manifest_id": name, "seq": 2, "refusal": refusal}, state=state)
+    assert owner(db, T + timedelta(minutes=30)) == "gold-a/v1" and owner(db, T + timedelta(hours=2)) is None
+
+
+def test_odd_reports_never_stop_the_reader(db: Database) -> None:
+    with db.session() as s:
+        name = event(s, T, "start", assign(s, T))
+        for odd in (None, "x", [], {}, {"manifest_id": None}, {"manifest_id": ""}, {"manifest_id": name, "seq": "x"},
+                    {"manifest_id": name, "seq": 3_000_000_000}, {"manifest_id": name, "seq": 1.5, "refusal": ""}):  # fmt: skip
+            report(s, T + timedelta(minutes=5), odd)
+        s.add(EaStatusSnapshot(portfolio_id="gold-a", received_at=T, state="running", digest="0" * 64, body={}))
+    assert owner(db, T + timedelta(hours=1)) == "gold-a/v1"
+
+
+def test_a_lost_answer_is_settled_by_the_eas_own_report(db: Database) -> None:
+    with db.session() as s:
+        event(s, T, "start", assign(s, T))
+        name = event(s, T + timedelta(hours=1), "start", assign(s, T + timedelta(hours=1), "v2"), outcome="failed", gateway_status=0)
+        report(s, T + timedelta(hours=1, minutes=3), {"manifest_id": name})
+    assert owner(db, T + timedelta(hours=1, minutes=2)) is None
+    assert owner(db, T + timedelta(hours=1, minutes=5)) == "gold-a/v2"
+
+
+def test_a_manifest_no_start_explains_ends_the_run(db: Database) -> None:
+    """The api died between the delivery and its own record."""
+    with db.session() as s:
+        event(s, T, "start", assign(s, T))
+        report(s, T + timedelta(hours=1), {"manifest_id": "unknown", "seq": 1})  # the same number again proves nothing
+    assert owner(db, T + timedelta(minutes=30)) == "gold-a/v1"
+    assert owner(db, T + timedelta(minutes=59, seconds=30)) is None and owner(db, T + timedelta(hours=2)) is None
+
+
 def test_a_renewal_of_the_same_assignment_loses_nothing(db: Database) -> None:
     with db.session() as s:
         first = assign(s, T)
         event(s, T, "start", first, until=T + timedelta(hours=2))
-        event(s, T + timedelta(hours=1), "start", first, until=T + timedelta(hours=4))
+        event(s, T + timedelta(hours=1), "start", first, until=T + timedelta(hours=4), reported=timedelta(minutes=5))
+        event(s, T + timedelta(hours=1, minutes=30), "start", first, outcome="failed", gateway_status=502, until=T + timedelta(hours=4))
         event(s, T + timedelta(hours=3), "stop", first)
-    for minutes in (59.5, 60.5, 150, 179.5):  # around the renewal, after the first expiry, just before the stop
+    for minutes in (59.5, 60.5, 63, 91, 150, 179.5):  # before its report, after a lost answer, after the first expiry, before the stop
         assert owner(db, T + timedelta(minutes=minutes)) == "gold-a/v1"
     assert owner(db, T + timedelta(minutes=181)) is None
 

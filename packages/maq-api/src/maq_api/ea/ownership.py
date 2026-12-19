@@ -5,9 +5,10 @@ keeps its old strategy until the next start reaches it. What ran is therefore re
 terminal (``ea_events``), each naming its assignment, and the EA's own reports (``ea_status_snapshots``), which name the manifest
 it really runs:
 
-* a run begins when the EA first reports the started manifest. Between the start and that report, or without one (the EA refused
-  it, or never read it), nobody knows which strategy trades;
-* it ends at the portfolio's next start, also at one whose answer was lost: the file may have arrived;
+* a run begins when the EA first reports the started manifest (by its unique id) as the one it runs. Between the start and that
+  report, or without one (the EA refused it, or never read it), nobody knows which strategy trades;
+* it ends at the portfolio's next start, also at one whose answer was lost: the file may have arrived. It ends as well when the EA
+  reports a manifest that no start here explains;
 * another start of the same assignment goes on with the run;
 * a position belongs to the run in which it was OPENED: a later deal of it (its exit) keeps that owner;
 * a stop, a revoke or an expiry ends the entries of a run, so nothing opened afterwards belongs to it;
@@ -60,12 +61,19 @@ def _later(a: datetime | None, b: datetime | None) -> datetime | None:
     return None if a is None or b is None else max(a, b)
 
 
-def _first_reports(session: Session, portfolios: set[str]) -> dict[tuple[str, int], datetime]:
-    """When the EA first reported each manifest number as the one it runs."""
-    seq = EaStatusSnapshot.body["manifest"]["seq"].as_integer()
-    rows = session.execute(select(EaStatusSnapshot.portfolio_id, seq, func.min(EaStatusSnapshot.received_at)).where(
-        EaStatusSnapshot.portfolio_id.in_(portfolios)).group_by(EaStatusSnapshot.portfolio_id, seq))  # fmt: skip
-    return {(pid, int(n)): _aware(at) for pid, n, at in rows if n is not None}
+def _first_reports(session: Session, portfolios: set[str]) -> dict[str, dict[str, datetime]]:
+    """Per portfolio: when the EA first reported each manifest as the one it runs. A refused manifest never ran. The id is compared as
+    text: the number can repeat (a lost gateway state), and a malformed report must never stop the reader."""
+    manifest = EaStatusSnapshot.body["manifest"]["manifest_id"].as_string()
+    refusal = EaStatusSnapshot.body["manifest"]["refusal"].as_string()
+    rows = session.execute(select(EaStatusSnapshot.portfolio_id, manifest, func.min(EaStatusSnapshot.received_at)).where(
+        EaStatusSnapshot.portfolio_id.in_(portfolios), EaStatusSnapshot.state != "refused", func.coalesce(refusal, "") == "")
+        .group_by(EaStatusSnapshot.portfolio_id, manifest))  # fmt: skip
+    out: dict[str, dict[str, datetime]] = {}
+    for portfolio_id, name, at in rows:
+        if name:
+            out.setdefault(portfolio_id, {})[str(name)] = _aware(at)
+    return out
 
 
 def runs(session: Session, terminal_id: str) -> list[Run]:
@@ -81,10 +89,10 @@ def runs(session: Session, terminal_id: str) -> list[Run]:
             .order_by(EaEvent.id)):  # fmt: skip
         by_portfolio.setdefault(event.portfolio_id, []).append(event)
     reports = _first_reports(session, portfolios)
-    return [r for events in by_portfolio.values() for r in _portfolio_runs(events, assignments, reports)]
+    return [r for pid, events in by_portfolio.items() for r in _portfolio_runs(events, assignments, reports.get(pid, {}))]
 
 
-def _portfolio_runs(events: list[EaEvent], assignments: dict[int, EaAssignment], reports: dict[tuple[str, int], datetime]) -> list[Run]:
+def _portfolio_runs(events: list[EaEvent], assignments: dict[int, EaAssignment], reports: dict[str, datetime]) -> list[Run]:
     done: list[Run] = []
     now: list[Run] = []  # the latest start: its unconfirmed part, then its confirmed one
 
@@ -92,11 +100,17 @@ def _portfolio_runs(events: list[EaEvent], assignments: dict[int, EaAssignment],
         done.extend(replace(r, end=at if r.end is None else min(r.end, at)) for r in now)
         now.clear()
 
-    for event in events:
-        at, delivered = _aware(event.created_at), event.outcome == "delivered"
+    known = {e.file_id for e in events if e.file_id}
+    steps: list[tuple[datetime, EaEvent | None]] = [(_aware(e.created_at), e) for e in events]
+    steps += [(at - MARGIN, None) for name, at in reports.items() if name not in known]  # started by nobody we know of
+    for at, event in sorted(steps, key=lambda step: step[0]):
+        if event is None:
+            close(at)
+            continue
+        delivered, seen = event.outcome == "delivered", reports.get(event.file_id or "")
         if delivered and event.action in ENDS_ENTRIES:
             close(at)
-        if event.action != "start" or (not delivered and _refused(event)):
+        if event.action != "start" or (not delivered and seen is None and _refused(event)):
             continue
         a = assignments.get(event.assignment_id or 0)
         until = _aware(event.valid_until) if event.valid_until else None
@@ -108,7 +122,6 @@ def _portfolio_runs(events: list[EaEvent], assignments: dict[int, EaAssignment],
         if a is None:
             continue
         run = Run(event.portfolio_id, a.id, a.strategy_version_id, int(a.magic or 0), at, until, certain=False)
-        seen = reports.get((event.portfolio_id, event.seq)) if delivered and event.seq is not None else None
         if seen is None:
             now.append(run)
         else:
