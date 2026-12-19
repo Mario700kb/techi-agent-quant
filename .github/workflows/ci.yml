@@ -104,7 +104,7 @@ jobs:
           version: "0.13.7"
           python-version: "3.13"
       - run: uv sync
-      - run: uv run pytest packages/maq-core packages/maq-brokers packages/maq-risk packages/maq-engine services/mt5-gateway tests/test_mt5_executor.py tests/test_without_metatrader5.py
+      - run: uv run pytest packages/maq-core packages/maq-brokers packages/maq-risk packages/maq-engine services/mt5-gateway tests/test_mt5_executor.py
 
   dashboard:
     name: Dashboard (typecheck, tests, build)

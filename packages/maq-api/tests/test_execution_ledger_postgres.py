@@ -143,3 +143,37 @@ def test_an_unknown_gateway_blocks_the_upgrade_and_data_blocks_the_downgrade(
     assert db.current_revision() == "0020_research_evidence"
     db.dispose()
     reset_postgres(url)
+
+
+def test_a_deal_that_another_reader_is_just_storing_is_unchanged(pg: Database) -> None:
+    """The slower reader saw no row and then waits on the unique index: its insert must fail inside its savepoint only."""
+    import threading
+    import time
+
+    from sqlalchemy import text
+
+    with pg.session() as s:
+        ledger.bind_account(s, "primary", "acc-1", actor=None, reason="login", now=NOW)
+    out: list[Any] = []
+
+    def second() -> None:
+        try:
+            with pg.session() as s:
+                out.append(ledger.record_deal(s, "primary", "acc-1", DEAL, environment="demo", now=NOW)[0])
+                out.append(s.execute(text("SELECT count(*) FROM execution_deals")).scalar_one())  # the session is still usable
+        except Exception as error:
+            out.append(error)
+
+    with pg.session() as first:
+        assert ledger.record_deal(first, "primary", "acc-1", DEAL, environment="demo", now=NOW)[0] == "imported"
+        first.flush()
+        thread = threading.Thread(target=second)
+        thread.start()
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            with pg.engine.connect() as c:
+                if c.execute(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()")).scalar_one():
+                    break
+            time.sleep(0.02)
+    thread.join(10)
+    assert out == ["unchanged", 1]

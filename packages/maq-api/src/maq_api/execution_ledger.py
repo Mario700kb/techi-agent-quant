@@ -263,9 +263,9 @@ def record_deal(session: Session, terminal_id: str, account_id: str, deal: Mappi
                         strategy_version_id=strategy_version_id, execution_source=execution_source,
                         environment=environment, portfolio_id=portfolio_id, recorded_at=_now(now),
                         raw=json.loads(json.dumps(dict(deal), default=str)), **values)  # fmt: skip
-    session.add(row)
     try:
-        with session.begin_nested():
+        with session.begin_nested():  # the row is added inside: opening a savepoint flushes what is already pending, outside it
+            session.add(row)
             session.flush()
     except IntegrityError:
         again = session.scalars(select(ExecutionDeal).where(
