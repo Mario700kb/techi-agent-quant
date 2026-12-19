@@ -347,6 +347,8 @@ RANGE_MIN_INTERVAL = 1.0
 RANGE_SYMBOLS: frozenset[str] = frozenset({"XAUUSD", "XAGUSD", "EURUSD", "GBPUSD", "USDJPY", "USDCHF", "USDCAD",
                                            "AUDUSD", "USDSEK"})  # fmt: skip
 RANGE_TIMEOUT = 60.0
+BEFORE_MAX_COUNT = 1000  # one page of an operator's chart
+BEFORE_TIMEOUT = 20.0
 
 
 def create_app(
@@ -794,6 +796,36 @@ def create_app(
         symbol: str, timeframe: Timeframe, count: Annotated[int, Query(gt=0, le=10_000)]
     ) -> list[Bar]:
         return await broker.bars(symbol, timeframe, count)
+
+    before_lock = asyncio.Lock()
+
+    @app.get("/bars/{symbol}/before", dependencies=data)
+    async def bars_before(symbol: str, timeframe: Timeframe, before: datetime,
+                          count: Annotated[int, Query(gt=0, le=BEFORE_MAX_COUNT)] = 300) -> dict[str, Any]:  # fmt: skip
+        """Read only, for the operator's chart (``techi-gateway-bars-before/1``): completed bars that opened before ``before``.
+
+        A route of its own, because an older image would ignore an unknown parameter of ``/bars/{symbol}`` and answer with the
+        newest bars. It names the account it read and the clock rule it used. One request at a time; not a research export."""
+        if before.tzinfo is None:
+            raise HTTPException(status_code=422, detail={"error": "utc_required", "message": "before needs a time zone"})
+        if timeframe not in RANGE_MAX_DAYS:
+            raise HTTPException(status_code=422, detail={"error": "timeframe", "message": "M1 to D1"})
+        reader = getattr(broker, "bars_before", None)
+        if reader is None:
+            raise HTTPException(status_code=501, detail={"error": "not_supported"})
+        async with before_lock:
+            account = await read_account_within(broker, account_read_timeout)
+            try:
+                found: list[Bar] = await asyncio.wait_for(reader(symbol, timeframe, before.astimezone(UTC), count), BEFORE_TIMEOUT)
+            except TimeoutError:
+                raise HTTPException(status_code=504, detail={"error": "timeout"}) from None
+            after = await read_account_within(broker, account_read_timeout)
+        if (account.server, account.login) != (after.server, after.login):
+            raise HTTPException(status_code=409, detail={"error": "account_changed"})
+        return {"format": "techi-gateway-bars-before/1", "symbol": symbol, "timeframe": timeframe.value,
+                "before": before.astimezone(UTC).isoformat(), "server": account.server, "login_masked": mask_login(account.login),
+                "account_kind": account.kind.value, "clock_rule": KNOWN_SERVER_RULES.get(account.server or "") if clock.time_rule() else None,
+                "count": len(found), "bars": [b.model_dump(mode="json") for b in found]}  # fmt: skip
 
     range_lock = asyncio.Lock()
     range_last = [0.0]

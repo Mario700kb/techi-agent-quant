@@ -116,6 +116,13 @@ class ReadOnlyBroker:
         result: list[dict[str, Any]] = await reader(symbol, timeframe, server_from, server_to)
         return result
 
+    async def bars_before(self, symbol: str, timeframe: Timeframe, before: datetime, count: int) -> Any:
+        """Read only (a chart's older candles), if the inner broker offers it."""
+        reader = getattr(self.inner, "bars_before", None)
+        if reader is None:
+            raise NotImplementedError("this broker offers no older candles")
+        return await reader(symbol, timeframe, before, count)
+
     async def terminal_facts(self) -> dict[str, Any]:
         reader = getattr(self.inner, "terminal_facts", None)
         return {} if reader is None else dict(await reader())

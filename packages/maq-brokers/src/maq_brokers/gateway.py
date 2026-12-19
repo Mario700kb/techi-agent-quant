@@ -73,6 +73,10 @@ class DealsUnsupported(BrokerError):
     """The gateway has no deal history route (an image before v03.7.0): unknown, never empty."""
 
 
+class HistoryUnsupported(BrokerError):
+    """The gateway has no route for older candles (an image before MT-3): unknown, never an empty history."""
+
+
 class Mt5GatewayBroker:
     def __init__(
         self,
@@ -147,6 +151,17 @@ class Mt5GatewayBroker:
             f"/bars/{symbol}", params={"timeframe": timeframe.value, "count": count}
         )
         return _BARS.validate_python(data)
+
+    async def bars_before(self, symbol: str, timeframe: Timeframe, before: datetime, count: int) -> dict[str, Any]:
+        """The gateway's ``/bars/{symbol}/before``: ``bars`` and the server, account and clock rule they were read under."""
+        params = {"timeframe": timeframe.value, "before": before.isoformat(), "count": count}
+        try:
+            data = await self._get(f"/bars/{symbol}/before", params=params)
+        except BrokerError as error:
+            if str(error).startswith((f"GET /bars/{symbol}/before: 404", f"GET /bars/{symbol}/before: 501")):
+                raise HistoryUnsupported(str(error)) from error
+            raise
+        return {**data, "bars": _BARS.validate_python(data["bars"])}
 
     async def calculate_margin(self, symbol: str, side: Side, volume: float,
                                price: float | None = None) -> float:  # fmt: skip

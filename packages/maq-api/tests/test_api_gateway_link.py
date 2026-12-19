@@ -50,8 +50,8 @@ def make_terminal(trade_mode: int = c.ACCOUNT_TRADE_MODE_DEMO) -> SimulatedTermi
 class FakeGateway:
     """The real gateway app served by uvicorn in a background thread."""
 
-    def __init__(self, sim: SimulatedTerminal, port: int) -> None:
-        self.sim, self.port = sim, port
+    def __init__(self, sim: SimulatedTerminal, port: int, token: str = TOKEN) -> None:
+        self.sim, self.port, self.token = sim, port, token
         self._server: uvicorn.Server | None = None
         self._thread: threading.Thread | None = None
 
@@ -66,7 +66,7 @@ class FakeGateway:
             async def main() -> None:
                 broker = Mt5Broker(self.sim, clock=ManualClock(self.sim.now))
                 await broker.connect()
-                app = create_gateway(broker, token=TOKEN)
+                app = create_gateway(broker, token=self.token)
                 config = uvicorn.Config(app, host="127.0.0.1", port=self.port, log_level="warning")
                 self._server = uvicorn.Server(config)
                 ready.set()
@@ -217,6 +217,18 @@ class TestOverTheWire:
             return {t["freshness"] for t in ticks if t["available"]}
 
         assert states(timedelta(seconds=3)) == {"fresh"} and states(timedelta(hours=2)) == {"stale"}
+
+    def test_older_bars_come_before_the_shown_ones(self, make_client: Callable[..., TestClient], gateway: FakeGateway) -> None:
+        gateway.sim.set_rates("EURUSD", [1.08 + 0.0001 * n for n in range(60)])
+        client = make_client(broker_factory=lambda: Mt5GatewayBroker(
+            gateway.url, token=TOKEN, follow_events=False, timeout=2.0))  # fmt: skip
+        client.post("/api/v1/gateway/diagnostics")
+        url, params = "/api/v1/market/EURUSD/bars", {"timeframe": "M15", "count": 10}
+        newest = client.get(url, params=params).json()
+        older = client.get(url, params={**params, "before": newest["bars"][0]["time"]}).json()
+        assert older["available"] and len(older["bars"]) == 10 and older["forming"] is None and older["source"] == newest["source"]
+        assert older["bars"][-1]["time"] < newest["bars"][0]["time"]
+        assert client.get(url, params={**params, "before": "2031-01-01T00:00:00"}).json()["available"] is False
 
     def test_bars_of_a_switched_account_are_refused(self, make_client: Callable[..., TestClient], gateway: FakeGateway) -> None:
         """The terminal is asked after the reads: the monitor's own snapshot would still name the old account."""

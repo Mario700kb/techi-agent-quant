@@ -25,6 +25,7 @@ why:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -129,6 +130,13 @@ class ServerClock:
             return expected
         self.source, self.detail = "auto_unverified", why
         return None
+
+    def time_rule(self) -> Callable[[datetime], timedelta] | None:
+        """The known server's DST rule for ``Mt5Broker.set_server_time_rule``. None: unknown server or a fixed offset."""
+        rule = KNOWN_SERVER_RULES.get(self.server or "")
+        if rule is None or self.source not in ("auto", "server_rule"):
+            return None
+        return lambda utc: timedelta(hours=rule_offset_hours(rule, utc))
 
     def advance_rule(self) -> float | None:
         """Apply a known DST transition without an account switch, in auto mode only."""

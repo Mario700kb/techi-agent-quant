@@ -149,6 +149,7 @@ async def calibrate_clock(
     the verified server is recorded for ``/status``)."""
     if not auto:
         clock.set_server(server)
+        broker.set_server_time_rule(None)  # the operator fixed one offset
         return
     now = now or clock.utc_clock.now()
     try:
@@ -160,6 +161,7 @@ async def calibrate_clock(
     applied = clock.calibrate(detected, why, trigger=trigger, server=server, now=now)
     if applied is not None:
         broker.set_server_time_offset(timedelta(hours=applied))
+    broker.set_server_time_rule(clock.time_rule())  # past times by the offset valid then, for a known server only
     if clock.source == "auto" and applied is not None:
         print(f"maq-gateway: trade server offset UTC{applied:+g} ({trigger}; {why})")
     elif applied is not None:

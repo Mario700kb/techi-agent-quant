@@ -183,6 +183,7 @@ class Mt5Broker:
         self._clock = clock or SystemClock()
         self._window = history_window
         self._offset = server_time_offset
+        self._rule: Callable[[datetime], timedelta] | None = None
         self._name = name
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mt5")
         self._hub = EventHub()
@@ -211,6 +212,23 @@ class Mt5Broker:
         if abs(offset) > timedelta(hours=14):
             raise ValueError("a trade-server UTC offset must be within +/-14 hours")
         self._offset = offset
+
+    def set_server_time_rule(self, rule: Callable[[datetime], timedelta] | None) -> None:
+        """The documented DST rule of the trade server: UTC -> server minus UTC. With it every time is converted by the offset
+        that was valid THEN. None (an unknown server, or a fixed offset chosen by the operator): the one offset for all."""
+        self._rule = rule
+
+    def _utc(self, server_seconds: float) -> datetime:
+        """A terminal timestamp (the server's wall clock as epoch seconds) in UTC."""
+        server = datetime.fromtimestamp(server_seconds, UTC)
+        if self._rule is None:
+            return server - self._offset
+        around = {self._rule(server - timedelta(days=1)), self._rule(server + timedelta(days=1))}
+        fits = [server - offset for offset in around if self._rule(server - offset) == offset]
+        return fits[0] if len(fits) == 1 else server - self._offset  # the changed hour itself: the market is closed then
+
+    def _to_server(self, utc: datetime) -> datetime:
+        return utc + (self._offset if self._rule is None else self._rule(utc))
 
     def events(self) -> Subscription:
         return self._hub.subscribe()
@@ -302,19 +320,26 @@ class Mt5Broker:
         rates = await self._call("copy_rates_from_pos", symbol, mt5_timeframe, 1, count)
         if rates is None:
             raise BrokerConnectionError(f"copy_rates_from_pos failed: {await self._last_error()}")
-        return [
-            Bar(
-                time=datetime.fromtimestamp(int(row["time"]), UTC) - self._offset,
-                open=float(row["open"]),
-                high=float(row["high"]),
-                low=float(row["low"]),
-                close=float(row["close"]),
-                tick_volume=float(row["tick_volume"]),
-                spread=int(row["spread"]),
-                real_volume=float(row["real_volume"]),
-            )
-            for row in rates
-        ]
+        return [self._bar(row) for row in rates]
+
+    def _bar(self, row: Any) -> Bar:
+        return Bar(time=self._utc(int(row["time"])), open=float(row["open"]), high=float(row["high"]), low=float(row["low"]),
+                   close=float(row["close"]), tick_volume=float(row["tick_volume"]), spread=int(row["spread"]),
+                   real_volume=float(row["real_volume"]))  # fmt: skip
+
+    async def bars_before(self, symbol: str, timeframe: Timeframe, before: datetime, count: int) -> list[Bar]:
+        """Read only, for a chart that scrolls back: up to ``count`` completed bars that opened before ``before`` (UTC)."""
+        if count <= 0 or before.tzinfo is None:
+            raise ValueError("a positive count and a time with a zone are needed")
+        await self._symbol_info(symbol)
+        mt5_timeframe = getattr(self._require(), f"TIMEFRAME_{timeframe.value}")
+        # two more than asked: the bar at ``before`` itself and the forming one are left out below
+        rates = await self._call("copy_rates_from", symbol, mt5_timeframe, self._to_server(before.astimezone(UTC)), count + 2)
+        if rates is None:
+            raise BrokerConnectionError(f"copy_rates_from failed: {await self._last_error()}")
+        now, length = self._clock.now(), timeframe.duration
+        bars = [b for b in (self._bar(row) for row in rates) if b.time < before and b.time + length <= now]
+        return bars[-count:]
 
     async def rates_range(self, symbol: str, timeframe: Timeframe, server_from: datetime,
                           server_to: datetime) -> list[dict[str, Any]]:  # fmt: skip
@@ -468,7 +493,7 @@ class Mt5Broker:
                     tp=float(row.tp) or None,
                     placed_at=self._time(row, "time_setup"),
                     expires_at=(
-                        datetime.fromtimestamp(int(row.time_expiration), UTC) - self._offset
+                        self._utc(int(row.time_expiration))
                         if int(getattr(row, "time_expiration", 0) or 0)
                         else None
                     ),
@@ -832,8 +857,8 @@ class Mt5Broker:
         return rows[0]
 
     def _window_bounds(self, since: datetime | None = None) -> tuple[datetime, datetime]:
-        now = self._clock.now() + self._offset
-        start = (since + self._offset) if since is not None else now - self._window
+        now = self._to_server(self._clock.now())
+        start = self._to_server(since) if since is not None else now - self._window
         return start - timedelta(days=1), now + timedelta(days=2)
 
     async def _history_deals(self, since: datetime | None = None) -> list[Any]:
@@ -1045,7 +1070,7 @@ class Mt5Broker:
     def _time(self, row: Any, field: str = "time") -> datetime:
         millis = int(getattr(row, f"{field}_msc", 0) or 0)
         seconds = millis / 1000 if millis else float(getattr(row, field, 0) or 0)
-        return datetime.fromtimestamp(seconds, UTC) - self._offset
+        return self._utc(seconds)
 
     def _remember(self, result: OrderResult) -> OrderResult:
         self._results[result.client_order_id] = result

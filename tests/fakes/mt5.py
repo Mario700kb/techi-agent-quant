@@ -339,8 +339,9 @@ class FakeMT5(types.ModuleType):
     def copy_rates_from(
         self, symbol: str, timeframe: int, date_from: datetime, count: int
     ) -> np.ndarray | None:
+        """Like MetaTrader5.copy_rates_from: up to ``count`` bars that opened at or before ``date_from`` (server clock)."""
         rates = self.rates.get(symbol)
-        return None if rates is None else rates[-count:]
+        return None if rates is None else rates[rates["time"] <= int(date_from.timestamp())][-count:]
 
     def copy_rates_range(
         self, symbol: str, timeframe: int, date_from: datetime, date_to: datetime

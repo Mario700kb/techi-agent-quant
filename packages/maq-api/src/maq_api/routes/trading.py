@@ -51,6 +51,7 @@ from maq_api.views import (
     risk_view,
     start_of_day,
 )
+from maq_brokers.gateway import HistoryUnsupported
 from maq_core.config import HARD_LIMITS
 from maq_core.domain import Timeframe
 
@@ -263,6 +264,7 @@ async def market_bars(
     timeframe: Annotated[str, Query(pattern=BAR_TIMEFRAMES)] = "M15",
     count: Annotated[int, Query(ge=10, le=500)] = 200,
     terminal: Terminal = PRIMARY,
+    before: Annotated[datetime | None, Query()] = None,
 ) -> BarsView:
     """Completed OHLC bars of the terminal's MT5 DEMO account, read through the monitor's read-only broker.
 
@@ -295,13 +297,20 @@ async def market_bars(
     if broker is None:
         return missing("the MT5 link is not open yet", quote.broker_symbol)
     identity = snap.identity
+    if before is not None and before.tzinfo is None:
+        return missing("before needs a time zone", quote.broker_symbol)
     try:
-        rows = await broker.bars(quote.broker_symbol, Timeframe(timeframe), count)
+        if before is not None:  # older candles for the operator's eyes: shown, never stored or exported
+            rows = (await broker.bars_before(quote.broker_symbol, Timeframe(timeframe), before, count))["bars"]
+        else:
+            rows = await broker.bars(quote.broker_symbol, Timeframe(timeframe), count)
+    except HistoryUnsupported:
+        return missing("older candles need a newer MT5 gateway", quote.broker_symbol)
     except Exception as error:  # the reason, never an empty series shown as data
         return missing(f"bars unavailable ({type(error).__name__})", quote.broker_symbol)
     bars = [BarView(time=b.time, open=b.open, high=b.high, low=b.low, close=b.close,
                     tick_volume=b.tick_volume) for b in rows]  # fmt: skip
-    forming = await _forming_bar(broker, quote.broker_symbol, timeframe, bars)
+    forming = None if before is not None else await _forming_bar(broker, quote.broker_symbol, timeframe, bars)
     after = await monitor.read_identity()  # asked at the terminal, after the reads
     if identity is None or not identity.same_account(after):
         return missing("the MT5 account changed while the bars were read" if after is not None
