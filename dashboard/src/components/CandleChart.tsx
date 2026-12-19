@@ -21,6 +21,9 @@ export interface ChartMarker {
   approved: boolean; // the preliminary risk check, not an entry
   paper?: string;
   detail?: string;
+  /** What the marker is called ("AI" when absent) and how it ended (the risk check's words when absent): another engine's signals. */
+  name?: string;
+  status?: string;
 }
 
 /** A PAPER position: entry / stop / target from the entry candle to the right edge. */
@@ -31,7 +34,27 @@ export interface ChartLevels {
   sl: number;
   tp: number | null;
   label: string;
+  /** A closed position: the levels stop at this time instead of running to the right edge. */
+  tEnd?: number;
 }
+
+/** A closed PAPER position: entry and exit joined by a thin line coloured by its result. The shapes carry the evidence, not the colour. */
+export interface ChartTrade {
+  id: string;
+  side: "BUY" | "SELL";
+  tIn: number;
+  tOut: number;
+  entry: number;
+  exit: number;
+  result: "win" | "loss" | "flat" | "unknown";
+  /** reliable: solid line, filled circle. inconclusive: dashed, hollow circle. administrative: dotted, square. unknown: dash-dot, diamond. */
+  evidence: "reliable" | "inconclusive" | "administrative" | "unknown";
+  /** The hover text (reason for the exit, evidence, result), already translated. */
+  text: string;
+}
+
+/** At most this many closed positions are drawn at once (the newest; the selected one always): a dense run stays readable. */
+export const MAX_DRAWN_TRADES = 40;
 
 export function toCandles(bars: BarView[]): Candle[] {
   return bars.map((b) => ({ t: Date.parse(b.time), o: b.open, h: b.high, l: b.low, c: b.close, v: b.tick_volume }));
@@ -71,10 +94,15 @@ export function candleSlot(candles: Candle[], t: number, tfMs: number): number {
   return i < 0 ? candles.length - 1 : i;
 }
 
+/** The operator's declared account type in words: "standard" -> "Standard", "raw_spread" -> "Raw Spread" (anything else as it is). */
+export function accountTypeName(type: string | null | undefined): string | null {
+  return type === "standard" ? "Standard" : type === "raw_spread" ? "Raw Spread" : type || null;
+}
+
 /** "ICMarketsSC-Demo · primary · *****361 · Standard": the known parts of a market source. */
 export function sourceCaption(source: MarketSource | null | undefined): string | null {
   if (!source) return null;
-  const parts = [source.broker_server, source.terminal_id, source.account_login_masked, source.account_type].filter((x): x is string => Boolean(x));
+  const parts = [source.broker_server, source.terminal_id, source.account_login_masked, accountTypeName(source.account_type)].filter((x): x is string => Boolean(x));
   return parts.length ? parts.join(" · ") : null;
 }
 
@@ -116,6 +144,9 @@ export interface CandleChartProps {
   showVolume?: boolean;
   markers?: ChartMarker[];
   levels?: ChartLevels[];
+  /** Closed positions (entry, exit, a line between), drawn only where their candles are loaded. */
+  trades?: ChartTrade[];
+  selectedTradeId?: string | null;
   /** The live bid; pass it only while the quote is fresh (the last bar can be up to one period old). */
   livePrice?: number | null;
   /** The last known price when it is NOT fresh: drawn muted and dashed with its age, never as live. */
@@ -138,7 +169,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const two = (x: number) => String(x).padStart(2, "0");
 
 export function CandleChart({
-  candles, digits, tfMinutes, height, compact = false, showEma = true, showVolume = true, markers = [], levels = [],
+  candles, digits, tfMinutes, height, compact = false, showEma = true, showVolume = true, markers = [], levels = [], trades = [], selectedTradeId = null,
   livePrice, staleQuote, seriesKey, source, focusT, markT, initialCount = 100, label, toolbar,
 }: CandleChartProps) {
   const { price_colors, timezone } = usePreferences();
@@ -162,6 +193,8 @@ export function CandleChart({
     setHover(null);
     setCount(initialCount);
   }, [seriesKey, tfMinutes, initialCount]);
+  // a new focus (a selected position) brings the view back to it, also after a drag
+  useEffect(() => setAnchorT(null), [focusT]);
 
   const visibleCount = Math.max(1, Math.min(count, n));
   const defaultEnd = useMemo(() => {
@@ -338,7 +371,7 @@ export function CandleChart({
           )}
           {shownMarkers.map((m, j) => (
             <span key={j} className="font-sans font-semibold" style={{ color: m.action === "BUY" ? colors.up : colors.down }}>
-              AI {m.action} · {t(m.approved ? "pre-approved" : "rejected by risk")}{m.paper ? ` · ${m.paper}` : ""}{m.detail ? ` · ${m.detail}` : ""}
+              {m.name ?? "AI"} {m.action} · {m.status ?? t(m.approved ? "pre-approved" : "rejected by risk")}{m.paper ? ` · ${m.paper}` : ""}{m.detail ? ` · ${m.detail}` : ""}
             </span>
           ))}
           <span className="ml-auto flex items-center gap-1 font-sans">
@@ -386,25 +419,27 @@ export function CandleChart({
             })}
             {levels.map((lv) => {
               const ei = Math.max(0, candleSlot(candles, lv.t, tfMs)); // before the first loaded candle it starts at the left edge
-              if (ei >= stop) return null;
+              const ej = lv.tEnd === undefined ? n : candleSlot(candles, lv.tEnd, tfMs);
+              if (ei >= stop || ej < start) return null;
               const xs = Math.max(0, geo.x(Math.max(ei, start)) - geo.step / 2);
+              const xe = lv.tEnd === undefined ? plotW : Math.min(plotW, geo.x(ej) + geo.step / 2);
               const yE = geo.y(lv.entry);
               const yS = geo.y(lv.sl);
               const rows: Array<[number, string, string]> = [[lv.entry, "var(--color-ink-2)", "Entry"], [lv.sl, colors.down, "SL"]];
               if (lv.tp !== null) rows.unshift([lv.tp, colors.up, "TP"]);
               return (
                 <g key={`lv${lv.t}${lv.entry}`}>
-                  {lv.tp !== null && <rect x={xs} y={Math.min(geo.y(lv.tp), yE)} width={plotW - xs} height={Math.abs(yE - geo.y(lv.tp))} fill={colors.up} opacity={0.09} />}
-                  <rect x={xs} y={Math.min(yS, yE)} width={plotW - xs} height={Math.abs(yE - yS)} fill={colors.down} opacity={0.09} />
+                  {lv.tp !== null && <rect x={xs} y={Math.min(geo.y(lv.tp), yE)} width={xe - xs} height={Math.abs(yE - geo.y(lv.tp))} fill={colors.up} opacity={0.09} />}
+                  <rect x={xs} y={Math.min(yS, yE)} width={xe - xs} height={Math.abs(yE - yS)} fill={colors.down} opacity={0.09} />
                   {rows.map(([v, c, name]) => {
                     const yy = geo.y(v);
                     const text = `${t(name)}${compact ? "" : ` · ${lv.label}`}`;
                     const tw = text.length * 6.6 + 10;
-                    const narrow = plotW - xs < tw + 20;
+                    const narrow = xe - xs < tw + 20;
                     const tx = narrow ? Math.max(0, xs - tw - 6) : xs + 6;
                     return (
                       <g key={name}>
-                        <line data-level={name} x1={xs} x2={plotW} y1={yy} y2={yy} stroke={c} strokeWidth={1.2} />
+                        <line data-level={name} x1={xs} x2={xe} y1={yy} y2={yy} stroke={c} strokeWidth={1.2} />
                         {!compact && (
                           <>
                             {narrow && <line x1={tx + tw} x2={xs} y1={yy} y2={yy} stroke={c} strokeWidth={1} />}
@@ -442,6 +477,44 @@ export function CandleChart({
                 </g>
               );
             })}
+            {(() => {
+              // closed positions: the newest MAX_DRAWN_TRADES that touch the visible candles, and the selected one always
+              const seen = (k: number) => k >= start && k < stop;
+              const placed = trades.flatMap((tr) => {
+                const a = candleSlot(candles, tr.tIn, tfMs);
+                const b = candleSlot(candles, tr.tOut, tfMs);
+                return a >= 0 && b >= 0 && (seen(a) || seen(b)) ? [{ tr, a, b }] : [];
+              });
+              const drawn = placed.sort((p, q) => q.tr.tOut - p.tr.tOut).filter(({ tr }, k) => k < MAX_DRAWN_TRADES || tr.id === selectedTradeId);
+              const cx = (k: number) => Math.min(plotW, Math.max(0, geo.x(k)));
+              const cy = (v: number) => Math.min(plotH - PAD_TOP, Math.max(PAD_TOP, geo.y(v)));
+              return drawn.map(({ tr, a, b }) => {
+                const color = tr.result === "win" ? colors.up : tr.result === "loss" ? colors.down : "var(--color-ink-3)";
+                const picked = tr.id === selectedTradeId;
+                const dash = tr.evidence === "reliable" ? undefined : tr.evidence === "inconclusive" ? "5 3" : tr.evidence === "administrative" ? "1.5 3" : "6 2 1 2";
+                const xi = cx(a), yi = cy(tr.entry), xo = cx(b), yo = cy(tr.exit);
+                const r = picked ? 5.5 : 4.5;
+                const hollow = tr.evidence === "inconclusive" || tr.evidence === "unknown";
+                const shape = tr.evidence === "administrative"
+                  ? <rect x={xo - r} y={yo - r} width={2 * r} height={2 * r} />
+                  : tr.evidence === "unknown" ? <path d={`M${xo},${yo - r - 1}L${xo + r + 1},${yo}L${xo},${yo + r + 1}L${xo - r - 1},${yo}Z`} /> : <circle cx={xo} cy={yo} r={r} />;
+                const up = tr.side === "BUY";
+                return (
+                  <g key={`tr${tr.id}`} data-trade={tr.id} data-evidence={tr.evidence} data-selected={picked || undefined}>
+                    <title>{tr.text}</title>
+                    <line data-trade-line={tr.id} x1={xi} y1={yi} x2={xo} y2={yo} stroke={color} strokeWidth={picked ? 2.4 : 1.2} strokeDasharray={dash} strokeLinecap="round" />
+                    {seen(a) && <path data-trade-entry={tr.id} d={up ? `M${xi},${yi - 5}L${xi + 4.5},${yi + 3}L${xi - 4.5},${yi + 3}Z` : `M${xi},${yi + 5}L${xi + 4.5},${yi - 3}L${xi - 4.5},${yi - 3}Z`}
+                      fill={up ? colors.up : colors.down} stroke="var(--color-surface)" strokeWidth={0.8} />}
+                    {seen(b) && (
+                      <g data-trade-exit={tr.id} fill={hollow ? "var(--color-surface)" : color} stroke={color} strokeWidth={1.6}>
+                        {picked && <circle cx={xo} cy={yo} r={10} fill="none" stroke="var(--color-accent)" strokeWidth={1.5} />}
+                        {shape}
+                      </g>
+                    )}
+                  </g>
+                );
+              });
+            })()}
             {[...markerAt.entries()].flatMap(([i, list]) => {
               if (i < start || i >= stop) return [];
               const k = candles[i]!;
@@ -466,7 +539,7 @@ export function CandleChart({
                     })}
                     {group.length > 3 && <text x={xx + sz + 3} y={outer + 4} fontSize={11} fontWeight={600} className="fill-ink-2">{`×${group.length}`}</text>}
                     {labelled.has(`${i}${action}`) && (
-                      <text x={xx} y={buy ? outer + sz + 13 : outer - sz - 5} textAnchor="middle" fontSize={11} fontWeight={600} className="fill-ink-2">AI {action}{group.every((m) => !m.approved) ? " ✕" : ""}</text>
+                      <text x={xx} y={buy ? outer + sz + 13 : outer - sz - 5} textAnchor="middle" fontSize={11} fontWeight={600} className="fill-ink-2">{group[0]?.name ?? "AI"} {action}{group.every((m) => !m.approved) ? " ✕" : ""}</text>
                     )}
                   </g>
                 );
@@ -529,7 +602,9 @@ export function CandleChart({
 }
 
 /** A chart legend row shared by the pages. */
-export function CandleLegend({ compact = false, signals = true }: { compact?: boolean; signals?: boolean }) {
+export function CandleLegend({ compact = false, signals = true, trades = false, accepted = "AI signal pre-approved by risk", refused = "rejected by risk" }: {
+  compact?: boolean; signals?: boolean; trades?: boolean; accepted?: string; refused?: string;
+}) {
   const { price_colors } = usePreferences();
   const t = useT();
   const { up, down } = candleColors(price_colors);
@@ -537,8 +612,16 @@ export function CandleLegend({ compact = false, signals = true }: { compact?: bo
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-3">
       {!compact && <span className="inline-flex items-center gap-1.5"><i className="h-0.5 w-3.5 rounded" style={{ background: "#e3b341" }} />EMA 20</span>}
       {!compact && <span className="inline-flex items-center gap-1.5"><i className="h-0.5 w-3.5 rounded" style={{ background: "#a78bfa" }} />EMA 50</span>}
-      {signals && <span className="inline-flex items-center gap-1.5"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill={up} /></svg>{t("AI signal pre-approved by risk")}</span>}
-      {signals && <span className="inline-flex items-center gap-1.5"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill="none" stroke={up} strokeWidth="1.4" /></svg>{t("rejected by risk")}</span>}
+      {signals && <span className="inline-flex items-center gap-1.5"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill={up} /></svg>{t(accepted)}</span>}
+      {signals && <span className="inline-flex items-center gap-1.5"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill="none" stroke={up} strokeWidth="1.4" /></svg>{t(refused)}</span>}
+      {trades && (
+        <>
+          <span className="inline-flex items-center gap-1.5"><svg width="22" height="11" aria-hidden><line x1="1" y1="5.5" x2="21" y2="5.5" stroke={up} strokeWidth="1.4" /><circle cx="17" cy="5.5" r="3.4" fill={up} stroke={up} /></svg>{t("Reliable exit")}</span>
+          <span className="inline-flex items-center gap-1.5"><svg width="22" height="11" aria-hidden><line x1="1" y1="5.5" x2="21" y2="5.5" stroke={up} strokeWidth="1.4" strokeDasharray="5 3" /><circle cx="17" cy="5.5" r="3.4" fill="none" stroke={up} strokeWidth="1.4" /></svg>{t("Inconclusive exit")}</span>
+          <span className="inline-flex items-center gap-1.5"><svg width="22" height="11" aria-hidden><line x1="1" y1="5.5" x2="21" y2="5.5" stroke={up} strokeWidth="1.4" strokeDasharray="1.5 3" /><rect x="13.6" y="2.1" width="6.8" height="6.8" fill={up} stroke={up} /></svg>{t("Administrative exit")}</span>
+          <span className="inline-flex items-center gap-1.5"><svg width="22" height="11" aria-hidden><line x1="1" y1="5.5" x2="21" y2="5.5" stroke={up} strokeWidth="1.4" strokeDasharray="6 2 1 2" /><path d="M17 1.5 20.5 5.5 17 9.5 13.5 5.5Z" fill="none" stroke={up} strokeWidth="1.4" /></svg>{t("Unknown exit")}</span>
+        </>
+      )}
       {signals && <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm" style={{ background: up, opacity: 0.45 }} />{t("to TP")}</span>}
       {signals && <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm" style={{ background: down, opacity: 0.45 }} />{t("to SL")}</span>}
     </div>

@@ -16,6 +16,7 @@ import { useSearchParam } from "../components/factory/Tabs";
 import { useBroker, useMt5Accounts } from "../api/hooks";
 import type { AccountTransitionView, BrokerView, Mt5AccountView, Mt5AccountsView, TerminalConnectionPhase } from "../api/types";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
+import { accountTypeName } from "../components/CandleChart";
 import { Badge, Button, Card, KeyValue, Notice, PageHeader, QueryView, Timestamp } from "../components/ui";
 import type { Tone } from "../lib/status";
 
@@ -220,7 +221,9 @@ function AccountCard({ account, ask, gatewayAdmin, busy, terminal }: { account: 
   const [label, setLabel] = useState(account.label);
   const [newPassword, setNewPassword] = useState<string | null>(null);
   const [newInvestor, setNewInvestor] = useState(account.password?.mode === "investor");
+  const [accountType, setAccountType] = useState(account.account_type ?? "");
   useEffect(() => setLabel(account.label), [account.version, account.label]);
+  useEffect(() => setAccountType(account.account_type ?? ""), [account.version, account.account_type]);
   // v03.7.3: an account bound to a further terminal shows that terminal's live phase (the same query as its card)
   const further = account.terminal ?? null;  // primary too, once its activation is recorded as its binding
   const bound = useQuery({ ...terminalQuery(further ?? "primary"), enabled: Boolean(further) });
@@ -257,6 +260,7 @@ function AccountCard({ account, ask, gatewayAdmin, busy, terminal }: { account: 
           ["Password", account.password
             ? <span key="p" className="font-mono text-xs text-ink-3">{t("stored ({fingerprint})", { fingerprint: account.password.fingerprint })}{account.password.mode === "investor" ? ` · ${t("investor (read-only)")}` : ""}</span>
             : <Badge key="p" tone="warn"><T>MISSING</T></Badge>],
+          ["Account type", account.account_type ? t(accountTypeName(account.account_type) ?? "") : t("not declared")],
           ["Terminal", account.terminal ? <span key="tm" className="font-mono text-xs">{account.terminal}</span> : (account.is_active ? "primary" : t("none"))],
           ["Last login", account.last_checked_at
             ? <span key="c" className="text-xs">{account.status_detail ? st(account.status_detail) : account.status} · <Timestamp iso={account.last_checked_at} /></span>
@@ -271,6 +275,20 @@ function AccountCard({ account, ask, gatewayAdmin, busy, terminal }: { account: 
           title: "Rename account", confirmLabel: "Save",
           run: (r) => mt5Config.update(account.id, account.version, r, { label: label.trim() }),
         })}><T>Save label</T></Button>
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="min-w-0 flex-1 text-xs text-ink-3"><T>Account type</T>
+          <select className={FIELD} value={accountType} onChange={(e) => setAccountType(e.target.value)}>
+            <option value="">{t("Not declared")}</option>
+            <option value="standard">{t("Standard")}</option>
+            <option value="raw_spread">{t("Raw Spread")}</option>
+          </select>
+        </label>
+        <Button disabled={accountType === (account.account_type ?? "")} onClick={() => ask({
+          title: "Declare the account type", confirmLabel: "Save account type",
+          detail: t("This is your statement: MT5 does not report the account type. It is shown beside every price source of this account."),
+          run: (r) => mt5Config.update(account.id, account.version, r, { account_type: accountType === "standard" || accountType === "raw_spread" ? accountType : null }),
+        })}><T>Save account type</T></Button>
       </div>
       {newPassword !== null && (
         <form aria-label={t("Replace MT5 password")} className="flex flex-wrap items-end gap-2" onSubmit={(e) => {

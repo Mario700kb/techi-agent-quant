@@ -21,7 +21,7 @@ export const MISSING_KEY_ALLOWED = new Set([
 /** Dictionary entries whose Albanian value is deliberately identical to the English key (technical/trading terms). */
 export const SAME_IN_BOTH_ALLOWED = new Set([
   "Scalping S1", "scalping S0", "breakeven", // v03.24.0: names
-  "Intraday PAPER", "Scalping Experimental PAPER", // v03.26.0: the names of the two virtual engines
+  "Standard", "Raw Spread", "Intraday PAPER", "Scalping Experimental PAPER", // v03.26.0: the names of the two virtual engines
   // A5: profile codes and technical terms kept as written
   "DEPLOYMENT_PARITY", "RESEARCH", "Latch", "Span",
   // v03.9.9 (H6): provider token categories and technology names shown as the provider reports them

@@ -185,6 +185,21 @@ class TestActivate:
         assert gone.status_code == 200 and api.get(API).json()["accounts"] == []
 
 
+    def test_the_account_type_is_declared_and_belongs_to_one_account(self, api: TestClient) -> None:
+        """OD-47: MT5 does not report Standard or Raw Spread; the operator says it, and a changed login forgets it."""
+        row = add(api).json()
+        assert row["account_type"] is None
+
+        def put(**change: Any) -> Any:
+            answer = api.put(f"{API}/{row['id']}", json={"version": api.get(API).json()["accounts"][0]["version"], **reauth(api), **change})
+            return answer if answer.status_code != 200 else answer.json()["account_type"]
+
+        assert put(account_type="raw_spread") == "raw_spread" and put(label="Other name") == "raw_spread"
+        assert put(account_type=None) is None and put(account_type="standard") == "standard"
+        assert put(account_type="micro").status_code == 422
+        assert put(login="30000009") is None
+
+
 class TestReconcile:
     def test_the_active_account_is_restored_after_a_gateway_restart(
         self, api: TestClient, gateway: tuple[SimulatedTerminal, TestClient]

@@ -37,7 +37,7 @@ async function code() {
   for (const { route, regions, name, width, dialog } of cfg.pages) {
     await page.setViewportSize({ width: width || 1440, height: 1000 });
     await page.goto(`${cfg.base}${route}`);
-    await page.addStyleTag({ content: "header, nav { position: static !important; }" }); // not over the captured regions
+    await page.addStyleTag({ content: "header, nav { position: static !important; } @media (max-width: 767px) { nav { display: none !important; } }" }); // not over the captured regions
     if (dialog) { // a signal's decision steps
       const steps = page.getByRole("dialog").getByTestId("paper-path");
       await steps.waitFor({ timeout: 20000 });

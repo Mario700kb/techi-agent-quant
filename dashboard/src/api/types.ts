@@ -1070,6 +1070,8 @@ export interface Mt5AccountView {
   status: "untested" | "connected" | "failed" | "rejected";
   status_detail: string | null;
   account_kind: string | null;
+  /** The operator's declaration (MT5 does not report it); null: not declared. */
+  account_type?: "standard" | "raw_spread" | null;
   last_checked_at: string | null;
   last_success_at: string | null;
   version: number;

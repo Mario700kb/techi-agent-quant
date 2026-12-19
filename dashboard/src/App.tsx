@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, type ReactNode } from "react";
-import { Route, Routes, useLocation } from "react-router";
+import { Navigate, Route, Routes, useLocation } from "react-router";
 import { Layout } from "./components/Layout";
 import { Button, EmptyState, Loading } from "./components/ui";
 import { T } from "./lib/i18n";
@@ -15,6 +15,7 @@ const DiagnosticsPage = lazy(() => import("./pages/Diagnostics").then((m) => ({ 
 const AiModelsPage = lazy(() => import("./pages/AiModels").then((m) => ({ default: m.AiModelsPage })));
 const AiProfilesPage = lazy(() => import("./pages/AiProfiles").then((m) => ({ default: m.AiProfilesPage })));
 const AiProvidersPage = lazy(() => import("./pages/AiProviders").then((m) => ({ default: m.AiProvidersPage })));
+const ChartsPage = lazy(() => import("./pages/Charts").then((m) => ({ default: m.ChartsPage })));
 const ControlPage = lazy(() => import("./pages/Control").then((m) => ({ default: m.ControlPage })));
 const ConfigHistoryPage = lazy(() => import("./pages/ConfigHistory").then((m) => ({ default: m.ConfigHistoryPage })));
 const FactoryPage = lazy(() => import("./pages/Factory").then((m) => ({ default: m.FactoryPage })));
@@ -88,6 +89,8 @@ export function App() {
           <Route path="/signals/:signalId" element={<SignalsPage />} />
           <Route path="/risk" element={<RiskPage />} />
           <Route path="/trading" element={<TradingPage />} />
+          <Route path="/charts" element={<Navigate to="/charts/intraday" replace />} />
+          <Route path="/charts/:portfolio" element={<ChartsPage />} />
           <Route path="/control" element={<ControlPage />} />
           <Route path="/health" element={<HealthPage />} />
           <Route path="/settings" element={<SettingsPage />} />

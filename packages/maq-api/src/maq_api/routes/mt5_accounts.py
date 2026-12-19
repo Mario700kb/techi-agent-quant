@@ -123,7 +123,7 @@ def create_account(body: AccountCreate, request: Request, ctx: Ctx) -> JSONRespo
 @router.put("/{account_id}")
 def update_account(account_id: str, body: AccountUpdate, request: Request,
                    ctx: Ctx) -> JSONResponse:  # fmt: skip
-    changes = body.model_dump(include={"label", "server", "login"}, exclude_unset=True)
+    changes = body.model_dump(include={"label", "server", "login", "account_type"}, exclude_unset=True)
     refused: Refusal | None = None
     with ctx.database.session() as db:
         try:

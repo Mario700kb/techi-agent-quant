@@ -1,4 +1,4 @@
-import { type LucideIcon, Activity, Archive, Bot, CalendarClock, ChartNoAxesCombined, CandlestickChart, ChevronDown, ChevronRight, ChevronsLeft, Cpu, FileClock, Fingerprint, FlaskConical, Microscope, Gauge, Inbox, KeyRound, LayoutDashboard, Menu, MonitorCog, MoreHorizontal, Settings, ShieldCheck, Signal, SlidersHorizontal, Waypoints, Server, Wrench, X } from "lucide-react";
+import { type LucideIcon, Activity, Archive, Bot, CalendarClock, ChartLine, ChartNoAxesCombined, CandlestickChart, ChevronDown, ChevronRight, ChevronsLeft, Cpu, FileClock, Fingerprint, FlaskConical, Microscope, Gauge, Inbox, KeyRound, LayoutDashboard, Menu, MonitorCog, MoreHorizontal, Settings, ShieldCheck, Signal, SlidersHorizontal, Waypoints, Server, Wrench, X } from "lucide-react";
 import { CredentialStoreBanner, SessionControls } from "../lib/auth";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router";
@@ -50,6 +50,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { group: "PAPER & DEMO", items: [
     { to: "/control", label: "Trading Control Center", icon: Gauge },
     { to: "/trading", label: "Trading terminal", icon: CandlestickChart },
+    { to: "/charts/intraday", label: "Trading charts", icon: ChartLine, match: (p) => p === "/charts" || p.startsWith("/charts/") },
     { to: "/terminals", label: "Accounts and terminals", icon: Server },
   ] },
   { group: "Required actions", items: [{ to: "/actions", label: "Operator actions", icon: Inbox }] },

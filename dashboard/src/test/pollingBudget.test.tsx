@@ -73,13 +73,13 @@ const RESEARCH = {
 
 export const ROUTES = [
   "/", "/agents", "/diagnostics", "/factory", "/research", "/research?campaign=rc-0001", "/strategies", "/learning",
-  "/advanced", "/mt5", "/router", "/terminals", "/scheduler", "/signals", "/risk", "/trading", "/control", "/health",
+  "/advanced", "/mt5", "/router", "/terminals", "/scheduler", "/signals", "/risk", "/trading", "/charts/intraday", "/charts/scalping", "/control", "/health",
   "/settings", "/settings/ai-providers", "/settings/ai-models", "/settings/ai-profiles", "/settings/config-history",
   "/settings/mt5-accounts", "/settings/security",
 ];
 
 /** Pages with live quote charts (market/ticks once a second while visible, by design). */
-const LIVE_CHART_PAGES = new Set(["/", "/trading"]);
+const LIVE_CHART_PAGES = new Set(["/", "/trading", "/charts/intraday", "/charts/scalping"]);
 
 export interface PageCount { visible: Record<string, number>; hidden: Record<string, number>; visibleTotal: number; hiddenTotal: number }
 

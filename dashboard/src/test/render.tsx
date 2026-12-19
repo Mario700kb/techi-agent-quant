@@ -29,6 +29,10 @@ export function mockApi(scenario: Scenario, overrides: Record<string, unknown> =
     let key = path;
     if (path === "paper/signals" && url.searchParams.get("engine")) key = `paper/signals:${url.searchParams.get("engine")}`;
     if (path === "config/analysis-schedule" && url.searchParams.get("profile")) key = `config/analysis-schedule:${url.searchParams.get("profile")}`;
+    // a chart that names its terminal gets that terminal's answer only: `market/bars:<terminal>`, `market/ticks:<terminal>` (never another's)
+    const terminal = url.searchParams.get("terminal");
+    if (terminal && /^market\/[^/]+\/bars$/.test(path)) key = `market/bars:${terminal}`;
+    if (terminal && path === "market/ticks") key = `market/ticks:${terminal}`;
     // Signed in by default (tests of the sign-in flow override these keys).
     if (path === "auth/status" && !("auth/status" in data)) return json({ auth_configured: true, stage: "full" });
     if (path === "auth/session" && !("auth/session" in data)) return json(SIGNED_IN_SESSION);
@@ -71,7 +75,7 @@ export function mockApi(scenario: Scenario, overrides: Record<string, unknown> =
       else if (/^agents\/[^/]+$/.test(path)) key = "agents/gpt";
       else if (/^factory\/versions\/[^/]+$/.test(path)) key = "factory/versions/:id";
       else if (/^market\/[^/]+\/history$/.test(path)) key = "market/EURUSD/history";
-      else if (/^market\/[^/]+\/bars$/.test(path)) key = "market/EURUSD/bars"; // gitleaks:allow (a fixture name, not a credential)
+      else if (!terminal && /^market\/[^/]+\/bars$/.test(path)) key = "market/EURUSD/bars"; // gitleaks:allow (a fixture name, not a credential)
       else if (/^crypto\/[^/]+\/bars$/.test(path)) key = "crypto/BTCUSDT/bars"; // gitleaks:allow (a fixture name, not a credential)
     }
     if (!(key in data)) return new Response(JSON.stringify({ detail: "Not Found" }), { status: 404 });

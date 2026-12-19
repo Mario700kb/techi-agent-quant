@@ -17,8 +17,8 @@ afterEach(() => {
 const VID = "e".repeat(64);
 
 describe("navigation (F9)", () => {
-  it("has at most nine default links in the five operator areas; Diagnostics and Settings are secondary", () => {
-    expect(DEFAULT_NAV.length).toBeLessThanOrEqual(9);
+  it("has at most ten default links in the five operator areas (CH-2 added the trading charts); Diagnostics and Settings are secondary", () => {
+    expect(DEFAULT_NAV.length).toBeLessThanOrEqual(10);
     expect(NAV_GROUPS.filter((g) => !g.secondary).map((g) => g.group)).toEqual(["System status", "Research campaigns", "Strategy lifecycle", "PAPER & DEMO", "Required actions"]);
     expect(NAV_GROUPS.filter((g) => g.secondary).map((g) => g.group)).toEqual(["Diagnostics", "Settings"]);
     const paths = NAV.map((i) => i.to);
@@ -26,11 +26,11 @@ describe("navigation (F9)", () => {
     expect(paths).toEqual(expect.arrayContaining(["/settings/security", "/router", "/advanced"]));
   });
 
-  it("renders at most nine links until a secondary area is opened", async () => {
+  it("renders at most ten links until a secondary area is opened", async () => {
     mockApi(scenarios.loaded);
     renderApp("/");
     const navs = await screen.findAllByRole("navigation", { name: "Main" });
-    for (const nav of navs) expect(within(nav).getAllByRole("link").length).toBeLessThanOrEqual(9);
+    for (const nav of navs) expect(within(nav).getAllByRole("link").length).toBeLessThanOrEqual(10);
     const full = navs[navs.length - 1]!;
     expect(within(full).queryByRole("link", { name: "Security" })).toBeNull();
     await userEvent.click(within(full).getByRole("button", { name: "Settings" }));
@@ -75,6 +75,8 @@ const ROUTES: Array<[string, string]> = [
   ["/learning", "Strategy Manager"],
   ["/advanced", "Advanced Tools"],
   ["/mt5", "Accounts and terminals"],
+  ["/charts", "Trading charts"],
+  ["/charts/scalping", "Trading charts"],
   ["/router", "Strategy Router (legacy)"],
   ["/terminals", "Accounts and terminals"],
   ["/scheduler", "AI Scheduler"],

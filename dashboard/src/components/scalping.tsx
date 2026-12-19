@@ -17,11 +17,12 @@ import { ActionBadge, Badge, Button, Card, cx, DataTable, FreshnessBadge, Grid, 
 const NAME = "Scalping Experimental PAPER";
 
 // ------------------------------------------------------------------------------------------------ vocabulary (codes -> English)
-const STATUS: Record<string, [Tone, string]> = {
+export const STATUS: Record<string, [Tone, string]> = {
   off: ["neutral", "Off"], running: ["ok", "Running"], stopped: ["warn", "Stopped"], halted: ["bad", "Halted"],
 };
-const BLOCKER: Record<string, string> = {
+export const BLOCKER: Record<string, string> = {
   not_activated: "Never activated", off: "Off", stopped: "Stopped", halted: "Halted by the engine", not_running: "The engine is not running",
+  source_unavailable: "This server does not read prices from the scalping terminal",
   kill_switch: "The global kill switch is engaged", risk_config_unavailable: "The risk configuration cannot be read", quote_unavailable: "No usable XAUUSD quote",
   quote_too_old: "The quote is older than its limit", equity_unavailable: "The virtual equity cannot be computed", daily_loss_breaker: "The daily loss breaker is tripped",
   outside_session: "Outside the entry session (UTC hours, weekdays, no holidays)", quote_clock_ahead: "The quote's time is ahead of the server", server_clock_unknown: "The trade server's clock is unknown", session_closing: "The market closes within the holding time", overload: "Paused after an overload", repeated_errors: "Paused after repeated errors", low_disk: "Not enough free disk",
@@ -29,9 +30,9 @@ const BLOCKER: Record<string, string> = {
 const GATE: Record<string, string> = {
   server: "Allowed by the server configuration", no_broker_route: "No broker route", configuration: "Valid configuration with costs", risk_configuration: "Global risk limits readable",
   ledger: "Virtual ledger consistent", settled: "No position left from an earlier run", kill_switch: "Global kill switch released", quote_coverage: "Measured quote coverage",
-  instrument: "XAUUSD specification known", resources: "Enough server resources",
+  source: "Own terminal on its declared Raw Spread account", instrument: "XAUUSD specification known", resources: "Enough server resources",
 };
-const REFUSAL: Record<string, string> = {
+export const REFUSAL: Record<string, string> = {
   daily_baseline_missing: "No baseline for the day yet", daily_loss_breaker: "Daily loss breaker", max_drawdown: "Maximum drawdown reached", spread_too_wide: "Spread too wide",
   max_positions: "Maximum positions reached", entry_rate: "Too many entries in the last minute", entry_cooldown: "Cooldown after the last entry", strategy_loss_cooldown: "Cooldown after a loss of the strategy",
   opposite_exposure: "An opposite position is open", same_price_entry: "Too close to an open entry", averaging_down: "Would average down", invalid_stop_or_target: "Invalid stop or target",
@@ -39,11 +40,11 @@ const REFUSAL: Record<string, string> = {
   aggregate_risk_cap: "Aggregate risk cap reached", volume_below_minimum: "Volume below the minimum lot", sizing_check_failed: "Sizing check failed", duplicate_signal: "Duplicate signal",
   conflicting_signals: "Conflicting signals", tick_value_unavailable: "Tick value unavailable", equity_unavailable: "Equity unavailable", margin_insufficient: "Margin insufficient",
 };
-const REASON: Record<string, string> = {
+export const REASON: Record<string, string> = {
   stop_loss: "Stop loss", take_profit: "Take profit", expired: "Time limit", daily_breaker: "Daily breaker", emergency_stop: "Emergency stop", kill_switch: "Kill switch", stopped: "Stopped",
   gap_unresolved: "Unresolved after a gap (may be better than reality)",
 };
-const NOTE: Record<string, string> = {
+export const NOTE: Record<string, string> = {
   held_shorter_than_five_polls: "Held for less than five polls", unobserved_gap: "A gap without observations", beyond_the_target_after_a_gap: "First price after the gap was beyond the target; whether the stop came first is unknown",
   quote_source_changed: "The quote source changed", quote_clock_changed: "The quote's clock changed", late_quote: "Priced by a late quote",
 };
@@ -59,7 +60,7 @@ const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 12) : DASH
 /** A config fraction shown as a percentage (0.0025 -> "0.25%"). Unknown stays a dash. */
 const pct = (value: number | null | undefined) => formatPercent(value, 2);
 
-function useCode() {
+export function useCode() {
   const t = useT();
   return (code: string | null | undefined, table: Record<string, string>) => (code ? (table[code] ? t(table[code]) : code) : DASH);
 }

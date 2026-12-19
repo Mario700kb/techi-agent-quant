@@ -257,5 +257,15 @@
   "No qualified candidate after a complete evaluation ({done} runs, {rejected} version(s) rejected).",
   "No qualified candidate after a complete evaluation ({done} runs, {rejected} version(s) rejected). AI improvement incomplete: {failed} failed AI request(s) ({cost} USD) produced no version; the backtests are unaffected.",
   "{count} candidate(s); evaluation {evaluation}.",
-  "local research makes no AI request and has no AI continuation: review the results; any new campaign is the operator's decision"
+  "local research makes no AI request and has no AI continuation: review the results; any new campaign is the operator's decision",
+  "Virtual positions on a separate USD 10,000 account. Nothing is ever sent to a broker. Quotes are read about every 2 seconds, not as a tick stream: results of positions held for seconds are not reliable evidence.",
+  "PAPER positions from approved real AI signals: simulated from live DEMO quotes, never sent to a broker.",
+  "the server no longer allows it: a new activation is needed",
+  "activated by the operator",
+  "this release has another protocol: it needs a new activation",
+  "the kill switch is engaged",
+  "this server does not read prices from the scalping terminal",
+  "the terminal's account is not known",
+  "the account type is not declared as Raw Spread (Settings, MT5 accounts)",
+  "no current quote from this terminal"
 ]

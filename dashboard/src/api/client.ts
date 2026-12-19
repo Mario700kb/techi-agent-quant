@@ -6,6 +6,7 @@
 // an order.
 
 import type { ActivationView, AgentOperations, FusionCapability, FusionOverviewView } from "./fusion2";
+import type { TradeChartView, ChartPortfolio } from "./charts";
 import type { ScalpActivation, ScalpingView } from "./scalping";
 import type { ConfirmatoryClaim, ConfirmatoryView, ConfirmatoryFrozen, ConfirmatoryExecution, ConfirmatoryResultSummary, ExecutionMonitor, ExecutionsActive, ProgramSummary, DataGovernance, FactorStudiesView, FactorStudy, FactorStudyInput, CampaignConfigView, CampaignValidation, ContinuationParents, PaperDemoLedgerView, LedgerMode, OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, CampaignPopulationView, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
@@ -300,9 +301,11 @@ export const api = {
   market: () => get<MarketView>("/market"),
   marketHistory: (instrument: string, limit = 300) =>
     get<SnapshotView[]>(`/market/${encodeURIComponent(instrument)}/history`, { limit }),
-  bars: (instrument: string, timeframe = "M15", count = 200) =>
-    get<BarsView>(`/market/${encodeURIComponent(instrument)}/bars`, { timeframe, count }),
-  ticks: () => get<LiveTicksView>("/market/ticks"),
+  // OD-47: a chart names the terminal it wants ("primary" when none is named); another terminal is never shown instead
+  bars: (instrument: string, timeframe = "M15", count = 200, terminal?: string) =>
+    get<BarsView>(`/market/${encodeURIComponent(instrument)}/bars`, { timeframe, count, terminal }),
+  ticks: (terminal?: string) => get<LiveTicksView>("/market/ticks", { terminal }),
+  tradeChart: (portfolio: ChartPortfolio) => get<TradeChartView>(`/charts/${portfolio}`),
   // Phase 3.4: Binance Spot public market data (read-only; no key, no account, no order)
   cryptoInstruments: () => get<CryptoInstrumentView[]>("/crypto/instruments"),
   cryptoBars: (symbol: string, timeframe = "M15", count = 200) =>
@@ -437,7 +440,7 @@ export const mt5Config = {
   accounts: () => get<Mt5AccountsView>("/config/mt5-accounts"),
   create: (reauth: Reauth, body: { label: string; server: string; login: string; account_password: string; investor?: boolean }) =>
     request<Mt5AccountView>("POST", "/config/mt5-accounts", undefined, { ...body, ...reauth }),
-  update: (id: string, version: number, reauth: Reauth, changes: { label?: string; server?: string; login?: string }) =>
+  update: (id: string, version: number, reauth: Reauth, changes: { label?: string; server?: string; login?: string; account_type?: "standard" | "raw_spread" | null }) =>
     request<Mt5AccountView>("PUT", mt5Account(id), undefined, { ...changes, version, ...reauth }),
   setPassword: (id: string, reauth: Reauth, accountPassword: string, investor = false) =>
     request<Mt5AccountView>("PUT", `${mt5Account(id)}/password`, undefined, { account_password: accountPassword, investor, ...reauth }),

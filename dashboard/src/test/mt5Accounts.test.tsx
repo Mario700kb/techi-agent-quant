@@ -27,6 +27,29 @@ describe("Settings → MT5 accounts", () => {
     expect(screen.getByText("Account switching is not available on this server")).toBeInTheDocument();
   });
 
+  it("shows the declared account type and sends the new one with the re-authentication", async () => {
+    const base = listed();
+    const account = { ...base.accounts[0]!, account_type: "standard" } as Account & Record<string, unknown>;
+    const { calls } = mockApi(scenarios.loaded, {
+      "config/mt5-accounts": { ...base, accounts: [account] },
+      [`config/mt5-accounts/${account.id}`]: { ...account, account_type: "raw_spread", version: account.version + 1 },
+    });
+    renderApp("/settings/mt5-accounts");
+    const card = await screen.findByRole("region", { name: "MT5 account Demo main" });
+    expect(within(card).getByText("Standard", { selector: "dd" })).toBeInTheDocument();
+    const select = within(card).getByLabelText("Account type");
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Not declared", "Standard", "Raw Spread"]);
+    const save = within(card).getByRole("button", { name: "Save account type" });
+    expect(save).toBeDisabled(); // nothing changed
+    await userEvent.selectOptions(select, "raw_spread");
+    await userEvent.click(save);
+    const dialog = await reauthWith();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save account type" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.url === `/api/v1/config/mt5-accounts/${account.id}`)).toBe(true));
+    const put = calls.find((c) => c.method === "PUT" && c.url === `/api/v1/config/mt5-accounts/${account.id}`)!;
+    expect(put.body).toMatchObject({ account_type: "raw_spread", version: account.version, code: "123456" });
+  });
+
   it("shows CONNECTED only for the active account", async () => {
     const base = listed();
     const account = base.accounts[0]!;

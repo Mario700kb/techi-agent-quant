@@ -274,7 +274,7 @@ def update(db: Session, actor: str, account_id: str, *, version: int, changes: d
         new["server"] = _check_server(changes["server"], allowed)
     if changes.get("login") is not None:
         new["login"] = _check_login(changes["login"])
-    if changes.get("account_type") is not None:
+    if "account_type" in changes:  # None withdraws the declaration
         new["account_type"] = changes["account_type"]  # the operator's statement; MT5 does not report it
     changed = {k: v for k, v in new.items() if getattr(account, k) != v}
     if not changed:

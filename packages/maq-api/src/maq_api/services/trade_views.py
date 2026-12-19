@@ -83,6 +83,7 @@ def intraday_evidence(trade: SignalPaperTrade) -> tuple[str | None, list[str]]:
 
 def _intraday(db: Session, ctx: Any, now: datetime) -> dict[str, Any]:
     from maq_api.services import signal_paper
+    from maq_api.services.engine_guard import halted
 
     whole = signal_paper.view(db, ctx.monitor, recent=CLOSED)
     rows = [*whole["open"], *(r for r in whole["recent_closed"] if r["instrument"] == "XAUUSD")]
@@ -104,7 +105,9 @@ def _intraday(db: Session, ctx: Any, now: datetime) -> dict[str, Any]:
             "source": {"terminal_id": None, "broker_server": priced.get("broker_server"), "account_type": None,
                        "account_login_masked": priced.get("account_login_masked")}})  # fmt: skip
     equity = [float(p["equity"]) for p in whole["equity_curve"]]
-    return {"notice": whole["notice"], "status": "running", "status_reason": None, "source": source_of(db, ctx, PRIMARY), "positions": positions,
+    halt = halted(signal_paper.MT5)
+    return {"notice": whole["notice"], "status": "running" if halt is None else "halted",
+            "status_reason": None if halt is None else "the kill switch is engaged", "source": source_of(db, ctx, PRIMARY), "positions": positions,
             "signals": [],  # the AI signals come from /signals, as on every Intraday chart
             "blockers": [], "currency": "USD",
             "account": {"initial_balance": whole["initial_balance"], "balance": whole["balance"],
