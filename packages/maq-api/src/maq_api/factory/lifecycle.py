@@ -39,6 +39,7 @@ from maq_api.db.models import (
     StrategyHoldoutEvaluation,
     StrategyLifecycleEvent,
 )
+from maq_api.factory.reads import Reads
 
 EDGES: dict[str | None, tuple[str, ...]] = {
     None: ("accepted", "refused"),
@@ -232,9 +233,11 @@ class Derived:
     results_event: int | None = None
 
 
-def _backtests(session: Session, version_id: str) -> list[FactoryTrial]:
+def _backtests(session: Session, version_id: str, reads: Reads | None = None) -> list[FactoryTrial]:
     from maq_api.factory import evidence
 
+    if reads is not None:
+        return [t for t in reads.trials_of.get(version_id, []) if t.kind == evidence.BACKTEST_KIND]
     return list(session.scalars(select(FactoryTrial).where(
         FactoryTrial.strategy_version_id == version_id, FactoryTrial.kind == evidence.BACKTEST_KIND
     ).order_by(FactoryTrial.id)))  # fmt: skip
@@ -262,9 +265,9 @@ def campaign_pass(session: Session, trial: FactoryTrial) -> tuple[str, int] | No
     return None
 
 
-def derive(session: Session, version_id: str) -> Derived:
+def derive(session: Session, version_id: str, reads: Reads | None = None) -> Derived:
     """The evidence state of a registered version (read only; nothing is stored)."""
-    trials = _backtests(session, version_id)
+    trials = _backtests(session, version_id, reads)
     rows = tuple(t.id for t in trials)
     if not trials:
         return Derived("registered", messages.ref("lifecycle.basis_registered"))
@@ -310,11 +313,11 @@ def _effective(derived: Derived, events: list[StrategyLifecycleEvent]) -> tuple[
     return state, source
 
 
-def version_state(session: Session, version_id: str) -> VersionState:
+def version_state(session: Session, version_id: str, reads: Reads | None = None) -> VersionState:
     if session.get(FactoryStrategyVersion, version_id) is None:
         raise UnknownVersionError(version_id)
-    derived = derive(session, version_id)
-    events = version_events(session, version_id)
+    derived = derive(session, version_id, reads)
+    events = list(reads.events_of.get(version_id, [])) if reads is not None else version_events(session, version_id)
     state, source = _effective(derived, events)
     return VersionState(version_id, state, source, derived, events)
 

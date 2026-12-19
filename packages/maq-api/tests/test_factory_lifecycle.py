@@ -24,7 +24,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text
+from sqlalchemy import event, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -51,6 +51,7 @@ from maq_api.factory import (
     overview,
     registry,
 )
+from maq_api.factory.reads import Reads
 from maq_api.factory.spec import load
 from tests.auth_support import PASSWORD, fresh_code
 
@@ -825,3 +826,45 @@ def test_overview_counters_equal_the_records(client: TestClient, db: Session) ->
     assert {a["family"] for a in data["accounting"]} == {"SF-XAU-MOM-001"}
     assert c["qualified"] == 0 and c["failed"] == 2
     assert {v["lifecycle"] for v in data["versions"]} == {"qualification_failed", "registered"}
+
+
+def test_one_read_of_the_history_gives_the_same_answers_for_every_program(client: TestClient, db: Session) -> None:
+    """AQ #16: the overview read every version and trial again per program (56 s in production). The shared rows must change no
+    answer, and the history is read a fixed number of times however many programs there are."""
+    cfg = config_dir(client)
+    versions = [make_version(db, cfg), make_version(db, cfg, strategy_id="SF-XAU-M15-MOM-001-C07-01", timeframe="M15"),
+                make_version(db, cfg, strategy_id="SF-XAU-H1-MOM-001", timeframe="H1")]  # fmt: skip
+    make_campaign(db, "campaign-1", versions[0])
+    backtest(db, versions[0], "FAIL", runs=15)
+    backtest(db, versions[1], "INCONCLUSIVE", runs=3)
+    evidence.append_trial(db, version_id=versions[2], dataset_id=None, kind="evidence_inherited", settings={}, result={},
+                          verdict="INHERITED")  # fmt: skip
+
+    def check() -> None:
+        shared = Reads.load(db)
+        for v in versions:
+            assert evidence.status(db, v, reads=shared) == evidence.status(db, v)
+            assert lifecycle.version_state(db, v, shared) == lifecycle.version_state(db, v)
+        for program in {v.strategy_id.split("-C")[0] for v in shared.versions} | {"SF-OTHER-001"}:
+            assert campaigns.program_versions(db, program, shared) == campaigns.program_versions(db, program)
+            assert campaigns.program_accounting(db, program, shared) == campaigns.program_accounting(db, program)
+            assert campaign_results.program_history(db, program, reads=shared) == campaign_results.program_history(db, program)
+        assert manager.counters(db, shared) == manager.counters(db)
+
+    def history_reads() -> int:
+        seen: list[str] = []
+        listen = lambda _c, _cur, statement, *_: seen.append(statement)  # noqa: E731
+        event.listen(db.get_bind(), "before_cursor_execute", listen)
+        try:
+            overview.build(db)
+        finally:
+            event.remove(db.get_bind(), "before_cursor_execute", listen)
+        return sum("FROM factory_trials" in q or "FROM factory_strategy_versions" in q for q in seen)
+
+    check()
+    before = history_reads()
+    for n in range(6):
+        versions.append(make_version(db, cfg, strategy_id=f"SF-XAU-M5-OTHER-{n:03d}"))
+        backtest(db, versions[-1], "FAIL", runs=2)
+    check()
+    assert history_reads() == before

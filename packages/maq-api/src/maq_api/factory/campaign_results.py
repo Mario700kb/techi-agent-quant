@@ -43,6 +43,7 @@ from maq_api.db.models import (
 )
 from maq_api.factory import campaign as campaigns
 from maq_api.factory import evidence, generator, lifecycle, research
+from maq_api.factory.reads import Reads
 from maq_api.factory.spec import load
 from maq_markets.backtest.metrics import expected_max_sharpe
 
@@ -79,7 +80,7 @@ def _event(session: Session, campaign_id: int, event: str) -> FactoryCandidateEv
 
 
 def program_history(
-    session: Session, program: str, exclude_campaign: int | None = None
+    session: Session, program: str, exclude_campaign: int | None = None, reads: Reads | None = None
 ) -> dict[str, Any]:
     """D-D2, never reduced: the recorded runs of the program's hand-written versions plus, for every
     campaign with a snapshot, its PLANNED configurations (an abandoned candidate still counts); and the
@@ -87,9 +88,8 @@ def program_history(
     timeframes, ``campaign.PROGRAM_FAMILIES``): an M15/H1 program starts at the M5 program's N, and an M5
     program counts the M15/H1 runs once they exist. Unchanged while no other member has records."""
     family, members = campaigns.program_family(program)
-    ids = campaigns.family_versions(session, program)
-    rows = [t for t in session.scalars(select(FactoryTrial).where(FactoryTrial.kind == evidence.BACKTEST_KIND)
-                                       .order_by(FactoryTrial.id)) if t.strategy_version_id in ids]  # fmt: skip
+    ids = campaigns.family_versions(session, program, reads)
+    rows = [t for t in campaigns.backtest_trials(session, reads) if t.strategy_version_id in ids]
     sharpes = [
         float(r["out_of_sample"]["daily_sharpe"])
         for t in rows

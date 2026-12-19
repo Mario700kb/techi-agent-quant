@@ -45,6 +45,7 @@ from maq_api.db.models import (
     MarketSnapshot,
 )
 from maq_api.factory import mt5_export
+from maq_api.factory.reads import Reads
 from maq_api.factory.spec import StrategySpec, load
 from maq_api.market_provenance import GATEWAY_SOURCE, server_clause
 from maq_markets.backtest.metrics import deflated_sharpe
@@ -454,7 +455,7 @@ def _scoped(spec: Any, trials: list[FactoryTrial]) -> dict[str, Any]:
     return {"satisfied": satisfied, "open": open_items, "timezone": timezone}
 
 
-def status(session: Session, version_id: str, server: str | None = None) -> dict[str, Any]:
+def status(session: Session, version_id: str, server: str | None = None, reads: Reads | None = None) -> dict[str, Any]:
     """Which ``requires`` are satisfied, per broker server, and what still blocks a backtest.
 
     ``by_server`` holds one entry per server with evidence. With ``server`` the top level is that
@@ -462,9 +463,10 @@ def status(session: Session, version_id: str, server: str | None = None) -> dict
     servers it satisfies nothing (evidence of different brokers is never merged)."""
     row = _version(session, version_id)
     spec = _spec(row)
-    trials = list(session.scalars(select(FactoryTrial).where(
-        FactoryTrial.strategy_version_id == version_id, FactoryTrial.kind.startswith("evidence_"))
-        .order_by(FactoryTrial.id)))  # fmt: skip
+    trials = [t for t in reads.trials_of.get(version_id, []) if t.kind.startswith("evidence_")] if reads is not None else list(
+        session.scalars(select(FactoryTrial).where(
+            FactoryTrial.strategy_version_id == version_id, FactoryTrial.kind.startswith("evidence_"))
+            .order_by(FactoryTrial.id)))  # fmt: skip
     servers: dict[str | None, list[FactoryTrial]] = {}
     for t in trials:
         servers.setdefault(trial_server(session, t), []).append(t)

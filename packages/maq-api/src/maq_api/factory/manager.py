@@ -29,6 +29,7 @@ from maq_api.db.models import (
 )
 from maq_api.factory import campaign as campaigns
 from maq_api.factory import evidence, lifecycle, overview, registry
+from maq_api.factory.reads import Reads
 from maq_api.factory.spec import load
 
 VIEWS: Final = ("active", "archived", "all")
@@ -470,13 +471,14 @@ class BulkRefused(Exception):
 
 
 # --------------------------------------------------------------------------- counters
-def counters(session: Session) -> dict[str, Any]:
+def counters(session: Session, reads: Reads | None = None) -> dict[str, Any]:
     """The Strategy Factory overview counters, each from its record (reconciled with the DB)."""
     from maq_api.factory import campaign_results
 
-    versions = list(session.scalars(select(FactoryStrategyVersion)))
-    states = [lifecycle.version_state(session, v.id).state for v in versions]
-    trials = list(session.scalars(select(FactoryTrial.kind)))
+    reads = reads or Reads.load(session)
+    versions = reads.versions
+    states = [lifecycle.version_state(session, v.id, reads).state for v in versions]
+    trials = [t.kind for t in reads.trials]
     camps = list(session.scalars(select(FactoryCampaign).order_by(FactoryCampaign.id)))
     families: dict[str, dict[str, Any]] = {}
     for v in versions:
@@ -484,10 +486,10 @@ def counters(session: Session) -> dict[str, Any]:
         family, members = campaigns.program_family(program)
         if family in families:
             continue
-        acc = campaigns.program_accounting(session, program)  # the family's runs (every member)
+        acc = campaigns.program_accounting(session, program, reads)  # the family's runs (every member)
         families[family] = {"family": family, "members": list(members), "backtest_trials": acc["backtest_trials"],
                             "backtest_runs": acc["backtest_runs"],
-                            "next_campaign_basis": campaign_results.program_history(session, program)["historical_trial_count"]}  # fmt: skip
+                            "next_campaign_basis": campaign_results.program_history(session, program, reads=reads)["historical_trial_count"]}  # fmt: skip
     return {"versions": len(versions), "chain_rows": len(trials),
             "backtest_trials": sum(1 for k in trials if k == evidence.BACKTEST_KIND),
             "evidence_rows": sum(1 for k in trials if k != evidence.BACKTEST_KIND),

@@ -31,6 +31,7 @@ from maq_api.db.models import (
 )
 from maq_api.factory import evidence
 from maq_api.factory import research_models as rm
+from maq_api.factory.reads import Reads
 
 # Operator decisions of 2026-11-24: hard ceilings a pre-registration can never exceed
 MAX_CANDIDATES = 10
@@ -87,11 +88,11 @@ def program_family(program: str) -> tuple[str, tuple[str, ...]]:
     return program, (program,)
 
 
-def family_versions(session: Session, program: str) -> set[str]:
+def family_versions(session: Session, program: str, reads: Reads | None = None) -> set[str]:
     """Every registered version of every program of the family (``program_versions`` of each member)."""
     out: set[str] = set()
     for member in program_family(program)[1]:
-        out |= program_versions(session, member)
+        out |= program_versions(session, member, reads)
     return out
 
 
@@ -565,21 +566,27 @@ def canonical_sha(obj: Any) -> str:
     ).hexdigest()
 
 
-def program_versions(session: Session, program: str) -> set[str]:
+def program_versions(session: Session, program: str, reads: Reads | None = None) -> set[str]:
     """Every registered version of the research program: the hand-written family (its strategy id
     is the program) and every generated strategy id that starts with ``program + '-C'``."""
-    rows = session.scalars(select(FactoryStrategyVersion))
+    rows = reads.versions if reads is not None else session.scalars(select(FactoryStrategyVersion))
     return {
         v.id for v in rows if v.strategy_id == program or v.strategy_id.startswith(program + "-C")
     }
 
 
-def program_accounting(session: Session, program: str) -> dict[str, Any]:
+def backtest_trials(session: Session, reads: Reads | None = None) -> list[FactoryTrial]:
+    """Every recorded backtest trial, by id."""
+    if reads is not None:
+        return [t for t in reads.trials if t.kind == evidence.BACKTEST_KIND]
+    return list(session.scalars(select(FactoryTrial).where(FactoryTrial.kind == evidence.BACKTEST_KIND).order_by(FactoryTrial.id)))
+
+
+def program_accounting(session: Session, program: str, reads: Reads | None = None) -> dict[str, Any]:
     """D-D2: every recorded backtest run of the program's family (failures included; v03.4.7: the members
     of its family count too, so for a program with no other recorded member it is the program's own)."""
-    ids = family_versions(session, program)
-    rows = [t for t in session.scalars(select(FactoryTrial).where(FactoryTrial.kind == evidence.BACKTEST_KIND))
-            if t.strategy_version_id in ids]  # fmt: skip
+    ids = family_versions(session, program, reads)
+    rows = [t for t in backtest_trials(session, reads) if t.strategy_version_id in ids]
     return {"program": program, "backtest_trials": len(rows),
             "backtest_runs": sum(len((t.result or {}).get("runs", [])) for t in rows)}  # fmt: skip
 

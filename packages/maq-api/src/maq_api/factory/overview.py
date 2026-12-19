@@ -28,6 +28,7 @@ from maq_api.db.models import (
 )
 from maq_api.factory import campaign as campaigns
 from maq_api.factory import evidence, lifecycle, market_research, research
+from maq_api.factory.reads import Reads
 
 GATE_KEYS = ("G1_expectancy", "G2_benchmark", "G3_drawdown", "G4_dsr", "G5_trades")
 
@@ -189,13 +190,9 @@ def _eligibility(outcome: str | None, row: int | None) -> dict[str, Any]:
 def build(session: Session) -> dict[str, Any]:
     from maq_api.factory import manager  # manager reads this module's trial views
 
-    versions = {
-        v.id: v
-        for v in session.scalars(
-            select(FactoryStrategyVersion).order_by(FactoryStrategyVersion.registered_at)
-        )
-    }
-    trials = list(session.scalars(select(FactoryTrial).order_by(FactoryTrial.id)))
+    reads = Reads.load(session)
+    versions = {v.id: v for v in reads.versions}
+    trials = reads.trials
     backtests = [t for t in trials if t.kind == evidence.BACKTEST_KIND]
     latest: dict[str, FactoryTrial] = {}
     for t in backtests:
@@ -213,7 +210,7 @@ def build(session: Session) -> dict[str, Any]:
     status_rows = []
     for v in versions.values():
         try:
-            st = evidence.status(session, v.id)
+            st = evidence.status(session, v.id, reads=reads)
             readiness = {s: d["backtest_ready"] for s, d in st["by_server"].items()}
         except evidence.EvidenceError:  # a version in a newer format than this build
             readiness = {}
@@ -226,7 +223,7 @@ def build(session: Session) -> dict[str, Any]:
                                           "by_server": readiness},
                             "outcome": {"label": outcome or "NO BACKTEST", "trial_row": last_trial.id if last_trial else None},
                             "eligibility": _eligibility(outcome, last_trial.id if last_trial else None),
-                            "lifecycle": lifecycle.version_state(session, v.id).state})  # fmt: skip
+                            "lifecycle": lifecycle.version_state(session, v.id, reads).state})  # fmt: skip
     camps = []
     for c in session.scalars(select(FactoryCampaign).order_by(FactoryCampaign.id)):
         cs = session.scalars(
@@ -290,7 +287,7 @@ def build(session: Session) -> dict[str, Any]:
             "artifacts": [_artifact(t) for t in trials if t.kind == evidence.ANALYSIS_KIND],
             "market_research": [_market_research(t) for t in reversed(trials) if t.kind == market_research.KIND],
             "campaigns": camps, "candidates": candidates, "activity": activity[:60], "cost_profiles": profiles,
-            "accounting": [{**campaigns.program_accounting(session, p), "family": campaigns.program_family(p)[0]}
+            "accounting": [{**campaigns.program_accounting(session, p, reads), "family": campaigns.program_family(p)[0]}
                            for p in programs],
-            "counters": manager.counters(session),
+            "counters": manager.counters(session, reads),
             "chain": evidence.verify_chain(session)}  # fmt: skip
