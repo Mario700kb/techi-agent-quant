@@ -384,14 +384,14 @@ def catalog_findings(facts: dict[str, object], append_only: Sequence[str]) -> li
         problems.append("role owns objects")
     if facts.get("schema_create"):
         problems.append("role may CREATE in schema public")
-    for item in facts.get("forbidden") or []:  # type: ignore[union-attr]
+    for item in facts.get("forbidden") or []:  # type: ignore[attr-defined]
         problems.append(f"forbidden privilege {item}")
     protected = set(append_only) | set(NO_DELETE_TABLES) | {"alembic_version"}
-    for table in facts.get("deletable") or []:  # type: ignore[union-attr]
+    for table in facts.get("deletable") or []:  # type: ignore[attr-defined]
         if table in protected:
             problems.append(f"DELETE allowed on {table}")
     allowed = {f"{t}.{c}" for t, c in ROW_LOCKED.items()}
-    for column in facts.get("updatable_columns") or []:  # type: ignore[union-attr]
+    for column in facts.get("updatable_columns") or []:  # type: ignore[attr-defined]
         table = str(column).split(".", 1)[0]
         if table in set(append_only) | {"alembic_version"} and column not in allowed:
             problems.append(f"UPDATE allowed on {column}")

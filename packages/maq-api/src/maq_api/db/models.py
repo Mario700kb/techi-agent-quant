@@ -1402,11 +1402,11 @@ def _factory_append_only(*_: Any) -> None:
     raise RuntimeError("Strategy Factory records are append-only")
 
 
-for _model in (FactoryStrategyVersion, FactoryDataset, FactoryTrial, FactoryApproval,
+for _factory_model in (FactoryStrategyVersion, FactoryDataset, FactoryTrial, FactoryApproval,
                FactoryCostProfile, FactoryCampaign, FactoryGenerationRun, FactoryCandidate,
                FactoryCandidateEvent):  # fmt: skip
-    event.listen(_model, "before_update", _factory_append_only)
-    event.listen(_model, "before_delete", _factory_append_only)
+    event.listen(_factory_model, "before_update", _factory_append_only)
+    event.listen(_factory_model, "before_delete", _factory_append_only)
 
 
 # =========================================================================== 0012 strategy router

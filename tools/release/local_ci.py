@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""The local CI equivalent (AQ #15, OD-29): one command for what .github/workflows/{ci,security}.yml check, with a record.
+
+    python3 tools/release/local_ci.py run --commit HEAD --out DIR [--only lint,types,...] [--shards 4]
+    python3 tools/release/local_ci.py cve-diff --before OLD.grype.json --after NEW.grype.json [--out FILE]
+
+``run`` works on clean clones of exactly one commit, never on the working tree, and starts one disposable PostgreSQL container
+(databases ``*_test``, loopback only). It passes only when every step passes AND the backend run executed every collected test, with
+none skipped for a missing database or driver. It does not build or scan an image: ``release.py build / attest / verify`` do that.
+Not covered here: the jobs that need a native Linux host (compose, edge and secret rehearsals); the record names them.
+
+``cve-diff`` compares Grype JSON reports finding by finding (id, package, version). Exit 1 when a High or Critical is new.
+
+Standard library only. It is evidence for the operator, not a decision: OD-29 stays the operator's."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Final
+
+ROOT: Final = Path(__file__).resolve().parents[2]
+FORMAT: Final = "techi-local-ci/1"
+POSTGRES: Final = "postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411"
+#: this file expects a database nobody else has written to
+OWN_DATABASE: Final = "packages/maq-api/tests/test_r013_execution.py"
+NOT_COVERED: Final = ("compose-secrets", "compose-linux", "edge-linux", "image-mt5", "image-caddy", "windows and macos matrix",
+                           "ruff format --check (about 200 files predate it; style only)", "python-deps (pip-audit)")
+SEVERE: Final = ("Critical", "High")
+
+#: name -> (directory, commands). The same commands as the workflows.
+STATIC: Final[dict[str, tuple[str, list[list[str]]]]] = {
+    "lint": (".", [["uv", "run", "--no-sync", "ruff", "check", "."]]),
+    "types": (".", [["uv", "run", "--no-sync", "mypy", "--platform", "linux"]]),
+    "config": (".", [["uv", "run", "--no-sync", "maq", "config", "validate"]]),
+    "policy": (".", [["uv", "run", "--no-sync", "python", "tools/ci/check_ci_policy.py", "."],
+                     ["uv", "run", "--no-sync", "python", "tools/ci/grype_waivers.py", "security/grype-waivers.yaml", "--out", os.devnull],
+                     ["uv", "run", "--no-sync", "python", "tools/release/mt5_requirements.py", "--check"]]),
+    "dashboard": ("dashboard", [["npm", "ci", "--no-audit", "--no-fund"], ["npm", "run", "typecheck"], ["npm", "test"],
+                                ["npm", "run", "build"], ["npm", "audit", "--audit-level=high"]]),
+}  # fmt: skip
+STEPS: Final = (*STATIC, "backend")
+
+
+class CiError(RuntimeError):
+    """The run could not be made. Never a pass."""
+
+
+def sh(args: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> str:
+    done = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, check=False)
+    if done.returncode:
+        raise CiError(f"{' '.join(args[:4])} failed ({done.returncode}): {done.stderr.strip()[-400:]}")
+    return done.stdout.strip()
+
+
+def clean_env() -> dict[str, str]:
+    """No environment of the caller may change a result: no virtualenv, database, setting or provider key."""
+    drop = re.compile(r"^(VIRTUAL_ENV|PYTEST_|MAQ_|TECHI_|.*(_API_KEY|_TOKEN|_SECRET|_PASSWORD)$)")
+    return {k: v for k, v in os.environ.items() if not drop.match(k)}
+
+
+# ---------------------------------------------------------------- findings
+def findings(report: dict[str, Any]) -> dict[tuple[str, str, str], str]:
+    out: dict[tuple[str, str, str], str] = {}
+    for match in report.get("matches") or []:
+        v, a = match.get("vulnerability") or {}, match.get("artifact") or {}
+        out[(str(v.get("id")), str(a.get("name")), str(a.get("version")))] = str(v.get("severity", "Unknown"))
+    return out
+
+
+def cve_diff(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    """Compared by (id, package): a version that moved but still has the finding is unchanged, not new."""
+    old = {(i, p): s for (i, p, _), s in findings(before).items()}
+    new = {(i, p): s for (i, p, _), s in findings(after).items()}
+
+    def rows(keys: set[tuple[str, str]], src: dict[tuple[str, str], str]) -> list[dict[str, str]]:
+        return [{"id": i, "package": p, "severity": src[(i, p)]} for i, p in sorted(keys)]
+
+    def count(src: dict[tuple[str, str], str]) -> dict[str, int]:
+        return dict(sorted(Counter(src.values()).items()))
+
+    raised = {k for k in new.keys() & old.keys() if new[k] in SEVERE and old[k] not in SEVERE}
+    added = rows((new.keys() - old.keys()) | raised, new)
+    return {"format": "techi-cve-diff/1", "before": count(old), "after": count(new), "new": added,
+            "fixed": rows(old.keys() - new.keys(), old), "new_severe": sum(r["severity"] in SEVERE for r in added)}  # fmt: skip
+
+
+# ---------------------------------------------------------------- one run
+def clone(commit: str, target: Path) -> None:
+    """init + fetch: "git clone" of this repository can abort in Apple git 2.50."""
+    target.mkdir()
+    sh(["git", "init", "-q", "-b", "techi/development"], target)
+    sh(["git", "fetch", "-q", "--no-tags", str(ROOT), commit], target)
+    sh(["git", "reset", "-q", "--hard", "FETCH_HEAD"], target)
+    if sh(["git", "rev-parse", "HEAD"], target) != commit or sh(["git", "status", "--porcelain"], target):
+        raise CiError("the clone is not the clean commit")
+    sh(["uv", "sync", "-q", "--frozen", "--all-packages", "--extra", "postgres"], target, clean_env())
+
+
+def static_step(name: str, tree: Path, out: Path) -> dict[str, Any]:
+    folder, commands = STATIC[name]
+    began, code = time.time(), 0
+    with (out / f"{name}.log").open("w", encoding="utf-8") as log:
+        for command in commands:
+            log.write(f"$ {' '.join(command)}\n")
+            log.flush()
+            code = subprocess.run(command, cwd=tree / folder, env=clean_env(), stdout=log, stderr=subprocess.STDOUT, check=False).returncode
+            if code:
+                break
+    return {"commands": [" ".join(c) for c in commands], "exit": code, "pass": code == 0, "seconds": round(time.time() - began)}
+
+
+def collected(tree: Path) -> Counter[str]:
+    text = sh([".venv/bin/python", "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"], tree, clean_env())
+    return Counter(line.split("::", 1)[0] for line in text.splitlines() if "::" in line)
+
+
+def split(counts: Counter[str], shards: int) -> list[list[str]]:
+    """Whole files, largest first into the smallest shard, so module fixtures stay together."""
+    parts: list[tuple[int, list[str]]] = [(0, []) for _ in range(shards)]
+    for file, n in sorted(counts.items(), key=lambda x: (-x[1], x[0])):
+        if file == OWN_DATABASE:
+            continue
+        at = min(range(shards), key=lambda i: parts[i][0])
+        parts[at] = (parts[at][0] + n, [*parts[at][1], file])
+    return [sorted(files) for _, files in parts if files]
+
+
+def totals(reports: list[Path]) -> tuple[dict[str, int], dict[str, int]]:
+    sums, why = dict.fromkeys(("tests", "failures", "errors", "skipped"), 0), Counter[str]()
+    for path in reports:
+        tree = ET.parse(path).getroot()
+        for suite in tree.iter("testsuite"):
+            for key in sums:
+                sums[key] += int(suite.get(key) or 0)
+        why.update((s.get("message") or "")[:110] for s in tree.iter("skipped"))
+    return sums, dict(why)
+
+
+def verdict(codes: list[int], sums: dict[str, int], total: int, why: dict[str, int]) -> bool:
+    needless = [w for w in why if "POSTGRES_URL" in w or "psycopg" in w]
+    return bool(total) and not any(codes) and sums["tests"] == total and not sums["failures"] and not sums["errors"] and not needless
+
+
+def backend(trees: list[Path], out: Path, image: str) -> dict[str, Any]:
+    began, name = time.time(), f"techi-local-ci-{os.getpid()}"
+    counts = collected(trees[0])
+    parts = split(counts, len(trees))
+    sh(["docker", "run", "-d", "--rm", "--name", name, "-e", "POSTGRES_PASSWORD=test", "-p", "127.0.0.1::5432", "--memory", "2g", image])
+    try:
+        for _ in range(120):  # -h: the server of the init phase listens on the socket only
+            if not subprocess.run(["docker", "exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], capture_output=True, check=False).returncode:
+                break
+            time.sleep(0.5)
+        else:
+            raise CiError("PostgreSQL did not become ready")
+        port = sh(["docker", "port", name, "5432/tcp"]).splitlines()[0].rsplit(":", 1)[1]
+
+        def start(tree: Path, label: str, files: list[str]) -> int:
+            sh(["docker", "exec", name, "createdb", "-U", "postgres", f"{label}_test"])
+            env = {**clean_env(), "MAQ_TEST_POSTGRES_URL": f"postgresql+psycopg://postgres:test@127.0.0.1:{port}/{label}_test"}
+            with (out / f"{label}.log").open("w", encoding="utf-8") as log:
+                return subprocess.run([".venv/bin/python", "-m", "pytest", *files, "-q", "-p", "no:cacheprovider", f"--junitxml={out}/{label}.xml"],
+                                      cwd=tree, env=env, stdout=log, stderr=subprocess.STDOUT, check=False).returncode  # fmt: skip
+
+        labels = [f"shard{n}" for n in range(len(parts))]
+        with ThreadPoolExecutor(len(parts)) as pool:
+            codes = list(pool.map(start, trees, labels, parts))
+        if OWN_DATABASE in counts:
+            labels.append("own")
+            codes.append(start(trees[0], "own", [OWN_DATABASE]))
+    finally:
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
+    sums, why = totals([out / f"{label}.xml" for label in labels if (out / f"{label}.xml").is_file()])
+    total = sum(counts.values())
+    return {"commands": [f"pytest in {len(parts)} shards, one PostgreSQL database each ({image})"], "exit": max(codes, default=1),
+            "collected": total, **sums, "passed": sums["tests"] - sums["failures"] - sums["errors"] - sums["skipped"],
+            "skip_reasons": why, "pass": verdict(codes, sums, total, why), "seconds": round(time.time() - began)}  # fmt: skip
+
+
+def version_of(command: list[str]) -> str:
+    try:
+        return sh(command).splitlines()[0]
+    except (CiError, OSError, IndexError):
+        return "unavailable"
+
+
+def run(args: argparse.Namespace) -> dict[str, Any]:
+    commit = sh(["git", "rev-parse", "--verify", f"{args.commit}^{{commit}}"], ROOT)
+    wanted = [s for s in args.only.split(",") if s] if args.only else list(STEPS)
+    if unknown := set(wanted) - set(STEPS):
+        raise CiError(f"unknown step(s): {', '.join(sorted(unknown))}; known: {', '.join(STEPS)}")
+    out = Path(args.out).resolve()
+    out.mkdir(parents=True)  # a record is never overwritten
+    tools = {n: version_of(c) for n, c in {"python": ["uv", "run", "--no-sync", "python", "-V"], "uv": ["uv", "--version"], "node": ["node", "--version"],
+                                           "docker": ["docker", "--version"], "git": ["git", "--version"]}.items()}  # fmt: skip
+    steps: dict[str, Any] = {}
+    work = Path(tempfile.mkdtemp(prefix="techi-local-ci-"))
+    try:
+        trees = [work / f"tree{n}" for n in range(args.shards if "backend" in wanted else 1)]
+        with ThreadPoolExecutor(len(trees)) as pool:
+            list(pool.map(lambda t: clone(commit, t), trees))
+        static = [s for s in wanted if s in STATIC]
+        with ThreadPoolExecutor(max(len(static), 1)) as pool:
+            steps |= dict(zip(static, pool.map(lambda s: static_step(s, trees[0], out), static), strict=True))
+        if "backend" in wanted:  # on its own: some tests measure time
+            steps["backend"] = backend(trees, out, args.postgres_image)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    record = {"format": FORMAT, "commit": commit, "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "tools": tools, "steps": steps,
+              "complete": set(wanted) == set(STEPS), "not_covered": list(NOT_COVERED),
+              "pass": bool(steps) and all(s["pass"] for s in steps.values())}  # fmt: skip
+    (out / "local-ci.json").write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+    return record
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("run", help="every check on clean clones of one commit")
+    p.add_argument("--commit", default="HEAD")
+    p.add_argument("--out", required=True, help="a new directory for the logs and local-ci.json")
+    p.add_argument("--only", help=f"some steps of {', '.join(STEPS)}; the record then says complete: false")
+    p.add_argument("--shards", type=int, default=4)
+    p.add_argument("--postgres-image", default=POSTGRES)
+    p = sub.add_parser("cve-diff", help="compare two Grype JSON reports per finding")
+    p.add_argument("--before", required=True)
+    p.add_argument("--after", required=True)
+    p.add_argument("--out")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "run":
+            record = run(args)
+            for name, step in record["steps"].items():
+                extra = "".join(f" {k} {step[k]}" for k in ("collected", "passed", "failures", "errors", "skipped") if k in step)
+                print(f"{'PASS' if step['pass'] else 'FAIL'} {name} {step['seconds']} s{extra}")
+            print("PASS" if record["pass"] else "FAIL", record["commit"], "" if record["complete"] else "(not every step was asked for)")
+            return 0 if record["pass"] else 1
+        diff = cve_diff(*(json.loads(Path(f).read_text(encoding="utf-8")) for f in (args.before, args.after)))
+        text = json.dumps(diff, indent=1)
+        if args.out:
+            Path(args.out).write_text(text + "\n", encoding="utf-8")
+        print(text)
+        return 1 if diff["new_severe"] else 0
+    except (CiError, OSError, ValueError) as error:
+        print(f"local-ci: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

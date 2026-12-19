@@ -58,7 +58,7 @@ def test_an_event_spread_wider_than_the_stop_stops_out_on_the_next_tick_beyond_m
     cfg = ExecConfig(point=0.01, slippage_points=30, commission_per_side=0.042, spread_windows=window)
     mid = 1400.75
     path = [(mid - 0.25, mid + 0.25)] * 4  # constant mid, constant 0.50 source spread
-    trade = replay(ticks([(1400.0, 1400.5)] + path), [StopOrder("b", "buy", 1401.0, 0.0, None, placed_at=T0,
+    trade = replay(ticks([(1400.0, 1400.5), *path]), [StopOrder("b", "buy", 1401.0, 0.0, None, placed_at=T0,
                                                                 stop_distance=ATR, target_distance=2 * ATR)], cfg)["trades"][0]  # fmt: skip
     assert trade["reason"] == "stop_loss" and trade["r"] < -1.0
     # loss = full stressed spread (1.50) + two slippages (0.60) + two commissions (0.084), in ATR units

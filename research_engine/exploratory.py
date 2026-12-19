@@ -72,7 +72,7 @@ def replay(spec_data: dict[str, Any], candles: Sequence[tuple[datetime, float, f
         return {"status": "gap_with_open_position", "detail": str(error)[:200], "bars": len(bars)}
     closed, open_pos = [], None
     for t in result.trades:
-        row = {"side": t.side, "entry_time": t.entry_time, "entry_price": t.entry_price, "stop": t.stop,
+        row: dict[str, Any] = {"side": t.side, "entry_time": t.entry_time, "entry_price": t.entry_price, "stop": t.stop,
                "target": t.target, "volume": t.volume, "exit_time": t.exit_time, "exit_price": t.exit_price,
                "reason": t.reason, "net": round(t.net, 2)}  # fmt: skip
         if t.reason == "boundary" and t.exit_index == len(bars) - 1:

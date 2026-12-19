@@ -111,7 +111,8 @@ exclude_also = [
 line-length = 100
 target-version = "py311"
 # Code samples in Markdown docs are illustrative and hand-aligned; leave them alone.
-extend-exclude = ["*.md"]
+# docs/evidence holds the scripts of recorded evidence: they are never edited afterwards
+extend-exclude = ["*.md", "docs/evidence"]
 
 [tool.ruff.lint]
 select = [
@@ -142,6 +143,8 @@ ignore = [
 "packages/*/tests/**" = ["S105", "S106", "S108", "S311", "S603", "S607", "S104"]
 "services/*/tests/**" = ["S105", "S106", "S108", "S311", "S603", "S607", "S104"]
 "conftest.py" = ["S105", "S106", "S108"]
+# Runs fixed developer commands and reads the JUnit files it has just had written.
+"tools/release/local_ci.py" = ["S603", "S607", "S314"]
 # The Windows MT5 gateway is out of scope for Phase 3.2a (no change to its source); reviewed:
 # S105 is the *name* of the token variable, S112 skips one clock symbol whose tick is missing.
 "services/mt5-gateway/src/**" = ["S105", "S112"]

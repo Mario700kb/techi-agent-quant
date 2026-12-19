@@ -149,7 +149,7 @@ class Monitor:
             return Check("containers", "crit", "; ".join(problems + warnings), {"services": states})
         if warnings:
             return Check("containers", "warn", "; ".join(warnings), {"services": states})
-        running = sorted(s for s in by_service if by_service[s].get("State") == "running")
+        running = sorted(str(s) for s in by_service if by_service[s].get("State") == "running")
         return Check("containers", "ok", f"{', '.join(running)} running and healthy",
                      {"services": states})  # fmt: skip
 
