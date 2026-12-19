@@ -35,10 +35,12 @@ SCALPING = "scalping_paper"  # no switch of its own here: ``halted(SCALPING)`` r
 class Halt:
     scope: str  # "global" or the engine
     state: KillSwitchState
+    own: KillSwitchState | None = None  # the engine's own switch, engaged under the global one
 
     @property
     def flatten(self) -> bool:
-        return self.state.mode is KillSwitchMode.FLATTEN
+        """Either switch may ask for it: a global ``halt_new`` never hides the engine's own emergency stop."""
+        return KillSwitchMode.FLATTEN in (self.state.mode, self.own.mode if self.own is not None else None)
 
     def reason(self) -> str:
         where = "global kill switch" if self.scope == "global" else f"{self.scope} kill switch"
@@ -56,15 +58,12 @@ def engine_switch(engine: str) -> KillSwitch:
 
 
 def halted(engine: str) -> Halt | None:
-    """Why ``engine`` must not open anything new, or None. The global switch wins."""
+    """Why ``engine`` must not open anything new, or None. The global switch names the reason when both are engaged."""
+    own = engine_switch(engine).state() if engine in ENGINE_SWITCHES else None
     state = global_switch().state()
     if state is not None:
-        return Halt("global", state)
-    if engine in ENGINE_SWITCHES:
-        own = engine_switch(engine).state()
-        if own is not None:
-            return Halt(engine, own)
-    return None
+        return Halt("global", state, own)
+    return None if own is None else Halt(engine, own)
 
 
 def intraday_halt() -> dict[str, Any]:

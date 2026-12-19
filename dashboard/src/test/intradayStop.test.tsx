@@ -3,7 +3,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { IntradayHalt, TradeChartView } from "../api/charts";
-import { mockApi, renderApp, scenarios, type Scenario } from "./render";
+import { json, mockApi, renderApp, scenarios, type Scenario } from "./render";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -55,10 +55,50 @@ describe("Intraday PAPER's own stops", () => {
     expect(screen.getByRole("button", { name: "Emergency stop" })).toBeDisabled();
   });
 
-  it("shows an unknown state as unknown", async () => {
+  it("shows an unknown state as unknown and keeps both stops usable", async () => {
     await open(undefined);
     expect(await screen.findByText("Stop state unknown")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Emergency stop" })).toBeNull();
+    expect(within(screen.getByText("Intraday PAPER controls").closest("section") as HTMLElement).queryByText("Running")).toBeNull();
+    expect(screen.getByRole("button", { name: "Emergency stop" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Stop new entries" })).toBeEnabled();
+  });
+
+  /** The mocked API with a switch: ``fail.read`` / ``fail.write`` make the next answers of that kind a 503. */
+  const failing = async () => {
+    const fail = { read: false, write: false };
+    const scenario = { ...(JSON.parse(JSON.stringify(scenarios.loaded)) as Scenario), "charts/intraday": view(running) } as Scenario;
+    mockApi(scenario);
+    const answer = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/charts/intraday") && fail.read) return json({ error: "synthetic" }, 503);
+      if (url.includes("/config/intraday-halt")) return fail.write ? json({ error: "synthetic", message: "synthetic failure" }, 503)
+        : json({ halted: true, own: { mode: "flatten", reason: "stopped from the dashboard", engaged_at: at }, global: null });
+      return answer(input, init);
+    }));
+    renderApp("/charts/intraday");
+    await screen.findByText("Intraday PAPER controls");
+    return { fail, card: () => within(screen.getByText("Intraday PAPER controls").closest("section") as HTMLElement) };
+  };
+
+  it("shows the server's answer to the stop although the next read fails", async () => {
+    const { fail, card } = await failing();
+    expect(await card().findByText("Running")).toBeInTheDocument();
+    await userEvent.click(card().getByRole("button", { name: "Emergency stop" }));
+    fail.read = true;
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Emergency stop" }));
+    expect(await card().findByText("Halted")).toBeInTheDocument();
+    expect(card().queryByText("Running")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps the dialog open and says so when the stop itself fails", async () => {
+    const { fail, card } = await failing();
+    fail.write = true;
+    await userEvent.click(card().getByRole("button", { name: "Emergency stop" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Emergency stop" }));
+    expect(await within(screen.getByRole("dialog")).findByRole("alert")).toBeInTheDocument();
+    expect(card().queryByText("Halted")).toBeNull();
   });
 
   it("names the global kill switch and offers no resume for it", async () => {

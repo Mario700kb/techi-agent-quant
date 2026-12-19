@@ -17,7 +17,7 @@ from maq_api.ea.service import ea_view
 from maq_api.routes.deps import Ctx
 from maq_api.scheduling import settings as modes
 from maq_api.services import analysis_schedule
-from maq_api.services.engine_guard import halted
+from maq_api.services.engine_guard import global_switch, halted
 
 router = APIRouter(tags=["system"])
 
@@ -156,20 +156,20 @@ def control_state(response: Response, ctx: Ctx) -> ControlState:
     """Display known state without polling the broker, contacting providers or changing settings."""
     response.headers["Cache-Control"] = "no-store"
     now = datetime.now(UTC)
-    kill_switch_engaged = halted(analysis_schedule.MT5_PROFILE.name) is not None
+    intraday_halted = halted(analysis_schedule.MT5_PROFILE.name) is not None  # its own switch or the global one
     paid_enabled = ctx.analysis.paid_enabled
     with ctx.database.session() as db:
         scheduler = _scheduler_state(
             db,
             now,
-            kill_switch_engaged=kill_switch_engaged,
+            kill_switch_engaged=intraday_halted,
             paid_enabled=paid_enabled,
             worker_enabled=ctx.settings.background_tasks,
         )
     return ControlState(
         scheduler=scheduler,
         paid_execution_enabled=paid_enabled,
-        kill_switch_engaged=kill_switch_engaged,
+        kill_switch_engaged=global_switch().state() is not None,  # shown as THE kill switch: the global one only
         ea_bridge_status=_ea_status(ctx, now),
         mt5_login_masked=_mt5_login(ctx, now),
         release=ctx.build.release,

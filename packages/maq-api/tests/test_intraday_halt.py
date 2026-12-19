@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -121,3 +122,51 @@ def test_stopping_scalping_leaves_intraday_running(make_client: Any, monkeypatch
     assert halted("mt5") is None and rig.client.get("/api/v1/charts/intraday").json()["status"] == "running"
     with rig.ctx.database.session() as db:
         assert db.scalars(select(SignalPaperTrade)).one().status == "open"
+
+
+@pytest.mark.parametrize("unreadable", [False, True])
+def test_a_global_halt_never_hides_the_emergency_stop(make_client: Any, monkeypatch: pytest.MonkeyPatch, unreadable: bool) -> None:
+    """The global switch only stops new entries here; Intraday's own emergency stop still closes its position."""
+    rig = Rig(make_client(scalping_paper=True, background_tasks=False), monkeypatch)
+    rig.start()
+    _open_intraday(rig)
+    global_switch().engage(KillSwitchMode.HALT_NEW, "test", by="test")
+    if unreadable:
+        global_switch().path.write_text("{broken", encoding="utf-8")
+    rig.ctx.paper_tick()
+    with rig.ctx.database.session() as db:
+        assert db.scalars(select(SignalPaperTrade)).one().status == "open"
+    assert rig.client.put(URL, json={"halted": True, "mode": "flatten"}).status_code == 200
+    assert rig.client.put(URL, json={"halted": True, "mode": "halt_new"}).json()["own"]["mode"] == "flatten"  # never taken back
+    halt = halted("mt5")
+    assert halt is not None and halt.scope == "global" and halt.flatten and not halted(SCALPING).flatten  # type: ignore[union-attr]
+    rig.ctx.paper_tick()
+    with rig.ctx.database.session() as db:
+        assert db.scalars(select(SignalPaperTrade)).one().close_reason == "kill_switch"
+
+
+@pytest.mark.parametrize("engine", ["mt5", "binance_spot"])
+def test_the_shadow_copies_follow_the_intraday_stop_and_not_the_crypto_one(make_client: Any, monkeypatch: pytest.MonkeyPatch, engine: str) -> None:
+    from maq_api.fusion2 import shadow
+    from maq_api.services import signal_paper
+
+    ctx = make_client(background_tasks=False).app.state.context
+    monkeypatch.setattr(shadow.Runner, "possible", property(lambda _: True))
+    monkeypatch.setattr(shadow.Runner, "quote", lambda *_: None)
+    monkeypatch.setattr(signal_paper, "CRYPTO_LEDGERS", ())
+    monkeypatch.setattr(ctx.analysis, "crypto", SimpleNamespace(feed=SimpleNamespace(active=True)))
+    switch = engine_switch(engine)
+    switch.engage(KillSwitchMode.FLATTEN, "test", by="test")
+    try:
+        ctx.paper_tick()
+    finally:
+        switch.release()
+    poll = ctx._shadow_polls[-1]
+    assert (poll.flatten, poll.halted) == ((True, True) if engine == "mt5" else (False, False))
+
+
+def test_the_ribbon_names_the_global_switch_only(client: TestClient) -> None:
+    client.put(URL, json={"halted": True})
+    assert client.get("/api/v1/control-state").json()["kill_switch_engaged"] is False
+    global_switch().engage(KillSwitchMode.HALT_NEW, "test", by="test")
+    assert client.get("/api/v1/control-state").json()["kill_switch_engaged"] is True

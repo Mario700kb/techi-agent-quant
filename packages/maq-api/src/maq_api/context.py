@@ -456,10 +456,10 @@ class AppContext:
                                                engine=signal_paper.MT5)  # fmt: skip
             crypto = self.analysis.crypto
             if crypto is not None and crypto.feed.active:  # 3.5 + crypto plan phase 2 ledgers
-                halt = halted(signal_paper.BINANCE_SPOT)
+                crypto_halt = halted(signal_paper.BINANCE_SPOT)  # its own name: ``halt`` below is Intraday's
                 for ledger in signal_paper.CRYPTO_LEDGERS:
                     closed += signal_paper.evaluate(session, self.recorder, crypto, engine=ledger)
-                    if halt is not None and halt.flatten:  # crypto plan phase 0
+                    if crypto_halt is not None and crypto_halt.flatten:  # crypto plan phase 0
                         closed += signal_paper.flatten(
                             session, self.recorder, crypto, engine=ledger
                         )

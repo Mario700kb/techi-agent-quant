@@ -270,7 +270,10 @@ def _set_halt(engine: str, name: str, body: EngineHaltBody, request: Request, ct
         else:
             actor = operator.id if operator is not None else (row.operator_id if row else None)
             if body.halted:
-                state = switch.engage(KillSwitchMode(body.mode), body.reason or "stopped from the dashboard",
+                # an emergency stop stays one until the operator resumes: a later plain stop never takes it back
+                held = switch.state()
+                flatten = held is not None and held.mode is KillSwitchMode.FLATTEN
+                state = switch.engage(KillSwitchMode.FLATTEN if flatten else KillSwitchMode(body.mode), body.reason or "stopped from the dashboard",
                                       by="dashboard")  # fmt: skip
                 summary = f"{name} engine stopped ({state.mode.value}): {state.reason}"
             else:
