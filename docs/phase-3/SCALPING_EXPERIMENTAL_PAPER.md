@@ -5,7 +5,7 @@ development; not deployed, not activated.
 
 | Identity | sha256 |
 |---|---|
-| Protocol | `8a60177bcc23fa248269dd8884e47f9e4d8bdd868b22edf6b505e80bef2bcf3f` |
+| Protocol | `aebd7f1079d1695481202965b34ca3b22a5a3066a21305eb76a82ef8e2255ac9` |
 | Approved default configuration | `ef095f1b97946c5108d37c77730eaee1a366a6e04b2ba0e0c52308f8633c1c7f` |
 
 The authoritative text is `maq_api.scalping.protocol.PROTOCOL`. `test_scalping_continuity.py` pins both hashes: a change is a
@@ -51,9 +51,10 @@ broker action exists.
   - it is between them: the position goes on until its exit, the time limit included.
 
   Every such result is inconclusive, or administrative when the daily breaker, an emergency stop or the kill switch closed it.
-- A gain booked as `gap_unresolved` stays on the virtual balance but never counts for risk: not for the size of the next position, not
-  for the daily loss and not for any other limit. The panel shows its sum.
+  The position that goes on can also end better than reality was, because its stop may have been crossed unseen.
   Reading the same quote again is not a new observation.
+- **Only a gain with reliable evidence counts for risk.** Every other gain stays on the virtual balance, and the panel names the sum, but it
+  never makes the next position larger, the daily loss smaller or the peak balance higher. A loss always counts.
 - A quote older than 10 seconds opens nothing and reaches no target. When it is a new quote, it still closes positions at the stop,
   the time limit, the daily breaker, an emergency stop or the kill switch, never at a better price than the target. The same old
   quote read again closes nothing: every close then waits for the next new quote.

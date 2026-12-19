@@ -5785,7 +5785,7 @@ export const SQ: Record<string, string> = {
   "Stop new entries of Scalping Experimental PAPER?": "Të ndalen hyrjet e reja të Scalping Experimental PAPER?",
   "Stop the engine and wait until no position is left: a running experiment keeps its configuration.": "Ndalo motorin dhe prit derisa të mos mbetet pozicion: një eksperiment në ekzekutim e mban konfigurimin e vet.",
   "Unresolved after a gap (may be better than reality)": "E pazgjidhur pas një hendeku (mund të jetë më mirë se realiteti)",
-  "Gains after a gap (not counted for risk)": "Fitime pas një hendeku (nuk numërohen për riskun)",
+  "Gains without reliable evidence (not counted for risk)": "Fitime pa provë të besueshme (nuk numërohen për riskun)",
   "First price after the gap was beyond the target; whether the stop came first is unknown": "Çmimi i parë pas hendekut ishte përtej objektivit; nuk dihet nëse stopi u prek më parë",
   "The aggregate risk cap cannot be below the risk of one position.": "Kufiri i rrezikut total nuk mund të jetë nën rrezikun e një pozicioni.",
   "The monitor's poll, about every 2 seconds. Not a tick stream.": "Leximi i monitorit, afërsisht çdo 2 sekonda. Nuk është rrjedhë tikesh.",

@@ -28,7 +28,7 @@ EARLIER = ("shadow_experiments", "shadow_positions", "ai_trade_plans", "fusion2_
 
 def test_the_protocol_and_the_approved_profile_are_frozen() -> None:
     """Another text, limit, signal or cost is another protocol: it needs a new activation, never a silent change."""
-    assert protocol.PROTOCOL_SHA256 == "8a60177bcc23fa248269dd8884e47f9e4d8bdd868b22edf6b505e80bef2bcf3f"
+    assert protocol.PROTOCOL_SHA256 == "aebd7f1079d1695481202965b34ca3b22a5a3066a21305eb76a82ef8e2255ac9"
     assert sha256(ScalpingConfig()) == "ef095f1b97946c5108d37c77730eaee1a366a6e04b2ba0e0c52308f8633c1c7f"
     assert cv.sha256(protocol.PROTOCOL) == protocol.PROTOCOL_SHA256
 

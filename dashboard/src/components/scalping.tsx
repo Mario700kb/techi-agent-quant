@@ -351,7 +351,7 @@ function AccountCard({ view, cfg }: { view: ScalpingView; cfg: Record<string, nu
           ["Positions", t("{n} of {max}", { n: r.positions, max: r.max_positions })],
           ["Opened today (a counter, not a quota)", <span key="o" className="num" title={t("Closed today: {n}", { n: view.today.closed })}>{view.today.opened}</span>],
           ["Daily drawdown limit", pct(cfg.daily_drawdown_limit)],
-          ["Gains after a gap (not counted for risk)", <span key="u" className="num">{usd(view.account.unproven_gain)}</span>],
+          ["Gains without reliable evidence (not counted for risk)", <span key="u" className="num">{usd(view.account.unproven_gain)}</span>],
         ]} />
       </div>
     </Card>

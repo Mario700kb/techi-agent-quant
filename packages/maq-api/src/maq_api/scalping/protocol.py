@@ -49,13 +49,13 @@ PROTOCOL: Final[dict[str, Any]] = {
     "protection": "the stop, the target and the time limit never change; no breakeven move, no trailing",
     "ambiguity": f"after more than {ledger.MAX_GAP_SECONDS:g} s without a new quote nobody knows what happened. A first "
                  "quote beyond the stop closes at that observed price. A first quote beyond the target closes at that observed price, "
-                 "never better than the target, as 'gap_unresolved': neither a stop nor a target that nobody saw is recorded. Such a result can be better than "
-                 "reality was, so a gain of this kind never counts for position size, the daily loss or any other risk limit. Between the two "
-                 "the position goes on until its exit. Every result after a gap is inconclusive, or administrative. A new quote that arrives older than that opens nothing and "
+                 "never better than the target, as 'gap_unresolved': neither a stop nor a target that nobody saw is recorded. Between the two "
+                 "the position goes on until its exit. A result after a gap can be better than reality was. Every result after a gap is inconclusive, or administrative. A new quote that arrives older than that opens nothing and "
                  "reaches no target, but still closes at the stop, the time limit, the daily breaker or an operator's stop, "
                  "never at a better price than the target; the same old quote read again closes nothing",
     "evidence": f"inconclusive: a gap, a late quote, a changed quote source or clock, or a holding time below {ledger.MIN_RELIABLE_HOLD_SECONDS:g} s; "
-                "administrative: daily breaker, emergency stop, kill switch. Both are reported apart, never dropped",
+                "administrative: daily breaker, emergency stop, kill switch. Both are reported apart, never dropped. "
+                "Only a gain with reliable evidence counts for position size, the daily loss or any other risk limit; a loss always counts",
     "daily_breaker": "UTC day; baseline = the higher of balance and equity at its first usable quote, before any exit; realized + unrealized + costs; "
                      "at the limit every virtual position is closed and no entry follows until the next day",
     "quotes": f"a quote more than {MAX_CLOCK_AHEAD_SECONDS:g} s ahead of the server opens nothing; one the monitor no longer calls "

@@ -86,7 +86,7 @@ def verify(db: Session, row: ScalpAccount, active: list[ScalpPosition]) -> None:
                                .where(ScalpPosition.status == "closed")) or 0.0)  # fmt: skip
     if row.initial_balance != INITIAL_BALANCE or abs(row.initial_balance + realized - row.balance) > MONEY_EPS:
         raise LedgerError("the balance does not match the closed positions")
-    if row.peak_balance < row.balance - MONEY_EPS:
+    if row.peak_balance < row.balance - unproven_gain(db) - MONEY_EPS:
         raise LedgerError("the peak balance is below the balance")
     if len(active) > MAX_SLOTS or len({p.slot for p in active}) != len(active):
         raise LedgerError("more active positions than slots")
@@ -135,10 +135,17 @@ def exposures(active: Sequence[ScalpPosition], market: Market | None, config: Sc
         pending = p.status == "reserved"
         reference = (p.signal_ask if p.side == "BUY" else p.signal_bid) if pending else float(p.entry_price or 0.0)
         value = 0.0 if pending or market is None else net_at(p, market, config)
-        if not pending and market is not None and unseen_gap(p, market):
-            value = min(value, 0.0)  # a gain nobody saw is no equity, not even for the day's baseline; a loss always counts
+        if not pending and market is not None and (unseen_gap(p, market) or position_notes(p)):
+            value = min(value, 0.0)  # it can only close without reliable evidence: no equity, not even for the day's baseline
         out.append(Exposure(p.strategy, p.side, reference, p.risk_money, value))  # type: ignore[arg-type]
     return tuple(out)
+
+
+def unproven_gain(db: Session) -> float:
+    """Closed gains without reliable evidence. They stay on the booked balance, but never make a position larger, the day's loss
+    smaller or the peak higher. A loss always counts, whatever its evidence."""
+    return float(db.scalar(select(func.coalesce(func.sum(ScalpPosition.net), 0.0)).where(
+        ScalpPosition.status == "closed", ScalpPosition.net > 0, ScalpPosition.evidence != "reliable")) or 0.0)  # fmt: skip
 
 
 def portfolio(db: Session, row: ScalpAccount, active: list[ScalpPosition], market: Market | None,
@@ -153,9 +160,7 @@ def portfolio(db: Session, row: ScalpAccount, active: list[ScalpPosition], marke
     losses = db.execute(select(ScalpPosition.strategy, func.max(ScalpPosition.closed_at)).where(
         ScalpPosition.closed_at > now - timedelta(hours=1), ScalpPosition.net < 0)
         .group_by(ScalpPosition.strategy)).all()  # fmt: skip
-    # a gain after a gap may not be real: it stays on the balance, but never makes a position larger or the day's loss smaller
-    unproven = float(db.scalar(select(func.coalesce(func.sum(ScalpPosition.net), 0.0)).where(
-        ScalpPosition.status == "closed", ScalpPosition.close_reason == GAP_UNRESOLVED, ScalpPosition.net > 0)) or 0.0)  # fmt: skip
+    unproven = unproven_gain(db)
     return Portfolio(balance=row.balance - unproven, unproven_gain=unproven, peak_balance=row.peak_balance,
                      baseline=day.baseline_equity if day else None,
                      breaker_tripped=bool(day and day.breaker_at), exposures=held, entries=tuple(recent),
@@ -287,7 +292,7 @@ def close(db: Session, row: ScalpAccount, p: ScalpPosition, level: float, reason
     if not done:
         return False
     row.balance += net
-    row.peak_balance = max(row.peak_balance, row.balance)
+    row.peak_balance = max(row.peak_balance, row.balance - unproven_gain(db))
     db.flush()
     event(db, now, "position", "closed", entity=p.id, code=reason,
           details={"net": round(net, 2), "evidence": evidence, "risk_released": round(p.risk_money, 2)})  # fmt: skip
@@ -332,7 +337,7 @@ def observe(db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, co
 
     Only what was seen is booked. When the first quote after an unobserved gap is beyond the target, nobody knows whether the stop
     came first: neither a stop loss nor a take profit is recorded. The position closes at that observed price, never better than
-    the target, as ``gap_unresolved``; a gain booked this way does not count for the risk limits (``portfolio``). Every result after a
+    the target, as ``gap_unresolved``; a gain without reliable evidence does not count for the risk limits (``unproven_gain``). Every result after a
     gap is inconclusive, or administrative when the breaker, an emergency stop or the kill switch closed it.
     """
     assert p.stop_loss is not None and p.take_profit is not None and p.expires_at is not None

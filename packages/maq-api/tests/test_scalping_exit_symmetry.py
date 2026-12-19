@@ -217,3 +217,46 @@ def test_an_administrative_close_keeps_the_note_about_the_gap(rig: Rig) -> None:
     row = rig.rows(ScalpPosition)[0]
     assert (row.close_reason, row.evidence) == ("emergency_stop", "administrative")
     assert "unobserved_gap" in (row.details or {})["notes"]
+
+
+@pytest.mark.parametrize("way", ["time limit", "emergency stop", "back inside, then the target"])
+@pytest.mark.parametrize("side", ["BUY", "SELL"])
+def test_no_gain_without_reliable_evidence_counts_for_risk(rig: Rig, side: str, way: str) -> None:
+    bid = opened(rig, side)
+    if way == "back inside, then the target":
+        rig.tick(bid(1), seconds=30)
+        for _ in range(3):
+            rig.tick(bid(1))
+        rig.tick(bid(9))
+    else:
+        if way == "emergency stop":
+            rig.client.post("/api/v1/scalping/emergency-stop", json={"reason": "operator test"})
+        rig.now += timedelta(seconds=900 if way == "time limit" else 60)
+        late(rig, bid(9))
+    row = rig.rows(ScalpPosition)[0]
+    assert row.status == "closed" and row.evidence != "reliable" and row.net > 0
+    with rig.ctx.database.session() as db:
+        account = ledger.account(db)
+        assert account is not None
+        ledger.verify(db, account, [])
+        state = ledger.portfolio(db, account, [], None, CONFIG, rig.now)
+    assert state is not None and account.balance == pytest.approx(10_000 + row.net)
+    assert (state.balance, state.unproven_gain) == (pytest.approx(10_000), pytest.approx(row.net))
+    assert risk.daily_loss(state) == pytest.approx(0) and state.drawdown == 0  # neither a gain nor a loss from a peak
+
+
+def test_a_reliable_gain_and_every_loss_do_count(rig: Rig) -> None:
+    bid = opened(rig, "BUY")
+    rig.tick(bid(9))
+    gain = rig.rows(ScalpPosition)[0].net
+    rig.signal("two", 1020, seconds=400)
+    rig.tick(1020)
+    rig.tick(1000, seconds=60)  # far below the stop, after a gap
+    loss = max(rig.rows(ScalpPosition), key=lambda p: p.reserved_at)
+    assert loss.close_reason == "stop_loss" and loss.evidence == "inconclusive"
+    with rig.ctx.database.session() as db:
+        account = ledger.account(db)
+        assert account is not None
+        state = ledger.portfolio(db, account, [], None, CONFIG, rig.now)
+    assert state is not None and state.unproven_gain == 0 and state.balance == pytest.approx(10_000 + gain + loss.net)
+    assert state.peak_balance == pytest.approx(10_000 + gain)
