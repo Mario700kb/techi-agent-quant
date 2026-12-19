@@ -47,6 +47,9 @@ def make_terminal(trade_mode: int = c.ACCOUNT_TRADE_MODE_DEMO) -> SimulatedTermi
     return sim
 
 
+"x".encode("idna")  # load the codec here: two threads that need it first at the same time can fail with KeyError('encodings.idna')
+
+
 class FakeGateway:
     """The real gateway app served by uvicorn in a background thread."""
 
@@ -77,8 +80,8 @@ class FakeGateway:
 
         self._thread = threading.Thread(target=run, daemon=True)
         self._thread.start()
-        ready.wait(5)
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 60  # it returns as soon as the gateway answers; a busy CI machine may need long
+        ready.wait(60)
         while time.monotonic() < deadline:
             try:
                 if httpx.get(f"{self.url}/health", timeout=0.5).status_code == 200:

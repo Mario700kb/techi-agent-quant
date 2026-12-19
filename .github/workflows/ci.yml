@@ -56,7 +56,7 @@ jobs:
         with:
           version: "0.13.7"   # pinned; 0.13.8 is < 7 days old (2026-11-12)
           python-version: ${{ matrix.python }}
-      - run: uv sync
+      - run: uv sync --all-packages --extra postgres   # some tests need the driver, though no database
       - name: Tests of this part
         env:
           COVERAGE_FILE: coverage-${{ matrix.part }}.data
