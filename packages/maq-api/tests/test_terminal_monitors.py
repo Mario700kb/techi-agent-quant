@@ -466,15 +466,60 @@ def test_the_host_check_measures_an_outage_from_its_beginning() -> None:
 
     assert ask() == {}
     rows = [("mt5:a", "connected", 200), *(("mt5:a", "disconnected" if n % 2 else "unavailable", 120 - 4 * n) for n in range(30)),
-            ("mt5:b", "disconnected", 50), ("mt5:b", "connected", 40), ("mt5:gone", "disconnected", 90), ("mt5:gone", "not_configured", 80),
+            ("mt5:b", "disconnected", 50), ("mt5:b", "connected", 40), ("mt5:back", "disconnected", 9000), ("mt5:back", "not_configured", 8000), ("mt5:back", "disconnected", 1), ("mt5:gone", "disconnected", 90), ("mt5:gone", "not_configured", 80),
             ("mt5-gateway", "disconnected", 500)]  # fmt: skip
     with db.session() as session:
         for venue, state, minutes in rows:
             session.add(BrokerStatus(venue=venue, state=state, ts=now - timedelta(minutes=minutes)))
             session.flush()
     found = ask()
+    assert found.pop("mt5:back")["age_s"] < 120  # configured again a minute ago: the old outage is over
     assert set(found) == {"mt5:a", "mt5:b"} and found["mt5:b"]["state"] == "connected"
     assert found["mt5:a"]["state"] == "disconnected" and 119 < found["mt5:a"]["age_s"] / 60 < 121 and found["mt5:a"]["seen_s"] / 60 < 5
     with db.session() as session:
         assert session.execute(text(SCALPING_QUERY)).scalar_one() == {"status": None, "overdue": 0, "open": 0}
+    db.dispose()
+
+
+def test_the_running_api_closes_the_last_terminal_that_left(tmp_path: Path) -> None:
+    """No further terminal is configured any more: exactly then nobody else would end its last row."""
+    import time
+    from dataclasses import replace
+
+    from sqlalchemy import select
+
+    from maq_api.app import create_app
+    from maq_api.db.models import BrokerStatus
+
+    settings = replace(ApiSettings.from_env({"MAQ_HOME": str(tmp_path)}), database_url=f"sqlite:///{tmp_path / 'left.db'}", background_tasks=True)
+    db = Database(settings.database_url)
+    db.upgrade()
+    with db.session() as session:
+        session.add(BrokerStatus(venue="mt5:ea-scalping", state="connected", ts=datetime.now(UTC) - timedelta(hours=1)))
+    db.dispose()
+    with TestClient(create_app(settings)) as client:
+        database = client.app.state.context.database  # type: ignore[attr-defined]
+        deadline, states = time.monotonic() + 20, ["connected"]
+        while states[-1] == "connected" and time.monotonic() < deadline:
+            time.sleep(0.2)
+            with database.session() as session:
+                states = list(session.scalars(select(BrokerStatus.state).where(BrokerStatus.venue == "mt5:ea-scalping").order_by(BrokerStatus.id)))
+    assert states == ["connected", "not_configured"]
+
+
+def test_a_rejected_account_is_always_an_event(tmp_path: Path) -> None:
+    from sqlalchemy import select
+
+    from maq_api.db.models import SystemEvent
+    from maq_api.services.events import EventRecorder
+
+    db = Database(f"sqlite:///{tmp_path / 'r.db'}")
+    db.upgrade()
+    monitors = TerminalMonitors.build({EA: config(EA, "http://127.0.0.1:1")}, lambda: None)
+    health = monitors.monitors[EA].health
+    for state in ("disconnected", "rejected"):
+        health.state, health.consecutive_failures = state, health.consecutive_failures + 1
+        monitors.record_states(db, EventRecorder(1000))
+    with db.session() as session:
+        assert session.scalars(select(SystemEvent.code).order_by(SystemEvent.id)).all() == ["terminal_disconnected", "terminal_rejected"]
     db.dispose()

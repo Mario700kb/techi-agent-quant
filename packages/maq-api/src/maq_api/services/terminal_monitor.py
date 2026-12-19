@@ -477,7 +477,7 @@ class TerminalMonitors:
                 session.add(BrokerStatus(ts=now, venue=venue(terminal_id), state=state, account_kind=identity.get("account_kind"),
                                          server=identity.get("server"), latency_ms=health.latency_ms, detail=health.detail))  # fmt: skip
                 last, _ = self._recorded.get(terminal_id, (None, now))
-                if last is not None and (last == "connected") == (state == "connected"):
+                if state != "rejected" and last is not None and (last == "connected") == (state == "connected"):
                     continue  # one event per loss and per return, however the link flaps in between
                 recorder.record(session, EventCategory.BROKER, Severity.INFO if state == "connected" else Severity.WARNING,
                                 f"terminal_{state}", f"MT5 terminal {terminal_id} is {state}"

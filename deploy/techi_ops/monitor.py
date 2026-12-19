@@ -87,7 +87,7 @@ OPS_QUERY = (
 # ``seen_s``: the api repeats the state every ten minutes, so an old row means that nobody reports any more.
 TERMINALS_QUERY = (
     "WITH rows AS (SELECT venue, state, ts, id, max(id) OVER (PARTITION BY venue) AS newest,"
-    " max(id) FILTER (WHERE state = 'connected') OVER (PARTITION BY venue) AS good"
+    " max(id) FILTER (WHERE state IN ('connected', 'not_configured')) OVER (PARTITION BY venue) AS good"
     " FROM broker_status WHERE venue LIKE 'mt5:%')"
     " SELECT json_build_object('terminals', (SELECT json_object_agg(venue, json_build_object("
     "'state', state, 'age_s', age, 'seen_s', seen)) FROM (SELECT venue, max(state) FILTER (WHERE id = newest) AS state,"

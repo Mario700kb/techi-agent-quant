@@ -281,8 +281,10 @@ async def market_bars(
     bars = [BarView(time=b.time, open=b.open, high=b.high, low=b.low, close=b.close,
                     tick_volume=b.tick_volume) for b in rows]  # fmt: skip
     forming = await _forming_bar(broker, quote.broker_symbol, timeframe, bars)
-    if identity is None or not identity.same_account(await ctx.monitor.read_identity()):  # asked at the terminal, after the reads
-        return missing("the MT5 account changed while the bars were read", quote.broker_symbol)
+    after = await ctx.monitor.read_identity()  # asked at the terminal, after the reads
+    if identity is None or not identity.same_account(after):
+        return missing("the MT5 account changed while the bars were read" if after is not None
+                       else "the MT5 account could not be confirmed after the bars were read", quote.broker_symbol)  # fmt: skip
     return BarsView(instrument=name, broker_symbol=quote.broker_symbol, timeframe=timeframe,
                     state=state, origin=origin, available=True, detail=None, bars=bars,
                     forming=forming, source=market_source(identity))  # fmt: skip

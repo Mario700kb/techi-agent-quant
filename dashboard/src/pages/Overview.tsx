@@ -12,7 +12,7 @@ import type { EventView, LiveTicksView, Overview, SignalPaperView } from "../api
 import { CandleLegend } from "../components/CandleChart";
 import { EquityChart } from "../components/EquityChart";
 import { LineChart } from "../components/LineChart";
-import { ConsensusHeatmap, InstrumentChart, SemiGauge } from "../components/market";
+import { ConsensusHeatmap, InstrumentChart, SemiGauge, tickIsFresh } from "../components/market";
 import {
   ActionBadge,
   Badge,
@@ -354,7 +354,7 @@ function MiniMarket({ instrument, active, onSelect }: { instrument: string; acti
       </div>
       <div className="flex items-baseline gap-2">
         <span className="num text-base font-semibold text-ink">{formatPrice(tick?.available ? tick.bid : q?.bid, instrument)}</span>
-        {tick?.available && tick.age_seconds !== null && tick.age_seconds < 10 && <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400"><i className="size-1.5 animate-pulse rounded-full bg-emerald-400 motion-reduce:animate-none" /><T>live price</T></span>}
+        {tickIsFresh(tick) && (tick?.age_seconds ?? 99) < 10 && <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400"><i className="size-1.5 animate-pulse rounded-full bg-emerald-400 motion-reduce:animate-none" /><T>live price</T></span>}
       </div>
       <InstrumentChart instrument={instrument} height={64} compact count={60} />
       <button type="button" onClick={onSelect} aria-label={t("Show {instrument} on the main chart", { instrument })} className="absolute inset-0 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500" />
