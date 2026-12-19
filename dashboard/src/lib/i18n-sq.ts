@@ -5741,6 +5741,7 @@ export const SQ: Record<string, string> = {
   "Intraday PAPER is stopped by the operator": "Intraday PAPER është ndalur nga operatori",
   "stopped from the dashboard": "ndalur nga paneli",
   "Stop or resume Intraday PAPER": "Ndalo ose rifillo Intraday PAPER",
+  "Intraday analysis stopped": "Analiza Intraday është ndalur",
   "Resume Intraday PAPER": "Rifillo Intraday PAPER",
   "New Intraday analyses and virtual positions become possible again. A position that is not closed yet stays open. Scalping is not affected.": "Analizat dhe pozicionet e reja virtuale të Intraday lejohen përsëri. Një pozicion që nuk është mbyllur ende mbetet i hapur. Scalping nuk preket.",
   "Intraday PAPER controls": "Kontrollet e Intraday PAPER",

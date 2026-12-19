@@ -13,7 +13,7 @@ export const MODE_LABEL: Record<SchedulerMode, string> = {
 
 const SCHEDULER_STATUS: Record<ControlState["scheduler"]["status"], { label: string; tone: Tone }> = {
   off: { label: "Schedule off", tone: "warn" },
-  halted: { label: "Kill switch engaged", tone: "bad" },
+  halted: { label: "Intraday analysis stopped", tone: "bad" },
   worker_off: { label: "Scheduler worker off", tone: "warn" },
   paid_off: { label: "Paid AI analysis off", tone: "warn" },
   dry_run: { label: "Dry run", tone: "warn" },

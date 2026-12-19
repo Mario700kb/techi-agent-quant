@@ -87,7 +87,7 @@ export const THEME_LABEL: Record<string, string> = {
 };
 const ACTION_LABEL: Record<string, string> = {
   schedule_off: "The schedule is off (Settings → AI analysis schedule)",
-  halted: "Kill switch engaged",
+  halted: "Intraday analysis stopped",
   worker_off: "Scheduler worker off",
   paid_off: "Paid AI analysis off",
   fixed_next_run: "Next fixed-interval run",

@@ -23,11 +23,13 @@ export function IntradayStopCard() {
   const reauth = useReauth(false, [KEY]);
   const [asked, setAsked] = useState<Mode | null>(null);
   const [busy, setBusy] = useState(false);
+  const [answer, setAnswer] = useState<IntradayHalt | null>(null); // the server's answer to the last change, for a page without any read
   const [error, setError] = useState<string | null>(null);
   const close = () => { if (!busy) { setAsked(null); setError(null); } }; // a request on its way keeps its dialog, so its failure is seen
   /** Sends the change and shows the server's own answer at once, whether or not the next read works. */
   const change = async (auth: Reauth, halted: boolean, mode: Mode, reason = "") => {
     const halt: IntradayHalt = await aiConfig.setIntradayHalt(auth, halted, mode, reason);
+    setAnswer(halt);
     await client.cancelQueries({ queryKey: KEY }); // a read that began before the change must not bring the old state back
     client.setQueryData<TradeChartView>(KEY, (old) => (old ? { ...old, halt, status: halt.halted ? "halted" : "running", status_reason: null } : old));
     void client.invalidateQueries({ queryKey: KEY });
@@ -49,8 +51,9 @@ export function IntradayStopCard() {
     detail: t("New Intraday analyses and virtual positions become possible again. A position that is not closed yet stays open. Scalping is not affected."),
     run: (auth) => change(auth, false, "halt_new"),
   });
-  const halt = query.data?.halt ?? null;
-  const known = halt !== null && !(query.isError && !halt.halted); // an old "running" proves nothing; an old stop is still worth showing
+  const halt = query.data ? query.data.halt ?? answer : answer;
+  const stale = query.isError || query.fetchStatus === "paused"; // paused: the browser is offline
+  const known = halt !== null && !(stale && !halt.halted); // an old "running" proves nothing; an old stop is still worth showing
   const state = halt?.own ?? halt?.global ?? null;
   const flatten = halt?.own?.mode === "flatten" || halt?.global?.mode === "flatten";
   const closing = flatten && (query.data?.positions ?? []).some((p) => p.status === "open");
@@ -58,7 +61,7 @@ export function IntradayStopCard() {
     <Card title="Intraday PAPER controls" subtitle="These stops affect Intraday PAPER only. Scalping Experimental PAPER has its own.">
       <div className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
-          {query.isPending ? <Badge tone="neutral">{t("Loading")}</Badge>
+          {query.isPending && !halt && query.fetchStatus !== "paused" ? <Badge tone="neutral">{t("Loading")}</Badge>
             : <Badge tone={!known ? "warn" : halt.halted ? "bad" : "ok"}>{t(!known ? "Unknown" : closing ? "Closing all positions" : halt.halted ? "Halted" : "Running")}</Badge>}
           {halt?.global && <Badge tone="bad">{t("The global kill switch is engaged")}</Badge>}
           {state && <span className="text-xs text-ink-3">{st(state.reason)} · <Timestamp iso={state.engaged_at} /></span>}
@@ -68,7 +71,7 @@ export function IntradayStopCard() {
             <Button tone="danger" disabled={halt?.own?.mode === "flatten"} onClick={() => setAsked("flatten")}>{t("Emergency stop")}</Button>
           </div>
         </div>
-        {!query.isPending && !known && <Notice tone="warn" title="Stop state unknown">{t("It could not be read whether Intraday PAPER is stopped. Both stops still work.")}</Notice>}
+        {!known && (!query.isPending || stale) && <Notice tone="warn" title="Stop state unknown">{t("It could not be read whether Intraday PAPER is stopped. Both stops still work.")}</Notice>}
         {closing && <p className="text-xs text-ink-2">{t("Every open virtual position of Intraday PAPER is being closed at the next fresh quote of its terminal.")}</p>}
       </div>
       {asked && (

@@ -1,5 +1,5 @@
 // OD-47: Intraday PAPER's own stops. They never call a Scalping, crypto or global route. Synthetic data; the API is mocked.
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { IntradayHalt, TradeChartView } from "../api/charts";
@@ -90,6 +90,54 @@ describe("Intraday PAPER's own stops", () => {
     expect(await card().findByText("Halted")).toBeInTheDocument();
     expect(card().queryByText("Running")).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("is never overwritten by a read that began before the stop", async () => {
+    let held: ((r: Response) => void) | null = null;
+    let hold = false;
+    const stopped: IntradayHalt = { halted: true, own: { mode: "flatten", reason: "stopped from the dashboard", engaged_at: at }, global: null };
+    let server = running;
+    mockApi({ ...(JSON.parse(JSON.stringify(scenarios.loaded)) as Scenario), "charts/intraday": view(running) } as Scenario);
+    const rest = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/config/intraday-halt")) { server = stopped; return json(stopped); }
+      if (url.includes("/charts/intraday")) {
+        if (hold) { hold = false; return new Promise<Response>((resolve) => { held = resolve; }); }
+        return json(view(server));
+      }
+      return rest(input, init);
+    }));
+    const { client } = renderApp("/charts/intraday");
+    const card = () => within(screen.getByText("Intraday PAPER controls").closest("section") as HTMLElement);
+    await screen.findByText("Intraday PAPER controls");
+    expect(await card().findByText("Running")).toBeInTheDocument();
+    await userEvent.click(card().getByRole("button", { name: "Emergency stop" }));
+    hold = true;
+    void client.refetchQueries({ queryKey: ["charts", "intraday"] }); // the old read is on its way and still says "running"
+    await waitFor(() => expect(held).not.toBeNull());
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Emergency stop" }));
+    expect(await card().findByText("Halted")).toBeInTheDocument();
+    await act(async () => { held!(json(view(running))); await new Promise((r) => setTimeout(r, 50)); });
+    expect(card().getByText("Halted")).toBeInTheDocument();
+    expect(card().queryByText("Running")).toBeNull();
+  });
+
+  it("confirms an accepted stop although the page was never read", async () => {
+    mockApi({ ...(JSON.parse(JSON.stringify(scenarios.loaded)) as Scenario) } as Scenario);
+    const rest = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/charts/intraday")) return json({ error: "synthetic" }, 503);
+      if (url.includes("/config/intraday-halt")) return json({ halted: true, own: { mode: "halt_new", reason: "stopped from the dashboard", engaged_at: at }, global: null });
+      return rest(input, init);
+    }));
+    renderApp("/charts/intraday");
+    const card = () => within(screen.getByText("Intraday PAPER controls").closest("section") as HTMLElement);
+    await screen.findByText("Intraday PAPER controls");
+    await userEvent.click(card().getByRole("button", { name: "Stop new entries" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Stop new entries" }));
+    expect(await card().findByText("Halted")).toBeInTheDocument();
   });
 
   it("keeps the dialog open and says so when the stop itself fails", async () => {

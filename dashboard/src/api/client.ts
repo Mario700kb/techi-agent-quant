@@ -177,10 +177,13 @@ const get = <T>(path: string, params?: Params): Promise<T> => {
   const key = `${path}${buildQuery(params)}`;
   const pending = sharedReads.get(key);
   if (pending) return pending as Promise<T>;
-  const promise = readSlot(() => request<T>("GET", path, params)).finally(() => sharedReads.delete(key));
+  const promise = readSlot(() => request<T>("GET", path, params)).finally(() => { if (sharedReads.get(key) === promise) sharedReads.delete(key); });
   sharedReads.set(key, promise);
   return promise;
 };
+
+/** A read that began before a change must not answer for the state after it: the next identical read is sent anew. */
+const changed = <T>(path: string, write: Promise<T>): Promise<T> => write.then((answer) => { sharedReads.delete(path); return answer; });
 
 export interface AuthStatus { auth_configured: boolean; stage: "none" | "enrolment" | "full"; passkey_origin?: string | null }
 export interface OperatorInfo { username: string; role: string; totp_enrolled: boolean }
@@ -415,7 +418,7 @@ export const aiConfig = {
   setCryptoHalt: (reauth: Reauth, halted: boolean, mode: "halt_new" | "flatten" = "halt_new", reason = "") =>
     request<CryptoHealth>("PUT", "/config/crypto-halt", undefined, { halted, mode, reason, ...reauth }),
   setIntradayHalt: (reauth: Reauth, halted: boolean, mode: "halt_new" | "flatten" = "halt_new", reason = "") =>
-    request<IntradayHalt>("PUT", "/config/intraday-halt", undefined, { halted, mode, reason, ...reauth }),
+    changed("/charts/intraday", request<IntradayHalt>("PUT", "/config/intraday-halt", undefined, { halted, mode, reason, ...reauth })),
   setPaidAnalysis: (reauth: Reauth, enabled: boolean) =>
     request<Pick<AiProvidersView, "paid_analysis_allowed" | "paid_analysis_switch" | "paid_analysis_enabled">>(
       "PUT", "/config/paid-analysis", undefined, { enabled, ...reauth }),
