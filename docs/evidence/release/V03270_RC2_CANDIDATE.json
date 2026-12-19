@@ -1,0 +1,84 @@
+{
+ "format": "techi-candidate-acceptance/2",
+ "release": "v03.27.0-rc2",
+ "recorded_at": "2026-12-19",
+ "deployed": false,
+ "replaces": "v03.27.0-rc1 (98c68ec, api 6d461e51), kept unchanged and not to be deployed",
+ "commit": "c60aa21ef4dc11c08674051999707ef8167239ce",
+ "api": "sha256:09ef798581c66b0aef5ebb1d188039878211ae17f66dbc852e8be4e517d8b4a2",
+ "archive_sha256": "6a14ff4d3d13c8243f820075287ed2fb3c2f06aae21a05e1b33a5106ba915e1b",
+ "host_script_sha256": "0130d1e7adbcb5219ef0f147498006ebc1dbc3887aeb6e8d2c7ebda597e9d6ce",
+ "schema": "0027_account_type_ea_magic (production migration not approved)",
+ "rollback_to": "v03.26.3-rc1, api 0bade11c1ead, after the schema is back at 0026",
+ "scope": [
+  "chart source binding",
+  "mouse and tap on chart marks",
+  "EA deal ownership with contradicting time stamps (low)",
+  "lock timeout of migration 0027 (low)",
+  "one warning per rejected account (low)"
+ ],
+ "found_and_fixed_on_the_way": "a chart label could take the click or tap of the mark under it, depending on the minute (4 of 32 taps missed in the real browser, 0 of 40 afterwards)",
+ "unchanged_since_rc1": [
+  "maq_api/scalping",
+  "maq_api/fusion2",
+  "maq-risk",
+  "maq-engine",
+  "maq-brokers",
+  "maq-core",
+  "mt5-gateway",
+  "config",
+  "agents",
+  "deploy/techi_ops",
+  "compose files"
+ ],
+ "protocols": {
+  "1": "aebd7f1079d1695481202965b34ca3b22a5a3066a21305eb76a82ef8e2255ac9",
+  "2": "74fc018437b37c86b843798b2eb1f70bce0fcbf865bbe48ce62ce4cb3f7fcebe"
+ },
+ "ci": {
+  "commit": "c60aa21ef4dc11c08674051999707ef8167239ce",
+  "ci_run": 50521392908,
+  "ci": "14 of 14 jobs green",
+  "security_run": 50521395696,
+  "security": "17 of 17 jobs green",
+  "tests": {
+   "python_3.11": 6412,
+   "python_3.13": 6412,
+   "postgresql_18": 4419,
+   "dashboard": 681
+  },
+  "coverage": "87%"
+ },
+ "scan": "0 Critical, 60 High, the same findings as rc1 (no new, none gone); gitleaks 0",
+ "verification_of_the_image": {
+  "identity": "464 package files equal to the commit, 0 differ; the shipped archive is the built archive",
+  "migration_0027": "synthetic rows on PostgreSQL 18.7: no existing value changed forward or back; schema equal to rc1; gives up without a lock and changes nothing",
+  "protocol_1_continuity": "decisions and ledger identical to v03.26.3-rc1 on 6 synthetic seeds",
+  "protocol_2_isolation": "48 acceptance checks with two simulated gateways",
+  "historical_evidence": "PASS: rows of the first experiment unchanged; every position names the terminal of its own protocol",
+  "host_script": "197 checks with a simulated docker"
+ },
+ "review": {
+  "backend": "PASS, no open finding (c60aa21)",
+  "chart_source_binding": "PASS WITH NOTES (c60aa21): no position is drawn on the candles of another terminal; three notes, see known_limits",
+  "mouse_and_tap": "PASS (c60aa21)",
+  "host_steps_e2.sh": "PASS WITH LOW FINDINGS (two, documented in the plan)",
+  "gateway_steps2.sh": "PASS"
+ },
+ "host_scripts": {
+  "host_steps_e2.sh": "the reviewed logic with the names and the image of rc2 only, checked mechanically; last focused review PASS WITH LOW FINDINGS (two, documented in the plan)",
+  "gateway_steps2.sh": "unchanged, last focused review PASS"
+ },
+ "not_proven": [
+  "no step has run on the production host",
+  "no real MT5 terminal was read with this code",
+  "the behaviour of the MQL5 EA is assumed from its protocol"
+ ],
+ "known_limits": [
+  "all three concern another account on the SAME terminal, never another terminal; not blocking, accepted without a code change",
+  "a refused scalping signal that recorded no server is still drawn on the candles of its own terminal, also after that terminal changed its account",
+  "if the candles name only their terminal and no server, positions of that terminal are drawn without a warning",
+  "the button of the terminal that does not run the experiment shows its usual account number; the caption of the chart shows the real one",
+  "EA deals: if the reports of the EA itself carry wrong times, a deal can still be named wrongly (1,023 of 147,035 in a synthetic stress run; rc1 1,345)"
+ ]
+}

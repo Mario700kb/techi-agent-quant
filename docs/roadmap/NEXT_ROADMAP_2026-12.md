@@ -130,12 +130,12 @@ Every step is its own release with its own approval. Nothing here lifts a lock, 
 |---|---|---|---|---|
 | 0 | v03.26.2-rc1 | maintenance, unchanged | candidate accepted | Scalping acceptance, operator |
 | 1 | v03.26.3-rc1 | **MT-1, CH-1:** both terminals watched; honest chart prices; polling defects | candidate `1fc897f` ready, [record](../evidence/release/NEXT_WAVE_2026_12_CANDIDATES.json) | after 0; the API first, then `monitor.py` |
-| 2 | v03.27.0-rc1 | **MD-1, MT-2, CH-2:** a price source per engine, scalping protocol 2, deal ownership, two chart pages, migration 0027 | candidate `98c68ec` ready, [record](../evidence/release/NEXT_WAVE_2026_12_CANDIDATES.json) | after 1; approval of the migration; account types declared |
+| 2 | v03.27.0-rc2 | **MD-1, MT-2, CH-2:** a price source per engine, scalping protocol 2, deal ownership, two chart pages, migration 0027 | candidate `c60aa21`, [record](../evidence/release/V03270_RC2_CANDIDATE.json); rc1 is kept and not deployed | after 1; approval of the migration; account types declared |
 | 3 | gateway | **MT-3:** right times across a clock change, older candles, `/deals` on primary | candidate image `4df50489` ready, [record](../evidence/release/NEXT_WAVE_2026_12_CANDIDATES.json) | approval of an MT5 change; live before **2027-03-14** |
 | 4 | activation | scalping protocol 2 on *****870 | not started | 2 to 3 trading days of measurement; the operator's own activation |
 
 **Sequence, one change per weekend, each with its own approval:** scalping protocol 1 (the operator's activation) and its acceptance; v03.26.2-rc1;
-v03.26.3-rc1; the gateway on *****870 while no engine reads it (the isolated real-terminal acceptance); v03.27.0-rc1 with migration 0027; the
+v03.26.3-rc1; the gateway on *****870 while no engine reads it (the isolated real-terminal acceptance); v03.27.0-rc2 with migration 0027; the
 second price source; the gateway on *****361 by 2027-02-28; protocol 2. The results of the final verification and the open findings are in the
 [record](../evidence/release/NEXT_WAVE_2026_12_CANDIDATES.json), section `final_verification`.
 
