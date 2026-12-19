@@ -1,7 +1,7 @@
 # Scalping Experimental PAPER
 
-Protocol `SQ-XAU-SCALP-PAPER-01`, format `techi-scalping-paper-protocol/1`. Issues #31 to #37. Status: built and tested in
-development; not deployed, not activated.
+Protocol `SQ-XAU-SCALP-PAPER-01`, format `techi-scalping-paper-protocol/1`. Issues #31 to #37. Status: in production
+since 2026-12-19 (v03.26.1-rc1), allowed by the server, **not activated**.
 
 | Identity | sha256 |
 |---|---|

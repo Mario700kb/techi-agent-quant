@@ -1,0 +1,34 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.26.1-rc1 (Phase B: the corrected rule for prices after a quote gap, and the server permission for Scalping Experimental PAPER; NOT activated)",
+ "release_commit": "958da47",
+ "commits": [
+  "84109d2..958da47 (AQ #36, #37)"
+ ],
+ "approval": "operator, 2026-12-19 (chat): master overnight directive, section 4, controlled Phase B deployment of v03.26.1-rc1; the activation is NOT approved and stays the operator's own action",
+ "images": {
+  "api": "sha256:92c0ac7ab5002c90054a63093baaefb87e2d61db742a2f55890f756564ea2dc6 (techi-api:958da47cb939)",
+  "worker": "sha256:ad7b920febfad6248e7d0f817f3ed86d9a5284307e2e53df454a25ec52d0e3d1 (unchanged)",
+  "sandbox": "sha256:e0f7417b0a25394042d160111c79c8244e3d098ce6ca701aa42524da616104dd (unchanged)",
+  "mt5_primary": "sha256:217bb7e61c9775efdf16e87910a295ab89d19a56725cbe08ab6257b4ea830145 (unchanged)",
+  "mt5_ea": "sha256:4abf3537c880aa9bfd7eaa94e722ad7d0fda3e50aac1db5040e5251c049cdf27 (unchanged)"
+ },
+ "previous_images": {
+  "api": "sha256:599ca63116fde0f97ce14cfba6f8fab691ebfd1777e7f37ce79acacd7648a6c8 (v03.26.0-rc1; tagged rollback-pre-v03.26.1-rc1)"
+ },
+ "build": "release.py build --image api from a clean checkout at 958da47, linux/amd64; archive sha256 a8208df6... equal on the host; grype 0 Critical / 89 High, finding by finding the same as v03.26.0-rc1; syft SBOM; gitleaks 0 findings",
+ "qa": "targeted: engine and exits 98, risk / continuity / provider isolation 90 (SQLite and PostgreSQL 18.7), dependent API tests 340, dashboard 597; 0 failed. Full regression not repeated (only the scalping package, its panel and tests changed since b8f2501: 6317 passed / 0 failed / 32 skipped). Independent review of the code: PASS; of the deployment script: PASS WITH FINDINGS, none blocking",
+ "migration": "none (0026_scalping_paper)",
+ "backups": [
+  "techi-backup-20261219T015800Z",
+  "techi-backup-20261219T020231Z"
+ ],
+ "deploy": "2026-12-19 02:02:29-02:03:43Z, market closed: 0 open PAPER, 0 broker positions and orders on both DEMO accounts, 0 analyses, 0 jobs; compose.onprem.yaml f4e391ae installed (two added lines, MAQ_API_SCALPING_PAPER); techi-deploy apply --label v032601-rc1 --set TECHI_SCALPING_PAPER=1 rc 0; the rendered configuration differs by the image and that one key; only techi-api-1 recreated; the API answered nothing for 36.9 s (measured every 0.25 s)",
+ "observation": "techi-deploy observe --minutes 5 (2026-12-19T02:03:55Z to 2026-12-19T02:08:56Z): clean",
+ "post_checks": "41 recorded facts compared before and after: only the scalping permission differs; 5 other containers not restarted; locks True/False/False; protocol aebd7f10, configuration ef095f1b; permission 1, 0 scalping rows, no account, engine idle; quote coverage gate PASS (40 good hours); routes answer 401 without a session; both terminals build 6380, 0 positions, 0 orders",
+ "host_tools": "unchanged; previous Compose file kept as compose.onprem.yaml.pre-v03.26.1-rc1, previous environment as techi.env.pre-v032601-rc1",
+ "deviations": [
+  "the state check before the deployment stopped it once: S0 had stored its 02:00 hourly record. That single expected difference was allowed and the check repeated"
+ ],
+ "rollback": "~/release-v032601rc1/host_steps_b.sh rollback on the host (image 599ca631, permission 0, schema unchanged); refused while the engine runs or holds positions. After an activation prefer forbid: the Phase A image halts on a ledger that holds a gain without reliable evidence (rehearsed)"
+}

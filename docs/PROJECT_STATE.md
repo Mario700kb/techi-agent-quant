@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03260_RC1_DEPLOYMENT.json`](evidence/deploy/V03260_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03261_RC1_DEPLOYMENT.json`](evidence/deploy/V03261_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.26.0-rc1 (Phase A: the isolated Scalping Experimental PAPER code and its five empty tables, deployed OFF and not allowed; provider isolation for scheduled runs)** |
-| Commits | `f4a7707..b8f2501 (AQ #32 to #37)` |
-| Image digests (short) | api `599ca631`, mt5_ea `4abf3537`, mt5_primary `217bb7e6`, sandbox `e0f7417b`, worker `ad7b920f` |
+| Release | **v03.26.1-rc1 (Phase B: the corrected rule for prices after a quote gap, and the server permission for Scalping Experimental PAPER; NOT activated)** |
+| Commits | `84109d2..958da47 (AQ #36, #37)` |
+| Image digests (short) | api `92c0ac7a`, mt5_ea `4abf3537`, mt5_primary `217bb7e6`, sandbox `e0f7417b`, worker `ad7b920f` |
 | Sandbox / engine identity | `e0f7417b` (unchanged) |
-| Backups | techi-backup-20261219T011824Z; techi-backup-20261219T011941Z |
-| Rollback target | ~/release-v032600rc1/host_steps.sh rollback on the host (schema 0025, image 625e7c54); with scalping history it refuses without a verified export and the exact counts |
+| Backups | techi-backup-20261219T015800Z; techi-backup-20261219T020231Z |
+| Rollback target | ~/release-v032601rc1/host_steps_b.sh rollback on the host (image 599ca631, permission 0, schema unchanged); refused while the engine runs or holds positions. After an activation prefer forbid: the... |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
