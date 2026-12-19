@@ -147,10 +147,9 @@ class TestEvidenceKeyP106:
     ) -> None:
         before = self.key()
         assert self.key(base="other-sha") != before
-        monkeypatch.setattr(delivery.sys, "version", "3.99.0 (fake)")
-        assert self.key() != before
-        monkeypatch.undo()
-        monkeypatch.setattr(delivery, "ROOT", tree)
+        with monkeypatch.context() as other:  # not undo(): that would also bring back the variables the fixture removed (TZ)
+            other.setattr(delivery.sys, "version", "3.99.0 (fake)")
+            assert self.key() != before
         assert self.key() == before
         monkeypatch.setenv("MAQ_TEST_FLAG", "1")
         with_env = self.key()
