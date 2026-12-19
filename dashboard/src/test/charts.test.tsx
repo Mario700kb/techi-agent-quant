@@ -36,7 +36,7 @@ const tickView = (source: object, over: object = {}) => ({
   ticks: [{ instrument: "XAUUSD", broker_symbol: "XAUUSD", bid: 1001.2, ask: 1001.4, time: iso(Date.now() - 1000), age_seconds: 1, available: true, detail: null, freshness: "fresh", ...over }],
 });
 
-const position = (id: string, minute: number, over: Partial<ChartPosition> = {}, source = SRC_PRIMARY): ChartPosition => ({
+const position = (id: string, minute: number, over: Partial<ChartPosition> = {}, source: ChartPosition["source"] = SRC_PRIMARY): ChartPosition => ({
   id, experiment_id: source === SRC_SCALP ? "exp-1" : null, strategy: "synthetic", side: "BUY", status: "closed", volume: 0.1, opened_at: iso(T0 + minute * 60_000), closed_at: iso(T0 + (minute + 40) * 60_000), expires_at: null,
   held_seconds: 2400, entry_price: 1001, exit_price: 1003, stop_loss: 999.5, take_profit: 1003, close_reason: "take_profit", net: 20, net_r: 1.3, evidence: "recorded", notes: [], source, ...over,
 });
@@ -59,7 +59,7 @@ const INTRADAY = view("intraday", {
 });
 const SCALPING = view("scalping", {
   blockers: ["quote_too_old"],
-  signals: [{ at: iso(T0 + 200 * 60_000), side: "BUY", strategy: "breakout", accepted: true, code: null }, { at: iso(T0 + 210 * 60_000), side: "SELL", strategy: "breakout", accepted: false, code: "spread_too_wide" }],
+  signals: [{ at: iso(T0 + 200 * 60_000), side: "BUY", strategy: "breakout", accepted: true, code: null, terminal_id: "ea-scalping" }, { at: iso(T0 + 210 * 60_000), side: "SELL", strategy: "breakout", accepted: false, code: "spread_too_wide", terminal_id: "ea-scalping" }],
   positions: [
     position("s-open", 70, { status: "open", closed_at: null, exit_price: null, close_reason: null, net: 1, evidence: null, entry_price: 1002, stop_loss: 1001, take_profit: 1004, held_seconds: 30 }, SRC_SCALP),
     position("s-res", 75, { status: "reserved", opened_at: null, closed_at: null, entry_price: null, exit_price: null, stop_loss: null, take_profit: null, net: null, net_r: null, evidence: null, held_seconds: null }, SRC_SCALP),
@@ -262,7 +262,7 @@ describe("what is unknown, stale or missing", () => {
     renderApp("/charts/scalping");
     expect(await screen.findByText("Source unknown")).toBeInTheDocument();
     expect(screen.getByText("The quote is older than its limit")).toBeInTheDocument(); // the blocker, in words
-    expect(screen.getByText("Another source")).toBeInTheDocument();
+    expect(screen.getByText("Positions not drawn on these candles")).toBeInTheDocument(); // was "Another source": the position of the other terminal is never drawn here
     expect(screen.getByText(/Synthetic PAPER results, not broker results\./)).toBeInTheDocument(); // the server's notice
   });
 
@@ -681,5 +681,231 @@ describe("a focus that is not a time, and the live candle across an account swit
     await waitFor(() => expect(header()).toHaveTextContent(/C\s*1,050\.00/));
     expect(header()).toHaveTextContent(/O\s*1,050\.00/); // not O 1,000 with a +5 % move
     expect(header()).toHaveTextContent(/L\s*1,050\.00/);
+  });
+});
+
+// ---- v03.27.0-rc2: a position is drawn only on the candles of the terminal (and account) that priced it ----
+const SRC_ELSEWHERE = { ...SRC_SCALP, account_login_masked: "*****999" }; // another account on the same terminal
+const NO_SOURCE = { terminal_id: null, broker_server: null, account_type: null, account_login_masked: null };
+const signal = (minute: number, terminal_id: string | null) => ({ at: iso(T0 + minute * 60_000), side: "BUY" as const, strategy: "breakout", accepted: true, code: null, terminal_id });
+/** Similar prices on purpose: only the recorded terminal may decide where a position is drawn. */
+const both = (extra: ChartPosition[] = []) => [
+  position("p1-a", 10, {}, SRC_PRIMARY), position("p1-b", 20, {}, SRC_PRIMARY),
+  position("p2-a", 12, {}, SRC_SCALP), position("p2-b", 22, {}, SRC_SCALP), ...extra,
+];
+const protocol = (terminal: "primary" | "ea-scalping", over: Partial<TradeChartView> = {}) =>
+  view("scalping", { source: terminal === "primary" ? SRC_PRIMARY : SRC_SCALP, positions: both(), ...over });
+const bothTerminals = (over: Record<string, unknown> = {}) => setup({ "market/bars:primary": barsView(SRC_PRIMARY, 1), "market/ticks:primary": tickView(SRC_PRIMARY), ...over });
+const drawn = (svg: Element) => [...svg.querySelectorAll("[data-trade]")].map((g) => g.getAttribute("data-trade")).sort();
+const caption = () => screen.getByTitle("Market data source").textContent;
+const marketTerminals = (calls: Array<{ url: string }>) => new Set(urls(calls).filter((u) => u.includes("/market/")).map((u) => /terminal=([\w-]+)/.exec(u)?.[1]));
+
+describe("chart source binding", () => {
+  it("protocol 2: the positions of ea-scalping are drawn on its candles only, the other terminal is not even requested", async () => {
+    const { calls } = bothTerminals({ "charts/scalping": protocol("ea-scalping") });
+    renderApp("/charts/scalping");
+    const svg = await chart();
+    await waitFor(() => expect(drawn(svg)).toEqual(["p2-a", "p2-b"]));
+    expect(caption()).toContain("Synthetic-Raw");
+    expect(marketTerminals(calls)).toEqual(new Set(["ea-scalping"]));
+    expect(screen.getByText("Positions not drawn on these candles")).toBeInTheDocument();
+    expect(screen.getByText(/^2 position\(s\) were priced by another terminal or account/)).toBeInTheDocument();
+    expect(screen.getAllByRole("row").filter((r) => /p1|synthetic/.test(r.textContent ?? "")).length).toBe(4); // nothing is hidden from the table
+    const group = screen.getByRole("group", { name: "Chart terminal" });
+    expect(within(group).getByRole("button", { name: "MT5 *****870 · Raw Spread" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(group).getByRole("button", { name: "MT5 *****361 · Standard" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("protocol 1: the positions of primary are drawn on its candles only, and the choice shows the other terminal with its own positions", async () => {
+    const { calls } = bothTerminals({ "charts/scalping": protocol("primary", { signals: [signal(15, "primary"), signal(16, "ea-scalping"), signal(17, null)] }) });
+    renderApp("/charts/scalping");
+    const svg = await chart();
+    await waitFor(() => expect(drawn(svg)).toEqual(["p1-a", "p1-b"]));
+    expect(caption()).toContain("Synthetic-Demo");
+    expect(marketTerminals(calls)).toEqual(new Set(["primary"])); // no request for the other terminal before it is needed
+    expect(svg.querySelectorAll("path[data-marker-t]")).toHaveLength(1); // only the signal of the shown terminal; the unknown one is never drawn
+    await userEvent.click(screen.getByRole("button", { name: "MT5 *****870 · Raw Spread" }));
+    await waitFor(() => expect(caption()).toContain("Synthetic-Raw"));
+    expect(drawn(await chart())).toEqual(["p2-a", "p2-b"]);
+    expect(marketTerminals(calls)).toEqual(new Set(["primary", "ea-scalping"]));
+    expect(screen.getByRole("button", { name: "MT5 *****870 · Raw Spread" })).toHaveAttribute("aria-pressed", "true");
+    expect((await chart()).querySelectorAll("path[data-marker-t]")).toHaveLength(1); // the signal of ea-scalping
+  });
+
+  it("no market request is made before the first answer of the scalping view", async () => {
+    const { calls } = bothTerminals({ "charts/scalping": protocol("primary") });
+    const inner = globalThis.fetch;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => (String(input).includes("/charts/scalping") ? gate.then(() => inner(input, init)) : inner(input, init)));
+    renderApp("/charts/scalping");
+    await screen.findByRole("heading", { name: "Scalping Experimental PAPER" });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(urls(calls).filter((u) => u.includes("/market/"))).toEqual([]);
+    expect(screen.getByText(/Loading bars/)).toBeInTheDocument();
+    release();
+    await chart();
+    expect(marketTerminals(calls)).toEqual(new Set(["primary"]));
+  });
+
+  it("selecting a position of the other terminal switches the candles first, then focuses it; a second click clears it", async () => {
+    const { calls } = bothTerminals({ "charts/scalping": protocol("primary") });
+    renderApp("/charts/scalping");
+    await chart();
+    const rows = () => screen.getAllByRole("row");
+    const other = rows().find((r) => r.getAttribute("aria-selected") !== null && within(r).queryByText("MT5 *****870 · Raw Spread") && /20|^/.test(r.textContent ?? ""))!;
+    await userEvent.click(other);
+    await waitFor(() => expect(caption()).toContain("Synthetic-Raw"));
+    const svg = await chart();
+    await waitFor(() => expect(drawn(svg)).toEqual(["p2-a", "p2-b"]));
+    expect(marketTerminals(calls)).toEqual(new Set(["primary", "ea-scalping"]));
+    expect(svg.querySelectorAll('line[data-level="SL"]')).toHaveLength(1); // the selected one: its levels are drawn
+    expect(svg.querySelector("[data-trade][data-selected]")).not.toBeNull();
+    expect(screen.getByRole("heading", { name: "Selected position" })).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole("row").find((r) => r.getAttribute("aria-selected") === "true")!);
+    expect(screen.queryByRole("heading", { name: "Selected position" })).toBeNull();
+    expect(caption()).toContain("Synthetic-Raw"); // clearing does not switch back
+  });
+
+  it("every position says in the table which terminal priced it (Scalping only)", async () => {
+    bothTerminals({ "charts/scalping": protocol("primary", { positions: both([position("p-x", 30, {}, NO_SOURCE)]) }) });
+    renderApp("/charts/scalping");
+    const table = (await screen.findByRole("heading", { name: "Closed positions" })).closest("section")!;
+    expect(within(table).getAllByText("MT5 *****361 · Standard")).toHaveLength(2);
+    expect(within(table).getAllByText("MT5 *****870 · Raw Spread")).toHaveLength(2);
+    expect(within(table).getAllByText("Terminal not recorded")).toHaveLength(1);
+    document.body.innerHTML = "";
+    setup();
+    renderApp("/charts/intraday");
+    const intraday = (await screen.findByRole("heading", { name: "Closed positions" })).closest("section")!;
+    expect(within(intraday).queryByText("MT5 *****361 · Standard")).toBeNull();
+  });
+
+  it("a position without a recorded terminal is never drawn, never switches the candles and is warned about", async () => {
+    const { calls } = bothTerminals({ "charts/scalping": protocol("primary", { positions: [position("p1-a", 10, {}, SRC_PRIMARY), position("nx", 20, {}, NO_SOURCE)] }) });
+    renderApp("/charts/scalping");
+    const svg = await chart();
+    await waitFor(() => expect(drawn(svg)).toEqual(["p1-a"]));
+    expect(screen.getByText("Positions without a recorded source")).toBeInTheDocument();
+    expect(screen.getByText(/^1 position\(s\) have no recorded terminal/)).toBeInTheDocument();
+    expect(screen.queryByText("Positions not drawn on these candles")).toBeNull();
+    const before = urls(calls).length;
+    await userEvent.click(screen.getAllByRole("row").find((r) => within(r).queryByText("Terminal not recorded"))!);
+    expect(screen.getByRole("heading", { name: "Selected position" })).toBeInTheDocument();
+    expect(caption()).toContain("Synthetic-Demo");
+    expect(svg.querySelectorAll('line[data-level="SL"]')).toHaveLength(0);
+    expect(marketTerminals(calls)).toEqual(new Set(["primary"]));
+    expect(urls(calls).slice(before).some((u) => u.includes("ea-scalping"))).toBe(false);
+    expect(screen.queryByRole("group", { name: "Chart terminal" })).toBeNull(); // nothing to choose: one terminal
+  });
+
+  it("the Intraday view draws no position of another terminal or without a source either", async () => {
+    setup({ "charts/intraday": view("intraday", { positions: [position("i-ok", 100), position("i-other", 120, {}, SRC_SCALP), position("i-none", 140, {}, NO_SOURCE)] }) });
+    renderApp("/charts/intraday");
+    const svg = await chart();
+    await waitFor(() => expect(drawn(svg)).toEqual(["i-ok"]));
+    expect(screen.getByText("Positions not drawn on these candles")).toBeInTheDocument();
+    expect(screen.getByText("Positions without a recorded source")).toBeInTheDocument();
+    expect(screen.getAllByRole("row").filter((r) => /Take profit/.test(r.textContent ?? ""))).toHaveLength(3); // all listed
+    expect(screen.queryByRole("group", { name: "Chart terminal" })).toBeNull(); // Intraday has one terminal
+  });
+
+  it("another account on the same terminal is another source: its positions are not drawn on these candles", async () => {
+    bothTerminals({ "charts/scalping": protocol("ea-scalping", { positions: [position("mine", 10, {}, SRC_SCALP), position("theirs", 20, {}, SRC_ELSEWHERE)] }) });
+    renderApp("/charts/scalping");
+    const svg = await chart();
+    await waitFor(() => expect(drawn(svg)).toEqual(["mine"]));
+    expect(screen.getByText(/^1 position\(s\) were priced by another terminal or account/)).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Chart terminal" })).toBeNull(); // same terminal: nothing to switch to
+  });
+
+  it.each([
+    ["not configured", { instrument: "XAUUSD", broker_symbol: null, timeframe: "M1", state: "not_configured", origin: "unavailable", available: false, detail: "primary is not configured", bars: [] }],
+    ["fewer than 2 bars", { ...barsView(SRC_PRIMARY, 1), bars: barsView(SRC_PRIMARY, 1).bars.slice(0, 1) }],
+  ])("unavailable candle history (%s): the positions of that terminal are not drawn on another terminal's candles", async (_name, history) => {
+    const { calls } = bothTerminals({ "charts/scalping": protocol("primary"), "market/bars:primary": history });
+    renderApp("/charts/scalping");
+    expect(await screen.findByText("Original market data unavailable")).toBeInTheDocument();
+    expect(screen.getByText(/^The candle history of MT5 \*{5}361 · Standard is unavailable: the original market data source of 2 position/)).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: /candlestick chart/ })).toBeNull();
+    expect(marketTerminals(calls)).toEqual(new Set(["primary"]));
+    await userEvent.click(screen.getByRole("button", { name: "MT5 *****870 · Raw Spread" })); // a deliberate choice shows the other terminal's own positions
+    expect(drawn(await chart())).toEqual(["p2-a", "p2-b"]);
+  });
+
+  it("an older API without terminal_id on the positions draws none of them and says so", async () => {
+    const legacy = position("old", 10, {}, { ...SRC_SCALP, terminal_id: undefined } as unknown as typeof SRC_SCALP);
+    bothTerminals({ "charts/scalping": protocol("ea-scalping", { positions: [legacy] }) });
+    renderApp("/charts/scalping");
+    await chart();
+    expect(await screen.findByText("Positions without a recorded source")).toBeInTheDocument();
+  });
+});
+
+describe("mouse on the marks of the chart", () => {
+  const candles: Candle[] = Array.from({ length: 60 }, (_, i) => ({ t: T0 + i * 60_000, o: 1000, h: 1002, l: 998, c: 1001, v: 1 }));
+  const trade = (id: string, at: number): ChartTrade => ({ id, side: "BUY", tIn: T0 + at * 60_000, tOut: T0 + (at + 3) * 60_000, entry: 1000, exit: 1001, result: "win", evidence: "reliable", text: `BUY ${id}` });
+  const draw = (onSelectTrade?: (id: string) => void) => {
+    const out = render(<CandleChart candles={candles} digits={2} tfMinutes={1} height={300} label="mouse chart" initialCount={60} trades={[trade("a", 10), trade("b", 30)]} onSelectTrade={onSelectTrade} />);
+    return { ...out, svg: out.container.querySelector("svg[aria-label='mouse chart']")!, mark: (id: string) => out.container.querySelector<SVGElement>(`[data-trade="${id}"]`)! };
+  };
+  const pointer = (type: "pointerDown" | "pointerMove" | "pointerUp", el: Element, x: number, kind = "mouse") => act(() => void fireEvent[type](el, { clientX: x, clientY: 50, pointerId: 1, pointerType: kind, buttons: 1 }));
+
+  it("a label of the chart never takes the click of the mark under it", () => {
+    const { svg } = draw(vi.fn()); // jsdom draws nothing: the real browser test taps the marks, this keeps the rule on the chart
+    expect(svg.getAttribute("class")).toContain("[&_text]:pointer-events-none");
+  });
+
+  it("a click selects once, a tap selects once, a screen reader's click selects once", async () => {
+    const pick = vi.fn();
+    const { mark } = draw(pick);
+    await userEvent.click(mark("a")); // pointer down, up and click, as a mouse
+    expect(pick.mock.calls).toEqual([["a"]]);
+    pick.mockClear();
+    pointer("pointerDown", mark("b"), 300, "touch");
+    pointer("pointerUp", mark("b"), 300, "touch");
+    fireEvent.click(mark("b"), { detail: 1 });
+    expect(pick.mock.calls).toEqual([["b"]]);
+    pick.mockClear();
+    fireEvent.click(mark("a")); // synthetic: no pointer events at all
+    expect(pick.mock.calls).toEqual([["a"]]);
+  });
+
+  it("a drag of the chart that starts or ends on a mark selects nothing", () => {
+    const pick = vi.fn();
+    const { svg, mark } = draw(pick);
+    pointer("pointerDown", mark("a"), 200); // starts on a mark
+    pointer("pointerMove", svg, 320);
+    pointer("pointerUp", svg, 320);
+    fireEvent.click(mark("a"), { detail: 1 });
+    pointer("pointerDown", svg, 100); // ends on a mark
+    pointer("pointerMove", svg, 220);
+    pointer("pointerUp", mark("b"), 220);
+    fireEvent.click(mark("b"), { detail: 1 });
+    expect(pick).not.toHaveBeenCalled();
+  });
+
+  it("the keyboard is unchanged and a click that follows Enter or Space does not select twice", () => {
+    const pick = vi.fn();
+    const { mark } = draw(pick);
+    expect(fireEvent.keyDown(mark("a"), { key: "Enter" })).toBe(false);
+    fireEvent.click(mark("a")); // a click a browser or reader adds after the key
+    expect(fireEvent.keyDown(mark("a"), { key: " " })).toBe(false);
+    expect(pick.mock.calls).toEqual([["a"], ["a"]]);
+    expect(mark("b")).toHaveAttribute("tabindex", "0"); // the newest mark holds the one tab stop
+    expect(mark("a")).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("the thin marks have a wider invisible target and a pointer cursor, only when they can be selected", () => {
+    const withPick = draw(vi.fn());
+    const hit = withPick.container.querySelector('[data-trade-hit="a"]')!;
+    expect(hit.getAttribute("pointer-events")).toBe("all");
+    expect(Number(hit.querySelector("line")!.getAttribute("stroke-width"))).toBeGreaterThanOrEqual(12);
+    expect(withPick.mark("a").getAttribute("class")).toContain("cursor-pointer");
+    withPick.unmount();
+    const plain = draw();
+    expect(plain.container.querySelector("[data-trade-hit]")).toBeNull();
+    expect(plain.mark("a").getAttribute("class")).not.toContain("cursor-pointer");
+    fireEvent.click(plain.mark("a"));
   });
 });

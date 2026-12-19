@@ -57,6 +57,7 @@ export interface ChartTrade {
 
 /** At most this many closed positions are drawn at once (the newest; the selected one always): a dense run stays readable. */
 export const MAX_DRAWN_TRADES = 40;
+const CLICK_AFTER_MS = 350; // the click that ends a drag or follows a key press comes right after it
 
 export function toCandles(bars: BarView[]): Candle[] {
   return bars.map((b) => ({ t: Date.parse(b.time), o: b.open, h: b.high, l: b.low, c: b.close, v: b.tick_volume }));
@@ -107,7 +108,7 @@ export function accountTypeName(type: string | null | undefined): string | null 
 }
 
 /** "ICMarketsSC-Demo · primary · *****361 · Standard": the known parts of a market source. */
-export function sourceCaption(source: MarketSource | null | undefined): string | null {
+export function sourceCaption(source: { [K in keyof MarketSource]?: string | null } | null | undefined): string | null {
   if (!source) return null;
   const parts = [source.broker_server, source.terminal_id, source.account_login_masked, accountTypeName(source.account_type)].filter((x): x is string => Boolean(x));
   return parts.length ? parts.join(" · ") : null;
@@ -192,6 +193,7 @@ export function CandleChart({
   const [markFocus, setMarkFocus] = useState<string | null>(null); // the mark that holds the one tab stop
   const drag = useRef<{ x: number; endT: number; moved: boolean; touch: boolean } | null>(null); // a time: the window may roll meanwhile
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const settle = useRef({ drag: -Infinity, key: -Infinity }); // when a drag of the chart / a key press on a mark ended: the click that follows is not a selection
   const n = candles.length;
   const nRef = useRef(n);
   nRef.current = n;
@@ -354,8 +356,15 @@ export function CandleChart({
       if (i !== null && rect) setHover({ i, y: event.clientY - rect.top });
     }
   };
-  const onPointerUp = () => {
+  const onPointerUp = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (drag.current?.moved) settle.current.drag = event.timeStamp;
     drag.current = null;
+  };
+  /** A click or tap on a mark selects it once; the click that ends a drag, or follows Enter / Space, does not (a screen reader's click has neither). */
+  const onMarkClick = (event: React.MouseEvent, id: string) => {
+    const { drag: dragEnd, key } = settle.current;
+    if (event.timeStamp - dragEnd < CLICK_AFTER_MS || (event.detail === 0 && event.timeStamp - key < CLICK_AFTER_MS)) return;
+    onSelectTrade?.(id);
   };
 
   const zoom = (factor: number) => setCount((c) => Math.round(Math.min(n, Math.max(20, c * factor))));
@@ -410,7 +419,7 @@ export function CandleChart({
             height={height}
             role={onSelectTrade ? "group" : "img"} // marks that can be used must stay visible to a screen reader
             aria-label={!hasLive && staleQuote ? `${label}. ${staleQuote.text}` : label}
-            className={compact ? undefined : "cursor-crosshair"}
+            className={compact ? undefined : "cursor-crosshair [&_text]:pointer-events-none"} // a label over a mark must not take its click
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -519,6 +528,7 @@ export function CandleChart({
                   [...(svgRef.current?.querySelectorAll<SVGGElement>("[data-trade]") ?? [])].find((g) => g.getAttribute("data-trade") === order[to])?.focus();
                 } else if (onSelectTrade && (event.key === "Enter" || event.key === " ")) {
                   event.preventDefault(); // Space must not scroll the page
+                  settle.current.key = event.timeStamp;
                   onSelectTrade(id);
                 }
               };
@@ -536,8 +546,16 @@ export function CandleChart({
                 return (
                   <g key={`tr${tr.id}`} data-trade={tr.id} data-evidence={tr.evidence} data-result={tr.result} data-selected={picked || undefined}
                     tabIndex={tr.id === stop1 ? 0 : -1} role={onSelectTrade ? "button" : "img"} aria-pressed={onSelectTrade ? picked : undefined} aria-label={tr.text}
-                    onFocus={() => setMarkFocus(tr.id)} onKeyDown={(event) => onMarkKey(event, tr.id)} className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500">
+                    onFocus={() => setMarkFocus(tr.id)} onKeyDown={(event) => onMarkKey(event, tr.id)} onClick={onSelectTrade ? (event) => onMarkClick(event, tr.id) : undefined}
+                    className={`focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500${onSelectTrade ? " cursor-pointer" : ""}`}>
                     <title>{tr.text}</title>
+                    {onSelectTrade && ( // an invisible, wider target: the line and the marks alone are too thin for a finger or a pointer
+                      <g data-trade-hit={tr.id} fill="transparent" stroke="transparent" pointerEvents="all">
+                        <line x1={xi} y1={yi} x2={xo} y2={yo} strokeWidth={14} />
+                        {seen(a) && <circle cx={xi} cy={yi} r={11} stroke="none" />}
+                        {seen(b) && <circle cx={xo} cy={yo} r={12} stroke="none" />}
+                      </g>
+                    )}
                     <line data-trade-line={tr.id} x1={xi} y1={yi} x2={xo} y2={yo} stroke={color} strokeWidth={picked ? 2.4 : 1.2} strokeDasharray={dash} strokeLinecap="round" />
                     {seen(a) && <path data-trade-entry={tr.id} d={up ? `M${xi},${yi - 5}L${xi + 4.5},${yi + 3}L${xi - 4.5},${yi + 3}Z` : `M${xi},${yi + 5}L${xi + 4.5},${yi - 3}L${xi - 4.5},${yi - 3}Z`}
                       fill={up ? colors.up : colors.down} stroke="var(--color-surface)" strokeWidth={0.8} />}

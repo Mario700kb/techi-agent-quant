@@ -160,8 +160,16 @@ def _scalping(db: Session, ctx: Any, now: datetime) -> dict[str, Any]:
                for kind in sorted({str(e) for _, e in results})]  # fmt: skip
     state = ledger.portfolio(db, row, active, market, config, now) if row is not None else None
     equity = None if state is None else round(state.equity + state.unproven_gain, 2)
-    decisions = db.scalars(select(ScalpEvent).where(ScalpEvent.kind == "decision").order_by(ScalpEvent.id.desc()).limit(SIGNALS))
-    signals = [{"at": _iso(d.at), "terminal_id": next((t for _, at, t in reversed(runs) if at <= _aware(d.at)), None), "side": (d.details or {}).get("side"), "strategy": (d.details or {}).get("strategy"),
+    decisions = list(db.scalars(select(ScalpEvent).where(ScalpEvent.kind == "decision").order_by(ScalpEvent.id.desc()).limit(SIGNALS)))
+    # an accepted signal names its position, and that its experiment; a refused one belongs to the experiment of its moment
+    opened = dict(db.execute(select(ScalpPosition.id, ScalpPosition.experiment_id).where(
+        ScalpPosition.id.in_([(d.details or {}).get("position") or "" for d in decisions]))).all())  # fmt: skip
+
+    def terminal(d: ScalpEvent) -> str | None:
+        experiment_id = opened.get((d.details or {}).get("position") or "")
+        return terminals.get(experiment_id) if experiment_id else next((t for _, at, t in reversed(runs) if at <= _aware(d.at)), None)
+
+    signals = [{"at": _iso(d.at), "terminal_id": terminal(d), "side": (d.details or {}).get("side"), "strategy": (d.details or {}).get("strategy"),
                 "accepted": d.event == "accepted", "code": d.code} for d in decisions if (d.details or {}).get("side")]  # fmt: skip
     return {"notice": panel.NOTICE, "status": row.status if row is not None else "off", "status_reason": row.status_reason if row else None,
             "source": source_of(db, ctx, feed.terminal), "positions": positions, "signals": signals, "blockers": list(engine.blockers),

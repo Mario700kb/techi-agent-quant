@@ -8,13 +8,16 @@ import type { MarketSource } from "./types";
 export type ChartPortfolio = "intraday" | "scalping";
 export type ChartEvidence = "reliable" | "inconclusive" | "administrative" | "recorded" | "unknown";
 
+/** The market source that priced a position or signal, as recorded: ``terminal_id`` is null when it is not known (never guessed). */
+export type ChartSource = Omit<MarketSource, "terminal_id"> & { terminal_id: string | null };
+
 export interface ChartPosition {
   id: string; experiment_id: string | null; strategy: string; side: "BUY" | "SELL"; status: "reserved" | "open" | "closed"; volume: number | null;
   opened_at: string | null; closed_at: string | null; expires_at: string | null; held_seconds: number | null;
   entry_price: number | null; exit_price: number | null; stop_loss: number | null; take_profit: number | null; close_reason: string | null;
-  net: number | null; net_r: number | null; evidence: ChartEvidence | null; notes: string[]; source: MarketSource;
+  net: number | null; net_r: number | null; evidence: ChartEvidence | null; notes: string[]; source: ChartSource;
 }
-export interface ChartSignal { at: string; side: "BUY" | "SELL"; strategy: string | null; accepted: boolean; code: string | null }
+export interface ChartSignal { at: string; side: "BUY" | "SELL"; strategy: string | null; accepted: boolean; code: string | null; terminal_id: string | null }
 export interface TradeChartView {
   portfolio: ChartPortfolio; data_origin: string; instrument: string; as_of: string; notice: string;
   status: "running" | "stopped" | "halted" | "off"; status_reason: string | null; currency: string | null; source: MarketSource;

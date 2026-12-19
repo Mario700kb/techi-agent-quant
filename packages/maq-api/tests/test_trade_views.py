@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from maq_api.db.models import ScalpPosition, ShadowExperiment, ShadowPosition, SignalPaperTrade
 from maq_api.market_source import EA_SCALPING
-from maq_api.scalping import control, protocol
+from maq_api.scalping import control, ledger, protocol
 from maq_api.services.trade_views import drawdown
 
 from .scalping_support import CONFIG, activate, bind_terminal
@@ -114,6 +114,10 @@ def test_every_position_and_signal_keeps_the_terminal_that_priced_it(rig: Rig) -
     assert body["source"]["terminal_id"] == EA_SCALPING
     assert {p["strategy"]: p["source"]["terminal_id"] for p in body["positions"]} == {"s-one": "primary", "s-two": EA_SCALPING}
     assert {s["strategy"]: s["terminal_id"] for s in body["signals"]} == {"s-one": "primary", "s-two": EA_SCALPING}
+    with rig.ctx.database.session() as db:  # the clock was set back just after the second activation: the first one's signal looks later
+        late = rig.now + timedelta(minutes=1)
+        ledger.event(db, late, "decision", "accepted", details={"strategy": "s-late", "side": "BUY", "position": next(p["id"] for p in body["positions"] if p["strategy"] == "s-one")})
+    assert {s["strategy"]: s["terminal_id"] for s in read()["signals"]}["s-late"] == "primary"
     rig.patch.setattr(protocol, "TERMINALS", {protocol.PROTOCOL_SHA256: EA_SCALPING})
     assert {p["strategy"]: p["source"]["terminal_id"] for p in read()["positions"]}["s-one"] is None  # a protocol this release does not know
 

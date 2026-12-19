@@ -54,6 +54,13 @@ The Gold Bot EA stays assigned to *****870. Scalping PAPER only reads that termi
 5. **Attribution.** A deal of the EA carries its magic number. It belongs to the strategy whose delivered start was running when the position
    was opened; in doubt it belongs to nobody.
 
+## Charts
+
+A position keeps the market data source it was priced by. The Scalping page shows the candles of one terminal at a time and draws only the
+positions and signals of that terminal: protocol 1 on *****361, protocol 2 on *****870. Positions of v03.26.x, stored without a terminal, take it
+from the frozen protocol of their experiment. A position of another or an unknown source stays in the table with a warning and is never drawn on
+these candles; when its own candles are unavailable the page says so.
+
 ## Consequences
 
 - An outage of *****870 stops scalping only; an outage of *****361 stops Intraday only.

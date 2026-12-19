@@ -1,8 +1,9 @@
 // Trading charts (CH-2): one PAPER portfolio per view, each with its own terminal, bars, quote, timeframe, zoom and selection.
 // The view reads GET /charts/{portfolio} and draws what it says: entries, exits, levels. It computes no result of its own, shows
-// an unknown number as a dash and never reads another terminal's bars or quotes. Nothing here can reach a broker.
+// an unknown number as a dash and never reads another terminal's bars or quotes. A position or signal is drawn only on the candles of the
+// terminal that priced it (its recorded source, never guessed); the others stay in the tables with a warning. Nothing here can reach a broker.
 import { useMemo, useRef, useState } from "react";
-import { useTradeChart, type ChartEvidence, type ChartPortfolio, type ChartPosition } from "../api/charts";
+import { useTradeChart, type ChartEvidence, type ChartPortfolio, type ChartPosition, type ChartSource } from "../api/charts";
 import { useBars, useLiveTick, useLiveTicks, useSignals } from "../api/hooks";
 import { DASH, formatDuration, formatMoney, formatPercent, formatPrice, formatSigned, priceDigits } from "../lib/format";
 import { T, useT } from "../lib/i18n";
@@ -14,11 +15,17 @@ import { ActionBadge, Badge, Card, cx, DataTable, EmptyState, KeyValue, Loading,
 
 const INSTRUMENT = "XAUUSD";
 
-/** Which terminal prices each view, and the timeframes it offers (OD-47: one terminal per engine, never another one instead). */
+/** Which terminal prices each view, and the timeframes it offers (OD-47: one terminal per engine, never another one instead).
+ * Scalping has no fixed one: protocol 1 is priced by `primary`, protocol 2 by `ea-scalping`; the view shows the one of the experiment or the operator's choice. */
 export const CHART_VIEWS = {
   intraday: { title: "Intraday PAPER", terminal: "primary", timeframes: ["M5", "M15", "M30", "H1", "H4", "D1"], first: "M15" },
-  scalping: { title: "Scalping Experimental PAPER", terminal: "ea-scalping", timeframes: ["M1", "M5", "M15"], first: "M1" },
+  scalping: { title: "Scalping Experimental PAPER", terminal: null, timeframes: ["M1", "M5", "M15"], first: "M1" },
 } as const;
+
+/** The two terminals by the account behind them, as the operator knows them (an unknown id is shown as it is). */
+const TERMINAL_LABEL: Record<string, string> = { primary: "MT5 *****361 · Standard", "ea-scalping": "MT5 *****870 · Raw Spread" };
+const terminalName = (id: string) => TERMINAL_LABEL[id] ?? id;
+const terminalOf = (x: { source?: ChartSource | null }) => x.source?.terminal_id || null; // null: not recorded, never guessed
 
 const EVIDENCE: Record<string, string> = { reliable: "Reliable", recorded: "Recorded", inconclusive: "Inconclusive", administrative: "Administrative", unknown: "Unknown" };
 const TONE: Record<string, "ok" | "warn" | "neutral"> = { reliable: "ok", recorded: "neutral", inconclusive: "warn", administrative: "neutral", unknown: "neutral" };
@@ -40,25 +47,28 @@ const evidenceKind = (e: ChartEvidence | null): ChartTrade["evidence"] => (e ===
 
 export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
   const cfg = CHART_VIEWS[portfolio];
+  const intraday = portfolio === "intraday";
   const t = useT();
   const st = useServerText();
   const code = useCode();
   const [timeframe, setTimeframe] = useState(() => savedTimeframe(portfolio));
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null); // Scalping: the terminal whose candles the operator picked
   const view = useTradeChart(portfolio);
-  const bars = useBars(INSTRUMENT, timeframe, 300, 15_000, cfg.terminal);
-  const ticks = useLiveTicks(1000, cfg.terminal);
-  const liveTick = useLiveTick(INSTRUMENT, cfg.terminal);
+  const data = view.data;
+  const shown = cfg.terminal ?? chosen ?? data?.source.terminal_id ?? null; // the terminal whose candles, quotes and positions are drawn
+  const bars = useBars(INSTRUMENT, timeframe, 300, 15_000, shown ?? undefined, shown !== null); // nothing is requested before the terminal is known
+  const ticks = useLiveTicks(1000, shown ?? undefined, shown !== null);
+  const liveTick = useLiveTick(INSTRUMENT, shown ?? undefined, shown !== null);
   const foreign = useForeignQuote(bars.data?.source, ticks.data?.source, () => void bars.refetch());
   const tick = foreign ? undefined : liveTick; // a quote of another account is neither the live price nor a forming update of these bars
   const chartRef = useRef<HTMLDivElement | null>(null);
-  const signals = useSignals({ instrument: INSTRUMENT, limit: 100 }, portfolio === "intraday"); // the scalping view never reads the AI signals
+  const signals = useSignals({ instrument: INSTRUMENT, limit: 100 }, intraday); // the scalping view never reads the AI signals
   const height = useChartHeight();
   const completed = useMemo(() => toCandles(bars.data?.bars ?? []), [bars.data]);
   const forming = useMemo(() => (bars.data?.forming ? toCandles([bars.data.forming])[0] ?? null : null), [bars.data]);
   const { candles } = useLiveCandles(INSTRUMENT, timeframe, completed, forming, tick, bars.data?.source);
   const { livePrice, staleQuote } = chartQuote(tick, t);
-  const data = view.data;
   const positions = data?.positions ?? [];
   const firstT = candles[0]?.t ?? null;
   const currency = data?.currency ?? null;
@@ -76,43 +86,55 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
     }
   };
 
+  // a position is drawn only on the candles of the terminal (and account) that priced it
+  const barsOk = !!bars.data && bars.data.available && bars.data.bars.length >= 2;
+  const barsSource = barsOk ? bars.data!.source : undefined;
+  const drawable = (p: ChartPosition) => terminalOf(p) !== null && terminalOf(p) === shown && !sourceDiffers(p.source, barsSource);
+
   const selected = positions.find((p) => p.id === selectedId) ?? null;
   const selectedAt = selected?.opened_at ? Date.parse(selected.opened_at) : null;
   const older = selectedAt !== null && firstT !== null && selectedAt < firstT; // before the loaded bars: the view stays as it is
-  const focusT = selectedAt !== null && !older ? selectedAt : undefined;
+  const focusT = selectedAt !== null && !older && drawable(selected!) ? selectedAt : undefined;
 
   const levels: ChartLevels[] = positions.flatMap((p) => {
-    const shown = p.status === "open" || p.id === selectedId;
-    if (!shown || p.opened_at === null || p.entry_price === null || p.stop_loss === null) return [];
+    if (!drawable(p) || !(p.status === "open" || p.id === selectedId) || p.opened_at === null || p.entry_price === null || p.stop_loss === null) return [];
     return [{ id: p.id, t: Date.parse(p.opened_at), side: p.side, entry: p.entry_price, sl: p.stop_loss, tp: p.take_profit, label: p.strategy, ...(p.closed_at ? { tEnd: Date.parse(p.closed_at) } : {}) }];
   });
   const trades: ChartTrade[] = positions.flatMap((p) => {
-    if (p.status !== "closed" || p.opened_at === null || p.closed_at === null || p.entry_price === null || p.exit_price === null) return [];
+    if (!drawable(p) || p.status !== "closed" || p.opened_at === null || p.closed_at === null || p.entry_price === null || p.exit_price === null) return [];
     const tIn = Date.parse(p.opened_at);
     if (firstT === null || tIn < firstT) return []; // only the positions inside the loaded bars
     const text = [`${p.side} ${p.strategy}`, reasonName(p), evidenceName(p.evidence), result(p.net)].join(" · ");
     return [{ id: p.id, side: p.side, tIn, tOut: Date.parse(p.closed_at), entry: p.entry_price, exit: p.exit_price, evidence: evidenceKind(p.evidence), text,
       result: p.net === null ? "unknown" : p.net > 0 ? "win" : p.net < 0 ? "loss" : "flat" }];
   });
-  const markers: ChartMarker[] = portfolio === "intraday"
+  const markers: ChartMarker[] = intraday
     ? signalMarkers(signals.data?.items, t)
-    : (data?.signals ?? []).map((s) => ({
+    : (data?.signals ?? []).filter((s) => s.terminal_id === shown).map((s) => ({
       t: Date.parse(s.at), action: s.side, approved: s.accepted, name: t("Signal"), detail: s.strategy ?? undefined,
       status: s.accepted ? t("accepted") : `${t("refused")}${s.code ? ` · ${code(s.code, REFUSAL)}` : ""}`,
     }));
 
-  const differing = positions.filter((p) => data && sourceDiffers(p.source, data.source)).length;
-  const sourceUnknown = data !== undefined && !data.source.broker_server && !data.source.account_login_masked;
+  const unrecorded = positions.filter((p) => terminalOf(p) === null).length;
+  const notDrawn = positions.filter((p) => terminalOf(p) !== null && !drawable(p)).length; // another terminal, server or account than the candles
+  const historyDown = shown !== null && !bars.isPending && !barsOk;
+  const ofShown = historyDown ? positions.filter((p) => terminalOf(p) === shown).length : 0;
+  const reported = shown !== null && shown === data?.source.terminal_id ? data.source : bars.data?.source ?? undefined; // what the shown terminal says about its server and account
+  const sourceUnknown = reported !== undefined && !reported.broker_server && !reported.account_login_masked;
+  const involved = intraday ? [] : [...new Set([shown, ...positions.map(terminalOf)].filter((x): x is string => x !== null))].sort((a, b) => Object.keys(TERMINAL_LABEL).indexOf(a) - Object.keys(TERMINAL_LABEL).indexOf(b) || a.localeCompare(b));
   const quoteProblem = !ticks.isPending && !foreign && !tickIsFresh(tick);
   const notConfigured = ticks.data?.state === "not_configured";
 
   const onSelect = (p: ChartPosition) => {
     setSelectedId(p.id === selectedId ? null : p.id);
+    const own = terminalOf(p);
+    if (!intraday && p.id !== selectedId && own !== null && own !== shown) setChosen(own); // the candles of the terminal that priced it, then the focus
     // a narrow screen shows the tables below the chart: bring the chart into view (jsdom and old browsers have no scrollIntoView)
     if (p.id !== selectedId && window.innerWidth < 1024 && typeof chartRef.current?.scrollIntoView === "function") chartRef.current.scrollIntoView({ block: "nearest" });
   };
   const price = (v: number | null) => formatPrice(v, INSTRUMENT);
   const resultCell = (p: ChartPosition) => <span className={cx("num", p.net !== null && p.net > 0 && "text-emerald-400", p.net !== null && p.net < 0 && "text-rose-400")}>{result(p.net)}</span>;
+  const terminalLine = (p: ChartPosition) => (intraday ? null : <span className="block text-xs text-ink-3">{terminalOf(p) ? terminalName(terminalOf(p)!) : t("Terminal not recorded")}</span>);
   const evidenceCell = (p: ChartPosition) => (p.evidence ? <Badge tone={TONE[p.evidence] ?? "neutral"}>{evidenceName(p.evidence)}</Badge> : <span className="text-ink-3">{DASH}</span>);
 
   const active = positions.filter((p) => p.status !== "closed");
@@ -122,7 +144,15 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
     <section aria-label={t(cfg.title)} className="space-y-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h2 className="text-lg font-semibold text-ink">{t(cfg.title)}</h2>
-        <Badge tone="neutral" title={t("The terminal that prices this view")}>{t("Terminal {terminal}", { terminal: cfg.terminal })}</Badge>
+        {shown !== null && <Badge tone="neutral" title={t("The terminal that prices this view")}>{t("Terminal {terminal}", { terminal: shown ?? "" })}</Badge>}
+        {involved.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t("Chart terminal")}>
+            {involved.map((id) => (
+              <button key={id} type="button" aria-pressed={shown === id} onClick={() => setChosen(id)}
+                className={cx("min-h-9 rounded-md border px-2.5 text-xs font-semibold", shown === id ? "border-sky-500 bg-surface-2 text-ink" : "border-line text-ink-3 hover:text-ink")}>{terminalName(id)}</button>
+            ))}
+          </div>
+        )}
         <div className="ml-auto flex flex-wrap items-center gap-1" role="group" aria-label={t("Timeframe")}>
           {cfg.timeframes.map((tf) => (
             <button key={tf} type="button" aria-pressed={timeframe === tf} onClick={() => choose(tf)}
@@ -139,13 +169,15 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
       <div className="space-y-2" aria-label={t("Warnings")} role="group">
         {quoteProblem && (
           <Notice tone="warn" title="Stale or missing quote">
-            {notConfigured ? t("The terminal {terminal} is not configured: it gives no quotes.", { terminal: cfg.terminal })
-              : tick?.detail ? st(tick.detail) : t("No fresh quote from the terminal {terminal}: the price line is not live.", { terminal: cfg.terminal })}
+            {notConfigured ? t("The terminal {terminal} is not configured: it gives no quotes.", { terminal: shown ?? "" })
+              : tick?.detail ? st(tick.detail) : t("No fresh quote from the terminal {terminal}: the price line is not live.", { terminal: shown ?? "" })}
           </Notice>
         )}
         {foreign && <Notice tone="warn" title="Quote from another account">{t("The latest quote was read under another terminal, server or account than these bars. No live price is drawn until the bars are read again.")}</Notice>}
-        {sourceUnknown && <Notice tone="warn" title="Source unknown">{t("The terminal {terminal} has not reported its broker server and account.", { terminal: cfg.terminal })}</Notice>}
-        {differing > 0 && <Notice tone="warn" title="Another source">{t("{n} position(s) were priced by a source other than this page's source.", { n: differing })}</Notice>}
+        {sourceUnknown && <Notice tone="warn" title="Source unknown">{t("The terminal {terminal} has not reported its broker server and account.", { terminal: shown ?? "" })}</Notice>}
+        {notDrawn > 0 && <Notice tone="warn" title="Positions not drawn on these candles">{t("{n} position(s) were priced by another terminal or account than these candles. They stay in the tables and are never drawn on these candles.", { n: notDrawn })}</Notice>}
+        {unrecorded > 0 && <Notice tone="warn" title="Positions without a recorded source">{t("{n} position(s) have no recorded terminal. They stay in the tables and are not drawn.", { n: unrecorded })}</Notice>}
+        {ofShown > 0 && <Notice tone="warn" title="Original market data unavailable">{t("The candle history of {terminal} is unavailable: the original market data source of {n} position(s). Nothing is drawn on another terminal's candles.", { terminal: terminalName(shown!), n: ofShown })}</Notice>}
         {data && data.blockers.length > 0 && (
           <Notice tone="warn" title="The engine cannot enter now">
             <ul className="mt-1 flex flex-wrap gap-1.5" aria-label={t("Current blockers")}>
@@ -157,7 +189,8 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
 
       <Card padded={false}>
         <div ref={chartRef} className="p-3 sm:p-4">
-          {bars.isPending ? <Loading label="Loading bars" />
+          {shown === null ? (view.isError ? <EmptyState title="Bars unavailable" compact>{t("The terminal of this view is not known yet.")}</EmptyState> : <Loading label="Loading bars" />)
+            : bars.isPending ? <Loading label="Loading bars" />
             : bars.isError || !bars.data ? <EmptyState title="Bars unavailable" compact>{t("The API could not be reached for {instrument} bars.", { instrument: INSTRUMENT })}</EmptyState>
             : !bars.data.available || bars.data.bars.length < 2 ? (
               <EmptyState title={t("No {timeframe} bars for {instrument}", { timeframe, instrument: INSTRUMENT })} compact>
@@ -168,7 +201,7 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
                 <CandleChart
                   candles={candles} digits={priceDigits(INSTRUMENT)} tfMinutes={TF_MINUTES[timeframe] ?? 15} height={height}
                   markers={markers} levels={levels} trades={trades} selectedTradeId={selectedId} onSelectTrade={(id) => { const p = positions.find((x) => x.id === id); if (p) onSelect(p); }} livePrice={livePrice} staleQuote={staleQuote}
-                  seriesKey={`${cfg.terminal}:${INSTRUMENT}:${timeframe}`} source={bars.data.source} focusT={focusT} initialCount={110}
+                  seriesKey={`${shown}:${INSTRUMENT}:${timeframe}`} source={bars.data.source} focusT={focusT} initialCount={110}
                   label={t("{instrument} {timeframe} candlestick chart, DEMO bars", { instrument: INSTRUMENT, timeframe })}
                   toolbar={<LiveBadge tick={tick} />}
                 />
@@ -225,7 +258,7 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
             <DataTable rows={active} rowKey={(p) => p.id} dense onRowClick={onSelect} selected={selectedId}
               empty={<EmptyState compact title="No active position" />}
               columns={[
-                { key: "side", header: "Side", cell: (p) => <ActionBadge action={p.side} /> },
+                { key: "side", header: "Side", cell: (p) => <span><ActionBadge action={p.side} />{terminalLine(p)}</span> },
                 { key: "status", header: "Status", cell: (p) => <Badge tone={p.status === "open" ? "info" : "warn"}>{t(p.status)}</Badge> },
                 { key: "strategy", header: "Strategy", hideBelow: "sm", cell: (p) => p.strategy },
                 { key: "entry", header: "Entry", align: "right", cell: (p) => <span className="num">{price(p.entry_price)}</span> },
@@ -240,7 +273,7 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
             <DataTable rows={closed} rowKey={(p) => p.id} dense onRowClick={onSelect} selected={selectedId}
               empty={<EmptyState compact title="No closed position yet" />}
               columns={[
-                { key: "at", header: "Closed", cell: (p) => <span><Timestamp iso={p.closed_at} relative={false} />{p.experiment_id !== d.account.experiment_id && <span className="block text-xs text-ink-3">{t("Earlier experiment")}</span>}</span> },
+                { key: "at", header: "Closed", cell: (p) => <span><Timestamp iso={p.closed_at} relative={false} />{p.experiment_id !== d.account.experiment_id && <span className="block text-xs text-ink-3">{t("Earlier experiment")}</span>}{terminalLine(p)}</span> },
                 { key: "side", header: "Side", cell: (p) => <ActionBadge action={p.side} /> },
                 { key: "strategy", header: "Strategy", hideBelow: "md", cell: (p) => p.strategy },
                 { key: "entry", header: "Entry", align: "right", cell: (p) => <span className="num">{price(p.entry_price)}</span> },

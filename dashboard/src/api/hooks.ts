@@ -41,18 +41,19 @@ export const useMarketHistory = (instrument: string | undefined) =>
     refetchInterval: useRefresh(),
   });
 /** Completed OHLC bars (read-only, through the gateway). Bars change at most once per period. */
-export const useBars = (instrument: string | undefined, timeframe = "M15", count = 200, refetchMs = 30_000, terminal?: string) =>
+export const useBars = (instrument: string | undefined, timeframe = "M15", count = 200, refetchMs = 30_000, terminal?: string, enabled = true) =>
   useQuery({
     queryKey: ["bars", instrument, timeframe, count, terminal ?? "primary"], // the terminal is part of the key: two terminals never share bars
     queryFn: () => api.bars(instrument!, timeframe, count, terminal),
-    enabled: Boolean(instrument),
+    enabled: Boolean(instrument) && enabled,
     refetchInterval: refetchMs,
   });
 /** Live quotes for the charts: read from the terminal about once a second while the page is visible. */
-export const useLiveTicks = (intervalMs = 1000, terminal?: string) =>
+export const useLiveTicks = (intervalMs = 1000, terminal?: string, enabled = true) =>
   useQuery({
     queryKey: ["live-ticks", terminal ?? "primary"],
     queryFn: () => api.ticks(terminal),
+    enabled,
     refetchInterval: intervalMs,
     refetchIntervalInBackground: false,
     staleTime: 0,
@@ -73,8 +74,8 @@ export function useExpiring(tick: LiveTickView | undefined, answeredAt: number):
   if (!tick || late <= TICK_TTL_MS) return tick;
   return { ...tick, freshness: tick.available ? "stale" : tick.freshness, age_seconds: tick.age_seconds === null ? null : tick.age_seconds + late / 1000 };
 }
-export const useLiveTick = (instrument: string | undefined, terminal?: string) => {
-  const ticks = useLiveTicks(1000, terminal);
+export const useLiveTick = (instrument: string | undefined, terminal?: string, enabled = true) => {
+  const ticks = useLiveTicks(1000, terminal, enabled);
   return useExpiring(ticks.data?.ticks.find((t) => t.instrument === instrument), ticks.dataUpdatedAt);
 };
 /** Phase 3.4: Binance public market data. The feed reads Binance every 2 s; these follow it. */

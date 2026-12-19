@@ -95,9 +95,11 @@ def runs(session: Session, terminal_id: str) -> list[Run]:
 
 def _portfolio_runs(events: list[EaEvent], assignments: dict[int, EaAssignment], reports: dict[str, datetime]) -> list[Run]:
     """``events`` in the order they were recorded. A clock that was wrong for a while gives stamps that contradict this order: an event then
-    lies somewhere between the earliest stamp from it on and the latest stamp up to it. Nothing is certain in between."""
+    lies somewhere between the earliest stamp from it on and the latest stamp up to it. A start also came before the EA's own report of it.
+    Nothing is certain in between."""
     stamps = [_aware(e.created_at) for e in events]
-    latest, earliest = list(accumulate(stamps, max)), list(accumulate(reversed(stamps), min))[::-1]
+    before = [min(at, reports.get(e.file_id or "", at)) for at, e in zip(stamps, events, strict=True)]
+    latest, earliest = list(accumulate(stamps, max)), list(accumulate(reversed(before), min))[::-1]
     unknown = [at for name, at in reports.items() if name not in {e.file_id for e in events}]  # started by nobody we know of
     done: list[Run] = []
     now: list[Run] = []  # the latest start: its unconfirmed part, then its confirmed one

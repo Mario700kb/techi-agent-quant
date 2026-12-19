@@ -1118,6 +1118,8 @@ code reads, add it to the schema too.
 - EA deals: `ea/ownership.py` names the strategy that the EA itself reported as running when the position was opened; in doubt nobody.
   Never attribute by magic number alone.
 - `services/trade_views.py` + `GET /charts/{intraday|scalping}`: never Fusion 2 data, never results of two experiments or evidence classes added up.
+  Every position and scalping signal names the terminal that priced it; the page draws it on THAT terminal's candles only (an unknown or another
+  source is listed and named, never drawn).
 - Gateway `GET /bars/{symbol}/before` is for the operator's chart only, never research. With a documented server rule every time is
   converted by the offset valid THEN (`Mt5Broker.set_server_time_rule`).
 

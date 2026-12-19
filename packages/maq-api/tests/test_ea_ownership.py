@@ -205,6 +205,15 @@ def test_a_wrong_stamp_in_between_names_nobody_until_the_clocks_agree(db: Databa
     assert owner(db, T + timedelta(minutes=62)) == "gold-a/v2"
 
 
+def test_a_start_stamped_after_the_eas_own_report_ends_the_earlier_strategy_at_the_report(db: Database) -> None:
+    with db.session() as s:
+        event(s, T, "start", assign(s, T))
+        event(s, T + timedelta(minutes=70), "start", assign(s, T, "v2"), reported=timedelta(minutes=-60))  # the EA ran it at 10 minutes
+    assert owner(db, T + timedelta(minutes=5)) == "gold-a/v1"
+    assert owner(db, T + timedelta(minutes=30)) is None
+    assert owner(db, T + timedelta(minutes=72)) == "gold-a/v2"
+
+
 @pytest.mark.parametrize(("before", "expected"), [(20, None), (29, None), (31, "gold-a/v1")])
 def test_an_unknown_manifest_reaches_back_over_a_start_with_another_magic(db: Database, before: int, expected: str | None) -> None:
     """First reported 30 s after the start of v2, it may have run since 30 s before that start."""

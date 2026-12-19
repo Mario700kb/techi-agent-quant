@@ -44,8 +44,9 @@ export function tickIsFresh(tick: LiveTickView | undefined): boolean {
 }
 
 const SOURCE_KEYS = ["terminal_id", "broker_server", "account_login_masked", "account_type"] as const;
+type SourceLike = { [K in (typeof SOURCE_KEYS)[number]]?: string | null };
 /** Two sources differ when a part both of them know differs (a part that is unknown on either side never does; no source at all = an older API). */
-export const sourceDiffers = (a: MarketSource | null | undefined, b: MarketSource | null | undefined): boolean =>
+export const sourceDiffers = (a: SourceLike | null | undefined, b: SourceLike | null | undefined): boolean =>
   !!a && !!b && SOURCE_KEYS.some((key) => a[key] && b[key] && a[key] !== b[key]);
 
 /**
