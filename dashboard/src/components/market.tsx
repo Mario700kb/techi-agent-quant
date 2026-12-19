@@ -36,9 +36,31 @@ export function paperLevels(open: SignalPaperTradeView[] | undefined, instrument
     .map((p) => ({ t: Date.parse(p.opened_at), side: p.side, entry: p.entry_price, sl: p.stop_loss, tp: p.take_profit, label: "PAPER" }));
 }
 
+/** A quote may be shown as the current price only when it is fresh: the server's verdict, else the age rule (120 s). */
+export function tickIsFresh(tick: LiveTickView | undefined): boolean {
+  if (!tick?.available || tick.bid === null || !tick.time) return false;
+  if (tick.freshness) return tick.freshness === "fresh";
+  return tick.age_seconds !== null && tick.age_seconds < 120;
+}
+
+/** The age of a quote in the words the live badge uses. */
+export function tickAgeText(age: number): string {
+  return age < 60 ? `${Math.round(age)} s` : age < 3600 ? `${Math.round(age / 60)} min` : `${Math.round(age / 3600)} h`;
+}
+
+/** What a chart may draw for a tick: the live price when fresh, otherwise the last price marked with its age. */
+export function chartQuote(tick: LiveTickView | undefined, t: (text: string, vars?: Vars) => string): { livePrice: number | null; staleQuote: { price: number; text: string } | null } {
+  if (tickIsFresh(tick)) return { livePrice: tick!.bid, staleQuote: null };
+  if (tick?.available && tick.bid !== null) {
+    return { livePrice: null, staleQuote: { price: tick.bid, text: tick.age_seconds === null ? t("last price, age unknown") : t("last tick {age} ago", { age: tickAgeText(tick.age_seconds) }) } };
+  }
+  return { livePrice: null, staleQuote: null };
+}
+
 /**
- * Completed bars + the forming bar + the live tick: the last candle moves with every tick, and a
- * new one opens when the tick falls into the next period. Old ticks (market closed) change nothing.
+ * Completed bars + the forming bar + the live tick: the forming bar moves with every fresh tick.
+ * Nothing is invented: without a server forming bar the tick only starts a bar on M1, right after a
+ * completed one; other timeframes keep their candles and only the price line moves. Stale ticks change nothing.
  */
 export function useLiveCandles(instrument: string, timeframe: string, completed: Candle[], forming: Candle | null, tick: LiveTickView | undefined): { candles: Candle[]; live: boolean } {
   const p = (TF_MINUTES[timeframe] ?? 15) * 60_000;
@@ -47,7 +69,7 @@ export function useLiveCandles(instrument: string, timeframe: string, completed:
   const keyRef = useRef(key);
   const last = completed[completed.length - 1];
   const tickT = tick?.time ? Date.parse(tick.time) : null;
-  const fresh = Boolean(tick?.available && tick.bid !== null && tickT !== null && tick.age_seconds !== null && tick.age_seconds < 120);
+  const fresh = tickIsFresh(tick) && tickT !== null;
   useEffect(() => {
     if (keyRef.current !== key) {
       keyRef.current = key;
@@ -60,8 +82,9 @@ export function useLiveCandles(instrument: string, timeframe: string, completed:
     const periodStart = forming?.t ?? last.t + p;
     if (tickT < periodStart) return;
     const start = periodStart + Math.floor((tickT - periodStart) / p) * p;
+    const seed = forming && forming.t === start ? forming : null;
+    if (!seed && !(p === 60_000 && start === last.t + p)) return; // no server bar for this period: do not invent an open
     setLive((prev) => {
-      const seed = forming && forming.t === start ? forming : null;
       if (prev && prev.t === start) {
         return { ...prev, h: Math.max(prev.h, bid, seed?.h ?? bid), l: Math.min(prev.l, bid, seed?.l ?? bid), c: bid, v: Math.max(prev.v, seed?.v ?? 0) };
       }
@@ -70,20 +93,20 @@ export function useLiveCandles(instrument: string, timeframe: string, completed:
   }, [fresh, tickT, tick?.bid, last?.t, forming?.t, forming?.h, forming?.l, forming?.v, p]);
   const out = [...completed];
   if (forming && (!live || live.t > forming.t)) out.push(forming);
-  if (live && (!last || live.t > last.t)) out.push(live);
+  if (live && live.t > (out[out.length - 1]?.t ?? -Infinity)) out.push(live);
   return { candles: out, live: fresh };
 }
 
 export function LiveBadge({ tick }: { tick: LiveTickView | undefined }) {
   const t = useT();
   if (!tick) return null;
-  const fresh = tick.available && tick.age_seconds !== null && tick.age_seconds < 10;
+  const fresh = tick.available && (tick.freshness ? tick.freshness === "fresh" : tick.age_seconds !== null && tick.age_seconds < 10);
   const age = tick.age_seconds;
   return (
     <span className={cx("inline-flex min-h-8 items-center gap-1.5 rounded-md border px-2 text-[11px] font-semibold", fresh ? "border-emerald-500/40 text-emerald-400" : "border-line text-ink-3")}
       title={tick.available ? t("last tick {time} ({age}s ago)", { time: tick.time ?? "?", age: age?.toFixed(1) ?? "undefined" }) : tick.detail ?? t("no live quote")}>
       <i className={cx("size-2 rounded-full", fresh ? "animate-pulse bg-emerald-400 motion-reduce:animate-none" : "bg-ink-3")} />
-      {fresh ? t("LIVE PRICE") : tick.available && age !== null ? t("last tick {age} ago", { age: age < 3600 ? `${Math.round(age / 60)} min` : `${Math.round(age / 3600)} h` }) : t("no live ticks")}
+      {fresh ? t("LIVE PRICE") : tick.available && age !== null ? t("last tick {age} ago", { age: tickAgeText(age) }) : t("no live ticks")}
     </span>
   );
 }
@@ -112,8 +135,8 @@ export function InstrumentChart({ instrument, timeframe = "M15", height, compact
   const completed = useMemo(() => toCandles(bars.data?.bars ?? []), [bars.data]);
   const forming = useMemo(() => (bars.data?.forming ? toCandles([bars.data.forming])[0] ?? null : null), [bars.data]);
   const { candles } = useLiveCandles(instrument, timeframe, completed, forming, tick);
-  const livePrice = tick?.available && tick.bid !== null ? tick.bid : null;
   const t = useT();
+  const { livePrice, staleQuote } = chartQuote(tick, t);
   if (bars.isPending) return compact ? <div style={{ height }} /> : <Loading label="Loading bars" />;
   if (bars.isError || !bars.data) {
     return compact
@@ -141,6 +164,9 @@ export function InstrumentChart({ instrument, timeframe = "M15", height, compact
       markers={signalMarkers(signals.data?.items, t)}
       levels={paperLevels(paper.data?.open, instrument)}
       livePrice={livePrice}
+      staleQuote={staleQuote}
+      seriesKey={`${instrument}:${timeframe}`}
+      source={bars.data.source}
       focusT={focusT}
       markT={markT}
       initialCount={initialCount ?? (compact ? 48 : 110)}

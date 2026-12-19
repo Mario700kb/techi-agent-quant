@@ -445,6 +445,16 @@ export interface BarsView {
   bars: BarView[];
   /** The bar still forming (completed M1 bars + the live bid); null when it cannot be built honestly. */
   forming?: BarView | null;
+  /** Which terminal/account the bars came from; absent in older payloads. */
+  source?: MarketSource | null;
+}
+
+/** The terminal and account a quote or bar series was read from. */
+export interface MarketSource {
+  terminal_id: string;
+  broker_server: string | null;
+  account_type: string | null;
+  account_login_masked: string | null;
 }
 
 /** One quote read from the terminal at request time (never stored). */
@@ -457,6 +467,8 @@ export interface LiveTickView {
   age_seconds: number | null;
   available: boolean;
   detail: string | null;
+  /** Server verdict on the age; only "fresh" may be shown as the current price. Absent in older payloads. */
+  freshness?: "fresh" | "stale" | "market_closed" | "unavailable";
 }
 
 /** Phase 3.4: a Binance Spot symbol, public market data only (no account, no order). */
@@ -544,6 +556,7 @@ export interface LiveTicksView {
   origin: DataOrigin;
   observed_at: string;
   ticks: LiveTickView[];
+  source?: MarketSource | null;
 }
 
 export interface PositionView {

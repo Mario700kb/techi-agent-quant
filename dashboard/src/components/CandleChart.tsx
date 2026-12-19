@@ -1,6 +1,6 @@
 import { Minus, Plus, RotateCcw } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { BarView, Preferences } from "../api/types";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { BarView, MarketSource, Preferences } from "../api/types";
 import { usePreferences } from "../lib/preferences";
 import { useT } from "../lib/i18n";
 
@@ -61,6 +61,35 @@ function niceTicks(lo: number, hi: number, n: number): number[] {
   return out;
 }
 
+/**
+ * The candle a time belongs to: the one containing it, else (a gap such as a weekend) the first
+ * candle after it, else (after the last bar) the last candle. -1 before the first loaded candle.
+ */
+export function candleSlot(candles: Candle[], t: number, tfMs: number): number {
+  if (!candles.length || t < candles[0]!.t) return -1;
+  const i = candles.findIndex((k) => t < k.t + tfMs);
+  return i < 0 ? candles.length - 1 : i;
+}
+
+/** "ICMarketsSC-Demo · primary · *****361 · Standard": the known parts of a market source. */
+export function sourceCaption(source: MarketSource | null | undefined): string | null {
+  if (!source) return null;
+  const parts = [source.broker_server, source.terminal_id, source.account_login_masked, source.account_type].filter((x): x is string => Boolean(x));
+  return parts.length ? parts.join(" · ") : null;
+}
+
+/** Taller on large screens, shorter on phones. */
+export function useChartHeight(): number {
+  const pick = () => (typeof window === "undefined" ? 460 : window.innerWidth < 640 ? 320 : window.innerWidth < 1024 ? 400 : 480);
+  const [height, setHeight] = useState(pick);
+  useEffect(() => {
+    const onResize = () => setHeight(pick());
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  return height;
+}
+
 function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
   const ref = useRef<T | null>(null);
   const [width, setWidth] = useState(0);
@@ -87,8 +116,14 @@ export interface CandleChartProps {
   showVolume?: boolean;
   markers?: ChartMarker[];
   levels?: ChartLevels[];
-  /** The live bid (the last completed bar can be up to one period old). */
+  /** The live bid; pass it only while the quote is fresh (the last bar can be up to one period old). */
   livePrice?: number | null;
+  /** The last known price when it is NOT fresh: drawn muted and dashed with its age, never as live. */
+  staleQuote?: { price: number; text: string } | null;
+  /** Instrument + timeframe (+ source): the view (zoom, scroll) resets only when this changes. */
+  seriesKey?: string;
+  /** Where the candles were read from; null/absent shows "source unknown". */
+  source?: MarketSource | null;
   /** Open the view so that this time is visible (e.g. a signal's time). */
   focusT?: number;
   /** Draw a vertical "this signal" marker at this time. */
@@ -104,43 +139,45 @@ const two = (x: number) => String(x).padStart(2, "0");
 
 export function CandleChart({
   candles, digits, tfMinutes, height, compact = false, showEma = true, showVolume = true, markers = [], levels = [],
-  livePrice, focusT, markT, initialCount = 100, label, toolbar,
+  livePrice, staleQuote, seriesKey, source, focusT, markT, initialCount = 100, label, toolbar,
 }: CandleChartProps) {
   const { price_colors, timezone } = usePreferences();
   const t = useT();
   const colors = candleColors(price_colors);
   const [boxRef, width] = useWidth<HTMLDivElement>();
   const [count, setCount] = useState(initialCount);
-  const [end, setEnd] = useState<number | null>(null);
+  // the scrolled-back view is anchored in TIME (open time of its last visible candle); null follows the newest bar
+  const [anchorT, setAnchorT] = useState<number | null>(null);
   const [hover, setHover] = useState<{ i: number; y: number } | null>(null);
   const drag = useRef<{ x: number; end: number; moved: boolean; touch: boolean } | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const n = candles.length;
+  const nRef = useRef(n);
+  nRef.current = n;
   const tfMs = tfMinutes * 60_000;
 
-  const indexOf = (t: number) => candles.findIndex((k) => t >= k.t && t < k.t + tfMs);
-
-  // reset the view when the series changes (instrument / timeframe)
-  const first = candles[0]?.t;
+  // reset the view only when the series really changes (instrument / timeframe), not when the window rolls
   useEffect(() => {
-    setEnd(null);
+    setAnchorT(null);
     setHover(null);
     setCount(initialCount);
-  }, [first, tfMinutes, initialCount]);
+  }, [seriesKey, tfMinutes, initialCount]);
 
   const visibleCount = Math.max(1, Math.min(count, n));
   const defaultEnd = useMemo(() => {
     if (focusT !== undefined) {
-      const fi = candles.findIndex((k) => focusT >= k.t && focusT < k.t + tfMs);
+      const fi = candleSlot(candles, focusT, tfMs);
       if (fi >= 0) return Math.min(n, fi + Math.round(visibleCount * 0.3));
     }
     return n;
   }, [candles, focusT, n, tfMs, visibleCount]);
-  const stop = Math.min(n, Math.max(visibleCount, end ?? defaultEnd));
+  // the anchor time may have rolled out of the window or fall in a gap: use the last candle at or before it
+  const anchoredEnd = anchorT === null ? null : candles.filter((k) => k.t <= anchorT).length;
+  const stop = Math.min(n, Math.max(visibleCount, anchoredEnd ?? defaultEnd));
   const start = Math.max(0, stop - visibleCount);
 
   // wide enough for the longest price label (crypto prices such as 60,400.00 are longer than FX)
-  const widest = candles.reduce((m, k) => Math.max(m, k.h), livePrice ?? 0);
+  const widest = candles.reduce((m, k) => Math.max(m, k.h), Math.max(livePrice ?? 0, staleQuote?.price ?? 0));
   const labelW = widest.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits }).length * 6.8 + 14;
   const axisW = compact ? 0 : Math.max(width < 520 ? 64 : 80, Math.ceil(labelW));
   const bottom = compact ? 0 : 24;
@@ -158,9 +195,11 @@ export function CandleChart({
       lo = Math.min(lo, lv.sl, lv.entry, lv.tp ?? lv.entry);
       hi = Math.max(hi, lv.sl, lv.entry, lv.tp ?? lv.entry);
     }
-    if (livePrice !== null && livePrice !== undefined) {
-      lo = Math.min(lo, livePrice);
-      hi = Math.max(hi, livePrice);
+    for (const price of [livePrice, staleQuote?.price]) {
+      if (price !== null && price !== undefined) {
+        lo = Math.min(lo, price);
+        hi = Math.max(hi, price);
+      }
     }
     const pad = (hi - lo) * 0.07 || hi * 0.001 || 1;
     lo -= pad;
@@ -171,19 +210,20 @@ export function CandleChart({
     const y = (v: number) => PAD_TOP + (plotH - 2 * PAD_TOP) * (1 - (v - lo) / (hi - lo));
     const closes = candles.map((k) => k.c);
     return { vis, lo, hi, step, bw, x, y, e20: showEma && !compact ? ema(closes, 20) : null, e50: showEma && !compact ? ema(closes, 50) : null };
-  }, [candles, start, stop, levels, livePrice, plotW, plotH, visibleCount, showEma, compact]);
+  }, [candles, start, stop, levels, livePrice, staleQuote?.price, plotW, plotH, visibleCount, showEma, compact]);
 
-  // mouse-wheel zoom (a non-passive listener so the page does not scroll)
-  useEffect(() => {
-    const svg = svgRef.current;
+  // mouse-wheel zoom: a non-passive listener (so the page does not scroll) bound by a callback ref, because
+  // the SVG only exists once the box has a width, which is after the first render
+  const bindSvg = useCallback((svg: SVGSVGElement | null) => {
+    svgRef.current = svg;
     if (!svg || compact) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
-      setCount((c) => Math.round(Math.min(n, Math.max(20, c * (event.deltaY > 0 ? 1.12 : 0.89)))));
+      setCount((c) => Math.round(Math.min(nRef.current, Math.max(20, c * (event.deltaY > 0 ? 1.12 : 0.89)))));
     };
     svg.addEventListener("wheel", onWheel, { passive: false });
     return () => svg.removeEventListener("wheel", onWheel);
-  }, [compact, n]);
+  }, [compact]);
 
   const fmt = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
   const parts = (t: number) => {
@@ -203,27 +243,28 @@ export function CandleChart({
 
   if (!n) return null;
 
-  const markerAt = new Map<number, ChartMarker>();
+  // every marker of a candle is kept (a signal before the first loaded candle has no place on this chart)
+  const markerAt = new Map<number, ChartMarker[]>();
   for (const m of markers) {
-    const i = indexOf(m.t);
-    if (i >= 0) markerAt.set(i, m);
+    const i = candleSlot(candles, m.t, tfMs);
+    if (i >= 0) markerAt.set(i, [...(markerAt.get(i) ?? []), m]);
   }
   // labels only where there is room: a dense run of signals keeps its triangles, not a pile of text
-  const labelled = new Set<number>();
+  const labelled = new Set<string>();
   if (geo && !compact) {
     const lastX: Record<string, number> = { BUY: -Infinity, SELL: -Infinity };
     for (const i of [...markerAt.keys()].sort((a, b) => a - b)) {
       if (i < start || i >= stop) continue;
-      const m = markerAt.get(i)!;
       const x = geo.x(i);
-      if (x - lastX[m.action]! >= 72) {
-        labelled.add(i);
-        lastX[m.action] = x;
+      for (const action of ["BUY", "SELL"] as const) {
+        if (!markerAt.get(i)!.some((m) => m.action === action) || x - lastX[action]! < 72) continue;
+        labelled.add(`${i}${action}`);
+        lastX[action] = x;
       }
     }
   }
   const shown = (hover ? candles[hover.i] : candles[stop - 1]) ?? candles[n - 1]!;
-  const shownMarker = hover ? markerAt.get(hover.i) : markerAt.get(stop - 1);
+  const shownMarkers = (hover ? markerAt.get(hover.i) : markerAt.get(stop - 1)) ?? [];
 
   const pointerIndex = (clientX: number) => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -248,7 +289,8 @@ export function CandleChart({
       if (Math.abs(dx) > 6) d.moved = true;
       if (d.moved) {
         setHover(null);
-        setEnd(Math.min(n, Math.max(visibleCount, d.end - Math.round(dx / geo.step))));
+        const next = Math.min(n, Math.max(visibleCount, d.end - Math.round(dx / geo.step)));
+        setAnchorT(next >= n ? null : candles[next - 1]!.t); // at the right edge it follows the newest bar again
         return;
       }
     }
@@ -265,18 +307,20 @@ export function CandleChart({
   const zoom = (factor: number) => setCount((c) => Math.round(Math.min(n, Math.max(20, c * factor))));
   const reset = () => {
     setCount(initialCount);
-    setEnd(null);
+    setAnchorT(null);
     setHover(null);
   };
 
   const last = candles[n - 1]!;
+  const hasLive = livePrice !== null && livePrice !== undefined;
   const priceNow = livePrice ?? last.c;
   const lastUp = priceNow >= last.o;
+  const caption = sourceCaption(source);
   const ticks = geo ? niceTicks(geo.lo, geo.hi, Math.max(3, Math.floor(plotH / 56))) : [];
   const every = geo ? Math.max(1, Math.ceil((width < 520 ? 70 : 96) / geo.step)) : 1;
 
   return (
-    <div className="min-w-0">
+    <div className="min-w-0" title={compact ? caption ?? t("source unknown") : undefined}>
       {!compact && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-1.5 font-mono text-xs text-ink-3" aria-live="polite">
           <span>O <b className="font-medium text-ink">{fmt(shown.o)}</b></span>
@@ -291,11 +335,11 @@ export function CandleChart({
               <span className="hidden md:inline" style={{ color: "#a78bfa" }}>EMA 50 {fmt(geo.e50[hover?.i ?? stop - 1] ?? 0)}</span>
             </>
           )}
-          {shownMarker && (
-            <span className="font-sans font-semibold" style={{ color: shownMarker.action === "BUY" ? colors.up : colors.down }}>
-              AI {shownMarker.action} · {t(shownMarker.approved ? "pre-approved" : "rejected by risk")}{shownMarker.paper ? ` · ${shownMarker.paper}` : ""}{shownMarker.detail ? ` · ${shownMarker.detail}` : ""}
+          {shownMarkers.map((m, j) => (
+            <span key={j} className="font-sans font-semibold" style={{ color: m.action === "BUY" ? colors.up : colors.down }}>
+              AI {m.action} · {t(m.approved ? "pre-approved" : "rejected by risk")}{m.paper ? ` · ${m.paper}` : ""}{m.detail ? ` · ${m.detail}` : ""}
             </span>
-          )}
+          ))}
           <span className="ml-auto flex items-center gap-1 font-sans">
             {toolbar}
             <button type="button" onClick={() => zoom(0.8)} aria-label={t("Zoom in")} className="grid size-8 place-items-center rounded-md border border-line text-ink-2 hover:bg-surface-2"><Plus className="size-3.5" /></button>
@@ -307,7 +351,7 @@ export function CandleChart({
       <div ref={boxRef} className="relative w-full select-none" style={{ height, touchAction: compact ? "auto" : "pan-y" }}>
         {width > 0 && geo && (
           <svg
-            ref={svgRef}
+            ref={bindSvg}
             width={width}
             height={height}
             role="img"
@@ -340,8 +384,7 @@ export function CandleChart({
               );
             })}
             {levels.map((lv) => {
-              let ei = indexOf(lv.t);
-              if (ei < 0) ei = lv.t < (candles[0]?.t ?? 0) ? 0 : n - 1;
+              const ei = Math.max(0, candleSlot(candles, lv.t, tfMs)); // before the first loaded candle it starts at the left edge
               if (ei >= stop) return null;
               const xs = Math.max(0, geo.x(Math.max(ei, start)) - geo.step / 2);
               const yE = geo.y(lv.entry);
@@ -360,7 +403,7 @@ export function CandleChart({
                     const tx = narrow ? Math.max(0, xs - tw - 6) : xs + 6;
                     return (
                       <g key={name}>
-                        <line x1={xs} x2={plotW} y1={yy} y2={yy} stroke={c} strokeWidth={1.2} />
+                        <line data-level={name} x1={xs} x2={plotW} y1={yy} y2={yy} stroke={c} strokeWidth={1.2} />
                         {!compact && (
                           <>
                             {narrow && <line x1={tx + tw} x2={xs} y1={yy} y2={yy} stroke={c} strokeWidth={1} />}
@@ -392,32 +435,44 @@ export function CandleChart({
               const yo = geo.y(k.o);
               const yc = geo.y(k.c);
               return (
-                <g key={`c${k.t}`}>
+                <g key={`c${k.t}`} data-t={k.t}>
                   <line x1={geo.x(i)} x2={geo.x(i)} y1={geo.y(k.h)} y2={geo.y(k.l)} stroke={c} strokeWidth={1} />
                   <rect x={geo.x(i) - geo.bw / 2} y={Math.min(yo, yc)} width={geo.bw} height={Math.max(1, Math.abs(yc - yo))} fill={c} />
                 </g>
               );
             })}
-            {[...markerAt.entries()].map(([i, m]) => {
-              if (i < start || i >= stop) return null;
+            {[...markerAt.entries()].flatMap(([i, list]) => {
+              if (i < start || i >= stop) return [];
               const k = candles[i]!;
-              const buy = m.action === "BUY";
-              const c = buy ? colors.up : colors.down;
               const xx = geo.x(i);
               const sz = compact ? 4 : 6;
-              const yy = buy ? geo.y(k.l) + 8 + sz : geo.y(k.h) - 8 - sz;
-              const d = buy ? `M${xx},${yy - sz}L${xx + sz},${yy + sz}L${xx - sz},${yy + sz}Z` : `M${xx},${yy + sz}L${xx + sz},${yy - sz}L${xx - sz},${yy - sz}Z`;
-              return (
-                <g key={`m${i}`}>
-                  <path d={d} fill={m.approved ? c : "var(--color-surface)"} stroke={c} strokeWidth={1.6} strokeLinejoin="round" />
-                  {labelled.has(i) && (
-                    <text x={xx} y={buy ? yy + sz + 13 : yy - sz - 5} textAnchor="middle" fontSize={11} fontWeight={600} className="fill-ink-2">AI {m.action}{m.approved ? "" : " ✕"}</text>
-                  )}
-                </g>
-              );
+              return (["BUY", "SELL"] as const).map((action) => {
+                const group = list.filter((m) => m.action === action);
+                if (!group.length) return null;
+                const buy = action === "BUY";
+                const c = buy ? colors.up : colors.down;
+                const dir = buy ? 1 : -1; // BUY stacks below the low, SELL above the high
+                const base = buy ? geo.y(k.l) : geo.y(k.h);
+                const slotY = (j: number) => base + dir * (8 + sz + j * (2 * sz + 3));
+                const drawn = group.slice(0, 3);
+                const outer = slotY(drawn.length - 1);
+                return (
+                  <g key={`m${i}${action}`}>
+                    {drawn.map((m, j) => {
+                      const yy = slotY(j);
+                      const d = buy ? `M${xx},${yy - sz}L${xx + sz},${yy + sz}L${xx - sz},${yy + sz}Z` : `M${xx},${yy + sz}L${xx + sz},${yy - sz}L${xx - sz},${yy - sz}Z`;
+                      return <path key={j} data-marker-t={k.t} d={d} fill={m.approved ? c : "var(--color-surface)"} stroke={c} strokeWidth={1.6} strokeLinejoin="round" />;
+                    })}
+                    {group.length > 3 && <text x={xx + sz + 3} y={outer + 4} fontSize={11} fontWeight={600} className="fill-ink-2">{`×${group.length}`}</text>}
+                    {labelled.has(`${i}${action}`) && (
+                      <text x={xx} y={buy ? outer + sz + 13 : outer - sz - 5} textAnchor="middle" fontSize={11} fontWeight={600} className="fill-ink-2">AI {action}{group.every((m) => !m.approved) ? " ✕" : ""}</text>
+                    )}
+                  </g>
+                );
+              });
             })}
             {markT !== undefined && (() => {
-              const mi = indexOf(markT);
+              const mi = candleSlot(candles, markT, tfMs);
               if (mi < start || mi >= stop) return null;
               return (
                 <g>
@@ -427,8 +482,20 @@ export function CandleChart({
                 </g>
               );
             })()}
-            {stop === n && (
-              <g>
+            {stop === n && !hasLive && staleQuote && (
+              <g data-line="stale">
+                <line x1={0} x2={plotW} y1={geo.y(staleQuote.price)} y2={geo.y(staleQuote.price)} className="stroke-ink-3" strokeWidth={1} strokeDasharray="5 4" opacity={0.8} />
+                {!compact && (
+                  <>
+                    <text x={6} y={geo.y(staleQuote.price) - 5} fontSize={11} className="fill-ink-3">{staleQuote.text}</text>
+                    <rect x={plotW + 2} y={geo.y(staleQuote.price) - 10} width={axisW - 4} height={20} rx={4} className="fill-surface stroke-ink-3" strokeDasharray="3 2" />
+                    <text x={plotW + 8} y={geo.y(staleQuote.price) + 4} fontSize={11} className="fill-ink-3 font-mono">{fmt(staleQuote.price)}</text>
+                  </>
+                )}
+              </g>
+            )}
+            {stop === n && hasLive && (
+              <g data-line="live">
                 <line x1={0} x2={plotW} y1={geo.y(priceNow)} y2={geo.y(priceNow)} stroke={lastUp ? colors.up : colors.down} strokeWidth={1} opacity={0.7} />
                 {!compact && (
                   <>
@@ -455,6 +522,7 @@ export function CandleChart({
           </svg>
         )}
       </div>
+      {!compact && <p className="truncate px-1 pt-1 text-[11px] text-ink-3" title={t("Market data source")}>{caption ?? t("source unknown")}</p>}
     </div>
   );
 }

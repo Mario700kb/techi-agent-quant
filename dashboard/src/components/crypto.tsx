@@ -3,14 +3,14 @@
 // this. Values carry the origin "market" (BINANCE · PUBLIC); with the feed off or failing the
 // API's reason is shown, never an empty chart or a zero price.
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { aiConfig } from "../api/client";
 import { useCryptoBars, useCryptoHealth, useCryptoInstruments, useCryptoPaper, useCryptoStrategy, useCryptoTick, useSignals } from "../api/hooks";
-import type { CryptoHealth, CryptoInstrumentView, CryptoLedger } from "../api/types";
+import type { CryptoHealth, CryptoInstrumentView, CryptoLedger, MarketSource } from "../api/types";
 import { DASH, formatDuration, formatNumber, formatPercent } from "../lib/format";
 import { T, useT } from "../lib/i18n";
-import { CandleChart, CandleLegend, toCandles } from "./CandleChart";
-import { LiveBadge, paperLevels, signalMarkers, TF_MINUTES, TIMEFRAMES, useLiveCandles, type ChartTimeframe } from "./market";
+import { CandleChart, CandleLegend, toCandles, useChartHeight } from "./CandleChart";
+import { chartQuote, LiveBadge, paperLevels, signalMarkers, TF_MINUTES, TIMEFRAMES, useLiveCandles, type ChartTimeframe } from "./market";
 import { ActionBadge, Badge, Button, Card, cx, DataTable, EmptyState, FreshnessBadge, KeyValue, Loading, Modal, Notice, OriginBadge, QueryView, StatusPill, Timestamp } from "./ui";
 import { errorText, useReauth } from "./reauth";
 
@@ -289,16 +289,8 @@ function CryptoChartCard({ row, timeframe, onTimeframe, showEma, showVolume, onE
   );
 }
 
-function useChartHeight(): number {
-  const pick = () => (typeof window === "undefined" ? 460 : window.innerWidth < 640 ? 320 : window.innerWidth < 1024 ? 400 : 480);
-  const [height, setHeight] = useState(pick);
-  useEffect(() => {
-    const onResize = () => setHeight(pick());
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-  return height;
-}
+/** Public market data: no terminal, no account. */
+const BINANCE: MarketSource = { terminal_id: "Binance Spot", broker_server: null, account_type: null, account_login_masked: null };
 
 export function CryptoChart({ symbol, timeframe, digits, showEma, showVolume }: { symbol: string; timeframe: string; digits: number; showEma: boolean; showVolume: boolean }) {
   const t = useT();
@@ -310,6 +302,7 @@ export function CryptoChart({ symbol, timeframe, digits, showEma, showVolume }: 
   const completed = useMemo(() => toCandles(bars.data?.bars ?? []), [bars.data]);
   const forming = useMemo(() => (bars.data?.forming ? toCandles([bars.data.forming])[0] ?? null : null), [bars.data]);
   const { candles } = useLiveCandles(symbol, timeframe, completed, forming, tick);
+  const { livePrice, staleQuote } = chartQuote(tick, t);
   if (bars.isPending) return <Loading label="Loading candles" />;
   if (bars.isError || !bars.data) return <EmptyState title="Candles unavailable">{t("The API could not be reached for {instrument} candles.", { instrument: symbol })}</EmptyState>;
   if (!bars.data.available || bars.data.bars.length < 2) {
@@ -321,7 +314,7 @@ export function CryptoChart({ symbol, timeframe, digits, showEma, showVolume }: 
   }
   return (
     <CandleChart candles={candles} digits={digits} tfMinutes={TF_MINUTES[timeframe] ?? 15} height={height} showEma={showEma} showVolume={showVolume}
-      livePrice={tick?.available && tick.bid !== null ? tick.bid : null} initialCount={110}
+      livePrice={livePrice} staleQuote={staleQuote} seriesKey={`${symbol}:${timeframe}`} source={BINANCE} initialCount={110}
       markers={signalMarkers(signals.data?.items, t)} levels={paperLevels(paper.data?.open, symbol)}
       label={t("{instrument} {timeframe} candlestick chart, Binance public data", { instrument: symbol, timeframe })} toolbar={<LiveBadge tick={tick} />} />
   );

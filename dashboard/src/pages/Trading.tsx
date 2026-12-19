@@ -2,11 +2,11 @@ import { PaperStatus, RISK_STEP } from "../components/paperExecution";
 import { TradeIntelligence } from "../components/fusion2";
 import { T, TN, useT } from "../lib/i18n";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router";
 import { api } from "../api/client";
 import { useAgents, useBars, useBroker, useLiveTick, useLiveTicks, useDeals, useMarket, useMarketHistory, usePaper, usePositions, useSignalPaper, useSignals, useSpecs } from "../api/hooks";
-import { CandleLegend } from "../components/CandleChart";
+import { CandleLegend, useChartHeight } from "../components/CandleChart";
 import { agentColor, InstrumentChart, TIMEFRAMES, type ChartTimeframe } from "../components/market";
 import type { MarketView, ServerTime } from "../api/types";
 import { CryptoTerminal } from "../components/crypto";
@@ -281,12 +281,7 @@ function ChartCard({ instrument, timeframe, onTimeframe, showEma, showVolume, on
 
 /** Taller on large screens, shorter on phones. */
 function ResponsiveChart(props: { instrument: string; timeframe: string; showEma: boolean; showVolume: boolean }) {
-  const [height, setHeight] = useState(() => (typeof window === "undefined" ? 460 : window.innerWidth < 640 ? 320 : window.innerWidth < 1024 ? 400 : 480));
-  useEffect(() => {
-    const onResize = () => setHeight(window.innerWidth < 640 ? 320 : window.innerWidth < 1024 ? 400 : 480);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
+  const height = useChartHeight();
   return <InstrumentChart {...props} height={height} />;
 }
 

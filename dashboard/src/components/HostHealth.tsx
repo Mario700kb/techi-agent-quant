@@ -25,6 +25,7 @@ const NAMES: Record<string, string> = {
   sandbox_image: "Sandbox image",
   worker: "Research worker",
   scalping: "Scalping Experimental PAPER",
+  terminals: "MT5 terminals",
 };
 
 export function HostHealth() {
