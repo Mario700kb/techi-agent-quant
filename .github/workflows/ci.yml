@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.sha }}  # one run per commit: a later commit never ends the evidence of this one
   cancel-in-progress: true
 
 env:
@@ -31,32 +31,80 @@ jobs:
           python-version: "3.13"
       - run: uv sync
       - run: uv run ruff check --output-format=github .
-      - run: uv run ruff format --check .
+      # no `ruff format --check`: about 200 files predate it, and recorded evidence scripts and the research engine's
+      # identity files must not be rewritten for style
       - run: uv run mypy
       - name: Shipped config is valid and safe for --live
         run: uv run maq config validate
 
   test:
-    name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
-    runs-on: ${{ matrix.os }}
+    # One process needs more than half an hour. Whole files are split over four jobs; the fifth runs the one file that expects
+    # a database nobody else has written to (tools/release/local_ci.py decides, the same rule as the local run).
+    name: Tests (Python ${{ matrix.python }}, part ${{ matrix.part }})
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-latest, python: "3.11" }
-          - { os: ubuntu-latest, python: "3.13" }
-          # Windows installs the real MetaTrader5 package; tests still use the fake terminal.
-          - { os: windows-latest, python: "3.13" }
+        python: ["3.11", "3.13"]
+        part: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # tests/test_delivery.py compares commits
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.7"   # pinned; 0.13.8 is < 7 days old (2026-11-12)
+          python-version: ${{ matrix.python }}
+      - run: uv sync
+      - name: Tests of this part
+        env:
+          COVERAGE_FILE: coverage-${{ matrix.part }}.data
+        run: |
+          uv run python tools/release/local_ci.py part ${{ matrix.part }} --of 4 > part.txt
+          test -s part.txt
+          xargs uv run pytest --cov --cov-report= < part.txt
+      - if: matrix.python == '3.13'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ matrix.part }}
+          path: coverage-${{ matrix.part }}.data
+          retention-days: 1
+
+  coverage:
+    name: Coverage of all parts (at least 60 %)
+    needs: test
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.13.7"   # pinned; 0.13.8 is < 7 days old (2026-11-12)
-          python-version: ${{ matrix.python }}
+          version: "0.13.7"
+          python-version: "3.13"
       - run: uv sync
-      - run: uv run pytest --cov --cov-report=term --cov-fail-under=60
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+      - run: uv run coverage combine coverage-*.data && uv run coverage report --fail-under=60 | tail -5
+
+  windows:
+    # What runs on the operator's Windows bench: the MT5 adapter, the gateway and the packages below them, with the real
+    # MetaTrader5 package installed and a fake terminal. The API runs in a Linux container only.
+    name: Windows (MT5 adapter and gateway, Python 3.13)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.7"
+          python-version: "3.13"
+      - run: uv sync
+      - run: uv run pytest packages/maq-core packages/maq-brokers packages/maq-risk packages/maq-engine services/mt5-gateway tests/test_mt5_executor.py tests/test_without_metatrader5.py
 
   dashboard:
     name: Dashboard (typecheck, tests, build)

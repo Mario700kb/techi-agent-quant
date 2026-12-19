@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: security-${{ github.ref }}
+  group: security-${{ github.sha }}
   cancel-in-progress: true
 
 env:
@@ -100,8 +100,12 @@ jobs:
         run: npm audit --audit-level=high
 
   postgres:
-    name: Migrations and API on PostgreSQL 18
+    name: Migrations and API on PostgreSQL 18 (part ${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
     services:
       postgres:
         # 18.6 is allowed only in this throwaway CI service (M0-D4, D-48); 18.7 replaces it once
@@ -130,7 +134,10 @@ jobs:
       - name: Server version
         run: uv run python -c "import psycopg, os; u=os.environ['MAQ_TEST_POSTGRES_URL'].replace('+psycopg',''); print(psycopg.connect(u).execute('select version()').fetchone()[0])"
       - name: Migration round-trip, drift, copy tooling and API tests on PostgreSQL
-        run: uv run pytest packages/maq-api/tests -q
+        run: |
+          uv run python tools/release/local_ci.py part ${{ matrix.part }} --of 4 --under packages/maq-api/tests > part.txt
+          test -s part.txt
+          xargs uv run pytest -q < part.txt
 
   # The image and Compose checks below are independent jobs (R4-FIX-03): a failing gate in one
   # can no longer skip the others. Each still fails closed, and the workflow fails if any does.

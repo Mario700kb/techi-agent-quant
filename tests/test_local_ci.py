@@ -130,3 +130,13 @@ def test_the_steps_are_the_commands_of_the_workflows() -> None:
                     "npm test", "npm run build", "npm audit --audit-level=high"):  # fmt: skip
         assert command in text
         assert any(command in " ".join(c) for _, commands in local_ci.STATIC.values() for c in commands), command
+
+
+def test_the_parallel_jobs_of_the_workflow_run_every_file_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    files = [f"tests/test_{n}.py" for n in range(9)] + [local_ci.OWN_DATABASE]
+    monkeypatch.setattr(local_ci, "sh", lambda args, cwd: "\n".join(f"{f}::test_{k}" for n, f in enumerate(files) for k in range(n + 1)))
+    parts = [local_ci.part(n, 4) for n in range(1, 6)]
+    assert sorted(f for p in parts for f in p) == sorted(files) and parts[4] == [local_ci.OWN_DATABASE] and all(parts)
+    for workflow, under in (("ci.yml", ""), ("security.yml", " --under packages/maq-api/tests")):
+        text = (local_ci.ROOT / ".github/workflows" / workflow).read_text()
+        assert "part: [1, 2, 3, 4, 5]" in text and f"part ${{{{ matrix.part }}}} --of 4{under} > part.txt" in text

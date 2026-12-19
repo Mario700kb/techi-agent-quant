@@ -2,6 +2,7 @@
 """The local CI equivalent (AQ #15, OD-29): one command for what .github/workflows/{ci,security}.yml check, with a record.
 
     python3 tools/release/local_ci.py run --commit HEAD --out DIR [--only lint,types,...] [--shards 4]
+    uv run python tools/release/local_ci.py part 1 --of 4 [--under packages/maq-api/tests]      # the files of one CI job
     python3 tools/release/local_ci.py cve-diff --before OLD.grype.json --after NEW.grype.json [--out FILE]
 
 ``run`` works on clean clones of exactly one commit, never on the working tree, and starts one disposable PostgreSQL container
@@ -167,6 +168,15 @@ def split(counts: Counter[str], shards: int) -> list[list[str]]:
     return [sorted(files) for _, files in parts if files]
 
 
+def part(number: int, of: int, under: str = "") -> list[str]:
+    """The test files of one of ``of`` parallel CI jobs. Number ``of + 1`` is the file that needs a database of its own."""
+    text = sh([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", *([under] if under else [])], ROOT)
+    counts = Counter(line.split("::", 1)[0] for line in text.splitlines() if "::" in line)
+    if number == of + 1:
+        return [OWN_DATABASE] if OWN_DATABASE in counts else []
+    return split(counts, of)[number - 1]
+
+
 def totals(reports: list[Path]) -> tuple[dict[str, int], dict[str, int]]:
     sums, why = dict.fromkeys(("tests", "failures", "errors", "skipped"), 0), Counter[str]()
     for path in reports:
@@ -276,6 +286,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--only", help=f"some steps of {', '.join(STEPS)}; the record then says complete: false")
     p.add_argument("--shards", type=int, default=4)
     p.add_argument("--postgres-image", default=POSTGRES)
+    p = sub.add_parser("part", help="print the test files of one parallel CI job")
+    p.add_argument("number", type=int)
+    p.add_argument("--of", type=int, required=True)
+    p.add_argument("--under", default="")
     p = sub.add_parser("cve-diff", help="compare two Grype JSON reports per finding")
     p.add_argument("--before", required=True)
     p.add_argument("--after", required=True)
@@ -291,6 +305,11 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"INVALID: {record['environment_files_lost']} installed files vanished during the run, e.g. {record['lost_examples'][0]}")
             print("PASS" if record["pass"] else "FAIL", record["commit"], "" if record["complete"] else "(not every step was asked for)")
             return 0 if record["pass"] else 1
+        if args.command == "part":
+            if not 1 <= args.number <= args.of + 1:
+                raise CiError(f"part must be 1 to {args.of + 1}")
+            print("\n".join(part(args.number, args.of, args.under)))
+            return 0
         diff = cve_diff(*(json.loads(Path(f).read_text(encoding="utf-8")) for f in (args.before, args.after)))
         text = json.dumps(diff, indent=1)
         if args.out:
