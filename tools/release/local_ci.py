@@ -23,7 +23,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import xml.etree.ElementTree as ET
 from collections import Counter
@@ -45,7 +44,7 @@ NOT_COVERED: Final = ("compose-secrets", "compose-linux", "edge-linux", "image-m
 SEVERITY: Final = ("Unknown", "Negligible", "Low", "Medium", "High", "Critical")  # rising
 SEVERE: Final = ("High", "Critical")
 #: what a command may inherit: the tools themselves and the Docker connection, nothing that selects code, settings or a repository
-KEEP: Final = re.compile(r"^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|TERM|LANG|LC_[A-Z]+|TZ|SSL_CERT_FILE|SSL_CERT_DIR|DOCKER_[A-Z_]+)$")
+KEEP: Final = re.compile(r"^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|TERM|SSL_CERT_FILE|SSL_CERT_DIR|DOCKER_[A-Z_]+)$")
 
 #: name -> (directory, commands). The same commands as the workflows.
 STATIC: Final[dict[str, tuple[str, list[list[str]]]]] = {
@@ -67,7 +66,7 @@ class CiError(RuntimeError):
 
 def clean_env() -> dict[str, str]:
     """No environment of the caller may change a result or name another repository: GIT_DIR, PYTHONPATH, UV_* and MAQ_* included."""
-    return {k: v for k, v in os.environ.items() if KEEP.match(k)}
+    return {**{k: v for k, v in os.environ.items() if KEEP.match(k)}, "TZ": "UTC", "LC_ALL": "en_US.UTF-8"}
 
 
 def sh(args: list[str], cwd: Path | None = None) -> str:
@@ -85,10 +84,15 @@ def findings(report: Any) -> dict[tuple[str, str], str]:
     out: dict[tuple[str, str], str] = {}
     for match in report["matches"]:
         v, a = match.get("vulnerability") or {}, match.get("artifact") or {}
-        key, severity = (str(v.get("id")), str(a.get("name"))), str(v.get("severity", "Unknown"))
+        key, severity = (str(v.get("id")), str(a.get("name"))), str(v.get("severity") or "Unknown")
         if rank(severity) > rank(out.get(key)):
             out[key] = severity
     return out
+
+
+def ignored(report: dict[str, Any]) -> list[str]:
+    """What a waiver hides: such a finding is missing from the comparison, so it is named beside it."""
+    return sorted({f"{(m.get('vulnerability') or {}).get('id')} {(m.get('artifact') or {}).get('name')}" for m in report.get("ignoredMatches") or []})
 
 
 def rank(severity: str | None) -> int:
@@ -109,7 +113,7 @@ def cve_diff(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
     added = rows((new.keys() - old.keys()) | raised, new)
     return {"format": "techi-cve-diff/1", "before": count(old), "after": count(new), "new": added,
             "fixed": rows(old.keys() - new.keys(), old), "new_severe": sum(r["severity"] in SEVERE for r in added),
-            "ignored_by_waivers": {"before": len(before.get("ignoredMatches") or []), "after": len(after.get("ignoredMatches") or [])}}  # fmt: skip
+            "ignored_by_waivers": {"before": ignored(before), "after": ignored(after)}}  # fmt: skip
 
 
 # ---------------------------------------------------------------- one run
@@ -122,6 +126,15 @@ def clone(commit: str, target: Path) -> None:
     if sh(["git", "rev-parse", "HEAD"], target) != commit or sh(["git", "status", "--porcelain"], target):
         raise CiError("the clone is not the clean commit")
     sh(["uv", "sync", "-q", "--locked", "--all-packages", "--extra", "postgres"], target)
+
+
+def installed(tree: Path) -> set[str]:
+    """Every installed source file. A test run may add compiled files, never lose a source."""
+    return {str(p.relative_to(tree)) for p in (tree / ".venv").rglob("*.py")}
+
+
+def lost(before: dict[Path, set[str]]) -> list[str]:
+    return sorted(f"{tree.name}/{f}" for tree, files in before.items() for f in files - installed(tree))
 
 
 def static_step(name: str, tree: Path, out: Path) -> dict[str, Any]:
@@ -176,7 +189,7 @@ def backend(trees: list[Path], out: Path, image: str) -> dict[str, Any]:
     sh(["docker", "run", "-d", "--rm", "--name", name, "-e", "POSTGRES_PASSWORD=test", "-p", "127.0.0.1::5432", "--memory", "2g", image])
     try:
         for _ in range(120):  # -h: the server of the init phase listens on the socket only
-            if not subprocess.run(["docker", "exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], capture_output=True, check=False).returncode:
+            if not subprocess.run(["docker", "exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], env=clean_env(), capture_output=True, check=False).returncode:
                 break
             time.sleep(0.5)
         else:
@@ -197,7 +210,7 @@ def backend(trees: list[Path], out: Path, image: str) -> dict[str, Any]:
             labels.append("own")
             codes.append(start(trees[0], "own", [OWN_DATABASE]))
     finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
+        subprocess.run(["docker", "rm", "-f", name], env=clean_env(), capture_output=True, check=False)
     sums, why = totals([out / f"{label}.xml" for label in labels if (out / f"{label}.xml").is_file()])
     total = sum(counts.values())
     return {"commands": [f"pytest in {len(parts)} shards, one PostgreSQL database each ({image})"], "exit": max(codes, default=1),
@@ -222,21 +235,27 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     tools = {n: version_of(c) for n, c in {"python": ["uv", "run", "--no-sync", "python", "-V"], "uv": ["uv", "--version"], "node": ["node", "--version"],
                                            "docker": ["docker", "--version"], "git": ["git", "--version"]}.items()}  # fmt: skip
     steps: dict[str, Any] = {}
-    work = Path(tempfile.mkdtemp(prefix="techi-local-ci-"))
+    # beside the record, never in the system's temporary folder: macOS removes files older than three days from there every night at
+    # 03:35, and installed packages carry the dates of their release (2026-12-19: a run lost numpy.random and others half-way)
+    work = out / "work"
+    work.mkdir()
     try:
         trees = [work / f"tree{n}" for n in range(args.shards if "backend" in wanted else 1)]
         with ThreadPoolExecutor(len(trees)) as pool:
             list(pool.map(lambda t: clone(commit, t), trees))
+        before = {t: installed(t) for t in trees}
         static = [s for s in wanted if s in STATIC]
         with ThreadPoolExecutor(max(len(static), 1)) as pool:
             steps |= dict(zip(static, pool.map(lambda s: static_step(s, trees[0], out), static), strict=True))
         if "backend" in wanted:  # on its own: some tests measure time
             steps["backend"] = backend(trees, out, args.postgres_image)
+        missing = lost(before)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     record = {"format": FORMAT, "commit": commit, "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "tools": tools, "steps": steps,
               "complete": set(wanted) == set(STEPS), "not_covered": list(NOT_COVERED),
-              "pass": bool(steps) and all(s["pass"] for s in steps.values())}  # fmt: skip
+              "environment_files_lost": len(missing), "lost_examples": missing[:5],
+              "pass": bool(steps) and not missing and all(s["pass"] for s in steps.values())}  # fmt: skip
     (out / "local-ci.json").write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
     return record
 
@@ -261,6 +280,8 @@ def main(argv: list[str] | None = None) -> int:
             for name, step in record["steps"].items():
                 extra = "".join(f" {k} {step[k]}" for k in ("collected", "passed", "failures", "errors", "skipped") if k in step)
                 print(f"{'PASS' if step['pass'] else 'FAIL'} {name} {step['seconds']} s{extra}")
+            if record["environment_files_lost"]:
+                print(f"INVALID: {record['environment_files_lost']} installed files vanished during the run, e.g. {record['lost_examples'][0]}")
             print("PASS" if record["pass"] else "FAIL", record["commit"], "" if record["complete"] else "(not every step was asked for)")
             return 0 if record["pass"] else 1
         diff = cve_diff(*(json.loads(Path(f).read_text(encoding="utf-8")) for f in (args.before, args.after)))

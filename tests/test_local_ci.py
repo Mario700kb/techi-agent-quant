@@ -41,7 +41,9 @@ def test_the_highest_severity_counts_and_waived_findings_are_named() -> None:
     assert local_ci.cve_diff(high, critical)["new_severe"] == 1 and local_ci.cve_diff(critical, high)["new_severe"] == 0
     two = report(("CVE-2", "b", "1", "High"), ("CVE-2", "b", "2", "Low"))
     assert local_ci.cve_diff(report(), two)["new"] == [{"id": "CVE-2", "package": "b", "severity": "High"}]
-    assert local_ci.cve_diff(report(), {**report(), "ignoredMatches": [{}]})["ignored_by_waivers"] == {"before": 0, "after": 1}
+    assert local_ci.cve_diff(report(), {**report(), "ignoredMatches": report(("CVE-9", "c", "1", "High"))["matches"]})["ignored_by_waivers"] == {"before": [], "after": ["CVE-9 c"]}
+    unnamed = {"matches": [{"vulnerability": {"id": "CVE-3", "severity": ""}, "artifact": {"name": "d"}}]}
+    assert local_ci.cve_diff(report(), unnamed)["new"] == [{"id": "CVE-3", "package": "d", "severity": "Unknown"}]
 
 
 def test_a_moved_version_is_not_new_and_a_raised_severity_is() -> None:
@@ -81,7 +83,21 @@ def test_the_callers_environment_cannot_change_a_result(monkeypatch: pytest.Monk
     for name in names:
         monkeypatch.setenv(name, "x")
     env = local_ci.clean_env()
-    assert "PATH" in env and not names & env.keys()
+    assert "PATH" in env and not names & env.keys() and env["TZ"] == "UTC"
+
+
+def test_a_package_that_vanishes_during_the_run_is_noticed(tmp_path: Path) -> None:
+    tree = tmp_path / "tree0"
+    package = tree / ".venv/lib/python3.13/site-packages/numpy/random"
+    package.mkdir(parents=True)
+    for name in ("__init__.py", "_pickle.py"):
+        (package / name).write_text("")
+    before = {tree: local_ci.installed(tree)}
+    (package / "later.py").write_text("")
+    assert local_ci.lost(before) == []
+    (package / "_pickle.py").unlink()
+    (found,) = local_ci.lost(before)
+    assert found.startswith("tree0/") and found.endswith("numpy/random/_pickle.py")
 
 
 def test_an_inherited_git_dir_never_reaches_another_repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
