@@ -23,7 +23,7 @@ Level = Literal["ok", "warn", "crit"]
 # every check name deploy/techi_ops/monitor.py can emit: one unknown name rejects the whole report
 CheckName = Literal[
     "containers", "postgres", "readiness", "backup", "disk", "memory", "app_errors",
-    "gateway_data", "scheduler", "sandbox_image", "worker", "scalping", "backup_offsite",
+    "gateway_data", "scheduler", "sandbox_image", "worker", "scalping", "terminals", "backup_offsite",
 ]  # fmt: skip
 MAX_REPORT = 32 * 1024
 STALE_AFTER = timedelta(minutes=15)  # the timer runs every 5 minutes

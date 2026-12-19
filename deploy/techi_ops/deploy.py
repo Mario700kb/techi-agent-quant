@@ -49,6 +49,7 @@ OPS_STATE = Path(
     "/var/lib/techi-ops"
 )  # the ops state directory (health.json, alerts.jsonl live here)
 WORKER_CONTAINER = "techi-research-research-worker-1"
+EA_TERMINAL = "techi-mt5-ea-1"
 WORKER_CODE_DIR = "/opt/research-worker"
 WORKER_CODE_FILE = f"{WORKER_CODE_DIR}/research_worker.py"
 WORKER_CODE_LABEL = "org.techi.worker-code.sha256"
@@ -398,6 +399,12 @@ def observe(
     ``healthy``, or its restart count rose above the count of the FIRST sample (R-3: a cumulative restart count from
     before the observation is a baseline, printed once, never a failure by itself)."""
     containers = ["techi-api-1", "techi-mt5-1", "techi-proxy-1", "techi-postgres-1"]
+    if runner(["docker", "inspect", EA_TERMINAL, "--format", "{{.Id}}"]).returncode == 0:
+        containers.append(EA_TERMINAL)  # the second terminal, on hosts that have it
+
+    def short(name: str) -> str:
+        return name.removeprefix("techi-").removesuffix("-1")
+
     samples, bad = 5, 0
     baseline: dict[str, int | None] = {}
     for i in range(samples):
@@ -413,7 +420,7 @@ def observe(
                 ]
             )
             text = result.stdout.strip()
-            states.append(f"{name.split('-')[1]}={text or 'missing'}")
+            states.append(f"{short(name)}={text or 'missing'}")
             status, _, count = text.rpartition(":")
             restarts = int(count) if count.isdigit() else None
             if i == 0:
@@ -423,7 +430,7 @@ def observe(
         if i == 0:
             out(
                 "restart baseline: "
-                + " ".join(f"{n.split('-')[1]}={baseline[n]}" for n in containers)
+                + " ".join(f"{short(n)}={baseline[n]}" for n in containers)
             )
         out(f"{time.strftime('%H:%M:%S')} {' '.join(states)}")
         if i < samples - 1:

@@ -327,7 +327,8 @@ class MarketMonitor:
             return
         identity = self._identity_from(account, link)
         login_masked = (link or {}).get("login_masked") or mask_login(account.login)
-        hold = self.account_gate(account.server, login_masked) if self.account_gate else None
+        hold = (await asyncio.to_thread(self.account_gate, account.server, login_masked)
+                if self.account_gate else None)  # AQ #16: it reads the database  # fmt: skip
         if hold is not None:  # not (yet) the active DEMO row: nothing from it is used
             await self._hold(hold)
             return

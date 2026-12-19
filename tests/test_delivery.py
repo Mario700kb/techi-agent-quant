@@ -672,3 +672,20 @@ def test_observe_flags_unhealthy_starting_and_missing(monkeypatch: pytest.Monkey
     for state in ("unhealthy:0", "starting:0", ""):
         rc, _ = _observe([_OK, {**_OK, "techi-api-1": state}], monkeypatch)
         assert rc == 1, state
+
+
+def test_observe_watches_the_second_terminal_where_it_exists(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(deploy.time, "sleep", lambda _s: None)
+
+    def go(second: str) -> tuple[int, list[str]]:
+        lines: list[str] = []
+
+        def runner(cmd: list[str]) -> Result:
+            text = "sha256:x" if cmd[-1] == "{{.Id}}" else second if cmd[2] == "techi-mt5-ea-1" else "healthy:0"
+            return Result(0 if text else 1, text, "")
+
+        return deploy.observe(argparse.Namespace(minutes=5), runner=runner, out=lines.append), lines
+
+    rc, lines = go("healthy:1")
+    assert rc == 0 and "restart baseline: api=0 mt5=0 proxy=0 postgres=0 mt5-ea=1" in lines
+    assert go("unhealthy:1")[0] == 1

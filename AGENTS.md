@@ -150,6 +150,9 @@ Rules:
   - a fix for a defect that blocks a release or production operation, with its targeted test;
   - an operator-approved activation of an existing, prepared function (one reviewed constant or env change);
   - updates to the existing state records (PROJECT_STATE, PENDING, RELEASE_STATUS, DECISIONS, phase registry).
+- **Lifted on 2026-12-19 (OD-46)** for five packages only: MT-1/CH-1, MD-1, MT-2, CH-2 and MT-3 of
+  `docs/roadmap/NEXT_ROADMAP_2026-12.md`, as changed by OD-47 (two terminals only). Development, tests, review and release
+  preparation; every deployment still needs its own approval. The freeze holds for everything else.
 - **FINALIZATION MODE:** work means operating, verifying and recording what exists:
   - research campaigns from the dashboard;
   - registrations through the existing routes;

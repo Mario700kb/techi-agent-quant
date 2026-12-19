@@ -17,7 +17,7 @@ from sqlalchemy import func, or_, select
 
 from maq_api.context import file_json
 from maq_api.db.models import MarketSnapshot, RiskEvaluation, Signal, SystemEvent
-from maq_api.market_provenance import GATEWAY_SOURCE, active_server, server_clause
+from maq_api.market_provenance import GATEWAY_SOURCE, AccountIdentity, active_server, server_clause
 from maq_api.routes.deps import Ctx, Db
 from maq_api.schemas import (
     BarsView,
@@ -29,6 +29,7 @@ from maq_api.schemas import (
     GatewayDiagnostics,
     LiveTicksView,
     LiveTickView,
+    MarketSourceView,
     MarketView,
     PaperView,
     PositionsView,
@@ -37,6 +38,7 @@ from maq_api.schemas import (
     SnapshotView,
     SymbolSpecView,
 )
+from maq_api.services.freshness import classify
 from maq_api.status import ConnectionState, DataOrigin, EventCategory, Severity
 from maq_api.views import (
     broker_view,
@@ -230,6 +232,12 @@ def market_history(
     return [SnapshotView.model_validate(row) for row in reversed(list(rows))]
 
 
+def market_source(identity: AccountIdentity | None, terminal_id: str = "primary") -> MarketSourceView | None:
+    if identity is None:
+        return None
+    return MarketSourceView(terminal_id=terminal_id, broker_server=identity.server, account_login_masked=identity.login_masked)
+
+
 BAR_TIMEFRAMES = "^(M1|M5|M15|M30|H1|H4|D1)$"
 
 
@@ -264,6 +272,7 @@ async def market_bars(
     broker = ctx.monitor._broker  # the monitor's ReadOnlyBroker (as the analysis uses it)
     if broker is None:
         return missing("the MT5 link is not open yet", quote.broker_symbol)
+    identity = snap.identity
     try:
         rows = await broker.bars(quote.broker_symbol, Timeframe(timeframe), count)
     except Exception as error:  # the reason, never an empty series shown as data
@@ -271,9 +280,11 @@ async def market_bars(
     bars = [BarView(time=b.time, open=b.open, high=b.high, low=b.low, close=b.close,
                     tick_volume=b.tick_volume) for b in rows]  # fmt: skip
     forming = await _forming_bar(broker, quote.broker_symbol, timeframe, bars)
+    if identity is None or not identity.same_account(snap.identity):  # an account switch while reading
+        return missing("the MT5 account changed while the bars were read", quote.broker_symbol)
     return BarsView(instrument=name, broker_symbol=quote.broker_symbol, timeframe=timeframe,
                     state=state, origin=origin, available=True, detail=None, bars=bars,
-                    forming=forming)  # fmt: skip
+                    forming=forming, source=market_source(identity))  # fmt: skip
 
 
 async def _forming_bar(
@@ -337,11 +348,13 @@ async def market_ticks(ctx: Ctx) -> LiveTicksView:
         except Exception as error:
             ticks.append(missing(f"tick unavailable ({type(error).__name__})"))
             continue
+        verdict = classify(name, tick.time, threshold_seconds=ctx.monitor.threshold(name),
+                           server_offset_hours=ctx.monitor.server_offset_hours())  # fmt: skip
         ticks.append(LiveTickView(instrument=name, broker_symbol=symbol, bid=tick.bid, ask=tick.ask,
-                                  time=tick.time, available=True, detail=None,
+                                  time=tick.time, available=True, detail=None, freshness=verdict.state.value,
                                   age_seconds=round((now - tick.time).total_seconds(), 3)))  # fmt: skip
     return LiveTicksView(state=state, origin=origin if usable else DataOrigin.UNAVAILABLE.value,
-                         observed_at=now, ticks=ticks)  # fmt: skip
+                         observed_at=now, ticks=ticks, source=market_source(snap.identity) if usable else None)  # fmt: skip
 
 
 def _live(ctx: Ctx) -> tuple[bool, str, str]:

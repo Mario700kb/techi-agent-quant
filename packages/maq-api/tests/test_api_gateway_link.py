@@ -196,6 +196,45 @@ class TestOverTheWire:
         assert ticks["EURUSD"]["available"] and ticks["EURUSD"]["bid"] == pytest.approx(1.085)
         assert ticks["XAUUSD"]["broker_symbol"] == "XAUUSD.a" and ticks["XAUUSD"]["ask"] == 2650.45
         assert ticks["GBPUSD"]["available"] is False and ticks["GBPUSD"]["bid"] is None
+        assert ticks["GBPUSD"]["freshness"] == "unavailable"
+        # MT-1: the chart names its source; nothing about the account type is guessed
+        source = live["source"]
+        assert source == body["source"] and source["terminal_id"] == "primary" and source["broker_server"]
+        assert source["account_type"] is None and source["account_login_masked"].startswith("*****")
+        assert gbp["source"] is None
+
+    def test_an_old_tick_is_available_but_never_fresh(
+        self, make_client: Callable[..., TestClient], gateway: FakeGateway, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from maq_api.routes import trading
+
+        client = connect(make_client, gateway)
+        real, noon = trading.classify, datetime(2031, 3, 5, 12, tzinfo=UTC)  # a weekday noon, whatever day it is today
+
+        def states(age: timedelta) -> set[str]:
+            monkeypatch.setattr(trading, "classify", lambda name, _, **kw: real(name, noon - age, now=noon, **kw))
+            ticks = client.get("/api/v1/market/ticks").json()["ticks"]
+            return {t["freshness"] for t in ticks if t["available"]}
+
+        assert states(timedelta(seconds=3)) == {"fresh"} and states(timedelta(hours=2)) == {"stale"}
+
+    def test_the_account_gate_never_runs_on_the_event_loop(
+        self, make_client: Callable[..., TestClient], gateway: FakeGateway
+    ) -> None:
+        """AQ #16: it reads the database; a busy pool must not cost a poll or block the loop."""
+        import asyncio
+
+        client = connect(make_client, gateway)
+        monitor, seen = client.app.state.context.monitor, []  # type: ignore[attr-defined]
+
+        def gate(server: str | None, login: str | None) -> None:
+            with pytest.raises(RuntimeError):
+                asyncio.get_running_loop()
+            seen.append(server)
+
+        monitor.account_gate = gate
+        poll(client)
+        assert len(seen) == 1 and monitor.snapshot.state.value in ("connected", "stale")
         assert gateway.sim.sent_requests == []
 
     def test_gateway_loss_is_unavailable_then_recovers(

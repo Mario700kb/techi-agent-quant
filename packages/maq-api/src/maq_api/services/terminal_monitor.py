@@ -128,6 +128,11 @@ class TerminalHealth:
                 "deals_since": self.deals_since, "deals_read_at": self.deals_read_at}  # fmt: skip
 
 
+def venue(terminal_id: str) -> str:
+    """The ``broker_status`` venue of a further terminal (primary keeps ``mt5-gateway``)."""
+    return f"mt5:{terminal_id}"[:32]
+
+
 def not_configured(terminal_id: str) -> TerminalHealth:
     return TerminalHealth(
         terminal_id, False, "none", detail="no gateway is configured for this terminal"
@@ -377,6 +382,7 @@ class TerminalMonitors:
     #: Only with ledger recording on: a deals-only reader of the primary gateway (status, account, deals). Off, the
     #: primary gateway sees exactly the reads it sees today.
     primary_deal_reader: TerminalMonitor | None = None
+    _recorded: dict[str, str] = field(default_factory=dict, repr=False)  # the state stored last, per terminal
 
     @classmethod
     def build(cls, configs: dict[str, TerminalGatewayConfig], primary_snapshot: Callable[[], Any], *,
@@ -438,3 +444,33 @@ class TerminalMonitors:
     async def close(self) -> None:
         for monitor in self._all():
             await monitor.close()
+
+    def record_states(self, database: Any, recorder: Any, now: datetime | None = None) -> int:
+        """Store each further terminal's link state when it changed (primary's is stored by the market monitor).
+
+        The host health check reads these rows: a container can be healthy while its MT5 link is down. A monitor that
+        stopped polling counts as ``stale``. Returns how many rows were written."""
+        from maq_api.db.models import BrokerStatus
+        from maq_api.status import EventCategory, Severity
+
+        now, changed = now or datetime.now(UTC), []
+        for terminal_id in self.monitors:
+            health = self.health(terminal_id)
+            state = health.state
+            if state == "connected" and not health.live(now):
+                state = "stale"
+            if health.checked_at is not None and self._recorded.get(terminal_id) != state:
+                changed.append((terminal_id, state, health))
+        if not changed:
+            return 0
+        with database.session() as session:
+            for terminal_id, state, health in changed:
+                identity = health.identity or {}
+                session.add(BrokerStatus(ts=now, venue=venue(terminal_id), state=state, account_kind=identity.get("account_kind"),
+                                         server=identity.get("server"), latency_ms=health.latency_ms, detail=health.detail))  # fmt: skip
+                recorder.record(session, EventCategory.BROKER, Severity.INFO if state == "connected" else Severity.WARNING,
+                                f"terminal_{state}", f"MT5 terminal {terminal_id} is {state}"
+                                + (f": {health.detail}" if health.detail else ""),
+                                details={"terminal_id": terminal_id, "failures": health.consecutive_failures})  # fmt: skip
+        self._recorded.update({terminal_id: state for terminal_id, state, _ in changed})
+        return len(changed)

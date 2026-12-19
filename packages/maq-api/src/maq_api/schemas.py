@@ -422,6 +422,15 @@ class BarView(Model):
     tick_volume: float = 0.0
 
 
+class MarketSourceView(Model):
+    """Where prices come from. A server alone does not say it: two accounts on one server can have other spreads."""
+
+    terminal_id: str
+    broker_server: str | None = None
+    account_type: str | None = None  # standard | raw_spread; None = not declared, never guessed
+    account_login_masked: str | None = None
+
+
 class BarsView(Model):
     """Completed bars read through the gateway (read-only, never stored).
 
@@ -439,6 +448,7 @@ class BarsView(Model):
     bars: list[BarView]
     # the bar still forming (completed M1 bars since its open + the live bid); None when unknown
     forming: BarView | None = None
+    source: MarketSourceView | None = None
 
 
 class LiveTickView(Model):
@@ -452,12 +462,15 @@ class LiveTickView(Model):
     age_seconds: float | None
     available: bool
     detail: str | None
+    # fresh | stale | market_closed | unavailable; only ``fresh`` is a current price (services.freshness)
+    freshness: str = "unavailable"
 
 
 class LiveTicksView(Model):
     state: str
     origin: str
     observed_at: datetime
+    source: MarketSourceView | None = None
     ticks: list[LiveTickView]
 
 

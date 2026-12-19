@@ -142,7 +142,7 @@ def test_main_exit_code_and_notification(
              used=0.9)  # fmt: skip
     outbox = tmp_path / "outbox.jsonl"
     args = ["--json", "--skip", "backup", "--skip", "gateway_data", "--skip", "scheduler",
-            "--skip", "scalping", "--state", str(tmp_path / "s.json"),
+            "--skip", "scalping", "--skip", "terminals", "--state", str(tmp_path / "s.json"),
             "--notify", f"outbox:{outbox}", "--notify", "stdout"]  # fmt: skip
     assert monitor.main(args, m) == 2
     out = capsys.readouterr().out
@@ -388,7 +388,7 @@ def test_backup_offsite_runs_only_when_configured(
 ) -> None:  # fmt: skip
     m = _offsite_monitor(tmp_path, offsite)
     skip = [arg for name in ("containers", "postgres", "readiness", "backup", "disk", "memory",
-                             "app_errors", "sandbox_image", "gateway_data", "scheduler", "worker", "scalping")
+                             "app_errors", "sandbox_image", "gateway_data", "scheduler", "worker", "scalping", "terminals")
             for arg in ("--skip", name)]  # fmt: skip
     for name in ("DIR", "MOUNT", "ID", "FSTYPE"):
         monkeypatch.delenv(f"TECHI_OFFSITE_{name}", raising=False)
@@ -412,7 +412,7 @@ def test_backup_offsite_quarantine_warns_and_the_limit_follows_the_mode(
     """QA L1: a quarantined set is shown until inspected; QA M1: one set a day in full/local mode."""
     m = _offsite_monitor(tmp_path, offsite, 10)  # 11 h after the set
     skip = [arg for name in ("containers", "postgres", "readiness", "backup", "disk", "memory",
-                             "app_errors", "sandbox_image", "gateway_data", "scheduler", "worker", "scalping")
+                             "app_errors", "sandbox_image", "gateway_data", "scheduler", "worker", "scalping", "terminals")
             for arg in ("--skip", name)]  # fmt: skip
     for name in ("MOUNT", "ID", "FSTYPE", "MAX_AGE_HOURS"):
         monkeypatch.delenv(f"TECHI_OFFSITE_{name}", raising=False)
@@ -470,3 +470,49 @@ def test_the_scalping_engine_is_watched_without_a_price(tmp_path: Path, data: di
     assert "default_transaction_read_only = on" in m.run.calls[-1]  # type: ignore[attr-defined]
     assert make(tmp_path, {"exec -T postgres": Result(2, "", "err")}).scalping().status == "warn"
     assert not any(w in monitor.SCALPING_QUERY.upper() for w in ("INSERT", "UPDATE ", "DELETE", "DROP", "BALANCE", "PRICE", "NET"))
+
+
+# ---------------------------------------------------------------------- both MT5 terminals (MT-1)
+def _stack(*extra: dict[str, str]) -> Result:
+    return Result(0, "\n".join([PS_OK, *(json.dumps(r) for r in extra)]), "")
+
+
+MT5 = {"Service": "mt5", "State": "running", "Health": "healthy"}
+
+
+@pytest.mark.parametrize(("second", "status", "detail"), [
+    ({"Service": "mt5-ea", "State": "running", "Health": "healthy"}, "ok", "mt5-ea"),
+    ({"Service": "mt5-ea", "State": "running", "Health": "unhealthy"}, "warn", "mt5-ea unhealthy"),
+    ({"Service": "mt5-ea", "State": "exited", "Health": ""}, "crit", "mt5-ea not running"),
+    (None, "crit", "mt5-ea container missing"),
+])  # fmt: skip
+def test_the_second_terminal_is_watched_like_the_first(tmp_path: Path, second: dict | None, status: str, detail: str) -> None:
+    rows = [MT5, *([second] if second else [])]
+    m = make(tmp_path, {" ps ": _stack(*rows), "config --services": Result(0, "postgres\napi\nmt5\nmt5-ea\n", "")})
+    check = m.containers()
+    assert check.status == status and detail in check.detail
+
+
+def test_a_host_without_the_second_terminal_is_not_an_alert(tmp_path: Path) -> None:
+    m = make(tmp_path, {" ps ": _stack(MT5), "config --services": Result(0, "postgres\napi\nmt5\n", "")})
+    assert m.containers().status == "ok"
+
+
+@pytest.mark.parametrize(("found", "status", "detail"), [
+    ({"mt5:ea-scalping": {"state": "connected", "age_s": 90000}}, "ok", "ea-scalping connected"),
+    ({"mt5:ea-scalping": {"state": "disconnected", "age_s": 60}}, "ok", "ea-scalping disconnected"),
+    ({"mt5:ea-scalping": {"state": "disconnected", "age_s": 660}}, "warn", "ea-scalping disconnected for 11 min"),
+    ({"mt5:ea-scalping": {"state": "stale", "age_s": 660}}, "warn", "ea-scalping stale"),
+    ({"mt5:ea-scalping": {"state": "connected"}}, "warn", "no usable states"),
+    (None, "ok", "no further MT5 terminal"),
+])  # fmt: skip
+def test_a_lost_terminal_link_is_named(tmp_path: Path, found: dict | None, status: str, detail: str) -> None:
+    check = make(tmp_path, {"exec -T postgres": _ops(terminals=found)}).terminals()
+    assert check.status == status and detail in check.detail
+    assert make(tmp_path, {"exec -T postgres": Result(2, "", "err")}).terminals().status == "warn"
+
+
+def test_another_feed_never_hides_a_silent_gateway() -> None:
+    assert "FROM market_snapshots WHERE source = 'mt5-gateway'" in monitor.OPS_QUERY
+    for query in (monitor.TERMINALS_QUERY, monitor.SCALPING_QUERY):
+        assert not any(word in query.upper() for word in ("INSERT", "UPDATE ", "DELETE", "DROP", "ALTER"))

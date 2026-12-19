@@ -25,6 +25,8 @@ Run by ``techi-healthcheck.timer`` every few minutes. Each check reports ``ok`` 
 ``sandbox_image`` the execution sandbox image ID pinned in the research launcher config exists locally
                 (``docker image inspect``); missing = crit, because the worker could not start any job (P0-02)
 ``worker``      the research worker of its own Compose project is running and healthy; warn otherwise (research only, AQ #14)
+``terminals``   the MT5 link of every terminal after the first, from the states the api stores: not connected for more than five
+                minutes is warn. ``containers`` sees a closed port only, not a lost MT5 link
 ``scalping``    Scalping Experimental PAPER: off is the operator's choice (ok); a halted engine, or an open virtual position that
                 is past its time limit by more than two minutes, is warn (AQ #14). Counts only: no price, balance or result.
                 The status is the stored one, not a sign of life. The API must know every check name (``routes/host_health``), so
@@ -71,12 +73,19 @@ OVERLAY = re.compile(r"^compose\.[a-z0-9.-]+\.yaml$")
 # One read-only query inside the postgres container; no value of the query reaches the alert text.
 OPS_QUERY = (
     "SELECT json_build_object("
-    "'snapshot_age_s', extract(epoch from now() - (SELECT max(observed_at) FROM market_snapshots)),"
+    "'snapshot_age_s', extract(epoch from now() - (SELECT max(observed_at) FROM market_snapshots"
+    " WHERE source = 'mt5-gateway')),"  # Binance rows must never hide a silent MT5 gateway
     "'schedule', (SELECT value FROM dashboard_settings WHERE key = 'analysis_schedule'),"
     "'mode', (SELECT value FROM dashboard_settings WHERE key = 'analysis_scheduler_mode'),"
     "'last_scheduled_run_age_s', extract(epoch from now() - (SELECT max(started_at) FROM analysis_requests"
     " WHERE idempotency_key LIKE 'sched-%' AND mode = 'research'"
     " AND provenance->'trigger'->>'kind' = 'schedule')))"
+)
+# The last stored link state of every MT5 terminal after the first (broker_status keeps changes only).
+TERMINALS_QUERY = (
+    "SELECT json_build_object('terminals', (SELECT json_object_agg(venue, json_build_object('state', state, 'age_s', age))"
+    " FROM (SELECT DISTINCT ON (venue) venue, state, extract(epoch from now() - ts) AS age FROM broker_status"
+    " WHERE venue LIKE 'mt5:%' ORDER BY venue, id DESC) last))"
 )
 # Scalping Experimental PAPER: its status and the virtual positions nobody closed in time.
 SCALPING_QUERY = (
@@ -86,7 +95,7 @@ SCALPING_QUERY = (
     " OR (status = 'reserved' AND reserve_expires_at < now() - interval '2 minutes')),"
     "'open', (SELECT count(*) FROM scalp_positions WHERE status IN ('reserved', 'open')))"
 )
-OPTIONAL_SERVICES = ("mt5", "proxy")
+OPTIONAL_SERVICES = ("mt5", "mt5-ea", "proxy")
 WORKER = ("techi-research", "research-worker")  # its Compose project and service (compose.research-worker.yaml)
 LAUNCHER_CONFIG = Path(
     "/etc/techi/research-launcher.json"
@@ -150,9 +159,13 @@ class Monitor:
             problems.append(f"migrate exited {migrate.get('ExitCode')}")
         # On-prem services (AQ #14): checked when they are part of the running stack.
         warnings = []
+        listed = self.run([*self.compose, "config", "--services"])
+        configured = set(listed.stdout.split()) if listed.returncode == 0 else set()
         for service in OPTIONAL_SERVICES:
             row = by_service.get(service)
             if row is None:
+                if service in configured:  # part of the stack, but its container is gone
+                    problems.append(f"{service} container missing")
                 continue
             if row.get("State") != "running":
                 problems.append(f"{service} not running")
@@ -237,6 +250,25 @@ class Monitor:
         if status == "halted":
             return Check("scalping", "warn", "the engine halted itself; the dashboard names the reason", info)
         return Check("scalping", "ok", "not activated" if status is None else f"stored status: {status}", info)
+
+    def terminals(self, grace_s: float = 300) -> Check:
+        """The MT5 link of each further terminal, as the api stored it. Its container can be healthy while the link is down."""
+        data = self.ops_data(TERMINALS_QUERY)
+        if data is None:
+            return Check("terminals", "warn", "database not readable for the terminal check")
+        found = _json_value(data.get("terminals")) or {}
+        if not found:
+            return Check("terminals", "ok", "no further MT5 terminal recorded")
+        try:
+            rows = {name.removeprefix("mt5:"): (str(v["state"]), float(v["age_s"])) for name, v in found.items()}
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return Check("terminals", "warn", "the terminal check got no usable states")
+        info = {"terminals": {name: state for name, (state, _) in rows.items()}}
+        down = [f"{name} {state} for {int(age // 60)} min" for name, (state, age) in sorted(rows.items())
+                if state != "connected" and age > grace_s]  # fmt: skip
+        if down:
+            return Check("terminals", "warn", "; ".join(down), info)
+        return Check("terminals", "ok", ", ".join(f"{name} {state}" for name, (state, _) in sorted(rows.items())), info)
 
     def ops_data(self, query: str = OPS_QUERY) -> dict[str, Any] | None:
         """The read-only result of one fixed query (default OPS_QUERY), or None when the database cannot be read."""
@@ -571,6 +603,7 @@ def main(argv: list[str] | None = None, monitor: Monitor | None = None) -> int:
         "sandbox_image": monitor.sandbox_image,
         "worker": monitor.worker,
         "scalping": monitor.scalping,
+        "terminals": monitor.terminals,
     }
     if args.backup_offsite:
 

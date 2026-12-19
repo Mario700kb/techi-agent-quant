@@ -379,3 +379,59 @@ def test_the_endpoint_shows_each_terminal_on_its_own(make_client: Callable[..., 
     assert detail["reconciliation"]["positions"]["available"] is False
     assert detail["monitor"]["identity"]["server"] == "Sim-Demo"
     loop.run_until_complete(context.terminals.close())
+
+
+# ---------------------------------------------------------------------------- stored link states (MT-1)
+def test_each_terminal_stores_its_own_link_state_on_change(
+    tmp_path: Path, gateways: tuple[FakeGateway, FakeGateway], loop: asyncio.AbstractEventLoop
+) -> None:
+    from sqlalchemy import select
+
+    from maq_api.db.models import BrokerStatus, SystemEvent
+    from maq_api.services.events import EventRecorder
+
+    _, second = gateways
+    db = Database(f"sqlite:///{tmp_path / 's.db'}")
+    db.upgrade()
+    monitors = TerminalMonitors.build({EA: config(EA, second.url)}, lambda: None)
+    recorder = EventRecorder(1000)
+    assert monitors.record_states(db, recorder) == 0  # not polled yet is not a state
+    loop.run_until_complete(monitors.monitors[EA].poll_once())
+    assert monitors.record_states(db, recorder) == 1 and monitors.record_states(db, recorder) == 0
+    assert monitors.record_states(db, recorder, datetime.now(UTC) + timedelta(minutes=5)) == 1  # it stopped polling
+    second.stop()
+    loop.run_until_complete(monitors.monitors[EA].poll_once(force=True))
+    assert monitors.record_states(db, recorder) == 1
+    with db.session() as session:
+        rows = [(r.venue, r.state) for r in session.scalars(select(BrokerStatus).order_by(BrokerStatus.id))]
+        events = session.scalars(select(SystemEvent.code).order_by(SystemEvent.id)).all()
+    assert [s for _, s in rows][:2] == ["connected", "stale"] and rows[2][1] in ("disconnected", "unavailable")
+    assert {v for v, _ in rows} == {"mt5:ea-scalping"} and events[0] == "terminal_connected" and len(events) == 3
+    loop.run_until_complete(monitors.close())
+    db.dispose()
+
+
+def test_the_running_api_stores_the_second_terminals_state(
+    tmp_path: Path, gateways: tuple[FakeGateway, FakeGateway]
+) -> None:
+    """The real start-up with its background tasks, not a direct call."""
+    import time
+    from dataclasses import replace
+
+    from sqlalchemy import select
+
+    from maq_api.app import create_app
+    from maq_api.db.models import BrokerStatus
+
+    token = write(tmp_path, "ea-token", TOKEN)
+    settings = settings_with(tmp_path, [{"terminal_id": EA, "url": gateways[1].url, "token_file": token}])
+    settings = replace(settings, database_url=f"sqlite:///{tmp_path / 'run.db'}", background_tasks=True)
+    with TestClient(create_app(settings)) as client:
+        database = client.app.state.context.database  # type: ignore[attr-defined]
+        deadline = time.monotonic() + 20
+        states: list[tuple[str, str]] = []
+        while not states and time.monotonic() < deadline:
+            time.sleep(0.2)
+            with database.session() as session:
+                states = [(r.venue, r.state) for r in session.scalars(select(BrokerStatus)) if r.venue.startswith("mt5:")]
+    assert states == [("mt5:ea-scalping", "connected")]

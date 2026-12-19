@@ -351,6 +351,9 @@ def create_app(
             # MT-5: one independent read-only monitor per further terminal (+ primary's deal reader if recording)
             if context.terminals.monitors or context.terminals.primary_deal_reader:
                 tasks.append(asyncio.create_task(context.terminals.run_forever()))
+            if context.terminals.monitors:
+                tasks.append(asyncio.create_task(
+                    _repeat(lambda: context.terminals.record_states(context.database, context.recorder), 5)))  # fmt: skip
             # v03.7.3: a verified terminal's account shows its real last login; primary's binding follows activation
             if context.terminals.configured():
                 from maq_api.services.terminal_accounts import sync_observed_logins
