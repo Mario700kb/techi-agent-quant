@@ -79,6 +79,19 @@ RUN groupadd --system --gid 10001 techi \
  && useradd --system --uid 10001 --gid 10001 --home-dir /var/lib/techi --no-create-home \
       --shell /usr/sbin/nologin techi \
  && install -d -o 10001 -g 10001 -m 0700 /var/lib/techi /var/lib/techi/state
+# Debian security fixes that the newest official Python image does not have yet (AQ #18): exact versions from the dated archive, so a
+# rebuild gives the same packages; apt checks Debian's signature. Remove this step when a newer pinned base image contains them.
+# Every package met the 7-day rule on 2026-12-19 (openssl 2026-12-04, glibc before 2026-12-12); shadow 1:4.17.5 (2026-12-15) does not yet.
+ARG DEBIAN_SECURITY_SNAPSHOT=20261212T000000Z
+RUN mv /etc/apt/sources.list.d/debian.sources /tmp/debian.sources \
+ && echo "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/${DEBIAN_SECURITY_SNAPSHOT} trixie-security main" \
+      > /etc/apt/sources.list.d/snapshot.list \
+ && apt-get -o Acquire::Retries=3 update \
+ && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --only-upgrade --no-install-recommends \
+      libc6=2.41-12+deb13u6 libc-bin=2.41-12+deb13u6 \
+      openssl=3.5.10-1~deb13u1 libssl3t64=3.5.10-1~deb13u1 openssl-provider-legacy=3.5.10-1~deb13u1 \
+ && rm -rf /etc/apt/sources.list.d/snapshot.list /var/lib/apt/lists/* /var/cache/apt/archives/* /var/log/apt /var/log/dpkg.log \
+ && mv /tmp/debian.sources /etc/apt/sources.list.d/debian.sources
 # Nothing at run time uses Perl; only Debian's package scripts do, and no package is installed after this line. The package
 # is removed, not waived (GOVERNANCE: no waiver for a Critical finding; CVE-2026-151128 / -151129, no Debian fix on 2026-12-17).
 RUN dpkg --purge --force-remove-essential --force-depends perl-base \

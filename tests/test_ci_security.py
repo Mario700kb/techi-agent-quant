@@ -150,6 +150,19 @@ class TestRepositoryPolicy:
                             proxy["build"]["args"]["CADDY_IMAGE"])  # fmt: skip
         assert proxy["user"] == "10002:10002" and proxy["read_only"] is True
 
+    def test_api_image_takes_only_exact_debian_fixes_from_a_dated_archive(self) -> None:
+        # AQ #18: reproducible (dated, signed archive and exact versions), only upgrades, before Perl is removed.
+        text = (ROOT / "docker/api/Dockerfile").read_text(encoding="utf-8")
+        step = text[text.index("ARG DEBIAN_SECURITY_SNAPSHOT") : text.index("RUN dpkg --purge")]
+        assert re.search(r"^ARG DEBIAN_SECURITY_SNAPSHOT=20\d{6}T\d{6}Z$", step, re.M)
+        assert "snapshot.debian.org/archive/debian-security/${DEBIAN_SECURITY_SNAPSHOT}" in step
+        install = step[step.index("install -y") : step.index("&& rm -rf")]
+        assert "--only-upgrade" in install
+        assert not any(w in step for w in ("trusted=yes", "AllowUnauthenticated", "AllowInsecure"))
+        packages = [w for w in install.split() if w[0].isalpha() and w != "install"]
+        assert packages and all(re.fullmatch(r"[a-z0-9.+-]+=[0-9][^=\s]*", w) for w in packages), packages
+        assert text.count("apt-get") == step.count("apt-get")
+
     def test_mt5_image_is_built_and_gated(self) -> None:
         jobs = load_workflow(SECURITY)["jobs"]
         runs = "\n".join(s.get("run", "") for s in jobs["image-mt5"]["steps"])
