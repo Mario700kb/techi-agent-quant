@@ -90,14 +90,24 @@ def test_a_package_that_vanishes_during_the_run_is_noticed(tmp_path: Path) -> No
     tree = tmp_path / "tree0"
     package = tree / ".venv/lib/python3.13/site-packages/numpy/random"
     package.mkdir(parents=True)
-    for name in ("__init__.py", "_pickle.py"):
+    for name in ("__init__.py", "_pickle.py", "_generator.so"):
         (package / name).write_text("")
+    (package / "__pycache__").mkdir()
+    (package / "__pycache__/x.pyc").write_text("")
     before = {tree: local_ci.installed(tree)}
     (package / "later.py").write_text("")
     assert local_ci.lost(before) == []
-    (package / "_pickle.py").unlink()
+    (package / "__pycache__/x.pyc").unlink()  # a cache may go
+    (package / "_generator.so").unlink()
     (found,) = local_ci.lost(before)
-    assert found.startswith("tree0/") and found.endswith("numpy/random/_pickle.py")
+    assert found.startswith("tree0/") and found.endswith("numpy/random/_generator.so")
+
+
+@pytest.mark.parametrize("inside", ["the temporary folder", "the repository"])
+def test_the_record_may_not_lie_where_files_vanish_or_in_the_repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inside: str) -> None:
+    monkeypatch.setattr(local_ci.tempfile, "gettempdir", lambda: str(tmp_path) if inside == "the temporary folder" else "/nowhere")
+    out = (tmp_path if inside == "the temporary folder" else local_ci.ROOT) / "never-created"
+    assert local_ci.main(["run", "--out", str(out), "--only", "lint"]) == 2 and not out.exists()
 
 
 def test_an_inherited_git_dir_never_reaches_another_repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

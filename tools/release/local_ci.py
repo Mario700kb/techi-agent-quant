@@ -23,6 +23,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from collections import Counter
@@ -129,8 +130,8 @@ def clone(commit: str, target: Path) -> None:
 
 
 def installed(tree: Path) -> set[str]:
-    """Every installed source file. A test run may add compiled files, never lose a source."""
-    return {str(p.relative_to(tree)) for p in (tree / ".venv").rglob("*.py")}
+    """Every installed file but Python's own caches. A test run may add files, never lose one."""
+    return {str(p.relative_to(tree)) for p in (tree / ".venv").rglob("*") if p.is_file() and "__pycache__" not in p.parts}
 
 
 def lost(before: dict[Path, set[str]]) -> list[str]:
@@ -231,6 +232,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     if unknown := set(wanted) - set(STEPS):
         raise CiError(f"unknown step(s): {', '.join(sorted(unknown))}; known: {', '.join(STEPS)}")
     out = Path(args.out).resolve()
+    for place, why in ((Path(tempfile.gettempdir()).resolve(), "the system removes old files there"), (ROOT, "the clones would lie in the repository")):
+        if out.is_relative_to(place):
+            raise CiError(f"--out must not be inside {place}: {why}")
     out.mkdir(parents=True)  # a record is never overwritten
     tools = {n: version_of(c) for n, c in {"python": ["uv", "run", "--no-sync", "python", "-V"], "uv": ["uv", "--version"], "node": ["node", "--version"],
                                            "docker": ["docker", "--version"], "git": ["git", "--version"]}.items()}  # fmt: skip
@@ -252,6 +256,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         missing = lost(before)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+        if work.exists():
+            print(f"local-ci: {work} could not be removed completely; it may be deleted", file=sys.stderr)
     record = {"format": FORMAT, "commit": commit, "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "tools": tools, "steps": steps,
               "complete": set(wanted) == set(STEPS), "not_covered": list(NOT_COVERED),
               "environment_files_lost": len(missing), "lost_examples": missing[:5],
@@ -265,7 +271,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("run", help="every check on clean clones of one commit")
     p.add_argument("--commit", default="HEAD")
-    p.add_argument("--out", required=True, help="a new directory for the logs and local-ci.json")
+    p.add_argument("--out", required=True, help="a new directory outside the repository and the temporary folder, for the logs and local-ci.json; "
+                   "a killed run leaves its work folder there and a container techi-local-ci-<pid>: both may be deleted")
     p.add_argument("--only", help=f"some steps of {', '.join(STEPS)}; the record then says complete: false")
     p.add_argument("--shards", type=int, default=4)
     p.add_argument("--postgres-image", default=POSTGRES)
