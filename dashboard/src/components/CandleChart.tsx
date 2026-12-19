@@ -191,7 +191,7 @@ export function CandleChart({
   const [anchorT, setAnchorT] = useState<number | null>(null);
   const [hover, setHover] = useState<{ i: number; y: number } | null>(null);
   const [markFocus, setMarkFocus] = useState<string | null>(null); // the mark that holds the one tab stop
-  const drag = useRef<{ x: number; endT: number; moved: boolean; touch: boolean } | null>(null); // a time: the window may roll meanwhile
+  const drag = useRef<{ x: number; y: number; endT: number; moved: boolean; swept: boolean; touch: boolean } | null>(null); // a time: the window may roll meanwhile
   const svgRef = useRef<SVGSVGElement | null>(null);
   const settle = useRef({ drag: -Infinity, key: -Infinity }); // when a drag of the chart / a key press on a mark ended: the click that follows is not a selection
   const n = candles.length;
@@ -331,7 +331,8 @@ export function CandleChart({
 
   const onPointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
     if (compact) return;
-    drag.current = { x: event.clientX, endT: candles[stop - 1]!.t, moved: false, touch: event.pointerType !== "mouse" };
+    settle.current.drag = -Infinity; // a new press: what follows is no longer the click of an earlier drag
+    drag.current = { x: event.clientX, y: event.clientY, endT: candles[stop - 1]!.t, moved: false, swept: false, touch: event.pointerType !== "mouse" };
     (event.target as Element).setPointerCapture?.(event.pointerId);
     const i = pointerIndex(event.clientX);
     if (i !== null && event.pointerType !== "mouse") setHover({ i, y: event.clientY - (svgRef.current?.getBoundingClientRect().top ?? 0) });
@@ -342,6 +343,7 @@ export function CandleChart({
     if (d) {
       const dx = event.clientX - d.x;
       if (Math.abs(dx) > 6) d.moved = true;
+      if (d.moved || Math.abs(event.clientY - d.y) > 6) d.swept = true; // in any direction: no click on a mark
       if (d.moved) {
         setHover(null);
         const from = candles.filter((k) => k.t <= d.endT).length;
@@ -357,12 +359,13 @@ export function CandleChart({
     }
   };
   const onPointerUp = (event: React.PointerEvent<SVGSVGElement>) => {
-    if (drag.current?.moved) settle.current.drag = event.timeStamp;
+    if (drag.current?.swept) settle.current.drag = event.timeStamp;
     drag.current = null;
   };
   /** A click or tap on a mark selects it once; the click that ends a drag, or follows Enter / Space, does not (a screen reader's click has neither). */
   const onMarkClick = (event: React.MouseEvent, id: string) => {
     const { drag: dragEnd, key } = settle.current;
+    if (event.detail > 1) return; // the second click of a double click: the first one selected
     if (event.timeStamp - dragEnd < CLICK_AFTER_MS || (event.detail === 0 && event.timeStamp - key < CLICK_AFTER_MS)) return;
     onSelectTrade?.(id);
   };
@@ -585,7 +588,7 @@ export function CandleChart({
                 const drawn = group.slice(0, 3);
                 const outer = slotY(drawn.length - 1);
                 return (
-                  <g key={`m${i}${action}`}>
+                  <g key={`m${i}${action}`} pointerEvents="none"> {/* a signal never takes the click of a mark under it */}
                     {drawn.map((m, j) => {
                       const yy = slotY(j);
                       const d = buy ? `M${xx},${yy - sz}L${xx + sz},${yy + sz}L${xx - sz},${yy + sz}Z` : `M${xx},${yy + sz}L${xx + sz},${yy - sz}L${xx - sz},${yy - sz}Z`;
@@ -603,7 +606,7 @@ export function CandleChart({
               const mi = candleSlot(candles, markT, tfMs);
               if (mi < start || mi >= stop) return null;
               return (
-                <g>
+                <g pointerEvents="none">
                   <line x1={geo.x(mi)} x2={geo.x(mi)} y1={0} y2={plotH - 22} stroke="var(--color-accent)" strokeWidth={1.5} opacity={0.8} />
                   <rect x={geo.x(mi) - 36} y={plotH - 22} width={72} height={18} rx={4} fill="var(--color-accent)" />
                   <text x={geo.x(mi)} y={plotH - 9} textAnchor="middle" fontSize={11} fontWeight={600} fill="#fff">{t("this signal")}</text>
@@ -611,7 +614,7 @@ export function CandleChart({
               );
             })()}
             {stop === n && !hasLive && staleQuote && (
-              <g data-line="stale">
+              <g data-line="stale" pointerEvents="none">
                 <line x1={0} x2={plotW} y1={geo.y(staleQuote.price)} y2={geo.y(staleQuote.price)} className="stroke-ink-3" strokeWidth={1} strokeDasharray="5 4" opacity={0.8} />
                 {!compact && (
                   <>
@@ -623,7 +626,7 @@ export function CandleChart({
               </g>
             )}
             {stop === n && hasLive && (
-              <g data-line="live">
+              <g data-line="live" pointerEvents="none">
                 <line x1={0} x2={plotW} y1={geo.y(priceNow)} y2={geo.y(priceNow)} stroke={lastUp ? colors.up : colors.down} strokeWidth={1} opacity={0.7} />
                 {!compact && (
                   <>

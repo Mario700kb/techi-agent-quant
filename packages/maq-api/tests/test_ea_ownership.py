@@ -214,6 +214,15 @@ def test_a_start_stamped_after_the_eas_own_report_ends_the_earlier_strategy_at_t
     assert owner(db, T + timedelta(minutes=72)) == "gold-a/v2"
 
 
+def test_an_unknown_manifest_between_the_report_and_a_wrong_stamp_leaves_nobody(db: Database) -> None:
+    """Stamped at 70 minutes, reported at 10; at 30 the EA reports a manifest nobody started."""
+    with db.session() as s:
+        event(s, T + timedelta(minutes=70), "start", assign(s, T), reported=timedelta(minutes=-60))
+        report(s, T + timedelta(minutes=30), {"manifest_id": "unknown"})
+    for minutes in (5, 20, 45, 75, 600):
+        assert owner(db, T + timedelta(minutes=minutes)) is None
+
+
 @pytest.mark.parametrize(("before", "expected"), [(20, None), (29, None), (31, "gold-a/v1")])
 def test_an_unknown_manifest_reaches_back_over_a_start_with_another_magic(db: Database, before: int, expected: str | None) -> None:
     """First reported 30 s after the start of v2, it may have run since 30 s before that start."""

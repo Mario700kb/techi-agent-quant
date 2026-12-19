@@ -49,6 +49,13 @@ async function code() {
   out.catching_labels = await region.locator("svg[role='group'] text").evaluateAll((all) => all.filter((x) => getComputedStyle(x).pointerEvents !== "none").map((x) => x.textContent));
   // the real mouse on the exit mark of a trade
   const centre = async (id) => { const b = await region.locator(`[data-trade-exit="${id}"], [data-trade="${id}"] circle, [data-trade="${id}"] rect`).last().boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  // what a click at the centre of every mark would really hit: the mark itself, whatever is drawn above it
+  out.covered = [];
+  for (const id of out.ea_scalping.trades) {
+    const c = await centre(id);
+    const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("[data-trade]")?.getAttribute("data-trade") ?? null, c);
+    if (hit === null) out.covered.push(id);
+  }
   out.clicked = out.ea_scalping.trades[0];
   let at = await centre(out.clicked);
   await page.mouse.click(at.x, at.y);
@@ -59,8 +66,12 @@ async function code() {
   await page.touchscreen.tap(...Object.values(await centre(out.clicked)));
   await page.waitForFunction(() => document.querySelector('[data-trade][aria-pressed="true"]'), null, { timeout: 5000 }).catch(() => {});
   out.tap = await pressed();
-  await page.touchscreen.tap(...Object.values(await centre(out.clicked)));
-  await page.waitForFunction(() => !document.querySelector('[data-trade][aria-pressed="true"]'), null, { timeout: 5000 }).catch(() => {});
+  await page.touchscreen.tap(...Object.values(await centre(out.clicked))); // a fast second tap is a double tap: it keeps the selection
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  out.double_tap = await pressed();
+  await region.getByRole("button", { name: "Clear selection" }).click();
+  await page.waitForFunction(() => !document.querySelector('[data-trade][aria-pressed="true"]'), null, { timeout: 5000 });
+  out.before_drag = await pressed();
   at = await centre(out.clicked); // a drag that starts on a mark moves the chart and selects nothing
   await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.mouse.move(at.x + 60, at.y, { steps: 6 }); await page.mouse.up();
   out.drag_selected = await pressed();

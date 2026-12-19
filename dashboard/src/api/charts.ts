@@ -17,7 +17,7 @@ export interface ChartPosition {
   entry_price: number | null; exit_price: number | null; stop_loss: number | null; take_profit: number | null; close_reason: string | null;
   net: number | null; net_r: number | null; evidence: ChartEvidence | null; notes: string[]; source: ChartSource;
 }
-export interface ChartSignal { at: string; side: "BUY" | "SELL"; strategy: string | null; accepted: boolean; code: string | null; terminal_id: string | null }
+export interface ChartSignal { at: string; side: "BUY" | "SELL"; strategy: string | null; accepted: boolean; code: string | null; source: ChartSource }
 export interface TradeChartView {
   portfolio: ChartPortfolio; data_origin: string; instrument: string; as_of: string; notice: string;
   status: "running" | "stopped" | "halted" | "off"; status_reason: string | null; currency: string | null; source: MarketSource;

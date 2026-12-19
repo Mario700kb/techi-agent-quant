@@ -97,7 +97,7 @@ def test_every_position_and_signal_keeps_the_terminal_that_priced_it(rig: Rig) -
     rig.tick(1000)
     read = lambda: rig.client.get(f"{URL}/scalping").json()  # noqa: E731
     body = read()
-    assert body["source"]["terminal_id"] == "primary" and [s["terminal_id"] for s in body["signals"]] == ["primary"]
+    assert body["source"]["terminal_id"] == "primary" and [s["source"]["terminal_id"] for s in body["signals"]] == ["primary"]
     assert [(p["status"], p["source"]["terminal_id"], p["source"]["account_login_masked"]) for p in body["positions"]] == [("open", "primary", "*****361")]
     with rig.ctx.database.session() as db:
         for p in db.scalars(select(ScalpPosition)):  # as v03.26.x stored it
@@ -113,11 +113,15 @@ def test_every_position_and_signal_keeps_the_terminal_that_priced_it(rig: Rig) -
     body = read()
     assert body["source"]["terminal_id"] == EA_SCALPING
     assert {p["strategy"]: p["source"]["terminal_id"] for p in body["positions"]} == {"s-one": "primary", "s-two": EA_SCALPING}
-    assert {s["strategy"]: s["terminal_id"] for s in body["signals"]} == {"s-one": "primary", "s-two": EA_SCALPING}
+    assert {s["strategy"]: s["source"]["terminal_id"] for s in body["signals"]} == {"s-one": "primary", "s-two": EA_SCALPING}
+    assert {s["strategy"]: s["source"]["account_login_masked"] for s in body["signals"]} == {"s-one": None, "s-two": "*****870"}  # the first one's login was never stored
+    with rig.ctx.database.session() as db:
+        ledger.event(db, rig.now, "decision", "refused", code="same_price_entry", details={"strategy": "s-refused", "side": "BUY"})
+    assert {s["strategy"]: s["source"] for s in read()["signals"]}["s-refused"] == body["source"]  # the source its experiment is bound to
     with rig.ctx.database.session() as db:  # the clock was set back just after the second activation: the first one's signal looks later
         late = rig.now + timedelta(minutes=1)
         ledger.event(db, late, "decision", "accepted", details={"strategy": "s-late", "side": "BUY", "position": next(p["id"] for p in body["positions"] if p["strategy"] == "s-one")})
-    assert {s["strategy"]: s["terminal_id"] for s in read()["signals"]}["s-late"] == "primary"
+    assert {s["strategy"]: s["source"]["terminal_id"] for s in read()["signals"]}["s-late"] == "primary"
     rig.patch.setattr(protocol, "TERMINALS", {protocol.PROTOCOL_SHA256: EA_SCALPING})
     assert {p["strategy"]: p["source"]["terminal_id"] for p in read()["positions"]}["s-one"] is None  # a protocol this release does not know
 

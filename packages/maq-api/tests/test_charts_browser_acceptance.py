@@ -191,6 +191,7 @@ def test_each_protocol_is_drawn_on_its_own_terminal_and_the_mouse_selects(make_c
     own, old = answer["ea_scalping"], answer["primary"]
     assert {t[0] for t in own["trades"]} == {"s"} and {t[0] for t in old["trades"]} == {"p"} and len(old["trades"]) == 2
     assert answer["requests"]["before"] == ["ea-scalping"] and "primary" in answer["requests"]["after"]
-    assert answer["catching_labels"] == []
+    assert answer["catching_labels"] == [] and answer["covered"] == []
     assert answer["click"] == {"selected": answer["clicked"], "pressed": "true"} and answer["tap"] == answer["clicked"]
+    assert answer["double_tap"] == answer["clicked"] and answer["before_drag"] is None
     assert answer["drag_selected"] is None and answer["keyboard"] is True and answer["row"]["terminal"] == "primary"

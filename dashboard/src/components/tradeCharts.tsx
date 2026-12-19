@@ -24,8 +24,11 @@ export const CHART_VIEWS = {
 
 /** The two terminals by the account behind them, as the operator knows them (an unknown id is shown as it is). */
 const TERMINAL_LABEL: Record<string, string> = { primary: "MT5 *****361 · Standard", "ea-scalping": "MT5 *****870 · Raw Spread" };
-const terminalName = (id: string) => TERMINAL_LABEL[id] ?? id;
+/** ``login``: the recorded or reported one. When it is not the terminal's usual account, the name says the real one. */
+const terminalName = (id: string, login?: string | null) => (login && !TERMINAL_LABEL[id]?.includes(login) ? `MT5 ${login} · ${id}` : TERMINAL_LABEL[id] ?? id);
 const terminalOf = (x: { source?: ChartSource | null }) => x.source?.terminal_id || null; // null: not recorded, never guessed
+/** A position without a terminal or without a broker server cannot be placed on any candles. */
+const placed = (p: ChartPosition) => terminalOf(p) !== null && !!p.source.broker_server;
 
 const EVIDENCE: Record<string, string> = { reliable: "Reliable", recorded: "Recorded", inconclusive: "Inconclusive", administrative: "Administrative", unknown: "Unknown" };
 const TONE: Record<string, "ok" | "warn" | "neutral"> = { reliable: "ok", recorded: "neutral", inconclusive: "warn", administrative: "neutral", unknown: "neutral" };
@@ -89,11 +92,12 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
   // a position is drawn only on the candles of the terminal (and account) that priced it
   const barsOk = !!bars.data && bars.data.available && bars.data.bars.length >= 2;
   const barsSource = barsOk ? bars.data!.source : undefined;
-  const drawable = (p: ChartPosition) => terminalOf(p) !== null && terminalOf(p) === shown && !sourceDiffers(p.source, barsSource);
+  const sameSource = (x: { source?: ChartSource | null }) => !!barsSource && terminalOf(x) !== null && terminalOf(x) === shown && !sourceDiffers(x.source, barsSource);
+  const drawable = (p: ChartPosition) => placed(p) && sameSource(p);
 
   const selected = positions.find((p) => p.id === selectedId) ?? null;
   const selectedAt = selected?.opened_at ? Date.parse(selected.opened_at) : null;
-  const older = selectedAt !== null && firstT !== null && selectedAt < firstT; // before the loaded bars: the view stays as it is
+  const older = selectedAt !== null && firstT !== null && drawable(selected!) && selectedAt < firstT; // before the loaded bars: the view stays as it is
   const focusT = selectedAt !== null && !older && drawable(selected!) ? selectedAt : undefined;
 
   const levels: ChartLevels[] = positions.flatMap((p) => {
@@ -110,19 +114,19 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
   });
   const markers: ChartMarker[] = intraday
     ? signalMarkers(signals.data?.items, t)
-    : (data?.signals ?? []).filter((s) => s.terminal_id === shown).map((s) => ({
+    : (data?.signals ?? []).filter(sameSource).map((s) => ({
       t: Date.parse(s.at), action: s.side, approved: s.accepted, name: t("Signal"), detail: s.strategy ?? undefined,
       status: s.accepted ? t("accepted") : `${t("refused")}${s.code ? ` · ${code(s.code, REFUSAL)}` : ""}`,
     }));
 
-  const unrecorded = positions.filter((p) => terminalOf(p) === null).length;
-  const notDrawn = positions.filter((p) => terminalOf(p) !== null && !drawable(p)).length; // another terminal, server or account than the candles
+  const unrecorded = positions.filter((p) => !placed(p)).length;
+  const notDrawn = positions.filter((p) => placed(p) && (terminalOf(p) !== shown || sourceDiffers(p.source, barsSource))).length; // another terminal, server or account than the candles
   const historyDown = shown !== null && !bars.isPending && !barsOk;
   const ofShown = historyDown ? positions.filter((p) => terminalOf(p) === shown).length : 0;
   const reported = shown !== null && shown === data?.source.terminal_id ? data.source : bars.data?.source ?? undefined; // what the shown terminal says about its server and account
-  const sourceUnknown = reported !== undefined && !reported.broker_server && !reported.account_login_masked;
-  const involved = intraday ? [] : [...new Set([shown, ...positions.map(terminalOf)].filter((x): x is string => x !== null))].sort((a, b) => Object.keys(TERMINAL_LABEL).indexOf(a) - Object.keys(TERMINAL_LABEL).indexOf(b) || a.localeCompare(b));
-  const quoteProblem = !ticks.isPending && !foreign && !tickIsFresh(tick);
+  const sourceUnknown = (reported !== undefined && !reported.broker_server && !reported.account_login_masked) || (barsOk && !barsSource); // then nothing is drawn
+  const involved = intraday ? [] : [...new Set([shown, data?.source.terminal_id ?? null, ...positions.map(terminalOf)].filter((x): x is string => x !== null))].sort((a, b) => Object.keys(TERMINAL_LABEL).indexOf(a) - Object.keys(TERMINAL_LABEL).indexOf(b) || a.localeCompare(b));
+  const quoteProblem = shown !== null && !ticks.isPending && !foreign && !tickIsFresh(tick);
   const notConfigured = ticks.data?.state === "not_configured";
 
   const onSelect = (p: ChartPosition) => {
@@ -134,7 +138,7 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
   };
   const price = (v: number | null) => formatPrice(v, INSTRUMENT);
   const resultCell = (p: ChartPosition) => <span className={cx("num", p.net !== null && p.net > 0 && "text-emerald-400", p.net !== null && p.net < 0 && "text-rose-400")}>{result(p.net)}</span>;
-  const terminalLine = (p: ChartPosition) => (intraday ? null : <span className="block text-xs text-ink-3">{terminalOf(p) ? terminalName(terminalOf(p)!) : t("Terminal not recorded")}</span>);
+  const terminalLine = (p: ChartPosition) => (intraday ? null : <span className="block text-xs text-ink-3">{terminalOf(p) ? terminalName(terminalOf(p)!, p.source.account_login_masked) : t("Terminal not recorded")}</span>);
   const evidenceCell = (p: ChartPosition) => (p.evidence ? <Badge tone={TONE[p.evidence] ?? "neutral"}>{evidenceName(p.evidence)}</Badge> : <span className="text-ink-3">{DASH}</span>);
 
   const active = positions.filter((p) => p.status !== "closed");
@@ -149,7 +153,7 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
           <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t("Chart terminal")}>
             {involved.map((id) => (
               <button key={id} type="button" aria-pressed={shown === id} onClick={() => setChosen(id)}
-                className={cx("min-h-9 rounded-md border px-2.5 text-xs font-semibold", shown === id ? "border-sky-500 bg-surface-2 text-ink" : "border-line text-ink-3 hover:text-ink")}>{terminalName(id)}</button>
+                className={cx("min-h-9 rounded-md border px-2.5 text-xs font-semibold", shown === id ? "border-sky-500 bg-surface-2 text-ink" : "border-line text-ink-3 hover:text-ink")}>{terminalName(id, id === data?.source.terminal_id ? data.source.account_login_masked : null)}</button>
             ))}
           </div>
         )}
@@ -176,7 +180,7 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
         {foreign && <Notice tone="warn" title="Quote from another account">{t("The latest quote was read under another terminal, server or account than these bars. No live price is drawn until the bars are read again.")}</Notice>}
         {sourceUnknown && <Notice tone="warn" title="Source unknown">{t("The terminal {terminal} has not reported its broker server and account.", { terminal: shown ?? "" })}</Notice>}
         {notDrawn > 0 && <Notice tone="warn" title="Positions not drawn on these candles">{t("{n} position(s) were priced by another terminal or account than these candles. They stay in the tables and are never drawn on these candles.", { n: notDrawn })}</Notice>}
-        {unrecorded > 0 && <Notice tone="warn" title="Positions without a recorded source">{t("{n} position(s) have no recorded terminal. They stay in the tables and are not drawn.", { n: unrecorded })}</Notice>}
+        {unrecorded > 0 && <Notice tone="warn" title="Positions without a recorded source">{t("{n} position(s) have no recorded terminal or broker server. They stay in the tables and are not drawn.", { n: unrecorded })}</Notice>}
         {ofShown > 0 && <Notice tone="warn" title="Original market data unavailable">{t("The candle history of {terminal} is unavailable: the original market data source of {n} position(s). Nothing is drawn on another terminal's candles.", { terminal: terminalName(shown!), n: ofShown })}</Notice>}
         {data && data.blockers.length > 0 && (
           <Notice tone="warn" title="The engine cannot enter now">

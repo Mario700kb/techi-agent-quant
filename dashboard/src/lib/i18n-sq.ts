@@ -5829,7 +5829,7 @@ export const SQ: Record<string, string> = {
   "Positions not drawn on these candles": "Pozicione që nuk vizatohen mbi këto qirinj",
   "{n} position(s) were priced by another terminal or account than these candles. They stay in the tables and are never drawn on these candles.": "{n} pozicion(e) u çmuan nga një terminal ose llogari tjetër nga këta qirinj. Mbeten në tabela dhe nuk vizatohen kurrë mbi këta qirinj.",
   "Positions without a recorded source": "Pozicione pa burim të regjistruar",
-  "{n} position(s) have no recorded terminal. They stay in the tables and are not drawn.": "{n} pozicion(e) nuk kanë terminal të regjistruar. Mbeten në tabela dhe nuk vizatohen.",
+  "{n} position(s) have no recorded terminal or broker server. They stay in the tables and are not drawn.": "{n} pozicion(e) nuk kanë terminal ose server brokeri të regjistruar. Mbeten në tabela dhe nuk vizatohen.",
   "Original market data unavailable": "Të dhënat origjinale të tregut nuk disponohen",
   "The candle history of {terminal} is unavailable: the original market data source of {n} position(s). Nothing is drawn on another terminal's candles.": "Historia e qirinjve të {terminal} nuk disponohet: ky është burimi origjinal i të dhënave të tregut për {n} pozicion(e). Asgjë nuk vizatohet mbi qirinjtë e një terminali tjetër.",
   "Chart terminal": "Terminali i grafikut",

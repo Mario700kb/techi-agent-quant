@@ -136,19 +136,24 @@ def _scalping(db: Session, ctx: Any, now: datetime) -> dict[str, Any]:
     closed = list(db.scalars(select(ScalpPosition).where(ScalpPosition.status == "closed")
                              .order_by(ScalpPosition.closed_at.desc()).limit(CLOSED)))  # fmt: skip
     # positions of v03.26.x recorded no terminal: the frozen protocol of their experiment names it. Unknown stays None.
-    runs = [(e.id, _aware(e.activated_at), TERMINALS.get(e.protocol_sha256)) for e in db.scalars(
-        select(ScalpExperiment).order_by(ScalpExperiment.activated_at, ScalpExperiment.id))]  # fmt: skip
-    terminals = {key: terminal for key, _, terminal in runs}
+    nowhere = market_source.Source("").as_dict()
+    runs = [(e.id, _aware(e.activated_at), {**nowhere, **((e.eligibility or {}).get("source") or {}), "terminal_id": TERMINALS.get(e.protocol_sha256)})
+            for e in db.scalars(select(ScalpExperiment).order_by(ScalpExperiment.activated_at, ScalpExperiment.id))]  # fmt: skip
+    bound = {key: source for key, _, source in runs}
+
+    def recorded(source: dict[str, Any], experiment_id: str) -> dict[str, Any]:
+        """The stored source; only a missing terminal is taken from the protocol."""
+        return {**nowhere, **source, "terminal_id": source.get("terminal_id") or bound.get(experiment_id, nowhere)["terminal_id"] or None}
+
     positions = []
     for p in [*active, *closed]:
         shown = panel.position(p, market, config, now)
-        net, source = shown["net"], {**market_source.Source("").as_dict(), **shown["source"]}
-        source["terminal_id"] = source["terminal_id"] or terminals.get(p.experiment_id)
+        net = shown["net"]
         positions.append({
             **{k: shown[k] for k in ("id", "experiment_id", "strategy", "side", "status", "volume", "opened_at", "closed_at", "expires_at", "held_seconds",
                                      "entry_price", "exit_price", "stop_loss", "take_profit", "close_reason", "evidence", "notes")},
             "net": net, "net_r": round(net / p.risk_money, 2) if net is not None and p.risk_money > 0 else None,
-            "source": source})  # fmt: skip
+            "source": recorded(shown["source"], p.experiment_id)})  # fmt: skip
     experiment = row.experiment_id if row is not None else None  # results of two experiments or evidence classes are never added up
     results = [(float(net or 0.0), evidence) for net, evidence in db.execute(
         select(ScalpPosition.net, ScalpPosition.evidence).where(ScalpPosition.status == "closed", ScalpPosition.experiment_id == experiment)
@@ -162,14 +167,17 @@ def _scalping(db: Session, ctx: Any, now: datetime) -> dict[str, Any]:
     equity = None if state is None else round(state.equity + state.unproven_gain, 2)
     decisions = list(db.scalars(select(ScalpEvent).where(ScalpEvent.kind == "decision").order_by(ScalpEvent.id.desc()).limit(SIGNALS)))
     # an accepted signal names its position, and that its experiment; a refused one belongs to the experiment of its moment
-    opened = dict(db.execute(select(ScalpPosition.id, ScalpPosition.experiment_id).where(
-        ScalpPosition.id.in_([(d.details or {}).get("position") or "" for d in decisions]))).all())  # fmt: skip
+    opened = {p.id: p for p in db.scalars(select(ScalpPosition).where(
+        ScalpPosition.id.in_([(d.details or {}).get("position") or "" for d in decisions])))}  # fmt: skip
 
-    def terminal(d: ScalpEvent) -> str | None:
-        experiment_id = opened.get((d.details or {}).get("position") or "")
-        return terminals.get(experiment_id) if experiment_id else next((t for _, at, t in reversed(runs) if at <= _aware(d.at)), None)
+    def origin(d: ScalpEvent) -> dict[str, Any]:
+        p = opened.get((d.details or {}).get("position") or "")
+        if p is not None:
+            facts = p.details or {}
+            return recorded(facts.get("source") or {"broker_server": facts.get("broker_server")}, p.experiment_id)
+        return next((source for _, at, source in reversed(runs) if at <= _aware(d.at)), {**nowhere, "terminal_id": None})
 
-    signals = [{"at": _iso(d.at), "terminal_id": terminal(d), "side": (d.details or {}).get("side"), "strategy": (d.details or {}).get("strategy"),
+    signals = [{"at": _iso(d.at), "source": origin(d), "side": (d.details or {}).get("side"), "strategy": (d.details or {}).get("strategy"),
                 "accepted": d.event == "accepted", "code": d.code} for d in decisions if (d.details or {}).get("side")]  # fmt: skip
     return {"notice": panel.NOTICE, "status": row.status if row is not None else "off", "status_reason": row.status_reason if row else None,
             "source": source_of(db, ctx, feed.terminal), "positions": positions, "signals": signals, "blockers": list(engine.blockers),

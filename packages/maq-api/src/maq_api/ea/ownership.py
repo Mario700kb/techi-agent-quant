@@ -125,10 +125,10 @@ def _portfolio_runs(events: list[EaEvent], assignments: dict[int, EaAssignment],
         if a is None:
             continue
         run = Run(event.portfolio_id, a.id, a.strategy_version_id, int(a.magic or 0), low, until, certain=False)
-        if seen is None:
+        begin = high if seen is None else max(high, seen)
+        if seen is None or any(seen <= at < begin for at in unknown):  # never reported, or another one was before the stamps agree
             now.append(run)
         else:
-            begin = max(high, seen)
             now.extend((replace(run, end=begin), replace(run, start=begin, certain=True)))
     done.extend(now)
     for at in unknown:  # what ran before it ended up to a minute earlier; a manifest the EA reports for the first time later runs again
