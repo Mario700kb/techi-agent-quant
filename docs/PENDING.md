@@ -16,6 +16,9 @@
   - REAL locked;
   - autonomous DEMO locked.
 
+> **State 2026-12-19.** Production and releases: [PROJECT_STATE.md](PROJECT_STATE.md). Decisions and what is already implemented:
+> [DECISIONS.md, implementation state](phase-3/DECISIONS.md#state-20261219). Where an older section below differs, those win.
+
 ## 00. Weekend audit backlog (recorded 2026-12-07; not approved for implementation)
 
 ### WA-1. Aggregated bars: separate signal aggregation from execution-price evaluation (rc-0021 / rc-0023 / rc-0024)

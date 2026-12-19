@@ -1112,7 +1112,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | Id | Pri | Topic | Depends on | Status |
 |---|---|---|---|---|
 | OD-01 | P0 | Source preservation off the Mac | — | OPEN |
-| OD-02 | P0 | Off-VM backups, audit anchor, retention | NAS (NFSv3) | DECIDED 2026-12-09: off-VM backup live; D1 deferred by operator decision |
+| OD-02 | P0 | Off-VM backups, audit anchor, retention | NAS (NFSv3) | DECIDED 2026-12-09 (off-VM copy live); **the operator disabled the off-VM (NAS) copy on 2026-12-13**; verified local backups only; D1 deferred; [state 2026-12-19](#state-20261219) |
 | OD-03 | P0 | Host remote access on the production VM (M-04) | — | CLOSED; verified removal |
 | OD-04 | P0 | Host remote management on the production VM (M-05) | B (full RMM kept) | DECIDED 2026-12-09: residual risk accepted; token removed from the unit; platform token actions pending |
 | OD-05 | P0 | AI-agent privileges on production | — | Existing access retained; privilege acceptance pending |
@@ -1135,18 +1135,18 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-22 | P1 | Separate DEMO account for Windows EA tests | — | **DECIDED 2026-12-03** (A: separate DEMO account, subject to verified identity and isolation) |
 | OD-23 | P1 | AI-signal PAPER evaluation policy | OD-06, OD-07 | **APPROVED A 2026-11-30** (no live change) |
 | OD-24 | P2 | Crypto AI PAPER | — | OPEN |
-| OD-25 | P1 | Gateway time-offset defect D3 (deadline 2027-03-14) | — | APPROVED (A, local code and synthetic tests) |
+| OD-25 | P1 | Gateway time-offset defect D3 (deadline 2027-03-14) | — | APPROVED (A); **deployed 2026-12-18** with the primary gateway (`3423d23`); observe the DST switch of March 2027; [state 2026-12-19](#state-20261219) |
 | OD-26 | P2 | Control Center delivery | — | **APPROVED 2026-11-30**: UI-1 development, release preparation and the controlled deployment of the exact rc2 image |
 | OD-27 | P1 | Monitoring alert channel | — | **DECIDED 2026-11-30: email** (sender not yet configured; journal + outbox now) |
 | OD-28 | P2 | Confirm no REAL credentials on any TECHI terminal | — | OPEN |
-| OD-29 | P2 | GitHub Actions billing | — | OPEN |
+| OD-29 | P2 | GitHub Actions billing | — | OPEN; a recorded local equivalent exists (`tools/release/local_ci.py`, AQ #15) and is not a decision; [state 2026-12-19](#state-20261219) |
 | OD-30 | P2 | Formally close superseded phases | — | OPEN |
 | OD-31 | P2 | ADR governance sync and uncommitted doc edits | — | OPEN |
-| OD-32 | P1 | PostgreSQL owner / application role split | — | OPEN |
+| OD-32 | P1 | PostgreSQL owner / application role split | — | No written choice recorded; **the split is in production since 2026-11-30** (the api runs as `techi_app`, AQ #13); the entry stays open for the written record; [state 2026-12-19](#state-20261219) |
 | OD-33 | P1 | Cost model the gates represent | — | **DECIDED 2026-12-03** (C: both modeled cost profiles in the register; Raw DEMO is the intended execution account; 7 USD/lot RT provisional) |
 | OD-34 | P1 | 2018–2023 XAUUSD M1/tick export | OD-06 | **SUPERSEDED 2026-12-03** by the HistData acquisition where equivalent requirements are satisfied (A6 §9–§10) |
 | OD-35 | P2 | Home dashboard access path | — | OPEN |
-| OD-36 | P2 | Passkey (WebAuthn) sign-in on quant.techi.com.al | — | **APPROVED A 2026-11-30**; implemented on development; deployment needs separate approval |
+| OD-36 | P2 | Passkey (WebAuthn) sign-in on quant.techi.com.al | — | **APPROVED A 2026-11-30**; deployed with the 2026-12-01 releases; [state 2026-12-19](#state-20261219) |
 | OD-37 | P1 | Multi-terminal decisions D-1..D-8 | OD-22, M-09 | **DECIDED 2026-12-02** (development scope); D-1 completed; production 0021 and the second terminal install need separate approvals |
 | OD-38 | P1 | Mandatory cryptographic release signing | B-2 | **DECIDED 2026-12-04 (permanent)**: signing is NOT a deployment gate for TECHI Quant or TECHI Gold Bot; `release.py sign` stays optional |
 | OD-39 | P1 | Trial accounting for G4 | OD-17 | **DECIDED 2026-12-04**: `techi-trial-accounting/2`: N_sel (selection trials) binds G4; N_raw (executions) immutable and reported; stress scenarios and technical reruns not selection trials; predefined representative Sharpe |
@@ -2255,3 +2255,19 @@ ADR README (release line): lists 0017 as Proxmox, omits 0018 and 0021, and mixes
   - paid research, automated DEMO and REAL are not activated.
 - Operations continue through the dashboard.
 
+<a id="state-20261219"></a>
+## Implementation state, 2026-12-19 (facts from deployment records; no decision is made or changed here)
+
+| Decision | What is in production | Evidence | Still open |
+|---|---|---|---|
+| OD-02 | Encrypted local backups every six hours, verified; the off-VM (NAS) copy is off by operator policy since 2026-12-13 | RELEASE_STATUS, policy note of 2026-12-13; `V03261_RC1_DEPLOYMENT.json` | Restore drill D1 (deferred by the operator); custody record |
+| OD-25 | The primary gateway re-detects the server clock after a verified login | `V03250_WEEKEND1_DEPLOYMENT.json` | The DST switch of 2027-03-14 is observed when it happens |
+| OD-27 | Health check every five minutes, ten checks, journal and local outbox | AQ #14; RELEASE_STATUS | The e-mail sender: an account and its credentials from the operator |
+| OD-29 | GitHub Actions has run nothing since 2026-12-01; both workflows start by hand only | `.github/workflows`; AQ #15 | The operator's choice between A and B |
+| OD-31 | ADR statuses are unchanged | reconciliation table above | The operator accepts 0013, 0015, 0016 and 0017 and marks 0014 and 0021 superseded, or not |
+| OD-32 | The api runs as the least-privilege role `techi_app`; migrations run as the owner | AQ #13; role probes in every deployment record | The written choice |
+| OD-36 | Passkey sign-in on the public address | `V0361_RC1_DEPLOYMENT.json` | - |
+| OD-01, OD-07, OD-10 to OD-13, OD-28, OD-35 | No change | register above | The operator's decision |
+
+Scalping Experimental PAPER (AQ #31 to #37): the operator approved its limits on 2026-12-19, then Phase A and, the same day, the
+controlled Phase B deployment of v03.26.1-rc1. The activation is **not approved**.
