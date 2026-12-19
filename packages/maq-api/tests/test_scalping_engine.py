@@ -31,6 +31,7 @@ from maq_api.db.models import (
 )
 from maq_api.permissions import Permission, permission_for
 from maq_api.scalping import control, ledger, protocol, session, signals
+from maq_api.scalping import engine as engine_module
 from maq_api.scalping.config import ScalpingConfig, sha256
 from maq_api.scalping.engine import Bars, Engine
 from maq_api.services import signal_paper
@@ -95,7 +96,15 @@ class Rig:
         self.engine: Engine = self.ctx.scalping
         self.now = NOW
         self.found: list[Any] = []
+        self.pass_seconds = 0.0  # how long a pass takes: never the real time, or a stalled test machine counts as an overload
+        self._reads = 0
+        monkeypatch.setattr(engine_module, "time", SimpleNamespace(perf_counter=self._measured))
         monkeypatch.setattr(signals, "evaluate", lambda *_: self.found)
+
+    def _measured(self) -> float:
+        """The engine reads the clock at the start and at the end of a pass."""
+        self._reads += 1
+        return self.pass_seconds * self._reads
 
     def start(self, config: ScalpingConfig = CONFIG) -> None:
         with self.ctx.database.session() as db:
@@ -615,6 +624,21 @@ def test_outside_the_session_at_a_wide_spread_and_under_overload_nothing_opens(r
     rig.now = NOW.replace(hour=21)
     rig.signal("late", 1000)
     assert "outside_session" in rig.engine.blockers and rig.rows(ScalpPosition) == []
+
+
+def test_a_slow_pass_pauses_the_entries_for_a_minute_and_nothing_else(rig: Rig) -> None:
+    rig.start()
+    rig.signal("before", 1000, target=20)
+    rig.tick(1000)
+    rig.pass_seconds = 2.0  # above the 1.5 s of SLOW_TICK_SECONDS
+    rig.tick(1000)
+    rig.pass_seconds = 0.0
+    rig.signal("paused", 1002)
+    assert rig.engine.blockers == ("overload",) and rig.statuses() == ["open"]
+    rig.tick(990)  # its stop still works
+    assert rig.statuses() == ["closed"] and rig.rows(ScalpPosition)[0].close_reason == "stop_loss"
+    rig.signal("after", 990, seconds=70)
+    assert rig.statuses()[-1] == "reserved"
 
 
 # ---------------------------------------------------------------- isolation
