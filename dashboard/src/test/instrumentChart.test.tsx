@@ -72,6 +72,24 @@ describe("instrument chart price line", () => {
     expect(svg().querySelector('[data-line="live"]')).not.toBeNull();
   });
 
+  it("after an account switch the forming candle starts again from the new account's quote", () => {
+    const M1 = 60_000;
+    const at = T0 + 29 * M15 + M1 + 5_000; // right after the last completed bar: an M1 bar may start from the tick
+    const A = { terminal_id: "primary", broker_server: "S", account_type: "standard", account_login_masked: "*****361" };
+    barsSource = A;
+    tick = quote({ freshness: "fresh", bid: 1003, time: new Date(at).toISOString() });
+    const { rerender } = render(<InstrumentChart instrument="TEST" timeframe="M1" height={300} />);
+    tick = quote({ freshness: "fresh", bid: 1002, time: new Date(at).toISOString() });
+    rerender(<InstrumentChart instrument="TEST" timeframe="M1" height={300} />);
+    const header = () => screen.getByRole("img", { name: /TEST M1 candlestick chart/ }).closest("div.min-w-0")!;
+    expect(header()).toHaveTextContent(/O\s*1,003\.00/);
+    barsSource = { ...A, account_login_masked: "*****111" }; // bars and quotes now from the new account
+    tick = quote({ freshness: "fresh", bid: 1050, time: new Date(at).toISOString() });
+    rerender(<InstrumentChart instrument="TEST" timeframe="M1" height={300} />);
+    expect(header()).toHaveTextContent(/O\s*1,050\.00/);
+    expect(header()).toHaveTextContent(/L\s*1,050\.00/);
+  });
+
   it("an older API without a source keeps drawing the live price; a part that is unknown never counts as a difference", () => {
     tick = quote({ freshness: "fresh" });
     barsSource = { terminal_id: "primary", broker_server: "S", account_type: "standard", account_login_masked: "*****361" };

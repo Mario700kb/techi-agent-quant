@@ -56,7 +56,7 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
   const height = useChartHeight();
   const completed = useMemo(() => toCandles(bars.data?.bars ?? []), [bars.data]);
   const forming = useMemo(() => (bars.data?.forming ? toCandles([bars.data.forming])[0] ?? null : null), [bars.data]);
-  const { candles } = useLiveCandles(INSTRUMENT, timeframe, completed, forming, tick);
+  const { candles } = useLiveCandles(INSTRUMENT, timeframe, completed, forming, tick, bars.data?.source);
   const { livePrice, staleQuote } = chartQuote(tick, t);
   const data = view.data;
   const positions = data?.positions ?? [];
@@ -167,7 +167,7 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
               <>
                 <CandleChart
                   candles={candles} digits={priceDigits(INSTRUMENT)} tfMinutes={TF_MINUTES[timeframe] ?? 15} height={height}
-                  markers={markers} levels={levels} trades={trades} selectedTradeId={selectedId} livePrice={livePrice} staleQuote={staleQuote}
+                  markers={markers} levels={levels} trades={trades} selectedTradeId={selectedId} onSelectTrade={(id) => { const p = positions.find((x) => x.id === id); if (p) onSelect(p); }} livePrice={livePrice} staleQuote={staleQuote}
                   seriesKey={`${cfg.terminal}:${INSTRUMENT}:${timeframe}`} source={bars.data.source} focusT={focusT} initialCount={110}
                   label={t("{instrument} {timeframe} candlestick chart, DEMO bars", { instrument: INSTRUMENT, timeframe })}
                   toolbar={<LiveBadge tick={tick} />}
@@ -240,9 +240,9 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
             <DataTable rows={closed} rowKey={(p) => p.id} dense onRowClick={onSelect} selected={selectedId}
               empty={<EmptyState compact title="No closed position yet" />}
               columns={[
-                { key: "at", header: "Closed", cell: (p) => <Timestamp iso={p.closed_at} relative={false} /> },
+                { key: "at", header: "Closed", cell: (p) => <span><Timestamp iso={p.closed_at} relative={false} />{p.experiment_id !== d.account.experiment_id && <span className="block text-xs text-ink-3">{t("Earlier experiment")}</span>}</span> },
                 { key: "side", header: "Side", cell: (p) => <ActionBadge action={p.side} /> },
-                { key: "strategy", header: "Strategy", hideBelow: "md", cell: (p) => <span>{p.strategy}{p.experiment_id !== d.account.experiment_id && <span className="block text-xs text-ink-3">{t("Earlier experiment")}</span>}</span> },
+                { key: "strategy", header: "Strategy", hideBelow: "md", cell: (p) => p.strategy },
                 { key: "entry", header: "Entry", align: "right", cell: (p) => <span className="num">{price(p.entry_price)}</span> },
                 { key: "exit", header: "Exit", align: "right", cell: (p) => <span className="num">{price(p.exit_price)}</span> },
                 { key: "reason", header: "Closed by", hideBelow: "sm", cell: (p) => <span className="block max-w-44 whitespace-normal text-xs">{reasonName(p)}</span> },

@@ -179,6 +179,21 @@ def test_a_manifest_no_start_explains_ends_the_run(db: Database) -> None:
     assert owner(db, T + timedelta(minutes=59, seconds=30)) is None and owner(db, T + timedelta(hours=2)) is None
 
 
+@pytest.mark.parametrize("seconds", [1, 30, 59, 61])
+def test_an_unknown_manifest_soon_after_a_start_ends_it_too(db: Database, seconds: int) -> None:
+    with db.session() as s:
+        event(s, T, "start", assign(s, T))
+        report(s, T + timedelta(seconds=seconds), {"manifest_id": "unknown"})
+    assert owner(db, T + timedelta(hours=2)) is None
+
+
+def test_a_clock_set_back_never_reorders_the_starts(db: Database) -> None:
+    with db.session() as s:
+        event(s, T, "start", assign(s, T))
+        event(s, T - timedelta(seconds=2), "start", assign(s, T, "v2"), reported=timedelta(seconds=5))
+    assert owner(db, T + timedelta(hours=2)) == "gold-a/v2"
+
+
 def test_a_renewal_of_the_same_assignment_loses_nothing(db: Database) -> None:
     with db.session() as s:
         first = assign(s, T)

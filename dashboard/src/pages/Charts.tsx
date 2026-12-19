@@ -19,6 +19,7 @@ export function ChartsPage() {
   const keys = Object.keys(CHART_VIEWS) as Array<keyof typeof CHART_VIEWS>;
   // arrow keys, Home and End move between the tabs (the tab opens at once and takes the focus)
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return; // Alt+Left is the browser's "back"
     const at = keys.indexOf(portfolio);
     const next = event.key === "ArrowRight" ? (at + 1) % keys.length : event.key === "ArrowLeft" ? (at + keys.length - 1) % keys.length : event.key === "Home" ? 0 : event.key === "End" ? keys.length - 1 : -1;
     if (next < 0) return;

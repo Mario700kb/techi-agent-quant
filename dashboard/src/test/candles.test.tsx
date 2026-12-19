@@ -97,6 +97,21 @@ describe("live candles", () => {
     expect(d1.result.current.candles).toEqual(days);
   });
 
+  it("starts the collected candle again when the bars' source changes (another account); no source behaves as before", () => {
+    const M1 = 60_000;
+    const bars: Candle[] = [{ t: t0, o: 1000, h: 1001, l: 999, c: 1000.5, v: 3 }];
+    const A = { terminal_id: "ea-scalping", broker_server: "S", account_type: "raw_spread", account_login_masked: "*****870" };
+    const B = { ...A, account_login_masked: "*****111" };
+    const { result, rerender } = renderHook(({ src, bid }) => useLiveCandles("EURUSD", "M1", bars, null, tick(t0 + M1 + 5_000, bid), src), { initialProps: { src: A, bid: 1000 } });
+    rerender({ src: A, bid: 999 });
+    expect(result.current.candles.at(-1)).toMatchObject({ o: 1000, l: 999, c: 999 });
+    rerender({ src: B, bid: 1050 });
+    expect(result.current.candles.at(-1)).toMatchObject({ o: 1050, h: 1050, l: 1050, c: 1050 });
+    const plain = renderHook(({ bid }) => useLiveCandles("EURUSD", "M1", bars, null, tick(t0 + M1 + 5_000, bid)), { initialProps: { bid: 1000 } });
+    plain.rerender({ bid: 1050 });
+    expect(plain.result.current.candles.at(-1)).toMatchObject({ o: 1000, h: 1050, c: 1050 }); // without a source: one candle, as before
+  });
+
   it("starts an M1 bar from the tick only right after a completed bar", () => {
     const M1 = 60_000;
     const bars: Candle[] = [{ t: t0, o: 1000, h: 1001, l: 999, c: 1000.5, v: 3 }, { t: t0 + M1, o: 1000.5, h: 1002, l: 1000, c: 1001, v: 4 }];

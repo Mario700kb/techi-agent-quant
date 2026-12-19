@@ -85,20 +85,15 @@ export function chartQuote(tick: LiveTickView | undefined, t: (text: string, var
  * Nothing is invented: without a server forming bar the tick only starts a bar on M1, right after a
  * completed one; other timeframes keep their candles and only the price line moves. Stale ticks change nothing.
  */
-export function useLiveCandles(instrument: string, timeframe: string, completed: Candle[], forming: Candle | null, tick: LiveTickView | undefined): { candles: Candle[]; live: boolean } {
+export function useLiveCandles(instrument: string, timeframe: string, completed: Candle[], forming: Candle | null, tick: LiveTickView | undefined, source?: MarketSource | null): { candles: Candle[]; live: boolean } {
   const p = (TF_MINUTES[timeframe] ?? 15) * 60_000;
-  const [live, setLive] = useState<Candle | null>(null);
-  const key = `${instrument}:${timeframe}`;
-  const keyRef = useRef(key);
+  // the candle collected from the ticks belongs to one instrument, timeframe AND account: after an account switch it starts again
+  const key = `${instrument}:${timeframe}:${source ? SOURCE_KEYS.map((k) => source[k] ?? "").join("|") : ""}`;
+  const [collected, setLive] = useState<{ key: string; candle: Candle } | null>(null);
+  const live = collected?.key === key ? collected.candle : null;
   const last = completed[completed.length - 1];
   const tickT = tick?.time ? Date.parse(tick.time) : null;
   const fresh = tickIsFresh(tick) && tickT !== null;
-  useEffect(() => {
-    if (keyRef.current !== key) {
-      keyRef.current = key;
-      setLive(null);
-    }
-  }, [key]);
   useEffect(() => {
     if (!fresh || !last || tickT === null || tick?.bid === null || tick?.bid === undefined) return;
     const bid = tick.bid;
@@ -108,12 +103,13 @@ export function useLiveCandles(instrument: string, timeframe: string, completed:
     const seed = forming && forming.t === start ? forming : null;
     if (!seed && !(p === 60_000 && start === last.t + p)) return; // no server bar for this period: do not invent an open
     setLive((prev) => {
-      if (prev && prev.t === start) {
-        return { ...prev, h: Math.max(prev.h, bid, seed?.h ?? bid), l: Math.min(prev.l, bid, seed?.l ?? bid), c: bid, v: Math.max(prev.v, seed?.v ?? 0) };
+      const old = prev?.key === key ? prev.candle : null;
+      if (old && old.t === start) {
+        return { key, candle: { ...old, h: Math.max(old.h, bid, seed?.h ?? bid), l: Math.min(old.l, bid, seed?.l ?? bid), c: bid, v: Math.max(old.v, seed?.v ?? 0) } };
       }
-      return seed ? { ...seed, h: Math.max(seed.h, bid), l: Math.min(seed.l, bid), c: bid } : { t: start, o: bid, h: bid, l: bid, c: bid, v: 0 };
+      return { key, candle: seed ? { ...seed, h: Math.max(seed.h, bid), l: Math.min(seed.l, bid), c: bid } : { t: start, o: bid, h: bid, l: bid, c: bid, v: 0 } };
     });
-  }, [fresh, tickT, tick?.bid, last?.t, forming?.t, forming?.h, forming?.l, forming?.v, p]);
+  }, [key, fresh, tickT, tick?.bid, last?.t, forming?.t, forming?.h, forming?.l, forming?.v, p]);
   const out = [...completed];
   if (forming && (!live || live.t > forming.t)) out.push(forming);
   if (live && live.t > (out[out.length - 1]?.t ?? -Infinity)) out.push(live);
@@ -159,7 +155,7 @@ export function InstrumentChart({ instrument, timeframe = "M15", height, compact
   const signals = useSignals({ instrument, limit: 100 });
   const completed = useMemo(() => toCandles(bars.data?.bars ?? []), [bars.data]);
   const forming = useMemo(() => (bars.data?.forming ? toCandles([bars.data.forming])[0] ?? null : null), [bars.data]);
-  const { candles } = useLiveCandles(instrument, timeframe, completed, forming, tick);
+  const { candles } = useLiveCandles(instrument, timeframe, completed, forming, tick, bars.data?.source);
   const t = useT();
   const { livePrice, staleQuote } = chartQuote(tick, t);
   if (bars.isPending) return compact ? <div style={{ height }} /> : <Loading label="Loading bars" />;

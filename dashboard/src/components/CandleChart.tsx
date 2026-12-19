@@ -154,6 +154,8 @@ export interface CandleChartProps {
   /** Closed positions (entry, exit, a line between), drawn only where their candles are loaded. */
   trades?: ChartTrade[];
   selectedTradeId?: string | null;
+  /** Select a closed position (Enter or Space on its mark). Given, the marks are buttons in one tab stop (arrow keys, Home, End move between them). */
+  onSelectTrade?: (id: string) => void;
   /** The live bid; pass it only while the quote is fresh (the last bar can be up to one period old). */
   livePrice?: number | null;
   /** The last known price when it is NOT fresh: drawn muted and dashed with its age, never as live. */
@@ -176,7 +178,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const two = (x: number) => String(x).padStart(2, "0");
 
 export function CandleChart({
-  candles, digits, tfMinutes, height, compact = false, showEma = true, showVolume = true, markers = [], levels = [], trades = [], selectedTradeId = null,
+  candles, digits, tfMinutes, height, compact = false, showEma = true, showVolume = true, markers = [], levels = [], trades = [], selectedTradeId = null, onSelectTrade,
   livePrice, staleQuote, seriesKey, source, focusT, markT, initialCount = 100, label, toolbar,
 }: CandleChartProps) {
   const { price_colors, timezone } = usePreferences();
@@ -187,6 +189,7 @@ export function CandleChart({
   // the scrolled-back view is anchored in TIME (open time of its last visible candle); null follows the newest bar
   const [anchorT, setAnchorT] = useState<number | null>(null);
   const [hover, setHover] = useState<{ i: number; y: number } | null>(null);
+  const [markFocus, setMarkFocus] = useState<string | null>(null); // the mark that holds the one tab stop
   const drag = useRef<{ x: number; endT: number; moved: boolean; touch: boolean } | null>(null); // a time: the window may roll meanwhile
   const svgRef = useRef<SVGSVGElement | null>(null);
   const n = candles.length;
@@ -203,20 +206,21 @@ export function CandleChart({
   // a new focus (a selected position) brings the view back to it, also after a drag; when the focus goes away (a position older than the
   // bars, or no selection) the view stays where it was (set while rendering, so the newest bars are never drawn for a frame)
   const viewEndT = useRef<number | null>(null);
-  const [focusSeen, setFocusSeen] = useState(focusT);
-  if (focusSeen !== focusT) {
-    setFocusSeen(focusT);
-    setAnchorT(focusT === undefined ? viewEndT.current : null);
+  const focus = focusT !== undefined && Number.isFinite(focusT) ? focusT : undefined; // NaN / Infinity: no focus (and never a re-render loop)
+  const [focusSeen, setFocusSeen] = useState(focus);
+  if (!Object.is(focusSeen, focus)) {
+    setFocusSeen(focus);
+    setAnchorT(focus === undefined ? viewEndT.current : null);
   }
 
   const visibleCount = Math.max(1, Math.min(count, n));
   const defaultEnd = useMemo(() => {
-    if (focusT !== undefined) {
-      const fi = candleSlot(candles, focusT, tfMs);
+    if (focus !== undefined) {
+      const fi = candleSlot(candles, focus, tfMs);
       if (fi >= 0) return Math.min(n, fi + Math.round(visibleCount * 0.3));
     }
     return n;
-  }, [candles, focusT, n, tfMs, visibleCount]);
+  }, [candles, focus, n, tfMs, visibleCount]);
   // the anchor time may have rolled out of the window or fall in a gap: use the last candle at or before it
   const anchoredEnd = anchorT === null ? null : candles.filter((k) => k.t <= anchorT).length;
   const stop = Math.min(n, Math.max(visibleCount, anchoredEnd ?? defaultEnd));
@@ -404,7 +408,7 @@ export function CandleChart({
             ref={bindSvg}
             width={width}
             height={height}
-            role="img"
+            role={onSelectTrade ? "group" : "img"} // marks that can be used must stay visible to a screen reader
             aria-label={!hasLive && staleQuote ? `${label}. ${staleQuote.text}` : label}
             className={compact ? undefined : "cursor-crosshair"}
             onPointerDown={onPointerDown}
@@ -503,6 +507,21 @@ export function CandleChart({
               const drawn = placed.sort((p, q) => q.tr.tOut - p.tr.tOut).filter(({ tr }, k) => k < MAX_DRAWN_TRADES || tr.id === selectedTradeId);
               const cx = (k: number) => Math.min(plotW, Math.max(0, geo.x(k)));
               const cy = (v: number) => Math.min(plotH - PAD_TOP, Math.max(PAD_TOP, geo.y(v)));
+              const order = [...drawn].sort((p, q) => p.tr.tOut - q.tr.tOut || p.tr.id.localeCompare(q.tr.id)).map(({ tr }) => tr.id); // left to right
+              const stop1 = order.includes(markFocus ?? "") ? markFocus : order.includes(selectedTradeId ?? "") ? selectedTradeId : drawn[0]?.tr.id; // the one tab stop
+              const onMarkKey = (event: React.KeyboardEvent<SVGGElement>, id: string) => {
+                if (event.altKey || event.ctrlKey || event.metaKey) return;
+                const at = order.indexOf(id);
+                const to = event.key === "ArrowRight" ? Math.min(order.length - 1, at + 1) : event.key === "ArrowLeft" ? Math.max(0, at - 1) : event.key === "Home" ? 0 : event.key === "End" ? order.length - 1 : -1;
+                if (to >= 0) {
+                  event.preventDefault();
+                  setMarkFocus(order[to]!);
+                  [...(svgRef.current?.querySelectorAll<SVGGElement>("[data-trade]") ?? [])].find((g) => g.getAttribute("data-trade") === order[to])?.focus();
+                } else if (onSelectTrade && (event.key === "Enter" || event.key === " ")) {
+                  event.preventDefault(); // Space must not scroll the page
+                  onSelectTrade(id);
+                }
+              };
               return drawn.map(({ tr, a, b }) => {
                 const color = tr.result === "win" ? colors.up : tr.result === "loss" ? colors.down : "var(--color-ink-3)";
                 const picked = tr.id === selectedTradeId;
@@ -516,7 +535,8 @@ export function CandleChart({
                 const up = tr.side === "BUY";
                 return (
                   <g key={`tr${tr.id}`} data-trade={tr.id} data-evidence={tr.evidence} data-result={tr.result} data-selected={picked || undefined}
-                    tabIndex={0} role="img" aria-label={tr.text} className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500">
+                    tabIndex={tr.id === stop1 ? 0 : -1} role={onSelectTrade ? "button" : "img"} aria-pressed={onSelectTrade ? picked : undefined} aria-label={tr.text}
+                    onFocus={() => setMarkFocus(tr.id)} onKeyDown={(event) => onMarkKey(event, tr.id)} className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500">
                     <title>{tr.text}</title>
                     <line data-trade-line={tr.id} x1={xi} y1={yi} x2={xo} y2={yo} stroke={color} strokeWidth={picked ? 2.4 : 1.2} strokeDasharray={dash} strokeLinecap="round" />
                     {seen(a) && <path data-trade-entry={tr.id} d={up ? `M${xi},${yi - 5}L${xi + 4.5},${yi + 3}L${xi - 4.5},${yi + 3}Z` : `M${xi},${yi + 5}L${xi + 4.5},${yi - 3}L${xi - 4.5},${yi - 3}Z`}

@@ -101,11 +101,13 @@ def _portfolio_runs(events: list[EaEvent], assignments: dict[int, EaAssignment],
         now.clear()
 
     known = {e.file_id for e in events if e.file_id}
-    steps: list[tuple[datetime, EaEvent | None]] = [(_aware(e.created_at), e) for e in events]
-    steps += [(at - MARGIN, None) for name, at in reports.items() if name not in known]  # started by nobody we know of
+    steps: list[tuple[datetime, EaEvent | None]] = []
+    for e in events:  # in the order they were recorded: a clock that was set back never reorders them
+        steps.append((max(_aware(e.created_at), steps[-1][0] if steps else _aware(e.created_at)), e))
+    steps += [(at, None) for name, at in reports.items() if name not in known]  # started by nobody we know of
     for at, event in sorted(steps, key=lambda step: step[0]):
         if event is None:
-            close(at)
+            close(at - MARGIN)
             continue
         delivered, seen = event.outcome == "delivered", reports.get(event.file_id or "")
         if delivered and event.action in ENDS_ENTRIES:

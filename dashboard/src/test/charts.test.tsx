@@ -76,7 +76,7 @@ function setup(over: Record<string, unknown> = {}) {
     "market/bars:ea-scalping": barsView(SRC_SCALP, 1), "market/ticks:ea-scalping": tickView(SRC_SCALP), ...over,
   });
 }
-const chart = async () => screen.findByRole("img", { name: /XAUUSD .* candlestick chart/ });
+const chart = async () => screen.findByRole("group", { name: /XAUUSD .* candlestick chart/ });
 const urls = (calls: Array<{ url: string }>) => calls.map((c) => c.url);
 
 describe("two independent views", () => {
@@ -249,7 +249,7 @@ describe("what is unknown, stale or missing", () => {
     });
     renderApp("/charts/scalping");
     expect(await screen.findByText(/the terminal ea-scalping is not configured/, { selector: "div" })).toBeInTheDocument();
-    expect(screen.queryByRole("img", { name: /candlestick chart/ })).toBeNull();
+    expect(screen.queryByRole("group", { name: /candlestick chart/ })).toBeNull();
     expect(await screen.findByText("Stale or missing quote")).toBeInTheDocument();
     expect(urls(calls).some((u) => u.includes("terminal=primary"))).toBe(false);
   });
@@ -373,16 +373,48 @@ describe("evidence and results", () => {
     expect(within(row).getAllByText("—").length).toBeGreaterThan(0);
   });
 
-  it("a mark on the chart can take the keyboard focus and says what it is", async () => {
+  it("the marks are one tab stop: arrows, Home and End move between them, Enter and Space select, and the chart stays a group for screen readers", async () => {
     setup();
     renderApp("/charts/intraday");
     const svg = await chart();
     await waitFor(() => expect(svg.querySelector('[data-trade="loss1"]')).not.toBeNull());
-    const mark = svg.querySelector<SVGElement>('[data-trade="loss1"]')!;
-    expect(mark).toHaveAttribute("tabindex", "0");
-    mark.focus();
-    expect(document.activeElement).toBe(mark);
-    expect(mark.getAttribute("aria-label")).toMatch(/Stop loss.*Inconclusive/);
+    const marks = () => [...svg.querySelectorAll<SVGElement>("[data-trade]")];
+    expect(marks().filter((m) => m.getAttribute("tabindex") === "0")).toHaveLength(1); // not one stop per mark
+    expect(marks().length).toBe(3);
+    const mark = (id: string) => svg.querySelector<SVGElement>(`[data-trade="${id}"]`)!;
+    expect(mark("loss1")).toHaveAttribute("role", "button"); // a child of a group: reachable by a screen reader
+    expect(mark("loss1").getAttribute("aria-label")).toMatch(/Stop loss.*Inconclusive/);
+    // left to right in time: win1 (minute 100), loss1 (300), unk1 (500)
+    const first = marks().find((m) => m.getAttribute("tabindex") === "0")!;
+    first.focus();
+    expect(document.activeElement).toBe(first);
+    await userEvent.keyboard("{Home}");
+    expect(document.activeElement).toBe(mark("win1"));
+    await userEvent.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(mark("loss1"));
+    expect(mark("loss1")).toHaveAttribute("tabindex", "0");
+    expect(mark("win1")).toHaveAttribute("tabindex", "-1");
+    await userEvent.keyboard("{End}");
+    expect(document.activeElement).toBe(mark("unk1"));
+    await userEvent.keyboard("{ArrowRight}"); // the end: it stays
+    expect(document.activeElement).toBe(mark("unk1"));
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(document.activeElement).toBe(mark("win1"));
+    expect(fireEvent.keyDown(mark("win1"), { key: "ArrowRight", altKey: true })).toBe(true); // a browser shortcut is left alone
+    await userEvent.keyboard("{ArrowRight}{Enter}"); // loss1 is selected like a click on its row
+    expect(await screen.findByRole("heading", { name: "Selected position" })).toBeInTheDocument();
+    expect(mark("loss1")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("row", { name: /Stop loss/ })).toHaveAttribute("aria-selected", "true");
+    expect(fireEvent.keyDown(mark("loss1"), { key: " " })).toBe(false); // Space does not scroll the page
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Selected position" })).toBeNull()); // the second press clears it
+  });
+
+  it("without a selection callback the marks stay plain images and the chart an image", () => {
+    const candles: Candle[] = Array.from({ length: 30 }, (_, i) => ({ t: T0 + i * 60_000, o: 1000, h: 1002, l: 998, c: 1001, v: 1 }));
+    const trade: ChartTrade = { id: "x", side: "BUY", tIn: T0 + 5 * 60_000, tOut: T0 + 8 * 60_000, entry: 1000, exit: 1001, result: "win", evidence: "reliable", text: "BUY x" };
+    render(<CandleChart candles={candles} digits={2} tfMinutes={1} height={300} label="plain chart" trades={[trade]} />);
+    expect(screen.getByRole("img", { name: "plain chart" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "BUY x" })).toHaveAttribute("tabindex", "0");
   });
 });
 
@@ -416,6 +448,7 @@ describe("the portfolio read and the experiment", () => {
     const labelled = screen.getAllByText("Earlier experiment");
     expect(labelled).toHaveLength(1);
     expect(labelled[0]!.closest("tr")).toHaveTextContent(/\+5\.00 USD/); // s-rel only
+    expect(labelled[0]!.closest("td")!.className).not.toMatch(/hidden/); // in a column that a phone shows too
     const table = screen.getByRole("heading", { name: "Closed positions" }).closest("section")!;
     expect(within(table).getAllByRole("row").length).toBe(4); // header + 3 closed: the other two carry no label
   });
@@ -470,7 +503,8 @@ describe("the query cache keeps the terminals apart", () => {
       "market/bars:ea-scalping": barsView(SRC_SCALP, 15, 2000), "market/ticks:primary": tickView(SRC_PRIMARY, { bid: 1001.2 }),
     });
     const base = fetchMock.getMockImplementation()!;
-    fetchMock.mockImplementation((input, init) => (String(input).includes("/market/ticks?terminal=ea-scalping") ? new Promise<Response>(() => undefined) : base(input, init))); // its quotes never arrive
+    const held: Array<() => void> = [];
+    fetchMock.mockImplementation((input, init) => (String(input).includes("/market/ticks?terminal=ea-scalping") ? new Promise<Response>((resolve) => held.push(() => resolve(new Response("{}", { status: 500 })))) : base(input, init))); // its quotes arrive late
     renderApp("/charts/intraday");
     const intraday = await chart();
     await waitFor(() => expect(intraday.querySelector('[data-line="live"] text')).toHaveTextContent("1,001.20"));
@@ -491,6 +525,7 @@ describe("the query cache keeps the terminals apart", () => {
     const back = await chart();
     expect(back.closest("div.min-w-0")).toHaveTextContent(/C\s*1,00\d\.\d\d/);
     expect(back.closest("div.min-w-0")).not.toHaveTextContent(/C\s*2,00\d\.\d\d/);
+    held.forEach((release) => release()); // the late answers end with the test
   });
 });
 
@@ -522,6 +557,12 @@ describe("keyboard and narrow screens", () => {
     await userEvent.keyboard("{End}");
     expect(await screen.findByRole("heading", { name: scalping })).toBeInTheDocument();
     expect(tab(scalping)).toHaveFocus();
+    for (const key of ["ArrowLeft", "Home"]) {
+      for (const mods of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }]) {
+        expect(fireEvent.keyDown(tab(scalping), { key, ...mods })).toBe(true); // not taken: Alt+Left is the browser's "back"
+      }
+    }
+    expect(screen.getByRole("heading", { name: scalping })).toBeInTheDocument();
     for (const el of screen.getAllByRole("tab")) {
       const id = el.getAttribute("aria-controls");
       if (id) expect(document.getElementById(id)).not.toBeNull(); // never a pointer to nothing
@@ -598,5 +639,47 @@ describe("keyboard and narrow screens", () => {
     await chart();
     expect(screen.queryByRole("heading", { name: "Selected position" })).toBeNull();
     expect(screen.getByRole("row", { name: /Stop loss/ })).toHaveAttribute("aria-selected", "false");
+  });
+});
+
+describe("a focus that is not a time, and the live candle across an account switch", () => {
+  it("a NaN focus is no focus and does not loop", () => {
+    const candles: Candle[] = Array.from({ length: 80 }, (_, i) => ({ t: T0 + i * 15 * 60_000, o: 1000, h: 1002, l: 998, c: 1001, v: 1 }));
+    const chart = (focusT?: number) => <CandleChart candles={candles} digits={2} tfMinutes={15} height={300} label="nan chart" initialCount={30} focusT={focusT} />;
+    const { container, rerender } = render(chart(Number.NaN));
+    const newest = [...container.querySelectorAll("g[data-t]")].map((g) => g.getAttribute("data-t"));
+    expect(newest.at(-1)).toBe(String(candles.at(-1)!.t)); // the newest bars, as without a focus
+    rerender(chart(T0 + 20 * 15 * 60_000));
+    rerender(chart(Number.NaN)); // from a real focus to NaN: the view stays, no "Too many re-renders"
+    rerender(chart(Number.POSITIVE_INFINITY));
+    expect(container.querySelectorAll("g[data-t]").length).toBe(30);
+  });
+
+  it("after an account switch the forming candle starts again from the new account's quote", async () => {
+    const minute = Math.floor(Date.now() / 60_000) * 60_000;
+    const m1 = (source: object, base: number) => ({
+      ...barsView(source, 1, base), timeframe: "M1",
+      bars: Array.from({ length: 80 }, (_, i) => ({ time: iso(minute - (80 - i) * 60_000), open: base, high: base + 1, low: base - 1, close: base + 0.2, tick_volume: 10 })),
+    });
+    const quote = (source: object, bid: number) => tickView(source, { bid, ask: bid + 0.2, time: iso(minute + 2_000), age_seconds: 1 });
+    const NEW = { ...SRC_SCALP, account_login_masked: "*****111" };
+    const { fetchMock } = setup({ "market/bars:ea-scalping": m1(SRC_SCALP, 1000), "market/ticks:ea-scalping": quote(SRC_SCALP, 1000) });
+    const base = fetchMock.getMockImplementation()!;
+    let switched = false;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (switched && /\/market\/XAUUSD\/bars/.test(url)) return new Response(JSON.stringify(m1(NEW, 1050)), { status: 200 });
+      if (switched && url.includes("/market/ticks?terminal=ea-scalping")) return new Response(JSON.stringify(quote(NEW, 1050)), { status: 200 });
+      return base(input, init);
+    });
+    const { client } = renderApp("/charts/scalping");
+    const svg = await chart();
+    const header = () => svg.closest("div.min-w-0")!;
+    await waitFor(() => expect(header()).toHaveTextContent(/O\s*1,000\.00/)); // the candle started from the first quote
+    switched = true; // account switch: bars AND quotes now come from the new account
+    await act(async () => { await client.refetchQueries({ queryKey: ["bars"] }); await client.refetchQueries({ queryKey: ["live-ticks"] }); });
+    await waitFor(() => expect(header()).toHaveTextContent(/C\s*1,050\.00/));
+    expect(header()).toHaveTextContent(/O\s*1,050\.00/); // not O 1,000 with a +5 % move
+    expect(header()).toHaveTextContent(/L\s*1,050\.00/);
   });
 });
