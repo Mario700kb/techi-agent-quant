@@ -97,7 +97,7 @@ def _intraday(db: Session, ctx: Any, now: datetime) -> dict[str, Any]:
         risk = t.risk_money or 0.0
         net = None if r["profit"] is None else round(float(r["profit"]), 2)
         positions.append({
-            "id": t.id, "strategy": "AI Fusion", "side": t.side, "status": t.status, "volume": t.volume,
+            "id": t.id, "experiment_id": None, "strategy": "AI Fusion", "side": t.side, "status": t.status, "volume": t.volume,
             "opened_at": _iso(t.opened_at), "closed_at": _iso(t.closed_at), "expires_at": _iso(t.expires_at),
             "held_seconds": _held(t.opened_at, t.closed_at, now), "entry_price": t.entry_price, "exit_price": t.exit_price,
             "stop_loss": t.stop_loss, "take_profit": t.take_profit, "close_reason": t.close_reason, "net": net,
@@ -112,7 +112,7 @@ def _intraday(db: Session, ctx: Any, now: datetime) -> dict[str, Any]:
             "blockers": [], "currency": "USD",
             "account": {"initial_balance": whole["initial_balance"], "balance": whole["balance"],
                         "equity": equity[-1] if equity else whole["balance"], "realized": whole["realized_pnl"],
-                        "closed": whole["closed_trades"], "drawdown": drawdown(equity)}}  # fmt: skip
+                        "closed": whole["closed_trades"], "experiment_id": None, "results": [], "drawdown": drawdown(equity)}}  # fmt: skip
 
 
 # ---------------------------------------------------------------- Scalping Experimental PAPER
@@ -122,7 +122,9 @@ def _scalping(db: Session, ctx: Any, now: datetime) -> dict[str, Any]:
     from maq_api.scalping.config import INITIAL_BALANCE, ScalpingConfig
 
     engine = ctx.scalping
-    row, market = ledger.account(db), engine.market(now)
+    row = ledger.account(db)
+    feed = engine.reader(db, row)
+    market = feed.market(now)
     config, _ = engine._config(db, row) if row is not None else (ScalpingConfig(), None)
     active = ledger.active_positions(db)
     closed = list(db.scalars(select(ScalpPosition).where(ScalpPosition.status == "closed")
@@ -132,22 +134,28 @@ def _scalping(db: Session, ctx: Any, now: datetime) -> dict[str, Any]:
         shown = panel.position(p, market, config, now)
         net = shown["net"]
         positions.append({
-            **{k: shown[k] for k in ("id", "strategy", "side", "status", "volume", "opened_at", "closed_at", "expires_at", "held_seconds",
+            **{k: shown[k] for k in ("id", "experiment_id", "strategy", "side", "status", "volume", "opened_at", "closed_at", "expires_at", "held_seconds",
                                      "entry_price", "exit_price", "stop_loss", "take_profit", "close_reason", "evidence", "notes")},
             "net": net, "net_r": round(net / p.risk_money, 2) if net is not None and p.risk_money > 0 else None,
             "source": {**market_source.Source("").as_dict(), **shown["source"]}})  # fmt: skip
-    results = list(db.execute(select(ScalpPosition.net).where(ScalpPosition.status == "closed").order_by(ScalpPosition.closed_at, ScalpPosition.id)).scalars())
-    steps = [INITIAL_BALANCE]
-    for net in results:
-        steps.append(steps[-1] + float(net or 0.0))
+    experiment = row.experiment_id if row is not None else None  # results of two experiments or evidence classes are never added up
+    results = [(float(net or 0.0), evidence) for net, evidence in db.execute(
+        select(ScalpPosition.net, ScalpPosition.evidence).where(ScalpPosition.status == "closed", ScalpPosition.experiment_id == experiment)
+        .order_by(ScalpPosition.closed_at, ScalpPosition.id))]  # fmt: skip
+    steps = [(row.balance if row is not None else INITIAL_BALANCE) - sum(net for net, _ in results)]  # the balance this experiment began with
+    for net, _ in results:
+        steps.append(steps[-1] + net)
+    classes = [{"evidence": kind, "closed": sum(e == kind for _, e in results), "net": round(sum(n for n, e in results if e == kind), 2)}
+               for kind in sorted({str(e) for _, e in results})]  # fmt: skip
     state = ledger.portfolio(db, row, active, market, config, now) if row is not None else None
     equity = None if state is None else round(state.equity + state.unproven_gain, 2)
     decisions = db.scalars(select(ScalpEvent).where(ScalpEvent.kind == "decision").order_by(ScalpEvent.id.desc()).limit(SIGNALS))
     signals = [{"at": _iso(d.at), "side": (d.details or {}).get("side"), "strategy": (d.details or {}).get("strategy"),
                 "accepted": d.event == "accepted", "code": d.code} for d in decisions if (d.details or {}).get("side")]  # fmt: skip
     return {"notice": panel.NOTICE, "status": row.status if row is not None else "off", "status_reason": row.status_reason if row else None,
-            "source": source_of(db, ctx, engine.terminal), "positions": positions, "signals": signals, "blockers": list(engine.blockers),
+            "source": source_of(db, ctx, feed.terminal), "positions": positions, "signals": signals, "blockers": list(engine.blockers),
             "currency": "USD",
             "account": {"initial_balance": INITIAL_BALANCE, "balance": round(row.balance, 2) if row is not None else None,
-                        "equity": equity, "realized": round(steps[-1] - steps[0], 2) if row is not None else None, "closed": len(results),
+                        "equity": equity, "realized": None, "closed": len(results) if row is not None else None,
+                        "experiment_id": experiment, "results": classes,
                         "drawdown": drawdown([*steps, *([equity] if equity is not None else [])] if row is not None else [])}}  # fmt: skip

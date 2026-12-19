@@ -348,7 +348,9 @@ RANGE_SYMBOLS: frozenset[str] = frozenset({"XAUUSD", "XAGUSD", "EURUSD", "GBPUSD
                                            "AUDUSD", "USDSEK"})  # fmt: skip
 RANGE_TIMEOUT = 60.0
 BEFORE_MAX_COUNT = 1000  # one page of an operator's chart
-BEFORE_TIMEOUT = 20.0
+BEFORE_TIMEOUT = 10.0  # the api's client waits 15 s
+BEFORE_MIN_INTERVAL = 1.0
+BEFORE_YEARS = range(1990, 2100)
 
 
 def create_app(
@@ -797,7 +799,8 @@ def create_app(
     ) -> list[Bar]:
         return await broker.bars(symbol, timeframe, count)
 
-    before_lock = asyncio.Lock()
+    before_read: list[asyncio.Task[list[Bar]]] = []  # the running or last read
+    before_lock, before_last = asyncio.Lock(), [0.0]
 
     @app.get("/bars/{symbol}/before", dependencies=data)
     async def bars_before(symbol: str, timeframe: Timeframe, before: datetime,
@@ -805,20 +808,31 @@ def create_app(
         """Read only, for the operator's chart (``techi-gateway-bars-before/1``): completed bars that opened before ``before``.
 
         A route of its own, because an older image would ignore an unknown parameter of ``/bars/{symbol}`` and answer with the
-        newest bars. It names the account it read and the clock rule it used. One request at a time; not a research export."""
-        if before.tzinfo is None:
-            raise HTTPException(status_code=422, detail={"error": "utc_required", "message": "before needs a time zone"})
+        newest bars. It names the account it read and the clock rule it used. Not a research export.
+
+        One read at a time, at most one a second. A read that outlives its time limit goes on in the terminal, so until it has
+        really ended the next request is refused (429): queued reads would hold up the ticks."""
+        if before.tzinfo is None or before.year not in BEFORE_YEARS:
+            raise HTTPException(status_code=422, detail={"error": "utc_required", "message": "before needs a time zone and a usual year"})
         if timeframe not in RANGE_MAX_DAYS:
             raise HTTPException(status_code=422, detail={"error": "timeframe", "message": "M1 to D1"})
         reader = getattr(broker, "bars_before", None)
         if reader is None:
             raise HTTPException(status_code=501, detail={"error": "not_supported"})
+        if before_lock.locked() or any(not t.done() for t in before_read):
+            raise HTTPException(status_code=429, detail={"error": "busy"}, headers={"Retry-After": "2"})
         async with before_lock:
+            await asyncio.sleep(max(0.0, BEFORE_MIN_INTERVAL - (time.monotonic() - before_last[0])))
             account = await read_account_within(broker, account_read_timeout)
+            task = asyncio.ensure_future(reader(symbol, timeframe, before.astimezone(UTC), count))
+            task.add_done_callback(lambda t: t.cancelled() or t.exception())  # an abandoned read's error is not "never retrieved"
+            before_read[:] = [task]
             try:
-                found: list[Bar] = await asyncio.wait_for(reader(symbol, timeframe, before.astimezone(UTC), count), BEFORE_TIMEOUT)
+                found: list[Bar] = await asyncio.wait_for(asyncio.shield(task), BEFORE_TIMEOUT)
             except TimeoutError:
                 raise HTTPException(status_code=504, detail={"error": "timeout"}) from None
+            finally:
+                before_last[0] = time.monotonic()
             after = await read_account_within(broker, account_read_timeout)
         if (account.server, account.login) != (after.server, after.login):
             raise HTTPException(status_code=409, detail={"error": "account_changed"})

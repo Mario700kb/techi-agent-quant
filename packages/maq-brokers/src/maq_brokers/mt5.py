@@ -630,7 +630,7 @@ class Mt5Broker:
         }
         if order.expires_at is not None:
             request["type_time"] = mt5.ORDER_TIME_SPECIFIED
-            request["expiration"] = int((order.expires_at + self._offset).timestamp())
+            request["expiration"] = int(self._to_server(order.expires_at).timestamp())
         filling = [mt5.ORDER_FILLING_RETURN] if pending else self._filling_types(info)
         result = await self._send(request, filling, order.client_order_id, order.symbol,
                                   order.side, order.volume, write=write)  # fmt: skip

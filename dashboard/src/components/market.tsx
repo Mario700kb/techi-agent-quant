@@ -3,12 +3,12 @@
 import { RISK_STEP } from "./paperExecution";
 import { Link } from "react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useAgents, useBars, useLiveTick, useSignalPaper, useSignals } from "../api/hooks";
-import type { LiveTickView, PaperExecution, SignalPaperTradeView, SignalView } from "../api/types";
+import { useAgents, useBars, useLiveSource, useLiveTick, useSignalPaper, useSignals } from "../api/hooks";
+import type { LiveTickView, MarketSource, PaperExecution, SignalPaperTradeView, SignalView } from "../api/types";
 import { formatPercent, priceDigits } from "../lib/format";
 import { T, translate, useT, type Vars } from "../lib/i18n";
 import { CandleChart, toCandles, type Candle, type ChartLevels, type ChartMarker } from "./CandleChart";
-import { cx, EmptyState, Loading } from "./ui";
+import { cx, EmptyState, Loading, Notice } from "./ui";
 
 export const TIMEFRAMES = ["M5", "M15", "H1", "H4", "D1"] as const;
 export type ChartTimeframe = (typeof TIMEFRAMES)[number];
@@ -41,6 +41,29 @@ export function tickIsFresh(tick: LiveTickView | undefined): boolean {
   if (!tick?.available || tick.bid === null || !tick.time) return false;
   if (tick.freshness) return tick.freshness === "fresh";
   return tick.age_seconds !== null && tick.age_seconds < 120;
+}
+
+const SOURCE_KEYS = ["terminal_id", "broker_server", "account_login_masked", "account_type"] as const;
+/** Two sources differ when a part both of them know differs (a part that is unknown on either side never does; no source at all = an older API). */
+export const sourceDiffers = (a: MarketSource | null | undefined, b: MarketSource | null | undefined): boolean =>
+  !!a && !!b && SOURCE_KEYS.some((key) => a[key] && b[key] && a[key] !== b[key]);
+
+/**
+ * True while the quotes come from another terminal, server, login or account type than the bars (the bars refresh every 15 s, the quotes
+ * every second, so a switch shows in the quotes first): such a quote is no price for these bars. The bars are read again once per such
+ * quote source, then the answer decides.
+ */
+export function useForeignQuote(barsSource: MarketSource | null | undefined, quoteSource: MarketSource | null | undefined, refetchBars: () => unknown): boolean {
+  const foreign = sourceDiffers(barsSource, quoteSource);
+  const asked = useRef<string | null>(null);
+  const key = foreign ? JSON.stringify(quoteSource) : null;
+  const again = useRef(refetchBars);
+  again.current = refetchBars;
+  useEffect(() => {
+    if (key !== null && asked.current !== key) again.current();
+    asked.current = key;
+  }, [key]);
+  return foreign;
 }
 
 /** The age of a quote in the words the live badge uses. */
@@ -129,7 +152,9 @@ export function InstrumentChart({ instrument, timeframe = "M15", height, compact
   toolbar?: React.ReactNode;
 }) {
   const bars = useBars(instrument, timeframe, count, compact ? 60_000 : 15_000);
-  const tick = useLiveTick(instrument);
+  const liveTick = useLiveTick(instrument);
+  const foreign = useForeignQuote(bars.data?.source, useLiveSource(), () => void bars.refetch());
+  const tick = foreign ? undefined : liveTick; // a quote of another account is no price for these bars
   const paper = useSignalPaper();
   const signals = useSignals({ instrument, limit: 100 });
   const completed = useMemo(() => toCandles(bars.data?.bars ?? []), [bars.data]);
@@ -153,6 +178,8 @@ export function InstrumentChart({ instrument, timeframe = "M15", height, compact
       );
   }
   return (
+    <>
+      {foreign && !compact && <div className="mb-2"><Notice tone="warn" title="Quote from another account">{t("The latest quote was read under another terminal, server or account than these bars. No live price is drawn until the bars are read again.")}</Notice></div>}
     <CandleChart
       candles={candles}
       digits={priceDigits(instrument)}
@@ -173,6 +200,7 @@ export function InstrumentChart({ instrument, timeframe = "M15", height, compact
       label={t("{instrument} {timeframe} candlestick chart, DEMO bars", { instrument, timeframe })}
       toolbar={<>{!compact && <LiveBadge tick={tick} />}{toolbar}</>}
     />
+    </>
   );
 }
 

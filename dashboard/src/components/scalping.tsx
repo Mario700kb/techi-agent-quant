@@ -23,6 +23,7 @@ export const STATUS: Record<string, [Tone, string]> = {
 export const BLOCKER: Record<string, string> = {
   not_activated: "Never activated", off: "Off", stopped: "Stopped", halted: "Halted by the engine", not_running: "The engine is not running",
   source_unavailable: "This server does not read prices from the scalping terminal",
+  quote_source_changed: "The terminal is not on the account, server and account type of the activation",
   kill_switch: "The global kill switch is engaged", risk_config_unavailable: "The risk configuration cannot be read", quote_unavailable: "No usable XAUUSD quote",
   quote_too_old: "The quote is older than its limit", equity_unavailable: "The virtual equity cannot be computed", daily_loss_breaker: "The daily loss breaker is tripped",
   outside_session: "Outside the entry session (UTC hours, weekdays, no holidays)", quote_clock_ahead: "The quote's time is ahead of the server", server_clock_unknown: "The trade server's clock is unknown", session_closing: "The market closes within the holding time", overload: "Paused after an overload", repeated_errors: "Paused after repeated errors", low_disk: "Not enough free disk",

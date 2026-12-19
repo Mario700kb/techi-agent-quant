@@ -378,7 +378,7 @@ code reads, add it to the schema too.
   file in `config/strategies/` (never code, never posted as free text); its version id is the
   SHA-256 of the canonical JSON. Open points are `conventions` (`unresolved` = backtest blocked);
   never fill them silently: a decision is a new version file.
-- Migration head: development and production are at `0026_scalping_paper` (2026-12-19); earlier heads: `0025_nvidia_agent` (2026-12-17), `0022_campaign_jobs` (2026-12-09, P1-10; see "Campaign job links" below; before it `0021_trading_terminals`, multi-terminal MT-1, see "Multi-terminal" below); production is at 0020_research_evidence since v03.6.0-rc1 (2026-12-01 16:03 UTC): 0018 v03.5.1 Part B schema (promotion disabled: MAQ_API_ENABLE_PROMOTION unset), 0019 research_jobs, 0020 A4-1 research evidence (append-only, never a permission). RC8 refuses schema 0020: a rollback needs a guarded `db downgrade --to 0017a_operator_passkeys` first. The A4-1 importer (`maq_api.research.importer`) runs as `techi_app`; W8 S01/S02 archives are LEGACY_UNVERIFIED only. Before 0017 (v03.5.0 linear chain 0013 -> 0014_ea_portfolios -> 0015_strategy_lifecycle -> 0016_ai_model_registry -> 0017_scheduler_context; each written on its own branch after 0013 and re-chained at integration, `down_revision` only), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
+- Migration head: development is at `0027_account_type_ea_magic`, production at `0026_scalping_paper` (2026-12-19); earlier heads: `0025_nvidia_agent` (2026-12-17), `0022_campaign_jobs` (2026-12-09, P1-10; see "Campaign job links" below; before it `0021_trading_terminals`, multi-terminal MT-1, see "Multi-terminal" below); production is at 0020_research_evidence since v03.6.0-rc1 (2026-12-01 16:03 UTC): 0018 v03.5.1 Part B schema (promotion disabled: MAQ_API_ENABLE_PROMOTION unset), 0019 research_jobs, 0020 A4-1 research evidence (append-only, never a permission). RC8 refuses schema 0020: a rollback needs a guarded `db downgrade --to 0017a_operator_passkeys` first. The A4-1 importer (`maq_api.research.importer`) runs as `techi_app`; W8 S01/S02 archives are LEGACY_UNVERIFIED only. Before 0017 (v03.5.0 linear chain 0013 -> 0014_ea_portfolios -> 0015_strategy_lifecycle -> 0016_ai_model_registry -> 0017_scheduler_context; each written on its own branch after 0013 and re-chained at integration, `down_revision` only), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
   0011 adds the Phase B campaign tables (docs/phase-3/SF_B_AI_GENERATOR.md).
 - Phase B (AI generator): the AI returns DATA only (closed pydantic models in `factory/candidates.py`);
   it fills indicators (campaign parity allow-list), entries, exits (campaign bounds) and stricter
@@ -1105,6 +1105,21 @@ code reads, add it to the schema too.
 - Provider isolation (AQ #35): a SCHEDULED run leaves an unavailable provider out while `MIN_SCHEDULED_AGENTS` (3) remain
   (`analysis.scheduled_panel`); an account whose key cannot be opened becomes an `UnavailableAgent` (nothing sent, no fallback
   transport). Votes, weights, quorum, regime rule and budgets are unchanged; a run started by hand is still refused.
+
+### Two terminals, two engines (OD-46 / OD-47, 2026-12-19; development, not deployed; ADR-0023; migration 0027_account_type_ea_magic)
+- Intraday reads `primary` (Standard), Scalping reads `ea-scalping` (Raw Spread). `ctx.markets.monitor(terminal)` raises
+  `SourceUnavailable`; never answer with the other terminal, never add a failover, a third terminal or a shared portfolio.
+  `ctx.monitor` is primary's: a new reader of it must be listed in `test_terminal_market.INTRADAY`.
+- The second price monitor runs only with `MAQ_API_TERMINAL_MARKET_DATA=ea-scalping` (host: `TECHI_TERMINAL_MARKET_DATA`). Its quotes never
+  enter `market_snapshots`, and it holds its data unless the terminal is on its BOUND account. `broker_accounts.account_type` is the
+  operator's declaration: never infer it.
+- Scalping `PROTOCOL` is version 2 (`ea-scalping`, `feed_hour` coverage). `PROTOCOL_V1` is frozen: a running experiment goes on under it on primary
+  and cannot be activated again. An experiment is bound to `eligibility["source"]`; another account, server or type opens nothing.
+- EA deals: `ea/ownership.py` names the strategy that the EA itself reported as running when the position was opened; in doubt nobody.
+  Never attribute by magic number alone.
+- `services/trade_views.py` + `GET /charts/{intraday|scalping}`: never Fusion 2 data, never results of two experiments or evidence classes added up.
+- Gateway `GET /bars/{symbol}/before` is for the operator's chart only, never research. With a documented server rule every time is
+  converted by the offset valid THEN (`Mt5Broker.set_server_time_rule`).
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

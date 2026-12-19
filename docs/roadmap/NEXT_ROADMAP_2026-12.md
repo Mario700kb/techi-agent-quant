@@ -1,12 +1,14 @@
 # Architecture review and next development roadmap
 
-**Date:** 2026-12-19 · **Status:** PROPOSED. It approves nothing and changes no code, setting or production system.
+**Date:** 2026-12-19 · **Status:** steps 1 to 5 APPROVED for development (OD-46) and changed by OD-47: **two terminals, no failover, no
+third terminal.** No deployment is approved.
 
 - **Asked by the operator on 2026-12-19:** continue the architecture and phase review, and prepare the next roadmap separately from
   v03.26.2-rc1, with priority on independent market-data routing, the multi-terminal architecture and dedicated trading charts.
 - **Basis:** code at `81ee550`, the deployment records, and read-only checks of production on 2026-12-19.
 - **The candidate v03.26.2-rc1 (`076bf10`) takes nothing from this document.**
-- **The feature freeze of 2026-12-04 still applies.** Building any part needs decision N-1 below.
+- **The feature freeze of 2026-12-04** is lifted for the five packages below only.
+- **Sections 1 and 2 describe the state before this wave.** The state of each package is in section 5.
 
 Marks: **[V]** checked in the code or in production for this review · **[R]** reported by a code reading, not reproduced.
 
@@ -113,54 +115,30 @@ Recommendation: no new program phases. The three tracks below belong to A2 (term
 
 ## 4. Target design
 
-### 4.1 Rules for market-data routing
+[ADR-0023](../adr/0023-two-terminals-two-engines.md): *****361 (Standard) serves Intraday PAPER, *****870 (Raw Spread) serves Scalping
+Experimental PAPER. Each engine uses its own terminal's quotes, specifications, spreads, costs, charts and candle history. Without its
+terminal an engine waits; it never uses the other one.
 
-1. **A source is more than a server:** terminal or provider, broker server, **account type** and symbol, under one `source_id`.
-2. **Every consumer declares what it needs:**
-
-| Policy | Who | When its source fails |
-|---|---|---|
-| pinned | analysis, PAPER entries, scalping, Fusion 2 experiments, S0 | no data, no decision |
-| protect | exits, time limits, kill switch | an equal source only; otherwise wait and report |
-| display | dashboard | another source may be shown, with its name |
-
-3. **Equal means the same broker server and the same account type**, proven by measurement. There is no automatic change to any other source.
-4. **Every stored row names its source.** Old rows stay as they are.
-5. **External data** may be shown or compared. It never prices an entry, an exit or a cost.
-
-### 4.2 Why not use `ea-scalping` as the backup now
-
-It costs nothing and protects against a stopped primary terminal. But Raw and Standard spreads differ, so stops, costs and experiments would
-change without a trace. It is useful as a **measured comparison source**. A real backup is a separate Standard account on its own terminal.
+The earlier proposal of a comparison source, a dedicated third terminal and a failover (steps MD-2 to MD-4 and MT-4) was **rejected by the
+operator on 2026-12-19**, with its memory and account needs.
 
 ## 5. Roadmap
 
 Every step is its own release with its own approval. Nothing here lifts a lock, places an order or adds a paid AI call.
 
-| Order | Step | Content | Done when | Needs |
+| Order | Release | Content | State on 2026-12-19 | Needs before deployment |
 |---|---|---|---|---|
-| 0 | v03.26.2-rc1 | already accepted, unchanged | deployed and observed | Scalping acceptance, operator |
-| 1 | **Corrective release** | MT-1: watch `mt5-ea` (T1). CH-1: C1, C2, C3, C6. M6 | a stopped second terminal alerts in a test; an old price is not drawn as current | N-1 |
-| 2 | **MD-1: the routing layer, one source** | `source_id` and policies in front of the monitor; primary is still the only source; additive migration; M4 | identical decisions on the same synthetic input; every frozen protocol hash unchanged | N-1 |
-| 3 | **MT-2: assignment fix** | T4, T5; bindings written with a magic | the same magic can be withdrawn and assigned again; no wrong attribution | in the same migration window as step 2 |
-| 4 | **CH-2: trading chart page** | entries, exits, stops, targets, AI decisions and scalping positions; one trade in focus; Fusion 2 copies excluded | synthetic acceptance on desktop and phone; nothing from a blinded experiment is visible | N-1; independent of step 2 |
-| 5 | **MT-3: primary gateway release** | `/deals`, older bars for display (C5), correct bar times over a clock change (M5) | one controlled change of primary; then deal recording on | N-5; live before **2027-03-14** |
-| 6 | **MD-2: comparison source** | read quotes of `ea-scalping`, store the comparison only | report after five full trading days: spread, age, gaps, availability | N-2 |
-| 7 | **MT-4: terminals as configuration** | one reviewed list for firewall, start order, mounts, backup, restart service; EA bridge per terminal | a simulated third terminal is filtered, watched and saved without a code change | before step 8 |
-| 8 | **MD-3: dedicated market-data terminal** | third MT5 terminal, Standard DEMO account, no EA, read only | five trading days equal to primary within limits fixed beforehand | N-4, step 7 |
-| 9 | **MD-4: failover** | first for `protect`, then a separate decision for entries, with new protocol versions | a forced primary outage closes a virtual position on time from the equal source | N-2, N-3, step 8 |
-| 10 | **CH-3: source selector and history** | older bars, comparison of two sources, terminal selector | each chart names server, account type and source | steps 5 and 6 |
+| 0 | v03.26.2-rc1 | maintenance, unchanged | candidate accepted | Scalping acceptance, operator |
+| 1 | v03.26.3-rc1 | **MT-1, CH-1:** both terminals watched; honest chart prices; polling defects | candidate | after 0; the API first, then `monitor.py` |
+| 2 | v03.27.0-rc1 | **MD-1, MT-2, CH-2:** a price source per engine, scalping protocol 2, deal ownership, two chart pages, migration 0027 | candidate | after 1; approval of the migration; account types declared |
+| 3 | gateway | **MT-3:** right times across a clock change, older candles, `/deals` on primary | candidate | approval of an MT5 change; live before **2027-03-14** |
+| 4 | activation | scalping protocol 2 on *****870 | not started | 2 to 3 trading days of measurement; the operator's own activation |
 
-**Real dependencies:** 2 after 1 · 4 after 1, in parallel with 2 · 6 after 2 · 8 after 6 and 7 · 9 after 8 · 10 after 5 and 6. Step 5 depends
-on nothing but its approval and its date.
-
-**Order of value.** Steps 1 and 2 remove blind spots without changing a decision. Step 5 is the only one with a fixed date. Steps 7 to 9 cost
-memory, an account and operator time; step 6 shows first whether they are worth it.
-
-**Before step 8, in parallel:** the restore drill (#8) and the alert channel (#14).
+**In parallel, without a release:** the restore drill (#8), the alert channel (#14) and the investor password of *****870 (#25).
 
 ### What stays out
 
+- A third terminal, another account, more memory for one, and any failover between terminals (OD-47).
 - Another chart library, a tick database, a message broker or another server.
 - MT5 candle recording: it stays off under the rule of 2026-12-04.
 - Another source for a running experiment.
@@ -171,22 +149,23 @@ memory, an account and operator time; step 6 shows first whether they are worth 
 | Change | Level |
 |---|---|
 | charts, monitoring | targeted tests |
-| routing layer, migration, exits | independent review, PostgreSQL migration round trip, replay of identical decisions on synthetic data |
-| gateway, third terminal, failover | independent review, isolated rehearsal, written rollback, operator approval for each |
+| price sources, migration, exits | independent review, PostgreSQL migration round trip, replay of identical decisions on synthetic data |
+| gateway | independent review, isolated rehearsal, written rollback, operator approval for each |
 
 Full CI runs on GitHub (OD-29).
 
 ## 6. Decisions for the operator
 
-| # | Question | Recommendation |
+| # | Question | State |
 |---|---|---|
-| N-1 | Lift the feature freeze for these three tracks? | yes, for steps 1 to 5 only; decide again after step 6 |
-| N-2 | May another source ever take part in a decision? | only an equal one (same server and account type); otherwise stop |
-| N-3 | What happens to a PAPER position when the broker changes? | keep it open and unpriced, and close it as "source changed" without counting the result |
-| N-4 | A third terminal: more RAM and a Standard DEMO account? | decide after step 6; 16 GB for the VM, because the limits with a third terminal and the sandbox add up to 12,416 MiB |
-| N-5 | One controlled change of the primary MT5 gateway? | yes, by 2027-02-28 |
-| N-6 | May the chart show price history from 2026-08-10 on? | yes for the operator's view only; never an export or an input to research. Recent prices are already shown |
-| N-7 | Investor password for *****870 (#25)? | yes, now; it needs no release |
+| N-1 | Lift the feature freeze? | decided: for the five packages (OD-46) |
+| N-2 | May another source take part in a decision? | decided: no (OD-47) |
+| N-3 | What happens to an Intraday PAPER position when the broker changes? | open; today it is closed at the new broker's price and marked |
+| N-4 | A third terminal? | decided: no (OD-47) |
+| N-5 | One controlled change of the primary MT5 gateway? | open; by 2027-02-28 |
+| N-6 | Price history from 2026-08-10 on in the chart? | decided for the operator's display only; never research |
+| N-7 | Investor password for *****870 (#25)? | open |
+| N-8 | Migration 0027 in production? | open |
 
 ## 7. What was not checked
 

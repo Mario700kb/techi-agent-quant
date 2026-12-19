@@ -48,7 +48,9 @@ def test_the_server_setting_is_off_everywhere_by_default() -> None:
     from maq_api.settings import ApiSettings
 
     root = Path(__file__).resolve().parents[3]
-    assert "MAQ_API_SCALPING_PAPER: ${TECHI_SCALPING_PAPER:-0}" in (root / "compose.onprem.yaml").read_text()
+    text = (root / "compose.onprem.yaml").read_text()
+    assert "MAQ_API_SCALPING_PAPER: ${TECHI_SCALPING_PAPER:-0}" in text
+    assert "MAQ_API_TERMINAL_MARKET_DATA: ${TECHI_TERMINAL_MARKET_DATA:-}" in text  # OD-47: off until the host sets it
     assert [ApiSettings.from_env(env).scalping_paper for env in (
         {}, {"MAQ_API_SCALPING_PAPER": "0"}, {"MAQ_API_SCALPING_PAPER": "true"}, {"MAQ_API_SCALPING_PAPER": "1"})
     ] == [False, False, False, True]  # fmt: skip

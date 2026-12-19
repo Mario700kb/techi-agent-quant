@@ -2,7 +2,7 @@
 import { render, screen } from "@testing-library/react";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { LiveTickView } from "../api/types";
+import type { LiveTickView, MarketSource } from "../api/types";
 import { InstrumentChart, LiveBadge } from "../components/market";
 
 const T0 = Date.UTC(2026, 10, 20, 0, 0);
@@ -11,10 +11,14 @@ const barViews = Array.from({ length: 30 }, (_, i) => ({
   time: new Date(T0 + i * M15).toISOString(), open: 1000, high: 1002, low: 998, close: 1001, tick_volume: 10,
 }));
 let tick: LiveTickView | undefined;
+let barsSource: MarketSource | null = null;
+let quoteSource: MarketSource | undefined;
+const refetchBars = vi.fn();
 
 vi.mock("../api/hooks", () => ({
-  useBars: () => ({ isPending: false, isError: false, data: { instrument: "TEST", available: true, bars: barViews, detail: null, forming: null, source: null } }),
+  useBars: () => ({ isPending: false, isError: false, data: { instrument: "TEST", available: true, bars: barViews, detail: null, forming: null, source: barsSource }, refetch: refetchBars }),
   useLiveTick: () => tick,
+  useLiveSource: () => quoteSource,
   useSignalPaper: () => ({ data: { open: [] } }),
   useSignals: () => ({ data: { items: [] } }),
 }));
@@ -27,7 +31,12 @@ describe("instrument chart price line", () => {
   beforeEach(() => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    refetchBars.mockClear();
+    barsSource = null;
+    quoteSource = undefined;
+  });
   const svg = () => screen.getByRole("img", { name: /TEST M15 candlestick chart/ });
 
   it("draws a fresh quote as the live line", () => {
@@ -43,6 +52,36 @@ describe("instrument chart price line", () => {
     expect(svg().querySelector('[data-line="live"]')).toBeNull();
     expect(svg().querySelector('[data-line="stale"] line')).toHaveAttribute("stroke-dasharray");
     expect(svg().textContent).toContain("last tick 3 h ago");
+  });
+
+  it("draws no live price for a quote of another account than the bars, and reads the bars again once", () => {
+    const own = { terminal_id: "primary", broker_server: "S", account_type: "standard", account_login_masked: "*****361" };
+    barsSource = own;
+    tick = quote({ freshness: "fresh" });
+    quoteSource = { ...own, account_login_masked: "*****999" };
+    const { rerender } = render(<InstrumentChart instrument="TEST" height={300} />);
+    expect(svg().querySelector('[data-line="live"]')).toBeNull();
+    expect(svg().querySelector('[data-line="stale"]')).toBeNull();
+    expect(screen.getByText("Quote from another account")).toBeInTheDocument();
+    expect(refetchBars).toHaveBeenCalledTimes(1);
+    rerender(<InstrumentChart instrument="TEST" height={300} />);
+    expect(refetchBars).toHaveBeenCalledTimes(1); // once, not at every render
+    barsSource = quoteSource; // the bars are read again: the same account
+    rerender(<InstrumentChart instrument="TEST" height={300} />);
+    expect(screen.queryByText("Quote from another account")).toBeNull();
+    expect(svg().querySelector('[data-line="live"]')).not.toBeNull();
+  });
+
+  it("an older API without a source keeps drawing the live price; a part that is unknown never counts as a difference", () => {
+    tick = quote({ freshness: "fresh" });
+    barsSource = { terminal_id: "primary", broker_server: "S", account_type: "standard", account_login_masked: "*****361" };
+    const { unmount } = render(<InstrumentChart instrument="TEST" height={300} />); // no quote source at all
+    expect(svg().querySelector('[data-line="live"]')).not.toBeNull();
+    unmount();
+    quoteSource = { terminal_id: "primary", broker_server: "S", account_type: null, account_login_masked: null };
+    render(<InstrumentChart instrument="TEST" height={300} />);
+    expect(svg().querySelector('[data-line="live"]')).not.toBeNull();
+    expect(refetchBars).not.toHaveBeenCalled();
   });
 
   it("trusts the server verdict over a small age, and falls back to the age rule when there is none", () => {

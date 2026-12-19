@@ -1,10 +1,13 @@
 // Trading charts (CH-2): two independent views, each on its own terminal and portfolio. Synthetic prices near 1000; the API is mocked.
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChartPosition, TradeChartView } from "../api/charts";
 import { CandleChart, MAX_DRAWN_TRADES, type Candle, type ChartTrade } from "../components/CandleChart";
 import { CHART_VIEWS } from "../components/tradeCharts";
+import { ChartsPage } from "../pages/Charts";
 import { mockApi, renderApp, scenarios } from "./render";
 
 beforeEach(() => {
@@ -21,10 +24,10 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const SRC_PRIMARY = { terminal_id: "primary", broker_server: "Synthetic-Demo", account_type: "standard", account_login_masked: "*****361" };
 const SRC_SCALP = { terminal_id: "ea-scalping", broker_server: "Synthetic-Raw", account_type: "raw_spread", account_login_masked: "*****870" };
 
-const barsView = (source: object, minutes: number) => ({
+const barsView = (source: object, minutes: number, base = 1000) => ({
   instrument: "XAUUSD", broker_symbol: "XAUUSD", timeframe: "M15", state: "connected", origin: "demo", available: true, detail: null, forming: null, source,
   bars: Array.from({ length: 80 }, (_, i) => {
-    const o = 1000 + Math.sin(i / 5) * 3;
+    const o = base + Math.sin(i / 5) * 3;
     return { time: iso(T0 + i * minutes * 60_000), open: o, high: o + 1.5, low: o - 1.5, close: o + 0.4, tick_volume: 100 + i };
   }),
 });
@@ -34,13 +37,15 @@ const tickView = (source: object, over: object = {}) => ({
 });
 
 const position = (id: string, minute: number, over: Partial<ChartPosition> = {}, source = SRC_PRIMARY): ChartPosition => ({
-  id, strategy: "synthetic", side: "BUY", status: "closed", volume: 0.1, opened_at: iso(T0 + minute * 60_000), closed_at: iso(T0 + (minute + 40) * 60_000), expires_at: null,
+  id, experiment_id: source === SRC_SCALP ? "exp-1" : null, strategy: "synthetic", side: "BUY", status: "closed", volume: 0.1, opened_at: iso(T0 + minute * 60_000), closed_at: iso(T0 + (minute + 40) * 60_000), expires_at: null,
   held_seconds: 2400, entry_price: 1001, exit_price: 1003, stop_loss: 999.5, take_profit: 1003, close_reason: "take_profit", net: 20, net_r: 1.3, evidence: "recorded", notes: [], source, ...over,
 });
-const account = { initial_balance: 10000, balance: 10050, equity: 10060, realized: 50, closed: 3, drawdown: { current: 10, current_share: 0.001, max: 40, max_share: 0.004 } };
+const account = { initial_balance: 10000, balance: 10050, equity: 10060, realized: 50, closed: 3, experiment_id: null, results: [], drawdown: { current: 10, current_share: 0.001, max: 40, max_share: 0.004 } };
 const view = (portfolio: "intraday" | "scalping", over: Partial<TradeChartView> = {}): TradeChartView => ({
   portfolio, data_origin: "paper", instrument: "XAUUSD", as_of: iso(Date.now()), notice: "Synthetic PAPER results, not broker results.", status: "running", status_reason: null, currency: "USD",
-  source: portfolio === "intraday" ? SRC_PRIMARY : SRC_SCALP, positions: [], signals: [], blockers: [], account, ...over,
+  source: portfolio === "intraday" ? SRC_PRIMARY : SRC_SCALP, positions: [], signals: [], blockers: [],
+  account: portfolio === "intraday" ? account : { ...account, realized: null, experiment_id: "exp-1", results: [{ evidence: "reliable", closed: 1, net: 5 }] }, // Scalping: the results of the experiment by class
+  ...over,
 });
 
 const INTRADAY = view("intraday", {
@@ -222,7 +227,7 @@ describe("what is unknown, stale or missing", () => {
   });
 
   it("shows a dash for every unknown number, never zero", async () => {
-    const empty = { initial_balance: null, balance: null, equity: null, realized: null, closed: null, drawdown: { current: null, current_share: null, max: null, max_share: null } };
+    const empty = { initial_balance: null, balance: null, equity: null, realized: null, closed: null, experiment_id: null, results: [], drawdown: { current: null, current_share: null, max: null, max_share: null } };
     setup({ "charts/intraday": view("intraday", { account: empty, positions: [position("n1", 100, { net: null, net_r: null, entry_price: null, stop_loss: null, take_profit: null, held_seconds: null, evidence: null, exit_price: null }),
       position("n2", 600, { status: "open", closed_at: null, exit_price: null, net: null, net_r: null, take_profit: null, stop_loss: null, evidence: null, held_seconds: null })] }) });
     renderApp("/charts/intraday");
@@ -295,5 +300,303 @@ describe("a dense run", () => {
     const { container } = draw(null);
     const sl = container.querySelector('line[data-level="SL"]')!;
     expect(Number(sl.getAttribute("x2"))).toBeLessThan(720 - 100); // plot width 800 - axis 80; it stops at the 20th candle
+  });
+});
+
+describe("the price axis and the view", () => {
+  const bars: Candle[] = Array.from({ length: 80 }, (_, i) => ({ t: T0 + i * 15 * 60_000, o: 1000, h: 1002, l: 998, c: 1001, v: 1 }));
+  const draw = (props: Partial<React.ComponentProps<typeof CandleChart>> = {}) => render(<CandleChart candles={bars} digits={2} tfMinutes={15} height={300} label="axis chart" initialCount={80} {...props} />);
+  const wick = (container: HTMLElement) => {
+    const line = container.querySelector("g[data-t] line")!;
+    return Math.abs(Number(line.getAttribute("y2")) - Number(line.getAttribute("y1")));
+  };
+  const visible = (container: HTMLElement) => [...container.querySelectorAll("g[data-t]")].map((g) => Number(g.getAttribute("data-t")));
+  const far = { id: "old", side: "BUY" as const, entry: 900, sl: 890, tp: 910, label: "old" };
+
+  it("a level that ended before the loaded bars does not stretch the axis; one that touches them does", () => {
+    const plain = wick(draw().container);
+    document.body.innerHTML = "";
+    const ended = draw({ levels: [{ ...far, t: T0 - 3 * 24 * 3_600_000, tEnd: T0 - 2 * 24 * 3_600_000 }] });
+    expect(ended.container.querySelector('line[data-level="SL"]')).toBeNull(); // not drawn ...
+    expect(wick(ended.container)).toBeCloseTo(plain, 5); // ... so it does not move the candles either
+    document.body.innerHTML = "";
+    const open = draw({ levels: [{ ...far, t: T0 + 10 * 15 * 60_000 }] });
+    expect(open.container.querySelector('line[data-level="SL"]')).not.toBeNull();
+    expect(wick(open.container)).toBeLessThan(plain / 5);
+  });
+
+  it("a selected position older than the bars leaves the view where it is (also after another selection)", () => {
+    const chart = (focusT?: number) => <CandleChart candles={bars} digits={2} tfMinutes={15} height={300} label="view chart" initialCount={30} focusT={focusT} />;
+    const { container, rerender } = render(chart());
+    const newest = visible(container);
+    expect(newest.at(-1)).toBe(bars.at(-1)!.t);
+    rerender(chart(T0 + 20 * 15 * 60_000)); // a position inside the bars: the view goes to it
+    const shown = visible(container);
+    expect(shown.at(-1)).toBeLessThan(bars.at(-1)!.t);
+    rerender(chart(undefined)); // another one, older than the bars (no focus): the view is not moved to the newest bars
+    expect(visible(container)).toEqual(shown);
+  });
+
+  it("two levels with the same time and entry draw with their own keys", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const same = { t: T0 + 10 * 15 * 60_000, side: "BUY" as const, entry: 1000, tp: 1002, label: "same" };
+    const { container } = draw({ levels: [{ ...same, id: "a", sl: 999 }, { ...same, id: "b", sl: 998.5 }] });
+    expect(container.querySelectorAll('line[data-level="SL"]')).toHaveLength(2);
+    expect(error.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+  });
+});
+
+describe("evidence and results", () => {
+  it("a recorded exit has its own mark and legend text, never the reliable one", async () => {
+    setup();
+    renderApp("/charts/intraday");
+    const svg = await chart();
+    await waitFor(() => expect(svg.querySelector('[data-trade="win1"]')).not.toBeNull());
+    expect(svg.querySelector('[data-trade="win1"]')).toHaveAttribute("data-evidence", "recorded");
+    expect(svg.querySelector('[data-trade="win1"]')).toHaveAttribute("aria-label", expect.stringContaining("Recorded"));
+    expect(svg.querySelector('[data-trade-line="win1"]')!.getAttribute("stroke-dasharray")).not.toBeNull(); // not the solid line of a reliable exit
+    expect(screen.getByText("Recorded exit")).toBeInTheDocument();
+  });
+
+  it("an unknown result is not drawn or coloured as a loss", async () => {
+    setup();
+    renderApp("/charts/intraday");
+    const svg = await chart();
+    await waitFor(() => expect(svg.querySelector('[data-trade="unk1"]')).not.toBeNull());
+    expect(svg.querySelector('[data-trade="unk1"]')).toHaveAttribute("data-result", "unknown");
+    expect(svg.querySelector('[data-trade="loss1"]')).toHaveAttribute("data-result", "loss");
+    expect(svg.querySelector('[data-trade-line="unk1"]')!.getAttribute("stroke")).toBe("var(--color-ink-3)");
+    expect(svg.querySelector('[data-trade-line="loss1"]')!.getAttribute("stroke")).not.toBe("var(--color-ink-3)");
+    const row = screen.getAllByRole("row").find((r) => /Unknown/.test(r.textContent ?? ""))!;
+    expect(row.querySelector(".text-rose-400")).toBeNull();
+    expect(row.querySelector(".text-emerald-400")).toBeNull();
+    expect(within(row).getAllByText("—").length).toBeGreaterThan(0);
+  });
+
+  it("a mark on the chart can take the keyboard focus and says what it is", async () => {
+    setup();
+    renderApp("/charts/intraday");
+    const svg = await chart();
+    await waitFor(() => expect(svg.querySelector('[data-trade="loss1"]')).not.toBeNull());
+    const mark = svg.querySelector<SVGElement>('[data-trade="loss1"]')!;
+    expect(mark).toHaveAttribute("tabindex", "0");
+    mark.focus();
+    expect(document.activeElement).toBe(mark);
+    expect(mark.getAttribute("aria-label")).toMatch(/Stop loss.*Inconclusive/);
+  });
+});
+
+describe("the portfolio read and the experiment", () => {
+  it("keeps showing the last equity and positions with a warning when a later read fails, and always shows when it was read", async () => {
+    const { fetchMock } = setup();
+    const base = fetchMock.getMockImplementation()!;
+    let failing = false;
+    fetchMock.mockImplementation(async (input, init) => (failing && String(input).includes("/charts/intraday") ? new Response("{}", { status: 500 }) : base(input, init)));
+    const { client } = renderApp("/charts/intraday");
+    const summary = (await screen.findByRole("heading", { name: "Summary" })).closest("section")!;
+    expect(screen.queryByText("The chart data could not be refreshed")).toBeNull();
+    expect(within(summary).getByText("Last read").nextElementSibling!.querySelector("time")).toHaveAttribute("datetime", INTRADAY.as_of);
+    failing = true;
+    await act(async () => { await client.refetchQueries({ queryKey: ["charts", "intraday"] }); });
+    expect(await screen.findByText("The chart data could not be refreshed")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Summary" })).toBeInTheDocument(); // the last read is still there
+    expect(screen.getByRole("heading", { name: "Closed positions" })).toBeInTheDocument();
+  });
+
+  it("shows the experiment's results class by class, never as one sum, and marks only the earlier experiments' rows", async () => {
+    const results: TradeChartView["account"]["results"] = [{ evidence: "reliable", closed: 3, net: 12 }, { evidence: "inconclusive", closed: 2, net: -4 }, { evidence: "administrative", closed: 1, net: 0 }];
+    setup({ "charts/scalping": view("scalping", { ...SCALPING, account: { ...account, realized: null, experiment_id: "exp-1", results }, positions: [...SCALPING.positions.filter((p) => p.id !== "s-rel"), { ...SCALPING.positions.find((p) => p.id === "s-rel")!, experiment_id: "exp-0" }] }) });
+    renderApp("/charts/scalping");
+    const summary = (await screen.findByRole("heading", { name: "Summary" })).closest("section")!;
+    const stat = within(summary).getByText("Realized result of this experiment").nextElementSibling as HTMLElement;
+    const lines = within(stat).getAllByRole("listitem").map((li) => li.textContent);
+    expect(lines).toEqual(["+12.00 USD (3) Reliable", "−4.00 USD (2) Inconclusive", "0.00 USD (1) Administrative"].map((x) => expect.stringMatching(new RegExp(x.replace(/[+().]/g, "\\$&").replace("−", "[−-]")))));
+    expect(summary.textContent).not.toMatch(/\+8\.00/); // 12 - 4: no sum
+    expect(within(summary).queryByText("Realized result")).toBeNull();
+    const labelled = screen.getAllByText("Earlier experiment");
+    expect(labelled).toHaveLength(1);
+    expect(labelled[0]!.closest("tr")).toHaveTextContent(/\+5\.00 USD/); // s-rel only
+    const table = screen.getByRole("heading", { name: "Closed positions" }).closest("section")!;
+    expect(within(table).getAllByRole("row").length).toBe(4); // header + 3 closed: the other two carry no label
+  });
+});
+
+describe("a quote of another account", () => {
+  const OTHER = { ...SRC_PRIMARY, account_login_masked: "*****999" };
+  const barCalls = (calls: Array<{ url: string }>) => urls(calls).filter((u) => /\/market\/XAUUSD\/bars/.test(u));
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+
+  it("draws no live price under the old account's bars, says so, and reads the bars again once", async () => {
+    const { calls } = setup({ "market/ticks:primary": tickView(OTHER) });
+    renderApp("/charts/intraday");
+    const svg = await chart();
+    expect(await screen.findByText("Quote from another account")).toBeInTheDocument();
+    await settle();
+    expect(svg.querySelector('[data-line="live"]')).toBeNull();
+    expect(svg.querySelector('[data-line="stale"]')).toBeNull();
+    expect(screen.queryByText("LIVE PRICE")).toBeNull();
+    expect(screen.queryByText("Stale or missing quote")).toBeNull();
+    expect(barCalls(calls)).toHaveLength(2); // the first read and one more, not a loop
+  });
+
+  it("draws the live price again when the bars come from the same account as the quote", async () => {
+    const { fetchMock } = setup({ "market/ticks:primary": tickView(OTHER) });
+    const base = fetchMock.getMockImplementation()!;
+    let reads = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (/\/market\/XAUUSD\/bars/.test(String(input)) && ++reads > 1) return new Response(JSON.stringify(barsView(OTHER, 15)), { status: 200 }); // the account switched
+      return base(input, init);
+    });
+    renderApp("/charts/intraday");
+    await chart();
+    await waitFor(() => expect(screen.queryByText("Quote from another account")).toBeNull());
+    await waitFor(async () => expect((await chart()).querySelector('[data-line="live"]')).not.toBeNull());
+    expect(reads).toBe(2);
+  });
+
+  it("an older API without a source keeps drawing the live price as before", async () => {
+    const { source: _source, ...old } = tickView(SRC_PRIMARY);
+    setup({ "market/ticks:primary": old });
+    renderApp("/charts/intraday");
+    const svg = await chart();
+    await waitFor(() => expect(svg.querySelector('[data-line="live"]')).not.toBeNull());
+    expect(screen.queryByText("Quote from another account")).toBeNull();
+  });
+});
+
+describe("the query cache keeps the terminals apart", () => {
+  it("at the same timeframe each tab shows its own terminal's bars and quotes, never the other's cached ones", async () => {
+    const { fetchMock } = setup({
+      "market/bars:ea-scalping": barsView(SRC_SCALP, 15, 2000), "market/ticks:primary": tickView(SRC_PRIMARY, { bid: 1001.2 }),
+    });
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => (String(input).includes("/market/ticks?terminal=ea-scalping") ? new Promise<Response>(() => undefined) : base(input, init))); // its quotes never arrive
+    renderApp("/charts/intraday");
+    const intraday = await chart();
+    await waitFor(() => expect(intraday.querySelector('[data-line="live"] text')).toHaveTextContent("1,001.20"));
+    expect(intraday.closest("div.min-w-0")).toHaveTextContent(/C\s*1,00\d\.\d\d/);
+
+    await userEvent.click(screen.getByRole("tab", { name: "Scalping Experimental PAPER" }));
+    await screen.findByRole("heading", { name: "Scalping Experimental PAPER" });
+    await userEvent.click(within(screen.getByRole("group", { name: "Timeframe" })).getByRole("button", { name: "M15" })); // the same timeframe as Intraday's
+    const scalping = await chart();
+    await waitFor(() => expect(scalping.closest("div.min-w-0")).toHaveTextContent(/C\s*2,00\d\.\d\d/));
+    expect(scalping.closest("div.min-w-0")).not.toHaveTextContent(/C\s*1,00\d\.\d\d/);
+    expect(scalping.querySelector('[data-line="live"]')).toBeNull(); // Intraday's cached quote is not this terminal's
+    expect(screen.queryByText("Quote from another account")).toBeNull();
+    expect(screen.queryByText("LIVE PRICE")).toBeNull();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Intraday PAPER" }));
+    await screen.findByRole("heading", { name: "Intraday PAPER" });
+    const back = await chart();
+    expect(back.closest("div.min-w-0")).toHaveTextContent(/C\s*1,00\d\.\d\d/);
+    expect(back.closest("div.min-w-0")).not.toHaveTextContent(/C\s*2,00\d\.\d\d/);
+  });
+});
+
+describe("keyboard and narrow screens", () => {
+  it("the tabs move with the arrow keys, Home and End, and only the open one is in the tab order", async () => {
+    setup();
+    renderApp("/charts/intraday");
+    await chart();
+    const tab = (name: string) => screen.getByRole("tab", { name }); // the page is built anew for every path: ask again each time
+    const intraday = "Intraday PAPER";
+    const scalping = "Scalping Experimental PAPER";
+    expect(tab(intraday)).toHaveAttribute("tabindex", "0");
+    expect(tab(scalping)).toHaveAttribute("tabindex", "-1");
+    tab(intraday).focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(await screen.findByRole("heading", { name: scalping })).toBeInTheDocument();
+    expect(tab(scalping)).toHaveFocus();
+    expect(tab(scalping)).toHaveAttribute("aria-selected", "true");
+    expect(tab(scalping)).toHaveAttribute("tabindex", "0");
+    expect(tab(intraday)).toHaveAttribute("tabindex", "-1");
+    await userEvent.keyboard("{ArrowRight}"); // wraps
+    expect(await screen.findByRole("heading", { name: intraday })).toBeInTheDocument();
+    expect(tab(intraday)).toHaveFocus();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(await screen.findByRole("heading", { name: scalping })).toBeInTheDocument();
+    await userEvent.keyboard("{Home}");
+    expect(await screen.findByRole("heading", { name: intraday })).toBeInTheDocument();
+    expect(tab(intraday)).toHaveFocus();
+    await userEvent.keyboard("{End}");
+    expect(await screen.findByRole("heading", { name: scalping })).toBeInTheDocument();
+    expect(tab(scalping)).toHaveFocus();
+    for (const el of screen.getAllByRole("tab")) {
+      const id = el.getAttribute("aria-controls");
+      if (id) expect(document.getElementById(id)).not.toBeNull(); // never a pointer to nothing
+    }
+    expect(tab(scalping).getAttribute("aria-controls")).not.toBeNull();
+  });
+
+  it("a row reacts to Space as well as Enter, and Space does not scroll the page", async () => {
+    setup();
+    renderApp("/charts/intraday");
+    await chart();
+    const row = screen.getByRole("row", { name: /Stop loss/ });
+    expect(fireEvent.keyDown(row, { key: " " })).toBe(false); // preventDefault was called
+    expect(row).toHaveAttribute("aria-selected", "true");
+    expect(fireEvent.keyDown(row, { key: " " })).toBe(false);
+    expect(row).toHaveAttribute("aria-selected", "false");
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(row).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("selecting a row on a narrow screen scrolls the chart into view; on a wide one it does not", async () => {
+    const scroll = vi.fn();
+    const width = window.innerWidth;
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { value: scroll, configurable: true });
+    try {
+      Object.defineProperty(window, "innerWidth", { value: 500, configurable: true, writable: true });
+      setup();
+      renderApp("/charts/intraday");
+      await chart();
+      await userEvent.click(screen.getByRole("row", { name: /Stop loss/ }));
+      expect(scroll).toHaveBeenCalledTimes(1);
+      await userEvent.click(screen.getByRole("row", { name: /Stop loss/ })); // clearing the selection does not scroll
+      expect(scroll).toHaveBeenCalledTimes(1);
+      window.innerWidth = 1280;
+      await userEvent.click(screen.getByRole("row", { name: /Stop loss/ }));
+      expect(scroll).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: width, configurable: true, writable: true });
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it("without scrollIntoView (jsdom) selecting a row on a narrow screen still works", async () => {
+    const width = window.innerWidth;
+    try {
+      Object.defineProperty(window, "innerWidth", { value: 500, configurable: true, writable: true });
+      setup();
+      renderApp("/charts/intraday");
+      await chart();
+      await userEvent.click(screen.getByRole("row", { name: /Stop loss/ }));
+      expect(screen.getByRole("heading", { name: "Selected position" })).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: width, configurable: true, writable: true });
+    }
+  });
+
+  it("the views are rebuilt when the tab changes: a selection does not follow (also without the page boundary that is keyed by path)", async () => {
+    setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchInterval: false, staleTime: Infinity } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/charts/intraday"]}>
+          <Routes><Route path="/charts/:portfolio" element={<ChartsPage />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await chart();
+    await userEvent.click(screen.getByRole("row", { name: /Stop loss/ }));
+    expect(await screen.findByRole("heading", { name: "Selected position" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Scalping Experimental PAPER" }));
+    await screen.findByRole("heading", { name: "Scalping Experimental PAPER" });
+    await userEvent.click(screen.getByRole("tab", { name: "Intraday PAPER" }));
+    await screen.findByRole("heading", { name: "Intraday PAPER" });
+    await chart();
+    expect(screen.queryByRole("heading", { name: "Selected position" })).toBeNull();
+    expect(screen.getByRole("row", { name: /Stop loss/ })).toHaveAttribute("aria-selected", "false");
   });
 });

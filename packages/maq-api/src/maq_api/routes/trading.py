@@ -297,8 +297,8 @@ async def market_bars(
     if broker is None:
         return missing("the MT5 link is not open yet", quote.broker_symbol)
     identity = snap.identity
-    if before is not None and before.tzinfo is None:
-        return missing("before needs a time zone", quote.broker_symbol)
+    if before is not None and (before.tzinfo is None or not 1990 <= before.year < 2100):
+        return missing("before needs a time zone and a usual year", quote.broker_symbol)
     try:
         if before is not None:  # older candles for the operator's eyes: shown, never stored or exported
             rows = (await broker.bars_before(quote.broker_symbol, Timeframe(timeframe), before, count))["bars"]

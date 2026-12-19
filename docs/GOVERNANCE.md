@@ -62,8 +62,11 @@ Dedicated IC Markets DEMO accounts (logins masked; no third account unless a tec
 
 | Account | Terminal | Platform part |
 |---|---|---|
-| `*****361` | `primary` (Docker) | AI Quant |
-| `*****870` | `ea-scalping` (Docker) | TECHI Gold Bot |
+| `*****361` (Standard) | `primary` (Docker) | AI Quant: Intraday PAPER |
+| `*****870` (Raw Spread) | `ea-scalping` (Docker) | TECHI Gold Bot (orders, not authorized) and Scalping Experimental PAPER (reads prices only) |
+
+OD-47 (2026-12-19): these two terminals are the target architecture; no third one. How both parts share `*****870` without sharing the
+right to place orders: [ADR-0023](adr/0023-two-terminals-two-engines.md).
 
 Rules:
 - **One execution authority per account at any time.** An account may hold a trading-capable session only where its

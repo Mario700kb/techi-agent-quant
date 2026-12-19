@@ -329,7 +329,10 @@ export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense, 
             <tr
               key={rowKey(row)}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
-              onKeyDown={onRowClick ? (event) => { if (event.key === "Enter") onRowClick(row); } : undefined}
+              onKeyDown={onRowClick ? (event) => {
+                if (event.key === "Enter") onRowClick(row);
+                else if (event.key === " " && event.target === event.currentTarget) { event.preventDefault(); onRowClick(row); } // Space must not scroll the page
+              } : undefined}
               tabIndex={onRowClick ? 0 : undefined}
               aria-selected={selected !== undefined ? selected === rowKey(row) : undefined}
               className={cx(onRowClick && "cursor-pointer hover:bg-surface-2 focus:bg-surface-2 focus:outline-none",

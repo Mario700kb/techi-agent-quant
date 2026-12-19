@@ -11,6 +11,23 @@ since 2026-12-19 (v03.26.1-rc1), allowed by the server, **not activated**.
 The authoritative text is `maq_api.scalping.protocol.PROTOCOL`. `test_scalping_continuity.py` pins both hashes: a change is a
 new protocol and needs a new activation.
 
+## Protocol 2 (development, not deployed)
+
+`SQ-XAU-SCALP-PAPER-02`, sha256 `74fc018437b37c86b843798b2eb1f70bce0fcbf865bbe48ce62ce4cb3f7fcebe` (OD-47,
+[ADR-0023](../adr/0023-two-terminals-two-engines.md)). Limits, signals, sizing, fills, exits and evidence rules are those below. What differs:
+
+| | Protocol 1 | Protocol 2 |
+|---|---|---|
+| Prices, specification, margin terms, bars | `primary` (Standard) | `ea-scalping` (Raw Spread), with a monitor of its own |
+| Quote coverage | hourly S0 records | hourly `feed_hour` records of this terminal's own account, about 2 to 3 trading days after the deployment |
+| Extra gate | | the terminal is on its bound account, declared as Raw Spread, and current |
+| Another account, server or account type while it runs | closes as inconclusive | also opens nothing (`quote_source_changed`) until the source of the activation is back |
+
+- The release with protocol 2 activates protocol 2 only. An experiment that runs under protocol 1 goes on under it, on `primary`, until it ends.
+- Without its terminal the engine opens **and closes** nothing, also not at the time limit or after an emergency stop. It never asks `primary`.
+- The virtual balance carries over; results are reported per experiment and per evidence class, never added up.
+- It needs `TECHI_TERMINAL_MARKET_DATA=ea-scalping` on the host and both account types declared in Settings, MT5 accounts.
+
 ## What it is
 
 A local engine that opens and closes **virtual** XAUUSD positions on its own USD 10,000 account, next to Intraday PAPER. It has no

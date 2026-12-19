@@ -162,6 +162,84 @@ def test_the_meter_names_its_source_or_counts_for_nothing(make_client: Callable[
     assert second["source"] is None  # the account changed within the hour
 
 
+def test_each_chart_request_reads_the_terminal_it_names(make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from maq_api.market_provenance import AccountIdentity
+    from maq_api.services.market import ConnectionState
+    from maq_brokers.gateway import HistoryUnsupported
+    from maq_core.domain import Bar, Tick
+
+    from .test_fusion2_integration import Monitor
+
+    client = make_client()
+    ctx: Any = client.app.state.context  # type: ignore[attr-defined]
+    now = datetime.now(UTC)
+
+    class Feed(Monitor):
+        instruments = ("XAUUSD",)
+
+        def __init__(self, price: float, login: str) -> None:
+            super().__init__(ctx.monitor)
+            self.price, self.old = price, False
+            self.snapshot.identity = AccountIdentity("Sim-Demo", login, None, "demo")
+            self.snapshot.state, self.snapshot.detail = ConnectionState.CONNECTED, None
+            self.snapshot.origin, self.snapshot.account.kind = SimpleNamespace(value="demo"), SimpleNamespace(value="demo")
+            self.quote(price, price + 1, now)
+            self._broker = self
+
+        held = server_offset_hours = lambda self: None
+        threshold = lambda self, name: 60.0  # noqa: E731
+
+        async def read_identity(self) -> AccountIdentity:
+            return self.snapshot.identity  # type: ignore[no-any-return]
+
+        async def tick(self, symbol: str) -> Tick:
+            return Tick(symbol=symbol, bid=self.price, ask=self.price + 1, time=now)
+
+        async def bars(self, symbol: str, timeframe: Any, count: int) -> list[Bar]:
+            return [Bar(time=now - timedelta(hours=3), open=self.price, high=self.price, low=self.price, close=self.price, tick_volume=1)]
+
+        async def bars_before(self, symbol: str, timeframe: Any, before: datetime, count: int) -> dict[str, Any]:
+            if self.old:
+                raise HistoryUnsupported("404")
+            return {"bars": await self.bars(symbol, timeframe, count)}
+
+    monkeypatch.setattr(ctx, "monitor", Feed(5000.0, "*****361"))
+    ctx.terminal_markets[EA_SCALPING] = Feed(1000.0, "*****870")
+    for query, price, login in (("", 5000.0, "*****361"), ("terminal=primary", 5000.0, "*****361"), ("terminal=ea-scalping", 1000.0, "*****870")):
+        for older in ("", "&before=2031-01-01T00:00:00Z"):
+            bars = client.get(f"/api/v1/market/XAUUSD/bars?timeframe=H1&{query}{older}").json()
+            assert bars["bars"][0]["open"] == price and bars["source"]["account_login_masked"] == login, bars
+        ticks = client.get(f"/api/v1/market/ticks?{query}").json()
+        assert ticks["ticks"][0]["bid"] == price and ticks["source"]["account_login_masked"] == login
+    for wrong in ("0001-01-01T00:00:00Z", "2027-01-01T00:00:00"):
+        assert client.get("/api/v1/market/XAUUSD/bars", params={"before": wrong}).json()["detail"] == "before needs a time zone and a usual year"
+    ctx.terminal_markets[EA_SCALPING].old = True
+    body = client.get("/api/v1/market/XAUUSD/bars?terminal=ea-scalping&before=2031-01-01T00:00:00Z").json()
+    assert body["available"] is False and body["detail"] == "older candles need a newer MT5 gateway"
+
+
+def test_a_declared_type_belongs_to_one_login(make_client: Callable[..., TestClient]) -> None:
+    from types import SimpleNamespace
+
+    from maq_api.services import mt5_accounts
+
+    ctx: Any = make_client().app.state.context  # type: ignore[attr-defined]
+    seen = SimpleNamespace(snapshot=SimpleNamespace(identity=SimpleNamespace(server="ICMarketsSC-Demo", login_masked="*****870")))
+    markets = market_source.MarketSources(lambda t: seen if t == EA_SCALPING else None)
+    with ctx.database.session() as db:
+        account = bind_terminal(db, server="ICMarketsSC-Demo").id
+    markets.refresh_types(ctx.database)
+    assert markets.kept_type(EA_SCALPING, "ICMarketsSC-Demo", "*****870") == "raw_spread"
+    for server, login in (("ICMarketsSC-Demo", "*****999"), ("Other-Demo", "*****870"), (None, None)):  # kept in memory for up to 30 s
+        assert markets.kept_type(EA_SCALPING, server, login) is None
+    with ctx.database.session() as db:
+        mt5_accounts.update(db, None, account, version=1, changes={"login": "99990999"})
+    with ctx.database.session() as db:
+        assert db.get(BrokerAccount, account).account_type is None  # it was declared for the other login
+
+
 def test_every_reader_of_primary_is_known() -> None:
     """A new module that reads ``ctx.monitor`` must decide which terminal it belongs to; scalping may never read primary directly."""
     root = Path(market_source.__file__).parent

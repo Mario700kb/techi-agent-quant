@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from itertools import count
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -17,6 +18,7 @@ from maq_api.db.models import (
     EaAssignment,
     EaEvent,
     EaPortfolio,
+    EaStatusSnapshot,
     ExecutionDeal,
     FactoryStrategyVersion,
 )
@@ -24,11 +26,20 @@ from maq_api.db.session import Database
 from maq_api.ea import ownership, service
 from maq_api.services import terminal_reconcile as rec
 
-from .scalping_support import bind_terminal
+from .scalping_support import (
+    NOW,
+    activate,
+    attempt,
+    bind_terminal,
+    candidate,
+    fill_all,
+    market,
+)
 from .test_migrations_roundtrip import postgres_guard, reset_postgres
 
 T = datetime(2031, 3, 5, 10, tzinfo=UTC)
 EA, MAGIC = "ea-scalping", 770001
+NUMBERS = count(1)
 POSTGRES = os.environ.get("MAQ_TEST_POSTGRES_URL", "")
 
 
@@ -68,9 +79,18 @@ def assign(s: Any, at: datetime, name: str = "v1", portfolio: str = "gold-a", ma
 
 
 def event(s: Any, at: datetime, action: str, assignment: int | None, portfolio: str = "gold-a", outcome: str = "delivered",
-          until: datetime | None = None) -> None:  # fmt: skip
+          until: datetime | None = None, reported: timedelta | None = timedelta(0), **facts: Any) -> None:  # fmt: skip
+    """One control event; a delivered start is reported by the EA as running after ``reported`` (None: never)."""
+    seq = next(NUMBERS) if outcome == "delivered" else None
     s.add(EaEvent(portfolio_id=portfolio, assignment_id=assignment, kind="control", action=action, outcome=outcome, reason="synthetic",
-                  created_at=at, valid_until=until))  # fmt: skip
+                  created_at=at, valid_until=until, details=facts, seq=seq))  # fmt: skip
+    s.flush()
+    if seq is not None and action == "start" and reported is not None:
+        report(s, at + reported, seq, portfolio)
+
+
+def report(s: Any, at: datetime, seq: int, portfolio: str = "gold-a") -> None:
+    s.add(EaStatusSnapshot(portfolio_id=portfolio, received_at=at, state="running", digest="0" * 64, body={"manifest": {"seq": seq}}))
     s.flush()
 
 
@@ -87,7 +107,7 @@ def test_a_replaced_strategy_owns_its_trades_until_the_new_one_is_started(db: Da
         first = assign(s, T)
         event(s, T + timedelta(hours=1), "start", first)
         second = assign(s, T + timedelta(hours=2), "v2")
-        event(s, T + timedelta(hours=3), "start", second, outcome="failed")  # never reached the terminal
+        event(s, T + timedelta(hours=3), "start", second, outcome="failed", gateway_status=409)  # refused: nothing written
         event(s, T + timedelta(hours=4), "start", second)
     assert owner(db, T + timedelta(minutes=30)) is None  # assigned, not started
     assert owner(db, T + timedelta(hours=2, minutes=30)) == "gold-a/v1"  # replaced on paper only
@@ -95,6 +115,51 @@ def test_a_replaced_strategy_owns_its_trades_until_the_new_one_is_started(db: Da
     assert owner(db, T + timedelta(hours=5)) == "gold-a/v2"
     for doubt in (-30, 30):  # around the change nobody can say
         assert owner(db, T + timedelta(hours=4, seconds=doubt)) is None
+
+
+@pytest.mark.parametrize(("facts", "written"), [
+    ({"gateway_status": 0, "gateway_error": "gateway_unreachable"}, True), ({"gateway_status": 502}, True), ({}, True),
+    ({"gateway_status": 200}, True), ({"gateway_status": 0, "gateway_error": "gateway_not_configured"}, False), ({"gateway_status": 422}, False)])  # fmt: skip
+def test_a_start_whose_answer_was_lost_ends_what_is_known(db: Database, facts: dict[str, Any], written: bool) -> None:
+    with db.session() as s:
+        event(s, T, "start", assign(s, T))
+        event(s, T + timedelta(hours=1), "start", assign(s, T + timedelta(hours=1), "v2"), outcome="failed", **facts)
+    assert owner(db, T + timedelta(minutes=30)) == "gold-a/v1"
+    assert owner(db, T + timedelta(hours=1, seconds=-30)) == (None if written else "gold-a/v1")
+    assert owner(db, T + timedelta(hours=2)) == (None if written else "gold-a/v1")
+
+
+def test_a_started_strategy_owns_nothing_before_the_ea_reports_it(db: Database) -> None:
+    """The gateway wrote the file, but the EA may read it later or refuse it and go on with the old strategy."""
+    with db.session() as s:
+        event(s, T, "start", assign(s, T))
+        event(s, T + timedelta(hours=1), "start", assign(s, T + timedelta(hours=1), "v2"), reported=timedelta(minutes=10))
+        event(s, T + timedelta(hours=2), "start", assign(s, T + timedelta(hours=2)), reported=None)  # refused by the EA
+    assert owner(db, T + timedelta(minutes=30)) == "gold-a/v1"
+    assert owner(db, T + timedelta(hours=1, minutes=5)) is None
+    assert owner(db, T + timedelta(hours=1, minutes=12)) == "gold-a/v2"
+    assert owner(db, T + timedelta(hours=3)) is None
+
+
+def test_a_renewal_of_the_same_assignment_loses_nothing(db: Database) -> None:
+    with db.session() as s:
+        first = assign(s, T)
+        event(s, T, "start", first, until=T + timedelta(hours=2))
+        event(s, T + timedelta(hours=1), "start", first, until=T + timedelta(hours=4))
+        event(s, T + timedelta(hours=3), "stop", first)
+    for minutes in (59.5, 60.5, 150, 179.5):  # around the renewal, after the first expiry, just before the stop
+        assert owner(db, T + timedelta(minutes=minutes)) == "gold-a/v1"
+    assert owner(db, T + timedelta(minutes=181)) is None
+
+
+def test_two_candidates_name_nobody() -> None:
+    run = ownership.Run("gold-a", 1, "v1", MAGIC, T, None)
+    found, why = ownership.owner([run, ownership.Run("gold-b", 2, "v2", MAGIC, T, None)], MAGIC, T + timedelta(hours=1))
+    assert found is None and why == "more than one strategy could own it"
+    ended = ownership.Run("gold-b", 2, "v2", MAGIC, T, T + timedelta(hours=1))
+    late = ownership.Run("gold-a", 1, "v1", MAGIC, T + timedelta(hours=1, seconds=10), None)
+    assert ownership.owner([ended, late], MAGIC, T + timedelta(hours=1, seconds=30))[0] is None  # too near the other one's end
+    assert ownership.owner([ended, late], MAGIC, T + timedelta(hours=1, seconds=61))[0] == late
 
 
 def test_a_magic_number_can_be_used_again_and_history_keeps_its_owner(db: Database) -> None:
@@ -197,5 +262,37 @@ def test_the_migration_keeps_rows_and_goes_back(db: Database, monkeypatch: pytes
     db.upgrade()
     with db.session() as s:
         assign(s, T + timedelta(hours=1), "v2")
-    with pytest.raises(ValueError, match="assigned more than once"):
+    with pytest.raises(ValueError, match="MAQ_ALLOW_SHARED_EA_MAGICS=1"):
         db.downgrade("0026_scalping_paper")
+    monkeypatch.setenv("MAQ_ALLOW_SHARED_EA_MAGICS", "1")
+    db.downgrade("0026_scalping_paper")
+    db.upgrade()
+    with db.session() as s:
+        assert s.execute(text("SELECT count(*) FROM ea_assignments")).scalar_one() == 2
+
+
+def test_the_downgrade_waits_for_positions_of_the_scalping_terminal(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The earlier release would price them with primary and call the result reliable."""
+    monkeypatch.setenv("MAQ_ALLOW_DROP_ACCOUNT_TYPES", "1")
+    with db.session() as s:
+        activate(s)
+        assert attempt(s, candidate("one"), market(1000, NOW), NOW) == "reserved"
+    with pytest.raises(ValueError, match="close them first"):
+        db.downgrade("0026_scalping_paper")
+    with db.session() as s:
+        fill_all(s, market(1000, NOW + timedelta(seconds=2)), NOW + timedelta(seconds=2))
+    with pytest.raises(ValueError, match="close them first"):
+        db.downgrade("0026_scalping_paper")
+
+
+def test_a_position_of_the_first_protocol_may_go_back(db: Database) -> None:
+    """Primary priced it all along."""
+    from maq_api.scalping import protocol
+
+    with db.session() as s:
+        bound = service.bound_account(s, EA)
+        assert bound is not None
+        bound.account_type = None
+        activate(s, protocol_sha256=protocol.PROTOCOL_V1_SHA256)
+        assert attempt(s, candidate("one"), market(1000, NOW), NOW) == "reserved"
+    db.downgrade("0026_scalping_paper")

@@ -28,6 +28,8 @@ export interface ChartMarker {
 
 /** A PAPER position: entry / stop / target from the entry candle to the right edge. */
 export interface ChartLevels {
+  /** The position's id: the React key (two positions can share time and entry). */
+  id?: string;
   t: number;
   side: "BUY" | "SELL";
   entry: number;
@@ -47,8 +49,8 @@ export interface ChartTrade {
   entry: number;
   exit: number;
   result: "win" | "loss" | "flat" | "unknown";
-  /** reliable: solid line, filled circle. inconclusive: dashed, hollow circle. administrative: dotted, square. unknown: dash-dot, diamond. */
-  evidence: "reliable" | "inconclusive" | "administrative" | "unknown";
+  /** reliable: solid line, filled circle. recorded: long dashes, filled circle. inconclusive: dashed, hollow circle. administrative: dotted, square. unknown: dash-dot, diamond. */
+  evidence: "reliable" | "recorded" | "inconclusive" | "administrative" | "unknown";
   /** The hover text (reason for the exit, evidence, result), already translated. */
   text: string;
 }
@@ -82,6 +84,11 @@ function niceTicks(lo: number, hi: number, n: number): number[] {
   const out: number[] = [];
   for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(Number(v.toFixed(10)));
   return out;
+}
+
+/** The candle columns a level covers (it starts at the left edge when it opened before the first loaded candle); ej -1 = it ended before the loaded bars. */
+function levelSpan(candles: Candle[], lv: ChartLevels, tfMs: number): { ei: number; ej: number } {
+  return { ei: Math.max(0, candleSlot(candles, lv.t, tfMs)), ej: lv.tEnd === undefined ? candles.length : candleSlot(candles, lv.tEnd, tfMs) };
 }
 
 /**
@@ -193,8 +200,14 @@ export function CandleChart({
     setHover(null);
     setCount(initialCount);
   }, [seriesKey, tfMinutes, initialCount]);
-  // a new focus (a selected position) brings the view back to it, also after a drag
-  useEffect(() => setAnchorT(null), [focusT]);
+  // a new focus (a selected position) brings the view back to it, also after a drag; when the focus goes away (a position older than the
+  // bars, or no selection) the view stays where it was (set while rendering, so the newest bars are never drawn for a frame)
+  const viewEndT = useRef<number | null>(null);
+  const [focusSeen, setFocusSeen] = useState(focusT);
+  if (focusSeen !== focusT) {
+    setFocusSeen(focusT);
+    setAnchorT(focusT === undefined ? viewEndT.current : null);
+  }
 
   const visibleCount = Math.max(1, Math.min(count, n));
   const defaultEnd = useMemo(() => {
@@ -208,6 +221,7 @@ export function CandleChart({
   const anchoredEnd = anchorT === null ? null : candles.filter((k) => k.t <= anchorT).length;
   const stop = Math.min(n, Math.max(visibleCount, anchoredEnd ?? defaultEnd));
   const start = Math.max(0, stop - visibleCount);
+  viewEndT.current = stop < n ? candles[stop - 1]?.t ?? null : null; // null follows the newest bar
 
   // wide enough for the longest price label (crypto prices such as 60,400.00 are longer than FX)
   const widest = candles.reduce((m, k) => Math.max(m, k.h), Math.max(livePrice ?? 0, staleQuote?.price ?? 0));
@@ -225,6 +239,8 @@ export function CandleChart({
     let lo = Math.min(...vis.map((k) => k.l));
     let hi = Math.max(...vis.map((k) => k.h));
     for (const lv of levels) {
+      const { ei, ej } = levelSpan(candles, lv, tfMs);
+      if (ei >= stop || ej < start) continue; // not drawn here: it must not stretch the price axis
       lo = Math.min(lo, lv.sl, lv.entry, lv.tp ?? lv.entry);
       hi = Math.max(hi, lv.sl, lv.entry, lv.tp ?? lv.entry);
     }
@@ -243,7 +259,7 @@ export function CandleChart({
     const y = (v: number) => PAD_TOP + (plotH - 2 * PAD_TOP) * (1 - (v - lo) / (hi - lo));
     const closes = candles.map((k) => k.c);
     return { vis, lo, hi, step, bw, x, y, e20: showEma && !compact ? ema(closes, 20) : null, e50: showEma && !compact ? ema(closes, 50) : null };
-  }, [candles, start, stop, levels, livePrice, staleQuote?.price, plotW, plotH, visibleCount, showEma, compact]);
+  }, [candles, start, stop, tfMs, levels, livePrice, staleQuote?.price, plotW, plotH, visibleCount, showEma, compact]);
 
   // mouse-wheel zoom: a non-passive listener (so the page does not scroll) bound by a callback ref, because
   // the SVG only exists once the box has a width, which is after the first render
@@ -418,8 +434,7 @@ export function CandleChart({
               );
             })}
             {levels.map((lv) => {
-              const ei = Math.max(0, candleSlot(candles, lv.t, tfMs)); // before the first loaded candle it starts at the left edge
-              const ej = lv.tEnd === undefined ? n : candleSlot(candles, lv.tEnd, tfMs);
+              const { ei, ej } = levelSpan(candles, lv, tfMs);
               if (ei >= stop || ej < start) return null;
               const xs = Math.max(0, geo.x(Math.max(ei, start)) - geo.step / 2);
               const xe = lv.tEnd === undefined ? plotW : Math.min(plotW, geo.x(ej) + geo.step / 2);
@@ -428,7 +443,7 @@ export function CandleChart({
               const rows: Array<[number, string, string]> = [[lv.entry, "var(--color-ink-2)", "Entry"], [lv.sl, colors.down, "SL"]];
               if (lv.tp !== null) rows.unshift([lv.tp, colors.up, "TP"]);
               return (
-                <g key={`lv${lv.t}${lv.entry}`}>
+                <g key={`lv${lv.id ?? `${lv.t}${lv.entry}`}`}>
                   {lv.tp !== null && <rect x={xs} y={Math.min(geo.y(lv.tp), yE)} width={xe - xs} height={Math.abs(yE - geo.y(lv.tp))} fill={colors.up} opacity={0.09} />}
                   <rect x={xs} y={Math.min(yS, yE)} width={xe - xs} height={Math.abs(yE - yS)} fill={colors.down} opacity={0.09} />
                   {rows.map(([v, c, name]) => {
@@ -491,7 +506,7 @@ export function CandleChart({
               return drawn.map(({ tr, a, b }) => {
                 const color = tr.result === "win" ? colors.up : tr.result === "loss" ? colors.down : "var(--color-ink-3)";
                 const picked = tr.id === selectedTradeId;
-                const dash = tr.evidence === "reliable" ? undefined : tr.evidence === "inconclusive" ? "5 3" : tr.evidence === "administrative" ? "1.5 3" : "6 2 1 2";
+                const dash = tr.evidence === "reliable" ? undefined : tr.evidence === "recorded" ? "10 2" : tr.evidence === "inconclusive" ? "5 3" : tr.evidence === "administrative" ? "1.5 3" : "6 2 1 2";
                 const xi = cx(a), yi = cy(tr.entry), xo = cx(b), yo = cy(tr.exit);
                 const r = picked ? 5.5 : 4.5;
                 const hollow = tr.evidence === "inconclusive" || tr.evidence === "unknown";
@@ -500,7 +515,8 @@ export function CandleChart({
                   : tr.evidence === "unknown" ? <path d={`M${xo},${yo - r - 1}L${xo + r + 1},${yo}L${xo},${yo + r + 1}L${xo - r - 1},${yo}Z`} /> : <circle cx={xo} cy={yo} r={r} />;
                 const up = tr.side === "BUY";
                 return (
-                  <g key={`tr${tr.id}`} data-trade={tr.id} data-evidence={tr.evidence} data-selected={picked || undefined}>
+                  <g key={`tr${tr.id}`} data-trade={tr.id} data-evidence={tr.evidence} data-result={tr.result} data-selected={picked || undefined}
+                    tabIndex={0} role="img" aria-label={tr.text} className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500">
                     <title>{tr.text}</title>
                     <line data-trade-line={tr.id} x1={xi} y1={yi} x2={xo} y2={yo} stroke={color} strokeWidth={picked ? 2.4 : 1.2} strokeDasharray={dash} strokeLinecap="round" />
                     {seen(a) && <path data-trade-entry={tr.id} d={up ? `M${xi},${yi - 5}L${xi + 4.5},${yi + 3}L${xi - 4.5},${yi + 3}Z` : `M${xi},${yi + 5}L${xi + 4.5},${yi - 3}L${xi - 4.5},${yi - 3}Z`}
@@ -617,6 +633,7 @@ export function CandleLegend({ compact = false, signals = true, trades = false, 
       {trades && (
         <>
           <span className="inline-flex items-center gap-1.5"><svg width="22" height="11" aria-hidden><line x1="1" y1="5.5" x2="21" y2="5.5" stroke={up} strokeWidth="1.4" /><circle cx="17" cy="5.5" r="3.4" fill={up} stroke={up} /></svg>{t("Reliable exit")}</span>
+          <span className="inline-flex items-center gap-1.5"><svg width="22" height="11" aria-hidden><line x1="1" y1="5.5" x2="21" y2="5.5" stroke={up} strokeWidth="1.4" strokeDasharray="10 2" /><circle cx="17" cy="5.5" r="3.4" fill={up} stroke={up} /></svg>{t("Recorded exit")}</span>
           <span className="inline-flex items-center gap-1.5"><svg width="22" height="11" aria-hidden><line x1="1" y1="5.5" x2="21" y2="5.5" stroke={up} strokeWidth="1.4" strokeDasharray="5 3" /><circle cx="17" cy="5.5" r="3.4" fill="none" stroke={up} strokeWidth="1.4" /></svg>{t("Inconclusive exit")}</span>
           <span className="inline-flex items-center gap-1.5"><svg width="22" height="11" aria-hidden><line x1="1" y1="5.5" x2="21" y2="5.5" stroke={up} strokeWidth="1.4" strokeDasharray="1.5 3" /><rect x="13.6" y="2.1" width="6.8" height="6.8" fill={up} stroke={up} /></svg>{t("Administrative exit")}</span>
           <span className="inline-flex items-center gap-1.5"><svg width="22" height="11" aria-hidden><line x1="1" y1="5.5" x2="21" y2="5.5" stroke={up} strokeWidth="1.4" strokeDasharray="6 2 1 2" /><path d="M17 1.5 20.5 5.5 17 9.5 13.5 5.5Z" fill="none" stroke={up} strokeWidth="1.4" /></svg>{t("Unknown exit")}</span>

@@ -1,15 +1,14 @@
 // Trading charts (CH-2): one PAPER portfolio per view, each with its own terminal, bars, quote, timeframe, zoom and selection.
 // The view reads GET /charts/{portfolio} and draws what it says: entries, exits, levels. It computes no result of its own, shows
 // an unknown number as a dash and never reads another terminal's bars or quotes. Nothing here can reach a broker.
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTradeChart, type ChartEvidence, type ChartPortfolio, type ChartPosition } from "../api/charts";
 import { useBars, useLiveTick, useLiveTicks, useSignals } from "../api/hooks";
-import type { MarketSource } from "../api/types";
 import { DASH, formatDuration, formatMoney, formatPercent, formatPrice, formatSigned, priceDigits } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
 import { CandleChart, CandleLegend, sourceCaption, toCandles, useChartHeight, type ChartLevels, type ChartMarker, type ChartTrade } from "./CandleChart";
-import { chartQuote, LiveBadge, signalMarkers, TF_MINUTES, tickIsFresh, useLiveCandles } from "./market";
+import { chartQuote, LiveBadge, signalMarkers, sourceDiffers, TF_MINUTES, tickIsFresh, useForeignQuote, useLiveCandles } from "./market";
 import { BLOCKER, NOTE, REASON, REFUSAL, STATUS, useCode } from "./scalping";
 import { ActionBadge, Badge, Card, cx, DataTable, EmptyState, KeyValue, Loading, Notice, QueryView, Stat, Timestamp } from "./ui";
 
@@ -23,7 +22,6 @@ export const CHART_VIEWS = {
 
 const EVIDENCE: Record<string, string> = { reliable: "Reliable", recorded: "Recorded", inconclusive: "Inconclusive", administrative: "Administrative", unknown: "Unknown" };
 const TONE: Record<string, "ok" | "warn" | "neutral"> = { reliable: "ok", recorded: "neutral", inconclusive: "warn", administrative: "neutral", unknown: "neutral" };
-const SOURCE_KEYS = ["terminal_id", "broker_server", "account_login_masked", "account_type"] as const;
 
 const timeframeKey = (portfolio: ChartPortfolio) => `techi.charts.${portfolio}.timeframe`;
 function savedTimeframe(portfolio: ChartPortfolio): string {
@@ -37,9 +35,8 @@ function savedTimeframe(portfolio: ChartPortfolio): string {
   return first;
 }
 
-/** Two sources differ when a part both of them know differs. */
-const sourceDiffers = (a: MarketSource, b: MarketSource) => SOURCE_KEYS.some((key) => a[key] && b[key] && a[key] !== b[key]);
-const evidenceKind = (e: ChartEvidence | null): ChartTrade["evidence"] => (e === "reliable" || e === "recorded" ? "reliable" : e === "inconclusive" || e === "administrative" ? e : "unknown");
+/** The mark of an exit: "recorded" has its own, so that a recorded exit is never drawn or named as a reliable one. */
+const evidenceKind = (e: ChartEvidence | null): ChartTrade["evidence"] => (e === "reliable" || e === "recorded" || e === "inconclusive" || e === "administrative" ? e : "unknown");
 
 export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
   const cfg = CHART_VIEWS[portfolio];
@@ -51,7 +48,10 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
   const view = useTradeChart(portfolio);
   const bars = useBars(INSTRUMENT, timeframe, 300, 15_000, cfg.terminal);
   const ticks = useLiveTicks(1000, cfg.terminal);
-  const tick = useLiveTick(INSTRUMENT, cfg.terminal);
+  const liveTick = useLiveTick(INSTRUMENT, cfg.terminal);
+  const foreign = useForeignQuote(bars.data?.source, ticks.data?.source, () => void bars.refetch());
+  const tick = foreign ? undefined : liveTick; // a quote of another account is neither the live price nor a forming update of these bars
+  const chartRef = useRef<HTMLDivElement | null>(null);
   const signals = useSignals({ instrument: INSTRUMENT, limit: 100 }, portfolio === "intraday"); // the scalping view never reads the AI signals
   const height = useChartHeight();
   const completed = useMemo(() => toCandles(bars.data?.bars ?? []), [bars.data]);
@@ -78,13 +78,13 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
 
   const selected = positions.find((p) => p.id === selectedId) ?? null;
   const selectedAt = selected?.opened_at ? Date.parse(selected.opened_at) : null;
-  const older = selectedAt !== null && firstT !== null && selectedAt < firstT; // before the loaded bars: the chart is not moved
+  const older = selectedAt !== null && firstT !== null && selectedAt < firstT; // before the loaded bars: the view stays as it is
   const focusT = selectedAt !== null && !older ? selectedAt : undefined;
 
   const levels: ChartLevels[] = positions.flatMap((p) => {
     const shown = p.status === "open" || p.id === selectedId;
     if (!shown || p.opened_at === null || p.entry_price === null || p.stop_loss === null) return [];
-    return [{ t: Date.parse(p.opened_at), side: p.side, entry: p.entry_price, sl: p.stop_loss, tp: p.take_profit, label: p.strategy, ...(p.closed_at ? { tEnd: Date.parse(p.closed_at) } : {}) }];
+    return [{ id: p.id, t: Date.parse(p.opened_at), side: p.side, entry: p.entry_price, sl: p.stop_loss, tp: p.take_profit, label: p.strategy, ...(p.closed_at ? { tEnd: Date.parse(p.closed_at) } : {}) }];
   });
   const trades: ChartTrade[] = positions.flatMap((p) => {
     if (p.status !== "closed" || p.opened_at === null || p.closed_at === null || p.entry_price === null || p.exit_price === null) return [];
@@ -103,10 +103,14 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
 
   const differing = positions.filter((p) => data && sourceDiffers(p.source, data.source)).length;
   const sourceUnknown = data !== undefined && !data.source.broker_server && !data.source.account_login_masked;
-  const quoteProblem = !ticks.isPending && !tickIsFresh(tick);
+  const quoteProblem = !ticks.isPending && !foreign && !tickIsFresh(tick);
   const notConfigured = ticks.data?.state === "not_configured";
 
-  const onSelect = (p: ChartPosition) => setSelectedId(p.id === selectedId ? null : p.id);
+  const onSelect = (p: ChartPosition) => {
+    setSelectedId(p.id === selectedId ? null : p.id);
+    // a narrow screen shows the tables below the chart: bring the chart into view (jsdom and old browsers have no scrollIntoView)
+    if (p.id !== selectedId && window.innerWidth < 1024 && typeof chartRef.current?.scrollIntoView === "function") chartRef.current.scrollIntoView({ block: "nearest" });
+  };
   const price = (v: number | null) => formatPrice(v, INSTRUMENT);
   const resultCell = (p: ChartPosition) => <span className={cx("num", p.net !== null && p.net > 0 && "text-emerald-400", p.net !== null && p.net < 0 && "text-rose-400")}>{result(p.net)}</span>;
   const evidenceCell = (p: ChartPosition) => (p.evidence ? <Badge tone={TONE[p.evidence] ?? "neutral"}>{evidenceName(p.evidence)}</Badge> : <span className="text-ink-3">{DASH}</span>);
@@ -139,6 +143,7 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
               : tick?.detail ? st(tick.detail) : t("No fresh quote from the terminal {terminal}: the price line is not live.", { terminal: cfg.terminal })}
           </Notice>
         )}
+        {foreign && <Notice tone="warn" title="Quote from another account">{t("The latest quote was read under another terminal, server or account than these bars. No live price is drawn until the bars are read again.")}</Notice>}
         {sourceUnknown && <Notice tone="warn" title="Source unknown">{t("The terminal {terminal} has not reported its broker server and account.", { terminal: cfg.terminal })}</Notice>}
         {differing > 0 && <Notice tone="warn" title="Another source">{t("{n} position(s) were priced by a source other than this page's source.", { n: differing })}</Notice>}
         {data && data.blockers.length > 0 && (
@@ -151,7 +156,7 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
       </div>
 
       <Card padded={false}>
-        <div className="p-3 sm:p-4">
+        <div ref={chartRef} className="p-3 sm:p-4">
           {bars.isPending ? <Loading label="Loading bars" />
             : bars.isError || !bars.data ? <EmptyState title="Bars unavailable" compact>{t("The API could not be reached for {instrument} bars.", { instrument: INSTRUMENT })}</EmptyState>
             : !bars.data.available || bars.data.bars.length < 2 ? (
@@ -176,14 +181,22 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
         </div>
       </Card>
 
+      {view.isError && data && (
+        <Notice tone="warn" title="The chart data could not be refreshed">{t("The last read of the portfolio failed: the equity and the positions below are those of the last successful read (see Last read).")}</Notice>
+      )}
       <QueryView query={view}>{(d) => (
         <>
           <Card title="Summary">
             <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-4">
+              <Stat label="Last read" value={<span className="text-sm font-medium"><Timestamp iso={d.as_of} /></span>} />
               <Stat label="Status" value={<Badge tone={STATUS[d.status]?.[0] ?? "neutral"}>{t(STATUS[d.status]?.[1] ?? d.status)}</Badge>} hint={d.status_reason ? st(d.status_reason) : undefined} />
               <Stat label="Balance" value={<span className="num">{money(d.account.balance)}</span>} />
               <Stat label="Equity" value={<span className="num">{money(d.account.equity)}</span>} />
-              <Stat label="Realized result" value={<span className="num">{result(d.account.realized)}</span>} />
+              {d.account.experiment_id === null && d.account.results.length === 0
+                ? <Stat label="Realized result" value={<span className="num">{result(d.account.realized)}</span>} />
+                : <Stat label="Realized result of this experiment" value={d.account.results.length === 0 ? DASH : (
+                  <ul className="space-y-0.5 text-sm">{d.account.results.map((r) => (
+                    <li key={r.evidence}><span className="num">{result(r.net)}</span> <span className="text-ink-3">({r.closed}) {evidenceName(r.evidence)}</span></li>))}</ul>)} />}
               <Stat label="Drawdown now" value={<span className="num">{d.account.drawdown.current === null ? DASH : `${money(d.account.drawdown.current)} (${formatPercent(d.account.drawdown.current_share, 2)})`}</span>} />
               <Stat label="Maximum drawdown" value={<span className="num">{d.account.drawdown.max === null ? DASH : `${money(d.account.drawdown.max)} (${formatPercent(d.account.drawdown.max_share, 2)})`}</span>} />
               <Stat label="Closed positions" value={<span className="num">{d.account.closed ?? DASH}</span>} />
@@ -223,13 +236,13 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
               ]} />
           </Card>
 
-          <Card title="Closed positions" subtitle="Click or press Enter on a row to show it on the chart." padded={false}>
+          <Card title="Closed positions" subtitle="Click, or press Enter or Space on a row to show it on the chart." padded={false}>
             <DataTable rows={closed} rowKey={(p) => p.id} dense onRowClick={onSelect} selected={selectedId}
               empty={<EmptyState compact title="No closed position yet" />}
               columns={[
                 { key: "at", header: "Closed", cell: (p) => <Timestamp iso={p.closed_at} relative={false} /> },
                 { key: "side", header: "Side", cell: (p) => <ActionBadge action={p.side} /> },
-                { key: "strategy", header: "Strategy", hideBelow: "md", cell: (p) => p.strategy },
+                { key: "strategy", header: "Strategy", hideBelow: "md", cell: (p) => <span>{p.strategy}{p.experiment_id !== d.account.experiment_id && <span className="block text-xs text-ink-3">{t("Earlier experiment")}</span>}</span> },
                 { key: "entry", header: "Entry", align: "right", cell: (p) => <span className="num">{price(p.entry_price)}</span> },
                 { key: "exit", header: "Exit", align: "right", cell: (p) => <span className="num">{price(p.exit_price)}</span> },
                 { key: "reason", header: "Closed by", hideBelow: "sm", cell: (p) => <span className="block max-w-44 whitespace-normal text-xs">{reasonName(p)}</span> },

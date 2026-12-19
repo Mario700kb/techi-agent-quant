@@ -1,12 +1,12 @@
 # TECHI Agent Quant — TECHI EA file bridge key (v03.5.0; TECHI_EA_PROTOCOL_V1). OPT-IN, on top of
-# compose.onprem.mt5.yaml:
+# compose.onprem.mt5.yaml and the second terminal, where the Gold Bot lives (ADR-0023):
 #
-#   ... -f compose.onprem.mt5.yaml -f compose.onprem.mt5-ea.yaml config
+#   ... -f compose.onprem.mt5.yaml -f compose.onprem.mt5-ea-terminal.yaml -f compose.onprem.mt5-ea.yaml config
 #
 # Secret (TECHI_SECRETS_DIR, a file secret, never an environment value):
-#   techi_ea_hmac_key   10003 0400  hex text, >= 32 random bytes (e.g. `openssl rand -hex 32`)
+#   techi_ea_hmac_key   10004 0400  hex text, >= 32 random bytes (e.g. `openssl rand -hex 32`)
 #
-# Only the mt5 service gets it: the gateway signs manifests/commands/AI contexts with it and the
+# Only the mt5-ea service gets it, never primary (the api delivers manifests and commands to ea-scalping only): the gateway signs manifests/commands/AI contexts with it and the
 # supervisor copies it to <terminal>/MQL5/Files/techi/ea.key (0600) for the EA. The api never holds
 # the key (it sends unsigned bodies over the admin token). Without this overlay the gateway serves
 # the EA status read-only and refuses every EA write (503 ea_key_unavailable).
@@ -14,7 +14,7 @@
 # BROKER_WRITES_LOCKED (api, gateway and EA).
 
 services:
-  mt5:
+  mt5-ea:
     environment:
       MAQ_EA_HMAC_KEY_FILE: /run/secrets/techi_ea_hmac_key
     secrets: [techi_ea_hmac_key]

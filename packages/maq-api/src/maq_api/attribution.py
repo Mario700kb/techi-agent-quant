@@ -44,11 +44,11 @@ class Terminal:
 
 
 #: The terminal registry. ``primary`` is the existing AI Quant MT5 gateway (``gateway_id`` default since 0012). The EA
-#: scalping terminal is declared for attribution only: not installed, not active (operator decision required).
+#: scalping terminal (installed since v03.7.x) is declared for attribution only: nothing here allows an order on it.
 TERMINALS: Final[dict[str, Terminal]] = {
     "primary": Terminal("primary", "ai_quant", "AI Quant MT5 gateway", installed=True),
     "ea-scalping": Terminal(
-        "ea-scalping", "ea_scalping", "EA scalping MT5 terminal (planned)", installed=False
+        "ea-scalping", "ea_scalping", "EA scalping MT5 terminal", installed=True
     ),
 }
 

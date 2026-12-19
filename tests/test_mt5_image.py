@@ -169,6 +169,12 @@ SYNTHETIC = {
 }  # fmt: skip
 
 
+EA_TERMINAL = {
+    "TECHI_MT5EA_IMAGE": "synthetic@sha256:" + "0" * 64, "TECHI_MT5_EA_DIR": "/srv/techi/mt5-ea", "TECHI_MT5EA_GATEWAY_IP": "172.31.253.10",
+    "TECHI_MT5EALINK_SUBNET": "172.31.253.0/24", "TECHI_MT5EAEGRESS_SUBNET": "172.31.254.0/24",
+}  # fmt: skip
+
+
 def compose_config(tmp_path: Path, *profiles: str, extra: tuple[str, ...] = (),
                    **overrides: str) -> dict[str, Any]:  # fmt: skip
     docker = shutil.which("docker")
@@ -205,7 +211,7 @@ def test_overlay_policy() -> None:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Linux deployment target")
 class TestEaKeyOverlay:
-    """v03.5.0: the TECHI EA HMAC key reaches only the mt5 service, as a file secret, opt-in."""
+    """v03.5.0: the TECHI EA HMAC key reaches only the Gold Bot terminal (mt5-ea), as a file secret, opt-in."""
 
     def test_without_the_overlay_no_service_gets_the_key(self, tmp_path: Path) -> None:
         services = compose_config(tmp_path)["services"]
@@ -213,22 +219,25 @@ class TestEaKeyOverlay:
             assert "techi_ea_hmac_key" not in json.dumps(service.get("secrets", [])), name
             assert "MAQ_EA_HMAC_KEY_FILE" not in (service.get("environment") or {}), name
 
-    def test_the_overlay_gives_the_key_file_to_the_mt5_service_only(self, tmp_path: Path) -> None:
-        services = compose_config(tmp_path, extra=("compose.onprem.mt5-ea.yaml",))["services"]
-        mt5 = {s["source"] for s in services["mt5"]["secrets"]}
+    def test_the_overlay_gives_the_key_file_to_the_gold_bot_terminal_only(
+        self, tmp_path: Path
+    ) -> None:
+        overlays = ("compose.onprem.mt5-ea-terminal.yaml", "compose.onprem.mt5-ea.yaml")
+        services = compose_config(tmp_path, extra=overlays, **EA_TERMINAL)["services"]
+        mt5 = {s["source"] for s in services["mt5-ea"]["secrets"]}
         assert (
-            "techi_ea_hmac_key" in mt5 and "techi_gateway_token_mt5" in mt5
+            "techi_ea_hmac_key" in mt5 and "techi_gateway_token_mt5ea" in mt5
         )  # merged, not replaced
         assert (
-            services["mt5"]["environment"]["MAQ_EA_HMAC_KEY_FILE"]
+            services["mt5-ea"]["environment"]["MAQ_EA_HMAC_KEY_FILE"]
             == "/run/secrets/techi_ea_hmac_key"
         )
-        assert "MAQ_EA_HMAC_KEY" not in services["mt5"]["environment"]
+        assert "MAQ_EA_HMAC_KEY" not in services["mt5-ea"]["environment"]
         for name, service in services.items():
-            if name != "mt5":
+            if name != "mt5-ea":
                 assert "techi_ea_hmac_key" not in json.dumps(service.get("secrets", [])), name
         assert services["api"]["environment"]["MAQ_EA_ENVIRONMENT"] == "production"
-        assert not services["mt5"].get("ports")
+        assert not services["mt5-ea"].get("ports")
 
 
 @posix_shell

@@ -57,6 +57,8 @@ export const useLiveTicks = (intervalMs = 1000, terminal?: string) =>
     refetchIntervalInBackground: false,
     staleTime: 0,
   });
+/** Where the latest quotes were read from (terminal, server, login, account type); absent in an older API. */
+export const useLiveSource = (terminal?: string) => useLiveTicks(1000, terminal).data?.source;
 /** An answer older than this says nothing about now: the requests fail or the page was in the background. */
 export const TICK_TTL_MS = 10_000;
 /** The kept tick, but never "fresh" once the last successful answer is old (React Query keeps the data when a request fails). */

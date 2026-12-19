@@ -19,6 +19,7 @@ from sqlalchemy import func, select
 
 from maq_api.db.models import (
     AnalysisRun,
+    BrokerAccount,
     ConfigAuditEvent,
     Fusion2Event,
     ScalpAccount,
@@ -27,6 +28,7 @@ from maq_api.db.models import (
     ScalpExperiment,
     ScalpPosition,
     SignalPaperTrade,
+    TerminalAccountBinding,
 )
 from maq_api.market_source import EA_SCALPING
 from maq_api.permissions import Permission, permission_for
@@ -39,7 +41,7 @@ from maq_api.services.feed_meter import entity
 from maq_api.services.freshness import Freshness
 from tests.factories import research_signal
 
-from .scalping_support import CONFIG, NOW, VALUE, activate, bind_terminal, candidate
+from .scalping_support import CONFIG, NOW, SOURCE, VALUE, activate, bind_terminal, candidate
 from .test_fusion2_integration import Monitor, reauth
 
 
@@ -103,6 +105,7 @@ class Rig:
 
     def start(self, config: ScalpingConfig = CONFIG) -> None:
         with self.ctx.database.session() as db:
+            bind_terminal(db)
             activate(db, config, self.now)
         self.tick(1000)
 
@@ -736,6 +739,15 @@ def test_bars_are_read_only_while_running_and_once_per_closed_bar(rig: Rig) -> N
         asyncio.run(reader.tick(rig.now))
     assert calls == ["M1", "M5", "M1"]
     assert rig.engine.bars is not None and rig.engine.bars.m1[-1].time == NOW  # the forming bar is never used
+    identity = rig.monitor.snapshot.identity
+    rig.monitor.snapshot.identity = SimpleNamespace(server="Synthetic-Demo", login_masked="*****999")
+    rig.now += timedelta(seconds=5)
+    assert asyncio.run(reader.tick(rig.now)) and calls[-2:] == ["M1", "M5"]  # bars of the other account are never kept
+    rig.engine.terminal = "primary"
+    with rig.ctx.database.session() as db:
+        rig.engine.follow(db, None)
+    assert rig.engine.terminal == EA_SCALPING and rig.engine.bars is None  # nor those of another terminal
+    rig.monitor.snapshot.identity = identity
     rig.monitor.snapshot.account.kind = SimpleNamespace(value="real")
     rig.now += timedelta(minutes=5)
     assert not asyncio.run(reader.tick(rig.now))
@@ -775,9 +787,6 @@ def test_the_coverage_gate_measures_the_hours_the_engine_trades_in() -> None:
                    {"distinct_quote_interval_s": {"n": 1500, "p95": 30}}, {"spread_bps_by_session": {"europe": {"p95": 9}}},
                    {"spread_bps_by_session": {}}):  # fmt: skip
         assert not ok({h: {**v, **change} for h, v in full.items()}), change
-
-
-SOURCE = {"terminal_id": EA_SCALPING, "broker_server": "Synthetic-Demo", "account_type": "raw_spread", "account_login_masked": "*****870"}
 
 
 def eligible(rig: Rig) -> None:
@@ -844,6 +853,7 @@ def test_activation_needs_every_gate_the_exact_hashes_and_a_fresh_password(rig: 
     assert rig.client.post(url, json=approval(rig)).json()["error"] == "already_running"
     made = rig.rows(ScalpExperiment)[0]
     assert made.protocol_sha256 == protocol.PROTOCOL_SHA256 and all(g["ok"] for g in made.eligibility["gates"])
+    assert made.eligibility["source"] == SOURCE  # what it is bound to from now on
     assert "scalping.activated" in [e.action for e in rig.rows(ConfigAuditEvent)]
     refused = rig.client.put("/api/v1/scalping/config", json={**reauth(rig.client), "values": {}, "base_version": 0})
     assert refused.json()["error"] == "engine_running"
@@ -939,6 +949,17 @@ def test_a_running_first_protocol_keeps_primary_until_it_ends(rig: Rig) -> None:
     assert rig.engine.terminal == EA_SCALPING  # only now the panel shows the terminal of the next activation
 
 
+def test_a_waiting_intent_of_the_first_protocol_never_fills_on_another_account(rig: Rig) -> None:
+    """Protocol 1 recorded no source at its activation; the intent itself names the account it was decided on."""
+    with rig.ctx.database.session() as db:
+        activate(db, CONFIG, rig.now, protocol_sha256=protocol.PROTOCOL_V1_SHA256)
+    rig.tick(1000)
+    rig.signal("one", 1000)
+    rig.primary.snapshot.identity = SimpleNamespace(server="Synthetic-Demo", login_masked="*****999")
+    rig.tick(1000)
+    assert rig.rows(ScalpPosition)[0].close_reason == "quote_source_changed" and rig.account().status == "running"
+
+
 def test_an_unknown_protocol_still_ends_the_experiment(rig: Rig) -> None:
     with rig.ctx.database.session() as db:
         activate(db, CONFIG, rig.now, protocol_sha256="0" * 64)
@@ -956,6 +977,134 @@ def test_another_account_on_the_same_server_makes_a_position_inconclusive(rig: R
     rig.tick(1010)
     (position,) = rig.rows(ScalpPosition)
     assert position.status == "closed" and position.evidence == "inconclusive" and "quote_source_changed" in position.details["notes"]
+
+
+def other_account(rig: Rig, kind: str | None) -> None:
+    """The terminal logged in to another account of the same server, bound and declared by the operator."""
+    with rig.ctx.database.session() as db:
+        for row in db.scalars(select(TerminalAccountBinding).where(TerminalAccountBinding.unbound_at.is_(None))):
+            row.unbound_at = rig.now
+        account = BrokerAccount(label="other", server="Synthetic-Demo", login="99990999", account_kind="demo", account_type=kind)
+        db.add(account)
+        db.flush()
+        db.add(TerminalAccountBinding(terminal_id=EA_SCALPING, account_id=account.id, bound_at=rig.now, reason="synthetic"))
+    rig.monitor.snapshot.identity = SimpleNamespace(server="Synthetic-Demo", login_masked="*****999")
+
+
+@pytest.mark.parametrize("kind", ["standard", "raw_spread", None])
+def test_an_experiment_never_moves_to_another_account(rig: Rig, kind: str | None) -> None:
+    rig.start()
+    rig.signal("waiting", 1000)
+    assert rig.statuses() == ["reserved"]
+    back = rig.monitor.snapshot.identity
+    other_account(rig, kind)
+    rig.tick(1000)
+    assert rig.rows(ScalpPosition)[0].close_reason == "quote_source_changed" and "quote_source_changed" in rig.engine.blockers
+    rig.signal("next", 1000)
+    assert rig.codes() == [None] and len(rig.rows(ScalpPosition)) == 1  # nothing was even judged
+    rig.monitor.snapshot.identity = back  # the account of the activation again, but another one is bound
+    rig.signal("again", 1000)
+    assert len(rig.rows(ScalpPosition)) == 1 and rig.account().status == "running"
+
+
+def test_a_changed_declaration_or_an_unrecorded_source_opens_nothing(rig: Rig) -> None:
+    rig.start()
+    with rig.ctx.database.session() as db:
+        bind_terminal(db).account_type = "standard"
+    rig.signal("one", 1000)
+    assert "quote_source_changed" in rig.engine.blockers and rig.rows(ScalpPosition) == []
+    with rig.ctx.database.session() as db:
+        bind_terminal(db).account_type = "raw_spread"
+    rig.signal("two", 1000)
+    assert rig.statuses() == ["reserved"]
+    rig.patch.setattr(ledger, "experiment", lambda *_: SimpleNamespace(protocol_sha256=protocol.PROTOCOL_SHA256, eligibility={}))
+    with rig.ctx.database.session() as db:
+        assert rig.engine._source_changed(db, rig.account())
+
+
+def test_after_a_restart_the_pages_read_the_terminal_of_the_running_experiment(rig: Rig) -> None:
+    with rig.ctx.database.session() as db:
+        activate(db, CONFIG, rig.now, protocol_sha256=protocol.PROTOCOL_V1_SHA256)
+    rig.tick(1000)
+    rig.signal("one", 1000)
+    rig.tick(1000)
+    fresh = Engine(rig.ctx)  # before its first pass
+    rig.patch.setattr(rig.ctx, "scalping", fresh)
+    from maq_api.scalping.view import view
+    from maq_api.services import trade_views
+
+    with rig.ctx.database.session() as db:
+        panel, chart = view(db, rig.ctx, rig.now), trade_views.view(db, rig.ctx, "scalping", rig.now)
+    assert panel["quote"]["source"]["terminal_id"] == chart["source"]["terminal_id"] == "primary"
+    assert panel["active"][0]["net"] == chart["positions"][0]["net"] and -100 < panel["active"][0]["net"] < 0  # 4,000 apart otherwise
+    assert fresh.terminal == EA_SCALPING  # a page changes nothing in the engine
+
+
+def test_specification_and_margin_come_from_the_experiments_own_terminal(rig: Rig) -> None:
+    rig.start()
+    rig.primary.snapshot.specs = {}  # primary knows nothing: any use of it refuses the entry
+    rig.primary.snapshot.account = None
+    rig.signal("one", 1000)
+    assert rig.statuses() == ["reserved"]
+    rig.tick(1000)
+    rig.monitor.snapshot.specs = {}
+    rig.signal("two", 1010)
+    assert rig.codes()[-1] == "tick_value_unavailable"
+
+
+def test_the_source_gate_needs_raw_spread_and_a_current_quote(rig: Rig) -> None:
+    def ok(at: datetime) -> bool:
+        with rig.ctx.database.session() as db:
+            return bool(next(g for g in protocol.gates(db, rig.ctx, at) if g["key"] == "source")["ok"])
+
+    now = datetime.now(UTC)
+    rig.monitor.quote(1000, 1000.2, now)
+    assert not ok(now)  # nothing is bound
+    with rig.ctx.database.session() as db:
+        bind_terminal(db)
+    assert ok(now)
+    for state in (Freshness.STALE, Freshness.UNAVAILABLE):
+        rig.patch.setattr(rig.monitor, "verdict", lambda *_, state=state, **__: SimpleNamespace(state=state, current=False, age_seconds=999.0, reason=""))
+        assert not ok(now)
+
+
+def test_the_standard_account_type_never_passes_the_source_gate(rig: Rig) -> None:
+    now = datetime.now(UTC)
+    rig.monitor.quote(1000, 1000.2, now)
+    with rig.ctx.database.session() as db:
+        bind_terminal(db, "standard")
+        gate = next(g for g in protocol.gates(db, rig.ctx, now) if g["key"] == "source")
+    assert not gate["ok"] and "Raw Spread" in gate["note"]
+
+
+def test_results_of_two_experiments_and_of_two_evidence_classes_are_never_added(rig: Rig) -> None:
+    from maq_api.services import trade_views
+
+    def trade(name: str, polls: int) -> None:
+        rig.signal(name, 1000)
+        rig.tick(1000)
+        for _ in range(polls):
+            rig.tick(1000)
+        rig.tick(1010)
+
+    rig.start()
+    trade("first", 6)
+    with rig.ctx.database.session() as db:
+        control.stop(db, None, "synthetic", emergency=False)
+        before = ledger.account(db).balance  # type: ignore[union-attr]
+        rig.now += timedelta(minutes=5)
+        second = activate(db, CONFIG, rig.now).experiment_id
+    trade("second", 6)
+    rig.now += timedelta(minutes=5)
+    trade("short", 0)  # too short to be evidence
+    with rig.ctx.database.session() as db:
+        body = trade_views.view(db, rig.ctx, "scalping", rig.now)
+    account, rows = body["account"], {p["id"]: p for p in body["positions"]}
+    own = [p for p in rows.values() if p["experiment_id"] == second]
+    assert len(rows) == 3 and len(own) == 2 and account["experiment_id"] == second and account["closed"] == 2
+    assert account["realized"] is None and {r["evidence"]: r["closed"] for r in account["results"]} == {"reliable": 1, "inconclusive": 1}
+    assert account["balance"] == pytest.approx(before + sum(r["net"] for r in account["results"]), abs=0.02)
+    assert account["drawdown"]["max"] == 0  # two gains; the first experiment's start is not part of this curve
 
 
 def test_the_first_protocol_can_no_longer_be_activated(rig: Rig) -> None:

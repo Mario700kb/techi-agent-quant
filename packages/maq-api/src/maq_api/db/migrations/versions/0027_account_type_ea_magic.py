@@ -10,8 +10,13 @@ Create Date: 2026-12-19
    a magic number that is LIVE in another portfolio on the same terminal, where live means the portfolio's latest row. Writers
    of one terminal's magics are serialised by an advisory lock, so two of them cannot pass at the same time.
 
-No existing row changes. The downgrade brings the index back and is refused when a magic number was used twice by then, or
-when an account type was declared (``MAQ_ALLOW_DROP_ACCOUNT_TYPES=<count>``).
+No existing row changes. The downgrade is refused
+
+* while a scalping position of a later protocol than the first is open: the earlier release would price it with primary. There is
+  no way around it: close the positions first (stop, or emergency stop);
+* when an account type was declared, unless ``MAQ_ALLOW_DROP_ACCOUNT_TYPES=<count>``;
+* when a magic number was assigned more than once (an ordinary replacement does that), unless
+  ``MAQ_ALLOW_SHARED_EA_MAGICS=<count>``. Then the index comes back without its uniqueness: the earlier release sets no magic number.
 """
 
 from __future__ import annotations
@@ -28,6 +33,8 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 ALLOW_DROP = "MAQ_ALLOW_DROP_ACCOUNT_TYPES"
+ALLOW_SHARED = "MAQ_ALLOW_SHARED_EA_MAGICS"
+FIRST_PROTOCOL = "aebd7f1079d1695481202965b34ca3b22a5a3066a21305eb76a82ef8e2255ac9"
 TYPE_CHECK = "account_type IN ('standard', 'raw_spread')"
 TAKEN = """SELECT 1 FROM ea_assignments a WHERE a.terminal_id = NEW.terminal_id AND a.magic = NEW.magic
   AND a.status = 'active' AND a.portfolio_id <> NEW.portfolio_id
@@ -64,19 +71,23 @@ END $$""")
 
 def downgrade() -> None:
     bind = op.get_bind()
+    held = bind.execute(sa.text("SELECT count(*) FROM scalp_positions p JOIN scalp_experiments e ON e.id = p.experiment_id "
+                                "WHERE p.status IN ('reserved', 'open') AND e.protocol_sha256 <> :first"), {"first": FIRST_PROTOCOL}).scalar_one()  # fmt: skip
+    if held:
+        raise ValueError(f"{held} scalping position(s) are priced by the scalping terminal: close them first, the earlier release reads primary")
     declared = bind.execute(sa.text("SELECT count(*) FROM broker_accounts WHERE account_type IS NOT NULL")).scalar_one()
     if declared and os.environ.get(ALLOW_DROP) != str(declared):
         raise ValueError(f"{declared} account type(s) are declared: note them first, then confirm with {ALLOW_DROP}={declared}")
     reused = bind.execute(sa.text("SELECT count(*) FROM (SELECT 1 FROM ea_assignments WHERE magic IS NOT NULL AND status = 'active' "
                                   "GROUP BY terminal_id, magic HAVING count(*) > 1) x")).scalar_one()  # fmt: skip
-    if reused:
-        raise ValueError(f"{reused} magic number(s) were assigned more than once: the index of 0021 cannot hold these rows")
+    if reused and os.environ.get(ALLOW_SHARED) != str(reused):
+        raise ValueError(f"{reused} magic number(s) were assigned more than once: confirm with {ALLOW_SHARED}={reused}")
     op.execute("DROP TRIGGER ea_assignments_magic_guard" + (" ON ea_assignments" if bind.dialect.name == "postgresql" else ""))
     if bind.dialect.name == "postgresql":
         op.execute("DROP FUNCTION techi_ea_assignments_magic_guard()")
         op.drop_constraint("ck_broker_accounts_type", "broker_accounts", type_="check")
     op.drop_index("ix_ea_assignments_magic", table_name="ea_assignments")
     where = sa.text("magic IS NOT NULL AND status = 'active'")
-    op.create_index("uq_ea_assignment_live_magic", "ea_assignments", ["terminal_id", "magic"], unique=True,
+    op.create_index("uq_ea_assignment_live_magic", "ea_assignments", ["terminal_id", "magic"], unique=not reused,
                     postgresql_where=where, sqlite_where=where)  # fmt: skip
     op.drop_column("broker_accounts", "account_type")

@@ -64,7 +64,8 @@ def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
         config = ScalpingConfig.model_validate(exp.config) if exp is not None else saved
     except ValueError:
         config, problem = saved, "the experiment's configuration is not valid"
-    market = engine.market(now)
+    feed = engine.reader(db, row)
+    market = feed.market(now)
     active = ledger.active_positions(db)
     state = ledger.portfolio(db, row, active, market, config, now) if row is not None else None
     limits = engine.limits() or Limits()
@@ -88,7 +89,7 @@ def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
                            .order_by(ScalpEvent.id.desc()).limit(RECENT))  # fmt: skip
     duplicate = db.scalar(select(func.max(ScalpEvent.at)).where(
         ScalpEvent.kind == "decision", ScalpEvent.code.in_(("duplicate_signal", "same_price_entry"))))  # fmt: skip
-    monitor = engine.monitor
+    monitor = feed.monitor
     verdict = monitor.verdict(cfg.INSTRUMENT, now=now) if monitor is not None else None
     quote = monitor.snapshot.quotes.get(cfg.INSTRUMENT) if monitor is not None else None
     gates = protocol.gates(db, ctx, now, cached=True)
@@ -102,7 +103,7 @@ def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
         "eligible": all(g["ok"] for g in gates), "gates": gates,
         "quote": {"bid": quote.bid if quote else None, "ask": quote.ask if quote else None,
                   "spread": round(market.spread, 3) if market else None, "age_seconds": verdict.age_seconds if verdict else None,
-                  "freshness": verdict.state.value if verdict else "unavailable", "source": engine.source(), "usable": market is not None,
+                  "freshness": verdict.state.value if verdict else "unavailable", "source": feed.source(), "usable": market is not None,
                   "max_age_seconds": config.max_quote_age_seconds},
         "account": {"initial_balance": cfg.INITIAL_BALANCE, "balance": _money(row.balance) if row else None,
                     "equity": _money(state.equity + state.unproven_gain) if state else None,

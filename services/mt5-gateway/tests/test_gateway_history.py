@@ -4,6 +4,7 @@ The trade server's clock moves with the US dates (ICMarketsSC-Demo). 2027-03-14 
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -16,7 +17,7 @@ from maq_brokers.mt5 import Mt5Broker
 from maq_core.clock import ManualClock
 from maq_core.domain import Timeframe
 from maq_mt5_gateway.app import create_app
-from maq_mt5_gateway.cli import calibrate_clock
+from maq_mt5_gateway.cli import apply_clock, calibrate_clock
 from maq_mt5_gateway.clock import ServerClock
 from tests.fakes import mt5 as c
 from tests.fakes.mt5_server import SimulatedTerminal
@@ -150,4 +151,71 @@ async def test_the_client_tells_an_older_gateway_from_an_empty_history() -> None
     await new.close()
     await old.close()
     await client.aclose()
+    await broker.close()
+
+
+async def test_a_slow_history_read_never_queues_behind_itself(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The terminal goes on reading after the time limit; a second read in its queue would hold up ticks and account reads."""
+    from maq_mt5_gateway import app as module
+
+    monkeypatch.setattr(module, "BEFORE_TIMEOUT", 0.05)
+    monkeypatch.setattr(module, "BEFORE_MIN_INTERVAL", 0.0)
+    client, broker = await gateway(terminal())
+    started, release = [], asyncio.Event()
+
+    async def slow(*args: Any) -> list[Any]:
+        started.append(args)
+        await release.wait()
+        return []
+
+    monkeypatch.setattr(broker, "bars_before", slow)
+    url, good = "/bars/XAUUSD/before", {"timeframe": "H1", "before": NOW.isoformat()}
+    assert (await client.get(url, params=good)).status_code == 504
+    for _ in range(3):
+        answer = await client.get(url, params=good)
+        assert answer.status_code == 429 and answer.headers["Retry-After"] == "2"
+    assert len(started) == 1 and (await client.get("/ticks/XAUUSD")).status_code == 200
+    release.set()
+    await asyncio.sleep(0)
+    assert (await client.get(url, params=good)).status_code == 200 and len(started) == 2
+    await client.aclose()
+    await broker.close()
+
+
+async def test_two_requests_at_the_same_time_are_one_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    client, broker = await gateway(terminal())
+    good = {"timeframe": "H1", "before": NOW.isoformat()}
+    answers = await asyncio.gather(*(client.get("/bars/XAUUSD/before", params=good) for _ in range(3)))
+    assert sorted(a.status_code for a in answers) == [200, 429, 429]
+    await client.aclose()
+    await broker.close()
+
+
+async def test_the_request_uses_the_clock_of_the_asked_time() -> None:
+    sim = terminal()
+    broker, _ = await connected(sim)
+    asked: list[datetime] = []
+    real = sim.copy_rates_from
+    sim.copy_rates_from = lambda s, t, at, n: asked.append(at) or real(s, t, at, n)  # type: ignore[method-assign,func-returns-value]
+    await broker.bars_before("XAUUSD", Timeframe.H1, WINTER, 5)
+    await broker.bars_before("XAUUSD", Timeframe.H1, SUMMER, 5)
+    assert [a.replace(tzinfo=UTC) for a in asked] == [WINTER + timedelta(hours=2), SUMMER + timedelta(hours=3)]
+    await broker.close()
+
+
+@pytest.mark.parametrize("before", ["0001-01-01T00:00:00+05:00", "9999-12-31T23:30:00Z", "1969-01-01T00:00:00Z"])
+async def test_an_impossible_date_is_refused(before: str) -> None:
+    client, broker = await gateway(terminal())
+    assert (await client.get("/bars/XAUUSD/before", params={"timeframe": "H1", "before": before})).status_code == 422
+    await client.aclose()
+    await broker.close()
+
+
+async def test_a_failed_detection_after_a_login_drops_the_other_servers_rule() -> None:
+    """What ``app.recalibrate_session`` leaves behind, followed by the next served request (``cli.advance_clock``)."""
+    broker, clock = await connected(terminal())
+    clock.set_server("Unknown-Demo")
+    clock.source = "auto_unverified"
+    apply_clock(broker, clock)
+    assert (await broker.bars("XAUUSD", Timeframe.H1, 2))[0].time == WINTER - timedelta(hours=1)  # one offset: the winter rule is gone
     await broker.close()

@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from maq_api import market_source
 from maq_api.db.models import (
     BrokerAccount,
     ScalpAccount,
@@ -37,12 +38,15 @@ def candidate(name: str, side: Any = "BUY", strategy: str | None = None, stop: f
                      target_distance=target, atr=atr, bar_time=NOW)  # fmt: skip
 
 
+SOURCE = {"terminal_id": EA_SCALPING, "broker_server": "Synthetic-Demo", "account_type": "raw_spread", "account_login_masked": "*****870"}
+
+
 def activate(db: Session, config: ScalpingConfig = CONFIG, at: datetime = NOW,
              protocol_sha256: str = protocol.PROTOCOL_SHA256) -> ScalpAccount:  # fmt: skip
     """A running account without the operator route (the route has its own tests)."""
     row = ledger.account(db) or ledger.create_account(db, at)
     made = ScalpExperiment(protocol={}, protocol_sha256=protocol_sha256, config=content(config), config_sha256=sha256(config),
-                           eligibility={}, data_use_reference="synthetic test data", activated_by=None, activated_at=at)  # fmt: skip
+                           eligibility={"source": SOURCE}, data_use_reference="synthetic test data", activated_by=None, activated_at=at)  # fmt: skip
     db.add(made)
     db.flush()
     row.experiment_id = made.id
@@ -52,6 +56,9 @@ def activate(db: Session, config: ScalpingConfig = CONFIG, at: datetime = NOW,
 
 def bind_terminal(db: Session, account_type: str | None = "raw_spread", server: str = "Synthetic-Demo") -> BrokerAccount:
     """The scalping terminal with its own bound account, as the operator's dashboard leaves them (synthetic)."""
+    bound = market_source.bound_account(db, EA_SCALPING)
+    if bound is not None:
+        return bound
     if db.get(TradingTerminal, EA_SCALPING) is None:
         db.add(TradingTerminal(id=EA_SCALPING, role="ea_scalping", label="synthetic", environment="demo", installed=True, created_at=NOW))
     account = BrokerAccount(label="synthetic raw", server=server, login="99990870", account_kind="demo", account_type=account_type)

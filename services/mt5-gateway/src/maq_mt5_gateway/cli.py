@@ -136,6 +136,15 @@ async def detect_offset(broker: Any, now: datetime | None = None,
     return estimate_offset(raw, now or datetime.now(UTC))
 
 
+def apply_clock(broker: Mt5Broker, clock: ServerClock) -> None:
+    """Before data are served (``auto`` only): a known clock change, and always the rule of the server the clock names now. A
+    failed re-detection after a login must not leave the other server's rule behind."""
+    offset = clock.advance_rule()
+    if offset is not None:
+        broker.set_server_time_offset(timedelta(hours=offset))
+    broker.set_server_time_rule(clock.time_rule())
+
+
 async def calibrate_clock(
     broker: Mt5Broker,
     clock: ServerClock,
@@ -330,9 +339,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         await calibrate_clock(broker, clock, trigger=trigger, auto=auto, server=server)
 
     def advance_clock() -> None:
-        offset = clock.advance_rule()
-        if offset is not None:
-            broker.set_server_time_offset(timedelta(hours=offset))
+        apply_clock(broker, clock)
 
     async def poll() -> None:
         if auto:

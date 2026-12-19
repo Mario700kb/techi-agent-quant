@@ -38,7 +38,7 @@ class BarReader:
             engine.bars = None
             return False
         server, source = engine.server(), engine.source()
-        kept = engine.bars if engine.bars is not None and engine.bars.server == server else None
+        kept = engine.bars if engine.bars is not None and engine.bars.source == source else None
         need_m1 = kept is None or due(kept.m1[-1].time if kept.m1 else None, 1, now)
         need_m5 = kept is None or due(kept.m5[-1].time if kept.m5 else None, 5, now)
         if not (need_m1 or need_m5) or (self._tried is not None and now - self._tried < RETRY):
@@ -53,7 +53,7 @@ class BarReader:
         m5 = closed(await broker.bars(quote.broker_symbol, Timeframe("M5"), COUNT), 5, now) if need_m5 else kept.m5  # type: ignore[union-attr]
         if engine.source() != source:  # the account or the terminal changed while reading
             return False
-        engine.bars = Bars(tuple(m1), tuple(m5), server)
+        engine.bars = Bars(tuple(m1), tuple(m5), server, source)
         return True
 
 

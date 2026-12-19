@@ -43,6 +43,7 @@ class Bars:
     m1: tuple[Any, ...]
     m5: tuple[Any, ...]
     server: str | None  # the broker server they were read from
+    source: dict[str, str | None] | None = None  # ... with its terminal and account
 
 
 class Engine:
@@ -85,13 +86,25 @@ class Engine:
         except SourceUnavailable:
             return None
 
-    def follow(self, db: Session, row: ScalpAccount | None) -> None:
-        """Read the terminal of the experiment that still runs or holds positions; otherwise that of the next activation."""
+    def _wanted(self, db: Session, row: ScalpAccount | None) -> str:
+        """The terminal of the experiment that still runs or holds positions; otherwise that of the next activation."""
         busy = row is not None and (row.status == "running" or row.flatten_requested or bool(ledger.active_positions(db)))
         found = ledger.experiment(db, row) if busy and row is not None else None
-        wanted = protocol.TERMINALS.get(found.protocol_sha256 if found is not None else protocol.PROTOCOL_SHA256)
-        if wanted is not None and wanted != self.terminal:
+        return protocol.TERMINALS.get(found.protocol_sha256 if found is not None else protocol.PROTOCOL_SHA256, self.terminal)
+
+    def follow(self, db: Session, row: ScalpAccount | None) -> None:
+        wanted = self._wanted(db, row)
+        if wanted != self.terminal:
             self.terminal, self.bars, self.evaluated, self.last_quote, self.reading = wanted, None, None, None, None
+
+    def reader(self, db: Session, row: ScalpAccount | None) -> Engine:
+        """For the pages: this engine, or before its first pass after a restart one that reads the right terminal. Changes nothing."""
+        wanted = self._wanted(db, row)
+        if wanted == self.terminal:
+            return self
+        other = Engine(self.ctx)
+        other.terminal = wanted
+        return other
 
     def source(self) -> dict[str, str | None]:
         """Whose prices these are, as stored with every position."""
@@ -101,6 +114,15 @@ class Engine:
 
     def server(self) -> str | None:
         return self.source()["broker_server"]
+
+    def _source_changed(self, db: Session, row: ScalpAccount) -> bool:
+        """Whether the terminal is no longer on the account, server and account type this experiment was activated on. Protocol 1
+        recorded none of them and keeps its own rules; an experiment that should have recorded them and did not opens nothing."""
+        found = ledger.experiment(db, row)
+        if found is None or found.protocol_sha256 == protocol.PROTOCOL_V1_SHA256:
+            return False
+        now = protocol.source_now(db, self.ctx)
+        return now is None or not now.complete or now.as_dict() != (found.eligibility or {}).get("source")
 
     def market(self, now: datetime) -> Market | None:
         """The monitor's quote when it is current, was read just now AND is itself at most 10 s old. Anything else is no price."""
@@ -270,8 +292,9 @@ class Engine:
         if problem is not None:
             return False, False
         market, limits = self.market(now), self.limits()
+        changed_source = market is not None and self._source_changed(db, row)  # after the quote: one of a new account finds it changed
         state = ledger.portfolio(db, row, ledger.active_positions(db), market, config, now)
-        blockers = self._blockers(row, market, config, limits, self._kill_switch(), state, now)
+        blockers = self._blockers(row, market, config, limits, self._kill_switch(), state, now, changed_source)
         self.blockers = tuple(blockers)
         changed = self._intents(db, row, market, config, limits or Limits(), now, blockers)
         if not blockers and market is not None and limits is not None:
@@ -354,7 +377,7 @@ class Engine:
         return changed, good
 
     def _blockers(self, row: ScalpAccount, market: Market | None, config: ScalpingConfig, limits: Limits | None, halt: Any,
-                  state: Portfolio | None, now: datetime) -> list[str]:  # fmt: skip
+                  state: Portfolio | None, now: datetime, changed_source: bool) -> list[str]:  # fmt: skip
         """Why no entry is possible right now, whatever the signal."""
         from maq_api.fusion2 import resources
 
@@ -364,6 +387,7 @@ class Engine:
             ("kill_switch", halt is not None),
             ("risk_config_unavailable", limits is None),
             ("source_unavailable", self.monitor is None),
+            ("quote_source_changed", changed_source),
             ("quote_unavailable", market is None),
             ("quote_too_old", age is not None and age > config.max_quote_age_seconds),
             ("quote_clock_ahead", age is not None and age < -protocol.MAX_CLOCK_AHEAD_SECONDS),
@@ -391,7 +415,8 @@ class Engine:
         hard = [b for b in blockers if b not in waiting]
         for p in [p for p in ledger.active_positions(db) if p.status == "reserved"]:
             reason = hard[0] if hard else "intent_expired" if now >= p.reserve_expires_at else None
-            if reason is None and (p.details or {}).get("broker_server") != self.server():
+            facts = p.details or {}
+            if reason is None and (facts.get("broker_server") != self.server() or facts.get("source", self.source()) != self.source()):
                 reason = "quote_source_changed"
             if reason is None:
                 if blockers or market is None or market.quote_time <= p.signal_quote_time or market.spread > config.max_spread:
@@ -430,7 +455,7 @@ class Engine:
         bars, monitor = self.bars, self.monitor
         if monitor is None:
             return False
-        if bars is None or not bars.m1 or bars.server != self.server() or bars.m1[-1].time == self.evaluated:
+        if bars is None or not bars.m1 or bars.server != self.server() or bars.source not in (None, self.source()) or bars.m1[-1].time == self.evaluated:
             return False
         bar = bars.m1[-1].time
         closed_for = now - (bar + timedelta(minutes=1))

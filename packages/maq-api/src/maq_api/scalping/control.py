@@ -62,8 +62,11 @@ def activate(db: Session, ctx: Any, *, actor: str, protocol_sha256: str, config_
     config = cfg.stored(db)
     if config_sha256 != cfg.sha256(config):
         raise ConfigError(409, "config_changed", "the configuration is not the one you confirmed", "config_sha256")
+    source = protocol.source_now(db, ctx)  # what the experiment is bound to: another account, server or type opens nothing
+    if source is None or not source.complete:
+        raise ConfigError(409, "gates_open", "the terminal's account is not known")
     made = ScalpExperiment(protocol=protocol.PROTOCOL, protocol_sha256=protocol_sha256, config=cfg.content(config),
-                           config_sha256=config_sha256, eligibility={"gates": measured},
+                           config_sha256=config_sha256, eligibility={"gates": measured, "source": source.as_dict()},
                            data_use_reference=data_use_reference.strip()[:255], activated_by=actor, activated_at=now)  # fmt: skip
     db.add(made)
     db.flush()
