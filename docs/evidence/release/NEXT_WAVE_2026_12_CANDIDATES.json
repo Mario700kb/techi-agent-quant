@@ -142,5 +142,67 @@
  "conditions": [
   "ledger recording stays off and the ledgers stay empty until the gateway is deployed (times of summer deals)",
   "before ledger recording is switched on: measure the cost of reading the EA status history"
- ]
+ ],
+ "final_verification": {
+  "at": "2026-12-19",
+  "images_unchanged": true,
+  "identity": "archive = manifest = image; label = commit; every Python file in the image equals the commit (459 and 464 files)",
+  "source_equivalence": "98c68ec and 82b3c8e: every product tree has the same Git hash; three test files differ",
+  "v03.26.3-rc1": {
+   "ci_commit": "91a0d59 (tag rc/v03.26.3-rc1-tests): 1fc897f plus three files of the test environment",
+   "ci_run": 50512681953,
+   "security_run": 50512684430,
+   "result": "CI 14 of 14 and Security 17 of 17 jobs green: 6,322 passed, 0 failed, 137 skipped on Python 3.11 and on 3.13 each; PostgreSQL 18: 4,313 passed, 0 failed, 21 skipped; dashboard 615 passed; coverage 87 %"
+  },
+  "v03.27.0-rc1": {
+   "migration": "74 tables with rows: no existing value changed forward, back and forward again; the schema after the way back equals the original; role grants verified; 4 s with the container start",
+   "routing": "48 checks on the real image with two gateways: prices, spreads, candles, pages and history of *****361 and *****870 never mix, also while one is lost or on another login",
+   "protocol_1": "six synthetic scenarios of six hours with real signals, gaps, late quotes and restarts: byte-identical decisions in v03.26.3-rc1 and v03.27.0-rc1; 20 further scenarios by the reviewer",
+   "protocol_2": "every condition refuses on its own; with all of them met nothing activates itself; only the operator's route with a new password and code does",
+   "evidence": "two experiments in one ledger: the records of the first are unchanged, results apart, the database refuses changes and deletion"
+  },
+  "gateway": {
+   "dst": "every half hour of 2018 to 2028 equals the IANA zone while the market is open; 489 of 489 recorded sessions of 2019 and 2020 begin at 18:00 New York time (times only)",
+   "real_terminal": "prepared, not run: on *****870 while no engine reads it; no third terminal"
+  },
+  "review": {
+   "product": "PASS WITH FINDINGS, none blocking",
+   "host_script_v03.26.3-rc1": "PASS WITH FINDINGS",
+   "host_script_v03.27.0-rc1": "FAIL, replaced by host_steps_e2.sh: host_steps_e2.sh, independent verdicts PASS WITH FINDINGS, then PASS WITH LOW FINDINGS; 197 checks on a simulated host; the last four small fixes were tested, not reviewed again",
+   "host_script_gateway": "FAIL, replaced by gateway_steps2.sh: gateway_steps2.sh, independent verdicts FAIL (a missing container blocked the rollback), then PASS WITH LOW FINDINGS; 61 checks on a simulated host and 29 with the real docker and compose; the last small fix was tested, not reviewed again"
+  },
+  "open_findings": [
+   {
+    "severity": "should fix",
+    "where": "dashboard, Scalping chart",
+    "what": "while protocol 1 runs after v03.27.0-rc1, its positions are priced by *****361 and drawn on the candles of *****870 without a warning"
+   },
+   {
+    "severity": "should fix",
+    "where": "dashboard, chart marks",
+    "what": "a mouse click on a mark does nothing; the keyboard works"
+   },
+   {
+    "severity": "low",
+    "where": "ea/ownership.py",
+    "what": "two clock edge cases can name a strategy instead of nobody; ledger recording is off"
+   },
+   {
+    "severity": "low",
+    "where": "migration 0027",
+    "what": "no lock_timeout; a long read can make it wait"
+   },
+   {
+    "severity": "low",
+    "where": "services/terminal_monitor.py",
+    "what": "a steady rejected account repeats its warning every ten minutes"
+   }
+  ],
+  "host_packages": {
+   "kept": "outside Git, with the sealed archives",
+   "host_steps_e2.sh": "1fcc71ef97fc8038d870f2b29ebb33f6fd981d0fa49430f79cbfeabe49ae465b",
+   "gateway_steps2.sh": "779d3cb502f65cb5c8a922a76a3a630e9244b315d1b845a646aa38bbb699f088",
+   "accept_real.py": "cfa384810a552466e490e880d95a6535a6f66694f52a625f0ea96638bc052609"
+  }
+ }
 }
