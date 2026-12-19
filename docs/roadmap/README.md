@@ -6,6 +6,7 @@
 
 | Read next | For |
 |---|---|
+| [NEXT_ROADMAP_2026-12.md](NEXT_ROADMAP_2026-12.md) | **proposed 2026-12-19, not approved:** architecture review, phase review and the next steps for market-data routing, terminals and charts |
 | [CRITICAL_PATH.md](CRITICAL_PATH.md) | critical path, dependency graph, parallel tracks, decision gates, execution sequence |
 | [../PENDING.md](../PENDING.md) | per-phase work, acceptance, tests, model, approvals; the 69 historical phases |
 | [PHASE_REGISTRY.json](PHASE_REGISTRY.json) | machine-readable registry (16 program phases, 69 historical phases) |

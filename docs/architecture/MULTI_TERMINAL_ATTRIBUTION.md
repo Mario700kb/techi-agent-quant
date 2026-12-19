@@ -1,5 +1,8 @@
 # Multi-terminal, multi-account, multi-strategy attribution
 
+> **State 2026-12-19:** migration 0021 and both terminals are in production; ledger recording is off and the ledgers are empty. The text below is
+> the design of 2026-12-01. Open work: [NEXT_ROADMAP_2026-12.md](../roadmap/NEXT_ROADMAP_2026-12.md).
+
 Tracking: GitHub issue #25. Status: 2026-12-01 (v03.7.0-rc1 built 2026-12-02, not deployed). The attribution foundation is deployed (v03.6.0-rc1 / v03.6.1-rc1). **Migration 0021 (revision 2,
 operator-accepted baseline) is implemented on development only** (MT-1, MT-2 writers, MT-3 API + dashboard); production
 stays at schema 0020. No second MT5 terminal is installed; its architecture and the remaining operator decisions are in

@@ -621,7 +621,7 @@ code reads, add it to the schema too.
   its own functional acceptance; exact SHA-256 checks stay mandatory. `config/research/ex5_allowlist.json` changes only
   by review, research packages take role `research` only.
 
-### Multi-terminal (2026-12-01, techi/development; not deployed; docs/architecture/MULTI_TERMINAL_ATTRIBUTION.md)
+### Multi-terminal (2026-12-01; in production since v03.7.x, ledger recording off; docs/architecture/MULTI_TERMINAL_ATTRIBUTION.md)
 - Migration 0021: `trading_terminals` (seed `primary` only; a REAL row is refused by `trading_terminals_guard`; `role`
   and `environment` are immutable), `terminal_account_bindings` (one live account per terminal and one live terminal
   per account; `unbound_at` is set once; never deleted), and the append-only `account_risk_limits` (`enforced = false`
@@ -679,7 +679,7 @@ code reads, add it to the schema too.
       - `bootstrap` (first login through MT5's start config; a fresh terminal answers no IPC before it) seals the
         credential with the host's RSA-OAEP key;
       - never give the api a Docker socket or a free command.
-  - Second terminal: `compose.onprem.mt5-ea-terminal.yaml` is prepared, not in the stack. Install runbook:
+  - Second terminal: `compose.onprem.mt5-ea-terminal.yaml`, installed and connected (DEMO, Raw Spread; primary is Standard: same server, other prices). Install runbook:
     `deploy/runbooks/ea-scalping-terminal-install.md` (investor password first; credentials as host file secrets only).
     ADR-0022 (Proposed) and OD-37 record the decisions D-1..D-8.
 

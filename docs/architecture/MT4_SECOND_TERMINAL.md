@@ -1,5 +1,8 @@
 # MT-4: second MT5 terminal (`ea-scalping`), architecture and operator decisions
 
+> **State 2026-12-19:** the terminal is installed and connected (DEMO, read only) and migration 0021 is in production. The text below is the plan
+> of 2026-12-02. Open work: [NEXT_ROADMAP_2026-12.md](../roadmap/NEXT_ROADMAP_2026-12.md), AQ #25.
+
 Status: 2026-12-02, **prepared, not installed**; MT-5 monitoring and read-only deal history implemented (§3); decisions D-1..D-8 recorded (OD-37, ADR-0022); overlay `compose.onprem.mt5-ea-terminal.yaml` and install runbook prepared. Nothing in this document is deployed, and no file in it is wired into
 `/etc/techi/compose-stack.env`. Installing the terminal is a separate operator approval (decision D-7 below).
 It depends on migration 0021 (`0021_trading_terminals`). 0021 is implemented and tested on development only, and is
