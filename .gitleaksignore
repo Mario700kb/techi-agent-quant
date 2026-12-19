@@ -29,3 +29,5 @@ c11089b7095cfd7c17fb814c996a48a20e6c6ac2:dashboard/src/test/fixtures/empty.json:
 c11089b7095cfd7c17fb814c996a48a20e6c6ac2:dashboard/src/test/fixtures/loaded.json:generic-api-key:3640
 c11089b7095cfd7c17fb814c996a48a20e6c6ac2:dashboard/src/test/fixtures/loaded.json:generic-api-key:3879
 c11089b7095cfd7c17fb814c996a48a20e6c6ac2:dashboard/src/test/fixtures/loaded.json:generic-api-key:4243
+# the comment above that names the public model registry key of the dashboard fixtures, flagged itself; not a credential
+1130d4129397dc626455053ba8bebd8fc29e6aa7:.gitleaksignore:generic-api-key:25
