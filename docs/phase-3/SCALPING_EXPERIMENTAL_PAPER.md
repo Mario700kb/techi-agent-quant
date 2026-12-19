@@ -5,7 +5,7 @@ development; not deployed, not activated.
 
 | Identity | sha256 |
 |---|---|
-| Protocol | `220e07a614edd5deebf60b1832df3e74edd43d2fe24367c3998cbd41b9081a20` |
+| Protocol | `240abc2b80a6c0ba65d61f8facb84613ecc3f8b289aeecca9775e62adabb7d03` |
 | Approved default configuration | `ef095f1b97946c5108d37c77730eaee1a366a6e04b2ba0e0c52308f8633c1c7f` |
 
 The authoritative text is `maq_api.scalping.protocol.PROTOCOL`. `test_scalping_continuity.py` pins both hashes: a change is a
@@ -47,14 +47,18 @@ broker action exists.
 - After more than 10 seconds without a **new** quote the order of events is unknown. A reached target is then booked as the stop.
   Reading the same quote again is not a new observation.
 - A quote older than 10 seconds opens nothing and reaches no target. When it is a new quote, it still closes positions at the stop,
-  the time limit, the daily breaker, an emergency stop or the kill switch, and the result is inconclusive. The same old quote read
-  again closes nothing: every close then waits for the next new quote.
+  the time limit, the daily breaker, an emergency stop or the kill switch, never at a better price than the target. The same old
+  quote read again closes nothing: every close then waits for the next new quote.
+- A quote that the monitor no longer calls current (120 seconds by default) closes nothing. **While every quote is later than that,
+  no stop works**, and the panel shows that no usable quote exists.
+- A quote more than 2 seconds ahead of the server's clock opens nothing. If the broker's clock runs ahead all the time, the engine
+  never enters, and the panel shows why. The S0 records do not reveal this.
 - The rules against reversal, grid and averaging down are checked for the signal and again at the price of the fill.
 
 | Evidence class | When |
 |---|---|
 | reliable | none of the cases below |
-| inconclusive | more than 10 s without a new quote, another quote source, or held for less than 10 s |
+| inconclusive | more than 10 s without a new quote, a late quote, another quote source or clock, or held for less than 10 s |
 | administrative | closed by the daily breaker, the emergency stop or the kill switch |
 
 The classes are reported apart and never dropped. Commission (7.00 per lot, round trip) and slippage (0.10 per side) are
@@ -87,11 +91,11 @@ fixed before any recorded value was read.
 
 | Check | Limit |
 |---|---|
-| Good hours | at least 20, on at least 2 days |
+| Good hours | at least 20, on at least 2 days, each day with proof of the broker server |
 | Complete hours (at least 1,500 samples, about 51 minutes); a missing hour counts as incomplete | 90 % |
 | Good hours among the complete ones | 95 % |
 | The last 3 trading hours | all good |
-| Broker server | every day with a good hour has a recorded quote or analysis of the current server, and none names another |
+| Broker server | proof is a recorded quote or analysis that names the current server; any record of another one closes the gate |
 
 A good hour has a quote age of at most 5 s, a quote interval of at most 10 s, a sampling interval of at most 5 s and a spread of at
 most 3 bps (each at p95), at most 2 % gaps and at most 5 % unavailable samples. S0 starts an hour again after an API restart, so a

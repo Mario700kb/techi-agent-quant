@@ -24,6 +24,7 @@ from maq_api.services import config_versions as cv
 
 EXPERIMENT: Final = "SQ-XAU-SCALP-PAPER-01"
 MAX_TRADING_DAYS: Final = 60
+MAX_CLOCK_AHEAD_SECONDS: Final = 2.0  # a quote further ahead of the server has no trustworthy age
 COVERAGE: Final[dict[str, float]] = {
     "window_days": 7, "good_session_hours_min": 20, "session_days_min": 2, "polls_per_hour_min": 1500,
     "complete_hours_share": 0.90, "good_hours_share": 0.95, "latest_hours": 3, "sampling_interval_p95_s": 5.0,
@@ -49,12 +50,13 @@ PROTOCOL: Final[dict[str, Any]] = {
     "ambiguity": f"after more than {ledger.MAX_GAP_SECONDS:g} s without a new quote a reached target is booked as the "
                  "stop, and every result after such a gap is inconclusive. A new quote that arrives older than that opens nothing and "
                  "reaches no target, but still closes at the stop, the time limit, the daily breaker or an operator's stop, "
-                 "inconclusive; the same old quote read again closes nothing",
-    "evidence": f"inconclusive: a gap, a changed quote source or a holding time below {ledger.MIN_RELIABLE_HOLD_SECONDS:g} s; "
+                 "never at a better price than the target; the same old quote read again closes nothing",
+    "evidence": f"inconclusive: a gap, a late quote, a changed quote source or clock, or a holding time below {ledger.MIN_RELIABLE_HOLD_SECONDS:g} s; "
                 "administrative: daily breaker, emergency stop, kill switch. Both are reported apart, never dropped",
     "daily_breaker": "UTC day; baseline = the higher of balance and equity at its first usable quote, before any exit; realized + unrealized + costs; "
                      "at the limit every virtual position is closed and no entry follows until the next day",
-    "quotes": "the monitor's poll about every 2 s; not a tick stream. No claim about fills, stops or targets within a poll",
+    "quotes": f"a quote more than {MAX_CLOCK_AHEAD_SECONDS:g} s ahead of the server opens nothing; one the monitor no longer calls "
+              "current closes nothing. The monitor's poll is about every 2 s; not a tick stream. No claim about fills, stops or targets within a poll",
     "costs": "commission and slippage are assumptions, not broker evidence",
     "coverage_gate": COVERAGE,
     "primary_endpoint": "share of positions by close reason and evidence class (technical; no profitability claim)",
@@ -135,17 +137,18 @@ def judge_coverage(hours: Mapping[datetime, Mapping[str, Any]], now: datetime, s
         at += timedelta(hours=1)
     complete = [h for h in expected if complete_hour(hours.get(h) or {})]
     good = [h for h in complete if good_hour(hours[h])]
+    proven = [h for h in good if h.date() in (confirmed or ())]  # only these count towards the minimum
     latest = expected[-int(COVERAGE["latest_hours"]) :]
     whole = len(complete) / len(expected) if expected else None
     share = len(good) / len(complete) if complete else None
     checks: list[tuple[str, float | None, bool]] = [
-        ("good_session_hours", float(len(good)), len(good) >= COVERAGE["good_session_hours_min"]),
-        ("session_days", float(len({h.date() for h in good})), len({h.date() for h in good}) >= COVERAGE["session_days_min"]),
+        ("good_session_hours", float(len(proven)), len(proven) >= COVERAGE["good_session_hours_min"]),
+        ("session_days", float(len({h.date() for h in proven})), len({h.date() for h in proven}) >= COVERAGE["session_days_min"]),
         ("complete_hours_share", whole, whole is not None and whole >= COVERAGE["complete_hours_share"]),
         ("good_hours_share", share, share is not None and share >= COVERAGE["good_hours_share"]),
-        ("latest_hours_good", float(sum(h in good for h in latest)),
-         len(latest) == COVERAGE["latest_hours"] and all(h in good for h in latest)),
-        ("one_broker_server", None, confirmed is not None and bool(good) and {h.date() for h in good} <= confirmed),
+        ("latest_hours_good", float(sum(h in proven for h in latest)),
+         len(latest) == COVERAGE["latest_hours"] and all(h in proven for h in latest)),
+        ("one_broker_server", None, bool(confirmed)),
     ]  # fmt: skip
     return {"ok": all(ok for *_, ok in checks),
             "checks": [{"name": k, "value": None if v is None else round(v, 4), "ok": ok} for k, v, ok in checks]}  # fmt: skip

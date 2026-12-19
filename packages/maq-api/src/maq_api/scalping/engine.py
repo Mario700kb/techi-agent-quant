@@ -28,7 +28,6 @@ from maq_api.services import config_versions as cv
 
 log = logging.getLogger(__name__)
 
-MAX_CLOCK_AHEAD_SECONDS: Final = 2.0  # a quote further ahead has no trustworthy age
 MAX_SIGNAL_AGE: Final = timedelta(seconds=20)  # from the close of the signal's bar to the decision
 SLOW_TICK_SECONDS: Final = 1.5
 LATE_TICK_SECONDS: Final = 8.0
@@ -138,10 +137,11 @@ class Engine:
                 return True
             except Exception:
                 log.exception("scalping PAPER: this step was lost")
+            else:
+                if step == self._protect:  # what was stored was processed, even when one part of it failed
+                    self.recovered, self.pending_halt, self.last_quote = True, None, self.reading or self.last_quote
             if not good:
                 break
-            if step == self._protect:  # only once the protection is stored
-                self.recovered, self.pending_halt, self.last_quote = True, None, self.reading or self.last_quote
             if not self.running:
                 break
         if not good:
@@ -316,7 +316,7 @@ class Engine:
                     if p.status == "reserved":
                         changed |= ledger.cancel(db, p, reason, now)
                     elif market is not None:
-                        changed |= ledger.close(db, row, p, market.exit_side(p.side), reason, market, config, now, [])
+                        changed |= ledger.close(db, row, p, ledger.closing_level(p, market), reason, market, config, now, [])
             except Exception:
                 good = False
                 log.exception("scalping PAPER: position %s could not be closed", p.id)
@@ -339,7 +339,7 @@ class Engine:
             ("risk_config_unavailable", limits is None),
             ("quote_unavailable", market is None),
             ("quote_too_old", age is not None and age > config.max_quote_age_seconds),
-            ("quote_clock_ahead", age is not None and age < -MAX_CLOCK_AHEAD_SECONDS),
+            ("quote_clock_ahead", age is not None and age < -protocol.MAX_CLOCK_AHEAD_SECONDS),
             ("server_clock_unknown", self._server_offset() is None),
             ("equity_unavailable", state is None),
             ("daily_loss_breaker", state is not None

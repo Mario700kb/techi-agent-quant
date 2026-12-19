@@ -347,7 +347,7 @@ def late(rig: Rig, bid: float, delay: float = 11) -> None:
     rig.engine.tick(rig.now)
 
 
-@pytest.mark.parametrize(("bid", "seconds", "reason"), [(997, 0, "stop_loss"), (1000, 900, "expired"), (1010, 0, None)])
+@pytest.mark.parametrize(("bid", "seconds", "reason"), [(997, 0, "stop_loss"), (1000, 900, "expired"), (1010, 900, "expired"), (1010, 0, None)])
 def test_quotes_that_always_arrive_late_still_protect_but_never_win(rig: Rig, bid: float, seconds: int, reason: str | None) -> None:
     rig.start()
     rig.signal("one", 1000)
@@ -360,6 +360,25 @@ def test_quotes_that_always_arrive_late_still_protect_but_never_win(rig: Rig, bi
     assert row.close_reason == reason and "quote_unavailable" in rig.engine.blockers
     if reason is not None:
         assert row.evidence == "inconclusive" and "late_quote" in (row.details or {})["notes"]
+        assert row.exit_price <= row.take_profit  # never better than the target, whatever the late quote says
+
+
+def test_a_failing_part_never_makes_an_old_quote_new(rig: Rig) -> None:
+    rig.start()
+    rig.signal("one", 1000)
+    rig.tick(1000)
+    rig.patch.setattr(Engine, "limits", lambda _self: 1 / 0)
+    rig.tick(1000)
+    frozen = rig.now
+    rig.client.post("/api/v1/scalping/emergency-stop", json={"reason": "no new quote"})
+    for _ in range(3):
+        rig.now += timedelta(seconds=15)
+        rig.monitor.quote(1000, 1000.2, frozen)
+        rig.monitor.snapshot.quotes["XAUUSD"].observed_at = rig.now
+        rig.engine.tick(rig.now)
+    assert rig.statuses() == ["open"]
+    late(rig, 1000)
+    assert rig.statuses() == ["closed"]
 
 
 def test_the_breaker_and_the_emergency_stop_work_on_late_quotes(rig: Rig) -> None:
@@ -370,8 +389,10 @@ def test_the_breaker_and_the_emergency_stop_work_on_late_quotes(rig: Rig) -> Non
     for _ in range(7):
         late(rig, 1001)
     assert rig.client.post("/api/v1/scalping/emergency-stop", json={"reason": "late quotes"}).status_code == 200
-    late(rig, 1001)
-    assert {p.close_reason for p in rig.rows(ScalpPosition)} == {"emergency_stop"}
+    late(rig, 1050)
+    rows = rig.rows(ScalpPosition)
+    assert {p.close_reason for p in rows} == {"emergency_stop"}
+    assert all(p.exit_price == pytest.approx(p.take_profit - 0.1) for p in rows)  # 1050 is far beyond both targets
 
 
 def test_a_quote_clock_ahead_hides_no_gap_and_opens_nothing(rig: Rig) -> None:
@@ -553,6 +574,7 @@ def test_the_observation_ends_after_sixty_completed_weekdays(rig: Rig) -> None:
     days(58)  # with the first one: 59 completed
     rig.now = day[0] + timedelta(days=1)
     rig.tick(1000)
+    rig.tick(1000)  # the day's own row exists now
     assert rig.account().status == "running"  # the 60th day has begun and is not over
     day[0] = rig.now
     days(1)
@@ -735,7 +757,7 @@ def test_the_coverage_gate_measures_the_hours_the_engine_trades_in() -> None:
     def ok(hours: dict[datetime, dict[str, Any]], days: frozenset[date] | None = every) -> bool:
         return bool(protocol.judge_coverage(hours, now, 7, 20, days)["ok"])
 
-    assert ok(full) and not ok({}) and not ok(full, None) and not ok(full, frozenset()) and not ok(full, every - {min(every)})
+    assert ok(full) and not ok({}) and not ok(full, None) and not ok(full, frozenset()) and ok(full, every - {min(every)}) and not ok(full, every - {now.date()}) and not ok(full, frozenset({now.date()}))
     assert not ok({**full, max(full): {**HOUR, "polls": 1100}})  # restarted in the middle of the newest hour
     assert not ok({h.replace(hour=3): v for h, v in full.items()})  # Asia only
     assert not ok({h: {**v, "polls": 2} for h, v in full.items()})

@@ -108,9 +108,17 @@ def exit_fill(side: str, price: float, config: ScalpingConfig) -> float:
     return price - config.slippage_per_side if side == "BUY" else price + config.slippage_per_side
 
 
+def closing_level(p: ScalpPosition, market: Market) -> float:
+    """The price a close is booked at. A late quote never gives more than the target would have."""
+    price = market.exit_side(p.side)
+    if not market.late or p.take_profit is None:
+        return price
+    return min(price, p.take_profit) if p.side == "BUY" else max(price, p.take_profit)
+
+
 def net_at(p: ScalpPosition, market: Market, config: ScalpingConfig) -> float:
     """What closing now would leave, all modelled costs paid."""
-    return gross_at(p, exit_fill(p.side, market.exit_side(p.side), config)) - commission(p, config)
+    return gross_at(p, exit_fill(p.side, closing_level(p, market), config)) - commission(p, config)
 
 
 def exposures(active: Sequence[ScalpPosition], market: Market | None, config: ScalpingConfig) -> tuple[Exposure, ...]:
@@ -332,5 +340,5 @@ def observe(db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, co
             return "stop_loss" if close(db, row, p, p.stop_loss, "stop_loss", market, config, now, notes) else None
         return "take_profit" if close(db, row, p, p.take_profit, "take_profit", market, config, now, notes) else None
     if now >= _aware(p.expires_at):
-        return "expired" if close(db, row, p, price, "expired", market, config, now, notes) else None
+        return "expired" if close(db, row, p, closing_level(p, market), "expired", market, config, now, notes) else None
     return None
