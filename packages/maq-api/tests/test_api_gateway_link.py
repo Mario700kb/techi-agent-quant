@@ -9,6 +9,8 @@ endpoint policy and the step-by-step diagnostics.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import functools
 import socket
 import threading
 import time
@@ -47,7 +49,27 @@ def make_terminal(trade_mode: int = c.ACCOUNT_TRADE_MODE_DEMO) -> SimulatedTermi
     return sim
 
 
-"x".encode("idna")  # load the codec here: two threads that need it first at the same time can fail with KeyError('encodings.idna')
+@functools.cache
+def warm_up() -> None:
+    """Import, one thread at a time, everything that the gateway's thread and the polling client would otherwise import at the same
+    moment for the first time: on GitHub that failed now and then inside the import system (KeyError 'uvicorn.protocols.http',
+    'h11._connection', 'encodings.idna')."""
+
+    async def main() -> None:
+        broker = Mt5Broker(make_terminal(), clock=ManualClock(datetime.now(UTC)))
+        await broker.connect()
+        app = create_gateway(broker, token=TOKEN)
+        uvicorn.Config(app).load()
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://warm") as client:
+            assert (await client.get("/health")).status_code == 200
+        await broker.close()
+
+    worker = threading.Thread(target=lambda: asyncio.run(main()))  # a test may already run a loop in this thread
+    worker.start()
+    worker.join()
+    "x".encode("idna")
+    with contextlib.suppress(httpx.HTTPError):
+        httpx.get(f"http://127.0.0.1:{free_port()}/", timeout=0.5)  # nobody listens: it only loads the client's transport
 
 
 class FakeGateway:
@@ -63,6 +85,7 @@ class FakeGateway:
         return f"http://127.0.0.1:{self.port}"
 
     def start(self) -> None:
+        warm_up()
         ready = threading.Event()
 
         def run() -> None:
@@ -82,7 +105,7 @@ class FakeGateway:
         self._thread.start()
         deadline = time.monotonic() + 60  # it returns as soon as the gateway answers; a busy CI machine may need long
         ready.wait(60)
-        while time.monotonic() < deadline:
+        while time.monotonic() < deadline and self._thread.is_alive():  # a thread that died never answers
             try:
                 if httpx.get(f"{self.url}/health", timeout=0.5).status_code == 200:
                     return
