@@ -1,0 +1,146 @@
+{
+ "format": "techi-candidate-set/1",
+ "recorded_at": "2026-12-19",
+ "deployed": false,
+ "production_then": {
+  "release": "v03.26.1-rc1",
+  "commit": "958da47cb939b1f57de54b953ec192a17094dd71",
+  "api": "sha256:92c0ac7ab5002c90054a63093baaefb87e2d61db742a2f55890f756564ea2dc6",
+  "schema": "0026_scalping_paper"
+ },
+ "order": [
+  "v03.26.2-rc1 (unchanged, see V03262_RC1_CANDIDATE.json)",
+  "v03.26.3-rc1",
+  "v03.27.0-rc1",
+  "gateway MT-3, at any time after its own approval and before 2027-02-28"
+ ],
+ "candidates": [
+  {
+   "release": "v03.26.3-rc1",
+   "packages": [
+    "MT-1",
+    "CH-1"
+   ],
+   "commit": "1fc897f4f088",
+   "api": "sha256:0bade11c1ead0b96f2daa389e2dfcc2b67889a93508ca0b395ad83f8be3c752d",
+   "archive_sha256": "bb8e334000f01ecebedfd6d32497cf28cd8c159e023f6ccc41d23a89abd343a3",
+   "schema": "0026_scalping_paper (unchanged)",
+   "replaces": "v03.26.2-rc1",
+   "scan": {
+    "critical": 0,
+    "high": 60,
+    "new_versus_previous": 0
+   },
+   "gitleaks": 0,
+   "review": [
+    "1ab5696 FAIL (crypto ticks without freshness, five further findings)",
+    "04b4017 PASS WITH FINDINGS",
+    "last fixes 7f5b87c and the ledger race in 1fc897f tested, not reviewed again"
+   ],
+   "rehearsal": "both real images on an activated synthetic ledger, forward, back, forward; host script 100 checks; its SQL on PostgreSQL 18.7",
+   "host_script_sha256": "c0edb611872e90cba7ec4179d53da15f0e4789d4886c48597f47498e3830c67f"
+  },
+  {
+   "release": "v03.27.0-rc1",
+   "packages": [
+    "MD-1",
+    "MT-2",
+    "CH-2"
+   ],
+   "commit": "98c68ec8aecb",
+   "api": "sha256:6d461e512cf251bd08155ab770bb75b3f205917e6b48767b1f7f60060a86c9be",
+   "archive_sha256": "4fb39136dd235d1d1c435380f0bd782e97da304497bb010a01351c02f481a781",
+   "schema": "0027_account_type_ea_magic (production migration not approved)",
+   "replaces": "v03.26.3-rc1",
+   "scan": {
+    "critical": 0,
+    "high": 60,
+    "new_versus_previous": 0
+   },
+   "gitleaks": 0,
+   "scalping_protocols": {
+    "1": "aebd7f1079d1695481202965b34ca3b22a5a3066a21305eb76a82ef8e2255ac9 (unchanged, may go on, cannot be activated)",
+    "2": "74fc018437b37c86b843798b2eb1f70bce0fcbf865bbe48ce62ce4cb3f7fcebe"
+   },
+   "review": [
+    "e840663 FAIL (an experiment could move to another account unnoticed)",
+    "b026be8 PASS WITH FINDINGS",
+    "d872429 (deal ownership) PASS WITH FINDINGS",
+    "charts: 86bf33b and b026be8 PASS WITH FINDINGS",
+    "the last fixes in 86d793a tested, not reviewed again",
+    "98c68ec: the PostgreSQL job on GitHub found a changed routing flag (fail closed, other reason); restored"
+   ],
+   "rehearsal": "both real images: migration with protocol 1 running, back, forward, protocol 2 on its own terminal, downgrade refused while it holds a position; host script 94 checks; its SQL on both schemas",
+   "host_script_sha256": "1a504b89e2eab18edb284a056dc098bfdfd1f6dda8559b9965d26be0f9da402d"
+  },
+  {
+   "release": "gateway MT-3",
+   "packages": [
+    "MT-3"
+   ],
+   "commit": "86d793a1ca8b",
+   "image": "sha256:4df50489e1f5a316e923314abdc054365a2864fc38ea3e512570b30d71440310",
+   "archive_sha256": "8f13538e723c04d0a8145110fbcea251af265a62f61d416356aa44d6e230e05f",
+   "base": "sha256:b455c49a59e93a269dcbad1772644276ea129ffa14aa03c1864287ebf95fc39c (that of the deployed primary image)",
+   "replaces": {
+    "primary": "217bb7e61c97",
+    "ea-scalping": "4abf3537c880"
+   },
+   "scan": {
+    "critical": 0,
+    "high": 19,
+    "new_versus_primary": 0
+   },
+   "review": [
+    "7733de8 PASS WITH FINDINGS",
+    "b026be8 PASS"
+   ],
+   "rehearsal": "36 files equal the commit; acceptance under Wine with a simulated terminal; host script 23 checks",
+   "host_script_sha256": "bcdc9620ef4a015d1488eedcf6e4277be68fe627c7b2eda990ae7670443637b7",
+   "deadline": "live before 2027-02-28, at the latest before the US clock change of 2027-03-14"
+  }
+ ],
+ "ci": {
+  "runner": "GitHub Actions, started by hand",
+  "v03.26.3-rc1": {
+   "commit": "1fc897f",
+   "security_run": 50499100217,
+   "security": "17 of 17 jobs green",
+   "ci_run": 50499097677,
+   "ci": "not green: lint, types, dashboard, Windows and six of ten test parts green; every failed test is one of two gaps of the test environment",
+   "gaps": [
+    "the test gateway's thread and the polling client imported the same modules for the first time at the same moment (fixed in 82b3c8e)",
+    "the test job lacked the PostgreSQL driver for one test (fixed in 69bbfba)"
+   ],
+   "failed_files_on_its_own_code": "test_api_gateway_link, test_terminal_deals, test_terminal_monitors, test_research_campaign_jobs: 78 passed, 0 failed, 3 skipped, in a clean export of 1fc897f on the operator's Mac"
+  },
+  "v03.27.0-rc1": {
+   "product_commit": "98c68ec",
+   "tested_commit": "82b3c8e",
+   "difference": "three test files only",
+   "security_run": 50505681461,
+   "security": "17 of 17 jobs green; PostgreSQL 18: 4,402 passed, 0 failed, 23 skipped",
+   "ci_run": 50505678232,
+   "ci": "14 of 14 jobs green; on Python 3.11 and on 3.13 each 6,404 passed, 0 failed, 165 skipped; dashboard 657 passed; coverage 87 %"
+  },
+  "found_by_these_runs": [
+   "two readers that store one deal at the same moment (fixed in 1fc897f)",
+   "a changed routing flag of the scalping terminal (fixed in 98c68ec)"
+  ]
+ },
+ "local_tests": {
+  "dashboard": "55 files, 657 passed",
+  "browser_acceptance": "2 passed (both chart pages, two languages, desktop and phone)",
+  "mutants": "every reviewed rule of MD-1 and MT-2 has a test that fails without it; two equivalent variants left"
+ },
+ "not_proven": [
+  "no step has run on the production host",
+  "no real MT5 terminal was read with this code",
+  "the behaviour of the MQL5 EA is assumed from its protocol",
+  "Astra was not available; the reviews were done by separate Opus agents"
+ ],
+ "conditions": [
+  "ledger recording stays off and the ledgers stay empty until the gateway is deployed (times of summer deals)",
+  "before ledger recording is switched on: measure the cost of reading the EA status history"
+ ]
+}

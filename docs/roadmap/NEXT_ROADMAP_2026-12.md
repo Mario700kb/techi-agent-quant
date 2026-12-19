@@ -129,9 +129,9 @@ Every step is its own release with its own approval. Nothing here lifts a lock, 
 | Order | Release | Content | State on 2026-12-19 | Needs before deployment |
 |---|---|---|---|---|
 | 0 | v03.26.2-rc1 | maintenance, unchanged | candidate accepted | Scalping acceptance, operator |
-| 1 | v03.26.3-rc1 | **MT-1, CH-1:** both terminals watched; honest chart prices; polling defects | candidate | after 0; the API first, then `monitor.py` |
-| 2 | v03.27.0-rc1 | **MD-1, MT-2, CH-2:** a price source per engine, scalping protocol 2, deal ownership, two chart pages, migration 0027 | candidate | after 1; approval of the migration; account types declared |
-| 3 | gateway | **MT-3:** right times across a clock change, older candles, `/deals` on primary | candidate | approval of an MT5 change; live before **2027-03-14** |
+| 1 | v03.26.3-rc1 | **MT-1, CH-1:** both terminals watched; honest chart prices; polling defects | candidate `1fc897f` ready, [record](../evidence/release/NEXT_WAVE_2026_12_CANDIDATES.json) | after 0; the API first, then `monitor.py` |
+| 2 | v03.27.0-rc1 | **MD-1, MT-2, CH-2:** a price source per engine, scalping protocol 2, deal ownership, two chart pages, migration 0027 | candidate `98c68ec` ready, [record](../evidence/release/NEXT_WAVE_2026_12_CANDIDATES.json) | after 1; approval of the migration; account types declared |
+| 3 | gateway | **MT-3:** right times across a clock change, older candles, `/deals` on primary | candidate image `4df50489` ready, [record](../evidence/release/NEXT_WAVE_2026_12_CANDIDATES.json) | approval of an MT5 change; live before **2027-03-14** |
 | 4 | activation | scalping protocol 2 on *****870 | not started | 2 to 3 trading days of measurement; the operator's own activation |
 
 **In parallel, without a release:** the restore drill (#8), the alert channel (#14) and the investor password of *****870 (#25).
@@ -171,5 +171,5 @@ Full CI runs on GitHub (OD-29).
 
 - Nothing was executed against a terminal, and no latency was measured beyond the S0 records.
 - Findings marked [R] come from reading the code.
-- The chart was not opened in a browser.
+- The chart was not opened in a browser at the review. The new chart pages were, on synthetic data.
 - The Gold Bot repository and the state of the Windows sessions were not reviewed.
