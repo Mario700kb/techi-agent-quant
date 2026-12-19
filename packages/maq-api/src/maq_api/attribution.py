@@ -43,12 +43,13 @@ class Terminal:
     installed: bool  # a planned terminal is declared, never activated by code
 
 
-#: The terminal registry. ``primary`` is the existing AI Quant MT5 gateway (``gateway_id`` default since 0012). The EA
-#: scalping terminal (installed since v03.7.x) is declared for attribution only: nothing here allows an order on it.
+#: The terminal registry. ``primary`` is the existing AI Quant MT5 gateway (``gateway_id`` default since 0012). ``installed``
+#: opens a terminal for the order routes of ``terminals.resolve_route``; it does not say whether the terminal runs. The EA scalping
+#: terminal runs since v03.7.x and stays closed to routes: that is an operator decision, never a correction of this text.
 TERMINALS: Final[dict[str, Terminal]] = {
     "primary": Terminal("primary", "ai_quant", "AI Quant MT5 gateway", installed=True),
     "ea-scalping": Terminal(
-        "ea-scalping", "ea_scalping", "EA scalping MT5 terminal", installed=True
+        "ea-scalping", "ea_scalping", "EA scalping MT5 terminal (planned)", installed=False
     ),
 }
 
