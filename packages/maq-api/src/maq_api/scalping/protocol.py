@@ -1,8 +1,9 @@
-"""The frozen protocol of Scalping Experimental PAPER and the technical conditions of its activation.
+"""The frozen protocols of Scalping Experimental PAPER and the technical conditions of an activation.
 
-It is a protocol of its own: it does not change, replace, pass or wait for S0 (``SQ-XAU-S0-01``) or S1
-(``SQ-XAU-SCALP-01``). S0 keeps measuring towards its ten complete days; S1 stays not startable. This protocol only READS the
-hourly aggregates S0 records and judges them with limits of its own, fixed here before any result.
+Version 2 is the one that can be activated: it reads the quotes of its own terminal (*****870, Raw Spread). Version 1 read
+primary's; an experiment running under it keeps its protocol and its source until it ends. Neither changes, replaces, passes or
+waits for S0 (``SQ-XAU-S0-01``) or S1 (``SQ-XAU-SCALP-01``). Version 2 judges the hourly measurement of its own terminal
+(``services.feed_meter``) with limits fixed here before any result.
 
 Meeting every gate means technical readiness for a virtual experiment. It says nothing about a trading edge.
 """
@@ -16,13 +17,16 @@ from typing import Any, Final
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from maq_api.db.models import AnalysisRun, Fusion2Event, MarketSnapshot
+from maq_api.db.models import Fusion2Event
+from maq_api.market_source import EA_SCALPING, PRIMARY, RAW_SPREAD, Source, SourceUnavailable
 from maq_api.scalping import config as cfg
 from maq_api.scalping import ledger, session
 from maq_api.scalping.signals import SIGNALS
 from maq_api.services import config_versions as cv
 
-EXPERIMENT: Final = "SQ-XAU-SCALP-PAPER-01"
+#: Version 1 read primary's quotes (Standard account). Version 2 reads its own terminal (OD-47, operator 2026-12-19).
+EXPERIMENT_V1: Final = "SQ-XAU-SCALP-PAPER-01"
+EXPERIMENT: Final = "SQ-XAU-SCALP-PAPER-02"
 MAX_TRADING_DAYS: Final = 60
 MAX_CLOCK_AHEAD_SECONDS: Final = 2.0  # a quote further ahead of the server has no trustworthy age
 COVERAGE: Final[dict[str, float]] = {
@@ -32,8 +36,8 @@ COVERAGE: Final[dict[str, float]] = {
     "spread_p95_bps": 3.0,
 }  # fmt: skip
 COVERAGE_CACHE: Final = timedelta(minutes=10)  # for the panel only
-PROTOCOL: Final[dict[str, Any]] = {
-    "format": "techi-scalping-paper-protocol/1", "key": EXPERIMENT, "instrument": cfg.INSTRUMENT,
+PROTOCOL_V1: Final[dict[str, Any]] = {
+    "format": "techi-scalping-paper-protocol/1", "key": EXPERIMENT_V1, "instrument": cfg.INSTRUMENT,
     "question": "Does the local engine execute, limit and record short virtual XAUUSD positions as specified?",
     "account": {"initial_balance_usd": cfg.INITIAL_BALANCE, "separate_from": "Intraday PAPER, shadow experiments, DEMO"},
     "hard_limits": cfg.bounds(), "signals": SIGNALS,
@@ -67,44 +71,55 @@ PROTOCOL: Final[dict[str, Any]] = {
     "stopping": ["any isolation, ledger or limit violation (automatic halt)", f"{MAX_TRADING_DAYS} completed trading days"],
     "promotion": "none; a result only supports a separate operator decision",
 }  # fmt: skip
+#: Frozen: an experiment activated under it goes on under it, on primary, until it ends. It can no longer be activated.
+PROTOCOL_V1_SHA256: Final = cv.sha256(PROTOCOL_V1)
+PROTOCOL: Final[dict[str, Any]] = {
+    **PROTOCOL_V1, "format": "techi-scalping-paper-protocol/2", "key": EXPERIMENT,
+    "source": {"terminal": EA_SCALPING, "account_type": RAW_SPREAD, "account": "the one bound to this terminal, with its own "
+               "quotes, spread, symbol specification, currency and leverage", "failover": "none: without this terminal's quote nothing "
+               "opens and nothing closes; no other terminal is ever asked", "a changed account": "opens nothing; a position held across "
+               "it is inconclusive"},
+    "account": {**PROTOCOL_V1["account"], "carried_over": "the virtual balance goes on from an earlier experiment; its results do not"},
+    "quotes": f"a quote more than {MAX_CLOCK_AHEAD_SECONDS:g} s ahead of the server opens nothing; one the terminal's own monitor no longer "
+              "calls current closes nothing. That monitor polls about every 2 s; not a tick stream. No claim about fills, stops or targets "
+              "within a poll",
+    "costs": "spread: paid through this terminal's own quotes. Commission: the provisional Raw Spread tariff of 7 USD per lot and round "
+             "trip, not verified on a statement. Slippage: an assumption. None of them is broker evidence",
+    "coverage_measurement": "hourly aggregates of this terminal's own quotes (feed_hour), from the same account as at the activation; S0 "
+                            "measures primary and does not count here",
+    "earlier_experiments": f"{EXPERIMENT_V1} read primary (Standard). Its positions and results stay as recorded and are never pooled with these",
+}  # fmt: skip
 PROTOCOL_SHA256: Final = cv.sha256(PROTOCOL)
+#: The terminal each known protocol reads. A release that does not know an experiment's protocol ends the experiment.
+TERMINALS: Final[dict[str, str]] = {PROTOCOL_V1_SHA256: PRIMARY, PROTOCOL_SHA256: EA_SCALPING}
 
 
 def coverage(db: Session, ctx: Any, config: cfg.ScalpingConfig, now: datetime) -> dict[str, Any]:
-    """The recorded S0 hours of the last days against this protocol's own limits. Reads only."""
+    """The recorded hours of THIS protocol's terminal against its limits. Reads only. An hour of another account, or without a
+    named source, counts as missing."""
     since = now - timedelta(days=COVERAGE["window_days"])
+    current = source_now(db, ctx)
+    prefix = f"feed:{EA_SCALPING}:"
     rows = db.scalars(select(Fusion2Event).where(
-        Fusion2Event.entity_kind == "measurement", Fusion2Event.event == "s0_hour", Fusion2Event.at >= since))  # fmt: skip
-    hours = {datetime.strptime(r.entity_id, "s0:%Y%m%dT%H").replace(tzinfo=UTC): r.details or {} for r in rows}
-    days = confirmed_days(db, ctx.scalping.server(), since)
-    return judge_coverage(hours, now, config.session_start_hour, config.session_end_hour, days)
+        Fusion2Event.entity_kind == "measurement", Fusion2Event.event == "feed_hour", Fusion2Event.at >= since,
+        Fusion2Event.entity_id.startswith(prefix)))  # fmt: skip
+    same = current is not None and current.complete
+    hours = {datetime.strptime(r.entity_id.removeprefix(prefix), "%Y%m%dT%H").replace(tzinfo=UTC): r.details or {} for r in rows
+             if same and current is not None and (r.details or {}).get("source") == current.as_dict()}  # fmt: skip
+    return judge_coverage(hours, now, config.session_start_hour, config.session_end_hour,
+                          frozenset(h.date() for h in hours) if same else None)  # fmt: skip
 
 
-def confirmed_days(db: Session, server: str | None, since: datetime) -> frozenset[date] | None:
-    """The UTC days on which a recorded quote or analysis proves the current broker server; None when another one was seen.
+def source_now(db: Session, ctx: Any) -> Source | None:
+    """This protocol's source as observed now, with the declared account type. None without its monitor."""
+    from maq_api import market_source
 
-    S0 does not name the server its quotes came from. The quote history may be kept for hours only, so the recorded Intraday
-    analyses count as well. A day without any proof is not confirmed."""
-    if server is None:
+    try:
+        seen = ctx.markets.source(EA_SCALPING)
+    except market_source.SourceUnavailable:
         return None
-    quotes = select(MarketSnapshot.id).where(MarketSnapshot.instrument == cfg.INSTRUMENT).limit(1)
-    if db.scalar(quotes.where(MarketSnapshot.observed_at >= since, MarketSnapshot.broker_server.is_not(None),
-                              MarketSnapshot.broker_server != server)) is not None:  # fmt: skip
-        return None
-    found: set[date] = set()
-    named = AnalysisRun.provenance["market_data"]["broker_server"].as_string()
-    for at, name in db.execute(select(AnalysisRun.started_at, named).where(
-            AnalysisRun.instrument == cfg.INSTRUMENT, AnalysisRun.simulated.is_(False), AnalysisRun.started_at >= since)):  # fmt: skip
-        if name is not None and name != server:
-            return None
-        if name is not None:
-            found.add(at.astimezone(UTC).date())
-    for n in range(int(COVERAGE["window_days"]) + 1):
-        start = datetime.combine(since.date() + timedelta(days=n), datetime.min.time(), UTC)
-        if db.scalar(quotes.where(MarketSnapshot.broker_server == server, MarketSnapshot.observed_at >= max(start, since),
-                                  MarketSnapshot.observed_at < start + timedelta(days=1))) is not None:  # fmt: skip
-            found.add(start.date())
-    return frozenset(found)
+    kind = market_source.account_type(db, seen.broker_server, seen.account_login_masked, EA_SCALPING)
+    return Source(EA_SCALPING, seen.broker_server, kind, seen.account_login_masked)
 
 
 def good_hour(hour: Mapping[str, Any]) -> bool:
@@ -134,7 +149,7 @@ def judge_coverage(hours: Mapping[datetime, Mapping[str, Any]], now: datetime, s
     inside = sorted(h for h in hours if session.entry_hour(h, start, end))
     expected: list[datetime] = []
     at = inside[0] if inside else now
-    while at + timedelta(hours=1, minutes=2) <= now:  # S0 stores an hour just after it ended
+    while at + timedelta(hours=1, minutes=2) <= now:  # an hour is stored just after it ended
         if session.entry_hour(at, start, end):
             expected.append(at)
         at += timedelta(hours=1)
@@ -151,7 +166,7 @@ def judge_coverage(hours: Mapping[datetime, Mapping[str, Any]], now: datetime, s
         ("good_hours_share", share, share is not None and share >= COVERAGE["good_hours_share"]),
         ("latest_hours_good", float(sum(h in proven for h in latest)),
          len(latest) == COVERAGE["latest_hours"] and all(h in proven for h in latest)),
-        ("one_broker_server", None, bool(confirmed)),
+        ("one_source", None, bool(confirmed)),
     ]  # fmt: skip
     return {"ok": all(ok for *_, ok in checks),
             "checks": [{"name": k, "value": None if v is None else round(v, 4), "ok": ok} for k, v, ok in checks]}  # fmt: skip
@@ -198,9 +213,21 @@ def gates(db: Session, ctx: Any, now: datetime, *, cached: bool = False) -> list
     measured = kept[1]
     missing = [c["name"] for c in measured["checks"] if not c["ok"]]
     gate("quote_coverage", "Measured quote coverage", measured["ok"],
-         f"needs {COVERAGE['good_session_hours_min']:g} good trading-session hours of S0 records in 7 days; open: "
+         f"needs {COVERAGE['good_session_hours_min']:g} good trading-session hours of this terminal in 7 days; open: "
          + ", ".join(missing))  # fmt: skip
-    gate("instrument", "XAUUSD specification known", bool(ctx.monitor.snapshot.specs.get(cfg.INSTRUMENT)),
+    try:
+        monitor = ctx.markets.monitor(EA_SCALPING)
+    except SourceUnavailable:
+        monitor = None
+    source = source_now(db, ctx)
+    gate("source", "Own terminal on its declared Raw Spread account", source is not None and source.complete
+         and source.account_type == RAW_SPREAD and monitor is not None and monitor.verdict(cfg.INSTRUMENT, now=now).state.value
+         in ("fresh", "market_closed"),
+         "this server does not read prices from the scalping terminal" if monitor is None
+         else "the terminal's account is not known" if source is None or source.broker_server is None
+         else "the account type is not declared as Raw Spread (Settings, MT5 accounts)" if source.account_type != RAW_SPREAD
+         else "no current quote from this terminal")  # fmt: skip
+    gate("instrument", "XAUUSD specification known", monitor is not None and bool(monitor.snapshot.specs.get(cfg.INSTRUMENT)),
          "no symbol specification from the terminal yet")  # fmt: skip
     gate("resources", "Enough server resources", not resources.collection_paused(), "the disk is too full")
     return out

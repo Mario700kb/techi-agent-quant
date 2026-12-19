@@ -45,6 +45,7 @@ from maq_api.ea import compile as build
 from maq_api.ea.gateway import EaGateway, GatewayAnswer
 from maq_api.ea.lifecycle import PAPER_ACTIVE, QUALIFIED_PAPER_ELIGIBLE, lifecycle_state
 from maq_api.factory.registry import readable
+from maq_api.market_source import EA_SCALPING, bound_account
 from maq_api.security import audit
 from maq_core import ea_protocol as protocol
 
@@ -197,6 +198,7 @@ def assignment_view(
             "valid_until": row.valid_until.isoformat() if row.valid_until else None,
             "qualification": row.qualification, "counts_as_qualification": row.qualification != NOT_QUALIFICATION
             and row.trading_mode == "STRATEGY_ONLY",
+            "magic": row.magic, "terminal_id": row.terminal_id,
             "requested_by": row.requested_by, "reason": row.reason,
             "created_at": row.created_at.isoformat(), "details": row.details or {}}  # fmt: skip
 
@@ -329,7 +331,7 @@ def assign(session: Session, portfolio_id: str, *, version_id: str, trading_mode
            risk: dict[str, Any] | None, sessions: dict[str, Any] | None, costs: dict[str, Any] | None,
            manifest_hours: int, valid_until: datetime | None, actor: str | None, ip: str | None,
            reason: str, now: datetime | None = None,
-           confirm_risk_increase: bool = False) -> AssignOutcome:  # fmt: skip
+           confirm_risk_increase: bool = False, magic: int | None = None) -> AssignOutcome:  # fmt: skip
     now = now or datetime.now(UTC)
     owner = portfolio(session, portfolio_id)
     if archive_event(session, portfolio_id) is not None:
@@ -360,7 +362,7 @@ def assign(session: Session, portfolio_id: str, *, version_id: str, trading_mode
     current = current_assignment(session, portfolio_id)
     values = {"strategy_version_id": version.id, "trading_mode": trading_mode, "symbol": version.instrument,
               "risk_policy": policy, "sessions": session_block, "costs": cost_block,
-              "manifest_hours": manifest_hours, "valid_until": valid_until}  # fmt: skip
+              "manifest_hours": manifest_hours, "valid_until": valid_until, **_place(session, magic, portfolio_id)}  # fmt: skip
     if current is not None and current.status == "active" and all(
             getattr(current, k) == v for k, v in values.items()):  # fmt: skip
         return AssignOutcome(current, False)
@@ -387,6 +389,22 @@ def assign(session: Session, portfolio_id: str, *, version_id: str, trading_mode
     return AssignOutcome(row, True, replaced)
 
 
+def _place(session: Session, magic: int | None, portfolio_id: str) -> dict[str, Any]:
+    """Where the Gold Bot runs (OD-47): its own terminal and the account bound to it now. Nothing without a magic number."""
+    if magic is None:
+        return {}
+    bound = bound_account(session, EA_SCALPING)
+    if bound is None:
+        raise EaError("terminal_not_bound", f"no account is bound to terminal {EA_SCALPING}", 409)
+    taken = session.scalar(select(EaAssignment.portfolio_id).where(
+        EaAssignment.terminal_id == EA_SCALPING, EaAssignment.magic == magic, EaAssignment.status == "active",
+        EaAssignment.portfolio_id != portfolio_id, EaAssignment.id.in_(
+            select(func.max(EaAssignment.id)).group_by(EaAssignment.portfolio_id))).limit(1))  # fmt: skip
+    if taken is not None:  # the database trigger refuses it too, also for a writer that is faster
+        raise EaError("magic_in_use", f"this magic number is live in portfolio {taken}", 409)
+    return {"magic": magic, "terminal_id": EA_SCALPING, "account_id": bound.id}
+
+
 def withdraw(session: Session, portfolio_id: str, *, actor: str | None, ip: str | None,
              reason: str) -> EaAssignment:  # fmt: skip
     current = active_assignment(session, portfolio_id)
@@ -397,8 +415,8 @@ def withdraw(session: Session, portfolio_id: str, *, actor: str | None, ip: str 
                        symbol=current.symbol, risk_policy=current.risk_policy, sessions=current.sessions,
                        costs=current.costs, manifest_hours=current.manifest_hours,
                        valid_until=current.valid_until, qualification=current.qualification,
-                       requested_by=actor, reason=reason.strip(),
-                       details={"withdraws": current.id})  # fmt: skip
+                       requested_by=actor, reason=reason.strip(), magic=current.magic, terminal_id=current.terminal_id,
+                       account_id=current.account_id, details={"withdraws": current.id})  # fmt: skip
     session.add(row)
     session.flush()
     audit.append(session, action="ea.assignment_withdrawn", target_type=AUDIT_TARGET, target_id=portfolio_id,

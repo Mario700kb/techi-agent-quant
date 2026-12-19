@@ -1,4 +1,4 @@
-"""Completed XAUUSD M1 and M5 bars for the local scalping engine, through the monitor's read-only DEMO broker.
+"""Completed XAUUSD M1 and M5 bars for the local scalping engine, through the read-only DEMO reader of its own terminal.
 
 Only while the engine runs: one M1 read per closed minute and one M5 read per closed five minutes. While a closed bar is not
 there yet, the read is repeated every 4 seconds. The engine itself holds no broker; it receives finished bars.
@@ -32,11 +32,12 @@ class BarReader:
     async def tick(self, now: datetime | None = None) -> bool:
         from maq_core.domain import Timeframe
 
-        engine, monitor, now = self.ctx.scalping, self.ctx.monitor, now or datetime.now(UTC)
-        if not engine.running:
+        engine, now = self.ctx.scalping, now or datetime.now(UTC)
+        monitor = engine.monitor  # the experiment's own terminal
+        if not engine.running or monitor is None:
             engine.bars = None
             return False
-        server = engine.server()
+        server, source = engine.server(), engine.source()
         kept = engine.bars if engine.bars is not None and engine.bars.server == server else None
         need_m1 = kept is None or due(kept.m1[-1].time if kept.m1 else None, 1, now)
         need_m5 = kept is None or due(kept.m5[-1].time if kept.m5 else None, 5, now)
@@ -50,7 +51,7 @@ class BarReader:
         self._tried = now
         m1 = closed(await broker.bars(quote.broker_symbol, Timeframe("M1"), COUNT), 1, now) if need_m1 else kept.m1  # type: ignore[union-attr]
         m5 = closed(await broker.bars(quote.broker_symbol, Timeframe("M5"), COUNT), 5, now) if need_m5 else kept.m5  # type: ignore[union-attr]
-        if engine.server() != server:  # the account changed while reading
+        if engine.source() != source:  # the account or the terminal changed while reading
             return False
         engine.bars = Bars(tuple(m1), tuple(m5), server)
         return True

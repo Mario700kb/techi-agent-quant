@@ -45,7 +45,7 @@ def position(p: ScalpPosition, market: Market | None, config: ScalpingConfig, no
         "held_seconds": round((end - p.opened_at).total_seconds()) if p.opened_at else None,
         "net": _money(p.net) if p.status == "closed" else _money(ledger.net_at(p, market, config))
         if current and market is not None else None,
-        "evidence": p.evidence, "notes": facts.get("notes") or facts.get("taints") or [],
+        "evidence": p.evidence, "source": facts.get("source") or {"terminal_id": None, "broker_server": facts.get("broker_server")}, "notes": facts.get("notes") or facts.get("taints") or [],
         "modelled_costs": facts.get("modelled_costs"),
     }  # fmt: skip
 
@@ -88,8 +88,9 @@ def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
                            .order_by(ScalpEvent.id.desc()).limit(RECENT))  # fmt: skip
     duplicate = db.scalar(select(func.max(ScalpEvent.at)).where(
         ScalpEvent.kind == "decision", ScalpEvent.code.in_(("duplicate_signal", "same_price_entry"))))  # fmt: skip
-    verdict = ctx.monitor.verdict(cfg.INSTRUMENT, now=now)
-    quote = ctx.monitor.snapshot.quotes.get(cfg.INSTRUMENT)
+    monitor = engine.monitor
+    verdict = monitor.verdict(cfg.INSTRUMENT, now=now) if monitor is not None else None
+    quote = monitor.snapshot.quotes.get(cfg.INSTRUMENT) if monitor is not None else None
     gates = protocol.gates(db, ctx, now, cached=True)
     stored = cv.active(db, cfg.KIND, cfg.KEY)
     open_risk = sum(p.risk_money for p in active)
@@ -100,8 +101,8 @@ def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
         "problem": problem, "blockers": list(engine.blockers), "last_tick_at": _iso(engine.last_tick),
         "eligible": all(g["ok"] for g in gates), "gates": gates,
         "quote": {"bid": quote.bid if quote else None, "ask": quote.ask if quote else None,
-                  "spread": round(market.spread, 3) if market else None, "age_seconds": verdict.age_seconds,
-                  "freshness": verdict.state.value, "usable": market is not None,
+                  "spread": round(market.spread, 3) if market else None, "age_seconds": verdict.age_seconds if verdict else None,
+                  "freshness": verdict.state.value if verdict else "unavailable", "source": engine.source(), "usable": market is not None,
                   "max_age_seconds": config.max_quote_age_seconds},
         "account": {"initial_balance": cfg.INITIAL_BALANCE, "balance": _money(row.balance) if row else None,
                     "equity": _money(state.equity + state.unproven_gain) if state else None,

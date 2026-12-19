@@ -167,7 +167,7 @@ def view(db: Session, account: BrokerAccount,
             "created_at": cred.created_at.isoformat() if cred.created_at else None},
         "terminal": bound_terminal(db, account.id),
         "status": account.status, "status_detail": account.status_detail,
-        "account_kind": account.account_kind,
+        "account_kind": account.account_kind, "account_type": account.account_type,
         "last_checked_at": account.last_checked_at.isoformat() if account.last_checked_at else None,
         "last_success_at": account.last_success_at.isoformat() if account.last_success_at else None,
         "version": account.version,
@@ -274,6 +274,8 @@ def update(db: Session, actor: str, account_id: str, *, version: int, changes: d
         new["server"] = _check_server(changes["server"], allowed)
     if changes.get("login") is not None:
         new["login"] = _check_login(changes["login"])
+    if changes.get("account_type") is not None:
+        new["account_type"] = changes["account_type"]  # the operator's statement; MT5 does not report it
     changed = {k: v for k, v in new.items() if getattr(account, k) != v}
     if not changed:
         return account
@@ -286,6 +288,8 @@ def update(db: Session, actor: str, account_id: str, *, version: int, changes: d
         setattr(account, key, value)
     if {"server", "login"} & set(changed):
         account.status, account.status_detail, account.account_kind = "untested", None, None
+        if "account_type" not in changed:
+            account.account_type = None  # it was declared for the other account
     account.version += 1
     account.updated_by, account.updated_at = actor, _now()
     audit.append(db, action="config.broker_account_updated", target_type=OWNER,

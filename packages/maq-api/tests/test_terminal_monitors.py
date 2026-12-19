@@ -307,7 +307,7 @@ def test_identity_reconciliation_and_opt_in_recording(loop: asyncio.AbstractEven
         assert out["snapshot"] == {"recorded": False, "reason": "a read never records"}
         assert out["positions"]["count"] == 2 and out["positions"]["attributed"] == 0
         reasons = {i["magic"]: i["unattributed_reason"] for i in out["positions"]["items"]}
-        assert "magic 0" in reasons[0] and "no active assignment" in reasons[4242]
+        assert "magic 0" in reasons[0] and "no strategy with this magic" in reasons[4242]
         assert out["deals"] == {"available": False, "reason": "no deal reader for this terminal"}
         assert out["closed"]["available"] is True and out["closed"]["not_in_ledger"] == 0
     first_run = rec.record_all(db, monitors, now=now)
@@ -340,13 +340,15 @@ def test_identity_reconciliation_and_opt_in_recording(loop: asyncio.AbstractEven
     loop.run_until_complete(monitors.close())
 
 
-def test_an_active_ea_assignment_attributes_its_magic(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_position_is_attributed_to_the_run_that_opened_it(monkeypatch: pytest.MonkeyPatch) -> None:
     from types import SimpleNamespace
 
-    monkeypatch.setattr(rec, "active_ea_magics", lambda s, t: {4242: {"portfolio_id": "pf-1",
-                                                                      "strategy_version_id": "a" * 64}})  # fmt: skip
+    from maq_api.ea.ownership import Run
+
+    at = datetime(2031, 3, 5, 10, tzinfo=UTC)
+    monkeypatch.setattr(rec.ownership, "runs", lambda s, t: [Run("pf-1", 1, "a" * 64, 4242, at - timedelta(hours=1), None)])
     position = SimpleNamespace(position_id="1", symbol="XAUUSD", side=SimpleNamespace(value="buy"), volume=0.1,
-                               magic=4242)  # fmt: skip
+                               magic=4242, open_time=at)  # fmt: skip
     [row] = rec.attribute_positions(None, EA, [position])  # type: ignore[arg-type]
     assert row["attribution"] == {
         "execution_source": "ea",

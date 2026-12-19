@@ -170,6 +170,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("GET", f"{API}/market/{{instrument}}/history"): _R,
     ("GET", f"{API}/market/{{instrument}}/bars"): _R,
     ("GET", f"{API}/market/ticks"): _R,
+    ("GET", f"{API}/charts/{{portfolio}}"): _R,
     # Phase 3.4: Binance Spot public market data (read-only)
     ("GET", f"{API}/crypto/instruments"): _R,
     ("GET", f"{API}/crypto/{{symbol}}/bars"): _R,

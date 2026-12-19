@@ -1066,6 +1066,7 @@ class BrokerAccount(Base):
                         name="ck_broker_accounts_status"),
         CheckConstraint("NOT is_active OR account_kind = 'demo'",
                         name="ck_broker_accounts_active_is_demo"),
+        CheckConstraint("account_type IN ('standard', 'raw_spread')", name="ck_broker_accounts_type"),
         Index("uq_broker_accounts_one_active", "is_active", unique=True,
               postgresql_where=text("is_active AND deleted_at IS NULL"),
               sqlite_where=text("is_active AND deleted_at IS NULL")),
@@ -1096,6 +1097,8 @@ class BrokerAccount(Base):
         return f"BrokerAccount(id={self.id!r}, server={self.server!r}, active={self.is_active})"
 
     broker_company: Mapped[str | None] = mapped_column(String(128))  # 0021
+    # 0027: standard | raw_spread, declared by the operator (MT5 does not report it); NULL = not declared
+    account_type: Mapped[str | None] = mapped_column(String(16))
 
 
 # =========================================================================== 0006 signal paper
@@ -1680,14 +1683,9 @@ class EaAssignment(Base):
         ),
         CheckConstraint("status IN ('active', 'withdrawn')", name="ck_ea_assignments_status"),
         Index("ix_ea_assignments_portfolio", "portfolio_id", "id"),
-        Index(
-            "uq_ea_assignment_live_magic",
-            "terminal_id",
-            "magic",
-            unique=True,
-            postgresql_where=text("magic IS NOT NULL AND status = 'active'"),
-            sqlite_where=text("magic IS NOT NULL AND status = 'active'"),
-        ),  # 0021
+        # 0027: one live magic per terminal is kept by the trigger ``ea_assignments_magic_guard``. The partial unique index
+        # of 0021 also covered replaced and withdrawn assignments: the rows are append-only and keep status 'active'.
+        Index("ix_ea_assignments_magic", "terminal_id", "magic"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

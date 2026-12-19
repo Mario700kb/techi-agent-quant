@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from maq_api.db.models import DashboardSetting
 from maq_api.db.session import Database
+from maq_api.market_source import EA_SCALPING, PRIMARY, MarketSources
 from maq_api.schemas import IngestResult, Preferences
 from maq_api.security.auth import AuthService
 from maq_api.services.agents import (
@@ -80,6 +81,9 @@ class AppContext:
     terminal_lifecycle: Any = field(
         init=False
     )  # services.terminal_lifecycle.TerminalLifecycle (host restarts)
+    terminal_markets: dict[str, MarketMonitor] = field(default_factory=dict)  # OD-47: prices of further terminals
+    markets: Any = field(init=False)  # market_source.MarketSources: which terminal's prices an engine uses
+    feed_meters: list[Any] = field(default_factory=list)  # services.feed_meter.FeedMeter, one per further price source
     ea_importer: Any = field(init=False)  # ea.importer.EaImporter
     # ea.context_sender.EaContextSender: the scheduler's ContextSender for techi-ai-context/1
     ea_context_sender: Any = field(init=False)
@@ -170,6 +174,10 @@ class AppContext:
             primary_heartbeat_max_age=max(60, 3 * settings.market_poll_seconds) if context.monitor.configured else None,
             primary_deals=settings.terminal_ledger_recording,
         )  # fmt: skip
+        context.markets = MarketSources(lambda tid: context.monitor if tid == PRIMARY else context.terminal_markets.get(tid))
+        for tid in settings.terminal_market_data:
+            context.add_terminal_market(tid, gateway_configs.get(tid), (terminal_transports or {}).get(tid),
+                                        (terminal_broker_factories or {}).get(tid))  # fmt: skip
         context.binance = BinanceFeed(settings, database, recorder, transport=binance_transport,
                                       on_change=context.bump_market)  # fmt: skip
         # The commit this process runs, captured once (a later `git pull` shows up as drift).
@@ -192,9 +200,11 @@ class AppContext:
         from maq_api.ea.gateway import EaGateway
         from maq_api.ea.importer import EaImporter
 
+        # OD-47: the Gold Bot runs on its own terminal; without that terminal's gateway the bridge is not configured
+        own = gateway_configs.get(EA_SCALPING)
         context.ea_gateway = EaGateway(
-            url=settings.gateway_url, admin_token=settings.gateway_admin_token,
-            read_token=settings.gateway_token, verify=settings.gateway_ca_bundle or True,
+            url=own.url if own else None, admin_token=own.admin_token if own else None,
+            read_token=own.token if own else None, verify=own.verify if own else True,
         )  # fmt: skip
         context.ea_importer = EaImporter(database, context.ea_gateway)
         from maq_api.ea.context_sender import EaContextSender
@@ -233,6 +243,38 @@ class AppContext:
                                          settings.ai_compact_providers),
         )  # fmt: skip
         return context
+
+    # ------------------------------------------------------------------ prices of a further terminal (OD-47)
+    def add_terminal_market(self, terminal_id: str, config: Any, transport: Any = None, broker_factory: Any = None) -> None:
+        """A price monitor of its own for one further terminal: XAUUSD only, read only, through its own gateway and token."""
+        from dataclasses import replace
+
+        from maq_api.secret_files import SettingsError
+        from maq_api.services.feed_meter import FeedMeter
+
+        if terminal_id == PRIMARY or config is None:
+            raise SettingsError(f"MAQ_API_TERMINAL_MARKET_DATA: {terminal_id} is not a configured further terminal")
+        own = replace(self.settings, gateway_url=config.url, gateway_token=config.token, gateway_ca_bundle=config.ca_bundle,
+                      gateway_timeout_seconds=max(1, round(config.timeout_seconds)), instruments=("XAUUSD",))  # fmt: skip
+        monitor = MarketMonitor(own, self.database, self.recorder, terminal_id=terminal_id, transport=transport,
+                                broker_factory=broker_factory, on_change=self.bump_market)  # fmt: skip
+        monitor.transition_hold = lambda: self.terminal_accounts.busy(terminal_id)
+        monitor.account_gate = lambda server, login: self.binding_hold(terminal_id, server, login)
+        self.terminal_markets[terminal_id] = monitor
+        self.feed_meters.append(FeedMeter(self, terminal_id))
+
+    def binding_hold(self, terminal_id: str, server: str | None, login_masked: str | None) -> str | None:
+        """Why this terminal's prices must not be used now: it is not on the account the operator bound to it."""
+        from maq_api.market_source import bound_account
+        from maq_api.redaction import mask_login
+
+        with self.database.session() as db:
+            row = bound_account(db, terminal_id)
+            if row is None:
+                return f"no account is bound to terminal {terminal_id}"
+            if row.server != server or mask_login(row.login) != login_masked:
+                return f"terminal {terminal_id} is not on its bound account"
+        return None
 
     # ------------------------------------------------------------------ MT5 account
     def account_hold(self, server: str | None, login_masked: str | None) -> str | None:

@@ -183,7 +183,11 @@ class MarketMonitor:
         broker_factory: BrokerFactory | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         on_change: Callable[[], None] | None = None,
+        terminal_id: str = "primary",
     ) -> None:
+        # OD-47: a further terminal's monitor reads prices only (no positions, no deals) and stores no quote and no link
+        # state: ``market_snapshots`` stays the history of primary, and TerminalMonitors stores the link.
+        self.terminal_id = terminal_id
         self.settings = settings
         self.database = database
         self.recorder = recorder
@@ -344,11 +348,13 @@ class MarketMonitor:
         snap.state, snap.detail = ConnectionState.CONNECTED, None
         broker = self._broker
         await self._refresh_symbols(broker)
-        try:
-            snap.positions, snap.positions_error = await broker.positions(), None
-        except BrokerError as error:
-            snap.positions, snap.positions_error = None, str(error)  # unknown, not empty
-        deals_due = (
+        prices_only = self.terminal_id != "primary"
+        if not prices_only:
+            try:
+                snap.positions, snap.positions_error = await broker.positions(), None
+            except BrokerError as error:
+                snap.positions, snap.positions_error = None, str(error)  # unknown, not empty
+        deals_due = not prices_only and (
             force
             or self._deals_read_at is None
             or snap.deals is None
@@ -729,6 +735,16 @@ class MarketMonitor:
     # ------------------------------------------------------------------ persistence
     def _persist(self) -> None:
         snap = self.snapshot
+        if self.terminal_id != "primary":
+            changes, self._identity_changes = self._identity_changes, []
+            if changes:
+                with self.database.session() as session:
+                    for previous, current, why in changes:
+                        self.recorder.record(session, EventCategory.BROKER, Severity.WARNING, "terminal_market_account_changed",
+                                             f"the account of terminal {self.terminal_id} changed; its quotes and specifications were discarded",
+                                             details={"terminal_id": self.terminal_id, "previous": previous.as_dict(),
+                                                      "current": current.as_dict(), "detected": why})  # fmt: skip
+            return
         with self.database.session() as session:
             if snap.state.value != self._last_recorded_state:
                 kind = snap.account.kind.value if snap.account else snap.rejected_kind

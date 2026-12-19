@@ -320,6 +320,8 @@ class ApiSettings:
     # opt-in recording of verified terminal snapshots into the 0021 ledger (off: nothing is written).
     terminal_gateways_file: str | None = None
     terminal_ledger_recording: bool = False
+    # OD-47: further terminals whose quotes this process reads with a monitor of their own (default none)
+    terminal_market_data: tuple[str, ...] = ()
     mt5_candle_recording: bool = False
     # v03.26.0 MAQ_API_SCALPING_PAPER=1: the operator MAY activate Scalping Experimental PAPER. It starts nothing.
     scalping_paper: bool = False
@@ -537,6 +539,7 @@ class ApiSettings:
             ea_environment=_choice(env, "MAQ_EA_ENVIRONMENT", "lab", ("production", "lab", "test")),
             terminal_gateways_file=env.get("MAQ_TERMINAL_GATEWAYS_FILE") or None,
             terminal_ledger_recording=env.get("MAQ_TERMINAL_LEDGER_RECORDING") == "1",
+            terminal_market_data=tuple(t for t in env.get("MAQ_API_TERMINAL_MARKET_DATA", "").replace(" ", "").split(",") if t),
             mt5_candle_recording=env.get("MAQ_API_MT5_CANDLE_RECORDING") == "1",
             scalping_paper=env.get("MAQ_API_SCALPING_PAPER") == "1",
             fusion2_capabilities=_fusion2_capabilities(env.get("MAQ_API_FUSION2_CAPABILITIES")),

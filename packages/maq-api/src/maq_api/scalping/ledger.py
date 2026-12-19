@@ -310,9 +310,11 @@ def position_notes(p: ScalpPosition) -> list[str]:
     return [*notes, "unobserved_gap"] if p.max_gap_seconds > MAX_GAP_SECONDS else notes
 
 
-def same_source(db: Session, p: ScalpPosition, server: str | None) -> None:
-    """A position priced by another broker server than its entry is no evidence any more."""
-    if (p.details or {}).get("broker_server") != server:
+def same_source(db: Session, p: ScalpPosition, server: str | None, source: Mapping[str, Any] | None = None) -> None:
+    """A position priced by another broker server, terminal or account than its entry is no evidence any more."""
+    facts = p.details or {}
+    entry = facts.get("source")  # positions of v03.26.x name only the server
+    if facts.get("broker_server") != server or (entry is not None and source is not None and entry != dict(source)):
         taint(db, p, "quote_source_changed")
 
 

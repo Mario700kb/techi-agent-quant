@@ -30,7 +30,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from maq_api import execution_ledger as ledger
-from maq_api.db.models import EaAssignment, ExecutionDeal
+from maq_api.db.models import ExecutionDeal
+from maq_api.ea import ownership
 from maq_api.services.terminal_monitor import TerminalHealth
 from maq_api.terminal_gateways import PRIMARY
 from maq_api.terminals import Binding, IdentityCheck
@@ -42,37 +43,34 @@ DEALS_NOT_READ_PRIMARY: Final = "primary's deal history is read only while ledge
 DEAL_OVERLAP: Final = timedelta(hours=1)
 
 
-def active_ea_magics(session: Session, terminal_id: str) -> dict[int, dict[str, Any]]:
-    """The terminal's live EA assignments by magic (the latest row per portfolio and version, status active)."""
-    latest: dict[tuple[str, str], EaAssignment] = {}
-    for row in session.scalars(select(EaAssignment).order_by(EaAssignment.id)):
-        latest[(row.portfolio_id, row.strategy_version_id)] = row
-    return {int(a.magic): {"portfolio_id": a.portfolio_id, "strategy_version_id": a.strategy_version_id}
-            for a in latest.values()
-            if a.status == "active" and a.magic is not None and a.terminal_id == terminal_id}  # fmt: skip
-
-
 def attribute_positions(
     session: Session, terminal_id: str, positions: list[Any]
 ) -> list[dict[str, Any]]:
-    magics = active_ea_magics(session, terminal_id)
+    """Each open position with the run it was opened in (``ea.ownership``), or the reason why none is named."""
+    found = ownership.runs(session, terminal_id)
     out = []
     for p in positions:
         magic = int(getattr(p, "magic", 0))
-        match = magics.get(magic)
-        if match is not None:
-            attribution, reason = {"execution_source": "ea", **match}, None
-        elif magic == 0:
-            attribution, reason = (
-                None,
-                "magic 0: opened by hand or by a tool without a magic number",
-            )
-        else:
-            attribution, reason = None, "no active assignment with this magic on this terminal"
+        run, reason = ownership.owner(found, magic, getattr(p, "open_time", None))
+        attribution = None if run is None else {"execution_source": "ea", **run.as_dict()}
         out.append({"position_id": str(p.position_id), "symbol": str(p.symbol),
                     "side": str(getattr(p.side, "value", p.side)).lower(), "volume": float(p.volume),
                     "magic": magic, "attribution": attribution, "unattributed_reason": reason})  # fmt: skip
     return out
+
+
+def _opened_at(session: Session, terminal_id: str, account_id: str, deals: list[Any]) -> dict[str, datetime]:
+    """When each position of these deals was opened: its first ``in`` deal, in this batch or in the ledger."""
+    ids = {str(d.position_id) for d in deals if d.position_id is not None}
+    seen: dict[str, datetime] = {}
+    recorded = session.execute(select(ExecutionDeal.position_id, func.min(ExecutionDeal.time_utc)).where(
+        ExecutionDeal.terminal_id == terminal_id, ExecutionDeal.account_id == account_id, ExecutionDeal.entry == "in",
+        ExecutionDeal.position_id.in_(ids)).group_by(ExecutionDeal.position_id)).all() if ids else []  # fmt: skip
+    for position_id, at in [*((str(p), t) for p, t in recorded), *((str(d.position_id), d.time) for d in deals
+                                         if d.position_id is not None and str(getattr(d.entry, "value", d.entry)).lower() == "in")]:  # fmt: skip
+        at = at if at.tzinfo else at.replace(tzinfo=UTC)
+        seen[position_id] = min(at, seen.get(position_id, at))
+    return seen
 
 
 # ---------------------------------------------------------------------------- deals
@@ -113,7 +111,8 @@ def reconcile_deals(session: Session, terminal_id: str, deal_health: TerminalHea
         }
     if deal_health.deals is None:
         return {"available": False, "reason": deal_health.deals_error or "deals not read yet"}
-    magics = active_ea_magics(session, terminal_id)
+    runs = ownership.runs(session, terminal_id)
+    opened = _opened_at(session, terminal_id, bound.account_id, deal_health.deals)
     counts = {"matched": 0, "missing": 0, "conflict": 0, "imported": 0}
     refused: list[dict[str, Any]] = []
     for deal in deal_health.deals:
@@ -122,12 +121,12 @@ def reconcile_deals(session: Session, terminal_id: str, deal_health: TerminalHea
         counts[state] += 1
         if not record or state != "missing":
             continue
-        match = magics.get(row["magic"]) if row["magic"] else None
+        match, _ = ownership.owner(runs, row["magic"], opened.get(str(row["position_id"])))
         try:
             outcome, _ = ledger.record_deal(session, terminal_id, bound.account_id, row, environment="demo",
                                             execution_source="ea" if match else None,
-                                            strategy_version_id=match["strategy_version_id"] if match else None,
-                                            portfolio_id=match["portfolio_id"] if match else None, now=now)  # fmt: skip
+                                            strategy_version_id=match.strategy_version_id if match else None,
+                                            portfolio_id=match.portfolio_id if match else None, now=now)  # fmt: skip
             counts["imported"] += outcome == "imported"
         except ledger.LedgerRefused as error:
             refused.append({"ticket": row["ticket"], "code": error.code})

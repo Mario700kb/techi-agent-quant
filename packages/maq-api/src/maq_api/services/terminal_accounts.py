@@ -78,6 +78,11 @@ class TerminalAccounts:
                   for tid, c in configs.items() if tid != PRIMARY}  # fmt: skip
         return cls(configs, admins, {tid: threading.Lock() for tid in admins})
 
+    def busy(self, terminal_id: str) -> str | None:
+        """Why the terminal's data must wait: one of our own logins is running on it."""
+        lock = self.locks.get(terminal_id)
+        return f"a login is running on terminal {terminal_id}" if lock is not None and lock.locked() else None
+
     def management(self, terminal_id: str) -> dict[str, Any]:
         """What the dashboard may offer for this terminal (never a secret)."""
         if terminal_id == PRIMARY:

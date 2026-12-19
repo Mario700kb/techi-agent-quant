@@ -21,7 +21,6 @@ from maq_api.db.models import (
     AnalysisRun,
     ConfigAuditEvent,
     Fusion2Event,
-    MarketSnapshot,
     ScalpAccount,
     ScalpDay,
     ScalpEvent,
@@ -29,16 +28,18 @@ from maq_api.db.models import (
     ScalpPosition,
     SignalPaperTrade,
 )
+from maq_api.market_source import EA_SCALPING
 from maq_api.permissions import Permission, permission_for
 from maq_api.scalping import control, ledger, protocol, session, signals
 from maq_api.scalping.config import ScalpingConfig, sha256
 from maq_api.scalping.engine import Bars, Engine
 from maq_api.services import signal_paper
 from maq_api.services.ai_accounts import ConfigError
+from maq_api.services.feed_meter import entity
 from maq_api.services.freshness import Freshness
 from tests.factories import research_signal
 
-from .scalping_support import CONFIG, NOW, VALUE, activate, candidate
+from .scalping_support import CONFIG, NOW, VALUE, activate, bind_terminal, candidate
 from .test_fusion2_integration import Monitor, reauth
 
 
@@ -88,10 +89,13 @@ class Rig:
     def __init__(self, client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
         self.client, self.patch = client, monkeypatch
         self.ctx = client.app.state.context  # type: ignore[attr-defined]
-        self.monitor = Monitor(self.ctx.monitor)
-        self.monitor.snapshot.identity = SimpleNamespace(server="Synthetic-Demo")
-        self.monitor.server_offset_hours = lambda: 2.0  # type: ignore[attr-defined]
-        monkeypatch.setattr(self.ctx, "monitor", self.monitor)
+        # the scalping terminal has its own feed; primary quotes another price on the same server, so a mix-up shows at once
+        self.monitor, self.primary = Monitor(self.ctx.monitor), Monitor(self.ctx.monitor)
+        for feed, login in ((self.monitor, "*****870"), (self.primary, "*****361")):
+            feed.snapshot.identity = SimpleNamespace(server="Synthetic-Demo", login_masked=login)
+            feed.server_offset_hours = lambda: 2.0  # type: ignore[attr-defined]
+        monkeypatch.setattr(self.ctx, "monitor", self.primary)
+        monkeypatch.setitem(self.ctx.terminal_markets, EA_SCALPING, self.monitor)
         self.engine: Engine = self.ctx.scalping
         self.now = NOW
         self.found: list[Any] = []
@@ -105,6 +109,7 @@ class Rig:
     def tick(self, bid: float, seconds: float = 2, spread: float = 0.2) -> None:
         self.now += timedelta(seconds=seconds)
         self.monitor.quote(bid, bid + spread, self.now)
+        self.primary.quote(bid + 4000, bid + 4000.3, self.now)
         self.engine.last_tick = None  # the clock jumps here are not an overload
         self.engine.tick(self.now)
 
@@ -597,7 +602,7 @@ def test_no_entry_when_the_market_closes_within_the_holding_time() -> None:
 def test_an_intent_never_fills_on_another_broker_server(rig: Rig) -> None:
     rig.start()
     rig.signal("one", 1000)
-    rig.monitor.snapshot.identity = SimpleNamespace(server="Other-Demo")
+    rig.monitor.snapshot.identity = SimpleNamespace(server="Other-Demo", login_masked="*****870")
     rig.tick(1000)
     assert rig.rows(ScalpPosition)[0].close_reason == "quote_source_changed"
 
@@ -772,38 +777,40 @@ def test_the_coverage_gate_measures_the_hours_the_engine_trades_in() -> None:
         assert not ok({h: {**v, **change} for h, v in full.items()}), change
 
 
+SOURCE = {"terminal_id": EA_SCALPING, "broker_server": "Synthetic-Demo", "account_type": "raw_spread", "account_login_masked": "*****870"}
+
+
 def eligible(rig: Rig) -> None:
     now = datetime.now(UTC)
     with rig.ctx.database.session() as db:
+        bind_terminal(db)
         for hour, details in recorded(now).items():
-            db.add(Fusion2Event(entity_kind="measurement", entity_id=f"s0:{hour:%Y%m%dT%H}", seq=1, event="s0_hour", at=hour + timedelta(hours=1),
-                                details=details))  # fmt: skip
-            db.merge(AnalysisRun(id=f"r{hour:%Y%m%d}", source_key=f"r{hour:%Y%m%d}", source="operator", data_origin="demo", instrument="XAUUSD",
-                                 timeframe="M15", started_at=hour, status="completed", simulated=False,
-                                 provenance={"market_data": {"broker_server": "Synthetic-Demo"}}))  # fmt: skip
+            db.add(Fusion2Event(entity_kind="measurement", entity_id=entity(EA_SCALPING, hour), seq=1, event="feed_hour", at=hour + timedelta(hours=1),
+                                details={**details, "source": SOURCE}))  # fmt: skip
 
 
-def test_the_broker_server_needs_proof_for_every_day(rig: Rig) -> None:
+@pytest.mark.parametrize(("event", "change", "declared", "covered"), [
+    ("feed_hour", {}, "raw_spread", True),
+    ("s0_hour", {}, "raw_spread", False),  # S0 measures primary: however good, it opens nothing here
+    ("feed_hour", {"account_login_masked": "*****361"}, "raw_spread", False),
+    ("feed_hour", {"broker_server": "Other-Demo"}, "raw_spread", False),
+    ("feed_hour", {"account_type": "standard"}, "raw_spread", False),
+    ("feed_hour", None, "raw_spread", False),  # an hour that named no source
+    ("feed_hour", {}, None, False),  # the account type was never declared
+])  # fmt: skip
+def test_only_hours_of_this_terminals_own_account_count(
+    rig: Rig, event: str, change: dict[str, str] | None, declared: str | None, covered: bool
+) -> None:
     now = datetime.now(UTC)
-    since = now - timedelta(days=7)
-
-    def days(server: str | None = "Synthetic-Demo") -> frozenset[date] | None:
-        with rig.ctx.database.session() as db:
-            return protocol.confirmed_days(db, server, since)
-
-    def quote(server: str, at: datetime) -> None:
-        with rig.ctx.database.session() as db:
-            db.add(MarketSnapshot(instrument="XAUUSD", bid=1.0, ask=1.1, quote_time=at, observed_at=at, source="synthetic", data_origin="demo", broker_server=server))
-
-    assert days() == frozenset() and days(None) is None  # no record is no proof
-    quote("Synthetic-Demo", now - timedelta(days=1))
-    assert days() == {(now - timedelta(days=1)).date()}
-    eligible(rig)
-    assert days() is not None and len(days() or ()) > 2
-    quote("Other-Demo", now - timedelta(days=8))  # before the window
-    assert days() is not None
-    quote("Other-Demo", now - timedelta(days=2))
-    assert days() is None
+    rig.monitor.quote(1000, 1000.2, now)
+    with rig.ctx.database.session() as db:
+        bind_terminal(db, declared)
+        for hour, details in recorded(now).items():
+            name = entity(EA_SCALPING, hour) if event == "feed_hour" else f"s0:{hour:%Y%m%dT%H}"
+            db.add(Fusion2Event(entity_kind="measurement", entity_id=name, seq=1, event=event, at=hour + timedelta(hours=1),
+                                details={**details, "source": None if change is None else {**SOURCE, **change}}))  # fmt: skip
+    with rig.ctx.database.session() as db:
+        assert bool(protocol.coverage(db, rig.ctx, CONFIG, now)["ok"]) is covered
 
 
 def test_a_second_first_activation_is_refused_cleanly(rig: Rig) -> None:
@@ -882,3 +889,77 @@ def test_the_panel_shows_the_running_account(rig: Rig) -> None:
     assert body["today"]["opened"] == 1 and body["active"][0]["net"] < 0
     assert body["account"]["equity"] == pytest.approx(10_000 + body["active"][0]["net"], abs=0.02)
     assert body["risk"]["day_limit"] == 300 and body["quote"]["freshness"] == Freshness.FRESH.value
+
+
+# ---------------------------------------------------------------- one terminal per engine (OD-47)
+def test_positions_are_priced_by_their_own_terminal_only(rig: Rig) -> None:
+    rig.start()
+    rig.signal("one", 1000)
+    rig.tick(1000)
+    (position,) = rig.rows(ScalpPosition)
+    assert position.status == "open" and position.entry_price == pytest.approx(1000.3)
+    assert position.details["source"] == {k: v for k, v in SOURCE.items() if k != "account_type"}
+    assert position.details["signal"] and rig.ctx.monitor.snapshot.quotes["XAUUSD"].bid == 5000  # primary was never used
+
+
+def test_without_its_terminal_nothing_opens_closes_or_falls_back(rig: Rig) -> None:
+    rig.start()
+    rig.signal("one", 1000)
+    rig.tick(1000)
+    rig.patch.delitem(rig.ctx.terminal_markets, EA_SCALPING)
+    for _ in range(3):
+        rig.tick(900)  # far beyond the stop, but only primary could say so
+    assert rig.statuses() == ["open"] and rig.engine.blockers[0] == "source_unavailable"
+    rig.patch.setitem(rig.ctx.terminal_markets, EA_SCALPING, rig.monitor)
+    rig.tick(900)
+    (position,) = rig.rows(ScalpPosition)
+    assert position.close_reason == "stop_loss" and position.evidence == "inconclusive"
+
+
+def test_a_running_first_protocol_keeps_primary_until_it_ends(rig: Rig) -> None:
+    """The release with version 2 neither stops a version 1 experiment nor moves it to the other terminal."""
+    with rig.ctx.database.session() as db:
+        activate(db, CONFIG, rig.now, protocol_sha256=protocol.PROTOCOL_V1_SHA256)
+    rig.tick(1000)
+    assert rig.engine.terminal == "primary" and rig.account().status == "running"
+    rig.signal("one", 1000)
+    rig.tick(1000)
+    (position,) = rig.rows(ScalpPosition)
+    assert position.entry_price == pytest.approx(5000.4) and position.details["source"]["terminal_id"] == "primary"
+    fresh = Engine(rig.ctx)  # a restart
+    rig.now += timedelta(seconds=2)
+    rig.primary.quote(5000, 5000.3, rig.now)
+    fresh.tick(rig.now)
+    assert fresh.terminal == "primary" and rig.account().status == "running" and rig.statuses() == ["open"]
+    with rig.ctx.database.session() as db:
+        control.stop(db, None, "synthetic", emergency=False)
+    rig.tick(900)  # primary at 4900: its stop, seen on its own terminal
+    assert rig.statuses() == ["closed"]
+    rig.tick(1000)
+    assert rig.engine.terminal == EA_SCALPING  # only now the panel shows the terminal of the next activation
+
+
+def test_an_unknown_protocol_still_ends_the_experiment(rig: Rig) -> None:
+    with rig.ctx.database.session() as db:
+        activate(db, CONFIG, rig.now, protocol_sha256="0" * 64)
+    rig.tick(1000)
+    assert rig.account().status == "stopped" and "another protocol" in (rig.account().status_reason or "")
+
+
+def test_another_account_on_the_same_server_makes_a_position_inconclusive(rig: Rig) -> None:
+    rig.start()
+    rig.signal("one", 1000)
+    rig.tick(1000)
+    rig.monitor.snapshot.identity = SimpleNamespace(server="Synthetic-Demo", login_masked="*****999")
+    for _ in range(8):
+        rig.tick(1000)
+    rig.tick(1010)
+    (position,) = rig.rows(ScalpPosition)
+    assert position.status == "closed" and position.evidence == "inconclusive" and "quote_source_changed" in position.details["notes"]
+
+
+def test_the_first_protocol_can_no_longer_be_activated(rig: Rig) -> None:
+    rig.monitor.quote(1000, 1000.2, datetime.now(UTC))
+    eligible(rig)
+    answer = rig.client.post("/api/v1/scalping/activate", json=approval(rig, protocol_sha256=protocol.PROTOCOL_V1_SHA256))
+    assert answer.json()["error"] == "protocol_changed" and rig.rows(ScalpAccount) == []

@@ -338,6 +338,11 @@ def create_app(
                 tasks.append(asyncio.create_task(scalping_bars.run_forever(context)))
             if app_settings.scalping_paper or context.scalping.unfinished():  # without it: only closes what is still open
                 tasks.append(asyncio.create_task(_repeat(context.scalping_tick, paper_every)))
+            for further in context.terminal_markets.values():  # OD-47: each terminal's prices in a task of its own
+                tasks.append(asyncio.create_task(further.run_forever()))
+            tasks.append(asyncio.create_task(_repeat(lambda: context.markets.refresh_types(context.database), 30)))
+            for meter in context.feed_meters:
+                tasks.append(asyncio.create_task(_repeat(meter.tick, paper_every)))
             tasks.append(asyncio.create_task(_schedule_loop(context)))  # off unless enabled
             # crypto plan phase 2: the D1 trend ensemble (decides once per closed daily candle)
             tasks.append(asyncio.create_task(_strategy_loop(context)))
@@ -387,6 +392,8 @@ def create_app(
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await context.monitor.close()
+            for further in context.terminal_markets.values():
+                await further.close()
             await context.terminals.close()
             await context.binance.close()
             context.analysis.shutdown()

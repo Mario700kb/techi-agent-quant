@@ -7,7 +7,14 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from maq_api.db.models import ScalpAccount, ScalpExperiment
+from maq_api.db.models import (
+    BrokerAccount,
+    ScalpAccount,
+    ScalpExperiment,
+    TerminalAccountBinding,
+    TradingTerminal,
+)
+from maq_api.market_source import EA_SCALPING
 from maq_api.scalping import ledger, protocol
 from maq_api.scalping.config import ScalpingConfig, content, sha256
 from maq_api.scalping.risk import Approved, Candidate, Limits, Market, decide
@@ -41,6 +48,18 @@ def activate(db: Session, config: ScalpingConfig = CONFIG, at: datetime = NOW,
     row.experiment_id = made.id
     ledger.set_status(db, row, "running", "synthetic", at, flatten=False)
     return row
+
+
+def bind_terminal(db: Session, account_type: str | None = "raw_spread", server: str = "Synthetic-Demo") -> BrokerAccount:
+    """The scalping terminal with its own bound account, as the operator's dashboard leaves them (synthetic)."""
+    if db.get(TradingTerminal, EA_SCALPING) is None:
+        db.add(TradingTerminal(id=EA_SCALPING, role="ea_scalping", label="synthetic", environment="demo", installed=True, created_at=NOW))
+    account = BrokerAccount(label="synthetic raw", server=server, login="99990870", account_kind="demo", account_type=account_type)
+    db.add(account)
+    db.flush()
+    db.add(TerminalAccountBinding(terminal_id=EA_SCALPING, account_id=account.id, bound_at=NOW - timedelta(days=3650), reason="synthetic"))
+    db.flush()
+    return account
 
 
 def attempt(db: Session, signal: Candidate, quote: Market, now: datetime, config: ScalpingConfig = CONFIG,

@@ -9,15 +9,16 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select
 
 from maq_api.context import file_json
 from maq_api.db.models import MarketSnapshot, RiskEvaluation, Signal, SystemEvent
 from maq_api.market_provenance import GATEWAY_SOURCE, AccountIdentity, active_server, server_clause
+from maq_api.market_source import PRIMARY, SourceUnavailable
 from maq_api.routes.deps import Ctx, Db
 from maq_api.schemas import (
     BarsView,
@@ -232,10 +233,24 @@ def market_history(
     return [SnapshotView.model_validate(row) for row in reversed(list(rows))]
 
 
-def market_source(identity: AccountIdentity | None, terminal_id: str = "primary") -> MarketSourceView | None:
+def market_source(ctx: Ctx, identity: AccountIdentity | None, terminal_id: str) -> MarketSourceView | None:
     if identity is None:
         return None
-    return MarketSourceView(terminal_id=terminal_id, broker_server=identity.server, account_login_masked=identity.login_masked)
+    return MarketSourceView(terminal_id=terminal_id, broker_server=identity.server, account_login_masked=identity.login_masked,
+                            account_type=ctx.markets.kept_type(terminal_id, identity.server, identity.login_masked))  # fmt: skip
+
+
+#: OD-47: one terminal per engine. A chart names the terminal it wants; another one is never shown instead.
+Terminal = Annotated[str, Query(pattern=r"^[a-z0-9][a-z0-9-]{1,31}$")]
+
+
+@router.get("/charts/{portfolio}")
+def trade_chart(portfolio: Literal["intraday", "scalping"], ctx: Ctx, db: Db, response: Response) -> dict[str, Any]:
+    """One PAPER portfolio for its chart page: source, positions with their levels and evidence, result and drawdown."""
+    from maq_api.services import trade_views
+
+    response.headers["Cache-Control"] = "no-store"
+    return trade_views.view(db, ctx, portfolio)
 
 
 BAR_TIMEFRAMES = "^(M1|M5|M15|M30|H1|H4|D1)$"
@@ -247,15 +262,21 @@ async def market_bars(
     ctx: Ctx,
     timeframe: Annotated[str, Query(pattern=BAR_TIMEFRAMES)] = "M15",
     count: Annotated[int, Query(ge=10, le=500)] = 200,
+    terminal: Terminal = PRIMARY,
 ) -> BarsView:
-    """Completed OHLC bars of the MT5 DEMO account, read through the monitor's read-only broker.
+    """Completed OHLC bars of the terminal's MT5 DEMO account, read through the monitor's read-only broker.
 
     Nothing is stored and no order path is involved (the broker is a ``ReadOnlyBroker``).
     Without a connected DEMO account the answer is ``available: false`` with the reason.
     """
-    connected, state, origin = _live(ctx)
-    snap = ctx.monitor.snapshot
     name = instrument.upper()
+    try:
+        monitor = ctx.markets.monitor(terminal)
+    except SourceUnavailable as error:
+        return BarsView(instrument=name, broker_symbol=None, timeframe=timeframe, state="not_configured",
+                        origin=DataOrigin.UNAVAILABLE.value, available=False, detail=str(error), bars=[])  # fmt: skip
+    connected, state, origin = _live(ctx, monitor)
+    snap = monitor.snapshot
     quote = snap.quotes.get(name)
 
     def missing(detail: str, symbol: str | None = None) -> BarsView:
@@ -263,14 +284,14 @@ async def market_bars(
                         origin=DataOrigin.UNAVAILABLE.value, available=False, detail=detail,
                         bars=[])  # fmt: skip
 
-    hold = ctx.monitor.held()  # an account switch began since the last poll
+    hold = monitor.held()  # an account switch began since the last poll
     if not connected or hold is not None:
         return missing(hold or snap.detail or f"the MT5 gateway is {state.replace('_', ' ')}")
     if snap.account is None or snap.account.kind.value != "demo":
         return missing("bars are read from a DEMO account only")
     if quote is None or not quote.broker_symbol:
         return missing(f"{name} is not offered by the broker")
-    broker = ctx.monitor._broker  # the monitor's ReadOnlyBroker (as the analysis uses it)
+    broker = monitor._broker  # the monitor's ReadOnlyBroker (as the analysis uses it)
     if broker is None:
         return missing("the MT5 link is not open yet", quote.broker_symbol)
     identity = snap.identity
@@ -281,13 +302,13 @@ async def market_bars(
     bars = [BarView(time=b.time, open=b.open, high=b.high, low=b.low, close=b.close,
                     tick_volume=b.tick_volume) for b in rows]  # fmt: skip
     forming = await _forming_bar(broker, quote.broker_symbol, timeframe, bars)
-    after = await ctx.monitor.read_identity()  # asked at the terminal, after the reads
+    after = await monitor.read_identity()  # asked at the terminal, after the reads
     if identity is None or not identity.same_account(after):
         return missing("the MT5 account changed while the bars were read" if after is not None
                        else "the MT5 account could not be confirmed after the bars were read", quote.broker_symbol)  # fmt: skip
     return BarsView(instrument=name, broker_symbol=quote.broker_symbol, timeframe=timeframe,
                     state=state, origin=origin, available=True, detail=None, bars=bars,
-                    forming=forming, source=market_source(identity))  # fmt: skip
+                    forming=forming, source=market_source(ctx, identity, terminal))  # fmt: skip
 
 
 async def _forming_bar(
@@ -315,16 +336,20 @@ async def _forming_bar(
 
 
 @router.get("/market/ticks", response_model=LiveTicksView)
-async def market_ticks(ctx: Ctx) -> LiveTicksView:
-    """Fresh quotes of every monitored instrument, read from the terminal now (read-only).
+async def market_ticks(ctx: Ctx, terminal: Terminal = PRIMARY) -> LiveTicksView:
+    """Fresh quotes of every instrument of one terminal's monitor, read from that terminal now (read-only).
 
     The dashboard polls this about once a second to draw the live price on its charts; the
     monitor's own snapshot (``/market``) keeps its slower poll and its freshness rules.
     """
-    connected, state, origin = _live(ctx)
-    snap = ctx.monitor.snapshot
     now = datetime.now(UTC)
-    broker = ctx.monitor._broker  # the monitor's ReadOnlyBroker
+    try:
+        monitor = ctx.markets.monitor(terminal)
+    except SourceUnavailable:
+        return LiveTicksView(state="not_configured", origin=DataOrigin.UNAVAILABLE.value, observed_at=now, ticks=[])
+    connected, state, origin = _live(ctx, monitor)
+    snap = monitor.snapshot
+    broker = monitor._broker  # the monitor's ReadOnlyBroker
     usable = (
         connected
         and broker is not None
@@ -332,7 +357,7 @@ async def market_ticks(ctx: Ctx) -> LiveTicksView:
         and snap.account.kind.value == "demo"
     )
     ticks: list[LiveTickView] = []
-    for name in ctx.monitor.instruments:
+    for name in monitor.instruments:
         quote = snap.quotes.get(name)
         symbol = quote.broker_symbol if quote else None
 
@@ -347,21 +372,21 @@ async def market_ticks(ctx: Ctx) -> LiveTicksView:
             ticks.append(missing(f"{name} is not offered by the broker"))
             continue
         try:
-            tick = await broker.tick(symbol)  # type: ignore[union-attr]
+            tick = await broker.tick(symbol)
         except Exception as error:
             ticks.append(missing(f"tick unavailable ({type(error).__name__})"))
             continue
-        verdict = classify(name, tick.time, threshold_seconds=ctx.monitor.threshold(name),
-                           connected=ctx.monitor.held() is None, server_offset_hours=ctx.monitor.server_offset_hours())  # fmt: skip
+        verdict = classify(name, tick.time, threshold_seconds=monitor.threshold(name),
+                           connected=monitor.held() is None, server_offset_hours=monitor.server_offset_hours())  # fmt: skip
         ticks.append(LiveTickView(instrument=name, broker_symbol=symbol, bid=tick.bid, ask=tick.ask,
                                   time=tick.time, available=True, detail=None, freshness=verdict.state.value,
                                   age_seconds=round((now - tick.time).total_seconds(), 3)))  # fmt: skip
     return LiveTicksView(state=state, origin=origin if usable else DataOrigin.UNAVAILABLE.value,
-                         observed_at=now, ticks=ticks, source=market_source(snap.identity) if usable else None)  # fmt: skip
+                         observed_at=now, ticks=ticks, source=market_source(ctx, snap.identity, terminal) if usable else None)  # fmt: skip
 
 
-def _live(ctx: Ctx) -> tuple[bool, str, str]:
-    snap = ctx.monitor.snapshot
+def _live(ctx: Ctx, monitor: Any = None) -> tuple[bool, str, str]:
+    snap = (monitor or ctx.monitor).snapshot
     connected = snap.state in (ConnectionState.CONNECTED, ConnectionState.STALE)
     origin = snap.origin.value if connected else DataOrigin.UNAVAILABLE.value
     return connected, snap.state.value, origin

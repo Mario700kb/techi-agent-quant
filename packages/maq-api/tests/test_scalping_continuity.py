@@ -28,7 +28,12 @@ EARLIER = ("shadow_experiments", "shadow_positions", "ai_trade_plans", "fusion2_
 
 def test_the_protocol_and_the_approved_profile_are_frozen() -> None:
     """Another text, limit, signal or cost is another protocol: it needs a new activation, never a silent change."""
-    assert protocol.PROTOCOL_SHA256 == "aebd7f1079d1695481202965b34ca3b22a5a3066a21305eb76a82ef8e2255ac9"
+    assert protocol.PROTOCOL_V1_SHA256 == "aebd7f1079d1695481202965b34ca3b22a5a3066a21305eb76a82ef8e2255ac9"
+    assert protocol.PROTOCOL_SHA256 == "74fc018437b37c86b843798b2eb1f70bce0fcbf865bbe48ce62ce4cb3f7fcebe"
+    assert protocol.TERMINALS == {protocol.PROTOCOL_V1_SHA256: "primary", protocol.PROTOCOL_SHA256: "ea-scalping"}
+    same = {k for k, v in protocol.PROTOCOL_V1.items() if protocol.PROTOCOL[k] == v}
+    assert {"hard_limits", "signals", "sizing", "sessions", "entry_rules", "fills", "protection", "ambiguity", "evidence",
+            "daily_breaker", "coverage_gate", "stopping", "promotion"} <= same  # only the source, its costs and its measurement changed
     assert sha256(ScalpingConfig()) == "ef095f1b97946c5108d37c77730eaee1a366a6e04b2ba0e0c52308f8633c1c7f"
     assert cv.sha256(protocol.PROTOCOL) == protocol.PROTOCOL_SHA256
 
@@ -102,6 +107,7 @@ def test_the_migration_and_a_full_run_leave_every_earlier_record_unchanged(
         assert ledger.active_positions(db) == [] and row.balance < 10_000
     assert contents(earlier) == before
 
+    earlier.downgrade("0026_scalping_paper")  # one step at a time: SQLite keeps the steps before a refused one
     with pytest.raises(ValueError, match=r"MAQ_ALLOW_DROP_SCALPING=1\+1\+1\+3\+"):  # a rollback never drops evidence silently
         earlier.downgrade("0025_nvidia_agent")
     with earlier.session() as db:

@@ -147,6 +147,7 @@ def make_env(
         if poll:
             ctx.monitor._snapshot_written_at = None
             asyncio.run(ctx.monitor.poll_once(force=True))
+        ctx.terminal_markets["ea-scalping"] = ctx.monitor  # this simulated terminal is the Gold Bot's own (OD-47)
         transport, files = _gateway_transport(tmp_path, key)
         calls: list[str] = []
         ctx.ea_gateway = EaGateway(url="http://gw", admin_token=GW_ADMIN, read_token=GW_TOKEN,
@@ -921,3 +922,18 @@ def test_the_context_sender_needs_an_active_hybrid_assignment(make_env: Callable
     assert p.verify(env.read("context", "XAUUSD.json"), bytes.fromhex(KEY_HEX))
     invalid = asyncio.run(sender.send_context({**body, "state": "GO"}))
     assert invalid.sent is False and "context_bad_choice" in invalid.detail
+
+
+def test_the_bridge_never_uses_primary(make_env: Callable[..., Env], make_client: Callable[..., TestClient]) -> None:
+    """OD-47: without its own terminal the Gold Bot cannot start, although primary is connected and has every price."""
+    env = make_env()
+    env.portfolio()
+    env.assign()
+    del env.ctx.terminal_markets["ea-scalping"]
+    refused = env.control("start", reauth=True)
+    assert refused.status_code == 409 and "ea-scalping" in refused.json()["detail"] and env.calls == []
+    view = env.client.get(API).json()["gateway"]
+    assert view["terminal_id"] == "ea-scalping" and view["terminal_live"] is False and view["account"] is None
+    fresh = make_client(gateway_url="http://127.0.0.1:1", gateway_token="x" * 32, gateway_admin_token="y" * 32)
+    bridge = fresh.app.state.context.ea_gateway  # type: ignore[attr-defined]
+    assert not bridge.writable and not bridge.readable  # primary's gateway and tokens are not the bridge's

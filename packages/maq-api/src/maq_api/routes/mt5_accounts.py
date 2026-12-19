@@ -13,7 +13,7 @@ previous active account (F-03). ``GET`` reports the transition state and the all
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -44,6 +44,7 @@ class AccountUpdate(Reauth):
     label: str | None = Field(default=None, max_length=64)
     server: str | None = Field(default=None, max_length=128)
     login: str | None = Field(default=None, max_length=20)
+    account_type: Literal["standard", "raw_spread"] | None = None
 
 
 class PasswordBody(Reauth):

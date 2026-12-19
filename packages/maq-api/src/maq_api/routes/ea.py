@@ -26,6 +26,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ConfigDict, Field
 
 from maq_api.ea import service
+from maq_api.market_source import EA_SCALPING
 from maq_api.routes.auth import error_response
 from maq_api.routes.config_center import REAUTH_WINDOW, Reauth, _reauth, _reauth_expires
 from maq_api.routes.deps import Ctx, client_ip
@@ -62,6 +63,8 @@ class AssignmentBody(Reauth):
     valid_until: datetime | None = None
     #: experimental PAPER: required for a risk_per_trade above the 0.25 % default (operator decision 2026-11-26)
     confirm_risk_increase: bool = False
+    #: the number the EA puts on its orders; it makes broker deals attributable. One live owner per terminal
+    magic: int | None = Field(default=None, ge=1, le=2_147_483_647)
     reason: Reason
 
 
@@ -83,12 +86,26 @@ class RestoreBody(Reauth):
     reason: Annotated[str, Field(min_length=3, max_length=120)]
 
 
+def _live(ctx: Ctx) -> service.LiveTerminal:
+    """The Gold Bot's own terminal (OD-47). Without its price monitor a start is refused; primary is never asked."""
+    monitor = ctx.terminal_markets.get(EA_SCALPING)
+    if monitor is None:
+        return service.LiveTerminal(None, {}, f"this server does not read prices from terminal {EA_SCALPING}")
+    return service.LiveTerminal.from_monitor(monitor)
+
+
 def _gateway(ctx: Ctx) -> dict[str, Any]:
-    snap = ctx.monitor.snapshot
+    live = _live(ctx)
+    monitor = ctx.terminal_markets.get(EA_SCALPING)
+    if monitor is None:  # the Gold Bot's terminal (OD-47), never primary instead
+        return {"terminal_id": EA_SCALPING, "configured": ctx.ea_gateway.readable, "connection": "not_configured", "checked_at": None,
+                "detail": live.problem, "account": None, "terminal_live": False, "terminal_problem": live.problem,
+                "server_time": None, "ea_bridge": ctx.ea_importer.view()}  # fmt: skip
+    snap = monitor.snapshot
     identity = snap.identity
-    live = service.LiveTerminal.from_monitor(ctx.monitor)
     return {
-        "configured": bool(ctx.settings.gateway_configured),
+        "terminal_id": EA_SCALPING,
+        "configured": ctx.ea_gateway.readable,
         "connection": snap.state.value,
         "checked_at": snap.checked_at.isoformat() if snap.checked_at else None,
         "detail": snap.detail,
@@ -216,7 +233,7 @@ def assign(portfolio_id: str, body: AssignmentBody, request: Request, ctx: Ctx) 
                                  risk=body.risk, sessions=body.sessions, costs=body.costs,
                                  manifest_hours=body.manifest_hours, valid_until=until, actor=actor,
                                  ip=client_ip(request), reason=body.reason,
-                                 confirm_risk_increase=body.confirm_risk_increase)  # fmt: skip
+                                 confirm_risk_increase=body.confirm_risk_increase, magic=body.magic)  # fmt: skip
         return (201 if outcome.created else 200), {"assignment": service.assignment_view(outcome.row),
                                                    "created": outcome.created, "replaced": outcome.replaced,
                                                    "note": "a running EA keeps its manifest until the next start"}  # fmt: skip
@@ -245,7 +262,7 @@ def withdraw(portfolio_id: str, body: ReasonBody, request: Request, ctx: Ctx) ->
 @router.post("/portfolios/{portfolio_id}/control")
 def control(portfolio_id: str, body: ControlBody, request: Request, ctx: Ctx) -> JSONResponse:
     live = (
-        service.LiveTerminal.from_monitor(ctx.monitor)
+        _live(ctx)
         if body.action == "start"
         else service.LiveTerminal(None)
     )

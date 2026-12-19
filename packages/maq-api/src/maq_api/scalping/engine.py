@@ -1,7 +1,7 @@
 """The local execution loop of Scalping Experimental PAPER. One pass about every 2 s, in its own task and transaction.
 
-It reads the quote the market monitor already holds and completed M1 / M5 bars handed over by ``services.scalping_bars``. It
-calls nothing outside the process. An error is logged and never reaches the Intraday PAPER engine.
+It reads the quote that the monitor of its experiment's own terminal already holds, and completed M1 / M5 bars handed over by
+``services.scalping_bars``. Another terminal is never asked (OD-47). It calls nothing outside the process. An error is logged and never reaches the Intraday PAPER engine.
 
 One pass is two transactions. The first protects: it freezes the day's baseline, then applies stops, targets, time limits, the
 daily breaker and the operator's stops, and commits. Only then, in a second one, a waiting intent may fill and a new bar may be
@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import AnalysisRun, ScalpAccount, ScalpPosition, Signal
+from maq_api.market_source import SourceUnavailable
 from maq_api.scalping import ledger, protocol, risk, session, signals
 from maq_api.scalping.config import INSTRUMENT, ScalpingConfig, for_protection
 from maq_api.scalping.risk import Approved, Candidate, Limits, Market, Portfolio
@@ -49,6 +50,7 @@ class Engine:
 
     def __init__(self, ctx: Any) -> None:
         self.ctx = ctx
+        self.terminal = protocol.TERMINALS[protocol.PROTOCOL_SHA256]  # whose quotes: follows the account's experiment
         self.bars: Bars | None = None
         self.running = False  # as of the last pass; decides whether bars are read at all
         self.recovered = False
@@ -75,8 +77,30 @@ class Engine:
             return True
 
     # ------------------------------------------------------------ inputs
+    @property
+    def monitor(self) -> Any | None:
+        """The monitor of this experiment's own terminal. None when this process has none: then there is no price at all."""
+        try:
+            return self.ctx.markets.monitor(self.terminal)
+        except SourceUnavailable:
+            return None
+
+    def follow(self, db: Session, row: ScalpAccount | None) -> None:
+        """Read the terminal of the experiment that still runs or holds positions; otherwise that of the next activation."""
+        busy = row is not None and (row.status == "running" or row.flatten_requested or bool(ledger.active_positions(db)))
+        found = ledger.experiment(db, row) if busy and row is not None else None
+        wanted = protocol.TERMINALS.get(found.protocol_sha256 if found is not None else protocol.PROTOCOL_SHA256)
+        if wanted is not None and wanted != self.terminal:
+            self.terminal, self.bars, self.evaluated, self.last_quote, self.reading = wanted, None, None, None, None
+
+    def source(self) -> dict[str, str | None]:
+        """Whose prices these are, as stored with every position."""
+        identity = getattr(getattr(self.monitor, "snapshot", None), "identity", None)
+        return {"terminal_id": self.terminal, "broker_server": getattr(identity, "server", None),
+                "account_login_masked": getattr(identity, "login_masked", None)}  # fmt: skip
+
     def server(self) -> str | None:
-        return getattr(getattr(self.ctx.monitor.snapshot, "identity", None), "server", None)
+        return self.source()["broker_server"]
 
     def market(self, now: datetime) -> Market | None:
         """The monitor's quote when it is current, was read just now AND is itself at most 10 s old. Anything else is no price."""
@@ -93,9 +117,9 @@ class Engine:
         return found
 
     def _quote(self, now: datetime) -> Market | None:
-        monitor = self.ctx.monitor
-        quote = monitor.snapshot.quotes.get(INSTRUMENT)
-        if quote is None or not quote.bid or not quote.ask or quote.ask < quote.bid:
+        monitor = self.monitor
+        quote = monitor.snapshot.quotes.get(INSTRUMENT) if monitor is not None else None
+        if monitor is None or quote is None or not quote.bid or not quote.ask or quote.ask < quote.bid:
             return None
         if quote.quote_time is None or quote.observed_at is None or not monitor.verdict(INSTRUMENT, now=now).current:
             return None
@@ -172,6 +196,7 @@ class Engine:
     def _protect(self, db: Session, now: datetime) -> tuple[bool, bool]:
         """Everything that only reduces risk. Returns (something changed, everything worked)."""
         seen = ledger.account(db)
+        self.follow(db, seen)
         if seen is None:
             self.running, self.blockers = False, ("not_activated",)
             return False, True
@@ -199,7 +224,7 @@ class Engine:
                     continue
                 try:
                     with db.begin_nested():  # one unreadable position never keeps another one from its stop
-                        ledger.same_source(db, p, server)
+                        ledger.same_source(db, p, server, self.source())
                         changed |= ledger.observe(db, row, p, market, config, now) is not None
                 except Exception:
                     good = False
@@ -270,7 +295,7 @@ class Engine:
         found = ledger.experiment(db, row)
         assert found is not None
         reason = None
-        if found.protocol_sha256 != protocol.PROTOCOL_SHA256:
+        if found.protocol_sha256 not in protocol.TERMINALS:
             reason = "this release has another protocol: it needs a new activation"
         elif ledger.trading_days(db, found.id, before=ledger.day_key(now)) >= protocol.MAX_TRADING_DAYS:
             reason = f"the observation ended after {protocol.MAX_TRADING_DAYS} trading days"
@@ -338,6 +363,7 @@ class Engine:
             ("not_running", row.status != "running"),
             ("kill_switch", halt is not None),
             ("risk_config_unavailable", limits is None),
+            ("source_unavailable", self.monitor is None),
             ("quote_unavailable", market is None),
             ("quote_too_old", age is not None and age > config.max_quote_age_seconds),
             ("quote_clock_ahead", age is not None and age < -protocol.MAX_CLOCK_AHEAD_SECONDS),
@@ -354,7 +380,7 @@ class Engine:
         return [code for code, blocked in checks if blocked]
 
     def _server_offset(self) -> float | None:
-        read = getattr(self.ctx.monitor, "server_offset_hours", None)
+        read = getattr(self.monitor, "server_offset_hours", None)
         return read() if read is not None else None
 
     def _intents(self, db: Session, row: ScalpAccount, market: Market | None, config: ScalpingConfig, limits: Limits,
@@ -401,7 +427,9 @@ class Engine:
                  now: datetime) -> bool:  # fmt: skip
         from maq_api.services.signal_paper import checked_tick_value
 
-        bars = self.bars
+        bars, monitor = self.bars, self.monitor
+        if monitor is None:
+            return False
         if bars is None or not bars.m1 or bars.server != self.server() or bars.m1[-1].time == self.evaluated:
             return False
         bar = bars.m1[-1].time
@@ -410,8 +438,8 @@ class Engine:
             return False
         if not bars.m5 or now - bars.m5[-1].time > timedelta(minutes=11):
             return False
-        spec = self.ctx.monitor.snapshot.specs.get(INSTRUMENT) or {}
-        currency = getattr(getattr(self.ctx.monitor.snapshot, "account", None), "currency", None)
+        spec = monitor.snapshot.specs.get(INSTRUMENT) or {}
+        currency = getattr(getattr(monitor.snapshot, "account", None), "currency", None)
         tick, _, _ = checked_tick_value(spec, currency, (market.bid + market.ask) / 2)
         size = float(spec.get("tick_size") or 0)
         self.evaluated = bar
@@ -444,7 +472,7 @@ class Engine:
         if problem is not None:
             return problem, {}
         quote = {"signal_quote": {"age_s": round((now - market.quote_time).total_seconds(), 2)},
-                 "broker_server": self.server(), "ai_context": self._ai_context(db, now)}  # fmt: skip
+                 "broker_server": self.server(), "source": self.source(), "ai_context": self._ai_context(db, now)}  # fmt: skip
         position: ScalpPosition = ledger.reserve(db, row, active, c, result, market, margin, config, now, quote)
         return "reserved", {"position": position.id}
 
@@ -454,7 +482,7 @@ class Engine:
         from maq_api.services.signal_paper import _account_terms, paper_margin
         from maq_risk.sizing import SizingRefused
 
-        terms = _account_terms(self.ctx.monitor, now)
+        terms = _account_terms(self.monitor, now)
         if isinstance(terms, SizingRefused):
             return 0.0, terms.code.value
         try:
