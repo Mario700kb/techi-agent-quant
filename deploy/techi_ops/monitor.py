@@ -24,6 +24,9 @@ Run by ``techi-healthcheck.timer`` every few minutes. Each check reports ``ok`` 
                 real run within twice its interval is warn, except in the XAUUSD weekend closure (AQ #14)
 ``sandbox_image`` the execution sandbox image ID pinned in the research launcher config exists locally
                 (``docker image inspect``); missing = crit, because the worker could not start any job (P0-02)
+``worker``      the research worker of its own Compose project is running and healthy; warn otherwise (research only, AQ #14)
+``scalping``    Scalping Experimental PAPER: off is the operator's choice (ok); a halted engine, or an open virtual position that
+                is past its time limit by more than two minutes, is warn (AQ #14). Counts only: no price, balance or result
 
 The compose overlay set comes from ``--overlay`` or ``TECHI_COMPOSE_OVERLAYS`` (as in
 ``techi-backup-run``; default ``compose.linode.yaml``), and ``--env-file`` may be repeated, so the
@@ -73,7 +76,15 @@ OPS_QUERY = (
     " WHERE idempotency_key LIKE 'sched-%' AND mode = 'research'"
     " AND provenance->'trigger'->>'kind' = 'schedule')))"
 )
+# Scalping Experimental PAPER: its status and the virtual positions nobody closed in time.
+SCALPING_QUERY = (
+    "SELECT json_build_object("
+    "'status', (SELECT status FROM scalp_account LIMIT 1),"
+    "'overdue', (SELECT count(*) FROM scalp_positions WHERE status = 'open' AND expires_at < now() - interval '2 minutes'),"
+    "'open', (SELECT count(*) FROM scalp_positions WHERE status IN ('reserved', 'open')))"
+)
 OPTIONAL_SERVICES = ("mt5", "proxy")
+WORKER = ("techi-research", "research-worker")  # its Compose project and service (compose.research-worker.yaml)
 LAUNCHER_CONFIG = Path(
     "/etc/techi/research-launcher.json"
 )  # root-owned launcher config (not a secret)
@@ -192,14 +203,42 @@ class Monitor:
         return Check("sandbox_image", "ok", f"pinned sandbox image {pinned[:19]} present",
                      {"image": pinned[:19]})  # fmt: skip
 
+    def worker(self) -> Check:
+        """The research worker runs in its own Compose project, so ``containers`` never sees it."""
+        if not self.launcher_config.is_file():
+            return Check("worker", "ok", "no research worker configured on this host")
+        result = self.run(["docker", "ps", "--all", "--filter", f"label=com.docker.compose.project={WORKER[0]}",
+                           "--filter", f"label=com.docker.compose.service={WORKER[1]}", "--format", "{{.State}}|{{.Status}}"])  # fmt: skip
+        if result.returncode != 0:
+            return Check("worker", "warn", "docker ps failed")
+        rows = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+        running = [r for r in rows if r.startswith("running|")]
+        if not running:
+            return Check("worker", "warn", "research worker not running" if rows else "research worker container missing")
+        if not any("(healthy)" in r for r in running):
+            return Check("worker", "warn", "research worker starting" if "starting" in running[0] else "research worker unhealthy")
+        return Check("worker", "ok", "research worker running and healthy")
+
     # ------------------------------------------------------------------ application data
-    def ops_data(self) -> dict[str, Any] | None:
-        """The read-only OPS_QUERY result, or None when the database cannot be read."""
+    def scalping(self) -> Check:
+        data = self.ops_data(SCALPING_QUERY)
+        if data is None:
+            return Check("scalping", "warn", "database not readable for the scalping check")
+        status, overdue = data.get("status"), int(data.get("overdue") or 0)
+        info = {"status": status, "open": int(data.get("open") or 0), "overdue": overdue}
+        if overdue:
+            return Check("scalping", "warn", f"{overdue} virtual position(s) open past the time limit", info)
+        if status == "halted":
+            return Check("scalping", "warn", "the engine halted itself; the dashboard names the reason", info)
+        return Check("scalping", "ok", "not activated" if status is None else f"engine {status}", info)
+
+    def ops_data(self, query: str = OPS_QUERY) -> dict[str, Any] | None:
+        """The read-only result of one fixed query (default OPS_QUERY), or None when the database cannot be read."""
         shell = ('PGPASSWORD="$(cat "$POSTGRES_PASSWORD_FILE")" psql -h 127.0.0.1 '
                  '-U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -v ON_ERROR_STOP=1 '
                  '-c "SET default_transaction_read_only = on" -c "$1"')  # fmt: skip
         result = self.run([*self.compose, "exec", "-T", "postgres", "sh", "-c", shell, "ops",
-                           OPS_QUERY])  # fmt: skip
+                           query])  # fmt: skip
         if result.returncode != 0:
             return None
         lines = [line for line in result.stdout.splitlines() if line.strip().startswith("{")]
@@ -524,6 +563,8 @@ def main(argv: list[str] | None = None, monitor: Monitor | None = None) -> int:
         "memory": monitor.memory,
         "app_errors": lambda: monitor.app_errors(args.log_window),
         "sandbox_image": monitor.sandbox_image,
+        "worker": monitor.worker,
+        "scalping": monitor.scalping,
     }
     if args.backup_offsite:
 

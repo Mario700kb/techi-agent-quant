@@ -23,6 +23,8 @@ const NAMES: Record<string, string> = {
   gateway_data: "Market data (gateway)",
   scheduler: "AI scheduler",
   sandbox_image: "Sandbox image",
+  worker: "Research worker",
+  scalping: "Scalping PAPER",
 };
 
 export function HostHealth() {

@@ -142,7 +142,7 @@ def test_main_exit_code_and_notification(
              used=0.9)  # fmt: skip
     outbox = tmp_path / "outbox.jsonl"
     args = ["--json", "--skip", "backup", "--skip", "gateway_data", "--skip", "scheduler",
-            "--state", str(tmp_path / "s.json"),
+            "--skip", "scalping", "--state", str(tmp_path / "s.json"),
             "--notify", f"outbox:{outbox}", "--notify", "stdout"]  # fmt: skip
     assert monitor.main(args, m) == 2
     out = capsys.readouterr().out
@@ -388,7 +388,7 @@ def test_backup_offsite_runs_only_when_configured(
 ) -> None:  # fmt: skip
     m = _offsite_monitor(tmp_path, offsite)
     skip = [arg for name in ("containers", "postgres", "readiness", "backup", "disk", "memory",
-                             "app_errors", "sandbox_image", "gateway_data", "scheduler")
+                             "app_errors", "sandbox_image", "gateway_data", "scheduler", "worker", "scalping")
             for arg in ("--skip", name)]  # fmt: skip
     for name in ("DIR", "MOUNT", "ID", "FSTYPE"):
         monkeypatch.delenv(f"TECHI_OFFSITE_{name}", raising=False)
@@ -412,7 +412,7 @@ def test_backup_offsite_quarantine_warns_and_the_limit_follows_the_mode(
     """QA L1: a quarantined set is shown until inspected; QA M1: one set a day in full/local mode."""
     m = _offsite_monitor(tmp_path, offsite, 10)  # 11 h after the set
     skip = [arg for name in ("containers", "postgres", "readiness", "backup", "disk", "memory",
-                             "app_errors", "sandbox_image", "gateway_data", "scheduler")
+                             "app_errors", "sandbox_image", "gateway_data", "scheduler", "worker", "scalping")
             for arg in ("--skip", name)]  # fmt: skip
     for name in ("MOUNT", "ID", "FSTYPE", "MAX_AGE_HOURS"):
         monkeypatch.delenv(f"TECHI_OFFSITE_{name}", raising=False)
@@ -433,3 +433,38 @@ def test_backup_offsite_quarantine_warns_and_the_limit_follows_the_mode(
     assert monitor.main(["--json", *skip], m) == 1
     (check,) = json.loads(capsys.readouterr().out)["checks"]
     assert "1 quarantined set(s)" in check["detail"] and check["quarantined"] == 1
+
+
+# ---------------------------------------------------------------------- AQ #14 worker and scalping
+@pytest.mark.parametrize(("reply", "status", "detail"), [
+    (Result(0, "running|Up 4 hours (healthy)", ""), "ok", "running and healthy"),
+    (Result(0, "running|Up 4 hours (unhealthy)", ""), "warn", "unhealthy"),
+    (Result(0, "running|Up 5 seconds (health: starting)", ""), "warn", "starting"),
+    (Result(0, "exited|Exited (1) 2 minutes ago", ""), "warn", "not running"),
+    (Result(0, "", ""), "warn", "missing"),
+    (Result(1, "", "err"), "warn", "docker ps failed"),
+])  # fmt: skip
+def test_the_research_worker_of_the_other_project_is_checked(tmp_path: Path, reply: Result, status: str, detail: str) -> None:
+    m = make(tmp_path, {"docker ps --all": reply})
+    m.launcher_config = _launcher(tmp_path)
+    check = m.worker()
+    assert check.status == status and detail in check.detail
+    m.launcher_config = tmp_path / "absent.json"
+    assert m.worker().status == "ok"
+
+
+@pytest.mark.parametrize(("data", "status", "detail"), [
+    ({"status": None, "overdue": 0, "open": 0}, "ok", "not activated"),
+    ({"status": "running", "overdue": 0, "open": 3}, "ok", "engine running"),
+    ({"status": "stopped", "overdue": 0, "open": 0}, "ok", "engine stopped"),
+    ({"status": "halted", "overdue": 0, "open": 0}, "warn", "halted"),
+    ({"status": "running", "overdue": 2, "open": 2}, "warn", "2 virtual position(s)"),
+    ({"status": "halted", "overdue": 1, "open": 1}, "warn", "past the time limit"),
+])  # fmt: skip
+def test_the_scalping_engine_is_watched_without_a_price(tmp_path: Path, data: dict, status: str, detail: str) -> None:
+    m = make(tmp_path, {"exec -T postgres": _ops(**data)})
+    check = m.scalping()
+    assert check.status == status and detail in check.detail
+    assert "default_transaction_read_only = on" in m.run.calls[-1]  # type: ignore[attr-defined]
+    assert make(tmp_path, {"exec -T postgres": Result(2, "", "err")}).scalping().status == "warn"
+    assert not any(w in monitor.SCALPING_QUERY.upper() for w in ("INSERT", "UPDATE ", "DELETE", "DROP", "BALANCE", "PRICE", "NET"))
