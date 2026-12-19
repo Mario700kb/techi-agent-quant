@@ -1,0 +1,157 @@
+"""AQ #37, release gate: BUY and SELL leave a position the same way, and a stale price never moves one.
+
+The same price path is mirrored around one entry, so every distance, cost and result must be equal on both sides."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from maq_api.db.models import ScalpAccount, ScalpDay, ScalpEvent, ScalpPosition, SignalPaperTrade
+from maq_api.scalping.view import view
+
+from .test_scalping_engine import Rig, approval, eligible, late
+
+SPREAD = 0.2
+
+
+@pytest.fixture
+def rig(make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch) -> Rig:
+    return Rig(make_client(scalping_paper=True, background_tasks=False), monkeypatch)
+
+
+def opened(rig: Rig, side: str) -> Callable[[float], float]:
+    """One open position with a stop 2 and a target 4 away. Returns ``bid(gain)``: the quote at which the closing side has moved
+    ``gain`` from the fill (positive = in favour)."""
+    rig.start()
+    rig.signal("one", 1000, side=side)
+    rig.tick(1000)
+    for _ in range(6):  # held long enough, without a gap
+        rig.tick(1000)
+    entry = rig.rows(ScalpPosition)[0].entry_price
+    return lambda gain: entry + gain if side == "BUY" else entry - gain - SPREAD
+
+
+def result(rig: Rig, side: str) -> dict[str, Any]:
+    row = rig.rows(ScalpPosition)[0]
+    sign = 1 if side == "BUY" else -1
+    return {"reason": row.close_reason, "evidence": row.evidence, "volume": row.volume,
+            "stop": round(sign * (row.entry_price - row.stop_loss), 6), "target": round(sign * (row.take_profit - row.entry_price), 6),
+            "exit": None if row.exit_price is None else round(sign * (row.exit_price - row.entry_price), 6),
+            "net": None if row.net is None else round(row.net, 6)}  # fmt: skip
+
+
+def outcome(rig: Rig, side: str, path: str) -> dict[str, Any]:
+    bid = opened(rig, side)
+    if path == "target":
+        rig.tick(bid(9))
+    elif path == "stop":
+        rig.tick(bid(-3))
+    elif path == "time limit":
+        for _ in range(112):
+            rig.tick(bid(1), seconds=8)
+    elif path == "target after a gap":
+        rig.tick(bid(9), seconds=30)
+    elif path.startswith("late"):
+        for _ in range(7):
+            late(rig, bid(1))
+        if path != "late target":
+            rig.now += timedelta(seconds=900)
+        late(rig, bid({"late target": 9, "late and beyond the target": 9, "late stop": -3}[path]))
+    return result(rig, side)
+
+
+EXITS: dict[str, tuple[str | None, str | None, float | None]] = {  # reason, evidence, exit distance from the entry
+    "target": ("take_profit", "reliable", 4 - 0.1),
+    "stop": ("stop_loss", "reliable", -3 - 0.1),
+    "time limit": ("expired", "reliable", 1 - 0.1),
+    "target after a gap": ("stop_loss", "inconclusive", -2 - 0.1),
+    "late target": (None, None, None),
+    "late and beyond the target": ("expired", "inconclusive", 4 - 0.1),
+    "late stop": ("stop_loss", "inconclusive", -3 - 0.1),
+}
+
+
+@pytest.mark.parametrize("path", EXITS)
+@pytest.mark.parametrize("side", ["BUY", "SELL"])
+def test_both_sides_leave_a_position_the_same_way(rig: Rig, side: str, path: str) -> None:
+    got = outcome(rig, side, path)
+    reason, evidence, distance = EXITS[path]
+    assert (got["reason"], got["evidence"], got["stop"], got["target"]) == (reason, evidence, 2.0, 4.0)
+    assert got["exit"] == (None if distance is None else pytest.approx(distance))
+    if distance is not None:  # 0.11 lots, 100 a point, 7 a lot: the same money on both sides
+        assert got["net"] == pytest.approx(distance * 0.11 * 100 - 0.11 * 7)
+
+
+@pytest.mark.parametrize(("gain", "older"), [(0, 0), (-50, 60), (50, 60)], ids=["frozen", "old beyond the stop", "old beyond the target"])
+@pytest.mark.parametrize("side", ["BUY", "SELL"])
+def test_a_stale_quote_is_shown_opens_nothing_and_executes_nothing(rig: Rig, side: str, gain: float, older: float) -> None:
+    bid = opened(rig, side)
+    stamp, before = rig.now - timedelta(seconds=older), rig.rows(ScalpPosition)[0]
+    price = bid(gain) if older else 1000  # frozen: the very quote the engine already knows
+    for _ in range(40):
+        rig.now += timedelta(seconds=2)
+        rig.monitor.quote(price, price + SPREAD, stamp)
+        rig.monitor.snapshot.quotes["XAUUSD"].observed_at = rig.now
+        rig.engine.tick(rig.now)
+    row = rig.rows(ScalpPosition)[0]
+    assert (row.status, row.stop_loss, row.take_profit, row.exit_price) == ("open", before.stop_loss, before.take_profit, None)
+    assert [e.code for e in rig.rows(ScalpEvent) if e.event == "closed"] == []
+    assert rig.account().balance == 10_000 and rig.rows(ScalpDay)[0].breaker_at is None
+    with rig.ctx.database.session() as db:
+        body = view(db, rig.ctx, rig.now)
+    assert [p["id"] for p in body["active"]] == [row.id]  # still visible ...
+    assert body["active"][0]["net"] is None and body["account"]["equity"] is None  # ... without an invented value
+    assert body["quote"]["usable"] is False and "quote_unavailable" in body["blockers"]
+    rig.found, closed = [], rig.now
+    rig.signal("two", 1003, side=side)  # a fresh quote again: the open position is settled first
+    row = min(rig.rows(ScalpPosition), key=lambda p: p.reserved_at)
+    assert row.max_gap_seconds > 60 and closed < rig.now
+
+
+@pytest.mark.parametrize(("gain", "reason", "distance"), [(0.5, None, None), (-3, "stop_loss", -3.1), (9, "stop_loss", -2.1)])
+@pytest.mark.parametrize("side", ["BUY", "SELL"])
+def test_the_first_fresh_quote_settles_what_the_gap_hid(
+    rig: Rig, side: str, gain: float, reason: str | None, distance: float | None
+) -> None:
+    """Back inside: the position goes on and is marked. Beyond the stop: closed at the price seen. Beyond the target: nobody saw
+    whether the stop came first, so the planned loss is booked and named as an assumption."""
+    bid = opened(rig, side)
+    rig.monitor.fresh = False
+    for _ in range(20):
+        rig.tick(bid(0))
+    rig.monitor.fresh = True
+    rig.tick(bid(gain))
+    got = result(rig, side)
+    assert got["reason"] == reason and got["exit"] == (None if distance is None else pytest.approx(distance))
+    if reason is None:
+        for _ in range(6):
+            rig.tick(bid(1))
+        rig.tick(bid(9))
+        assert result(rig, side)["reason"] == "take_profit"
+    row = rig.rows(ScalpPosition)[0]
+    notes = (row.details or {})["notes"]
+    assert row.evidence == "inconclusive" and "unobserved_gap" in notes
+    assert ("target_after_gap_booked_at_the_stop" in notes) is (gain == 9)
+
+
+def test_phase_a_without_the_server_setting_nothing_can_start(
+    make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The deployed default: every other condition is met, and still no activation, no account, no position and no task."""
+    rig = Rig(make_client(background_tasks=False), monkeypatch)
+    assert rig.ctx.settings.scalping_paper is False
+    rig.monitor.quote(1000, 1000.2, datetime.now(UTC))
+    eligible(rig)
+    open_gates = [g["key"] for g in rig.client.get("/api/v1/scalping").json()["gates"] if not g["ok"]]
+    assert open_gates == ["server"]
+    refused = rig.client.post("/api/v1/scalping/activate", json=approval(rig))
+    assert refused.status_code == 409 and refused.json()["error"] == "gates_open"
+    rig.signal("one", 1000)
+    for table in (ScalpAccount, ScalpPosition, ScalpDay, ScalpEvent, SignalPaperTrade):
+        assert rig.rows(table) == []
+    assert not rig.engine.unfinished()  # so a start creates no scalping task
