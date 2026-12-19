@@ -33,7 +33,7 @@ Generated from [`V03261_RC1_DEPLOYMENT.json`](evidence/deploy/V03261_RC1_DEPLOYM
 |---|---|---|
 | Production | **Superseded: see the generated current state above (latest deployment record).** Earlier head: API **v03.11.0-rc1** (2026-12-07 03:23 UTC): `3548c79` / api `be0cb415`, worker `0a9ca6e8`, sandbox `53624f2b` (engine eee07309), schema 0021; overnight sprint (spread contract, dataset-aware research, H7 styles, H8 native chain, lifecycle trace, dashboard consolidation); N_raw 407, N_sel 87; rollback api `fcf89dd5`, worker `1ad9b586`, sandbox `30fec9d8` ([record](evidence/deploy/V03110_RC1_DEPLOYMENT.json)) | §6t–§6zf |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
-| Candidate | none | — |
+| Candidate | **v03.26.2-rc1** (`076bf10`, api `7d1ae56f`): accepted on 2026-12-19, **not deployed**. Maintenance only (AQ #14, #15, #16, #18, #30): same schema 0026, Compose file, settings and scalping protocol. It waits for the operational acceptance of Scalping Experimental PAPER and the operator's approval. Order: the API first, then the host file `monitor.py`; a rollback in the reverse order | [record](evidence/release/V03262_RC1_CANDIDATE.json) |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |

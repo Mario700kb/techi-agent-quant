@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Git workflow (2026-11-30):** exactly two branches, `main` and `techi/development`. Work directly on `techi/development`;
   GitHub Issues separate tasks; no new branch or worktree without explicit operator approval; no PRs, no force push;
   targeted QA (independent QA only for critical or high-risk changes); five-minute post-deployment observation;
-  no GitHub Actions; reports of at most 150 words; `main` holds accepted releases only; history lives in `archive/*` tags
+  full CI runs on GitHub Actions, started by hand (2026-12-19; `local_ci.py` is the fallback); reports of at most 150 words; `main` holds accepted releases only; history lives in `archive/*` tags
   ([AGENTS.md "Git workflow"](AGENTS.md#git-workflow-permanent-operator-direction-2026-11-30-replaces-the-2026-11-28-task-branch-workflow)).
 - **FEATURE FREEZE and FINALIZATION MODE (2026-12-04, v03.9.4):** no new features, engines, modules, phases, tests or
   documentation systems; only blocking fixes, operator-approved activations of existing functions and state-record

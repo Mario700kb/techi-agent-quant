@@ -1139,7 +1139,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-26 | P2 | Control Center delivery | — | **APPROVED 2026-11-30**: UI-1 development, release preparation and the controlled deployment of the exact rc2 image |
 | OD-27 | P1 | Monitoring alert channel | — | **DECIDED 2026-11-30: email** (sender not yet configured; journal + outbox now) |
 | OD-28 | P2 | Confirm no REAL credentials on any TECHI terminal | — | OPEN |
-| OD-29 | P2 | GitHub Actions billing | — | OPEN; a recorded local equivalent exists (`tools/release/local_ci.py`, AQ #15) and is not a decision; [state 2026-12-19](#state-20261219) |
+| OD-29 | P2 | GitHub Actions billing | 2026-12-19 | DIRECTION GIVEN: the next full CI run is made on GitHub (option A in effect); not proven by a run yet; [details](#od-29) |
 | OD-30 | P2 | Formally close superseded phases | — | OPEN |
 | OD-31 | P2 | ADR governance sync and uncommitted doc edits | — | OPEN |
 | OD-32 | P1 | PostgreSQL owner / application role split | — | No written choice recorded; **the split is in production since 2026-11-30** (the api runs as `techi_app`, AQ #13); the entry stays open for the written record; [state 2026-12-19](#state-20261219) |
@@ -1646,7 +1646,11 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D20).
 - **Context (2026-11-28):** Stage 3 triggered 0 Actions runs; Actions are blocked by billing since 2026-11-21 (Stage 4 brief §2; M-24).
-- **Status: OPEN.** No written operator decision recorded.
+- **Operator direction, 2026-12-19** (chat, in Albanian: "ci nese do na duhet here tjeter beje ne git"): if CI is needed another time, run
+  it on GitHub. Scope: full CI runs, started by hand. It approves no push trigger and no change to `main`.
+- **Context (2026-12-19):** the repository is public and Actions are enabled. The workflow files are on `techi/development` only; GitHub
+  may refuse a manual start while `main` does not hold them. `tools/release/local_ci.py` stays the fallback.
+- **Status: DIRECTION GIVEN.** Closed when the first manual run on GitHub has passed (AQ #15).
 
 <a id="od-30"></a>
 ### OD-30 · [P2] Formally close superseded phases (Linode VM/NPM, 10 old Gold Bot PRs and 20 issues, ADR-0014/0021, F18-B, Campaign-3, 3.3 cutover)
@@ -2263,7 +2267,7 @@ ADR README (release line): lists 0017 as Proxmox, omits 0018 and 0021, and mixes
 | OD-02 | Encrypted local backups every six hours, verified; the off-VM (NAS) copy is off by operator policy since 2026-12-13 | RELEASE_STATUS, policy note of 2026-12-13; `V03261_RC1_DEPLOYMENT.json` | Restore drill D1 (deferred by the operator); custody record |
 | OD-25 | The primary gateway re-detects the server clock after a verified login | `V03250_WEEKEND1_DEPLOYMENT.json` | The DST switch of 2027-03-14 is observed when it happens |
 | OD-27 | Health check every five minutes, ten checks, journal and local outbox | AQ #14; RELEASE_STATUS | The e-mail sender: an account and its credentials from the operator |
-| OD-29 | GitHub Actions has run nothing since 2026-12-01; both workflows start by hand only | `.github/workflows`; AQ #15 | The operator's choice between A and B |
+| OD-29 | GitHub Actions has run nothing since 2026-12-01; both workflows start by hand only. The operator chose GitHub for the next full run | `.github/workflows`; AQ #15; [OD-29](#od-29) | A first passing run; possibly the workflow files on `main` |
 | OD-31 | ADR statuses are unchanged | reconciliation table above | The operator accepts 0013, 0015, 0016 and 0017 and marks 0014 and 0021 superseded, or not |
 | OD-32 | The api runs as the least-privilege role `techi_app`; migrations run as the owner | AQ #13; role probes in every deployment record | The written choice |
 | OD-36 | Passkey sign-in on the public address | `V0361_RC1_DEPLOYMENT.json` | - |

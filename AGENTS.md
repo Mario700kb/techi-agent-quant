@@ -133,7 +133,9 @@ Rules:
   author the change) is reserved for critical or high-risk changes: security, authentication, database behaviour or
   schema, trading locks, backup and restore, and the hold-out.
 - **No repeats:** accepted tests and audits are not repeated.
-- **Repository:** no GitHub Actions, no new pull requests, no temporary branches or worktrees. Only `main` and
+- **CI (operator direction 2026-12-19):** when a full CI run is needed, it runs on GitHub Actions, started by hand for the
+  pushed commit; no push or pull-request trigger. `tools/release/local_ci.py` is the fallback. Image builds stay local.
+- **Repository:** no new pull requests, no temporary branches or worktrees. Only `main` and
   `techi/development` exist. Before closing an obsolete or completed pull request, preserve all of its unique changes
   (archive tag).
 - **Reports** are at most 150 words.

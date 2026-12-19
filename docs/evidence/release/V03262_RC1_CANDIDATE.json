@@ -1,0 +1,548 @@
+{
+ "format": "techi-candidate-acceptance/1",
+ "release": "v03.26.2-rc1",
+ "deployed": false,
+ "commit": "076bf10832a5cdbd19f95cd48c8aa954194aa438",
+ "deployed_release_then": {
+  "release": "v03.26.1-rc1",
+  "commit": "958da47cb939b1f57de54b953ec192a17094dd71",
+  "image_id": "sha256:92c0ac7ab5002c90054a63093baaefb87e2d61db742a2f55890f756564ea2dc6"
+ },
+ "ci": {
+  "record_sha256": "6a5c8c02cece8bef1521570079c58f8a23391ff4826d4a0133b03b2a12685b5a",
+  "runner": "tools/release/local_ci.py at 737d274",
+  "finished_at": "2026-12-19T12:08:03Z",
+  "complete": true,
+  "pass": true,
+  "steps": {
+   "lint": {
+    "pass": true,
+    "seconds": 2
+   },
+   "types": {
+    "pass": true,
+    "seconds": 52
+   },
+   "config": {
+    "pass": true,
+    "seconds": 5
+   },
+   "policy": {
+    "pass": true,
+    "seconds": 2
+   },
+   "dashboard": {
+    "pass": true,
+    "seconds": 65
+   },
+   "backend": {
+    "pass": true,
+    "seconds": 3461,
+    "collected": 6431,
+    "passed": 6399,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 32
+   }
+  },
+  "dashboard_tests": {
+   "files": 52,
+   "passed": 597,
+   "failed": 0
+  },
+  "not_covered": [
+   "compose-secrets",
+   "compose-linux",
+   "edge-linux",
+   "image-mt5",
+   "image-caddy",
+   "image-postgres-report",
+   "windows and macos matrix, Python 3.11",
+   "coverage threshold",
+   "python-deps (pip-audit)",
+   "gitleaks over the whole history (release.py attest scans the release range)",
+   "api image build and scan (release.py build)",
+   "tests/test_dbroles.py against its own PostgreSQL container",
+   "ruff format --check (about 200 files predate it; style only)"
+  ],
+  "skipped_tests": [
+   {
+    "test": "packages.maq-api.tests.test_factory_native_export::test_the_registered_m5_export_parses_to_the_pinned_bars",
+    "reason": "the registered M5 export is not on this machine"
+   },
+   {
+    "test": "packages.maq-api.tests.test_research_upload_real::test_the_complete_upload_workflow_with_authorized_evidence",
+    "reason": "lab-gated: set MAQ_A4_REAL_EVIDENCE=1 on the dev build machine (real IRE-7 evidence files)"
+   },
+   {
+    "test": "packages.maq-api.tests.test_scheduler_scanner::test_a_registered_spec_setup_is_reported_on_its_closed_bar_and_never_trades",
+    "reason": "could not import 'maq_api.factory.engine': No module named 'maq_api.factory.engine'"
+   },
+   {
+    "test": "tests.test_mt5_integration::test_mt5_basic_flow",
+    "reason": "Set MT5_INTEGRATION=1 to run live MT5 tests."
+   },
+   {
+    "test": "packages.maq-api.tests.test_mi_final_integration::test_the_sandbox_image_runs_the_staged_feature_file_like_the_in_process_runner",
+    "reason": "set TECHI_RESEARCH_ENGINE_IMAGE=sha256:<digest> to run the job in the sandbox image"
+   },
+   {
+    "test": "packages.maq-core.tests.test_process_runner.TestWindows::test_exe_is_spawned_directly",
+    "reason": "Windows process-tree behaviour"
+   },
+   {
+    "test": "packages.maq-core.tests.test_process_runner.TestWindows::test_ps1_is_refused",
+    "reason": "Windows process-tree behaviour"
+   },
+   {
+    "test": "packages.maq-core.tests.test_process_runner.TestWindows::test_script_path_with_spaces_in_direct_mode",
+    "reason": "Windows process-tree behaviour"
+   },
+   {
+    "test": "packages.maq-core.tests.test_process_runner.TestWindows::test_cmd_double_with_grandchild_times_out_cleanly",
+    "reason": "Windows process-tree behaviour"
+   },
+   {
+    "test": "packages.maq-core.tests.test_process_runner.TestWindows::test_cmd_fallback_refuses_metacharacters_before_spawn",
+    "reason": "Windows process-tree behaviour"
+   },
+   {
+    "test": "packages.maq-core.tests.test_process_runner.TestWindows::test_job_reports_no_process_after_cancel",
+    "reason": "Windows process-tree behaviour"
+   },
+   {
+    "test": "tests.test_dbroles::test_round_trip_against_a_real_postgres",
+    "reason": "needs a throw-away PostgreSQL container at schema head (TECHI_DBROLES_PG_CONTAINER)"
+   },
+   {
+    "test": "packages.maq-api.tests.test_factory_mtf_pins::test_an_m5_backtest_trial_and_its_run_digests_are_unchanged",
+    "reason": "could not import 'maq_api.factory.backtest': No module named 'maq_api.factory.backtest'"
+   },
+   {
+    "test": "packages.maq-api.tests.test_factory_promotion::test_a_sealed_hold_out_runs_once_binds_its_dataset_and_must_fit_the_version",
+    "reason": "the research engine is not in this build (release line)"
+   },
+   {
+    "test": "packages.maq-api.tests.test_fusion2_browser_acceptance::test_visual_acceptance[sq-False]",
+    "reason": "isolated browser acceptance: opt-in (TECHI_BROWSER_ACCEPTANCE=1)"
+   },
+   {
+    "test": "packages.maq-api.tests.test_fusion2_browser_acceptance::test_visual_acceptance[en-True]",
+    "reason": "isolated browser acceptance: opt-in (TECHI_BROWSER_ACCEPTANCE=1)"
+   },
+   {
+    "test": "packages.maq-api.tests.test_r012_browser_acceptance::test_three_paired_arms_through_the_browser_api_worker_and_sandbox",
+    "reason": "isolated browser acceptance: opt-in (TECHI_BROWSER_ACCEPTANCE=1)"
+   },
+   {
+    "test": "packages.maq-api.tests.test_r012_browser_acceptance::test_the_formal_stage_reaches_sealed_evidence_through_the_sandbox",
+    "reason": "isolated browser acceptance: opt-in (TECHI_BROWSER_ACCEPTANCE=1)"
+   },
+   {
+    "test": "packages.maq-api.tests.test_research_engine_ea_build::test_the_lab_rebuilds_the_recorded_strategy_ea",
+    "reason": "needs the EA lab template and an x86-64 host (MetaEditor crashes under arm64 emulation)"
+   },
+   {
+    "test": "packages.maq-api.tests.test_research_engine_runner::test_the_container_reproduces_the_in_process_result_byte_for_byte",
+    "reason": "set TECHI_RESEARCH_ENGINE_IMAGE=sha256:<digest> to run the job in the container"
+   },
+   {
+    "test": "packages.maq-api.tests.test_research_engine_runner::test_a_container_run_through_the_queue_writes_a_valid_evidence_bundle",
+    "reason": "set TECHI_RESEARCH_ENGINE_IMAGE=sha256:<digest> to run the job in the container"
+   },
+   {
+    "test": "tests.test_deploy_kit::test_backup_run_is_a_dry_run_by_default",
+    "reason": "needs a real tmpfs (/dev/shm on Linux)"
+   },
+   {
+    "test": "tests.test_postcheck_helpers::test_the_deployed_script_has_the_anchor_once_and_is_never_written",
+    "reason": "set TECHI_DEPLOYED_UPDATE_SCRIPT to a deployed update script"
+   },
+   {
+    "test": "packages.maq-api.tests.test_factory_market_research::test_the_server_equivalents_equal_the_engine",
+    "reason": "could not import 'maq_api.factory.engine': No module named 'maq_api.factory.engine'"
+   },
+   {
+    "test": "packages.maq-api.tests.test_factory_promotion_decisions::test_od_p2_default_only_m5_versions_are_evaluated",
+    "reason": "the research engine is not in this build (release line)"
+   },
+   {
+    "test": "packages.maq-api.tests.test_factory_promotion_decisions::test_od_p2_m15_runs_on_buckets_derived_from_the_sealed_m5_bars",
+    "reason": "the research engine is not in this build (release line)"
+   },
+   {
+    "test": "packages.maq-api.tests.test_factory_promotion_decisions::test_od_p3_the_hold_out_trade_minimum_is_g5_or_stricter",
+    "reason": "the research engine is not in this build (release line)"
+   },
+   {
+    "test": "packages.maq-api.tests.test_factory_timeframes::test_engine_timing_and_holding_time_on_derived_bars[M15]",
+    "reason": "could not import 'maq_api.factory.engine': No module named 'maq_api.factory.engine'"
+   },
+   {
+    "test": "packages.maq-api.tests.test_factory_timeframes::test_engine_timing_and_holding_time_on_derived_bars[H1]",
+    "reason": "could not import 'maq_api.factory.engine': No module named 'maq_api.factory.engine'"
+   },
+   {
+    "test": "packages.maq-api.tests.test_factory_timeframes::test_swap_at_server_midnight_with_h1_bars",
+    "reason": "could not import 'maq_api.factory.engine': No module named 'maq_api.factory.engine'"
+   },
+   {
+    "test": "packages.maq-api.tests.test_factory_timeframes::test_the_session_filter_on_h1_bars_checks_the_entry_instant",
+    "reason": "could not import 'maq_api.factory.engine': No module named 'maq_api.factory.engine'"
+   },
+   {
+    "test": "tests.test_backupctl::test_real_mount_table_enforces_tmpfs",
+    "reason": "needs a real tmpfs (/dev/shm on Linux)"
+   }
+  ]
+ },
+ "timezone_fix": {
+  "file": "tests/test_delivery.py",
+  "with_fix": "68 passed each with TZ unset, UTC, Europe/Tirane, America/New_York, Asia/Tokyo",
+  "without_fix_tz_utc": "1 failed, 67 passed"
+ },
+ "image": {
+  "image_id": "sha256:7d1ae56f5129d42f351a7bb1b74bf933543799922136b6038053f1f12bce57f2",
+  "archive_sha256": "0f925acbf37fe9f54f6ff9695283b38e9b8edd7dfc199c716ba8c7d3bd70653c",
+  "platform": "linux/amd64",
+  "sbom": {
+   "file": "techi-api-076bf10832a5-linux-amd64.sbom.cdx.json",
+   "format": "cyclonedx-json",
+   "sha256": "2ad6d58d16da829c8137aa92ef0e9127dbecacb2998f649582e3e746cc9e1c34",
+   "tool": "syft",
+   "version": "Version:       1.57.2"
+  },
+  "gitleaks": {
+   "file": "techi-api-076bf10832a5-linux-amd64.gitleaks.json",
+   "findings": 0,
+   "from": "958da47cb939b1f57de54b953ec192a17094dd71",
+   "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+   "to": "076bf10832a5cdbd19f95cd48c8aa954194aa438",
+   "tool": "gitleaks",
+   "version": "8.30.1"
+  }
+ },
+ "vulnerabilities": {
+  "tool": "grype 0.121.2",
+  "database_built": "2026-12-19T06:18:18Z",
+  "waivers_applied": 0,
+  "deployed": {
+   "High": 91,
+   "Low": 18,
+   "Medium": 83,
+   "Negligible": 53
+  },
+  "candidate": {
+   "High": 60,
+   "Low": 14,
+   "Medium": 63,
+   "Negligible": 53
+  },
+  "new_in_candidate": [],
+  "fixed": [
+   {
+    "id": "CVE-2026-100290",
+    "package": "libc-bin",
+    "severity": "Low"
+   },
+   {
+    "id": "CVE-2026-100290",
+    "package": "libc6",
+    "severity": "Low"
+   },
+   {
+    "id": "CVE-2026-107493",
+    "package": "libssl3t64",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-107493",
+    "package": "openssl",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-107493",
+    "package": "openssl-provider-legacy",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-107494",
+    "package": "libssl3t64",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-107494",
+    "package": "openssl",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-107494",
+    "package": "openssl-provider-legacy",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-107496",
+    "package": "libssl3t64",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-107496",
+    "package": "openssl",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-107496",
+    "package": "openssl-provider-legacy",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-115819",
+    "package": "libc-bin",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-115819",
+    "package": "libc6",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-120666",
+    "package": "libssl3t64",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-120666",
+    "package": "openssl",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-120666",
+    "package": "openssl-provider-legacy",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-121482",
+    "package": "libssl3t64",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-121482",
+    "package": "openssl",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-121482",
+    "package": "openssl-provider-legacy",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-121757",
+    "package": "libc-bin",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-121757",
+    "package": "libc6",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-121758",
+    "package": "libc-bin",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-121758",
+    "package": "libc6",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-124024",
+    "package": "libc-bin",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-124024",
+    "package": "libc6",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-124709",
+    "package": "libssl3t64",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-124709",
+    "package": "openssl",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-124709",
+    "package": "openssl-provider-legacy",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-126765",
+    "package": "libc-bin",
+    "severity": "Low"
+   },
+   {
+    "id": "CVE-2026-126765",
+    "package": "libc6",
+    "severity": "Low"
+   },
+   {
+    "id": "CVE-2026-136270",
+    "package": "libc-bin",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-136270",
+    "package": "libc6",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-35190",
+    "package": "libssl3t64",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-35190",
+    "package": "openssl",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-35190",
+    "package": "openssl-provider-legacy",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-84243",
+    "package": "libc-bin",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-84243",
+    "package": "libc6",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-84785",
+    "package": "libssl3t64",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-84785",
+    "package": "openssl",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-84785",
+    "package": "openssl-provider-legacy",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-84786",
+    "package": "libssl3t64",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-84786",
+    "package": "openssl",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-84786",
+    "package": "openssl-provider-legacy",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-88822",
+    "package": "libssl3t64",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-88822",
+    "package": "openssl",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-88822",
+    "package": "openssl-provider-legacy",
+    "severity": "Medium"
+   },
+   {
+    "id": "CVE-2026-88823",
+    "package": "libssl3t64",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-88823",
+    "package": "openssl",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-88823",
+    "package": "openssl-provider-legacy",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-95691",
+    "package": "libssl3t64",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-95691",
+    "package": "openssl",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-95691",
+    "package": "openssl-provider-legacy",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-95692",
+    "package": "libssl3t64",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-95692",
+    "package": "openssl",
+    "severity": "High"
+   },
+   {
+    "id": "CVE-2026-95692",
+    "package": "openssl-provider-legacy",
+    "severity": "High"
+   }
+  ],
+  "note": "distinct id and package; five findings published on 2026-12-19 are in both images"
+ },
+ "rehearsal": {
+  "scope": "both real images on a throw-away PostgreSQL 18.7 with a synthetic activated scalping ledger",
+  "order": [
+   "v03.26.1-rc1",
+   "v03.26.2-rc1",
+   "v03.26.1-rc1",
+   "v03.26.2-rc1"
+  ],
+  "result": "the engine stayed running; balance, stops, targets and time limits unchanged; a waiting intent was cancelled (restart); results after the gap inconclusive; no halt",
+  "report_reader": {
+   "v03.26.1-rc1 + new monitor.py": "whole report rejected",
+   "every other pair": "accepted"
+  }
+ },
+ "host_procedure": {
+  "script_sha256": "f076836ef0d72e3398ff34fa8a2be50e09faf6bc5d7b987de4e64dfe862f7fdb",
+  "kept": "outside Git, with the release",
+  "order": "API, then monitor.py; rollback: monitor.py, then API",
+  "enforced_by_the_script": true,
+  "tests": "100 checks in a Debian container with the real deploy.py (docker, systemd, sudo, clock and role check simulated); its SQL on PostgreSQL 18.7 with schema 0026; five reverted fixes are all caught",
+  "independent_review": [
+   "FAIL: the check for an analysis in progress read the wrong table, and six further findings; all fixed",
+   "PASS WITH FINDINGS, none blocking; fixed and tested afterwards, the last fixes were not reviewed again"
+  ],
+  "not_proven": "the steps have not run on the production host"
+ },
+ "verdict": "GO for the next maintenance window, after the operational acceptance of Scalping Experimental PAPER and the operator's approval"
+}
