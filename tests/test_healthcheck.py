@@ -455,11 +455,13 @@ def test_the_research_worker_of_the_other_project_is_checked(tmp_path: Path, rep
 
 @pytest.mark.parametrize(("data", "status", "detail"), [
     ({"status": None, "overdue": 0, "open": 0}, "ok", "not activated"),
-    ({"status": "running", "overdue": 0, "open": 3}, "ok", "engine running"),
-    ({"status": "stopped", "overdue": 0, "open": 0}, "ok", "engine stopped"),
+    ({"status": "running", "overdue": 0, "open": 3}, "ok", "stored status: running"),
+    ({"status": "stopped", "overdue": 0, "open": 0}, "ok", "stored status: stopped"),
     ({"status": "halted", "overdue": 0, "open": 0}, "warn", "halted"),
     ({"status": "running", "overdue": 2, "open": 2}, "warn", "2 virtual position(s)"),
-    ({"status": "halted", "overdue": 1, "open": 1}, "warn", "past the time limit"),
+    ({"status": "halted", "overdue": 1, "open": 1}, "warn", "past their time limit"),
+    ({"status": "running", "overdue": "many", "open": 1}, "warn", "no usable counts"),
+    ({"status": "running", "overdue": [1], "open": 1}, "warn", "no usable counts"),
 ])  # fmt: skip
 def test_the_scalping_engine_is_watched_without_a_price(tmp_path: Path, data: dict, status: str, detail: str) -> None:
     m = make(tmp_path, {"exec -T postgres": _ops(**data)})

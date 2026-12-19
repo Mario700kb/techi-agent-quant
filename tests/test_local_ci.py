@@ -29,6 +29,21 @@ def test_the_same_count_with_another_cve_is_a_new_finding(tmp_path: Path) -> Non
     assert local_ci.main([*args[:-1], str(tmp_path / "missing")]) == 2
 
 
+@pytest.mark.parametrize("other", [{}, [], {"matches": None}, {"format": "something else"}])
+def test_a_file_that_is_no_report_is_never_a_clean_result(tmp_path: Path, other: Any) -> None:
+    (tmp_path / "old").write_text(json.dumps(report(("CVE-1", "a", "1", "High"))))
+    (tmp_path / "new").write_text(json.dumps(other))
+    assert local_ci.main(["cve-diff", "--before", str(tmp_path / "old"), "--after", str(tmp_path / "new")]) == 2
+
+
+def test_the_highest_severity_counts_and_waived_findings_are_named() -> None:
+    high, critical = report(("CVE-1", "a", "1", "High")), report(("CVE-1", "a", "1", "Critical"))
+    assert local_ci.cve_diff(high, critical)["new_severe"] == 1 and local_ci.cve_diff(critical, high)["new_severe"] == 0
+    two = report(("CVE-2", "b", "1", "High"), ("CVE-2", "b", "2", "Low"))
+    assert local_ci.cve_diff(report(), two)["new"] == [{"id": "CVE-2", "package": "b", "severity": "High"}]
+    assert local_ci.cve_diff(report(), {**report(), "ignoredMatches": [{}]})["ignored_by_waivers"] == {"before": 0, "after": 1}
+
+
 def test_a_moved_version_is_not_new_and_a_raised_severity_is() -> None:
     old = report(("CVE-1", "a", "1", "High"), ("CVE-2", "b", "1", "Medium"))
     new = report(("CVE-1", "a", "2", "High"), ("CVE-2", "b", "1", "Critical"), ("CVE-3", "c", "1", "Low"))
@@ -46,6 +61,7 @@ GOOD = {"tests": 10, "failures": 0, "errors": 0, "skipped": 1}
     ([0, 0], GOOD, 11, {}, False),  # a collected test that never ran
     ([0, 0], {**GOOD, "errors": 1}, 10, {}, False),
     ([0, 0], GOOD, 10, {"set MAQ_TEST_POSTGRES_URL to test": 1}, False),  # the database this run exists for
+    ([0, 0], GOOD, 10, {"x" * 150 + " MAQ_TEST_POSTGRES_URL": 1}, False),  # also when the name comes late in a long reason
     ([], dict.fromkeys(GOOD, 0), 0, {}, False),
 ])  # fmt: skip
 def test_only_a_complete_backend_run_passes(codes: list[int], sums: dict[str, int], total: int, why: dict[str, int], ok: bool) -> None:
@@ -60,10 +76,21 @@ def test_every_file_is_in_exactly_one_shard() -> None:
 
 
 def test_the_callers_environment_cannot_change_a_result(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("MAQ_API_SCALPING_PAPER", "TECHI_X", "VIRTUAL_ENV", "NVIDIA_API_KEY", "SOME_PASSWORD", "PYTEST_ADDOPTS"):
+    names = {"MAQ_API_SCALPING_PAPER", "TECHI_X", "VIRTUAL_ENV", "NVIDIA_API_KEY", "SOME_PASSWORD", "PYTEST_ADDOPTS", "GIT_DIR", "GIT_WORK_TREE",
+             "PYTHONPATH", "PYTHONOPTIMIZE", "UV_PYTHON", "UV_PROJECT_ENVIRONMENT", "RUFF_CONFIG", "DATABASE_URL", "MT5_INTEGRATION"}  # fmt: skip
+    for name in names:
         monkeypatch.setenv(name, "x")
     env = local_ci.clean_env()
-    assert "PATH" in env and not {"MAQ_API_SCALPING_PAPER", "TECHI_X", "VIRTUAL_ENV", "NVIDIA_API_KEY", "SOME_PASSWORD", "PYTEST_ADDOPTS"} & env.keys()
+    assert "PATH" in env and not names & env.keys()
+
+
+def test_an_inherited_git_dir_never_reaches_another_repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    one, two = tmp_path / "one", tmp_path / "two"
+    for repo in (one, two):
+        repo.mkdir()
+        local_ci.sh(["git", "init", "-q", "-b", "main"], repo)
+    monkeypatch.setenv("GIT_DIR", str(one / ".git"))
+    assert Path(local_ci.sh(["git", "rev-parse", "--absolute-git-dir"], two)).resolve() == (two / ".git").resolve()
 
 
 def test_an_unknown_step_is_refused_before_anything_runs(tmp_path: Path) -> None:

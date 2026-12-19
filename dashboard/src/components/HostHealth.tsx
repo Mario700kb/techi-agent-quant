@@ -24,7 +24,7 @@ const NAMES: Record<string, string> = {
   scheduler: "AI scheduler",
   sandbox_image: "Sandbox image",
   worker: "Research worker",
-  scalping: "Scalping PAPER",
+  scalping: "Scalping Experimental PAPER",
 };
 
 export function HostHealth() {

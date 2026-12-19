@@ -6,10 +6,11 @@
 
 ``run`` works on clean clones of exactly one commit, never on the working tree, and starts one disposable PostgreSQL container
 (databases ``*_test``, loopback only). It passes only when every step passes AND the backend run executed every collected test, with
-none skipped for a missing database or driver. It does not build or scan an image: ``release.py build / attest / verify`` do that.
-Not covered here: the jobs that need a native Linux host (compose, edge and secret rehearsals); the record names them.
+none skipped for a missing MAQ_TEST_POSTGRES_URL or driver. Only an allowlisted part of the caller's environment reaches any command.
+It does not build or scan an image: ``release.py build / attest / verify`` do that. ``NOT_COVERED`` is part of every record.
 
-``cve-diff`` compares Grype JSON reports finding by finding (id, package, version). Exit 1 when a High or Critical is new.
+``cve-diff`` compares Grype JSON reports finding by finding (id and package, at the highest severity reported). Exit 1 when a High or
+Critical is new or a finding became High or Critical; exit 2 when a file is not a Grype report.
 
 Standard library only. It is evidence for the operator, not a decision: OD-29 stays the operator's."""
 
@@ -36,9 +37,15 @@ FORMAT: Final = "techi-local-ci/1"
 POSTGRES: Final = "postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411"
 #: this file expects a database nobody else has written to
 OWN_DATABASE: Final = "packages/maq-api/tests/test_r013_execution.py"
-NOT_COVERED: Final = ("compose-secrets", "compose-linux", "edge-linux", "image-mt5", "image-caddy", "windows and macos matrix",
-                           "ruff format --check (about 200 files predate it; style only)", "python-deps (pip-audit)")
-SEVERE: Final = ("Critical", "High")
+NOT_COVERED: Final = ("compose-secrets", "compose-linux", "edge-linux", "image-mt5", "image-caddy", "image-postgres-report",
+                           "windows and macos matrix, Python 3.11", "coverage threshold", "python-deps (pip-audit)",
+                           "gitleaks over the whole history (release.py attest scans the release range)",
+                           "api image build and scan (release.py build)", "tests/test_dbroles.py against its own PostgreSQL container",
+                           "ruff format --check (about 200 files predate it; style only)")
+SEVERITY: Final = ("Unknown", "Negligible", "Low", "Medium", "High", "Critical")  # rising
+SEVERE: Final = ("High", "Critical")
+#: what a command may inherit: the tools themselves and the Docker connection, nothing that selects code, settings or a repository
+KEEP: Final = re.compile(r"^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|TERM|LANG|LC_[A-Z]+|TZ|SSL_CERT_FILE|SSL_CERT_DIR|DOCKER_[A-Z_]+)$")
 
 #: name -> (directory, commands). The same commands as the workflows.
 STATIC: Final[dict[str, tuple[str, list[list[str]]]]] = {
@@ -58,32 +65,39 @@ class CiError(RuntimeError):
     """The run could not be made. Never a pass."""
 
 
-def sh(args: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> str:
-    done = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, check=False)
+def clean_env() -> dict[str, str]:
+    """No environment of the caller may change a result or name another repository: GIT_DIR, PYTHONPATH, UV_* and MAQ_* included."""
+    return {k: v for k, v in os.environ.items() if KEEP.match(k)}
+
+
+def sh(args: list[str], cwd: Path | None = None) -> str:
+    done = subprocess.run(args, cwd=cwd, env=clean_env(), capture_output=True, text=True, check=False)
     if done.returncode:
         raise CiError(f"{' '.join(args[:4])} failed ({done.returncode}): {done.stderr.strip()[-400:]}")
     return done.stdout.strip()
 
 
-def clean_env() -> dict[str, str]:
-    """No environment of the caller may change a result: no virtualenv, database, setting or provider key."""
-    drop = re.compile(r"^(VIRTUAL_ENV|PYTEST_|MAQ_|TECHI_|.*(_API_KEY|_TOKEN|_SECRET|_PASSWORD)$)")
-    return {k: v for k, v in os.environ.items() if not drop.match(k)}
-
-
 # ---------------------------------------------------------------- findings
-def findings(report: dict[str, Any]) -> dict[tuple[str, str, str], str]:
-    out: dict[tuple[str, str, str], str] = {}
-    for match in report.get("matches") or []:
+def findings(report: Any) -> dict[tuple[str, str], str]:
+    """(id, package) -> the highest severity reported for any of its versions. Anything but a Grype report is refused."""
+    if not isinstance(report, dict) or not isinstance(report.get("matches"), list):
+        raise CiError("not a Grype JSON report (no list of matches)")
+    out: dict[tuple[str, str], str] = {}
+    for match in report["matches"]:
         v, a = match.get("vulnerability") or {}, match.get("artifact") or {}
-        out[(str(v.get("id")), str(a.get("name")), str(a.get("version")))] = str(v.get("severity", "Unknown"))
+        key, severity = (str(v.get("id")), str(a.get("name"))), str(v.get("severity", "Unknown"))
+        if rank(severity) > rank(out.get(key)):
+            out[key] = severity
     return out
 
 
+def rank(severity: str | None) -> int:
+    return SEVERITY.index(severity) if severity in SEVERITY else 0 if severity else -1
+
+
 def cve_diff(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
-    """Compared by (id, package): a version that moved but still has the finding is unchanged, not new."""
-    old = {(i, p): s for (i, p, _), s in findings(before).items()}
-    new = {(i, p): s for (i, p, _), s in findings(after).items()}
+    """A version that moved but still has the finding is unchanged; a finding that rose to High or Critical is new."""
+    old, new = findings(before), findings(after)
 
     def rows(keys: set[tuple[str, str]], src: dict[tuple[str, str], str]) -> list[dict[str, str]]:
         return [{"id": i, "package": p, "severity": src[(i, p)]} for i, p in sorted(keys)]
@@ -91,10 +105,11 @@ def cve_diff(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
     def count(src: dict[tuple[str, str], str]) -> dict[str, int]:
         return dict(sorted(Counter(src.values()).items()))
 
-    raised = {k for k in new.keys() & old.keys() if new[k] in SEVERE and old[k] not in SEVERE}
+    raised = {k for k in new.keys() & old.keys() if new[k] in SEVERE and rank(new[k]) > rank(old[k])}
     added = rows((new.keys() - old.keys()) | raised, new)
     return {"format": "techi-cve-diff/1", "before": count(old), "after": count(new), "new": added,
-            "fixed": rows(old.keys() - new.keys(), old), "new_severe": sum(r["severity"] in SEVERE for r in added)}  # fmt: skip
+            "fixed": rows(old.keys() - new.keys(), old), "new_severe": sum(r["severity"] in SEVERE for r in added),
+            "ignored_by_waivers": {"before": len(before.get("ignoredMatches") or []), "after": len(after.get("ignoredMatches") or [])}}  # fmt: skip
 
 
 # ---------------------------------------------------------------- one run
@@ -106,7 +121,7 @@ def clone(commit: str, target: Path) -> None:
     sh(["git", "reset", "-q", "--hard", "FETCH_HEAD"], target)
     if sh(["git", "rev-parse", "HEAD"], target) != commit or sh(["git", "status", "--porcelain"], target):
         raise CiError("the clone is not the clean commit")
-    sh(["uv", "sync", "-q", "--frozen", "--all-packages", "--extra", "postgres"], target, clean_env())
+    sh(["uv", "sync", "-q", "--locked", "--all-packages", "--extra", "postgres"], target)
 
 
 def static_step(name: str, tree: Path, out: Path) -> dict[str, Any]:
@@ -123,7 +138,7 @@ def static_step(name: str, tree: Path, out: Path) -> dict[str, Any]:
 
 
 def collected(tree: Path) -> Counter[str]:
-    text = sh([".venv/bin/python", "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"], tree, clean_env())
+    text = sh([".venv/bin/python", "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"], tree)
     return Counter(line.split("::", 1)[0] for line in text.splitlines() if "::" in line)
 
 
@@ -145,7 +160,7 @@ def totals(reports: list[Path]) -> tuple[dict[str, int], dict[str, int]]:
         for suite in tree.iter("testsuite"):
             for key in sums:
                 sums[key] += int(suite.get(key) or 0)
-        why.update((s.get("message") or "")[:110] for s in tree.iter("skipped"))
+        why.update(s.get("message") or "" for s in tree.iter("skipped"))
     return sums, dict(why)
 
 
@@ -187,7 +202,7 @@ def backend(trees: list[Path], out: Path, image: str) -> dict[str, Any]:
     total = sum(counts.values())
     return {"commands": [f"pytest in {len(parts)} shards, one PostgreSQL database each ({image})"], "exit": max(codes, default=1),
             "collected": total, **sums, "passed": sums["tests"] - sums["failures"] - sums["errors"] - sums["skipped"],
-            "skip_reasons": why, "pass": verdict(codes, sums, total, why), "seconds": round(time.time() - began)}  # fmt: skip
+            "skip_reasons": {w[:160]: n for w, n in why.items()}, "pass": verdict(codes, sums, total, why), "seconds": round(time.time() - began)}  # fmt: skip
 
 
 def version_of(command: list[str]) -> str:

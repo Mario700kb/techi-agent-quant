@@ -157,8 +157,9 @@ class TestRepositoryPolicy:
         assert re.search(r"^ARG DEBIAN_SECURITY_SNAPSHOT=20\d{6}T\d{6}Z$", step, re.M)
         assert "snapshot.debian.org/archive/debian-security/${DEBIAN_SECURITY_SNAPSHOT}" in step
         install = step[step.index("install -y") : step.index("&& rm -rf")]
-        assert "--only-upgrade" in install
-        assert not any(w in step for w in ("trusted=yes", "AllowUnauthenticated", "AllowInsecure"))
+        options = [w for w in step.split() if w.startswith(("-y", "--", "-o", "Acquire", "APT", "[")) or "=yes" in w or "=no]" in w]
+        assert options == ["[check-valid-until=no]", "-o", "Acquire::Retries=3", "-o", "Acquire::Retries=3",
+                           "-y", "--only-upgrade", "--no-install-recommends"]  # nothing that skips a signature or goes back  # fmt: skip
         packages = [w for w in install.split() if w[0].isalpha() and w != "install"]
         assert packages and all(re.fullmatch(r"[a-z0-9.+-]+=[0-9][^=\s]*", w) for w in packages), packages
         assert text.count("apt-get") == step.count("apt-get")

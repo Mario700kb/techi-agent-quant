@@ -26,7 +26,9 @@ Run by ``techi-healthcheck.timer`` every few minutes. Each check reports ``ok`` 
                 (``docker image inspect``); missing = crit, because the worker could not start any job (P0-02)
 ``worker``      the research worker of its own Compose project is running and healthy; warn otherwise (research only, AQ #14)
 ``scalping``    Scalping Experimental PAPER: off is the operator's choice (ok); a halted engine, or an open virtual position that
-                is past its time limit by more than two minutes, is warn (AQ #14). Counts only: no price, balance or result
+                is past its time limit by more than two minutes, is warn (AQ #14). Counts only: no price, balance or result.
+                The status is the stored one, not a sign of life. The API must know every check name (``routes/host_health``), so
+                the API image of the same release is deployed before this tool is installed
 
 The compose overlay set comes from ``--overlay`` or ``TECHI_COMPOSE_OVERLAYS`` (as in
 ``techi-backup-run``; default ``compose.linode.yaml``), and ``--env-file`` may be repeated, so the
@@ -80,7 +82,8 @@ OPS_QUERY = (
 SCALPING_QUERY = (
     "SELECT json_build_object("
     "'status', (SELECT status FROM scalp_account LIMIT 1),"
-    "'overdue', (SELECT count(*) FROM scalp_positions WHERE status = 'open' AND expires_at < now() - interval '2 minutes'),"
+    "'overdue', (SELECT count(*) FROM scalp_positions WHERE (status = 'open' AND expires_at < now() - interval '2 minutes')"
+    " OR (status = 'reserved' AND reserve_expires_at < now() - interval '2 minutes')),"
     "'open', (SELECT count(*) FROM scalp_positions WHERE status IN ('reserved', 'open')))"
 )
 OPTIONAL_SERVICES = ("mt5", "proxy")
@@ -224,13 +227,16 @@ class Monitor:
         data = self.ops_data(SCALPING_QUERY)
         if data is None:
             return Check("scalping", "warn", "database not readable for the scalping check")
-        status, overdue = data.get("status"), int(data.get("overdue") or 0)
-        info = {"status": status, "open": int(data.get("open") or 0), "overdue": overdue}
+        try:
+            status, overdue, held = data.get("status"), int(data.get("overdue") or 0), int(data.get("open") or 0)
+        except (TypeError, ValueError, OverflowError):
+            return Check("scalping", "warn", "the scalping check got no usable counts")
+        info = {"status": status, "open": held, "overdue": overdue}
         if overdue:
-            return Check("scalping", "warn", f"{overdue} virtual position(s) open past the time limit", info)
+            return Check("scalping", "warn", f"{overdue} virtual position(s) past their time limit", info)
         if status == "halted":
             return Check("scalping", "warn", "the engine halted itself; the dashboard names the reason", info)
-        return Check("scalping", "ok", "not activated" if status is None else f"engine {status}", info)
+        return Check("scalping", "ok", "not activated" if status is None else f"stored status: {status}", info)
 
     def ops_data(self, query: str = OPS_QUERY) -> dict[str, Any] | None:
         """The read-only result of one fixed query (default OPS_QUERY), or None when the database cannot be read."""
