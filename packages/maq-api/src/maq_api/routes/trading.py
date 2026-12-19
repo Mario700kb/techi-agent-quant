@@ -263,8 +263,9 @@ async def market_bars(
                         origin=DataOrigin.UNAVAILABLE.value, available=False, detail=detail,
                         bars=[])  # fmt: skip
 
-    if not connected:
-        return missing(snap.detail or f"the MT5 gateway is {state.replace('_', ' ')}")
+    hold = ctx.monitor.held()  # an account switch began since the last poll
+    if not connected or hold is not None:
+        return missing(hold or snap.detail or f"the MT5 gateway is {state.replace('_', ' ')}")
     if snap.account is None or snap.account.kind.value != "demo":
         return missing("bars are read from a DEMO account only")
     if quote is None or not quote.broker_symbol:
@@ -280,7 +281,7 @@ async def market_bars(
     bars = [BarView(time=b.time, open=b.open, high=b.high, low=b.low, close=b.close,
                     tick_volume=b.tick_volume) for b in rows]  # fmt: skip
     forming = await _forming_bar(broker, quote.broker_symbol, timeframe, bars)
-    if identity is None or not identity.same_account(snap.identity):  # an account switch while reading
+    if identity is None or not identity.same_account(await ctx.monitor.read_identity()):  # asked at the terminal, after the reads
         return missing("the MT5 account changed while the bars were read", quote.broker_symbol)
     return BarsView(instrument=name, broker_symbol=quote.broker_symbol, timeframe=timeframe,
                     state=state, origin=origin, available=True, detail=None, bars=bars,
@@ -335,7 +336,7 @@ async def market_ticks(ctx: Ctx) -> LiveTicksView:
 
         def missing(detail: str, symbol: str | None = symbol, name: str = name) -> LiveTickView:
             return LiveTickView(instrument=name, broker_symbol=symbol, bid=None, ask=None, time=None,
-                                age_seconds=None, available=False, detail=detail)  # fmt: skip
+                                age_seconds=None, available=False, detail=detail, freshness="unavailable")  # fmt: skip
 
         if not usable:
             ticks.append(missing(snap.detail or f"the MT5 gateway is {state.replace('_', ' ')}"))
@@ -349,7 +350,7 @@ async def market_ticks(ctx: Ctx) -> LiveTicksView:
             ticks.append(missing(f"tick unavailable ({type(error).__name__})"))
             continue
         verdict = classify(name, tick.time, threshold_seconds=ctx.monitor.threshold(name),
-                           server_offset_hours=ctx.monitor.server_offset_hours())  # fmt: skip
+                           connected=ctx.monitor.held() is None, server_offset_hours=ctx.monitor.server_offset_hours())  # fmt: skip
         ticks.append(LiveTickView(instrument=name, broker_symbol=symbol, bid=tick.bid, ask=tick.ask,
                                   time=tick.time, available=True, detail=None, freshness=verdict.state.value,
                                   age_seconds=round((now - tick.time).total_seconds(), 3)))  # fmt: skip

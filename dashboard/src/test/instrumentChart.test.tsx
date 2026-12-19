@@ -1,8 +1,9 @@
 // The price line of a chart: only a fresh quote is the current price; an old one is shown as old.
 import { render, screen } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LiveTickView } from "../api/types";
-import { InstrumentChart } from "../components/market";
+import { InstrumentChart, LiveBadge } from "../components/market";
 
 const T0 = Date.UTC(2026, 10, 20, 0, 0);
 const M15 = 15 * 60_000;
@@ -53,5 +54,31 @@ describe("instrument chart price line", () => {
     render(<InstrumentChart instrument="TEST" height={300} />);
     expect(svg().querySelector('[data-line="live"]')).toBeNull();
     expect(svg().querySelector('[data-line="stale"]')).not.toBeNull();
+  });
+});
+
+describe("a quote is live only while answers arrive", () => {
+  afterEach(() => vi.useRealTimers());
+  it("expires a fresh tick when the API stops answering", async () => {
+    const { useExpiring, TICK_TTL_MS } = await vi.importActual<typeof import("../api/hooks")>("../api/hooks");
+    vi.useFakeTimers();
+    const answeredAt = Date.now();
+    const { result } = renderHook(() => useExpiring(quote({ freshness: "fresh", age_seconds: 1 }), answeredAt));
+    expect(result.current?.freshness).toBe("fresh");
+    act(() => void vi.advanceTimersByTime(TICK_TTL_MS + 100));
+    expect(result.current?.freshness).toBe("stale");
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(result.current!.age_seconds!).toBeGreaterThan(60); // the shown age goes on growing
+  });
+
+  it("the badge says LIVE only for a fresh quote of a few seconds", () => {
+    const { rerender } = render(<LiveBadge tick={quote({ freshness: "fresh", age_seconds: 2 })} />);
+    expect(screen.getByText("LIVE PRICE")).toBeInTheDocument();
+    for (const over of [{ freshness: "fresh", age_seconds: 115 }, { freshness: "stale", age_seconds: 2 }] as const) {
+      rerender(<LiveBadge tick={quote(over)} />);
+      expect(screen.queryByText("LIVE PRICE")).toBeNull();
+    }
+    rerender(<LiveBadge tick={quote({ freshness: "unavailable", age_seconds: -7200 })} />);
+    expect(screen.queryByText(/-/)).toBeNull();
   });
 });

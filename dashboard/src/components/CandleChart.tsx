@@ -149,7 +149,7 @@ export function CandleChart({
   // the scrolled-back view is anchored in TIME (open time of its last visible candle); null follows the newest bar
   const [anchorT, setAnchorT] = useState<number | null>(null);
   const [hover, setHover] = useState<{ i: number; y: number } | null>(null);
-  const drag = useRef<{ x: number; end: number; moved: boolean; touch: boolean } | null>(null);
+  const drag = useRef<{ x: number; endT: number; moved: boolean; touch: boolean } | null>(null); // a time: the window may roll meanwhile
   const svgRef = useRef<SVGSVGElement | null>(null);
   const n = candles.length;
   const nRef = useRef(n);
@@ -276,7 +276,7 @@ export function CandleChart({
 
   const onPointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
     if (compact) return;
-    drag.current = { x: event.clientX, end: stop, moved: false, touch: event.pointerType !== "mouse" };
+    drag.current = { x: event.clientX, endT: candles[stop - 1]!.t, moved: false, touch: event.pointerType !== "mouse" };
     (event.target as Element).setPointerCapture?.(event.pointerId);
     const i = pointerIndex(event.clientX);
     if (i !== null && event.pointerType !== "mouse") setHover({ i, y: event.clientY - (svgRef.current?.getBoundingClientRect().top ?? 0) });
@@ -289,7 +289,8 @@ export function CandleChart({
       if (Math.abs(dx) > 6) d.moved = true;
       if (d.moved) {
         setHover(null);
-        const next = Math.min(n, Math.max(visibleCount, d.end - Math.round(dx / geo.step)));
+        const from = candles.filter((k) => k.t <= d.endT).length;
+        const next = Math.min(n, Math.max(visibleCount, from - Math.round(dx / geo.step)));
         setAnchorT(next >= n ? null : candles[next - 1]!.t); // at the right edge it follows the newest bar again
         return;
       }
@@ -320,7 +321,7 @@ export function CandleChart({
   const every = geo ? Math.max(1, Math.ceil((width < 520 ? 70 : 96) / geo.step)) : 1;
 
   return (
-    <div className="min-w-0" title={compact ? caption ?? t("source unknown") : undefined}>
+    <div className="min-w-0" title={compact ? [caption ?? t("source unknown"), hasLive ? null : staleQuote?.text].filter(Boolean).join(" · ") : undefined}>
       {!compact && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-1.5 font-mono text-xs text-ink-3" aria-live="polite">
           <span>O <b className="font-medium text-ink">{fmt(shown.o)}</b></span>
@@ -355,7 +356,7 @@ export function CandleChart({
             width={width}
             height={height}
             role="img"
-            aria-label={label}
+            aria-label={!hasLive && staleQuote ? `${label}. ${staleQuote.text}` : label}
             className={compact ? undefined : "cursor-crosshair"}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}

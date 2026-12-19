@@ -26,6 +26,9 @@ READY = json.dumps({"ready": True, "checks": {"schema": {"ok": True, "current": 
                                                          "head": "0004a"}}})  # fmt: skip
 
 
+SERVICES = Result(0, "postgres\napi\nmigrate\n", "")
+
+
 class Fake:
     def __init__(self, replies: dict[str, Result]) -> None:
         self.replies = replies
@@ -52,7 +55,7 @@ def make(tmp_path: Path, replies: dict[str, Result], used: float = 0.3,
 
 
 def test_all_ok(tmp_path: Path) -> None:
-    m = make(tmp_path, {" ps ": Result(0, PS_OK, ""), "ready --json": Result(0, READY, "")})
+    m = make(tmp_path, {" ps ": Result(0, PS_OK, ""), "ready --json": Result(0, READY, ""), "config --services": SERVICES})
     assert m.containers().status == "ok"
     assert m.postgres().status == "ok"
     ready = m.readiness()
@@ -138,7 +141,7 @@ def test_outbox_and_blocked_email(tmp_path: Path) -> None:
 def test_main_exit_code_and_notification(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    m = make(tmp_path, {" ps ": Result(0, PS_OK, ""), "ready --json": Result(0, READY, "")},
+    m = make(tmp_path, {" ps ": Result(0, PS_OK, ""), "ready --json": Result(0, READY, ""), "config --services": SERVICES},
              used=0.9)  # fmt: skip
     outbox = tmp_path / "outbox.jsonl"
     args = ["--json", "--skip", "backup", "--skip", "gateway_data", "--skip", "scheduler",
@@ -498,11 +501,16 @@ def test_a_host_without_the_second_terminal_is_not_an_alert(tmp_path: Path) -> N
     assert m.containers().status == "ok"
 
 
+def _link(state: str, age: float, seen: float = 60) -> dict:
+    return {"mt5:ea-scalping": {"state": state, "age_s": age, "seen_s": seen}}
+
+
 @pytest.mark.parametrize(("found", "status", "detail"), [
-    ({"mt5:ea-scalping": {"state": "connected", "age_s": 90000}}, "ok", "ea-scalping connected"),
-    ({"mt5:ea-scalping": {"state": "disconnected", "age_s": 60}}, "ok", "ea-scalping disconnected"),
-    ({"mt5:ea-scalping": {"state": "disconnected", "age_s": 660}}, "warn", "ea-scalping disconnected for 11 min"),
-    ({"mt5:ea-scalping": {"state": "stale", "age_s": 660}}, "warn", "ea-scalping stale"),
+    (_link("connected", 90000), "ok", "ea-scalping connected"),
+    (_link("disconnected", 60), "ok", "ea-scalping disconnected"),
+    (_link("disconnected", 660), "warn", "ea-scalping disconnected for 11 min"),
+    (_link("stale", 660), "warn", "ea-scalping stale"),
+    (_link("connected", 90000, 2400), "warn", "ea-scalping: no report for 40 min"),
     ({"mt5:ea-scalping": {"state": "connected"}}, "warn", "no usable states"),
     (None, "ok", "no further MT5 terminal"),
 ])  # fmt: skip
@@ -510,6 +518,11 @@ def test_a_lost_terminal_link_is_named(tmp_path: Path, found: dict | None, statu
     check = make(tmp_path, {"exec -T postgres": _ops(terminals=found)}).terminals()
     assert check.status == status and detail in check.detail
     assert make(tmp_path, {"exec -T postgres": Result(2, "", "err")}).terminals().status == "warn"
+
+
+def test_an_unreadable_stack_is_a_warning_not_silence(tmp_path: Path) -> None:
+    m = make(tmp_path, {" ps ": _stack(MT5), "config --services": Result(1, "", "bad env file")})
+    assert m.containers().status == "warn" and "not readable" in m.containers().detail
 
 
 def test_another_feed_never_hides_a_silent_gateway() -> None:

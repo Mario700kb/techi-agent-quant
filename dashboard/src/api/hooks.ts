@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { usePreferences } from "../lib/preferences";
 import { affectedByDomains, followsLiveUpdates } from "../lib/queryPolicy";
 import { API_BASE, aiConfig, aiRegistry, api, eaApi, managerApi, mt5Config, routerApi, schedulerApi } from "./client";
-import type { ManagerFilters, RunFilters, SignalFilters } from "./types";
+import type { LiveTickView, ManagerFilters, RunFilters, SignalFilters } from "./types";
 
 /** Polling interval from the operator's preferences (ms). */
 export function useRefresh(): number {
@@ -57,9 +57,23 @@ export const useLiveTicks = (intervalMs = 1000) =>
     refetchIntervalInBackground: false,
     staleTime: 0,
   });
+/** An answer older than this says nothing about now: the requests fail or the page was in the background. */
+export const TICK_TTL_MS = 10_000;
+/** The kept tick, but never "fresh" once the last successful answer is old (React Query keeps the data when a request fails). */
+export function useExpiring(tick: LiveTickView | undefined, answeredAt: number): LiveTickView | undefined {
+  const [, beat] = useState(0);
+  const late = Date.now() - answeredAt;
+  useEffect(() => {
+    if (!tick) return;
+    const id = setTimeout(() => beat((n) => n + 1), late < TICK_TTL_MS ? TICK_TTL_MS - late + 50 : 15_000);
+    return () => clearTimeout(id);
+  });
+  if (!tick || late <= TICK_TTL_MS) return tick;
+  return { ...tick, freshness: tick.available ? "stale" : tick.freshness, age_seconds: tick.age_seconds === null ? null : tick.age_seconds + late / 1000 };
+}
 export const useLiveTick = (instrument: string | undefined) => {
   const ticks = useLiveTicks();
-  return ticks.data?.ticks.find((t) => t.instrument === instrument);
+  return useExpiring(ticks.data?.ticks.find((t) => t.instrument === instrument), ticks.dataUpdatedAt);
 };
 /** Phase 3.4: Binance public market data. The feed reads Binance every 2 s; these follow it. */
 export const useCryptoInstruments = () =>
@@ -73,7 +87,10 @@ export const useCryptoBars = (symbol: string | undefined, timeframe = "M15", cou
   });
 export const useCryptoTicks = (intervalMs = 1000) =>
   useQuery({ queryKey: ["crypto-ticks"], queryFn: api.cryptoTicks, refetchInterval: intervalMs, refetchIntervalInBackground: false, staleTime: 0 });
-export const useCryptoTick = (symbol: string | undefined) => useCryptoTicks().data?.ticks.find((t) => t.instrument === symbol);
+export const useCryptoTick = (symbol: string | undefined) => {
+  const ticks = useCryptoTicks();
+  return useExpiring(ticks.data?.ticks.find((t) => t.instrument === symbol), ticks.dataUpdatedAt);
+};
 export const useCryptoHealth = (refetchMs = 5000) =>
   useQuery({ queryKey: ["crypto-health"], queryFn: api.cryptoHealth, refetchInterval: refetchMs });
 export const usePositions = () => useQuery({ queryKey: ["positions"], queryFn: api.positions, refetchInterval: useRefresh() });

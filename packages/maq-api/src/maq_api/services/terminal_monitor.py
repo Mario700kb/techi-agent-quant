@@ -128,6 +128,10 @@ class TerminalHealth:
                 "deals_since": self.deals_since, "deals_read_at": self.deals_read_at}  # fmt: skip
 
 
+STATE_REPEAT = timedelta(minutes=10)  # an unchanged state is stored again, so that a silent api does not look healthy
+RETIRED = "not_configured"
+
+
 def venue(terminal_id: str) -> str:
     """The ``broker_status`` venue of a further terminal (primary keeps ``mt5-gateway``)."""
     return f"mt5:{terminal_id}"[:32]
@@ -382,7 +386,8 @@ class TerminalMonitors:
     #: Only with ledger recording on: a deals-only reader of the primary gateway (status, account, deals). Off, the
     #: primary gateway sees exactly the reads it sees today.
     primary_deal_reader: TerminalMonitor | None = None
-    _recorded: dict[str, str] = field(default_factory=dict, repr=False)  # the state stored last, per terminal
+    _recorded: dict[str, tuple[str, datetime]] = field(default_factory=dict, repr=False)  # the state stored last, and when
+    _retired: bool = False
 
     @classmethod
     def build(cls, configs: dict[str, TerminalGatewayConfig], primary_snapshot: Callable[[], Any], *,
@@ -446,7 +451,7 @@ class TerminalMonitors:
             await monitor.close()
 
     def record_states(self, database: Any, recorder: Any, now: datetime | None = None) -> int:
-        """Store each further terminal's link state when it changed (primary's is stored by the market monitor).
+        """Store each further terminal's link state when it changed and every ten minutes (primary's: the market monitor).
 
         The host health check reads these rows: a container can be healthy while its MT5 link is down. A monitor that
         stopped polling counts as ``stale``. Returns how many rows were written."""
@@ -454,12 +459,15 @@ class TerminalMonitors:
         from maq_api.status import EventCategory, Severity
 
         now, changed = now or datetime.now(UTC), []
+        self._retire(database, now)
         for terminal_id in self.monitors:
             health = self.health(terminal_id)
             state = health.state
             if state == "connected" and not health.live(now):
                 state = "stale"
-            if health.checked_at is not None and self._recorded.get(terminal_id) != state:
+            last, at = self._recorded.get(terminal_id, (None, now))
+            polled = health.last_heartbeat_at is not None or health.consecutive_failures > 0  # a first poll may still be running
+            if polled and (last != state or now - at >= STATE_REPEAT):
                 changed.append((terminal_id, state, health))
         if not changed:
             return 0
@@ -468,9 +476,28 @@ class TerminalMonitors:
                 identity = health.identity or {}
                 session.add(BrokerStatus(ts=now, venue=venue(terminal_id), state=state, account_kind=identity.get("account_kind"),
                                          server=identity.get("server"), latency_ms=health.latency_ms, detail=health.detail))  # fmt: skip
+                last, _ = self._recorded.get(terminal_id, (None, now))
+                if last is not None and (last == "connected") == (state == "connected"):
+                    continue  # one event per loss and per return, however the link flaps in between
                 recorder.record(session, EventCategory.BROKER, Severity.INFO if state == "connected" else Severity.WARNING,
                                 f"terminal_{state}", f"MT5 terminal {terminal_id} is {state}"
                                 + (f": {health.detail}" if health.detail else ""),
                                 details={"terminal_id": terminal_id, "failures": health.consecutive_failures})  # fmt: skip
-        self._recorded.update({terminal_id: state for terminal_id, state, _ in changed})
+        self._recorded.update({terminal_id: (state, now) for terminal_id, state, _ in changed})
         return len(changed)
+
+    def _retire(self, database: Any, now: datetime) -> None:
+        """Once per start: a terminal this process no longer monitors gets a closing row, so its last state is not trusted."""
+        if self._retired:
+            return
+        from sqlalchemy import func, select
+
+        from maq_api.db.models import BrokerStatus
+
+        known = {venue(t) for t in self.monitors}
+        with database.session() as session:
+            latest = select(func.max(BrokerStatus.id)).where(BrokerStatus.venue.startswith("mt5:")).group_by(BrokerStatus.venue)
+            for row in session.scalars(select(BrokerStatus).where(BrokerStatus.id.in_(latest))).all():
+                if row.venue not in known and row.state != RETIRED:
+                    session.add(BrokerStatus(ts=now, venue=row.venue, state=RETIRED, detail="no longer monitored"))
+        self._retired = True

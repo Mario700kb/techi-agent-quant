@@ -30,7 +30,8 @@ Run by ``techi-healthcheck.timer`` every few minutes. Each check reports ``ok`` 
 ``scalping``    Scalping Experimental PAPER: off is the operator's choice (ok); a halted engine, or an open virtual position that
                 is past its time limit by more than two minutes, is warn (AQ #14). Counts only: no price, balance or result.
                 The status is the stored one, not a sign of life. The API must know every check name (``routes/host_health``), so
-                the API image of the same release is deployed before this tool is installed
+                the API image of the same release is deployed before this tool is installed, and a rollback restores this
+                file before the older API image
 
 The compose overlay set comes from ``--overlay`` or ``TECHI_COMPOSE_OVERLAYS`` (as in
 ``techi-backup-run``; default ``compose.linode.yaml``), and ``--env-file`` may be repeated, so the
@@ -82,10 +83,17 @@ OPS_QUERY = (
     " AND provenance->'trigger'->>'kind' = 'schedule')))"
 )
 # The last stored link state of every MT5 terminal after the first (broker_status keeps changes only).
+# ``age_s``: since when the link is down (the first row after the last connected one), or since it is connected.
+# ``seen_s``: the api repeats the state every ten minutes, so an old row means that nobody reports any more.
 TERMINALS_QUERY = (
-    "SELECT json_build_object('terminals', (SELECT json_object_agg(venue, json_build_object('state', state, 'age_s', age))"
-    " FROM (SELECT DISTINCT ON (venue) venue, state, extract(epoch from now() - ts) AS age FROM broker_status"
-    " WHERE venue LIKE 'mt5:%' ORDER BY venue, id DESC) last))"
+    "WITH rows AS (SELECT venue, state, ts, id, max(id) OVER (PARTITION BY venue) AS newest,"
+    " max(id) FILTER (WHERE state = 'connected') OVER (PARTITION BY venue) AS good"
+    " FROM broker_status WHERE venue LIKE 'mt5:%')"
+    " SELECT json_build_object('terminals', (SELECT json_object_agg(venue, json_build_object("
+    "'state', state, 'age_s', age, 'seen_s', seen)) FROM (SELECT venue, max(state) FILTER (WHERE id = newest) AS state,"
+    " extract(epoch from now() - min(ts) FILTER (WHERE id > coalesce(good, 0) OR id = newest)) AS age,"
+    " extract(epoch from now() - max(ts) FILTER (WHERE id = newest)) AS seen FROM rows GROUP BY venue) last"
+    " WHERE state <> 'not_configured'))"
 )
 # Scalping Experimental PAPER: its status and the virtual positions nobody closed in time.
 SCALPING_QUERY = (
@@ -161,6 +169,8 @@ class Monitor:
         warnings = []
         listed = self.run([*self.compose, "config", "--services"])
         configured = set(listed.stdout.split()) if listed.returncode == 0 else set()
+        if not configured:
+            warnings.append("the configured services are not readable")
         for service in OPTIONAL_SERVICES:
             row = by_service.get(service)
             if row is None:
@@ -251,7 +261,7 @@ class Monitor:
             return Check("scalping", "warn", "the engine halted itself; the dashboard names the reason", info)
         return Check("scalping", "ok", "not activated" if status is None else f"stored status: {status}", info)
 
-    def terminals(self, grace_s: float = 300) -> Check:
+    def terminals(self, grace_s: float = 300, silent_s: float = 1500) -> Check:
         """The MT5 link of each further terminal, as the api stored it. Its container can be healthy while the link is down."""
         data = self.ops_data(TERMINALS_QUERY)
         if data is None:
@@ -260,15 +270,16 @@ class Monitor:
         if not found:
             return Check("terminals", "ok", "no further MT5 terminal recorded")
         try:
-            rows = {name.removeprefix("mt5:"): (str(v["state"]), float(v["age_s"])) for name, v in found.items()}
+            rows = {name.removeprefix("mt5:"): (str(v["state"]), float(v["age_s"]), float(v["seen_s"])) for name, v in found.items()}
         except (AttributeError, KeyError, TypeError, ValueError):
             return Check("terminals", "warn", "the terminal check got no usable states")
-        info = {"terminals": {name: state for name, (state, _) in rows.items()}}
-        down = [f"{name} {state} for {int(age // 60)} min" for name, (state, age) in sorted(rows.items())
-                if state != "connected" and age > grace_s]  # fmt: skip
+        info = {"terminals": {name: state for name, (state, _, _) in rows.items()}}
+        down = [f"{name}: no report for {int(seen // 60)} min" if seen > silent_s else f"{name} {state} for {int(age // 60)} min"
+                for name, (state, age, seen) in sorted(rows.items())
+                if seen > silent_s or (state != "connected" and age > grace_s)]  # fmt: skip
         if down:
             return Check("terminals", "warn", "; ".join(down), info)
-        return Check("terminals", "ok", ", ".join(f"{name} {state}" for name, (state, _) in sorted(rows.items())), info)
+        return Check("terminals", "ok", ", ".join(f"{name} {state}" for name, (state, _, _) in sorted(rows.items())), info)
 
     def ops_data(self, query: str = OPS_QUERY) -> dict[str, Any] | None:
         """The read-only result of one fixed query (default OPS_QUERY), or None when the database cannot be read."""

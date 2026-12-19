@@ -52,7 +52,7 @@ export function tickAgeText(age: number): string {
 export function chartQuote(tick: LiveTickView | undefined, t: (text: string, vars?: Vars) => string): { livePrice: number | null; staleQuote: { price: number; text: string } | null } {
   if (tickIsFresh(tick)) return { livePrice: tick!.bid, staleQuote: null };
   if (tick?.available && tick.bid !== null) {
-    return { livePrice: null, staleQuote: { price: tick.bid, text: tick.age_seconds === null ? t("last price, age unknown") : t("last tick {age} ago", { age: tickAgeText(tick.age_seconds) }) } };
+    return { livePrice: null, staleQuote: { price: tick.bid, text: tick.age_seconds === null || tick.age_seconds < 0 ? t("last price, age unknown") : t("last tick {age} ago", { age: tickAgeText(tick.age_seconds) }) } };
   }
   return { livePrice: null, staleQuote: null };
 }
@@ -100,13 +100,13 @@ export function useLiveCandles(instrument: string, timeframe: string, completed:
 export function LiveBadge({ tick }: { tick: LiveTickView | undefined }) {
   const t = useT();
   if (!tick) return null;
-  const fresh = tick.available && (tick.freshness ? tick.freshness === "fresh" : tick.age_seconds !== null && tick.age_seconds < 10);
+  const fresh = tickIsFresh(tick) && tick.age_seconds !== null && tick.age_seconds < 10; // "live" promises more than "still valid"
   const age = tick.age_seconds;
   return (
     <span className={cx("inline-flex min-h-8 items-center gap-1.5 rounded-md border px-2 text-[11px] font-semibold", fresh ? "border-emerald-500/40 text-emerald-400" : "border-line text-ink-3")}
       title={tick.available ? t("last tick {time} ({age}s ago)", { time: tick.time ?? "?", age: age?.toFixed(1) ?? "undefined" }) : tick.detail ?? t("no live quote")}>
       <i className={cx("size-2 rounded-full", fresh ? "animate-pulse bg-emerald-400 motion-reduce:animate-none" : "bg-ink-3")} />
-      {fresh ? t("LIVE PRICE") : tick.available && age !== null ? t("last tick {age} ago", { age: tickAgeText(age) }) : t("no live ticks")}
+      {fresh ? t("LIVE PRICE") : tick.available && age !== null && age >= 0 ? t("last tick {age} ago", { age: tickAgeText(age) }) : t("no live ticks")}
     </span>
   );
 }

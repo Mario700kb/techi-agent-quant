@@ -61,6 +61,7 @@ def test_live_public_data_with_rules_freshness_and_candles(
     client.get("/api/v1/crypto/BTCUSDT/bars", params={"timeframe": "H1", "count": 120})
     assert len(fake.requests) == sent  # the same series within 2 s comes from the cache
     ticks = client.get("/api/v1/crypto/ticks").json()
+    assert {t["freshness"] for t in ticks["ticks"] if t["available"]} == {"fresh"}  # the chart shows nothing else as live
     assert ticks["origin"] == "market" and all(t["available"] for t in ticks["ticks"])
     health = client.get("/api/v1/crypto/health").json()
     assert health["state"] == "connected" and health["rate_limit"]["limit"] == 6000

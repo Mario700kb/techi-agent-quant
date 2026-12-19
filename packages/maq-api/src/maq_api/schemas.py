@@ -463,7 +463,7 @@ class LiveTickView(Model):
     available: bool
     detail: str | None
     # fresh | stale | market_closed | unavailable; only ``fresh`` is a current price (services.freshness)
-    freshness: str = "unavailable"
+    freshness: str
 
 
 class LiveTicksView(Model):

@@ -218,6 +218,23 @@ class TestOverTheWire:
 
         assert states(timedelta(seconds=3)) == {"fresh"} and states(timedelta(hours=2)) == {"stale"}
 
+    def test_bars_of_a_switched_account_are_refused(self, make_client: Callable[..., TestClient], gateway: FakeGateway) -> None:
+        """The terminal is asked after the reads: the monitor's own snapshot would still name the old account."""
+        gateway.sim.set_rates("EURUSD", [1.08 + 0.0001 * n for n in range(60)])
+        client = make_client(broker_factory=lambda: Mt5GatewayBroker(
+            gateway.url, token=TOKEN, follow_events=False, timeout=2.0))  # fmt: skip
+        client.post("/api/v1/gateway/diagnostics")  # opens the link on the app's own event loop
+        url, params = "/api/v1/market/EURUSD/bars", {"timeframe": "M15", "count": 20}
+        assert client.get(url, params=params).json()["available"] is True
+        monitor = client.app.state.context.monitor  # type: ignore[attr-defined]
+        gateway.sim.account = {**gateway.sim.account, "login": 11223344, "server": "Other-Demo"}
+        body = client.get(url, params=params).json()
+        assert body["available"] is False and body["source"] is None
+        monitor.transition_hold = lambda: "an account switch is running"
+        assert client.get(url, params=params).json()["detail"] == "an account switch is running"
+        ticks = client.get("/api/v1/market/ticks").json()["ticks"]
+        assert "fresh" not in {t["freshness"] for t in ticks}
+
     def test_the_account_gate_never_runs_on_the_event_loop(
         self, make_client: Callable[..., TestClient], gateway: FakeGateway
     ) -> None:

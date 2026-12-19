@@ -126,10 +126,10 @@ def crypto_ticks(ctx: Ctx) -> LiveTicksView:
             detail = verdict.detail if quote is not None else snap.detail
             ticks.append(LiveTickView(instrument=symbol, broker_symbol=symbol, bid=None, ask=None,
                                       time=quote.time if quote else None, age_seconds=None,
-                                      available=False, detail=detail))  # fmt: skip
+                                      available=False, detail=detail, freshness=verdict.state.value))  # fmt: skip
             continue
         ticks.append(LiveTickView(instrument=symbol, broker_symbol=symbol, bid=quote.bid,
-                                  ask=quote.ask, time=quote.time, available=True, detail=None,
+                                  ask=quote.ask, time=quote.time, available=True, detail=None, freshness=verdict.state.value,
                                   age_seconds=round((now - quote.time).total_seconds(), 3)))  # fmt: skip
     return LiveTicksView(state=snap.state.value, origin=_origin(ctx), observed_at=now, ticks=ticks)
 

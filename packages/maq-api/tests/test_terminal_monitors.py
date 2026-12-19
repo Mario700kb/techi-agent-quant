@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
+import os
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -406,7 +407,13 @@ def test_each_terminal_stores_its_own_link_state_on_change(
         rows = [(r.venue, r.state) for r in session.scalars(select(BrokerStatus).order_by(BrokerStatus.id))]
         events = session.scalars(select(SystemEvent.code).order_by(SystemEvent.id)).all()
     assert [s for _, s in rows][:2] == ["connected", "stale"] and rows[2][1] in ("disconnected", "unavailable")
-    assert {v for v, _ in rows} == {"mt5:ea-scalping"} and events[0] == "terminal_connected" and len(events) == 3
+    assert {v for v, _ in rows} == {"mt5:ea-scalping"}
+    assert events == ["terminal_connected", "terminal_stale"]  # one event per loss, however the link flaps afterwards
+    later = datetime.now(UTC) + timedelta(minutes=11)
+    assert monitors.record_states(db, recorder, later) == 1  # repeated, so that an old row means a silent api
+    assert TerminalMonitors.build({}, lambda: None).record_states(db, recorder) == 0  # the terminal left the configuration
+    with db.session() as session:
+        assert session.scalars(select(BrokerStatus.state).order_by(BrokerStatus.id.desc())).first() == "not_configured"
     loop.run_until_complete(monitors.close())
     db.dispose()
 
@@ -435,3 +442,39 @@ def test_the_running_api_stores_the_second_terminals_state(
             with database.session() as session:
                 states = [(r.venue, r.state) for r in session.scalars(select(BrokerStatus)) if r.venue.startswith("mt5:")]
     assert states == [("mt5:ea-scalping", "connected")]
+
+
+@pytest.mark.skipif(not os.environ.get("MAQ_TEST_POSTGRES_URL"), reason="set MAQ_TEST_POSTGRES_URL (database name *_test)")
+def test_the_host_check_measures_an_outage_from_its_beginning() -> None:
+    """The host tool's own query on PostgreSQL: a link that changes between two bad states is still one outage."""
+    from sqlalchemy import text
+
+    from deploy.techi_ops.monitor import SCALPING_QUERY, TERMINALS_QUERY
+    from maq_api.db.models import BrokerStatus
+
+    from .test_migrations_roundtrip import postgres_guard, reset_postgres
+
+    url = os.environ["MAQ_TEST_POSTGRES_URL"]
+    reset_postgres(postgres_guard(url))
+    db = Database(url)
+    db.upgrade()
+    now = datetime.now(UTC)
+
+    def ask() -> dict[str, Any]:
+        with db.session() as session:
+            return session.execute(text(TERMINALS_QUERY)).scalar_one()["terminals"] or {}
+
+    assert ask() == {}
+    rows = [("mt5:a", "connected", 200), *(("mt5:a", "disconnected" if n % 2 else "unavailable", 120 - 4 * n) for n in range(30)),
+            ("mt5:b", "disconnected", 50), ("mt5:b", "connected", 40), ("mt5:gone", "disconnected", 90), ("mt5:gone", "not_configured", 80),
+            ("mt5-gateway", "disconnected", 500)]  # fmt: skip
+    with db.session() as session:
+        for venue, state, minutes in rows:
+            session.add(BrokerStatus(venue=venue, state=state, ts=now - timedelta(minutes=minutes)))
+            session.flush()
+    found = ask()
+    assert set(found) == {"mt5:a", "mt5:b"} and found["mt5:b"]["state"] == "connected"
+    assert found["mt5:a"]["state"] == "disconnected" and 119 < found["mt5:a"]["age_s"] / 60 < 121 and found["mt5:a"]["seen_s"] / 60 < 5
+    with db.session() as session:
+        assert session.execute(text(SCALPING_QUERY)).scalar_one() == {"status": None, "overdue": 0, "open": 0}
+    db.dispose()
