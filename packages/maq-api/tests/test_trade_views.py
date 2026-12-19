@@ -9,12 +9,14 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
-from maq_api.db.models import ShadowExperiment, ShadowPosition, SignalPaperTrade
+from maq_api.db.models import ScalpPosition, ShadowExperiment, ShadowPosition, SignalPaperTrade
 from maq_api.market_source import EA_SCALPING
+from maq_api.scalping import control, protocol
 from maq_api.services.trade_views import drawdown
 
-from .scalping_support import bind_terminal
+from .scalping_support import CONFIG, activate, bind_terminal
 from .test_scalping_engine import Rig
 
 URL = "/api/v1/charts"
@@ -80,8 +82,40 @@ def test_the_intraday_page_never_shows_scalping_and_the_reverse(rig: Rig) -> Non
     assert intraday["source"]["terminal_id"] == "primary" and intraday["source"]["account_login_masked"] == "*****361"
     assert intraday["account"]["drawdown"]["max"] == 300.0 and intraday["positions"][0]["net_r"] == -1.0
     assert [p["strategy"] for p in scalping["positions"]] == ["s-one"]
+    assert {p["source"]["terminal_id"] for p in intraday["positions"]} == {"primary"}  # also those without a recorded server
     for body in (intraday, scalping):
         assert "BLINDED" not in json.dumps(body) and "shadow" not in json.dumps(body).lower()
+
+
+def test_every_position_and_signal_keeps_the_terminal_that_priced_it(rig: Rig) -> None:
+    """Protocol 1 was priced by primary. It says so for ever, also where the older release recorded no terminal."""
+    with rig.ctx.database.session() as db:
+        bind_terminal(db)
+        activate(db, CONFIG, rig.now, protocol_sha256=protocol.PROTOCOL_V1_SHA256)
+    rig.tick(1000)
+    rig.signal("one", 1000)
+    rig.tick(1000)
+    read = lambda: rig.client.get(f"{URL}/scalping").json()  # noqa: E731
+    body = read()
+    assert body["source"]["terminal_id"] == "primary" and [s["terminal_id"] for s in body["signals"]] == ["primary"]
+    assert [(p["status"], p["source"]["terminal_id"], p["source"]["account_login_masked"]) for p in body["positions"]] == [("open", "primary", "*****361")]
+    with rig.ctx.database.session() as db:
+        for p in db.scalars(select(ScalpPosition)):  # as v03.26.x stored it
+            p.details = {k: v for k, v in (p.details or {}).items() if k != "source"}
+        control.stop(db, None, "synthetic", emergency=False)
+    rig.tick(997)  # its stop, on its own terminal; not so far that the daily breaker ends the day
+    rig.now += timedelta(minutes=5)
+    with rig.ctx.database.session() as db:
+        activate(db, CONFIG, rig.now)
+    rig.tick(1000)
+    rig.signal("two", 1000)
+    rig.tick(1000)
+    body = read()
+    assert body["source"]["terminal_id"] == EA_SCALPING
+    assert {p["strategy"]: p["source"]["terminal_id"] for p in body["positions"]} == {"s-one": "primary", "s-two": EA_SCALPING}
+    assert {s["strategy"]: s["terminal_id"] for s in body["signals"]} == {"s-one": "primary", "s-two": EA_SCALPING}
+    rig.patch.setattr(protocol, "TERMINALS", {protocol.PROTOCOL_SHA256: EA_SCALPING})
+    assert {p["strategy"]: p["source"]["terminal_id"] for p in read()["positions"]}["s-one"] is None  # a protocol this release does not know
 
 
 def test_a_chart_names_its_terminal_and_never_gets_another_one(rig: Rig) -> None:

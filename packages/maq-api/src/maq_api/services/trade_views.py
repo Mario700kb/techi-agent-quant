@@ -3,7 +3,8 @@
 * ``intraday``: the Intraday PAPER ledger, priced by primary.
 * ``scalping``: Scalping Experimental PAPER, priced by the terminal of its experiment.
 
-Both give the same shape, so one page draws either. An unknown value is ``None``, never zero. The Fusion 2 copies are in neither:
+Every position and every scalping signal names the terminal that priced it, as recorded: a page draws it on that terminal's candles
+only. Both give the same shape, so one page draws either. An unknown value is ``None``, never zero. The Fusion 2 copies are in neither:
 their results stay hidden before 50 pairs, and an entry or exit on a chart would show them.
 """
 
@@ -18,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from maq_api import market_source
-from maq_api.db.models import ScalpEvent, ScalpPosition, SignalPaperTrade
+from maq_api.db.models import ScalpEvent, ScalpExperiment, ScalpPosition, SignalPaperTrade
 from maq_api.market_source import PRIMARY
 
 PORTFOLIOS: Final = ("intraday", "scalping")
@@ -26,8 +27,12 @@ CLOSED: Final = 200  # closed positions listed and drawn
 SIGNALS: Final = 200
 
 
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
 def _iso(value: datetime | None) -> str | None:
-    return None if value is None else (value if value.tzinfo else value.replace(tzinfo=UTC)).isoformat()
+    return None if value is None else _aware(value).isoformat()
 
 
 def _held(opened: datetime | None, until: datetime | None, now: datetime) -> int | None:
@@ -102,7 +107,7 @@ def _intraday(db: Session, ctx: Any, now: datetime) -> dict[str, Any]:
             "held_seconds": _held(t.opened_at, t.closed_at, now), "entry_price": t.entry_price, "exit_price": t.exit_price,
             "stop_loss": t.stop_loss, "take_profit": t.take_profit, "close_reason": t.close_reason, "net": net,
             "net_r": round(net / risk, 2) if net is not None and risk > 0 else None, "evidence": evidence, "notes": notes,
-            "source": {"terminal_id": None, "broker_server": priced.get("broker_server"), "account_type": None,
+            "source": {"terminal_id": PRIMARY, "broker_server": priced.get("broker_server"), "account_type": None,  # no other terminal ever priced it
                        "account_login_masked": priced.get("account_login_masked")}})  # fmt: skip
     equity = [float(p["equity"]) for p in whole["equity_curve"]]
     halt = halted(signal_paper.MT5)
@@ -120,6 +125,7 @@ def _scalping(db: Session, ctx: Any, now: datetime) -> dict[str, Any]:
     from maq_api.scalping import ledger
     from maq_api.scalping import view as panel
     from maq_api.scalping.config import INITIAL_BALANCE, ScalpingConfig
+    from maq_api.scalping.protocol import TERMINALS
 
     engine = ctx.scalping
     row = ledger.account(db)
@@ -129,15 +135,20 @@ def _scalping(db: Session, ctx: Any, now: datetime) -> dict[str, Any]:
     active = ledger.active_positions(db)
     closed = list(db.scalars(select(ScalpPosition).where(ScalpPosition.status == "closed")
                              .order_by(ScalpPosition.closed_at.desc()).limit(CLOSED)))  # fmt: skip
+    # positions of v03.26.x recorded no terminal: the frozen protocol of their experiment names it. Unknown stays None.
+    runs = [(e.id, _aware(e.activated_at), TERMINALS.get(e.protocol_sha256)) for e in db.scalars(
+        select(ScalpExperiment).order_by(ScalpExperiment.activated_at, ScalpExperiment.id))]  # fmt: skip
+    terminals = {key: terminal for key, _, terminal in runs}
     positions = []
     for p in [*active, *closed]:
         shown = panel.position(p, market, config, now)
-        net = shown["net"]
+        net, source = shown["net"], {**market_source.Source("").as_dict(), **shown["source"]}
+        source["terminal_id"] = source["terminal_id"] or terminals.get(p.experiment_id)
         positions.append({
             **{k: shown[k] for k in ("id", "experiment_id", "strategy", "side", "status", "volume", "opened_at", "closed_at", "expires_at", "held_seconds",
                                      "entry_price", "exit_price", "stop_loss", "take_profit", "close_reason", "evidence", "notes")},
             "net": net, "net_r": round(net / p.risk_money, 2) if net is not None and p.risk_money > 0 else None,
-            "source": {**market_source.Source("").as_dict(), **shown["source"]}})  # fmt: skip
+            "source": source})  # fmt: skip
     experiment = row.experiment_id if row is not None else None  # results of two experiments or evidence classes are never added up
     results = [(float(net or 0.0), evidence) for net, evidence in db.execute(
         select(ScalpPosition.net, ScalpPosition.evidence).where(ScalpPosition.status == "closed", ScalpPosition.experiment_id == experiment)
@@ -150,7 +161,7 @@ def _scalping(db: Session, ctx: Any, now: datetime) -> dict[str, Any]:
     state = ledger.portfolio(db, row, active, market, config, now) if row is not None else None
     equity = None if state is None else round(state.equity + state.unproven_gain, 2)
     decisions = db.scalars(select(ScalpEvent).where(ScalpEvent.kind == "decision").order_by(ScalpEvent.id.desc()).limit(SIGNALS))
-    signals = [{"at": _iso(d.at), "side": (d.details or {}).get("side"), "strategy": (d.details or {}).get("strategy"),
+    signals = [{"at": _iso(d.at), "terminal_id": next((t for _, at, t in reversed(runs) if at <= _aware(d.at)), None), "side": (d.details or {}).get("side"), "strategy": (d.details or {}).get("strategy"),
                 "accepted": d.event == "accepted", "code": d.code} for d in decisions if (d.details or {}).get("side")]  # fmt: skip
     return {"notice": panel.NOTICE, "status": row.status if row is not None else "off", "status_reason": row.status_reason if row else None,
             "source": source_of(db, ctx, feed.terminal), "positions": positions, "signals": signals, "blockers": list(engine.blockers),

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from itertools import accumulate
 from typing import Any, Final
 
 from sqlalchemy import func, select
@@ -93,6 +94,11 @@ def runs(session: Session, terminal_id: str) -> list[Run]:
 
 
 def _portfolio_runs(events: list[EaEvent], assignments: dict[int, EaAssignment], reports: dict[str, datetime]) -> list[Run]:
+    """``events`` in the order they were recorded. A clock that was wrong for a while gives stamps that contradict this order: an event then
+    lies somewhere between the earliest stamp from it on and the latest stamp up to it. Nothing is certain in between."""
+    stamps = [_aware(e.created_at) for e in events]
+    latest, earliest = list(accumulate(stamps, max)), list(accumulate(reversed(stamps), min))[::-1]
+    unknown = [at for name, at in reports.items() if name not in {e.file_id for e in events}]  # started by nobody we know of
     done: list[Run] = []
     now: list[Run] = []  # the latest start: its unconfirmed part, then its confirmed one
 
@@ -100,36 +106,31 @@ def _portfolio_runs(events: list[EaEvent], assignments: dict[int, EaAssignment],
         done.extend(replace(r, end=at if r.end is None else min(r.end, at)) for r in now)
         now.clear()
 
-    known = {e.file_id for e in events if e.file_id}
-    steps: list[tuple[datetime, EaEvent | None]] = []
-    for e in events:  # in the order they were recorded: a clock that was set back never reorders them
-        steps.append((max(_aware(e.created_at), steps[-1][0] if steps else _aware(e.created_at)), e))
-    steps += [(at, None) for name, at in reports.items() if name not in known]  # started by nobody we know of
-    for at, event in sorted(steps, key=lambda step: step[0]):
-        if event is None:
-            close(at - MARGIN)
-            continue
+    for event, low, high in zip(events, earliest, latest, strict=True):
         delivered, seen = event.outcome == "delivered", reports.get(event.file_id or "")
         if delivered and event.action in ENDS_ENTRIES:
-            close(at)
+            close(low)
         if event.action != "start" or (not delivered and seen is None and _refused(event)):
             continue
         a = assignments.get(event.assignment_id or 0)
         until = _aware(event.valid_until) if event.valid_until else None
         last = now[-1] if now else None
-        if a is not None and last is not None and last.certain and last.assignment_id == a.id and (last.end is None or last.end > at):
+        if (a is not None and last is not None and last.certain and last.assignment_id == a.id and (last.end is None or last.end > high)
+                and not any(last.start <= at <= high for at in unknown)):  # fmt: skip
             now[-1] = replace(last, end=_later(last.end, until))  # the same strategy either way
             continue
-        close(at)
+        close(low)
         if a is None:
             continue
-        run = Run(event.portfolio_id, a.id, a.strategy_version_id, int(a.magic or 0), at, until, certain=False)
+        run = Run(event.portfolio_id, a.id, a.strategy_version_id, int(a.magic or 0), low, until, certain=False)
         if seen is None:
             now.append(run)
         else:
-            begin = max(at, seen)
+            begin = max(high, seen)
             now.extend((replace(run, end=begin), replace(run, start=begin, certain=True)))
     done.extend(now)
+    for at in unknown:  # what ran before it ended up to a minute earlier; a manifest the EA reports for the first time later runs again
+        done = [replace(r, end=at - MARGIN) if r.start <= at and (r.end is None or r.end > at - MARGIN) else r for r in done]
     return [r for r in done if r.end is None or r.end > r.start]
 
 

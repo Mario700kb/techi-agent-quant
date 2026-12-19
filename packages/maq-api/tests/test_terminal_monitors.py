@@ -512,7 +512,7 @@ def test_the_running_api_closes_the_last_terminal_that_left(tmp_path: Path) -> N
 def test_a_rejected_account_is_always_an_event(tmp_path: Path) -> None:
     from sqlalchemy import select
 
-    from maq_api.db.models import SystemEvent
+    from maq_api.db.models import BrokerStatus, SystemEvent
     from maq_api.services.events import EventRecorder
 
     db = Database(f"sqlite:///{tmp_path / 'r.db'}")
@@ -522,6 +522,13 @@ def test_a_rejected_account_is_always_an_event(tmp_path: Path) -> None:
     for state in ("disconnected", "rejected"):
         health.state, health.consecutive_failures = state, health.consecutive_failures + 1
         monitors.record_states(db, EventRecorder(1000))
+    later = datetime.now(UTC)
+    for n in range(1, 7):  # an hour of the same rejection: the row is repeated, the event is not
+        monitors.record_states(db, EventRecorder(1000), later + timedelta(minutes=10 * n, seconds=n))
+    for state in ("disconnected", "rejected"):  # rejected again after something else: that is news
+        health.state = state
+        monitors.record_states(db, EventRecorder(1000), later + timedelta(minutes=70))
     with db.session() as session:
-        assert session.scalars(select(SystemEvent.code).order_by(SystemEvent.id)).all() == ["terminal_disconnected", "terminal_rejected"]
+        assert session.scalars(select(SystemEvent.code).order_by(SystemEvent.id)).all() == ["terminal_disconnected", "terminal_rejected", "terminal_rejected"]
+        assert len(session.scalars(select(BrokerStatus.id).where(BrokerStatus.state == "rejected")).all()) == 8
     db.dispose()

@@ -194,6 +194,38 @@ def test_a_clock_set_back_never_reorders_the_starts(db: Database) -> None:
     assert owner(db, T + timedelta(hours=2)) == "gold-a/v2"
 
 
+def test_a_wrong_stamp_in_between_names_nobody_until_the_clocks_agree(db: Database) -> None:
+    """A pause is stamped an hour ahead, the clock is put right, another strategy starts with the same magic number."""
+    with db.session() as s:
+        event(s, T, "start", assign(s, T))
+        event(s, T + timedelta(minutes=60), "pause", None)
+        event(s, T + timedelta(minutes=10), "start", assign(s, T, "v2"))
+    assert owner(db, T + timedelta(minutes=5)) == "gold-a/v1"
+    assert owner(db, T + timedelta(minutes=30)) is None
+    assert owner(db, T + timedelta(minutes=62)) == "gold-a/v2"
+
+
+@pytest.mark.parametrize(("before", "expected"), [(20, None), (29, None), (31, "gold-a/v1")])
+def test_an_unknown_manifest_reaches_back_over_a_start_with_another_magic(db: Database, before: int, expected: str | None) -> None:
+    """First reported 30 s after the start of v2, it may have run since 30 s before that start."""
+    with db.session() as s:
+        event(s, T, "start", assign(s, T))
+        event(s, T + timedelta(hours=1), "start", assign(s, T + timedelta(hours=1), "v2", magic=MAGIC + 1))
+        report(s, T + timedelta(hours=1, seconds=30), {"manifest_id": "unknown"})
+    assert owner(db, T + timedelta(hours=1, seconds=-before)) == expected
+
+
+def test_after_an_unknown_manifest_the_next_confirmed_strategy_owns_its_trades(db: Database) -> None:
+    with db.session() as s:
+        first = assign(s, T)
+        event(s, T, "start", first)
+        report(s, T + timedelta(hours=1), {"manifest_id": "unknown"})
+        event(s, T + timedelta(hours=2), "start", first)  # the same assignment again is no renewal across it
+    assert owner(db, T + timedelta(minutes=30)) == "gold-a/v1"
+    assert owner(db, T + timedelta(hours=1, minutes=30)) is None
+    assert owner(db, T + timedelta(hours=2, minutes=5)) == "gold-a/v1"
+
+
 def test_a_renewal_of_the_same_assignment_loses_nothing(db: Database) -> None:
     with db.session() as s:
         first = assign(s, T)
@@ -302,6 +334,29 @@ def test_a_closing_deal_keeps_the_owner_of_its_opening(db: Database) -> None:
         rows = {d.ticket: (d.strategy_version_id or "")[:2] for d in s.query(ExecutionDeal)}
         sources = {d.ticket: d.execution_source for d in s.query(ExecutionDeal)}
     assert rows == {1: "v1", 2: "v2", 3: "v1", 4: ""} and sources[4] is None  # P9 was never seen opening: nobody is named
+
+
+@pytest.mark.skipif(not POSTGRES, reason="set MAQ_TEST_POSTGRES_URL (database name *_test)")
+@pytest.mark.parametrize("table", ["broker_accounts", "ea_assignments"])
+def test_the_migration_gives_up_instead_of_holding_every_reader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, table: str) -> None:
+    import time
+
+    reset_postgres(postgres_guard(POSTGRES))
+    database = Database(POSTGRES)
+    database.upgrade()
+    for target, step in (("0026_scalping_paper", lambda: database.downgrade("0026_scalping_paper")), ("0027_account_type_ea_magic", database.upgrade)):
+        before = database.current_revision()
+        with database.engine.connect() as reader:  # a long read: its transaction keeps the table's lock
+            reader.execute(text(f"SELECT count(*) FROM {table}"))  # noqa: S608
+            started = time.monotonic()
+            with pytest.raises(DBAPIError, match="lock timeout"):
+                step()
+            assert 4 < time.monotonic() - started < 15 and database.current_revision() == before
+        step()
+        assert database.current_revision() == target
+    with database.engine.connect() as connection:
+        assert connection.execute(text("SHOW lock_timeout")).scalar_one() == "0"
+    database.dispose()
 
 
 def test_the_migration_keeps_rows_and_goes_back(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:

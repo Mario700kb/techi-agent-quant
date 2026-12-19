@@ -5,7 +5,8 @@ production needs its own operator approval.
 
 ## Forward
 
-The migration has no lock timeout: a long read of `broker_accounts` makes it wait, and later reads wait behind it. Run it in the weekend closure.
+Both directions wait at most 5 seconds for a lock (`canceling statement due to lock timeout`): a long read of `broker_accounts` or
+`ea_assignments` then stops the migration and not the readers. Nothing has changed in that case; run the step again in the weekend closure.
 
 1. Take a verified backup.
 2. Start the release; its migrate step runs `maq-api db upgrade` as the schema owner. The earlier API image refuses the new schema.

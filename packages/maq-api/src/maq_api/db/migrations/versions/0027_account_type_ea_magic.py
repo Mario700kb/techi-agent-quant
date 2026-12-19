@@ -10,7 +10,8 @@ Create Date: 2026-12-19
    a magic number that is LIVE in another portfolio on the same terminal, where live means the portfolio's latest row. Writers
    of one terminal's magics are serialised by an advisory lock, so two of them cannot pass at the same time.
 
-No existing row changes. The downgrade is refused
+No existing row changes. Both directions give up after 5 seconds without a lock: a long read of one of the two tables would otherwise hold
+the migration, and every later read behind it. Nothing has changed then; run it again. The downgrade is refused
 
 * while a scalping position of a later protocol than the first is open: the earlier release would price it with primary. There is
   no way around it: close the positions first (stop, or emergency stop);
@@ -22,7 +23,8 @@ No existing row changes. The downgrade is refused
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 
 import sqlalchemy as sa
 from alembic import op
@@ -34,6 +36,7 @@ depends_on: str | Sequence[str] | None = None
 
 ALLOW_DROP = "MAQ_ALLOW_DROP_ACCOUNT_TYPES"
 ALLOW_SHARED = "MAQ_ALLOW_SHARED_EA_MAGICS"
+LOCK_TIMEOUT = "5s"
 FIRST_PROTOCOL = "aebd7f1079d1695481202965b34ca3b22a5a3066a21305eb76a82ef8e2255ac9"
 TYPE_CHECK = "account_type IN ('standard', 'raw_spread')"
 TAKEN = """SELECT 1 FROM ea_assignments a WHERE a.terminal_id = NEW.terminal_id AND a.magic = NEW.magic
@@ -42,7 +45,30 @@ TAKEN = """SELECT 1 FROM ea_assignments a WHERE a.terminal_id = NEW.terminal_id 
 WHEN = "NEW.status = 'active' AND NEW.magic IS NOT NULL AND NEW.terminal_id IS NOT NULL"
 
 
+@contextmanager
+def short_lock_wait() -> Iterator[None]:
+    """``lock_timeout`` for this migration only; the transaction's own value is back afterwards."""
+    bind = op.get_bind()
+    if bind.dialect.name != "postgresql":
+        yield
+        return
+    previous = bind.execute(sa.text("SELECT current_setting('lock_timeout')")).scalar_one()
+    bind.execute(sa.text("SELECT set_config('lock_timeout', :v, true)"), {"v": LOCK_TIMEOUT})
+    yield
+    bind.execute(sa.text("SELECT set_config('lock_timeout', :v, true)"), {"v": previous})
+
+
 def upgrade() -> None:
+    with short_lock_wait():
+        _upgrade()
+
+
+def downgrade() -> None:
+    with short_lock_wait():
+        _downgrade()
+
+
+def _upgrade() -> None:
     postgres = op.get_bind().dialect.name == "postgresql"
     if postgres:
         op.add_column("broker_accounts", sa.Column("account_type", sa.String(16), nullable=True))
@@ -69,7 +95,7 @@ END $$""")
                    "BEGIN SELECT RAISE(ABORT, 'the magic number is live in another portfolio on this terminal'); END")  # fmt: skip
 
 
-def downgrade() -> None:
+def _downgrade() -> None:
     bind = op.get_bind()
     held = bind.execute(sa.text("SELECT count(*) FROM scalp_positions p JOIN scalp_experiments e ON e.id = p.experiment_id "
                                 "WHERE p.status IN ('reserved', 'open') AND e.protocol_sha256 <> :first"), {"first": FIRST_PROTOCOL}).scalar_one()  # fmt: skip
