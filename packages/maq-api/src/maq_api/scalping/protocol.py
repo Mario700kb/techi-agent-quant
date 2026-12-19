@@ -10,13 +10,13 @@ Meeting every gate means technical readiness for a virtual experiment. It says n
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from maq_api.db.models import Fusion2Event, MarketSnapshot
+from maq_api.db.models import AnalysisRun, Fusion2Event, MarketSnapshot
 from maq_api.scalping import config as cfg
 from maq_api.scalping import ledger, session
 from maq_api.scalping.signals import SIGNALS
@@ -25,7 +25,7 @@ from maq_api.services import config_versions as cv
 EXPERIMENT: Final = "SQ-XAU-SCALP-PAPER-01"
 MAX_TRADING_DAYS: Final = 60
 COVERAGE: Final[dict[str, float]] = {
-    "window_days": 7, "good_session_hours_min": 20, "session_days_min": 2, "polls_per_hour_min": 700,
+    "window_days": 7, "good_session_hours_min": 20, "session_days_min": 2, "polls_per_hour_min": 1500,
     "complete_hours_share": 0.90, "good_hours_share": 0.95, "latest_hours": 3, "sampling_interval_p95_s": 5.0,
     "quote_age_p95_s": 5.0, "quote_interval_p95_s": 10.0, "gap_share_max": 0.02, "unavailable_share_max": 0.05,
     "spread_p95_bps": 3.0,
@@ -47,7 +47,9 @@ PROTOCOL: Final[dict[str, Any]] = {
               "time_limit": "the observed price, less slippage"},
     "protection": "the stop, the target and the time limit never change; no breakeven move, no trailing",
     "ambiguity": f"after more than {ledger.MAX_GAP_SECONDS:g} s without a new quote a reached target is booked as the "
-                 "stop, and every result after such a gap is inconclusive; a quote older than that closes and values nothing",
+                 "stop, and every result after such a gap is inconclusive. A new quote that arrives older than that opens nothing and "
+                 "reaches no target, but still closes at the stop, the time limit, the daily breaker or an operator's stop, "
+                 "inconclusive; the same old quote read again closes nothing",
     "evidence": f"inconclusive: a gap, a changed quote source or a holding time below {ledger.MIN_RELIABLE_HOLD_SECONDS:g} s; "
                 "administrative: daily breaker, emergency stop, kill switch. Both are reported apart, never dropped",
     "daily_breaker": "UTC day; baseline = the higher of balance and equity at its first usable quote, before any exit; realized + unrealized + costs; "
@@ -69,12 +71,35 @@ def coverage(db: Session, ctx: Any, config: cfg.ScalpingConfig, now: datetime) -
     rows = db.scalars(select(Fusion2Event).where(
         Fusion2Event.entity_kind == "measurement", Fusion2Event.event == "s0_hour", Fusion2Event.at >= since))  # fmt: skip
     hours = {datetime.strptime(r.entity_id, "s0:%Y%m%dT%H").replace(tzinfo=UTC): r.details or {} for r in rows}
-    server = ctx.scalping.server()
-    other = select(MarketSnapshot.id).where(
-        MarketSnapshot.instrument == cfg.INSTRUMENT, MarketSnapshot.observed_at >= since,
-        MarketSnapshot.broker_server.is_not(None), MarketSnapshot.broker_server != server).limit(1)  # fmt: skip
-    one_server = server is not None and db.scalar(other) is None  # S0 does not name the server its quotes came from
-    return judge_coverage(hours, now, config.session_start_hour, config.session_end_hour, one_server)
+    days = confirmed_days(db, ctx.scalping.server(), since)
+    return judge_coverage(hours, now, config.session_start_hour, config.session_end_hour, days)
+
+
+def confirmed_days(db: Session, server: str | None, since: datetime) -> frozenset[date] | None:
+    """The UTC days on which a recorded quote or analysis proves the current broker server; None when another one was seen.
+
+    S0 does not name the server its quotes came from. The quote history may be kept for hours only, so the recorded Intraday
+    analyses count as well. A day without any proof is not confirmed."""
+    if server is None:
+        return None
+    quotes = select(MarketSnapshot.id).where(MarketSnapshot.instrument == cfg.INSTRUMENT).limit(1)
+    if db.scalar(quotes.where(MarketSnapshot.observed_at >= since, MarketSnapshot.broker_server.is_not(None),
+                              MarketSnapshot.broker_server != server)) is not None:  # fmt: skip
+        return None
+    found: set[date] = set()
+    named = AnalysisRun.provenance["market_data"]["broker_server"].as_string()
+    for at, name in db.execute(select(AnalysisRun.started_at, named).where(
+            AnalysisRun.instrument == cfg.INSTRUMENT, AnalysisRun.simulated.is_(False), AnalysisRun.started_at >= since)):  # fmt: skip
+        if name is not None and name != server:
+            return None
+        if name is not None:
+            found.add(at.astimezone(UTC).date())
+    for n in range(int(COVERAGE["window_days"]) + 1):
+        start = datetime.combine(since.date() + timedelta(days=n), datetime.min.time(), UTC)
+        if db.scalar(quotes.where(MarketSnapshot.broker_server == server, MarketSnapshot.observed_at >= max(start, since),
+                                  MarketSnapshot.observed_at < start + timedelta(days=1))) is not None:  # fmt: skip
+            found.add(start.date())
+    return frozenset(found)
 
 
 def good_hour(hour: Mapping[str, Any]) -> bool:
@@ -99,7 +124,7 @@ def complete_hour(hour: Mapping[str, Any]) -> bool:
 
 
 def judge_coverage(hours: Mapping[datetime, Mapping[str, Any]], now: datetime, start: int, end: int,
-                   one_server: bool) -> dict[str, Any]:  # fmt: skip
+                   confirmed: frozenset[date] | None) -> dict[str, Any]:  # fmt: skip
     """Only hours in which the engine may trade. An hour without a record counts as missing, from the first record on."""
     inside = sorted(h for h in hours if session.entry_hour(h, start, end))
     expected: list[datetime] = []
@@ -120,7 +145,7 @@ def judge_coverage(hours: Mapping[datetime, Mapping[str, Any]], now: datetime, s
         ("good_hours_share", share, share is not None and share >= COVERAGE["good_hours_share"]),
         ("latest_hours_good", float(sum(h in good for h in latest)),
          len(latest) == COVERAGE["latest_hours"] and all(h in good for h in latest)),
-        ("one_broker_server", None, one_server),
+        ("one_broker_server", None, confirmed is not None and bool(good) and {h.date() for h in good} <= confirmed),
     ]  # fmt: skip
     return {"ok": all(ok for *_, ok in checks),
             "checks": [{"name": k, "value": None if v is None else round(v, 4), "ok": ok} for k, v, ok in checks]}  # fmt: skip

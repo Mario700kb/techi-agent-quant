@@ -28,6 +28,7 @@ from maq_api.services import config_versions as cv
 
 log = logging.getLogger(__name__)
 
+MAX_CLOCK_AHEAD_SECONDS: Final = 2.0  # a quote further ahead has no trustworthy age
 MAX_SIGNAL_AGE: Final = timedelta(seconds=20)  # from the close of the signal's bar to the decision
 SLOW_TICK_SECONDS: Final = 1.5
 LATE_TICK_SECONDS: Final = 8.0
@@ -58,6 +59,9 @@ class Engine:
         self.last_tick: datetime | None = None
         self.overload_until: datetime | None = None
         self.durations: deque[float] = deque(maxlen=300)
+        self.last_quote: datetime | None = None  # the quote of the last stored pass
+        self.reading: datetime | None = None  # ... and of the running one
+        self.pending_halt: str | None = None  # a halt the database could not store yet
         self.coverage: tuple[datetime, dict[str, Any]] | None = None  # the panel's copy; an activation measures again
 
     def unfinished(self) -> bool:
@@ -76,17 +80,30 @@ class Engine:
         return getattr(getattr(self.ctx.monitor.snapshot, "identity", None), "server", None)
 
     def market(self, now: datetime) -> Market | None:
-        """The monitor's quote when it is current, was read just now AND is itself at most 10 s old. Anything else is no price:
-        nothing is opened, closed or valued at it, and the time until the next one counts as a gap."""
+        """The monitor's quote when it is current, was read just now AND is itself at most 10 s old. Anything else is no price."""
+        found = self._quote(now)
+        return None if found is None or found.late else found
+
+    def _protection_market(self, now: datetime) -> Market | None:
+        """As ``market``, but a late quote still counts when it is a NEW one: waiting for a better one could leave every stop
+        without effect. The same old quote read again proves nothing and closes nothing."""
+        found = self._quote(now)
+        self.reading = found.quote_time if found is not None else None
+        if found is not None and found.late and (self.last_quote is None or found.quote_time <= self.last_quote):
+            return None
+        return found
+
+    def _quote(self, now: datetime) -> Market | None:
         monitor = self.ctx.monitor
         quote = monitor.snapshot.quotes.get(INSTRUMENT)
         if quote is None or not quote.bid or not quote.ask or quote.ask < quote.bid:
             return None
         if quote.quote_time is None or quote.observed_at is None or not monitor.verdict(INSTRUMENT, now=now).current:
             return None
-        if (now - min(quote.observed_at, quote.quote_time)).total_seconds() > ledger.MAX_GAP_SECONDS:
+        if (now - quote.observed_at).total_seconds() > ledger.MAX_GAP_SECONDS:
             return None
-        return Market(float(quote.bid), float(quote.ask), quote.quote_time, quote.observed_at)
+        return Market(float(quote.bid), float(quote.ask), quote.quote_time, quote.observed_at,
+                      late=(now - quote.quote_time).total_seconds() > ledger.MAX_GAP_SECONDS)  # fmt: skip
 
     def limits(self) -> Limits | None:
         config = self.ctx.config()
@@ -123,7 +140,8 @@ class Engine:
                 log.exception("scalping PAPER: this step was lost")
             if not good:
                 break
-            self.recovered = True  # only once the protection is stored
+            if step == self._protect:  # only once the protection is stored
+                self.recovered, self.pending_halt, self.last_quote = True, None, self.reading or self.last_quote
             if not self.running:
                 break
         if not good:
@@ -148,7 +166,8 @@ class Engine:
                 if row is not None and row.status != "halted":
                     ledger.set_status(db, row, "halted", reason, now)
         except Exception:
-            log.exception("scalping PAPER: the halt could not be stored; it is tried again on the next pass")
+            self.pending_halt = reason
+            log.exception("scalping PAPER: the halt could not be stored; the next good pass stores it")
 
     def _protect(self, db: Session, now: datetime) -> tuple[bool, bool]:
         """Everything that only reduces risk. Returns (something changed, everything worked)."""
@@ -165,14 +184,14 @@ class Engine:
         if row.status != "halted":  # a halted ledger still protects its open positions
             ledger.verify(db, row, active)
         config, problem = self._config(db, row)
-        changed = self._status(db, row, problem, now)
+        changed = self._status(db, row, problem or self.pending_halt, now)
         if not self.recovered:
             ledger.event(db, now, "account", "recovered", details={"open": sum(p.status == "open" for p in active)})
         for p in active:  # a waiting intent survives neither a restart nor the end of the run
             if p.status == "reserved" and (row.status != "running" or not self.recovered):
                 changed |= ledger.cancel(db, p, "restart" if row.status == "running" else "not_running", now)
         good = True
-        market, server, halt = self.market(now), self.server(), self._kill_switch()
+        market, server, halt = self._protection_market(now), self.server(), self._kill_switch()
         if market is not None:
             self._begin_day(db, row, market, config, now)  # before any exit: its loss belongs to this day
             for p in active:
@@ -185,13 +204,20 @@ class Engine:
                 except Exception:
                     good = False
                     log.exception("scalping PAPER: position %s could not be evaluated", p.id)
+        tripped = False
         try:
-            with db.begin_nested():  # the breaker and the stops never undo an exit of this pass
-                tripped = self._breaker(db, row, market, config, self.limits() or Limits(), now)
-                changed |= self._flatten(db, row, market, config, now, tripped, halt)
+            limits = self.limits() or Limits()
+        except Exception:  # the experiment's own limit still applies
+            good, limits = False, Limits()
+            log.exception("scalping PAPER: the global limits could not be read")
+        try:
+            with db.begin_nested():  # never undoes an exit of this pass
+                tripped = self._breaker(db, row, market, config, limits, now)
         except Exception:
             good = False
-            log.exception("scalping PAPER: the daily breaker or a stop could not be applied")
+            log.exception("scalping PAPER: the daily breaker could not be evaluated")
+        moved, closed = self._flatten(db, row, market, config, now, tripped, halt)
+        changed, good = changed or moved, good and closed
         self.running = row.status == "running"
         if not self.running:
             self.blockers = (row.status,)
@@ -276,24 +302,30 @@ class Engine:
         return state.breaker_tripped
 
     def _flatten(self, db: Session, row: ScalpAccount, market: Market | None, config: ScalpingConfig, now: datetime,
-                 tripped: bool, halt: Any) -> bool:  # fmt: skip
-        """Close every virtual position at the observed price. Without a price it is tried again on the next pass."""
+                 tripped: bool, halt: Any) -> tuple[bool, bool]:  # fmt: skip
+        """Close every virtual position at the observed price, each on its own. Without a price it is tried again on the next
+        pass. Returns (something changed, everything worked)."""
         reason = ("emergency_stop" if row.flatten_requested else "daily_breaker" if tripped
                   else "kill_switch" if halt is not None and halt.flatten else None)  # fmt: skip
         if reason is None:
-            return False
-        changed = False
+            return False, True
+        changed, good = False, True
         for p in ledger.active_positions(db):
-            if p.status == "reserved":
-                changed |= ledger.cancel(db, p, reason, now)
-            elif market is not None:
-                changed |= ledger.close(db, row, p, market.exit_side(p.side), reason, market, config, now, [])
+            try:
+                with db.begin_nested():
+                    if p.status == "reserved":
+                        changed |= ledger.cancel(db, p, reason, now)
+                    elif market is not None:
+                        changed |= ledger.close(db, row, p, market.exit_side(p.side), reason, market, config, now, [])
+            except Exception:
+                good = False
+                log.exception("scalping PAPER: position %s could not be closed", p.id)
         if row.flatten_requested and not ledger.active_positions(db):
             row.flatten_requested = False
             db.flush()
             ledger.event(db, now, "account", "flattened")
             changed = True
-        return changed
+        return changed, good
 
     def _blockers(self, row: ScalpAccount, market: Market | None, config: ScalpingConfig, limits: Limits | None, halt: Any,
                   state: Portfolio | None, now: datetime) -> list[str]:  # fmt: skip
@@ -307,6 +339,8 @@ class Engine:
             ("risk_config_unavailable", limits is None),
             ("quote_unavailable", market is None),
             ("quote_too_old", age is not None and age > config.max_quote_age_seconds),
+            ("quote_clock_ahead", age is not None and age < -MAX_CLOCK_AHEAD_SECONDS),
+            ("server_clock_unknown", self._server_offset() is None),
             ("equity_unavailable", state is None),
             ("daily_loss_breaker", state is not None
              and (state.breaker_tripped or risk.breaker_hit(config, limits or Limits(), state))),

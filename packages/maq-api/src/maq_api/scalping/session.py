@@ -32,6 +32,9 @@ def no_entry_date(day: date) -> bool:
     """Days on which gold closes or may close early (US and year-end holidays)."""
     if (day.month, day.day) in {(12, 24), (12, 25), (12, 26), (12, 31), (1, 1), (6, 19), (7, 3), (7, 4)}:
         return True
+    for beside, weekday in ((day + timedelta(days=1), 4), (day - timedelta(days=1), 0)):  # observed on Friday or Monday
+        if day.weekday() == weekday and (beside.month, beside.day) in {(6, 19), (7, 4), (12, 25), (1, 1)}:
+            return True
     thanksgiving = _nth(day.year, 11, 3, 4)
     last_monday_of_may = _nth(day.year, 6, 0, 1) - timedelta(days=7)
     return day in {_nth(day.year, 1, 0, 3), _nth(day.year, 2, 0, 3), last_monday_of_may, _nth(day.year, 9, 0, 1),

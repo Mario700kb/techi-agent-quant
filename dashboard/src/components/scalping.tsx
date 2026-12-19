@@ -24,7 +24,7 @@ const BLOCKER: Record<string, string> = {
   not_activated: "Never activated", off: "Off", stopped: "Stopped", halted: "Halted by the engine", not_running: "The engine is not running",
   kill_switch: "The global kill switch is engaged", risk_config_unavailable: "The risk configuration cannot be read", quote_unavailable: "No usable XAUUSD quote",
   quote_too_old: "The quote is older than its limit", equity_unavailable: "The virtual equity cannot be computed", daily_loss_breaker: "The daily loss breaker is tripped",
-  outside_session: "Outside the entry session (UTC hours, weekdays, no holidays)", session_closing: "The market closes within the holding time", overload: "Paused after an overload", repeated_errors: "Paused after repeated errors", low_disk: "Not enough free disk",
+  outside_session: "Outside the entry session (UTC hours, weekdays, no holidays)", quote_clock_ahead: "The quote's time is ahead of the server", server_clock_unknown: "The trade server's clock is unknown", session_closing: "The market closes within the holding time", overload: "Paused after an overload", repeated_errors: "Paused after repeated errors", low_disk: "Not enough free disk",
 };
 const GATE: Record<string, string> = {
   server: "Allowed by the server configuration", no_broker_route: "No broker route", configuration: "Valid configuration with costs", risk_configuration: "Global risk limits readable",
@@ -44,7 +44,7 @@ const REASON: Record<string, string> = {
 };
 const NOTE: Record<string, string> = {
   held_shorter_than_five_polls: "Held for less than five polls", unobserved_gap: "A gap without observations", target_after_gap_booked_at_the_stop: "Target reached after a gap, booked at the stop",
-  quote_source_changed: "The quote source changed",
+  quote_source_changed: "The quote source changed", quote_clock_changed: "The quote's clock changed", late_quote: "Priced by a late quote",
 };
 const CLASSES: Array<[Evidence, string, string]> = [
   ["reliable", "Reliable", "Observed without a gap, held long enough, no administrative close."],

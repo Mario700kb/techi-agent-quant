@@ -5,7 +5,7 @@ development; not deployed, not activated.
 
 | Identity | sha256 |
 |---|---|
-| Protocol | `7d9579121ae0c3bfbe81c32fcb52cf2a2279748f3cb61cca95e34fbd7b2d720e` |
+| Protocol | `220e07a614edd5deebf60b1832df3e74edd43d2fe24367c3998cbd41b9081a20` |
 | Approved default configuration | `ef095f1b97946c5108d37c77730eaee1a366a6e04b2ba0e0c52308f8633c1c7f` |
 
 The authoritative text is `maq_api.scalping.protocol.PROTOCOL`. `test_scalping_continuity.py` pins both hashes: a change is a
@@ -46,14 +46,10 @@ broker action exists.
   worse. A target never fills better than its level.
 - After more than 10 seconds without a **new** quote the order of events is unknown. A reached target is then booked as the stop.
   Reading the same quote again is not a new observation.
-- A quote older than 10 seconds closes and values nothing, not even for an emergency stop. The close waits for the next quote.
+- A quote older than 10 seconds opens nothing and reaches no target. When it is a new quote, it still closes positions at the stop,
+  the time limit, the daily breaker, an emergency stop or the kill switch, and the result is inconclusive. The same old quote read
+  again closes nothing: every close then waits for the next new quote.
 - The rules against reversal, grid and averaging down are checked for the signal and again at the price of the fill.
-
-## When it enters
-
-Weekdays, 07:00 to 20:00 UTC by default. There is no entry when the market closes within the holding time (the daily break starts
-earlier in summer), and none on US and year-end holidays with a closed or shortened session, such as 24 to 26 December, 31
-December and 1 January.
 
 | Evidence class | When |
 |---|---|
@@ -63,6 +59,12 @@ December and 1 January.
 
 The classes are reported apart and never dropped. Commission (7.00 per lot, round trip) and slippage (0.10 per side) are
 assumptions, not broker evidence.
+
+## When it enters
+
+Weekdays, 07:00 to 20:00 UTC by default. There is no entry when the market closes within the holding time (the daily break starts
+earlier in summer), while the trade server's clock is unknown, or on US and year-end holidays with a closed or shortened session
+(observed days included), such as 24 to 26 December, 31 December and 1 January.
 
 ## Activation
 
@@ -86,14 +88,14 @@ fixed before any recorded value was read.
 | Check | Limit |
 |---|---|
 | Good hours | at least 20, on at least 2 days |
-| Complete hours (at least 700 samples); a missing hour counts as incomplete | 90 % |
+| Complete hours (at least 1,500 samples, about 51 minutes); a missing hour counts as incomplete | 90 % |
 | Good hours among the complete ones | 95 % |
 | The last 3 trading hours | all good |
-| Broker server | one, the current one, for the whole window |
+| Broker server | every day with a good hour has a recorded quote or analysis of the current server, and none names another |
 
 A good hour has a quote age of at most 5 s, a quote interval of at most 10 s, a sampling interval of at most 5 s and a spread of at
-most 3 bps (each at p95), at most 2 % gaps and at most 5 % unavailable samples. An API restart during trading hours makes that
-hour incomplete, so the activation then waits for three full hours.
+most 3 bps (each at p95), at most 2 % gaps and at most 5 % unavailable samples. S0 starts an hour again after an API restart, so a
+restart more than about 9 minutes into a trading hour makes it incomplete, and the activation then waits for three full hours.
 
 ## Stops
 
@@ -104,7 +106,7 @@ hour incomplete, so the activation then waits for three full hours.
 | Global kill switch, `halt_new` | none | run to their exit | its own rule |
 | Global kill switch, `flatten` | none | closed at the next observed price | its own rule |
 | Contradicting ledger or unusable configuration (automatic halt) | none | still protected | unchanged |
-| 10 failed passes within 5 minutes (automatic halt) | none | still protected | unchanged |
+| 10 failed passes within 5 minutes (automatic halt, stored on the next pass that reaches the database) | none | still protected | unchanged |
 | Server setting removed | none; needs a new activation | still protected | unchanged |
 
 The observation also ends by itself after 60 completed trading days. A stop is final for that activation. After a restart, waiting intents are dropped and open positions stay protected.

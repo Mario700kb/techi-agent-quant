@@ -45,15 +45,11 @@ class Market:
     ask: float
     quote_time: datetime
     observed_at: datetime
+    late: bool = False  # a NEW quote that arrived too old to be a price: it may close a position, never open or win one
 
     @property
     def spread(self) -> float:
         return self.ask - self.bid
-
-    @property
-    def seen_at(self) -> datetime:
-        """When this price was last known to be the market's. Reading an unchanged quote again is not a new observation."""
-        return min(self.observed_at, self.quote_time)
 
     def exit_side(self, side: str) -> float:
         return self.bid if side == "BUY" else self.ask

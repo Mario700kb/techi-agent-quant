@@ -235,7 +235,7 @@ def fill(db: Session, p: ScalpPosition, market: Market, config: ScalpingConfig, 
                  entry_quote_age=max((now - market.quote_time).total_seconds(), 0.0), entry_price=entry,
                  stop_loss=entry - sign * p.stop_distance, take_profit=entry + sign * p.target_distance, opened_at=now,
                  expires_at=now + timedelta(seconds=config.max_holding_seconds), last_bid=market.bid,
-                 last_ask=market.ask, last_observed_at=market.seen_at, observations=1,
+                 last_ask=market.ask, last_observed_at=market.quote_time, observations=1,
                  best_price=market.exit_side(p.side), worst_price=market.exit_side(p.side),
                  details={**(p.details or {}), "broker_server": server}):  # fmt: skip
         return False
@@ -258,7 +258,7 @@ def close(db: Session, row: ScalpAccount, p: ScalpPosition, level: float, reason
              "spread": round(((p.entry_ask or 0.0) - (p.entry_bid or 0.0)) * size, 4)}  # fmt: skip
     done = _move(db, p, "open", status="closed", exit_price=price, closed_at=now, close_reason=reason, gross=gross,
                  commission=paid, net=net, evidence=evidence, last_bid=market.bid, last_ask=market.ask,
-                 last_observed_at=market.seen_at,
+                 last_observed_at=market.quote_time,
                  details={**(p.details or {}), "held_seconds": round(held, 1), "notes": notes, "modelled_costs": costs,
                           "exit_quote": {"bid": market.bid, "ask": market.ask,
                                          "quote_time": market.quote_time.isoformat()},
@@ -275,9 +275,16 @@ def close(db: Session, row: ScalpAccount, p: ScalpPosition, level: float, reason
 
 def same_source(db: Session, p: ScalpPosition, server: str | None) -> None:
     """A position priced by another broker server than its entry is no evidence any more."""
+    if (p.details or {}).get("broker_server") != server:
+        taint(db, p, "quote_source_changed")
+
+
+def taint(db: Session, p: ScalpPosition, note: str) -> None:
+    """Whatever happens later, this position's result is inconclusive."""
     facts = p.details or {}
-    if facts.get("broker_server") != server and "quote_source_changed" not in (facts.get("taints") or []):
-        p.details = {**facts, "taints": [*(facts.get("taints") or []), "quote_source_changed"]}
+    taints = list(facts.get("taints") or [])
+    if note not in taints:
+        p.details = {**facts, "taints": [*taints, note]}
         db.flush()
 
 
@@ -294,13 +301,19 @@ def observe(db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, co
             now: datetime) -> str | None:  # fmt: skip
     """Apply one observed quote to an open position; returns the close reason when it closed.
 
-    Order: stop loss, take profit, time limit. After an unobserved gap the order of events is unknown: a target reached
+    Order: stop loss, take profit, time limit. A late quote can reach the stop or the time limit, never the target. After an unobserved gap the order of events is unknown: a target reached
     after a gap is booked as a stop loss at the stop (the worst case), and every result after a gap is inconclusive.
     """
     assert p.stop_loss is not None and p.take_profit is not None and p.expires_at is not None
     sign = 1.0 if p.side == "BUY" else -1.0
     price = market.exit_side(p.side)
-    gap = max((market.seen_at - _aware(p.last_observed_at or market.seen_at)).total_seconds(), 0.0)
+    # the time between two different quotes, by the broker's own clock: reading the same quote again is no observation
+    step = (market.quote_time - _aware(p.last_observed_at or market.quote_time)).total_seconds()
+    gap = max(step, 0.0)
+    if step < 0:
+        taint(db, p, "quote_clock_changed")
+    if market.late:
+        taint(db, p, "late_quote")
     longest = max(p.max_gap_seconds, gap)
     notes = list((p.details or {}).get("taints") or [])
     if longest > MAX_GAP_SECONDS:
@@ -308,12 +321,12 @@ def observe(db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, co
     p.max_gap_seconds, p.observations = longest, p.observations + (gap > 0)
     p.best_price = price if p.best_price is None or sign * (price - p.best_price) > 0 else p.best_price
     p.worst_price = price if p.worst_price is None or sign * (price - p.worst_price) < 0 else p.worst_price
-    if gap > 0:  # an unchanged quote read again proves nothing about the time in between
-        p.last_bid, p.last_ask, p.last_observed_at = market.bid, market.ask, market.seen_at
+    if step != 0:
+        p.last_bid, p.last_ask, p.last_observed_at = market.bid, market.ask, market.quote_time
     db.flush()
     if sign * (price - p.stop_loss) <= 0:
         return "stop_loss" if close(db, row, p, price, "stop_loss", market, config, now, notes) else None
-    if sign * (price - p.take_profit) >= 0:
+    if sign * (price - p.take_profit) >= 0 and not market.late:
         if gap > MAX_GAP_SECONDS:
             notes.append("target_after_gap_booked_at_the_stop")
             return "stop_loss" if close(db, row, p, p.stop_loss, "stop_loss", market, config, now, notes) else None

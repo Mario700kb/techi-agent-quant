@@ -5,6 +5,7 @@ Synthetic bars and quotes, a simulated monitor, no provider and no broker."""
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -20,6 +21,7 @@ from maq_api.db.models import (
     AnalysisRun,
     ConfigAuditEvent,
     Fusion2Event,
+    MarketSnapshot,
     ScalpAccount,
     ScalpDay,
     ScalpEvent,
@@ -88,6 +90,7 @@ class Rig:
         self.ctx = client.app.state.context  # type: ignore[attr-defined]
         self.monitor = Monitor(self.ctx.monitor)
         self.monitor.snapshot.identity = SimpleNamespace(server="Synthetic-Demo")
+        self.monitor.server_offset_hours = lambda: 2.0  # type: ignore[attr-defined]
         monkeypatch.setattr(self.ctx, "monitor", self.monitor)
         self.engine: Engine = self.ctx.scalping
         self.now = NOW
@@ -330,10 +333,143 @@ def test_reading_the_same_old_quote_again_is_no_observation(rig: Rig) -> None:
     assert "quote_unavailable" in rig.engine.blockers
     rig.client.post("/api/v1/scalping/emergency-stop", json={"reason": "no price to close at"})
     rig.engine.tick(rig.now)
-    assert rig.statuses() == ["open"]  # never closed at a price that is two minutes old
+    assert rig.statuses() == ["open"]  # never closed at a price that is two minutes old and already known
     rig.tick(1010)
     row = rig.rows(ScalpPosition)[0]
     assert (row.close_reason, row.evidence) == ("stop_loss", "inconclusive") and row.max_gap_seconds > 100
+
+
+def late(rig: Rig, bid: float, delay: float = 11) -> None:
+    """A new quote that reaches the engine ``delay`` seconds after its own time."""
+    rig.now += timedelta(seconds=2)
+    rig.monitor.quote(bid, bid + 0.2, rig.now - timedelta(seconds=delay))
+    rig.monitor.snapshot.quotes["XAUUSD"].observed_at = rig.now
+    rig.engine.tick(rig.now)
+
+
+@pytest.mark.parametrize(("bid", "seconds", "reason"), [(997, 0, "stop_loss"), (1000, 900, "expired"), (1010, 0, None)])
+def test_quotes_that_always_arrive_late_still_protect_but_never_win(rig: Rig, bid: float, seconds: int, reason: str | None) -> None:
+    rig.start()
+    rig.signal("one", 1000)
+    rig.tick(1000)
+    for _ in range(7):
+        late(rig, 1000)
+    rig.now += timedelta(seconds=seconds)
+    late(rig, bid)
+    row = rig.rows(ScalpPosition)[0]
+    assert row.close_reason == reason and "quote_unavailable" in rig.engine.blockers
+    if reason is not None:
+        assert row.evidence == "inconclusive" and "late_quote" in (row.details or {})["notes"]
+
+
+def test_the_breaker_and_the_emergency_stop_work_on_late_quotes(rig: Rig) -> None:
+    rig.start()
+    for n in range(2):
+        rig.signal(f"s{n}", 1000 + 1.2 * n, target=20)
+        rig.tick(1000 + 1.2 * n)
+    for _ in range(7):
+        late(rig, 1001)
+    assert rig.client.post("/api/v1/scalping/emergency-stop", json={"reason": "late quotes"}).status_code == 200
+    late(rig, 1001)
+    assert {p.close_reason for p in rig.rows(ScalpPosition)} == {"emergency_stop"}
+
+
+def test_a_quote_clock_ahead_hides_no_gap_and_opens_nothing(rig: Rig) -> None:
+    rig.start()
+    rig.signal("one", 1000)
+    rig.tick(1000)
+    late(rig, 1000, delay=-30)
+    frozen = rig.monitor.snapshot.quotes["XAUUSD"].quote_time
+    for _ in range(20):
+        rig.now += timedelta(seconds=2)
+        rig.monitor.quote(1000, 1000.2, frozen)
+        rig.monitor.snapshot.quotes["XAUUSD"].observed_at = rig.now
+        rig.engine.tick(rig.now)
+    assert "quote_clock_ahead" not in rig.engine.blockers  # time has passed it by now
+    late(rig, 1010, delay=-30)
+    row = rig.rows(ScalpPosition)[0]
+    assert (row.close_reason, row.evidence) == ("stop_loss", "inconclusive")
+    assert "quote_clock_ahead" in rig.engine.blockers
+
+
+def test_one_failing_close_never_keeps_the_others_open_after_an_emergency_stop(rig: Rig) -> None:
+    rig.start()
+    for n in range(3):
+        rig.signal(f"s{n}", 1000 + 1.2 * n, target=20)
+        rig.tick(1000 + 1.2 * n)
+    first = min(rig.rows(ScalpPosition), key=lambda p: p.reserved_at).id
+    real = ledger.close
+
+    def close(db: Any, row: Any, p: Any, *rest: Any) -> bool:
+        done = real(db, row, p, *rest)
+        return 1 / 0 if p.id == first else done  # type: ignore[return-value]  # after it was written
+
+    rig.client.post("/api/v1/scalping/emergency-stop", json={"reason": "operator test"})
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ledger, "close", close)
+        patch.setattr(Engine, "limits", lambda _self: 1 / 0)
+        rig.tick(1002.4)
+    assert sorted(rig.statuses()) == ["closed", "closed", "open"]
+    rig.tick(1002.4)
+    assert rig.statuses() == ["closed"] * 3
+    with rig.ctx.database.session() as db:
+        row = ledger.account(db)
+        assert row is not None
+        ledger.verify(db, row, [])
+
+
+def test_a_halt_the_database_could_not_store_is_stored_later(rig: Rig) -> None:
+    rig.start()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(rig.ctx.database, "session", lambda: 1 / 0)
+        for _ in range(11):
+            rig.tick(1000)
+    assert rig.account().status == "running"
+    rig.tick(1000)
+    assert rig.account().status == "halted" and rig.engine.pending_halt is None
+
+
+def test_a_stop_between_protection_and_entry_opens_nothing(rig: Rig) -> None:
+    rig.start()
+    rig.signal("one", 1000)
+    step = Engine._enter_step
+
+    def stopped_in_between(engine: Engine, db: Any, now: datetime) -> tuple[bool, bool]:
+        with rig.ctx.database.session() as other:
+            control.stop(other, None, "operator test", emergency=True, now=now)
+        return step(engine, db, now)
+
+    rig.patch.setattr(Engine, "_enter_step", stopped_in_between)
+    rig.tick(1000)
+    assert rig.statuses() == ["cancelled"] and rig.account().status == "stopped"
+
+
+def test_the_engine_refuses_entries_before_a_close_and_without_the_server_clock(rig: Rig) -> None:
+    rig.now = datetime(2031, 7, 9, 19, 50, tzinfo=UTC)
+    rig.monitor.server_offset_hours = lambda: 3.0  # type: ignore[attr-defined]
+    rig.start()
+    rig.signal("late", 1000)
+    assert rig.engine.blockers == ("session_closing",)
+    rig.now = datetime(2031, 7, 10, 10, tzinfo=UTC)
+    rig.monitor.server_offset_hours = lambda: None  # type: ignore[attr-defined]
+    rig.signal("blind", 1000)
+    assert rig.engine.blockers == ("server_clock_unknown",) and rig.rows(ScalpPosition) == []
+
+
+@pytest.mark.parametrize("left", [False, True])
+def test_a_start_without_the_setting_protects_only_what_is_left(
+    make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch, left: bool
+) -> None:
+    rig = Rig(make_client(scalping_paper=True, background_tasks=False), monkeypatch)
+    if left:
+        rig.start()
+    seen: list[int] = []
+    monkeypatch.setattr(type(rig.ctx), "scalping_tick", lambda _self: seen.append(1))
+    make_client(scalping_paper=False, background_tasks=True)
+    deadline = time.monotonic() + (10 if left else 1)
+    while time.monotonic() < deadline and not seen:
+        time.sleep(0.05)
+    assert bool(seen) is left
 
 
 def test_a_failing_entry_never_undoes_an_exit(rig: Rig) -> None:
@@ -353,9 +489,17 @@ def test_one_unreadable_position_never_keeps_another_from_its_stop(rig: Rig) -> 
         rig.tick(1000 + 1.2 * n)
     first = min(rig.rows(ScalpPosition), key=lambda p: p.reserved_at).id
     real = ledger.observe
-    rig.patch.setattr(ledger, "observe", lambda db, row, p, *rest: 1 / 0 if p.id == first else real(db, row, p, *rest))
-    rig.tick(995)
+
+    def observe(db: Any, row: Any, p: Any, *rest: Any) -> Any:
+        done = real(db, row, p, *rest)
+        return 1 / 0 if p.id == first else done  # after its close was written
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ledger, "observe", observe)
+        rig.tick(995)
     assert sorted(rig.statuses()) == ["closed", "open"]
+    rig.tick(995)
+    assert rig.statuses() == ["closed"] * 2 and rig.account().status == "running"
 
 
 @pytest.mark.parametrize("emergency", [False, True])
@@ -409,7 +553,7 @@ def test_the_observation_ends_after_sixty_completed_weekdays(rig: Rig) -> None:
     days(58)  # with the first one: 59 completed
     rig.now = day[0] + timedelta(days=1)
     rig.tick(1000)
-    assert rig.account().status == "running"
+    assert rig.account().status == "running"  # the 60th day has begun and is not over
     day[0] = rig.now
     days(1)
     rig.now = day[0] + timedelta(days=3)
@@ -421,7 +565,7 @@ def test_no_entry_when_the_market_closes_within_the_holding_time() -> None:
     friday = datetime(2026, 7, 10, 19, 50, tzinfo=UTC)
     assert session.closes_within(friday, 900, 3) and not session.closes_within(friday - timedelta(hours=1), 900, 3)
     closed = ["2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31",
-              "2027-09-06", "2027-11-25", "2027-11-26"]  # fmt: skip
+              "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-11-26"]  # fmt: skip
     assert all(session.no_entry_date(date.fromisoformat(d)) for d in closed)
     assert not any(session.no_entry_date(date(2026, 12, d)) for d in (21, 22, 23, 28, 29, 30))
     assert not session.entry_hour(datetime(2026, 12, 24, 10, tzinfo=UTC), 7, 20)
@@ -585,11 +729,14 @@ def recorded(now: datetime) -> dict[datetime, dict[str, Any]]:
 def test_the_coverage_gate_measures_the_hours_the_engine_trades_in() -> None:
     now = NOW + timedelta(minutes=5)
 
-    def ok(hours: dict[datetime, dict[str, Any]], one_server: bool = True) -> bool:
-        return bool(protocol.judge_coverage(hours, now, 7, 20, one_server)["ok"])
-
     full = recorded(now)
-    assert ok(full) and not ok(full, one_server=False) and not ok({})
+    every = frozenset(h.date() for h in full)
+
+    def ok(hours: dict[datetime, dict[str, Any]], days: frozenset[date] | None = every) -> bool:
+        return bool(protocol.judge_coverage(hours, now, 7, 20, days)["ok"])
+
+    assert ok(full) and not ok({}) and not ok(full, None) and not ok(full, frozenset()) and not ok(full, every - {min(every)})
+    assert not ok({**full, max(full): {**HOUR, "polls": 1100}})  # restarted in the middle of the newest hour
     assert not ok({h.replace(hour=3): v for h, v in full.items()})  # Asia only
     assert not ok({h: {**v, "polls": 2} for h, v in full.items()})
     assert not ok(dict(sorted(full.items())[-19:]))
@@ -608,6 +755,32 @@ def eligible(rig: Rig) -> None:
         for hour, details in recorded(now).items():
             db.add(Fusion2Event(entity_kind="measurement", entity_id=f"s0:{hour:%Y%m%dT%H}", seq=1, event="s0_hour", at=hour + timedelta(hours=1),
                                 details=details))  # fmt: skip
+            db.merge(AnalysisRun(id=f"r{hour:%Y%m%d}", source_key=f"r{hour:%Y%m%d}", source="operator", data_origin="demo", instrument="XAUUSD",
+                                 timeframe="M15", started_at=hour, status="completed", simulated=False,
+                                 provenance={"market_data": {"broker_server": "Synthetic-Demo"}}))  # fmt: skip
+
+
+def test_the_broker_server_needs_proof_for_every_day(rig: Rig) -> None:
+    now = datetime.now(UTC)
+    since = now - timedelta(days=7)
+
+    def days(server: str | None = "Synthetic-Demo") -> frozenset[date] | None:
+        with rig.ctx.database.session() as db:
+            return protocol.confirmed_days(db, server, since)
+
+    def quote(server: str, at: datetime) -> None:
+        with rig.ctx.database.session() as db:
+            db.add(MarketSnapshot(instrument="XAUUSD", bid=1.0, ask=1.1, quote_time=at, observed_at=at, source="synthetic", data_origin="demo", broker_server=server))
+
+    assert days() == frozenset() and days(None) is None  # no record is no proof
+    quote("Synthetic-Demo", now - timedelta(days=1))
+    assert days() == {(now - timedelta(days=1)).date()}
+    eligible(rig)
+    assert days() is not None and len(days() or ()) > 2
+    quote("Other-Demo", now - timedelta(days=8))  # before the window
+    assert days() is not None
+    quote("Other-Demo", now - timedelta(days=2))
+    assert days() is None
 
 
 def test_a_second_first_activation_is_refused_cleanly(rig: Rig) -> None:
