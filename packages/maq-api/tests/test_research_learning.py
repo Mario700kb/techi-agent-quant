@@ -542,6 +542,15 @@ def test_the_learning_route_builds_each_record_once_and_answers_as_separate_buil
     # the hypotheses, experiments and stress scenarios are read once per request (also for every version's
     # pre-registered predictions in the qualification)
     assert sorted(listings) == ["experiments", "hypotheses", "stress"]
+    # a record outside the comparison window is read for the ledger and for the monitor: still once
+    for seen in calls.values():
+        seen.clear()
+    monkeypatch.setattr(rl, "MAX_COMPARED", 1)
+    narrow = lab.get(f"{API}/learning")
+    assert narrow.status_code == 200 and narrow.json()["development"] == response.json()["development"]
+    assert narrow.json()["qualification"] == response.json()["qualification"]
+    assert sorted(calls["rows"]) == sorted(calls["build"]) == sorted(ids) and calls["prepare"] == ["x"] * len(ids)
+    monkeypatch.setattr(rl, "MAX_COMPARED", 200)
     body = response.json()
     for target, name, original in originals:
         monkeypatch.setattr(target, name, original)

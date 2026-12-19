@@ -186,3 +186,15 @@ def test_now_is_utc_aware() -> None:  # the windows are parsed as aware instants
     assert trial_ledger._window_sessions({"start": "2024-02-01T00:00:00Z", "end": "2024-01-01T00:00:00Z"},
                                          "utc-exit-date/1") is None  # fmt: skip
     assert datetime.now(UTC).tzinfo is not None
+
+
+def test_the_kept_variance_is_the_variance_of_exactly_these_values() -> None:
+    """AQ #30: the pools are the same for every version of one page; another pool is never answered from an earlier one."""
+    trial_ledger._variance.cache_clear()
+    pool = [0.01 * k for k in range(50)]
+    first = trial_ledger.selection_variance(pool, [252] * 50, 446)
+    assert trial_ledger.selection_variance(pool, [252] * 50, 446) == first and trial_ledger._variance.cache_info().hits == 1
+    assert first["naive_variance"] == statistics.variance(pool)
+    pool[0] = 5.0  # the same list object with another value
+    changed = trial_ledger.selection_variance(pool, [252] * 50, 446)
+    assert changed["naive_variance"] == statistics.variance(pool) != first["naive_variance"]

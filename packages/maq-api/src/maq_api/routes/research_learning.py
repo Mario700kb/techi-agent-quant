@@ -639,12 +639,11 @@ def _all_returns(db: Any, reads: _Reads | None = None) -> dict[str, Any]:
     the request's already prepared trades are reused (AQ #30); the values are the same either way."""
     reads = _Reads(db) if reads is None else reads
     out = {}
-    query = select(
-        ResearchEvidence.evidence_id, ResearchEvidence.window_start, ResearchEvidence.window_end
-    ).where(ResearchEvidence.data_authorization != "synthetic")
-    for row in db.execute(query):
+    for row in db.execute(select(*_EVIDENCE).where(ResearchEvidence.data_authorization != "synthetic")):
         try:
             out[row.evidence_id] = reads.returns(row)
+            if reads.assumptions is not None:  # the monitor of the same request needs the rest: while the trades are at hand
+                reads.diagnostics(row)
         except diagnostics.DiagnosticsError:
             continue
     return out

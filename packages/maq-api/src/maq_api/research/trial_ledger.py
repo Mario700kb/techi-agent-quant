@@ -34,6 +34,7 @@ A claim that passes only at N_eff is CONDITIONAL, never a pass. Limitations are 
 
 from __future__ import annotations
 
+import functools
 import math
 import statistics
 from collections import defaultdict
@@ -579,6 +580,13 @@ def binding_n_sel(ledger: Mapping[str, Any]) -> int:
     return int(ledger["n_sel"])
 
 
+@functools.lru_cache(maxsize=8)
+def _variance(values: tuple[float, ...]) -> float:
+    """``statistics.variance`` of exactly these values. The same ledger pools are asked for once per strategy version on the learning
+    page (AQ #30); other values are another key, so a changed ledger is never answered from here."""
+    return statistics.variance(values)
+
+
 def selection_variance(sharpes: Sequence[float], lengths: Sequence[int | None], t_candidate: int) -> dict[str, Any]:
     """techi-selection-variance/1 (AD-02): the cross-trial Sharpe variance at the CANDIDATE's sample length.
 
@@ -590,7 +598,7 @@ def selection_variance(sharpes: Sequence[float], lengths: Sequence[int | None], 
     grow); V_T >= 1/T always."""
     if len(sharpes) < 2 or t_candidate < 2:
         raise ValueError("at least two selection units and a candidate sample of two sessions")
-    naive = statistics.variance(sharpes)
+    naive = _variance(tuple(sharpes))
     noise = [(1 + sr * sr / 2) / t if t and t >= 3 else 0.0 for sr, t in zip(sharpes, lengths, strict=True)]
     sampling = statistics.fmean(noise)
     tau2 = max(0.0, naive - sampling)
@@ -627,10 +635,10 @@ def dsr_at_bases(candidate: Mapping[date, float], ledger: Mapping[str, Any]) -> 
     n_sel = max(int(ledger["n_sel"]), 2)
     binding = _dsr(sr, n_sel, variance, days, skew, kurt)
     v2_pool = list(ledger.get("_sel_sharpes_v2") or [])
-    v2 = _dsr(sr, n_sel, statistics.variance(v2_pool), days, skew, kurt) if len(v2_pool) > 1 else None
+    v2 = _dsr(sr, n_sel, _variance(tuple(v2_pool)), days, skew, kurt) if len(v2_pool) > 1 else None
     runs = list(ledger.get("_sharpes") or [])
     raw = (
-        _dsr(sr, max(int(ledger["n_raw"]), 2), statistics.variance(runs), days, skew, kurt)
+        _dsr(sr, max(int(ledger["n_raw"]), 2), _variance(tuple(runs)), days, skew, kurt)
         if len(runs) > 1
         else None
     )
@@ -647,7 +655,7 @@ def dsr_at_bases(candidate: Mapping[date, float], ledger: Mapping[str, Any]) -> 
             "selection_variance": {k: (round(v, 8) if isinstance(v, float) else v) for k, v in sv.items()},
             "selection_bar": round(expected_max_sharpe(n_sel, variance), 6),
             "previous_methodology": {"format": PREVIOUS_FORMAT, "dsr_n_sel": None if v2 is None else round(v2, 6),
-                                     "sharpe_variance": round(statistics.variance(v2_pool), 8) if len(v2_pool) > 1
+                                     "sharpe_variance": round(_variance(tuple(v2_pool)), 8) if len(v2_pool) > 1
                                      else None, "binding": False},
             "notice": "a report: qualification still needs every gate, validation and factory/promotion"}  # fmt: skip
 
