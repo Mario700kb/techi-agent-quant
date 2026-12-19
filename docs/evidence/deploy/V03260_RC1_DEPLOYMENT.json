@@ -1,0 +1,34 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.26.0-rc1 (Phase A: the isolated Scalping Experimental PAPER code and its five empty tables, deployed OFF and not allowed; provider isolation for scheduled runs)",
+ "release_commit": "b8f2501",
+ "commits": [
+  "f4a7707..b8f2501 (AQ #32 to #37)"
+ ],
+ "approval": "operator, 2026-12-19 (chat): directive Phase A, Controlled Production Deployment; Phase B and the activation are NOT approved",
+ "images": {
+  "api": "sha256:599ca63116fde0f97ce14cfba6f8fab691ebfd1777e7f37ce79acacd7648a6c8 (techi-api:b8f250160aa5)",
+  "worker": "sha256:ad7b920febfad6248e7d0f817f3ed86d9a5284307e2e53df454a25ec52d0e3d1 (unchanged)",
+  "sandbox": "sha256:e0f7417b0a25394042d160111c79c8244e3d098ce6ca701aa42524da616104dd (unchanged)",
+  "mt5_primary": "sha256:217bb7e61c9775efdf16e87910a295ab89d19a56725cbe08ab6257b4ea830145 (unchanged)",
+  "mt5_ea": "sha256:4abf3537c880aa9bfd7eaa94e722ad7d0fda3e50aac1db5040e5251c049cdf27 (unchanged)"
+ },
+ "previous_images": {
+  "api": "sha256:625e7c5416dffb2500d3055ab353819faeaeca7b96c1ab9f15570efe4530535c (v03.25.0-rc1; tagged rollback-pre-v03.26.0-rc1)"
+ },
+ "build": "release.py build --image api from a clean clone at b8f2501, linux/amd64; archive sha256 7777f515... equal on the host; grype 0 Critical / 89 High, the same findings as v03.25.0; syft SBOM; gitleaks 0 findings",
+ "qa": "backend regression on b8f2501 in one run: 6317 passed / 0 failed / 32 skipped of 6349, PostgreSQL 18.7; dashboard 597/597; independent review PASS; rollback rehearsed with the real image",
+ "migration": "0025_nvidia_agent -> 0026_scalping_paper: five new tables, all empty; columns, constraints, indexes and triggers of the 70 earlier tables have the same fingerprint before and after",
+ "backups": [
+  "techi-backup-20261219T011824Z",
+  "techi-backup-20261219T011941Z"
+ ],
+ "deploy": "2026-12-19 01:19:39-01:20:56Z, market closed: 0 open PAPER, 0 broker positions and orders on both DEMO accounts, 0 analyses, 0 jobs; techi-deploy apply --label v032600-rc1 --migrate rc 0; only techi-api-1 recreated; the API answered nothing for 35.6 s (measured every 0.25 s)",
+ "observation": "techi-deploy observe --minutes 5 (2026-12-19T01:21:35Z to 2026-12-19T01:26:36Z): clean",
+ "post_checks": "41 recorded facts compared before and after: only the schema revision and the five new tables differ (Intraday ledger and balance, experiments and their protocols, AI accounts with NVIDIA 48 calls and 30 s, schedule, configuration versions, AI outputs); 5 other containers not restarted; database role probes all ok; locks True/False/False; MAQ_API_SCALPING_PAPER not set, server gate closed, 0 scalping rows",
+ "host_tools": "deploy.py 1e680190... and dbroles.py 8f46a86d... installed; the previous files are kept as *.pre-v03.26.0-rc1; compose files not changed",
+ "deviations": [
+  "the waiting loop of the downtime probe matched its own command line and did not end; that shell was stopped by hand after the deployment had finished"
+ ],
+ "rollback": "~/release-v032600rc1/host_steps.sh rollback on the host (schema 0025, image 625e7c54); with scalping history it refuses without a verified export and the exact counts"
+}

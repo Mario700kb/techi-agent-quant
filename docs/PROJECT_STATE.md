@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03250_WEEKEND1_DEPLOYMENT.json`](evidence/deploy/V03250_WEEKEND1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03260_RC1_DEPLOYMENT.json`](evidence/deploy/V03260_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.25.0-rc1 with the D3 clock correction on the primary MT5 gateway (2026-12-18 maintenance: Ubuntu kernel 7.0.0-48, 42 package updates, Docker 29.10.2, two controlled reboots; then the primary gateway image b455c49a...** |
-| Commits | `3423d23 (D3: recalibrate the server clock on a verified login and follow the server's DST rule)` |
-| Image digests (short) | api `625e7c54`, mt5_ea `4abf3537`, mt5_primary `217bb7e6`, sandbox `e0f7417b`, worker `ad7b920f` |
+| Release | **v03.26.0-rc1 (Phase A: the isolated Scalping Experimental PAPER code and its five empty tables, deployed OFF and not allowed; provider isolation for scheduled runs)** |
+| Commits | `f4a7707..b8f2501 (AQ #32 to #37)` |
+| Image digests (short) | api `599ca631`, mt5_ea `4abf3537`, mt5_primary `217bb7e6`, sandbox `e0f7417b`, worker `ad7b920f` |
 | Sandbox / engine identity | `e0f7417b` (unchanged) |
-| Backups | techi-backup-20261218T211709Z; techi-backup-20261218T212708Z; cold copies of both MT5 prefixes in /var/lib/techi-maintenance/20261218 on the host |
-| Rollback target | ~/maintenance-20261218/phase3_host.sh rollback on the host (image b455c49a), after the waiting terminal self-update was set aside |
+| Backups | techi-backup-20261219T011824Z; techi-backup-20261219T011941Z |
+| Rollback target | ~/release-v032600rc1/host_steps.sh rollback on the host (schema 0025, image 625e7c54); with scalping history it refuses without a verified export and the exact counts |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
