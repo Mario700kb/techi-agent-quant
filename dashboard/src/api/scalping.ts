@@ -23,7 +23,7 @@ export interface ScalpingView {
   data_origin: string; notice: string; server_allowed: boolean; status: ScalpStatus | string; status_reason: string | null; status_at: string | null;
   closing_all: boolean; problem: string | null; blockers: string[]; last_tick_at: string | null; eligible: boolean; gates: ScalpGate[];
   quote: { bid: number | null; ask: number | null; spread: number | null; age_seconds: number | null; freshness: string; usable: boolean; max_age_seconds: number };
-  account: { initial_balance: number; balance: number | null; equity: number | null; margin_used: number | null };
+  account: { initial_balance: number; balance: number | null; equity: number | null; unproven_gain: number | null; margin_used: number | null };
   risk: {
     positions: number; max_positions: number; open_risk: number | null; reserved_risk: number | null; aggregate_limit: number | null; day: string;
     day_baseline: number | null; day_loss: number | null; day_limit: number | null; day_remaining: number | null; breaker_at: string | null;

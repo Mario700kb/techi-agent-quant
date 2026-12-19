@@ -218,7 +218,8 @@ def test_a_stale_quote_opens_and_closes_nothing(rig: Rig) -> None:
     rig.monitor.fresh = True
     rig.tick(1010)  # beyond the target, but nobody saw the way there
     row = rig.rows(ScalpPosition)[0]
-    assert (row.close_reason, row.evidence) == ("stop_loss", "inconclusive") and row.net == pytest.approx(-row.risk_money)
+    assert (row.close_reason, row.evidence) == ("gap_unresolved", "inconclusive")
+    assert row.exit_price == pytest.approx(row.take_profit - 0.1)  # the price seen, never better than the target
 
 
 def test_an_old_quote_blocks_entries_but_still_protects(rig: Rig) -> None:
@@ -336,7 +337,7 @@ def test_reading_the_same_old_quote_again_is_no_observation(rig: Rig) -> None:
     assert rig.statuses() == ["open"]  # never closed at a price that is two minutes old and already known
     rig.tick(1010)
     row = rig.rows(ScalpPosition)[0]
-    assert (row.close_reason, row.evidence) == ("stop_loss", "inconclusive") and row.max_gap_seconds > 100
+    assert (row.close_reason, row.evidence) == ("gap_unresolved", "inconclusive") and row.max_gap_seconds > 100
 
 
 def late(rig: Rig, bid: float, delay: float = 11) -> None:
@@ -409,7 +410,7 @@ def test_a_quote_clock_ahead_hides_no_gap_and_opens_nothing(rig: Rig) -> None:
     assert "quote_clock_ahead" not in rig.engine.blockers  # time has passed it by now
     late(rig, 1010, delay=-30)
     row = rig.rows(ScalpPosition)[0]
-    assert (row.close_reason, row.evidence) == ("stop_loss", "inconclusive")
+    assert (row.close_reason, row.evidence) == ("gap_unresolved", "inconclusive")
     assert "quote_clock_ahead" in rig.engine.blockers
 
 

@@ -46,7 +46,7 @@ const off = (extra: Partial<ScalpingView> = {}): ScalpingView => ({
   data_origin: "paper", notice: "synthetic", server_allowed: true, status: "off", status_reason: null, status_at: null, closing_all: false, problem: null, blockers: ["not_activated"],
   last_tick_at: null, eligible: false, gates: GATES,
   quote: { bid: 2000.1, ask: 2000.3, spread: 0.2, age_seconds: 1.2, freshness: "fresh", usable: true, max_age_seconds: 5 },
-  account: { initial_balance: 10000, balance: 10000, equity: 10000, margin_used: 0 },
+  account: { initial_balance: 10000, balance: 10000, equity: 10000, unproven_gain: 0, margin_used: 0 },
   risk: { positions: 0, max_positions: 5, open_risk: 0, reserved_risk: 0, aggregate_limit: 125, day: "2026-12-21", day_baseline: 10000, day_loss: 0, day_limit: 300, day_remaining: 300, breaker_at: null },
   today: { opened: 0, closed: 0, net: 0 }, active: [], recent: [], results: [], refusals_24h: {}, last_duplicate_at: null, decisions: [],
   config: { values: VALUES, sha256: CONFIG_SHA, bounds: BOUNDS, version: 3, stored: true }, experiment: null,
@@ -120,7 +120,7 @@ it("shows a running engine with five positions, the risk numbers and the results
 it("renders an unknown value as unavailable, never as zero", async () => {
   const unknown = off({
     quote: { bid: null, ask: null, spread: null, age_seconds: null, freshness: "unavailable", usable: false, max_age_seconds: 5 },
-    account: { initial_balance: 10000, balance: null, equity: null, margin_used: null },
+    account: { initial_balance: 10000, balance: null, equity: null, unproven_gain: null, margin_used: null },
     risk: { positions: 0, max_positions: 5, open_risk: null, reserved_risk: null, aggregate_limit: null, day: "2026-12-21", day_baseline: null, day_loss: null, day_limit: null, day_remaining: null, breaker_at: null },
   });
   const { panel } = await openScalping(unknown);

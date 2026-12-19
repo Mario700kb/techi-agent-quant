@@ -41,14 +41,15 @@ const REFUSAL: Record<string, string> = {
 };
 const REASON: Record<string, string> = {
   stop_loss: "Stop loss", take_profit: "Take profit", expired: "Time limit", daily_breaker: "Daily breaker", emergency_stop: "Emergency stop", kill_switch: "Kill switch", stopped: "Stopped",
+  gap_unresolved: "Unresolved after a gap (may be better than reality)",
 };
 const NOTE: Record<string, string> = {
-  held_shorter_than_five_polls: "Held for less than five polls", unobserved_gap: "A gap without observations", target_after_gap_booked_at_the_stop: "Target reached after a gap, booked at the stop",
+  held_shorter_than_five_polls: "Held for less than five polls", unobserved_gap: "A gap without observations", beyond_the_target_after_a_gap: "First price after the gap was beyond the target; whether the stop came first is unknown",
   quote_source_changed: "The quote source changed", quote_clock_changed: "The quote's clock changed", late_quote: "Priced by a late quote",
 };
 const CLASSES: Array<[Evidence, string, string]> = [
   ["reliable", "Reliable", "Observed without a gap, held long enough, no administrative close."],
-  ["inconclusive", "Inconclusive", "A gap, a changed quote source or a holding time of under ten seconds."],
+  ["inconclusive", "Inconclusive", "A gap, a late quote, a changed quote source or clock, or a holding time of under ten seconds."],
   ["administrative", "Administrative", "Closed by the daily breaker, an emergency stop or the kill switch."],
 ];
 
@@ -350,6 +351,7 @@ function AccountCard({ view, cfg }: { view: ScalpingView; cfg: Record<string, nu
           ["Positions", t("{n} of {max}", { n: r.positions, max: r.max_positions })],
           ["Opened today (a counter, not a quota)", <span key="o" className="num" title={t("Closed today: {n}", { n: view.today.closed })}>{view.today.opened}</span>],
           ["Daily drawdown limit", pct(cfg.daily_drawdown_limit)],
+          ["Gains after a gap (not counted for risk)", <span key="u" className="num">{usd(view.account.unproven_gain)}</span>],
         ]} />
       </div>
     </Card>

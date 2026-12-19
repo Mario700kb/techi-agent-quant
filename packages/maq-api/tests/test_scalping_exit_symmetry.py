@@ -12,8 +12,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from maq_api.db.models import ScalpAccount, ScalpDay, ScalpEvent, ScalpPosition, SignalPaperTrade
+from maq_api.scalping import ledger, risk
 from maq_api.scalping.view import view
 
+from .scalping_support import CONFIG
 from .test_scalping_engine import Rig, approval, eligible, late
 
 SPREAD = 0.2
@@ -69,7 +71,7 @@ EXITS: dict[str, tuple[str | None, str | None, float | None]] = {  # reason, evi
     "target": ("take_profit", "reliable", 4 - 0.1),
     "stop": ("stop_loss", "reliable", -3 - 0.1),
     "time limit": ("expired", "reliable", 1 - 0.1),
-    "target after a gap": ("stop_loss", "inconclusive", -2 - 0.1),
+    "target after a gap": ("gap_unresolved", "inconclusive", 4 - 0.1),
     "late target": (None, None, None),
     "late and beyond the target": ("expired", "inconclusive", 4 - 0.1),
     "late stop": ("stop_loss", "inconclusive", -3 - 0.1),
@@ -113,13 +115,13 @@ def test_a_stale_quote_is_shown_opens_nothing_and_executes_nothing(rig: Rig, sid
     assert row.max_gap_seconds > 60 and closed < rig.now
 
 
-@pytest.mark.parametrize(("gain", "reason", "distance"), [(0.5, None, None), (-3, "stop_loss", -3.1), (9, "stop_loss", -2.1)])
+@pytest.mark.parametrize(("gain", "reason", "distance"), [(0.5, None, None), (-3, "stop_loss", -3.1), (9, "gap_unresolved", 3.9)])
 @pytest.mark.parametrize("side", ["BUY", "SELL"])
 def test_the_first_fresh_quote_settles_what_the_gap_hid(
     rig: Rig, side: str, gain: float, reason: str | None, distance: float | None
 ) -> None:
     """Back inside: the position goes on and is marked. Beyond the stop: closed at the price seen. Beyond the target: nobody saw
-    whether the stop came first, so the planned loss is booked and named as an assumption."""
+    whether the stop came first, so neither is recorded; the position closes at the price seen, at most the target."""
     bid = opened(rig, side)
     rig.monitor.fresh = False
     for _ in range(20):
@@ -136,7 +138,7 @@ def test_the_first_fresh_quote_settles_what_the_gap_hid(
     row = rig.rows(ScalpPosition)[0]
     notes = (row.details or {})["notes"]
     assert row.evidence == "inconclusive" and "unobserved_gap" in notes
-    assert ("target_after_gap_booked_at_the_stop" in notes) is (gain == 9)
+    assert ("beyond_the_target_after_a_gap" in notes) is (gain == 9)
 
 
 def test_phase_a_without_the_server_setting_nothing_can_start(
@@ -155,3 +157,63 @@ def test_phase_a_without_the_server_setting_nothing_can_start(
     for table in (ScalpAccount, ScalpPosition, ScalpDay, ScalpEvent, SignalPaperTrade):
         assert rig.rows(table) == []
     assert not rig.engine.unfinished()  # so a start creates no scalping task
+
+
+@pytest.mark.parametrize("case", ["late answer first", "clock set back"])
+@pytest.mark.parametrize("side", ["BUY", "SELL"])
+def test_a_gap_stays_open_until_a_usable_quote_settles_it(rig: Rig, side: str, case: str) -> None:
+    """A feed that catches up, or a broker clock that is corrected, never turns an unseen target into a take profit."""
+    bid = opened(rig, side)
+    if case == "late answer first":
+        rig.now += timedelta(seconds=60)
+        late(rig, bid(9), delay=11)
+        assert result(rig, side)["reason"] is None
+        late(rig, bid(9), delay=9)
+    else:
+        late(rig, bid(1), delay=-50)
+        rig.now += timedelta(seconds=38)
+        late(rig, bid(9), delay=0)
+    got = result(rig, side)
+    assert (got["reason"], got["evidence"]) == ("gap_unresolved", "inconclusive")
+
+
+def test_a_gain_nobody_saw_never_loosens_a_limit(rig: Rig) -> None:
+    bid = opened(rig, "BUY")
+    rig.tick(bid(9), seconds=30)
+    gain = rig.rows(ScalpPosition)[0].net
+    assert gain > 0 and rig.account().balance == pytest.approx(10_000 + gain)
+    with rig.ctx.database.session() as db:
+        row = ledger.account(db)
+        assert row is not None
+        ledger.verify(db, row, [])
+        state = ledger.portfolio(db, row, [], None, CONFIG, rig.now)
+        body = view(db, rig.ctx, rig.now)
+    assert state is not None and (state.balance, state.eligible_equity) == (pytest.approx(10_000), pytest.approx(10_000))
+    assert risk.daily_loss(state) == pytest.approx(0)  # the day is neither better nor worse for it
+    assert body["account"]["equity"] == body["account"]["balance"] == pytest.approx(10_000 + gain, abs=0.01)  # shown as booked ...
+    assert body["account"]["unproven_gain"] == pytest.approx(gain, abs=0.01)  # ... and named
+    rig.now += timedelta(days=1)
+    rig.tick(1000)
+    assert max(rig.rows(ScalpDay), key=lambda d: d.day).baseline_equity == pytest.approx(10_000)
+
+
+def test_a_price_far_beyond_the_target_is_no_loss_on_a_new_day(rig: Rig) -> None:
+    rig.start()
+    for n in range(3):
+        rig.signal(f"s{n}", 1000 + 1.2 * n, target=20)
+        rig.tick(1000 + 1.2 * n)
+    rig.now += timedelta(days=1)
+    rig.tick(1060)
+    today = max(rig.rows(ScalpDay), key=lambda d: d.day)
+    assert {p.close_reason for p in rig.rows(ScalpPosition)} == {"gap_unresolved"}
+    assert today.breaker_at is None and today.baseline_equity == pytest.approx(10_000)
+
+
+def test_an_administrative_close_keeps_the_note_about_the_gap(rig: Rig) -> None:
+    bid = opened(rig, "BUY")
+    rig.tick(bid(1), seconds=30)
+    rig.client.post("/api/v1/scalping/emergency-stop", json={"reason": "operator test"})
+    rig.tick(bid(1))
+    row = rig.rows(ScalpPosition)[0]
+    assert (row.close_reason, row.evidence) == ("emergency_stop", "administrative")
+    assert "unobserved_gap" in (row.details or {})["notes"]

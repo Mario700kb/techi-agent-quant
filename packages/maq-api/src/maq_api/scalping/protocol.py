@@ -47,8 +47,11 @@ PROTOCOL: Final[dict[str, Any]] = {
               "worse, plus slippage", "take_profit": "the level, never better, less slippage",
               "time_limit": "the observed price, less slippage"},
     "protection": "the stop, the target and the time limit never change; no breakeven move, no trailing",
-    "ambiguity": f"after more than {ledger.MAX_GAP_SECONDS:g} s without a new quote a reached target is booked as the "
-                 "stop, and every result after such a gap is inconclusive. A new quote that arrives older than that opens nothing and "
+    "ambiguity": f"after more than {ledger.MAX_GAP_SECONDS:g} s without a new quote nobody knows what happened. A first "
+                 "quote beyond the stop closes at that observed price. A first quote beyond the target closes at that observed price, "
+                 "never better than the target, as 'gap_unresolved': neither a stop nor a target that nobody saw is recorded. Such a result can be better than "
+                 "reality was, so a gain of this kind never counts for position size, the daily loss or any other risk limit. Between the two "
+                 "the position goes on until its exit. Every result after a gap is inconclusive, or administrative. A new quote that arrives older than that opens nothing and "
                  "reaches no target, but still closes at the stop, the time limit, the daily breaker or an operator's stop, "
                  "never at a better price than the target; the same old quote read again closes nothing",
     "evidence": f"inconclusive: a gap, a late quote, a changed quote source or clock, or a holding time below {ledger.MIN_RELIABLE_HOLD_SECONDS:g} s; "

@@ -91,6 +91,7 @@ class Portfolio:
     exposures: Sequence[Exposure]
     entries: Sequence[datetime] = ()  # recent reservations, whatever became of them
     strategy_losses: Mapping[str, datetime] = field(default_factory=dict)  # last losing close per strategy
+    unproven_gain: float = 0.0  # already left out of ``balance``: gains booked after a gap nobody saw
 
     @property
     def equity(self) -> float:

@@ -25,6 +25,7 @@ ACCOUNT: Final = "xauusd-paper"
 MONEY_EPS: Final = 0.005
 MAX_GAP_SECONDS: Final = 10.0  # between two different quotes: what happened in between is unknown
 MIN_RELIABLE_HOLD_SECONDS: Final = 10.0  # below five polls the simulated sequence is not evidence
+GAP_UNRESOLVED: Final = "gap_unresolved"
 ADMINISTRATIVE: Final = frozenset({"daily_breaker", "emergency_stop", "kill_switch"})
 
 
@@ -109,9 +110,9 @@ def exit_fill(side: str, price: float, config: ScalpingConfig) -> float:
 
 
 def closing_level(p: ScalpPosition, market: Market) -> float:
-    """The price a close is booked at. A late quote never gives more than the target would have."""
+    """The price a close or a valuation is booked at: the observed one, never better than the target."""
     price = market.exit_side(p.side)
-    if not market.late or p.take_profit is None:
+    if p.take_profit is None:
         return price
     return min(price, p.take_profit) if p.side == "BUY" else max(price, p.take_profit)
 
@@ -121,12 +122,21 @@ def net_at(p: ScalpPosition, market: Market, config: ScalpingConfig) -> float:
     return gross_at(p, exit_fill(p.side, closing_level(p, market), config)) - commission(p, config)
 
 
+def unseen_gap(p: ScalpPosition, market: Market) -> bool:
+    """Whether nobody knows what happened between this position's last quote and this one. A clock that jumped back hides how long
+    it was, and a gap that only a late quote has answered is still open."""
+    step = (market.quote_time - _aware(p.last_observed_at or market.quote_time)).total_seconds()
+    return step > MAX_GAP_SECONDS or step < 0 or bool((p.details or {}).get("gap_open"))
+
+
 def exposures(active: Sequence[ScalpPosition], market: Market | None, config: ScalpingConfig) -> tuple[Exposure, ...]:
     out = []
     for p in active:
         pending = p.status == "reserved"
         reference = (p.signal_ask if p.side == "BUY" else p.signal_bid) if pending else float(p.entry_price or 0.0)
         value = 0.0 if pending or market is None else net_at(p, market, config)
+        if not pending and market is not None and unseen_gap(p, market):
+            value = min(value, 0.0)  # a gain nobody saw is no equity, not even for the day's baseline; a loss always counts
         out.append(Exposure(p.strategy, p.side, reference, p.risk_money, value))  # type: ignore[arg-type]
     return tuple(out)
 
@@ -143,7 +153,10 @@ def portfolio(db: Session, row: ScalpAccount, active: list[ScalpPosition], marke
     losses = db.execute(select(ScalpPosition.strategy, func.max(ScalpPosition.closed_at)).where(
         ScalpPosition.closed_at > now - timedelta(hours=1), ScalpPosition.net < 0)
         .group_by(ScalpPosition.strategy)).all()  # fmt: skip
-    return Portfolio(balance=row.balance, peak_balance=row.peak_balance,
+    # a gain after a gap may not be real: it stays on the balance, but never makes a position larger or the day's loss smaller
+    unproven = float(db.scalar(select(func.coalesce(func.sum(ScalpPosition.net), 0.0)).where(
+        ScalpPosition.status == "closed", ScalpPosition.close_reason == GAP_UNRESOLVED, ScalpPosition.net > 0)) or 0.0)  # fmt: skip
+    return Portfolio(balance=row.balance - unproven, unproven_gain=unproven, peak_balance=row.peak_balance,
                      baseline=day.baseline_equity if day else None,
                      breaker_tripped=bool(day and day.breaker_at), exposures=held, entries=tuple(recent),
                      strategy_losses={s: _aware(t) for s, t in losses if t is not None})  # fmt: skip
@@ -281,6 +294,12 @@ def close(db: Session, row: ScalpAccount, p: ScalpPosition, level: float, reason
     return True
 
 
+def position_notes(p: ScalpPosition) -> list[str]:
+    """Why this position's result is no evidence, as far as it is known now."""
+    notes = list((p.details or {}).get("taints") or [])
+    return [*notes, "unobserved_gap"] if p.max_gap_seconds > MAX_GAP_SECONDS else notes
+
+
 def same_source(db: Session, p: ScalpPosition, server: str | None) -> None:
     """A position priced by another broker server than its entry is no evidence any more."""
     if (p.details or {}).get("broker_server") != server:
@@ -309,8 +328,12 @@ def observe(db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, co
             now: datetime) -> str | None:  # fmt: skip
     """Apply one observed quote to an open position; returns the close reason when it closed.
 
-    Order: stop loss, take profit, time limit. A late quote can reach the stop or the time limit, never the target. After an unobserved gap the order of events is unknown: a target reached
-    after a gap is booked as a stop loss at the stop (the worst case), and every result after a gap is inconclusive.
+    Order: stop loss, take profit, time limit. A late quote can reach the stop or the time limit, never the target.
+
+    Only what was seen is booked. When the first quote after an unobserved gap is beyond the target, nobody knows whether the stop
+    came first: neither a stop loss nor a take profit is recorded. The position closes at that observed price, never better than
+    the target, as ``gap_unresolved``; a gain booked this way does not count for the risk limits (``portfolio``). Every result after a
+    gap is inconclusive, or administrative when the breaker, an emergency stop or the kill switch closed it.
     """
     assert p.stop_loss is not None and p.take_profit is not None and p.expires_at is not None
     sign = 1.0 if p.side == "BUY" else -1.0
@@ -318,26 +341,28 @@ def observe(db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, co
     # the time between two different quotes, by the broker's own clock: reading the same quote again is no observation
     step = (market.quote_time - _aware(p.last_observed_at or market.quote_time)).total_seconds()
     gap = max(step, 0.0)
+    unseen = unseen_gap(p, market)
+    beyond_target = sign * (price - p.take_profit) >= 0
     if step < 0:
         taint(db, p, "quote_clock_changed")
     if market.late:
         taint(db, p, "late_quote")
-    longest = max(p.max_gap_seconds, gap)
-    notes = list((p.details or {}).get("taints") or [])
-    if longest > MAX_GAP_SECONDS:
-        notes.append("unobserved_gap")
-    p.max_gap_seconds, p.observations = longest, p.observations + (gap > 0)
+    still_open = unseen and market.late and beyond_target
+    if still_open != bool((p.details or {}).get("gap_open")):
+        p.details = {**(p.details or {}), "gap_open": still_open}
+    p.max_gap_seconds, p.observations = max(p.max_gap_seconds, gap), p.observations + (gap > 0)
     p.best_price = price if p.best_price is None or sign * (price - p.best_price) > 0 else p.best_price
     p.worst_price = price if p.worst_price is None or sign * (price - p.worst_price) < 0 else p.worst_price
     if step != 0:
         p.last_bid, p.last_ask, p.last_observed_at = market.bid, market.ask, market.quote_time
     db.flush()
+    notes = position_notes(p)
     if sign * (price - p.stop_loss) <= 0:
         return "stop_loss" if close(db, row, p, price, "stop_loss", market, config, now, notes) else None
-    if sign * (price - p.take_profit) >= 0 and not market.late:
-        if gap > MAX_GAP_SECONDS:
-            notes.append("target_after_gap_booked_at_the_stop")
-            return "stop_loss" if close(db, row, p, p.stop_loss, "stop_loss", market, config, now, notes) else None
+    if beyond_target and not market.late:
+        if unseen:
+            notes.append("beyond_the_target_after_a_gap")
+            return GAP_UNRESOLVED if close(db, row, p, closing_level(p, market), GAP_UNRESOLVED, market, config, now, notes) else None
         return "take_profit" if close(db, row, p, p.take_profit, "take_profit", market, config, now, notes) else None
     if now >= _aware(p.expires_at):
         return "expired" if close(db, row, p, closing_level(p, market), "expired", market, config, now, notes) else None

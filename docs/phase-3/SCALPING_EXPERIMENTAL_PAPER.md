@@ -5,7 +5,7 @@ development; not deployed, not activated.
 
 | Identity | sha256 |
 |---|---|
-| Protocol | `240abc2b80a6c0ba65d61f8facb84613ecc3f8b289aeecca9775e62adabb7d03` |
+| Protocol | `8a60177bcc23fa248269dd8884e47f9e4d8bdd868b22edf6b505e80bef2bcf3f` |
 | Approved default configuration | `ef095f1b97946c5108d37c77730eaee1a366a6e04b2ba0e0c52308f8633c1c7f` |
 
 The authoritative text is `maq_api.scalping.protocol.PROTOCOL`. `test_scalping_continuity.py` pins both hashes: a change is a
@@ -44,7 +44,15 @@ broker action exists.
 - The monitor reads a quote about every 2 seconds. This is not a tick stream.
 - An entry fills at the first later quote, at the ask (BUY) or bid (SELL) plus slippage. A stop fills at the observed price or
   worse. A target never fills better than its level.
-- After more than 10 seconds without a **new** quote the order of events is unknown. A reached target is then booked as the stop.
+- After more than 10 seconds without a **new** quote nobody knows what happened in between. Only what is seen afterwards is booked:
+  - the first quote is beyond the stop: closed at that observed price (`stop_loss`);
+  - it is beyond the target: closed at that observed price, never better than the target (`gap_unresolved`). Neither a stop loss nor
+    a take profit is recorded, because nobody saw which came first. The result can therefore be better than reality was;
+  - it is between them: the position goes on until its exit, the time limit included.
+
+  Every such result is inconclusive, or administrative when the daily breaker, an emergency stop or the kill switch closed it.
+- A gain booked as `gap_unresolved` stays on the virtual balance but never counts for risk: not for the size of the next position, not
+  for the daily loss and not for any other limit. The panel shows its sum.
   Reading the same quote again is not a new observation.
 - A quote older than 10 seconds opens nothing and reaches no target. When it is a new quote, it still closes positions at the stop,
   the time limit, the daily breaker, an emergency stop or the kill switch, never at a better price than the target. The same old

@@ -316,7 +316,8 @@ class Engine:
                     if p.status == "reserved":
                         changed |= ledger.cancel(db, p, reason, now)
                     elif market is not None:
-                        changed |= ledger.close(db, row, p, ledger.closing_level(p, market), reason, market, config, now, [])
+                        changed |= ledger.close(db, row, p, ledger.closing_level(p, market), reason, market, config, now,
+                                                ledger.position_notes(p))
             except Exception:
                 good = False
                 log.exception("scalping PAPER: position %s could not be closed", p.id)

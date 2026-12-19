@@ -312,12 +312,13 @@ def test_a_stop_fills_at_the_observed_price_or_worse(store: Database) -> None:
         assert p.evidence == "inconclusive"  # held for less than five polls
 
 
-def test_a_target_after_an_unobserved_gap_is_booked_as_the_stop(store: Database) -> None:
+def test_beyond_the_target_after_an_unobserved_gap_records_neither_stop_nor_target(store: Database) -> None:
     with store.session() as db:
         p = one_open(db)
-        assert see(db, p, 1010, 60) == "stop_loss"
-        assert p.net == pytest.approx(-p.risk_money) and p.evidence == "inconclusive"
-        assert "target_after_gap_booked_at_the_stop" in (p.details or {})["notes"]
+        assert see(db, p, 1010, 60) == "gap_unresolved"
+        assert p.exit_price == pytest.approx((p.take_profit or 0) - 0.1) and p.evidence == "inconclusive"
+        assert "beyond_the_target_after_a_gap" in (p.details or {})["notes"]
+        assert (p.details or {})["exit_quote"]["bid"] == 1010  # the price that was really seen stays on record
 
 
 def test_a_gap_taints_the_result_for_good_and_the_time_limit_closes(store: Database) -> None:
