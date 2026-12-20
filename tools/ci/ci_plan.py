@@ -7,9 +7,9 @@
   (7 days), or when the dependencies changed since then. GitHub's own schedule would need this file on ``main``.
 * **fast** compares with the last commit whose run was green, never with the previous push: a run that a newer commit ended has proved
   nothing, so its changes stay in the next plan.
-* **Not known to be narrow means everything.** A file selects the tests that name its module, plus ``ALWAYS``. A dependency, a shared
-  fixture, configuration, the database layer, the application's frame, a CI file or a source file that no test names selects all tests.
-  This is a filter for routine commits. It is no evidence for a release: that is the full run.
+* A file selects the tests that **name** its module, plus ``ALWAYS``. A dependency, a shared fixture, configuration, the database layer, the
+  application's frame, a CI file or a source file that no test names selects all tests. Imports are not followed: a test that reaches a
+  module only through another one is not selected. This is a filter for routine commits and no evidence for a release: that is the full run.
 """
 
 from __future__ import annotations
@@ -40,14 +40,15 @@ ALWAYS: Final = (
     API + "test_scalping_continuity.py", API + "test_server_messages.py",
 )  # fmt: skip
 EVERYTHING: Final = (
-    "uv.lock", "pyproject.toml", "*/pyproject.toml", ".python-version", "conftest.py", "*/conftest.py", "tests/fakes/*", ".github/*",
+    "uv.lock", "pyproject.toml", "*/pyproject.toml", ".python-version", "conftest.py", "*/conftest.py", "tests/fakes/*", "tests/auth_support.py",
+    "tests/factories.py", "tests/markers.py", ".github/*", "packages/maq-api/src/maq_api/schemas.py",
     "tools/ci/*", "tools/release/local_ci.py", "tools/release/delivery.py", "config/*", "agents/prompts/*", "packages/maq-core/src/*",
     "packages/maq-api/src/maq_api/db/*", "packages/maq-api/src/maq_api/app.py", "packages/maq-api/src/maq_api/context.py",
     "packages/maq-api/src/maq_api/settings.py", "packages/maq-api/src/maq_api/permissions.py", "packages/maq-api/src/maq_api/routes/deps.py",
 )  # fmt: skip
 NO_PYTHON: Final = ("docs", "dev", "frontend")  # components whose files only select the tests that name them
 WINDOWS: Final = ("packages/maq-core/*", "packages/maq-brokers/*", "packages/maq-risk/*", "packages/maq-engine/*", "services/mt5-gateway/*",
-                  "execution/*", "tests/fakes/*", "tests/test_mt5_executor.py", "uv.lock", "pyproject.toml", ".github/workflows/fast.yml")  # fmt: skip
+                  "execution/*", "conftest.py", "tests/conftest.py", "tests/factories.py", "tests/markers.py", "tests/fakes/*", "tests/test_mt5_executor.py", "uv.lock", "pyproject.toml", ".github/workflows/fast.yml")  # fmt: skip
 WEB: Final = ("dashboard/*", ".github/workflows/fast.yml")
 LOCKS: Final = ("uv.lock", "*pyproject.toml", "dashboard/package.json", "dashboard/package-lock.json", "tools/ci/pip-audit/*", ".github/workflows/fast.yml")
 IMAGES: Final = ("docker/*", "compose*", "deploy/*", "tools/release/*", "tools/ci/*", "security/*", ".github/workflows/security.yml")
@@ -116,7 +117,8 @@ def changed(base: str) -> list[str] | None:
 
 
 def last_green() -> str | None:
-    runs = [r for flow in ("fast.yml", "ci.yml") for r in ((ask(f"actions/workflows/{flow}/runs?status=success&per_page=20") or {}).get("workflow_runs") or [])]
+    """Only a fast run counts: the full one has neither PostgreSQL nor the audits in it."""
+    runs = (ask("actions/workflows/fast.yml/runs?status=success&per_page=30") or {}).get("workflow_runs") or []
     for run in sorted(runs, key=lambda r: str(r["created_at"]), reverse=True):
         if changed(str(run["head_sha"])) is not None:
             return str(run["head_sha"])

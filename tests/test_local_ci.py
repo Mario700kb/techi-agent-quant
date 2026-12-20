@@ -168,7 +168,7 @@ def test_the_workflows_start_every_part_and_prove_that_nothing_is_missing() -> N
 
 
 def report_of(path: Path, cases: dict[str, int], inner: str = "", **sums: int) -> None:
-    body = "".join(f'<testcase file="{f}" name="t{k}" time="0.5">{inner}</testcase>' for f, n in cases.items() for k in range(n))
+    body = "".join(f'<testcase classname="{f}.TestX" file="where/it/was/written.py" name="t{k}" time="0.5">{inner}</testcase>' for f, n in cases.items() for k in range(n))
     sums = {"tests": sum(cases.values()), "failures": 0, "errors": 0, "skipped": 0, **sums}
     head = " ".join(f'{k}="{v}"' for k, v in sums.items())
     path.write_text(f"<testsuites><testsuite {head}>{body}</testsuite></testsuites>")
@@ -203,6 +203,20 @@ def test_a_test_that_stands_still_ends_its_job_and_is_named(tmp_path: Path, monk
     assert "Timeout" in shown and "test_stands_still" in shown and "test_fine.py" in shown
 
 
+def test_an_inherited_test_counts_where_it_ran(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A real run: the broker contract is written in one file and runs in three (CI of 2026-12-20 called that incomplete)."""
+    (tmp_path / "contract.py").write_text("class Contract:\n    def test_kept(self):\n        assert True\n")
+    for n in ("a", "b"):
+        (tmp_path / f"test_{n}.py").write_text(f"from contract import Contract\nclass Test{n.upper()}(Contract):\n    def test_own(self):\n        assert True\n")
+    (tmp_path / "pytest.ini").write_text("[pytest]\npythonpath = .\n")
+    monkeypatch.setattr(local_ci, "ROOT", tmp_path)
+    monkeypatch.delenv("MAQ_TEST_POSTGRES_URL", raising=False)
+    out = tmp_path / "out"
+    assert local_ci.main(["shard", "1", "--of", "1", "--processes", "2", "--out", str(out)]) == 0
+    assert local_ci.main(["complete", str(out), "--seconds", str(tmp_path / "s.json")]) == 0
+    assert set(json.loads((tmp_path / "s.json").read_text())) == {"test_a.py", "test_b.py"}
+
+
 # ---------------------------------------------------------------- what a routine commit needs
 def plan_of(*files: str) -> list[str] | None:
     from tools.ci import ci_plan
@@ -222,7 +236,7 @@ def test_a_routine_commit_runs_what_names_it_and_the_guards() -> None:
 
 
 @pytest.mark.parametrize("path", [
-    "uv.lock", "packages/maq-api/pyproject.toml", "conftest.py", "packages/maq-api/tests/conftest.py", "tests/fakes/mt5.py", "config/risk_config.yaml",
+    "uv.lock", "packages/maq-api/pyproject.toml", "conftest.py", "packages/maq-api/tests/conftest.py", "tests/fakes/mt5.py", "tests/auth_support.py", "tests/factories.py", "config/risk_config.yaml",
     ".github/workflows/ci.yml", "packages/maq-api/src/maq_api/db/models.py", "packages/maq-core/src/maq_core/safety.py",
     "packages/maq-api/src/maq_api/services/nobody_names_me.py", "packages/maq-api/tests/some_support.py", "something/new.bin"])  # fmt: skip
 def test_what_is_not_known_to_be_narrow_runs_everything(path: str) -> None:

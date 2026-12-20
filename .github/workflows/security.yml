@@ -275,7 +275,7 @@ jobs:
           test -f "$RUNNER_TEMP/layers/index.json" && cache=(--cache-from "type=local,src=$RUNNER_TEMP/layers") \
             || cache=(--cache-to "type=local,dest=$RUNNER_TEMP/layers,mode=max")
           docker build -f docker/mt5/Dockerfile --builder kept --load "${cache[@]}" \
-            --build-arg "MAQ_BUILD_COMMIT=$GITHUB_SHA" -t techi-mt5:ci .
+            --build-arg MAQ_BUILD_COMMIT=ci -t techi-mt5:ci .   # a constant: the commit would end the cache before the large layer
       - name: Image identity (non-root 10003, tini, supervisor)
         run: |
           test "$(docker image inspect techi-mt5:ci --format '{{.Config.User}}')" = "10003:10003"

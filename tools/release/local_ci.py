@@ -23,6 +23,7 @@ Standard library only. It is evidence for the operator, not a decision: OD-29 st
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
 import re
@@ -201,7 +202,7 @@ def shares(counts: Counter[str], seconds: dict[str, float], of: int, processes: 
 
 def database(url: str, name: str) -> str:
     """A new, empty database of this name beside the one of ``url``, and its address."""
-    import psycopg
+    psycopg = importlib.import_module("psycopg")  # an extra: only a job with a database has it
 
     plain, _, _ = url.replace("+psycopg", "").rpartition("/")
     with psycopg.connect(url.replace("+psycopg", ""), autocommit=True) as db:
@@ -242,9 +243,14 @@ def complete(folder: Path, counts: Counter[str], postgres: bool) -> tuple[list[s
     reports = sorted(folder.rglob("*.xml"))
     sums, why = totals(reports)
     ran, seconds = Counter[str](), Counter[str]()
+    # the class name follows the node id; the "file" of an inherited test is where it was written, not where it ran
+    modules = {file.removesuffix(".py").replace("/", "."): file for file in counts}
     for report in reports:
         for case in ET.parse(report).getroot().iter("testcase"):
-            file = str(case.get("file")).replace("\\", "/")
+            name = str(case.get("classname"))
+            while name and name not in modules:
+                name = name.rpartition(".")[0]
+            file = modules.get(name) or f"unknown: {case.get('classname')}"
             ran[file] += 1
             seconds[file] += float(case.get("time") or 0)  # type: ignore[assignment]
     wrong = [f"{f}: {counts[f]} collected, {ran[f]} ran" for f in sorted(counts.keys() | ran.keys()) if counts[f] != ran[f]]
