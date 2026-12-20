@@ -1,0 +1,103 @@
+{
+ "format": "techi-ci-performance/1",
+ "issue": "AQ #15",
+ "recorded_at": "2026-12-20",
+ "cause_of_three_hours": "not slow tests: one Python 3.11 job of run 50635357467 stood still after a lost cancellation, and no job had a time limit (GitHub's own is six hours)",
+ "before": {
+  "ci": {
+   "runs": [
+    50505678232,
+    50512681953,
+    50521392908,
+    50529362699
+   ],
+   "wall_minutes": [
+    39.0,
+    33.8,
+    34.0,
+    39.6
+   ],
+   "runner_minutes": [
+    199,
+    211,
+    208,
+    206
+   ]
+  },
+  "security": {
+   "runs": [
+    50505681461,
+    50512684430,
+    50521395696,
+    50635360516
+   ],
+   "wall_minutes": [
+    22.0,
+    19.1,
+    21.2,
+    16.2
+   ],
+   "runner_minutes": [
+    80,
+    77,
+    75,
+    72
+   ]
+  },
+  "fast": "none"
+ },
+ "after": {
+  "ci": {
+   "runs": [
+    50660277670,
+    50661343082
+   ],
+   "wall_minutes": [
+    13.2,
+    15.5
+   ],
+   "runner_minutes": [
+    68,
+    80
+   ],
+   "scope": "Python 3.13 and 3.11"
+  },
+  "security": {
+   "runs": [
+    50653871794,
+    50661345880
+   ],
+   "wall_minutes": [
+    12.2,
+    13.9
+   ],
+   "runner_minutes": [
+    40,
+    40
+   ]
+  },
+  "fast": {
+   "runs": [
+    50661338224
+   ],
+   "wall_minutes": [
+    9.7
+   ],
+   "runner_minutes": [
+    32
+   ],
+   "scope": "every test on PostgreSQL 18: the CI files themselves had changed. A narrow change runs fewer files"
+  }
+ },
+ "cost": "standard runners of a public repository: no charge per minute",
+ "changes": [
+  "four pytest processes per job, whole files spread by measured seconds (tools/ci/test_seconds.json)",
+  "coverage on 3.13 only",
+  "a test that stands still ends after 5 minutes with its stack; every job has a limit",
+  "a proof that every collected test ran exactly once",
+  "fast.yml: since the last green fast run, a newer push ends an older run",
+  "Python 3.11 on request, after 7 days without a complete pass, or with new dependencies"
+ ],
+ "docker_layers": "kept for the MT5 gateway image; the first measurements show no gain yet (4.3 to 5.3 minutes against 4.0 to 4.5 before)",
+ "review": "independent: 35fc1be FAIL (could not turn green), 9ee4747 PASS WITH FINDINGS"
+}

@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03280_RC1_DEPLOYMENT.json`](evidence/deploy/V03280_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03281_RC1_DEPLOYMENT.json`](evidence/deploy/V03281_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.28.0-rc1 (live ticks of the scalping terminal are read and measured; scalping protocol 3 is not offered) and the MT5 gateway MT-3 + MT-4 on ea-scalping** |
-| Commits | `8be9bd8..71561b5 (AQ #10, #25, #36)` |
-| Image digests (short) | api `ff871527`, mt5_ea `0ce6eab5`, mt5_primary `217bb7e6`, sandbox `e0f7417b`, worker `ad7b920f` |
+| Release | **v03.28.1-rc1 (the overview shows Scalping beside Intraday PAPER); gateway and settings of v03.28.0-rc1 unchanged** |
+| Commits | `71561b5..8827740 (AQ #15, #25)` |
+| Image digests (short) | api `da8854a0`, mt5_ea `0ce6eab5`, mt5_primary `217bb7e6`, sandbox `e0f7417b`, worker `ad7b920f` |
 | Sandbox / engine identity | `e0f7417b` (unchanged) |
-| Backups | techi-backup-20261220T173209Z; techi-backup-20261220T174459Z |
-| Rollback target | previous release `v03.27.0-rc3`; procedure in the record |
+| Backups | techi-backup-20261220T183008Z |
+| Rollback target | api: techi-deploy apply --label v032801-rc1-rollback --api-image <the previous api image named above> --execute. Ticks off: techi-deploy apply --label v032801-rc1-ticks-off --set TECHI_TICK_STREAM=... |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->

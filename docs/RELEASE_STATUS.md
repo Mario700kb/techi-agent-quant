@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03280_RC1_DEPLOYMENT.json`](evidence/deploy/V03280_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03281_RC1_DEPLOYMENT.json`](evidence/deploy/V03281_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.28.0-rc1 (live ticks of the scalping terminal are read and measured; scalping protocol 3 is not offered) and the MT5 gateway MT-3 + MT-4 on ea-scalping** |
-| Commits | `8be9bd8..71561b5 (AQ #10, #25, #36)` |
-| Image digests (short) | api `ff871527`, mt5_ea `0ce6eab5`, mt5_primary `217bb7e6`, sandbox `e0f7417b`, worker `ad7b920f` |
+| Release | **v03.28.1-rc1 (the overview shows Scalping beside Intraday PAPER); gateway and settings of v03.28.0-rc1 unchanged** |
+| Commits | `71561b5..8827740 (AQ #15, #25)` |
+| Image digests (short) | api `da8854a0`, mt5_ea `0ce6eab5`, mt5_primary `217bb7e6`, sandbox `e0f7417b`, worker `ad7b920f` |
 | Sandbox / engine identity | `e0f7417b` (unchanged) |
-| Backups | techi-backup-20261220T173209Z; techi-backup-20261220T174459Z |
-| Rollback target | previous release `v03.27.0-rc3`; procedure in the record |
+| Backups | techi-backup-20261220T183008Z |
+| Rollback target | api: techi-deploy apply --label v032801-rc1-rollback --api-image <the previous api image named above> --execute. Ticks off: techi-deploy apply --label v032801-rc1-ticks-off --set TECHI_TICK_STREAM=... |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
@@ -35,12 +35,13 @@ Generated from [`V03280_RC1_DEPLOYMENT.json`](evidence/deploy/V03280_RC1_DEPLOYM
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
 | Deployed 2026-12-19/20 | **v03.26.2-rc1**, **v03.26.3-rc1** and **v03.27.0-rc3**, one after the other in one closed market. rc3 replaces v03.27.0-rc2, which was never deployed | [rc3 record](evidence/deploy/V03270_RC3_DEPLOYMENT.json) |
 | Deployed 2026-12-20 | **v03.28.0-rc1** and the **MT5 gateway** `0ce6eab5` on `ea-scalping` (clock change fix and live ticks). Scalping protocol 3 is not offered | [record](evidence/deploy/V03280_RC1_DEPLOYMENT.json) |
+| Deployed 2026-12-20 | **v03.28.1-rc1**: the overview shows Scalping beside Intraday PAPER | [record](evidence/deploy/V03281_RC1_DEPLOYMENT.json) |
 | Next | The same gateway image on `primary`, before the clock change of 2027-03-14: needs its own approval and the real-terminal acceptance | [record](evidence/release/V03280_RC1_CANDIDATE.json), [ADR-0023](adr/0023-two-terminals-two-engines.md) |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
 | Hard deadline | **Met 2026-12-18:** the gateway D3 fix runs on primary (`217bb7e6`, [record](evidence/deploy/V03250_WEEKEND1_DEPLOYMENT.json)); the deadline was 2027-03-14. Observe the DST switch on that day | M-23, [OD-25](phase-3/DECISIONS.md#od-25) |
-| CI | On GitHub Actions, started by hand (OD-29, operator direction 2026-12-19): the complete tests in parallel parts, Windows, PostgreSQL 18, images and scans | [record](evidence/release/NEXT_WAVE_2026_12_CANDIDATES.json) |
+| CI | On GitHub Actions (operator directions 2026-12-19 and 2026-12-20): `fast.yml` for every push, `ci.yml` + `security.yml` by hand for a release | [record](evidence/release/CI_PERFORMANCE_2026_12_20.json) |
 | Source custody | All release lines pushed to the private origin in A2a.1 Stage 3 (local = `origin/*`). **No tags.** The M-01 acceptance item "restore from the copy builds the same image digest" is NOT VERIFIED | Stage 3; `git tag` empty; M-01 |
 | Image signing | **Optional, never a deployment gate** (OD-38, permanent, 2026-12-04). `release.py verify` checks archive SHA-256, scan and platform; a signature only with `--allowed-signers` | OD-38 |
 

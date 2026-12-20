@@ -1,0 +1,37 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.28.1-rc1 (the overview shows Scalping beside Intraday PAPER); gateway and settings of v03.28.0-rc1 unchanged",
+ "release_commit": "8827740",
+ "commits": [
+  "71561b5..8827740 (AQ #15, #25)"
+ ],
+ "approval": "operator, 2026-12-20 (chat): GO for commit 8827740, image da8854a0, before 20:45 local time, subject to every mandatory check; no further features or releases that night",
+ "images": {
+  "api": "sha256:da8854a09110ce7e475cd5903c0afbacf0b7991c95d6b95082d00ad13f98c20e (techi-api:8827740d503b)",
+  "worker": "sha256:ad7b920febfad6248e7d0f817f3ed86d9a5284307e2e53df454a25ec52d0e3d1 (unchanged)",
+  "sandbox": "sha256:e0f7417b0a25394042d160111c79c8244e3d098ce6ca701aa42524da616104dd (unchanged)",
+  "mt5_primary": "sha256:217bb7e61c9775efdf16e87910a295ab89d19a56725cbe08ab6257b4ea830145 (unchanged)",
+  "mt5_ea": "sha256:0ce6eab55d52aae4905dd8169ae5997511fb63c69d7b5f4e1a142cff7485253b (techi-mt5:mt4-71561b5) (unchanged)"
+ },
+ "previous_images": {
+  "api": "sha256:ff87152703b4bc6fe7b08d577bcb7ca939466a132bd4ede05477abaeab071ae2 (v03.28.0-rc1; tagged rollback-pre-v03.28.1-rc1)"
+ },
+ "build": "clean clone at 8827740, linux/amd64; archive sha256 7ff7e828... equal on the host; 0 Critical, 60 High, no vulnerability that v03.28.0-rc1 did not have; gitleaks 0",
+ "qa": "on 8827740: CI run 50661343082 15 of 15 (Python 3.13 and 3.11: 6,525 passed, 0 failed, every collected test once; coverage 87 %), Security run 50661345880 15 of 15, Fast run 50661338224 11 of 11; dashboard 706 passed. Image files equal to the commit; protocol 1 identical to v03.28.0-rc1 on 6 synthetic seeds",
+ "review": "independent: 9ee4747 FAIL (a running engine without a price read 'never activated'), a0ddbde PASS WITH FINDINGS; 8827740 is the correction that review asked for, covered by tests and not read again",
+ "migration": "none (0027_account_type_ea_magic)",
+ "backups": [
+  "techi-backup-20261220T183008Z"
+ ],
+ "deploy": "2026-12-20 18:30:08Z to 18:31:17Z with techi-deploy, market closed, both DEMO accounts flat, 0 virtual positions, 0 analyses. Only the api container was recreated",
+ "observation": "5 minutes (18:31:30Z to 18:36:31Z): clean, 0 restarts, 0 errors",
+ "post_checks": "9 groups of facts identical before and after; scalping goes on under protocol 1; ticks of *****870 read every 101 ms at the median, 0 errors; tick protocol offered: 0; locks True/False/False; data routes 401 without a session. The dashboard files on the host equal those of the approved image. In Chrome with synthetic data: the cards are complete; closed market to live without a reload in 28.5 s, a price of another account ignored, not live 9.4 s after the last price",
+ "open": [
+  "the acceptance of the live ticks with an open market: started by the host at 2026-12-20 23:10Z",
+  "20 good hours on 2 trading days for protocol 2 and for protocol 3, counted apart: 2026-12-22 14:02Z at the earliest",
+  "the host step that offers protocol 3: to be added, tested and reviewed",
+  "the gateway of primary: before 2027-03-14, with its own approval. Its terminal will install the same live update at its next restart",
+  "operational observation for three trading days, 2026-12-21 to 23: one read-only reading every 15 minutes on the host"
+ ],
+ "rollback": "api: techi-deploy apply --label v032801-rc1-rollback --api-image <the previous api image named above> --execute. Ticks off: techi-deploy apply --label v032801-rc1-ticks-off --set TECHI_TICK_STREAM= --set TECHI_SCALPING_TICK_PROTOCOL=0 --execute (host_steps_f.sh ticks-off refuses: it knows the earlier image only), then gateway_steps3.sh rollback ea-scalping"
+}
