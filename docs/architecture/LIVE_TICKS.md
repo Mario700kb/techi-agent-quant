@@ -1,6 +1,6 @@
 # Live ticks of the scalping terminal (MT-4)
 
-**State 2026-12-20:** developed and tested with simulated terminals. Not deployed. Scalping protocol 3 is off and was never activated.
+**State 2026-12-20:** developed and tested with simulated terminals. Deployed on 2026-12-20 (v03.28.0-rc1 and the gateway of `ea-scalping`): the ticks are read and measured. Scalping protocol 3 is not offered and was never activated.
 
 Every tick of *****870 reaches the scalping engine in order and once. Intraday stays on *****361 with its polled quotes: nothing listens to that
 terminal's ticks, and its collector sleeps.

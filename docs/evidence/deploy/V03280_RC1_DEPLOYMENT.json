@@ -1,0 +1,37 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.28.0-rc1 (live ticks of the scalping terminal are read and measured; scalping protocol 3 is not offered) and the MT5 gateway MT-3 + MT-4 on ea-scalping",
+ "release_commit": "71561b5",
+ "commits": [
+  "8be9bd8..71561b5 (AQ #10, #25, #36)"
+ ],
+ "approval": "operator, 2026-12-20 (chat): the api, the new gateway on *****870, reading ticks without protocol 3, and the real acceptance after midnight with a rollback when it fails; given after the GO report that named the cancelled CI run and the new vulnerability findings",
+ "images": {
+  "api": "sha256:ff87152703b4bc6fe7b08d577bcb7ca939466a132bd4ede05477abaeab071ae2 (techi-api:71561b502299)",
+  "worker": "sha256:ad7b920febfad6248e7d0f817f3ed86d9a5284307e2e53df454a25ec52d0e3d1 (unchanged)",
+  "sandbox": "sha256:e0f7417b0a25394042d160111c79c8244e3d098ce6ca701aa42524da616104dd (unchanged)",
+  "mt5_primary": "sha256:217bb7e61c9775efdf16e87910a295ab89d19a56725cbe08ab6257b4ea830145 (unchanged)",
+  "mt5_ea": "sha256:0ce6eab55d52aae4905dd8169ae5997511fb63c69d7b5f4e1a142cff7485253b (techi-mt5:mt4-71561b5)"
+ },
+ "previous_images": {
+  "api": "sha256:5142b8216891cd7ff7ff09c91f968965ce9569299085d0eb7f83af0df6510a46 (v03.27.0-rc3; tagged rollback-pre-v03.28.0-rc1)",
+  "mt5_ea": "sha256:4abf3537c880aa9bfd7eaa94e722ad7d0fda3e50aac1db5040e5251c049cdf27 (tagged rollback-pre-mt4-ea-scalping)"
+ },
+ "qa": "docs/evidence/release/V03280_RC1_CANDIDATE.json: Python 3.13 5 of 5 parts and security 17 of 17 on the release commit; the full CI run itself was cancelled because one Python 3.11 job stood still, and is no pass",
+ "migration": "none (0027_account_type_ea_magic)",
+ "backups": [
+  "techi-backup-20261220T173209Z",
+  "techi-backup-20261220T174459Z"
+ ],
+ "deploy": "2026-12-20, market closed, both DEMO accounts flat. Api 17:32Z to 17:33:25Z. Gateway of ea-scalping: first attempt 17:39:26Z returned to the old image by itself; second attempt 17:42Z accepted; rollback exercised for real and deployed again by 17:45Z. Reading of ticks on at 17:45Z",
+ "first_attempt": "MetaTrader had a live update of its own waiting (build 6380 to 6410) and installed it at the first restart: the terminal ended with code 0, the supervisor ended the container, Compose called that a failure. Not the image: the gateway had not been reached. The old gateway then ran on build 6410 as well",
+ "observation": "5 minutes after the api (17:33Z) and 5 minutes after the last step (17:46Z to 17:51Z): clean, 0 restarts, 0 errors in both logs",
+ "post_checks": "9 groups of facts identical before and after; accept_real.py PASS twice on the real terminal (account, positions, clock, history across both clock changes); the container of primary never changed; scalping goes on under protocol 1; tick protocol offered: 0; locks True/False/False. Tick reader in the closed market: every 101 ms at the median, a read takes 2 ms at the median and 7.4 ms at p99, 0 errors",
+ "open": [
+  "the acceptance of the live ticks with an open market: started by the host at 2026-12-20 23:10Z, result in ticks.json; on a failure: host_steps_f.sh ticks-off, then gateway_steps3.sh rollback ea-scalping, before 07:00Z",
+  "20 good hours on 2 trading days for protocol 2 and for protocol 3, counted apart: 2026-12-22 14:02Z at the earliest",
+  "the host step that offers protocol 3: to be added, tested and reviewed",
+  "the gateway of primary: before 2027-03-14, with its own approval. Its terminal will install the same live update at its next restart"
+ ],
+ "rollback": "~/release-v032800rc1/host_steps_f.sh ticks-off, then bash ~/release-gateway-ticks/gateway_steps3.sh rollback ea-scalping; the api: host_steps_f.sh rollback (v03.27.0-rc3, same schema)"
+}

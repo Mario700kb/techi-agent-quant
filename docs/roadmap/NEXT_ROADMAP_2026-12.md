@@ -131,7 +131,7 @@ Every step is its own release with its own approval. Nothing here lifts a lock, 
 | 0 | v03.26.2-rc1 | maintenance, unchanged | **deployed** 2026-12-19, [record](../evidence/deploy/V03262_RC1_DEPLOYMENT.json) | done |
 | 1 | v03.26.3-rc1 | **MT-1, CH-1:** both terminals watched; honest chart prices; polling defects | **deployed** 2026-12-19, [record](../evidence/deploy/V03263_RC1_DEPLOYMENT.json) | done |
 | 2 | v03.27.0-rc3 | **MD-1, MT-2, CH-2:** a price source per engine, scalping protocol 2, deal ownership, two chart pages, migration 0027 | **deployed** 2026-12-20, [record](../evidence/deploy/V03270_RC3_DEPLOYMENT.json) | done |
-| 3 | gateway | **MT-3:** right times across a clock change, older candles, `/deals` on primary | candidate image `4df50489` ready, [record](../evidence/release/NEXT_WAVE_2026_12_CANDIDATES.json) | approval of an MT5 change; live before **2027-03-14** |
+| 3 | gateway | **MT-3:** right times across a clock change, older candles, `/deals` on primary | on `ea-scalping` since 2026-12-20 (`0ce6eab5`, with the live ticks), [record](../evidence/deploy/V03280_RC1_DEPLOYMENT.json); `primary` open | approval of an MT5 change; live before **2027-03-14** |
 | 4 | activation | scalping protocol 2 on *****870 | not started | 2 to 3 trading days of measurement; the operator's own activation |
 
 **Done on 2026-12-19/20:** scalping protocol 1 activated by the operator; the three releases in one closed market (operator decision: no waiting weeks).

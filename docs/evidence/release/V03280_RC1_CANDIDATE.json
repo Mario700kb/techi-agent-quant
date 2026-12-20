@@ -2,7 +2,7 @@
  "format": "techi-candidate-acceptance/2",
  "release": "v03.28.0-rc1 and the MT5 gateway MT-3 + MT-4",
  "recorded_at": "2026-12-20",
- "deployed": false,
+ "deployed": "2026-12-20, docs/evidence/deploy/V03280_RC1_DEPLOYMENT.json",
  "commit": "71561b502299d3e16532c7fa31d45bb23899d0f9",
  "schema": "0027_account_type_ea_magic (no migration)",
  "api": {

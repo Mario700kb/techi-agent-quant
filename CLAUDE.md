@@ -1127,7 +1127,7 @@ code reads, add it to the schema too.
 - Gateway `GET /bars/{symbol}/before` is for the operator's chart only, never research. With a documented server rule every time is
   converted by the offset valid THEN (`Mt5Broker.set_server_time_rule`).
 
-### Live ticks and scalping protocol 3 (MT-4, 2026-12-20; development, not deployed; docs/architecture/LIVE_TICKS.md; no migration)
+### Live ticks and scalping protocol 3 (MT-4; v03.28.0-rc1 deployed 2026-12-20: ticks are read, protocol 3 is NOT offered; docs/architecture/LIVE_TICKS.md; no migration)
 - `maq_mt5_gateway.ticks` (collector, WebSocket `techi-ticks/1`, read token) -> `maq_brokers.tick_stream` (client) -> `services.tick_feed` ->
   `scalping.tick_engine`. Off unless `MAQ_API_TICK_STREAM`; protocol 3 is offered only with `MAQ_API_SCALPING_TICK_PROTOCOL=1` and its own gates.
 - Inside one stream the numbers have no hole. Whatever cannot be vouched for starts a NEW stream: never number on over a doubt.
