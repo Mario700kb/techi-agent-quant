@@ -127,3 +127,5 @@ dda5f59f20936fe49d22ed27de1ccbb194513793:docs/evidence/deploy/V03121_RC1_OPERATI
 acd5e8f3223e82266d0e9c952fcbd06f299c3bd3:packages/maq-api/tests/test_ea_protocol.py:generic-api-key:27
 acd5e8f3223e82266d0e9c952fcbd06f299c3bd3:services/mt5-gateway/tests/test_gateway_ea.py:generic-api-key:36
 acd5e8f3223e82266d0e9c952fcbd06f299c3bd3:tests/fixtures/ea_protocol_vectors.json:generic-api-key:8
+# a synthetic test constant followed by a symbol name on one line; no credential
+a3cf703f621b3261d9ad9ccd496b9036d3fad497:services/mt5-gateway/tests/test_gateway_ticks.py:generic-api-key:483

@@ -480,7 +480,7 @@ async def test_the_gateway_serves_the_stream_of_its_simulated_terminal() -> None
     sim.ticks["XAUUSD"] = np.array([row(server_ms + 1, 1000.0)], dtype=dtype)
     broker = Mt5Broker(sim, server_time_offset=timedelta(hours=2))
     await broker.connect()
-    app = create_app(broker, token=TOKEN, tick_symbol="XAUUSD")
+    app = create_app(broker, tick_symbol="XAUUSD", token=TOKEN)
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
