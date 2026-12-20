@@ -1,0 +1,27 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.26.2-rc1 (maintenance, AQ #14, #15, #16, #18, #30)",
+ "release_commit": "076bf10",
+ "commits": [
+  "958da47..076bf10"
+ ],
+ "approval": "operator, 2026-12-19 (chat): final production delivery; consolidated application deployment and migration 0027, conditional on every gate; intermediate releases one after the other in the same window",
+ "images": {
+  "api": "sha256:7d1ae56f5129d42f351a7bb1b74bf933543799922136b6038053f1f12bce57f2",
+  "worker": "sha256:ad7b920febfad6248e7d0f817f3ed86d9a5284307e2e53df454a25ec52d0e3d1 (unchanged)",
+  "sandbox": "sha256:e0f7417b0a25394042d160111c79c8244e3d098ce6ca701aa42524da616104dd (unchanged)",
+  "mt5_primary": "sha256:217bb7e61c9775efdf16e87910a295ab89d19a56725cbe08ab6257b4ea830145 (unchanged)",
+  "mt5_ea": "sha256:4abf3537c880aa9bfd7eaa94e722ad7d0fda3e50aac1db5040e5251c049cdf27 (unchanged)"
+ },
+ "previous_images": {
+  "api": "sha256:92c0ac7ab5002c90054a63093baaefb87e2d61db742a2f55890f756564ea2dc6 (v03.26.1-rc1)"
+ },
+ "migration": "none (0026_scalping_paper)",
+ "backups": [
+  "techi-backup-20261219T185406Z"
+ ],
+ "deploy": "2026-12-19 18:54:03Z, market closed; host_steps_c.sh; API first, then monitor.py ecdac639",
+ "observation": "5 minutes, clean; 12 health checks ok",
+ "post_checks": "0 positions, 0 analyses; scalping not activated",
+ "rollback": "~/release-v032602rc1/host_steps_c.sh (retired by the next release)"
+}

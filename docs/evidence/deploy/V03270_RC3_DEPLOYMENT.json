@@ -1,0 +1,37 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.27.0-rc3 (two terminals, two engines: OD-46, OD-47; an Intraday emergency stop of its own)",
+ "release_commit": "8be9bd8",
+ "commits": [
+  "1fc897f..8be9bd8 (AQ #10, #25, #31)"
+ ],
+ "approval": "operator, 2026-12-19 (chat): final production delivery; consolidated application deployment and migration 0027, conditional on every gate; intermediate releases one after the other in the same window; confirmed for rc3 on 2026-12-19 after the operator's own activation of Scalping protocol 1",
+ "images": {
+  "api": "sha256:5142b8216891cd7ff7ff09c91f968965ce9569299085d0eb7f83af0df6510a46 (techi-api:8be9bd8a39b3)",
+  "worker": "sha256:ad7b920febfad6248e7d0f817f3ed86d9a5284307e2e53df454a25ec52d0e3d1 (unchanged)",
+  "sandbox": "sha256:e0f7417b0a25394042d160111c79c8244e3d098ce6ca701aa42524da616104dd (unchanged)",
+  "mt5_primary": "sha256:217bb7e61c9775efdf16e87910a295ab89d19a56725cbe08ab6257b4ea830145 (unchanged)",
+  "mt5_ea": "sha256:4abf3537c880aa9bfd7eaa94e722ad7d0fda3e50aac1db5040e5251c049cdf27 (unchanged)"
+ },
+ "previous_images": {
+  "api": "sha256:0bade11c1ead0b96f2daa389e2dfcc2b67889a93508ca0b395ad83f8be3c752d (v03.26.3-rc1; tagged rollback-pre-v03.27.0-rc3)"
+ },
+ "replaces": "v03.27.0-rc2 (c60aa21), kept unchanged and never deployed: Intraday PAPER could only be stopped with the global switch, which also stops Scalping",
+ "build": "clean clone at 8be9bd8, linux/amd64; archive sha256 b2c605f8... equal on the host; 0 Critical, 60 High, no CVE that rc1 did not have; gitleaks 0",
+ "qa": "GitHub CI run 50529362699 14 of 14 (the dashboard job passed on its second attempt: two tests had missed a one-second wait on the runner; one of them took 979 ms in the earlier green run) and Security run 50528828937 17 of 17, both on 8be9bd8. Image: files equal to the commit; protocol 1 identical to v03.26.3-rc1 on 6 synthetic seeds; 48 terminal isolation checks; migration 0027 forward, refused without a lock, and back; host script 197 checks",
+ "review": "independent: d8a32b0 FAIL (a global halt hid the engine's own emergency stop), a71245e PASS WITH FINDINGS, 8be9bd8 PASS",
+ "migration": "0027_account_type_ea_magic, applied with the owner role; grants verified",
+ "backups": [
+  "techi-backup-20261220T124820Z"
+ ],
+ "deploy": "2026-12-20 12:48:17-12:49:36Z, market closed; both DEMO accounts 0 positions and 0 orders, 0 analyses, 0 virtual positions; host_steps_e2.sh (reviewed logic, names of rc3 only); compose.onprem.yaml 570ad598, deploy.py 0a6fd442",
+ "observation": "5 minutes (12:49:37Z to 12:54:37Z): clean",
+ "post_checks": "14 groups of facts identical before and after (Intraday trades, scalping account and experiment, accounts, bindings, schedule, switches, shadow experiments, execution records); scalping recovered at 12:49:33Z under protocol 1 on *****361; 13 health checks ok; locks True/False/False; data routes 401 without a session",
+ "open": [
+  "the operator declares both account types; then host_steps_e2.sh prices, before Sunday 20:00Z",
+  "protocol 2 needs 20 good hours of *****870 on 2 trading days: 2026-12-22 14:02Z at the earliest",
+  "the MT5 gateway stays unchanged; its clock change fix is needed before 2027-03-14"
+ ],
+ "known_limits": "docs/evidence/release/V03270_RC2_CANDIDATE.json, known_limits",
+ "rollback": "~/release-v032700rc3/host_steps_e2.sh rollback on the host: downgrade to 0026, then v03.26.3-rc1; that release ignores an Intraday stop"
+}

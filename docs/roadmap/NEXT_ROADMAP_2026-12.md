@@ -126,17 +126,17 @@ operator on 2026-12-19**, with its memory and account needs.
 
 Every step is its own release with its own approval. Nothing here lifts a lock, places an order or adds a paid AI call.
 
-| Order | Release | Content | State on 2026-12-19 | Needs before deployment |
+| Order | Release | Content | State on 2026-12-20 | Needs before deployment |
 |---|---|---|---|---|
-| 0 | v03.26.2-rc1 | maintenance, unchanged | candidate accepted | Scalping acceptance, operator |
-| 1 | v03.26.3-rc1 | **MT-1, CH-1:** both terminals watched; honest chart prices; polling defects | candidate `1fc897f` ready, [record](../evidence/release/NEXT_WAVE_2026_12_CANDIDATES.json) | after 0; the API first, then `monitor.py` |
-| 2 | v03.27.0-rc2 | **MD-1, MT-2, CH-2:** a price source per engine, scalping protocol 2, deal ownership, two chart pages, migration 0027 | candidate `c60aa21`, [record](../evidence/release/V03270_RC2_CANDIDATE.json); rc1 is kept and not deployed | after 1; approval of the migration; account types declared |
+| 0 | v03.26.2-rc1 | maintenance, unchanged | **deployed** 2026-12-19, [record](../evidence/deploy/V03262_RC1_DEPLOYMENT.json) | done |
+| 1 | v03.26.3-rc1 | **MT-1, CH-1:** both terminals watched; honest chart prices; polling defects | **deployed** 2026-12-19, [record](../evidence/deploy/V03263_RC1_DEPLOYMENT.json) | done |
+| 2 | v03.27.0-rc3 | **MD-1, MT-2, CH-2:** a price source per engine, scalping protocol 2, deal ownership, two chart pages, migration 0027 | **deployed** 2026-12-20, [record](../evidence/deploy/V03270_RC3_DEPLOYMENT.json) | done |
 | 3 | gateway | **MT-3:** right times across a clock change, older candles, `/deals` on primary | candidate image `4df50489` ready, [record](../evidence/release/NEXT_WAVE_2026_12_CANDIDATES.json) | approval of an MT5 change; live before **2027-03-14** |
 | 4 | activation | scalping protocol 2 on *****870 | not started | 2 to 3 trading days of measurement; the operator's own activation |
 
-**Sequence, one change per weekend, each with its own approval:** scalping protocol 1 (the operator's activation) and its acceptance; v03.26.2-rc1;
-v03.26.3-rc1; the gateway on *****870 while no engine reads it (the isolated real-terminal acceptance); v03.27.0-rc2 with migration 0027; the
-second price source; the gateway on *****361 by 2027-02-28; protocol 2. The results of the final verification and the open findings are in the
+**Done on 2026-12-19/20:** scalping protocol 1 activated by the operator; the three releases in one closed market (operator decision: no waiting weeks).
+**Next, each with its own approval:** both account types declared, then the second price source (`prices`); protocol 2 after its measured coverage; the
+gateway on *****870, then on *****361 by 2027-02-28. The results of the final verification and the open findings are in the
 [record](../evidence/release/NEXT_WAVE_2026_12_CANDIDATES.json), section `final_verification`.
 
 **In parallel, without a release:** the restore drill (#8), the alert channel (#14) and the investor password of *****870 (#25).

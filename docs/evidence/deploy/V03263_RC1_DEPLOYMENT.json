@@ -1,0 +1,27 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.26.3-rc1 (both terminals watched, honest chart prices: MT-1, CH-1)",
+ "release_commit": "1fc897f",
+ "commits": [
+  "076bf10..1fc897f"
+ ],
+ "approval": "operator, 2026-12-19 (chat): final production delivery; consolidated application deployment and migration 0027, conditional on every gate; intermediate releases one after the other in the same window",
+ "images": {
+  "api": "sha256:0bade11c1ead0b96f2daa389e2dfcc2b67889a93508ca0b395ad83f8be3c752d",
+  "worker": "sha256:ad7b920febfad6248e7d0f817f3ed86d9a5284307e2e53df454a25ec52d0e3d1 (unchanged)",
+  "sandbox": "sha256:e0f7417b0a25394042d160111c79c8244e3d098ce6ca701aa42524da616104dd (unchanged)",
+  "mt5_primary": "sha256:217bb7e61c9775efdf16e87910a295ab89d19a56725cbe08ab6257b4ea830145 (unchanged)",
+  "mt5_ea": "sha256:4abf3537c880aa9bfd7eaa94e722ad7d0fda3e50aac1db5040e5251c049cdf27 (unchanged)"
+ },
+ "previous_images": {
+  "api": "sha256:7d1ae56f5129d42f351a7bb1b74bf933543799922136b6038053f1f12bce57f2 (v03.26.2-rc1)"
+ },
+ "migration": "none (0026_scalping_paper)",
+ "backups": [
+  "techi-backup-20261219T190243Z"
+ ],
+ "deploy": "2026-12-19 19:02:41Z, market closed; host_steps_d.sh; API first, then monitor.py 3dac4dc3. A first start of the step wrote nothing: the uploaded folder was read-only",
+ "observation": "5 minutes, clean; 13 health checks ok",
+ "post_checks": "the operator activated Scalping Experimental PAPER on this release at 19:13:27Z: protocol 1 aebd7f10, configuration ef095f1b, 10 of 10 conditions met",
+ "rollback": "~/release-v032603rc1/host_steps_d.sh (retired by the next release)"
+}
