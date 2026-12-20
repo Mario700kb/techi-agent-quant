@@ -398,6 +398,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             # trust of 127.0.0.1/::1 for X-Forwarded-* is switched off (ADR-0015 §5).
             proxy_headers=False,
             server_header=False,
+            ws="none",  # the api serves no WebSocket (MT-4 made the library available); the dashboard's live channel is SSE
             # One formatter for uvicorn and the app; uvicorn's access log (with the query
             # string) is replaced by the api's own (RequestContextMiddleware).
             log_config=log_config,

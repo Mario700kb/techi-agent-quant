@@ -1,0 +1,478 @@
+"""MT-4 / protocol 3: the engine on every tick. Synthetic prices near 1000; the stream is a plain list of ticks."""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from maq_api.db.models import Fusion2Event, ScalpEvent, ScalpPosition
+from maq_api.market_source import EA_SCALPING
+from maq_api.scalping import control, ledger, protocol
+from maq_api.scalping.engine import Engine
+from maq_api.scalping.tick_engine import TickEngine
+from maq_api.services import tick_feed
+from maq_api.services.tick_feed import TickFeed
+from maq_brokers.tick_stream import Hello, StreamTick
+
+from .scalping_support import CONFIG, SOURCE, activate, bind_terminal, candidate
+from .test_scalping_engine import Bars, Rig, bar
+
+LIVE = {"state": "live", "since_good_read_s": 0.05, "terminal_connected": True}
+
+
+class TickRig(Rig):
+    """The app's own tick engine, driven with explicit ticks. ``primary`` quotes another price: a mix-up shows at once."""
+
+    def __init__(self, client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+        super().__init__(client, monkeypatch)
+        self.seconds = 1000.0
+        self.feed = TickFeed(EA_SCALPING, "XAUUSD", monotonic=lambda: self.seconds)
+        self.ctx.tick_feed = self.feed
+        assert isinstance(self.engine, TickEngine)
+        self.stream, self.seq = "one", 0
+        self.greet()
+
+    def greet(self, login: str = "*****870") -> None:
+        self.feed.hello(Hello(self.stream, "XAUUSD", "Synthetic-Demo", login, "demo", self.seq, False))
+        self.feed.heartbeat(dict(LIVE))
+
+    def send(self, bid: float, seconds: float = 0.2, spread: float = 0.2, late: float = 0.05, run: bool = True, skip: int = 0) -> bool:
+        """One tick ``seconds`` later. ``late``: from the broker's time to here. ``skip``: numbers that never arrived."""
+        self.now += timedelta(seconds=seconds)
+        self.seconds += seconds
+        self.seq += 1 + skip
+        at, here = round((self.now.timestamp() - late) * 1000), round(self.now.timestamp() * 1000)
+        self.feed.ticks([StreamTick(self.stream, self.seq, at, bid, bid + spread, here - 10, here)])
+        self.feed.heartbeat(dict(LIVE))
+        self.monitor.quote(bid, bid + spread, self.now)  # bars, specification and account still come from the monitor
+        self.primary.quote(bid + 4000, bid + 4000.3, self.now)
+        return self.run() if run else False
+
+    def run(self) -> bool:
+        engine = self.engine
+        assert isinstance(engine, TickEngine)
+        if not engine.due(self.now):
+            return False
+        return self.force()
+
+    def force(self) -> bool:
+        self.engine.last_tick = None  # the clock jumps here are not an overload
+        return self.engine.pump(self.now)  # type: ignore[attr-defined]
+
+    def begin(self) -> None:
+        with self.ctx.database.session() as db:
+            bind_terminal(db)
+            activate(db, CONFIG, self.now, protocol_sha256=protocol.PROTOCOL_V3_SHA256)
+        self.send(1000, run=False)
+        self.engine.tick(self.now)  # the ordinary loop finds the new experiment
+        assert self.engine.ticking  # type: ignore[attr-defined]
+
+    def open(self, name: str = "one", bid: float = 1000.0, side: str = "BUY", **plan: float) -> ScalpPosition:
+        self.send(bid, 40, run=False)
+        self.offer(name, bid, side, **plan)
+        assert self.statuses()[-1] == "reserved", self.codes()[-3:]
+        self.send(bid, 0.2)
+        row = self.rows(ScalpPosition)[-1]
+        assert row.status == "open"
+        return row
+
+
+    def offer(self, name: str, bid: float, side: str = "BUY", **plan: float) -> None:
+        """A signal on a bar that closed a second ago, judged at the tick that is already here."""
+        self.found = [candidate(name, side, **{"target": 4.0, **plan})]  # type: ignore[arg-type]
+        closed = self.now - timedelta(seconds=1)
+        self.engine.bars = Bars((bar(closed - timedelta(minutes=1), bid),), (bar(closed - timedelta(minutes=5), bid),), "Synthetic-Demo")
+        self.force()
+
+
+@pytest.fixture
+def rig(make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch) -> TickRig:
+    return TickRig(make_client(scalping_paper=True, scalping_tick_protocol=True, background_tasks=False), monkeypatch)
+
+
+def last(rig: TickRig) -> ScalpPosition:
+    return rig.rows(ScalpPosition)[-1]
+
+
+# ---------------------------------------------------------------- off by default
+def test_without_the_permission_nothing_of_protocol_3_exists(make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch) -> None:
+    rig = Rig(make_client(scalping_paper=True, background_tasks=False), monkeypatch)
+    assert type(rig.engine) is Engine and rig.ctx.tick_feed is None
+    body = rig.client.get("/api/v1/scalping").json()
+    assert body["protocol"]["sha256"] == protocol.PROTOCOL_SHA256 and body["transport"] == "polled" and body["tick_stream"] is None
+    with rig.ctx.database.session() as db:
+        bind_terminal(db)
+        activate(db, CONFIG, rig.now, protocol_sha256=protocol.PROTOCOL_V3_SHA256)
+    rig.tick(1000)  # an experiment of protocol 3 ends; it is never judged on polled quotes
+    assert rig.account().status == "stopped" and "another protocol" in (rig.account().status_reason or "")
+
+
+def test_the_frozen_protocols_keep_their_identity() -> None:
+    assert protocol.PROTOCOL_V1_SHA256.startswith("aebd7f10") and protocol.PROTOCOL_SHA256.startswith("74fc0184")
+    assert len({protocol.PROTOCOL_V1_SHA256, protocol.PROTOCOL_SHA256, protocol.PROTOCOL_V3_SHA256}) == 3
+    assert protocol.PROTOCOL_V3["hard_limits"] == protocol.PROTOCOL_V1["hard_limits"] and protocol.PROTOCOL_V3["signals"] == protocol.PROTOCOL_V1["signals"]
+    assert protocol.PROTOCOL_V3["source"]["terminal"] == EA_SCALPING and protocol.TERMINALS[protocol.PROTOCOL_V3_SHA256] == EA_SCALPING
+
+
+def test_protocols_1_and_2_run_on_the_tick_engine_exactly_as_before(make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch,
+                                                                    tmp_path: Path) -> None:  # fmt: skip
+    """The same quotes, once on each engine: every stored field is the same, and not one tick is looked at."""
+    for sha in (protocol.PROTOCOL_V1_SHA256, protocol.PROTOCOL_SHA256):
+        seen = []
+        for ticks in (False, True):
+            rig = Rig(make_client(scalping_paper=True, scalping_tick_protocol=ticks, background_tasks=False,
+                                  database_url=f"sqlite:///{tmp_path}/{sha[:8]}-{ticks}.db"), monkeypatch)  # fmt: skip
+            with rig.ctx.database.session() as db:
+                bind_terminal(db)
+                activate(db, CONFIG, rig.now, protocol_sha256=sha)
+            rng = random.Random(7)
+            price = 1000.0
+            rig.tick(price)
+            for n in range(60):
+                price = round(price + rng.uniform(-1.2, 1.3), 2)
+                if n % 12 == 5:
+                    rig.signal(f"s{n}", price, side=rng.choice(["BUY", "SELL"]))
+                else:
+                    rig.tick(price, rng.choice([2, 2, 2, 14]))
+            keys = ("status", "side", "entry_price", "exit_price", "close_reason", "net", "evidence", "max_gap_seconds", "observations", "opened_at", "closed_at")
+            seen.append(([tuple(getattr(p, k) for k in keys) for p in rig.rows(ScalpPosition)], [p.details.get("notes") for p in rig.rows(ScalpPosition)],
+                         rig.account().balance, [(e.kind, e.event, e.code) for e in rig.rows(ScalpEvent)]))
+            assert not getattr(rig.engine, "ticking", False)
+        assert seen[0] == seen[1] and len(seen[0][0]) >= 3
+
+
+# ---------------------------------------------------------------- exits on every tick
+def test_a_level_touched_for_one_tick_between_two_polls_is_seen(rig: TickRig) -> None:
+    rig.begin()
+    p = rig.open()
+    for _ in range(8):
+        rig.send(1000, 0.2)
+    assert p.take_profit is not None
+    rig.send(p.take_profit + 0.5, 0.1)  # one tick, 100 ms long
+    rig.send(1000, 0.1)
+    row = last(rig)
+    assert (row.status, row.close_reason, row.evidence) == ("closed", "take_profit", "reliable")
+    assert row.exit_price == pytest.approx(p.take_profit - CONFIG.slippage_per_side)  # the level, never better
+
+
+def test_the_first_level_reached_decides_also_inside_one_message(rig: TickRig) -> None:
+    """Stop first, then target, both waiting for the same pass: the loss is booked. The other way round the target is."""
+    for name, order, reason in (("down", (-1, 1), "stop_loss"), ("up", (1, -1), "take_profit")):
+        if name == "down":
+            rig.begin()
+        p = rig.open(name)
+        for _ in range(8):
+            rig.send(1000, 0.2)
+        for way in order:
+            rig.send((p.stop_loss or 0) - 0.3 if way < 0 else (p.take_profit or 0) + 0.3, 0.05, run=False)
+        rig.run()
+        assert last(rig).close_reason == reason
+        rig.now += timedelta(minutes=6)  # the cooldown after a loss belongs to one strategy; the spacing to open positions is gone
+
+
+def test_every_exit_happens_once_whoever_runs_the_pass(rig: TickRig) -> None:
+    rig.begin()
+    p = rig.open()
+    for _ in range(8):
+        rig.send(1000, 0.2)
+    rig.send((p.stop_loss or 0) - 0.1, 0.1, run=False)
+    engine = rig.engine
+    engine.passed_at = None  # type: ignore[attr-defined]
+    assert engine.pump(rig.now) is True  # type: ignore[attr-defined]
+    for _ in range(3):
+        engine.passed_at = None  # type: ignore[attr-defined]
+        engine.tick(rig.now)
+        engine.pump(rig.now)  # type: ignore[attr-defined]
+    closed = [e for e in rig.rows(ScalpEvent) if e.event == "closed"]
+    assert len(closed) == 1 and rig.account().balance == pytest.approx(10_000 + (last(rig).net or 0))
+
+
+def test_a_pass_that_was_not_stored_applies_the_same_ticks_again(rig: TickRig, monkeypatch: pytest.MonkeyPatch) -> None:
+    rig.begin()
+    p = rig.open()
+    for _ in range(8):
+        rig.send(1000, 0.2)
+    real, calls = ledger.close, []
+
+    def failing(*args: Any, **kwargs: Any) -> bool:
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("synthetic database failure")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(ledger, "close", failing)
+    rig.send((p.take_profit or 0) + 0.2, 0.1)
+    assert last(rig).status == "open"
+    rig.send(1000, 1.1)  # the price is back; the touched target is still applied, once
+    row = last(rig)
+    assert row.status == "closed" and row.close_reason == "take_profit" and len(calls) == 2
+
+
+def test_the_time_limit_needs_no_new_tick_and_never_an_old_price(rig: TickRig) -> None:
+    rig.begin()
+    rig.open("limit")
+    for _ in range(int(CONFIG.max_holding_seconds / 5) - 1):
+        rig.send(1000, 5)
+    assert last(rig).status == "open"
+    rig.now += timedelta(seconds=6)  # quiet, but the source is alive
+    rig.force()
+    assert last(rig).close_reason == "expired"
+    rig.now += timedelta(minutes=6)
+    p = rig.open("old", 1000)
+    rig.now = ledger._aware(p.expires_at) + timedelta(seconds=30)  # type: ignore[arg-type]
+    rig.force()
+    assert last(rig).status == "open"  # the latest tick is far too old: nothing is closed at it
+    rig.send(1000.5, 0.1)
+    assert last(rig).close_reason == "expired"
+
+
+# ---------------------------------------------------------------- holes, late ticks, restarts
+def test_a_hole_in_the_numbers_is_a_gap_and_never_a_win(rig: TickRig) -> None:
+    rig.begin()
+    p = rig.open()
+    for _ in range(8):
+        rig.send(1000, 0.2)
+    rig.send((p.take_profit or 0) + 3, 0.3, skip=1)  # one lost tick, a third of a second
+    row = last(rig)
+    assert row.close_reason == "gap_unresolved" and row.evidence == "inconclusive" and "unobserved_gap" in row.details["notes"]
+    assert row.exit_price == pytest.approx((p.take_profit or 0) - CONFIG.slippage_per_side)
+
+
+def test_a_quiet_market_is_no_gap(rig: TickRig) -> None:
+    rig.begin()
+    p = rig.open()
+    for _ in range(6):
+        rig.send(1000, 0.2)
+    rig.send(1000.1, 45)
+    rig.send((p.take_profit or 0) + 0.1, 45)
+    assert last(rig).close_reason == "take_profit" and last(rig).evidence == "reliable"
+
+
+def test_ticks_read_back_after_an_interruption_can_lose_but_not_win(rig: TickRig) -> None:
+    rig.begin()
+    p = rig.open("won")
+    for _ in range(6):
+        rig.send(1000, 0.2)
+    rig.send((p.take_profit or 0) + 1, 8, late=6, run=False)  # it was there, but nobody was listening
+    rig.send(1000, 0.1, late=0.05)
+    row = last(rig)
+    assert row.status == "open" and "late_quote" in row.details["taints"]
+    rig.send((p.stop_loss or 0) - 0.4, 8, late=6)
+    row = last(rig)
+    assert row.close_reason == "stop_loss" and row.evidence == "inconclusive"
+    assert row.exit_price == pytest.approx((p.stop_loss or 0) - 0.4 - CONFIG.slippage_per_side)
+
+
+def test_nothing_opens_on_a_late_an_old_or_an_earlier_tick(rig: TickRig) -> None:
+    rig.begin()
+    rig.send(1000, 40, run=False)
+    rig.offer("wait", 1000)
+    assert rig.statuses() == ["reserved"]
+    for _ in range(3):  # the signal's own tick again
+        rig.engine.passed_at = None  # type: ignore[attr-defined]
+        rig.force()
+    assert rig.statuses() == ["reserved"]
+    rig.send(1000, 1, late=4)
+    assert rig.statuses() == ["reserved"]
+    rig.send(1000, 3, late=1.6)
+    assert rig.statuses() == ["reserved"]
+    rig.send(1000.05, 0.2)
+    assert rig.statuses() == ["open"] and last(rig).details["tick"] == {"stream": "one", "seq": rig.seq}
+
+
+def test_a_dead_source_opens_and_closes_nothing_and_no_other_price_is_used(rig: TickRig) -> None:
+    rig.begin()
+    p = rig.open()
+    for problem in ({"state": "error"}, {"since_good_read_s": 5.0}, {"terminal_connected": False}, {"state": "stalled"}):
+        rig.feed.heartbeat({**LIVE, **problem})
+        assert rig.feed.problem() is not None
+        rig.now = ledger._aware(p.expires_at) + timedelta(seconds=1)  # type: ignore[arg-type]
+        rig.monitor.quote(900, 900.2, rig.now)  # the polled quote is far beyond the stop
+        rig.force()
+        assert last(rig).status == "open" and "quote_unavailable" in rig.engine.blockers
+    rig.feed.heartbeat(dict(LIVE))
+    rig.seconds += 4  # no message for four seconds
+    assert rig.feed.problem() == "silent"
+    rig.feed.disconnected("closed")
+    assert rig.feed.problem() == "closed"
+
+
+def test_a_restart_goes_on_where_every_position_was(rig: TickRig) -> None:
+    rig.begin()
+    p = rig.open()
+    for _ in range(6):
+        rig.send(1000, 0.2)
+    rig.engine.passed_at = None  # type: ignore[attr-defined]
+    rig.force()
+    assert rig.engine.resume_place() == ("one", rig.seq)  # type: ignore[attr-defined]
+    rig.ctx.scalping = rig.engine = TickEngine(rig.ctx)  # a new process with an empty memory
+    rig.ctx.tick_feed = rig.feed = TickFeed(EA_SCALPING, "XAUUSD", monotonic=lambda: rig.seconds)
+    rig.greet()
+    rig.send((p.take_profit or 0) + 0.2, 1.0, run=False)
+    rig.engine.tick(rig.now)
+    assert last(rig).close_reason == "take_profit" and last(rig).evidence == "reliable"  # the numbers go on: nothing was missed
+    rig.now += timedelta(minutes=1)
+    p = rig.open("two")
+    rig.ctx.scalping = rig.engine = TickEngine(rig.ctx)
+    rig.ctx.tick_feed = rig.feed = TickFeed(EA_SCALPING, "XAUUSD", monotonic=lambda: rig.seconds)
+    rig.stream, rig.seq = "two", 0  # the gateway was restarted as well
+    rig.greet()
+    rig.send((p.take_profit or 0) + 0.2, 1.0, run=False)
+    rig.engine.tick(rig.now)
+    assert last(rig).close_reason == "gap_unresolved" and last(rig).evidence == "inconclusive"
+
+
+def test_a_stream_of_another_account_opens_nothing_and_spoils_what_is_open(rig: TickRig) -> None:
+    rig.begin()
+    rig.open()
+    rig.stream, rig.seq = "other", 0
+    rig.greet("*****361")
+    rig.send(1000, 1.2)
+    assert "quote_source_changed" in rig.engine.blockers and "quote_source_changed" in last(rig).details["taints"]
+
+
+def test_the_emergency_stop_closes_at_the_next_pass(rig: TickRig) -> None:
+    rig.begin()
+    rig.open()
+    with rig.ctx.database.session() as db:
+        control.stop(db, None, "synthetic", emergency=True)
+    rig.send(1000.3, 1.1)
+    assert last(rig).close_reason == "emergency_stop" and last(rig).evidence == "administrative" and rig.account().status == "stopped"
+
+
+def test_the_same_ticks_give_the_same_ledger_however_they_are_cut(make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch,
+                                                                  tmp_path: Path) -> None:  # fmt: skip
+    """One pass per tick, or many ticks per pass: each exit is at the same tick and price."""
+    results = []
+    for step in (1, 3, 7):
+        rig = TickRig(make_client(scalping_paper=True, scalping_tick_protocol=True, background_tasks=False,
+                                  database_url=f"sqlite:///{tmp_path}/{step}.db"), monkeypatch)  # fmt: skip
+        rig.begin()
+        rig.open()
+        rng, price = random.Random(3), 1000.0
+        for n in range(1, 400):
+            price = round(price + rng.gauss(0, 0.12), 2)
+            rig.send(price, 0.15, run=False)
+            if n % step == 0:
+                rig.run()
+            if last(rig).status == "closed":
+                break
+        row = last(rig)
+        results.append((row.close_reason, row.exit_price, row.closed_at, row.evidence, row.net))
+    assert results[0][0] in ("stop_loss", "take_profit") and results[0] == results[1] == results[2]
+
+
+# ---------------------------------------------------------------- the measurement and the gates
+def good(**change: Any) -> dict[str, Any]:
+    q = lambda p95, p99=None: {"n": 900, "p50": 1.0, "p95": p95, "p99": p99 if p99 is not None else p95}  # noqa: E731
+    return {"ticks": 9000, "open_seconds": 3598, "alive_seconds": 3598, "losses": 0, "reconnections": 0, "longest_outage_s": None,
+            "gateway_to_decision_ms": q(20, 60), "broker_to_api_ms": q(300), "collection_interval_ms": q(120), "audit": {"minutes": 59, "expected": 9000,
+            "missing": 0, "extra": 0}, "spread_bps_by_session": {"europe": q(0.5)}, **change}  # fmt: skip
+
+
+def test_an_hour_counts_only_inside_every_limit() -> None:
+    assert protocol.good_tick_hour(good()) and protocol.good_tick_hour(good(longest_outage_s=9.0, reconnections=1))
+    bad: list[dict[str, Any]] = [{"ticks": 400}, {"open_seconds": 2000}, {"alive_seconds": 3500}, {"losses": 1}, {"losses": None}, {"longest_outage_s": 11.0},
+           {"gateway_to_decision_ms": {"p95": 260, "p99": 300}}, {"gateway_to_decision_ms": {"p95": 20, "p99": 1200}}, {"broker_to_api_ms": {"p95": 1600}},
+           {"collection_interval_ms": {}}, {"audit": {"minutes": 40, "expected": 9000}}, {"audit": {"minutes": 59, "expected": 9000, "missing": 10}},
+           {"audit": {"minutes": 59, "expected": 0}}, {"spread_bps_by_session": {}}, {"spread_bps_by_session": {"europe": {"p95": 3.5}}}]  # fmt: skip
+    assert not any(protocol.good_tick_hour(good(**change)) for change in bad) and not protocol.good_tick_hour({})
+
+
+def test_protocol_3_waits_for_its_own_evidence(rig: TickRig) -> None:
+    """Hours of the stream from this account count; polled hours, S0 and hours without a source do not."""
+    now = datetime(2031, 3, 6, 14, 5, tzinfo=UTC)
+    rig.now = now
+    rig.send(1000, 0, run=False)
+    with rig.ctx.database.session() as db:
+        bind_terminal(db)
+    rig.ctx.markets.refresh_types(rig.ctx.database)
+
+    def measured() -> dict[str, bool]:
+        rig.engine.coverage = None
+        with rig.ctx.database.session() as db:
+            return {g["key"]: g["ok"] for g in protocol.gates(db, rig.ctx, now)}
+
+    assert measured()["quote_coverage"] is False and measured()["tick_stream"] is True
+    hours = [datetime(2031, 3, d, h, tzinfo=UTC) for d, last_hour in ((5, 20), (6, 14)) for h in range(7, last_hour)]
+    assert len(hours) == 20
+    from maq_api.fusion2 import plans
+
+    def store(event: str, name: Callable[[datetime], str], source: dict[str, Any] | None) -> None:
+        with rig.ctx.database.session() as db:
+            for h in hours:
+                plans.add_event(db, "measurement", name(h), event, h + timedelta(hours=1, seconds=2), {**good(), "polls": 1795, "source": source})
+
+    store("feed_hour", lambda h: f"feed:{EA_SCALPING}:{h:%Y%m%dT%H}", SOURCE)
+    assert measured()["quote_coverage"] is False
+    store("tick_hour", lambda h: tick_feed.entity(EA_SCALPING, h), None)
+    assert measured()["quote_coverage"] is False
+    with rig.ctx.database.session() as db:
+        for row in db.scalars(select(Fusion2Event).where(Fusion2Event.event == "tick_hour")).all():
+            db.expunge(row)
+    hours = [datetime(2031, 3, d, h, tzinfo=UTC) for d, last_hour in ((5, 20), (6, 14)) for h in range(7, last_hour)]
+    store("tick_hour", lambda h: tick_feed.entity(EA_SCALPING, h), SOURCE)
+    assert measured()["quote_coverage"] is True
+    rig.feed.disconnected("closed")
+    assert measured()["tick_stream"] is False
+
+
+def test_the_meter_stores_aggregates_of_a_finished_hour_without_a_price(rig: TickRig) -> None:
+    feed, at = rig.feed, datetime(2031, 3, 5, 10, 59, 58, tzinfo=UTC)
+    assert feed.meter.turn(at) is None
+    with rig.ctx.database.session() as db:
+        bind_terminal(db)
+    for n in range(5):
+        rig.send(1000 + n, 0.2, run=False)
+    feed.meter.evaluated(feed.after(0), rig.now)
+    feed.heartbeat({**LIVE, "audit": {"minutes": 3, "expected": 100, "missing": 0, "extra": 0}})
+    feed.heartbeat({**LIVE, "audit": {"minutes": 4, "expected": 130, "missing": 1, "extra": 0}})
+    feed.heartbeat({**LIVE, "audit": {"minutes": 0, "expected": 0, "missing": 0, "extra": 0}})  # the gateway was restarted
+    feed.heartbeat({**LIVE, "audit": {"minutes": 1, "expected": 20, "missing": 0, "extra": 0}})
+    feed.lost("stream_changed")
+    for alive in (True, True, False):
+        if not alive:
+            feed.disconnected("closed")
+        feed.meter.second(True)
+    done = feed.meter.turn(at + timedelta(seconds=3))
+    assert done is not None and feed.meter.turn(at + timedelta(seconds=4)) is None
+    hour, record, _ = done
+    assert hour.hour == 10 and record["ticks"] == 5 and record["audit"] == {"minutes": 2, "expected": 50, "missing": 1, "extra": 0}
+    assert (record["open_seconds"], record["alive_seconds"], record["losses"]) == (3, 2, 1) and record["gateway_to_api_ms"]["p95"] == pytest.approx(10, abs=1)
+    tick_feed.store(rig.ctx, feed, done, at)
+    row = rig.rows(Fusion2Event)[-1]
+    assert row.entity_id == "ticks:ea-scalping:20310305T10" and row.details["source"] == SOURCE and "1000" not in str(row.details)
+
+
+def test_the_feed_keeps_its_order_and_its_bound() -> None:
+    feed = TickFeed(EA_SCALPING, "XAUUSD", capacity=3)
+    assert feed.after(0) == [] and feed.latest() is None and feed.problem() == "not connected yet"
+    feed.ticks([StreamTick("s", n, n, 1.0, 1.1, n, n) for n in range(1, 6)])
+    assert [t.seq for t in feed.after(0)] == [3, 4, 5] and [t.n for t in feed.after(4)] == [5] and feed.after(5) == []
+
+
+def test_the_terminal_must_be_one_whose_prices_are_read(make_client: Callable[..., TestClient]) -> None:
+    from maq_api.secret_files import SettingsError
+
+    for name in ("primary", "ea-scalping", "another"):
+        with pytest.raises(SettingsError, match="MAQ_API_TICK_STREAM"):
+            make_client(tick_stream=name)
+
+
+def test_the_live_channel_carries_the_latest_price_without_a_second_connection(rig: TickRig) -> None:
+    rig.send(1001.25, run=False)
+    with rig.client.stream("GET", "/api/v1/stream", params={"interval": 0.5, "prices": True, "once": True}) as answer:
+        assert answer.status_code == 200
+    from maq_api.routes.system import live_price
+
+    shown = live_price(rig.ctx, rig.feed, rig.feed.latest())
+    assert shown["bid"] == 1001.25 and shown["terminal"] == EA_SCALPING and shown["source"]["account_login_masked"] == "*****870"
+    assert SimpleNamespace(**shown).age_seconds < 1

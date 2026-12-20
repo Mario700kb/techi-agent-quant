@@ -17,10 +17,19 @@ from maq_api.scalping.risk import Limits, Market
 from maq_api.services import config_versions as cv
 
 RECENT: Final = 30
+TICK_NOTICE: Final = (
+    "Virtual positions on a separate USD 10,000 account. Nothing is ever sent to a broker. Every tick of the scalping terminal is judged "
+    "in order. Commission and slippage are assumptions, and a result is no performance claim."
+)  # fmt: skip
 NOTICE: Final = (
     "Virtual positions on a separate USD 10,000 account. Nothing is ever sent to a broker. Quotes are read about every 2 "
     "seconds, not as a tick stream: results of positions held for seconds are not reliable evidence."
 )  # fmt: skip
+
+
+def notice(engine: Any) -> str:
+    """The limits of what is shown, by the protocol that is followed."""
+    return TICK_NOTICE if getattr(engine, "ticking", False) else NOTICE
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -93,10 +102,11 @@ def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
     verdict = monitor.verdict(cfg.INSTRUMENT, now=now) if monitor is not None else None
     quote = monitor.snapshot.quotes.get(cfg.INSTRUMENT) if monitor is not None else None
     gates = protocol.gates(db, ctx, now, cached=True)
-    stored = cv.active(db, cfg.KIND, cfg.KEY)
+    stored, offer = cv.active(db, cfg.KIND, cfg.KEY), protocol.offered(ctx.settings)
     open_risk = sum(p.risk_money for p in active)
     return {
-        "data_origin": "paper", "notice": NOTICE, "server_allowed": ctx.settings.scalping_paper,
+        "data_origin": "paper", "notice": notice(feed), "transport": "ticks" if getattr(feed, "ticking", False) else "polled",
+        "tick_stream": ctx.tick_feed.view() if ctx.tick_feed is not None else None, "server_allowed": ctx.settings.scalping_paper,
         "status": row.status if row is not None else "off", "status_reason": row.status_reason if row else None,
         "status_at": _iso(row.status_at) if row else None, "closing_all": bool(row and row.flatten_requested),
         "problem": problem, "blockers": list(engine.blockers), "last_tick_at": _iso(engine.last_tick),
@@ -130,5 +140,5 @@ def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
         "experiment": None if exp is None else {"id": exp.id, "activated_at": _iso(exp.activated_at), "config": exp.config,
                                                 "config_sha256": exp.config_sha256, "protocol_sha256": exp.protocol_sha256,
                                                 "trading_days": ledger.trading_days(db, exp.id)},
-        "protocol": {"key": protocol.EXPERIMENT, "sha256": protocol.PROTOCOL_SHA256, "body": protocol.PROTOCOL},
+        "protocol": {"key": offer.key, "sha256": offer.sha256, "body": offer.body},
     }  # fmt: skip

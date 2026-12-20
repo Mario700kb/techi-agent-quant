@@ -53,7 +53,8 @@ def activate(db: Session, ctx: Any, *, actor: str, protocol_sha256: str, config_
             raise ConfigError(409, "already_running", "another activation was faster; reload the page") from None
     if row.status == "running":
         raise ConfigError(409, "already_running", "the engine is already running")
-    if protocol_sha256 != protocol.PROTOCOL_SHA256:
+    offer = protocol.offered(ctx.settings)
+    if protocol_sha256 != offer.sha256:
         raise ConfigError(409, "protocol_changed", "the protocol is not the one you confirmed", "protocol_sha256")
     measured = protocol.gates(db, ctx, now)
     open_gates = [g for g in measured if not g["ok"]]
@@ -65,7 +66,7 @@ def activate(db: Session, ctx: Any, *, actor: str, protocol_sha256: str, config_
     source = protocol.source_now(db, ctx)  # what the experiment is bound to: another account, server or type opens nothing
     if source is None or not source.complete:
         raise ConfigError(409, "gates_open", "the terminal's account is not known")
-    made = ScalpExperiment(protocol=protocol.PROTOCOL, protocol_sha256=protocol_sha256, config=cfg.content(config),
+    made = ScalpExperiment(protocol=offer.body, protocol_sha256=protocol_sha256, config=cfg.content(config),
                            config_sha256=config_sha256, eligibility={"gates": measured, "source": source.as_dict()},
                            data_use_reference=data_use_reference.strip()[:255], activated_by=actor, activated_at=now)  # fmt: skip
     db.add(made)

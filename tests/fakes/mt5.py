@@ -356,8 +356,21 @@ class FakeMT5(types.ModuleType):
     def copy_ticks_from(
         self, symbol: str, date_from: datetime, count: int, flags: int
     ) -> np.ndarray | None:
+        """Like MetaTrader5.copy_ticks_from: up to ``count`` ticks from ``date_from`` (whole seconds, server clock) on, oldest first."""
         ticks = self.ticks.get(symbol)
-        return None if ticks is None else ticks[:count]
+        if ticks is None:
+            return None
+        if ticks.dtype.names and "time_msc" in ticks.dtype.names:
+            ticks = ticks[ticks["time_msc"] >= int(date_from.timestamp()) * 1000]
+        return ticks[:count]
+
+    def copy_ticks_range(self, symbol: str, date_from: datetime, date_to: datetime, flags: int) -> np.ndarray | None:
+        """Like MetaTrader5.copy_ticks_range: the kept ticks from the second ``date_from`` to the end of the second ``date_to``."""
+        ticks = self.ticks.get(symbol)
+        if ticks is None:
+            return None
+        lo, hi = int(date_from.timestamp()) * 1000, int(date_to.timestamp()) * 1000 + 999
+        return ticks[(ticks["time_msc"] >= lo) & (ticks["time_msc"] <= hi)]
 
     def order_calc_margin(
         self, action: int, symbol: str, volume: float, price: float

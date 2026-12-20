@@ -61,6 +61,9 @@ services:
       MAQ_API_SCALPING_PAPER: ${TECHI_SCALPING_PAPER:-0}
       # v03.27.0 (OD-47): ea-scalping = read prices from the scalping terminal too (empty = off; only a configured further terminal)
       MAQ_API_TERMINAL_MARKET_DATA: ${TECHI_TERMINAL_MARKET_DATA:-}
+      # MT-4: follow the live ticks of that terminal (reads only), and offer the tick protocol for the next activation. Both off by default.
+      MAQ_API_TICK_STREAM: ${TECHI_TICK_STREAM:-}
+      MAQ_API_SCALPING_TICK_PROTOCOL: ${TECHI_SCALPING_TICK_PROTOCOL:-0}
       # Phase 3.4: Binance Spot PUBLIC market data (no key, no account, no orders). Off unless
       # the host env sets TECHI_ENABLE_BINANCE=1; the feed also refuses to start until the
       # reachability gate T-BINR-01 date is recorded (TECHI_BINANCE_REACHABILITY_PASSED).

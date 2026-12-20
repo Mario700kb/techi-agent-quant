@@ -1,0 +1,180 @@
+"""The engine when the server allows the tick protocol (version 3). Everything else is the same engine.
+
+An experiment of version 1 or 2 runs here exactly as in ``engine``: about every 2 s, on the monitor's quotes. Only an experiment of
+version 3 is judged on ticks:
+
+* ``due`` looks at every new tick in memory, on the event loop: does one reach a stop, a target or a time limit, or wait for a fill?
+* ``pump`` then runs the same two-transaction pass as always. Its first half applies EVERY tick since the last stored pass to every
+  open position, in order (``ledger.observe_ticks``). A pass that is not stored leaves the place in the stream where it was, so the
+  same ticks are applied again, never twice and never skipped.
+* Without a deciding tick a pass still runs once a second: breaker, stops of the operator, signals of a new bar.
+
+Two callers, the stream and the ordinary 2 s loop, share one lock. The loop is the watchdog: it runs a pass itself when the stream's
+task has not for a while. No tick is ever replaced by a polled quote, and no other terminal is asked.
+"""
+
+from __future__ import annotations
+
+import threading
+from datetime import UTC, datetime, timedelta
+from typing import Any, Final
+
+from sqlalchemy.orm import Session
+
+from maq_api.db.models import ScalpAccount, ScalpPosition
+from maq_api.scalping import ledger, protocol
+from maq_api.scalping.config import ScalpingConfig
+from maq_api.scalping.engine import Engine
+from maq_api.scalping.risk import Market
+
+PASS_EVERY: Final = timedelta(seconds=1)
+WATCHDOG: Final = timedelta(seconds=3)
+
+Watched = tuple[str, float, float, datetime]  # side, stop, target, time limit
+
+
+def market_of(tick: Any) -> Market:
+    return Market(tick.bid, tick.ask, tick.at, tick.observed, late=tick.age > ledger.LATE_TICK_SECONDS,
+                  mark={"stream": tick.stream, "seq": tick.seq})  # fmt: skip
+
+
+class TickEngine(Engine):
+    def __init__(self, ctx: Any) -> None:
+        super().__init__(ctx)
+        self.ticking = False  # whether the followed experiment is judged on ticks
+        self.place = 0  # the feed's count of the last tick of a stored pass
+        self.batch: list[Any] = []
+        self.applied = True  # every open position took this pass's ticks
+        self.watched: tuple[Watched, ...] | None = None  # None: unknown, so every tick matters
+        self.passed_at: datetime | None = None
+        self._lock = threading.Lock()
+
+    def next_protocol(self) -> str:
+        return protocol.offered(self.ctx.settings).sha256
+
+    def supports(self, protocol_sha256: str) -> bool:
+        return protocol_sha256 in protocol.TERMINALS
+
+    def follow(self, db: Session, row: ScalpAccount | None) -> None:
+        super().follow(db, row)
+        self.ticking = self._followed(db, row) == protocol.PROTOCOL_V3_SHA256
+
+    def reader(self, db: Session, row: ScalpAccount | None) -> Engine:
+        ticking = self._followed(db, row) == protocol.PROTOCOL_V3_SHA256
+        if self._wanted(db, row) == self.terminal and ticking == self.ticking:
+            return self
+        other = TickEngine(self.ctx)
+        other.terminal, other.ticking = self._wanted(db, row), ticking
+        return other
+
+    # ------------------------------------------------------------ inputs
+    def source(self) -> dict[str, str | None]:
+        feed = self.ctx.tick_feed
+        if not self.ticking:
+            return super().source()
+        return feed.source() if feed is not None else {"terminal_id": self.terminal, "broker_server": None, "account_login_masked": None}
+
+    def _source_changed(self, db: Session, row: ScalpAccount) -> bool:
+        """Also when the stream and the monitor (bars, specification, account) are not on the same account."""
+        return super()._source_changed(db, row) or (self.ticking and self.source() != super().source())
+
+    def market(self, now: datetime) -> Market | None:
+        """For an entry: the latest tick of a living stream, at most 1.5 s old."""
+        if not self.ticking:
+            return super().market(now)
+        found = self._latest(now, protocol.MAX_ENTRY_AGE_SECONDS)
+        return None if found is None or found.late else found
+
+    def _latest(self, now: datetime, age: float) -> Market | None:
+        feed = self.ctx.tick_feed
+        tick = feed.latest() if feed is not None and feed.problem() is None else None
+        return None if tick is None or (now - tick.at).total_seconds() > age else market_of(tick)
+
+    def _protection_market(self, now: datetime) -> Market | None:
+        """The last of the ticks this pass applies; without a new one the latest, while its source lives and it is at most 10 s old."""
+        if not self.ticking:
+            return super()._protection_market(now)
+        feed = self.ctx.tick_feed
+        self.batch, self.applied = feed.after(self.place) if feed is not None else [], True
+        found = market_of(self.batch[-1]) if self.batch else self._latest(now, ledger.MAX_GAP_SECONDS)
+        self.reading = found.quote_time if found is not None else None
+        return found
+
+    def _observe(self, db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, config: ScalpingConfig, now: datetime) -> bool:
+        if not self.ticking:
+            return super()._observe(db, row, p, market, config, now)
+        try:
+            if ledger.observe_ticks(db, row, p, self.batch, config) is not None:
+                return True
+        except Exception:
+            self.applied = False  # the other positions are stored; this one must be offered the same ticks again
+            raise
+        assert p.expires_at is not None
+        if now < ledger._aware(p.expires_at):
+            return False
+        notes = [*ledger.position_notes(p), *(["late_quote"] if market.late else [])]
+        return ledger.close(db, row, p, ledger.closing_level(p, market), "expired", market, config, now, list(dict.fromkeys(notes)))
+
+    def _stored(self) -> None:
+        if self.batch and self.applied:
+            self.place = self.batch[-1].n
+        self.batch = []
+
+    # ------------------------------------------------------------ the callers
+    def due(self, now: datetime) -> bool:
+        """Whether a pass is needed now. Memory only: it is asked for every arriving message."""
+        if not self.ticking:
+            return False
+        if self.passed_at is None or now - self.passed_at >= PASS_EVERY:
+            return True
+        if self.watched == () or self.ctx.tick_feed is None:
+            return False
+        fresh = self.ctx.tick_feed.after(self.place)
+        if self.watched is None:
+            return bool(fresh)
+        for side, stop, target, expires in self.watched:
+            if now >= expires:
+                return True
+            for t in fresh:
+                price = t.bid if side == "BUY" else t.ask
+                if (price <= stop or price >= target) if side == "BUY" else (price >= stop or price <= target):
+                    return True
+        return False
+
+    def pump(self, now: datetime | None = None) -> bool:
+        """One pass on the stream's own ticks. Never raises."""
+        with self._lock:
+            return self._pass(now or datetime.now(UTC)) if self.ticking else False
+
+    def tick(self, now: datetime | None = None) -> bool:
+        now = now or datetime.now(UTC)
+        with self._lock:
+            if self.ticking and self.passed_at is not None and now - self.passed_at < WATCHDOG:
+                return False
+            return self._pass(now)
+
+    def _pass(self, now: datetime) -> bool:
+        changed = super().tick(now)
+        self.passed_at = now
+        self.watched = self._plan() if self.ticking else ()
+        return changed
+
+    def _plan(self) -> tuple[Watched, ...] | None:
+        try:
+            with self.ctx.database.session() as db:
+                active = ledger.active_positions(db)
+                if any(p.status == "reserved" for p in active):
+                    return None
+                return tuple((p.side, float(p.stop_loss or 0), float(p.take_profit or 0), ledger._aware(p.expires_at)) for p in active
+                             if p.expires_at is not None)  # fmt: skip
+        except Exception:
+            return None
+
+    def resume_place(self) -> tuple[str, int] | None:
+        """After a restart: the earliest tick that every open position has seen, so that the stream goes on from there."""
+        with self.ctx.database.session() as db:
+            marks = [(p.details or {}).get("tick") for p in ledger.active_positions(db) if p.status == "open"]
+        known = [m for m in marks if m]
+        if not known or any(m["stream"] != known[0]["stream"] for m in known):
+            return None
+        return str(known[0]["stream"]), min(int(m["seq"]) for m in known)

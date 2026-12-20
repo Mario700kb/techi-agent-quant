@@ -343,6 +343,14 @@ def create_app(
             for further in context.terminal_markets.values():  # OD-47: each terminal's prices in a task of its own
                 tasks.append(asyncio.create_task(further.run_forever()))
             tasks.append(asyncio.create_task(_repeat(lambda: context.markets.refresh_types(context.database), 30)))
+            if context.tick_feed is not None:  # MT-4: the live ticks of the scalping terminal; reads only
+                from maq_api.services import tick_feed
+
+                place = context.scalping.resume_place() if app_settings.scalping_tick_protocol else None
+                if place is not None:
+                    context.tick_client.stream, context.tick_client.last = place
+                tasks += [asyncio.create_task(context.tick_client.run()), asyncio.create_task(tick_feed.drive(context, context.tick_feed)),
+                          asyncio.create_task(tick_feed.measure(context, context.tick_feed))]  # fmt: skip
             for meter in context.feed_meters:
                 tasks.append(asyncio.create_task(_repeat(meter.tick, paper_every)))
             tasks.append(asyncio.create_task(_schedule_loop(context)))  # off unless enabled

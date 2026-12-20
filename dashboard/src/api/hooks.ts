@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { usePreferences } from "../lib/preferences";
 import { affectedByDomains, followsLiveUpdates } from "../lib/queryPolicy";
 import { API_BASE, aiConfig, aiRegistry, api, eaApi, managerApi, mt5Config, routerApi, schedulerApi } from "./client";
-import type { LiveTickView, ManagerFilters, RunFilters, SignalFilters } from "./types";
+import type { LiveTicksView, LiveTickView, ManagerFilters, RunFilters, SignalFilters } from "./types";
 
 /** Polling interval from the operator's preferences (ms). */
 export function useRefresh(): number {
@@ -175,6 +175,20 @@ export function refetchFor(last: number | null, lastMarket: number | null, tick:
 /** The stream refetches only while the operator can see the page; the window-focus refetch catches up. */
 export const documentVisible = (): boolean => typeof document === "undefined" || document.visibilityState !== "hidden";
 
+/** MT-4: the latest live tick of the scalping terminal, on the stream that is open anyway (at most five a second). */
+export interface LivePrice {
+  terminal: string; instrument: string; bid: number; ask: number; time: string; age_seconds: number; source: NonNullable<LiveTicksView["source"]>;
+}
+/** The kept answer with this price in it. Unchanged when it belongs to another source, instrument or an earlier moment: it is never mixed in. */
+export function withLivePrice(old: LiveTicksView | undefined, price: LivePrice): LiveTicksView | undefined {
+  const kept = old?.ticks.find((t) => t.instrument === price.instrument);
+  const same = old?.source && old.source.terminal_id === price.terminal && old.source.broker_server === price.source.broker_server
+    && old.source.account_login_masked === price.source.account_login_masked;
+  if (!old || !kept || !same || !kept.available || (kept.time !== null && Date.parse(price.time) <= Date.parse(kept.time))) return old;
+  const tick = { ...kept, bid: price.bid, ask: price.ask, time: price.time, age_seconds: price.age_seconds };
+  return { ...old, ticks: old.ticks.map((t) => (t === kept ? tick : t)) };
+}
+
 /**
  * Server-sent events from /api/v1/stream: when the data changes the queries of the changed domains are refetched
  * (all of them when the tick names no known domain; never the heavy ones the polling policy exempts,
@@ -187,7 +201,7 @@ export function useLiveUpdates(): LiveState {
   const [state, setState] = useState<LiveState>("polling");
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
-    const source = new EventSource(`${API_BASE}/stream?interval=2`);
+    const source = new EventSource(`${API_BASE}/stream?interval=2&prices=true`);
     let last: number | null = null;
     let lastMarket: number | null = null;
     source.addEventListener("tick", (event) => {
@@ -209,6 +223,16 @@ export function useLiveUpdates(): LiveState {
         if (data.market !== undefined) lastMarket = data.market;
       } catch {
         /* ignore a malformed tick */
+      }
+    });
+    source.addEventListener("price", (event) => {
+      if (!documentVisible()) return;
+      try {
+        const price = JSON.parse((event as MessageEvent<string>).data) as LivePrice;
+        if (typeof price.terminal !== "string" || typeof price.bid !== "number" || !price.source) return;
+        client.setQueryData<LiveTicksView>(["live-ticks", price.terminal], (old) => withLivePrice(old, price));
+      } catch {
+        /* ignore a malformed price */
       }
     });
     source.onerror = () => setState("polling");

@@ -46,6 +46,7 @@ class Market:
     quote_time: datetime
     observed_at: datetime
     late: bool = False  # a NEW quote that arrived too old to be a price: it may close a position, never open or win one
+    mark: Mapping[str, Any] | None = None  # protocol 3: the tick's stream and number. None: a polled quote
 
     @property
     def spread(self) -> float:

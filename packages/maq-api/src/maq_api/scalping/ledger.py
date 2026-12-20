@@ -27,6 +27,10 @@ MAX_GAP_SECONDS: Final = 10.0  # between two different quotes: what happened in 
 MIN_RELIABLE_HOLD_SECONDS: Final = 10.0  # below five polls the simulated sequence is not evidence
 GAP_UNRESOLVED: Final = "gap_unresolved"
 ADMINISTRATIVE: Final = frozenset({"daily_breaker", "emergency_stop", "kill_switch"})
+# protocol 3 (every tick of the terminal): a gap is a hole in the stream's numbers, not a quiet market
+MIN_TICKS: Final = 5
+MIN_TICK_HOLD_SECONDS: Final = 1.0
+LATE_TICK_SECONDS: Final = 3.0  # from the broker's time to this process: later it may lose, never win
 
 
 class LedgerError(RuntimeError):
@@ -122,9 +126,24 @@ def net_at(p: ScalpPosition, market: Market, config: ScalpingConfig) -> float:
     return gross_at(p, exit_fill(p.side, closing_level(p, market), config)) - commission(p, config)
 
 
+def ticked(p: ScalpPosition) -> bool:
+    """A position of the tick protocol: it names the last tick that was applied to it."""
+    return bool((p.details or {}).get("tick"))
+
+
+def short_hold(p: ScalpPosition, now: datetime) -> str | None:
+    """Why the holding time is too short to be evidence, by the rules the position was opened under."""
+    held = held_seconds(p, now)
+    if ticked(p):
+        return "fewer_than_five_ticks" if p.observations < MIN_TICKS or held < MIN_TICK_HOLD_SECONDS else None
+    return "held_shorter_than_five_polls" if held < MIN_RELIABLE_HOLD_SECONDS else None
+
+
 def unseen_gap(p: ScalpPosition, market: Market) -> bool:
     """Whether nobody knows what happened between this position's last quote and this one. A clock that jumped back hides how long
     it was, and a gap that only a late quote has answered is still open."""
+    if ticked(p):  # every pass applies the ticks before it values: what is left is a hole nobody has answered
+        return bool((p.details or {}).get("gap_open"))
     step = (market.quote_time - _aware(p.last_observed_at or market.quote_time)).total_seconds()
     return step > MAX_GAP_SECONDS or step < 0 or bool((p.details or {}).get("gap_open"))
 
@@ -140,7 +159,7 @@ def exposures(active: Sequence[ScalpPosition], market: Market | None, config: Sc
         reference = (p.signal_ask if p.side == "BUY" else p.signal_bid) if pending else float(p.entry_price or 0.0)
         value = 0.0 if pending or market is None else net_at(p, market, config)
         if not pending and market is not None and (
-            unseen_gap(p, market) or position_notes(p) or held_seconds(p, now) < MIN_RELIABLE_HOLD_SECONDS):  # fmt: skip
+            unseen_gap(p, market) or position_notes(p) or short_hold(p, now)):  # fmt: skip
             value = min(value, 0.0)  # closed now it has no reliable evidence: no equity, not even for the day's baseline
         out.append(Exposure(p.strategy, p.side, reference, p.risk_money, value))  # type: ignore[arg-type]
     return tuple(out)
@@ -268,7 +287,7 @@ def fill(db: Session, p: ScalpPosition, market: Market, config: ScalpingConfig, 
                  expires_at=now + timedelta(seconds=config.max_holding_seconds), last_bid=market.bid,
                  last_ask=market.ask, last_observed_at=market.quote_time, observations=1,
                  best_price=market.exit_side(p.side), worst_price=market.exit_side(p.side),
-                 details={**(p.details or {}), "broker_server": server}):  # fmt: skip
+                 details={**(p.details or {}), "broker_server": server, **({"tick": dict(market.mark)} if market.mark else {})}):  # fmt: skip
         return False
     event(db, now, "position", "opened", entity=p.id, details={"latency_s": round((now - p.reserved_at).total_seconds(), 1)})
     return True
@@ -281,8 +300,9 @@ def close(db: Session, row: ScalpAccount, p: ScalpPosition, level: float, reason
     gross, paid = gross_at(p, price), commission(p, config)
     net = gross - paid
     held = held_seconds(p, now)
-    if held < MIN_RELIABLE_HOLD_SECONDS:
-        notes = [*notes, "held_shorter_than_five_polls"]
+    short = short_hold(p, now)
+    if short is not None:
+        notes = [*notes, short]
     evidence = "administrative" if reason in ADMINISTRATIVE else "inconclusive" if notes else "reliable"
     size = p.money_per_price
     costs = {"commission": round(paid, 4), "slippage": round(2 * config.slippage_per_side * size, 4),
@@ -307,7 +327,7 @@ def close(db: Session, row: ScalpAccount, p: ScalpPosition, level: float, reason
 def position_notes(p: ScalpPosition) -> list[str]:
     """Why this position's result is no evidence, as far as it is known now."""
     notes = list((p.details or {}).get("taints") or [])
-    return [*notes, "unobserved_gap"] if p.max_gap_seconds > MAX_GAP_SECONDS else notes
+    return [*notes, "unobserved_gap"] if p.max_gap_seconds > MAX_GAP_SECONDS and "unobserved_gap" not in notes else notes
 
 
 def same_source(db: Session, p: ScalpPosition, server: str | None, source: Mapping[str, Any] | None = None) -> None:
@@ -379,3 +399,65 @@ def observe(db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, co
     if now >= _aware(p.expires_at):
         return "expired" if close(db, row, p, closing_level(p, market), "expired", market, config, now, notes) else None
     return None
+
+
+def observe_ticks(db: Session, row: ScalpAccount, p: ScalpPosition, ticks: Sequence[Any], config: ScalpingConfig) -> str | None:
+    """Protocol 3: apply every tick this position has not seen, in order; returns the close reason when one of them closed it.
+
+    ``ticks`` (``services.tick_feed.FeedTick``) may repeat what was applied before: the stream and the number say so, and it changes
+    nothing. A hole in the numbers is a gap, however short; a quiet market is none. Per tick: stop loss, take profit, time limit.
+    A late tick or one behind a hole never wins: the target is only booked when every tick up to it was seen in time. The position
+    closes at the tick that reached its level, at that tick's own price, and no later tick can change it.
+    """
+    assert p.stop_loss is not None and p.take_profit is not None and p.expires_at is not None
+    sign, facts = 1.0 if p.side == "BUY" else -1.0, dict(p.details or {})
+    mark = dict(facts.get("tick") or {})
+    taints, gap_open, applied = list(facts.get("taints") or []), bool(facts.get("gap_open")), 0
+    best, worst, last, gap = p.best_price, p.worst_price, None, p.max_gap_seconds
+    expires, opened, previous = _aware(p.expires_at), _aware(p.opened_at or p.expires_at), _aware(p.last_observed_at or p.expires_at)
+
+    def note(name: str) -> None:
+        if name not in taints:
+            taints.append(name)
+
+    reason: str | None = None
+    for t in ticks:
+        if t.stream == mark.get("stream") and t.seq <= mark["seq"]:
+            continue
+        if not (t.stream == mark.get("stream") and t.seq == mark["seq"] + 1):
+            gap_open = True
+            gap = max(gap, (t.at - previous).total_seconds())
+            note("unobserved_gap")
+        if t.at < previous:
+            note("quote_clock_changed")
+        late = t.age > LATE_TICK_SECONDS
+        if late:
+            note("late_quote")
+        mark, last, previous, applied = {"stream": t.stream, "seq": t.seq}, t, t.at, applied + 1
+        price = t.bid if p.side == "BUY" else t.ask
+        best = price if best is None or sign * (price - best) > 0 else best
+        worst = price if worst is None or sign * (price - worst) < 0 else worst
+        beyond = sign * (price - p.take_profit) >= 0
+        if sign * (price - p.stop_loss) <= 0:
+            reason = "stop_loss"
+        elif beyond and not late:
+            reason = GAP_UNRESOLVED if gap_open else "take_profit"
+        elif t.observed >= expires:
+            reason = "expired"
+        if reason is not None:
+            break
+        if not beyond and not late:
+            gap_open = False  # answered: the position is still between its levels
+    if last is None:
+        return None
+    p.details = {**facts, "tick": mark, "gap_open": gap_open, **({"taints": taints} if taints else {})}
+    p.best_price, p.worst_price, p.max_gap_seconds, p.observations = best, worst, gap, p.observations + applied
+    p.last_bid, p.last_ask, p.last_observed_at = last.bid, last.ask, last.at
+    db.flush()
+    if reason is None:
+        return None
+    market, notes = Market(last.bid, last.ask, last.at, last.observed, late=last.age > LATE_TICK_SECONDS), position_notes(p)
+    if reason == GAP_UNRESOLVED:
+        notes.append("beyond_the_target_after_a_gap")
+    level = p.take_profit if reason == "take_profit" else market.exit_side(p.side) if reason == "stop_loss" else closing_level(p, market)
+    return reason if close(db, row, p, level, reason, market, config, max(last.observed, opened), list(dict.fromkeys(notes))) else None

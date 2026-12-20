@@ -65,6 +65,8 @@ API_STACK_KEYS = {
     "TECHI_FUSION2_CAPABILITIES": "MAQ_API_FUSION2_CAPABILITIES",  # v03.23.0: the ceiling; switches nothing on by itself
     "TECHI_SCALPING_PAPER": "MAQ_API_SCALPING_PAPER",  # v03.26.0: permission only; the activation is the operator's
     "TECHI_TERMINAL_MARKET_DATA": "MAQ_API_TERMINAL_MARKET_DATA",  # v03.27.0: prices of the scalping terminal; reads only
+    "TECHI_TICK_STREAM": "MAQ_API_TICK_STREAM",  # MT-4: its live ticks; reads only
+    "TECHI_SCALPING_TICK_PROTOCOL": "MAQ_API_SCALPING_TICK_PROTOCOL",  # MT-4: permission only; the activation is the operator's
 }
 APP_PASSWORD_FILE = "/etc/techi/secrets/techi_db_app_password"  # noqa: S105 - a path, not a secret
 SECRET_WORDS = ("PASSWORD", "SECRET", "TOKEN", "KEY_FILE", "SESSION_KEY")

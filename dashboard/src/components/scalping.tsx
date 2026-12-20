@@ -5,7 +5,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../api/client";
-import { useScalping, type Evidence, type ScalpBound, type ScalpGate, type ScalpPosition, type ScalpingView } from "../api/scalping";
+import { useScalping, type Evidence, type ScalpBound, type ScalpGate, type ScalpPosition, type ScalpingView, type TickStreamView } from "../api/scalping";
 import { DASH, formatDuration, formatNumber, formatPercent, formatPrice, formatSigned } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
@@ -31,7 +31,7 @@ export const BLOCKER: Record<string, string> = {
 const GATE: Record<string, string> = {
   server: "Allowed by the server configuration", no_broker_route: "No broker route", configuration: "Valid configuration with costs", risk_configuration: "Global risk limits readable",
   ledger: "Virtual ledger consistent", settled: "No position left from an earlier run", kill_switch: "Global kill switch released", quote_coverage: "Measured quote coverage",
-  source: "Own terminal on its declared Raw Spread account", instrument: "XAUUSD specification known", resources: "Enough server resources",
+  source: "Own terminal on its declared Raw Spread account", tick_stream: "Live tick stream of its own terminal", instrument: "XAUUSD specification known", resources: "Enough server resources",
 };
 export const REFUSAL: Record<string, string> = {
   daily_baseline_missing: "No baseline for the day yet", daily_loss_breaker: "Daily loss breaker", max_drawdown: "Maximum drawdown reached", spread_too_wide: "Spread too wide",
@@ -46,7 +46,7 @@ export const REASON: Record<string, string> = {
   gap_unresolved: "Unresolved after a gap (may be better than reality)",
 };
 export const NOTE: Record<string, string> = {
-  held_shorter_than_five_polls: "Held for less than five polls", unobserved_gap: "A gap without observations", beyond_the_target_after_a_gap: "First price after the gap was beyond the target; whether the stop came first is unknown",
+  held_shorter_than_five_polls: "Held for less than five polls", fewer_than_five_ticks: "Fewer than five ticks or one second between entry and exit", unobserved_gap: "A gap without observations", beyond_the_target_after_a_gap: "First price after the gap was beyond the target; whether the stop came first is unknown",
   quote_source_changed: "The quote source changed", quote_clock_changed: "The quote's clock changed", late_quote: "Priced by a late quote",
 };
 const CLASSES: Array<[Evidence, string, string]> = [
@@ -89,10 +89,15 @@ function Panel({ view }: { view: ScalpingView }) {
   const results = view.results.filter((r) => view.experiment === null || r.experiment_id === view.experiment.id);
   return (
     <>
-      <Notice tone="warn" title="Quotes are read about every 2 seconds, and nothing is sent to a broker">
+      {view.transport === "ticks" ? (
+        <Notice tone="warn" title="Every tick is judged, and nothing is sent to a broker">
+          {t("Stops, targets and time limits are checked on every tick of the scalping terminal, in order. Commission and slippage are assumptions, and what the broker never sent to the terminal is unknown. Every position is virtual, on a separate USD 10,000 account.")}
+        </Notice>
+      ) : <Notice tone="warn" title="Quotes are read about every 2 seconds, and nothing is sent to a broker">
         {t("Results of positions held for seconds are not reliable evidence: the engine sees a price only at each poll, so a stop, a target or a fill inside a poll is never observed. Every position is virtual, on a separate USD 10,000 account. Intraday PAPER is a different engine with a different account.")}
-      </Notice>
+      </Notice>}
       <Controls view={view} />
+      {view.tick_stream && <TickStreamCard stream={view.tick_stream} />}
       <Grid className="xl:grid-cols-2">
         <QuoteCard view={view} />
         <AccountCard view={view} cfg={shown} />
@@ -117,6 +122,30 @@ function Panel({ view }: { view: ScalpingView }) {
       <ExperimentCard view={view} />
       <ConfigForm key={view.config.version} view={view} locked={running || active.length > 0 || view.closing_all} />
     </>
+  );
+}
+
+/** MT-4: whether the terminal's ticks arrive completely and in time. A measurement, also while the engine uses polled quotes. */
+function TickStreamCard({ stream }: { stream: TickStreamView }) {
+  const t = useT();
+  const st = useServerText();
+  const ms = (value: number | null | undefined) => (value === null || value === undefined ? DASH : `${formatNumber(value, 0)} ms`);
+  const three = (q: { p50?: number | null; p95?: number | null; p99?: number | null }) => `${ms(q.p50)} / ${ms(q.p95)} / ${ms(q.p99)}`;
+  const { audit } = stream.hour;
+  const lost = Object.values(stream.losses).reduce((a, b) => a + b, 0);
+  return (
+    <Card title="Live tick stream" subtitle="Read only, from the scalping terminal. The numbers belong to the running hour."
+      actions={<Badge tone={stream.problem === null ? "ok" : "warn"}>{t(stream.problem === null ? "Live" : "Not live")}</Badge>}>
+      {stream.problem !== null && <p className="mb-3 text-xs text-ink-2">{st(stream.problem)}</p>}
+      <KeyValue items={[
+        ["Ticks this hour", formatNumber(stream.hour.ticks, 0)],
+        ["Gateway to decision (p50 / p95 / p99)", <span key="d" className="num">{three(stream.hour.gateway_to_decision_ms)}</span>],
+        ["Broker's time to here (p50 / p95 / p99)", <span key="b" className="num">{three(stream.hour.broker_to_api_ms)}</span>],
+        ["Reading interval (p50 / p95 / p99)", <span key="i" className="num">{three(stream.hour.collection_interval_ms)}</span>],
+        ["Checked against the terminal's history", audit.expected ? t("{missing} missing of {expected} ticks", { missing: audit.missing ?? 0, expected: audit.expected }) : DASH],
+        ["Reconnections, interruptions with a loss", `${stream.reconnections}, ${lost}`],
+      ]} />
+    </Card>
   );
 }
 
@@ -315,7 +344,7 @@ function QuoteCard({ view }: { view: ScalpingView }) {
   const q = view.quote;
   const stale = q.age_seconds !== null && q.age_seconds > q.max_age_seconds;
   return (
-    <Card title="XAUUSD quote" subtitle="The monitor's poll, about every 2 seconds. Not a tick stream." actions={<FreshnessBadge freshness={q.freshness} />}>
+    <Card title="XAUUSD quote" subtitle={view.transport === "ticks" ? "The latest tick of the scalping terminal." : "The monitor's poll, about every 2 seconds. Not a tick stream."} actions={<FreshnessBadge freshness={q.freshness} />}>
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <Stat label="Bid" value={<span className="num">{formatPrice(q.bid, "XAUUSD")}</span>} />
         <Stat label="Ask" value={<span className="num">{formatPrice(q.ask, "XAUUSD")}</span>} />

@@ -24,6 +24,10 @@
     #   maq-api
     #   maq-cli
     #   multi-agent-quant
+-e ./packages/maq-markets
+    # via
+    #   maq-api
+    #   multi-agent-quant
 -e ./packages/maq-risk
     # via
     #   maq-api
@@ -90,6 +94,7 @@ httpx==0.28.1
     # via
     #   maq-api
     #   maq-brokers
+    #   maq-markets
 httpx2==2.16.0
     # via
     #   anthropic
@@ -135,6 +140,8 @@ opentelemetry-api==1.45.2
     # via
     #   anthropic
     #   fastapi
+pyarrow==26.0.1
+    # via maq-api
 pycparser==3.12 ; implementation_name != 'PyPy'
     # via cffi
 pydantic==2.14.2
@@ -206,3 +213,5 @@ uvicorn==0.54.0
     # via
     #   maq-api
     #   maq-mt5-gateway
+websockets==17.4
+    # via maq-brokers

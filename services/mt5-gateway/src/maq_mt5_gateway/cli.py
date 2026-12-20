@@ -67,6 +67,7 @@ if TYPE_CHECKING:
 
 TOKEN_ENV = "MAQ_GATEWAY_TOKEN"
 KILL_SWITCH_ENV = "MAQ_GATEWAY_KILL_SWITCH_FILE"
+TICK_SYMBOL_ENV = "MAQ_GATEWAY_TICK_SYMBOL"
 POLICY_ENV = "MAQ_GATEWAY_EXECUTION_POLICY"
 PASSWORD_ENV = "MAQ_MT5_PASSWORD"
 ADMIN_TOKEN_ENV = "MAQ_GATEWAY_ADMIN_TOKEN"
@@ -201,6 +202,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="trade server time minus UTC (e.g. 2 or 3 for most FX brokers), or 'auto'",
     )
     parser.add_argument("--poll-interval", type=float, default=1.0, help="seconds between polls")
+    parser.add_argument(
+        "--tick-symbol",
+        default=os.environ.get(TICK_SYMBOL_ENV, "XAUUSD"),
+        help="the symbol of the live tick stream (read only; asleep until somebody listens); empty switches it off "
+        f"(default: ${TICK_SYMBOL_ENV} or XAUUSD)",
+    )
     parser.add_argument(
         "--mt5-timeout-ms",
         type=int,
@@ -406,7 +413,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                          bootstrap_account=bootstrap, on_fatal=on_fatal,
                          demo_servers=demo_servers, ea_bridge=ea_bridge,
                          recalibrate=calibrate, advance_clock=advance_clock if auto else None,
-                         start_degraded=unverified)  # fmt: skip
+                         start_degraded=unverified, tick_symbol=args.tick_symbol or None)  # fmt: skip
         config = uvicorn.Config(
             app,
             host=args.host,
@@ -414,6 +421,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             ssl_certfile=args.ssl_certfile,
             ssl_keyfile=args.ssl_keyfile,
             access_log=False,  # request lines can carry symbols and ids; keep the console quiet
+            ws="websockets-sansio",
+            ws_max_size=1024,  # the tick stream only speaks; whatever a listener sends ends its connection
+            ws_per_message_deflate=False,
         )
         server = uvicorn.Server(config)
         server_ref.append(server)

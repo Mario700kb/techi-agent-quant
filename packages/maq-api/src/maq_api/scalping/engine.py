@@ -51,7 +51,7 @@ class Engine:
 
     def __init__(self, ctx: Any) -> None:
         self.ctx = ctx
-        self.terminal = protocol.TERMINALS[protocol.PROTOCOL_SHA256]  # whose quotes: follows the account's experiment
+        self.terminal = protocol.TERMINALS[self.next_protocol()]  # whose quotes: follows the account's experiment
         self.bars: Bars | None = None
         self.running = False  # as of the last pass; decides whether bars are read at all
         self.recovered = False
@@ -65,6 +65,14 @@ class Engine:
         self.reading: datetime | None = None  # ... and of the running one
         self.pending_halt: str | None = None  # a halt the database could not store yet
         self.coverage: tuple[datetime, dict[str, Any]] | None = None  # the panel's copy; an activation measures again
+
+    def next_protocol(self) -> str:
+        """The protocol an activation would start now."""
+        return protocol.PROTOCOL_SHA256
+
+    def supports(self, protocol_sha256: str) -> bool:
+        """Whether this engine can run an experiment of this protocol. The tick protocol needs ``tick_engine``."""
+        return protocol_sha256 in protocol.POLLED
 
     def unfinished(self) -> bool:
         """Whether an earlier run left something to close. Unknown counts as yes."""
@@ -86,11 +94,14 @@ class Engine:
         except SourceUnavailable:
             return None
 
-    def _wanted(self, db: Session, row: ScalpAccount | None) -> str:
-        """The terminal of the experiment that still runs or holds positions; otherwise that of the next activation."""
+    def _followed(self, db: Session, row: ScalpAccount | None) -> str:
+        """The protocol of the experiment that still runs or holds positions; otherwise that of the next activation."""
         busy = row is not None and (row.status == "running" or row.flatten_requested or bool(ledger.active_positions(db)))
         found = ledger.experiment(db, row) if busy and row is not None else None
-        return protocol.TERMINALS.get(found.protocol_sha256 if found is not None else protocol.PROTOCOL_SHA256, self.terminal)
+        return found.protocol_sha256 if found is not None else self.next_protocol()
+
+    def _wanted(self, db: Session, row: ScalpAccount | None) -> str:
+        return protocol.TERMINALS.get(self._followed(db, row), self.terminal)
 
     def follow(self, db: Session, row: ScalpAccount | None) -> None:
         wanted = self._wanted(db, row)
@@ -102,7 +113,7 @@ class Engine:
         wanted = self._wanted(db, row)
         if wanted == self.terminal:
             return self
-        other = Engine(self.ctx)
+        other = type(self)(self.ctx)
         other.terminal = wanted
         return other
 
@@ -186,6 +197,7 @@ class Engine:
             else:
                 if step == self._protect:  # what was stored was processed, even when one part of it failed
                     self.recovered, self.pending_halt, self.last_quote = True, None, self.reading or self.last_quote
+                    self._stored()
             if not good:
                 break
             if not self.running:
@@ -200,6 +212,12 @@ class Engine:
         if spent > SLOW_TICK_SECONDS:
             self.overload_until = now + OVERLOAD_PAUSE
         return changed
+
+    def _stored(self) -> None:
+        """The protection of this pass is committed."""
+
+    def _observe(self, db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, config: ScalpingConfig, now: datetime) -> bool:
+        return ledger.observe(db, row, p, market, config, now) is not None
 
     def _recent_failures(self, now: datetime) -> list[datetime]:
         return [at for at in self.failures if now - at < ERROR_WINDOW]
@@ -247,7 +265,7 @@ class Engine:
                 try:
                     with db.begin_nested():  # one unreadable position never keeps another one from its stop
                         ledger.same_source(db, p, server, self.source())
-                        changed |= ledger.observe(db, row, p, market, config, now) is not None
+                        changed |= self._observe(db, row, p, market, config, now)
                 except Exception:
                     good = False
                     log.exception("scalping PAPER: position %s could not be evaluated", p.id)
@@ -318,7 +336,7 @@ class Engine:
         found = ledger.experiment(db, row)
         assert found is not None
         reason = None
-        if found.protocol_sha256 not in protocol.TERMINALS:
+        if not self.supports(found.protocol_sha256):
             reason = "this release has another protocol: it needs a new activation"
         elif ledger.trading_days(db, found.id, before=ledger.day_key(now)) >= protocol.MAX_TRADING_DAYS:
             reason = f"the observation ended after {protocol.MAX_TRADING_DAYS} trading days"

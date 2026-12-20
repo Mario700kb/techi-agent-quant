@@ -180,7 +180,7 @@ def _scalping(db: Session, ctx: Any, now: datetime) -> dict[str, Any]:
 
     signals = [{"at": _iso(d.at), "source": origin(d), "side": (d.details or {}).get("side"), "strategy": (d.details or {}).get("strategy"),
                 "accepted": d.event == "accepted", "code": d.code} for d in decisions if (d.details or {}).get("side")]  # fmt: skip
-    return {"notice": panel.NOTICE, "status": row.status if row is not None else "off", "status_reason": row.status_reason if row else None,
+    return {"notice": panel.notice(feed), "status": row.status if row is not None else "off", "status_reason": row.status_reason if row else None,
             "source": source_of(db, ctx, feed.terminal), "positions": positions, "signals": signals, "blockers": list(engine.blockers),
             "currency": "USD",
             "account": {"initial_balance": INITIAL_BALANCE, "balance": round(row.balance, 2) if row is not None else None,

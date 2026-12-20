@@ -30,7 +30,10 @@ def test_the_protocol_and_the_approved_profile_are_frozen() -> None:
     """Another text, limit, signal or cost is another protocol: it needs a new activation, never a silent change."""
     assert protocol.PROTOCOL_V1_SHA256 == "aebd7f1079d1695481202965b34ca3b22a5a3066a21305eb76a82ef8e2255ac9"
     assert protocol.PROTOCOL_SHA256 == "74fc018437b37c86b843798b2eb1f70bce0fcbf865bbe48ce62ce4cb3f7fcebe"
-    assert protocol.TERMINALS == {protocol.PROTOCOL_V1_SHA256: "primary", protocol.PROTOCOL_SHA256: "ea-scalping"}
+    assert protocol.TERMINALS == {protocol.PROTOCOL_V1_SHA256: "primary", protocol.PROTOCOL_SHA256: "ea-scalping",
+                                  protocol.PROTOCOL_V3_SHA256: "ea-scalping"}
+    assert protocol.PROTOCOL_V3_SHA256 == "1bc13edfdedf13660d72cb3557704e439b0ad5547b0c25f7eef45862d2597954"
+    assert {protocol.PROTOCOL_V1_SHA256, protocol.PROTOCOL_SHA256} == protocol.POLLED
     same = {k for k, v in protocol.PROTOCOL_V1.items() if protocol.PROTOCOL[k] == v}
     assert {"hard_limits", "signals", "sizing", "sessions", "entry_rules", "fills", "protection", "ambiguity", "evidence",
             "daily_breaker", "coverage_gate", "stopping", "promotion"} <= same  # only the source, its costs and its measurement changed

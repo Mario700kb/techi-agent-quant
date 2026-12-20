@@ -8,6 +8,7 @@ requires-python = ">=3.11"
 dependencies = [
     "maq-core",
     "httpx>=0.28",
+    "websockets>=15",
 ]
 
 [tool.uv.sources]

@@ -19,7 +19,16 @@ export interface ScalpPosition {
 }
 export interface ScalpConfigValues { [field: string]: number }
 export interface ScalpBound { min: number | null; max: number; default: number }
+interface Spread { n: number; p50: number | null; p95: number | null; p99: number | null }
+/** MT-4: the live tick stream of the scalping terminal as the server sees it. No price. */
+export interface TickStreamView {
+  terminal_id: string; connected: boolean; problem: string | null; ticks: number; reconnections: number; longest_outage_s: number | null; losses: Record<string, number>;
+  hour: { ticks: number; losses: number; gateway_to_decision_ms: Spread; broker_to_api_ms: Spread; collection_interval_ms: Partial<Spread>; audit: { minutes?: number; expected?: number; missing?: number } };
+}
 export interface ScalpingView {
+  /** "ticks": the experiment is judged on every tick (protocol 3). Absent in an older server: polled quotes. */
+  transport?: "ticks" | "polled";
+  tick_stream?: TickStreamView | null;
   data_origin: string; notice: string; server_allowed: boolean; status: ScalpStatus | string; status_reason: string | null; status_at: string | null;
   closing_all: boolean; problem: string | null; blockers: string[]; last_tick_at: string | null; eligible: boolean; gates: ScalpGate[];
   quote: { bid: number | null; ask: number | null; spread: number | null; age_seconds: number | null; freshness: string; usable: boolean; max_age_seconds: number };

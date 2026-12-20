@@ -285,6 +285,16 @@ def runtime(ctx: Ctx) -> RuntimeView:
     )
 
 
+PRICE_EVERY = 0.2  # seconds between two prices on the live channel
+
+
+def live_price(ctx: Ctx, feed: Any, tick: Any) -> dict[str, Any]:
+    source = feed.source()
+    return {"terminal": feed.terminal_id, "instrument": feed.instrument, "bid": tick.bid, "ask": tick.ask, "time": tick.at.isoformat(),
+            "age_seconds": round(tick.age, 3), "source": {**source, "account_type": ctx.markets.kept_type(
+                feed.terminal_id, source["broker_server"], source["account_login_masked"])}}  # fmt: skip
+
+
 @router.get("/stream")
 async def stream(
     request: Request,
@@ -292,12 +302,31 @@ async def stream(
     once: bool = False,
     interval: Annotated[float, Query(ge=0.5, le=60)] = 5,
     since: Annotated[int | None, Query(ge=0)] = None,
+    prices: bool = False,
 ) -> StreamingResponse:
     """Server-sent events: a ``tick`` with a change counter; clients refetch when it moves.
 
     P1-07 (additive): ``domains`` lists what changed since the previous tick of this connection (or since ``since``):
     the API path segments of the writes ("research", "factory", ...), ``["*"]`` when anything else changed or the
-    history no longer covers the gap, ``[]`` when nothing changed. Clients without it refetch everything as before."""
+    history no longer covers the gap, ``[]`` when nothing changed. Clients without it refetch everything as before.
+
+    MT-4: with ``prices`` the same connection also carries ``event: price``, the latest live tick of the scalping terminal, at most
+    five times a second (the engine gets every tick, a screen does not need them)."""
+
+    feed = ctx.tick_feed if prices else None
+
+    async def pause() -> AsyncIterator[str]:
+        """Until the next ``tick`` event, with the prices in between."""
+        shown, end = 0, asyncio.get_running_loop().time() + interval
+        while (left := end - asyncio.get_running_loop().time()) > 0:
+            if feed is None:
+                await asyncio.sleep(left)
+                return
+            tick = feed.latest()
+            if tick is not None and tick.n != shown and feed.problem() is None:
+                shown = tick.n
+                yield f"event: price\ndata: {json.dumps(live_price(ctx, feed, tick))}\n\n"
+            await asyncio.sleep(min(left, PRICE_EVERY))
 
     async def events() -> AsyncIterator[str]:
         last = -1 if since is None else since
@@ -316,7 +345,8 @@ async def stream(
             yield f"event: tick\ndata: {json.dumps(payload)}\n\n"
             if once or await request.is_disconnected():
                 return
-            await asyncio.sleep(interval)
+            async for price in pause():
+                yield price
 
     headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
     return StreamingResponse(events(), media_type="text/event-stream", headers=headers)

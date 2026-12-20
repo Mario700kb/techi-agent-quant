@@ -83,6 +83,8 @@ class AppContext:
     )  # services.terminal_lifecycle.TerminalLifecycle (host restarts)
     terminal_markets: dict[str, MarketMonitor] = field(default_factory=dict)  # OD-47: prices of further terminals
     markets: Any = field(init=False)  # market_source.MarketSources: which terminal's prices an engine uses
+    tick_feed: Any = None  # services.tick_feed.TickFeed (MT-4): the live ticks of one further terminal. None: not followed
+    tick_client: Any = None  # ... and the connection that fills it
     feed_meters: list[Any] = field(default_factory=list)  # services.feed_meter.FeedMeter, one per further price source
     ea_importer: Any = field(init=False)  # ea.importer.EaImporter
     # ea.context_sender.EaContextSender: the scheduler's ContextSender for techi-ai-context/1
@@ -224,8 +226,12 @@ class AppContext:
 
         context.scheduler = AnalysisScheduler(context)
         from maq_api.scalping.engine import Engine as ScalpingEngine
+        from maq_api.scalping.tick_engine import TickEngine
 
-        context.scalping = ScalpingEngine(context)
+        if settings.tick_stream is not None:
+            context.add_tick_stream(settings.tick_stream, gateway_configs.get(settings.tick_stream))
+        # without the permission nothing of the tick protocol runs, and an experiment of it ends
+        context.scalping = TickEngine(context) if settings.scalping_tick_protocol else ScalpingEngine(context)
         # v03.5.0 integration: the scheduler's techi-ai-context/1 transport is the EA bridge. It sends
         # nothing unless the gateway admin route is configured AND an active HYBRID EA assignment
         # exists for the symbol (none today); the scheduler's context pass is off by default.
@@ -262,6 +268,17 @@ class AppContext:
         monitor.account_gate = lambda server, login: self.binding_hold(terminal_id, server, login)
         self.terminal_markets[terminal_id] = monitor
         self.feed_meters.append(FeedMeter(self, terminal_id))
+
+    def add_tick_stream(self, terminal_id: str, config: Any, connect: Any = None) -> None:
+        """Follow the live ticks of a further terminal whose prices this process already reads. Read only, its own gateway and token."""
+        from maq_api.secret_files import SettingsError
+        from maq_api.services.tick_feed import TickFeed
+        from maq_brokers.tick_stream import TickStreamClient
+
+        if terminal_id == PRIMARY or config is None or terminal_id not in self.terminal_markets:
+            raise SettingsError(f"MAQ_API_TICK_STREAM: {terminal_id} is not a terminal of MAQ_API_TERMINAL_MARKET_DATA")
+        self.tick_feed = TickFeed(terminal_id, "XAUUSD")
+        self.tick_client = TickStreamClient(config.url, config.token, "XAUUSD", self.tick_feed, verify=config.verify, connect=connect)
 
     def binding_hold(self, terminal_id: str, server: str | None, login_masked: str | None) -> str | None:
         """Why this terminal's prices must not be used now: it is not on the account the operator bound to it."""

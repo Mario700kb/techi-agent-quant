@@ -10,7 +10,8 @@ Meeting every gate means technical readiness for a virtual experiment. It says n
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final
 
@@ -90,8 +91,63 @@ PROTOCOL: Final[dict[str, Any]] = {
     "earlier_experiments": f"{EXPERIMENT_V1} read primary (Standard). Its positions and results stay as recorded and are never pooled with these",
 }  # fmt: skip
 PROTOCOL_SHA256: Final = cv.sha256(PROTOCOL)
+#: The protocols judged on polled quotes (about every 2 s).
+POLLED: Final = frozenset({PROTOCOL_V1_SHA256, PROTOCOL_SHA256})
+
+# ---------------------------------------------------------------- version 3: every tick (MT-4, operator 2026-12-20)
+EXPERIMENT_V3: Final = "SQ-XAU-SCALP-PAPER-03"
+MAX_ENTRY_AGE_SECONDS: Final = 1.5  # of the latest tick, for a signal or a fill
+COVERAGE_V3: Final[dict[str, float]] = {
+    "window_days": 7, "good_session_hours_min": 20, "session_days_min": 2, "open_seconds_per_hour_min": 3000,
+    "complete_hours_share": 0.90, "good_hours_share": 0.95, "latest_hours": 3,
+    "ticks_per_hour_min": 500, "alive_share_min": 0.995, "losses_per_hour_max": 0, "longest_outage_s": 10.0,
+    "gateway_to_decision_p95_ms": 250.0, "gateway_to_decision_p99_ms": 1000.0, "broker_to_api_p95_ms": 1500.0,
+    "collection_interval_p95_ms": 250.0, "audited_minutes_min": 50, "audit_match_min": 0.999, "spread_p95_bps": 3.0,
+}  # fmt: skip
+PROTOCOL_V3: Final[dict[str, Any]] = {
+    **PROTOCOL, "format": "techi-scalping-paper-protocol/3", "key": EXPERIMENT_V3,
+    "question": "Does the local engine execute, limit and record short virtual XAUUSD positions as specified, judged on every tick?",
+    "source": {**PROTOCOL["source"], "transport": "techi-ticks/1: the terminal's own ticks in order, numbered without a hole, through its gateway's "
+               "read-only stream. The gateway asks the terminal about every 100 ms"},
+    "fills": {"entry": "the latest tick when the engine next runs after the reservation, at most 1.5 s old and later than the signal's: "
+              "ask (BUY) or bid (SELL) plus slippage", "stop_loss": "the first tick at or beyond the stop, at that tick's price, less slippage",
+              "take_profit": "the level, never better, less slippage, at the first tick at or beyond it", "time_limit": "the first tick after it, "
+              "or the latest one when it is at most 10 s old; never better than the target; less slippage"},
+    "ambiguity": "a hole in the stream's numbers is a gap, however short: the first tick behind it closes at the stop at its own price, and beyond the "
+                 "target as 'gap_unresolved', never better than the target. A quiet market is no gap: heartbeats prove the source. Ticks "
+                 "read back after a short interruption are applied in order; one that arrives more than 3 s after its time still reaches the "
+                 "stop and the time limit, never the target, and opens nothing",
+    "evidence": f"inconclusive: a gap, a late tick, a changed source or clock, or fewer than {ledger.MIN_TICKS} ticks or {ledger.MIN_TICK_HOLD_SECONDS:g} s "
+                "between the fill and the exit; administrative: daily breaker, emergency stop, kill switch. Both are reported apart, never dropped. "
+                "Only a gain with reliable evidence counts for position size, the daily loss or any other risk limit; a loss always counts",
+    "daily_breaker": f"{PROTOCOL['daily_breaker']}. Judged whenever the engine stores a pass: at each exit, fill or signal, and at least once a second",
+    "quotes": f"a tick more than {MAX_CLOCK_AHEAD_SECONDS:g} s ahead of the server opens nothing. Without a living stream nothing opens and nothing "
+              "closes, and no other terminal and no polled quote is used. What the broker never sent to the terminal is unknown: MT5 numbers no ticks",
+    "coverage_gate": COVERAGE_V3,
+    "coverage_measurement": "hourly aggregates of the live stream (tick_hour), from the same account as at the activation, each minute compared with "
+                            "the terminal's own tick history; feed_hour and S0 do not count here",
+    "earlier_experiments": f"{EXPERIMENT_V1} and {EXPERIMENT} were judged on polled quotes. Their positions and results stay as recorded and are "
+                           "never pooled with these",
+}  # fmt: skip
+PROTOCOL_V3_SHA256: Final = cv.sha256(PROTOCOL_V3)
 #: The terminal each known protocol reads. A release that does not know an experiment's protocol ends the experiment.
-TERMINALS: Final[dict[str, str]] = {PROTOCOL_V1_SHA256: PRIMARY, PROTOCOL_SHA256: EA_SCALPING}
+TERMINALS: Final[dict[str, str]] = {PROTOCOL_V1_SHA256: PRIMARY, PROTOCOL_SHA256: EA_SCALPING, PROTOCOL_V3_SHA256: EA_SCALPING}
+
+
+@dataclass(frozen=True)
+class Offer:
+    """The one protocol an activation would start now."""
+
+    key: str
+    sha256: str
+    body: dict[str, Any]
+
+
+def offered(settings: Any) -> Offer:
+    """Protocol 2, or the tick protocol when the server allows it. Protocol 1 can no longer be activated."""
+    if getattr(settings, "scalping_tick_protocol", False):
+        return Offer(EXPERIMENT_V3, PROTOCOL_V3_SHA256, PROTOCOL_V3)
+    return Offer(EXPERIMENT, PROTOCOL_SHA256, PROTOCOL)
 
 
 def coverage(db: Session, ctx: Any, config: cfg.ScalpingConfig, now: datetime) -> dict[str, Any]:
@@ -143,8 +199,47 @@ def complete_hour(hour: Mapping[str, Any]) -> bool:
     return int(hour.get("polls") or 0) >= COVERAGE["polls_per_hour_min"]
 
 
+def complete_tick_hour(hour: Mapping[str, Any]) -> bool:
+    return int(hour.get("open_seconds") or 0) >= COVERAGE_V3["open_seconds_per_hour_min"]
+
+
+def good_tick_hour(hour: Mapping[str, Any]) -> bool:
+    """One recorded hour of the live stream inside every limit. A missing value counts as outside."""
+    limit = COVERAGE_V3
+
+    def within(name: str, which: str, bound: str) -> bool:
+        value = (hour.get(name) or {}).get(which)
+        return value is not None and float(value) <= limit[bound]
+
+    seconds, audit = int(hour.get("open_seconds") or 0), hour.get("audit") or {}
+    expected, missing = int(audit.get("expected") or 0), int(audit.get("missing") or 0) + int(audit.get("extra") or 0)
+    outage, spreads = hour.get("longest_outage_s"), [q.get("p95") for q in (hour.get("spread_bps_by_session") or {}).values()]
+    return (complete_tick_hour(hour) and int(hour.get("ticks") or 0) >= limit["ticks_per_hour_min"] and hour.get("losses") == limit["losses_per_hour_max"]
+            and int(hour.get("alive_seconds") or 0) / seconds >= limit["alive_share_min"]
+            and (outage is None or float(outage) <= limit["longest_outage_s"])
+            and within("gateway_to_decision_ms", "p95", "gateway_to_decision_p95_ms") and within("gateway_to_decision_ms", "p99", "gateway_to_decision_p99_ms")
+            and within("broker_to_api_ms", "p95", "broker_to_api_p95_ms") and within("collection_interval_ms", "p95", "collection_interval_p95_ms")
+            and int(audit.get("minutes") or 0) >= limit["audited_minutes_min"] and expected > 0 and 1 - missing / expected >= limit["audit_match_min"]
+            and bool(spreads) and all(v is not None and float(v) <= limit["spread_p95_bps"] for v in spreads))  # fmt: skip
+
+
+def tick_coverage(db: Session, ctx: Any, config: cfg.ScalpingConfig, now: datetime) -> dict[str, Any]:
+    """The recorded hours of the live stream against version 3's limits, like ``coverage``. Reads only."""
+    current, prefix = source_now(db, ctx), f"ticks:{EA_SCALPING}:"
+    rows = db.scalars(select(Fusion2Event).where(
+        Fusion2Event.entity_kind == "measurement", Fusion2Event.event == "tick_hour", Fusion2Event.entity_id.startswith(prefix),
+        Fusion2Event.at >= now - timedelta(days=COVERAGE_V3["window_days"])))  # fmt: skip
+    same = current is not None and current.complete
+    hours = {datetime.strptime(r.entity_id.removeprefix(prefix), "%Y%m%dT%H").replace(tzinfo=UTC): r.details or {} for r in rows
+             if same and current is not None and (r.details or {}).get("source") == current.as_dict()}  # fmt: skip
+    return judge_coverage(hours, now, config.session_start_hour, config.session_end_hour, frozenset(h.date() for h in hours) if same else None,
+                          limits=COVERAGE_V3, complete_hour=complete_tick_hour, good_hour=good_tick_hour)  # fmt: skip
+
+
 def judge_coverage(hours: Mapping[datetime, Mapping[str, Any]], now: datetime, start: int, end: int,
-                   confirmed: frozenset[date] | None) -> dict[str, Any]:  # fmt: skip
+                   confirmed: frozenset[date] | None, *, limits: Mapping[str, float] = COVERAGE,
+                   complete_hour: Callable[[Mapping[str, Any]], bool] = complete_hour,
+                   good_hour: Callable[[Mapping[str, Any]], bool] = good_hour) -> dict[str, Any]:  # fmt: skip
     """Only hours in which the engine may trade. An hour without a record counts as missing, from the first record on."""
     inside = sorted(h for h in hours if session.entry_hour(h, start, end))
     expected: list[datetime] = []
@@ -156,16 +251,16 @@ def judge_coverage(hours: Mapping[datetime, Mapping[str, Any]], now: datetime, s
     complete = [h for h in expected if complete_hour(hours.get(h) or {})]
     good = [h for h in complete if good_hour(hours[h])]
     proven = [h for h in good if h.date() in (confirmed or ())]  # only these count towards the minimum
-    latest = expected[-int(COVERAGE["latest_hours"]) :]
+    latest = expected[-int(limits["latest_hours"]) :]
     whole = len(complete) / len(expected) if expected else None
     share = len(good) / len(complete) if complete else None
     checks: list[tuple[str, float | None, bool]] = [
-        ("good_session_hours", float(len(proven)), len(proven) >= COVERAGE["good_session_hours_min"]),
-        ("session_days", float(len({h.date() for h in proven})), len({h.date() for h in proven}) >= COVERAGE["session_days_min"]),
-        ("complete_hours_share", whole, whole is not None and whole >= COVERAGE["complete_hours_share"]),
-        ("good_hours_share", share, share is not None and share >= COVERAGE["good_hours_share"]),
+        ("good_session_hours", float(len(proven)), len(proven) >= limits["good_session_hours_min"]),
+        ("session_days", float(len({h.date() for h in proven})), len({h.date() for h in proven}) >= limits["session_days_min"]),
+        ("complete_hours_share", whole, whole is not None and whole >= limits["complete_hours_share"]),
+        ("good_hours_share", share, share is not None and share >= limits["good_hours_share"]),
         ("latest_hours_good", float(sum(h in proven for h in latest)),
-         len(latest) == COVERAGE["latest_hours"] and all(h in proven for h in latest)),
+         len(latest) == limits["latest_hours"] and all(h in proven for h in latest)),
         ("one_source", None, bool(confirmed)),
     ]  # fmt: skip
     return {"ok": all(ok for *_, ok in checks),
@@ -181,6 +276,7 @@ def gates(db: Session, ctx: Any, now: datetime, *, cached: bool = False) -> list
     from maq_core import safety
 
     out: list[dict[str, Any]] = []
+    ticks = offered(ctx.settings).sha256 == PROTOCOL_V3_SHA256
 
     def gate(key: str, label: str, ok: bool, note: str = "") -> None:
         out.append({"key": key, "label": label, "ok": bool(ok), "note": "" if ok else note})
@@ -209,7 +305,7 @@ def gates(db: Session, ctx: Any, now: datetime, *, cached: bool = False) -> list
     gate("kill_switch", "Global kill switch released", halted(SCALPING) is None, "the global kill switch is engaged")
     kept = ctx.scalping.coverage
     if not cached or kept is None or not timedelta(0) <= now - kept[0] < COVERAGE_CACHE:
-        kept = ctx.scalping.coverage = (now, coverage(db, ctx, config, now))
+        kept = ctx.scalping.coverage = (now, (tick_coverage if ticks else coverage)(db, ctx, config, now))
     measured = kept[1]
     missing = [c["name"] for c in measured["checks"] if not c["ok"]]
     gate("quote_coverage", "Measured quote coverage", measured["ok"],
@@ -227,6 +323,12 @@ def gates(db: Session, ctx: Any, now: datetime, *, cached: bool = False) -> list
          else "the terminal's account is not known" if source is None or source.broker_server is None
          else "the account type is not declared as Raw Spread (Settings, MT5 accounts)" if source.account_type != RAW_SPREAD
          else "no current quote from this terminal")  # fmt: skip
+    if ticks:
+        feed = ctx.tick_feed
+        problem = "this server does not follow the terminal's live ticks" if feed is None else feed.problem()
+        if problem is None and source is not None and feed.source() != {k: source.as_dict()[k] for k in feed.source()}:
+            problem = "the stream and the price monitor are not on the same account"
+        gate("tick_stream", "Live tick stream of its own terminal", problem is None, problem or "")
     gate("instrument", "XAUUSD specification known", monitor is not None and bool(monitor.snapshot.specs.get(cfg.INSTRUMENT)),
          "no symbol specification from the terminal yet")  # fmt: skip
     gate("resources", "Enough server resources", not resources.collection_paused(), "the disk is too full")

@@ -322,9 +322,13 @@ class ApiSettings:
     terminal_ledger_recording: bool = False
     # OD-47: further terminals whose quotes this process reads with a monitor of their own (default none)
     terminal_market_data: tuple[str, ...] = ()
+    # MT-4 MAQ_API_TICK_STREAM: the one of them whose live ticks this process follows (its gateway must serve them). Reads only.
+    tick_stream: str | None = None
     mt5_candle_recording: bool = False
     # v03.26.0 MAQ_API_SCALPING_PAPER=1: the operator MAY activate Scalping Experimental PAPER. It starts nothing.
     scalping_paper: bool = False
+    # MT-4 MAQ_API_SCALPING_TICK_PROTOCOL=1: the NEXT activation offers the tick protocol (3) instead of protocol 2. It starts nothing.
+    scalping_tick_protocol: bool = False
     # v03.23.0 MAQ_API_FUSION2_CAPABILITIES: what the operator MAY switch on (maq_api.fusion2.flags). Empty = nothing.
     fusion2_capabilities: frozenset[str] = frozenset()
     # v03.7.1: the host lifecycle request directory (api_state) and the terminals the host may restart
@@ -542,6 +546,8 @@ class ApiSettings:
             terminal_market_data=tuple(t for t in env.get("MAQ_API_TERMINAL_MARKET_DATA", "").replace(" ", "").split(",") if t),
             mt5_candle_recording=env.get("MAQ_API_MT5_CANDLE_RECORDING") == "1",
             scalping_paper=env.get("MAQ_API_SCALPING_PAPER") == "1",
+            tick_stream=env.get("MAQ_API_TICK_STREAM", "").strip() or None,
+            scalping_tick_protocol=env.get("MAQ_API_SCALPING_TICK_PROTOCOL") == "1",
             fusion2_capabilities=_fusion2_capabilities(env.get("MAQ_API_FUSION2_CAPABILITIES")),
             terminal_lifecycle_dir=env.get("MAQ_TERMINAL_LIFECYCLE_DIR") or None,
             terminal_lifecycle_terminals=_list(env, "MAQ_TERMINAL_LIFECYCLE_TERMINALS", ()),

@@ -1126,6 +1126,15 @@ code reads, add it to the schema too.
 - Gateway `GET /bars/{symbol}/before` is for the operator's chart only, never research. With a documented server rule every time is
   converted by the offset valid THEN (`Mt5Broker.set_server_time_rule`).
 
+### Live ticks and scalping protocol 3 (MT-4, 2026-12-20; development, not deployed; docs/architecture/LIVE_TICKS.md; no migration)
+- `maq_mt5_gateway.ticks` (collector, WebSocket `techi-ticks/1`, read token) -> `maq_brokers.tick_stream` (client) -> `services.tick_feed` ->
+  `scalping.tick_engine`. Off unless `MAQ_API_TICK_STREAM`; protocol 3 is offered only with `MAQ_API_SCALPING_TICK_PROTOCOL=1` and its own gates.
+- Inside one stream the numbers have no hole. Whatever cannot be vouched for starts a NEW stream: never number on over a doubt.
+- Every ledger write of a tick goes through `ledger.observe_ticks`; `TickEngine.place` moves only when every position took the batch. A late tick or
+  one behind a hole never wins and never opens. Never fall back to a polled quote or another terminal.
+- `PROTOCOL_V3` is frozen like the others (`test_scalping_continuity.py`). `Engine` stays the engine of protocols 1 and 2: keep them byte-identical.
+- The stream has no inbound message. Never add one, and never add an order route to it.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

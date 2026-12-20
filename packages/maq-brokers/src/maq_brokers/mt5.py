@@ -311,6 +311,44 @@ class Mt5Broker:
             raise NoPriceError(f"no quote for {symbol}")
         return Tick(symbol=symbol, time=self._time(raw), bid=float(raw.bid), ask=float(raw.ask))
 
+    # ------------------------------------------------------------------ live ticks (read only)
+    async def tick_second(self, symbol: str) -> int:
+        """The server-clock second of the symbol's latest tick: where a new tick stream begins."""
+        await self._symbol_info(symbol)
+        raw = await self._call("symbol_info_tick", symbol)
+        if raw is None or not int(raw.time):
+            raise NoPriceError(f"no quote for {symbol}")
+        return int(raw.time)
+
+    async def ticks_since(self, symbol: str, second: int, count: int) -> list[tuple[int, float, float]]:
+        """Up to ``count`` ticks from the server-clock ``second`` on, oldest first: (server ms, bid, ask), exactly as the terminal
+        keeps them. The Python API takes whole seconds only, so a caller always reads the last second again."""
+        return self._tick_rows(await self._call("copy_ticks_from", symbol, datetime.fromtimestamp(second, UTC), count,
+                                                getattr(self._require(), "COPY_TICKS_INFO", 1)), "copy_ticks_from")  # fmt: skip
+
+    async def ticks_between(self, symbol: str, first: int, last: int) -> list[tuple[int, float, float]]:
+        """Every tick the terminal keeps from ``first`` to ``last`` (server-clock seconds)."""
+        return self._tick_rows(await self._call("copy_ticks_range", symbol, datetime.fromtimestamp(first, UTC),
+                                                datetime.fromtimestamp(last, UTC), getattr(self._require(), "COPY_TICKS_INFO", 1)),
+                               "copy_ticks_range")  # fmt: skip
+
+    @staticmethod
+    def _tick_rows(rows: Any, function: str) -> list[tuple[int, float, float]]:
+        if rows is None:
+            raise BrokerConnectionError(f"{function} gave no answer")
+        if len(rows) == 0:
+            return []
+        return list(zip(rows["time_msc"].tolist(), rows["bid"].tolist(), rows["ask"].tolist(), strict=True))
+
+    def utc_ms(self, server_ms: int) -> int:
+        """A terminal's millisecond timestamp in UTC, by the offset that was valid then."""
+        return round(self._utc(server_ms // 1000).timestamp()) * 1000 + server_ms % 1000
+
+    async def terminal_connected(self) -> bool:
+        """Whether the terminal itself is connected to its trade server."""
+        info = await self._call("terminal_info")
+        return bool(info is not None and getattr(info, "connected", False))
+
     async def bars(self, symbol: str, timeframe: Timeframe, count: int) -> list[Bar]:
         """Completed bars: position 0 (the forming bar) is skipped."""
         if count <= 0:

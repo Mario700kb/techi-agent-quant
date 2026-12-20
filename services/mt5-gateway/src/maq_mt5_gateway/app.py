@@ -74,6 +74,9 @@ v03.4.8 (account switch safety, F-01/F-03/F-04):
 Order rejections are not errors: ``POST /orders`` answers 200 with a REJECTED
 ``OrderResult``. Events are served by long polling (``GET /events?after=&wait=``),
 which survives flaky networks and proxies better than a socket.
+
+``tick_symbol`` (MT-4) adds one read-only WebSocket, ``/ticks/{symbol}/stream``: the live ticks of that symbol
+(``maq_mt5_gateway.ticks``). Without it the gateway is what it was.
 """
 
 from __future__ import annotations
@@ -136,6 +139,7 @@ from maq_core.safety import (
 from maq_mt5_gateway import __version__
 from maq_mt5_gateway.clock import KNOWN_SERVER_RULES, ServerClock, rule_offset_hours
 from maq_mt5_gateway.ea import EaBridge, EaUnavailable
+from maq_mt5_gateway.ticks import Identity, TickCollector, add_route
 
 
 class CloseRequest(BaseModel):
@@ -374,6 +378,7 @@ def create_app(
     advance_clock: Callable[[], None] | None = None,
     start_degraded: str | None = None,
     range_symbols: frozenset[str] = RANGE_SYMBOLS,
+    tick_symbol: str | None = None,
 ) -> FastAPI:
     """Build the API around a connected broker.
 
@@ -409,6 +414,17 @@ def create_app(
         session.set("degraded", start_degraded)
     started = time.monotonic()
 
+    async def tick_identity() -> Identity | None:
+        """The account the ticks belong to, read now; None while nothing may be served."""
+        account = await read_account_within(broker, account_read_timeout)
+        login, kind = mask_login(account.login), account.kind.value
+        if session.state != "idle" or kind not in allowed_account_kinds or login is None or not account.server:
+            return None
+        return Identity(account.server, login, kind)
+
+    collector = None if tick_symbol is None else TickCollector(broker, tick_symbol, tick_identity, lambda: session.state == "idle",
+                                                               prepare=advance_clock or (lambda: None))  # fmt: skip
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         subscription = broker.events()
@@ -416,6 +432,8 @@ def create_app(
         if poll is not None:
             tasks.append(asyncio.create_task(
                 _keep_polling(poll, poll_interval, lambda: session.state == "idle")))  # fmt: skip
+        if collector is not None:
+            tasks.append(asyncio.create_task(collector.run()))
         try:
             yield
         finally:
@@ -727,6 +745,7 @@ def create_app(
             "session": session.view(),  # v03.4.8: the account switch state
             "demo_servers": sorted(demo_servers),
             "ea": ea_bridge.view() if ea_bridge is not None else None,
+            "tick_stream": None if collector is None else {"symbol": collector.symbol, **collector.facts()},  # MT-4
         }
         if session.state in ("switching", "restoring"):  # the account is mid-switch: not read
             return {**info, "account_connected": False, "detail": "account switch in progress"}
@@ -755,6 +774,24 @@ def create_app(
             "account_company": acct.company,
             "terminal": terminal,
         }
+
+    if collector is not None:
+
+        async def stream_refusal() -> str | None:
+            """The same conditions as for every data route: no switch in progress, a DEMO account read now."""
+            try:
+                await session_idle()
+                await account_guard.check()
+            except AccountTransitionError:
+                return "account_switching"
+            except AccountNotAllowedError:
+                return "account_not_demo"
+            except BrokerConnectionError:
+                return "broker_unavailable"
+            return None
+
+        app.state.ticks = collector
+        add_route(app, collector, token=token, refusal=stream_refusal)
 
     @app.get("/symbols/{symbol}", dependencies=data)
     async def symbol_spec(symbol: str) -> SymbolSpec:
