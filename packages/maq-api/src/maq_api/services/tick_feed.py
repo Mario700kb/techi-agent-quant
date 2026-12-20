@@ -149,7 +149,8 @@ class TickFeed:
 
     async def wait(self, seconds: float) -> None:
         try:
-            await asyncio.wait_for(self.fresh.wait(), seconds)
+            async with asyncio.timeout(seconds):  # never asyncio.wait_for: before Python 3.12 it can swallow a cancellation
+                await self.fresh.wait()
         except TimeoutError:
             return
         self.fresh.clear()

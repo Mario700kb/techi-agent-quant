@@ -343,8 +343,9 @@ class TickCollector:
     async def wait(self, stream: str | None, place: int, seconds: float) -> None:
         async with self._changed:
             if self.stream == stream and self.seq <= place:
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(self._changed.wait_for(lambda: self.stream != stream or self.seq > place), seconds)
+                with contextlib.suppress(TimeoutError):  # never asyncio.wait_for: before Python 3.12 it can swallow a cancellation
+                    async with asyncio.timeout(seconds):
+                        await self._changed.wait_for(lambda: self.stream != stream or self.seq > place)
 
     def facts(self) -> dict[str, Any]:
         now = self.monotonic()
@@ -395,8 +396,10 @@ def add_route(app: FastAPI, collector: TickCollector, *, token: str, refusal: Ca
 
 async def _last(socket: WebSocket, message: dict[str, Any], code: int) -> None:
     with contextlib.suppress(Exception):  # the other side may be gone already
-        await asyncio.wait_for(socket.send_text(json.dumps(message)), SEND_TIMEOUT)
-        await asyncio.wait_for(socket.close(code), SEND_TIMEOUT)
+        async with asyncio.timeout(SEND_TIMEOUT):
+            await socket.send_text(json.dumps(message))
+        async with asyncio.timeout(SEND_TIMEOUT):
+            await socket.close(code)
 
 
 async def _hear(socket: WebSocket) -> None:
@@ -410,7 +413,8 @@ async def _hear(socket: WebSocket) -> None:
 
 async def _serve(socket: WebSocket, collector: TickCollector, stream: str | None, after: int) -> None:
     async def send(message: dict[str, Any]) -> None:
-        await asyncio.wait_for(socket.send_text(json.dumps(message, separators=(",", ":"))), SEND_TIMEOUT)
+        async with asyncio.timeout(SEND_TIMEOUT):
+            await socket.send_text(json.dumps(message, separators=(",", ":")))
 
     deadline = collector.monotonic() + 3.0  # the first read of a collector that slept
     while collector.stream is None and collector.monotonic() < deadline:

@@ -626,6 +626,34 @@ async def test_dead_connections_never_lock_the_living_one_out(monkeypatch: pytes
         await until(lambda: rig.collector.listeners == 0)
 
 
+async def test_a_tick_in_the_same_turn_never_keeps_an_ended_listener_alive() -> None:
+    """Python 3.11 hung here for hours (CI of 2026-12-20): ``asyncio.wait_for`` lost the cancellation when its answer was ready."""
+    from maq_mt5_gateway.ticks import _serve
+
+    class Quiet:
+        async def send_text(self, _: str) -> None: ...
+
+        async def close(self, _: int) -> None: ...
+
+    rig = Rig()
+    await rig.collector.read()
+    for turns in range(8):
+        for first in (True, False):  # the tick before the end, and in its own task beside it
+            task = asyncio.create_task(_serve(Quiet(), rig.collector, None, 0))  # type: ignore[arg-type]
+            await asyncio.sleep(0.005)
+            rig.terminal.add(10 * turns + 1 + first)
+            beside = asyncio.create_task(rig.collector.read())
+            if first:
+                await beside
+            for _ in range(turns):
+                await asyncio.sleep(0)
+            task.cancel()
+            done, _pending = await asyncio.wait({task}, timeout=2)
+            task.cancel()
+            await beside
+            assert done, (turns, first)
+
+
 def test_the_token_never_reaches_a_log(caplog: pytest.LogCaptureFixture) -> None:
     from maq_brokers import tick_stream as module
 

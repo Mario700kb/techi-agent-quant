@@ -161,7 +161,8 @@ class TickStreamClient:
             await asyncio.sleep(wait * random.uniform(0.8, 1.2))  # noqa: S311 - spreads reconnections, no secret
 
     async def _message(self, socket: Any) -> dict[str, Any]:
-        raw = await asyncio.wait_for(socket.recv(), SILENCE_SECONDS)
+        async with asyncio.timeout(SILENCE_SECONDS):  # never asyncio.wait_for: before Python 3.12 it can swallow a cancellation
+            raw = await socket.recv()
         try:
             message = json.loads(raw)
         except ValueError:
