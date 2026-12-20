@@ -3,14 +3,16 @@
 MT5's Python API cannot announce a tick, so ONE collector asks the terminal for the ticks since the last one, about every 100 ms,
 and only while somebody listens. From here on everything is pushed.
 
-* **Overlap instead of a clock.** ``copy_ticks_from`` takes whole seconds, so the last second is read again every time and must
-  repeat exactly what was already taken. Two equal ticks in one millisecond stay two ticks. If the terminal tells the past
-  differently (it filled in its history after an outage), the numbering cannot be vouched for: a new stream starts.
+* **Overlap instead of a clock.** Every read repeats the last ``OVERLAP`` seconds, and they must repeat exactly what was already
+  taken. Two equal ticks in one millisecond stay two ticks. An answer that lacks known ticks proves nothing and is no sign of life.
+* **A doubt starts a new stream**, never a number on top of it: another account, a past the terminal tells differently, a time that
+  goes back, a terminal that was without its server, an audit that finds ticks nobody was sent.
 * **The account is confirmed after every non-empty read and before it is published.** Ticks of an unconfirmed account are dropped.
-* **Bounded.** One read at a time; reading never takes more than about a fifth of the terminal's single worker, so bars, prices and
-  the account of every other caller keep their turn. The buffer keeps the latest ``CAPACITY`` ticks; each listener only has a place in it,
-  and one that falls out of it is disconnected, never fed with a hole.
-* **Audit.** Every full minute is compared with the terminal's own history of that minute: that is the measured coverage.
+* **Bounded.** One read at a time, and at least four times its duration without one: never more than a fifth of the terminal's single
+  worker. The buffer keeps the latest ``CAPACITY`` ticks; a listener only has a place in it, and one that falls out of it is
+  disconnected, never fed with a hole. When too many listen, the oldest connection goes: it may be a dead one.
+* **Audit.** Every full minute is compared with the terminal's own history, just after it and again five minutes later, when the
+  terminal had time to fill in what it missed. The later comparison is the measured coverage.
 
 What the broker's server never sent to the terminal cannot be known here: MT5 numbers no ticks.
 """
@@ -45,8 +47,9 @@ from maq_brokers.tick_stream import (
 log = logging.getLogger("maq_mt5_gateway.ticks")
 
 INTERVAL: Final = 0.1
-MAX_INTERVAL: Final = 1.0
-SHARE: Final = 5.0  # the pause is at least this many times the duration of a read
+MAX_PAUSE: Final = 15.0
+SHARE: Final = 5.0  # at most one part in five of the time is spent reading
+OVERLAP: Final = 5  # seconds read again every time
 CAPACITY: Final = 20_000
 BATCH: Final = 2_000
 RECOVERY_SECONDS: Final = 600  # a longer outage is not read back
@@ -54,7 +57,7 @@ LINGER: Final = 30.0  # keep collecting this long after the last listener left, 
 LINK_EVERY: Final = 1.0
 SEND_TIMEOUT: Final = 5.0
 MAX_LISTENERS: Final = 4
-AUDIT_DELAY: Final = 3  # seconds after the end of a minute
+AUDITS: Final = (3, 300)  # seconds after the end of a minute: the first look, and the one that counts
 
 Raw = tuple[int, float, float]  # server ms, bid, ask
 
@@ -67,7 +70,7 @@ class Identity:
 
 
 class HistoryRevised(Exception):
-    """The terminal's last second no longer begins with what was already taken from it."""
+    """The terminal's latest seconds no longer begin with what was already taken from them."""
 
 
 def new_ticks(known: list[Raw], read: list[Raw]) -> list[Raw]:
@@ -112,11 +115,12 @@ class TickCollector:
         self.state = "idle"  # idle | live | paused | error
         self.detail: str | None = None
         self.resets: Counter[str] = Counter()
-        self.unusable = self.out_of_order = self.short_reads = self.errors = 0
+        self.unusable = self.short_reads = self.errors = self.audit_errors = 0
+        self.failures = 0  # in a row
         self.audited = {"minutes": 0, "expected": 0, "missing": 0, "extra": 0}
         self.read_seconds: deque[float] = deque(maxlen=600)
         self.steps: deque[float] = deque(maxlen=600)
-        self._known: list[Raw] = []
+        self._known: list[Raw] = []  # everything taken from ``_second`` on
         self._second: int | None = None
         self._newest = 0  # server ms
         self._read_at: float | None = None  # the start of the last read; the end of the last good one
@@ -124,25 +128,34 @@ class TickCollector:
         self._reading_since: float | None = None
         self._link_at: float | None = None
         self._published: dict[int, Counter[Raw]] = {}
-        self._audit_from: int | None = None  # the first server minute this stream saw whole
+        self._audit_next: list[int] = []  # per look of ``AUDITS``: the next server minute, from the first one this stream saw whole
         self._changed = asyncio.Condition()
         self._wake = asyncio.Event()
 
     # ------------------------------------------------------------ one read
-    async def _reset(self, reason: str) -> None:
+    async def _reset(self, reason: str, *, forget: bool = True) -> None:
+        """End this stream. ``forget=False``: the next one goes on with whatever is later than everything served."""
         if self.stream is not None:
             self.resets[reason] += 1
             log.info("tick stream %s: a new stream follows (%s)", self.symbol, reason)
         self.stream, self.who, self.seq = None, None, 0
         self.ring.clear()
         self._published.clear()
-        self._known, self._second, self._newest, self._audit_from = [], None, 0, None
+        self._audit_next = []
+        if forget:
+            self._known, self._second, self._newest = [], None, 0
         async with self._changed:
             self._changed.notify_all()
 
     def _begin(self, who: Identity) -> None:
         self.stream, self.who, self.seq = uuid.uuid4().hex, who, 0
-        self._audit_from = self._newest // 60_000 + 1
+        self._audit_next = [self._newest // 60_000 + 1] * len(AUDITS)
+
+    def _remember(self, ticks: list[Raw]) -> None:
+        """What the next read has to repeat, in the terminal's own order."""
+        self._newest = max(self._newest, max(t[0] for t in ticks))
+        self._second = self._newest // 1000 - OVERLAP
+        self._known = [t for t in ticks if t[0] // 1000 >= self._second]
 
     async def read(self) -> int:
         """One read of the terminal. How many ticks were published."""
@@ -154,7 +167,10 @@ class TickCollector:
         started = self._read_at = self._reading_since = self.monotonic()
         try:
             if self._link_at is None or started - self._link_at >= LINK_EVERY:
-                self._link_at, self.connected = started, await self.broker.terminal_connected()
+                before, self.connected = self.connected, await self.broker.terminal_connected()
+                self._link_at = started
+                if before is False and self.connected:  # what came meanwhile may be filled in late, or never
+                    await self._reset("terminal_reconnected", forget=False)
             if self._good_at is not None and started - self._good_at > RECOVERY_SECONDS:
                 await self._reset("outage_too_long")
             if self._second is None:
@@ -174,56 +190,50 @@ class TickCollector:
         read = await self.broker.ticks_since(self.symbol, second, BATCH)
         if not read or await self.identity() != who:
             return 0
-        self._second = read[-1][0] // 1000
-        self._known = [t for t in read if t[0] // 1000 >= self._second]
-        self._newest = read[-1][0]
+        now = self.wall_ms()
+        self._known, self._second, self._newest = read, second, read[-1][0]  # from ``second`` on; the overlap grows from here
         self._begin(who)
-        return await self._publish([read[-1]])
+        return await self._publish([read[-1]], now)
 
     async def _continue(self, second: int) -> int:
         read = await self.broker.ticks_since(self.symbol, second, len(self._known) + BATCH)
+        now = self.wall_ms()
         if len(read) < len(self._known):
             self.short_reads += 1
+            self.state, self.detail = "error", "the terminal answers without ticks it had"
+            return 0
         try:
             fresh = new_ticks(self._known, read)
+            if any(b[0] < a[0] for a, b in zip([self._known[-1], *fresh], fresh, strict=False)):
+                raise HistoryRevised
         except HistoryRevised:
-            fresh = [t for t in read if t[0] > self._newest]
-            newest = self._newest
-            await self._reset("history_revised")
-            self._known, self._second, self._newest = [t for t in read if t[0] <= newest], second, newest
-        if self.stream is not None and not fresh:
+            fresh = sorted(t for t in read if t[0] > self._newest)
+            await self._reset("history_revised", forget=False)
+            self._remember(read)
+        if not fresh:
             self._alive()
             return 0
         who = await self.identity()  # AFTER the read: these ticks are only served when they are this account's
         if who is None or not self.usable() or (self.who is not None and who != self.who):
             await self._reset("account_changed")
             return 0
+        self._remember(read)
         if self.stream is None:
             self._begin(who)
-        for t in fresh:
-            if t[0] < self._newest:
-                self.out_of_order += 1
-            self._newest = max(self._newest, t[0])
-        taken = self._known + fresh
-        self._second = self._newest // 1000
-        self._known = [t for t in taken if t[0] // 1000 >= self._second]
-        return await self._publish(fresh)
+        return await self._publish(fresh, now)
 
     def _alive(self) -> None:
-        self._good_at, self.state, self.detail = self.monotonic(), "live", None
+        self._good_at, self.state, self.detail, self.failures = self.monotonic(), "live", None, 0
 
-    async def _publish(self, fresh: list[Raw]) -> int:
+    async def _publish(self, fresh: list[Raw], collected: int) -> int:
         self._alive()
-        now, last, count = self.wall_ms(), self.ring[-1][1] if self.ring else 0, 0
+        count = 0
         for t in fresh:
-            at = self.broker.utc_ms(t[0])
             if not t[1] or not t[2] or t[1] < 0 or t[2] < t[1]:
                 self.unusable += 1
                 continue
-            if at < last:  # counted above; never served: a later number is never an earlier time
-                continue
-            self.seq, last, count = self.seq + 1, at, count + 1
-            self.ring.append((self.seq, at, t[1], t[2], now))
+            self.seq, count = self.seq + 1, count + 1
+            self.ring.append((self.seq, self.broker.utc_ms(t[0]), t[1], t[2], collected))
             self._published.setdefault(t[0] // 60_000, Counter())[t] += 1
         if count:
             async with self._changed:
@@ -231,29 +241,36 @@ class TickCollector:
         return count
 
     async def audit(self) -> None:
-        """The latest full minute against the terminal's own history. One extra read per minute."""
-        if self._audit_from is None or self.stream is None or self._newest < (self._audit_from + 1) * 60_000 + AUDIT_DELAY * 1000:
+        """One due minute against the terminal's own history: at most one extra read per call, two per minute."""
+        for look, delay in enumerate(AUDITS):
+            if self.stream is None or self._newest < (self._audit_next[look] + 1) * 60_000 + delay * 1000:
+                continue
+            minute, stream, final = self._audit_next[look], self.stream, look == len(AUDITS) - 1
+            self._audit_next[look] += 1  # also when it fails: a minute that cannot be compared is not counted, and not asked for again
+            try:
+                kept = await self.broker.ticks_between(self.symbol, minute * 60, minute * 60 + 60)
+            except Exception as error:
+                self.audit_errors += 1
+                log.warning("tick stream %s: a minute could not be compared (%s)", self.symbol, type(error).__name__)
+                kept = None
+            if self.stream == stream and kept is not None:
+                expected = Counter(t for t in kept if t[0] // 60_000 == minute and t[1] > 0 and t[2] >= t[1])
+                seen = self._published.get(minute, Counter())
+                missing = (expected - seen).total()
+                if final or missing:
+                    for name, value in (("minutes", 1), ("expected", expected.total()), ("missing", missing), ("extra", (seen - expected).total())):
+                        self.audited[name] += value
+                if missing:  # nobody was sent them: the numbers of this stream were no proof
+                    await self._reset("audit_missing", forget=False)
+                    return
+            if final:
+                self._published.pop(minute, None)
             return
-        minute, stream = self._audit_from, self.stream
-        kept = await self.broker.ticks_between(self.symbol, minute * 60, minute * 60 + 59)
-        if self.stream != stream:
-            return
-        expected = Counter(t for t in kept if t[0] // 60_000 == minute and t[1] > 0 and t[2] >= t[1])
-        seen = self._published.get(minute, Counter())
-        self.audited["minutes"] += 1
-        self.audited["expected"] += expected.total()
-        self.audited["missing"] += (expected - seen).total()
-        self.audited["extra"] += (seen - expected).total()
-        self._audit_from = max(minute + 1, self._newest // 60_000)
-        for old in [m for m in self._published if m < self._audit_from]:
-            del self._published[old]
 
     # ------------------------------------------------------------ the loop
-    def pause(self) -> float:
-        """Until the next read: the target, or longer when the terminal answers slowly."""
-        recent = list(self.read_seconds)[-20:]
-        slow = SHARE * (sum(recent) / len(recent)) if recent else 0.0
-        return min(max(self.interval, slow), MAX_INTERVAL)
+    def pause(self, spent: float) -> float:
+        """After a turn that took ``spent`` seconds: up to the target interval, and at least four times as long as the turn."""
+        return min(max(self.interval - spent, (SHARE - 1) * spent), MAX_PAUSE)
 
     def wanted(self) -> bool:
         return self.listeners > 0 or (self.left_at is not None and self.monotonic() - self.left_at < LINGER)
@@ -278,13 +295,13 @@ class TickCollector:
             except asyncio.CancelledError:
                 raise
             except Exception as error:  # the terminal does not answer; what it keeps is read when it does
-                self.errors += 1
+                self.errors, self.failures = self.errors + 1, self.failures + 1
                 self.state, self.detail = "error", type(error).__name__
                 if not isinstance(error, BrokerError):
                     log.exception("tick stream %s: a read failed", self.symbol)
-                await asyncio.sleep(min(0.25 * 2 ** min(self.errors, 3), 2.0))
+                await asyncio.sleep(max(min(0.125 * 2 ** min(self.failures, 4), 2.0), self.pause(self.monotonic() - started)))
                 continue
-            await asyncio.sleep(max(self.pause() - (self.monotonic() - started), 0.0))
+            await asyncio.sleep(self.pause(self.monotonic() - started))
 
     # ------------------------------------------------------------ listeners
     def join(self) -> None:
@@ -321,12 +338,14 @@ class TickCollector:
                 "since_good_read_s": None if self._good_at is None else round(now - self._good_at, 2),
                 "interval_ms": spread_of(self.steps, 1000), "read_ms": spread_of(self.read_seconds, 1000), "listeners": self.listeners,
                 "kept": len(self.ring), "resets": dict(self.resets), "errors": self.errors, "unusable": self.unusable,
-                "out_of_order": self.out_of_order, "short_reads": self.short_reads, "audit": dict(self.audited)}  # fmt: skip
+                "short_reads": self.short_reads, "audit_errors": self.audit_errors, "audit": dict(self.audited)}  # fmt: skip
 
 
 # ---------------------------------------------------------------- the route
 def add_route(app: FastAPI, collector: TickCollector, *, token: str, refusal: Callable[[], Awaitable[str | None]]) -> None:
     """``GET /ticks/{symbol}/stream``. ``refusal``: why this terminal serves no data now (the rules of every data route)."""
+
+    talks: deque[asyncio.Task[None]] = deque()
 
     @app.websocket("/ticks/{symbol}/stream")
     async def tick_stream(socket: WebSocket, symbol: str, stream: str | None = None, after: int = 0) -> None:
@@ -335,13 +354,15 @@ def add_route(app: FastAPI, collector: TickCollector, *, token: str, refusal: Ca
             await socket.close(REFUSED)  # before the handshake: HTTP 403
             return
         await socket.accept()
-        why = ("unknown_symbol" if symbol != collector.symbol else "too_many_listeners" if collector.listeners >= MAX_LISTENERS
-               else await refusal())  # fmt: skip
+        why = "unknown_symbol" if symbol != collector.symbol else await refusal()
         if why is not None:
             await _last(socket, {"type": "refused", "code": why}, REFUSED)
             return
+        while len(talks) >= MAX_LISTENERS:  # a connection whose other end is gone looks like a patient one: the oldest goes
+            talks.popleft().cancel()
         collector.join()
         talking = asyncio.create_task(_serve(socket, collector, stream, after))
+        talks.append(talking)
         hearing = asyncio.create_task(_hear(socket))
         try:
             await asyncio.wait({talking, hearing}, return_when=asyncio.FIRST_COMPLETED)
@@ -349,6 +370,8 @@ def add_route(app: FastAPI, collector: TickCollector, *, token: str, refusal: Ca
             for task in (talking, hearing):
                 task.cancel()
             await asyncio.gather(talking, hearing, return_exceptions=True)
+            with contextlib.suppress(ValueError):
+                talks.remove(talking)
             collector.leave()
 
 

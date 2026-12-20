@@ -235,6 +235,13 @@ jobs:
         run: |
           test "$(docker image inspect techi-mt5:ci --format '{{.Config.User}}')" = "10003:10003"
           docker run --rm --entrypoint sh techi-mt5:ci -c 'wine --version && test ! -e /usr/bin/curl'
+      - name: Gateway under Wine on native x86 (simulated terminal, no network, no account; MT-3 and MT-4)
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,exec,mode=1777 --tmpfs /var/lib/techi-mt5:rw,exec,uid=10003,gid=10003,mode=0700 \
+            -v "$PWD/docker/mt5/acceptance/acceptance.py:/opt/acceptance/acceptance.py:ro" -v "$PWD/tests:/opt/acceptance/tests:ro" \
+            --entrypoint wine techi-mt5:ci /opt/winpython/python.exe /opt/acceptance/acceptance.py | tee "$RUNNER_TEMP/wine.log"
+          test "$(grep -ac '^PASS' "$RUNNER_TEMP/wine.log")" = 2
       - name: Install Grype (SHA-256 verified; M0-D3)
         run: tools/ci/install-verified-binary.sh "$GRYPE_URL" "$GRYPE_SHA256" grype "$RUNNER_TEMP/bin"
       - name: Reviewed waivers -> Grype config

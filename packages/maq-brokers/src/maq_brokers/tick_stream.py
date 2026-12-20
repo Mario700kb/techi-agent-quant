@@ -28,6 +28,8 @@ from typing import Any, Final, Protocol
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 log = logging.getLogger(__name__)
+_wire = logging.getLogger(f"{__name__}.wire")
+_wire.setLevel(logging.INFO)  # the library logs the request with its Authorization header at DEBUG, whatever the root level is
 
 PROTOCOL: Final = "techi-ticks/1"
 HEARTBEAT_SECONDS: Final = 1.0
@@ -135,7 +137,7 @@ class TickStreamClient:
             self.connect = connect
         return self.connect(stream_url(self.base_url, self.symbol, self.stream, self.last), ssl=self._ssl(), proxy=None,
                             additional_headers={"Authorization": f"Bearer {self.token}"}, user_agent_header=None, compression=None,
-                            open_timeout=10, close_timeout=2, ping_interval=None, max_size=MAX_MESSAGE_BYTES, max_queue=16)  # fmt: skip
+                            logger=_wire, open_timeout=10, close_timeout=2, ping_interval=None, max_size=MAX_MESSAGE_BYTES, max_queue=16)  # fmt: skip
 
     async def run(self) -> None:
         while True:

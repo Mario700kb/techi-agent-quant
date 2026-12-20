@@ -30,6 +30,7 @@ from maq_brokers.tick_stream import (
 )
 from maq_mt5_gateway.ticks import (
     BATCH,
+    MAX_LISTENERS,
     HistoryRevised,
     Identity,
     Raw,
@@ -187,30 +188,134 @@ async def test_a_tick_without_a_usable_price_is_counted_and_not_numbered() -> No
     assert [s for s, _, _ in rig.served()] == [1, 2] and rig.collector.unusable == 2
 
 
-async def test_the_audit_counts_what_the_terminal_kept_and_the_stream_did_not_serve() -> None:
+async def test_a_tick_filled_in_within_the_overlap_starts_a_new_stream_at_once() -> None:
     rig = Rig()
     await rig.collector.read()
-    for ms in range(61_000, 120_000, 1000):
+    for ms in (4000, 9000):
         rig.terminal.add(ms)
+        await rig.collector.read()
+    stream = rig.collector.stream
+    rig.terminal.kept.insert(2, (BASE * 1000 + 6500, 999.0, 999.1))  # 2.5 s behind the latest
     await rig.collector.read()
-    hidden = rig.terminal.add(119_500)  # known to the terminal only after the stream had passed it
-    rig.terminal.kept.sort()
-    rig.terminal.add(124_000)
-    rig.collector._second = BASE + 120
-    rig.collector._known = []
+    assert rig.collector.stream is None and rig.collector.resets["history_revised"] == 1
+    rig.terminal.add(9500)
     await rig.collector.read()
-    await rig.collector.audit()
-    assert hidden in rig.terminal.kept
-    assert rig.collector.audited == {"minutes": 1, "expected": 60, "missing": 1, "extra": 0}
+    assert rig.collector.stream not in (None, stream) and rig.served() == [(1, 9500, 1000.0)]
 
 
-async def test_a_slow_terminal_is_asked_less_often() -> None:
-    rig = Rig(interval=0.1)
-    assert rig.collector.pause() == 0.1
-    rig.collector.read_seconds.extend([0.1] * 20)
-    assert rig.collector.pause() == pytest.approx(0.5)
-    rig.collector.read_seconds.extend([3.0] * 20)
-    assert rig.collector.pause() == 1.0
+async def test_the_audit_finds_what_was_filled_in_behind_the_overlap_and_ends_the_stream() -> None:
+    """Just after the minute, and again five minutes later: both looks end a stream whose numbers were no proof."""
+    for late in (20, 280):
+        rig = Rig()
+        rig.terminal.kept = [(BASE * 1000 + 60_000, 1000.0, 1000.1)]
+        await rig.collector.read()
+        everything = [(BASE * 1000 + 60_000 + ms, 1000.0, 1000.1) for ms in range(0, 460_000, 1000)]
+        hole = [t for t in everything if 130_000 <= t[0] - BASE * 1000 < 140_000]
+        for upto in range(1, 460):
+            at = BASE * 1000 + 60_000 + upto * 1000
+            rig.terminal.kept = [t for t in everything if t[0] <= at and (t not in hole or upto > 80 + late)]
+            await rig.collector.read()
+            await rig.collector.audit()
+            if rig.collector.resets:
+                break
+        assert rig.collector.resets["audit_missing"] == 1 and rig.collector.audited["missing"] == 10, (late, rig.collector.audited)
+
+
+async def test_every_whole_minute_is_audited_also_after_a_jump_of_time() -> None:
+    rig = Rig()
+    await rig.collector.read()
+    for minute in range(1, 12):
+        for s in range(0, 60, 2):
+            rig.terminal.add(minute * 60_000 + s * 1000 + 999)  # the last one in the last second of the minute
+    await rig.collector.read()
+    for _ in range(40):
+        await rig.collector.audit()
+    assert rig.collector.audited == {"minutes": 5, "expected": 150, "missing": 0, "extra": 0}  # 1 to 5; the others are too young to count
+    assert set(rig.collector._published) == {BASE // 60 + m for m in (0, *range(6, 12))} and rig.collector.resets == {}
+
+
+async def test_a_failing_audit_never_disturbs_the_ticks() -> None:
+    rig = Rig()
+    await rig.collector.read()
+
+    async def broken(*_: Any) -> list[Raw]:
+        raise BrokerConnectionError("synthetic")
+
+    rig.terminal.ticks_between = broken  # type: ignore[method-assign]
+    for s in range(1, 900):
+        rig.terminal.add(s * 1000)
+        assert await rig.collector.read() == 1
+        await rig.collector.audit()
+    assert rig.collector.state == "live" and rig.collector.errors == 0 and rig.collector.audit_errors > 10
+    assert rig.collector.audited["minutes"] == 0 and len(rig.collector._published) <= 8 and rig.collector.seq == 900
+
+
+async def test_a_terminal_that_lost_its_server_starts_a_new_stream_when_it_is_back() -> None:
+    rig = Rig()
+    await rig.collector.read()
+    stream = rig.collector.stream
+    rig.terminal.linked, rig.clock = False, rig.clock + 2
+    await rig.collector.read()
+    assert rig.collector.stream == stream and rig.collector.facts()["terminal_connected"] is False
+    rig.terminal.linked, rig.clock = True, rig.clock + 2
+    rig.terminal.add(3000)
+    await rig.collector.read()
+    assert rig.collector.stream != stream and rig.collector.resets["terminal_reconnected"] == 1 and rig.served() == [(1, 3000, 1000.0)]
+
+
+async def test_an_answer_without_known_ticks_is_no_sign_of_life() -> None:
+    rig = Rig()
+    await rig.collector.read()
+    kept, rig.terminal.kept = rig.terminal.kept, []
+    for _ in range(3):
+        rig.clock += 1
+        assert await rig.collector.read() == 0
+    facts = rig.collector.facts()
+    assert facts["state"] == "error" and facts["since_good_read_s"] == 3.0 and facts["short_reads"] == 3
+    rig.terminal.kept = kept
+    await rig.collector.read()
+    assert rig.collector.state == "live" and rig.collector.resets == {}
+
+
+async def test_a_time_that_goes_back_is_never_numbered_on() -> None:
+    rig = Rig()
+    await rig.collector.read()
+    for ms in (500, 300, 800):
+        rig.terminal.add(ms)
+    for _ in range(3):
+        await rig.collector.read()
+    assert rig.collector.resets == {"history_revised": 1}  # once: the same odd order again is no news
+    assert [at for _, at, _ in rig.served()] == [300, 500, 800]
+
+
+async def test_the_delay_of_the_account_check_is_part_of_the_measured_delay() -> None:
+    rig = Rig()
+    ticks = iter(range(1_000_000, 2_000_000, 1000))
+    rig.collector.wall_ms = lambda: next(ticks)
+    await rig.collector.read()
+    order: list[str] = []
+
+    async def identity() -> Identity | None:
+        order.append("account")
+        return ACCOUNT
+
+    since = rig.terminal.ticks_since
+
+    async def ticks_since(*args: Any) -> list[Raw]:
+        order.append("read")
+        return await since(*args)
+
+    rig.collector.identity, rig.terminal.ticks_since = identity, ticks_since  # type: ignore[method-assign]
+    rig.terminal.add(100)
+    rig.collector.wall_ms = lambda: order.append("stamp") or 7  # type: ignore[func-returns-value, assignment]
+    await rig.collector.read()
+    assert order == ["read", "stamp", "account"] and rig.collector.ring[-1][4] == 7
+
+
+@pytest.mark.parametrize("spent", [0.001, 0.02, 0.3, 1.2, 3.0])
+def test_reading_never_takes_more_than_a_fifth_of_the_time(spent: float) -> None:
+    pause = Rig(interval=0.1).collector.pause(spent)
+    assert spent / (spent + pause) <= 0.2 + 1e-9 and spent + pause >= 0.1 - 1e-9
 
 
 # ---------------------------------------------------------------- messages
@@ -396,16 +501,38 @@ async def test_a_listener_that_cannot_follow_is_disconnected_and_the_others_are_
     rig, sink = Rig(capacity=100), Recorder()
     async with Served(rig) as served, following(served.client(sink)):
         await until(lambda: sink.seen)
-        from maq_mt5_gateway import ticks as module
-
         assert rig.collector.after(0)[0][0] == 1
         for n in range(1, 2000):
             rig.terminal.add(n)
         await until(lambda: rig.collector.seq == 2000)
         assert rig.collector.oldest == 1901 and len(rig.collector.ring) == 100  # bounded whatever happens
         await until(lambda: sink.seen[-1].seq == 2000)
-        assert module.MAX_LISTENERS == 4
     assert sink.losses in ([], ["not_kept_any_more"]) and [t.seq for t in sink.seen] == sorted({t.seq for t in sink.seen})
+
+
+async def test_dead_connections_never_lock_the_living_one_out() -> None:
+    rig, sink = Rig(), Recorder()
+    async with Served(rig) as served:
+        dead = [await connect(f"ws://127.0.0.1:{served.port}/ticks/XAUUSD/stream", additional_headers={"Authorization": f"Bearer {TOKEN}"}, proxy=None)
+                for _ in range(3 * MAX_LISTENERS)]  # fmt: skip
+        await until(lambda: rig.collector.listeners <= MAX_LISTENERS)
+        async with following(served.client(sink)):
+            await until(lambda: sink.seen)
+            rig.terminal.add(40)
+            await until(lambda: len(sink.seen) == 2)
+            assert sink.drops == []
+            await until(lambda: rig.collector.listeners <= MAX_LISTENERS)
+        for c in dead:
+            await c.close()
+        await until(lambda: rig.collector.listeners == 0)
+
+
+def test_the_token_never_reaches_a_log(caplog: pytest.LogCaptureFixture) -> None:
+    from maq_brokers import tick_stream as module
+
+    with caplog.at_level("DEBUG"):
+        module._wire.debug("> Authorization: Bearer %s", TOKEN)
+    assert TOKEN not in caplog.text
 
 
 async def test_the_collector_sleeps_while_nobody_listens(monkeypatch: pytest.MonkeyPatch) -> None:

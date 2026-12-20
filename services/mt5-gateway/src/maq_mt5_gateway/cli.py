@@ -424,6 +424,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ws="websockets-sansio",
             ws_max_size=1024,  # the tick stream only speaks; whatever a listener sends ends its connection
             ws_per_message_deflate=False,
+            timeout_graceful_shutdown=5,  # a frozen listener never keeps the gateway from stopping (e.g. on a non-DEMO account)
         )
         server = uvicorn.Server(config)
         server_ref.append(server)
