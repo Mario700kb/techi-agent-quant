@@ -801,6 +801,7 @@ export const SQ: Record<string, string> = {
   "last price, age unknown": "çmimi i fundit, mosha e panjohur",
   "source unknown": "burimi i panjohur",
   "Live tick stream of its own terminal": "Rrjedha live e tick-eve e terminalit të vet",
+  "The tick protocol lost its permission; protected with polled quotes": "Protokolli me tick-e humbi lejen; mbrohet me kuota të lexuara periodikisht",
   "Fewer than five ticks or one second between entry and exit": "Më pak se pesë tick-e ose një sekondë mes hyrjes dhe daljes",
   "Every tick is judged, and nothing is sent to a broker": "Gjykohet çdo tick dhe asgjë nuk i dërgohet brokerit",
   "Stops, targets and time limits are checked on every tick of the scalping terminal, in order. Commission and slippage are assumptions, and what the broker never sent to the terminal is unknown. Every position is virtual, on a separate USD 10,000 account.": "Stop-i, objektivi dhe kufiri i kohës kontrollohen me radhë në çdo tick të terminalit të scalping. Komisioni dhe slippage janë supozime, dhe ajo që brokeri nuk ia dërgoi terminalit nuk dihet. Çdo pozicion është virtual, në një llogari të veçantë me 10.000 USD.",

@@ -203,7 +203,7 @@ class Engine:
             if not self.running:
                 break
         if not good:
-            self.failures.append(now)
+            self._failed(now)
             if len(self._recent_failures(now)) >= HALT_ERRORS:
                 self._halt(f"{HALT_ERRORS} failed passes within {ERROR_WINDOW.seconds // 60} minutes", now)
                 changed = True
@@ -216,7 +216,12 @@ class Engine:
     def _stored(self) -> None:
         """The protection of this pass is committed."""
 
+    def _failed(self, now: datetime) -> None:
+        self.failures.append(now)
+
     def _observe(self, db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, config: ScalpingConfig, now: datetime) -> bool:
+        if ledger.ticked(p):  # opened by the tick protocol, whose permission was taken away: protected, but no evidence any more
+            ledger.taint(db, p, "polled_after_ticks")
         return ledger.observe(db, row, p, market, config, now) is not None
 
     def _recent_failures(self, now: datetime) -> list[datetime]:

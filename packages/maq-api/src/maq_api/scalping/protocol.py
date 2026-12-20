@@ -111,8 +111,9 @@ PROTOCOL_V3: Final[dict[str, Any]] = {
                "read-only stream. The gateway asks the terminal about every 100 ms"},
     "fills": {"entry": "the latest tick when the engine next runs after the reservation, at most 1.5 s old and later than the signal's: "
               "ask (BUY) or bid (SELL) plus slippage", "stop_loss": "the first tick at or beyond the stop, at that tick's price, less slippage",
-              "take_profit": "the level, never better, less slippage, at the first tick at or beyond it", "time_limit": "the first tick after it, "
-              "or the latest one when it is at most 10 s old; never better than the target; less slippage"},
+              "take_profit": "the level, never better, less slippage, at the first tick at or beyond it", "time_limit": "the first tick whose "
+              "own time is past it, or in a quiet market the latest one when the stream lives and it is at most 10 s old; never better than the target; "
+              "less slippage"},
     "ambiguity": "a hole in the stream's numbers is a gap, however short: the first tick behind it closes at the stop at its own price, and beyond the "
                  "target as 'gap_unresolved', never better than the target. A quiet market is no gap: heartbeats prove the source. Ticks "
                  "read back after a short interruption are applied in order; one that arrives more than 3 s after its time still reaches the "
@@ -120,9 +121,11 @@ PROTOCOL_V3: Final[dict[str, Any]] = {
     "evidence": f"inconclusive: a gap, a late tick, a changed source or clock, or fewer than {ledger.MIN_TICKS} ticks or {ledger.MIN_TICK_HOLD_SECONDS:g} s "
                 "between the fill and the exit; administrative: daily breaker, emergency stop, kill switch. Both are reported apart, never dropped. "
                 "Only a gain with reliable evidence counts for position size, the daily loss or any other risk limit; a loss always counts",
-    "daily_breaker": f"{PROTOCOL['daily_breaker']}. Judged whenever the engine stores a pass: at each exit, fill or signal, and at least once a second",
+    "daily_breaker": f"{PROTOCOL['daily_breaker']}. Judged whenever the engine runs a pass: at each tick that reaches a level, at each fill or signal, and otherwise about once "
+                     "a second. It, the emergency stop and the kill switch close only at a tick of the living stream that is at most 10 s old",
     "quotes": f"a tick more than {MAX_CLOCK_AHEAD_SECONDS:g} s ahead of the server opens nothing. Without a living stream nothing opens and nothing "
-              "closes, and no other terminal and no polled quote is used. What the broker never sent to the terminal is unknown: MT5 numbers no ticks",
+              "closes, and no other terminal and no polled quote is used. Only when the server's permission is taken away does the experiment end, and its "
+              "open positions are then protected with polled quotes of the same terminal; their results are inconclusive. What the broker never sent to the terminal is unknown: MT5 numbers no ticks",
     "coverage_gate": COVERAGE_V3,
     "coverage_measurement": "hourly aggregates of the live stream (tick_hour), from the same account as at the activation, each minute compared with "
                             "the terminal's own tick history; feed_hour and S0 do not count here",
@@ -213,6 +216,8 @@ def good_tick_hour(hour: Mapping[str, Any]) -> bool:
 
     seconds, audit = int(hour.get("open_seconds") or 0), hour.get("audit") or {}
     expected, missing = int(audit.get("expected") or 0), int(audit.get("missing") or 0) + int(audit.get("extra") or 0)
+    if not {"missing", "extra"} <= audit.keys() or "longest_outage_s" not in hour:
+        return False
     outage, spreads = hour.get("longest_outage_s"), [q.get("p95") for q in (hour.get("spread_bps_by_session") or {}).values()]
     return (complete_tick_hour(hour) and int(hour.get("ticks") or 0) >= limit["ticks_per_hour_min"] and hour.get("losses") == limit["losses_per_hour_max"]
             and int(hour.get("alive_seconds") or 0) / seconds >= limit["alive_share_min"]

@@ -291,7 +291,7 @@ PRICE_EVERY = 0.2  # seconds between two prices on the live channel
 def live_price(ctx: Ctx, feed: Any, tick: Any) -> dict[str, Any]:
     source = feed.source()
     return {"terminal": feed.terminal_id, "instrument": feed.instrument, "bid": tick.bid, "ask": tick.ask, "time": tick.at.isoformat(),
-            "age_seconds": round(tick.age, 3), "source": {**source, "account_type": ctx.markets.kept_type(
+            "age_seconds": round((datetime.now(UTC) - tick.at).total_seconds(), 3), "source": {**source, "account_type": ctx.markets.kept_type(
                 feed.terminal_id, source["broker_server"], source["account_login_masked"])}}  # fmt: skip
 
 

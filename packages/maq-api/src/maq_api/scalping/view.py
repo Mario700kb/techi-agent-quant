@@ -101,6 +101,8 @@ def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
     monitor = feed.monitor
     verdict = monitor.verdict(cfg.INSTRUMENT, now=now) if monitor is not None else None
     quote = monitor.snapshot.quotes.get(cfg.INSTRUMENT) if monitor is not None else None
+    tick = ctx.tick_feed.latest() if ctx.tick_feed is not None and getattr(feed, "ticking", False) else None  # what the engine judges
+    shown, age = (tick, round((now - tick.at).total_seconds(), 1)) if tick is not None else (quote, verdict.age_seconds if verdict else None)
     gates = protocol.gates(db, ctx, now, cached=True)
     stored, offer = cv.active(db, cfg.KIND, cfg.KEY), protocol.offered(ctx.settings)
     open_risk = sum(p.risk_money for p in active)
@@ -111,8 +113,8 @@ def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
         "status_at": _iso(row.status_at) if row else None, "closing_all": bool(row and row.flatten_requested),
         "problem": problem, "blockers": list(engine.blockers), "last_tick_at": _iso(engine.last_tick),
         "eligible": all(g["ok"] for g in gates), "gates": gates,
-        "quote": {"bid": quote.bid if quote else None, "ask": quote.ask if quote else None,
-                  "spread": round(market.spread, 3) if market else None, "age_seconds": verdict.age_seconds if verdict else None,
+        "quote": {"bid": shown.bid if shown else None, "ask": shown.ask if shown else None,
+                  "spread": round(market.spread, 3) if market else None, "age_seconds": age,
                   "freshness": verdict.state.value if verdict else "unavailable", "source": feed.source(), "usable": market is not None,
                   "max_age_seconds": config.max_quote_age_seconds},
         "account": {"initial_balance": cfg.INITIAL_BALANCE, "balance": _money(row.balance) if row else None,

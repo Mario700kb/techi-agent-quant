@@ -142,7 +142,7 @@ def short_hold(p: ScalpPosition, now: datetime) -> str | None:
 def unseen_gap(p: ScalpPosition, market: Market) -> bool:
     """Whether nobody knows what happened between this position's last quote and this one. A clock that jumped back hides how long
     it was, and a gap that only a late quote has answered is still open."""
-    if ticked(p):  # every pass applies the ticks before it values: what is left is a hole nobody has answered
+    if ticked(p) and market.mark is not None:  # a pass applies the ticks before it values: what is left is a hole nobody has answered
         return bool((p.details or {}).get("gap_open"))
     step = (market.quote_time - _aware(p.last_observed_at or market.quote_time)).total_seconds()
     return step > MAX_GAP_SECONDS or step < 0 or bool((p.details or {}).get("gap_open"))
@@ -405,7 +405,8 @@ def observe_ticks(db: Session, row: ScalpAccount, p: ScalpPosition, ticks: Seque
     """Protocol 3: apply every tick this position has not seen, in order; returns the close reason when one of them closed it.
 
     ``ticks`` (``services.tick_feed.FeedTick``) may repeat what was applied before: the stream and the number say so, and it changes
-    nothing. A hole in the numbers is a gap, however short; a quiet market is none. Per tick: stop loss, take profit, time limit.
+    nothing. A hole in the numbers is a gap, however short; a quiet market is none. Per tick: stop loss, take profit, time limit, the limit
+    by the tick's own time: ticks read back from before it are still judged as what they were.
     A late tick or one behind a hole never wins: the target is only booked when every tick up to it was seen in time. The position
     closes at the tick that reached its level, at that tick's own price, and no later tick can change it.
     """
@@ -421,9 +422,9 @@ def observe_ticks(db: Session, row: ScalpAccount, p: ScalpPosition, ticks: Seque
             taints.append(name)
 
     reason: str | None = None
-    for t in ticks:
-        if t.stream == mark.get("stream") and t.seq <= mark["seq"]:
-            continue
+    # everything up to this position's own last tick is done, also the ticks of an earlier stream in front of it
+    done = max((i + 1 for i, t in enumerate(ticks) if t.stream == mark.get("stream") and t.seq <= mark["seq"]), default=0)
+    for t in ticks[done:]:
         if not (t.stream == mark.get("stream") and t.seq == mark["seq"] + 1):
             gap_open = True
             gap = max(gap, (t.at - previous).total_seconds())
@@ -442,7 +443,7 @@ def observe_ticks(db: Session, row: ScalpAccount, p: ScalpPosition, ticks: Seque
             reason = "stop_loss"
         elif beyond and not late:
             reason = GAP_UNRESOLVED if gap_open else "take_profit"
-        elif t.observed >= expires:
+        elif t.at >= expires:
             reason = "expired"
         if reason is not None:
             break

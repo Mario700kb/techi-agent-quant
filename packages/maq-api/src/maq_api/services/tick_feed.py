@@ -113,6 +113,9 @@ class TickFeed:
         """Why the latest tick is not known to be the current price. None: the source is alive, also in a quiet market."""
         if not self.connected:
             return self.reason or "not connected"
+        last = self.latest()
+        if last is None or self.greeting is None or last.stream != self.greeting.stream:
+            return "no tick yet"  # the latest one belongs to an earlier stream, perhaps to another account
         if self._heard is None or self.monotonic() - self._heard > ALIVE_SECONDS:
             return "silent"
         if not self.facts:

@@ -154,7 +154,8 @@ class TickCollector:
     def _remember(self, ticks: list[Raw]) -> None:
         """What the next read has to repeat, in the terminal's own order."""
         self._newest = max(self._newest, max(t[0] for t in ticks))
-        self._second = self._newest // 1000 - OVERLAP
+        first = self._newest // 1000 - OVERLAP
+        self._second = first if self._second is None else max(first, self._second)  # never before what was read: that is unknown, not changed
         self._known = [t for t in ticks if t[0] // 1000 >= self._second]
 
     async def read(self) -> int:

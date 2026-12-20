@@ -23,7 +23,7 @@ cannot be known: MT5 numbers no ticks.
 - **No hidden hole.** A stream's ticks are numbered 1, 2, 3, and so on. When the gateway cannot vouch for that (another account, a history the terminal
   rewrote, an outage above 10 minutes) a new stream begins, and a position held across it is inconclusive.
 - **Never retrospective wins.** A tick that arrives more than 3 s late, or behind a hole, can reach a stop or the time limit. It never books a target and
-  never opens anything.
+  never opens anything. The breaker, the emergency stop and the kill switch close only at a price that is current.
 - **Once.** A position stores the last tick applied to it. The same tick again changes nothing; a pass that was not stored is repeated with the same ticks.
 - **No other price.** Without a living stream nothing opens and nothing closes. Neither *****361 nor a polled quote is used instead.
 - **No way to a broker.** The stream has no message that could be an order; anything a listener sends ends its connection.
@@ -42,7 +42,9 @@ Both are off by default and start nothing. The activation stays the operator's o
 from *****870. A good hour has no loss, p95 of at most 250 ms and p99 of at most 1 s from the gateway to the decision, and at least 99.9 % agreement with
 the terminal's own tick history. The limits were fixed before any measurement of the real terminal (`protocol.COVERAGE_V3`).
 
-Taking the permission away ends a running experiment of protocol 3; its open positions are then protected with polled quotes of the same terminal.
+Taking the permission away ends a running experiment of protocol 3. Its open positions are then protected with polled quotes of the same terminal, and
+their results are inconclusive. **Roll back to v03.27.0-rc3 only when protocol 3 holds no position:** that release also ends the experiment and protects the
+positions with polled quotes, but it would call a result reliable. Use the emergency stop first.
 
 ## Measured (simulated terminal, 1.5 ms per call, five open positions)
 

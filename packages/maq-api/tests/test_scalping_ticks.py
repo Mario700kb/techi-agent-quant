@@ -37,6 +37,7 @@ class TickRig(Rig):
         self.feed = TickFeed(EA_SCALPING, "XAUUSD", monotonic=lambda: self.seconds)
         self.ctx.tick_feed = self.feed
         assert isinstance(self.engine, TickEngine)
+        self.engine.clock = lambda: self.seconds
         self.stream, self.seq = "one", 0
         self.greet()
 
@@ -314,6 +315,7 @@ def test_a_restart_goes_on_where_every_position_was(rig: TickRig) -> None:
     rig.force()
     assert rig.engine.resume_place() == ("one", rig.seq)  # type: ignore[attr-defined]
     rig.ctx.scalping = rig.engine = TickEngine(rig.ctx)  # a new process with an empty memory
+    rig.engine.clock = lambda: rig.seconds  # type: ignore[attr-defined]
     rig.ctx.tick_feed = rig.feed = TickFeed(EA_SCALPING, "XAUUSD", monotonic=lambda: rig.seconds)
     rig.greet()
     rig.send((p.take_profit or 0) + 0.2, 1.0, run=False)
@@ -370,6 +372,115 @@ def test_the_same_ticks_give_the_same_ledger_however_they_are_cut(make_client: C
     assert results[0][0] in ("stop_loss", "take_profit") and results[0] == results[1] == results[2]
 
 
+# ---------------------------------------------------------------- findings of the independent review (2026-12-20)
+def test_ticks_read_back_from_before_the_time_limit_are_judged_as_what_they_were(rig: TickRig) -> None:
+    """An outage across the limit: the price was up, then went through the stop, all before the limit. It is the stop, not a gain."""
+    rig.begin()
+    p = rig.open()
+    for _ in range(6):
+        rig.send(1000, 0.2)
+    limit = ledger._aware(p.expires_at)  # type: ignore[arg-type]
+    arrived, rig.now = limit + timedelta(seconds=40), limit - timedelta(seconds=30)
+    for bid, seconds in ((1003.2, 1.0), ((p.stop_loss or 0) - 0.5, 1.0), (1003.5, 5.0)):
+        rig.now += timedelta(seconds=seconds)
+        rig.seq += 1
+        at, here = round(rig.now.timestamp() * 1000), round(arrived.timestamp() * 1000)
+        rig.feed.ticks([StreamTick(rig.stream, rig.seq, at, bid, bid + 0.2, here - 5, here)])
+    rig.now = arrived
+    rig.force()
+    row = last(rig)
+    assert row.close_reason == "stop_loss" and (row.net or 0) < 0 and row.evidence == "inconclusive"
+
+
+def test_nothing_is_closed_at_an_old_price_by_the_operator_the_breaker_or_the_limit(rig: TickRig) -> None:
+    rig.begin()
+    p = rig.open()
+    for _ in range(6):
+        rig.send(1000, 0.2)
+    with rig.ctx.database.session() as db:
+        control.stop(db, None, "synthetic", emergency=True)
+    rig.send(1003, 1.0, run=False)  # the last tick before the stream fell silent
+    rig.now += timedelta(seconds=298)
+    rig.seconds += 298
+    rig.force()
+    assert last(rig).status == "open"
+    rig.now = ledger._aware(p.expires_at) + timedelta(seconds=5)  # type: ignore[arg-type]
+    rig.force()
+    assert last(rig).status == "open"
+    rig.send(998.9, 0.2)
+    assert last(rig).close_reason in ("expired", "emergency_stop") and last(rig).exit_price == pytest.approx(998.8)
+
+
+def test_the_ticks_before_a_position_never_touch_it_after_a_stream_change(rig: TickRig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One position could not be evaluated, so its ticks are offered again, with two streams in the batch. The other has seen them."""
+    rig.begin()
+    one = rig.open("one", 1000)
+    for _ in range(6):
+        rig.send(1000, 0.2)
+    two = rig.open("two", 1001.6)
+    real, broken = ledger.observe_ticks, [one.id]
+    monkeypatch.setattr(ledger, "observe_ticks", lambda db, row, p, *a: (_ for _ in ()).throw(RuntimeError("synthetic")) if p.id in broken
+                        else real(db, row, p, *a))  # fmt: skip
+    for _ in range(3):
+        rig.send(1001.6, 1.1)
+    rig.stream, rig.seq = "two", 0
+    rig.greet()
+    for _ in range(3):
+        rig.send(1001.6, 1.1)
+    broken.clear()
+    for _ in range(2):
+        rig.send(1001.6, 1.1)
+    rows = {p.id: p for p in rig.rows(ScalpPosition)}
+    assert rows[two.id].observations == 1 + 8 and rows[two.id].details["tick"] == {"stream": "two", "seq": 5}
+    assert rows[one.id].details["tick"] == {"stream": "two", "seq": 5}
+
+
+def test_many_ticks_in_a_bad_second_are_one_failure(rig: TickRig, monkeypatch: pytest.MonkeyPatch) -> None:
+    rig.begin()
+    rig.open()
+    real = rig.ctx.database.session
+    monkeypatch.setattr(rig.ctx.database, "session", lambda: (_ for _ in ()).throw(RuntimeError("synthetic outage")))
+    for _ in range(30):
+        rig.send(1000, 0.05, run=False)
+        rig.force()
+    monkeypatch.setattr(rig.ctx.database, "session", real)
+    assert len(rig.engine.failures) == 1
+    rig.send(1000, 1.2)
+    assert rig.account().status == "running"
+
+
+def test_a_clock_that_is_set_back_stops_nothing(rig: TickRig) -> None:
+    rig.begin()
+    p = rig.open()
+    rig.now -= timedelta(seconds=60)
+    rig.seconds += 1.5
+    assert rig.engine.due(rig.now)  # type: ignore[attr-defined]
+    assert p.status == "open"
+
+
+def test_positions_of_a_withdrawn_permission_are_protected_and_prove_nothing(rig: TickRig) -> None:
+    rig.begin()
+    p = rig.open()
+    for _ in range(8):
+        rig.send(1000, 0.2)
+    rig.ctx.scalping = rig.engine = Engine(rig.ctx)  # the next start without MAQ_API_SCALPING_TICK_PROTOCOL
+    for n in range(8):
+        rig.tick(1000 + n / 10)
+    assert rig.account().status == "stopped" and last(rig).status == "open"
+    rig.tick((p.take_profit or 0) + 1)
+    assert last(rig).close_reason == "take_profit" and last(rig).evidence == "inconclusive" and "polled_after_ticks" in last(rig).details["notes"]
+
+
+def test_a_tick_of_the_previous_account_is_no_current_price(rig: TickRig) -> None:
+    rig.send(1000, run=False)
+    assert rig.feed.problem() is None
+    rig.stream, rig.seq = "other", 0
+    rig.greet("*****361")
+    assert rig.feed.problem() == "no tick yet"
+    rig.send(1000, run=False)
+    assert rig.feed.problem() is None
+
+
 # ---------------------------------------------------------------- the measurement and the gates
 def good(**change: Any) -> dict[str, Any]:
     q = lambda p95, p99=None: {"n": 900, "p50": 1.0, "p95": p95, "p99": p99 if p99 is not None else p95}  # noqa: E731
@@ -383,8 +494,9 @@ def test_an_hour_counts_only_inside_every_limit() -> None:
     bad: list[dict[str, Any]] = [{"ticks": 400}, {"open_seconds": 2000}, {"alive_seconds": 3500}, {"losses": 1}, {"losses": None}, {"longest_outage_s": 11.0},
            {"gateway_to_decision_ms": {"p95": 260, "p99": 300}}, {"gateway_to_decision_ms": {"p95": 20, "p99": 1200}}, {"broker_to_api_ms": {"p95": 1600}},
            {"collection_interval_ms": {}}, {"audit": {"minutes": 40, "expected": 9000}}, {"audit": {"minutes": 59, "expected": 9000, "missing": 10}},
-           {"audit": {"minutes": 59, "expected": 0}}, {"spread_bps_by_session": {}}, {"spread_bps_by_session": {"europe": {"p95": 3.5}}}]  # fmt: skip
+           {"audit": {"minutes": 59, "expected": 0}}, {"audit": {"minutes": 59, "expected": 9000}}, {"audit": {"minutes": 59, "expected": 9000, "missing": 0}}, {"spread_bps_by_session": {}}, {"spread_bps_by_session": {"europe": {"p95": 3.5}}}]  # fmt: skip
     assert not any(protocol.good_tick_hour(good(**change)) for change in bad) and not protocol.good_tick_hour({})
+    assert not any(protocol.good_tick_hour({k: v for k, v in good().items() if k != name}) for name in good() if name != "reconnections")
 
 
 def test_protocol_3_waits_for_its_own_evidence(rig: TickRig) -> None:

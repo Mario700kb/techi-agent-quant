@@ -46,7 +46,7 @@ export const REASON: Record<string, string> = {
   gap_unresolved: "Unresolved after a gap (may be better than reality)",
 };
 export const NOTE: Record<string, string> = {
-  held_shorter_than_five_polls: "Held for less than five polls", fewer_than_five_ticks: "Fewer than five ticks or one second between entry and exit", unobserved_gap: "A gap without observations", beyond_the_target_after_a_gap: "First price after the gap was beyond the target; whether the stop came first is unknown",
+  held_shorter_than_five_polls: "Held for less than five polls", fewer_than_five_ticks: "Fewer than five ticks or one second between entry and exit", polled_after_ticks: "The tick protocol lost its permission; protected with polled quotes", unobserved_gap: "A gap without observations", beyond_the_target_after_a_gap: "First price after the gap was beyond the target; whether the stop came first is unknown",
   quote_source_changed: "The quote source changed", quote_clock_changed: "The quote's clock changed", late_quote: "Priced by a late quote",
 };
 const CLASSES: Array<[Evidence, string, string]> = [

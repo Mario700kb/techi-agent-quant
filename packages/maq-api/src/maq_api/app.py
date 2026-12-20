@@ -346,9 +346,14 @@ def create_app(
             if context.tick_feed is not None:  # MT-4: the live ticks of the scalping terminal; reads only
                 from maq_api.services import tick_feed
 
-                place = context.scalping.resume_place() if app_settings.scalping_tick_protocol else None
-                if place is not None:
-                    context.tick_client.stream, context.tick_client.last = place
+                if app_settings.scalping_tick_protocol:
+                    try:
+                        place = await asyncio.to_thread(context.scalping.resume_place)
+                    except Exception:  # unknown: the stream starts now, and an open position finds the hole by itself
+                        logging.getLogger("maq_api").exception("the place in the live ticks could not be read")
+                    else:
+                        if place is not None:
+                            context.tick_client.stream, context.tick_client.last = place
                 tasks += [asyncio.create_task(context.tick_client.run()), asyncio.create_task(tick_feed.drive(context, context.tick_feed)),
                           asyncio.create_task(tick_feed.measure(context, context.tick_feed))]  # fmt: skip
             for meter in context.feed_meters:

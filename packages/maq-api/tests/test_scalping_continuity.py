@@ -32,7 +32,7 @@ def test_the_protocol_and_the_approved_profile_are_frozen() -> None:
     assert protocol.PROTOCOL_SHA256 == "74fc018437b37c86b843798b2eb1f70bce0fcbf865bbe48ce62ce4cb3f7fcebe"
     assert protocol.TERMINALS == {protocol.PROTOCOL_V1_SHA256: "primary", protocol.PROTOCOL_SHA256: "ea-scalping",
                                   protocol.PROTOCOL_V3_SHA256: "ea-scalping"}
-    assert protocol.PROTOCOL_V3_SHA256 == "1bc13edfdedf13660d72cb3557704e439b0ad5547b0c25f7eef45862d2597954"
+    assert protocol.PROTOCOL_V3_SHA256 == "19ddf5edf53dcf288f014bdf1f58b9a512544aaa1ccfb2b3da62c776ee528944"
     assert {protocol.PROTOCOL_V1_SHA256, protocol.PROTOCOL_SHA256} == protocol.POLLED
     same = {k for k, v in protocol.PROTOCOL_V1.items() if protocol.PROTOCOL[k] == v}
     assert {"hard_limits", "signals", "sizing", "sessions", "entry_rules", "fills", "protection", "ambiguity", "evidence",

@@ -120,6 +120,16 @@ async def test_every_tick_is_served_once_in_order_with_its_millisecond() -> None
     assert rig.collector.resets == {} and rig.collector.state == "live"
 
 
+async def test_what_the_terminal_kept_before_the_start_is_unknown_and_not_a_changed_past() -> None:
+    rig = Rig()
+    rig.terminal.kept = [(BASE * 1000 + ms, 1000.0, 1000.1) for ms in range(-60_000, 1, 500)]
+    await rig.collector.read()
+    for ms in range(500, 12_000, 500):
+        rig.terminal.add(ms)
+        assert await rig.collector.read() == 1
+    assert rig.collector.resets == {} and rig.collector.seq == 24
+
+
 async def test_a_burst_larger_than_one_read_is_complete() -> None:
     rig = Rig()
     await rig.collector.read()

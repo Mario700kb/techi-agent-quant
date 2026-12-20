@@ -16,6 +16,8 @@ task has not for a while. No tick is ever replaced by a polled quote, and no oth
 from __future__ import annotations
 
 import threading
+import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
@@ -25,10 +27,11 @@ from maq_api.db.models import ScalpAccount, ScalpPosition
 from maq_api.scalping import ledger, protocol
 from maq_api.scalping.config import ScalpingConfig
 from maq_api.scalping.engine import Engine
-from maq_api.scalping.risk import Market
+from maq_api.scalping.risk import Limits, Market
 
-PASS_EVERY: Final = timedelta(seconds=1)
-WATCHDOG: Final = timedelta(seconds=3)
+PASS_EVERY: Final = 1.0  # seconds without a deciding tick
+WATCHDOG: Final = 3.0  # then the ordinary loop runs the pass itself
+FAILURE_EVERY: Final = timedelta(seconds=2)  # as often as a polled pass can fail: many ticks in a bad second are one failure
 
 Watched = tuple[str, float, float, datetime]  # side, stop, target, time limit
 
@@ -46,7 +49,8 @@ class TickEngine(Engine):
         self.batch: list[Any] = []
         self.applied = True  # every open position took this pass's ticks
         self.watched: tuple[Watched, ...] | None = None  # None: unknown, so every tick matters
-        self.passed_at: datetime | None = None
+        self.clock: Callable[[], float] = time.monotonic  # never the wall clock: it may be set back
+        self.passed_at: float | None = None
         self._lock = threading.Lock()
 
     def next_protocol(self) -> str:
@@ -100,6 +104,18 @@ class TickEngine(Engine):
         self.reading = found.quote_time if found is not None else None
         return found
 
+    def _breaker(self, db: Session, row: ScalpAccount, market: Market | None, config: ScalpingConfig, limits: Limits, now: datetime) -> bool:
+        """Judged and closed at the current price only: the pass may just have applied ticks that are history."""
+        return super()._breaker(db, row, self._latest(now, ledger.MAX_GAP_SECONDS) if self.ticking else market, config, limits, now)
+
+    def _flatten(self, db: Session, row: ScalpAccount, market: Market | None, config: ScalpingConfig, now: datetime, tripped: bool,
+                 halt: Any) -> tuple[bool, bool]:  # fmt: skip
+        return super()._flatten(db, row, self._latest(now, ledger.MAX_GAP_SECONDS) if self.ticking else market, config, now, tripped, halt)
+
+    def _failed(self, now: datetime) -> None:
+        if not self.ticking or not self.failures or not timedelta(0) <= now - self.failures[-1] < FAILURE_EVERY:
+            super()._failed(now)
+
     def _observe(self, db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, config: ScalpingConfig, now: datetime) -> bool:
         if not self.ticking:
             return super()._observe(db, row, p, market, config, now)
@@ -110,10 +126,11 @@ class TickEngine(Engine):
             self.applied = False  # the other positions are stored; this one must be offered the same ticks again
             raise
         assert p.expires_at is not None
-        if now < ledger._aware(p.expires_at):
+        current = self._latest(now, ledger.MAX_GAP_SECONDS)
+        if now < ledger._aware(p.expires_at) or current is None:
             return False
-        notes = [*ledger.position_notes(p), *(["late_quote"] if market.late else [])]
-        return ledger.close(db, row, p, ledger.closing_level(p, market), "expired", market, config, now, list(dict.fromkeys(notes)))
+        notes = [*ledger.position_notes(p), *(["late_quote"] if current.late else [])]
+        return ledger.close(db, row, p, ledger.closing_level(p, current), "expired", current, config, now, list(dict.fromkeys(notes)))
 
     def _stored(self) -> None:
         if self.batch and self.applied:
@@ -125,7 +142,7 @@ class TickEngine(Engine):
         """Whether a pass is needed now. Memory only: it is asked for every arriving message."""
         if not self.ticking:
             return False
-        if self.passed_at is None or now - self.passed_at >= PASS_EVERY:
+        if self.passed_at is None or self.clock() - self.passed_at >= PASS_EVERY:
             return True
         if self.watched == () or self.ctx.tick_feed is None:
             return False
@@ -149,13 +166,13 @@ class TickEngine(Engine):
     def tick(self, now: datetime | None = None) -> bool:
         now = now or datetime.now(UTC)
         with self._lock:
-            if self.ticking and self.passed_at is not None and now - self.passed_at < WATCHDOG:
+            if self.ticking and self.passed_at is not None and self.clock() - self.passed_at < WATCHDOG:
                 return False
             return self._pass(now)
 
     def _pass(self, now: datetime) -> bool:
         changed = super().tick(now)
-        self.passed_at = now
+        self.passed_at = self.clock()
         self.watched = self._plan() if self.ticking else ()
         return changed
 
