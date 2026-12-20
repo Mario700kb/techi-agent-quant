@@ -287,7 +287,8 @@ async def read_account_within(broker: Broker, timeout: float) -> AccountState:
     request never waits indefinitely for a hung terminal, and nothing is served without it).
     """
     try:
-        return await asyncio.wait_for(broker.account(), timeout)
+        async with asyncio.timeout(timeout):  # never asyncio.wait_for: before Python 3.12 it can swallow a cancellation
+            return await broker.account()
     except TimeoutError:
         raise BrokerConnectionError(
             f"the account could not be read within {timeout:g}s; nothing is served without it"
