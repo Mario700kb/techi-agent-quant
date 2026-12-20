@@ -20,9 +20,12 @@ describe("withLivePrice", () => {
     const old = kept();
     expect(withLivePrice(old, p)).toBe(old);
   });
-  it("never freshens a stale answer: the next read decides whether the market is open", () => {
-    const old = kept({ freshness: "stale" });
+  it.each(["stale", "market_closed", "unavailable"])("never freshens a %s answer: the next read decides whether the market is open", (freshness) => {
+    const old = kept({ freshness });
     expect(withLivePrice(old, price())).toBe(old);
+  });
+  it("still takes a price from an older server that names no freshness", () => {
+    expect(withLivePrice(kept({ freshness: undefined }), price())?.ticks[0]?.bid).toBe(1001);
   });
   it("never makes an unavailable quote available, and invents nothing without an answer", () => {
     const old = kept({ available: false, freshness: "unavailable" });
