@@ -50,6 +50,7 @@ export function ScalpingKpis() {
         {view && <Badge tone={tone}>{t(label)}</Badge>}
         <Link to="/charts/scalping" className="ml-auto text-xs text-accent hover:underline"><T>Scalping charts →</T></Link>
       </EngineHeading>
+      {view && query.isError && <p className="text-xs text-amber-500">{t("The scalping account could not be read. These are the last known values.")}</p>}
       {view ? <Tiles view={view} /> : <p className="text-xs text-ink-3">{t(query.isError ? "The scalping account could not be read." : "Loading the scalping account")}</p>}
     </section>
   );
@@ -61,13 +62,14 @@ function Tiles({ view }: { view: ScalpingView }) {
   const since = a.equity === null ? null : a.equity / a.initial_balance - 1;
   const closed = view.results.filter((x) => view.experiment !== null && x.experiment_id === view.experiment.id);
   const n = (cls: string | null) => closed.filter((x) => x.evidence === cls).reduce((s, x) => s + x.n, 0);
-  const known = a.equity !== null; // never activated: the server has no account yet
+  const known = a.balance !== null; // without a balance the account was never activated; an open position without a price only hides the equity
+  const others = closed.reduce((s, x) => s + x.n, 0) - n("reliable");
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
       <KpiTile label="Paper equity" value={usd(a.equity)} origin="paper"
-        hint={since === null ? t("never activated") : <span className={since >= 0 ? "text-emerald-400" : "text-rose-400"}>{since >= 0 ? "+" : "−"}{formatPercent(Math.abs(since), 2)} {t("since start")}</span>} />
+        hint={!known ? t("never activated") : since === null ? t("The virtual equity cannot be computed") : <span className={since >= 0 ? "text-emerald-400" : "text-rose-400"}>{since >= 0 ? "+" : "−"}{formatPercent(Math.abs(since), 2)} {t("since start")}</span>} />
       <KpiTile label="Booked today" value={known ? formatSigned(today.net) : "—"} origin="paper" hint={t("{n} closed · all evidence classes", { n: today.closed })} />
-      <KpiTile label="Reliable results" value={view.experiment ? String(n("reliable")) : "—"} hint={t("{n} inconclusive, counted apart", { n: n("inconclusive") })} />
+      <KpiTile label="Reliable results" value={view.experiment ? String(n("reliable")) : "—"} hint={t("{n} closed without reliable evidence", { n: others })} />
       <KpiTile label="Open risk" value={known ? usd(r.open_risk) : "—"} hint={t("{n} open · limit {limit}", { n: r.positions, limit: usd(r.aggregate_limit) })} />
       <KpiTile label="Opened today" value={known ? String(today.opened) : "—"} hint={t("a counter, not a quota")} />
       <KpiTile label="Loss today" value={usd(r.day_loss)} hint={r.breaker_at ? t("daily breaker tripped") : t("limit {n}", { n: usd(r.day_limit) })} />
@@ -156,7 +158,7 @@ function TerminalAccountCard({ className }: { className?: string }) {
             ["Identity", <Badge key="i" tone={ok ? "ok" : "warn"} title={data.identity.detail}>{t(ok ? "Identity verified" : "Not verified")}</Badge>],
           ]} />
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink-3">
-            {p && <Freshness ageSeconds={Math.max(0, (Date.now() - Date.parse(p.observed_at)) / 1000)} staleAfter={120} />}
+            {p && <Freshness ageSeconds={Math.max(0, (Date.now() - Date.parse(p.observed_at)) / 1000)} staleAfter={360} /* an unchanged account is recorded every five minutes */ />}
             {data.binding ? `${data.binding.server} · ${data.binding.login_masked ?? ""}` : t("No account bound")}
           </div>
         </div>

@@ -42,7 +42,7 @@ it("shows the scalping account in cards of its own, named by the terminal that p
   expect(tile("Booked today", tiles)).toHaveTextContent("12.34");
   const reliable = tile("Reliable results", tiles);
   expect(reliable).toHaveTextContent("2");
-  expect(reliable).toHaveTextContent("5 inconclusive, counted apart"); // never added up, and no other experiment in it
+  expect(reliable).toHaveTextContent("5 closed without reliable evidence"); // never added up, and no other experiment in it
   expect(reliable).not.toHaveTextContent("72");
   expect(tile("Open risk", tiles)).toHaveTextContent("1 open · limit $126.00");
   expect(await card("Scalping positions")).toHaveTextContent("2,001.00");
@@ -53,6 +53,18 @@ it("shows the scalping account in cards of its own, named by the terminal that p
   expect(await within(cards).findByText("2,345.60")).toBeInTheDocument(); // this terminal's price, not primary's
   expect(within(cards).getByText("The running experiment is priced by MT5 *****361 · primary, not by this terminal.")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Intraday PAPER" })).toBeInTheDocument();
+});
+
+it("keeps the known numbers of a running engine when an open position has no price", async () => {
+  mockApi(scenarios.loaded, { scalping: view({ account: { initial_balance: 10000, balance: 10100, equity: null, unproven_gain: null, margin_used: 5 }, quote: { ...view().quote, bid: null, ask: null, usable: false, freshness: "unavailable" } }) });
+  renderApp("/");
+  const tiles = await screen.findByRole("region", { name: "Scalping Experimental PAPER" });
+  expect(await within(tiles).findByText("The virtual equity cannot be computed")).toBeInTheDocument();
+  expect(within(tiles).queryByText("never activated")).toBeNull();
+  expect(tile("Paper equity", tiles)).toHaveTextContent("—");
+  expect(tile("Booked today", tiles)).toHaveTextContent("12.34");
+  expect(tile("Open risk", tiles)).toHaveTextContent("$25.00");
+  expect(tile("Opened today", tiles)).toHaveTextContent("4");
 });
 
 it("shows dashes, never zeros or the other terminal's numbers, when scalping was never activated or cannot be read", async () => {

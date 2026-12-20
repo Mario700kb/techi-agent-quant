@@ -184,7 +184,7 @@ export function withLivePrice(old: LiveTicksView | undefined, price: LivePrice):
   const kept = old?.ticks.find((t) => t.instrument === price.instrument);
   const same = old?.source && old.source.terminal_id === price.terminal && old.source.broker_server === price.source.broker_server
     && old.source.account_login_masked === price.source.account_login_masked;
-  if (!old || !kept || !same || !kept.available || (kept.time !== null && Date.parse(price.time) <= Date.parse(kept.time))) return old;
+  if (!old || !kept || !same || !kept.available || kept.freshness === "stale" || (kept.time !== null && Date.parse(price.time) <= Date.parse(kept.time))) return old;
   const tick = { ...kept, bid: price.bid, ask: price.ask, time: price.time, age_seconds: price.age_seconds };
   return { ...old, ticks: old.ticks.map((t) => (t === kept ? tick : t)) };
 }
@@ -230,7 +230,8 @@ export function useLiveUpdates(): LiveState {
       try {
         const price = JSON.parse((event as MessageEvent<string>).data) as LivePrice;
         if (typeof price.terminal !== "string" || typeof price.bid !== "number" || !price.source) return;
-        client.setQueryData<LiveTicksView>(["live-ticks", price.terminal], (old) => withLivePrice(old, price));
+        const key = ["live-ticks", price.terminal], old = client.getQueryData<LiveTicksView>(key), next = withLivePrice(old, price);
+        if (next !== old) client.setQueryData(key, next); // every write restarts the timer of the base read: only a price that was taken may do that
       } catch {
         /* ignore a malformed price */
       }

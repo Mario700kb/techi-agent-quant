@@ -20,9 +20,34 @@ describe("withLivePrice", () => {
     const old = kept();
     expect(withLivePrice(old, p)).toBe(old);
   });
+  it("never freshens a stale answer: the next read decides whether the market is open", () => {
+    const old = kept({ freshness: "stale" });
+    expect(withLivePrice(old, price())).toBe(old);
+  });
   it("never makes an unavailable quote available, and invents nothing without an answer", () => {
     const old = kept({ available: false, freshness: "unavailable" });
     expect(withLivePrice(old, price())).toBe(old);
     expect(withLivePrice(undefined, price())).toBeUndefined();
+  });
+});
+
+describe("the price listener", () => {
+  it("writes only a price that was taken, so that the base read keeps its own time", async () => {
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const { renderHook } = await import("@testing-library/react");
+    const { createElement } = await import("react");
+    const { vi } = await import("vitest");
+    const { useLiveUpdates } = await import("../api/hooks");
+    const heard: Record<string, (e: { data: string }) => void> = {};
+    vi.stubGlobal("EventSource", class { onerror = null; addEventListener(type: string, fn: (e: { data: string }) => void) { heard[type] = fn; } close() { /* nothing is open */ } });
+    const client = new QueryClient(), key = ["live-ticks", "ea-scalping"];
+    client.setQueryData(key, kept(), { updatedAt: 1 });
+    renderHook(() => useLiveUpdates(), { wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children) });
+    heard.price!({ data: JSON.stringify(price({ source: { ...source, account_login_masked: "*****361" } })) });
+    expect(client.getQueryState(key)?.dataUpdatedAt).toBe(1);
+    heard.price!({ data: JSON.stringify(price()) });
+    expect(client.getQueryState(key)?.dataUpdatedAt).toBeGreaterThan(1);
+    expect(client.getQueryData<LiveTicksView>(key)?.ticks[0]?.bid).toBe(1001);
+    vi.unstubAllGlobals();
   });
 });
