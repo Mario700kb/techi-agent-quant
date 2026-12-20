@@ -90,6 +90,13 @@ class TickEngine(Engine):
         found = self._latest(now, protocol.MAX_ENTRY_AGE_SECONDS)
         return None if found is None or found.late else found
 
+    def _entry_market(self, now: datetime) -> Market | None:
+        """The pass's own last tick, never a newer one: the open positions have not been judged on that yet."""
+        if not self.ticking:
+            return super()._entry_market(now)
+        found = self._alive(self.end, now, protocol.MAX_ENTRY_AGE_SECONDS) if self.end is not None else None
+        return None if found is None or found.late else found
+
     def _latest(self, now: datetime, age: float) -> Market | None:
         feed = self.ctx.tick_feed
         return self._alive(feed.latest(), now, age) if feed is not None else None

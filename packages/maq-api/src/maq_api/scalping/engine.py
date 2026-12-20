@@ -140,6 +140,10 @@ class Engine:
         found = self._quote(now)
         return None if found is None or found.late else found
 
+    def _entry_market(self, now: datetime) -> Market | None:
+        """The price of this pass's entries."""
+        return self.market(now)
+
     def _protection_market(self, now: datetime) -> Market | None:
         """As ``market``, but a late quote still counts when it is a NEW one: waiting for a better one could leave every stop
         without effect. The same old quote read again proves nothing and closes nothing."""
@@ -314,7 +318,7 @@ class Engine:
         config, problem = self._config(db, row)
         if problem is not None:
             return False, False
-        market, limits = self.market(now), self.limits()
+        market, limits = self._entry_market(now), self.limits()
         changed_source = market is not None and self._source_changed(db, row)  # after the quote: one of a new account finds it changed
         state = ledger.portfolio(db, row, ledger.active_positions(db), market, config, now)
         blockers = self._blockers(row, market, config, limits, self._kill_switch(), state, now, changed_source)

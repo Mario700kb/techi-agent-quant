@@ -513,6 +513,16 @@ def test_a_tick_that_arrives_during_the_pass_is_never_skipped(rig: TickRig, monk
     assert row.status == "closed" and (row.net or 0) < 0.5 and row.exit_price != pytest.approx(1002.9)
 
 
+def test_an_entry_never_uses_a_tick_that_the_open_positions_have_not_seen(rig: TickRig) -> None:
+    rig.begin()
+    rig.send(1000, 40, run=False)
+    engine = rig.engine
+    assert engine._protection_market(rig.now) is not None
+    rig.send(1001, 0.1, run=False)
+    market = engine._entry_market(rig.now)
+    assert market is not None and market.bid == 1000 and engine.market(rig.now).bid == 1001  # type: ignore[union-attr]
+
+
 def test_a_broker_clock_that_runs_ahead_ends_nothing_early(rig: TickRig) -> None:
     rig.begin()
     rig.open()

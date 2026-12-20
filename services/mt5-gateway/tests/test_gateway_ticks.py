@@ -334,6 +334,33 @@ def test_one_slow_request_of_another_caller_does_not_blind_the_stream() -> None:
     collector = Rig(interval=0.1).collector
     collector.turns.extend([0.005] * 19 + [2.0])
     assert collector.pause(2.0) == pytest.approx(0.02)
+    collector.turns.extend([0.3] * 2)
+    assert collector.pause(0.3) == pytest.approx(1.2)  # three slow ones in a row are the terminal itself
+
+
+async def test_a_terminal_that_moves_its_only_tick_does_not_block_the_stream() -> None:
+    for moved in (-3, 3):
+        rig = Rig()
+        await rig.collector.read()
+        rig.terminal.kept = [(BASE * 1000 + moved, 1000.0, 1000.1)]
+        for _ in range(3):
+            await rig.collector.read()
+        rig.terminal.add(700, 1001.0)
+        await rig.collector.read()
+        assert rig.collector.state == "live" and rig.served()[-1][1:] == (700, 1001.0) and rig.collector.resets == {"history_revised": 1}
+
+
+async def test_the_price_that_still_holds_is_the_last_one_of_its_millisecond() -> None:
+    rig = Rig()
+    await rig.collector.read()
+    for bid in (1005.0, 1001.0):
+        rig.terminal.add(100, bid)
+    await rig.collector.read()
+    rig.terminal.linked, rig.clock = False, rig.clock + 2
+    await rig.collector.read()
+    rig.terminal.linked, rig.clock = True, rig.clock + 2
+    await rig.collector.read()
+    assert rig.served() == [(1, 100, 1001.0)]
 
 
 async def test_time_never_goes_back_whatever_the_terminal_does() -> None:

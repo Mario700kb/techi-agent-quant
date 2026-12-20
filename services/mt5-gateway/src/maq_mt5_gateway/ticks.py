@@ -155,7 +155,7 @@ class TickCollector:
 
     def _remember(self, ticks: list[Raw]) -> None:
         """What the next read has to repeat, in the terminal's own order."""
-        self._newest = max(self._newest, max(t[0] for t in ticks))
+        self._newest = max([self._newest, *(t[0] for t in ticks)])  # none is left when the terminal moved the only one it had
         first = self._newest // 1000 - OVERLAP
         self._second = first if self._second is None else max(first, self._second)  # never before what was read: that is unknown, not changed
         self._known = [t for t in ticks if t[0] // 1000 >= self._second]
@@ -218,7 +218,10 @@ class TickCollector:
             if self.stream is not None:
                 self._alive()
                 return 0
-            fresh = [max(self._known)]  # a new stream in a quiet market begins with the price that still holds, at its own old time
+            fresh = [t for t in self._known if t[0] == self._newest][-1:]  # a quiet market: the price that still holds, at its own old time
+            if not fresh:
+                self._alive()
+                return 0  # the latest price itself was changed: the next tick begins the stream
         who = await self.identity()  # AFTER the read: these ticks are only served when they are this account's
         if who is None or not self.usable() or (self.who is not None and who != self.who):
             await self._reset("account_changed")
@@ -276,9 +279,11 @@ class TickCollector:
     # ------------------------------------------------------------ the loop
     def pause(self, spent: float) -> float:
         """After a turn that took ``spent`` seconds: up to the target interval, and at least four times a usual turn. The usual one is the
-        median of the last 20: a single turn that had to wait for another caller's slow request must not blind the stream."""
-        recent = sorted(list(self.turns)[-20:]) or [spent]
-        return min(max(self.interval - spent, (SHARE - 1) * recent[len(recent) // 2]), MAX_PAUSE)
+        median of the last 20, or the fastest of the last three when the terminal has just become slow. A single turn that had to wait for
+        another caller's slow request must not blind the stream."""
+        recent = list(self.turns)[-20:] or [spent]
+        usual = max(sorted(recent)[len(recent) // 2], min(recent[-3:]) if len(recent) >= 3 else 0.0)
+        return min(max(self.interval - spent, (SHARE - 1) * usual), MAX_PAUSE)
 
     def wanted(self) -> bool:
         return self.listeners > 0 or (self.left_at is not None and self.monotonic() - self.left_at < LINGER)
