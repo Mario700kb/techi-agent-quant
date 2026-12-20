@@ -1,0 +1,80 @@
+{
+ "format": "techi-candidate-acceptance/2",
+ "release": "v03.28.0-rc1 and the MT5 gateway MT-3 + MT-4",
+ "recorded_at": "2026-12-20",
+ "deployed": false,
+ "commit": "71561b502299d3e16532c7fa31d45bb23899d0f9",
+ "schema": "0027_account_type_ea_magic (no migration)",
+ "api": {
+  "image": "sha256:ff87152703b4bc6fe7b08d577bcb7ca939466a132bd4ede05477abaeab071ae2",
+  "archive_sha256": "5f78cd6d40df0afe7281101f45a308bb5af9611c3bf39a55252298802e99cd58",
+  "scan": "0 Critical, 60 High, none that v03.27.0-rc3 does not have",
+  "host_script_sha256": "27f10fdb93fb3c92ad43e7368932422c225b9a8dea41f64f72b3e4c5ebea57be",
+  "host_script": "194 checks on a simulated host"
+ },
+ "gateway": {
+  "image": "sha256:0ce6eab55d52aae4905dd8169ae5997511fb63c69d7b5f4e1a142cff7485253b",
+  "archive_sha256": "ab50724ddba17c36acc36fcc1425c7304c6ffe891cd6c6a4e1a53d0d77ea9679",
+  "scan": "0 Critical, 19 High. Against the image it replaces on ea-scalping (4abf3537): 1 new High, 73 new Medium, 3 new Low, from an older system package set. The High is CVE-2026-143951 in libdbus-1-3: needs a local attacker and a D-Bus service; the image has no D-Bus service and the containers run none. Nothing new against primary's image, which has the same packages",
+  "contains": "the clock change fix (MT-3) and the live tick stream (MT-4); one image for both terminals",
+  "replaces": "the candidate 86d793a (4df50489), kept unchanged",
+  "host_script": "gateway_steps3.sh: the reviewed logic with the names of this image only; 61 checks",
+  "wine": "PASS on native x86 in the security workflow, with the live socket"
+ },
+ "protocols": {
+  "1": "aebd7f10 unchanged",
+  "2": "74fc0184 unchanged",
+  "3": "19ddf5edf53dcf288f014bdf1f58b9a512544aaa1ccfb2b3da62c776ee528944, never activated, offered only with TECHI_SCALPING_TICK_PROTOCOL=1"
+ },
+ "ci": {
+  "run": "50635357467 on 71561b5: CANCELLED, 12 of 14 jobs green; it is no complete pass",
+  "python_3.13": "5 of 5 parts green: 6,501 passed, 0 failed, 175 skipped without a database (the PostgreSQL 18 jobs of the security run are green)",
+  "python_3.11": "4 of 5 parts green; part 3 stood still in test_gateway_ticks.py from 14:46:28 UTC and was cancelled at 17:03:46 UTC. Not a pass",
+  "coverage": "its job never ran; computed from the data of the five 3.13 parts of that run: 87 %, at least 60 % required",
+  "others": "lint, types, Windows and the dashboard (698 tests) green"
+ },
+ "security": "17 of 17 jobs green (run 50635360516)",
+ "review": {
+  "gateway and client": "FAIL, PASS WITH FINDINGS twice, then PASS",
+  "protocols 1 and 2": "PASS: identical to the earlier code on random sequences",
+  "protocol 3": "FAIL twice (a gain could come from a past price), then PASS with one low finding, corrected",
+  "api host script": "PASS WITH FINDINGS twice, then PASS; the final script with its last two changes read again as a whole on 2026-12-20: GO, no blocking finding",
+  "gateway host script": "GO for ea-scalping only, no blocking finding; it would also accept the name primary, which must not be used"
+ },
+ "measured_with_a_simulated_terminal": {
+  "gateway_to_decision_ms_p50_p95_p99": {
+   "10 per second": [
+    4.7,
+    24.1,
+    26.8
+   ],
+   "200 per second": [
+    6.1,
+    26.8,
+    30.2
+   ],
+   "terminal 5 ms per call, 50 per second": [
+    11.0,
+    31.7,
+    40.9
+   ]
+  },
+  "losses": 0,
+  "reconnection_s": "0.11 p50, 0.13 maximum of 20; 1.6 after 8 s without a network",
+  "gateway_cpu": "4.5 % of a core at 10 per second, 12 % at 200",
+  "gateway_memory_mb": 68
+ },
+ "evidence_isolation": "a polled hour counts only for protocol 2, a tick hour only for protocol 3; both measurements run side by side on *****870",
+ "not_proven": [
+  "the real terminal: whether its live ticks and its history agree, its speed under Wine, and what it fills in after an interruption",
+  "real Docker and Compose with the new api host script",
+  "the step that offers protocol 3: it is not in the script yet"
+ ],
+ "stall_of_python_3.11": {
+  "cause": "asyncio.wait_for before Python 3.12 can lose a cancellation when its answer is ready in the same turn",
+  "reproduced": "real sockets, this commit, under load: 17 of 72 rounds stood still on 3.11.18; 0 of 72 on 3.13.18 and 0 of 72 on 3.14.6",
+  "independent_review": "0 of 160,000 random cancellations lost on 3.13.18 and 3.14.10; connection losses, evictions and shutdown with real sockets clean on both; the correction is not needed for this release",
+  "release_runtime": "read in the images: api CPython 3.13.18, gateway CPython 3.14.10",
+  "correction": "6018bb3 on the development branch, reviewed PASS, not part of this release; 3.11 part tests with it are green (run 50653868095)"
+ }
+}

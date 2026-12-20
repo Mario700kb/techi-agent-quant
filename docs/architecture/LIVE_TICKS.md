@@ -53,8 +53,8 @@ positions with polled quotes, but it would call a result reliable. Use the emerg
 
 | Ticks per second | Gateway to decision p50 / p95 / p99 | Missing | Gateway CPU |
 |---|---|---|---|
-| 10 | 2.3 / 23 / 29 ms | 0 | 4.5 % of a core |
-| 200 | 2.2 / 22 / 26 ms | 0 | 11 % of a core |
+| 10 | 4.7 / 24 / 27 ms | 0 | 4.5 % of a core |
+| 200 | 6.1 / 27 / 30 ms | 0 | 12 % of a core |
 
-Twenty cut connections were back within 0.13 s without a loss. After 8 s without a network the stream was back in 1.7 s and the missed ticks were read
-back. Prices and account reads of other callers did not become slower. The real terminal under Wine has not been measured.
+Twenty cut connections were back within 0.14 s without a loss. After 8 s without a network the stream was back in 1.6 s and the missed ticks were read
+back. With a terminal that needs 5 ms per call the p99 is 41 ms. Prices and account reads of other callers did not become slower. The real terminal under Wine has not been measured.
