@@ -132,11 +132,117 @@ def test_the_steps_are_the_commands_of_the_workflows() -> None:
         assert any(command in " ".join(c) for _, commands in local_ci.STATIC.values() for c in commands), command
 
 
-def test_the_parallel_jobs_of_the_workflow_run_every_file_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    files = [f"tests/test_{n}.py" for n in range(9)] + [local_ci.OWN_DATABASE]
-    monkeypatch.setattr(local_ci, "sh", lambda args, cwd: "\n".join(f"{f}::test_{k}" for n, f in enumerate(files) for k in range(n + 1)))
-    parts = [local_ci.part(n, 4) for n in range(1, 6)]
-    assert sorted(f for p in parts for f in p) == sorted(files) and parts[4] == [local_ci.OWN_DATABASE] and all(parts)
-    for workflow, under in (("ci.yml", ""), ("security.yml", " --under packages/maq-api/tests")):
-        text = (local_ci.ROOT / ".github/workflows" / workflow).read_text()
-        assert "part: [1, 2, 3, 4, 5]" in text and f"part ${{{{ matrix.part }}}} --of 4{under} > part.txt" in text
+FILES = [f"tests/test_{n}.py" for n in range(40)]
+
+
+@pytest.mark.parametrize(("of", "processes"), [(4, 4), (2, 4), (1, 1), (3, 2)])
+def test_the_parallel_jobs_run_every_file_once(of: int, processes: int) -> None:
+    counts = Counter({f: n + 1 for n, f in enumerate(FILES)} | {local_ci.OWN_DATABASE: 3})
+    seconds = {f: float(n % 7) for n, f in enumerate(FILES[:30])}  # ten files nobody has measured
+    jobs = local_ci.shares(counts, seconds, of, processes)
+    assert len(jobs) == of and all(jobs) and sorted(f for job in jobs for files in job for f in files) == sorted(counts)
+    assert [files for job in jobs for files in job if local_ci.OWN_DATABASE in files] == [[local_ci.OWN_DATABASE]]  # alone in its process
+    assert jobs == local_ci.shares(Counter(dict(reversed(counts.items()))), seconds, of, processes)  # every job computes the same answer
+
+
+def test_the_workflows_start_every_part_and_prove_that_nothing_is_missing() -> None:
+    import yaml
+
+    from tools.ci import ci_plan
+
+    flows = {n: yaml.safe_load((local_ci.ROOT / f".github/workflows/{n}.yml").read_text()) for n in ("ci", "fast", "security")}
+    for flow in flows.values():
+        assert all(isinstance(job.get("timeout-minutes"), int) and job["timeout-minutes"] <= 40 for job in flow["jobs"].values())  # GitHub's own limit: 6 h
+    for flow, job, proof, extra in (("ci", "test", "complete", ""), ("fast", "test", "complete", "--postgres"),
+                                    ("security", "postgres", "postgres-complete", "--postgres --under packages/maq-api/tests")):  # fmt: skip
+        jobs = flows[flow]["jobs"]
+        runs = "\n".join(s.get("run", "") for s in jobs[job]["steps"])
+        assert "local_ci.py shard ${{ matrix.part }} --of" in runs and not jobs[job]["strategy"]["fail-fast"]
+        assert job in jobs[proof]["needs"] and "if" not in jobs[proof] and "if" not in jobs[job]
+        assert f"local_ci.py complete reports {extra}".strip() in "\n".join(s.get("run", "") for s in jobs[proof]["steps"])
+    postgres = flows["security"]["jobs"]["postgres"]
+    assert postgres["strategy"]["matrix"]["part"] == [1, 2] and "--of 2 --under packages/maq-api/tests" in str(postgres["steps"])
+    assert [m["part"] for m in ci_plan.matrix("3.13", 3)] == [1, 2, 3] and {m["of"] for m in ci_plan.matrix("3.13", 3)} == {3}
+    assert flows["ci"][True].keys() == {"workflow_dispatch"} == flows["security"][True].keys() or flows["security"][True] is None
+    assert flows["fast"]["concurrency"]["cancel-in-progress"] is True and "github.sha" in flows["ci"]["concurrency"]["group"]
+
+
+def report_of(path: Path, cases: dict[str, int], inner: str = "", **sums: int) -> None:
+    body = "".join(f'<testcase file="{f}" name="t{k}" time="0.5">{inner}</testcase>' for f, n in cases.items() for k in range(n))
+    sums = {"tests": sum(cases.values()), "failures": 0, "errors": 0, "skipped": 0, **sums}
+    head = " ".join(f'{k}="{v}"' for k, v in sums.items())
+    path.write_text(f"<testsuites><testsuite {head}>{body}</testsuite></testsuites>")
+
+
+def test_only_every_test_once_is_complete(tmp_path: Path) -> None:
+    counts = Counter({"a": 2, "b": 1})
+    report_of(tmp_path / "1.xml", {"a": 2})
+    assert local_ci.complete(tmp_path, counts, False)[0][0] == "b: 1 collected, 0 ran"  # a job that never reported
+    report_of(tmp_path / "2.xml", {"b": 1})
+    wrong, sums, seconds = local_ci.complete(tmp_path, counts, True)
+    assert not wrong and sums["tests"] == 3 and seconds == {"a": 1.0, "b": 0.5}
+    report_of(tmp_path / "3.xml", {"b": 1})
+    assert local_ci.complete(tmp_path, counts, False)[0]  # twice
+    report_of(tmp_path / "3.xml", {})
+    report_of(tmp_path / "2.xml", {"b": 1}, failures=1)
+    assert local_ci.complete(tmp_path, counts, False)[0]
+    report_of(tmp_path / "2.xml", {"b": 1}, '<skipped message="set MAQ_TEST_POSTGRES_URL"/>', skipped=1)
+    assert local_ci.complete(tmp_path, counts, True)[0] and not local_ci.complete(tmp_path, counts, False)[0]
+    assert local_ci.complete(tmp_path / "none", Counter(), False)[0]
+
+
+def test_a_test_that_stands_still_ends_its_job_and_is_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """The hang of 2026-12-20 took hours because nothing ended it."""
+    (tmp_path / "test_stands.py").write_text("import time\ndef test_stands_still():\n    time.sleep(60)\n")
+    (tmp_path / "test_fine.py").write_text("def test_fine():\n    assert True\n")
+    monkeypatch.setattr(local_ci, "ROOT", tmp_path)
+    monkeypatch.setattr(local_ci, "STALL", 1)
+    monkeypatch.delenv("MAQ_TEST_POSTGRES_URL", raising=False)
+    assert local_ci.main(["shard", "1", "--of", "1", "--processes", "2", "--out", str(tmp_path / "out")]) == 1
+    shown = capsys.readouterr().out
+    assert "Timeout" in shown and "test_stands_still" in shown and "test_fine.py" in shown
+
+
+# ---------------------------------------------------------------- what a routine commit needs
+def plan_of(*files: str) -> list[str] | None:
+    from tools.ci import ci_plan
+
+    texts = {**dict.fromkeys(ci_plan.ALWAYS, ""), "packages/maq-api/tests/test_x.py": "from maq_api.services import tick_feed", "tests/test_other.py": "nothing"}
+    return ci_plan.select(list(files), texts)[0]
+
+
+def test_a_routine_commit_runs_what_names_it_and_the_guards() -> None:
+    from tools.ci import ci_plan
+
+    chosen = plan_of("packages/maq-api/src/maq_api/services/tick_feed.py")
+    assert chosen is not None and "packages/maq-api/tests/test_x.py" in chosen and "tests/test_other.py" not in chosen
+    assert set(ci_plan.ALWAYS) <= set(chosen) and plan_of("docs/A.md", "dashboard/src/A.tsx") == sorted(ci_plan.ALWAYS)
+    assert all((local_ci.ROOT / f).is_file() for f in ci_plan.ALWAYS)
+    assert "tests/test_other.py" in (plan_of("tests/test_other.py") or [])
+
+
+@pytest.mark.parametrize("path", [
+    "uv.lock", "packages/maq-api/pyproject.toml", "conftest.py", "packages/maq-api/tests/conftest.py", "tests/fakes/mt5.py", "config/risk_config.yaml",
+    ".github/workflows/ci.yml", "packages/maq-api/src/maq_api/db/models.py", "packages/maq-core/src/maq_core/safety.py",
+    "packages/maq-api/src/maq_api/services/nobody_names_me.py", "packages/maq-api/tests/some_support.py", "something/new.bin"])  # fmt: skip
+def test_what_is_not_known_to_be_narrow_runs_everything(path: str) -> None:
+    assert plan_of(path) is None and plan_of("docs/A.md", path) is None
+
+
+def test_the_base_is_the_last_green_ancestor_and_the_old_python_comes_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.ci import ci_plan
+
+    runs = [{"head_sha": "other-branch", "created_at": "3"}, {"head_sha": "green", "created_at": "2"}, {"head_sha": "older", "created_at": "1"}]
+    marks = [{"expired": False, "created_at": "2", "workflow_run": {"head_sha": "green"}}]
+    answer: dict[str, Any] = {"runs": {"workflow_runs": runs}, "artifacts": {"artifacts": marks}}
+    monkeypatch.setattr(ci_plan, "ask", lambda path: answer["runs" if "/runs?" in path else "artifacts"])
+    moved = {"green": ["docs/A.md"], "older": [], "other-branch": None}
+    monkeypatch.setattr(ci_plan, "changed", lambda base: moved[base])
+    assert ci_plan.last_green() == "green" and ci_plan.python311("auto")[0] is False and ci_plan.python311("yes")[0] is True
+    moved["green"] = ["uv.lock"]
+    assert ci_plan.python311("auto")[0] is True
+    marks[0]["expired"], moved["green"] = True, []
+    assert ci_plan.python311("auto")[0] is True
+    answer = {"runs": None, "artifacts": None}  # GitHub does not answer: everything runs
+    assert ci_plan.last_green() is None and ci_plan.python311("auto")[0] is True and ci_plan.python311("no")[0] is False
+    assert ci_plan.jobs_for(None, {}) == ci_plan.JOBS and ci_plan.jobs_for(["a"], {"a": 9.0}) == 1

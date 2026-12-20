@@ -133,8 +133,11 @@ Rules:
   author the change) is reserved for critical or high-risk changes: security, authentication, database behaviour or
   schema, trading locks, backup and restore, and the hold-out.
 - **No repeats:** accepted tests and audits are not repeated.
-- **CI (operator direction 2026-12-19):** when a full CI run is needed, it runs on GitHub Actions, started by hand for the
-  pushed commit; no push or pull-request trigger. `tools/release/local_ci.py` is the fallback. Image builds stay local.
+- **CI (operator directions 2026-12-19 and 2026-12-20, AQ #15):** on GitHub Actions. `fast.yml` starts by itself for every push to
+  `techi/development` and checks what the commits since the last green run can have broken; a newer push ends the older run. It is
+  never release evidence. A release candidate needs the full regression on its own commit, started by hand: `ci.yml` and
+  `security.yml`. Python 3.13 is the primary version; 3.11 runs on request, after 7 days without a complete pass, and when
+  dependencies changed. No pull-request trigger. `tools/release/local_ci.py` is the fallback. Release images are built locally.
 - **Repository:** no new pull requests, no temporary branches or worktrees. Only `main` and
   `techi/development` exist. Before closing an obsolete or completed pull request, preserve all of its unique changes
   (archive tag).

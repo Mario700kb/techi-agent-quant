@@ -30,6 +30,7 @@ jobs:
   policy:
     name: Supply-chain policy and waivers
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,6 +50,7 @@ jobs:
   secrets:
     name: Secret scan (gitleaks, full history)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,6 +64,7 @@ jobs:
   python-deps:
     name: Python dependency audit (isolated pip-audit)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -88,6 +91,7 @@ jobs:
   npm-deps:
     name: Dashboard dependency audit
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: dashboard
@@ -102,10 +106,11 @@ jobs:
   postgres:
     name: Migrations and API on PostgreSQL 18 (part ${{ matrix.part }})
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5]
+        part: [1, 2]   # four processes in each, every process with a database of its own
     services:
       postgres:
         # 18.6 is allowed only in this throwaway CI service (M0-D4, D-48); 18.7 replaces it once
@@ -134,16 +139,41 @@ jobs:
       - name: Server version
         run: uv run python -c "import psycopg, os; u=os.environ['MAQ_TEST_POSTGRES_URL'].replace('+psycopg',''); print(psycopg.connect(u).execute('select version()').fetchone()[0])"
       - name: Migration round-trip, drift, copy tooling and API tests on PostgreSQL
-        run: |
-          uv run python tools/release/local_ci.py part ${{ matrix.part }} --of 4 --under packages/maq-api/tests > part.txt
-          test -s part.txt
-          xargs uv run pytest -q < part.txt
+        run: >
+          uv run python tools/release/local_ci.py shard ${{ matrix.part }} --of 2 --under packages/maq-api/tests
+          --out "$RUNNER_TEMP/tests"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: postgres-${{ matrix.part }}
+          path: ${{ runner.temp }}/tests/*.xml
+          retention-days: 1
+
+  postgres-complete:
+    name: Every API test ran once on PostgreSQL 18
+    needs: postgres
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3 (keeps uv's packages between runs)
+        with:
+          version: "0.13.7"   # pinned; 0.13.8 is < 7 days old (2026-11-12)
+          python-version: "3.13"
+      - run: uv sync --all-packages --extra postgres
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: postgres-*
+          path: reports
+      - run: uv run python tools/release/local_ci.py complete reports --postgres --under packages/maq-api/tests
 
   # The image and Compose checks below are independent jobs (R4-FIX-03): a failing gate in one
   # can no longer skip the others. Each still fails closed, and the workflow fails if any does.
   container:
     name: Container build and scan (Grype)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: policy
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -182,6 +212,7 @@ jobs:
   image-caddy:
     name: Caddy proxy image scan (Grype, fails on critical; R3 A-2)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: policy
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -220,6 +251,7 @@ jobs:
   image-mt5:
     name: MT5/Wine gateway image build and scan (Grype, fails on critical; D-60)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: policy
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -229,8 +261,21 @@ jobs:
         with:
           version: "0.13.7"
           python-version: "3.13"
+      - id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - name: Kept layers (new every week, so that the system packages never age unseen; a release image is built without them)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/layers
+          key: mt5-layers-${{ steps.week.outputs.week }}-${{ hashFiles('docker/mt5/**', 'uv.lock') }}
       - name: Build the techi-mt5 image (local only, never pushed; no MT5 terminal inside)
-        run: docker build -f docker/mt5/Dockerfile --build-arg "MAQ_BUILD_COMMIT=$GITHUB_SHA" -t techi-mt5:ci .
+        run: |
+          docker buildx create --name kept --driver docker-container \
+            --driver-opt image=moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+          test -f "$RUNNER_TEMP/layers/index.json" && cache=(--cache-from "type=local,src=$RUNNER_TEMP/layers") \
+            || cache=(--cache-to "type=local,dest=$RUNNER_TEMP/layers,mode=max")
+          docker build -f docker/mt5/Dockerfile --builder kept --load "${cache[@]}" \
+            --build-arg "MAQ_BUILD_COMMIT=$GITHUB_SHA" -t techi-mt5:ci .
       - name: Image identity (non-root 10003, tini, supervisor)
         run: |
           test "$(docker image inspect techi-mt5:ci --format '{{.Config.User}}')" = "10003:10003"
@@ -266,6 +311,7 @@ jobs:
   image-postgres-report:
     name: PostgreSQL candidate image report (Grype, report only until B-OP-2)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: policy
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -300,6 +346,7 @@ jobs:
   compose-secrets:
     name: Compose file-secret permissions on native Linux (T-SEC-C02)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: policy
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -313,6 +360,7 @@ jobs:
   compose-linux:
     name: Real compose.yaml on native Linux (migrate, backup, restore, audit anchor)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: policy
     env:
       # Throw-away CI stack only (M0-D4, D-48): 18.6 never runs with real data.
@@ -331,6 +379,7 @@ jobs:
   edge-linux:
     name: Cloud overlay behind an NPM-like edge on native Linux (R5-B9, T-PROXY-02)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: policy
     env:
       # Throw-away CI stack only (M0-D4, D-48): 18.6 never runs with real data.
@@ -350,6 +399,7 @@ jobs:
   release-artifact:
     name: Release archive (linux/amd64; build, scan, reload, verify; never published)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: policy
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

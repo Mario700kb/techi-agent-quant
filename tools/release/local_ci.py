@@ -2,13 +2,18 @@
 """The local CI equivalent (AQ #15, OD-29): one command for what .github/workflows/{ci,security}.yml check, with a record.
 
     python3 tools/release/local_ci.py run --commit HEAD --out DIR [--only lint,types,...] [--shards 4]
-    uv run python tools/release/local_ci.py part 1 --of 4 [--under packages/maq-api/tests]      # the files of one CI job
+    uv run python tools/release/local_ci.py shard 1 --of 4 --out DIR [--under packages/maq-api/tests] [--files FILE] [--cov]
+    uv run python tools/release/local_ci.py complete DIR [--under ...] [--files FILE] [--seconds FILE]
     python3 tools/release/local_ci.py cve-diff --before OLD.grype.json --after NEW.grype.json [--out FILE]
 
 ``run`` works on clean clones of exactly one commit, never on the working tree, and starts one disposable PostgreSQL container
 (databases ``*_test``, loopback only). It passes only when every step passes AND the backend run executed every collected test, with
 none skipped for a missing MAQ_TEST_POSTGRES_URL or driver. Only an allowlisted part of the caller's environment reaches any command.
 It does not build or scan an image: ``release.py build / attest / verify`` do that. ``NOT_COVERED`` is part of every record.
+
+``shard`` is one job of the workflows: its share of the test files in several pytest processes at once, each with a database of its own when
+MAQ_TEST_POSTGRES_URL is set. A test that stands still for STALL seconds ends its process with the stack of every thread: without that limit
+one lost cancellation held a whole run for hours (2026-12-20). ``complete`` is the proof over all jobs: every collected test ran exactly once.
 
 ``cve-diff`` compares Grype JSON reports finding by finding (id and package, at the highest severity reported). Exit 1 when a High or
 Critical is new or a finding became High or Critical; exit 2 when a file is not a Grype report.
@@ -36,6 +41,9 @@ from typing import Any, Final
 ROOT: Final = Path(__file__).resolve().parents[2]
 FORMAT: Final = "techi-local-ci/1"
 POSTGRES: Final = "postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411"
+#: seconds per test file, measured on GitHub (``complete --seconds`` writes a new one); a file that is not in it counts by its tests
+SECONDS: Final = ROOT / "tools" / "ci" / "test_seconds.json"
+STALL: Final = 300  # seconds one test may take
 #: this file expects a database nobody else has written to
 OWN_DATABASE: Final = "packages/maq-api/tests/test_r013_execution.py"
 NOT_COVERED: Final = ("compose-secrets", "compose-linux", "edge-linux", "image-mt5", "image-caddy", "image-postgres-report",
@@ -168,13 +176,83 @@ def split(counts: Counter[str], shards: int) -> list[list[str]]:
     return [sorted(files) for _, files in parts if files]
 
 
-def part(number: int, of: int, under: str = "") -> list[str]:
-    """The test files of one of ``of`` parallel CI jobs. Number ``of + 1`` is the file that needs a database of its own."""
-    text = sh([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", *([under] if under else [])], ROOT)
-    counts = Counter(line.split("::", 1)[0] for line in text.splitlines() if "::" in line)
-    if number == of + 1:
-        return [OWN_DATABASE] if OWN_DATABASE in counts else []
-    return split(counts, of)[number - 1]
+def tests_of(under: str = "", files: list[str] | None = None) -> Counter[str]:
+    """The tests pytest collects, per file: all, those of one folder, or those of the named files."""
+    chosen = files if files is not None else [under] if under else []
+    text = sh([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", *chosen], ROOT)
+    return Counter(line.split("::", 1)[0] for line in text.splitlines() if "::" in line)
+
+
+def weigh(counts: Counter[str], seconds: dict[str, float]) -> Counter[str]:
+    """Milliseconds per file: as measured, else by its number of tests at the usual speed."""
+    known = [f for f in counts if f in seconds]
+    usual = sum(seconds[f] for f in known) / max(sum(counts[f] for f in known), 1) or 1.0
+    return Counter({f: max(round(1000 * seconds.get(f, n * usual)), 1) for f, n in counts.items()})
+
+
+def shares(counts: Counter[str], seconds: dict[str, float], of: int, processes: int) -> list[list[list[str]]]:
+    """Per job the files of each of its processes. The file that needs an untouched database gets a process of its own in the last job."""
+    bins = split(weigh(counts, seconds), of * processes)
+    jobs = [bins[n::of] for n in range(of)]
+    if OWN_DATABASE in counts:
+        jobs[-1].append([OWN_DATABASE])
+    return jobs
+
+
+def database(url: str, name: str) -> str:
+    """A new, empty database of this name beside the one of ``url``, and its address."""
+    import psycopg
+
+    plain, _, _ = url.replace("+psycopg", "").rpartition("/")
+    with psycopg.connect(url.replace("+psycopg", ""), autocommit=True) as db:
+        db.execute(f'CREATE DATABASE "{name}"')
+    return f"{plain.replace('postgresql:', 'postgresql+psycopg:')}/{name}"
+
+
+def shard(number: int, of: int, processes: int, out: Path, under: str, files: list[str] | None, cov: bool) -> int:
+    counts = tests_of(under, files)
+    seconds = json.loads(SECONDS.read_text(encoding="utf-8")) if SECONDS.is_file() else {}
+    mine = shares(counts, seconds, of, processes)[number - 1]
+    if not mine:
+        raise CiError("this job has no test file: fewer jobs are needed")
+    out.mkdir(parents=True)
+    url, began, running = os.environ.get("MAQ_TEST_POSTGRES_URL"), time.time(), []
+    for n, chosen in enumerate(mine):
+        name = f"p{number}-{n}"
+        env = {**os.environ, "COVERAGE_FILE": str(out / f"{name}.coverage")}
+        if url:
+            env["MAQ_TEST_POSTGRES_URL"] = database(url, f"part{number}_{n}_test")
+        command = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-o", f"faulthandler_timeout={STALL}", "-o", "faulthandler_exit_on_timeout=true",
+                   "-o", "junit_family=xunit1", f"--junitxml={out / name}.xml", *(["--cov", "--cov-report="] if cov else []), *chosen]  # fmt: skip
+        log = (out / f"{name}.log").open("w", encoding="utf-8")
+        running.append((name, log, subprocess.Popen(command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)))
+    codes = {}
+    for name, log, process in running:
+        codes[name] = process.wait()
+        log.close()
+    for name, code in codes.items():
+        text = (out / f"{name}.log").read_text(encoding="utf-8", errors="replace")
+        print(f"::group::{name}: exit {code}" if not code else f"FAILED {name}: exit {code}", text[-200_000:], "::endgroup::" if not code else "", sep="\n", flush=True)
+    print(f"{len(codes)} processes, {round(time.time() - began)} s, exits {codes}")
+    return 1 if any(codes.values()) else 0
+
+
+def complete(folder: Path, counts: Counter[str], postgres: bool) -> tuple[list[str], dict[str, int], dict[str, float]]:
+    """What is wrong with the reports of all jobs together (nothing, when every collected test ran exactly once and passed), the sums, seconds per file."""
+    reports = sorted(folder.rglob("*.xml"))
+    sums, why = totals(reports)
+    ran, seconds = Counter[str](), Counter[str]()
+    for report in reports:
+        for case in ET.parse(report).getroot().iter("testcase"):
+            file = str(case.get("file")).replace("\\", "/")
+            ran[file] += 1
+            seconds[file] += float(case.get("time") or 0)  # type: ignore[assignment]
+    wrong = [f"{f}: {counts[f]} collected, {ran[f]} ran" for f in sorted(counts.keys() | ran.keys()) if counts[f] != ran[f]]
+    if not counts or sums["failures"] or sums["errors"] or sums["tests"] != sum(counts.values()):
+        wrong.append(f"collected {sum(counts.values())}, reported {sums}")
+    if postgres:
+        wrong += [f"skipped without PostgreSQL: {w[:120]}" for w in why if "POSTGRES_URL" in w or "psycopg" in w]
+    return wrong, sums, {f: round(s, 1) for f, s in sorted(seconds.items())}
 
 
 def totals(reports: list[Path]) -> tuple[dict[str, int], dict[str, int]]:
@@ -286,10 +364,19 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--only", help=f"some steps of {', '.join(STEPS)}; the record then says complete: false")
     p.add_argument("--shards", type=int, default=4)
     p.add_argument("--postgres-image", default=POSTGRES)
-    p = sub.add_parser("part", help="print the test files of one parallel CI job")
+    p = sub.add_parser("shard", help="run the tests of one parallel CI job")
     p.add_argument("number", type=int)
     p.add_argument("--of", type=int, required=True)
-    p.add_argument("--under", default="")
+    p.add_argument("--processes", type=int, default=4)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--cov", action="store_true")
+    q = sub.add_parser("complete", help="prove over the reports of all jobs that every collected test ran once and passed")
+    q.add_argument("folder", type=Path)
+    q.add_argument("--postgres", action="store_true", help="no test may be skipped for a missing database")
+    q.add_argument("--seconds", type=Path, help="write the measured seconds per file")
+    for x in (p, q):
+        x.add_argument("--under", default="")
+        x.add_argument("--files", type=Path, help="a file that names the test files, one per line")
     p = sub.add_parser("cve-diff", help="compare two Grype JSON reports per finding")
     p.add_argument("--before", required=True)
     p.add_argument("--after", required=True)
@@ -305,11 +392,20 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"INVALID: {record['environment_files_lost']} installed files vanished during the run, e.g. {record['lost_examples'][0]}")
             print("PASS" if record["pass"] else "FAIL", record["commit"], "" if record["complete"] else "(not every step was asked for)")
             return 0 if record["pass"] else 1
-        if args.command == "part":
-            if not 1 <= args.number <= args.of + 1:
-                raise CiError(f"part must be 1 to {args.of + 1}")
-            print("\n".join(part(args.number, args.of, args.under)))
-            return 0
+        if args.command in ("shard", "complete"):
+            files = args.files.read_text(encoding="utf-8").split() if args.files else None
+            if files == []:
+                raise CiError("no test file is named")
+            if args.command == "shard":
+                if not 1 <= args.number <= args.of or args.processes < 1:
+                    raise CiError(f"the job must be 1 to {args.of}")
+                return shard(args.number, args.of, args.processes, args.out.resolve(), args.under, files, args.cov)
+            wrong, sums, seconds = complete(args.folder, tests_of(args.under, files), args.postgres)
+            if args.seconds:
+                args.seconds.write_text(json.dumps(seconds, indent=0) + "\n", encoding="utf-8")
+            passed = sums["tests"] - sums["failures"] - sums["errors"] - sums["skipped"]
+            print(*wrong, f"{'INCOMPLETE OR FAILED' if wrong else 'COMPLETE'}: {passed} passed, {sums['failures'] + sums['errors']} failed, {sums['skipped']} skipped", sep="\n")
+            return 1 if wrong else 0
         diff = cve_diff(*(json.loads(Path(f).read_text(encoding="utf-8")) for f in (args.before, args.after)))
         text = json.dumps(diff, indent=1)
         if args.out:

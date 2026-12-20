@@ -1,0 +1,223 @@
+name: Fast
+run-name: "Fast ${{ github.sha }}"
+
+# Routine commits (AQ #15; operator direction 2026-12-20, which replaces "no automatic runs" of 2026-12-01 for this workflow only): what the
+# commits since the last green run can have broken (tools/ci/ci_plan.py). A newer commit ends the run of an older one; the next plan still
+# covers the older one's changes. No release evidence: a release needs ci.yml and security.yml on its own commit.
+on:
+  push:
+    branches: [techi/development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fast-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_LOCKED: "1"
+  FORCE_COLOR: "1"
+  GITLEAKS_URL: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read   # the last green run
+    outputs:
+      tests: ${{ steps.plan.outputs.tests }}
+      web: ${{ steps.plan.outputs.web }}
+      windows: ${{ steps.plan.outputs.windows }}
+      locks: ${{ steps.plan.outputs.locks }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # tests/test_delivery.py and the planner compare commits
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: mkdir chosen && python3 tools/ci/ci_plan.py fast --files chosen/files.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chosen
+          path: chosen/files.txt
+          retention-days: 1
+
+  lint:
+    name: Lint, types, config, CI policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3 (keeps uv's packages between runs)
+        with:
+          version: "0.13.7"   # pinned; 0.13.8 is < 7 days old (2026-11-12)
+          python-version: "3.13"
+      - run: uv sync
+      - run: uv run ruff check --output-format=github .
+      # no `ruff format --check`: about 200 files predate it, and recorded evidence scripts and the research engine's
+      # identity files must not be rewritten for style
+      - run: uv run mypy
+      - name: Shipped config is valid and safe for --live
+        run: uv run maq config validate
+      - run: uv run python tools/ci/check_ci_policy.py .
+      - run: uv run python tools/ci/grype_waivers.py security/grype-waivers.yaml --out /dev/null
+      - run: uv run python tools/release/mt5_requirements.py --check
+
+  secrets:
+    name: Secret scan (gitleaks, full history)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # tests/test_delivery.py and the planner compare commits
+      - run: tools/ci/install-verified-binary.sh "$GITLEAKS_URL" "$GITLEAKS_SHA256" gitleaks "$RUNNER_TEMP/bin"
+      - run: '"$RUNNER_TEMP/bin/gitleaks" git --no-banner --redact --exit-code 1 .'
+
+  test:
+    name: Tests of the change (part ${{ matrix.part }} of ${{ matrix.of }}, PostgreSQL 18)
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.tests) }}
+    services:
+      postgres:
+        # the same throwaway image as security.yml; never used for Compose or real data
+        image: postgres:18.6-bookworm@sha256:f1ea2a1a4fb7b68d4836be1fdcb8a6466a89b072158bf9d97663600538c294c5
+        env:
+          POSTGRES_USER: maq
+          POSTGRES_PASSWORD: maq-ci-ephemeral
+          POSTGRES_DB: maq_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U maq -d maq_test" --health-interval 2s
+          --health-timeout 5s --health-retries 30
+    env:
+      MAQ_TEST_POSTGRES_URL: postgresql+psycopg://maq:maq-ci-ephemeral@127.0.0.1:5432/maq_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # tests/test_delivery.py and the planner compare commits
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3 (keeps uv's packages between runs)
+        with:
+          version: "0.13.7"   # pinned; 0.13.8 is < 7 days old (2026-11-12)
+          python-version: "3.13"
+      - run: uv sync --all-packages --extra postgres
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: chosen
+          path: ${{ runner.temp }}/chosen
+      - name: Tests of this part
+        run: |
+          test -s "$RUNNER_TEMP/chosen/files.txt" && chosen=(--files "$RUNNER_TEMP/chosen/files.txt") || chosen=()
+          uv run python tools/release/local_ci.py shard ${{ matrix.part }} --of ${{ matrix.of }} --out "$RUNNER_TEMP/tests" "${chosen[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests-${{ matrix.part }}
+          path: ${{ runner.temp }}/tests/*.xml
+          retention-days: 1
+
+  complete:
+    name: Every chosen test ran once
+    needs: [plan, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3 (keeps uv's packages between runs)
+        with:
+          version: "0.13.7"   # pinned; 0.13.8 is < 7 days old (2026-11-12)
+          python-version: "3.13"
+      - run: uv sync --all-packages --extra postgres
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{tests-*,chosen}"
+          path: reports
+      - run: |
+          test -s reports/chosen/files.txt && chosen=(--files reports/chosen/files.txt) || chosen=()
+          uv run python tools/release/local_ci.py complete reports --postgres "${chosen[@]}"
+
+  windows:
+    needs: plan
+    if: needs.plan.outputs.windows == 'true'
+    # What runs on the operator's Windows bench: the MT5 adapter, the gateway and the packages below them, with the real
+    # MetaTrader5 package installed and a fake terminal. The API runs in a Linux container only.
+    name: Windows (MT5 adapter and gateway, Python 3.13)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3 (keeps uv's packages between runs)
+        with:
+          version: "0.13.7"   # pinned; 0.13.8 is < 7 days old (2026-11-12)
+          python-version: "3.13"
+      - run: uv sync
+      - run: uv run pytest packages/maq-core packages/maq-brokers packages/maq-risk packages/maq-engine services/mt5-gateway tests/test_mt5_executor.py
+
+  dashboard:
+    needs: plan
+    if: needs.plan.outputs.web == 'true'
+    name: Dashboard (typecheck, tests, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Uses the runner's preinstalled Node.js (Vite 8 needs Node 20.19+ / 22.12+).
+      - run: node --version
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  audits:
+    name: Dependency audits (the locks changed)
+    needs: plan
+    if: needs.plan.outputs.locks == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3 (keeps uv's packages between runs)
+        with:
+          version: "0.13.7"   # pinned; 0.13.8 is < 7 days old (2026-11-12)
+          python-version: "3.13"
+      - name: Export the locked graph (every package, extra and group)
+        run: >
+          uv export --frozen --all-packages --all-extras --all-groups
+          --no-emit-workspace --no-emit-project --format requirements-txt
+          -o "$RUNNER_TEMP/requirements-audit.txt"
+      - name: pip-audit (hash-pinned, in its own environment)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pip-audit"
+          "$RUNNER_TEMP/pip-audit/bin/python" -m pip install --no-deps --require-hashes -r tools/ci/pip-audit/requirements.txt
+          "$RUNNER_TEMP/pip-audit/bin/pip-audit" --disable-pip --require-hashes --strict \
+            --cache-dir "$RUNNER_TEMP/pip-audit-cache" -r "$RUNNER_TEMP/requirements-audit.txt"
+      - run: npm audit --audit-level=high
+        working-directory: dashboard
