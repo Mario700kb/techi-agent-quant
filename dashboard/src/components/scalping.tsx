@@ -437,7 +437,7 @@ function RefusalsCard({ view }: { view: ScalpingView }) {
 }
 
 // ------------------------------------------------------------------------------------------------ positions and results
-function PositionsTable({ rows, maxHold, live = false, empty }: { rows: ScalpPosition[]; maxHold: number | null; live?: boolean; empty: ReactNode }) {
+export function PositionsTable({ rows, maxHold, live = false, empty }: { rows: ScalpPosition[]; maxHold: number | null; live?: boolean; empty: ReactNode }) {
   const t = useT();
   const code = useCode();
   const notes = (p: ScalpPosition) => (p.notes.length ? p.notes.map((n) => code(n, NOTE)).join("; ") : DASH);

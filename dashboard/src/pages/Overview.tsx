@@ -12,6 +12,7 @@ import type { EventView, LiveTicksView, Overview, SignalPaperView } from "../api
 import { CandleLegend } from "../components/CandleChart";
 import { EquityChart } from "../components/EquityChart";
 import { LineChart } from "../components/LineChart";
+import { EngineHeading, ScalpingCards, ScalpingKpis, sourceName } from "../components/scalpingOverview";
 import { ConsensusHeatmap, InstrumentChart, SemiGauge, tickIsFresh } from "../components/market";
 import {
   ActionBadge,
@@ -151,7 +152,8 @@ function OverviewBody({ data }: { data: Overview }) {
           hint={t("{failing} failing · {unavailable} unavailable · {never} never run · {disabled} disabled", { failing: data.agents.failing, unavailable: data.agents.unavailable, never: data.agents.never_run, disabled: data.agents.disabled })} />
       </section>
 
-      {/* KPI tiles: PAPER ledger (the account the risk guards decide on) */}
+      {/* KPI tiles: PAPER ledger (the account the risk guards decide on), then the same for the second engine */}
+      <EngineHeading id="overview-intraday" title="Intraday PAPER" source={sourceName(liveTicks.data?.source)} />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Kpi label="Paper equity" value={stats?.has ? money(stats.equity) : "—"}
           hint={stats?.has && sp ? <span className={stats.equity >= sp.initial_balance ? "text-emerald-400" : "text-rose-400"}>{stats.equity >= sp.initial_balance ? "+" : "−"}{pct(Math.abs(stats.equity / sp.initial_balance - 1), 2)} {t("since start")}</span> : t("no paper trades yet")}
@@ -164,6 +166,7 @@ function OverviewBody({ data }: { data: Overview }) {
           hint={<><ActionBadge action="BUY" /> {data.signals_today.buy} · <ActionBadge action="SELL" /> {data.signals_today.sell} · {data.signals_today.risk_rejected} {t("rejected")}</>} />
         <Kpi label="Drawdown" value={r && stats?.has ? pct(r.drawdown, 2) : "—"} hint="from the paper peak · hard stop 50%" />
       </div>
+      <ScalpingKpis />
 
       <div className="grid gap-4 lg:grid-cols-12">
         <Card className="lg:col-span-8" title={symbol ? `${symbol} · M15` : t("Market")} subtitle="Completed DEMO bars, AI signals and open PAPER positions"
@@ -204,6 +207,8 @@ function OverviewBody({ data }: { data: Overview }) {
         </div>
         </section>
       )}
+
+      <ScalpingCards />
 
       <div className="grid gap-4 lg:grid-cols-12">
         <Card className="lg:col-span-8" title="Paper equity & drawdown"

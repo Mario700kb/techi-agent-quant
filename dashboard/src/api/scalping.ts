@@ -31,7 +31,9 @@ export interface ScalpingView {
   tick_stream?: TickStreamView | null;
   data_origin: string; notice: string; server_allowed: boolean; status: ScalpStatus | string; status_reason: string | null; status_at: string | null;
   closing_all: boolean; problem: string | null; blockers: string[]; last_tick_at: string | null; eligible: boolean; gates: ScalpGate[];
-  quote: { bid: number | null; ask: number | null; spread: number | null; age_seconds: number | null; freshness: string; usable: boolean; max_age_seconds: number };
+  /** ``source``: the terminal and account the engine reads; absent in an older server. */
+  quote: { bid: number | null; ask: number | null; spread: number | null; age_seconds: number | null; freshness: string; usable: boolean; max_age_seconds: number;
+    source?: { terminal_id: string | null; broker_server?: string | null; account_login_masked?: string | null } | null };
   account: { initial_balance: number; balance: number | null; equity: number | null; unproven_gain: number | null; margin_used: number | null };
   risk: {
     positions: number; max_positions: number; open_risk: number | null; reserved_risk: number | null; aggregate_limit: number | null; day: string;
@@ -54,4 +56,4 @@ export interface ScalpActivation {
 }
 
 /** The panel's one read, about every 2.5 s while the page is visible (the monitor polls the gateway about every 2 s). */
-export const useScalping = () => useQuery({ queryKey: ["scalping"], queryFn: api.scalping, refetchInterval: SCALPING_REFRESH_MS });
+export const useScalping = (everyMs = SCALPING_REFRESH_MS) => useQuery({ queryKey: ["scalping"], queryFn: api.scalping, refetchInterval: everyMs });
