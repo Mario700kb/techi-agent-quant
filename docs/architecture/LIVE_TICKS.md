@@ -24,6 +24,9 @@ cannot be known: MT5 numbers no ticks.
   rewrote, an outage above 10 minutes) a new stream begins, and a position held across it is inconclusive.
 - **Never retrospective wins.** A tick that arrives more than 3 s late, or behind a hole, can reach a stop or the time limit. It never books a target and
   never opens anything. The breaker, the emergency stop and the kill switch close only at a price that is current.
+- **What stays unseen.** The first, partial minute of a stream is not compared with the terminal's history, and neither is a tick the terminal fills in
+  more than five minutes late. A hole found by the comparison ends the stream up to about a minute after it happened: the hour then does not count
+  as evidence, but a result booked in between keeps its class.
 - **Once.** A position stores the last tick applied to it. The same tick again changes nothing; a pass that was not stored is repeated with the same ticks.
 - **No other price.** Without a living stream nothing opens and nothing closes. Neither *****361 nor a polled quote is used instead.
 - **No way to a broker.** The stream has no message that could be an order; anything a listener sends ends its connection.

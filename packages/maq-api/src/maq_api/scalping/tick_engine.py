@@ -47,6 +47,7 @@ class TickEngine(Engine):
         self.ticking = False  # whether the followed experiment is judged on ticks
         self.place = 0  # the feed's count of the last tick of a stored pass
         self.batch: list[Any] = []
+        self.end: Any | None = None  # the last tick of the running pass
         self.applied = True  # every open position took this pass's ticks
         self.watched: tuple[Watched, ...] | None = None  # None: unknown, so every tick matters
         self.clock: Callable[[], float] = time.monotonic  # never the wall clock: it may be set back
@@ -91,26 +92,48 @@ class TickEngine(Engine):
 
     def _latest(self, now: datetime, age: float) -> Market | None:
         feed = self.ctx.tick_feed
-        tick = feed.latest() if feed is not None and feed.problem() is None else None
-        return None if tick is None or (now - tick.at).total_seconds() > age else market_of(tick)
+        return self._alive(feed.latest(), now, age) if feed is not None else None
+
+    def _alive(self, tick: Any | None, now: datetime, age: float) -> Market | None:
+        """``tick`` as a price: only of the connection that lives now, and not older than ``age`` seconds."""
+        feed = self.ctx.tick_feed
+        if tick is None or feed.problem() is not None or tick.stream != feed.greeting.stream or (now - tick.at).total_seconds() > age:
+            return None
+        return market_of(tick)
+
+    def _current(self, now: datetime) -> Market | None:
+        """The price this pass may close at: its own last tick, which every position has just been judged on."""
+        return self._alive(self.end, now, ledger.MAX_GAP_SECONDS) if self.end is not None else None
 
     def _protection_market(self, now: datetime) -> Market | None:
         """The last of the ticks this pass applies; without a new one the latest, while its source lives and it is at most 10 s old."""
         if not self.ticking:
             return super()._protection_market(now)
         feed = self.ctx.tick_feed
-        self.batch, self.applied = feed.after(self.place) if feed is not None else [], True
-        found = market_of(self.batch[-1]) if self.batch else self._latest(now, ledger.MAX_GAP_SECONDS)
+        # one end for the whole pass: a tick that arrives meanwhile belongs to the next one, for every decision of this one
+        self.end, self.applied = feed.latest() if feed is not None else None, True
+        self.batch = [t for t in feed.after(self.place) if t.n <= self.end.n] if self.end is not None else []
+        found = market_of(self.batch[-1]) if self.batch else self._current(now)
         self.reading = found.quote_time if found is not None else None
         return found
 
+    def _begin_day(self, db: Session, row: ScalpAccount, market: Market, config: ScalpingConfig, now: datetime) -> None:
+        """A day's baseline never comes from a tick of the past: without a current price it is the balance."""
+        if not self.ticking:
+            return super()._begin_day(db, row, market, config, now)
+        current = self._current(now)
+        state = ledger.portfolio(db, row, ledger.active_positions(db) if current is not None else [], current, config, now)
+        assert state is not None
+        ledger.ensure_day(db, state, now)
+        return None
+
     def _breaker(self, db: Session, row: ScalpAccount, market: Market | None, config: ScalpingConfig, limits: Limits, now: datetime) -> bool:
         """Judged and closed at the current price only: the pass may just have applied ticks that are history."""
-        return super()._breaker(db, row, self._latest(now, ledger.MAX_GAP_SECONDS) if self.ticking else market, config, limits, now)
+        return super()._breaker(db, row, self._current(now) if self.ticking else market, config, limits, now)
 
     def _flatten(self, db: Session, row: ScalpAccount, market: Market | None, config: ScalpingConfig, now: datetime, tripped: bool,
                  halt: Any) -> tuple[bool, bool]:  # fmt: skip
-        return super()._flatten(db, row, self._latest(now, ledger.MAX_GAP_SECONDS) if self.ticking else market, config, now, tripped, halt)
+        return super()._flatten(db, row, self._current(now) if self.ticking else market, config, now, tripped, halt)
 
     def _failed(self, now: datetime) -> None:
         if not self.ticking or not self.failures or not timedelta(0) <= now - self.failures[-1] < FAILURE_EVERY:
@@ -126,7 +149,7 @@ class TickEngine(Engine):
             self.applied = False  # the other positions are stored; this one must be offered the same ticks again
             raise
         assert p.expires_at is not None
-        current = self._latest(now, ledger.MAX_GAP_SECONDS)
+        current = self._current(now)
         if now < ledger._aware(p.expires_at) or current is None:
             return False
         notes = [*ledger.position_notes(p), *(["late_quote"] if current.late else [])]

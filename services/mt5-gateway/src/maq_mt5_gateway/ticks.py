@@ -57,6 +57,7 @@ LINGER: Final = 30.0  # keep collecting this long after the last listener left, 
 LINK_EVERY: Final = 1.0
 SEND_TIMEOUT: Final = 5.0
 MAX_LISTENERS: Final = 4
+EVICT_AFTER: Final = 2.0  # seconds a connection is safe from a newer one
 AUDITS: Final = (3, 300)  # seconds after the end of a minute: the first look, and the one that counts
 
 Raw = tuple[int, float, float]  # server ms, bid, ask
@@ -120,6 +121,7 @@ class TickCollector:
         self.audited = {"minutes": 0, "expected": 0, "missing": 0, "extra": 0}
         self.read_seconds: deque[float] = deque(maxlen=600)
         self.steps: deque[float] = deque(maxlen=600)
+        self.turns: deque[float] = deque(maxlen=20)
         self._known: list[Raw] = []  # everything taken from ``_second`` on
         self._second: int | None = None
         self._newest = 0  # server ms
@@ -205,15 +207,18 @@ class TickCollector:
             return 0
         try:
             fresh = new_ticks(self._known, read)
-            if any(b[0] < a[0] for a, b in zip([self._known[-1], *fresh], fresh, strict=False)):
+            times = [self._newest, *(t[0] for t in fresh)]
+            if times != sorted(times):
                 raise HistoryRevised
         except HistoryRevised:
             fresh = sorted(t for t in read if t[0] > self._newest)
             await self._reset("history_revised", forget=False)
-            self._remember(read)
+            self._remember([t for t in read if t[0] <= self._newest])  # the later ones are offered again until they are served
         if not fresh:
-            self._alive()
-            return 0
+            if self.stream is not None:
+                self._alive()
+                return 0
+            fresh = [max(self._known)]  # a new stream in a quiet market begins with the price that still holds, at its own old time
         who = await self.identity()  # AFTER the read: these ticks are only served when they are this account's
         if who is None or not self.usable() or (self.who is not None and who != self.who):
             await self._reset("account_changed")
@@ -270,8 +275,10 @@ class TickCollector:
 
     # ------------------------------------------------------------ the loop
     def pause(self, spent: float) -> float:
-        """After a turn that took ``spent`` seconds: up to the target interval, and at least four times as long as the turn."""
-        return min(max(self.interval - spent, (SHARE - 1) * spent), MAX_PAUSE)
+        """After a turn that took ``spent`` seconds: up to the target interval, and at least four times a usual turn. The usual one is the
+        median of the last 20: a single turn that had to wait for another caller's slow request must not blind the stream."""
+        recent = sorted(list(self.turns)[-20:]) or [spent]
+        return min(max(self.interval - spent, (SHARE - 1) * recent[len(recent) // 2]), MAX_PAUSE)
 
     def wanted(self) -> bool:
         return self.listeners > 0 or (self.left_at is not None and self.monotonic() - self.left_at < LINGER)
@@ -300,9 +307,11 @@ class TickCollector:
                 self.state, self.detail = "error", type(error).__name__
                 if not isinstance(error, BrokerError):
                     log.exception("tick stream %s: a read failed", self.symbol)
-                await asyncio.sleep(max(min(0.125 * 2 ** min(self.failures, 4), 2.0), self.pause(self.monotonic() - started)))
+                self.turns.append(self.monotonic() - started)
+                await asyncio.sleep(max(min(0.125 * 2 ** min(self.failures, 4), 2.0), self.pause(self.turns[-1])))
                 continue
-            await asyncio.sleep(self.pause(self.monotonic() - started))
+            self.turns.append(self.monotonic() - started)
+            await asyncio.sleep(self.pause(self.turns[-1]))
 
     # ------------------------------------------------------------ listeners
     def join(self) -> None:
@@ -346,7 +355,7 @@ class TickCollector:
 def add_route(app: FastAPI, collector: TickCollector, *, token: str, refusal: Callable[[], Awaitable[str | None]]) -> None:
     """``GET /ticks/{symbol}/stream``. ``refusal``: why this terminal serves no data now (the rules of every data route)."""
 
-    talks: deque[asyncio.Task[None]] = deque()
+    talks: deque[tuple[asyncio.Task[None], float]] = deque()
 
     @app.websocket("/ticks/{symbol}/stream")
     async def tick_stream(socket: WebSocket, symbol: str, stream: str | None = None, after: int = 0) -> None:
@@ -359,11 +368,14 @@ def add_route(app: FastAPI, collector: TickCollector, *, token: str, refusal: Ca
         if why is not None:
             await _last(socket, {"type": "refused", "code": why}, REFUSED)
             return
-        while len(talks) >= MAX_LISTENERS:  # a connection whose other end is gone looks like a patient one: the oldest goes
-            talks.popleft().cancel()
+        if len(talks) >= MAX_LISTENERS:  # a connection whose other end is gone looks like a patient one: the oldest goes, unless all are new
+            if collector.monotonic() - talks[0][1] < EVICT_AFTER:
+                await _last(socket, {"type": "refused", "code": "too_many_listeners"}, REFUSED)
+                return
+            talks.popleft()[0].cancel()
         collector.join()
         talking = asyncio.create_task(_serve(socket, collector, stream, after))
-        talks.append(talking)
+        talks.append((talking, collector.monotonic()))
         hearing = asyncio.create_task(_hear(socket))
         try:
             await asyncio.wait({talking, hearing}, return_when=asyncio.FIRST_COMPLETED)
@@ -371,8 +383,8 @@ def add_route(app: FastAPI, collector: TickCollector, *, token: str, refusal: Ca
             for task in (talking, hearing):
                 task.cancel()
             await asyncio.gather(talking, hearing, return_exceptions=True)
-            with contextlib.suppress(ValueError):
-                talks.remove(talking)
+            for kept in [x for x in talks if x[0] is talking]:
+                talks.remove(kept)
             collector.leave()
 
 

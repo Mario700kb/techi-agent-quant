@@ -207,10 +207,10 @@ async def test_a_tick_filled_in_within_the_overlap_starts_a_new_stream_at_once()
     stream = rig.collector.stream
     rig.terminal.kept.insert(2, (BASE * 1000 + 6500, 999.0, 999.1))  # 2.5 s behind the latest
     await rig.collector.read()
-    assert rig.collector.stream is None and rig.collector.resets["history_revised"] == 1
+    assert rig.collector.stream not in (None, stream) and rig.collector.resets["history_revised"] == 1
     rig.terminal.add(9500)
     await rig.collector.read()
-    assert rig.collector.stream not in (None, stream) and rig.served() == [(1, 9500, 1000.0)]
+    assert rig.served() == [(1, 9000, 1000.0), (2, 9500, 1000.0)]
 
 
 async def test_the_audit_finds_what_was_filled_in_behind_the_overlap_and_ends_the_stream() -> None:
@@ -324,8 +324,67 @@ async def test_the_delay_of_the_account_check_is_part_of_the_measured_delay() ->
 
 @pytest.mark.parametrize("spent", [0.001, 0.02, 0.3, 1.2, 3.0])
 def test_reading_never_takes_more_than_a_fifth_of_the_time(spent: float) -> None:
-    pause = Rig(interval=0.1).collector.pause(spent)
+    collector = Rig(interval=0.1).collector
+    collector.turns.extend([spent] * 20)
+    pause = collector.pause(spent)
     assert spent / (spent + pause) <= 0.2 + 1e-9 and spent + pause >= 0.1 - 1e-9
+
+
+def test_one_slow_request_of_another_caller_does_not_blind_the_stream() -> None:
+    collector = Rig(interval=0.1).collector
+    collector.turns.extend([0.005] * 19 + [2.0])
+    assert collector.pause(2.0) == pytest.approx(0.02)
+
+
+async def test_time_never_goes_back_whatever_the_terminal_does() -> None:
+    """Random orders, fill-ins and equal ticks: inside one stream the times never fall and the numbers never jump."""
+    import random
+
+    for seed in range(300):
+        rng, rig, at = random.Random(seed), Rig(), 0
+        await rig.collector.read()
+        streams: dict[str, list[tuple[int, int]]] = {}
+        for _ in range(60):
+            at += rng.choice([0, 1, 40, 900, 2500])
+            for _ in range(rng.choice([0, 1, 1, 3])):
+                rig.terminal.add(at + rng.choice([0, 0, 0, 5, -300]), 1000 + rng.random())
+            if rng.random() < 0.05:
+                rig.terminal.kept.insert(rng.randrange(1, len(rig.terminal.kept) + 1), (BASE * 1000 + max(at - rng.randrange(6000), 1), 999.0, 999.1))
+            await rig.collector.read()
+            if rig.collector.stream is not None:
+                streams[rig.collector.stream] = [(r[0], r[1]) for r in rig.collector.ring]
+        for rows in streams.values():
+            assert [n for n, _ in rows] == list(range(1, len(rows) + 1)) and [t for _, t in rows] == sorted(t for _, t in rows), seed
+
+
+async def test_ticks_behind_a_changed_past_are_served_also_when_the_account_could_not_be_read() -> None:
+    rig = Rig()
+    await rig.collector.read()
+    rig.terminal.add(400)
+    await rig.collector.read()
+    rig.terminal.kept.insert(1, (BASE * 1000 + 200, 999.0, 999.1))
+    rig.terminal.add(600)
+    real = rig.collector.identity
+
+    async def failing() -> Identity | None:
+        raise BrokerConnectionError("synthetic")
+
+    rig.collector.identity = failing
+    with pytest.raises(BrokerConnectionError):
+        await rig.collector.read()
+    rig.collector.identity = real
+    await rig.collector.read()
+    assert rig.served() == [(1, 600, 1000.0)]
+
+
+async def test_a_new_stream_in_a_quiet_market_begins_with_the_price_that_still_holds() -> None:
+    rig = Rig()
+    await rig.collector.read()
+    rig.terminal.linked, rig.clock = False, rig.clock + 2
+    await rig.collector.read()
+    rig.terminal.linked, rig.clock = True, rig.clock + 2
+    await rig.collector.read()
+    assert rig.served() == [(1, 0, 1000.0)] and rig.collector.state == "live"
 
 
 # ---------------------------------------------------------------- messages
@@ -520,7 +579,10 @@ async def test_a_listener_that_cannot_follow_is_disconnected_and_the_others_are_
     assert sink.losses in ([], ["not_kept_any_more"]) and [t.seq for t in sink.seen] == sorted({t.seq for t in sink.seen})
 
 
-async def test_dead_connections_never_lock_the_living_one_out() -> None:
+async def test_dead_connections_never_lock_the_living_one_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    from maq_mt5_gateway import ticks as module
+
+    monkeypatch.setattr(module, "EVICT_AFTER", 0.0)
     rig, sink = Rig(), Recorder()
     async with Served(rig) as served:
         dead = [await connect(f"ws://127.0.0.1:{served.port}/ticks/XAUUSD/stream", additional_headers={"Authorization": f"Bearer {TOKEN}"}, proxy=None)

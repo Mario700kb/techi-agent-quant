@@ -443,7 +443,7 @@ def observe_ticks(db: Session, row: ScalpAccount, p: ScalpPosition, ticks: Seque
             reason = "stop_loss"
         elif beyond and not late:
             reason = GAP_UNRESOLVED if gap_open else "take_profit"
-        elif t.at >= expires:
+        elif min(t.at, t.observed) >= expires:  # a broker clock that runs ahead ends nothing early
             reason = "expired"
         if reason is not None:
             break

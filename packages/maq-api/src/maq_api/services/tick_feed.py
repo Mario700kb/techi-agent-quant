@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 
 CAPACITY: Final = 20_000
 ALIVE_SECONDS: Final = 3.0  # between two messages; heartbeats come every second
+LATE_SECONDS: Final = 10.0  # from the broker's time to here: older is no price at all
 SOURCE_SECONDS: Final = 2.0  # since the gateway's last good read of the terminal
 EVENT: Final = "tick_hour"
 SCHEMA: Final = "techi-tick-hour/1"
@@ -116,6 +117,8 @@ class TickFeed:
         last = self.latest()
         if last is None or self.greeting is None or last.stream != self.greeting.stream:
             return "no tick yet"  # the latest one belongs to an earlier stream, perhaps to another account
+        if last.age > LATE_SECONDS:
+            return "the ticks arrive too late"  # nothing can be closed at them either, also not by an emergency stop
         if self._heard is None or self.monotonic() - self._heard > ALIVE_SECONDS:
             return "silent"
         if not self.facts:

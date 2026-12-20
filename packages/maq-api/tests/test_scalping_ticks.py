@@ -481,6 +481,71 @@ def test_a_tick_of_the_previous_account_is_no_current_price(rig: TickRig) -> Non
     assert rig.feed.problem() is None
 
 
+@pytest.mark.parametrize("stop", [False, True])
+def test_a_tick_that_arrives_during_the_pass_is_never_skipped(rig: TickRig, monkeypatch: pytest.MonkeyPatch, stop: bool) -> None:
+    """At the time limit, or at an emergency stop: the price falls through the stop and comes back while the pass is running."""
+    rig.begin()
+    p = rig.open()
+    for _ in range(6):
+        rig.send(1000, 0.2)
+    if stop:
+        with rig.ctx.database.session() as db:
+            control.stop(db, None, "synthetic", emergency=True)
+        rig.now += timedelta(seconds=5)
+    else:
+        rig.now = ledger._aware(p.expires_at) - timedelta(seconds=1)  # type: ignore[arg-type]
+    rig.seconds += 1
+    real = ledger.observe_ticks
+
+    def interrupted(*args: Any) -> str | None:
+        done = real(*args)
+        if len(rig.feed.after(0)) and not getattr(rig, "burst", False):
+            rig.burst = True  # type: ignore[attr-defined]
+            rig.send((p.stop_loss or 0) - 1, 0.05, run=False)
+            rig.send(1003, 0.05, run=False)
+        return done
+
+    monkeypatch.setattr(ledger, "observe_ticks", interrupted)
+    rig.send(1000.2, 1.2, run=False)
+    rig.force()
+    rig.force()
+    row = last(rig)
+    assert row.status == "closed" and (row.net or 0) < 0.5 and row.exit_price != pytest.approx(1002.9)
+
+
+def test_a_broker_clock_that_runs_ahead_ends_nothing_early(rig: TickRig) -> None:
+    rig.begin()
+    rig.open()
+    for _ in range(6):
+        rig.send(1000, 0.2)
+    rig.send(1000.4, 1.0, late=-int(CONFIG.max_holding_seconds) - 30)
+    assert last(rig).status == "open"
+
+
+def test_a_new_day_never_begins_with_an_old_price(rig: TickRig) -> None:
+    from maq_api.db.models import ScalpDay
+
+    rig.begin()
+    rig.open()
+    for _ in range(6):
+        rig.send(1000, 0.2)
+    rig.send(1003.9, 0.5, run=False)
+    engine, tomorrow = rig.engine, rig.now + timedelta(days=1)
+    with rig.ctx.database.session() as db:
+        row = ledger.lock(db)
+        assert row is not None
+        market = engine._protection_market(tomorrow)
+        assert market is not None and market.bid == 1003.9
+        engine._begin_day(db, row, market, CONFIG, tomorrow)
+    assert [d.baseline_equity for d in rig.rows(ScalpDay)] == [pytest.approx(10_000), pytest.approx(10_000)]
+
+
+def test_ticks_that_always_come_late_are_named(rig: TickRig) -> None:
+    rig.begin()
+    rig.send(1000, 0.2, late=12, run=False)
+    assert rig.feed.problem() == "the ticks arrive too late"
+
+
 # ---------------------------------------------------------------- the measurement and the gates
 def good(**change: Any) -> dict[str, Any]:
     q = lambda p95, p99=None: {"n": 900, "p50": 1.0, "p95": p95, "p99": p99 if p99 is not None else p95}  # noqa: E731
