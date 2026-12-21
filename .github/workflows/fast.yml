@@ -193,6 +193,9 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # The built bundle in the runner's preinstalled Google Chrome, on synthetic data (no backend): change class A
+      - run: npm run smoke
+        timeout-minutes: 3
 
   audits:
     name: Dependency audits (the locks changed)

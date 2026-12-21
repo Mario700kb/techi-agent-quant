@@ -5,6 +5,8 @@
     techi-deploy apply --label a4-store --add-overlay compose.onprem.research.yaml [--execute]   # reviewed overlay
     techi-deploy observe [--minutes 5]
     techi-deploy verify-worker [--container techi-research-research-worker-1]
+    techi-deploy dashboard --bundle techi-dashboard-<commit12>.tar --sha256 <64 hex> [--execute]
+    techi-deploy dashboard --rollback [--execute]
 
 Host tool, standard library only. Steps (each refuses on failure; nothing after a refusal runs):
 
@@ -24,21 +26,38 @@ Host tool, standard library only. Steps (each refuses on failure; nothing after 
 
 ``verify-worker`` (P0-01, read-only) fails when the running research worker has a mount at /opt/research-worker or
 when the sha256 of its research_worker.py differs from the ``org.techi.worker-code.sha256`` label of its image.
+
+``dashboard`` (P1 component deployment, change class A) installs a dashboard bundle built by
+``tools/release/release.py build --image dashboard`` WITHOUT touching any container: it runs no docker or systemctl
+command at all. With ``compose.onprem.dashboard.yaml`` the API serves ``/srv/techi/dashboard`` read-only, where
+``dist`` is a relative symlink ``releases/<id>`` (``<id>`` = the first 12 hex of the bundle's sha256). Steps (dry run
+unless ``--execute``; every check fails closed): the bundle's sha256 equals ``--sha256`` and its manifest; every tar
+member is a regular ``dist/`` file listed in the manifest with that sha256, and every listed file is present; the
+release is staged in ``releases/.staging-*`` and renamed to ``releases/<id>``, with the previous release's own
+``assets/`` files copied in (N-1, so open tabs still load their chunks); ``dist`` is switched by ONE ``rename(2)`` of a
+new symlink over the old one (atomic: every request sees the whole old or the whole new release); a deployment record
+is written to the ops state directory. ``--rollback`` re-verifies the previous release directory against its stored
+manifest and switches back the same way. Release directories are never pruned here.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import difflib
+import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tarfile
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from typing import Any
 
 from deploy.techi_ops.common import Result, sha256_file
 
@@ -83,7 +102,19 @@ REVIEWED_OVERLAYS = {
         "MAQ_BACKUP_STATUS_FILE", "- type: bind", "source: /var/lib/techi-backup-status",
         "target: /run/techi-backup-status", "read_only: true", "bind:", "create_host_path: false",
     ),
+    # P1 component deployment (2026-12-21): the dashboard releases, read only, over the image's /app/dashboard
+    "compose.onprem.dashboard.yaml": (
+        "- type: bind", "source: /srv/techi/dashboard", "target: /app/dashboard", "read_only: true", "bind:",
+        "create_host_path: false",
+    ),
 }  # fmt: skip
+DASHBOARD_OVERLAY = "compose.onprem.dashboard.yaml"
+DASHBOARD_ROOT = Path("/srv/techi/dashboard")  # bind-mounted read-only at /app/dashboard (DASHBOARD_OVERLAY)
+DASHBOARD_LINK = "dist"  # the API serves /app/dashboard/dist: here a relative symlink releases/<id>
+DASHBOARD_FORMAT = "techi-dashboard-bundle/1"  # = tools/release/release.py DASHBOARD_FORMAT
+DASHBOARD_ID = re.compile(r"^[0-9a-f]{12}$")
+DASHBOARD_MAX_FILES = 5000
+DASHBOARD_MAX_BYTES = 200 * 1024 * 1024  # uncompressed; the dashboard is a few MB
 Runner = Callable[[Sequence[str]], Result]
 
 
@@ -280,6 +311,10 @@ def apply(
             raise Refused(f"{overlay} is already part of the stack")
         if not (TECHI / overlay).is_file():
             raise Refused(f"{TECHI / overlay} is not installed")
+        if overlay == DASHBOARD_OVERLAY:  # the mount hides the image's dashboard: it must hold a verified release
+            problem = dashboard_seed_problem()
+            if problem:
+                raise Refused(f"{overlay}: {problem} (seed it first: deploy/runbooks/dashboard-deploy.md)")
         new_stack = Stack([*stack.overlays, overlay], stack.extra_env)
     target = Path("/etc/techi") / args.label / "techi.env"
     current = ENV.read_text()
@@ -300,6 +335,9 @@ def apply(
              f"record: {OPS_STATE / ('release-' + args.label + '.json')} (images, previous images, compose sha256)",
              f"rollback: techi-deploy apply --label {args.label}-rollback --api-image <previous digest>"
              + (" after `maq-api db downgrade` with the new image" if args.migrate else "")]  # fmt: skip
+    if image and DASHBOARD_OVERLAY in new_stack.overlays:
+        plan.append("NOTE dashboard: this stack serves /srv/techi/dashboard, not the image's own dashboard; "
+                    "install the bundle of the same commit with techi-deploy dashboard")  # fmt: skip
     for step in plan:
         out(("EXECUTE " if args.execute else "DRY RUN ") + step)
     if not args.execute:
@@ -503,6 +541,387 @@ def verify_worker(
     return 0
 
 
+# ---------------------------------------------------------------------- dashboard (change class A, no container)
+def dashboard_state() -> Path:
+    """Records and stored manifests: in the ops state directory, never inside the directory the API mounts."""
+    return OPS_STATE / "dashboard"
+
+
+def _sha256_hex(value: object, what: str) -> str:
+    if not isinstance(value, str) or not SHA256_HEX.fullmatch(value):
+        raise Refused(f"{what} must be 64 lower-case hex characters")
+    return value
+
+
+def _relative(name: str) -> str:
+    """A file name inside a dashboard release: relative, forward slashes, no '.', '..' or empty part."""
+    path = PurePosixPath(name)
+    if (
+        not name
+        or "\\" in name
+        or "\x00" in name
+        or path.is_absolute()
+        or any(part in ("", ".", "..") for part in name.split("/"))
+    ):
+        raise Refused(f"unsafe file name in the dashboard bundle: {name[:80]!r}")
+    return name
+
+
+def load_dashboard_manifest(path: Path) -> dict[str, Any]:
+    """The bundle manifest written by release.py: format, clean commit, archive and every file with its sha256."""
+    try:
+        manifest = json.loads(path.read_text())
+    except (OSError, ValueError) as error:
+        raise Refused(f"dashboard manifest {path.name} unreadable: {type(error).__name__}") from None
+    if not isinstance(manifest, dict) or manifest.get("format") != DASHBOARD_FORMAT:
+        raise Refused(f"{path.name} is not a {DASHBOARD_FORMAT} manifest")
+    if not re.fullmatch(r"[0-9a-f]{40}", str(manifest.get("commit"))):
+        raise Refused(f"{path.name}: commit is missing or malformed")
+    if manifest.get("dirty") is not False:
+        raise Refused(f"{path.name} describes a build from uncommitted changes (not a release)")
+    _sha256_hex(manifest.get("archive_sha256"), "manifest archive_sha256")
+    files = manifest.get("files")
+    if not isinstance(files, dict) or not files or len(files) > DASHBOARD_MAX_FILES:
+        raise Refused(f"{path.name}: files must list 1..{DASHBOARD_MAX_FILES} files")
+    for name, digest in files.items():
+        _relative(name)
+        _sha256_hex(digest, f"manifest sha256 of {name}")
+    if "index.html" not in files:
+        raise Refused(f"{path.name}: the bundle has no index.html")
+    return manifest
+
+
+def _bundle_files(bundle: Path, files: dict[str, str], dest: Path | None) -> None:
+    """Stream the bundle: every member must be a regular ``dist/<name>`` file of the manifest with its sha256, and
+    every manifest file must be present exactly once. With ``dest`` the files are written there (0644)."""
+    seen: set[str] = set()
+    total = 0
+    try:
+        with tarfile.open(bundle, "r:") as tar:
+            for member in tar:
+                if not member.name.startswith("dist/") or not member.isfile():
+                    raise Refused(f"bundle member {member.name[:80]!r} is not a regular dist/ file")
+                name = _relative(member.name[len("dist/") :])
+                if name not in files or name in seen:
+                    raise Refused(f"bundle member {name[:80]!r} is not listed once in the manifest")
+                total += member.size
+                if total > DASHBOARD_MAX_BYTES:
+                    raise Refused("the dashboard bundle is larger than the limit")
+                source = tar.extractfile(member)
+                if source is None:
+                    raise Refused(f"bundle member {name[:80]!r} is unreadable")
+                digest = hashlib.sha256()
+                with contextlib.ExitStack() as stack:
+                    sink = None
+                    if dest is not None:
+                        target = dest / name
+                        target.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
+                        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+                        sink = stack.enter_context(os.fdopen(fd, "wb"))
+                    while chunk := source.read(1024 * 1024):
+                        digest.update(chunk)
+                        if sink is not None:
+                            sink.write(chunk)
+                    if sink is not None:
+                        sink.flush()
+                        os.fsync(sink.fileno())
+                if digest.hexdigest() != files[name]:
+                    raise Refused(f"sha256 of {name} does not match the manifest")
+                seen.add(name)
+    except (tarfile.TarError, OSError, EOFError) as error:
+        raise Refused(f"the dashboard bundle cannot be read: {type(error).__name__}") from None
+    missing = sorted(set(files) - seen)
+    if missing:
+        raise Refused(f"the bundle lacks {len(missing)} manifest file(s), e.g. {missing[0][:80]}")
+
+
+def _tree_files(directory: Path) -> Iterator[tuple[str, Path]]:
+    for path in sorted(directory.rglob("*")):
+        if path.is_symlink() or not (path.is_dir() or path.is_file()):
+            raise Refused(f"{path.relative_to(directory)} in {directory.name} is not a plain file")
+        if path.is_file():
+            yield path.relative_to(directory).as_posix(), path
+
+
+def release_problems(directory: Path, expected: dict[str, str]) -> list[str]:
+    """A staged release directory holds exactly the expected files with their sha256 (nothing more, nothing less)."""
+    if directory.is_symlink() or not directory.is_dir():
+        return [f"{directory.name} is not a release directory"]
+    try:
+        found = {name: sha256_file(path) for name, path in _tree_files(directory)}
+    except Refused as error:
+        return [str(error)]
+    problems = [f"{name}: sha256 differs" for name in sorted(set(found) & set(expected))
+                if found[name] != expected[name]]  # fmt: skip
+    problems += [f"{name}: missing" for name in sorted(set(expected) - set(found))]
+    problems += [f"{name}: not part of the release" for name in sorted(set(found) - set(expected))]
+    return problems
+
+
+def current_dashboard() -> str | None:
+    """The release ``dist`` points at, or None before the first install; anything unexpected refuses."""
+    link = DASHBOARD_ROOT / DASHBOARD_LINK
+    if not link.is_symlink():
+        if link.exists():
+            raise Refused(f"{link} exists and is not a release symlink")
+        return None
+    target = os.readlink(link)
+    match = re.fullmatch(r"releases/([0-9a-f]{12})", target)
+    if not match or not (DASHBOARD_ROOT / target).is_dir():
+        raise Refused(f"{link} points at {target!r}, not at an installed release")
+    return match.group(1)
+
+
+def dashboard_seed_problem() -> str | None:
+    """Why the dashboard overlay must not be added yet (it would hide the image's dashboard), or None."""
+    try:
+        release = current_dashboard()
+    except Refused as error:
+        return str(error)
+    if release is None:
+        return f"{DASHBOARD_ROOT / DASHBOARD_LINK} does not exist yet"
+    directory = DASHBOARD_ROOT / "releases" / release
+    try:
+        _current_record(release)
+        problems = release_problems(directory, _stored_release(release))
+    except Refused as error:
+        return str(error)
+    problems += [f"{path} is not readable by the API's user"
+                 for path in (DASHBOARD_ROOT, directory.parent, directory, *directory.rglob("*"))
+                 if path.stat().st_mode & (0o005 if path.is_dir() else 0o004) != (0o005 if path.is_dir() else 0o004)]  # fmt: skip
+    return "; ".join(problems[:3]) or None
+
+
+def _readable_directory(path: Path) -> None:
+    """0755 whatever the umask is: the API's user (10001) reads the releases through the read-only mount."""
+    path.mkdir(parents=True, exist_ok=True)
+    path.chmod(0o755)
+
+
+def _read_json(path: Path, what: str) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text())
+    except (OSError, ValueError):
+        raise Refused(f"{what} ({path}) is missing or unreadable") from None
+    if not isinstance(value, dict):
+        raise Refused(f"{what} ({path}) is not a JSON object")
+    return value
+
+
+def _stored_release(release: str) -> dict[str, str]:
+    """Every file a recorded release directory must hold: its manifest files plus the N-1 assets carried into it."""
+    stored = _read_json(dashboard_state() / "manifests" / f"{release}.json", f"stored manifest of {release}")
+    files, carried = stored.get("files"), stored.get("carried", {})
+    if not isinstance(files, dict) or not isinstance(carried, dict):
+        raise Refused(f"stored manifest of {release} is malformed")
+    return {**{str(k): str(v) for k, v in carried.items()}, **{str(k): str(v) for k, v in files.items()}}
+
+
+def _switch(release: str) -> None:
+    """ONE rename(2) of a new relative symlink over ``dist``: requests see the whole old or the whole new release."""
+    link = DASHBOARD_ROOT / DASHBOARD_LINK
+    tmp = DASHBOARD_ROOT / f".{DASHBOARD_LINK}.tmp-{os.getpid()}"
+    tmp.unlink(missing_ok=True)
+    os.symlink(f"releases/{release}", tmp)
+    os.replace(tmp, link)
+    dir_fd = os.open(DASHBOARD_ROOT, os.O_RDONLY)  # make the rename itself durable
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
+    if os.readlink(link) != f"releases/{release}" or not (link / "index.html").is_file():
+        raise Refused(f"{link} does not serve release {release} after the switch")
+
+
+def _switch_and_record(release: str, current: str | None, record: dict[str, object]) -> Path:
+    """Switch, then record. When the record cannot be written the switch is undone: ``dist`` and its record agree."""
+    try:
+        _switch(release)
+        return _write_records(record)
+    except (OSError, Refused) as error:
+        if current is None:
+            (DASHBOARD_ROOT / DASHBOARD_LINK).unlink(missing_ok=True)
+        else:
+            _switch(current)
+        raise Refused(f"the switch to {release} failed and was undone: {error}") from None
+
+
+@contextlib.contextmanager
+def _dashboard_lock() -> Iterator[None]:
+    import fcntl  # POSIX host tool
+
+    state = dashboard_state()
+    state.mkdir(parents=True, exist_ok=True, mode=0o755)
+    with open(state / ".lock", "w") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise Refused("another techi-deploy dashboard run holds the lock") from None
+        yield
+
+
+def _dashboard_record(action: str, release: str, previous: str | None, manifest: dict[str, Any],
+                      carried: int, now: str) -> dict[str, object]:  # fmt: skip
+    return {
+        "version": 1,
+        "kind": "dashboard",
+        "action": action,
+        "at": now,
+        "release": release,
+        "previous": previous,
+        "bundle_sha256": manifest.get("archive_sha256"),
+        "commit": manifest.get("commit"),
+        "files": len(manifest.get("files", {})),
+        "carried_assets": carried,
+        "containers_touched": [],
+    }
+
+
+def _write_records(record: dict[str, object]) -> Path:
+    state = dashboard_state()
+    (state / "records").mkdir(parents=True, exist_ok=True, mode=0o755)
+    stamp = str(record["at"]).replace(":", "").replace("-", "")
+    target = write_release_record(state / "records", record, f"{stamp}-{record['action']}-{record['release']}.json")
+    write_release_record(state, record, "current.json")
+    return target
+
+
+def _current_record(current: str | None) -> dict[str, Any] | None:
+    """The record must describe what ``dist`` serves (state drift refuses: never guess the previous release)."""
+    path = dashboard_state() / "current.json"
+    if current is None:
+        if path.exists():
+            raise Refused(f"{path} exists but {DASHBOARD_ROOT / DASHBOARD_LINK} does not: state drift")
+        return None
+    record = _read_json(path, "the current dashboard record")
+    if record.get("release") != current:
+        raise Refused(f"the dashboard record names {record.get('release')!r} but dist serves {current}: state drift")
+    return record
+
+
+def dashboard(args: argparse.Namespace, out: Callable[[str], None] = print) -> int:
+    """Install (or roll back) a dashboard release. Never runs a command: no docker, no systemctl, no container."""
+    try:
+        if not args.execute:
+            return _dashboard(args, out)
+        with _dashboard_lock():  # the whole run: what was verified is what is switched
+            return _dashboard(args, out)
+    except OSError as error:
+        raise Refused(f"dashboard: {type(error).__name__}: {error}") from None
+
+
+def _dashboard(args: argparse.Namespace, out: Callable[[str], None]) -> int:
+    mode = "EXECUTE " if args.execute else "DRY RUN "
+    current = current_dashboard()
+    record = _current_record(current)
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    if args.rollback:
+        if args.bundle or args.sha256:
+            raise Refused("--rollback takes no --bundle / --sha256")
+        if record is None or not record.get("previous"):
+            raise Refused("no previous dashboard release recorded: nothing to roll back to")
+        previous = str(record["previous"])
+        if not DASHBOARD_ID.fullmatch(previous):
+            raise Refused("the recorded previous release is malformed")
+        problems = release_problems(DASHBOARD_ROOT / "releases" / previous, _stored_release(previous))
+        if problems:
+            raise Refused(f"release {previous} does not match its stored manifest: {'; '.join(problems[:3])}")
+        stored = _read_json(dashboard_state() / "manifests" / f"{previous}.json", "stored manifest")
+        for step in (f"verify: releases/{previous} matches its stored manifest ({len(stored.get('files', {}))} files)",
+                     f"switch: {DASHBOARD_LINK} -> releases/{previous} (one atomic rename; was {current})",
+                     "record: dashboard/current.json + records/ (action rollback)",
+                     "untouched: every container, PostgreSQL, MT5 terminals, the research worker (no docker command)"):  # fmt: skip
+            out(mode + step)
+        if not args.execute:
+            return 0
+        path = _switch_and_record(
+            previous, current, _dashboard_record("rollback", previous, current, stored, 0, now)
+        )
+        out(f"dashboard rolled back to {previous} (record {path.name}); open tabs reload on their next navigation")
+        return 0
+
+    if not args.bundle or not args.sha256:
+        raise Refused("give --bundle <tar> and --sha256 <64 hex>, or --rollback")
+    expected = _sha256_hex(args.sha256.lower(), "--sha256")
+    bundle = Path(args.bundle)
+    if not bundle.is_file() or bundle.suffix != ".tar":
+        raise Refused(f"{bundle} is not a .tar bundle file")
+    actual = sha256_file(bundle)
+    if actual != expected:
+        raise Refused(f"sha256 of {bundle.name} is {actual[:12]}…, not the given {expected[:12]}…")
+    manifest_path = Path(args.manifest) if args.manifest else bundle.with_suffix(".manifest.json")
+    manifest = load_dashboard_manifest(manifest_path)
+    if manifest.get("archive") != bundle.name or manifest["archive_sha256"] != actual:
+        raise Refused(f"{manifest_path.name} describes another bundle")
+    files: dict[str, str] = manifest["files"]
+    _bundle_files(bundle, files, None)  # every member verified before anything is written
+    release = actual[:12]
+    if release == current:
+        out(f"dashboard release {release} is already current; nothing to do")
+        return 0
+    final = DASHBOARD_ROOT / "releases" / release
+    carry: dict[str, str] = {}
+    if final.exists():  # deployed before (e.g. forward again after a rollback): re-verified as it was staged
+        staged = _stored_release(release)
+        problems = release_problems(final, staged)
+        if problems:
+            raise Refused(f"releases/{release} exists but does not match: {'; '.join(problems[:3])}")
+        carry = {name: digest for name, digest in staged.items() if name not in files}
+    elif current is not None:
+        own = _read_json(dashboard_state() / "manifests" / f"{current}.json", f"stored manifest of {current}")
+        carry = {name: digest for name, digest in dict(own.get("files", {})).items()
+                 if name.startswith("assets/") and name not in files}  # fmt: skip
+    for step in (f"verify: {bundle.name} sha256 {actual[:12]}… = --sha256 = manifest; {len(files)} files, commit "
+                 f"{manifest['commit'][:12]}",
+                 f"stage: releases/{release}" + (" (exists: re-verified, reused)" if final.exists() else ""),
+                 f"carry: {len(carry)} asset file(s) of the release before it (N-1, open tabs keep loading)"
+                 if carry or current else "carry: none (first release)",
+                 f"switch: {DASHBOARD_LINK} -> releases/{release} (one atomic rename)",
+                 "record: dashboard/current.json + records/ (action deploy)",
+                 f"rollback: techi-deploy dashboard --rollback (back to {current})" if current
+                 else "rollback: none before a second release",
+                 "untouched: every container, PostgreSQL, MT5 terminals, the research worker (no docker command)"):  # fmt: skip
+        out(mode + step)
+    if not args.execute:
+        return 0
+    _readable_directory(DASHBOARD_ROOT)
+    _readable_directory(DASHBOARD_ROOT / "releases")
+    manifests = dashboard_state() / "manifests"
+    manifests.mkdir(parents=True, exist_ok=True, mode=0o755)
+    if not final.exists():
+        staging = DASHBOARD_ROOT / "releases" / f".staging-{release}-{os.getpid()}"
+        if staging.exists():
+            shutil.rmtree(staging)
+        _readable_directory(staging)
+        try:
+            _bundle_files(bundle, files, staging)
+            source = DASHBOARD_ROOT / "releases" / str(current)
+            for name, digest in carry.items():
+                target = staging / name
+                if sha256_file(source / name) != digest:
+                    raise Refused(f"carried asset {name} of {current} does not match its manifest")
+                target.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
+                shutil.copyfile(source / name, target)
+                target.chmod(0o644)
+            for path in staging.rglob("*"):
+                path.chmod(0o755 if path.is_dir() else 0o644)
+            problems = release_problems(staging, {**carry, **files})
+            if problems:
+                raise Refused(f"the staged release does not verify: {'; '.join(problems[:3])}")
+            # the stored manifest first: a release directory never exists without the record that verifies it
+            stored = {key: manifest[key] for key in ("format", "commit", "archive", "archive_sha256", "files")}
+            write_release_record(manifests, {**stored, "carried": carry}, f"{release}.json")
+            os.rename(staging, final)
+        except BaseException:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+    path = _switch_and_record(
+        release, current, _dashboard_record("deploy", release, current, manifest, len(carry), now)
+    )
+    out(f"dashboard release {release} is live (record {path.name}); no container was recreated")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="techi-deploy", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -517,10 +936,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     o.add_argument("--minutes", type=float, default=5.0)
     w = sub.add_parser("verify-worker")
     w.add_argument("--container", default=WORKER_CONTAINER)
+    d = sub.add_parser("dashboard", help="install or roll back a dashboard bundle (no container is touched)")
+    d.add_argument("--bundle", help="techi-dashboard-<commit12>.tar from release.py build --image dashboard")
+    d.add_argument("--sha256", help="the bundle's sha256, as recorded when it was built")
+    d.add_argument("--manifest", help="default: <bundle stem>.manifest.json next to the bundle")
+    d.add_argument("--rollback", action="store_true", help="switch back to the previous release")
+    d.add_argument("--execute", action="store_true")
     args = parser.parse_args(argv)
     try:
         if args.command == "verify-worker":
             return verify_worker(args)
+        if args.command == "dashboard":
+            return dashboard(args)
         return apply(args) if args.command == "apply" else observe(args)
     except Refused as error:
         print(f"techi-deploy: refused: {error}", file=sys.stderr)

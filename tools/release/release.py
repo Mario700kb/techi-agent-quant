@@ -6,6 +6,7 @@ Python standard library only (it also runs on the VM host). Nothing is pushed an
     python3 tools/release/release.py build  --out DIR [--image api|backup|worker|sandbox] [--platform linux/amd64]
                                             [--release VERSION] [--postgres-image REF] [--allow-dirty]
                                             [--scan-with GRYPE --grype-config FILE]
+    python3 tools/release/release.py build  --image dashboard --out DIR [--npm-audit]
     python3 tools/release/release.py verify --manifest FILE [--load] [--expect-platform P]
                                             [--allowed-signers FILE --identity NAME]  (optional)
                                             [--allow-unscanned]  (never for the VM)
@@ -47,6 +48,15 @@ sandbox is a separate decision). P1-05 adds ``edge`` (``docker/edge``: the one d
 zlib fix; the pin is ``--caddy-image`` or the one in ``compose.yaml``) and ``mt5`` (``docker/mt5``, linux/amd64 only,
 DEMO gateway). The research validator is not built here.
 
+Dashboard bundle (P1 component deployment, 2026-12-21): ``build --image dashboard`` is not an image. It builds the
+``web`` stage of ``docker/api/Dockerfile`` (the same pinned Node image, ``npm ci`` and build command as the API image)
+from a ``git archive`` of the commit, so untracked files cannot enter, and writes ``techi-dashboard-<commit12>.tar``
+(only ``dist/``; sorted, no times or owners, not compressed: the same files give the same bytes on every machine),
+its ``.manifest.json`` (``techi-dashboard-bundle/1``: commit, Node pin, lockfile sha256, npm audit result, every file
+with its SHA-256) and ``.sha256``. ``--npm-audit`` runs ``npm audit`` in that stage (needs the registry) and refuses a
+high or critical finding; without it the manifest says ``not_run``. ``techi-deploy dashboard`` verifies and installs
+the bundle; it is never loaded into Docker and never part of ``build-set``.
+
 One release from one commit (P1-05): ``build-set`` builds every listed image from ONE commit (the commit is re-read
 after each build; a moving HEAD aborts) and writes ``release-<commit12>.json`` (``techi-release-set/1``): every image
 manifest with its image id and archive SHA-256, plus a ``timings`` block (``build_seconds`` per image filled by the
@@ -83,6 +93,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -115,6 +126,9 @@ IMAGES: dict[str, dict[str, Any]] = {
     "mt5": {"dockerfile": "docker/mt5/Dockerfile", "repository": "techi-mt5", "user": "10003:10003",
             "platforms": ("linux/amd64",)},
 }  # fmt: skip
+DASHBOARD = "dashboard"  # a bundle of files, not an image: never in IMAGES or a release set
+DASHBOARD_FORMAT = "techi-dashboard-bundle/1"  # = deploy/techi_ops/deploy.py DASHBOARD_FORMAT
+DASHBOARD_DOCKERFILE = "docker/api/Dockerfile"
 SET_FORMAT = "techi-release-set/1"
 SUPPLY_FORMAT = "techi-supply-chain/1"
 #: the images ``build-set`` builds by default (backup needs --postgres-image, edge a Caddy pin: both are resolved there)
@@ -173,7 +187,111 @@ def compose_pin(arg_name: str) -> str | None:
     return found[0] if len(set(found)) == 1 else None
 
 
+def dashboard_files(dist: Path) -> dict[str, str]:
+    """Every file of the built dashboard with its SHA-256; anything that is not a plain file refuses."""
+    files: dict[str, str] = {}
+    for path in sorted(dist.rglob("*")):
+        if path.is_symlink() or not (path.is_dir() or path.is_file()):
+            raise ReleaseError(f"{path.name} in the built dashboard is not a plain file")
+        if path.is_file():
+            files[path.relative_to(dist).as_posix()] = sha256_file(path)
+    if "index.html" not in files or not any(name.startswith("assets/") for name in files):
+        raise ReleaseError("the web stage produced no index.html or no assets/")
+    return files
+
+
+def write_dashboard_archive(dist: Path, files: dict[str, str], archive: Path) -> None:
+    """The same files give the same bytes: sorted names, no times, owners or directories, no compression."""
+    with tarfile.open(archive, "x", format=tarfile.PAX_FORMAT) as tar:
+        for name in sorted(files):
+            info = tarfile.TarInfo(f"dist/{name}")
+            info.size, info.mode = (dist / name).stat().st_size, 0o644
+            with open(dist / name, "rb") as handle:
+                tar.addfile(info, handle)
+
+
+def npm_audit(tag: str, platform: str) -> dict[str, Any]:
+    """``npm audit`` with the web stage's own npm and lockfile; high or critical refuses, like the CI audit job."""
+    # argv list, shell=False; npm audit exits 1 when it finds something, so the report decides, not the exit code
+    result = subprocess.run(["docker", "run", "--rm", "--platform", platform, tag, "npm", "audit", "--json"],  # noqa: S603, S607
+                            capture_output=True, text=True, check=False)  # fmt: skip
+    try:
+        found = json.loads(result.stdout)["metadata"]["vulnerabilities"]
+        counts = {level: int(found[level]) for level in ("low", "moderate", "high", "critical")}
+    except (ValueError, KeyError, TypeError):
+        raise ReleaseError("npm audit gave no report (is the registry reachable?); build without --npm-audit to "
+                           "record it as not_run") from None  # fmt: skip
+    if counts["high"] or counts["critical"]:
+        raise ReleaseError(f"npm audit found {counts['high']} high and {counts['critical']} critical finding(s)")
+    return {"status": "passed", **counts}
+
+
+def build_dashboard(args: argparse.Namespace) -> dict[str, Any]:
+    if args.release is not None or args.scan_with:
+        raise ReleaseError("--release and --scan-with are for images; the dashboard bundle takes --npm-audit")
+    out = Path(args.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    dirty = bool(run(["git", "status", "--porcelain"], cwd=ROOT))
+    if dirty and not args.allow_dirty:
+        raise ReleaseError("the working tree has uncommitted changes; a release is built from "
+                           "a commit (use --allow-dirty only for a local test)")  # fmt: skip
+    commit = run(["git", "rev-parse", "HEAD"], cwd=ROOT)
+    short = commit[:12] + ("-dirty" if dirty else "")
+    archive = out / f"techi-dashboard-{short}.tar"
+    if archive.exists():
+        raise ReleaseError(f"{archive.name} already exists (releases are never overwritten)")
+    tag = f"techi-dashboard-web:{short}"
+    with tempfile.TemporaryDirectory(prefix="techi-dashboard-") as folder:
+        context = ROOT  # --allow-dirty: the working tree, for a local test (techi-deploy refuses a dirty manifest)
+        if not dirty:
+            context = Path(folder) / "source"
+            source = Path(folder) / "source.tar"
+            run(["git", "archive", "--format=tar", "-o", str(source), commit, "dashboard", DASHBOARD_DOCKERFILE,
+                 ".dockerignore"], cwd=ROOT)  # fmt: skip
+            with tarfile.open(source) as tar:
+                tar.extractall(context, filter="data")
+        started = time.monotonic()
+        run(["docker", "buildx", "build", "--platform", args.platform, "--load", "--provenance=false",
+             "-f", DASHBOARD_DOCKERFILE, "--target", "web", "-t", tag, "."], cwd=context)  # fmt: skip
+        build_seconds = round(time.monotonic() - started, 1)
+        audit = npm_audit(tag, args.platform) if args.npm_audit else {"status": "not_run"}
+        container = run(["docker", "create", "--platform", args.platform, tag])  # created to copy from, never started
+        try:
+            run(["docker", "cp", f"{container}:/src/dashboard/dist", str(Path(folder) / "dist")])
+        finally:
+            run(["docker", "rm", container])
+        dist = Path(folder) / "dist"
+        files = dashboard_files(dist)
+        write_dashboard_archive(dist, files, archive)
+        manifest = {
+            "format": DASHBOARD_FORMAT,
+            "commit": commit,
+            "branch": run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=ROOT),
+            "dirty": dirty,
+            "archive": archive.name,
+            "archive_sha256": sha256_file(archive),
+            "archive_bytes": archive.stat().st_size,
+            "files": files,
+            "node_image": base_images(context / DASHBOARD_DOCKERFILE).get("NODE_IMAGE"),
+            "package_lock_sha256": sha256_file(context / "dashboard" / "package-lock.json"),
+            "platform": args.platform,
+            "npm_audit": audit,
+            "built_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "timings": {"build_seconds": build_seconds},
+        }
+    os.chmod(archive, 0o644)
+    manifest_path = archive.with_suffix(".manifest.json")
+    write_json_atomic(manifest_path, manifest)
+    archive.with_suffix(".sha256").write_text(f"{manifest['archive_sha256']}  {archive.name}\n"
+                                              f"{sha256_file(manifest_path)}  {manifest_path.name}\n")  # fmt: skip
+    return manifest
+
+
 def build(args: argparse.Namespace) -> dict[str, Any]:
+    if args.image == DASHBOARD:
+        return build_dashboard(args)
+    if getattr(args, "npm_audit", False):
+        raise ReleaseError("--npm-audit is for --image dashboard only")
     spec = IMAGES[args.image]
     release = args.release
     if release is not None and (args.image != "api" or not RELEASE.fullmatch(release)):
@@ -677,7 +795,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     b = sub.add_parser("build")
     b.add_argument("--out", required=True)
-    b.add_argument("--image", choices=sorted(IMAGES), default="api")
+    b.add_argument("--image", choices=sorted([*IMAGES, DASHBOARD]), default="api")
+    b.add_argument("--npm-audit", action="store_true", help="dashboard: run npm audit in the web stage (registry)")
     b.add_argument("--platform", default="linux/amd64", choices=["linux/amd64", "linux/arm64"])
     sets = sub.add_parser("build-set")
     sets.add_argument(

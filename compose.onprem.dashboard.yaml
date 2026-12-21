@@ -1,0 +1,18 @@
+# P1 component deployment (2026-12-21): the dashboard as files on the host instead of files in the API image.
+#
+# It adds ONE read-only bind mount to the api and nothing else (no variable, port, volume, socket or credential).
+# /srv/techi/dashboard is written only by `techi-deploy dashboard` and holds releases/<id>/ and the relative symlink
+# dist -> releases/<id>; the api serves /app/dashboard/dist. The PARENT directory is mounted on purpose: Docker resolves a
+# symlink given as a mount source once, when it creates the container, and would never see a later switch.
+#
+# The mount hides the dashboard inside the image, so the directory must hold a verified release BEFORE this overlay is
+# added (techi-deploy refuses otherwise). Adding it recreates the api once: deploy/runbooks/dashboard-deploy.md.
+services:
+  api:
+    volumes:
+      - type: bind
+        source: /srv/techi/dashboard
+        target: /app/dashboard
+        read_only: true
+        bind:
+          create_host_path: false

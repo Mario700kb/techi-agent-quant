@@ -613,10 +613,20 @@ async def _repeat(job: Callable[[], object], seconds: int) -> None:
         await asyncio.sleep(seconds)
 
 
+#: Cache policy of the dashboard files (P1 component deployment). index.html, the SPA fallback and every un-hashed
+#: file (sw.js, manifest.json, icons) are revalidated on every load, so a new dashboard release is picked up by the
+#: next navigation; Vite's ``assets/`` files carry a content hash in their name and never change.
+DASHBOARD_REVALIDATE = "no-cache"
+DASHBOARD_IMMUTABLE = "public, max-age=31536000, immutable"
+
+
 def _serve_dashboard(app: FastAPI, root: Path) -> None:
-    """Serve the built dashboard (``dashboard/dist``) with SPA fallback to index.html."""
-    root = root.resolve()
-    index = root / "index.html"
+    """Serve the built dashboard (``dashboard/dist``) with SPA fallback to index.html.
+
+    The root is resolved on every request, not once at start-up: on the VM ``dashboard/dist`` may be a symlink that
+    ``techi-deploy dashboard`` switches atomically to another release directory (compose.onprem.dashboard.yaml), and
+    the next request must serve the new release without an API restart. A request resolves it once, so every file of
+    one answer comes from one release."""
 
     # P1-07: HEAD on the dashboard's paths answers like GET without a body (monitors and proxies probe with HEAD; it
     # was 405). API paths keep their earlier answer to HEAD: 405 (the API routes are GET only).
@@ -626,9 +636,12 @@ def _serve_dashboard(app: FastAPI, root: Path) -> None:
             if request.method == "HEAD":
                 raise HTTPException(405, detail="Method Not Allowed", headers={"Allow": "GET"})
             return JSONResponse({"error": "not_found"}, 404)
-        candidate = (root / path).resolve()
+        base = root.resolve()
+        candidate = (base / path).resolve()
         with contextlib.suppress(ValueError):
-            candidate.relative_to(root)  # no path traversal out of dist/
+            candidate.relative_to(base)  # no path traversal out of dist/
             if candidate.is_file():
-                return FileResponse(candidate)
-        return FileResponse(index)
+                hashed = candidate.is_relative_to(base / "assets")
+                cache = DASHBOARD_IMMUTABLE if hashed else DASHBOARD_REVALIDATE
+                return FileResponse(candidate, headers={"Cache-Control": cache})
+        return FileResponse(base / "index.html", headers={"Cache-Control": DASHBOARD_REVALIDATE})
