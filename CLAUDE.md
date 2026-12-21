@@ -1135,7 +1135,7 @@ code reads, add it to the schema too.
   one behind a hole never wins and never opens. Never fall back to a polled quote or another terminal.
 - `PROTOCOL_V3` is frozen like the others (`test_scalping_continuity.py`). `Engine` stays the engine of protocols 1 and 2: keep them byte-identical.
 - The stream has no inbound message. Never add one, and never add an order route to it.
-- Protocol 4 (2026-12-21, AQ #31; development): offered instead of version 3 with `MAQ_API_SCALPING_TICK_PROTOCOL=1`. The broker's session in New York
+- Protocol 4 (2026-12-21, AQ #31; v03.29.0-rc1 deployed 2026-12-21: OFFERED, not activated): offered instead of version 3 with `MAQ_API_SCALPING_TICK_PROTOCOL=1`. The broker's session in New York
   time (`scalping/schedule.py`), live conditions (`protocol.LIVE_V4`), every blocked signal recorded, the loss budget per session (ScalpDay key `S`+date,
   `ledger.ensure_day(since=)` carries the session's booked losses). Protocols 1-3 keep their behaviour and hash; `ScalpingConfig` is unchanged.
   The shadow (`scalping/shadow.py`) runs the same engine on its own SQLite file only, while no official version 4 runs; never pool its results.

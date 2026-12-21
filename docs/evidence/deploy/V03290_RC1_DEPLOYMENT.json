@@ -1,0 +1,34 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.29.0-rc1 (Scalping protocol 4 offered, not activated; its shadow observation)",
+ "release_commit": "5b3f341",
+ "commits": [
+  "8827740..ac4e90b (AQ #15, #31)"
+ ],
+ "approval": "operator, 2026-12-21 (chat): mandate 'DIRECT SCALPING P4 ACCELERATION' (deploy with protocol 4 inactive if safe), then 'po miratoj vendosjen tani direkt' at 01:3x UTC, after being told the daily break was the planned window",
+ "images": {
+  "api": "sha256:1fd31536a4eab047852754f388d819aceb4ba28b14470c78bf2966abec7d6a4c (techi-api:5b3f34113e12)",
+  "worker": "sha256:ad7b920febfad6248e7d0f817f3ed86d9a5284307e2e53df454a25ec52d0e3d1 (unchanged)",
+  "sandbox": "sha256:e0f7417b0a25394042d160111c79c8244e3d098ce6ca701aa42524da616104dd (unchanged)",
+  "mt5_primary": "sha256:217bb7e61c9775efdf16e87910a295ab89d19a56725cbe08ab6257b4ea830145 (unchanged)",
+  "mt5_ea": "sha256:0ce6eab55d52aae4905dd8169ae5997511fb63c69d7b5f4e1a142cff7485253b (unchanged)"
+ },
+ "previous_images": {
+  "api": "sha256:da8854a09110ce7e475cd5903c0afbacf0b7991c95d6b95082d00ad13f98c20e (v03.28.1-rc1; tagged rollback-pre-v03.29.0-rc1)"
+ },
+ "qa": "docs/evidence/release/V03290_RC1_CANDIDATE.json: CI 15/15 and security 15/15 on 633b325 (one test file after the release commit); protocol 1 identical on 6 seeds; 0 new vulnerabilities",
+ "migration": "none on the production database (0027); the shadow's own SQLite file was created and migrated",
+ "backups": [
+  "techi-backup-20261221T014034Z"
+ ],
+ "deploy": "2026-12-21 01:40:34Z to 01:41:44Z with techi-deploy (TECHI_SCALPING_TICK_PROTOCOL=1), market OPEN in the Asian session at the operator's direction; both DEMO accounts flat, 0 virtual positions, 0 analyses; protocol 1 outside its 07-20 UTC hours. Only the api container was recreated",
+ "cost": "the restart interrupted the live ticks for about a minute inside the 01:00 UTC hour, which protocol 4's gate counts: that hour is expected to be recorded as not good",
+ "observation": "5 minutes (01:42:17Z to 01:47:18Z): clean, 0 restarts, 0 errors",
+ "post_checks": "9 groups of facts identical; schema 0027 at head; scalping running under protocol 1 (aebd7f10) on primary; offered SQ-XAU-SCALP-PAPER-04 (06ca8dd9), not activated; ticks of *****870 live, 0 missing; locks True/False/False; shadow SQ-XAU-SCALP-PAPER-04-SHADOW running on /var/lib/techi/state/scalping-shadow-p4.sqlite, bound to *****870 Raw Spread",
+ "open": [
+  "protocol 4's gate: 20 good tick hours on 2 trading sessions, the latest 3 good, 95 % good; earliest about 2026-12-22 03:05Z if every counted hour is good",
+  "the transition (stop protocol 1, activate protocol 4) is the operator's own action in the dashboard, after the gate and the operator's explicit approval",
+  "operational observation 2026-12-21 to 23; shadow report each morning"
+ ],
+ "rollback": "techi-deploy apply --label v032900-rc1-rollback --api-image <the previous api image named above> --set TECHI_SCALPING_TICK_PROTOCOL=0 --execute"
+}

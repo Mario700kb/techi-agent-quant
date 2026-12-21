@@ -2,7 +2,7 @@
  "format": "techi-candidate-acceptance/2",
  "release": "v03.29.0-rc1: Scalping protocol 4 (the broker's whole session on live ticks of *****870) offered, NOT activated; its shadow observation",
  "recorded_at": "2026-12-21",
- "deployed": false,
+ "deployed": "2026-12-21 01:41Z, docs/evidence/deploy/V03290_RC1_DEPLOYMENT.json",
  "commit": "5b3f34113e12",
  "tests_commit": "633b325 (one test file changed: a wait for the Intraday stop state; no product file)",
  "schema": "0027_account_type_ea_magic (no migration)",

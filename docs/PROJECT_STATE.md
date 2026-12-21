@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03281_RC1_DEPLOYMENT.json`](evidence/deploy/V03281_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03290_RC1_DEPLOYMENT.json`](evidence/deploy/V03290_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.28.1-rc1 (the overview shows Scalping beside Intraday PAPER); gateway and settings of v03.28.0-rc1 unchanged** |
-| Commits | `71561b5..8827740 (AQ #15, #25)` |
-| Image digests (short) | api `da8854a0`, mt5_ea `0ce6eab5`, mt5_primary `217bb7e6`, sandbox `e0f7417b`, worker `ad7b920f` |
+| Release | **v03.29.0-rc1 (Scalping protocol 4 offered, not activated; its shadow observation)** |
+| Commits | `8827740..ac4e90b (AQ #15, #31)` |
+| Image digests (short) | api `1fd31536`, mt5_ea `0ce6eab5`, mt5_primary `217bb7e6`, sandbox `e0f7417b`, worker `ad7b920f` |
 | Sandbox / engine identity | `e0f7417b` (unchanged) |
-| Backups | techi-backup-20261220T183008Z |
-| Rollback target | api: techi-deploy apply --label v032801-rc1-rollback --api-image <the previous api image named above> --execute. Ticks off: techi-deploy apply --label v032801-rc1-ticks-off --set TECHI_TICK_STREAM=... |
+| Backups | techi-backup-20261221T014034Z |
+| Rollback target | techi-deploy apply --label v032900-rc1-rollback --api-image <the previous api image named above> --set TECHI_SCALPING_TICK_PROTOCOL=0 --execute |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
