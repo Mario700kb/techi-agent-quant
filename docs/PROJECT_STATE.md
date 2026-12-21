@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03290_RC1_DEPLOYMENT.json`](evidence/deploy/V03290_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03300_RC1_DEPLOYMENT.json`](evidence/deploy/V03300_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.29.0-rc1 (Scalping protocol 4 offered, not activated; its shadow observation)** |
-| Commits | `8827740..ac4e90b (AQ #15, #31)` |
-| Image digests (short) | api `1fd31536`, mt5_ea `0ce6eab5`, mt5_primary `217bb7e6`, sandbox `e0f7417b`, worker `ad7b920f` |
-| Sandbox / engine identity | `e0f7417b` (unchanged) |
-| Backups | techi-backup-20261221T014034Z |
-| Rollback target | techi-deploy apply --label v032900-rc1-rollback --api-image <the previous api image named above> --set TECHI_SCALPING_TICK_PROTOCOL=0 --execute |
+| Release | **v03.30.0-rc1 (scalping study in Strategy Research, independent dashboard) + dashboard V3.1** |
+| Commits | `d06e55d..6e2e490 (AQ #38, #15)`; `dashboard e1503dc (AQ #38)` |
+| Image digests (short) | api `4ad4c682`, mt5_ea `0ce6eab5`, mt5_primary `217bb7e6` |
+| Sandbox / engine identity | not recorded in this deployment record |
+| Backups | techi-backup-20261221T170012Z |
+| Rollback target | dashboard: techi-deploy dashboard --rollback --execute; API: techi-deploy apply --label v033000-rc1-rollback --api-image <the previous api image named above> --execute, then roll the dashboard back... |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->

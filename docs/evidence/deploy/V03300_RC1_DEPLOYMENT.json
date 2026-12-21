@@ -1,0 +1,40 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.30.0-rc1 (scalping study in Strategy Research, independent dashboard) + dashboard V3.1",
+ "release_commit": "6e2e490",
+ "commits": [
+  "d06e55d..6e2e490 (AQ #38, #15)",
+  "dashboard e1503dc (AQ #38)"
+ ],
+ "approval": "operator, 2026-12-21 (chat): point 5 of the eight-point approval; 'sapo te mbyllet trade aktual vazhdo me deploy nese ka mbaruar edhe backtest'; 'vazhdo me deploy trade u mbyll' (16:56 UTC); dashboard: 'bej gati dhe deploy frontendin nga figma ta kalojme live', 'vazhdo me figmen ta mbyllim 100%'",
+ "images": {
+  "api": "sha256:4ad4c6828380911683876eb11ae1bd812202ad4e4159be1d73f7e90522f9e24d (commit 6e2e49063c8f)",
+  "worker": "sha256:f161e38ae1d0 (short; commit e050e51, deployed 2026-12-21 14:00 UTC, unchanged by this release)",
+  "sandbox": "unchanged by this release",
+  "mt5_primary": "sha256:217bb7e61c9775efdf16e87910a295ab89d19a56725cbe08ab6257b4ea830145 (unchanged)",
+  "mt5_ea": "sha256:0ce6eab55d52aae4905dd8169ae5997511fb63c69d7b5f4e1a142cff7485253b (unchanged)"
+ },
+ "dashboard": {
+  "release": "cf4847743fa6",
+  "commit": "e1503dc97f76",
+  "bundle_sha256": "cf4847743fa690115a0f8850f65a0585961145a65a12cbadcd84934bb57407e6",
+  "previous": "b86e964c5109 (commit 6e2e490)"
+ },
+ "previous_images": {
+  "api": "sha256:1fd31536a4eab047852754f388d819aceb4ba28b14470c78bf2966abec7d6a4c (v03.29.0-rc1; tagged rollback-pre-v03.30.0-rc1)"
+ },
+ "qa": "docs/evidence/release/V03300_RC1_CANDIDATE.json: full CI 10/10 and Security 17/17 on 6e2e490. Dashboard V3.1 (UI only): Fast run 50840826059 green on e1503dc, browser smoke, npm audit clean; the pages were seen with synthetic data only",
+ "migration": "none (0027)",
+ "backups": [
+  "techi-backup-20261221T170012Z"
+ ],
+ "deploy": "API 2026-12-21 17:00:05Z to 17:01:58Z with techi-deploy, no open virtual position, 0 analyses, every research job finished; only the api container was recreated and one overlay added (read-only mount of /srv/techi/dashboard). Dashboard 17:07:45Z with techi-deploy dashboard: no container recreated",
+ "cost": "the restart falls inside the 17:00 UTC hour of protocol 4's gate: that hour is expected to be recorded as not good",
+ "observation": "5 minutes (17:02:27Z to 17:07:28Z): clean, 0 restarts, no error in the API log",
+ "post_checks": "9 groups of facts identical; locks True/False/False; scalping stopped by the operator (protocol 1), protocol 4 offered and not activated; live ticks of ea-scalping read; index.html no-cache, assets immutable, served from the mount; the study view answers (90 jobs, finished) and needs a session",
+ "open": [
+  "the operator's look at the new pages with real data",
+  "protocol 4's gate (15 of 20 good hours, 1 of 2 sessions at 17:02Z)"
+ ],
+ "rollback": "dashboard: techi-deploy dashboard --rollback --execute; API: techi-deploy apply --label v033000-rc1-rollback --api-image <the previous api image named above> --execute, then roll the dashboard back too"
+}
