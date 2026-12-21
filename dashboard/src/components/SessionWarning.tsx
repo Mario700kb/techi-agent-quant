@@ -19,12 +19,15 @@ export function SessionWarning() {
   const near = left <= BEFORE_MS;
   useEffect(() => {
     let live = true;
-    // asleep until the warning is due; then the server is asked once whether the use of the page has moved the end
-    const id = window.setTimeout(() => {
+    // Asleep until the warning is due; then the server is asked once whether the use of the page has moved the end. That read itself counts as
+    // use, so a hidden page never asks: its session must run out after the idle time. It looks again when somebody comes back to it.
+    const check = () => {
+      if (document.visibilityState === "hidden") return document.addEventListener("visibilitychange", check, { once: true });
       if (near) return setNow(Date.now());
       auth.session().then((s) => { if (live) setEnd(endOf(s)); }, () => undefined).finally(() => { if (live) setNow(Date.now()); });
-    }, near ? 1000 : Math.min(left - BEFORE_MS + 500, 2 ** 31 - 1));
-    return () => { live = false; window.clearTimeout(id); };
+    };
+    const id = window.setTimeout(check, near ? 1000 : Math.min(left - BEFORE_MS + 500, 2 ** 31 - 1));
+    return () => { live = false; window.clearTimeout(id); document.removeEventListener("visibilitychange", check); };
   }, [near, left]);
   if (!Number.isFinite(end) || !near || left <= 0) return null;
   const clock = `${Math.floor(left / 60_000)}:${String(Math.floor((left % 60_000) / 1000)).padStart(2, "0")}`;

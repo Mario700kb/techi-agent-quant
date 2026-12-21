@@ -87,6 +87,22 @@ describe("the end of the session", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(screen.queryByText(/^Your session ends in/)).toBeNull();
   });
+
+  it("a hidden page never asks for its session: the read would keep an unused session alive", async () => {
+    let visibility = "hidden";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility as DocumentVisibilityState);
+    const { calls } = mockApi(scenarios.loaded, { "auth/session": session(5 + 0.2 / 60) }); // the check is due 0.7 s after the page opened
+    renderApp("/risk");
+    await screen.findByText("Recent risk decisions");
+    const reads = () => calls.filter((c) => c.url.endsWith("/auth/session")).length;
+    const before = reads();
+    await act(async () => { await new Promise((r) => setTimeout(r, 1500)); });
+    expect(reads()).toBe(before);
+    visibility = "visible";
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await waitFor(() => expect(reads()).toBe(before + 1)); // somebody came back
+    vi.restoreAllMocks();
+  });
 });
 
 it("an address that is no page offers the nine areas", async () => {
