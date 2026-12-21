@@ -252,14 +252,23 @@ export function isLoadingFirst(query: UseQueryResult<unknown>): boolean {
 // Some reads cost the server seconds of the process that also runs the trading engines (production, 2026-12-21: several at once filled its database
 // pool). They run one after another, are kept for ten minutes, and one that still waits when the page is left is never sent.
 const HEAVY_MS = 600_000;
-let turn: Promise<unknown> = Promise.resolve();
+const HANGS_MS = 30_000;
+let turn: Promise<void> = Promise.resolve();
 export function oneByOne<T>(read: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-  const mine = turn.then(() => {
-    if (signal?.aborted) throw new DOMException("the page was left", "AbortError");
-    return read();
+  let release!: () => void;
+  const before = turn;
+  turn = new Promise<void>((done) => { release = done; });
+  return before.then(async () => {
+    // counted from the moment this read starts: one that hangs gives its place away, and a long queue never makes two run together
+    const timer = setTimeout(release, HANGS_MS);
+    try {
+      if (signal?.aborted) throw new DOMException("the page was left", "AbortError");
+      return await read();
+    } finally {
+      clearTimeout(timer);
+      release();
+    }
   });
-  turn = Promise.race([mine.catch(() => undefined), new Promise((done) => setTimeout(done, 30_000))]); // one that hangs never blocks the rest for good
-  return mine;
 }
 export const useManagerList = (filters: ManagerFilters, enabled = true) =>
   useQuery({ queryKey: ["factory-manager", filters], queryFn: ({ signal }) => oneByOne(() => managerApi.list(filters), signal), enabled, staleTime: HEAVY_MS, refetchInterval: HEAVY_MS, placeholderData: (prev) => prev });

@@ -17,6 +17,24 @@ describe("heavy reads", () => {
     expect([await a, await b]).toEqual(["a", "b"]);
   });
 
+  it("a long queue never makes two run together, and one that hangs gives its place away", async () => {
+    vi.useFakeTimers();
+    try {
+      const slow = later(), hangs = later(), started: string[] = [];
+      void oneByOne(() => { started.push("slow"); return slow.p; });
+      void oneByOne(() => { started.push("hangs"); return hangs.p; });
+      void oneByOne(async () => { started.push("last"); });
+      await vi.advanceTimersByTimeAsync(20_000);
+      slow.done();
+      await vi.advanceTimersByTimeAsync(20_000); // 40 s since it was queued, 20 s since it began: it still holds its place
+      expect(started).toEqual(["slow", "hangs"]);
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(started).toEqual(["slow", "hangs", "last"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a failed one does not stop the next", async () => {
     const failed = oneByOne(() => Promise.reject(new Error("503")));
     const next = oneByOne(async () => 1);

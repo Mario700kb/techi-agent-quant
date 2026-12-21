@@ -18,3 +18,9 @@ Every item is read-only data except B12. Until an item exists the dashboard show
 | B11 | Drawdown në %, sa porta kaluan (n/6), etiketa e skenarit për çdo provë, familja e fushatës | Strategies, Research |
 | B12 | Rinisja e terminalit kryesor nga dashboard-i (veprim i ri, kërkon vendim të veçantë) | Settings |
 | B13 | Numri dhe çelësi i protokollit që po punon, veç nga ai i ofruar | Scalping |
+
+## Cost of existing reads (found with production data, 2026-12-21)
+
+| Id | Finding | Needed |
+|---|---|---|
+| B14 | `GET /factory/manager` takes about 2 s and `GET /research/campaigns/{key}` 2 to 3 s of the API process; several at once took 5 to 21 s, filled the database pool and made the scheduled-analysis tick fail twice (19:00 and 19:02 UTC) | a cached or stored summary, and a limit on the server for how many of these run together. Until then the dashboard sends them one at a time and keeps them for ten minutes |

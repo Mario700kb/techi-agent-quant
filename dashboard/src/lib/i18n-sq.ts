@@ -6364,6 +6364,7 @@ export const SQ: Record<string, string> = {
   "exit": "dalje",
   "sealed": "i vulosur",
   "Open the campaign to read it.": "Hap fushatën që të lexohet.",
+  "Intraday": "Intraday",
   "Workspace": "Hapësira e punës",
   "Workspaces": "Hapësirat e punës",
   "The terminal is logged into an account that is not DEMO. Its data are refused and no engine uses it.": "Terminali është i lidhur me një llogari që nuk është DEMO. Të dhënat e tij refuzohen dhe asnjë motor nuk i përdor.",
