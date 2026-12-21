@@ -11,7 +11,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { aiRegistry } from "../api/client";
 import { useAiModels, useResearchExport } from "../api/hooks";
 import type { AiModelEntry, AiModelView, AiModelsView, AiSlot } from "../api/types";
-import { Drawer, SettingsTabs, TechDetails } from "../components/kit";
+import { Drawer, TechDetails } from "../components/kit";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
 import { Badge, Button, Card, DataTable, Notice, PageHeader, QueryView, Timestamp, type Column } from "../components/ui";
 import { DASH } from "../lib/format";
@@ -32,7 +32,6 @@ export function AiModelsPage() {
   return (
     <>
       <PageHeader title="AI Models" description="The model registry for live analysis: capabilities, prices, USD budgets and roles. Every save is a new version." />
-      <SettingsTabs />
       <QueryView query={models}>{(data) => <ModelsBody data={data} ask={reauth.ask} windowOpen={windowOpen} until={until} />}</QueryView>
       {reauth.dialog}
     </>

@@ -3,6 +3,7 @@
 // a backend transition (POST /factory/lifecycle/{id}, reauth + confirmation); the panel shows only the actions the
 // server lists and, for a blocked one, the server's reason. Nothing here backtests, evaluates the hold-out, starts
 // PAPER execution or reaches a broker: a lifecycle state is a record behind the execution locks.
+import { chipClass } from "../ToolTable";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
@@ -107,11 +108,11 @@ export function ManagerPanel() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label={t("Strategy Manager filters")}>
-        <div role="tablist" aria-label={t("Strategy Manager views")} className="flex overflow-hidden rounded-md border border-line text-xs">
+        <div role="tablist" aria-label={t("Strategy Manager views")} className="flex flex-wrap gap-2">
           {([["active", "Active", list.data ? list.data.total - list.data.archived : null], ["archived", "Archived", list.data?.archived ?? null],
              ["drafts", "Drafts", list.data?.drafts.length ?? null], ["approvals", "Approvals", null]] as const).map(([id, label, n]) => (
             <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => { setView(id === "active" ? null : id); setSelected([]); }}
-              className={cx("px-2.5 py-1 font-medium", view === id ? "bg-surface-2 text-ink" : "text-ink-3 hover:text-ink-2")}>
+              className={chipClass(view === id)}>
               {t(label)} {n !== null && <span className="tabular-nums text-ink-3">{n}</span>}
             </button>
           ))}
@@ -150,11 +151,11 @@ export function ManagerPanel() {
       {view === "approvals" ? <ApprovalsPanel /> : list.isPending ? <Loading /> : list.isError ? <ErrorState error={list.error} onRetry={() => void list.refetch()} /> : view === "drafts"
         ? <DraftsTable drafts={list.data.drafts} ask={reauth.ask} />
         : (
-          <div className="max-h-[70vh] overflow-auto rounded-md border border-line" role="region" aria-label={t("Strategy versions")} tabIndex={0}>
+          <div className="max-h-[70vh] overflow-auto rounded-xl border border-line bg-surface" role="region" aria-label={t("Strategy versions")} tabIndex={0}>
             {rows.length === 0 ? (
               <EmptyState compact title={view === "archived" ? "No archived version" : "No version matches the filters"} />
             ) : (
-              <table className="w-full border-collapse text-xs">
+              <table className="w-full border-collapse text-[13px]">
                 <thead className="text-left text-ink-3">
                   <tr>
                     <th scope="col" className="sticky top-0 z-10 w-8 border-b border-line bg-surface px-2 py-1.5">
@@ -185,7 +186,7 @@ export function ManagerPanel() {
                             checked={selected.includes(r.version_id)} onChange={() => toggle(r.version_id)} /></td>
                           <td className="whitespace-nowrap px-2 py-1">
                             <button type="button" aria-expanded={open} onClick={() => setExpanded(open ? null : r.version_id)}
-                              className="inline-flex items-center gap-1 font-medium text-ink hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60">
+                              className="inline-flex items-center gap-1 font-medium text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60">
                               {open ? <ChevronDown className="size-3.5" aria-hidden /> : <ChevronRight className="size-3.5" aria-hidden />}
                               {r.strategy_id} v{r.version}
                             </button>
@@ -496,7 +497,7 @@ function ComparePanel({ ids, onClose }: { ids: string[]; onClose: () => void }) 
       </header>
       {cmp.isPending ? <Loading /> : cmp.isError ? <ErrorState error={cmp.error} /> : (
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-xs">
+          <table className="w-full border-collapse text-[13px]">
             <thead><tr className="text-left text-ink-3">
               <th className="px-2 py-1.5 font-medium" scope="col"><T>Attribute</T></th>
               {cmp.data.versions.map((v) => <th key={v.version_id} scope="col" className="px-2 py-1.5 font-medium text-ink">{v.strategy_id} v{v.version}</th>)}
@@ -524,8 +525,8 @@ function DraftsTable({ drafts, ask }: { drafts: DraftRow[]; ask: Ask }) {
     return <EmptyState compact title="No research draft"><T>Clone a version to start a draft; the version itself never changes.</T></EmptyState>;
   }
   return (
-    <div className="max-h-[70vh] overflow-auto rounded-md border border-line" role="region" aria-label={t("Research drafts")} tabIndex={0}>
-      <table className="w-full border-collapse text-xs">
+    <div className="max-h-[70vh] overflow-auto rounded-xl border border-line bg-surface" role="region" aria-label={t("Research drafts")} tabIndex={0}>
+      <table className="w-full border-collapse text-[13px]">
         <thead className="text-left text-ink-3"><tr>
           {DRAFT_HEADERS.map((h) => (
             <th key={h} scope="col" className="sticky top-0 border-b border-line bg-surface px-2 py-1.5 font-medium">{t(h)}</th>

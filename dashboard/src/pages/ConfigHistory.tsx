@@ -6,7 +6,6 @@ import { useEffect, useState } from "react";
 import { aiRegistry } from "../api/client";
 import { useConfigDiff, useConfigHistory, useConfigKinds } from "../api/hooks";
 import type { ConfigDiffChange, ConfigKindsView, ConfigVersionStatus, ConfigVersionView } from "../api/types";
-import { SettingsTabs } from "../components/kit";
 import { useReauth, useWindowOpen, type Ask } from "../components/reauth";
 import { Badge, Button, Card, DataTable, EmptyState, PageHeader, QueryView, Timestamp, cx, type Column } from "../components/ui";
 import { DASH } from "../lib/format";
@@ -32,7 +31,6 @@ export function ConfigHistoryPage() {
   return (
     <>
       <PageHeader title="Configuration history" description="Every version of the AI configuration: who saved it, when, what changed. Rollback writes a new version." />
-      <SettingsTabs />
       <QueryView query={kinds}>{(data) => <HistoryBody data={data} ask={reauth.ask} />}</QueryView>
       {reauth.dialog}
     </>

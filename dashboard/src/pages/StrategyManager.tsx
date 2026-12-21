@@ -16,6 +16,7 @@ import type { ManagerVersionDetail, StrategyDossier } from "../api/types";
 import { LifecycleCard, ManagerNotice, ManagerPanel, StateBadge } from "../components/factory/Manager";
 import type { Go } from "../components/factory/Panels";
 import { short } from "../components/factory/Research";
+import { VersionCharts } from "../components/strategySummary";
 import { TabBar, TabPanels, useSearchParam, useTab, type TabDef } from "../components/factory/Tabs";
 import { Card, DataTable, EmptyState, ErrorState, Grid, KeyValue, Loading, Notice, PageHeader, QueryView } from "../components/ui";
 import { DASH, formatNumber } from "../lib/format";
@@ -58,7 +59,7 @@ export function StrategyManagerPage() {
       <TabBar tabs={TABS} selected={tab} onSelect={(id) => setTab(id)} label="Strategy Manager sections" idPrefix="manager" />
       <TabPanels tabs={TABS} selected={tab} idPrefix="manager" render={(id: TabId) => {
         switch (id) {
-          case "manager": return <div className="space-y-3"><ManagerNotice /><ManagerPanel /></div>;
+          case "manager": return <div className="space-y-4"><VersionCharts /><ManagerPanel /><ManagerNotice /></div>;
           case "versions": return <div className="space-y-3"><OpenSelected /><StrategiesPanel go={go} /></div>;
           case "research": return <ResearchResults />;
           case "learning": return <LearningPanel />;

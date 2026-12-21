@@ -5,7 +5,7 @@ import type { BackupStatus, CleanupStatus } from "../api/types";
 import { DASH, formatDuration } from "../lib/format";
 import { useT } from "../lib/i18n";
 import type { Tone } from "../lib/status";
-import { Badge, Card, DataTable, KeyValue, Timestamp } from "./ui";
+import { Badge, Card, cx, DataTable, KeyValue, Timestamp } from "./ui";
 
 const statusLabels: Record<BackupStatus | CleanupStatus, { label: string; tone: Tone }> = {
   SUCCESS: { label: "Succeeded", tone: "ok" },
@@ -53,8 +53,16 @@ export function BackupRecovery() {
   const time = (value: string | null | undefined) => <Timestamp iso={value} relative={false} />;
 
   return (
-    <div className="mb-4">
-      <Card title="Backup & Recovery">
+    <div>
+      <Card title="Backup & Recovery" subtitle="Verified local backups; copies outside the server are not part of it">
+        {data && data.history.length > 0 && (
+          <div className="mb-4 flex gap-1" role="img" aria-label={t("The last {n} backups: {ok} succeeded", { n: data.history.length, ok: data.history.filter((r) => r.status === "SUCCESS").length })}>
+            {[...data.history].reverse().map((row, i) => (
+              <span key={row.attempted_at ?? i} title={`${row.attempted_at ?? ""} · ${t(statusLabels[row.status].label)}`}
+                className={cx("h-8 flex-1 rounded", row.status === "SUCCESS" ? "bg-emerald-500/60" : row.status === "FAILED" ? "bg-rose-500/80" : "bg-field")} />
+            ))}
+          </div>
+        )}
         <div className="grid gap-4 md:grid-cols-2">
           <KeyValue items={[
             ["Backup health", <State status={backup?.status ?? "UNKNOWN"} />],

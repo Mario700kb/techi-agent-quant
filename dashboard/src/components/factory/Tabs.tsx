@@ -71,7 +71,7 @@ export function TabBar<K extends string>({ tabs, selected, onSelect, label, idPr
             onKeyDown={(event) => move(event, index)}
             className={cx(
               "-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 rounded-t-md",
-              active ? "border-accent text-ink" : "border-transparent text-ink-3 hover:border-line hover:text-ink-2",
+              active ? "border-action text-ink" : "border-transparent text-ink-3 hover:border-line hover:text-ink-2",
             )}
           >
             {t(tab.label)}

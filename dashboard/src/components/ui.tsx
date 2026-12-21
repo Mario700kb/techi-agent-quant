@@ -1,4 +1,5 @@
 import { AlertTriangle, Inbox, Loader2, Lock, RefreshCw } from "lucide-react";
+import { useDensity } from "../lib/tableView";
 import { Children, createContext, useContext, type ReactNode } from "react";
 import { ApiError } from "../api/client";
 import { DASH, formatPercent, formatTimestamp, localZoneName, relativeTime, titleCase } from "../lib/format";
@@ -317,6 +318,8 @@ export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense, 
 }) {
   const tr = useTr();
   const t = useT();
+  const [density] = useDensity();
+  const tight = dense || density === "compact";
   if (rows.length === 0) return <>{empty ?? <EmptyState title="Nothing recorded yet" />}</>;
   return (
     <div className={cx("max-w-full overflow-x-auto overscroll-x-contain [scrollbar-width:thin]", sticky && "max-h-[70vh] overflow-y-auto")} role="region" aria-label={t("Scrollable table")} tabIndex={0}>
@@ -324,7 +327,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense, 
         <thead>
           <tr className="sticky top-0 z-[1] border-b border-line bg-surface text-left text-xs text-ink-3">
             {columns.map((column) => (
-              <th key={column.key} scope="col" className={cx("whitespace-nowrap px-3 py-2 font-medium", sticky && "sticky top-0 z-10 bg-surface shadow-[inset_0_-1px_0_var(--color-line)]", column.align === "right" && "text-right", column.align === "center" && "text-center", column.hideBelow && HIDE[column.hideBelow])}>
+              <th key={column.key} scope="col" className={cx("whitespace-nowrap px-3 py-2 font-medium first:pl-4 last:pr-4", sticky && "sticky top-0 z-10 bg-surface shadow-[inset_0_-1px_0_var(--color-line)]", column.align === "right" && "text-right", column.align === "center" && "text-center", column.hideBelow && HIDE[column.hideBelow])}>
                 {tr(column.header)}
               </th>
             ))}
@@ -345,7 +348,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense, 
                 selected !== undefined && selected === rowKey(row) && "bg-surface-2 shadow-[inset_2px_0_0_var(--accent)]")}
             >
               {columns.map((column) => (
-                <td key={column.key} className={cx("px-3 align-middle text-ink-2", column.wrap ? "min-w-[12rem] [overflow-wrap:anywhere]" : "whitespace-nowrap", dense ? "py-1.5" : "py-2.5", column.align === "right" && "text-right", column.align === "center" && "text-center", column.hideBelow && HIDE[column.hideBelow], column.className)}>
+                <td key={column.key} className={cx("px-3 align-middle text-ink-2 first:pl-4 last:pr-4", column.wrap ? "min-w-[12rem] [overflow-wrap:anywhere]" : "whitespace-nowrap", tight ? "py-1.5" : "py-2.5", column.align === "right" && "text-right", column.align === "center" && "text-center", column.hideBelow && HIDE[column.hideBelow], column.className)}>
                   {column.cell(row)}
                 </td>
               ))}
@@ -432,7 +435,7 @@ const TEXT_TONE: Record<Tone, string> = {
 export function LimitGauge({ label, used, limitLabel, detail }: { label: string; used: number | null | undefined; limitLabel: string; detail?: ReactNode }) {
   const known = used !== null && used !== undefined && Number.isFinite(used);
   const pct = known ? Math.max(0, Math.min(1, used)) : 0;
-  const tone: Tone = !known ? "neutral" : pct >= 1 ? "bad" : pct >= 0.7 ? "warn" : "ok";
+  const tone: Tone = !known ? "neutral" : pct >= 1 ? "bad" : pct >= 0.8 ? "warn" : "ok";
   const t = useT();
   const tr = useTr();
   return (

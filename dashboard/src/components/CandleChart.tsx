@@ -1,4 +1,5 @@
 import { Minus, Plus, RotateCcw } from "lucide-react";
+import { FULL_BOX, FullScreenButton, useFullScreen } from "./FullScreen";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { BarView, MarketSource, Preferences } from "../api/types";
 import { usePreferences } from "../lib/preferences";
@@ -179,13 +180,15 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const two = (x: number) => String(x).padStart(2, "0");
 
 export function CandleChart({
-  candles, digits, tfMinutes, height, compact = false, showEma = true, showVolume = true, markers = [], levels = [], trades = [], selectedTradeId = null, onSelectTrade,
+  candles, digits, tfMinutes, height: given, compact = false, showEma = true, showVolume = true, markers = [], levels = [], trades = [], selectedTradeId = null, onSelectTrade,
   livePrice, staleQuote, seriesKey, source, focusT, markT, initialCount = 100, label, toolbar,
 }: CandleChartProps) {
   const { price_colors, timezone } = usePreferences();
   const t = useT();
   const colors = candleColors(price_colors);
   const [boxRef, width] = useWidth<HTMLDivElement>();
+  const screen = useFullScreen();
+  const height = screen.height ?? given;
   const [count, setCount] = useState(initialCount);
   // the scrolled-back view is anchored in TIME (open time of its last visible candle); null follows the newest bar
   const [anchorT, setAnchorT] = useState<number | null>(null);
@@ -386,7 +389,7 @@ export function CandleChart({
   const every = geo ? Math.max(1, Math.ceil((width < 520 ? 70 : 96) / geo.step)) : 1;
 
   return (
-    <div className="min-w-0" title={compact ? [caption ?? t("source unknown"), hasLive ? null : staleQuote?.text].filter(Boolean).join(" · ") : undefined}>
+    <div className={screen.full ? FULL_BOX : "min-w-0"} title={compact ? [caption ?? t("source unknown"), hasLive ? null : staleQuote?.text].filter(Boolean).join(" · ") : undefined}>
       {!compact && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-1.5 font-mono text-xs text-ink-3" aria-live="polite">
           <span>O <b className="font-medium text-ink">{fmt(shown.o)}</b></span>
@@ -411,6 +414,7 @@ export function CandleChart({
             <button type="button" onClick={() => zoom(0.8)} aria-label={t("Zoom in")} className="grid size-8 place-items-center rounded-md border border-line text-ink-2 hover:bg-surface-2"><Plus className="size-3.5" /></button>
             <button type="button" onClick={() => zoom(1.25)} aria-label={t("Zoom out")} className="grid size-8 place-items-center rounded-md border border-line text-ink-2 hover:bg-surface-2"><Minus className="size-3.5" /></button>
             <button type="button" onClick={reset} aria-label={t("Reset chart view")} className="grid size-8 place-items-center rounded-md border border-line text-ink-2 hover:bg-surface-2"><RotateCcw className="size-3.5" /></button>
+            <FullScreenButton full={screen.full} onClick={screen.toggle} />
           </span>
         </div>
       )}

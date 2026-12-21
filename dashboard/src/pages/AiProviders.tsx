@@ -7,7 +7,6 @@ import { useServerText } from "../lib/serverText";
 // finishes and is then cleared; it never enters the query cache or any storage.
 // Every change asks for the password and a fresh authenticator code (reauth).
 
-import { SettingsTabs } from "../components/kit";
 import { AiCostsCard } from "../components/aiCosts";
 import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound, ShieldCheck } from "lucide-react";
@@ -44,7 +43,6 @@ export function AiProvidersPage() {
         title="AI Providers"
         description="API keys for the research agents. Keys are stored encrypted on the server and can never be shown again."
       />
-      <SettingsTabs />
       <QueryView query={providers}>
         {(info) => (
           <div className="space-y-4">

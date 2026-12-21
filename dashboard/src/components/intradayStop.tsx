@@ -3,6 +3,7 @@
 // The state shown is the server's last answer. One that could not be refreshed is shown as unknown, never as running, and the stops
 // stay usable without it.
 import { useQueryClient } from "@tanstack/react-query";
+import { OctagonMinus, Pause } from "lucide-react";
 import { useState } from "react";
 import { useTradeChart, type IntradayHalt, type TradeChartView } from "../api/charts";
 import { aiConfig } from "../api/client";
@@ -16,10 +17,19 @@ type Mode = "halt_new" | "flatten";
 const KEY = ["charts", "intraday"];
 
 export function IntradayStopCard() {
+  return (
+    <Card title="Intraday PAPER controls" subtitle="These stops affect Intraday PAPER only. Scalping Experimental PAPER has its own.">
+      <IntradayStops />
+    </Card>
+  );
+}
+
+/** The state of the stops and the two stops, wherever they are shown. */
+export function IntradayStops({ everyMs = 5000 }: { everyMs?: number }) {
   const t = useT();
   const st = useServerText();
   const client = useQueryClient();
-  const query = useTradeChart("intraday");
+  const query = useTradeChart("intraday", everyMs);
   const reauth = useReauth(false, [KEY]);
   const [asked, setAsked] = useState<Mode | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,7 +68,7 @@ export function IntradayStopCard() {
   const flatten = halt?.own?.mode === "flatten" || halt?.global?.mode === "flatten";
   const closing = flatten && (query.data?.positions ?? []).some((p) => p.status === "open");
   return (
-    <Card title="Intraday PAPER controls" subtitle="These stops affect Intraday PAPER only. Scalping Experimental PAPER has its own.">
+    <>
       <div className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
           {query.isPending && !halt && query.fetchStatus !== "paused" ? <Badge tone="neutral">{t("Loading")}</Badge>
@@ -67,8 +77,8 @@ export function IntradayStopCard() {
           {state && <span className="text-xs text-ink-3">{st(state.reason)} · <Timestamp iso={state.engaged_at} /></span>}
           <div className="ml-auto flex flex-wrap gap-2">
             {halt?.own && <Button tone="primary" onClick={resume}>{t("Resume")}</Button>}
-            <Button disabled={Boolean(halt?.own)} onClick={() => setAsked("halt_new")}>{t("Stop new entries")}</Button>
-            <Button tone="danger" disabled={halt?.own?.mode === "flatten"} onClick={() => setAsked("flatten")}>{t("Emergency stop")}</Button>
+            <Button disabled={Boolean(halt?.own)} onClick={() => setAsked("halt_new")}><Pause className="size-4" aria-hidden />{t("Stop new entries")}</Button>
+            <Button tone="danger" disabled={halt?.own?.mode === "flatten"} onClick={() => setAsked("flatten")}><OctagonMinus className="size-4" aria-hidden />{t("Emergency stop")}</Button>
           </div>
         </div>
         {!known && (!query.isPending || stale) && <Notice tone="warn" title="Stop state unknown">{t("It could not be read whether Intraday PAPER is stopped. Both stops still work.")}</Notice>}
@@ -89,6 +99,6 @@ export function IntradayStopCard() {
         </Modal>
       )}
       {reauth.dialog}
-    </Card>
+    </>
   );
 }

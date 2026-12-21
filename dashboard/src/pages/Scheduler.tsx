@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { aiConfig, schedulerApi } from "../api/client";
 import { useControlState, useHoldAnalytics, useScheduler } from "../api/hooks";
 import type { ContextState, ControlState, HoldAnalytics, RiskStatus, SchedulerChanges, SchedulerEvent, SchedulerMode, SchedulerSettings, SchedulerView } from "../api/types";
-import { MODE_LABEL, SchedulerBanner } from "../components/ControlState";
+import { ControlStateRibbon, MODE_LABEL, SchedulerBanner } from "../components/ControlState";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
 import { Badge, Button, Card, DataTable, EmptyState, ErrorState, KeyValue, Loading, Notice, PageHeader, QueryView, Timestamp } from "../components/ui";
 import { DASH } from "../lib/format";
@@ -107,6 +107,7 @@ export function SchedulerPage() {
     <>
       <PageHeader title="AI Scheduler" description="When the AI analysis runs, what the market scanner sees, and the AI market context. Nothing on this page can trade." />
       <div className="space-y-4">
+        <ControlStateRibbon full />
         {control.isError && <Notice tone="warn" title="Control state unavailable" />}
         {!control.isError && control.data && <SchedulerBanner state={control.data.scheduler} />}
         <QueryView query={query}>{(data) => (

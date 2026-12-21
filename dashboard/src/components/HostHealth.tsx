@@ -35,7 +35,7 @@ export function HostHealth() {
   const view = query.isError ? undefined : query.data;
   const overall = view?.available && view.status ? LEVEL[view.status] : undefined;
   return (
-    <section aria-label={t("Host health checks")} className="mb-4">
+    <section aria-label={t("Host health checks")}>
       <Card
         title="Host health checks"
         subtitle={view?.generated_at ? <>{t("Last check")} <Timestamp iso={view.generated_at} /></> : undefined}

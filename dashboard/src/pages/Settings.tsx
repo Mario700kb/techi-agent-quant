@@ -1,6 +1,5 @@
 import { T, TN, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
-import { SettingsTabs } from "../components/kit";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
@@ -25,7 +24,6 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title="Settings" description="Display preferences can be changed here. Everything else is shown read-only." />
-      <SettingsTabs />
       <QueryView query={settings}>{(data) => <SettingsBody data={data} />}</QueryView>
     </>
   );
@@ -43,10 +41,10 @@ function SettingsBody({ data }: { data: SettingsView }) {
         <AnalysisPreferencesPanel />
       </Grid>
       <Grid className="lg:grid-cols-2">
-        <Card title="Execution safety" actions={<Lock className="size-4 text-rose-500" aria-hidden />}>
+        <Card title="Execution safety" actions={<Lock className="size-4 text-ink-3" aria-hidden />}>
           <KeyValue
             items={[
-              ["Trading execution", <Badge key="e" tone="bad"><T>DISABLED</T></Badge>],
+              ["Trading execution", <Badge key="e" tone="neutral"><T>DISABLED</T></Badge>],
               ["Phase", data.execution.phase],
               ["Broker writes locked", t(data.execution.broker_writes_locked ? "yes (in code)" : "no")],
               ["Eligible account types", data.execution.allowed_account_kinds.map((k) => k.toUpperCase()).join(", ")],

@@ -1,5 +1,6 @@
 // The overview's top (V3.1): one row of states, then the two PAPER engines side by side, then their latest closes, the price sources and what
 // waits for the operator. The engines share nothing: every figure stands in the panel of the ledger it comes from, and no sum crosses them.
+import { ExternalLink } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useTradeChart, type ChartPosition, type TradeChartView } from "../api/charts";
@@ -19,6 +20,17 @@ const EVERY_MS = 60_000; // the ledgers move at closes; the live figures of the 
 export type Engine = "intraday" | "scalping" | "crypto";
 export const EDGE: Record<Engine, string> = { intraday: "border-t-intraday", scalping: "border-t-scalping", crypto: "border-t-field" };
 export const SWATCH: Record<Engine, string> = { intraday: "bg-intraday", scalping: "bg-scalping", crypto: "bg-ink-3" };
+
+/** One engine's charts in a window of its own, for a second monitor (V3.1 R1). The same address without the navigation. */
+export function OwnWindow({ engine }: { engine: "intraday" | "scalping" }) {
+  const t = useT();
+  return (
+    <a href={`/charts/${engine}?window=1`} target={`techi-${engine}`} className="inline-flex items-center gap-2 text-[13px] text-ink-3 hover:text-ink"
+      onClick={(event) => { if (window.open(`/charts/${engine}?window=1`, `techi-${engine}`, "popup,width=1600,height=1000")) event.preventDefault(); }}>
+      <ExternalLink className="size-4" aria-hidden />{t("Open in its own window")}
+    </a>
+  );
+}
 
 /** One engine of a choice: its colour is a small swatch, the open one has the stronger border. */
 export const engineTab = (active: boolean) =>

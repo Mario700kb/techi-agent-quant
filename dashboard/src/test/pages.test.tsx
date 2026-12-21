@@ -196,7 +196,7 @@ describe("System Health", () => {
   it("shows components, providers and the engine log", async () => {
     const { calls } = mockApi(scenarios.empty);
     renderApp("/health");
-    expect(await screen.findByText("Components")).toBeInTheDocument();
+    expect(await screen.findByText("Services")).toBeInTheDocument();
     expect(screen.getByText("AI provider configuration")).toBeInTheDocument();
     expect(screen.getByText("No engine event log yet")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Re-read engine output/ }));

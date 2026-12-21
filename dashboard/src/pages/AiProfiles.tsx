@@ -11,7 +11,7 @@ import { useState, type FormEvent } from "react";
 import { aiRegistry } from "../api/client";
 import { useAiProfiles } from "../api/hooks";
 import type { AiFusionOverrides, AiProfileContent, AiProfilesView, AiSlot, AiSlotSettings } from "../api/types";
-import { Drawer, SettingsTabs, TechDetails } from "../components/kit";
+import { Drawer, TechDetails } from "../components/kit";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
 import { Badge, Button, Card, DataTable, PageHeader, QueryView, Timestamp, type Column } from "../components/ui";
 import { DASH } from "../lib/format";
@@ -30,7 +30,6 @@ export function AiProfilesPage() {
   return (
     <>
       <PageHeader title="AI Profiles" description="Versioned bundles for live analysis: agents, models, prompts and Fusion settings. Saving never changes the live analysis; activating does." />
-      <SettingsTabs />
       <QueryView query={profiles}>{(data) => <ProfilesBody data={data} ask={reauth.ask} />}</QueryView>
       {reauth.dialog}
     </>

@@ -3,6 +3,7 @@
 // adds results of different evidence classes together and never turns an unknown value into zero. Nothing here can reach a broker,
 // and nothing here touches the Intraday PAPER engine.
 import { useQueryClient } from "@tanstack/react-query";
+import { OctagonMinus, Pause } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../api/client";
 import { useScalping, type Evidence, type ScalpBound, type ScalpGate, type ScalpPosition, type ScalpingView, type TickStreamView } from "../api/scalping";
@@ -96,14 +97,14 @@ function Panel({ view }: { view: ScalpingView }) {
   const results = view.results.filter((r) => view.experiment === null || r.experiment_id === view.experiment.id);
   return (
     <>
+      <Controls view={view} />
       {view.transport === "ticks" ? (
-        <Notice tone="warn" title="Every tick is judged, and nothing is sent to a broker">
+        <Notice tone="info" title="Every tick is judged, and nothing is sent to a broker">
           {t("Stops, targets and time limits are checked on every tick of the scalping terminal, in order. Commission and slippage are assumptions, and what the broker never sent to the terminal is unknown. Every position is virtual, on a separate USD 10,000 account.")}
         </Notice>
-      ) : <Notice tone="warn" title="Quotes are read about every 2 seconds, and nothing is sent to a broker">
+      ) : <Notice tone="info" title="Quotes are read about every 2 seconds, and nothing is sent to a broker">
         {t("Results of positions held for seconds are not reliable evidence: the engine sees a price only at each poll, so a stop, a target or a fill inside a poll is never observed. Every position is virtual, on a separate USD 10,000 account. Intraday PAPER is a different engine with a different account.")}
       </Notice>}
-      <Controls view={view} />
       {view.tick_stream && <TickStreamCard stream={view.tick_stream} />}
       <Grid className="xl:grid-cols-2">
         <QuoteCard view={view} />
@@ -163,15 +164,12 @@ function Controls({ view }: { view: ScalpingView }) {
   const t = useT();
   const st = useServerText();
   const code = useCode();
-  const [dialog, setDialog] = useState<Dialog>(null);
   const running = view.status === "running";
   const [tone, label] = STATUS[view.status] ?? ["neutral", view.status];
   const open = view.gates.filter((g) => !g.ok);
-  const canActivate = view.server_allowed && open.length === 0 && !running && !view.closing_all && view.problem === null;
-  const canEmergency = (running || view.active.some((p) => p.status === "open")) && !view.closing_all;
   return (
-    <Card title={NAME} subtitle="A virtual XAUUSD engine on its own USD 10,000 account. Off until the operator activates it. After a server restart an activated engine checks its ledger and goes on."
-      actions={<><OriginBadge origin="paper" /><Badge tone="warn">{t("EXPERIMENTAL")}</Badge></>}>
+    <Card className="border-t-[3px] border-t-scalping" title={NAME} subtitle="A virtual XAUUSD engine on its own USD 10,000 account. Off until the operator activates it. After a server restart an activated engine checks its ledger and goes on."
+      actions={<><OriginBadge origin="paper" /><Badge tone="accent">{t("EXPERIMENTAL")}</Badge></>}>
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           <div>
@@ -184,12 +182,7 @@ function Controls({ view }: { view: ScalpingView }) {
           </div>
           <Stat label="Server permission" value={<Badge tone={view.server_allowed ? "ok" : "bad"}>{t(view.server_allowed ? "Allowed" : "Not allowed")}</Badge>} />
           <Stat label="Engine heartbeat" value={<span className="text-sm"><Timestamp iso={view.last_tick_at} /></span>} />
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <Button tone="primary" disabled={!canActivate} onClick={() => setDialog("activate")}
-              title={canActivate ? undefined : t("Activation needs every condition met and the engine not running.")}><T>Activate</T></Button>
-            <Button disabled={!running} onClick={() => setDialog("stop")}><T>Stop new entries</T></Button>
-            <Button tone="danger" disabled={!canEmergency} onClick={() => setDialog("emergency")}><T>Emergency stop</T></Button>
-          </div>
+          <div className="ml-auto"><ScalpingStops view={view} /></div>
         </div>
         {view.closing_all && <Notice tone="warn" title="Closing all positions"><T>Every open virtual position is being closed at the next observed price. No new entry is made.</T></Notice>}
         {view.problem && <Notice tone="bad" title="Configuration problem">{st(view.problem)}</Notice>}
@@ -209,10 +202,32 @@ function Controls({ view }: { view: ScalpingView }) {
         <Gates gates={view.gates} eligible={view.eligible} />
         <p className="text-xs text-ink-3"><T>A stop is final for this activation: only a new activation with your password and a code starts the engine again. Both stops affect this virtual engine only.</T></p>
       </div>
+    </Card>
+  );
+}
+
+/** Activate, stop new entries, emergency stop: the engine's own controls, wherever they are shown. */
+export function ScalpingStops({ view }: { view: ScalpingView }) {
+  const t = useT();
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const running = view.status === "running";
+  const open = view.gates.filter((g) => !g.ok);
+  const canActivate = view.server_allowed && open.length === 0 && !running && !view.closing_all && view.problem === null;
+  const canEmergency = (running || view.active.some((p) => p.status === "open")) && !view.closing_all;
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        {/* neutral on purpose: a filled coral button never stands next to the emergency stop */}
+        <Button disabled={!canActivate} onClick={() => setDialog("activate")}
+          title={canActivate ? undefined : t("Activation needs every condition met and the engine not running.")}><T>Activate</T></Button>
+        <Button disabled={!running} onClick={() => setDialog("stop")}><Pause className="size-4" aria-hidden /><T>Stop new entries</T></Button>
+        <span className="mx-1 hidden h-8 border-l border-line sm:block" aria-hidden />
+        <Button tone="danger" disabled={!canEmergency} onClick={() => setDialog("emergency")}><OctagonMinus className="size-4" aria-hidden /><T>Emergency stop</T></Button>
+      </div>
       {dialog === "activate" && <ActivateDialog view={view} onClose={() => setDialog(null)} />}
       {dialog === "stop" && <StopDialog emergency={false} onClose={() => setDialog(null)} />}
       {dialog === "emergency" && <StopDialog emergency onClose={() => setDialog(null)} />}
-    </Card>
+    </>
   );
 }
 

@@ -12,6 +12,8 @@ import { ActiveExecutionsIndicator } from "./ExecutionsIndicator";
 import { statusStyle } from "../lib/status";
 import { Badge, cx, ExecutionDisabledBadge, PageTitles, StatusDot } from "./ui";
 import { ControlStateRibbon } from "./ControlState";
+import { SettingsNav } from "./kit";
+import { SessionWarning } from "./SessionWarning";
 import { BrandMark } from "./BrandMark";
 import { InstallAppButton } from "./InstallApp";
 import { useOperatorActions } from "../pages/Actions";
@@ -153,22 +155,21 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
   );
 }
 
-/** The pages of the current area, as tabs under the header. */
+/** The pages of the current area, above its content. */
 function AreaTabs() {
   const t = useT();
   const location = useLocation();
   const search = new URLSearchParams(location.search);
   const area = currentArea(location.pathname, search);
-  if (!area || area.items.length < 2) return null;
+  if (!area || area.items.length < 2 || area.group === "Settings") return null; // the settings have their own grouped navigation
   return (
-    <nav aria-label={t("Pages of this area")} className="overflow-x-auto border-b border-line px-4 [scrollbar-width:none] lg:px-6 2xl:px-7">
-      <div className="flex gap-1">
+    <nav aria-label={t("Pages of this area")} className="mb-4 overflow-x-auto [scrollbar-width:none]">
+      <div className="inline-flex min-w-max rounded-lg border border-line bg-surface p-0.5">
         {area.items.map((item) => {
           const active = isNavActive(item, location.pathname, search);
           return (
             <Link key={item.to} to={item.to} aria-current={active ? "page" : undefined}
-              className={cx("inline-flex h-11 items-center whitespace-nowrap px-3 text-sm font-medium",
-                active ? "text-ink shadow-[inset_0_-2px_0_var(--action)]" : "text-ink-3 hover:text-ink")}>
+              className={cx("inline-flex h-8 items-center whitespace-nowrap rounded-md px-3 text-sm", active ? "bg-surface-2 text-ink ring-1 ring-line" : "text-ink-3 hover:text-ink")}>
               {t(item.label)}
             </Link>
           );
@@ -362,6 +363,19 @@ export function Layout({ children }: { children: ReactNode }) {
       return !value;
     });
   };
+  if (search.get("window") === "1") {
+    return (
+      <div className="min-h-full">
+        <header className="sticky top-0 z-30 flex min-h-12 flex-wrap items-center gap-2 border-b border-line bg-canvas px-4 py-1.5">
+          <BrandMark className="size-7 shrink-0" glow={false} />
+          <span className="mr-auto text-[15px] font-semibold text-ink" data-testid="current-area">{current ? t(current.label) : "TECHI Quant"}</span>
+          <UtcClock /><PrimaryPill /><ScalpingPill /><ExecutionDisabledBadge />
+        </header>
+        <ControlStateRibbon />
+        <main className="px-4 py-4"><SessionWarning /><PageTitles.Provider value={[current?.label ?? ""]}>{children}</PageTitles.Provider></main>
+      </div>
+    );
+  }
   return (
     <div className="flex min-h-full">
       {/* tablet: icon rail; desktop: full sidebar unless collapsed */}
@@ -424,12 +438,15 @@ export function Layout({ children }: { children: ReactNode }) {
               {api.tone === "bad" ? <Badge tone="bad" title={api.title}>{api.text}</Badge> : <span className="sr-only" title={api.title}>{api.text}</span>}
             </div>
           </div>
-          <AreaTabs />
         </header>
-        <ControlStateRibbon />
+        {location.pathname !== "/health" && location.pathname !== "/scheduler" && <ControlStateRibbon />}{/* those two list the whole state */}
         <CredentialStoreBanner />
         <main className="w-full flex-1 px-4 py-4 pb-24 md:pb-6 lg:px-6 lg:py-6 2xl:px-7">
-          <PageTitles.Provider value={[area?.group ?? "", area && area.items.length > 1 ? current?.label ?? "" : ""]}>{children}</PageTitles.Provider>
+          <SessionWarning />
+          <AreaTabs />
+          <PageTitles.Provider value={[area?.group ?? "", current?.label ?? ""]}>
+            {area?.group === "Settings" ? <div className="grid items-start gap-4 xl:grid-cols-[17rem_minmax(0,1fr)]"><SettingsNav /><div className="min-w-0">{children}</div></div> : children}
+          </PageTitles.Provider>
         </main>
         <footer className="hidden flex-wrap gap-x-2 border-t border-line px-6 py-3 text-[11px] text-ink-3 md:flex">
           <span>TECHI Quant</span>

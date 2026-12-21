@@ -12,6 +12,7 @@ import { DayBars, EquityChart } from "../components/EquityChart";
 import { LineChart } from "../components/LineChart";
 import { EnginePanel, EngineState, LatestCloses, LINK, OperatorCard, PanelHeading, SourcesCard, StatusTiles } from "../components/enginePanels";
 import { KpiTile } from "../components/kit";
+import { ResearchPipeline } from "../components/strategySummary";
 import { useTradeChart } from "../api/charts";
 import { ScalpingCards, ScalpingKpis, sourceName } from "../components/scalpingOverview";
 import { ConsensusHeatmap, InstrumentChart, SemiGauge, tickIsFresh } from "../components/market";
@@ -156,6 +157,7 @@ function OverviewBody({ data }: { data: Overview }) {
         <SourcesCard className="xl:col-span-4" />
         <OperatorCard className="xl:col-span-3" />
       </div>
+      <ResearchPipeline link />
 
       <div className="grid gap-4 lg:grid-cols-12">
         <Card className="lg:col-span-8" title={symbol ? `${symbol} · M15` : t("Market")} subtitle="Completed DEMO bars, AI signals and open PAPER positions"

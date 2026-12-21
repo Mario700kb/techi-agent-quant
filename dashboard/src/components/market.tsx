@@ -282,7 +282,7 @@ export function SemiGauge({ value, max, format, label }: { value: number | null 
   const t = useT();
   const known = value !== null && value !== undefined && max !== null && max !== undefined && max > 0;
   const r = known ? Math.min(1, Math.max(0, value / max)) : 0;
-  const tone = !known ? "var(--color-ink-3)" : r >= 0.9 ? "var(--bad)" : r >= 0.66 ? "var(--warn)" : "var(--ok)";
+  const tone = !known ? "var(--color-ink-3)" : r >= 1 ? "var(--bad)" : r >= 0.8 ? "var(--warn)" : "var(--ok)";
   const cx0 = 100, cy = 96, R = 78;
   const a = Math.PI * (1 - Math.max(r, 0.005));
   const ex = cx0 + R * Math.cos(a), ey = cy - R * Math.sin(a);

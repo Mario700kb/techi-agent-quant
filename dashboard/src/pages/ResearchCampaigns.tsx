@@ -142,7 +142,7 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
           {message && <p role="status" className="text-xs text-rose-500">{message}</p>}
           {selected && <CampaignDetail campaignKey={selected} ask={ask} />}
           <div className="flex flex-wrap items-center gap-2">
-            <Link to="/research/new" className="inline-flex min-h-9 items-center rounded-md bg-action px-3 text-xs font-medium text-on-action hover:bg-action-hover"><T>New campaign</T></Link>
+            <Link to="/research/new" className="inline-flex h-9 items-center rounded-lg border border-field px-3 text-[13px] font-medium text-ink hover:bg-surface-2"><T>New campaign</T></Link>
             <span className="text-xs text-ink-3"><T>The guided wizard (validated as you go). The complete form stays available below as the advanced form.</T></span>
           </div>
           <TechDetails summary={t("Advanced form")}>

@@ -155,7 +155,7 @@ describe("polling budget per page (reads per minute)", () => {
     expect(counts.visible["research/campaigns/rc-0001"] ?? 0).toBeLessThanOrEqual(1);
     expect(counts.visible["research/campaigns"] ?? 0).toBeLessThanOrEqual(1);
     // Budget (after the 2026-12-09 change; the live charts read quotes once a second while visible).
-    expect(counts.visibleTotal).toBeLessThanOrEqual(LIVE_CHART_PAGES.has(route) ? 246 : 125); // 240 + the header's read of the scalping quote and the overview's two ledgers (one a minute each, V3.1)
+    expect(counts.visibleTotal).toBeLessThanOrEqual(LIVE_CHART_PAGES.has(route) ? 254 : 125); // 240 + V3.1: the header's scalping quote, the two ledgers and the stop state beside the chart (every 15 to 60 s)
   }, 30_000);
 
   it("keeps polling a RUNNING campaign (list and detail at most every 30 s)", async () => {

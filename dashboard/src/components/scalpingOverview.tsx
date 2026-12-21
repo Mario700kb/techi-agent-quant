@@ -31,11 +31,9 @@ export function sourceName(source: { terminal_id?: string | null; account_login_
   return `MT5 ${source.account_login_masked ? `${source.account_login_masked} · ` : ""}${source.terminal_id}`;
 }
 
-export function ScalpingKpis() {
-  const t = useT();
-  const query = useScalping(EVERY_MS);
+/** The virtual account over its recorded closes: points, marks and the closes themselves (none while the account is unknown). */
+export function useScalpingEquity(view: ScalpingView | undefined) {
   const chart = useTradeChart("scalping", 60_000).data;
-  const view = query.data;
   // the account's balance after each recorded close, back from the balance of now: every close moved it, whatever its evidence class
   const closes = (chart?.positions ?? []).filter((p) => p.status === "closed" && p.closed_at !== null && p.net !== null).sort((x, y) => x.closed_at!.localeCompare(y.closed_at!));
   const balance = view?.account.balance ?? null;
@@ -47,6 +45,14 @@ export function ScalpingKpis() {
   ];
   let after = points[0]?.balance ?? 0;
   const marks = closes.map((p) => { after += p.net!; return { ts: p.closed_at!, profit: p.net!, reason: p.close_reason, instrument: INSTRUMENT, side: p.side, balance_after: after, counted: p.evidence === "reliable" }; });
+  return { points, marks, closes };
+}
+
+export function ScalpingKpis() {
+  const t = useT();
+  const query = useScalping(EVERY_MS);
+  const view = query.data;
+  const { points, marks, closes } = useScalpingEquity(view);
   return (
     <EnginePanel engine="scalping" id="overview-scalping" title="Scalping Experimental PAPER"
       subtitle={<><T>Rule-based, no AI</T>{view && sourceName(view.quote.source) && <><span aria-hidden>·</span><span>{sourceName(view.quote.source)}</span></>}</>}

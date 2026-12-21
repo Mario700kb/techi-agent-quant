@@ -3,7 +3,7 @@ import { useControlState } from "../api/hooks";
 import type { ControlState, SchedulerMode } from "../api/types";
 import { useT } from "../lib/i18n";
 import type { Tone } from "../lib/status";
-import { Badge, Notice, Timestamp } from "./ui";
+import { Badge, cx, Notice, Timestamp } from "./ui";
 
 export const MODE_LABEL: Record<SchedulerMode, string> = {
   FIXED_INTERVAL: "Fixed interval",
@@ -31,16 +31,19 @@ const EA_STATUS: Record<ControlState["ea_bridge_status"], { label: string; tone:
 
 export const ANALYSIS_SCHEDULE_LINK = "/settings/ai-providers#analysis-schedule";
 
-export function ControlStateRibbon() {
+/** On every page only what needs attention (nothing when all is as intended); ``full`` lists the whole state (System, AI Scheduler). */
+export function ControlStateRibbon({ full = false }: { full?: boolean }) {
   const t = useT();
   const query = useControlState();
   const state = query.isError ? undefined : query.data;
   const scheduler = state ? SCHEDULER_STATUS[state.scheduler.status] : undefined;
   const ea = state ? EA_STATUS[state.ea_bridge_status] : undefined;
+  const calm = state && scheduler && ea && !state.kill_switch_engaged && scheduler.tone !== "warn" && scheduler.tone !== "bad" && ea.tone !== "warn" && ea.tone !== "bad";
+  if (!full && (calm || (!state && !query.isError))) return null;
 
   return (
-    <div role="region" aria-label={t("Effective system state")}
-      className="flex flex-wrap items-center gap-1.5 border-b border-line bg-surface px-3 py-1.5 sm:px-4 lg:px-6">
+    <div role="region" aria-label={t(full ? "Effective system state" : "Needs attention")}
+      className={cx("flex flex-wrap items-center gap-1.5", full ? "rounded-xl border border-line bg-surface px-4 py-3" : "border-b border-line bg-surface px-4 py-1.5 lg:px-6 2xl:px-7")}>
       {!state || !scheduler || !ea ? (
         <Badge tone={query.isError ? "warn" : "neutral"}>
           {t(query.isError ? "Control state unavailable" : "Loading control state")}
@@ -50,17 +53,17 @@ export function ControlStateRibbon() {
           <Link to="/scheduler" className="rounded-md focus-visible:outline-2 focus-visible:outline-accent">
             <Badge tone={scheduler.tone}>{t(scheduler.label)} · {t(MODE_LABEL[state.scheduler.mode])}</Badge>
           </Link>
-          <Badge tone={state.paid_execution_enabled ? "warn" : "neutral"}>
+          {full && <Badge tone="neutral">
             {t("Paid AI")} · {t(state.paid_execution_enabled ? "ON" : "OFF")}
-          </Badge>
-          <Badge tone={state.kill_switch_engaged ? "bad" : "neutral"}>
+          </Badge>}
+          {(full || state.kill_switch_engaged) && <Badge tone={state.kill_switch_engaged ? "bad" : "neutral"}>
             {t("Kill switch")} · {t(state.kill_switch_engaged ? "Engaged" : "Released")}
-          </Badge>
-          <Badge tone={ea.tone}>{t("EA bridge")} · {t(ea.label)}</Badge>
-          <Badge>{state.mt5_login_masked ? `MT5 ${state.mt5_login_masked}` : t("MT5 identity unavailable")}</Badge>
-          <Badge title={state.commit ?? undefined}>
+          </Badge>}
+          {(full || ea.tone === "warn" || ea.tone === "bad") && <Badge tone={ea.tone}>{t("EA bridge")} · {t(ea.label)}</Badge>}
+          {full && <Badge>{state.mt5_login_masked ? `MT5 ${state.mt5_login_masked}` : t("MT5 identity unavailable")}</Badge>}
+          {full && <Badge title={state.commit ?? undefined}>
             {state.release ?? t("Release unknown")} · {state.commit?.slice(0, 12) ?? t("Commit unknown")}
-          </Badge>
+          </Badge>}
         </>
       )}
     </div>

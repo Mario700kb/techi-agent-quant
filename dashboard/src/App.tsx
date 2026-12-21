@@ -1,8 +1,8 @@
 import { Component, lazy, Suspense, type ReactNode } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router";
-import { Layout } from "./components/Layout";
+import { Link, Navigate, Route, Routes, useLocation } from "react-router";
+import { Layout, NAV_GROUPS } from "./components/Layout";
 import { Button, EmptyState, Loading } from "./components/ui";
-import { T } from "./lib/i18n";
+import { T, useT } from "./lib/i18n";
 import { AuthGate } from "./lib/auth";
 import { PreferencesProvider } from "./lib/preferences";
 
@@ -56,6 +56,18 @@ export class PageLoadBoundary extends Component<{ children: ReactNode }, { faile
   }
 }
 
+/** An address that is no page: the nine areas, so that nobody is left at a dead end. */
+function NotFound() {
+  const t = useT();
+  return (
+    <EmptyState title="Page not found">
+      <span className="mt-3 flex flex-wrap justify-center gap-2">
+        {NAV_GROUPS.map((g) => <Link key={g.group} to={g.items[0]!.to} className="inline-flex h-9 items-center rounded-lg border border-line px-3 text-[13px] text-ink hover:bg-surface-2">{t(g.group)}</Link>)}
+      </span>
+    </EmptyState>
+  );
+}
+
 export function App() {
   const location = useLocation();
   return (
@@ -100,7 +112,7 @@ export function App() {
           <Route path="/settings/config-history" element={<ConfigHistoryPage />} />
           <Route path="/settings/mt5-accounts" element={<Mt5AccountsPage />} />
           <Route path="/settings/security" element={<SecurityPage />} />
-          <Route path="*" element={<EmptyState title="Page not found" />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
         </Suspense>
         </PageLoadBoundary>

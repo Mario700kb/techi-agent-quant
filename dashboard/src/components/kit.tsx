@@ -75,21 +75,24 @@ export function SectionTitle({ children }: { children: ReactNode }) {
   return <h3 className="mb-2 text-sm font-semibold text-ink-2">{Children.map(children, (c) => tr(c))}</h3>;
 }
 
-/** Used share of a limit; the fill turns amber at 2/3 and red at 90 %. Unknown is said, never drawn as 0. */
-export function Meter({ label, used, limit, format, note }: { label: string; used: number | null | undefined; limit: number | null | undefined; format: (v: number) => string; note?: string }) {
+/** Used share of a limit: amber from 80 %, red at the limit (V3.1). The two marks stand at 50 % and 80 %. Unknown is said, never drawn as 0. */
+export function Meter({ label, used, limit, format, note, detail }: { label: string; used: number | null | undefined; limit: number | null | undefined; format: (v: number) => string; note?: string; detail?: ReactNode }) {
   const known = used !== null && used !== undefined && Number.isFinite(used) && limit !== null && limit !== undefined && limit > 0;
   const r = known ? Math.min(1, Math.max(0, used / limit)) : 0;
-  const fill = r >= 0.9 ? "bg-rose-500" : r >= 0.66 ? "bg-amber-400" : "bg-ink-2";
+  const fill = r >= 1 ? "bg-rose-500" : r >= 0.8 ? "bg-amber-400" : "bg-emerald-500";
   const t = useT();
+  const tr = useTr();
   return (
-    <div className="border-b border-line py-2.5 last:border-b-0">
-      <div className="flex items-baseline justify-between gap-3 text-sm">
-        <span className="text-ink-2">{t(label)}{note && <span className="ml-1 text-xs text-ink-3">{t(note)}</span>}</span>
-        <span className="num text-xs text-ink">{known ? format(used) : t("unknown")} <span className="text-ink-3">/ {limit !== null && limit !== undefined ? format(limit) : "?"}</span></span>
+    <div>
+      <div className="flex items-baseline justify-between gap-3 text-[13px]">
+        <span className="text-ink-3">{t(label)}</span>
+        <span className="num text-ink-3"><b className="text-ink">{known ? format(used) : t("unknown")}</b> / {limit !== null && limit !== undefined ? format(limit) : "?"}{note && ` ${t(note)}`}</span>
       </div>
-      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label={t(label)} aria-valuenow={known ? used : undefined} aria-valuemin={0} aria-valuemax={limit ?? undefined}>
-        {known && <div className={cx("h-full rounded-full", fill)} style={{ width: `${Math.max(r * 100, 1.5)}%` }} />}
+      <div className="relative mt-2 h-2 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label={t(label)} aria-valuenow={known ? used : undefined} aria-valuemin={0} aria-valuemax={limit ?? undefined}>
+        {known && r > 0 && <div className={cx("h-full rounded-full", fill)} style={{ width: `${Math.max(r * 100, 1)}%` }} />}
+        <i className="absolute inset-y-0 left-1/2 w-0.5 bg-canvas" aria-hidden /><i className="absolute inset-y-0 left-[80%] w-0.5 bg-canvas" aria-hidden />
       </div>
+      {detail && <div className="mt-2 text-xs text-ink-3">{tr(detail)}</div>}
     </div>
   );
 }
@@ -136,26 +139,37 @@ export function PathStep({ step, title, value, detail }: { step: number; title: 
   );
 }
 
-/** The configuration pages as one set of tabs (each tab is its own route). */
-export function SettingsTabs() {
+const SETTINGS: Array<{ group: string; items: Array<{ to: string; label: string }> }> = [
+  { group: "Account", items: [{ to: "/settings", label: "Preferences and overview" }, { to: "/settings/security", label: "Account and security" }] },
+  { group: "Trading", items: [{ to: "/settings/mt5-accounts", label: "MT5 accounts" }, { to: "/control", label: "EA PAPER portfolios" }] },
+  { group: "AI", items: [
+    { to: "/settings/ai-providers", label: "AI providers" }, { to: "/settings/ai-models", label: "AI models" }, { to: "/settings/ai-profiles", label: "AI profiles" }, { to: "/scheduler", label: "Analysis and schedule" },
+  ] },
+  { group: "Audit", items: [{ to: "/settings/config-history", label: "Configuration history" }, { to: "/health", label: "System and maintenance" }] },
+];
+
+/** The settings pages, grouped (V3.1). On a narrow screen the groups stand side by side and scroll. */
+export function SettingsNav() {
   const t = useT();
-  const tabs = [
-    { to: "/settings", label: "General & read-only config" },
-    { to: "/settings/ai-providers", label: "AI providers" },
-    { to: "/settings/ai-models", label: "AI models" },
-    { to: "/settings/ai-profiles", label: "AI profiles" },
-    { to: "/settings/config-history", label: "Configuration history" },
-    { to: "/settings/mt5-accounts", label: "MT5 accounts" },
-    { to: "/settings/security", label: "Security" },
-  ];
   return (
-    <nav aria-label={t("Settings sections")} className="-mx-1 mb-4 flex gap-1 overflow-x-auto border-b border-line px-1">
-      {tabs.map((tab) => (
-        <NavLink key={tab.to} to={tab.to} end
-          className={({ isActive }) => cx("-mb-px min-h-10 shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium", isActive ? "border-action text-ink" : "border-transparent text-ink-3 hover:text-ink")}>
-          {t(tab.label)}
-        </NavLink>
+    <nav aria-label={t("Settings sections")} className="flex min-w-0 gap-4 overflow-x-auto rounded-xl border border-line bg-surface p-3 [scrollbar-width:none] xl:sticky xl:top-20 xl:block xl:space-y-3">
+      {SETTINGS.map(({ group, items }) => (
+        <div key={group} className="shrink-0">
+          <div className="px-3 pb-1 text-xs text-ink-3">{t(group)}</div>
+          <div className="flex gap-1 xl:block xl:space-y-0.5">
+            {items.map((item) => (
+              <NavLink key={item.to} to={item.to} end className={({ isActive }) => cx("flex h-10 items-center whitespace-nowrap rounded-lg px-3 text-sm font-medium", isActive ? "bg-surface-2 text-ink shadow-[inset_3px_0_0_var(--action)]" : "text-ink-3 hover:bg-surface-2 hover:text-ink")}>
+                {t(item.label)}
+              </NavLink>
+            ))}
+          </div>
+        </div>
       ))}
     </nav>
   );
+}
+
+/** Kept for the Security page only: the navigation stands in the layout now (SettingsNav). */
+export function SettingsTabs() {
+  return null;
 }

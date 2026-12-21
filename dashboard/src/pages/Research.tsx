@@ -6,9 +6,10 @@
 // strategy. Engineering acceptance, financial result, qualification and learning eligibility are shown apart, and
 // LEGACY_UNVERIFIED archives are never mixed with sealed evidence.
 
+import { ResearchSummary } from "../components/strategySummary";
 import { useQuery } from "@tanstack/react-query";
 import { useState, type ChangeEvent, type FormEvent } from "react";
-import { Navigate, useSearchParams } from "react-router";
+import { Link, Navigate, useSearchParams } from "react-router";
 import { api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
 import type { AgentEstimate, LifecycleTrace, DiagnosticsGroup, HypothesisStatus, HypothesisView, Lesson, ResearchLearning, ResearchBacktestSpec, ResearchEvidenceSummary, ResearchInputCost, ResearchInputDataset, ResearchInputStrategy, ResearchPackage, ResearchStatuses } from "../api/types";
@@ -67,10 +68,14 @@ export function ResearchPage() {
   }
   return (
     <>
-      <PageHeader title="Strategy Research" description="Create a campaign, choose the AI model, the objective, the strategy families, the limits and the budget, and start it: generation, registration, backtests, stress, robustness, learning, improvement and ranking then run automatically. Research records only: nothing here sends an order." />
-      <div className="mb-4"><ProgramOverviewCard /></div>
-      <ScalpStudyCard />
-      <CampaignsCard ask={reauth.ask} />
+      <PageHeader title="Strategy Research" description="Create a campaign, choose the AI model, the objective, the strategy families, the limits and the budget, and start it: generation, registration, backtests, stress, robustness, learning, improvement and ranking then run automatically. Research records only: nothing here sends an order."
+        actions={<Link to="/research/new" className="inline-flex h-10 items-center rounded-lg bg-action px-4 text-sm font-medium text-on-action hover:bg-action-hover"><T>New campaign</T></Link>} />
+      <div className="space-y-4">
+        <ResearchSummary />
+        <ScalpStudyCard />
+        <div id="campaigns" className="scroll-mt-20"><CampaignsCard ask={reauth.ask} /></div>
+        <ProgramOverviewCard />
+      </div>
       {reauth.dialog}
     </>
   );

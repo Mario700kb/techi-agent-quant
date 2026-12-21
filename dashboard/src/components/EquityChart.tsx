@@ -3,6 +3,7 @@ import { formatSigned } from "../lib/format";
 import { T, useLanguage, useT } from "../lib/i18n";
 import { usePreferences } from "../lib/preferences";
 import { useWidth } from "./CandleChart";
+import { FULL_BOX, FullScreenButton, useFullScreen } from "./FullScreen";
 import { cx } from "./ui";
 
 export interface EquityPointView { ts: string; balance: number; equity: number }
@@ -29,7 +30,7 @@ function ticks(lo: number, hi: number, n: number): number[] {
  * Equity (area, green above the starting balance and red below), the realized balance and the fall from the running peak, from recorded points
  * only: the line is flat between two of them, because nothing in between was recorded. Closes are marked; hovering shows the values at that time.
  */
-export function EquityChart({ points, marks = [], baseline, currency = "USD", height = 190, drawdown = true, ranges = true }: {
+export function EquityChart({ points, marks = [], baseline, currency = "USD", height: given = 190, drawdown = true, ranges = true }: {
   points: EquityPointView[];
   marks?: EquityMark[];
   baseline: number;
@@ -46,6 +47,8 @@ export function EquityChart({ points, marks = [], baseline, currency = "USD", he
   const svg = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [range, setRange] = useState<Range>("ALL");
+  const screen = useFullScreen(240);
+  const height = screen.height ?? given;
   const all = useMemo(() => {
     let peak = baseline;
     return points.map((p) => { peak = Math.max(peak, p.equity); return { t: Date.parse(p.ts), e: p.equity, b: p.balance, dd: peak > 0 ? p.equity / peak - 1 : 0 }; });
@@ -92,20 +95,21 @@ export function EquityChart({ points, marks = [], baseline, currency = "USD", he
   };
 
   return (
-    <div className="space-y-2">
+    <div className={screen.full ? `${FULL_BOX} space-y-2` : "space-y-2"}>
       <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
         <span className="text-ink-3">{t("Equity")} <b className="num text-ink">{money(last.e)}</b></span>
         <span className={cx("num", change >= 0 ? "text-emerald-400" : "text-rose-400")}>{formatSigned(change)} ({((change / baseline) * 100).toFixed(2)} %)</span>
         {last.b !== last.e && <span className="text-ink-3">{t("Realized balance")} <b className="num text-ink">{money(last.b)}</b></span>}
         <span className="text-ink-3">{t("max drawdown")} <b className="num text-ink">{Math.abs(maxDd * 100).toFixed(2)} %</b></span>
-        {ranges && (
-          <span className="ml-auto inline-flex rounded-lg border border-line bg-surface-2 p-0.5" role="group" aria-label={t("Period")}>
+        <span className="ml-auto flex items-center gap-2">{ranges && (
+          <span className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5" role="group" aria-label={t("Period")}>
             {(Object.keys(RANGES) as Range[]).map((r) => (
               <button key={r} type="button" aria-pressed={range === r} onClick={() => { setRange(r); setHover(null); }}
                 className={cx("h-7 rounded-md px-2.5 text-xs font-medium", range === r ? "bg-surface text-ink ring-1 ring-line" : "text-ink-3 hover:text-ink")}>{t(r === "ALL" ? "All@range" : r)}</button>
             ))}
           </span>
         )}
+        <FullScreenButton full={screen.full} onClick={screen.toggle} /></span>
       </div>
       <div ref={box} className="relative">
         <svg ref={svg} width={width} height={total} viewBox={`0 0 ${width} ${total}`} className="block max-w-full" role="img"

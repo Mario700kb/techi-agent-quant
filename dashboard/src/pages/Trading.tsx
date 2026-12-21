@@ -2,16 +2,19 @@ import { PaperStatus, RISK_STEP } from "../components/paperExecution";
 import { TradeIntelligence } from "../components/fusion2";
 import { T, TN, useT } from "../lib/i18n";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { api } from "../api/client";
-import { useAgents, useBars, useBroker, useLiveTick, useLiveTicks, useDeals, useMarket, useMarketHistory, usePaper, usePositions, useSignalPaper, useSignals, useSpecs } from "../api/hooks";
+import { useAgents, useBars, useBroker, useLiveTick, useLiveTicks, useDeals, useMarket, useMarketHistory, usePaper, usePositions, useRisk, useSignalPaper, useSignals, useSpecs } from "../api/hooks";
 import { CandleLegend, useChartHeight } from "../components/CandleChart";
 import { agentColor, InstrumentChart, TIMEFRAMES, type ChartTimeframe } from "../components/market";
 import type { MarketView, ServerTime } from "../api/types";
 import { CryptoTerminal } from "../components/crypto";
 import { ScalpingPanel } from "../components/scalping";
-import { engineTab, LINK, SWATCH, type Engine } from "../components/enginePanels";
+import { useTradeChart } from "../api/charts";
+import { IntradayStops } from "../components/intradayStop";
+import { sourceName } from "../components/scalpingOverview";
+import { engineTab, LINK, OwnWindow, SWATCH, type Engine } from "../components/enginePanels";
 import { EquityChart } from "../components/EquityChart";
 import { LineChart } from "../components/LineChart";
 import {
@@ -35,7 +38,7 @@ import {
   StatusPill,
   Timestamp,
 } from "../components/ui";
-import { DASH, formatDuration, formatLatency, formatNumber, formatPercent, formatPrice, formatUtcOffset, linkSecurityLabel, priceDigits, titleCase } from "../lib/format";
+import { DASH, formatDuration, formatLatency, formatNumber, formatPercent, formatPrice, formatSigned, formatUtcOffset, linkSecurityLabel, priceDigits, titleCase } from "../lib/format";
 
 const VENUE_KEY = "techi.trading.venue";
 const SECTION_KEY = "techi.trading.paper-section";
@@ -76,7 +79,7 @@ export function TradingPage() {
           ))}
         </div>
         <p className="min-w-0 flex-1 basis-80 text-xs text-ink-3">{t(ENGINES[engine].description)}</p>
-        {engine !== "crypto" && <Link to={`/charts/${engine}`} className={LINK}>{t(engine === "intraday" ? "Stop or resume Intraday PAPER" : "Scalping charts")}</Link>}
+        {engine !== "crypto" && <span className="flex flex-wrap items-center gap-4"><Link to={`/charts/${engine}`} className={LINK}>{t("Charts and positions")}</Link><OwnWindow engine={engine} /></span>}
       </div>
       <div role="tabpanel" id={`paper-panel-${engine}`} aria-labelledby={`paper-tab-${engine}`}>
         {engine === "crypto" ? <CryptoTerminal /> : engine === "scalping" ? <ScalpingPanel /> : <Mt5Terminal />}
@@ -122,6 +125,7 @@ function Mt5Terminal() {
   return (
     <>
       <div className="space-y-4">
+        <IntradayStrip />
         {instruments.length > 1 && (
           <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:hidden" role="tablist" aria-label={t("Instrument")}>
             {instruments.map((q) => (
@@ -181,6 +185,45 @@ function Mt5Terminal() {
         <PaperCard />
       </div>
     </>
+  );
+}
+
+/** The engine before its market: what prices it, where its PAPER ledger stands today, and its two stops. */
+function IntradayStrip() {
+  const t = useT();
+  const paper = useSignalPaper().data;
+  const limits = useRisk().data?.limits;
+  const source = useLiveTicks().data?.source;
+  const view = useTradeChart("intraday", 15_000).data;
+  const r = paper?.risk;
+  const num = (v: unknown) => (typeof v === "number" ? v : null);
+  const usd = (v: number | null | undefined) => (v === null || v === undefined ? DASH : formatNumber(v, 2));
+  const worst = r && r.pnl_today_fraction !== null && r.open_risk_fraction !== null ? Math.max(0, r.open_risk_fraction - r.pnl_today_fraction) : null;
+  const unit = <span className="ml-1 text-xs font-normal text-ink-3">USD</span>;
+  const cells: Array<[string, ReactNode, ReactNode]> = [
+    ["Balance", <>{usd(paper?.balance)}{unit}</>, r ? t("start of the day {n}", { n: usd(r.start_balance) }) : null],
+    ["Equity", <>{usd(view?.account.equity)}{unit}</>, paper ? t("start {n}", { n: usd(paper.initial_balance) }) : null],
+    ["Realized P&L today", <span className={r && r.pnl_today > 0 ? "text-emerald-400" : r && r.pnl_today < 0 ? "text-rose-400" : undefined}>{r ? formatSigned(r.pnl_today) : DASH}{unit}</span>, r ? t("{n} trade(s) today · UTC day", { n: r.trades_today }) : null],
+    ["Worst-case daily loss", worst === null ? DASH : formatPercent(worst, 2), t("limit {n}", { n: formatPercent(num(limits?.daily_level?.daily_loss_limit), 2) })],
+    ["Open positions", r ? String(r.open_positions) : DASH, t("of {n} allowed", { n: num(limits?.account_level?.max_concurrent_positions) ?? "?" })],
+  ];
+  return (
+    <section aria-label={t("Intraday PAPER account")} className="rounded-xl border border-t-[3px] border-line border-t-intraday bg-surface">
+      <div className="flex flex-wrap items-start gap-x-8 gap-y-3 px-4 py-3">
+        <dl className="flex flex-wrap gap-x-8 gap-y-2 text-[13px]">
+          <div><dt className="text-xs text-ink-3"><T>Price source</T></dt><dd className="text-ink">{sourceName(source) ?? DASH}</dd></div>
+          <div><dt className="text-xs text-ink-3"><T>Decision engine</T></dt><dd className="text-ink">{t("AI → Fusion → risk → PAPER")}</dd></div>
+        </dl>
+        <div className="min-w-0 flex-1 basis-96"><IntradayStops everyMs={15_000} /></div>
+      </div>
+      <dl className="grid grid-cols-2 border-t border-line sm:grid-cols-3 xl:grid-cols-5">
+        {cells.map(([label, value, hint]) => (
+          <div key={label} className="min-w-0 border-line px-4 py-3 xl:[&:not(:first-child)]:border-l">
+            <dt className="text-xs text-ink-3">{t(label)}</dt><dd className="num mt-0.5 truncate text-[22px] font-semibold leading-7 text-ink">{value}</dd>{hint && <dd className="mt-1 text-xs text-ink-3">{hint}</dd>}
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 

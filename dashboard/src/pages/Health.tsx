@@ -8,7 +8,7 @@ import { useAgents, useBroker, useCryptoHealth, useEngineEvents, useEvents, useH
 import { BackupRecovery } from "../components/BackupRecovery";
 import { HostHealth } from "../components/HostHealth";
 import { FeedCard } from "../components/crypto";
-import type { BrokerView, CryptoHealth, Health, RuntimeView, TopologyNode } from "../api/types";
+import type { BrokerView, CryptoHealth, EventView, Health, RuntimeView, TopologyNode } from "../api/types";
 import {
   Badge,
   Button,
@@ -22,11 +22,17 @@ import {
   PageHeader,
   QueryView,
   ReadinessPill,
+  StatusDot,
   StatusPill,
   Timestamp,
 } from "../components/ui";
 import { DASH, formatDuration, formatLatency, titleCase } from "../lib/format";
-import { Ribbon } from "../components/kit";
+import { ControlStateRibbon } from "../components/ControlState";
+import { KpiTile } from "../components/kit";
+import { TerminalsCard } from "../components/Terminals";
+import { ToolTable } from "../components/ToolTable";
+import { useScalping } from "../api/scalping";
+import { statusStyle } from "../lib/status";
 import { ActivityTable } from "./Overview";
 
 const CATEGORIES = ["", "safety", "kill_switch", "broker", "market_data", "ingest", "analysis", "system", "config"];
@@ -34,8 +40,6 @@ const CATEGORIES = ["", "safety", "kill_switch", "broker", "market_data", "inges
 export function HealthPage() {
   const st = useServerText();
   const health = useHealth();
-  const [category, setCategory] = useState("");
-  const events = useEvents({ category: category || undefined, limit: 100 });
   const errors = useEvents({ severity: "error", limit: 25 });
   const engine = useEngineEvents();
   const client = useQueryClient();
@@ -58,8 +62,6 @@ export function HealthPage() {
           </button>
         }
       />
-      <HostHealth />
-      <BackupRecovery />
       {ingest.data && (
         <div className="mb-4">
           <Notice tone="info" title={t("Read {scanned} cycle file(s), {ingested} new", { scanned: ingest.data.cycles_scanned, ingested: ingest.data.cycles_ingested })}>
@@ -70,38 +72,34 @@ export function HealthPage() {
       <QueryView query={health}>
         {(h) => (
           <div className="space-y-4">
-            <Ribbon label="System state" items={[
-              { label: "Overall", value: <StatusPill state={h.status} />, hint: t("up {duration}", { duration: formatDuration(h.uptime_seconds) }) },
-              { label: "Build", value: <span className="font-mono text-sm text-ink">{h.build?.build ?? h.version}</span>,
-                hint: h.build?.commit ? `${h.build.branch ?? t("detached")} · ${h.build.short_commit}${h.build.dirty ? ` · ${t("modified")}` : ""} (${h.build.source})` : "commit UNKNOWN (no git metadata)" },
-              { label: "Last real AI analysis", value: <span className="text-sm text-ink"><Timestamp iso={h.last_successful_analysis_at} /></span>,
-                hint: h.last_simulated_analysis_at ? <TN text="simulated: {time}" nodes={{ time: <Timestamp iso={h.last_simulated_analysis_at} /> }} /> : "simulated runs are not counted" },
-              { label: "Database", value: <span className="text-sm text-ink">{h.database}</span>, hint: t("schema {revision} (head {head})", { revision: h.schema_revision ?? "?", head: h.schema_head ?? "?" }) },
-            ]} />
-            <section aria-labelledby="components-title">
-              <h2 id="components-title" className="mb-2 text-sm font-semibold text-ink"><T>Components</T></h2>
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                {h.components.map((c) => (
-                  <div key={c.name} className="min-w-0 rounded-xl border border-line bg-surface p-3 sm:p-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-semibold text-ink">{t(titleCase(c.name))}</span>
-                      <StatusPill state={c.state} />
-                    </div>
-                    <div className="mt-2 flex items-end justify-between gap-2 text-xs text-ink-3">
-                      <span className="min-w-0 [overflow-wrap:anywhere]">{c.detail ? st(c.detail, c.detail_msg) : DASH}</span>
-                      <span className="num shrink-0 text-ink-2">{formatLatency(c.latency_ms)}</span>
-                    </div>
-                    <div className="mt-1 text-[11px] text-ink-3"><TN text="checked {time}" nodes={{ time: <Timestamp iso={c.checked_at} /> }} /></div>
-                  </div>
-                ))}
-              </div>
-            </section>
+            <ControlStateRibbon full />
+            <TerminalsCard />
+            <TickLatency />
+            <div className="grid items-start gap-4 xl:grid-cols-12">
+              <Card title="Services" subtitle="What the API sees of each part" padded={false} className="xl:col-span-5" actions={<StatusPill state={h.status} />}>
+                <ul className="divide-y divide-line">
+                  {h.components.map((c) => (
+                    <li key={c.name} className="flex items-center gap-3 px-4 py-2.5">
+                      <StatusDot tone={statusStyle(c.state).tone} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[13px] font-medium text-ink">{t(titleCase(c.name))}</span>
+                        <span className="block text-xs text-ink-3 [overflow-wrap:anywhere]"><span>{c.detail ? st(c.detail, c.detail_msg) : DASH}</span> · <TN text="checked {time}" nodes={{ time: <Timestamp iso={c.checked_at} /> }} /></span>
+                      </span>
+                      <span className="shrink-0 text-right text-xs text-ink-3"><span className="block text-[13px] text-ink">{t(statusStyle(c.state).label)}</span><span className="num">{formatLatency(c.latency_ms)}</span></span>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+              <div className="xl:col-span-7"><HostHealth /></div>
+            </div>
             {h.schema_revision !== h.schema_head && <Notice tone="warn" title="Database schema is not at head"><TN text="Run {cmd}." nodes={{ cmd: <code>uv run maq-api db upgrade</code> }} /></Notice>}
             {h.restart_required && (
               <Notice tone="warn" title="Restart the API to run the checked-out code">
                 <TN text="The API runs commit {running}, but the checkout is now at {checkout}." nodes={{ running: <code>{h.build?.short_commit}</code>, checkout: <code>{h.checkout_commit}</code> }} />
               </Notice>
             )}
+            <BackupRecovery />
+            <EventsCard />
             <ConnectionMap health={h} />
             <BinanceHealth />
             <Grid className="lg:grid-cols-2">
@@ -126,22 +124,14 @@ export function HealthPage() {
             <Card title="Recent errors" padded={false}>
               <QueryView query={errors}>{(rows) => <ActivityTable events={[...h.recent_errors, ...rows.filter((r) => !h.recent_errors.some((e) => e.id === r.id))].slice(0, 25)} />}</QueryView>
             </Card>
-            <SyncCard health={h} />
+            <Grid className="lg:grid-cols-2">
+              <ReleaseCard health={h} />
+              <SyncCard health={h} />
+            </Grid>
           </div>
         )}
       </QueryView>
       <div className="mt-4 space-y-4">
-        <Card
-          title="Service events"
-          padded={false}
-          actions={
-            <select aria-label={t("Event category")} value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-md border border-line bg-surface-2 px-2 py-1 text-xs">
-              {CATEGORIES.map((c) => <option key={c} value={c}>{t(c ? titleCase(c) : "All categories")}</option>)}
-            </select>
-          }
-        >
-          <QueryView query={events}>{(rows) => <ActivityTable events={rows} />}</QueryView>
-        </Card>
         <Card title="Engine event log" subtitle="logs/events.db — hash-chained, read-only here (verify with `uv run maq audit verify`)" padded={false}>
           <QueryView query={engine}>
             {(log) =>
@@ -165,6 +155,67 @@ export function HealthPage() {
         </Card>
       </div>
     </>
+  );
+}
+
+const text = (e: EventView) => `${e.message} ${e.source} ${e.category}`;
+function EventsCard() {
+  const t = useT();
+  const st = useServerText();
+  const [category, setCategory] = useState("");
+  const events = useEvents({ category: category || undefined, limit: 100 });
+  return (
+    <Card title="Service events" subtitle="The latest 100 of the chosen category" padded={false}>
+      <QueryView query={events}>{(rows) => (
+        <ToolTable id="system-events" rows={rows} rowKey={(e) => String(e.id)} pageSize={12} search={text} empty={<EmptyState title="No events yet" />}
+          chips={[{ id: "all", label: "All", match: () => true }, { id: "error", label: "Errors", match: (e) => e.severity === "error" || e.severity === "critical" }, { id: "warning", label: "Warnings", match: (e) => e.severity === "warning" }]}
+          tools={
+            <select aria-label={t("Event category")} value={category} onChange={(e) => setCategory(e.target.value)} className="h-8 rounded-lg border border-field bg-surface-2 px-2 text-xs">
+              {CATEGORIES.map((c) => <option key={c} value={c}>{t(c ? titleCase(c) : "All categories")}</option>)}
+            </select>
+          }
+          columns={[
+            { key: "ts", header: "When", cell: (e) => <Timestamp iso={e.ts} /> },
+            { key: "severity", header: "Severity", cell: (e) => <StatusPill state={e.severity} /> },
+            { key: "category", header: "Category", hideBelow: "sm", cell: (e) => <Badge tone="neutral">{e.category}</Badge> },
+            { key: "source", header: "Source", hideBelow: "lg", cell: (e) => <span className="font-mono text-xs text-ink-3">{e.source}</span> },
+            { key: "message", header: "Message", wrap: true, cell: (e) => <span className="text-ink">{st(e.message)}</span> },
+          ]} />
+      )}</QueryView>
+    </Card>
+  );
+}
+
+/** The scalping terminal's ticks in the running hour, as the server measured them. No history is recorded, so no line is drawn. */
+function TickLatency() {
+  const t = useT();
+  const stream = useScalping(30_000).data?.tick_stream;
+  if (!stream) return null;
+  const ms = (v: number | null | undefined) => (v === null || v === undefined ? DASH : `${Math.round(v)} ms`);
+  const three = (q: { p50?: number | null; p95?: number | null; p99?: number | null }) => t("p95 {a} · p99 {b}", { a: ms(q.p95), b: ms(q.p99) });
+  const { audit } = stream.hour;
+  return (
+    <section aria-label={t("Live tick stream")} className="grid grid-cols-2 gap-2 xl:grid-cols-4">
+      <KpiTile label="Tick stream · Scalping" value={<span className="inline-flex items-center gap-2"><StatusDot tone={stream.problem === null ? "ok" : "warn"} />{t(stream.problem === null ? "Live" : "Not live")}</span>} hint={t("{n} ticks this hour", { n: stream.hour.ticks.toLocaleString("en-US") })} />
+      <KpiTile label="Gateway to decision, median" value={ms(stream.hour.gateway_to_decision_ms.p50)} hint={three(stream.hour.gateway_to_decision_ms)} />
+      <KpiTile label="Broker's time to here, median" value={ms(stream.hour.broker_to_api_ms.p50)} hint={three(stream.hour.broker_to_api_ms)} />
+      <KpiTile label="Missing ticks" value={audit.expected ? String(audit.missing ?? 0) : DASH} hint={audit.expected ? t("of {n} in the terminal's history", { n: audit.expected.toLocaleString("en-US") }) : t("not checked yet")} />
+    </section>
+  );
+}
+
+function ReleaseCard({ health: h }: { health: Health }) {
+  const t = useT();
+  return (
+    <Card title="Release identity" subtitle="What runs now, as the API reports it">
+      <KeyValue items={[
+        ["Overall", <StatusPill key="o" state={h.status} />],
+        ["Up since", t("up {duration}", { duration: formatDuration(h.uptime_seconds) })],
+        ["Build", <span key="b" className="font-mono text-xs">{h.build?.build ?? h.version}</span>],
+        ["Commit", <span key="c" className="font-mono text-xs [overflow-wrap:anywhere]">{h.build?.commit ? `${h.build.branch ?? t("detached")} · ${h.build.short_commit}${h.build.dirty ? ` · ${t("modified")}` : ""} (${h.build.source})` : t("commit UNKNOWN (no git metadata)")}</span>],
+        ["Database", <span key="d">{h.database} · {t("schema {revision} (head {head})", { revision: h.schema_revision ?? "?", head: h.schema_head ?? "?" })}</span>],
+      ]} />
+    </Card>
   );
 }
 
