@@ -76,12 +76,12 @@ def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
     feed = engine.reader(db, row)
     market = feed.market(now)
     active = ledger.active_positions(db)
-    state = ledger.portfolio(db, row, active, market, config, now) if row is not None else None
+    state = ledger.portfolio(db, row, active, market, config, now, day=feed.day(now)) if row is not None else None
     limits = engine.limits() or Limits()
-    day = db.get(ScalpDay, ledger.day_key(now))
+    day = db.get(ScalpDay, feed.day(now))
     loss = risk.daily_loss(state) if state is not None else None
     limit = risk.daily_limit(config, limits, day.baseline_equity) if day is not None else None
-    start = datetime.fromisoformat(ledger.day_key(now)).replace(tzinfo=UTC)
+    start = feed.day_began(now)
     today = db.execute(select(
         func.count().filter(ScalpPosition.opened_at >= start), func.count().filter(ScalpPosition.closed_at >= start, ScalpPosition.status == "closed"),
         func.sum(ScalpPosition.net).filter(ScalpPosition.closed_at >= start))).one()  # fmt: skip
@@ -124,7 +124,7 @@ def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
         "risk": {"positions": len(active), "max_positions": min(config.max_positions, limits.positions),
                  "open_risk": _money(open_risk), "reserved_risk": _money(sum(p.risk_money for p in active if p.status == "reserved")),
                  "aggregate_limit": _money(state.eligible_equity * min(config.max_aggregate_risk, limits.open_risk)) if state else None,
-                 "day": ledger.day_key(now), "day_baseline": _money(day.baseline_equity) if day else None,
+                 "day": feed.day(now), "day_baseline": _money(day.baseline_equity) if day else None,
                  "day_loss": _money(loss), "day_limit": _money(limit),
                  "day_remaining": _money(max(limit - loss, 0.0)) if limit is not None and loss is not None else None,
                  "breaker_at": _iso(day.breaker_at) if day else None},
@@ -141,6 +141,6 @@ def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
                    "version": cv.latest_version(db, cfg.KIND, cfg.KEY), "stored": stored is not None},
         "experiment": None if exp is None else {"id": exp.id, "activated_at": _iso(exp.activated_at), "config": exp.config,
                                                 "config_sha256": exp.config_sha256, "protocol_sha256": exp.protocol_sha256,
-                                                "trading_days": ledger.trading_days(db, exp.id)},
+                                                "trading_days": ledger.trading_days(db, exp.id, sessions=exp.protocol_sha256 == protocol.PROTOCOL_V4_SHA256)},
         "protocol": {"key": offer.key, "sha256": offer.sha256, "body": offer.body},
     }  # fmt: skip

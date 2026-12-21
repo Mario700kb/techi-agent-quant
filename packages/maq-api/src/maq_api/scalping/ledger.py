@@ -173,12 +173,13 @@ def unproven_gain(db: Session) -> float:
 
 
 def portfolio(db: Session, row: ScalpAccount, active: list[ScalpPosition], market: Market | None,
-              config: ScalpingConfig, now: datetime) -> Portfolio | None:  # fmt: skip
-    """The state a decision is made on. None while an open position cannot be valued: no price, no decision."""
+              config: ScalpingConfig, now: datetime, *, day: str | None = None) -> Portfolio | None:  # fmt: skip
+    """The state a decision is made on. None while an open position cannot be valued: no price, no decision. ``day``: the key of
+    the loss budget (the UTC date, or for version 4 its session)."""
     if market is None and any(p.status == "open" for p in active):
         return None
     held = exposures(active, market, config, now)
-    day = db.get(ScalpDay, day_key(now), populate_existing=True)
+    budget = db.get(ScalpDay, day or day_key(now), populate_existing=True)
     recent = list(db.scalars(select(ScalpPosition.reserved_at).where(
         ScalpPosition.reserved_at > now - timedelta(hours=1))))  # fmt: skip
     losses = db.execute(select(ScalpPosition.strategy, func.max(ScalpPosition.closed_at)).where(
@@ -186,8 +187,8 @@ def portfolio(db: Session, row: ScalpAccount, active: list[ScalpPosition], marke
         .group_by(ScalpPosition.strategy)).all()  # fmt: skip
     unproven = unproven_gain(db)
     return Portfolio(balance=row.balance - unproven, unproven_gain=unproven, peak_balance=row.peak_balance,
-                     baseline=day.baseline_equity if day else None,
-                     breaker_tripped=bool(day and day.breaker_at), exposures=held, entries=tuple(recent),
+                     baseline=budget.baseline_equity if budget else None,
+                     breaker_tripped=bool(budget and budget.breaker_at), exposures=held, entries=tuple(recent),
                      strategy_losses={s: _aware(t) for s, t in losses if t is not None})  # fmt: skip
 
 
@@ -200,30 +201,39 @@ def day_key(now: datetime) -> str:
     return now.astimezone(UTC).date().isoformat()
 
 
-def ensure_day(db: Session, state: Portfolio, now: datetime) -> Portfolio:
+def ensure_day(db: Session, state: Portfolio, now: datetime, *, day: str | None = None, since: datetime | None = None) -> Portfolio:
     """Freeze the day's start equity once, BEFORE the first exit of the day: the higher of balance and equity, so the loss of a
-    position carried over midnight belongs to this day."""
+    position carried over midnight belongs to this day.
+
+    ``since`` (version 4, a session): every loss already booked on this account since then is added, whichever experiment booked it.
+    The budget of a session therefore starts where the session started, also after a restart or a change of protocol."""
     if state.baseline is not None:
         return state
-    baseline = max(state.balance, state.equity)
-    db.add(ScalpDay(day=day_key(now), baseline_equity=baseline, created_at=now))
+    key = day or day_key(now)
+    booked = 0.0
+    if since is not None:
+        booked = -float(db.scalar(select(func.coalesce(func.sum(ScalpPosition.net), 0.0)).where(
+            ScalpPosition.status == "closed", ScalpPosition.closed_at >= since, ScalpPosition.net < 0)) or 0.0)  # fmt: skip
+    baseline = max(state.balance, state.equity) + booked
+    db.add(ScalpDay(day=key, baseline_equity=baseline, created_at=now))
     db.flush()
-    event(db, now, "day", "baseline", entity=day_key(now), details={"equity": round(baseline, 2)})
+    event(db, now, "day", "baseline", entity=key, details={"equity": round(baseline, 2), **({"booked_losses": round(booked, 2)} if since else {})})
     return Portfolio(**{**state.__dict__, "baseline": baseline})
 
 
-def breaker_tripped(db: Session, now: datetime) -> bool:
-    day = db.get(ScalpDay, day_key(now), populate_existing=True)
-    return bool(day and day.breaker_at)
+def breaker_tripped(db: Session, now: datetime, *, day: str | None = None) -> bool:
+    found = db.get(ScalpDay, day or day_key(now), populate_existing=True)
+    return bool(found and found.breaker_at)
 
 
-def trip_breaker(db: Session, state: Portfolio, now: datetime) -> bool:
-    done = db.execute(update(ScalpDay).where(ScalpDay.day == day_key(now), ScalpDay.breaker_at.is_(None))
+def trip_breaker(db: Session, state: Portfolio, now: datetime, *, day: str | None = None) -> bool:
+    key = day or day_key(now)
+    done = db.execute(update(ScalpDay).where(ScalpDay.day == key, ScalpDay.breaker_at.is_(None))
                       .values(breaker_at=now, breaker_equity=state.equity)
                       .execution_options(synchronize_session=False))  # fmt: skip
     if done.rowcount != 1:  # type: ignore[attr-defined]
         return False
-    event(db, now, "day", "breaker_tripped", entity=day_key(now),
+    event(db, now, "day", "breaker_tripped", entity=key,
           details={"baseline": round(state.baseline or 0.0, 2), "equity": round(state.equity, 2)})  # fmt: skip
     return True
 
@@ -347,12 +357,22 @@ def taint(db: Session, p: ScalpPosition, note: str) -> None:
         db.flush()
 
 
-def trading_days(db: Session, experiment_id: str, before: str | None = None) -> int:
-    """Weekdays since the activation on which the engine saw a usable quote (a day's row needs one); ``before`` a day."""
+def trading_days(db: Session, experiment_id: str, before: str | None = None, *, sessions: bool = False) -> int:
+    """Weekdays since the activation on which the engine saw a usable quote (a day's row needs one); ``before`` a day. ``sessions``
+    (version 4): the trading sessions instead, whose keys are ``S`` and the date. Each kind counts only its own keys."""
     started = db.scalar(select(ScalpExperiment.activated_at).where(ScalpExperiment.id == experiment_id))
     if started is None:
         return 0
-    days = db.scalars(select(ScalpDay.day).where(ScalpDay.day >= day_key(_aware(started))))
+    if sessions:
+        from maq_api.scalping import schedule
+
+        first = schedule.day_key(_aware(started))
+        from maq_api.scalping.session import no_entry_date
+
+        keys = db.scalars(select(ScalpDay.day).where(ScalpDay.day.like("S%"), ScalpDay.day >= first))
+        dates = {d: datetime.strptime(d[1:], "%Y%m%d").date() for d in keys if before is None or d < before}
+        return sum(1 for when in dates.values() if when.weekday() < 5 and not no_entry_date(when))  # a closing tick may open a Saturday's row
+    days = db.scalars(select(ScalpDay.day).where(ScalpDay.day >= day_key(_aware(started)), ScalpDay.day.not_like("S%")))
     return sum(date.fromisoformat(d).weekday() < 5 for d in days if before is None or d < before)
 
 

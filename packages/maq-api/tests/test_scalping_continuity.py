@@ -31,8 +31,12 @@ def test_the_protocol_and_the_approved_profile_are_frozen() -> None:
     assert protocol.PROTOCOL_V1_SHA256 == "aebd7f1079d1695481202965b34ca3b22a5a3066a21305eb76a82ef8e2255ac9"
     assert protocol.PROTOCOL_SHA256 == "74fc018437b37c86b843798b2eb1f70bce0fcbf865bbe48ce62ce4cb3f7fcebe"
     assert protocol.TERMINALS == {protocol.PROTOCOL_V1_SHA256: "primary", protocol.PROTOCOL_SHA256: "ea-scalping",
-                                  protocol.PROTOCOL_V3_SHA256: "ea-scalping"}
+                                  protocol.PROTOCOL_V3_SHA256: "ea-scalping", protocol.PROTOCOL_V4_SHA256: "ea-scalping"}
     assert protocol.PROTOCOL_V3_SHA256 == "19ddf5edf53dcf288f014bdf1f58b9a512544aaa1ccfb2b3da62c776ee528944"
+    assert protocol.PROTOCOL_V4_SHA256 == "06ca8dd90e0aae144b87522919bca59eb36b12caef5250d8f8bdd789071eef98"
+    assert {protocol.PROTOCOL_V3_SHA256, protocol.PROTOCOL_V4_SHA256} == protocol.TICKED
+    for key in ("hard_limits", "signals", "sizing", "entry_rules", "fills", "protection", "ambiguity", "evidence", "quotes", "costs", "source"):
+        assert protocol.PROTOCOL_V4[key] == protocol.PROTOCOL_V3[key], key  # version 4 changes the sessions and the day only
     assert {protocol.PROTOCOL_V1_SHA256, protocol.PROTOCOL_SHA256} == protocol.POLLED
     same = {k for k, v in protocol.PROTOCOL_V1.items() if protocol.PROTOCOL[k] == v}
     assert {"hard_limits", "signals", "sizing", "sessions", "entry_rules", "fills", "protection", "ambiguity", "evidence",

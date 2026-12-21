@@ -28,7 +28,29 @@ new protocol and needs a new activation.
 - The virtual balance carries over; results are reported per experiment and per evidence class, never added up.
 - It needs `TECHI_TERMINAL_MARKET_DATA=ea-scalping` on the host and both account types declared in Settings, MT5 accounts.
 
-## What it is
+## Protocol 4 (development; operator decision 2026-12-21, AQ #31)
+
+`SQ-XAU-SCALP-PAPER-04`, offered instead of protocol 3 when `MAQ_API_SCALPING_TICK_PROTOCOL=1`. Protocol 3 is not activated any more.
+The strategy, fills, exits, costs and risk limits are those of protocol 3, so the effect of the sessions can be seen apart. What changes:
+
+| | Protocol 4 |
+|---|---|
+| Source | the live ticks of `ea-scalping` (*****870, Raw Spread) only; never another terminal or a polled quote |
+| Schedule | the broker's XAUUSD hours in New York time (`scalping/schedule.py`): Sunday 18:00 to Friday 17:00, break 17:00 to 18:00 Monday to Thursday. Asia, Europe and America; the US clock change is part of it |
+| No entry | while closed; in the first 60 minutes after any reopening; when the holding time plus 15 minutes would reach the next close; in holiday sessions (the same dates as before) |
+| Live conditions | at least 20 ticks in the last 60 s; no new stream, loss or disconnection in the last 300 s; every condition of protocol 3 |
+| Blocked entries | every signal of a blocked minute is judged and recorded as refused with all its reasons; nothing is reserved |
+| Loss budget | per trading session (key `S` + the session's New York closing date), not per UTC date. A new budget adds every loss booked on the account since the session began, so midnight, a restart or a change of protocol gives no second 3 % |
+| Gate | protocol 3's limits (20 good tick hours on 2 trading days in 7 days, the latest 3 good, 95 % good), judged on every clock hour in which protocol 4 may enter at some moment, grouped by session. The break, the hour after a reopening and holiday sessions are never counted and never called good |
+| Configuration | `session_start_hour` / `session_end_hour` are not used by it |
+
+The schedule's evidence: the broker's own M5 bars of 2018-2021 and 2024-2025 (a 60-minute break in 796 of 798 cases) and its live quotes of
+December 2026. The read-only audit of 2026-12-21 (#31) found that the earlier 07:00-20:00 UTC window was an engineering default.
+
+**Shadow observation.** While protocol 4 is offered and no official experiment of it runs, the same engine runs on its own SQLite database in
+the state directory (`scalping/shadow.py`, key `SQ-XAU-SCALP-PAPER-04-SHADOW`). It never writes the official ledger, never opens an official
+position and is never reported as an official result. `maq-api scalping shadow-report` reads it.
+
 
 A local engine that opens and closes **virtual** XAUUSD positions on its own USD 10,000 account, next to Intraday PAPER. It has no
 broker route and asks no AI provider. Meeting its conditions means technical readiness for an experiment, not a trading edge.

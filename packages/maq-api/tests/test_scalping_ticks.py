@@ -31,8 +31,9 @@ LIVE = {"state": "live", "since_good_read_s": 0.05, "terminal_connected": True}
 class TickRig(Rig):
     """The app's own tick engine, driven with explicit ticks. ``primary`` quotes another price: a mix-up shows at once."""
 
-    def __init__(self, client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(self, client: TestClient, monkeypatch: pytest.MonkeyPatch, version: str = protocol.PROTOCOL_V3_SHA256) -> None:
         super().__init__(client, monkeypatch)
+        self.version = version
         self.seconds = 1000.0
         self.feed = TickFeed(EA_SCALPING, "XAUUSD", monotonic=lambda: self.seconds)
         self.ctx.tick_feed = self.feed
@@ -71,7 +72,7 @@ class TickRig(Rig):
     def begin(self) -> None:
         with self.ctx.database.session() as db:
             bind_terminal(db)
-            activate(db, CONFIG, self.now, protocol_sha256=protocol.PROTOCOL_V3_SHA256)
+            activate(db, CONFIG, self.now, protocol_sha256=self.version)
         self.send(1000, run=False)
         self.engine.tick(self.now)  # the ordinary loop finds the new experiment
         assert self.engine.ticking  # type: ignore[attr-defined]
@@ -94,9 +95,15 @@ class TickRig(Rig):
         self.force()
 
 
-@pytest.fixture
-def rig(make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch) -> TickRig:
-    return TickRig(make_client(scalping_paper=True, scalping_tick_protocol=True, background_tasks=False), monkeypatch)
+@pytest.fixture(params=["protocol-3", "protocol-4"])
+def rig(request: pytest.FixtureRequest, make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch) -> TickRig:
+    """Every test of the tick engine runs under version 3 and again under version 4, whose entries, exits, limits and fills are the same.
+    Version 4's own live conditions (enough ticks, a settled stream) are tested in test_scalping_p4.py and switched off here."""
+    if request.param == "protocol-3":
+        return TickRig(make_client(scalping_paper=True, scalping_tick_protocol=True, background_tasks=False), monkeypatch)
+    monkeypatch.setitem(protocol.LIVE_V4, "ticks_in_window_min", 0)
+    monkeypatch.setitem(protocol.LIVE_V4, "settled_s", 0)
+    return TickRig(make_client(scalping_paper=True, scalping_tick_protocol=True, background_tasks=False), monkeypatch, protocol.PROTOCOL_V4_SHA256)
 
 
 def last(rig: TickRig) -> ScalpPosition:
@@ -574,8 +581,12 @@ def test_an_hour_counts_only_inside_every_limit() -> None:
     assert not any(protocol.good_tick_hour({k: v for k, v in good().items() if k != name}) for name in good() if name != "reconnections")
 
 
-def test_protocol_3_waits_for_its_own_evidence(rig: TickRig) -> None:
-    """Hours of the stream from this account count; polled hours, S0 and hours without a source do not."""
+def test_protocol_3_waits_for_its_own_evidence(rig: TickRig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hours of the stream from this account count; polled hours, S0 and hours without a source do not. Judged as version 3 (UTC
+    hours of the configuration): the offered version 4 has a gate of its own (test_scalping_p4.py)."""
+    if rig.version != protocol.PROTOCOL_V3_SHA256:
+        pytest.skip("version 3's gate")
+    monkeypatch.setattr(protocol, "offered", lambda _: protocol.Offer(protocol.EXPERIMENT_V3, protocol.PROTOCOL_V3_SHA256, protocol.PROTOCOL_V3))
     now = datetime(2031, 3, 6, 14, 5, tzinfo=UTC)
     rig.now = now
     rig.send(1000, 0, run=False)

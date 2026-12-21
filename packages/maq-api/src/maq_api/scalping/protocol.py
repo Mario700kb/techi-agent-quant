@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from maq_api.db.models import Fusion2Event
 from maq_api.market_source import EA_SCALPING, PRIMARY, RAW_SPREAD, Source, SourceUnavailable
 from maq_api.scalping import config as cfg
-from maq_api.scalping import ledger, session
+from maq_api.scalping import ledger, schedule, session
 from maq_api.scalping.signals import SIGNALS
 from maq_api.services import config_versions as cv
 
@@ -133,8 +133,57 @@ PROTOCOL_V3: Final[dict[str, Any]] = {
                            "never pooled with these",
 }  # fmt: skip
 PROTOCOL_V3_SHA256: Final = cv.sha256(PROTOCOL_V3)
+
+# ---------------------------------------------------------------- version 4: the broker's whole session (operator 2026-12-21, AQ #31)
+EXPERIMENT_V4: Final = "SQ-XAU-SCALP-PAPER-04"
+#: Live conditions of an entry on top of version 3's, fixed before any result of version 4.
+LIVE_V4: Final[dict[str, float]] = {"tick_window_s": 60, "ticks_in_window_min": 20, "settled_s": 300}
+PROTOCOL_V4: Final[dict[str, Any]] = {
+    **PROTOCOL_V3, "format": "techi-scalping-paper-protocol/4", "key": EXPERIMENT_V4,
+    "question": "Does the local engine execute, limit and record short virtual XAUUSD positions as specified, judged on every tick, "
+                "throughout the broker's valid sessions (Asia, Europe, America)?",
+    "sessions": {
+        "schedule": "the broker's XAUUSD hours in New York time, so the US clock change is part of it: from Sunday 18:00 to Friday 17:00, "
+                    "with a break from 17:00 to 18:00 on Monday to Thursday. A session runs from one reopening to the next close and "
+                    "carries the New York date of its close",
+        "evidence_of_the_schedule": "the broker's own M5 bars of 2018-2021 and 2024-2025 (a 60-minute break in 796 of 798 cases) and its "
+                                    "live quotes of December 2026; no other broker's hours",
+        "reopen_guard_minutes": schedule.REOPEN_GUARD.total_seconds() / 60,
+        "close_guard_minutes": schedule.CLOSE_GUARD.total_seconds() / 60,
+        "entries": "only while the schedule is open, not within the reopen guard after a Sunday or daily reopening, and only when the "
+                   "position's whole holding time plus the close guard ends before the next close",
+        "holidays": "no entry in a session whose date is a US or year-end holiday with a closed or shortened market (the same dates as "
+                    "the earlier versions); the broker's exact hours of such a day are not known here",
+        "configuration": "the configured UTC hours (session_start_hour, session_end_hour) are not used by this version",
+    },
+    "live_conditions": {
+        "every condition of version 3": "a living stream, a tick at most 1.5 s old, spread and quote limits, cooldowns, risk limits",
+        "ticks_in_window": f"at least {LIVE_V4['ticks_in_window_min']:g} ticks in the last {LIVE_V4['tick_window_s']:g} s",
+        "settled": f"no new stream, reported loss, disconnection or other problem of the stream in the last {LIVE_V4['settled_s']:g} s",
+        "record": "every refused entry is recorded with its reason; a signal judged in a blocked minute (with a current tick and current bars) "
+                  "is recorded once with every blocker, and the bar stays open for a later pass of the same minute; nothing is recorded "
+                  "while the disk is low",
+    },
+    "daily_breaker": "per trading session (from its reopening to its close), never per UTC date. Baseline: the higher of balance and equity at "
+                     "the first usable tick of the session, plus every loss already booked in that session by any experiment of this account, "
+                     "so neither midnight, a restart nor a change of protocol gives a second budget. Realized + unrealized + costs; at the limit "
+                     "every virtual position is closed and no entry follows until the next session. Judged at every pass, as in version 3",
+    "trading_days": "trading sessions on weekdays that are not holiday sessions, counted from the activation",
+    "coverage_gate": COVERAGE_V3,
+    "coverage_measurement": "hourly aggregates of the live stream (tick_hour), as in version 3, judged on every clock hour in which this "
+                            "version may enter at some moment and grouped by session date; hours it never trades in (the break, the hour after "
+                            "a reopening, holiday sessions) are not counted, and none of them is called good",
+    "strategy": "the signals, sizing, fills, exits, costs and risk limits of version 3, unchanged, so that the effect of the sessions can be "
+                "seen apart",
+    "earlier_experiments": f"{EXPERIMENT_V1}, {EXPERIMENT} and {EXPERIMENT_V3} keep their own protocols, positions and results; none is "
+                           "pooled with these",
+}  # fmt: skip
+PROTOCOL_V4_SHA256: Final = cv.sha256(PROTOCOL_V4)
+#: Judged on every tick.
+TICKED: Final = frozenset({PROTOCOL_V3_SHA256, PROTOCOL_V4_SHA256})
 #: The terminal each known protocol reads. A release that does not know an experiment's protocol ends the experiment.
-TERMINALS: Final[dict[str, str]] = {PROTOCOL_V1_SHA256: PRIMARY, PROTOCOL_SHA256: EA_SCALPING, PROTOCOL_V3_SHA256: EA_SCALPING}
+TERMINALS: Final[dict[str, str]] = {PROTOCOL_V1_SHA256: PRIMARY, PROTOCOL_SHA256: EA_SCALPING, PROTOCOL_V3_SHA256: EA_SCALPING,
+                                    PROTOCOL_V4_SHA256: EA_SCALPING}  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -147,9 +196,10 @@ class Offer:
 
 
 def offered(settings: Any) -> Offer:
-    """Protocol 2, or the tick protocol when the server allows it. Protocol 1 can no longer be activated."""
+    """Protocol 2, or when the server allows the tick protocol, version 4 (operator 2026-12-21: version 3 is not activated any more).
+    Protocol 1 can no longer be activated. An experiment of version 3 would still run to its end."""
     if getattr(settings, "scalping_tick_protocol", False):
-        return Offer(EXPERIMENT_V3, PROTOCOL_V3_SHA256, PROTOCOL_V3)
+        return Offer(EXPERIMENT_V4, PROTOCOL_V4_SHA256, PROTOCOL_V4)
     return Offer(EXPERIMENT, PROTOCOL_SHA256, PROTOCOL)
 
 
@@ -165,8 +215,12 @@ def coverage(db: Session, ctx: Any, config: cfg.ScalpingConfig, now: datetime) -
     same = current is not None and current.complete
     hours = {datetime.strptime(r.entity_id.removeprefix(prefix), "%Y%m%dT%H").replace(tzinfo=UTC): r.details or {} for r in rows
              if same and current is not None and (r.details or {}).get("source") == current.as_dict()}  # fmt: skip
-    return judge_coverage(hours, now, config.session_start_hour, config.session_end_hour,
-                          frozenset(h.date() for h in hours) if same else None)  # fmt: skip
+    return judge_coverage(hours, now, _window(config), frozenset(h.date() for h in hours) if same else None)
+
+
+def _window(config: cfg.ScalpingConfig) -> Callable[[datetime], bool]:
+    """Versions 1 to 3: the configured UTC hours of a weekday."""
+    return lambda h: session.entry_hour(h, config.session_start_hour, config.session_end_hour)
 
 
 def source_now(db: Session, ctx: Any) -> Source | None:
@@ -228,8 +282,9 @@ def good_tick_hour(hour: Mapping[str, Any]) -> bool:
             and bool(spreads) and all(v is not None and float(v) <= limit["spread_p95_bps"] for v in spreads))  # fmt: skip
 
 
-def tick_coverage(db: Session, ctx: Any, config: cfg.ScalpingConfig, now: datetime) -> dict[str, Any]:
-    """The recorded hours of the live stream against version 3's limits, like ``coverage``. Reads only."""
+def tick_coverage(db: Session, ctx: Any, config: cfg.ScalpingConfig, now: datetime, *, v4: bool = False) -> dict[str, Any]:
+    """The recorded hours of the live stream against version 3's limits, like ``coverage``. Reads only. ``v4``: the hours and sessions
+    of version 4."""
     current, prefix = source_now(db, ctx), f"ticks:{EA_SCALPING}:"
     rows = db.scalars(select(Fusion2Event).where(
         Fusion2Event.entity_kind == "measurement", Fusion2Event.event == "tick_hour", Fusion2Event.entity_id.startswith(prefix),
@@ -237,31 +292,35 @@ def tick_coverage(db: Session, ctx: Any, config: cfg.ScalpingConfig, now: dateti
     same = current is not None and current.complete
     hours = {datetime.strptime(r.entity_id.removeprefix(prefix), "%Y%m%dT%H").replace(tzinfo=UTC): r.details or {} for r in rows
              if same and current is not None and (r.details or {}).get("source") == current.as_dict()}  # fmt: skip
-    return judge_coverage(hours, now, config.session_start_hour, config.session_end_hour, frozenset(h.date() for h in hours) if same else None,
-                          limits=COVERAGE_V3, complete_hour=complete_tick_hour, good_hour=good_tick_hour)  # fmt: skip
+    tradable = (lambda h: schedule.tradable_hour(h, config.max_holding_seconds)) if v4 else _window(config)
+    day: Callable[[datetime], date] = schedule.session_date if v4 else (lambda h: h.date())
+    return judge_coverage(hours, now, tradable, frozenset(day(h) for h in hours) if same else None,
+                          limits=COVERAGE_V3, complete_hour=complete_tick_hour, good_hour=good_tick_hour, day=day)  # fmt: skip
 
 
-def judge_coverage(hours: Mapping[datetime, Mapping[str, Any]], now: datetime, start: int, end: int,
+def judge_coverage(hours: Mapping[datetime, Mapping[str, Any]], now: datetime, tradable: Callable[[datetime], bool],
                    confirmed: frozenset[date] | None, *, limits: Mapping[str, float] = COVERAGE,
                    complete_hour: Callable[[Mapping[str, Any]], bool] = complete_hour,
-                   good_hour: Callable[[Mapping[str, Any]], bool] = good_hour) -> dict[str, Any]:  # fmt: skip
-    """Only hours in which the engine may trade. An hour without a record counts as missing, from the first record on."""
-    inside = sorted(h for h in hours if session.entry_hour(h, start, end))
+                   good_hour: Callable[[Mapping[str, Any]], bool] = good_hour,
+                   day: Callable[[datetime], date] = lambda h: h.date()) -> dict[str, Any]:  # fmt: skip
+    """Only hours in which the engine may trade. An hour without a record counts as missing, from the first record on. ``day``: the
+    trading day an hour belongs to (a UTC date, or for version 4 its session)."""
+    inside = sorted(h for h in hours if tradable(h))
     expected: list[datetime] = []
     at = inside[0] if inside else now
     while at + timedelta(hours=1, minutes=2) <= now:  # an hour is stored just after it ended
-        if session.entry_hour(at, start, end):
+        if tradable(at):
             expected.append(at)
         at += timedelta(hours=1)
     complete = [h for h in expected if complete_hour(hours.get(h) or {})]
     good = [h for h in complete if good_hour(hours[h])]
-    proven = [h for h in good if h.date() in (confirmed or ())]  # only these count towards the minimum
+    proven = [h for h in good if day(h) in (confirmed or ())]  # only these count towards the minimum
     latest = expected[-int(limits["latest_hours"]) :]
     whole = len(complete) / len(expected) if expected else None
     share = len(good) / len(complete) if complete else None
     checks: list[tuple[str, float | None, bool]] = [
         ("good_session_hours", float(len(proven)), len(proven) >= limits["good_session_hours_min"]),
-        ("session_days", float(len({h.date() for h in proven})), len({h.date() for h in proven}) >= limits["session_days_min"]),
+        ("session_days", float(len({day(h) for h in proven})), len({day(h) for h in proven}) >= limits["session_days_min"]),
         ("complete_hours_share", whole, whole is not None and whole >= limits["complete_hours_share"]),
         ("good_hours_share", share, share is not None and share >= limits["good_hours_share"]),
         ("latest_hours_good", float(sum(h in proven for h in latest)),
@@ -281,7 +340,7 @@ def gates(db: Session, ctx: Any, now: datetime, *, cached: bool = False) -> list
     from maq_core import safety
 
     out: list[dict[str, Any]] = []
-    ticks = offered(ctx.settings).sha256 == PROTOCOL_V3_SHA256
+    ticks = offered(ctx.settings).sha256 in TICKED
 
     def gate(key: str, label: str, ok: bool, note: str = "") -> None:
         out.append({"key": key, "label": label, "ok": bool(ok), "note": "" if ok else note})
@@ -310,7 +369,8 @@ def gates(db: Session, ctx: Any, now: datetime, *, cached: bool = False) -> list
     gate("kill_switch", "Global kill switch released", halted(SCALPING) is None, "the global kill switch is engaged")
     kept = ctx.scalping.coverage
     if not cached or kept is None or not timedelta(0) <= now - kept[0] < COVERAGE_CACHE:
-        kept = ctx.scalping.coverage = (now, (tick_coverage if ticks else coverage)(db, ctx, config, now))
+        measured_now = tick_coverage(db, ctx, config, now, v4=offered(ctx.settings).sha256 == PROTOCOL_V4_SHA256) if ticks else coverage(db, ctx, config, now)
+        kept = ctx.scalping.coverage = (now, measured_now)
     measured = kept[1]
     missing = [c["name"] for c in measured["checks"] if not c["ok"]]
     gate("quote_coverage", "Measured quote coverage", measured["ok"],

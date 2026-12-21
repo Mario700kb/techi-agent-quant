@@ -803,7 +803,7 @@ def test_the_coverage_gate_measures_the_hours_the_engine_trades_in() -> None:
     every = frozenset(h.date() for h in full)
 
     def ok(hours: dict[datetime, dict[str, Any]], days: frozenset[date] | None = every) -> bool:
-        return bool(protocol.judge_coverage(hours, now, 7, 20, days)["ok"])
+        return bool(protocol.judge_coverage(hours, now, lambda h: session.entry_hour(h, 7, 20), days)["ok"])
 
     assert ok(full) and not ok({}) and not ok(full, None) and not ok(full, frozenset()) and ok(full, every - {min(every)}) and not ok(full, every - {now.date()}) and not ok(full, frozenset({now.date()}))
     assert not ok({**full, max(full): {**HOUR, "polls": 1100}})  # restarted in the middle of the newest hour

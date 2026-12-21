@@ -58,6 +58,7 @@ class Engine:
         self.failures: deque[datetime] = deque(maxlen=HALT_ERRORS)
         self.blockers: tuple[str, ...] = ()
         self.evaluated: datetime | None = None
+        self.recorded: datetime | None = None  # the last bar whose signals a blocked minute recorded (version 4)
         self.last_tick: datetime | None = None
         self.overload_until: datetime | None = None
         self.durations: deque[float] = deque(maxlen=300)
@@ -73,6 +74,31 @@ class Engine:
     def supports(self, protocol_sha256: str) -> bool:
         """Whether this engine can run an experiment of this protocol. The tick protocol needs ``tick_engine``."""
         return protocol_sha256 in protocol.POLLED
+
+    # ------------------------------------------------------------ the loss budget's day
+    def sessions(self) -> bool:
+        """Whether the followed experiment counts trading sessions (version 4) instead of UTC dates."""
+        return False
+
+    def day(self, now: datetime) -> str:
+        """The key of the loss budget that ``now`` belongs to."""
+        return ledger.day_key(now)
+
+    def day_began(self, now: datetime) -> datetime:
+        return datetime.fromisoformat(ledger.day_key(now)).replace(tzinfo=UTC)
+
+    def schedule_blockers(self, now: datetime, config: ScalpingConfig) -> list[tuple[str, bool]]:
+        """Versions 1 to 3: the configured UTC hours, and no entry that the next closure could cut short."""
+        return [("outside_session", not session.entry_hour(now, config.session_start_hour, config.session_end_hour)),
+                ("session_closing", session.closes_within(now, config.max_holding_seconds, self._server_offset()))]  # fmt: skip
+
+    def live_blockers(self, now: datetime) -> list[tuple[str, bool]]:
+        """Conditions of the live source beyond the quote itself (version 4)."""
+        return []
+
+    def records_blocked(self) -> bool:
+        """Whether signals of a blocked minute are still evaluated and recorded as refused, with the reasons (version 4)."""
+        return False
 
     def unfinished(self) -> bool:
         """Whether an earlier run left something to close. Unknown counts as yes."""
@@ -320,12 +346,14 @@ class Engine:
             return False, False
         market, limits = self._entry_market(now), self.limits()
         changed_source = market is not None and self._source_changed(db, row)  # after the quote: one of a new account finds it changed
-        state = ledger.portfolio(db, row, ledger.active_positions(db), market, config, now)
+        state = ledger.portfolio(db, row, ledger.active_positions(db), market, config, now, day=self.day(now))
         blockers = self._blockers(row, market, config, limits, self._kill_switch(), state, now, changed_source)
         self.blockers = tuple(blockers)
         changed = self._intents(db, row, market, config, limits or Limits(), now, blockers)
         if not blockers and market is not None and limits is not None:
             changed |= self._signals(db, row, market, config, limits, now)
+        elif blockers and self.records_blocked() and market is not None and limits is not None and row.status == "running":
+            changed |= self._signals(db, row, market, config, limits, now, blocked=blockers)
         return changed, True
 
     def _config(self, db: Session, row: ScalpAccount) -> tuple[ScalpingConfig, str | None]:
@@ -347,7 +375,7 @@ class Engine:
         reason = None
         if not self.supports(found.protocol_sha256):
             reason = "this release has another protocol: it needs a new activation"
-        elif ledger.trading_days(db, found.id, before=ledger.day_key(now)) >= protocol.MAX_TRADING_DAYS:
+        elif ledger.trading_days(db, found.id, before=self.day(now), sessions=self.sessions()) >= protocol.MAX_TRADING_DAYS:
             reason = f"the observation ended after {protocol.MAX_TRADING_DAYS} trading days"
         if reason is None:
             return False
@@ -361,18 +389,18 @@ class Engine:
         return halted(SCALPING)  # the global switch only; an unreadable file counts as engaged
 
     def _begin_day(self, db: Session, row: ScalpAccount, market: Market, config: ScalpingConfig, now: datetime) -> None:
-        state = ledger.portfolio(db, row, ledger.active_positions(db), market, config, now)
+        state = ledger.portfolio(db, row, ledger.active_positions(db), market, config, now, day=self.day(now))
         assert state is not None  # there is a price
-        ledger.ensure_day(db, state, now)
+        ledger.ensure_day(db, state, now, day=self.day(now), since=self.day_began(now) if self.sessions() else None)
 
     def _breaker(self, db: Session, row: ScalpAccount, market: Market | None, config: ScalpingConfig, limits: Limits,
                  now: datetime) -> bool:  # fmt: skip
         """Whether the day's breaker is tripped, tripping it when the limit is reached."""
-        state = ledger.portfolio(db, row, ledger.active_positions(db), market, config, now)
+        state = ledger.portfolio(db, row, ledger.active_positions(db), market, config, now, day=self.day(now))
         if state is None:
-            return ledger.breaker_tripped(db, now)
+            return ledger.breaker_tripped(db, now, day=self.day(now))
         if not state.breaker_tripped and risk.breaker_hit(config, limits, state):
-            ledger.trip_breaker(db, state, now)
+            ledger.trip_breaker(db, state, now, day=self.day(now))
             return True
         return state.breaker_tripped
 
@@ -422,8 +450,8 @@ class Engine:
             ("equity_unavailable", state is None),
             ("daily_loss_breaker", state is not None
              and (state.breaker_tripped or risk.breaker_hit(config, limits or Limits(), state))),
-            ("outside_session", not session.entry_hour(now, config.session_start_hour, config.session_end_hour)),
-            ("session_closing", session.closes_within(now, config.max_holding_seconds, self._server_offset())),
+            *self.schedule_blockers(now, config),
+            *self.live_blockers(now),
             ("overload", self.overload_until is not None and now < self.overload_until),
             ("repeated_errors", len(self._recent_failures(now)) >= MAX_ERRORS),
             ("low_disk", resources.collection_paused()),
@@ -455,8 +483,7 @@ class Engine:
                 changed |= ledger.fill(db, p, market, config, now, server=self.server())  # type: ignore[arg-type]
         return changed
 
-    @staticmethod
-    def _fill_problem(db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, config: ScalpingConfig,
+    def _fill_problem(self, db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, config: ScalpingConfig,
                       limits: Limits, now: datetime) -> str | None:  # fmt: skip
         """The price has moved since the signal: every rule that depends on it is asked again."""
         wanted, price = (p.signal_ask, market.ask) if p.side == "BUY" else (p.signal_bid, market.bid)
@@ -468,7 +495,7 @@ class Engine:
         conflict = risk.entry_conflict(config, p.side, atr, market, others)
         if conflict is not None:
             return conflict.code
-        state = ledger.portfolio(db, row, active, market, config, now)
+        state = ledger.portfolio(db, row, active, market, config, now, day=self.day(now))
         worst = risk.day_worst_case(state) if state is not None else None
         if state is None or state.baseline is None or worst is None:
             return "daily_baseline_missing"
@@ -476,7 +503,8 @@ class Engine:
 
     # ------------------------------------------------------------ entries
     def _signals(self, db: Session, row: ScalpAccount, market: Market, config: ScalpingConfig, limits: Limits,
-                 now: datetime) -> bool:  # fmt: skip
+                 now: datetime, blocked: list[str] | None = None) -> bool:  # fmt: skip
+        """``blocked``: the minute's entry is refused for these reasons; its signals are only judged and recorded, nothing is reserved."""
         from maq_api.services.signal_paper import checked_tick_value
 
         bars, monitor = self.bars, self.monitor
@@ -484,6 +512,8 @@ class Engine:
             return False
         if bars is None or not bars.m1 or bars.server != self.server() or bars.source not in (None, self.source()) or bars.m1[-1].time == self.evaluated:
             return False
+        if blocked is not None and (bars.m1[-1].time == self.recorded or "low_disk" in blocked):
+            return False  # recorded once per bar; a full disk gets no more records
         bar = bars.m1[-1].time
         closed_for = now - (bar + timedelta(minutes=1))
         if closed_for > MAX_SIGNAL_AGE or closed_for < timedelta(0):
@@ -494,7 +524,10 @@ class Engine:
         currency = getattr(getattr(monitor.snapshot, "account", None), "currency", None)
         tick, _, _ = checked_tick_value(spec, currency, (market.bid + market.ask) / 2)
         size = float(spec.get("tick_size") or 0)
-        self.evaluated = bar
+        if blocked is None:
+            self.evaluated = bar
+        else:
+            self.recorded = bar  # recorded, but not consumed: a pass whose blockers cleared may still enter on this bar
         if not tick or size <= 0:
             ledger.event(db, now, "decision", "refused", code="tick_value_unavailable")
             return True
@@ -502,8 +535,8 @@ class Engine:
         found = signals.evaluate(bars.m1, bars.m5, market.spread, value, config)
         conflict = len({c.side for c in found}) > 1
         for c in found:
-            code, facts = ("conflicting_signals", {}) if conflict else self._enter(db, row, c, market, config, limits, spec,
-                                                                                  value, now)  # fmt: skip
+            code, facts = (blocked[0], {"blockers": blocked}) if blocked else ("conflicting_signals", {}) if conflict else self._enter(
+                db, row, c, market, config, limits, spec, value, now)  # fmt: skip
             ledger.event(db, now, "decision", "accepted" if code == "reserved" else "refused", entity=c.signal_id,
                          code=None if code == "reserved" else code,
                          details={"strategy": c.strategy, "side": c.side, "bar_time": bar.isoformat(), **facts})  # fmt: skip
@@ -514,7 +547,7 @@ class Engine:
         if ledger.known_signal(db, c.signal_id):
             return "duplicate_signal", {}
         active = ledger.active_positions(db)
-        state = ledger.portfolio(db, row, active, market, config, now)
+        state = ledger.portfolio(db, row, active, market, config, now, day=self.day(now))
         if state is None:
             return "equity_unavailable", {}
         result = risk.decide(config, limits, state, c, market, spec, value, now)

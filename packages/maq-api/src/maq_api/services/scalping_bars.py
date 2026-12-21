@@ -25,14 +25,14 @@ def due(last: datetime | None, minutes: int, now: datetime) -> bool:
 
 
 class BarReader:
-    def __init__(self, ctx: Any) -> None:
-        self.ctx = ctx
+    def __init__(self, ctx: Any, engine: Any | None = None) -> None:
+        self.ctx, self.engine = ctx, engine  # ``engine``: another engine than the official one (the shadow of protocol 4)
         self._tried: datetime | None = None
 
     async def tick(self, now: datetime | None = None) -> bool:
         from maq_core.domain import Timeframe
 
-        engine, now = self.ctx.scalping, now or datetime.now(UTC)
+        engine, now = self.engine or self.ctx.scalping, now or datetime.now(UTC)
         monitor = engine.monitor  # the experiment's own terminal
         if not engine.running or monitor is None:
             engine.bars = None
@@ -57,10 +57,10 @@ class BarReader:
         return True
 
 
-async def run_forever(ctx: Any, seconds: float = 1.0) -> None:
+async def run_forever(ctx: Any, seconds: float = 1.0, engine: Any | None = None) -> None:
     import asyncio
 
-    reader = BarReader(ctx)
+    reader = BarReader(ctx, engine)
     while True:
         try:
             await reader.tick()

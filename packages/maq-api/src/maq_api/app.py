@@ -356,6 +356,19 @@ def create_app(
                             context.tick_client.stream, context.tick_client.last = place
                 tasks += [asyncio.create_task(context.tick_client.run()), asyncio.create_task(tick_feed.drive(context, context.tick_feed)),
                           asyncio.create_task(tick_feed.measure(context, context.tick_feed))]  # fmt: skip
+                if app_settings.scalping_tick_protocol and app_settings.scalping_paper:  # protocol 4's shadow: its own database only
+                    from maq_api.scalping import shadow as scalping_shadow
+                    from maq_api.services import scalping_bars as shadow_bars
+
+                    file = scalping_shadow.path()
+                    if file is not None:
+                        try:
+                            observer = await asyncio.to_thread(scalping_shadow.Shadow, context, file)
+                        except Exception:  # never a reason to stop anything else
+                            logging.getLogger("maq_api").exception("the shadow observation of protocol 4 could not start")
+                        else:
+                            tasks += [asyncio.create_task(_repeat(observer.tick, 1)),
+                                      asyncio.create_task(shadow_bars.run_forever(context, engine=observer.engine))]  # fmt: skip
             for meter in context.feed_meters:
                 tasks.append(asyncio.create_task(_repeat(meter.tick, paper_every)))
             tasks.append(asyncio.create_task(_schedule_loop(context)))  # off unless enabled

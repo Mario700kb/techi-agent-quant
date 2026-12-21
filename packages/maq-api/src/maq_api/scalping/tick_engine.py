@@ -24,7 +24,7 @@ from typing import Any, Final
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import ScalpAccount, ScalpPosition
-from maq_api.scalping import ledger, protocol
+from maq_api.scalping import ledger, protocol, schedule
 from maq_api.scalping.config import ScalpingConfig
 from maq_api.scalping.engine import Engine
 from maq_api.scalping.risk import Limits, Market
@@ -45,6 +45,7 @@ class TickEngine(Engine):
     def __init__(self, ctx: Any) -> None:
         super().__init__(ctx)
         self.ticking = False  # whether the followed experiment is judged on ticks
+        self.v4 = False  # ... and follows the broker's sessions (version 4)
         self.place = 0  # the feed's count of the last tick of a stored pass
         self.batch: list[Any] = []
         self.end: Any | None = None  # the last tick of the running pass
@@ -52,6 +53,7 @@ class TickEngine(Engine):
         self.watched: tuple[Watched, ...] | None = None  # None: unknown, so every tick matters
         self.clock: Callable[[], float] = time.monotonic  # never the wall clock: it may be set back
         self.passed_at: float | None = None
+        self.troubled_at: float | None = None  # the last pass that saw a problem of the stream (version 4)
         self._lock = threading.Lock()
 
     def next_protocol(self) -> str:
@@ -62,15 +64,49 @@ class TickEngine(Engine):
 
     def follow(self, db: Session, row: ScalpAccount | None) -> None:
         super().follow(db, row)
-        self.ticking = self._followed(db, row) == protocol.PROTOCOL_V3_SHA256
+        followed = self._followed(db, row)
+        self.ticking, self.v4 = followed in protocol.TICKED, followed == protocol.PROTOCOL_V4_SHA256
 
     def reader(self, db: Session, row: ScalpAccount | None) -> Engine:
-        ticking = self._followed(db, row) == protocol.PROTOCOL_V3_SHA256
-        if self._wanted(db, row) == self.terminal and ticking == self.ticking:
+        followed = self._followed(db, row)
+        ticking, v4 = followed in protocol.TICKED, followed == protocol.PROTOCOL_V4_SHA256
+        if self._wanted(db, row) == self.terminal and (ticking, v4) == (self.ticking, self.v4):
             return self
-        other = TickEngine(self.ctx)
-        other.terminal, other.ticking = self._wanted(db, row), ticking
+        other = type(self)(self.ctx)
+        other.terminal, other.ticking, other.v4 = self._wanted(db, row), ticking, v4
         return other
+
+    # ------------------------------------------------------------ version 4: the broker's sessions
+    def sessions(self) -> bool:
+        return self.v4
+
+    def day(self, now: datetime) -> str:
+        return schedule.day_key(now) if self.v4 else super().day(now)
+
+    def day_began(self, now: datetime) -> datetime:
+        return schedule.session_start(now) if self.v4 else super().day_began(now)
+
+    def schedule_blockers(self, now: datetime, config: ScalpingConfig) -> list[tuple[str, bool]]:
+        if not self.v4:
+            return super().schedule_blockers(now, config)
+        reason = schedule.no_entry(now, config.max_holding_seconds)
+        return [(code, reason == code) for code in ("market_closed", "holiday_session", "reopen_guard", "close_guard")]
+
+    def live_blockers(self, now: datetime) -> list[tuple[str, bool]]:
+        if not self.v4:
+            return []
+        feed, limit = self.ctx.tick_feed, protocol.LIVE_V4
+        if feed is None or feed.problem() is not None:
+            self.troubled_at = self.clock()
+        settled = feed.settled_for() if feed is not None else None
+        if settled is not None and self.troubled_at is not None:
+            settled = min(settled, self.clock() - self.troubled_at)
+        recent = feed.count_since(now - timedelta(seconds=limit["tick_window_s"])) if feed is not None else 0
+        return [("stream_unsettled", settled is None or settled < limit["settled_s"]),
+                ("ticks_too_sparse", recent < limit["ticks_in_window_min"])]  # fmt: skip
+
+    def records_blocked(self) -> bool:
+        return self.v4
 
     # ------------------------------------------------------------ inputs
     def source(self) -> dict[str, str | None]:
@@ -129,9 +165,9 @@ class TickEngine(Engine):
         if not self.ticking:
             return super()._begin_day(db, row, market, config, now)
         current = self._current(now)
-        state = ledger.portfolio(db, row, ledger.active_positions(db) if current is not None else [], current, config, now)
+        state = ledger.portfolio(db, row, ledger.active_positions(db) if current is not None else [], current, config, now, day=self.day(now))
         assert state is not None
-        ledger.ensure_day(db, state, now)
+        ledger.ensure_day(db, state, now, day=self.day(now), since=self.day_began(now) if self.sessions() else None)
         return None
 
     def _breaker(self, db: Session, row: ScalpAccount, market: Market | None, config: ScalpingConfig, limits: Limits, now: datetime) -> bool:

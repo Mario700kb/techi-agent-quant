@@ -87,6 +87,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     mt5 = sub.add_parser("mt5", help="MT5 accounts (read only)")
     mt5.add_argument("action", choices=["audit-servers"])
     mt5.add_argument("--json", action="store_true", help="machine-readable report")
+    scalp = sub.add_parser("scalping", help="Scalping Experimental PAPER (read only)")
+    scalp.add_argument("action", choices=["shadow-report"], help="shadow-report: the hypothetical observation of protocol 4 (never official)")
+    scalp.add_argument("--file", help="the shadow database (default: MAQ_STATE_DIR/scalping-shadow-p4.sqlite)")
     state = sub.add_parser("state", help="the api state directory (kill switch, events.db)")
     state.add_argument("action", choices=["snapshot"])
     state.add_argument("--state-dir", help="the state directory (default: MAQ_STATE_DIR)")
@@ -421,6 +424,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _ready(args, settings)
     if args.command == "state":
         return _state(args, settings)
+    if args.command == "scalping":
+        from maq_api.scalping import shadow
+
+        file = Path(args.file) if args.file else shadow.path()
+        if file is None or not file.is_file():
+            print("no shadow observation here (MAQ_STATE_DIR/scalping-shadow-p4.sqlite)", file=sys.stderr)
+            return 3
+        print(json.dumps(shadow.report(file), indent=1, default=str))
+        return 0
     if args.command == "factory":
         return _factory(args, settings)
     if args.command == "a7":

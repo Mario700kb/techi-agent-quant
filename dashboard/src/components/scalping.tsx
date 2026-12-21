@@ -26,6 +26,9 @@ export const BLOCKER: Record<string, string> = {
   quote_source_changed: "The terminal is not on the account, server and account type of the activation",
   kill_switch: "The global kill switch is engaged", risk_config_unavailable: "The risk configuration cannot be read", quote_unavailable: "No usable XAUUSD quote",
   quote_too_old: "The quote is older than its limit", equity_unavailable: "The virtual equity cannot be computed", daily_loss_breaker: "The daily loss breaker is tripped",
+  market_closed: "The broker's market is closed", holiday_session: "A holiday session: no entry", reopen_guard: "Within the first hour after the market reopened",
+  close_guard: "The market closes before the holding time and its margin end", stream_unsettled: "The tick stream changed or was interrupted in the last 5 minutes",
+  ticks_too_sparse: "Too few ticks in the last minute",
   outside_session: "Outside the entry session (UTC hours, weekdays, no holidays)", quote_clock_ahead: "The quote's time is ahead of the server", server_clock_unknown: "The trade server's clock is unknown", session_closing: "The market closes within the holding time", overload: "Paused after an overload", repeated_errors: "Paused after repeated errors", low_disk: "Not enough free disk",
 };
 const GATE: Record<string, string> = {
@@ -41,6 +44,10 @@ export const REFUSAL: Record<string, string> = {
   aggregate_risk_cap: "Aggregate risk cap reached", volume_below_minimum: "Volume below the minimum lot", sizing_check_failed: "Sizing check failed", duplicate_signal: "Duplicate signal",
   conflicting_signals: "Conflicting signals", tick_value_unavailable: "Tick value unavailable", equity_unavailable: "Equity unavailable", margin_insufficient: "Margin insufficient",
 };
+// protocol 4: a signal of a blocked minute is recorded with its first blocker
+for (const [key, text] of Object.entries(BLOCKER)) REFUSAL[key] ??= text;
+/** Version 4 follows the broker's session in New York time; the configured UTC hours are not used by it. */
+export const P4_KEY = "SQ-XAU-SCALP-PAPER-04";
 export const REASON: Record<string, string> = {
   stop_loss: "Stop loss", take_profit: "Take profit", expired: "Time limit", daily_breaker: "Daily breaker", emergency_stop: "Emergency stop", kill_switch: "Kill switch", stopped: "Stopped",
   gap_unresolved: "Unresolved after a gap (may be better than reality)",
@@ -401,7 +408,9 @@ function CostsCard({ view, cfg }: { view: ScalpingView; cfg: Record<string, numb
         ["Entries per minute (limit)", cfg.max_entries_per_minute ?? DASH],
         ["Cooldown between entries", cfg.entry_cooldown_seconds === undefined ? DASH : formatDuration(cfg.entry_cooldown_seconds)],
         ["Maximum holding time", cfg.max_holding_seconds === undefined ? DASH : formatDuration(cfg.max_holding_seconds)],
-        ["Entry session (UTC hours)", cfg.session_start_hour === undefined ? DASH : t("{a}:00 to {b}:00", { a: cfg.session_start_hour, b: cfg.session_end_hour ?? "?" })],
+        view.protocol.key === P4_KEY && (view.experiment === null || view.experiment.protocol_sha256 === view.protocol.sha256)
+          ? ["Entry session", t("The broker's session in New York time (protocol 4): Sunday 18:00 to Friday 17:00, without the daily break, the first hour after a reopening, the last 30 minutes before a close and holiday sessions")]
+          : ["Entry session (UTC hours)", cfg.session_start_hour === undefined ? DASH : t("{a}:00 to {b}:00", { a: cfg.session_start_hour, b: cfg.session_end_hour ?? "?" })],
       ]} />
     </Card>
   );

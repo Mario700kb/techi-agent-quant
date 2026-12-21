@@ -71,6 +71,7 @@ class TickFeed:
         self._down_since: float | None = None
         self.reconnections: deque[float] = deque(maxlen=200)  # seconds without a connection, each
         self.losses: Counter[str] = Counter()
+        self._unsettled: float | None = None  # when the latest new stream, loss or disconnection happened (monotonic)
         self.fresh = asyncio.Event()
         self.meter = TickMeter(self)
 
@@ -81,6 +82,7 @@ class TickFeed:
             self.reconnections.append(now - self._down_since)
             self.meter.reconnected(now - self._down_since)
         self.greeting, self.connected, self.reason, self._heard, self._down_since = hello, True, None, now, None
+        self._unsettled = now
         self.facts = {}  # a state is only known from this connection's own heartbeat
 
     def ticks(self, ticks: list[StreamTick]) -> None:
@@ -100,13 +102,14 @@ class TickFeed:
 
     def lost(self, reason: str) -> None:
         self.losses[reason] += 1
+        self._unsettled = self.monotonic()
         self.meter.lost += 1
         log.warning("live ticks of %s: some are missing (%s)", self.terminal_id, reason)
 
     def disconnected(self, reason: str) -> None:
         if self.connected:
             self._down_since = self.monotonic()
-        self.connected, self.reason = False, reason
+        self.connected, self.reason, self._unsettled = False, reason, self.monotonic()
         self.fresh.set()
 
     # ------------------------------------------------------------ readers
@@ -129,6 +132,23 @@ class TickFeed:
         if self.facts.get("terminal_connected") is not True:
             return "the terminal has no connection to its server"
         return None
+
+    def settled_for(self) -> float | None:
+        """Seconds since the latest new stream, reported loss or disconnection; None while not connected or never greeted."""
+        if not self.connected or self._unsettled is None:
+            return None
+        return self.monotonic() - self._unsettled
+
+    def count_since(self, since: datetime) -> int:
+        """Ticks of the current stream that arrived here at or after ``since``."""
+        stream = self.greeting.stream if self.greeting is not None else None
+        with self._lock:
+            n = 0
+            for t in reversed(self._ticks):
+                if t.observed < since:
+                    break
+                n += t.stream == stream
+            return n
 
     def latest(self) -> FeedTick | None:
         with self._lock:
@@ -271,7 +291,6 @@ def store(ctx: Any, feed: TickFeed, finished: tuple[datetime, dict[str, Any], se
 
 async def measure(ctx: Any, feed: TickFeed) -> None:
     """Once a second: is the source alive while the market is open? Stores each finished hour."""
-    from maq_api.services.freshness import market_session
 
     while True:
         try:
@@ -279,12 +298,20 @@ async def measure(ctx: Any, feed: TickFeed) -> None:
             finished = feed.meter.turn(now)
             if finished is not None:
                 await asyncio.to_thread(store, ctx, feed, finished, now)
-            monitor = ctx.terminal_markets.get(feed.terminal_id)
-            offset = monitor.server_offset_hours() if monitor is not None else None
-            feed.meter.second(market_session(feed.instrument, now, offset).state == "open")
+            feed.meter.second(market_open(feed.instrument, now))
         except Exception:  # a lost second or hour is missing evidence, never a wrong one
             log.exception("live ticks of %s: this measurement was lost", feed.terminal_id)
         await asyncio.sleep(1)
+
+
+def market_open(instrument: str, now: datetime) -> bool:
+    """Whether a second of the stream counts as an open-market second: the broker's own XAUUSD schedule (``scalping.schedule``; its break
+    is one hour, 17:00 to 18:00 New York) and the calendar's holidays. Not the server-time rule of ``market_session``, which closes two
+    hours and would leave 16:00 to 17:00 New York unmeasured although the broker quotes it (review of protocol 4, 2026-12-21)."""
+    from maq_api.scalping import schedule
+    from maq_api.services.freshness import market_session
+
+    return schedule.is_open(now) and market_session(instrument, now).state == "open"
 
 
 async def drive(ctx: Any, feed: TickFeed) -> None:
