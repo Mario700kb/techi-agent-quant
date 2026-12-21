@@ -41,10 +41,18 @@ DEVELOPMENT_PLANNED: Final = len(scalp_study.GRID) * len(scalp_study.SCENARIOS)
 ETA_MIN_FINISHED: Final = 3
 ETA_WINDOW: Final = 10
 VARIANT_OF: Final[dict[str, str]] = {sha: vid for vid, sha in scalp_study.VERSION_IDS.items()}
+#: what is decided when, by the stage that was submitted last (the evaluation itself is a host command)
 DECISION: Final = {
-    "status": "pending",
-    "note": "frozen evaluation (Holm, bootstrap, gates) runs after all development jobs; per-run records are not a "
-    "decision",
+    "development": {
+        "status": "pending",
+        "note": "frozen evaluation (Holm, bootstrap, gates) runs after all development jobs; per-run records are not a "
+        "decision",
+    },
+    "robustness": {
+        "status": "robustness_pending",
+        "note": "the frozen development evaluation chose the robustness variants; the robustness evaluation is pending and "
+        "nothing is promoted",
+    },
 }
 NOTICE: Final = (
     "Incomplete research: per-run records, not a decision. Values are recorded results of finished jobs; nothing is "
@@ -174,6 +182,7 @@ def _stage_view(stage: str, rows: list[Any], now: datetime) -> dict[str, Any]:
     counts = _counts(rows, now)
     finished = counts["succeeded"] + counts["failed"]
     submitted = len(rows)
+    done = {(r.spec.get("strategy_version"), r.spec.get("cost_model")) for r in rows if r.state == "succeeded"}
     # a re-staged cost file or dataset gives further job specs: the plan is then the submitted jobs, never above 100 %
     planned: int | None = (
         max(DEVELOPMENT_PLANNED, submitted) if stage == "development" else (submitted or None)
@@ -182,8 +191,8 @@ def _stage_view(stage: str, rows: list[Any], now: datetime) -> dict[str, Any]:
         status = "not_submitted"
     elif counts["queued"] or counts["leased"]:
         status = "in_progress"
-    elif planned is not None and finished < planned:
-        status = "incomplete"
+    elif counts["failed"] or (planned is not None and len(done) < min(planned, DEVELOPMENT_PLANNED)):
+        status = "incomplete"  # the evaluation needs every variant x cost scenario to have succeeded
     else:
         status = "finished"
     return {"stage": stage, "window": scalp_study.window(stage), "status": status, "planned": planned,
@@ -232,7 +241,7 @@ def view(session: Session, *, describe_cost: Callable[[str], dict[str, Any] | No
     by_stage: dict[str, list[Any]] = {s: [] for s in STAGES}
     table: list[dict[str, Any]] = []
     resources: list[dict[str, Any]] = []
-    finished_at: list[datetime] = []
+    finished_at: dict[str, list[datetime]] = {}
     for r in rows:
         spec = r.spec if isinstance(r.spec, Mapping) else {}
         variant = VARIANT_OF[str(spec.get("strategy_version"))]
@@ -254,7 +263,7 @@ def view(session: Session, *, describe_cost: Callable[[str], dict[str, Any] | No
         )  # derived (default TTL, no renewal)
         done = _aware(r.finished_at)
         if r.state in ("succeeded", "failed") and done is not None:
-            finished_at.append(done)
+            finished_at.setdefault(stage or "", []).append(done)
         running = r.state == "leased" and expires is not None and expires > now
         state = executions.job_state(r.state, r.lease_expires_at, now)
         ev = evidence.get(r.spec_sha256)
@@ -285,6 +294,7 @@ def view(session: Session, *, describe_cost: Callable[[str], dict[str, Any] | No
     totals = _counts(list(rows), now)
     study_running = totals["leased"] - totals["stale"]
     development = stages[0]
+    current = next((s for s in reversed(stages) if s["submitted"]), development)
     if not rows:
         status = "not_submitted"
     elif study_running:
@@ -293,12 +303,12 @@ def view(session: Session, *, describe_cost: Callable[[str], dict[str, Any] | No
         status = "queued"
     elif totals["stale"]:
         status = "stale"
-    elif development["status"] == "finished":
+    elif all(s["status"] in ("finished", "not_submitted") for s in stages):
         status = "finished"
     else:
         status = "incomplete"
-    current = next((s for s in reversed(stages) if s["submitted"]), development)
-    remaining = sum(s["remaining"] for s in stages) if rows else 0
+    # a projection of the current stage only, and only while it is being worked on (a pause is not a rate)
+    remaining = current["counts"]["queued"] + current["counts"]["leased"] if status in ("running", "queued") else 0
     profiles = sorted({(c.get("profile"), c.get("profile_version")) for c in costs.values() if c and c.get("profile")},
                       key=str)  # fmt: skip
     return {
@@ -332,7 +342,7 @@ def view(session: Session, *, describe_cost: Callable[[str], dict[str, Any] | No
             "all_running": all_running,
             "stale_leases": totals["stale"],
         },
-        "eta_projection": _eta(finished_at, remaining, now),
+        "eta_projection": _eta(finished_at.get(current["stage"], []), remaining, now),
         "datasets": [
             {"sha256": sha, "stages": sorted(dataset_stages.get(sha, ())), "detail": d}
             for sha, d in datasets.items()
@@ -345,6 +355,6 @@ def view(session: Session, *, describe_cost: Callable[[str], dict[str, Any] | No
         "resources": resources or None,
         "resources_note": "the research worker publishes one live sandbox sample at a time; other running jobs show "
         "no sample",
-        "decision": dict(DECISION),
+        "decision": dict(DECISION[current["stage"]]),
         "notice": NOTICE,
     }

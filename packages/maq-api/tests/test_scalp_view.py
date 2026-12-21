@@ -244,3 +244,31 @@ def test_wait_reason_wording() -> None:
     assert "no sandbox running" in executions.wait_reason(0)
     assert "1 sandbox running" in executions.wait_reason(1)
     assert "one sandbox at a time" not in executions.wait_reason(4)
+
+
+def test_a_failed_job_is_never_shown_as_finished_and_a_pause_gives_no_projection(db: Database) -> None:
+    with db.session() as session:
+        rows = [jobs.submit(session, p.spec, operator_id=None) for p in scalp_study.plan("development", DATASET, COSTS)]
+        for i, row in enumerate(rows):
+            row.state, row.finished_at = "succeeded", NOW - timedelta(days=2, minutes=i)
+        session.flush()
+        assert scalp_view.view(session, now=NOW)["status"] == "finished"
+        rows[5].state, rows[5].error = "failed", "synthetic"
+        session.flush()
+        body = scalp_view.view(session, now=NOW)
+        assert body["status"] == "incomplete" and body["stages"][0]["status"] == "incomplete"
+        assert body["progress_pct"] == 100.0 and body["eta_projection"] is None
+        rows[5].state = "succeeded"
+        # the second stage: its projection never uses the first stage's rate or the days between them
+        second = [jobs.submit(session, {**p.spec, "window": scalp_study.window("robustness")}, operator_id=None)
+                  for p in scalp_study.plan("development", DATASET, COSTS)[:10]]  # fmt: skip
+        second[0].state, second[0].finished_at = "succeeded", NOW - timedelta(minutes=10)
+        session.flush()
+        body = scalp_view.view(session, now=NOW)
+        assert body["current_stage"] == "robustness" and body["eta_projection"] is None
+        assert body["decision"]["status"] == "robustness_pending" and body["status"] == "queued"
+        for i in (1, 2):
+            second[i].state, second[i].finished_at = "succeeded", NOW - timedelta(minutes=10 - 5 * i)
+        session.flush()
+        eta = scalp_view.view(session, now=NOW)["eta_projection"]
+        assert eta["remaining"] == 7 and eta["finished_used"] == 3 and eta["rate_per_hour"] == 12.0

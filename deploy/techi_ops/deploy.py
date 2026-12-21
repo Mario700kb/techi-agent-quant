@@ -337,7 +337,8 @@ def apply(
              + (" after `maq-api db downgrade` with the new image" if args.migrate else "")]  # fmt: skip
     if image and DASHBOARD_OVERLAY in new_stack.overlays:
         plan.append("NOTE dashboard: this stack serves /srv/techi/dashboard, not the image's own dashboard; "
-                    "install the bundle of the same commit with techi-deploy dashboard")  # fmt: skip
+                    "install the bundle of the same commit with techi-deploy dashboard; after an API rollback roll the "
+                    "dashboard back too (techi-deploy dashboard --rollback)")  # fmt: skip
     for step in plan:
         out(("EXECUTE " if args.execute else "DRY RUN ") + step)
     if not args.execute:
@@ -734,15 +735,24 @@ def _switch(release: str) -> None:
 
 
 def _switch_and_record(release: str, current: str | None, record: dict[str, object]) -> Path:
-    """Switch, then record. When the record cannot be written the switch is undone: ``dist`` and its record agree."""
+    """Switch, then record. When the record cannot be written the switch is undone: ``dist`` and its record agree.
+
+    The record is first stored as ``intent.json``: when the run is cut between the switch and its record (a signal, a
+    power loss), ``_current_record`` still knows what ``dist`` serves and which release came before it."""
+    intent = dashboard_state() / "intent.json"
+    dashboard_state().mkdir(parents=True, exist_ok=True, mode=0o755)
+    write_release_record(dashboard_state(), record, intent.name)
     try:
         _switch(release)
-        return _write_records(record)
+        path = _write_records(record)
+        intent.unlink(missing_ok=True)
+        return path
     except (OSError, Refused) as error:
         if current is None:
             (DASHBOARD_ROOT / DASHBOARD_LINK).unlink(missing_ok=True)
         else:
             _switch(current)
+        intent.unlink(missing_ok=True)
         raise Refused(f"the switch to {release} failed and was undone: {error}") from None
 
 
@@ -782,13 +792,21 @@ def _write_records(record: dict[str, object]) -> Path:
     (state / "records").mkdir(parents=True, exist_ok=True, mode=0o755)
     stamp = str(record["at"]).replace(":", "").replace("-", "")
     target = write_release_record(state / "records", record, f"{stamp}-{record['action']}-{record['release']}.json")
-    write_release_record(state, record, "current.json")
+    try:
+        write_release_record(state, record, "current.json")
+    except OSError:
+        target.unlink(missing_ok=True)  # the history never names a deployment that did not take effect
+        raise
     return target
 
 
 def _current_record(current: str | None) -> dict[str, Any] | None:
     """The record must describe what ``dist`` serves (state drift refuses: never guess the previous release)."""
-    path = dashboard_state() / "current.json"
+    path, intent = dashboard_state() / "current.json", dashboard_state() / "intent.json"
+    if current is not None and intent.exists():  # an earlier run was cut after the switch: its intent is the record
+        interrupted = _read_json(intent, "the interrupted dashboard deployment")
+        if interrupted.get("release") == current:
+            return interrupted
     if current is None:
         if path.exists():
             raise Refused(f"{path} exists but {DASHBOARD_ROOT / DASHBOARD_LINK} does not: state drift")
@@ -837,7 +855,7 @@ def _dashboard(args: argparse.Namespace, out: Callable[[str], None]) -> int:
         path = _switch_and_record(
             previous, current, _dashboard_record("rollback", previous, current, stored, 0, now)
         )
-        out(f"dashboard rolled back to {previous} (record {path.name}); open tabs reload on their next navigation")
+        out(f"dashboard rolled back to {previous} (record {path.name}); a tab opened on {current} must be reloaded")
         return 0
 
     if not args.bundle or not args.sha256:

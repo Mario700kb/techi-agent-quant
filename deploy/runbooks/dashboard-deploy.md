@@ -39,6 +39,19 @@ sudo /opt/techi/deploy/bin/techi-deploy dashboard --rollback            # dry ru
 sudo /opt/techi/deploy/bin/techi-deploy dashboard --rollback --execute
 ```
 
+A tab that was opened on the newer release must be reloaded once: its files are not in the previous release.
+
+If a run is cut between the switch and its record, the next `techi-deploy dashboard` reads the stored intent and goes on;
+no file needs editing by hand.
+
+## API releases and API rollbacks
+
+The mounted dashboard is served whatever the API image contains. So:
+
+- an API release with a changed dashboard: deploy the bundle of the same commit right after it;
+- an API rollback: roll the dashboard back too, or an older API may miss what the page asks for. An API image built before
+  2026-12-21 reads `dist` once at start, so with such an image restart the API after a dashboard switch.
+
 ## First installation (once, class C)
 
 The mount hides the dashboard inside the image, so the order matters:
@@ -51,7 +64,7 @@ The mount hides the dashboard inside the image, so the order matters:
    recreates the API once.
 4. Check that the page loads, that `index.html` answers `Cache-Control: no-cache` and `/assets/*` answers `immutable`.
 
-From then on an API release that also changes the dashboard needs both: the image, and the bundle of the same commit
-(`techi-deploy apply` prints this as a note).
+`/srv/techi/dashboard` must exist before the API container starts (`create_host_path: false`). After a host restore,
+create it and seed it again (steps 1 and 2) before starting the API, or remove the overlay from the stack file.
 
 To leave this mode, remove the overlay from the stack file and recreate the API: it serves its image's dashboard again.

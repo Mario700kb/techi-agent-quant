@@ -378,7 +378,7 @@ class Tick:
             "broker_locks_closed": safety.BROKER_WRITES_LOCKED
             and not safety.MANUAL_DEMO_WRITES_ENABLED and not safety.AUTO_DEMO_WRITES_ENABLED,
             "schedule_on": bool(schedule["enabled"]) and not mode["dry_run"],
-            "daily_limit_44_or_less": int(schedule["max_runs_per_day"]) <= 44,
+            "daily_limit_within_the_approved_maximum": int(schedule["max_runs_per_day"]) <= analysis_schedule.MT5_RUNS_CAP,
             "risk_configuration_readable": config is not None,
             "disk": not resources.collection_paused(),
         }  # fmt: skip

@@ -676,3 +676,9 @@ newest 14 verified sets and every set of the last 3 days.
 
 Production activation, full application coverage acceptance, off-VM backup and production
 disaster recovery acceptance remain pending.
+
+## The dashboard directory
+
+When the stack uses `compose.onprem.dashboard.yaml`, the API container (and the trading engines in it) does not start
+without `/srv/techi/dashboard`. The directory is not in the backups: seed it again from the dashboard bundle of the
+deployed commit before starting the API, or remove the overlay (`dashboard-deploy.md`).

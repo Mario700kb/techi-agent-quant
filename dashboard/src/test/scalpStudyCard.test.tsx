@@ -34,7 +34,7 @@ it("shows the counts, the records and that nothing is decided yet", async () => 
   const scope = await card();
   expect(await within(scope).findByText("Incomplete research: per-run records, not a decision")).toBeInTheDocument();
   expect(within(scope).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2.2");
-  expect(within(scope).getByText("needs at least 3 finished jobs")).toBeInTheDocument(); // no projection is invented
+  expect(within(scope).getByText("shown while jobs run, after 3 finished jobs")).toBeInTheDocument(); // no projection is invented
   expect(within(scope).getByRole("link", { name: /12\.50 · 120/ })).toHaveAttribute("href", "/advanced?tab=evidence&evidence=ev-B0-base");
   expect(within(scope).getByText("S8 · spread_x2: synthetic failure")).toBeInTheDocument();
   expect(scope).toHaveTextContent("HISTDATA_2018_2019");
@@ -54,4 +54,18 @@ it("shows no card before the study is submitted", async () => {
   renderApp("/research");
   await screen.findByRole("heading", { name: "Strategy Research" });
   await vi.waitFor(() => expect(screen.queryByText("Preregistered scalping study")).not.toBeInTheDocument());
+});
+
+it("in the second stage says what the first one decided, and still shows its records", async () => {
+  const second = { ...row("S8", "base", { evidence_id: "ev-rob", net: 3, trades: 90 }), job_id: "rob", stage: "robustness" };
+  const base = study();
+  mockApi(scenarios.loaded, { "research/scalp-study": { ...base, current_stage: "robustness", rows: [...base.rows, second],
+    stages: [stage("development", { status: "finished" }), stage("robustness", { planned: 10, submitted: 10, finished: 1, progress_pct: 10 })] } });
+  const { default: userEvent } = await import("@testing-library/user-event");
+  renderApp("/research");
+  const scope = await card();
+  expect(await within(scope).findByText(/^The development evaluation chose which variants/)).toBeInTheDocument();
+  expect(within(scope).getByRole("link", { name: /3\.00 · 90/ })).toBeInTheDocument();
+  await userEvent.click(within(scope).getByRole("button", { name: /Development/ }));
+  expect(within(scope).getByRole("link", { name: /12\.50 · 120/ })).toBeInTheDocument();
 });

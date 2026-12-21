@@ -21,7 +21,7 @@ const CODE: Record<string, string> = {
   accepted: "Accepted", switched_on_by_operator: "Switched on again by the operator", measuring: "Measuring", active_skips_only: "Active: it can only skip an analysis", measured_waiting_for_earlier_stages: "Measured; waits for the earlier stages", measured_waiting_time: "Measured; waits one day", measurement_only: "Measurement only: it cannot skip an analysis",
   would_skip_too_much: "It would skip too many analyses", low_disk: "Not enough free disk", a0_mismatch: "The copy did not match the baseline", low_valid_answer_rate: "Too many unusable answers", two_cycles_without_quorum: "Two analyses without enough answers",
   repeated_provider_call: "An agent was called twice", daily_limit_exceeded: "The daily limit was exceeded", switched_off_by_operator: "It stays off until you switch it on", server_ceiling: "Not allowed by the server", s0_accepted: "S0 limits not met yet",
-  plan_source: "No scalping plan source", finished: "Finished", broker_locks_closed: "A broker lock is open", schedule_on: "The schedule is off", daily_limit_44_or_less: "The daily limit is above 44", risk_configuration_readable: "The risk configuration cannot be read", disk: "Not enough free disk",
+  plan_source: "No scalping plan source", finished: "Finished", broker_locks_closed: "A broker lock is open", schedule_on: "The schedule is off", daily_limit_within_the_approved_maximum: "The daily limit is above the approved maximum", risk_configuration_readable: "The risk configuration cannot be read", disk: "Not enough free disk",
 };
 const num = (value: unknown) => (typeof value === "number" ? value : null);
 

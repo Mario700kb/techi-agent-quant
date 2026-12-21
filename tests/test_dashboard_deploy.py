@@ -163,3 +163,40 @@ def test_the_overlay_waits_for_a_seeded_release_and_only_adds_the_read_only_moun
     assert api == {"api": {"volumes": [{"type": "bind", "source": "/srv/techi/dashboard", "target": "/app/dashboard",
                                         "read_only": True, "bind": {"create_host_path": False}}]}}  # fmt: skip
     assert deploy.DASHBOARD_OVERLAY in deploy.REVIEWED_OVERLAYS and deploy.DASHBOARD_FORMAT == release.DASHBOARD_FORMAT
+
+
+def test_a_run_cut_after_the_switch_needs_no_repair_by_hand(
+    site: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second, third = _bundle(tmp_path, "aa"), _bundle(tmp_path, "bb"), _bundle(tmp_path, "cc")
+    _deploy(first, "--execute")
+    with monkeypatch.context() as cut:
+
+        def killed(_record: dict[str, object]) -> Path:
+            raise KeyboardInterrupt
+
+        cut.setattr(deploy, "_write_records", killed)
+        with pytest.raises(KeyboardInterrupt):
+            _deploy(second, "--execute")
+    assert "bb" in _served(site) and deploy.dashboard_seed_problem() is None
+    assert _deploy(None, "--rollback", "--execute")[0] == 0 and "aa" in _served(site)
+    assert _deploy(third, "--execute")[0] == 0 and "cc" in _served(site)
+    assert not (tmp_path / "state" / "dashboard" / "intent.json").exists()
+
+
+def test_an_unwritable_current_record_leaves_no_false_history(
+    site: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _deploy(_bundle(tmp_path, "aa"), "--execute")
+    records = tmp_path / "state" / "dashboard" / "records"
+    before, write = sorted(records.iterdir()), deploy.write_release_record
+
+    def full(directory: Path, record: dict[str, object], name: str | None = None) -> Path:
+        if name == "current.json":
+            raise OSError("disk full")
+        return write(directory, record, name)
+
+    monkeypatch.setattr(deploy, "write_release_record", full)
+    with pytest.raises(deploy.Refused, match="undone"):
+        _deploy(_bundle(tmp_path, "bb"), "--execute")
+    assert "aa" in _served(site) and sorted(records.iterdir()) == before

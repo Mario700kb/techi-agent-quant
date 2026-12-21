@@ -2,6 +2,7 @@
 // never shows them. Only what GET /research/scalp-study recorded: per-run results are not a decision, an unknown value is a dash, and the finish
 // time is a projection of the observed rate.
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link } from "react-router";
 import { api } from "../api/client";
 import { useRefresh } from "../api/hooks";
@@ -39,7 +40,8 @@ function Cell({ row }: { row: ScalpStudyRow | undefined }) {
 
 function StudyBody({ v }: { v: ScalpStudyView }) {
   const t = useT();
-  const stage = v.stages.find((s) => s.stage === v.current_stage) ?? v.stages[0];
+  const [chosen, setChosen] = useState<string | null>(null);
+  const stage = v.stages.find((s) => s.stage === (chosen ?? v.current_stage)) ?? v.stages[0];
   if (!stage) return null;
   const rows = v.rows.filter((r) => r.stage === stage.stage);
   const submitted = new Set(rows.map((r) => r.variant));
@@ -52,13 +54,17 @@ function StudyBody({ v }: { v: ScalpStudyView }) {
   return (
     <div className="space-y-3">
       <Notice tone="warn" title={t("Incomplete research: per-run records, not a decision")}>
-        {t("The frozen evaluation (gates, bootstrap, multiple-testing correction) runs only after every development job. Until then no variant is better or worse.")}
+        {v.current_stage === "development"
+          ? t("The frozen evaluation (gates, bootstrap, multiple-testing correction) runs only after every development job. Until then no variant is better or worse.")
+          : t("The development evaluation chose which variants are tested on the second period. That test is not judged yet, and nothing is promoted by it.")}
       </Notice>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {v.stages.map((s) => (
-          <Badge key={s.stage} tone={s.stage === stage.stage ? "info" : "neutral"}>
-            {`${t(STAGE[s.stage] ?? s.stage)}: ${s.submitted ? `${s.finished} / ${s.planned ?? DASH}` : t("Not submitted")}`}
-          </Badge>
+          <button key={s.stage} type="button" disabled={!s.submitted} aria-pressed={s.stage === stage.stage} onClick={() => setChosen(s.stage)}>
+            <Badge tone={s.stage === stage.stage ? "info" : "neutral"}>
+              {`${t(STAGE[s.stage] ?? s.stage)}: ${s.submitted ? `${s.finished} / ${s.planned ?? DASH}` : t("Not submitted")}`}
+            </Badge>
+          </button>
         ))}
       </div>
       <div>
@@ -73,7 +79,7 @@ function StudyBody({ v }: { v: ScalpStudyView }) {
         <KpiTile label="Queued" value={stage.counts.queued} />
         <KpiTile label="Failed" value={stage.counts.failed} />
         <KpiTile label="Expected finish (projection)" value={eta ? formatTimestamp(eta.projected_finish_at, "local") : DASH}
-          hint={eta ? `${formatNumber(eta.rate_per_hour, 1)} ${t("jobs per hour, from the latest finished jobs")}` : t("needs at least 3 finished jobs")} />
+          hint={eta ? `${formatNumber(eta.rate_per_hour, 1)} ${t("jobs per hour, from the latest finished jobs")}` : t("shown while jobs run, after 3 finished jobs")} />
       </KpiRow>
       <KeyValue items={[
         [t("Dataset"), dataset?.detail ? `${dataset.detail.partition ?? dataset.detail.symbol ?? DASH} · ${(dataset.detail.first_bar ?? "").slice(0, 10)} – ${(dataset.detail.last_bar ?? "").slice(0, 10)}` : dataset ? dataset.sha256.slice(0, 12) : DASH],
@@ -82,10 +88,11 @@ function StudyBody({ v }: { v: ScalpStudyView }) {
         [t("Sandbox resources"), v.resources?.length ? v.resources.map((r) => `${r.variant}: ${r.memory_current_bytes != null ? formatNumber(r.memory_current_bytes / MIB, 0) : DASH} MB (${t("peak")} ${r.memory_peak_bytes != null ? formatNumber(r.memory_peak_bytes / MIB, 0) : DASH} MB)`).join(" · ") : DASH],
       ]} />
       <DataTable dense rows={variants} rowKey={(x) => x.id} columns={[
-        { key: "variant", header: "Variant", cell: (x) => <Link className="font-medium text-ink underline decoration-dotted" to={`/strategies/${x.strategy_version}`}>{x.id}</Link> },
+        { key: "variant", header: "Variant", cell: (x) => <span className="font-medium text-ink">{x.id}</span> },
         ...v.study.scenarios.map((s) => ({ key: s, header: SCENARIO[s] ?? s, align: "right" as const, cell: (x: { id: string }) => <Cell row={find(x.id, s)} /> })),
       ]} />
       <p className="text-xs text-ink-3">{t("Each cell: net result in USD on a virtual 10,000 USD account · number of trades.")}</p>
+      {(v.resources?.length ?? 0) > 0 && v.parallel.study_running > (v.resources?.length ?? 0) && <p className="text-xs text-ink-3">{t("Only one running sandbox reports its memory at a time.")}</p>}
       {failed.length > 0 && (
         <Notice tone="bad" title={t("Failed jobs")}>
           <ul className="list-disc pl-4">{failed.map((r) => <li key={r.job_id}>{`${r.variant} · ${r.scenario ?? DASH}: ${r.error ?? DASH}`}</li>)}</ul>
