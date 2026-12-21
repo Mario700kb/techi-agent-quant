@@ -1097,7 +1097,9 @@ code reads, add it to the schema too.
   DEMO reader, only while the engine runs). Never import `maq_brokers`, `api_agents` or `SignalPaperTrade` in the package.
 - Off unless `MAQ_API_SCALPING_PAPER=1` AND an activation of the exact `PROTOCOL_SHA256` + configuration sha (new password +
   code, every gate of `protocol.gates`). Never activate on the operator's behalf and never start it from a script.
-- `ScalpingConfig` bounds ARE the hard limits (0.25 % / 5 / 1.25 % / 3 % / 900 s / R >= 1): never raise one. `PROTOCOL`,
+- `ScalpingConfig` bounds ARE the hard limits (0.25 % / 5 / 1.25 % / 3 % / 900 s / R >= 1): never raise one. The saved configuration (`config_versions`
+  `scalping_config`) is that of the NEXT activation and may be saved while an experiment runs (operator 2026-12-21): only `control.activate` reads it;
+  the engine, its positions and limits use `ScalpExperiment.config` (bound by its sha256). Never let a running experiment read `cfg.stored`. `PROTOCOL`,
   `SIGNALS` and the bounds are inside the protocol sha (pinned in `test_scalping_continuity.py`): a change is a new protocol.
 - Every ledger write goes through `scalping.ledger` after `ledger.lock` (account row first). Plan, stop, target and time limit of
   a position, a day's baseline and a tripped breaker never change (triggers).

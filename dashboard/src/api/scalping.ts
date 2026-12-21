@@ -44,7 +44,12 @@ export interface ScalpingView {
   results: Array<{ experiment_id: string; evidence: Evidence | null; reason: string | null; n: number; net: number | null; commission: number | null }>;
   refusals_24h: Record<string, number>; last_duplicate_at: string | null;
   decisions: Array<{ at: string; event: string; code: string | null; strategy?: string | null; side?: string | null }>;
-  config: { values: ScalpConfigValues; sha256: string; bounds: Record<string, ScalpBound>; version: number; stored: boolean };
+  /** The saved values are those of the NEXT activation; ``active`` is the configuration a running experiment keeps. */
+  config: {
+    values: ScalpConfigValues; sha256: string; bounds: Record<string, ScalpBound>; version: number; stored: boolean;
+    active?: { experiment: string; values: ScalpConfigValues; sha256: string } | null;
+    history?: ScalpConfigVersion[];
+  };
   experiment: { id: string; activated_at: string | null; config: ScalpConfigValues; config_sha256: string; protocol_sha256: string; trading_days: number } | null;
   protocol: { key: string; sha256: string; body: Record<string, unknown> };
   reauth_expires_at: string | null;
@@ -57,3 +62,11 @@ export interface ScalpActivation {
 
 /** The panel's one read, about every 2.5 s while the page is visible (the monitor polls the gateway about every 2 s). */
 export const useScalping = (everyMs = SCALPING_REFRESH_MS) => useQuery({ queryKey: ["scalping"], queryFn: api.scalping, refetchInterval: everyMs });
+
+export interface ScalpConfigVersion {
+  version: number; status: string; sha256: string; note: string | null; created_at: string | null; created_by: string | null;
+  changes: Array<{ field: string; old: unknown; new: unknown }>;
+  /** The experiments that ran with this configuration. */
+  experiments: Array<string | number>;
+}
+

@@ -9,7 +9,7 @@ from typing import Any, Final
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from maq_api.db.models import ScalpDay, ScalpEvent, ScalpPosition
+from maq_api.db.models import ScalpDay, ScalpEvent, ScalpExperiment, ScalpPosition
 from maq_api.scalping import config as cfg
 from maq_api.scalping import ledger, protocol, risk
 from maq_api.scalping.config import ScalpingConfig
@@ -57,6 +57,15 @@ def position(p: ScalpPosition, market: Market | None, config: ScalpingConfig, no
         "evidence": p.evidence, "source": facts.get("source") or {"terminal_id": None, "broker_server": facts.get("broker_server")}, "notes": facts.get("notes") or facts.get("taints") or [],
         "modelled_costs": facts.get("modelled_costs"),
     }  # fmt: skip
+
+
+def _used_by(db: Session) -> dict[str, list[str]]:
+    """Configuration sha256 -> the experiments of the account that ran with it (shadow experiments live elsewhere)."""
+    out: dict[str, list[str]] = {}
+    for eid, sha in db.execute(select(ScalpExperiment.id, ScalpExperiment.config_sha256)
+                               .order_by(ScalpExperiment.activated_at, ScalpExperiment.id)):  # fmt: skip
+        out.setdefault(str(sha), []).append(str(eid))
+    return out
 
 
 def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
@@ -138,7 +147,12 @@ def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
         "decisions": [{"at": _iso(d.at), "event": d.event, "code": d.code, **{k: (d.details or {}).get(k) for k in ("strategy", "side")}}
                       for d in decisions],
         "config": {"values": cfg.content(saved), "sha256": cfg.sha256(saved), "bounds": cfg.bounds(),
-                   "version": cv.latest_version(db, cfg.KIND, cfg.KEY), "stored": stored is not None},
+                   "version": cv.latest_version(db, cfg.KIND, cfg.KEY), "stored": stored is not None,
+                   # operator 2026-12-21: the saved values are those of the NEXT activation; while an experiment runs (or
+                   # still closes positions) it keeps its own configuration, shown here apart
+                   "active": None if exp is None or row is None or not (row.status == "running" or active) else {
+                       "experiment": exp.id, "values": exp.config, "sha256": exp.config_sha256},
+                   "history": cfg.history(db, _used_by(db))},
         "experiment": None if exp is None else {"id": exp.id, "activated_at": _iso(exp.activated_at), "config": exp.config,
                                                 "config_sha256": exp.config_sha256, "protocol_sha256": exp.protocol_sha256,
                                                 "trading_days": ledger.trading_days(db, exp.id, sessions=exp.protocol_sha256 == protocol.PROTOCOL_V4_SHA256)},

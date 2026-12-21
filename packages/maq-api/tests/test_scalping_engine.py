@@ -677,6 +677,27 @@ def test_a_normal_stop_lets_open_positions_run_to_their_exit(rig: Rig) -> None:
     assert rig.client.post("/api/v1/scalping/stop", json={"reason": "again"}).status_code == 409
 
 
+def test_the_next_configuration_never_reaches_the_running_experiment_or_its_positions(rig: Rig) -> None:
+    """Operator 2026-12-21: the configuration of the next activation is saved while the experiment runs. The experiment
+    keeps its own: its open position keeps its plan, and a second position still opens although the saved
+    configuration allows only one."""
+    rig.start()
+    rig.signal("one", 1000)
+    rig.tick(1000)
+    (first,) = rig.rows(ScalpPosition)
+    plan = (first.stop_loss, first.take_profit, first.expires_at, first.volume, first.status)
+    exp = rig.rows(ScalpExperiment)[0]
+    saved = rig.client.put("/api/v1/scalping/config", json={**reauth(rig.client), "base_version": 0,
+                                                             "values": {"max_positions": 1, "max_holding_seconds": 60}})  # fmt: skip
+    assert saved.status_code == 200, saved.text
+    rig.signal("two", 1001.5)
+    rig.tick(1001.5)
+    assert rig.statuses() == ["open", "open"]  # the experiment's own limit (5), not the saved one (1)
+    again = rig.rows(ScalpPosition)[0]
+    assert (again.stop_loss, again.take_profit, again.expires_at, again.volume, again.status) == plan
+    assert rig.rows(ScalpExperiment)[0].config_sha256 == exp.config_sha256 == sha256(CONFIG)
+
+
 @pytest.mark.parametrize("flatten", [False, True])
 def test_the_global_kill_switch_wins(rig: Rig, flatten: bool) -> None:
     from maq_api.services import engine_guard
@@ -885,8 +906,21 @@ def test_activation_needs_every_gate_the_exact_hashes_and_a_fresh_password(rig: 
     assert made.protocol_sha256 == protocol.PROTOCOL_SHA256 and all(g["ok"] for g in made.eligibility["gates"])
     assert made.eligibility["source"] == SOURCE  # what it is bound to from now on
     assert "scalping.activated" in [e.action for e in rig.rows(ConfigAuditEvent)]
-    refused = rig.client.put("/api/v1/scalping/config", json={**reauth(rig.client), "values": {}, "base_version": 0})
-    assert refused.json()["error"] == "engine_running"
+    # operator 2026-12-21: the next configuration may be prepared while the experiment runs; the experiment keeps its own
+    kept = (made.config, made.config_sha256)
+    saved = rig.client.put("/api/v1/scalping/config", json={**reauth(rig.client), "values": {"max_positions": 3},
+                                                             "base_version": 0})  # fmt: skip
+    assert saved.status_code == 200, saved.text
+    again = rig.rows(ScalpExperiment)[0]
+    assert (again.config, again.config_sha256) == kept and len(rig.rows(ScalpExperiment)) == 1
+    seen = rig.client.get("/api/v1/scalping").json()
+    assert seen["status"] == "running" and seen["experiment"]["config_sha256"] == made.config_sha256
+    assert seen["config"]["active"] == {"experiment": made.id, "values": made.config, "sha256": made.config_sha256}
+    assert seen["config"]["values"]["max_positions"] == 3 and seen["config"]["sha256"] == saved.json()["sha256"]
+    newest = seen["config"]["history"][0]
+    assert newest["status"] == "active" and newest["changes"] == [{"field": "max_positions", "old": 5, "new": 3}]
+    assert "next activation" in (newest["note"] or "") and newest["experiments"] == []
+    assert len(seen["config"]["history"]) == 1  # the experiment runs with the approved defaults (no saved version before)
 
 
 def test_the_configuration_is_versioned_bounded_and_needs_reauthentication(rig: Rig) -> None:

@@ -240,6 +240,39 @@ it("refuses out-of-bounds configuration input and sends an accepted change with 
   });
 });
 
+it("prepares the next configuration while an experiment runs, apart from the one the experiment keeps", async () => {
+  const view = running();
+  const next = { ...VALUES, max_positions: 3 };
+  const history = [
+    { version: 4, status: "active", sha256: "d".repeat(64), note: null, created_at: "2026-12-21T22:00:00+00:00", created_by: "op",
+      changes: [{ field: "max_positions", old: 5, new: 3 }], experiments: [] },
+    { version: 3, status: "superseded", sha256: CONFIG_SHA, note: null, created_at: "2026-12-20T08:00:00+00:00", created_by: "op",
+      changes: [], experiments: ["exp-1"] },
+  ];
+  const { calls } = mockApi(scenarios.loaded, {
+    scalping: { ...view, config: { ...view.config, values: next, version: 4, active: { experiment: "exp-1", values: VALUES, sha256: CONFIG_SHA }, history } },
+    "scalping/config": json({ version: 5, sha256: "e".repeat(64) }),
+  });
+  renderApp("/settings/scalping");
+  expect(await screen.findByText("Experiment exp-1 runs with its own configuration")).toBeInTheDocument();
+  expect(screen.getByText(/keep using sha256 bbbbbbbbbbbb/)).toBeInTheDocument();
+  const positions = screen.getByLabelText(/Maximum open positions/);
+  expect(positions).toBeEnabled();
+  expect(positions).toHaveValue(3);
+  expect(screen.getByText("running experiment: 5")).toBeInTheDocument(); // the value the experiment keeps
+  fireEvent.click(screen.getByText(/History of the configuration \(2 versions\)/));
+  expect(await screen.findByText("next activation")).toBeInTheDocument();
+  fireEvent.change(positions, { target: { value: "4" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("Save the configuration of the next activation?")).toBeInTheDocument();
+  fireEvent.change(within(dialog).getByLabelText(/Password/), { target: { value: "synthetic" } });
+  fireEvent.change(within(dialog).getByLabelText(/Authenticator code/), { target: { value: "123456" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(writes(calls)).toHaveLength(1));
+  expect(writes(calls)[0]).toMatchObject({ url: "/api/v1/scalping/config", body: { values: { ...next, max_positions: 4 }, base_version: 4 } });
+});
+
 it("checks every bound without sending anything", () => {
   const percent = BOUNDS.risk_per_position;
   expect(checkField("risk_per_position", "0.25", percent)).toEqual({ raw: 0.0025 });

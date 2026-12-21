@@ -27,13 +27,17 @@ def _audit(db: Session, action: str, actor: str | None, summary: str, details: d
 
 
 def save_config(db: Session, actor: str, values: dict[str, Any], base_version: int) -> dict[str, Any]:
-    """A new version of the configuration. Refused while the engine runs or still holds positions."""
-    row = ledger.lock(db)
-    if row is not None and (row.status == "running" or ledger.active_positions(db)):
-        raise ConfigError(409, "engine_running", "stop the engine first: a running experiment keeps its configuration")
+    """A new version of the configuration of the NEXT activation (operator 2026-12-21: it may be prepared while an
+    experiment runs). A running experiment never reads it: the engine, its positions and its limits use the
+    configuration stored with the experiment itself (``ScalpExperiment.config``, bound by its sha256), and only
+    ``activate`` reads the saved one. Nothing here touches the ledger, a position, a gate or a lock."""
+    row = ledger.account(db)
+    exp = ledger.experiment(db, row) if row is not None else None
+    running = exp is not None and row is not None and (row.status == "running" or bool(ledger.active_positions(db)))
+    note = (f"Scalping Experimental PAPER · next activation (experiment {exp.id} keeps its own configuration)"
+            if running and exp is not None else "Scalping Experimental PAPER")  # fmt: skip
     try:
-        version = cv.propose(db, actor, cfg.KIND, cfg.KEY, values, base_version=base_version,
-                             note="Scalping Experimental PAPER")  # fmt: skip
+        version = cv.propose(db, actor, cfg.KIND, cfg.KEY, values, base_version=base_version, note=note)
         cv.activate(db, actor, cfg.KIND, cfg.KEY, version.version)
     except cv.VersionError as error:
         raise ConfigError(error.status, error.code, error.message, error.field) from None

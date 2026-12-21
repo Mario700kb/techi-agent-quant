@@ -102,3 +102,25 @@ def bounds() -> dict[str, dict[str, float]]:
         low = info.get("minimum", info.get("exclusiveMinimum"))
         out[name] = {"min": low, "max": info["maximum"], "default": info["default"]}
     return out
+
+
+HISTORY: Final = 10
+
+
+def history(db: Session, used_by: dict[str, list[str]]) -> list[dict[str, Any]]:
+    """The newest ``HISTORY`` versions, newest first: who saved it and when, its status (``active`` = the configuration of
+    the next activation), the fields it changed against the version before it and the experiments that ran with it."""
+    from sqlalchemy import select
+
+    from maq_api.db.models import ConfigVersion
+
+    rows = list(db.scalars(select(ConfigVersion).where(ConfigVersion.kind == KIND, ConfigVersion.doc_key == KEY)
+                           .order_by(ConfigVersion.version.desc()).limit(HISTORY + 1)))  # fmt: skip
+    out = []
+    for n, row in enumerate(rows[:HISTORY]):
+        before = rows[n + 1].content if n + 1 < len(rows) else content(ScalpingConfig())
+        out.append({**cv.view(row, with_content=False),
+                    "changes": [{"field": d["path"], "old": d["old"], "new": d["new"]} for d in cv.diff(before, row.content)],
+                    "experiments": used_by.get(row.content_sha256, [])})  # fmt: skip
+    return out
+

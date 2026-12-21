@@ -264,7 +264,7 @@ function Protocol({ view, pricing, title, running, number, offered }: { view: Sc
           {pricing !== SCALPING_TERMINAL || !running ? <><span className={cx(box, "border-line")}>{title(SCALPING_TERMINAL)}</span>{arrow(running ? "ticks · validation only" : "would price the next protocol", true)}<span className={cx(box, "border-line text-ink-3")}>{running ? t("Tick store · not used for pricing") : t("Protocol {p} · after activation", { p: offered ?? DASH })}</span></> : null}
         </div>
         <Pairs items={[
-          ["Running protocol", running ? `${number ?? DASH}` : t("none")], ["After any stop", t("the experiment ends; it cannot be resumed")], ["A new activation would start", `${offered ?? DASH} · ${view.protocol.key}`], ["Configuration", t(running ? "locked while an experiment runs" : "editable in Settings")],
+          ["Running protocol", running ? `${number ?? DASH}` : t("none")], ["After any stop", t("the experiment ends; it cannot be resumed")], ["A new activation would start", `${offered ?? DASH} · ${view.protocol.key}`], ["Configuration", t(running ? "the experiment keeps its own; the next one is editable in Settings" : "editable in Settings")],
         ]} />
         <CostsCard view={view} cfg={cfg} /><AccountCard view={view} cfg={cfg} /><ExperimentCard view={view} />
       </div>

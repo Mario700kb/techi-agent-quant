@@ -412,8 +412,11 @@ export function checkField(key: string, text: string, bound: ScalpBound): { raw:
   return { raw };
 }
 
-export function ConfigForm({ view, locked }: { view: ScalpingView; locked: boolean }) {
+/** Settings › Scalping: the configuration of the NEXT activation (operator 2026-12-21: it may be prepared while an experiment
+ *  runs). A running experiment keeps the configuration stored with it; saving here never changes it or its positions. */
+export function ConfigForm({ view }: { view: ScalpingView }) {
   const t = useT();
+  const running = view.config.active ?? null;
   const bounds = view.config.bounds;
   const keys = Object.keys(bounds);
   const initial = Object.fromEntries(keys.map((k) => [k, view.config.values[k] ?? bounds[k]?.default ?? 0])) as Record<string, number>;
@@ -432,17 +435,21 @@ export function ConfigForm({ view, locked }: { view: ScalpingView; locked: boole
     : values.max_aggregate_risk !== undefined && values.risk_per_position !== undefined && values.max_aggregate_risk < values.risk_per_position
       ? "The aggregate risk cap cannot be below the risk of one position." : null;
   const changed = keys.some((k) => text[k] !== toText(k, initial[k] ?? 0));
-  const ready = !locked && changed && problems.length === 0 && relation === null;
+  const ready = changed && problems.length === 0 && relation === null;
   const save = () => reauth.ask({
-    title: "Save the configuration?", confirmLabel: "Save", fresh: false,
+    title: running ? "Save the configuration of the next activation?" : "Save the configuration?", confirmLabel: "Save", fresh: false,
     detail: <p><T>The new configuration applies to the next activation. A running experiment never changes its configuration.</T></p>,
     run: (credentials) => api.scalpingConfig(credentials, values, view.config.version),
   });
   return (
-    <Card title="Scalping configuration" subtitle={locked ? "locked while an experiment runs · identified by its sha256" : "every value stays inside the hard limits of the approved profile · saving asks for your password and code"}
+    <Card title={running ? "Configuration of the next activation" : "Scalping configuration"} subtitle="every value stays inside the hard limits of the approved profile · saving asks for your password and code"
       actions={<Badge tone="neutral">{t("version {n}", { n: view.config.version })}</Badge>}>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (ready) save(); }} aria-label={t("Configuration of Scalping Experimental PAPER")}>
-        {locked && <Notice tone="warn" title="The configuration cannot be changed now"><T>Stop the engine and wait until no position is left: a running experiment keeps its configuration.</T></Notice>}
+        {running && (
+          <Notice tone="info" title={t("Experiment {id} runs with its own configuration", { id: running.experiment })}>
+            {t("What you save here is the configuration of the next activation. The running experiment, its positions, its limits and the protocol 4 gates keep using sha256 {sha}.", { sha: running.sha256.slice(0, 12) })}
+          </Notice>
+        )}
         {([["Limits", keys.filter((k) => !MODELLED.includes(k))], ["Modelled costs (assumptions every reliable result depends on)", keys.filter((k) => MODELLED.includes(k))]] as const).map(([group, list]) => (
           <div key={group}>
             <h3 className="text-xs font-normal text-ink-3">{t(group)}</h3>
@@ -452,14 +459,17 @@ export function ConfigForm({ view, locked }: { view: ScalpingView; locked: boole
               const check = checks[k];
               const bad = check && "problem" in check ? check : null;
               const scale = meta?.kind === "percent" ? 100 : 1;
+              const now = running?.values[k];
+              const differs = running !== null && now !== undefined && now !== values[k];
               return (
                 <FieldRow key={k} htmlFor={`scalp-${k}`} label={<>{t(meta?.label ?? k)}{meta?.unit && <span className="ml-1">({t(meta.unit)})</span>}</>}>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                    <input id={`scalp-${k}`} type="number" inputMode="decimal" step="any" className={cx("num h-9 w-full max-w-[200px] rounded-lg border bg-canvas px-3 text-[13px] text-ink focus:border-action focus:outline-none disabled:opacity-60", bad ? "border-rose-500" : "border-field")} value={text[k] ?? ""} disabled={locked}
+                    <input id={`scalp-${k}`} type="number" inputMode="decimal" step="any" className={cx("num h-9 w-full max-w-[200px] rounded-lg border bg-canvas px-3 text-[13px] text-ink focus:border-action focus:outline-none disabled:opacity-60", bad ? "border-rose-500" : "border-field")} value={text[k] ?? ""}
                       aria-invalid={bad ? true : undefined} aria-describedby={`scalp-${k}-hint`} onChange={(e) => setText({ ...text, [k]: e.target.value })} />
                     <span id={`scalp-${k}-hint`} className={cx("text-xs", bad ? "text-rose-500" : "text-ink-3")} role={bad ? "alert" : undefined}>
                       {bad ? t(bad.problem, bad.vars) : t("Limit {min} to {max}; approved {value}", { min: tidy((bound.min ?? 0) * scale), max: tidy(bound.max * scale), value: tidy(bound.default * scale) })}
                     </span>
+                    {differs && <span className="text-xs text-amber-500">{t("running experiment: {value}", { value: tidy(Number(now) * scale) })}</span>}
                   </div>
                 </FieldRow>
               );
@@ -468,11 +478,41 @@ export function ConfigForm({ view, locked }: { view: ScalpingView; locked: boole
         ))}
         {relation && <p role="alert" className="text-xs text-rose-500">{t(relation)}</p>}
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button disabled={!changed || locked} onClick={() => setText(Object.fromEntries(keys.map((k) => [k, toText(k, initial[k] ?? 0)])))}><T>Discard changes</T></Button>
+          <Button disabled={!changed} onClick={() => setText(Object.fromEntries(keys.map((k) => [k, toText(k, initial[k] ?? 0)])))}><T>Discard changes</T></Button>
           <Button type="submit" tone="primary" disabled={!ready}><T>Save configuration</T></Button>
         </div>
       </form>
+      <ConfigHistory history={view.config.history ?? []} />
       {reauth.dialog}
     </Card>
+  );
+}
+
+function ConfigHistory({ history }: { history: NonNullable<ScalpingView["config"]["history"]> }) {
+  const t = useT();
+  if (history.length === 0) return null;
+  const shown = (v: unknown) => (typeof v === "number" ? tidy(v) : v === null || v === undefined ? DASH : String(v));
+  return (
+    <TechDetails summary={t("History of the configuration ({n} versions)", { n: history.length })}>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[36rem] text-xs" aria-label={t("History of the configuration")}>
+          <thead className="text-ink-3"><tr>
+            <th className="py-1 text-left font-medium"><T>Version</T></th><th className="text-left font-medium"><T>Saved</T></th>
+            <th className="text-left font-medium"><T>Changes</T></th><th className="text-left font-medium"><T>Experiments</T></th><th className="text-left font-medium"><T>Fingerprint (sha256)</T></th>
+          </tr></thead>
+          <tbody>
+            {history.map((h) => (
+              <tr key={h.version} className="border-t border-line align-top">
+                <td className="num py-1">{h.version}{h.status === "active" && <Badge tone="info" className="ml-1">{t("next activation")}</Badge>}</td>
+                <td>{h.created_at ? <Timestamp iso={h.created_at} /> : DASH}</td>
+                <td>{h.changes.length === 0 ? t("approved defaults") : h.changes.map((c) => <div key={c.field} className="num">{FIELDS[c.field]?.label ? t(FIELDS[c.field]!.label) : c.field}: {shown(c.old)} → {shown(c.new)}</div>)}</td>
+                <td className="num">{h.experiments.length ? h.experiments.join(", ") : DASH}</td>
+                <td className="num text-ink-3">{h.sha256.slice(0, 12)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </TechDetails>
   );
 }
