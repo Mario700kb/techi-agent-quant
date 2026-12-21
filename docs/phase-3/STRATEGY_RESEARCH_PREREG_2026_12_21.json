@@ -1,0 +1,242 @@
+{
+ "ai_budget_usd": 0.0,
+ "created": "2026-12-21",
+ "format": "techi-research-prereg-draft/1",
+ "holdout_access": false,
+ "intraday": {
+  "acceptance": "same rules as scalping on D data; a change is a separate approved release; I3-I6 never conclusive below 200 trades per compared bucket",
+  "change_to_running_strategy": false,
+  "hypotheses": {
+   "I0": {
+    "closed_rows": 60,
+    "kind": "reconciliation",
+    "mean_R": 0.032,
+    "net_usd": -49.42,
+    "sizing_error_rows": 1,
+    "trades": 59
+   },
+   "I1": {
+    "data": "xauusd-factory-is M5 2024-01..2025-09",
+    "entries": "random (benchmark v2 semantics)",
+    "horizons_h": [
+     1,
+     2,
+     4,
+     8
+    ],
+    "kind": "study",
+    "rr": 1.5
+   },
+   "I2": {
+    "kind": "study",
+    "time_exits_h": [
+     1,
+     2,
+     4
+    ]
+   },
+   "I3": {
+    "confidence_buckets": [
+     [
+      0,
+      0.6
+     ],
+     [
+      0.6,
+      0.7
+     ],
+     [
+      0.7,
+      1.0
+     ]
+    ],
+    "kind": "monitoring"
+   },
+   "I4": {
+    "by_side": true,
+    "kind": "monitoring"
+   },
+   "I5": {
+    "by_regime": true,
+    "kind": "monitoring"
+   },
+   "I6": {
+    "by_agent_set": true,
+    "kind": "monitoring"
+   }
+  }
+ },
+ "nvidia": {
+  "cause": "configured model nemotron-3.5-decision-8b supports only /v1/decisions and /v1/systemone (catalogue): 404 on chat completions",
+  "proposal": "operator selects nemotron-3.5-lightning-30b-a3b; accept after 3/3 approved diagnostic calls pass the real parser"
+ },
+ "observation_sources_role": "hypothesis generation only; never tuning or validation",
+ "plan": "docs/phase-3/STRATEGY_RESEARCH_PLAN_2026_12_21.md",
+ "protected_from": "2026-08-10T00:00:00Z",
+ "scalping": {
+  "acceptance": {
+   "bootstrap": {
+    "block": "1 day",
+    "ci": 0.95,
+    "kind": "block",
+    "lower_bound_gt": 0.0
+   },
+   "combined_stress_net_R_gt": 0.0,
+   "delta_vs_B0_mean_R_min": 0.1,
+   "existing_development_gates": true,
+   "min_trades": 100,
+   "n_sel": "every variant counted",
+   "no_retuning_after_results": true,
+   "random_benchmark_v1": "G2 as today",
+   "robustness": "same signs on 2020-2021"
+  },
+  "baseline": {
+   "STOP_ATR": 1.5,
+   "TARGET_R": 1.2,
+   "id": "B0",
+   "max_holding_seconds": 900,
+   "rules": "scalping.signals SIGNALS (P1-P4, unchanged)"
+  },
+  "costs": {
+   "commission_per_lot_round_trip": 7.0,
+   "profile": "IC Raw modeled cost profile (techi-cost-profile/2)",
+   "slippage_per_side": 0.1,
+   "stress": [
+    "spread_x1.5",
+    "spread_x2",
+    "slippage_x2",
+    "combined_stress"
+   ]
+  },
+  "data": {
+   "development": "xauusd-histdata-d M1 2018-01..2019-12",
+   "needs_decision": "D1",
+   "robustness": "xauusd-histdata-d M1 2020-01..2021-12"
+  },
+  "excursions": {
+   "fixed_horizon_minutes": 15,
+   "money_R_separate": true,
+   "units": [
+    "price",
+    "price_R"
+   ],
+   "until_exit": true
+  },
+  "fills": "bar-based: next-bar open + modeled spread + slippage; stop first on ambiguous bars; never tick fills from bars",
+  "hypotheses": {
+   "S1": {
+    "kind": "diagnostic",
+    "measure": [
+     "close_location_in_signal_bar",
+     "stop_over_bar_range",
+     "seconds_to_stop"
+    ]
+   },
+   "S10": {
+    "by_side": true,
+    "kind": "diagnostic",
+    "side_specific_parameters": false
+   },
+   "S11": {
+    "by": "stop width",
+    "counterfactual_horizons_min": [
+     5,
+     10,
+     15,
+     30
+    ],
+    "event": "+1.2R before -1R",
+    "kind": "diagnostic"
+   },
+   "S12": {
+    "kind": "diagnostic",
+    "schedule": "scalping.schedule (New York)",
+    "session_filter_variant": "separate, pre-declared",
+    "sessions": [
+     "asia",
+     "europe",
+     "america"
+    ]
+   },
+   "S2": {
+    "kind": "variant",
+    "stop_atr_m1": [
+     1.0,
+     1.5,
+     2.0,
+     2.5
+    ],
+    "stop_atr_m5": [
+     0.5,
+     0.75,
+     1.0
+    ],
+    "target": "net 1.2 R",
+    "two_sided": true
+   },
+   "S3": {
+    "bounds_atr_m1": [
+     1.0,
+     4.0
+    ],
+    "kind": "variant",
+    "stop": "beyond last 5-bar M1 fractal + 1 spread"
+   },
+   "S4": {
+    "breakout_close_beyond_atr_m1": [
+     0.1,
+     0.25
+    ],
+    "kind": "variant",
+    "max_bar_range_atr": 1.5
+   },
+   "S5": {
+    "kind": "variant",
+    "retest_limit_at_level_within_bars": [
+     3,
+     5
+    ],
+    "unfilled": "no trade, counted"
+   },
+   "S6": {
+    "fill_rule": "trade through limit by >= 1 spread",
+    "kind": "variant",
+    "pullback_limit_retracement": [
+     0.3,
+     0.5
+    ],
+    "valid_bars": 3
+   },
+   "S7": {
+    "kind": "variant",
+    "reason": "no eligible historical tick data (requirement R5)",
+    "status": "BLOCKED"
+   },
+   "S8": {
+    "kind": "variant",
+    "strategies": [
+     "pullback"
+    ]
+   },
+   "S9": {
+    "atr_m5_percentile_band_20d": [
+     0.2,
+     0.8
+    ],
+    "h1_trend_agreement": [
+     true,
+     false
+    ],
+    "kind": "variant"
+   }
+  },
+  "risk": {
+   "aggregate": 0.0125,
+   "capital_usd": 10000,
+   "max_positions": 5,
+   "per_position": 0.0025,
+   "session_loss": 0.03
+  }
+ },
+ "status": "draft_awaiting_operator_approval"
+}
