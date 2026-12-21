@@ -61,7 +61,7 @@ describe("Albanian (sq)", () => {
   it("shows the dashboard in Albanian, with the safety badge and no order control", async () => {
     mockApi(albanian());
     renderApp("/");
-    expect((await screen.findAllByText("Shkrimet të bllokuara")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Shkrimet e bllokuara")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("Terminali i tregtimit").length).toBeGreaterThan(0);
     expect((await screen.findAllByText("Aktiviteti i fundit i tregtimit")).length).toBeGreaterThan(0); // the page is its own chunk (P2-04)
     await waitFor(() => expect(screen.queryAllByText(/Po ngarkohet…/).length).toBe(0), { timeout: 3000 });

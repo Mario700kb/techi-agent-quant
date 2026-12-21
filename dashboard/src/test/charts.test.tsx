@@ -797,7 +797,7 @@ describe("chart source binding", () => {
     renderApp("/charts/scalping");
     const svg = await chart();
     await waitFor(() => expect(drawn(svg)).toEqual(["p1-a"]));
-    expect(screen.getByText("Positions without a recorded source")).toBeInTheDocument();
+    expect(screen.getByText(/have no recorded terminal or broker server/)).toBeInTheDocument();
     expect(screen.getByText(/^1 position\(s\) have no recorded terminal/)).toBeInTheDocument();
     expect(screen.queryByText("Positions not drawn on these candles")).toBeNull();
     const before = urls(calls).length;
@@ -817,7 +817,7 @@ describe("chart source binding", () => {
     const svg = await chart();
     await waitFor(() => expect(drawn(svg)).toEqual(["i-ok"]));
     expect(screen.getByText("Positions not drawn on these candles")).toBeInTheDocument();
-    expect(screen.getByText("Positions without a recorded source")).toBeInTheDocument();
+    expect(screen.getByText(/have no recorded terminal or broker server/)).toBeInTheDocument();
     await closedTab();
     expect(screen.getAllByRole("row").filter((r) => /Take profit/.test(r.textContent ?? ""))).toHaveLength(3); // all listed
     expect(screen.queryByRole("group", { name: "Chart terminal" })).toBeNull(); // Intraday has one terminal
@@ -905,7 +905,7 @@ describe("chart source binding", () => {
     bothTerminals({ "charts/scalping": protocol("ea-scalping", { positions: [legacy] }) });
     renderApp("/charts/scalping");
     await chart();
-    expect(await screen.findByText("Positions without a recorded source")).toBeInTheDocument();
+    expect(await screen.findByText(/have no recorded terminal or broker server/)).toBeInTheDocument();
   });
 });
 

@@ -1,0 +1,42 @@
+// Production, 2026-12-21: several heavy reads at once filled the database pool of the process that also runs the trading engines. They run one after
+// another, a finished campaign is read once, and a read that still waits when its page is left is never sent. Synthetic data.
+import { describe, expect, it, vi } from "vitest";
+import { campaignRecord, oneByOne } from "../api/hooks";
+
+const later = () => { let done!: () => void; const p = new Promise<void>((r) => { done = r; }); return { p, done }; };
+
+describe("heavy reads", () => {
+  it("never overlap", async () => {
+    const first = later();
+    const second = vi.fn(async () => "b");
+    const a = oneByOne(() => first.p.then(() => "a"));
+    const b = oneByOne(second);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(second).not.toHaveBeenCalled();
+    first.done();
+    expect([await a, await b]).toEqual(["a", "b"]);
+  });
+
+  it("a failed one does not stop the next", async () => {
+    const failed = oneByOne(() => Promise.reject(new Error("503")));
+    const next = oneByOne(async () => 1);
+    await expect(failed).rejects.toThrow("503");
+    await expect(next).resolves.toBe(1);
+  });
+
+  it("one that still waits when the page is left is never sent", async () => {
+    const first = later(), left = new AbortController();
+    const read = vi.fn(async () => 1);
+    void oneByOne(() => first.p);
+    const waiting = oneByOne(read, left.signal);
+    left.abort();
+    first.done();
+    await expect(waiting).rejects.toThrow("the page was left");
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("a finished campaign is not read again", () => {
+    expect(campaignRecord("rc-1", false).staleTime).toBe(Infinity);
+    expect(campaignRecord("rc-1", true).staleTime).toBeLessThanOrEqual(60_000);
+  });
+});

@@ -12,7 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
-import { useRefresh } from "../api/hooks";
+import { campaignRecord, useRefresh } from "../api/hooks";
 import type { InformationLevel, MechanismDirection, MechanismFamily, MechanismSettings, LifecycleChild, LifecyclePolicy, DirectorSettings, EvolutionSettings, PopulationFinalist, PopulationLedgerCounter, ResearchMode, CampaignLifecycleView, CampaignValidation, ContinuationParents, EffectiveAllocation, EvaluationResolution, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, CampaignRow, QualificationStage, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { LifecycleNextText, LifecyclePipeline } from "../components/LifecyclePipeline";
@@ -1892,7 +1892,7 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
       : `${t("A linked draft campaign is created for the technically failed jobs only")} (${count}). ${t("Successful jobs and their evidence are kept and never re-run; nothing runs until you start the recovery campaign.")}`,
     confirmLabel: t("Prepare"), run: (reauth) => researchApi.campaignRecovery(key, reauth, gapPolicy),
   });
-  const detail = useQuery({ queryKey: ["research-campaign", campaignKey], queryFn: () => api.researchCampaign(campaignKey), refetchInterval: useRefresh() });
+  const detail = useQuery({ ...campaignRecord(campaignKey, true), staleTime: 0, refetchInterval: (q) => (q.state.data && !isActive(q.state.data) ? false : 60_000) });
   /** F5: run the recommended action through the same confirmations and routes as the panels (reauth where needed). */
   const runNext = (c: CampaignSummary, a: CampaignNextAction) => {
     if (a.action === "start" || a.action === "resume") {

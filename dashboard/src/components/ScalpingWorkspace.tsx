@@ -53,7 +53,8 @@ function Workspace({ view, failed }: { view: ScalpingView; failed: boolean }) {
   const own = useLiveTicks(60_000, SCALPING_TERMINAL).data; // its live ticks arrive on the event stream; this read is their base
   const { closes, read } = useScalpingEquity(view);
   const summed = known0(view) && read.data !== undefined && !read.isError;
-  const cfg = view.experiment?.config ?? view.config.values;
+  const working = view.status === "running" || view.closing_all;
+  const cfg = (working ? view.experiment?.config : null) ?? view.config.values; // what applies now, or from the next activation
   const r = view.risk;
   const known = known0(view);
   const running = view.status === "running";
@@ -65,6 +66,7 @@ function Workspace({ view, failed }: { view: ScalpingView; failed: boolean }) {
   const login = (id: string) => [chart.data?.source, ...(chart.data?.positions ?? []).map((p) => p.source), id === SCALPING_TERMINAL ? own?.source : null].find((s) => s?.terminal_id === id)?.account_login_masked;
   const type = (id: string) => accountType([chart.data?.source, id === SCALPING_TERMINAL ? own?.source : null].find((s) => s?.terminal_id === id)?.account_type);
   const terminals = [...new Set([pricing, SCALPING_TERMINAL, ...(chart.data?.positions ?? []).map((p) => c.terminalOf(p))].filter((x): x is string => x !== null))].sort((a) => (a === "primary" ? -1 : 1));
+  const last = [...(chart.data?.positions ?? [])].filter((p) => p.closed_at).sort((a, b) => b.closed_at!.localeCompare(a.closed_at!)).map((p) => c.terminalOf(p)).find((x) => x !== null) ?? null;
   const xau = own?.ticks.find((x) => x.instrument === XAUUSD);
   const tickAge = xau?.time ? Math.max(0.1, (Date.now() - Date.parse(xau.time)) / 1000) : null;
   const q = view.quote;
@@ -93,7 +95,7 @@ function Workspace({ view, failed }: { view: ScalpingView; failed: boolean }) {
           ] as Array<[string, React.ReactNode]>),
           ...(running && pricing === "primary" ? [["Validation", <>{terminalTitle(t, SCALPING_TERMINAL, login(SCALPING_TERMINAL))} · {t("ticks only")} {tickAge !== null && <span className="num">● {tickAge.toFixed(1)} s</span>}</>] as [string, React.ReactNode]] : []),
           ["Quote age", <span key="q" className="num">{q.age_seconds === null ? DASH : `${formatNumber(q.age_seconds, 1)} s`} <span className="text-ink-3">/ ≤ {q.max_age_seconds} s</span></span>],
-          ...(number !== null && number < 4 && cfg.session_start_hour !== undefined ? [["Session", `${String(cfg.session_start_hour).padStart(2, "0")}:00–${String(cfg.session_end_hour).padStart(2, "0")}:00 UTC`] as [string, React.ReactNode]] : []),
+          ...(working && number !== null && number < 4 && cfg.session_start_hour !== undefined ? [["Session", `${String(cfg.session_start_hour).padStart(2, "0")}:00–${String(cfg.session_end_hour).padStart(2, "0")}:00 UTC`] as [string, React.ReactNode]] : []),
           ["Virtual account", `USD ${usd(view.account.initial_balance)} · ${t("own ledger")}`],
         ]} />}
         controls={<ScalpingStops view={view} />}
@@ -116,7 +118,7 @@ function Workspace({ view, failed }: { view: ScalpingView; failed: boolean }) {
           meta={onOther && c.notDrawn > 0 ? <span className="text-amber-400" title={t("Positions not drawn on these candles")}>{t("{n} position(s) were priced by another terminal or account than these candles. They stay in the tables and are never drawn on these candles.", { n: c.notDrawn })}</span>
             : !running && !onOther && c.positions.length === 0 ? t("No experiment, no positions.") : shown ? `${t("{terminal} · the candles that price every position on this chart", { terminal: terminalTitle(t, shown, login(shown)) })}${c.notDrawn > 0 ? ` · ${t("{n} priced elsewhere are only in the table", { n: c.notDrawn })}` : ""}` : ""}
           choices={<><Seg label="Timeframe" options={TFS} value={timeframe} onChange={setTimeframe} />
-            {terminals.length > 1 && shown && <Seg label="Chart terminal" options={terminals.map((id) => [id, `${shortName(id, login(id))} · ${t(id === pricing ? (running ? "pricing" : "priced the last experiment") : running ? "validation" : "next protocol")}`] as const)} value={shown} onChange={setChosen} />}</>} />
+            {terminals.length > 1 && shown && <Seg label="Chart terminal" options={terminals.map((id) => [id, `${shortName(id, login(id))} · ${t(running ? (id === pricing ? "pricing" : "validation") : id === last ? "priced the last experiment" : "next protocol")}`] as const)} value={shown} onChange={setChosen} />}</>} />
         <div className="flex min-w-0 flex-col gap-4">
           <OpenMini max={r.max_positions} rows={open.map((p) => ({ id: p.id, side: p.side, size: p.volume, entry: p.entry_price, sl: p.stop_loss, tp: p.take_profit, net: p.net }))}
             left={(id) => { const p = open.find((x) => x.id === id); return p && p.held_seconds !== null && cfg.max_holding_seconds !== undefined ? t("{t} left", { t: `${Math.max(0, Math.floor((cfg.max_holding_seconds - p.held_seconds) / 60))}:${String(Math.max(0, Math.round((cfg.max_holding_seconds - p.held_seconds) % 60))).padStart(2, "0")}` }) : ""; }} />

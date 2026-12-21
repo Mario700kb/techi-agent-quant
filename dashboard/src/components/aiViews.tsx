@@ -122,7 +122,7 @@ export function ConsensusCharts() {
   const empty = <NoRows reads={[query]} title="No real AI decisions yet" />;
   return (
     <div className="grid gap-4 2xl:grid-cols-12">
-      <Card className="2xl:col-span-8" title="Consensus per cycle" subtitle={t("votes of up to {n} agents, last {c} decisions · HOLD is a vote; no answer is an abstention", { n: asked, c: cycles.length })}>
+      <Card className="2xl:col-span-8" title="Consensus per cycle" subtitle={cycles.length ? t("votes of up to {n} agents, last {c} decisions · HOLD is a vote; no answer is an abstention", { n: asked, c: cycles.length }) : undefined}>
         {cycles.length ? (
           <>
             <ColumnChart whole height={198} label={t("Votes per cycle")} bars={cycles.map((s) => ({
@@ -138,7 +138,7 @@ export function ConsensusCharts() {
           </>
         ) : empty}
       </Card>
-      <Card className="2xl:col-span-4" title="Confidence distribution" subtitle={t("{n} directional recommendations, last {s} decisions", { n: stated.length, s: rows.length })}>
+      <Card className="2xl:col-span-4" title="Confidence distribution" subtitle={rows.length ? t("{n} directional recommendations, last {s} decisions", { n: stated.length, s: rows.length }) : undefined}>
         {stated.length ? <ColumnChart whole height={198} label={t("Confidence distribution")} bars={Array.from({ length: to - from + 1 }, (_, i) => ({ label: `${((from + i) / 10).toFixed(1)}`, parts: [{ value: stated.filter((x) => x === from + i).length }] }))} /> : empty}
       </Card>
     </div>

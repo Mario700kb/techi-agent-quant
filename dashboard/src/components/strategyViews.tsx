@@ -12,7 +12,7 @@ import { LifecycleCard, STATE_LABEL } from "./factory/Manager";
 import { Pairs } from "./kitV31";
 import { BacktestEquity, useBacktests } from "./researchViews";
 import { chipClass, ToolTable } from "./ToolTable";
-import { Badge, Card, cx, DataTable, EmptyState, QueryView } from "./ui";
+import { Badge, Card, cx, DataTable, EmptyState, NoRows, QueryView } from "./ui";
 
 const name = (r: Pick<ManagerRow, "strategy_id" | "version">) => `${r.strategy_id} v${r.version}`;
 
@@ -50,14 +50,14 @@ export function VersionsView() {
   return (
     <div className="space-y-4">
       <div className="grid gap-4 2xl:grid-cols-12">
-        <Card className="2xl:col-span-4" title="Versions by lifecycle state" subtitle={t("{n} versions", { n: all.length })}>
-          {states.length ? <ColumnChart whole height={198} label={t("Versions by lifecycle state")} bars={states.map(({ s, n }) => ({ label: t(STATE_LABEL[s]), parts: [{ value: n, fill: s === "qualification_passed" || s === "holdout_validated" ? "ok" : "neutral" }] }))} /> : <EmptyState compact title={active.isPending ? "Loading" : "No strategy version recorded"} />}
+        <Card className="2xl:col-span-4" title="Versions by lifecycle state" subtitle={active.data ? t("{n} versions", { n: all.length }) : undefined}>
+          {states.length ? <ColumnChart whole height={198} label={t("Versions by lifecycle state")} bars={states.map(({ s, n }) => ({ label: t(STATE_LABEL[s]), parts: [{ value: n, fill: s === "qualification_passed" || s === "holdout_validated" ? "ok" : "neutral" }] }))} /> : <NoRows reads={[active]} title="No strategy version recorded" />}
         </Card>
         <Card className="2xl:col-span-8" title="Version comparison" subtitle="lowest profit factor and deepest drawdown of each version's stored backtests, the best eight">
           {compared.length ? <ColumnChart height={198} format={(v) => v.toFixed(2)} label={t("Version comparison")} bars={compared.map((r, i) => {
             const w = worst.get(r.version_id)!;
             return { label: labels[i]!, title: `${name(r)}: ${t("profit factor")} ${formatNumber(w.pf, 2)} · ${t("max drawdown")} ${formatNumber(w.dd, 2)} USD`, parts: [{ value: w.pf!, fill: w.pf! >= 1.2 ? "ok" : w.pf! < 1 ? "bad" : "neutral" }] };
-          })} /> : <EmptyState compact title="No stored backtest to compare" />}
+          })} /> : <NoRows reads={[active]} title="No stored backtest to compare" />}
         </Card>
       </div>
       {shown && evidence && (

@@ -4,7 +4,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { api } from "../api/client";
-import { useManagerList, useRefresh } from "../api/hooks";
+import { campaignRecord, useManagerList, useRefresh } from "../api/hooks";
 import type { CampaignRow, CampaignSummary, ManagerRow, ResearchLearning } from "../api/types";
 import { DASH, formatNumber, formatPercent, formatSigned } from "../lib/format";
 import { T, useLanguage, useT } from "../lib/i18n";
@@ -28,8 +28,7 @@ const name = (r: { strategy_id: string; version: string }) => `${r.strategy_id} 
 
 export const useCampaigns = () => useQuery({ queryKey: ["research-campaigns"], queryFn: api.researchCampaigns, refetchInterval: useRefresh() });
 export const useLearning = () => useQuery({ queryKey: ["research-learning"], queryFn: api.researchLearning, staleTime: 60_000 });
-/** One campaign's record. A finished one does not change by itself, so it is read once. */
-const detailOf = (c: Pick<CampaignRow, "key" | "status">) => ({ queryKey: ["research-campaign", c.key], queryFn: () => api.researchCampaign(c.key), staleTime: isActive(c) ? 30_000 : 600_000 });
+const detailOf = (c: Pick<CampaignRow, "key" | "status">) => campaignRecord(c.key, isActive(c));
 const versionsOf = (d: CampaignSummary) => Object.keys(d.evaluations ?? {}).length;
 /** AI money of a campaign: what was spent and its ceiling; a campaign without AI has none. */
 const spendOf = (d: CampaignSummary | undefined) => (!d?.budget || d.budget.applicable === false ? null : { spent: d.budget.spent_usd, limit: d.budget.max_ai_usd });
@@ -43,9 +42,11 @@ export function Usage({ label, value, limit, digits = 0, reached = false }: { la
   return label ? <div><div className="mb-1 text-xs text-ink-3">{t(label)} · <span className="num">{text}</span></div><div className="flex">{bar}</div></div>
     : <div className="flex min-w-40 items-center gap-2">{bar}<span className="num whitespace-nowrap text-xs text-ink-3">{text}</span></div>;
 }
+/** Read by itself only for a campaign at work; a finished one shows it once its record was opened (the list of the server does not carry it yet). */
 export function CampaignUsage({ c, what }: { c: CampaignRow; what: "versions" | "spend" }) {
-  const d = useQuery(detailOf(c)).data;
-  if (!d) return <span className="text-ink-3">{DASH}</span>;
+  const t = useT();
+  const d = useQuery({ ...detailOf(c), enabled: isActive(c) }).data;
+  if (!d) return <span className="text-ink-3" title={t("Open the campaign to read it.")}>{DASH}</span>;
   if (what === "versions") return <Usage value={versionsOf(d)} limit={Math.max(d.limits.max_generated || d.strategies.length, versionsOf(d))} />;
   const s = spendOf(d);
   return s ? <Usage value={s.spent} limit={s.limit} digits={2} reached /> : <span className="text-ink-3">{DASH}</span>;
@@ -67,13 +68,13 @@ export function ResearchOverview() {
   const st = useServerText();
   const query = useCampaigns();
   const program = useQuery({ queryKey: ["program-summary"], queryFn: api.programSummary, staleTime: 60_000 }).data;
-  const versions = useManagerList({ view: "active" }).data?.versions;
+  const registry = useManagerList({ view: "active" }), versions = registry.data?.versions;
   const lessons = useLearning(), learning = lessons.data;
   const asked = useOperatorActions();
   const waiting = (asked.data?.actions ?? []).filter((a) => RESEARCH_GATES.includes(a.gate) && blocksProgress(a));
   const list = (query.data?.campaigns ?? []).filter((c) => c.status !== "cancelled");
   const active = list.filter(isActive), done = list.filter((c) => !isActive(c));
-  const latest = [...active, ...done].slice(0, 5); // their records are read one by one
+  const latest = [...active, ...done].slice(0, 3); // their records are heavy for the server and are read one by one
   const details = useQueries({ queries: latest.map(detailOf) });
   const known = latest.map((c, i) => ({ c, d: details[i]?.data })).filter((x): x is { c: CampaignRow; d: CampaignSummary } => x.d !== undefined);
   const money = known.map((x) => ({ key: x.c.key, s: spendOf(x.d) })).filter((x): x is { key: string; s: { spent: number; limit: number } } => x.s !== null);
@@ -83,10 +84,10 @@ export function ResearchOverview() {
     <div className="space-y-4">
       <section aria-label={t("Research at a glance")} className="grid grid-cols-2 gap-2 lg:grid-cols-5">
         <KpiTile label="Campaigns" value={program?.campaigns.total ?? DASH} hint={program ? t("{r} running · {p} paused · {c} completed", { r: program.campaigns.by_status.running ?? 0, p: program.campaigns.by_status.paused ?? 0, c: program.campaigns.by_status.completed ?? 0 }) : undefined} />
-        <KpiTile label="Versions evaluated" value={known.length ? known.reduce((a, x) => a + versionsOf(x.d), 0) : DASH} hint={t("by the latest {n} campaigns", { n: known.length })} />
+        <KpiTile label="Versions evaluated" value={known.length ? known.reduce((a, x) => a + versionsOf(x.d), 0) : DASH} hint={known.length ? t("by the latest {n} campaigns", { n: known.length }) : undefined} />
         <KpiTile label="Candidates" value={versions ? candidates.length : DASH} hint={program ? t("passed development · {n} qualified", { n: program.qualified_strategies }) : undefined} />
         <KpiTile label="Needs your approval" value={asked.data ? waiting.length : DASH} hint={first ? first.target.label ?? first.target.id : asked.data ? t("nothing waits") : asked.isError ? t("could not be read") : undefined} />
-        <KpiTile label="Research AI spend" value={money.length ? formatNumber(money.reduce((a, x) => a + x.s.spent, 0), 2) : DASH} unit="USD" hint={t("sum of the latest {n} campaigns", { n: known.length })} />
+        <KpiTile label="Research AI spend" value={money.length ? formatNumber(money.reduce((a, x) => a + x.s.spent, 0), 2) : DASH} unit="USD" hint={known.length ? t("sum of the latest {n} campaigns", { n: known.length }) : undefined} />
       </section>
       <div className="grid gap-4 2xl:grid-cols-12">
         <Card className="2xl:col-span-8" title="Active campaigns" subtitle="progress and AI budget" padded={false} actions={<Link to="/research?view=campaigns" className={LINK}><T>All campaigns</T></Link>}>
@@ -113,7 +114,7 @@ export function ResearchOverview() {
         <Card className="2xl:col-span-4" title="Candidate progression" subtitle="each candidate through the lifecycle" padded={false}>
           {candidates.length ? <ul className="divide-y divide-line">{candidates.slice(0, 4).map((r) => (
             <li key={r.version_id} className="px-4 py-3"><Link to={`/strategies/${r.version_id}`} className="font-mono text-xs text-ink hover:underline">{name(r)}</Link><Steps r={r} /></li>))}</ul>
-            : <EmptyState compact title={versions ? "No version passed the development screens" : "The version list could not be read"} />}
+            : <NoRows reads={[registry]} title="No version passed the development screens" />}
         </Card>
         <Card className="2xl:col-span-4" title="Lessons and failed hypotheses" padded={false} actions={<Link to="/research?view=lessons" className={LINK}><T>All</T></Link>}>
           {learning ? <LessonList l={learning} lessons={2} failed={2} /> : <NoRows reads={[lessons]} title="No lesson recorded yet" />}

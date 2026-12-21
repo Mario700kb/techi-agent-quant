@@ -114,7 +114,6 @@ export function ChartNotices({ c, blockers, foreignPositions = false }: { c: Wor
   if (c.foreign) list.push(<Notice key="f" tone="warn" title="Quote from another account">{t("The latest quote was read under another terminal, server or account than these bars. No live price is drawn until the bars are read again.")}</Notice>);
   if (c.sourceUnknown) list.push(<Notice key="s" tone="warn" title="Source unknown">{t("The terminal {terminal} has not reported its broker server and account.", { terminal: name })}</Notice>);
   if (foreignPositions && c.notDrawn > 0) list.push(<Notice key="n" tone="warn" title="Positions not drawn on these candles">{t("{n} position(s) were priced by another terminal or account than these candles. They stay in the tables and are never drawn on these candles.", { n: c.notDrawn })}</Notice>);
-  if (c.unrecorded > 0) list.push(<Notice key="u" tone="warn" title="Positions without a recorded source">{t("{n} position(s) have no recorded terminal or broker server. They stay in the tables and are not drawn.", { n: c.unrecorded })}</Notice>);
   if (c.ofShown > 0) list.push(<Notice key="o" tone="warn" title="Original market data unavailable">{t("The candle history of {terminal} is unavailable: the original market data source of {n} position(s). Nothing is drawn on another terminal's candles.", { terminal: name, n: c.ofShown })}</Notice>);
   if (c.view.isError && c.view.data) list.push(<Notice key="r" tone="warn" title="The chart data could not be refreshed">{t("The last read of the portfolio failed: every figure and position here is that of the last successful read.")}</Notice>);
   if (blockers.length) list.push(<Notice key="b" tone="warn" title="The engine cannot enter now"><ul className="mt-1 flex flex-wrap gap-1.5" aria-label={t("Current blockers")}>{blockers.map((b) => <li key={b}><Badge tone="warn" title={b}>{code(b, BLOCKER)}</Badge></li>)}</ul></Notice>);
@@ -179,6 +178,7 @@ export function ChartCard({ c, title, meta, choices, ema50, engine, evidence, la
             </>
           )}
       </div></div>
+      {c.unrecorded > 0 && <p className="border-t border-line px-4 py-2 text-xs text-ink-3">{t("{n} position(s) have no recorded terminal or broker server. They stay in the tables and are not drawn.", { n: c.unrecorded })}</p>}
     </section>
   );
 }

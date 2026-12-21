@@ -81,6 +81,7 @@ export function IntradayWorkspace() {
   const blocked = worst !== null && lossLimit !== null && worst >= lossLimit;
   const words = halt.words ?? (blocked ? t("New entries blocked: worst-case daily loss at the limit") : waits ?? t(!view.data || !control.data ? "Loading" : xau?.freshness === "market_closed" ? "Idle until the market opens" : "Running"));
   const quoted = (market?.instruments ?? []).filter((q) => q.freshness !== "unavailable"); // below 1600 px the watchlist is this choice
+  const clockWrong = Boolean(market?.server_time?.warning) || market?.server_time?.offset_source === "auto_unverified";
   const price = c.tick?.available ? c.tick : null;
   const first = c.candles.find((k) => new Date(k.t).toISOString().slice(0, 10) === new Date().toISOString().slice(0, 10));
   const change = first && price?.bid ? price.bid - first.o : null;
@@ -103,7 +104,7 @@ export function IntradayWorkspace() {
           { label: "Open positions", value: r ? String(r.open_positions) : DASH, hint: max !== null ? t("of {n} allowed · ≤ {m} per symbol", { n: max, m: num(acc?.max_positions_per_symbol) ?? DASH }) : undefined },
         ]} />} />
       {ledger.isError && <Notice tone="warn" title={paper ? "The Intraday ledger could not be read. These are the last known values." : "The Intraday ledger could not be read."} />}
-      <ServerTimeNotice serverTime={market?.server_time} />
+      {clockWrong && <ServerTimeNotice serverTime={market?.server_time} />}
       <ChartNotices c={c} foreignPositions blockers={view.data?.blockers ?? []} />
       <div className="grid items-stretch gap-4 lg:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[240px_minmax(0,1fr)_360px]">
         <Watchlist picked={picked} onPick={setPicked} title={terminalTitle(t, "primary", login)} />
@@ -140,6 +141,7 @@ export function IntradayWorkspace() {
               <KpiTile label="Balance" value={usd(broker?.account?.balance)} unit={broker?.account?.currency} /><KpiTile label="Equity" value={usd(broker?.account?.equity)} unit={broker?.account?.currency} />
               <KpiTile label="Free margin" value={usd(broker?.account?.margin_free)} unit={broker?.account?.currency} /><KpiTile label="Open DEMO positions" value={<DemoCount />} hint="manual only" />
             </div>
+            {!clockWrong && <ServerTimeNotice serverTime={market?.server_time} />}
             <BrokerCard /><div className="grid gap-4 xl:grid-cols-2"><PositionsCard /><DealsCard /></div><InstrumentsCard /><SpecsCard /><QuoteHistory instrument={picked} />
           </div>
         )}
@@ -180,10 +182,9 @@ function Watchlist({ picked, onPick, title }: { picked: string; onPick: (i: stri
 
 /** Since the first H1 bar of the UTC day, on this terminal. */
 function DayChange({ instrument, bid }: { instrument: string; bid: number | null }) {
-  const t = useT();
   const today = new Date().toISOString().slice(0, 10);
   const first = useBars(instrument, "H1", 48, 60_000, "primary").data?.bars.find((b) => b.time.slice(0, 10) === today);
-  if (!first || bid === null) return <>{t("live")}</>;
+  if (!first || bid === null) return <>{DASH}</>;
   return <>{formatSigned((bid / first.open - 1) * 100)} %</>;
 }
 

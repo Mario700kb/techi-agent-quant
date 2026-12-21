@@ -83,7 +83,7 @@ export function Meter({ label, used, limit, format, note, detail }: { label: str
     <div>
       <div className="flex items-baseline justify-between gap-3 text-[13px]">
         <span className="text-ink-3">{t(label)}</span>
-        <span className="num text-ink-3"><b className="text-ink">{known ? format(used) : t("unknown")}</b> / {limit !== null && limit !== undefined ? format(limit) : "?"}{note && ` ${t(note).replace(/ %/g, "\u00a0%")}`}</span>
+        <span className="num text-ink-3"><b className="text-ink">{known ? format(used) : "—"}</b> / {limit !== null && limit !== undefined ? format(limit) : "—"}{note && ` ${t(note).replace(/ %/g, "\u00a0%")}`}</span>
       </div>
       <div className="relative mt-2 h-2 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label={t(label)} aria-valuenow={known ? used : undefined} aria-valuemin={0} aria-valuemax={limit ?? undefined}>
         {known && r > 0 && <div className={cx("h-full rounded-full", fill)} style={{ width: `${Math.max(r * 100, 1)}%` }} />}
