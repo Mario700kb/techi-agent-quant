@@ -486,23 +486,40 @@ class WorkerStore:
         return raw
 
 
+#: Campaigns found idle on an earlier pass: key -> (the version read, the registered-datasets fingerprint then). Idle =
+#: not running and, when it opted in, ``lifecycle_policy.advance`` did nothing. Both outcomes depend only on that
+#: version's content and on that fingerprint (``advance`` returns nothing only when the campaign is not automatic,
+#: not finished, already settled for these datasets, or has no actor), so a pass skips the campaign without reading
+#: its content until either changes. Network fix 2026-12-21: every pass read the content of every campaign (about
+#: 6 MB with the current listing, 43 MB with the old one) although none had changed.
+_IDLE: dict[str, tuple[int, str]] = {}
+
+
 def lifecycle_tick(database: Database, store: Path) -> None:
     """Advance every running campaign one idempotent step and every finished campaign that opted in to the automatic
     lifecycle (``lifecycle_policy.advance``: linked zero-AI recovery / robustness resumption, never a gate), then
-    replay exploratory PAPER (no-op while unreleased)."""
+    replay exploratory PAPER (no-op while unreleased). A campaign idle at an unchanged version and datasets fingerprint
+    is skipped without reading its content (``_IDLE``); a running campaign is always ticked."""
     from maq_api.research import campaigns, lifecycle_policy
     from maq_api.services import config_versions as cv
     from research_engine import exploratory
 
     confirmatory_tick(database)
     access = WorkerStore(store)
-    with database.session() as session:
-        keys = [d["key"] for d in cv.documents(session, campaigns.KIND)]
-    for key in keys:
+    with database.session() as session:  # identity columns only (never a content)
+        latest = {str(d["key"]): int(d["latest_version"]) for d in cv.documents(session, campaigns.KIND)}
+        fingerprint = lifecycle_policy.datasets_fingerprint(session)
+    for gone in set(_IDLE) - set(latest):
+        del _IDLE[gone]
+    for key, version in latest.items():
+        if _IDLE.get(key) == (version, fingerprint):
+            continue
+        _IDLE.pop(key, None)
         with database.session() as session:
-            _, content = campaigns.latest(session, key)
+            read, content = campaigns.latest(session, key)
             auto = lifecycle_policy.automatic(content)
             if content["status"] != "running" and not auto:
+                _IDLE[key] = (read, fingerprint)
                 continue
             if content["status"] == "running":
                 step = campaigns.tick(session, key, store=access)
@@ -513,6 +530,8 @@ def lifecycle_tick(database: Database, store: Path) -> None:
                 moved = lifecycle_policy.advance(session, key, store=access)
             if moved:
                 log(f"campaign {key}: lifecycle {' '.join(moved)}")
+            elif content["status"] != "running":
+                _IDLE[key] = (read, fingerprint)
     factor_study_tick(database, access)
     with database.session() as session:
         written = exploratory.tick(session, "research-worker", store)

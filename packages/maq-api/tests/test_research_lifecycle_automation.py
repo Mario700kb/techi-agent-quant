@@ -408,6 +408,60 @@ def test_the_worker_loop_advances_finished_campaigns_next_to_the_tick(client: Te
     assert queued and all(j.spec.get("attempt") == 2 for j in queued)
 
 
+def test_the_worker_loop_reads_an_idle_campaign_again_only_after_a_change(client: TestClient, lab: dict[str, Any],  # noqa: F811
+                                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+    """Network fix 2026-12-21: a finished, settled campaign is not re-read on every pass; a new version or a change
+    of the registered datasets makes the next pass read it (and advance it) exactly as before."""
+    from .test_research_launcher import ROOT, load
+
+    worker = load(ROOT / "deploy" / "research-worker" / "research_worker.py", "techi_research_worker_idle")
+    root: Path = lab["store"].root
+    reads: list[str] = []
+    original = campaigns.latest
+
+    def counted(session: Any, k: str) -> Any:
+        reads.append(k)
+        return original(session, k)
+
+    monkeypatch.setattr(campaigns, "latest", counted)
+    key = _start(client, lab, robustness=NO_ROBUSTNESS)
+    for _ in range(8):
+        (root / "index.json").write_text(json.dumps(lab["store"].index()))
+        running = _state(client, key)["status"] == "running"
+        reads.clear()
+        worker.lifecycle_tick(_ctx(client).database, root)
+        if running:  # a running campaign is read and ticked on every pass, never skipped
+            assert key in reads and key not in worker._IDLE
+        _work(client, lab)
+        if _state(client, key)["status"] in campaigns.TERMINAL:
+            break
+    assert _state(client, key)["status"] == "completed"
+    worker.lifecycle_tick(_ctx(client).database, root)  # settles (or finds settled): a new version may be written
+    worker.lifecycle_tick(_ctx(client).database, root)
+    reads.clear()
+    worker.lifecycle_tick(_ctx(client).database, root)
+    assert key not in reads  # nothing changed: the content is not read again
+    with _ctx(client).database.session() as db:
+        assert worker._IDLE[key][0] == cv.latest_version(db, campaigns.KIND, key)
+    monkeypatch.setattr(lifecycle_policy, "datasets_fingerprint", lambda session: "changed-datasets")
+    reads.clear()
+    worker.lifecycle_tick(_ctx(client).database, root)
+    assert key in reads  # the registered datasets changed: read and judged again
+    reads.clear()
+    worker.lifecycle_tick(_ctx(client).database, root)
+    assert key not in reads
+    # a new version (any writer: operator, API, AI step) makes the next pass read it again
+    with _ctx(client).database.session() as db:
+        version, content = original(db, key)
+        actor = str(cv.get_version(db, campaigns.KIND, key, 1).created_by)
+        campaigns._write(db, actor, key, {**content, "events": [*content["events"], {
+            "at": "2026-12-21T12:00:00+00:00", "event": "test_note", "actor": actor}]}, "test", version)
+        db.commit()
+    reads.clear()
+    worker.lifecycle_tick(_ctx(client).database, root)
+    assert key in reads
+
+
 def test_the_trace_names_automation_gates_and_the_next_step(client: TestClient, lab: dict[str, Any],  # noqa: F811
                                                             monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
     _all_pass(monkeypatch)
