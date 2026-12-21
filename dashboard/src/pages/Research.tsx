@@ -21,6 +21,7 @@ import { Badge, Button, Card, DataTable, EmptyState, Grid, KeyValue, Notice, Pag
 import { DASH, formatNumber, formatPercent, formatSigned } from "../lib/format";
 import { CampaignsCard } from "./ResearchCampaigns";
 import { DataGovernanceCard, ProgramOverviewCard } from "../components/research/ProgramOverview";
+import { ScalpStudyCard } from "../components/ScalpStudyCard";
 import { T, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
 import type { Tone } from "../lib/status";
@@ -68,6 +69,7 @@ export function ResearchPage() {
     <>
       <PageHeader title="Strategy Research" description="Create a campaign, choose the AI model, the objective, the strategy families, the limits and the budget, and start it: generation, registration, backtests, stress, robustness, learning, improvement and ranking then run automatically. Research records only: nothing here sends an order." />
       <div className="mb-4"><ProgramOverviewCard /></div>
+      <ScalpStudyCard />
       <CampaignsCard ask={reauth.ask} />
       {reauth.dialog}
     </>

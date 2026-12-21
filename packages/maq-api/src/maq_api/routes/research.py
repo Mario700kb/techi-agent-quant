@@ -3,6 +3,7 @@
 Reads (permission READ):
 * ``GET /research/overview``                      counts: jobs by state, evidence by source / verdict, legacy, packages
 * ``GET /research/inputs``                        the research broker's registered inputs (``MAQ_RESEARCH_STORE_DIR``)
+* ``GET /research/scalp-study``                   the preregistered scalping study's jobs, progress and records
 * ``GET /research/jobs`` / ``/research/jobs/{id}`` the ``research_jobs`` queue (IRE-2) and the evidence of a job
 * ``GET /research/evidence/{id}/equity``          cumulative net and drawdown from the stored trades
 * ``GET /research/compare?ids=a,b``               metrics and verdicts side by side (2..6 records)
@@ -216,6 +217,30 @@ def inputs(ctx: Ctx, db: Db, response: Response) -> dict[str, Any]:
         ],
         "boundaries": _boundaries(),
     }
+
+
+@router.get("/research/scalp-study")
+def scalp_study_view(ctx: Ctx, db: Db, response: Response) -> Any:
+    """P1 (2026-12-21): the preregistered scalping study (``research.scalp_view``; not a campaign). Read only: counts,
+    progress, leases, recorded per-run results and a labelled ETA projection; never an evaluation or a decision."""
+    from maq_api.research import scalp_view
+
+    response.headers["Cache-Control"] = "no-store"
+    root = ctx.settings.research_store_dir
+    store = root if root is not None and root.is_dir() else None
+    index = _json_file(store / "index.json") if store is not None else {}
+
+    def cost(sha: str) -> dict[str, Any] | None:
+        if store is None:
+            return None
+        return _cost_detail(store / "costs" / sha, sha, (index.get("costs") or {}).get(sha) or {})
+
+    def dataset(sha: str) -> dict[str, Any] | None:
+        if store is None:
+            return None
+        return _dataset_detail(store / "datasets" / sha, sha, (index.get("datasets") or {}).get(sha) or {})
+
+    return jsonable_encoder(scalp_view.view(db, describe_cost=cost, describe_dataset=dataset))
 
 
 _CATALOG: dict[str, Any] = {"at": 0.0, "value": None}

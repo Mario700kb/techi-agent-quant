@@ -3839,3 +3839,34 @@ export interface ConfirmatoryResultSummary {
   fills: Record<string, Record<string, number>>; counters: Record<string, Record<string, number>>;
   duration_s: number | null; telemetry: ExecutionTelemetry | null; notice: string;
 }
+
+/** P1 (2026-12-21): GET /research/scalp-study, the preregistered scalping study (``techi-scalp-study-view/1``; not a campaign, never a decision). */
+export interface ScalpStudyRow {
+  job_id: string; variant: string; hypothesis: string; strategy_version: string; scenario: string | null; cost_model: string; stage: string | null;
+  state: string; backend_state: string; attempts: number; worker: string | null; error: string | null;
+  created_at: string | null; started_at: string | null; finished_at: string | null; run_seconds: number | null; peak_memory_bytes: number | null;
+  evidence_id: string | null; trades: number | null; net: number | null; financial_verdict: string | null; engineering_verdict: string | null;
+}
+export interface ScalpStudyStage {
+  stage: string; window: { start: string; end: string }; status: string; planned: number | null; planned_basis: string; submitted: number;
+  counts: { queued: number; leased: number; succeeded: number; failed: number; stale: number }; finished: number; running: number;
+  progress_pct: number | null; remaining: number;
+}
+export interface ScalpStudyView {
+  format: string; at: string;
+  study: {
+    format: string; prereg_path: string; prereg_sha256: string; instrument: string; timeframe: string; is_campaign: boolean;
+    variants: { id: string; hypothesis: string; strategy_version: string }[]; scenarios: string[]; blocked: Record<string, unknown>;
+  };
+  status: string; current_stage: string; progress_pct: number | null; stages: ScalpStudyStage[];
+  totals: { queued: number; leased: number; succeeded: number; failed: number; stale: number; submitted: number };
+  parallel: { study_running: number; all_running: number; stale_leases: number };
+  /** A projection of the observed completion rate, never a commitment; null below three finished jobs. */
+  eta_projection: { kind: string; remaining: number; finished_used: number; rate_per_hour: number; seconds_remaining: number; projected_finish_at: string; basis: string } | null;
+  datasets: { sha256: string; stages: string[]; detail: { symbol?: string | null; partition?: string | null; first_bar?: string | null; last_bar?: string | null } | null }[];
+  cost_models: { sha256: string; scenario: string | null; detail: Record<string, unknown> | null }[];
+  cost_profiles: { profile: string; version: number | null }[];
+  rows: ScalpStudyRow[];
+  resources: { job_id: string; variant: string; scenario: string | null; memory_current_bytes: number | null; memory_peak_bytes: number | null; memory_limit_bytes: number | null; cpu_usec: number | null; cpus: number | null; sampled_at: string | null; live: boolean; stale: boolean }[] | null;
+  resources_note: string; decision: { status: string; note: string }; notice: string;
+}

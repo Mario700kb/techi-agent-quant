@@ -214,6 +214,15 @@ def analysis_state(state: str, expires: Any, now: datetime) -> str:
             "interrupted": "interrupted", "discarded": "cancelled", "cancelled": "cancelled"}.get(state, "stale")  # fmt: skip
 
 
+def wait_reason(running: int) -> str:
+    """Why a queued job waits, with the real number of active leases (the worker may run several sandboxes)."""
+    if running <= 0:
+        return "waiting for the research worker (no sandbox running; slot and memory admission)"
+    if running == 1:
+        return "waiting for the research worker (1 sandbox running; slot and memory admission)"
+    return f"waiting for the research worker ({running} sandboxes running in parallel; slot and memory admission)"
+
+
 # ---------------------------------------------------------------------------- the monitor
 def _research_jobs(
     session: Session, now: datetime, live: Any, recent: list[dict[str, Any]]
@@ -231,23 +240,27 @@ def _research_jobs(
             select(CampaignJob).where(CampaignJob.job_id.in_([r.id for r in rows]))
         ):
             roles.setdefault(link.job_id, (link.role, link.campaign_key))
+    from maq_api.research import scalp_view
+
     queued = [r.id for r in active if r.state == "queued"]
+    wait = wait_reason(sum(1 for r in active if job_state(r.state, r.lease_expires_at, now) == "running"))
     out = []
     for r in rows:
         role, campaign = roles.get(r.id, (None, None))
         purpose = (r.spec or {}).get("purpose")
+        study = scalp_view.job_label(r.spec)  # P1: the preregistered scalping study (variant, scenario, stage)
         kind = "robustness_job" if role == "robustness" else f"{r.kind}_job"
         state = job_state(r.state, r.lease_expires_at, now)
         expires = _aware(r.lease_expires_at)
         started = (expires - timedelta(minutes=30)) if r.state == "leased" and expires else None
         out.append(item(
             id=f"job:{r.id}", type=kind, ref=r.id, title=f"{r.kind} {r.id[:12]}" + (f" · {campaign}" if campaign else "")
-            + (f" · {purpose}" if purpose else ""), state=state, backend_state=r.state, phase=role,
+            + (f" · {purpose}" if purpose else "") + (f" · {study}" if study else ""), state=state, backend_state=r.state, phase=role,
             started_at=_iso(started), finished_at=_iso(r.finished_at),
             elapsed_s=_elapsed(started, r.finished_at, now) if started else None, worker=r.lease_owner,
             telemetry=_telemetry_by_prefix(r.id, live, recent, now),
             queue_position=(queued.index(r.id) + 1) if r.id in queued else None,
-            wait_reason="waiting for the research worker (one sandbox at a time; memory admission)" if state == "queued" else None,
+            wait_reason=wait if state == "queued" else None,
             last_event=(r.error or None) if r.state == "failed" else None,
             technical_outcome={"succeeded": "completed", "failed": "failed"}.get(r.state),
             link=f"/advanced?tab=jobs&job={r.id}"))  # fmt: skip

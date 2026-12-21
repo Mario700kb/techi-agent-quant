@@ -11,7 +11,7 @@ import type { ScalpActivation, ScalpingView } from "./scalping";
 import type { ConfirmatoryClaim, ConfirmatoryView, ConfirmatoryFrozen, ConfirmatoryExecution, ConfirmatoryResultSummary, ExecutionMonitor, ExecutionsActive, ProgramSummary, DataGovernance, FactorStudiesView, FactorStudy, FactorStudyInput, CampaignConfigView, CampaignValidation, ContinuationParents, PaperDemoLedgerView, LedgerMode, OperatorActionsView, GapPolicy, StyleAvailability, CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, CampaignPopulationView, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
-  BackupView, TerminalsView, TerminalDetail, ResearchDashboardOverview, ResearchInputs, ResearchJob, ResearchBacktestSpec, ResearchEquity, ResearchComparison, ResearchPackages, ResearchWriteResult, ResearchEvidenceList, ResearchEvidenceDetail, ResearchTrades, ResearchLegacyList, ResearchResults, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
+  BackupView, TerminalsView, TerminalDetail, ResearchDashboardOverview, ScalpStudyView, ResearchInputs, ResearchJob, ResearchBacktestSpec, ResearchEquity, ResearchComparison, ResearchPackages, ResearchWriteResult, ResearchEvidenceList, ResearchEvidenceDetail, ResearchTrades, ResearchLegacyList, ResearchResults, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
   AiAccountSettings,
   AiAccountsView,
   AiAccountView,
@@ -245,6 +245,8 @@ export const api = {
   researchLegacy: () => get<ResearchLegacyList>("/research/legacy"),
   researchResults: () => get<ResearchResults>("/research/results"),
   researchOverview: () => get<ResearchDashboardOverview>("/research/overview"),
+  /** P1: the preregistered scalping study (read only; per-run records, never a decision). */
+  researchScalpStudy: () => get<ScalpStudyView>("/research/scalp-study"),
   researchInputs: () => get<ResearchInputs>("/research/inputs"),
   researchJobs: () => get<{ jobs: ResearchJob[] }>("/research/jobs"),
   researchStyles: () => get<StyleAvailability>("/research/styles"),

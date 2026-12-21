@@ -117,6 +117,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("POST", f"{API}/terminals/{{terminal_id}}/bootstrap"): _K,
     ("GET", f"{API}/research/overview"): _R,
     ("GET", f"{API}/research/inputs"): _R,
+    # P1 (2026-12-21): the preregistered scalping study (read only; per-run records, never a decision)
+    ("GET", f"{API}/research/scalp-study"): _R,
     ("GET", f"{API}/research/jobs"): _R,
     ("GET", f"{API}/research/jobs/{{job_id}}"): _R,
     ("GET", f"{API}/research/evidence/{{evidence_id}}/equity"): _R,
