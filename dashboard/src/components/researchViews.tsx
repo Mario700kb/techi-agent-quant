@@ -8,6 +8,7 @@ import { campaignRecord, useManagerList, useRefresh } from "../api/hooks";
 import type { CampaignRow, CampaignSummary, ManagerRow, ResearchLearning } from "../api/types";
 import { DASH, formatNumber, formatPercent, formatSigned } from "../lib/format";
 import { T, useLanguage, useT } from "../lib/i18n";
+import { LearningGate, useLearning } from "../lib/learning";
 import { useServerText } from "../lib/serverText";
 import { blocksProgress, gateLabel, useOperatorActions } from "../pages/Actions";
 import { outcomeLabel } from "../pages/ResearchCampaigns";
@@ -27,7 +28,6 @@ const TONE: Record<string, "ok" | "warn" | "neutral"> = { running: "neutral", pa
 const name = (r: { strategy_id: string; version: string }) => `${r.strategy_id} v${r.version}`;
 
 export const useCampaigns = () => useQuery({ queryKey: ["research-campaigns"], queryFn: api.researchCampaigns, refetchInterval: useRefresh() });
-export const useLearning = () => useQuery({ queryKey: ["research-learning"], queryFn: api.researchLearning, staleTime: 60_000 });
 const detailOf = (c: Pick<CampaignRow, "key" | "status">) => campaignRecord(c.key, isActive(c));
 const versionsOf = (d: CampaignSummary) => Object.keys(d.evaluations ?? {}).length;
 /** AI money of a campaign: what was spent and its ceiling; a campaign without AI has none. */
@@ -69,7 +69,6 @@ export function ResearchOverview() {
   const query = useCampaigns();
   const program = useQuery({ queryKey: ["program-summary"], queryFn: api.programSummary, staleTime: 60_000 }).data;
   const registry = useManagerList({ view: "active" }), versions = registry.data?.versions;
-  const lessons = useLearning(), learning = lessons.data;
   const asked = useOperatorActions();
   const waiting = (asked.data?.actions ?? []).filter((a) => RESEARCH_GATES.includes(a.gate) && blocksProgress(a));
   const list = (query.data?.campaigns ?? []).filter((c) => c.status !== "cancelled");
@@ -117,7 +116,7 @@ export function ResearchOverview() {
             : <NoRows reads={[registry]} title="No version passed the development screens" />}
         </Card>
         <Card className="2xl:col-span-4" title="Lessons and failed hypotheses" padded={false} actions={<Link to="/research?view=lessons" className={LINK}><T>All</T></Link>}>
-          {learning ? <LessonList l={learning} lessons={2} failed={2} /> : <NoRows reads={[lessons]} title="No lesson recorded yet" />}
+          <LearningGate compact>{(l) => <LessonList l={l} lessons={2} failed={2} />}</LearningGate>
         </Card>
         <div className="grid min-w-0 2xl:col-span-8"><ResearchPipeline /></div>
         <Card className="2xl:col-span-4" title="AI budget by campaign" subtitle="USD spent of the ceiling">
@@ -190,14 +189,13 @@ export function LessonList({ l, lessons, failed }: { l: ResearchLearning; lesson
   );
 }
 export function LessonsView() {
-  const query = useLearning();
   return (
-    <QueryView query={query}>{(l) => (
+    <LearningGate>{(l) => (
       <div className="grid gap-4 2xl:grid-cols-2">
         <Card title="Lessons the next campaign uses" subtitle="from evaluated versions on development data" padded={false}><LessonList l={l} lessons={8} failed={0} /></Card>
         <Card title="Failed hypotheses, and why" padded={false}><LessonList l={l} lessons={0} failed={8} /></Card>
       </div>
-    )}</QueryView>
+    )}</LearningGate>
   );
 }
 
@@ -265,7 +263,7 @@ export function useBacktests() {
 }
 export function BacktestsView() {
   const t = useT();
-  const { learning, rows } = useBacktests();
+  const { rows } = useBacktests();
   const datasets = useQuery({ queryKey: ["research-datasets"], queryFn: api.researchDatasets, staleTime: 60_000 });
   const [picked, setPicked] = useState<string | null>(null);
   const shown = rows.find((r) => r.evidence_id === picked) ?? rows[0];
@@ -273,7 +271,7 @@ export function BacktestsView() {
   return (
     <div className="space-y-4">
       <Card title="Backtest results" subtitle="metrics as stored by the research engine" padded={false}>
-        <QueryView query={learning}>{() => <ToolTable id="backtests" rows={rows} rowKey={(r) => r.evidence_id} pageSize={8} search={(r) => `${label(r)} ${r.version} ${r.evidence_id}`} onRowClick={(r) => setPicked(r.evidence_id)} selected={shown?.evidence_id ?? null} empty={<EmptyState compact title="No accepted evidence yet" />} columns={[
+        <LearningGate>{() => <ToolTable id="backtests" rows={rows} rowKey={(r) => r.evidence_id} pageSize={8} search={(r) => `${label(r)} ${r.version} ${r.evidence_id}`} onRowClick={(r) => setPicked(r.evidence_id)} selected={shown?.evidence_id ?? null} empty={<EmptyState compact title="No accepted evidence yet" />} columns={[
           { key: "ver", header: "Version", cell: (r) => <span className="font-mono text-xs">{label(r)}</span> },
           { key: "win", header: "Window", cell: (r) => <span className="num text-xs text-ink-3">{r.window.start.slice(0, 10)} – {r.window.end.slice(0, 10)}</span> },
           { key: "tr", header: "Trades", align: "right", cell: (r) => <span className="num">{r.trades}</span> },
@@ -282,7 +280,7 @@ export function BacktestsView() {
           { key: "ex", header: "Expectancy R", align: "right", cell: (r) => <span className="num">{formatSigned(r.mean_r)}</span> },
           { key: "dd", header: "Max drawdown USD", align: "right", cell: (r) => <span className="num">{formatNumber(r.max_drawdown, 2)}</span> },
           { key: "net", header: "Net USD", align: "right", cell: (r) => <span className="num">{formatSigned(r.net)}</span> },
-        ]} />}</QueryView>
+        ]} />}</LearningGate>
       </Card>
       {shown && <Card title="Backtest equity and drawdown" subtitle={`${label(shown)} · ${t("cumulative trade net, USD")}`}><BacktestEquity id={shown.evidence_id} /></Card>}
       <Card title="Datasets" padded={false} actions={<Link to="/advanced?tab=data" className={LINK}><T>Details</T></Link>}>

@@ -2,6 +2,7 @@
 // frozen catalog and protocol, the trial budget BEFORE anything runs, a manual study (draft -> start), its results by
 // factor (class, chronological stability, cost sensitivity, long/short) and a read-only hypothesis draft for a
 // promising factor. Nothing here starts a campaign, creates a strategy, promotes or reaches a broker.
+import { oneByOne } from "../../api/hooks";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState, type FormEvent } from "react";
 import { api, researchApi } from "../../api/client";
@@ -72,7 +73,7 @@ function CatalogCard({ v }: { v: FactorStudiesView }) {
 
 function CreateStudy({ v, ask }: { v: FactorStudiesView; ask: Ask }) {
   const t = useT();
-  const inputs = useQuery({ queryKey: ["research-inputs"], queryFn: api.researchInputs });
+  const inputs = useQuery({ queryKey: ["research-inputs"], queryFn: ({ signal }) => oneByOne(api.researchInputs, signal) });
   const dSets = v.datasets.filter((d) => d.span_class === "D" && d.sha256);
   const profiles = useMemo(() => {
     const out = new Map<string, { base?: string; combined_stress?: string; name: string }>();

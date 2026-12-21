@@ -24,3 +24,5 @@ Every item is read-only data except B12. Until an item exists the dashboard show
 | Id | Finding | Needed |
 |---|---|---|
 | B14 | `GET /factory/manager` takes about 2 s and `GET /research/campaigns/{key}` 2 to 3 s of the API process; several at once took 5 to 21 s, filled the database pool and made the scheduled-analysis tick fail twice (19:00 and 19:02 UTC) | a cached or stored summary, and a limit on the server for how many of these run together. Until then the dashboard sends them one at a time and keeps them for ten minutes |
+| B15 | `GET /research/learning` computes for 40 s and more (498 evidence records, 433 469 trades) | store its result when evidence is imported. Until then no page reads it by itself: the operator asks for it, and Version comparison uses the few versions that passed development |
+| B16 | `GET /router` takes about 2.7 s (567 KB) and `GET /ea` about 0.9 s | a small status answer. Until then they are read every 5 minutes and every 30 s |

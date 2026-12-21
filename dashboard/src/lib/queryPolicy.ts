@@ -19,8 +19,14 @@ export const ACTIVE_CAMPAIGN_MIN_MS = 30_000;
 /** The campaign list with nothing running changes only by operator writes (they tick the stream) and by the
  * worker's automatic lifecycle (a recovery created after a campaign finished): a slow safety refresh. */
 export const IDLE_CAMPAIGN_LIST_MS = 120_000;
-/** /research/learning takes ~8 s on the server: never polled, fresh for 5 minutes. */
-export const LEARNING_STALE_MS = 5 * 60_000;
+/** /research/learning takes 40 s and more of the process that also runs the trading engines (production, 2026-12-21): never polled, and read only
+ * when the operator asks for it (lib/learning.tsx). The dossier runs the same accounting. */
+export const LEARNING_STALE_MS = 60 * 60_000;
+/** The version list (~3 s) and the router status (~2.7 s) change by operator writes and campaigns only. */
+export const REGISTRY_MS = 10 * 60_000;
+export const ROUTER_MS = 5 * 60_000;
+/** The list of EA portfolios (~0.9 s); an opened portfolio keeps its own faster read. */
+export const EA_LIST_MS = 30_000;
 
 type Interval = number | false | undefined;
 type IntervalOption = Interval | ((query: Query) => Interval);
@@ -44,6 +50,10 @@ function campaignStatuses(data: unknown): string[] {
 
 export const POLICY: Readonly<Record<string, Rule>> = {
   "research-learning": { interval: () => false, minStaleTime: LEARNING_STALE_MS, live: false },
+  "factory-manager": { interval: (base) => atLeast(base, REGISTRY_MS), minStaleTime: REGISTRY_MS },
+  router: { interval: (base) => atLeast(base, ROUTER_MS), minStaleTime: ROUTER_MS },
+  ea: { interval: (base, query) => (query.queryKey.length === 1 ? atLeast(base, EA_LIST_MS) : base) },
+  "research-inputs": { minStaleTime: REGISTRY_MS },
   // F14: the strategy page's dossier runs the same trial accounting over all returns: never polled, fresh for 5 minutes.
   "research-dossier": { interval: () => false, minStaleTime: LEARNING_STALE_MS, live: false },
   // The list: 30 s while a campaign runs, 2 min otherwise (operator writes refresh it at once).

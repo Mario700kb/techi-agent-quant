@@ -1,7 +1,7 @@
 import { configure } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
-import { afterEach, beforeAll } from "vitest";
+import { afterEach, beforeAll, beforeEach } from "vitest";
 
 // P2-04: the pages (React.lazy) and the Albanian dictionary are separate chunks. Evaluate their modules once before
 // the tests, as the static imports did before code splitting, so a test's waiting time is not spent transforming
@@ -23,3 +23,8 @@ new MutationObserver(() => {
 
 // pages load lazily: on a busy machine the first render of one can take longer than the default second
 configure({ asyncUtilTimeout: 4000 });
+
+// the learning record is read only when the operator asks for it (lib/learning.tsx); most tests are about what it shows, so it counts as asked for
+beforeEach(async () => {
+  if (!(globalThis as { keepFolds?: boolean }).keepFolds) (await import("../lib/learning")).askForLearning(true);
+});

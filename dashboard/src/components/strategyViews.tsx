@@ -1,8 +1,10 @@
 // Strategies (Figma V3.1): the versions of the registry with their lifecycle state and what their stored backtests say. A backtest figure is research
 // evidence of one version, never a PAPER result; the worst of a version's records is shown, never the best.
+import { useQueries } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import { useApprovals, useEaOverview, useManagerList, useStrategyRouter } from "../api/hooks";
+import { api } from "../api/client";
+import { oneByOne, useApprovals, useEaOverview, useManagerList, useStrategyRouter } from "../api/hooks";
 import type { LifecycleState, ManagerRow } from "../api/types";
 import { DASH, formatNumber } from "../lib/format";
 import { T, useT } from "../lib/i18n";
@@ -16,10 +18,27 @@ import { Badge, Card, cx, DataTable, EmptyState, NoRows, QueryView } from "./ui"
 
 const name = (r: Pick<ManagerRow, "strategy_id" | "version">) => `${r.strategy_id} v${r.version}`;
 
+interface Stored { version: string; evidence_id: string; profit_factor: number | null; max_drawdown: number }
+const figure = (v: unknown) => (typeof v === "number" ? v : null);
+/** The stored backtests of one version, from its evidence records. A record without a drawdown is left out, never counted as zero. */
+async function storedOf(id: string): Promise<Stored[]> {
+  const list = (await api.researchEvidence({ strategy_version: id, limit: 50 })).evidence.filter((e) => e.data_authorization !== "synthetic");
+  const out: Stored[] = [];
+  for (const e of list) {
+    const m = (await api.researchEvidenceDetail(e.evidence_id)).metrics, dd = figure(m.max_drawdown);
+    if (dd !== null) out.push({ version: id, evidence_id: e.evidence_id, profit_factor: figure(m.profit_factor), max_drawdown: dd });
+  }
+  return out;
+}
 /** Per version: the lowest profit factor and the deepest fall of its stored backtests. */
-export function useWorst() {
-  const { rows } = useBacktests();
-  return useMemo(() => {
+export function useWorst(passed: string[]) {
+  const { learning, rows: everything } = useBacktests();
+  // without the full record: the stored results of the versions that passed development, a few small reads each, one after another
+  const stored = useQueries({ queries: (learning.data ? [] : passed).map((id) => ({ queryKey: ["research-stored", id], staleTime: 3_600_000, gcTime: 3_600_000, queryFn: ({ signal }: { signal: AbortSignal }) => oneByOne(() => storedOf(id), signal) })) });
+  const few = stored.flatMap((q) => q.data ?? []), many = everything.length ? everything : null;
+  const key = many ? `all ${many.length}` : few.map((r) => r.evidence_id).join();
+  const rows: Stored[] = many ?? few;
+  const worst = useMemo(() => {
     const worst = new Map<string, { pf: number | null; dd: number; n: number; evidence: string }>();
     for (const r of rows) {
       const w = worst.get(r.version);
@@ -30,7 +49,9 @@ export function useWorst() {
       }
     }
     return worst;
-  }, [rows]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the rows are made anew on every render; the key says when they changed
+  }, [key]);
+  return { worst, reads: stored, all: many !== null };
 }
 
 export function VersionsView() {
@@ -38,9 +59,9 @@ export function VersionsView() {
   const active = useManagerList({ view: "active" }), archived = useManagerList({ view: "archived" }).data?.versions ?? [];
   const approvals = useApprovals("pending").data?.approvals.length;
   const modes = new Map((useStrategyRouter().data?.strategies ?? []).map((s) => [s.version_id, s.assignment.mode]));
-  const worst = useWorst();
   const [picked, setPicked] = useState<string | null>(null);
   const live = active.data?.versions ?? [];
+  const { worst, reads, all: complete } = useWorst(live.filter((r) => r.research?.development === "pass").slice(0, 8).map((r) => r.version_id));
   const all = [...live, ...archived.filter((a) => !live.some((r) => r.version_id === a.version_id))];
   const states = (Object.keys(STATE_LABEL) as LifecycleState[]).map((s) => ({ s, n: all.filter((r) => r.state === s).length })).filter((x) => x.n > 0);
   const compared = all.filter((r) => worst.get(r.version_id)?.pf != null).sort((a, b) => worst.get(b.version_id)!.pf! - worst.get(a.version_id)!.pf!).slice(0, 8);
@@ -53,11 +74,11 @@ export function VersionsView() {
         <Card className="2xl:col-span-4" title="Versions by lifecycle state" subtitle={active.data ? t("{n} versions", { n: all.length }) : undefined}>
           {states.length ? <ColumnChart whole height={198} label={t("Versions by lifecycle state")} bars={states.map(({ s, n }) => ({ label: t(STATE_LABEL[s]), parts: [{ value: n, fill: s === "qualification_passed" || s === "holdout_validated" ? "ok" : "neutral" }] }))} /> : <NoRows reads={[active]} title="No strategy version recorded" />}
         </Card>
-        <Card className="2xl:col-span-8" title="Version comparison" subtitle="lowest profit factor and deepest drawdown of each version's stored backtests, the best eight">
+        <Card className="2xl:col-span-8" title="Version comparison" subtitle={complete ? "lowest profit factor and deepest drawdown of each version's stored backtests, the best eight" : "lowest profit factor and deepest drawdown of the versions that passed development"} actions={complete ? undefined : <Link to="/research?view=backtests" className={LINK}><T>Every result</T></Link>}>
           {compared.length ? <ColumnChart height={198} format={(v) => v.toFixed(2)} label={t("Version comparison")} bars={compared.map((r, i) => {
             const w = worst.get(r.version_id)!;
             return { label: labels[i]!, title: `${name(r)}: ${t("profit factor")} ${formatNumber(w.pf, 2)} · ${t("max drawdown")} ${formatNumber(w.dd, 2)} USD`, parts: [{ value: w.pf!, fill: w.pf! >= 1.2 ? "ok" : w.pf! < 1 ? "bad" : "neutral" }] };
-          })} /> : <NoRows reads={[active]} title="No stored backtest to compare" />}
+          })} /> : <NoRows reads={[active, ...reads]} title="No stored backtest to compare" />}
         </Card>
       </div>
       {shown && evidence && (

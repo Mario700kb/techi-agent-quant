@@ -6,13 +6,14 @@
 // strategy. Engineering acceptance, financial result, qualification and learning eligibility are shown apart, and
 // LEGACY_UNVERIFIED archives are never mixed with sealed evidence.
 
+import { LearningGate } from "../lib/learning";
 import { ResearchResult } from "../components/factory/Manager";
-import { BacktestsView, CandidatesTable, HistoryView, LessonsView, LifecycleView, ResearchOverview, useLearning } from "../components/researchViews";
+import { BacktestsView, CandidatesTable, HistoryView, LessonsView, LifecycleView, ResearchOverview } from "../components/researchViews";
 import { useQuery } from "@tanstack/react-query";
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { Navigate, useSearchParams } from "react-router";
 import { api, researchApi } from "../api/client";
-import { useRefresh } from "../api/hooks";
+import { oneByOne, useRefresh } from "../api/hooks";
 import type { AgentEstimate, LifecycleTrace, DiagnosticsGroup, HypothesisStatus, HypothesisView, Lesson, ResearchLearning, ResearchBacktestSpec, ResearchEvidenceSummary, ResearchInputCost, ResearchInputDataset, ResearchInputStrategy, ResearchPackage, ResearchStatuses } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { LIFECYCLE_GATE_LABEL, LifecycleNextText } from "../components/LifecyclePipeline";
@@ -57,11 +58,10 @@ export const RESEARCH_LEGACY_TABS: Record<string, string> = {
 const VIEW_TITLE: Record<string, string> = { campaigns: "Campaigns", lifecycle: "Lifecycle", lessons: "Lessons and hypotheses", candidates: "Candidates", backtests: "Backtests and datasets", history: "History" };
 
 function CandidatesView() {
-  const learning = useLearning();
   return (
     <div className="space-y-4">
       <CandidatesTable detail={(r) => <div className="text-ink">{r.research && <ResearchResult res={r.research} state={r.state} />}</div>} />
-      {learning.data && <TechDetails lazy summary="Qualification stages and dossiers"><div className="space-y-4"><QualificationCard l={learning.data} /><DossierCard strategies={learning.data.comparison.strategies.map((x) => x.strategy_version)} /></div></TechDetails>}
+      <TechDetails lazy summary="Qualification stages and dossiers"><LearningGate>{(l) => <div className="space-y-4"><QualificationCard l={l} /><DossierCard strategies={l.comparison.strategies.map((x) => x.strategy_version)} /></div>}</LearningGate></TechDetails>
     </div>
   );
 }
@@ -194,7 +194,7 @@ export function JobsPanel() {
 
 function SubmitJob({ onDone }: { onDone: () => void }) {
   const t = useT();
-  const inputs = useQuery({ queryKey: ["research-inputs"], queryFn: api.researchInputs, staleTime: 60_000 });
+  const inputs = useQuery({ queryKey: ["research-inputs"], queryFn: ({ signal }) => oneByOne(api.researchInputs, signal), staleTime: 60_000 });
   const [form, setForm] = useState({ strategy_version: "", dataset: "", cost_model: "", start: "2024-01-02", end: "2026-07-31", seed: "7" });
   const [message, setMessage] = useState<{ tone: Tone; text: string } | null>(null);
   const set = (key: keyof typeof form) => (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [key]: e.target.value });
@@ -628,9 +628,8 @@ function DiagnosticsCard({ id }: { id: string }) {
  * stay apart. */
 export function LearningMonitor() {
   const t = useT();
-  const learning = useQuery({ queryKey: ["research-learning"], queryFn: api.researchLearning });
   return (
-    <QueryView query={learning}>{(l) => (
+    <LearningGate>{(l) => (
       <div className="space-y-4">
         <Notice tone="info" title="Research view, not a qualification">{t(l.notice)}</Notice>
         {l.development && <DevelopmentLearningCard d={l.development} hypotheses={l.hypotheses} />}
@@ -677,7 +676,7 @@ export function LearningMonitor() {
           <ul className="space-y-1 text-xs text-ink-3">{Object.entries(l.blocked).map(([k, v]) => <li key={k}><code>{k}</code>: {v}</li>)}</ul>
         </Card>
       </div>
-    )}</QueryView>
+    )}</LearningGate>
   );
 }
 
@@ -752,9 +751,8 @@ function DevelopmentLearningCard({ d, hypotheses }: { d: NonNullable<ResearchLea
 /** Advanced Tools: hypotheses (propose, status), experiments and the AI diagnostic agents (estimates). */
 export function HypothesesPanel({ ask }: { ask: Ask }) {
   const t = useT();
-  const learning = useQuery({ queryKey: ["research-learning"], queryFn: api.researchLearning });
   return (
-    <QueryView query={learning}>{(l) => (
+    <LearningGate>{(l) => (
       <div className="space-y-4">
         <Card title="Hypotheses" subtitle={t("Each change is a new immutable version. Supported or rejected needs learning-eligible evidence of the same strategy.")}>
           {l.hypotheses.length === 0 ? <p className="text-xs text-ink-3"><T>No hypothesis yet.</T></p> : (
@@ -771,7 +769,7 @@ export function HypothesesPanel({ ask }: { ask: Ask }) {
           <ul className="space-y-1 text-xs text-ink-3">{Object.entries(l.blocked).map(([k, v]) => <li key={k}><code>{k}</code>: {v}</li>)}</ul>
         </Card>
       </div>
-    )}</QueryView>
+    )}</LearningGate>
   );
 }
 

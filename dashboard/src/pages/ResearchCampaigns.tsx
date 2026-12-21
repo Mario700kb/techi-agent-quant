@@ -12,7 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
-import { campaignRecord, useRefresh } from "../api/hooks";
+import { oneByOne, campaignRecord, useRefresh } from "../api/hooks";
 import type { InformationLevel, MechanismDirection, MechanismFamily, MechanismSettings, LifecycleChild, LifecyclePolicy, DirectorSettings, EvolutionSettings, PopulationFinalist, PopulationLedgerCounter, ResearchMode, CampaignLifecycleView, CampaignValidation, ContinuationParents, EffectiveAllocation, EvaluationResolution, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, CampaignRow, QualificationStage, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { LifecycleNextText, LifecyclePipeline } from "../components/LifecyclePipeline";
@@ -59,7 +59,7 @@ export function selectedRoles(form: CampaignInput): CampaignInput["roles"] {
 export function CampaignsCard({ ask }: { ask: Ask }) {
   const t = useT();
   const list = useQuery({ queryKey: ["research-campaigns"], queryFn: api.researchCampaigns, refetchInterval: useRefresh() });
-  const inputs = useQuery({ queryKey: ["research-inputs"], queryFn: api.researchInputs, staleTime: 60_000 });
+  const inputs = useQuery({ queryKey: ["research-inputs"], queryFn: ({ signal }) => oneByOne(api.researchInputs, signal), staleTime: 60_000 });
   const [form, setForm] = useState<CampaignInput>(emptyForm);
   const [mode, setMode] = useState<"generate" | "existing" | null>(null);
   const [showCancelled, setShowCancelled] = useState(false);

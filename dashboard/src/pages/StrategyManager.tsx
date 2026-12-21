@@ -7,6 +7,7 @@
 // (GET /research/strategies/{version}) and the manager endpoints (GET /factory/manager/versions/{id}, the lifecycle,
 // promotion and approvals). It never requests /factory/research (formerly polled every 60 s) or /factory/strategies;
 // those stay in the Versions and registry tab and the Advanced Tools archive only.
+import { LearningGate } from "../lib/learning";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -19,7 +20,7 @@ import { short } from "../components/factory/Research";
 import { TechDetails } from "../components/kit";
 import { ResultsTable, VersionsView } from "../components/strategyViews";
 import { TabBar, TabPanels, useSearchParam, useTab, type TabDef } from "../components/factory/Tabs";
-import { Card, DataTable, EmptyState, ErrorState, Grid, KeyValue, Loading, Notice, PageHeader, QueryView } from "../components/ui";
+import { Card, DataTable, EmptyState, ErrorState, Grid, KeyValue, Loading, Notice, PageHeader } from "../components/ui";
 import { DASH, formatNumber } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import { FACTORY_LEGACY_TABS, ReadyBadge, SpecView, StrategiesPanel } from "./Factory";
@@ -88,16 +89,15 @@ function OpenSelected() {
 }
 
 function ResearchResults() {
-  const learning = useQuery({ queryKey: ["research-learning"], queryFn: api.researchLearning });
   return (
     <div className="space-y-4">
       <ResultsTable />
-      <TechDetails lazy summary="Qualification stages and dossiers"><QueryView query={learning}>{(l) => (
+      <TechDetails lazy summary="Qualification stages and dossiers"><LearningGate>{(l) => (
         <div className="space-y-4">
           <QualificationCard l={l} />
           <DossierCard strategies={l.comparison.strategies.map((s) => s.strategy_version)} />
         </div>
-      )}</QueryView></TechDetails>
+      )}</LearningGate></TechDetails>
     </div>
   );
 }

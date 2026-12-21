@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { usePreferences } from "../lib/preferences";
-import { affectedByDomains, followsLiveUpdates } from "../lib/queryPolicy";
+import { affectedByDomains, followsLiveUpdates, REGISTRY_MS } from "../lib/queryPolicy";
 import { API_BASE, aiConfig, aiRegistry, api, eaApi, managerApi, mt5Config, routerApi, schedulerApi } from "./client";
 import type { LiveTicksView, LiveTickView, ManagerFilters, RunFilters, SignalFilters } from "./types";
 
@@ -143,7 +143,7 @@ export const useMt5Accounts = () => useQuery({ queryKey: ["mt5-accounts"], query
 export const useScheduler = () => useQuery({ queryKey: ["scheduler"], queryFn: schedulerApi.view, refetchInterval: useRefresh() });
 export const useHoldAnalytics = (days: number) =>
   useQuery({ queryKey: ["scheduler-hold", days], queryFn: () => schedulerApi.holdAnalytics(days), refetchInterval: 60_000 });
-export const useStrategyRouter = () => useQuery({ queryKey: ["router"], queryFn: routerApi.status, refetchInterval: useRefresh() });
+export const useStrategyRouter = () => useQuery({ queryKey: ["router"], queryFn: ({ signal }) => oneByOne(routerApi.status, signal), refetchInterval: useRefresh() });
 export const useAiAccounts = () => useQuery({ queryKey: ["ai-accounts"], queryFn: aiConfig.accounts, refetchInterval: useRefresh() });
 
 /** v03.5.0: AI Models, AI Profiles, Configuration history (configuration: no fast polling). */
@@ -251,7 +251,6 @@ export function isLoadingFirst(query: UseQueryResult<unknown>): boolean {
 // v03.5.0 Strategy Manager (read only; the writes go through useReauth)
 // Some reads cost the server seconds of the process that also runs the trading engines (production, 2026-12-21: several at once filled its database
 // pool). They run one after another, are kept for ten minutes, and one that still waits when the page is left is never sent.
-const HEAVY_MS = 600_000;
 const HANGS_MS = 30_000;
 let turn: Promise<void> = Promise.resolve();
 export function oneByOne<T>(read: () => Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -271,7 +270,7 @@ export function oneByOne<T>(read: () => Promise<T>, signal?: AbortSignal): Promi
   });
 }
 export const useManagerList = (filters: ManagerFilters, enabled = true) =>
-  useQuery({ queryKey: ["factory-manager", filters], queryFn: ({ signal }) => oneByOne(() => managerApi.list(filters), signal), enabled, staleTime: HEAVY_MS, refetchInterval: HEAVY_MS, placeholderData: (prev) => prev });
+  useQuery({ queryKey: ["factory-manager", filters], queryFn: ({ signal }) => oneByOne(() => managerApi.list(filters), signal), enabled, refetchInterval: REGISTRY_MS, placeholderData: (prev) => prev });
 /** One campaign's record. A finished one does not change by itself, so it is read once. */
 export const campaignRecord = (key: string, active: boolean) => ({
   queryKey: ["research-campaign", key], queryFn: ({ signal }: { signal: AbortSignal }) => oneByOne(() => api.researchCampaign(key), signal), staleTime: active ? 60_000 : Infinity, gcTime: 3_600_000,

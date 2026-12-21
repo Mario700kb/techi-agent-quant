@@ -1155,6 +1155,8 @@ code reads, add it to the schema too.
 - Reuse `kit`, `kitV31`, `ToolTable`, `Lines`, `ColumnChart`, `EquityChart`, `useFullScreen`, `IntradayStops`, `ScalpingStops`. A function the design does not show stays
   in a lazy `TechDetails` at the foot of its page (`data-fold="lazy"`: read only once opened). `ControlStateBanner` warns on every page.
 - The design's own steps: the side-by-side grids start at 1600 px (`2xl`), the chart's panels at 1024 px; a phone scrolls a whole table sideways, it hides no column.
+- The API process runs the engines: a read that costs it seconds goes through `oneByOne` (`api/hooks.ts`) and `lib/queryPolicy.ts`; `/research/learning` (40 s and more) is read only
+  when the operator asks (`lib/learning.tsx`, `heavyReads.test.tsx`).
 - `pollingBudget.test.tsx` limits the reads of every page: slow a read down, never raise the limit. A hidden page never reads its session
   (`SessionWarning`): that read extends it.
 - A UI-only change ships with `techi-deploy dashboard` (`deploy/runbooks/dashboard-deploy.md`): never recreate the API for it.

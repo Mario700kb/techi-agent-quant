@@ -3,6 +3,7 @@
 // 3 datasets, costs and the resolved configuration. A live chip asks the server whether create would accept the body
 // (POST /research/campaigns/validate: the same problems, never recorded). Creating still needs the reauth and the
 // explicit budget the operator typed; nothing here raises a limit or starts anything.
+import { oneByOne } from "../api/hooks";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -145,7 +146,7 @@ function Wizard({ config }: { config: CampaignConfigView }) {
   const models = config.generation.models ?? [];
   const templates = config.generation.templates ?? [];
   const instruments = [...new Set(templates.map((x) => x.instrument ?? "XAUUSD"))];
-  const inputs = useQuery({ queryKey: ["research-inputs"], queryFn: api.researchInputs, staleTime: 60_000 });
+  const inputs = useQuery({ queryKey: ["research-inputs"], queryFn: ({ signal }) => oneByOne(api.researchInputs, signal), staleTime: 60_000 });
   const overview = useQuery({ queryKey: ["research-overview"], queryFn: api.researchOverview, staleTime: 30_000 });
   const reauth = useReauth(useWindowOpen(overview.data?.reauth_expires_at ?? null), [["research-campaigns"]]);
   const [step, setStep] = useState(0);
