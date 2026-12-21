@@ -1,0 +1,41 @@
+{
+ "format": "techi-candidate-acceptance/2",
+ "release": "v03.29.0-rc1: Scalping protocol 4 (the broker's whole session on live ticks of *****870) offered, NOT activated; its shadow observation",
+ "recorded_at": "2026-12-21",
+ "deployed": false,
+ "commit": "5b3f34113e12",
+ "tests_commit": "633b325 (one test file changed: a wait for the Intraday stop state; no product file)",
+ "schema": "0027_account_type_ea_magic (no migration)",
+ "api": {
+  "image": "sha256:1fd31536a4eab047852754f388d819aceb4ba28b14470c78bf2966abec7d6a4c",
+  "archive_sha256": "71e0bd2436f0a21d67c4c10a141a8dff74f5a59c4773803380399257ebe2bb7b",
+  "scan": "0 Critical, 60 High; no vulnerability that v03.28.1-rc1 does not have; gitleaks 0",
+  "identity": "every Python file and the built dashboard equal to the commit; locks True/False/False"
+ },
+ "protocols": {
+  "1": "aebd7f10 unchanged; identical results to v03.28.1-rc1 on 6 synthetic seeds",
+  "2": "74fc0184 unchanged",
+  "3": "19ddf5ed unchanged, no longer offered",
+  "4": "06ca8dd90e0aae144b87522919bca59eb36b12caef5250d8f8bdd789071eef98, offered with TECHI_SCALPING_TICK_PROTOCOL=1, never activated"
+ },
+ "ci": {
+  "run": "50705983090 on 633b325: 15 of 15; Python 3.13 and 3.11: 6,579 passed, 0 failed, every collected test once; coverage 87 %",
+  "earlier": "50703561127 on 5b3f341: 14 of 15, the dashboard job failed on a race of intradayStop.test.tsx (the button before its state); fixed in 633b325, not counted as a pass"
+ },
+ "security": "50705986032 on 633b325: 15 of 15 (PostgreSQL 18 API tests complete)",
+ "review": {
+  "core": "PASS WITH FINDINGS: F1 (16:00-17:00 New York unmeasured) and F2 (a blocked moment consumed the bar) and four smaller ones; all corrected with tests; re-review PASS",
+  "shadow": "PASS WITH FINDINGS, all optional; log name, no bar reads while silent and a start of its own corrected"
+ },
+ "readiness_870": {
+  "stream": "live, account *****870 ICMarketsSC-Demo Raw Spread, broker to api p95 167 ms, 0 missing in the audit",
+  "real_tick_acceptance": "PASS 2026-12-20 23:10Z (4,314 ticks, 0 holes)",
+  "gate": "0 good protocol-4 hours at 2026-12-21 00:30Z; earliest legitimate qualification 2026-12-22 about 03:05Z if every counted hour is good"
+ },
+ "deployment_plan": "daily break of 2026-12-21 (22:05-22:50Z): techi-deploy apply with this image and TECHI_SCALPING_TICK_PROTOCOL=1, verified backup first, only the api container; protocol 1 goes on; the shadow starts on its own SQLite file",
+ "rollback": "techi-deploy apply --label v032900-rc1-rollback --api-image <v03.28.1-rc1 image> --set TECHI_SCALPING_TICK_PROTOCOL=0 --execute",
+ "not_proven": [
+  "protocol 4 on the real terminal: no official position before its gate and the operator's activation",
+  "the broker's real hours on holidays and shortened days (no entry on them)"
+ ]
+}
