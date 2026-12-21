@@ -157,7 +157,7 @@ export function SettingsNav({ foot }: { foot?: ReactNode }) {
           <div key={group}>
             <div className="px-3 pb-1 pt-3 text-xs leading-5 text-ink-3">{t(group)}</div>
             {items.map((item) => (
-              <NavLink key={item.to} to={item.to} end className={({ isActive }) => cx("flex h-10 items-center rounded-lg px-3 text-sm font-medium", isActive ? "bg-surface-2 text-ink shadow-[inset_3px_0_0_var(--action)]" : "text-ink-3 hover:bg-surface-2 hover:text-ink")}>
+              <NavLink key={item.to} to={item.to} end className={({ isActive }) => cx("flex h-10 items-center rounded-lg px-3 text-sm font-medium", isActive ? "bg-surface-2 text-ink" : "text-ink-3 hover:bg-surface-2 hover:text-ink")}>
                 {t(item.label)}
               </NavLink>
             ))}

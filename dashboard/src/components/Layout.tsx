@@ -150,7 +150,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
           <Link key={group} to={items[0]!.to} onClick={onNavigate} aria-current={current ? "page" : undefined}
             title={collapsed ? t(group) : undefined} aria-label={collapsed ? t(group) : undefined}
             className={cx("relative flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 text-sm font-medium", collapsed && "justify-center px-0",
-              current ? "bg-surface-2 text-ink shadow-[inset_3px_0_0_var(--action)]" : "text-ink-3 hover:bg-surface-2 hover:text-ink")}>
+              current ? "bg-surface-2 text-ink" : "text-ink-3 hover:bg-surface-2 hover:text-ink")}>
             <Icon name={icon} className="shrink-0" />
             {!collapsed && <span className="truncate">{t(group)}</span>}
             {group === "Operator Actions" && <ActionsBadge collapsed={collapsed} />}

@@ -1149,7 +1149,7 @@ code reads, add it to the schema too.
 
 ### Dashboard V3.1 (2026-12-21, AQ #38; deployed as a bundle, dashboard release `5135fae629fd`)
 - V3.1 is the permanent design baseline: refine in place, never a V3.2. Nine areas in `components/Layout.tsx` `NAV_GROUPS`; their pages are tabs.
-- Colours have one meaning (`index.css`): coral = primary action and current page only, red fill = emergency stop only, engine colours = identity only.
+- Colours have one meaning (`index.css`): coral = primary action only (the current page in the menu is marked by its background, operator 2026-12-21), red fill = emergency stop only, engine colours = identity only.
 - The two MT5 ledgers are never added up. A figure the server does not give is a dash or an empty state, never an estimate.
 - One trading workspace: `/trading/{intraday|scalping|crypto}` (`IntradayWorkspace`, `ScalpingWorkspace`, `CryptoWorkspace` on `workspace.tsx`); `/charts*` redirects.
 - Reuse `kit`, `kitV31`, `ToolTable`, `Lines`, `ColumnChart`, `EquityChart`, `useFullScreen`, `IntradayStops`, `ScalpingStops`. A function the design does not show stays
