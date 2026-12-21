@@ -359,11 +359,12 @@ def test_the_reserve_is_also_checked_at_confirmation(
 def test_the_scheduled_run_is_refused_only_at_the_limit_itself(
     paid: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The scheduler draws on the reserve: at 4/5 it starts, at 5/5 it is refused as before."""
+    """The scheduler draws on the reserve: at 4/5 it starts, at 5/5 it is refused as before. (Since 2026-12-21 a daily
+    maximum above an account's limit is refused when it is saved, so the maximum here equals the limit.)"""
     quote_check_at_the_real_time(paid, monkeypatch)
     used = {"acct-gpt": 4, "acct-deepseek": 0}
     _limits(paid, monkeypatch, used, limit=5)
-    enable(paid, max_runs_per_day=10)
+    enable(paid, max_runs_per_day=5)
     assert tick(paid) == "started"
     wait_idle(paid)
     used.update({"acct-gpt": 5})

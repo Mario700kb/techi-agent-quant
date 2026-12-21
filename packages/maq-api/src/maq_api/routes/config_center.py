@@ -189,12 +189,24 @@ def _schedule_instruments(ctx: Ctx, profile: str) -> list[str]:
 
 @router.get("/analysis-schedule")
 def get_schedule(ctx: Ctx, profile: ScheduleProfile = "mt5") -> dict[str, Any]:
-    from maq_api.services import analysis_schedule
 
     with ctx.database.session() as db:
-        return analysis_schedule.view(db, ctx.analysis.paid_enabled,
-                                      analysis_schedule.PROFILES[profile],
-                                      _schedule_instruments(ctx, profile))  # fmt: skip
+        return _schedule_view(db, ctx, profile)
+
+
+def _schedule_view(db: Any, ctx: Ctx, profile: str) -> dict[str, Any]:
+    """The schedule and, for every research agent, what bounds its scheduled runs a day (account, daily call limit,
+    daily budget, estimated cost of a call): the dashboard checks its draft with the server's rule before saving."""
+    from maq_api.services import analysis_schedule
+    from maq_api.services.analysis import RESEARCH_AGENTS
+
+    body = analysis_schedule.view(db, ctx.analysis.paid_enabled, analysis_schedule.PROFILES[profile],
+                                  _schedule_instruments(ctx, profile))  # fmt: skip
+    body["agent_quotas"] = ctx.analysis.schedule_quotas(db, list(RESEARCH_AGENTS))
+    config = body["config"]
+    body["quota_problems"] = analysis_schedule.quota_problems(body["agent_quotas"], list(config["agents"]),
+                                                              int(config["max_runs_per_day"]))  # fmt: skip
+    return body
 
 
 # --------------------------------------------------------------------------- writes
@@ -214,18 +226,19 @@ def set_schedule(body: ScheduleBody, request: Request, ctx: Ctx,
                 changes, instruments=_schedule_instruments(ctx, profile),
                 timeframes=list(TIMEFRAMES), agents=list(RESEARCH_AGENTS),
                 runs_cap=analysis_schedule.PROFILES[profile].runs_cap)  # fmt: skip
-            if "nvidia" in clean.get("agents", []):
-                # it would be left out of the scheduled analyses: at once, or when its calls run out during the day
-                account = ctx.analysis.enabled_accounts(db).get("nvidia")
-                if account is None:
-                    raise ConfigError(409, "agent_not_ready", "enable the NVIDIA account first (Settings → AI Providers)",
-                                      "agents")  # fmt: skip
+            # checked before saving (operator 2026-12-21): every chosen agent's account must carry the daily maximum
+            # (one call a run) within its call limit and its model's daily budget; else it would be left out of the
+            # later analyses of the day. Checked when the agents, the daily maximum or the switch change.
+            if {"agents", "max_runs_per_day"} & set(clean) or clean.get("enabled") is True:
                 stored = analysis_schedule.load(db, analysis_schedule.PROFILES[profile])
+                chosen = list(clean.get("agents") or stored["agents"])
                 runs = int(clean.get("max_runs_per_day") or stored["max_runs_per_day"])
-                if account.daily_call_limit < runs:
-                    raise ConfigError(409, "agent_limit_too_low",
-                                      f"raise the NVIDIA account's daily limit to at least {runs} first: without calls "
-                                      "left, it would be left out of the later analyses of the day", "agents")  # fmt: skip
+                problems = analysis_schedule.quota_problems(ctx.analysis.schedule_quotas(db, chosen), chosen, runs)
+                if problems:
+                    order = ("agent_not_ready", "agent_limit_too_low", "agent_budget_too_low")  # the first to fix
+                    first = min(problems.values(), key=lambda p: order.index(p["code"]))
+                    raise ConfigError(409, first["code"], "; ".join(p["message"] for p in problems.values()),
+                                      "max_runs_per_day" if first["code"] != "agent_not_ready" else "agents")  # fmt: skip
             analysis_schedule.update(db, operator.id, clean, paid_allowed=ctx.analysis.paid_allowed,
                                      profile=analysis_schedule.PROFILES[profile],
                                      allowed=_schedule_instruments(ctx, profile))  # fmt: skip
@@ -237,9 +250,7 @@ def set_schedule(body: ScheduleBody, request: Request, ctx: Ctx,
         return _config_error(refused)
     ctx.bump()
     with ctx.database.session() as db:
-        return JSONResponse(analysis_schedule.view(db, ctx.analysis.paid_enabled,
-                                                   analysis_schedule.PROFILES[profile],
-                                                   _schedule_instruments(ctx, profile)))  # fmt: skip
+        return JSONResponse(_schedule_view(db, ctx, profile))
 
 
 class EngineHaltBody(Reauth):

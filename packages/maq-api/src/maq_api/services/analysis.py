@@ -63,7 +63,14 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from maq_api.db.models import Agent, AiAccount, AnalysisRequest, DashboardSetting
+from maq_api.db.models import (
+    Agent,
+    AgentOutput,
+    AiAccount,
+    AnalysisRequest,
+    AnalysisRun,
+    DashboardSetting,
+)
 from maq_api.db.session import Database
 from maq_api.fusion2.costs import entry_record
 from maq_api.fusion2.entry import baseline_semantics
@@ -480,6 +487,37 @@ class AnalysisService:
                              f"used today, UTC) are reserved for the {keep} scheduled run(s) still "
                              "planned today; lower the schedule's daily maximum or raise the "
                              "limit in Settings → AI Providers")  # fmt: skip
+        return out
+
+    def schedule_quotas(self, session: Session, agent_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Agent -> what bounds its scheduled runs a day (read only): its enabled account, the account's daily call
+        limit and calls used today (UTC), the model's daily USD budget and the estimated cost of one call (mean of the
+        last 7 days' real priced calls; None from fewer than ``analysis_schedule.MIN_PRICED_CALLS``)."""
+        from maq_api.services import analysis_schedule
+
+        accounts = self.enabled_accounts(session)
+        out: dict[str, dict[str, Any]] = {}
+        live = ai_profiles.live(session) if self._run_profile is None else self._run_profile
+        since = datetime.now(UTC) - timedelta(days=7)
+        for name in dict.fromkeys(agent_ids):
+            account = accounts.get(name)
+            if account is None:
+                out[name] = {"account": False, "daily_call_limit": None, "calls_today": None, "model": None,
+                             "daily_budget_usd": None, "per_call_usd": None, "priced_calls": 0}  # fmt: skip
+                continue
+            plan = live.slots.get(name)
+            model = (plan.model if plan is not None else None) or getattr(account, "default_model", None)
+            found = ai_registry.entry_for(session, name, model)
+            budget = found[1].budgets.daily_usd if found is not None else None
+            n, total = session.execute(select(func.count(AgentOutput.id), func.sum(AgentOutput.cost_usd))
+                                       .join(AnalysisRun, AnalysisRun.id == AgentOutput.run_id)
+                                       .where(AgentOutput.agent_id == name, AgentOutput.cost_usd.is_not(None),
+                                              AnalysisRun.simulated.is_(False), AgentOutput.created_at >= since)).one()  # fmt: skip
+            out[name] = {"account": True, "daily_call_limit": int(account.daily_call_limit),
+                         "calls_today": ai_accounts.calls_today(session, account.id), "model": model,
+                         "daily_budget_usd": budget, "priced_calls": int(n or 0),
+                         "per_call_usd": round(float(total) / n, 6) if n and n >= analysis_schedule.MIN_PRICED_CALLS
+                         and total is not None else None}  # fmt: skip
         return out
 
     def scheduled_panel(self, session: Session, chosen: list[str]) -> tuple[list[str], dict[str, str]]:

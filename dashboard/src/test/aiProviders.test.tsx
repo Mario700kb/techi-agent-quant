@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, mockApi, renderApp, scenarios } from "./render";
+import { runsInRange, scheduleQuotaProblems } from "../lib/scheduleQuota";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -197,4 +198,49 @@ describe("scheduled analysis", () => {
     const put = calls.find((c) => c.url === "/api/v1/config/analysis-schedule" && c.method === "PUT")!;
     expect(put.body).toMatchObject({ enabled: true, agents: ["claude"], code: "123456" });
   });
+
+  it("checks the daily maximum against 1 to the server's cap and every chosen agent's quota before saving", async () => {
+    const schedule = scenarios.loaded["config/analysis-schedule"] as { config: object; agent_quotas: Record<string, object> };
+    const quota = { account: true, calls_today: 3, model: "m", priced_calls: 9 };
+    mockApi(scenarios.loaded, {
+      "config/analysis-schedule": { ...schedule, config: { ...schedule.config, agents: ["claude", "gpt"] },
+        agent_quotas: { ...schedule.agent_quotas,
+          claude: { ...quota, daily_call_limit: 48, daily_budget_usd: null, per_call_usd: null },
+          gpt: { ...quota, daily_call_limit: 100, daily_budget_usd: 1, per_call_usd: 0.02 } } },
+    });
+    renderApp("/settings/ai-providers#analysis-schedule");
+    const card = await screen.findByRole("region", { name: "Scheduled analysis" });
+    const field = within(card).getByRole("spinbutton", { name: "Max scheduled runs a day" });
+    expect(field).toHaveAttribute("max", "100");
+    const save = within(card).getByRole("button", { name: "Save" });
+    const setRuns = async (n: string) => { await userEvent.clear(field); await userEvent.type(field, n); };
+    await setRuns("48");
+    expect(save).toBeEnabled();
+    await setRuns("58");  // Claude's 48 calls a day cannot carry 58 runs
+    expect(within(card).getByText(/Claude: daily call limit 48 is below 58 runs a day/)).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    await setRuns("101");
+    expect(within(card).getByText("The daily maximum must be a whole number from 1 to 100.")).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    await setRuns("70");  // above what 3 an hour allow in a trading day
+    expect(within(card).getByText(/about 69 a trading day can start/)).toBeInTheDocument();
+  });
 });
+
+describe("the schedule's quota rule (the server's analysis_schedule.quota_problems)", () => {
+  const facts = (change: object) => ({ account: true, daily_call_limit: 100, calls_today: 0, model: "m", daily_budget_usd: null, per_call_usd: null, priced_calls: 0, ...change });
+  it("gives the same answers as the server's test_the_rule", () => {
+    expect(scheduleQuotaProblems({ gpt: facts({}) }, ["gpt"], 100)).toEqual([]);
+    expect(scheduleQuotaProblems({ gpt: facts({ daily_call_limit: 48 }) }, ["gpt"], 54)[0]!.code).toBe("agent_limit_too_low");
+    expect(scheduleQuotaProblems({ gpt: facts({ daily_call_limit: 54 }) }, ["gpt"], 54)).toEqual([]);
+    const priced = facts({ daily_budget_usd: 1, per_call_usd: 0.02 });
+    expect(scheduleQuotaProblems({ gpt: priced }, ["gpt"], 50)).toEqual([]);
+    expect(scheduleQuotaProblems({ gpt: priced }, ["gpt"], 51)[0]!.code).toBe("agent_budget_too_low");
+    expect(scheduleQuotaProblems({ gpt: facts({ daily_budget_usd: 0.01 }) }, ["gpt"], 100)).toEqual([]);
+    expect(scheduleQuotaProblems({}, ["nvidia"], 10)[0]!.code).toBe("agent_not_ready");
+    expect(scheduleQuotaProblems({}, ["gpt"], 10)).toEqual([]);
+    expect(scheduleQuotaProblems({ gpt: facts({ daily_call_limit: 1 }) }, ["claude"], 10)).toEqual([]);
+    expect([runsInRange(0, 100), runsInRange(1, 100), runsInRange(100, 100), runsInRange(101, 100), runsInRange(2.5, 100)]).toEqual([false, true, true, false, false]);
+  });
+});
+

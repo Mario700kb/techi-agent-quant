@@ -18,6 +18,7 @@ import { useAiAccounts, useAiProviders, useAnalysisConfig, useAnalysisSchedule }
 import type { AiAccountSettings, AiAccountView, AiProviderInfo, AiProvidersView, AnalysisScheduleConfig } from "../api/types";
 import { Badge, Button, Card, Grid, KeyValue, PageHeader, QueryView, Timestamp } from "../components/ui";
 import type { Tone } from "../lib/status";
+import { runsInRange, scheduleQuotaProblems } from "../lib/scheduleQuota";
 
 
 const NVIDIA_TERMS_URL = "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf";
@@ -141,6 +142,14 @@ function ScheduleCard({ ask, paidEnabled, profile }: { ask: Ask; paidEnabled: bo
     ask({ title, confirmLabel, danger, detail, run: (r) => aiConfig.setSchedule(r, changes, profile),
       done: () => void client.invalidateQueries({ queryKey: ["analysis-schedule"] }) });
   const perDay = Math.round((24 * 60) / value.interval_minutes) * value.instruments.length;
+  const quotas = schedule.data.agent_quotas;
+  const inRange = runsInRange(value.max_runs_per_day, limits.max_runs_cap);
+  const problems = inRange ? scheduleQuotaProblems(quotas, value.agents, value.max_runs_per_day) : [];
+  const blocked = !inRange || problems.length > 0;
+  const problemText = (p: ReturnType<typeof scheduleQuotaProblems>[number]) =>
+    p.code === "agent_not_ready" ? t("Enable the NVIDIA account first (Settings → AI Providers).")
+      : p.code === "agent_limit_too_low" ? t("{agent}: daily call limit {have} is below {need} runs a day; raise it first.", { agent: AGENT_LABELS[p.agent] ?? p.agent, have: p.have ?? "?", need: p.need })
+        : t("{agent}: the daily budget of {have} USD is below about {need} USD for these runs; raise it in AI Models or lower the daily maximum.", { agent: AGENT_LABELS[p.agent] ?? p.agent, have: (p.have ?? 0).toFixed(2), need: p.need.toFixed(2) });
   return (
     <section id={crypto ? undefined : "analysis-schedule"} tabIndex={crypto ? undefined : -1} aria-label={t(crypto ? "Scheduled crypto analysis" : "Scheduled analysis")} className="space-y-3 rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
@@ -203,13 +212,45 @@ function ScheduleCard({ ask, paidEnabled, profile }: { ask: Ask; paidEnabled: bo
       <p className="text-xs text-amber-500">
         {t("Up to {n} analyses a day ({calls} AI call(s) each, max {max} scheduled runs). Raise the accounts' daily limits and set a spending limit at each provider.", { n: perDay, calls: value.agents.length, max: value.max_runs_per_day })}
       </p>
+      {!inRange && <p role="alert" className="text-xs font-medium text-red-500">{t("The daily maximum must be a whole number from 1 to {cap}.", { cap: limits.max_runs_cap })}</p>}
+      {inRange && limits.reachable_per_day !== undefined && value.max_runs_per_day > limits.reachable_per_day && (
+        <p className="text-xs text-amber-500">{t("At most {h} scheduled runs start in an hour, so about {n} a trading day can start whatever the daily maximum.", { h: limits.max_per_hour ?? 3, n: limits.reachable_per_day })}</p>
+      )}
+      {quotas && value.agents.length > 0 && (
+        <div aria-label={t("Quota check")} className="overflow-x-auto text-xs">
+          <table className="w-full min-w-[34rem]">
+            <thead className="text-ink-3"><tr>
+              <th className="py-1 text-left font-medium"><T>Agent</T></th><th className="text-right font-medium"><T>Calls a day (limit)</T></th>
+              <th className="text-right font-medium"><T>Used today</T></th><th className="text-right font-medium"><T>Daily budget (USD)</T></th>
+              <th className="text-right font-medium"><T>Estimated cost a day (USD)</T></th><th className="text-right font-medium"><T>Check</T></th>
+            </tr></thead>
+            <tbody className="num text-ink">
+              {value.agents.map((a) => {
+                const q = quotas[a];
+                const bad = problems.some((p) => p.agent === a);
+                return (
+                  <tr key={a} className="border-t border-line">
+                    <td className="py-1">{AGENT_LABELS[a] ?? a}</td>
+                    <td className="text-right">{q?.account ? q.daily_call_limit : t("no account")}</td>
+                    <td className="text-right">{q?.calls_today ?? "–"}</td>
+                    <td className="text-right">{q?.daily_budget_usd != null ? q.daily_budget_usd.toFixed(2) : "–"}</td>
+                    <td className="text-right">{q?.per_call_usd != null ? (q.per_call_usd * value.max_runs_per_day).toFixed(2) : "–"}</td>
+                    <td className="text-right"><Badge tone={bad ? "bad" : "ok"}>{t(bad ? "blocked" : "ok")}</Badge></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {problems.map((p) => <p key={p.agent} role="alert" className="mt-1 text-red-500">{problemText(p)}</p>)}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
-        <Button tone="primary" disabled={!changed} onClick={() => save(draft, "Save the schedule", "Save")}><T>Save</T></Button>
+        <Button tone="primary" disabled={!changed || blocked} onClick={() => save(draft, "Save the schedule", "Save")}><T>Save</T></Button>
         {changed && <span className="text-xs font-medium text-amber-500">{t("Unsaved changes: press Save (the server still uses {max} a day, every {n} min).", { max: current.max_runs_per_day, n: current.interval_minutes })}</span>}
         {current.enabled ? (
           <Button onClick={() => save({ enabled: false }, "Turn scheduled analysis OFF", "Turn OFF")}><T>Turn OFF</T></Button>
         ) : (
-          <Button tone="primary" disabled={!value.instruments.length || !value.agents.length}
+          <Button tone="primary" disabled={!value.instruments.length || !value.agents.length || blocked}
             onClick={() => save({ ...draft, enabled: true }, "Turn scheduled analysis ON", "Turn ON and confirm costs", true,
               t("Paid analyses will start every {n} min for {list} ({timeframe}), up to {max} a day, without a confirmation per run.", { n: value.interval_minutes, list: value.instruments.join(", "), timeframe: value.timeframe, max: value.max_runs_per_day }))}>
             <T>Turn ON</T>

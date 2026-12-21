@@ -161,7 +161,7 @@ def test_one_survivor_decides_nothing(build: Callable[..., TestClient]) -> None:
 
 # ---------------------------------------------------------------- budgets and scalping
 def test_the_intraday_budget_is_unchanged() -> None:
-    assert (analysis_schedule.MT5_RUNS_CAP, analysis_schedule.MAX_PER_HOUR, modes.MAX_CYCLES_CAP) == (54, 3, 3)  # +10 a day by the operator on 2026-12-21; 3 an hour unchanged
+    assert (analysis_schedule.MT5_RUNS_CAP, analysis_schedule.MAX_PER_HOUR, modes.MAX_CYCLES_CAP) == (100, 3, 3)  # 1-100 chosen in the dashboard (operator, 2026-12-21); 3 an hour unchanged
     assert ai_accounts.MAX_DAILY_LIMIT == 1000 and analysis.MAX_PARALLEL_PROVIDERS == 5
 
 

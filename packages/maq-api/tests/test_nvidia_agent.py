@@ -360,6 +360,13 @@ def test_an_nvidia_account_is_enabled_next_to_deepseek(
         json={"version": version, "daily_call_limit": 48, **reauth(client)},
     )
     assert raised.status_code == 200
+    # every chosen agent is checked before saving (operator 2026-12-21): DeepSeek's 10 calls cannot carry 40 runs either
+    still = client.put("/api/v1/config/analysis-schedule", json={**schedule, **reauth(client)})
+    assert still.status_code == 409 and still.json()["error"] == "agent_limit_too_low"
+    assert "deepseek" in still.json()["message"] and "nvidia" not in still.json()["message"]
+    version = next(a for a in client.get(ACCOUNTS).json()["accounts"] if a["id"] == deepseek["id"])["version"]
+    assert client.put(f"{ACCOUNTS}/{deepseek['id']}",
+                      json={"version": version, "daily_call_limit": 48, **reauth(client)}).status_code == 200  # fmt: skip
     agents = {a["id"]: a for a in client.get("/api/v1/agents").json()}
     assert agents["nvidia"]["configured"] is True and agents["nvidia"]["model"] == MODEL
     assert (
@@ -461,24 +468,24 @@ def test_switching_the_agent_off_ends_the_confirmation(
     assert put(enabled=True)["error"] == "usage_terms_unconfirmed"
 
 
-# ================================================================ the hard limits: 3 an hour, 54 a day (44 until 2026-12-21)
+# ================================================================ the hard limits: 3 an hour, 100 a day (44 until 2026-12-21, then 54)
 def test_stored_values_above_the_hard_limits_count_as_the_limits(client: TestClient) -> None:
     with client.app.state.context.database.session() as session:  # type: ignore[attr-defined]
-        session.add(DashboardSetting(key="analysis_schedule", value={"max_runs_per_day": 70}))
+        session.add(DashboardSetting(key="analysis_schedule", value={"max_runs_per_day": 170}))
         session.add(
             DashboardSetting(key="analysis_schedule_crypto", value={"max_runs_per_day": 60})
         )
         session.add(DashboardSetting(key=modes.SETTINGS_KEY, value={"max_cycles_per_hour": 6}))
     with client.app.state.context.database.session() as session:  # type: ignore[attr-defined]
-        assert analysis_schedule.load(session)["max_runs_per_day"] == 54
+        assert analysis_schedule.load(session)["max_runs_per_day"] == 100
         assert (
             analysis_schedule.load(session, analysis_schedule.CRYPTO_PROFILE)["max_runs_per_day"]
             == 60
         )
         assert modes.load(session)["max_cycles_per_hour"] == 3
     seen = client.get("/api/v1/config/analysis-schedule").json()
-    assert seen["limits"]["max_runs_cap"] == 54
-    for url, change in (("/api/v1/config/analysis-schedule", {"max_runs_per_day": 55}),
+    assert seen["limits"]["max_runs_cap"] == 100
+    for url, change in (("/api/v1/config/analysis-schedule", {"max_runs_per_day": 101}),
                         ("/api/v1/scheduler/settings", {"max_cycles_per_hour": 4})):  # fmt: skip
         assert client.put(url, json={**change, **reauth(client)}).status_code == 422
 

@@ -41,7 +41,13 @@ STATE_KEY = "analysis_schedule_state"
 MIN_INTERVAL, MAX_INTERVAL = 15, 240
 MAX_RUNS_CAP = 200
 MAX_PER_HOUR = 3  # MT5, FIXED_INTERVAL; the other modes: ``scheduling.settings.MAX_CYCLES_CAP``
-MT5_RUNS_CAP = 54  # operator decisions 2026-12-17 (44) and 2026-12-21 (+10, the whole trading day): a hard limit a day; a higher stored value counts as 54
+# operator decisions 2026-12-17 (44), 2026-12-21 (54) and 2026-12-21 evening (the daily maximum is chosen in the dashboard,
+# 1 to 100): a hard limit a day; a higher stored value counts as 100. The hourly maximum (3) is unchanged, so at most
+# MAX_PER_HOUR x MT5_HOURS_OPEN runs can start on a trading day whatever is chosen.
+MT5_RUNS_CAP = 100
+MT5_HOURS_OPEN = 23  # XAUUSD trades 23 hours a day (the daily break is one hour)
+#: the fewest priced calls of the last 7 days from which a cost per call is estimated for the budget check
+MIN_PRICED_CALLS = 3
 KEY_PREFIX = "sched-"
 
 
@@ -155,7 +161,41 @@ def view(db: Session, paid_enabled: bool, profile: Profile = MT5_PROFILE,
             "runs_today": runs_today(db, profile=profile), "paid_analysis_enabled": paid_enabled,
             "instruments": instruments,
             "limits": {"min_interval": MIN_INTERVAL, "max_interval": MAX_INTERVAL,
-                       "max_runs_cap": profile.runs_cap}}  # fmt: skip
+                       "max_runs_cap": profile.runs_cap,
+                       **({"max_per_hour": MAX_PER_HOUR, "reachable_per_day": MAX_PER_HOUR * MT5_HOURS_OPEN}
+                          if profile is MT5_PROFILE else {})}}  # fmt: skip
+
+
+def quota_problems(facts: dict[str, dict[str, Any]], agents: list[str], runs: int) -> dict[str, dict[str, str]]:
+    """Agent -> {code, message} for every chosen agent that cannot take ``runs`` scheduled runs a day (one call each).
+    The dashboard applies the same rule to its draft (``scheduleQuota`` in AiProviders.tsx): keep the two in step.
+
+    * ``agent_not_ready``: NVIDIA without an enabled account (no other transport exists for it);
+    * ``agent_limit_too_low``: the account's daily call limit is below ``runs``;
+    * ``agent_budget_too_low``: the model's daily USD budget is below ``runs`` x the estimated cost of one call (the
+      mean of the last 7 days' priced calls; no estimate from fewer than ``MIN_PRICED_CALLS``)."""
+    out: dict[str, dict[str, str]] = {}
+    for agent in agents:
+        f = facts.get(agent) or {}
+        if not f.get("account"):
+            if agent == "nvidia":
+                out[agent] = {"code": "agent_not_ready",
+                              "message": "enable the NVIDIA account first (Settings → AI Providers)"}  # fmt: skip
+            continue
+        limit = f.get("daily_call_limit")
+        if limit is not None and int(limit) < runs:
+            out[agent] = {"code": "agent_limit_too_low", "message": (
+                f"raise the {agent} account's daily limit to at least {runs} first (now {limit}): without calls left, "
+                "it would be left out of the later analyses of the day")}  # fmt: skip
+            continue
+        budget, per_call = f.get("daily_budget_usd"), f.get("per_call_usd")
+        if budget is not None and per_call is not None and per_call * runs > float(budget):
+            out[agent] = {"code": "agent_budget_too_low", "message": (
+                f"the {agent} model's daily budget of {float(budget):.2f} USD covers about "
+                f"{int(float(budget) / per_call + 1e-9) if per_call > 0 else runs} run(s) at {per_call:.4f} USD a call (last 7 "
+                f"days); {runs} need about {per_call * runs:.2f} USD: raise the budget in AI Models or lower the daily "
+                "maximum")}  # fmt: skip
+    return out
 
 
 def validate(changes: dict[str, Any], *, instruments: list[str], timeframes: list[str],

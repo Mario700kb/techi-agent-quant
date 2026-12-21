@@ -1217,7 +1217,22 @@ export interface AnalysisScheduleView {
   state: { next_run_at?: string | null; last_run_at?: string | null; last_result?: string | null; last_checked_at?: string | null; queue?: string[] };
   runs_today: number;
   paid_analysis_enabled: boolean;
-  limits: { min_interval: number; max_interval: number; max_runs_cap: number };
+  limits: { min_interval: number; max_interval: number; max_runs_cap: number; max_per_hour?: number; reachable_per_day?: number };
+  /** What bounds each research agent's scheduled runs a day (server rule: analysis_schedule.quota_problems). */
+  agent_quotas?: Record<string, ScheduleAgentQuota>;
+  /** The stored configuration checked with that rule (empty: every chosen agent can carry the daily maximum). */
+  quota_problems?: Record<string, { code: string; message: string }>;
+}
+
+export interface ScheduleAgentQuota {
+  account: boolean;
+  daily_call_limit: number | null;
+  calls_today: number | null;
+  model: string | null;
+  daily_budget_usd: number | null;
+  /** Mean cost of one real call in the last 7 days (USD); null from too few priced calls. */
+  per_call_usd: number | null;
+  priced_calls: number;
 }
 
 /** Estimated AI spend: tokens reported by each provider x a list price per model (USD). */
