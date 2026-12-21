@@ -99,7 +99,7 @@ describe("Provider readiness (Phase 2.5)", () => {
     };
     mockApi(scenarios.loaded, { agents });
     renderApp("/agents");
-    const card = (await screen.findByText(agents[0]!.display_name, { selector: "div" })).closest("section")!;
+    const card = (await screen.findByText(agents[0]!.display_name, { selector: "b" })).closest("section")!;
     const list = within(card).getByLabelText(`${agents[0]!.display_name} readiness`);
     expect(within(list).getAllByText("Unverified")).toHaveLength(2);
     expect(within(list).getByText("Yes")).toBeInTheDocument(); // installed only

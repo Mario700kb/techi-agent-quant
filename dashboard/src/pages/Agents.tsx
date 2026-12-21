@@ -20,20 +20,19 @@ import {
   ConfidenceBar,
   cx,
   DataTable,
-  Dimension,
   EmptyState,
   KeyValue,
   Notice,
   OriginBadge,
   PageHeader,
   QueryView,
-  ReadinessPill,
+  StatusDot,
   SimulatedBadge,
   StatusPill,
   Timestamp,
 } from "../components/ui";
 import { DASH, formatLatency, formatPercent, titleCase } from "../lib/format";
-import type { Tone } from "../lib/status";
+import { readinessStyle, statusStyle, type Tone } from "../lib/status";
 
 export function AgentsPage() {
   const t = useT();
@@ -69,7 +68,7 @@ export function AgentsPage() {
         {probe.isError && <Notice tone="bad" title="Connectivity check failed"><T>The API could not run the check.</T></Notice>}
         <QueryView query={agents}>
           {(list) => (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-2 grid-cols-[repeat(auto-fit,minmax(168px,1fr))]">{/* one row for five agents from a laptop on */}
               {list.map((agent) => <AgentCard key={agent.id} agent={agent} selected={agent.id === agentId} />)}
             </div>
           )}
@@ -136,24 +135,17 @@ const READINESS_ROWS: Array<[ReadinessKey, string]> = [
   ["model_accessible", "Model"],
 ];
 
-export function ReadinessList({ agent }: { agent: AgentView }) {
-  const st = useServerText();
+/** One answer about an agent: its name when all is well, its name and value when not. The value is always there for a screen reader. */
+function Mark({ label, value, tone, title }: { label: string; value: string; tone: Tone; title?: string }) {
   const t = useT();
   return (
-    <dl className="grid gap-1 text-xs" aria-label={t("{name} readiness", { name: agent.display_name })}>
-      {READINESS_ROWS.map(([key, label]) => {
-        const dim = agent.readiness?.[key];
-        return (
-          <div key={key} className="flex items-center justify-between gap-2">
-            <dt className="text-ink-3">{t(label)}</dt>
-            <dd><ReadinessPill state={dim?.state ?? "not_checked"} title={dim?.detail ? st(dim.detail) : undefined} /></dd>
-          </div>
-        );
-      })}
-    </dl>
+    <li className="inline-flex items-center gap-1 whitespace-nowrap" title={title ?? `${t(label)}: ${t(value)}`}>
+      <StatusDot tone={tone} />{t(label)}<span className={tone === "ok" ? "sr-only" : tone === "neutral" ? "text-ink-2" : "text-amber-400"}>{t(value)}</span>
+    </li>
   );
 }
 
+/** One agent in a few lines, so that five stand in one row. */
 function AgentCard({ agent, selected }: { agent: AgentView; selected: boolean }) {
   const st = useServerText();
   const t = useT();
@@ -161,45 +153,36 @@ function AgentCard({ agent, selected }: { agent: AgentView; selected: boolean })
   const [state, stateLabel] = STATUS_OF(agent);
   return (
     <Link to={selected ? "/agents" : `/agents/${agent.id}`} className="block min-w-0 focus:outline-none" aria-current={selected ? "true" : undefined}>
-      <section className={cx("flex h-full flex-col gap-3 rounded-xl border bg-surface p-3 sm:p-4", selected ? "border-field ring-1 ring-field" : "border-line hover:border-field")}>
-        <div className="flex items-start gap-2.5">
-          <i className="mt-1.5 size-2.5 shrink-0 rounded-sm" style={{ background: agentColor(agent.id) }} />
-          <div className="min-w-0 flex-1">
-            <div className="text-[15px] font-semibold leading-snug text-ink">{agent.display_name}</div>
-            <div className="text-xs text-ink-3 [overflow-wrap:anywhere]">{agent.provider} · {agent.transport.toUpperCase()}</div>
-            <div className="mt-0.5 font-mono text-[11px] text-ink-2 [overflow-wrap:anywhere]" title={agent.model}>{agent.model}</div>
-          </div>
-          <StatusPill state={state} label={stateLabel} />
+      <section className={cx("flex h-full flex-col gap-2 rounded-xl border bg-surface p-3 text-[11px] leading-4 text-ink-3", selected ? "border-field ring-1 ring-field" : "border-line hover:border-field")}>
+        <div className="flex items-center gap-2">
+          <i className="size-2 shrink-0 rounded-sm" style={{ background: agentColor(agent.id) }} />
+          <b className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink" title={agent.display_name}>{agent.display_name}</b>
+          <span className="inline-flex shrink-0 items-center gap-1 text-ink"><StatusDot tone={statusStyle(state).tone} />{t(stateLabel)}</span>
         </div>
-        <div className="grid grid-cols-3 gap-2">
-          {[
-            ["Success", formatPercent(agent.stats.success_rate)],
-            ["Latency", formatLatency(agent.stats.avg_latency_ms ?? agent.last_latency_ms)],
-            ["Outputs", String(agent.stats.outputs)],
-          ].map(([k, v]) => (
-            <div key={k} className="min-w-0 rounded-lg bg-surface-2 px-2.5 py-2">
-              <div className="truncate text-[11px] text-ink-3">{t(k ?? "")}</div>
-              <div className="num truncate text-sm font-semibold text-ink">{v}</div>
-            </div>
+        <div className="truncate" title={`${agent.provider} · ${agent.transport.toUpperCase()} · ${agent.model}`}><span className="font-mono text-ink-2">{agent.model}</span> · {agent.provider}</div>
+        <dl className="flex flex-wrap gap-x-3">
+          {[["Success", formatPercent(agent.stats.success_rate)], ["Latency", formatLatency(agent.stats.avg_latency_ms ?? agent.last_latency_ms)], ["Outputs", String(agent.stats.outputs)], ["Failed", String(agent.stats.failures)]].map(([k, v]) => (
+            <div key={k} className="flex gap-1"><dt>{t(k!)}</dt><dd className="num font-semibold text-ink">{v}</dd></div>
           ))}
+        </dl>
+        <div className="flex flex-wrap gap-x-2.5 gap-y-0.5">
+          <ul className="contents">
+          <Mark label="Enabled" value={agent.enabled ? "Yes" : "No"} tone={agent.enabled ? "ok" : "neutral"} />
+          <Mark label="Configured" value={agent.configured ? "Yes" : "Missing"} tone={agent.configured ? "ok" : "warn"} title={agent.configuration_detail ?? undefined} />
+          <Mark label="Activity" value={activity} tone={activityTone} />
+          </ul>
+          <ul className="contents" aria-label={t("{name} readiness", { name: agent.display_name })}>
+          {READINESS_ROWS.map(([key, label]) => {
+            const dim = agent.readiness?.[key], style = readinessStyle(dim?.state ?? "not_checked");
+            return <Mark key={key} label={label} value={style.label} tone={style.tone} title={dim?.detail ? `${t(label)}: ${t(style.label)} · ${st(dim.detail)}` : undefined} />;
+          })}
+          </ul>
         </div>
-        <StackBar label={t("{name} calls", { name: agent.display_name })} parts={[
-          { label: "ok", value: agent.stats.successes, className: "bg-emerald-500" },
-          { label: "failed", value: agent.stats.failures, className: "bg-rose-500" },
-        ]} />
-        <div className="grid gap-1">
-          <Dimension label="Enabled" value={agent.enabled ? "Yes" : "No"} tone={agent.enabled ? "ok" : "neutral"} />
-          <Dimension label="Configured" value={agent.configured ? "Yes" : "Missing"} tone={agent.configured ? "ok" : "warn"} title={agent.configuration_detail ?? undefined} />
-          <Dimension label="Activity" value={activity} tone={activityTone} />
-        </div>
-        <div className="border-t border-line pt-2">
-          <ReadinessList agent={agent} />
-        </div>
-        <div className="mt-auto flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-ink-3">
+        <div className="mt-auto flex flex-wrap gap-x-3">
           <span><T>Last real success</T> <Timestamp iso={agent.last_success_at} /></span>
           {agent.last_failure_at && <span><T>Last failure</T> <Timestamp iso={agent.last_failure_at} /></span>}
         </div>
-        {agent.role !== "research" && <p className="text-[11px] text-ink-3">{agent.analysis_reason ? st(agent.analysis_reason) : agent.analysis_reason}</p>}
+        {agent.role !== "research" && agent.analysis_reason && <p>{st(agent.analysis_reason)}</p>}
       </section>
     </Link>
   );

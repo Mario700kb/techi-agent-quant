@@ -34,7 +34,7 @@ describe("AI Agents V2", () => {
   it("shows every readiness dimension separately and never assumes one", async () => {
     const { calls } = mockApi(scenarios.loaded);
     renderApp("/agents");
-    const card = (await screen.findByText("GPT / Codex", { selector: "div" })).closest("section")!;
+    const card = (await screen.findByText("GPT / Codex", { selector: "b" })).closest("section")!;
     for (const label of ["Enabled", "Configured", "Activity", "Installed", "Signed in", "Reachable", "Model"]) {
       expect(within(card).getByText(label)).toBeInTheDocument();
     }

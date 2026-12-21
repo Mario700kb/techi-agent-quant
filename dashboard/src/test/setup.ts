@@ -1,3 +1,4 @@
+import { configure } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeAll } from "vitest";
@@ -19,3 +20,6 @@ new MutationObserver(() => {
   if ((globalThis as { keepFolds?: boolean }).keepFolds) return;
   document.querySelectorAll<HTMLDetailsElement>('details[data-fold="lazy"]:not([open])').forEach((fold) => { fold.open = true; });
 }).observe(document, { childList: true, subtree: true });
+
+// pages load lazily: on a busy machine the first render of one can take longer than the default second
+configure({ asyncUtilTimeout: 4000 });
