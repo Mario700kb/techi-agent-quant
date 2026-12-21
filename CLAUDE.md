@@ -1147,7 +1147,7 @@ code reads, add it to the schema too.
 - After an API response change: update `dashboard/src/api/types.ts` and run
   `UPDATE_DASHBOARD_FIXTURES=1 uv run pytest packages/maq-api/tests/test_api_contract.py`.
 
-### Dashboard V3.1 (2026-12-21, AQ #38; deployed as a bundle, dashboard release `cf4847743fa6`)
+### Dashboard V3.1 (2026-12-21, AQ #38; deployed as a bundle, dashboard release `5135fae629fd`)
 - V3.1 is the permanent design baseline: refine in place, never a V3.2. Nine areas in `components/Layout.tsx` `NAV_GROUPS`; their pages are tabs.
 - Colours have one meaning (`index.css`): coral = primary action and current page only, red fill = emergency stop only, engine colours = identity only.
 - The two MT5 ledgers are never added up. A figure the server does not give is a dash or an empty state, never an estimate.

@@ -18,7 +18,7 @@ Generated from [`V03300_RC1_DEPLOYMENT.json`](evidence/deploy/V03300_RC1_DEPLOYM
 | Item | State |
 |---|---|
 | Release | **v03.30.0-rc1 (scalping study in Strategy Research, independent dashboard) + dashboard V3.1** |
-| Commits | `d06e55d..6e2e490 (AQ #38, #15)`; `dashboard e1503dc (AQ #38)` |
+| Commits | `d06e55d..6e2e490 (AQ #38, #15)`; `dashboard f982473 (AQ #38)` |
 | Image digests (short) | api `4ad4c682`, mt5_ea `0ce6eab5`, mt5_primary `217bb7e6` |
 | Sandbox / engine identity | not recorded in this deployment record |
 | Backups | techi-backup-20261221T170012Z |
