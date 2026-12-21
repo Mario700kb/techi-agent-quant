@@ -59,13 +59,11 @@ def position(p: ScalpPosition, market: Market | None, config: ScalpingConfig, no
     }  # fmt: skip
 
 
-def _used_by(db: Session) -> dict[str, list[str]]:
-    """Configuration sha256 -> the experiments of the account that ran with it (shadow experiments live elsewhere)."""
-    out: dict[str, list[str]] = {}
-    for eid, sha in db.execute(select(ScalpExperiment.id, ScalpExperiment.config_sha256)
-                               .order_by(ScalpExperiment.activated_at, ScalpExperiment.id)):  # fmt: skip
-        out.setdefault(str(sha), []).append(str(eid))
-    return out
+def _used_by(db: Session) -> list[tuple[str, datetime, str]]:
+    """The account's experiments (id, activated at, configuration sha256), oldest first (shadow experiments live elsewhere)."""
+    return [(str(eid), at, str(sha)) for eid, at, sha in db.execute(
+        select(ScalpExperiment.id, ScalpExperiment.activated_at, ScalpExperiment.config_sha256)
+        .order_by(ScalpExperiment.activated_at, ScalpExperiment.id))]  # fmt: skip
 
 
 def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:

@@ -107,20 +107,40 @@ def bounds() -> dict[str, dict[str, float]]:
 HISTORY: Final = 10
 
 
-def history(db: Session, used_by: dict[str, list[str]]) -> list[dict[str, Any]]:
+def history(db: Session, experiments: list[tuple[str, Any, str]]) -> list[dict[str, Any]]:
     """The newest ``HISTORY`` versions, newest first: who saved it and when, its status (``active`` = the configuration of
-    the next activation), the fields it changed against the version before it and the experiments that ran with it."""
+    the next activation), the fields it changed against the version before it and the experiments that ran with it: an
+    experiment belongs to the version that was in force when it was activated (and carries that version's sha256), never
+    to a later version with the same content (a rollback or a repeated save)."""
+    from datetime import UTC
+
     from sqlalchemy import select
 
     from maq_api.db.models import ConfigVersion
 
     rows = list(db.scalars(select(ConfigVersion).where(ConfigVersion.kind == KIND, ConfigVersion.doc_key == KEY)
                            .order_by(ConfigVersion.version.desc()).limit(HISTORY + 1)))  # fmt: skip
+
+    def aware(at: Any) -> Any:
+        return at if at is None or at.tzinfo else at.replace(tzinfo=UTC)
+
+    # a version is saved and activated in one transaction (``control.save_config``, rollback): its creation time is when it
+    # came into force (``decided_at`` of a superseded version is the time it was superseded)
+    def in_force(at: Any) -> ConfigVersion | None:  # the newest version in force before ``at``
+        decided = [r for r in rows if r.created_at is not None and r.status in ("active", "superseded")
+                   and aware(r.created_at) <= aware(at)]  # fmt: skip
+        return max(decided, key=lambda r: r.version) if decided else None
+
+    ran: dict[int, list[str]] = {}
+    for eid, at, sha in experiments:
+        found = in_force(at) if at is not None else None
+        if found is not None and found.content_sha256 == sha:
+            ran.setdefault(found.version, []).append(eid)
     out = []
     for n, row in enumerate(rows[:HISTORY]):
         before = rows[n + 1].content if n + 1 < len(rows) else content(ScalpingConfig())
         out.append({**cv.view(row, with_content=False),
                     "changes": [{"field": d["path"], "old": d["old"], "new": d["new"]} for d in cv.diff(before, row.content)],
-                    "experiments": used_by.get(row.content_sha256, [])})  # fmt: skip
+                    "experiments": ran.get(row.version, [])})  # fmt: skip
     return out
 

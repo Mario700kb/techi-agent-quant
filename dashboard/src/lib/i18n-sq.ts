@@ -6663,7 +6663,7 @@ export const SQ: Record<string, string> = {
   "Save the configuration of the next activation?": "Të ruhet konfigurimi i aktivizimit të ardhshëm?",
   "Configuration of the next activation": "Konfigurimi i aktivizimit të ardhshëm",
   "Experiment {id} runs with its own configuration": "Eksperimenti {id} punon me konfigurimin e vet",
-  "What you save here is the configuration of the next activation. The running experiment, its positions, its limits and the protocol 4 gates keep using sha256 {sha}.": "Ajo që ruan këtu është konfigurimi i aktivizimit të ardhshëm. Eksperimenti në punë, pozicionet e tij, kufijtë e tij dhe portat e protokollit 4 vazhdojnë me sha256 {sha}.",
+  "What you save here is the configuration of the next activation. The running experiment, its positions and its limits keep sha256 {sha}; the activation conditions shown elsewhere are measured for the next activation.": "Ajo që ruan këtu është konfigurimi i aktivizimit të ardhshëm. Eksperimenti në punë, pozicionet dhe kufijtë e tij mbeten me sha256 {sha}; kushtet e aktivizimit që shfaqen gjetiu maten për aktivizimin e ardhshëm.",
   "running experiment: {value}": "eksperimenti në punë: {value}",
   "History of the configuration ({n} versions)": "Historiku i konfigurimit ({n} versione)",
   "History of the configuration": "Historiku i konfigurimit",

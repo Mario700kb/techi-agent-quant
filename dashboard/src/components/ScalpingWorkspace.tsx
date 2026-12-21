@@ -53,8 +53,9 @@ function Workspace({ view, failed }: { view: ScalpingView; failed: boolean }) {
   const own = useLiveTicks(60_000, SCALPING_TERMINAL).data; // its live ticks arrive on the event stream; this read is their base
   const { closes, read } = useScalpingEquity(view);
   const summed = known0(view) && read.data !== undefined && !read.isError;
-  const working = view.status === "running" || view.closing_all;
-  const cfg = (working ? view.experiment?.config : null) ?? view.config.values; // what applies now, or from the next activation
+  const working = view.status === "running" || view.closing_all || view.active.length > 0;
+  // what applies now (the experiment's own, also while positions of a stopped run reach their exit), else the next activation's
+  const cfg = view.config.active?.values ?? (working ? view.experiment?.config : null) ?? view.config.values;
   const r = view.risk;
   const known = known0(view);
   const running = view.status === "running";

@@ -698,6 +698,30 @@ def test_the_next_configuration_never_reaches_the_running_experiment_or_its_posi
     assert rig.rows(ScalpExperiment)[0].config_sha256 == exp.config_sha256 == sha256(CONFIG)
 
 
+def test_an_experiment_belongs_to_the_version_in_force_at_its_activation(rig: Rig) -> None:
+    """A rollback (or the same values saved again) makes a new version with the same content: it never inherits the
+    experiments of the earlier one."""
+    from maq_api.scalping import config as cfg
+
+    url = "/api/v1/scalping/config"
+
+    def save(values: dict[str, Any], base: int) -> dict[str, Any]:
+        found = rig.client.put(url, json={**reauth(rig.client), "values": values, "base_version": base})
+        assert found.status_code == 200, found.text
+        return dict(found.json())
+
+    first = save({"max_positions": 4}, 0)
+    time.sleep(0.01)
+    activated = datetime.now(UTC)
+    time.sleep(0.01)
+    save({"max_positions": 3}, 1)
+    again = save({"max_positions": 4}, 2)
+    assert again["sha256"] == first["sha256"]
+    with rig.ctx.database.session() as db:
+        shown = {h["version"]: h["experiments"] for h in cfg.history(db, [("exp-a", activated, first["sha256"])])}
+    assert shown == {3: [], 2: [], 1: ["exp-a"]}
+
+
 @pytest.mark.parametrize("flatten", [False, True])
 def test_the_global_kill_switch_wins(rig: Rig, flatten: bool) -> None:
     from maq_api.services import engine_guard

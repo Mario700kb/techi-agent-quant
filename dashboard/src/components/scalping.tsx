@@ -447,7 +447,7 @@ export function ConfigForm({ view }: { view: ScalpingView }) {
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (ready) save(); }} aria-label={t("Configuration of Scalping Experimental PAPER")}>
         {running && (
           <Notice tone="info" title={t("Experiment {id} runs with its own configuration", { id: running.experiment })}>
-            {t("What you save here is the configuration of the next activation. The running experiment, its positions, its limits and the protocol 4 gates keep using sha256 {sha}.", { sha: running.sha256.slice(0, 12) })}
+            {t("What you save here is the configuration of the next activation. The running experiment, its positions and its limits keep sha256 {sha}; the activation conditions shown elsewhere are measured for the next activation.", { sha: running.sha256.slice(0, 12) })}
           </Notice>
         )}
         {([["Limits", keys.filter((k) => !MODELLED.includes(k))], ["Modelled costs (assumptions every reliable result depends on)", keys.filter((k) => MODELLED.includes(k))]] as const).map(([group, list]) => (
@@ -491,7 +491,8 @@ export function ConfigForm({ view }: { view: ScalpingView }) {
 function ConfigHistory({ history }: { history: NonNullable<ScalpingView["config"]["history"]> }) {
   const t = useT();
   if (history.length === 0) return null;
-  const shown = (v: unknown) => (typeof v === "number" ? tidy(v) : v === null || v === undefined ? DASH : String(v));
+  const shown = (field: string, v: unknown) =>
+    typeof v === "number" ? tidy(FIELDS[field]?.kind === "percent" ? v * 100 : v) : v === null || v === undefined ? DASH : String(v);
   return (
     <TechDetails summary={t("History of the configuration ({n} versions)", { n: history.length })}>
       <div className="overflow-x-auto">
@@ -505,7 +506,7 @@ function ConfigHistory({ history }: { history: NonNullable<ScalpingView["config"
               <tr key={h.version} className="border-t border-line align-top">
                 <td className="num py-1">{h.version}{h.status === "active" && <Badge tone="info" className="ml-1">{t("next activation")}</Badge>}</td>
                 <td>{h.created_at ? <Timestamp iso={h.created_at} /> : DASH}</td>
-                <td>{h.changes.length === 0 ? t("approved defaults") : h.changes.map((c) => <div key={c.field} className="num">{FIELDS[c.field]?.label ? t(FIELDS[c.field]!.label) : c.field}: {shown(c.old)} → {shown(c.new)}</div>)}</td>
+                <td>{h.changes.length === 0 ? t("approved defaults") : h.changes.map((c) => <div key={c.field} className="num">{FIELDS[c.field]?.label ? t(FIELDS[c.field]!.label) : c.field}: {shown(c.field, c.old)} → {shown(c.field, c.new)}</div>)}</td>
                 <td className="num">{h.experiments.length ? h.experiments.join(", ") : DASH}</td>
                 <td className="num text-ink-3">{h.sha256.slice(0, 12)}</td>
               </tr>

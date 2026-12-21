@@ -255,7 +255,7 @@ it("prepares the next configuration while an experiment runs, apart from the one
   });
   renderApp("/settings/scalping");
   expect(await screen.findByText("Experiment exp-1 runs with its own configuration")).toBeInTheDocument();
-  expect(screen.getByText(/keep using sha256 bbbbbbbbbbbb/)).toBeInTheDocument();
+  expect(screen.getByText(/keep sha256 bbbbbbbbbbbb/)).toBeInTheDocument();
   const positions = screen.getByLabelText(/Maximum open positions/);
   expect(positions).toBeEnabled();
   expect(positions).toHaveValue(3);
