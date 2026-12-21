@@ -46,6 +46,18 @@ describe("candles", () => {
       expect(screen.getByText("SL 1.08300")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument();
     });
+
+    it("colours each volume bar like its candle (up / down)", () => {
+      render(<CandleChart candles={series(60)} digits={5} tfMinutes={15} height={300} label="volume colours" />);
+      const svg = screen.getByRole("img", { name: "volume colours" });
+      const bars = [...svg.querySelectorAll("rect[data-volume]")];
+      expect(bars.length).toBeGreaterThan(0);
+      const candleFills = new Set([...svg.querySelectorAll("g[data-t] > rect")].map((r) => r.getAttribute("fill")));
+      const fills = new Set(bars.map((b) => b.getAttribute("fill")));
+      expect(fills.has("var(--line)")).toBe(false);
+      expect(fills.size).toBe(2); // up and down, the candles' own colours
+      for (const fill of fills) expect(candleFills).toContain(fill);
+    });
   });
 
   it("explains missing bars instead of drawing an empty chart", async () => {

@@ -483,7 +483,9 @@ export function CandleChart({
               const vmax = Math.max(...geo.vis.map((k) => k.v), 1);
               return geo.vis.map((k, j) => {
                 const h = Math.max(1, (k.v / vmax) * volH);
-                return <rect key={`v${k.t}`} x={geo.x(start + j) - geo.bw / 2} y={plotH + gap + volH - h} width={geo.bw} height={h} fill="var(--line)" />;
+                // operator 2026-12-22: each volume bar takes its candle's colour (up / down), lighter than the candle
+                return <rect key={`v${k.t}`} data-volume={k.c >= k.o ? "up" : "down"} x={geo.x(start + j) - geo.bw / 2} y={plotH + gap + volH - h} width={geo.bw} height={h}
+                  fill={k.c >= k.o ? colors.up : colors.down} fillOpacity={0.45} />;
               });
             })()}
             {[[geo.e20, emaColor], [geo.e50, "var(--field)"]].filter(([series]) => series).map(([series, color]) => (
