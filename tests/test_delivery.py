@@ -689,3 +689,123 @@ def test_observe_watches_the_second_terminal_where_it_exists(monkeypatch: pytest
     rc, lines = go("healthy:1")
     assert rc == 0 and "restart baseline: api=0 mt5=0 proxy=0 postgres=0 mt5-ea=1" in lines
     assert go("unhealthy:1")[0] == 1
+
+
+# --------------------------------------------------------------------------- OD-48: risk-based change classes (P0)
+API = "packages/maq-api/src/maq_api/"
+
+
+@pytest.mark.parametrize(
+    ("path", "cls"),
+    [
+        # A: UI and presentation
+        ("dashboard/src/pages/Overview.tsx", "A"),
+        ("dashboard/src/components/Layout.tsx", "A"),
+        ("dashboard/src/test/intradayStop.test.tsx", "A"),
+        ("dashboard/package.json", "A"),
+        # the CRITICAL dashboard files stay C; the API contract files are B
+        ("dashboard/src/api/client.ts", "C"),
+        ("dashboard/src/lib/auth.tsx", "C"),
+        ("dashboard/src/lib/webauthn.ts", "C"),
+        ("dashboard/src/pages/Security.tsx", "C"),
+        ("dashboard/package-lock.json", "C"),
+        ("dashboard/src/api/types.ts", "B"),
+        ("dashboard/src/api/serverMessages.json", "B"),
+        # B: research, analytics, internal API
+        ("research_engine/engine.py", "B"),
+        ("deploy/research-worker/research_worker.py", "B"),
+        ("compose.research-worker.yaml", "B"),
+        (API + "research/campaigns.py", "B"),
+        (API + "research/worker_status.py", "B"),
+        (API + "factory/candidates.py", "B"),
+        (API + "services/ai_diagnostics.py", "B"),
+        (API + "services/ai_costs.py", "B"),
+        (API + "services/research_datasets.py", "B"),
+        (API + "routes/research.py", "B"),
+        (API + "routes/research_learning.py", "B"),
+        ("packages/maq-api/tests/test_research_jobs.py", "B"),
+        ("tools/ci/ci_plan.py", "B"),
+        # research modules that stay C
+        *((API + f"research/{m}.py", "C") for m in ("spans", "firewall", "datasets", "trial_ledger", "qualification",
+                                                    "jobs", "protocols", "confirmatory_spans", "agents")),
+        (API + "research/validation_protocol.py", "C"),
+        (API + "factory/holdout.py", "C"),
+        (API + "factory/holdout_dataset.py", "C"),
+        (API + "factory/promotion.py", "C"),
+        (API + "factory/promotion_decisions.py", "C"),
+        (API + "factory/generator.py", "C"),
+        (API + "services/ai_accounts.py", "C"),
+        ("research_engine/runner.py", "C"),
+        ("research_engine/broker.py", "C"),
+        # C: trading, risk, execution, database, authentication, locks, gateways, migrations, anything unnamed
+        ("packages/maq-core/src/maq_core/safety.py", "C"),
+        ("packages/maq-risk/src/maq_risk/kernel.py", "C"),
+        ("packages/maq-brokers/src/maq_brokers/mt5.py", "C"),
+        ("services/mt5-gateway/src/maq_mt5_gateway/app.py", "C"),
+        (API + "db/migrations/versions/0028_x.py", "C"),
+        (API + "db/models.py", "C"),
+        (API + "security/auth.py", "C"),
+        (API + "permissions.py", "C"),
+        (API + "app.py", "C"),
+        (API + "services/signal_paper.py", "C"),
+        (API + "services/analysis.py", "C"),
+        (API + "scalping/engine.py", "C"),
+        (API + "routes/factory.py", "C"),
+        ("config/risk_config.yaml", "C"),
+        ("deploy/techi_ops/dbroles.py", "C"),
+        ("deploy/host/techi-research-launcher", "C"),
+        ("compose.yaml", "C"),
+        ("uv.lock", "C"),
+        ("docker/api/Dockerfile", "C"),
+        ("tests/test_execution_lockdown.py", "C"),
+        ("tests/fakes/mt5.py", "C"),
+        ("conftest.py", "C"),
+        ("something/new.bin", "C"),
+        # nothing deploys
+        ("docs/RELEASE_STATUS.md", "-"),
+        ("dev/compose.yaml", "-"),
+    ],
+)
+def test_change_class_of_representative_paths(path: str, cls: str) -> None:
+    assert delivery.risk_class_of(path) == cls
+
+
+def test_a_change_set_gets_the_highest_class_and_its_checks() -> None:
+    ui = plan("dashboard/src/pages/Research.tsx")
+    assert ui["risk_class"] == "A" and "Playwright smoke (fast.yml)" in ui["checks"]
+    assert not any("npm audit" in c for c in ui["checks"]) and "full ci.yml" not in str(ui["checks"])
+    assert "operator approval of the deployment" in ui["controls"]  # mandatory controls never drop
+    assert any("npm audit" in c for c in plan("dashboard/package.json")["checks"])
+
+    research = plan("dashboard/src/pages/Research.tsx", API + "research/campaigns.py")
+    assert research["risk_class"] == "B" and research["class_reasons"] == [API + "research/campaigns.py"]
+    assert any("test_api_contract.py" in c for c in research["checks"])
+    assert any(c.startswith("focused review:") and "campaigns.py" in c for c in research["checks"])
+    assert "web build (npm run build)" in research["checks"]  # the dashboard file still gets its web checks
+    assert not any(c.startswith("focused review") for c in plan(API + "research/worker_status.py")["checks"])
+
+    critical = plan("dashboard/src/pages/Research.tsx", API + "research/campaigns.py", API + "research/spans.py")
+    assert critical["risk_class"] == "C" and critical["class_reasons"] == [API + "research/spans.py"]
+    for check in ("full ci.yml + security.yml on the exact candidate commit", "independent review",
+                  "verified local backup", "verified rollback", "written operator approval", "deployment window",
+                  "5-minute observation"):  # fmt: skip
+        assert check in critical["checks"], check
+    assert any("full Python suite" in c for c in plan(API + "app.py")["checks"])
+
+
+def test_classes_never_change_qa_levels_or_what_is_built() -> None:
+    """The class picks the release procedure; tests, images and recreated services stay as they were."""
+    p = plan(API + "research/campaigns.py")
+    assert p["qa_level"] == "CRITICAL" and p["images"] == ["api", "worker"] and p["risk_class"] == "B"
+    docs = plan("docs/RELEASE_STATUS.md", "packages/maq-api/tests/test_auth.py")
+    assert docs["risk_class"] == "B" and docs["controls"] == [] and docs["steps"] == ["nothing to build or deploy"]
+    assert "component-only deployment" not in docs["checks"]
+    assert plan("docs/A.md")["risk_class"] == "-" and plan()["risk_class"] == "-"
+
+
+def test_the_classes_are_documented_in_the_help(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        delivery.main(["--help"])
+    text = capsys.readouterr().out
+    for line in ("* A (UI and presentation)", "* B (research, analytics, internal API)", "* C (trading", "OD-48"):
+        assert line in text, line

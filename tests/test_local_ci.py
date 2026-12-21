@@ -161,7 +161,7 @@ def test_the_workflows_start_every_part_and_prove_that_nothing_is_missing() -> N
         assert job in jobs[proof]["needs"] and "if" not in jobs[proof] and "if" not in jobs[job]
         assert f"local_ci.py complete reports {extra}".strip() in "\n".join(s.get("run", "") for s in jobs[proof]["steps"])
     postgres = flows["security"]["jobs"]["postgres"]
-    assert postgres["strategy"]["matrix"]["part"] == [1, 2] and "--of 2 --under packages/maq-api/tests" in str(postgres["steps"])
+    assert postgres["strategy"]["matrix"]["part"] == [1, 2, 3, 4] and "--of 4 --under packages/maq-api/tests" in str(postgres["steps"])  # OD-48
     assert [m["part"] for m in ci_plan.matrix("3.13", 3)] == [1, 2, 3] and {m["of"] for m in ci_plan.matrix("3.13", 3)} == {3}
     assert flows["ci"][True].keys() == {"workflow_dispatch"} == flows["security"][True].keys() or flows["security"][True] is None
     assert flows["fast"]["concurrency"]["cancel-in-progress"] is True and "github.sha" in flows["ci"]["concurrency"]["group"]
@@ -233,6 +233,25 @@ def test_a_routine_commit_runs_what_names_it_and_the_guards() -> None:
     assert set(ci_plan.ALWAYS) <= set(chosen) and plan_of("docs/A.md", "dashboard/src/A.tsx") == sorted(ci_plan.ALWAYS)
     assert all((local_ci.ROOT / f).is_file() for f in ci_plan.ALWAYS)
     assert "tests/test_other.py" in (plan_of("tests/test_other.py") or [])
+
+
+def test_a_dashboard_test_runs_in_the_dashboard_job_not_the_whole_python_suite() -> None:
+    """2026-12-21: dashboard/src/test/intradayStop.test.tsx selected every Python test ("no test names ...")."""
+    from tools.ci import ci_plan
+
+    for path in ("dashboard/src/test/intradayStop.test.tsx", "dashboard/src/test/setup.ts", "dashboard/e2e/smoke.spec.ts"):
+        assert plan_of(path) == sorted(ci_plan.ALWAYS), path
+        assert delivery_match(path, ci_plan.WEB)  # the dashboard job runs it
+    # a Python test file and a Python support file keep the strict rule
+    assert "tests/test_other.py" in (plan_of("dashboard/src/test/a.test.tsx", "tests/test_other.py") or [])
+    assert plan_of("dashboard/src/test/a.test.tsx", "packages/maq-api/tests/some_support.py") is None
+    assert plan_of("dashboard/src/test/a.test.tsx", "packages/maq-api/src/maq_api/services/nobody_names_me.py") is None
+
+
+def delivery_match(path: str, patterns: tuple[str, ...]) -> bool:
+    from tools.release import delivery
+
+    return delivery.match(path, patterns)
 
 
 @pytest.mark.parametrize("path", [

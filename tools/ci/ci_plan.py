@@ -47,6 +47,9 @@ EVERYTHING: Final = (
     "packages/maq-api/src/maq_api/settings.py", "packages/maq-api/src/maq_api/permissions.py", "packages/maq-api/src/maq_api/routes/deps.py",
 )  # fmt: skip
 NO_PYTHON: Final = ("docs", "dev", "frontend")  # components whose files only select the tests that name them
+# The dashboard's own tests (component "tests" in delivery.py) are TypeScript: no Python test names or imports them, and the
+# dashboard job runs them (WEB). Python test files keep the strict rule (a file no test is or names selects all tests).
+FRONTEND_ONLY: Final = ("dashboard/*",)
 WINDOWS: Final = ("packages/maq-core/*", "packages/maq-brokers/*", "packages/maq-risk/*", "packages/maq-engine/*", "services/mt5-gateway/*",
                   "execution/*", "conftest.py", "tests/conftest.py", "tests/factories.py", "tests/markers.py", "tests/fakes/*", "tests/test_mt5_executor.py", "uv.lock", "pyproject.toml", ".github/workflows/fast.yml")  # fmt: skip
 WEB: Final = ("dashboard/*", ".github/workflows/fast.yml")
@@ -79,7 +82,7 @@ def select(files: list[str], texts: dict[str, str]) -> tuple[list[str] | None, s
         words = re.compile("|".join(rf"(?<![A-Za-z0-9_]){re.escape(n)}(?![A-Za-z0-9_])" for n in names_of(path)))
         naming = {t for t, text in texts.items() if words.search(text) or words.search(Path(t).stem.removeprefix("test_"))}
         chosen |= naming
-        if not naming and delivery.component_of(path) not in NO_PYTHON:
+        if not naming and delivery.component_of(path) not in NO_PYTHON and not delivery.match(path, FRONTEND_ONLY):
             return None, f"no test names {path}"
     chosen |= {t for command in (delivery.select_tests(files).get("python") or [])[6:] for t in texts if t.startswith(command)}
     return sorted(chosen), f"{len(files)} changed files"
@@ -162,8 +165,9 @@ def main(argv: list[str] | None = None) -> int:
         seconds = json.loads(local_ci.SECONDS.read_text(encoding="utf-8")) if local_ci.SECONDS.is_file() else {}
         args.files.write_text("".join(f"{f}\n" for f in chosen or []), encoding="utf-8")
         out = {"tests": matrix("3.13", jobs_for(chosen, seconds)), "all": chosen is None, "web": any(delivery.match(f, WEB) for f in files),
-               "windows": any(delivery.match(f, WINDOWS) for f in files), "locks": any(delivery.match(f, LOCKS) for f in files)}  # fmt: skip
-        note = f"since {str(base)[:12]}: {why}; tests: {'all' if chosen is None else len(chosen)} files"
+               "windows": any(delivery.match(f, WINDOWS) for f in files), "locks": any(delivery.match(f, LOCKS) for f in files),
+               "risk_class": delivery.make_plan(files).risk_class}  # fmt: skip
+        note = f"since {str(base)[:12]}: {why}; tests: {'all' if chosen is None else len(chosen)} files; change class {out['risk_class']} (OD-48)"
         if any(delivery.match(f, IMAGES) for f in files):
             note += ". Image, Compose or release files changed: the Security workflow is needed before a release"
     for target in (os.environ.get("GITHUB_OUTPUT"), os.environ.get("GITHUB_STEP_SUMMARY")):

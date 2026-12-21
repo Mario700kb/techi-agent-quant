@@ -1158,6 +1158,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-45 | P1 | Unified architecture C1: research campaigns drive the existing factory generator | OD-39, OD-40, OD-44 | **IMPLEMENTED 2026-12-04 on techi/development (C1), not deployed**; paid generation stays unreleased (`PAID_GENERATION_FROM_UI` False) until a separate operator decision |
 | OD-46 | P1 | Feature freeze lifted for the next development wave | [freeze](../../AGENTS.md) | **DECIDED 2026-12-19**: steps 1 to 5 of [NEXT_ROADMAP_2026-12.md](../roadmap/NEXT_ROADMAP_2026-12.md) only (MT-1/CH-1, MD-1, MT-2, CH-2, MT-3); development, isolated tests, review and release preparation; no production deployment |
 | OD-47 | P1 | Two MT5 terminals only | OD-37, OD-46 | **DECIDED 2026-12-19**: *****361 (Standard) serves Intraday PAPER, *****870 (Raw Spread) serves Scalping Experimental PAPER; each engine uses its own terminal's quotes, specifications, spreads and costs; independent portfolios; no failover between terminals; a third terminal, more RAM and another account are rejected; a new versioned Scalping protocol for *****870; the source of a running experiment never changes silently; Gold Bot stays assigned to *****870 with its own execution authority. See [ADR-0023](../adr/0023-two-terminals-two-engines.md) |
+| OD-48 | P1 | Risk-based change classes A/B/C (P0) | AQ #15, OD-46 | **DECIDED 2026-12-21** (operator decision, P0): A UI and presentation, B research / analytics / internal API, C trading / risk / execution / database / authentication / locks / gateways / migrations; class C procedures, the locks, the hold-out and independent review of critical changes are unchanged; [details](#od-48) |
 
 Also OPEN, outside OD-xx: the **waiver of incidents I-01, I-03 and I-04** (A0 doc 21 §6, item 1). No waiver has been
 granted (Stage 4 brief §1). Without the waiver, A0 stays CONDITIONAL PASS.
@@ -1773,6 +1774,37 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **OD-41** One calendar `xau-session-17ny/1` (`maq_markets.sessions`) for factory and research daily returns.
   Recorded factory runs keep their UTC-date returns (`utc-date-marks/1`, labelled); new runs use the session calendar.
 - **OD-42** B3 wave 1: 6 selection trials and 12 executions.
+
+<a id="od-48"></a>
+### OD-48 · [P1] Risk-based change classes A/B/C (P0, 2026-12-21)
+
+- **Status: DECIDED 2026-12-21** (operator decision 2026-12-21: risk-based change classes A/B/C, P0). Implemented in
+  `tools/release/delivery.py` (`risk_class_of`, `class_checks`; `plan` and `qa` print `risk_class`, `checks`, `controls`)
+  and shown in the Fast plan summary (`tools/ci/ci_plan.py`). Matrix: [AGENTS.md](../../AGENTS.md) "Operator working rules".
+- **Scope:** which checks and which release procedure a change needs. A change set gets the highest class of any of its
+  files; a path no rule names is class C (fail closed).
+  - **A, UI and presentation:** `dashboard/*` except the CRITICAL dashboard files (`api/client.ts`, `lib/auth.tsx`,
+    `lib/webauthn.ts`, `pages/Security.tsx`, `package-lock.json`: C) and the API contract files (`api/types.ts`,
+    `api/serverMessages.json`: B). Typecheck, related vitest, build, Playwright smoke; npm audit only when the dashboard
+    manifest or lock changed; component-only deployment.
+  - **B, research, analytics and internal API:** `research_engine/*`, the research worker, `maq_api/research/*`,
+    `maq_api/factory/*`, `maq_api/services/ai_*` and `research_*`, the research and diagnostics routes, the API contract
+    files, Python tests, CI and release tooling. Targeted tests and the API contract test; the full suite only when a
+    shared module changed; a focused review only for research-integrity modules, the sandbox's isolation and the CI gates.
+    Component-only deployment.
+  - **C, trading, risk, execution, database, authentication, locks, gateways, migrations** and everything CRITICAL that
+    is not reclassified, including the research-integrity core that stays critical: `research/{spans, firewall,
+    datasets, trial_ledger, qualification, jobs, protocols, confirmatory_spans, agents}.py`, `research/validation_*`,
+    `factory/{holdout*, promotion*, lifecycle, generator, research_lab}.py`, `services/ai_{accounts, registry,
+    profiles}.py`, `research_engine/{runner, broker}.py`, the shared test fixtures and the lock guard tests.
+- **Unchanged:** class C keeps the full `ci.yml` + `security.yml` on the exact candidate commit, independent review,
+  verified backup, rollback, written approval, deployment window, 5-minute observation and lock checks. Every deployment
+  of every class keeps operator approval, a backup before it and a verified rollback image. The trading locks
+  (`BROKER_WRITES_LOCKED = True`, DEMO writes False), risk limits, the protected hold-out and independent review of
+  critical changes are unchanged. `qa_level` (FAST / STANDARD / CRITICAL) still selects the tests.
+- **Release evidence:** the full `ci.yml` + `security.yml` run only on the final candidate commit (no dispatch before the
+  candidate is final); a Fast run is never release evidence. The PostgreSQL job of `security.yml` runs in 4 parts instead
+  of 2, still proving that every collected API test ran exactly once (`postgres-complete`).
 
 ### OD-45 · [P1] Unified architecture consolidation, phase C1 (2026-12-04)
 

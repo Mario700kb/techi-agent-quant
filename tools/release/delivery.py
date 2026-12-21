@@ -38,6 +38,22 @@ QA levels and what triggers them (also in deploy/runbooks/delivery-and-release.m
   dependency lock or ``pyproject.toml`` change (automatic), by ``--full`` (operator or a failed targeted run), and
   before every release candidate that groups several changes. FULL is not a level of the change but a scope of the
   run; the printed ``full_suite`` flag says when it applies.
+
+Risk-based change classes (OD-48, operator decision 2026-12-21, P0). ``plan`` and ``qa`` print ``risk_class`` and its
+``checks``; the class picks the release procedure, ``qa_level`` keeps picking the tests. The highest class of any file
+wins; a path no rule names is C (fail closed):
+
+* A (UI and presentation): ``dashboard/*`` except the CRITICAL dashboard files and the API contract files. Typecheck,
+  related vitest, build, Playwright smoke; npm audit only when the dashboard manifest or lock changed; component-only
+  deployment.
+* B (research, analytics, internal API): ``research_engine/*``, ``maq_api/research/*``, ``maq_api/factory/*``,
+  ``maq_api/services/ai_*`` and ``research_*``, the research and diagnostics routes, the API contract files, Python
+  tests, CI and release tooling, minus ``CLASS_C_KEEP``. Targeted tests, the API contract test, the full suite only for
+  a shared module, a focused review for ``FOCUSED_REVIEW``; component-only deployment.
+* C (trading, risk, execution, database, authentication, locks, gateways, migrations, everything CRITICAL not
+  reclassified): unchanged; full ci.yml + security.yml on the exact candidate commit, independent review, verified
+  backup, rollback, written approval, window, 5-minute observation, lock checks.
+* Every deployment of any class keeps ``ALWAYS_CONTROLS`` (approval, backup, rollback image, locks).
 """
 
 from __future__ import annotations
@@ -175,6 +191,68 @@ AREA_SUITES: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
       API_TESTS + "test_execution_ledger_postgres.py", API_TESTS + "test_attribution.py")),
 ]  # fmt: skip
 
+# ---------------------------------------------------------------- risk-based change classes (OD-48, 2026-12-21, P0)
+# The class picks the release procedure; ``qa_level`` above still picks the tests and is unchanged. A change set gets the
+# highest class of any of its files; a path no rule names is class C (fail closed).
+CLASSES = ("-", "A", "B", "C")  # "-": nothing deploys (documentation, the dev environment)
+_API = "packages/maq-api/src/maq_api/"
+#: never A or B, whatever else matches: the research-integrity core (spans, firewall, hold-out, trial accounting,
+#: qualification, jobs, protocols, validation), the runner / broker boundary, paid AI calls, credentials, release
+#: constants, lifecycle grants, the shared test fixtures (they lift the locks) and the lock guard tests
+CLASS_C_KEEP: tuple[str, ...] = (
+    *(f"{_API}research/{m}.py" for m in ("spans", "firewall", "datasets", "trial_ledger", "qualification", "jobs",
+                                         "protocols", "confirmatory_spans", "agents")),
+    _API + "research/validation_*", _API + "factory/holdout*", _API + "factory/promotion*",
+    _API + "factory/lifecycle.py", _API + "factory/generator.py", _API + "factory/research_lab.py",
+    _API + "services/ai_accounts.py", _API + "services/ai_registry.py", _API + "services/ai_profiles.py",
+    "research_engine/runner.py", "research_engine/broker.py",
+    "conftest.py", "*/conftest.py", "tests/fakes/*", "tests/auth_support.py", "tests/test_execution_lockdown.py",
+    "tests/test_no_live_order_paths.py", "packages/maq-api/tests/test_scalping_continuity.py",
+)  # fmt: skip
+CLASS_NONE: tuple[str, ...] = ("docs/*", "*.md", "work/*", "LICENSE*", "dev/*")
+#: dashboard files that describe the API (class B: the API contract test guards them)
+API_CONTRACT = ("dashboard/src/api/types.ts", "dashboard/src/api/serverMessages.json")
+#: class B: research, analytics and the internal research API, the research worker, Python tests, CI and release tooling
+CLASS_B: tuple[str, ...] = (
+    "research_engine/*", "docker/research-engine/*", "deploy/research-worker/*", "compose.research-worker.yaml",
+    _API + "research/*", _API + "factory/*", _API + "services/ai_*", _API + "services/research_*",
+    _API + "intelligence/*", _API + "routes/research*.py", _API + "routes/ai_diagnostics.py", *API_CONTRACT,
+    "tests/*", "packages/*/tests/*", "services/*/tests/*", ".github/*", "tools/ci/*", "tools/release/*",
+)  # fmt: skip
+#: class B files whose change gets a focused review (research integrity, the sandbox's isolation, the CI gates)
+FOCUSED_REVIEW: tuple[str, ...] = (
+    *(f"{_API}research/{m}.py" for m in ("campaigns", "evidence", "evidence_check", "importer", "resolution",
+                                         "dev_lessons", "lessons", "lifecycle_policy", "campaign_jobs", "prereg",
+                                         "profiles", "executions", "native", "native_interpreter")),
+    *(f"{_API}factory/{m}.py" for m in ("campaign", "campaign_results", "candidates", "cost_models", "costs",
+                                        "dynamic_registry", "registry", "spec", "market_research", "timeframes",
+                                        "spread_profile", "research")),
+    _API + "factory/indicators*", _API + "services/research_costs.py", _API + "services/research_datasets.py",
+    _API + "services/research_validations.py",
+    *(f"research_engine/{m}.py" for m in ("engine", "backtest", "protocol", "validator", "holidays")),
+    "docker/research-engine/*", "compose.research-worker.yaml", ".github/*", "tools/ci/*", "tools/release/*",
+)  # fmt: skip
+#: shared modules: a change reaches every test (they are class C themselves)
+SHARED_MODULES: tuple[str, ...] = (
+    _API + "db/*", _API + "app.py", _API + "settings*", _API + "routes/deps*", _API + "permissions.py",
+    "packages/maq-core/src/maq_core/safety*",
+)  # fmt: skip
+CLASS_CHECKS: dict[str, tuple[str, ...]] = {
+    "-": ("none: nothing is built or deployed",),
+    "A": ("typecheck (npx tsc --noEmit)", "vitest related to the changed files", "web build (npm run build)",
+          "Playwright smoke (fast.yml)", "component-only deployment"),
+    "B": ("targeted Python tests (delivery.py qa: the tests that name a changed module + the area suites)",
+          "API contract test (packages/maq-api/tests/test_api_contract.py)",
+          "full Python suite only when a shared module changed (db/*, app.py, settings*, routes/deps*, permissions.py, "
+          "maq_core/safety*: class C)", "component-only deployment"),
+    "C": ("full ci.yml + security.yml on the exact candidate commit", "independent review",
+          "verified local backup", "verified rollback", "written operator approval", "deployment window",
+          "5-minute observation", "lock checks (BROKER_WRITES_LOCKED True, DEMO writes False)"),
+}  # fmt: skip
+#: every deployment, whatever its class (mandatory controls, AGENTS.md; never relaxed by a class)
+ALWAYS_CONTROLS = ("operator approval of the deployment", "backup before the deployment",
+                   "a verified rollback image", "the trading locks stay as they are")  # fmt: skip
+
 
 def match(path: str, patterns: tuple[str, ...]) -> bool:
     return any(fnmatch.fnmatch(path, p) for p in patterns)
@@ -213,11 +291,58 @@ def level_of(path: str, component: str) -> str:
     return "NONE"
 
 
+def risk_class_of(path: str) -> str:
+    """The change class of one file (OD-48): A UI and presentation, B research / analytics / internal API, C trading,
+    risk, execution, database, authentication, locks, gateways, migrations and every path no rule names."""
+    if match(path, CLASS_C_KEEP):
+        return "C"
+    if match(path, CLASS_NONE):
+        return "-"
+    if match(path, API_CONTRACT):
+        return "B"
+    # client.ts, auth, passkeys, the Security page and the lock stay C
+    if path.startswith("dashboard/"):
+        return "C" if match(path, CRITICAL) else "A"
+    if match(path, CLASS_B):
+        return "B"
+    return "C"
+
+
+def class_checks(cls: str, files: list[str]) -> list[str]:
+    """What a change set of class ``cls`` needs before its release, with the conditional checks spelled out."""
+    checks = list(CLASS_CHECKS[cls])
+    dashboard = [f for f in files if f.startswith("dashboard/")]
+    if dashboard and cls != "A":
+        checks += [c for c in CLASS_CHECKS["A"] if c != "component-only deployment"]
+    if any(f in ("dashboard/package.json", "dashboard/package-lock.json") for f in files):
+        checks.append("npm audit (the dashboard manifest or lock changed)")
+    if cls == "B":
+        review = [f for f in files if risk_class_of(f) == "B" and match(f, FOCUSED_REVIEW)]
+        if review:
+            checks.append(f"focused review: {', '.join(review[:8])}")
+    if any(match(f, SHARED_MODULES) or match(f, DEPENDENCY_FILES) for f in files):
+        checks.append("full Python suite (a shared module or the dependency lock changed)")
+    return checks
+
+
 @dataclass
 class Plan:
     files: dict[str, list[str]] = field(default_factory=dict)
     level: str = "NONE"
     reasons: list[str] = field(default_factory=list)
+    risk_class: str = "-"
+    class_reasons: list[str] = field(default_factory=list)
+
+    @property
+    def all_files(self) -> list[str]:
+        return sorted(f for files in self.files.values() for f in files)
+
+    def risk(self, deploys: bool) -> dict[str, object]:
+        checks = class_checks(self.risk_class, self.all_files)
+        if not deploys:
+            checks = [c for c in checks if c != "component-only deployment"]
+        return {"risk_class": self.risk_class, "class_reasons": self.class_reasons[:12], "checks": checks,
+                "controls": list(ALWAYS_CONTROLS) if deploys else []}  # fmt: skip
 
     @property
     def components(self) -> set[str]:
@@ -295,12 +420,13 @@ class Plan:
         ):
             warnings.append("the dependency lock changed: the research sandbox keeps its pinned image unless a "
                             "rebuild (release.py build --image sandbox) is decided")  # fmt: skip
-        if c <= {"docs", "tests", "dev"}:
+        deploys = not c <= {"docs", "tests", "dev"}
+        if not deploys:
             steps, images = ["nothing to build or deploy"], []
             recreate, untouched = [], ["postgres", "mt5", "proxy", "api"]
         return {"components": {k: len(v) for k, v in sorted(self.files.items())}, "qa_level": self.level,
-                "qa_reasons": self.reasons[:12], "images": images, "recreate": recreate, "untouched": untouched,
-                "steps": steps, "warnings": warnings}  # fmt: skip
+                "qa_reasons": self.reasons[:12], **self.risk(deploys), "images": images, "recreate": recreate,
+                "untouched": untouched, "steps": steps, "warnings": warnings}  # fmt: skip
 
 
 def make_plan(files: list[str]) -> Plan:
@@ -313,6 +439,11 @@ def make_plan(files: list[str]) -> Plan:
             plan.level = level
         if level == "CRITICAL":
             plan.reasons.append(path)
+        cls = risk_class_of(path)
+        if CLASSES.index(cls) > CLASSES.index(plan.risk_class):
+            plan.risk_class, plan.class_reasons = cls, []
+        if cls == plan.risk_class and cls != "-":
+            plan.class_reasons.append(path)
     return plan
 
 
@@ -504,7 +635,8 @@ def main(argv: list[str] | None = None) -> int:
     full = bool(args.full)
     commands = select_tests(files, full=full)
     print(json.dumps({"qa_level": plan.level, "full_suite": full or full_suite(files),
-                      "reasons": plan.reasons[:12],
+                      "reasons": plan.reasons[:12], "risk_class": plan.risk_class,
+                      "checks": class_checks(plan.risk_class, files),
                       "commands": {k: " ".join(v) for k, v in commands.items()}}, indent=2))  # fmt: skip
     return run_qa(files, plan, ref_sha(args.base), full) if args.run else 0
 
