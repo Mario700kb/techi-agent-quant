@@ -61,8 +61,8 @@ function CostsBody({ data }: { data: AiCostSummary }) {
           { key: "agent", header: "Agent", cell: (r) => <span className="font-mono text-xs">{r.agent_id}</span> },
           { key: "model", header: "Model", cell: (r) => <span className="font-mono text-xs">{r.model}</span> },
           { key: "calls", header: "Calls", align: "right", cell: (r) => <span className="num text-xs">{r.calls}</span> },
-          { key: "in", header: "Tokens in", align: "right", cell: (r) => <span className="num text-xs">{tokens(r.tokens_in)}</span>, hideBelow: "md" },
-          { key: "out", header: "Tokens out", align: "right", cell: (r) => <span className="num text-xs">{tokens(r.tokens_out)}</span>, hideBelow: "md" },
+          { key: "in", header: "Tokens in", align: "right", cell: (r) => <span className="num text-xs">{tokens(r.tokens_in)}</span> },
+          { key: "out", header: "Tokens out", align: "right", cell: (r) => <span className="num text-xs">{tokens(r.tokens_out)}</span> },
           { key: "usd", header: "Cost", align: "right", cell: (r) => r.priced ? <span className="num text-xs">{usd(r.usd)}</span> : <Badge tone="warn">{t("no price")}</Badge> },
         ]}
       />
@@ -75,7 +75,7 @@ function CostsBody({ data }: { data: AiCostSummary }) {
           columns={[
             { key: "when", header: "When", cell: (r) => <Timestamp iso={r.started_at} /> },
             { key: "what", header: "Instrument", cell: (r) => <span className="text-xs">{r.instrument} · {r.timeframe ?? DASH}</span> },
-            { key: "agents", header: "Per agent", wrap: true, hideBelow: "md",
+            { key: "agents", header: "Per agent", wrap: true,
               cell: (r) => <span className="font-mono text-[11px] text-ink-3">{Object.entries(r.agents).map(([a, c]) => `${a} ${usd(c)}`).join(" · ")}</span> },
             { key: "usd", header: "Cost", align: "right", cell: (r) => <span className="num text-xs">{usd(r.usd)}</span> },
             { key: "open", header: "", cell: (r) => <Link to={`/runs/${r.run_id}`} className="text-xs text-ink underline decoration-field underline-offset-2 hover:decoration-ink">{t("Open →")}</Link> },

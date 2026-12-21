@@ -8,7 +8,7 @@ import { Ribbon } from "../components/kit";
 import { Badge, Card, DataTable, EmptyState, Grid, KeyValue, Money, Notice, QueryView, StatusPill, Timestamp } from "../components/ui";
 import { DASH, formatDuration, formatLatency, formatNumber, formatPercent, linkSecurityLabel, titleCase } from "../lib/format";
 import { GatewayDiagnosticsCard } from "./Health";
-import { DealsCard, PositionsCard, SpecsCard } from "./Trading";
+import { DealsCard, PositionsCard, SpecsCard } from "../components/brokerDemo";
 
 /** F8: /mt5 is no longer a page of its own. Its content lives in Accounts and terminals (/terminals): the account card
  * on top, the gateway and broker activity in the "MT5 gateway" tab. Old /mt5 links open that tab (query kept). */

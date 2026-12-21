@@ -10,6 +10,7 @@ import { DASH, formatDuration, formatLatency, formatMoney, formatNumber, formatP
 import { T, useT } from "../lib/i18n";
 import type { Action } from "../api/types";
 import type { Tone } from "../lib/status";
+import { Icon } from "./icons";
 import { KpiRow, KpiTile, TechDetails } from "./kit";
 import { PaperPath, RISK_STEP } from "./paperExecution";
 import { useReauth, useWindowOpen } from "./reauth";
@@ -105,7 +106,7 @@ function FusionStatus({ view }: { view: FusionOverviewView }) {
                   { key: "vote", header: "Vote", cell: (p) => (p.action ? <ActionBadge action={p.action} /> : <StatusPill state={p.status} />) },
                   { key: "score", header: "Own score", align: "right", cell: (p) => formatNumber(p.score, 2) },
                   { key: "latency", header: "Latency", align: "right", cell: (p) => formatLatency(p.latency_ms) },
-                  { key: "cost", header: "Cost", align: "right", hideBelow: "sm", cell: (p) => (p.cost_usd === null ? DASH : `$${formatNumber(p.cost_usd, 4)}`) },
+                  { key: "cost", header: "Cost", align: "right", cell: (p) => (p.cost_usd === null ? DASH : `$${formatNumber(p.cost_usd, 4)}`) },
                 ]}
               />
               <div className="space-y-3">
@@ -288,9 +289,9 @@ function PlansCard({ view }: { view: FusionOverviewView }) {
             { key: "entry", header: "Entry", cell: (p) => <><ActionBadge action={p.side} /> {p.entry_type} {p.entry_price !== null && formatPrice(p.entry_price, view.instrument)}</> },
             { key: "distance", header: "Distance", align: "right", cell: (p) => (p.distance_to_entry === null ? DASH : formatNumber(p.distance_to_entry, 2)) },
             { key: "left", header: "Valid for", align: "right", cell: (p) => (p.remaining_seconds === null ? DASH : formatDuration(p.remaining_seconds)) },
-            { key: "sltp", header: "SL / TP (pips)", align: "right", cell: (p) => `${formatNumber(p.stop_loss_pips, 0)} / ${formatNumber(p.take_profit_pips, 0)}`, hideBelow: "md" },
-            { key: "rule", header: "Activates when", wrap: true, hideBelow: "lg", cell: (p) => t(p.entry_type === "LIMIT" ? "The price reaches the limit" : "The first current quote after arming") },
-            { key: "invalid", header: "Invalidated when", wrap: true, hideBelow: "lg", cell: (p) => (p.invalidation_price !== null ? formatPrice(p.invalidation_price, view.instrument) : p.invalidation_notes?.join(" · ") || DASH) },
+            { key: "sltp", header: "SL / TP (pips)", align: "right", cell: (p) => `${formatNumber(p.stop_loss_pips, 0)} / ${formatNumber(p.take_profit_pips, 0)}` },
+            { key: "rule", header: "Activates when", wrap: true, cell: (p) => t(p.entry_type === "LIMIT" ? "The price reaches the limit" : "The first current quote after arming") },
+            { key: "invalid", header: "Invalidated when", wrap: true, cell: (p) => (p.invalidation_price !== null ? formatPrice(p.invalidation_price, view.instrument) : p.invalidation_notes?.join(" · ") || DASH) },
             { key: "reason", header: "Reason", wrap: true, cell: (p) => (p.reason ? t(PLAN_REASON[p.reason] ?? p.reason) : DASH) },
           ]} />
       </Card>
@@ -361,13 +362,13 @@ export function AgentOperationsSection() {
               columns={[
                 { key: "agent", header: "Agent", cell: (a) => <span className="font-medium text-ink">{a.agent}<span className="block text-[11px] font-normal text-ink-3">{Object.keys(a.models).join(", ")}</span></span> },
                 { key: "valid", header: "Valid answers", align: "right", cell: (a) => `${a.operational.valid} / ${a.operational.answers}` },
-                { key: "invalid", header: "Unusable answers", wrap: true, cell: (a) => count(a.operational.invalid), hideBelow: "lg" },
+                { key: "invalid", header: "Unusable answers", wrap: true, cell: (a) => count(a.operational.invalid) },
                 { key: "stance", header: "BUY / SELL / HOLD", align: "right", cell: (a) => `${a.stance.buy} / ${a.stance.sell} / ${a.stance.hold}` },
-                { key: "lat", header: "Latency P50 / P95", align: "right", cell: (a) => `${formatLatency(a.operational.latency_ms_p50)} / ${formatLatency(a.operational.latency_ms_p95)}`, hideBelow: "md" },
-                { key: "cost", header: "Cost (estimate)", align: "right", cell: (a) => <>{formatMoney(a.operational.cost_usd_estimate)}<span className="block text-[11px] text-ink-3">{t("{p} of calls priced", { p: formatPercent(a.operational.cost_coverage, 0) })}</span></>, hideBelow: "md" },
+                { key: "lat", header: "Latency P50 / P95", align: "right", cell: (a) => `${formatLatency(a.operational.latency_ms_p50)} / ${formatLatency(a.operational.latency_ms_p95)}` },
+                { key: "cost", header: "Cost (estimate)", align: "right", cell: (a) => <>{formatMoney(a.operational.cost_usd_estimate)}<span className="block text-[11px] text-ink-3">{t("{p} of calls priced", { p: formatPercent(a.operational.cost_coverage, 0) })}</span></> },
                 { key: "agree", header: "Same side as Fusion", align: "right", cell: (a) => `${a.agreement.with_fusion} / ${a.agreement.compared}` },
-                { key: "advice", header: "Position advice: usable / asked", align: "right", hideBelow: "lg", cell: (a) => (a.contribution.position_management ? `${a.contribution.position_management.usable} / ${a.contribution.position_management.asked}` : DASH) },
-                { key: "part", header: "Supported: decided / pre-approved / opened", align: "right", cell: (a) => `${a.contribution.supported_decisions} / ${a.contribution.supported_and_risk_approved} / ${a.contribution.supported_and_opened}`, hideBelow: "lg" },
+                { key: "advice", header: "Position advice: usable / asked", align: "right", cell: (a) => (a.contribution.position_management ? `${a.contribution.position_management.usable} / ${a.contribution.position_management.asked}` : DASH) },
+                { key: "part", header: "Supported: decided / pre-approved / opened", align: "right", cell: (a) => `${a.contribution.supported_decisions} / ${a.contribution.supported_and_risk_approved} / ${a.contribution.supported_and_opened}` },
               ]} />
             <p className="border-t border-line px-3 py-2 text-xs text-ink-3 sm:px-4"><T>Predictive and financial results per agent are not available: there is no approved outcome data for every decision, and executed trades were chosen by Fusion itself. An agent score is not a probability.</T></p>
           </>
@@ -379,16 +380,33 @@ export function AgentOperationsSection() {
 const INVALID: Record<string, string> = { timeout: "timeout", cut_off: "cut off", schema: "wrong structure", content: "unreadable", rate_limit: "rate limit", transport: "connection", other: "other" };
 
 const PROFILE_REQUIREMENT_NONE = "Running baseline";
+/** The one stop of everything experimental; it never touches Intraday, Scalping or Crypto. */
+export function ExperimentalFunctions() {
+  const t = useT();
+  const query = useFusionOverview();
+  const [stopping, setStopping] = useState(false);
+  const stop = async () => {
+    setStopping(true);
+    try { await api.fusionEmergencyStop("operator stop from the dashboard"); await query.refetch(); } finally { setStopping(false); }
+  };
+  return (
+    <QueryView query={query}>{(view) => {
+      const n = view.shadow.filter((e) => e.status === "running").length + view.capabilities.filter((c) => c.switched_on).length;
+      return (
+        <Card title="Experimental AI functions" subtitle={t("{n} running · never touch Intraday, Scalping or Crypto", { n })}>
+          {n > 0 ? <Button disabled={stopping} onClick={() => void stop()}><span className="text-rose-400"><Icon name="stop" size={16} /></span><T>Stop all experimental functions</T></Button> : <StateTag tone="neutral" label="Nothing is running" />}
+        </Card>
+      );
+    }}</QueryView>
+  );
+}
+
 export function ShadowAndProfiles() {
   const t = useT();
   const query = useFusionOverview();
   const windowOpen = useWindowOpen(query.data?.reauth_expires_at ?? null);
   const reauth = useReauth(windowOpen, [["fusion2-overview"]]);
   const [stopping, setStopping] = useState(false);
-  const stop = async () => {
-    setStopping(true);
-    try { await api.fusionEmergencyStop("operator stop from the dashboard"); await query.refetch(); } finally { setStopping(false); }
-  };
   // switching off only reduces what is active: no password or code
   const switchOff = async (name: string) => {
     setStopping(true);
@@ -397,11 +415,9 @@ export function ShadowAndProfiles() {
   return (
     <section aria-label={t("Shadow and operating profiles")}>
       <QueryView query={query}>{(view) => {
-        const running = view.shadow.some((e) => e.status === "running") || view.capabilities.some((c) => c.switched_on);
         return (
           <div className="space-y-4">
-            <Card title="Shadow experiments (virtual ledger)" subtitle="Prospective only. Separate from the PAPER account; a result never changes a live rule by itself."
-              actions={running ? <Button tone="danger" disabled={stopping} onClick={() => void stop()}><T>Stop all experimental functions</T></Button> : <StateTag tone="neutral" label="Nothing is running" />}>
+            <Card title="Shadow experiments (virtual ledger)" subtitle="Prospective only. Separate from the PAPER account; a result never changes a live rule by itself.">
               <Grid className="lg:grid-cols-2">
                 {view.shadow.map((e) => <Experiment key={e.key} e={e} onAct={async (act) => { await act(); await query.refetch(); }} onResume={() => reauth.ask({
                   title: "Resume this experiment?", detail: e.key, confirmLabel: "Resume", run: (credentials) => api.fusionExperimentResume(credentials, e.key) })} />)}
@@ -425,7 +441,7 @@ export function ShadowAndProfiles() {
                 columns={[
                   { key: "name", header: "Profile", cell: (p) => <span className="font-medium text-ink">{p.name}</span> },
                   { key: "status", header: "Status", cell: (p) => <StateTag tone={(AVAILABILITY[p.availability] ?? ["neutral", ""])[0]} label={(AVAILABILITY[p.availability] ?? ["neutral", p.availability])[1]} /> },
-                  { key: "tf", header: "Analysis", cell: (p) => p.analysis_timeframes.join(" + "), hideBelow: "sm" },
+                  { key: "tf", header: "Analysis", cell: (p) => p.analysis_timeframes.join(" + ") },
                   { key: "req", header: "Needed before activation", wrap: true, cell: (p) => (p.requirements.length ? <ul className="list-disc space-y-0.5 pl-4 text-xs">{p.requirements.map((x) => <li key={x}>{t(x)}</li>)}</ul> : t(PROFILE_REQUIREMENT_NONE)) },
                 ]} />
               <div className="grid gap-4 border-t border-line p-3 sm:grid-cols-3 sm:p-4">

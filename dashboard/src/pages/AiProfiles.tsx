@@ -57,7 +57,7 @@ function ProfilesBody({ data, ask }: { data: AiProfilesView; ask: Ask }) {
     { key: "live", header: "Live", cell: (p) => p.live_version !== null
       ? <Badge tone={p.live_version === p.latest_version ? "ok" : "warn"}>{p.live_version === p.latest_version ? t("LIVE v{v}", { v: p.live_version }) : t("LIVE v{v} · newer v{n} not live", { v: p.live_version, n: p.latest_version })}</Badge>
       : <span className="text-xs text-ink-3">{t("not live")}</span> },
-    { key: "updated", header: "Saved", hideBelow: "md", cell: (p) => <Timestamp iso={p.updated_at} /> },
+    { key: "updated", header: "Saved", cell: (p) => <Timestamp iso={p.updated_at} /> },
     { key: "actions", header: "", align: "right", cell: (p) => (
       <div className="flex justify-end gap-1.5">
         <Button onClick={() => setEditing({ key: p.key, base: p.latest_version, content: p.latest.content })}><T>Edit</T></Button>
@@ -297,8 +297,8 @@ function Prompts({ data, ask }: { data: AiProfilesView; ask: Ask }) {
     { key: "version", header: "Version", align: "right", cell: (v) => <span className="num">v{v.version}</span> },
     { key: "origin", header: "Origin", wrap: true, cell: (v) => <span className="text-xs">{v.origin ?? DASH}</span> },
     { key: "chars", header: "Characters", align: "right", cell: (v) => <span className="num">{v.chars.toLocaleString("en-US")}</span> },
-    { key: "sha", header: "SHA-256", hideBelow: "md", cell: (v) => <span className="font-mono text-[11px] text-ink-3">{v.sha256.slice(0, 12)}</span> },
-    { key: "created", header: "Saved", hideBelow: "md", cell: (v) => <Timestamp iso={v.created_at} /> },
+    { key: "sha", header: "SHA-256", cell: (v) => <span className="font-mono text-[11px] text-ink-3">{v.sha256.slice(0, 12)}</span> },
+    { key: "created", header: "Saved", cell: (v) => <Timestamp iso={v.created_at} /> },
     { key: "actions", header: "", align: "right", cell: (v) => (
       <div className="flex justify-end gap-1.5">
         <Button onClick={() => setOpen(open === `${v.key}@${v.version}` ? null : `${v.key}@${v.version}`)}>{t(open === `${v.key}@${v.version}` ? "Hide text" : "View text")}</Button>

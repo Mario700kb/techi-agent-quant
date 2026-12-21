@@ -254,9 +254,9 @@ function ProvenanceCard({ provenance }: { provenance: RunProvenance }) {
             { key: "provider", header: "Provider", cell: (c) => <span className="text-xs">{c.provider}</span> },
             { key: "status", header: "Status", cell: (c) => <StatusPill state={c.status === "ok" ? "done" : c.status} /> },
             { key: "attempts", header: "Calls", align: "right", cell: (c) => <span className="num text-xs">{c.attempts}</span> },
-            { key: "timeout", header: "Timeout", align: "right", cell: (c) => <span className="num text-xs">{c.timeout_seconds}s</span>, hideBelow: "sm" },
+            { key: "timeout", header: "Timeout", align: "right", cell: (c) => <span className="num text-xs">{c.timeout_seconds}s</span> },
             { key: "latency", header: "Latency", align: "right", cell: (c) => <span className="num text-xs">{formatLatency(c.latency_ms)}</span> },
-            { key: "error", header: "Error", wrap: true, cell: (c) => <span className="text-xs text-rose-500">{c.error ?? ""}</span>, hideBelow: "md" },
+            { key: "error", header: "Error", wrap: true, cell: (c) => <span className="text-xs text-rose-500">{c.error ?? ""}</span> },
           ]}
         />
       </div>

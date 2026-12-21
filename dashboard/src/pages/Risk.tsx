@@ -1,36 +1,42 @@
 import { T, TN, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
 import { Lock } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useTradeChart } from "../api/charts";
-import { useLiveTicks, useRisk, useSignalPaper, useStrategyRouter } from "../api/hooks";
+import { api } from "../api/client";
+import { useBroker, useCryptoHealth, useEaOverview, useLiveTicks, useMarketState, useRisk, useSignalPaper, useStrategyRouter } from "../api/hooks";
 import { useScalping } from "../api/scalping";
-import { EnginePanel, EngineState } from "../components/enginePanels";
+import { Icon } from "../components/icons";
+import { Code, Pairs, sourceState, StateWord } from "../components/kitV31";
+import { useLiveBook } from "../lib/liveBook";
+import { EnginePanel } from "../components/enginePanels";
 import { EquityChart } from "../components/EquityChart";
-import { IntradayStops } from "../components/intradayStop";
-import { Meter } from "../components/kit";
+import { IntradayStops, useIntradayHalt } from "../components/intradayStop";
+import { Meter, TechDetails } from "../components/kit";
 import { ScalpingStops } from "../components/scalping";
-import { sourceName, useScalpingEquity } from "../components/scalpingOverview";
+import { sourceName } from "../components/scalpingOverview";
 import { ToolTable } from "../components/ToolTable";
 import type { RiskOverview } from "../api/types";
 import {
   Badge,
   Card,
+  cx,
   EmptyState,
   Grid,
   KeyValue,
   LimitGauge,
   Money,
   Notice,
-  OriginBadge,
   PageHeader,
   QueryView,
   Stat,
   StatusPill,
   Timeline,
   Timestamp,
+  NoRows,
 } from "../components/ui";
-import { DASH, formatDuration, formatNumber, formatPercent, formatSigned, titleCase } from "../lib/format";
+import { DASH, formatNumber, formatPercent, formatSigned, titleCase } from "../lib/format";
 
 export function RiskPage() {
   const query = useRisk();
@@ -122,9 +128,9 @@ function ReasonBars({ reasons }: { reasons: Record<string, number> }) {
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : null);
-const share = (v: number) => `${(v * 100).toFixed(2)} %`;
+const share = (v: number) => `${(v * 100).toFixed(v >= 0.1 && Number.isInteger(Math.round(v * 1e6) / 1e4) ? 0 : 2)}\u00a0%`;
 const whole = (v: number) => String(Math.round(v));
-const usd = (v: number) => `${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
+const money = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** What nobody can change from here: code constants and the host's kill switch. */
 function SafetyStrip({ data }: { data: RiskOverview }) {
@@ -133,21 +139,20 @@ function SafetyStrip({ data }: { data: RiskOverview }) {
   const locks = useStrategyRouter().data?.locks;
   const ks = data.kill_switch;
   const items: Array<[string, ReactNode]> = [
-    ["Broker writes", data.execution.broker_writes_locked ? <span key="b" className="inline-flex items-center gap-1.5"><Lock className="size-3.5 text-ink-3" aria-hidden /><T>Locked</T></span> : <T key="b">Unlocked</T>],
+    ["Broker writes", <span key="b" className={cx("inline-flex items-center gap-1", !data.execution.broker_writes_locked && "text-rose-400")}>{data.execution.broker_writes_locked && <span className="text-ink-3"><Icon name="lock" size={14} /></span>}{t(data.execution.broker_writes_locked ? "Locked" : "Unlocked")}</span>],
     ["Manual DEMO writes", locks ? t(locks.manual_demo_writes_enabled ? "On" : "Off") : DASH],
     ["Automatic DEMO writes", locks ? t(locks.auto_demo_writes_enabled ? "On" : "Off") : DASH],
-    ["Kill switch", <span key="k" className={ks.engaged ? "text-rose-400" : undefined}>{ks.engaged ? t("Engaged ({mode})", { mode: String(ks.mode) }) : t("Released")} <span className="text-ink-3">· <T>host CLI only</T></span></span>],
-    ["Risk enforcement", <StatusPill key="e" state={data.enforcement_enabled === null ? "unknown" : data.enforcement_enabled ? "enforced" : "enforcement_off"} />],
+    ["Kill switch", <span key="k" className={ks.engaged ? "text-rose-400" : undefined}>{ks.engaged ? t("Engaged ({mode})", { mode: String(ks.mode) }) : t("Released")} <span className="text-ink-3">· <T>CLI only</T></span></span>],
   ];
   return (
-    <section aria-label={t("Risk state")} className="flex flex-wrap items-center gap-x-10 gap-y-3 rounded-xl border border-line bg-surface px-4 py-3">
-      <div className="mr-auto">
-        <h2 className="text-[15px] font-semibold text-ink"><T>Global execution safety</T></h2>
-        <p className="text-xs text-ink-3"><T>Code constants, read only: nothing here can be changed from the dashboard.</T></p>
-        {ks.engaged && ks.reason && <p className="mt-1 text-xs text-rose-400">{st(ks.reason)}</p>}
+    <section aria-label={t("Risk state")} className="flex min-h-14 flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl border border-line bg-surface px-4 py-2">
+      <div>
+        <h2 className="text-[15px] font-semibold leading-5 text-ink"><T>Global execution safety</T></h2>
+        <p className="text-xs text-ink-3"><T>code constants · read only · cannot be changed from the dashboard</T></p>
+        {ks.engaged && ks.reason && <p className="mt-1 text-xs text-rose-400">{st(ks.reason)}{ks.engaged_by && ` · ${t("by {by}", { by: ks.engaged_by })}`} · <code>uv run maq kill-switch release</code></p>}
       </div>
-      <dl className="flex flex-wrap gap-x-8 gap-y-2">
-        {items.map(([label, value]) => <div key={label}><dt className="text-xs text-ink-3">{t(label)}</dt><dd className="mt-0.5 text-[13px] text-ink">{value}</dd></div>)}
+      <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+        {items.map(([label, value]) => <div key={label}><dt className="text-xs text-ink-3">{t(label)}</dt><dd className="text-ink">{value}</dd></div>)}
       </dl>
     </section>
   );
@@ -156,31 +161,29 @@ function SafetyStrip({ data }: { data: RiskOverview }) {
 function IntradayRisk({ data }: { data: RiskOverview }) {
   const t = useT();
   const paper = useSignalPaper().data;
-  const status = useTradeChart("intraday", 60_000).data?.status;
+  const broker = useBroker().data;
+  const xau = useMarketState().data?.instruments.find((q) => q.instrument === "XAUUSD");
+  const halt = useIntradayHalt(useTradeChart("intraday", 15_000));
+  const book = useLiveBook(paper);
   const r = paper?.risk;
-  const lim = data.limits;
-  const throttle = Object.entries((lim?.account_level?.drawdown_throttle ?? {}) as Record<string, number>).map(([k, v]) => [Number(k), v] as const).sort((a, b) => a[0] - b[0]);
-  const lossLimit = num(lim?.daily_level?.daily_loss_limit);
+  const acc = data.limits?.account_level;
+  const throttle = Object.entries((acc?.drawdown_throttle ?? {}) as Record<string, number>).map(([k, v]) => [Number(k), v] as const).sort((a, b) => a[0] - b[0]);
   // the open stops are counted as if they were hit: what the day can cost with nothing new opened
   const worst = r && r.pnl_today_fraction !== null && r.open_risk_fraction !== null ? Math.max(0, r.open_risk_fraction - r.pnl_today_fraction) : null;
-  const perSymbol = num(lim?.account_level?.max_positions_per_symbol), sameWay = num(lim?.account_level?.max_same_direction);
-  const rules = [perSymbol !== null && t("at most {n} per symbol", { n: perSymbol }), sameWay !== null && t("at most {n} in the same direction", { n: sameWay })].filter(Boolean).join(" · ");
+  const perSymbol = num(acc?.max_positions_per_symbol), sameWay = num(acc?.max_same_direction);
   return (
-    <EnginePanel engine="intraday" id="risk-intraday" title="Intraday PAPER" subtitle={<span>{"risk_config.yaml"} · <T>PAPER ledger · resets 00:00 UTC</T></span>} state={<EngineState status={status} />}>
-      {r ? (
-        <div className="space-y-5">
-          <Meter label="Worst-case daily loss" used={worst} limit={lossLimit} format={share}
-            detail={t("realized {pnl} · open risk at stops {risk} · against the balance at the start of the day", { pnl: `${formatSigned(r.pnl_today)} USD`, risk: usd(r.open_risk) })} />
-          <Meter label="PAPER daily loss" used={Math.max(0, -(r.pnl_today_fraction ?? 0))} limit={lossLimit} format={share} />
-          <Meter label="PAPER open risk at stops" used={r.open_risk_fraction} limit={num(lim?.account_level?.max_open_risk)} format={share} />
-          <Meter label="PAPER open positions" used={r.open_positions} limit={num(lim?.account_level?.max_concurrent_positions)} format={whole} detail={rules || undefined} />
-          <Meter label="PAPER drawdown" used={r.drawdown} limit={num(lim?.account_level?.max_drawdown)} format={share} note="hard stop"
-            detail={throttle.length ? t("Smaller positions at {steps}", { steps: throttle.map(([at, m]) => `${Math.round(at * 100)} % (×${m.toFixed(2)})`).join(", ") }) : undefined} />
-          <p className="flex justify-between gap-3 text-[13px]"><span className="text-ink-3"><T>Daily trade quota</T></span><span className="num text-ink">{num(lim?.daily_level?.max_daily_trades) ?? t("none")} <span className="text-ink-3">· {t("{n} today", { n: r.trades_today })}</span></span></p>
-          {(paper?.equity_curve?.length ?? 0) >= 2 && <EquityChart points={paper!.equity_curve!} marks={paper!.equity_marks ?? []} baseline={paper!.initial_balance} height={150} />}
-        </div>
-      ) : <EmptyState compact title="PAPER ledger unavailable" />}
-      <div className="border-t border-line pt-4"><IntradayStops everyMs={15_000} /></div>
+    <EnginePanel engine="intraday" id="risk-intraday" title="Intraday PAPER" subtitle="risk_config.yaml" state={halt.halted ? <span className="text-sm text-rose-400">{halt.words}</span> : <StateWord state={sourceState(broker?.state, xau?.freshness)} />}>
+      {r ? <>
+        <Meter label="Worst-case daily loss" used={worst} limit={num(data.limits?.daily_level?.daily_loss_limit)} format={share}
+          detail={t("realized {a} USD · open risk at stops {b} USD · vs start-of-day balance", { a: formatSigned(r.pnl_today), b: money(r.open_risk) })} />
+        <Meter label="Open risk at stops" used={r.open_risk_fraction} limit={num(acc?.max_open_risk)} format={share} />
+        <Meter label="Open positions" used={r.open_positions} limit={num(acc?.max_concurrent_positions)} format={whole}
+          detail={[perSymbol !== null && t("≤ {n} per symbol", { n: perSymbol }), sameWay !== null && t("≤ {n} in the same direction", { n: sameWay })].filter(Boolean).join(" · ") || undefined} />
+        <Meter label="Drawdown from peak" used={r.drawdown} limit={num(acc?.max_drawdown)} format={share} note="hard stop"
+          detail={throttle.length ? t("Throttle: position size {steps}", { steps: throttle.map(([at, m]) => t("×{m} from {at} %", { m: m.toFixed(2), at: Math.round(at * 100) })).join(", ") }) : undefined} />
+        {book && book.curve.length >= 2 && <EquityChart points={book.curve} marks={paper!.equity_marks ?? []} baseline={paper!.initial_balance} height={130} first="1M" />}
+      </> : <EmptyState compact title="PAPER ledger unavailable" />}
+      <IntradayStops everyMs={15_000} compact />
     </EnginePanel>
   );
 }
@@ -189,30 +192,55 @@ function ScalpingRisk() {
   const t = useT();
   const query = useScalping(15_000);
   const view = query.data;
-  const { points, marks } = useScalpingEquity(view);
   const r = view?.risk;
   const c = view?.experiment?.config ?? view?.config.values;
   const known = view?.account.balance != null;
   const open = r && r.open_risk !== null ? r.open_risk + (r.reserved_risk ?? 0) : null;
+  const running = view?.status === "running";
+  const ofWhole = (limit: number | null, whole: number | null) => (v: number) => (v === limit && whole ? `${money(v)} USD (${share(v / whole)})` : `${money(v)} USD`);
   return (
-    <EnginePanel engine="scalping" id="risk-scalping" title="Scalping Experimental PAPER" subtitle={<T>Experiment configuration, fixed while it runs</T>} state={view && <EngineState status={view.status} />}>
-      {view && r ? (
-        <div className="space-y-5">
-          <Meter label="Daily drawdown" used={known ? r.day_loss : null} limit={r.day_limit} format={usd}
-            detail={r.breaker_at ? <span className="text-rose-400">{t("Daily loss breaker tripped")} · <Timestamp iso={r.breaker_at} /></span> : r.day_baseline !== null ? t("from {base} at the start of the day; gains without evidence are left out", { base: usd(r.day_baseline) }) : undefined} />
-          <Meter label="Open and reserved risk" used={known ? open : null} limit={r.aggregate_limit} format={usd} />
-          <Meter label="Scalping open positions" used={known ? r.positions : null} limit={r.max_positions} format={whole} />
-          <KeyValue items={[
-            ["Risk per position", c?.risk_per_position !== undefined ? share(c.risk_per_position) : DASH],
-            ["Maximum holding time", c?.max_holding_seconds !== undefined ? formatDuration(c.max_holding_seconds) : DASH],
-            ["Daily trade quota", t("none")],
-            ["Balance", <Money key="b" value={view.account.balance} origin="paper" />],
-          ]} />
-          {points.length >= 2 && <EquityChart points={points} marks={marks} baseline={view.account.initial_balance} height={150} />}
-        </div>
-      ) : <EmptyState compact title={query.isError ? "The scalping account could not be read." : "Loading the scalping account"} />}
-      {view && <div className="flex justify-end border-t border-line pt-4"><ScalpingStops view={view} /></div>}
+    <EnginePanel engine="scalping" id="risk-scalping" title="Scalping Experimental PAPER" subtitle={t(running ? "experiment configuration (read only while running)" : "configuration of the next experiment")}
+      state={view && (view.closing_all ? <span className="text-sm text-rose-400">{t("Closing all positions")}</span> : <StateWord state={!running ? "idle" : sourceState("connected", view.quote.freshness)} />)}>
+      {view && r ? <>
+        <Meter label="Daily drawdown" used={known ? r.day_loss : null} limit={r.day_limit} format={ofWhole(r.day_limit, r.day_baseline)}
+          detail={r.breaker_at ? <span className="text-rose-400">{t("Daily loss breaker tripped")} · <Timestamp iso={r.breaker_at} /></span> : r.day_baseline !== null ? t("baseline − equity; start-of-day equity {v} USD; inconclusive gains excluded", { v: money(r.day_baseline) }) : undefined} />
+        <Meter label="Open + reserved risk" used={known ? open : null} limit={r.aggregate_limit} format={ofWhole(r.aggregate_limit, view.account.balance)} />
+        <Meter label="Open positions" used={known ? r.positions : null} limit={r.max_positions} format={whole} />
+        <Pairs items={[
+          ["Risk per position", c?.risk_per_position !== undefined ? `${share(c.risk_per_position)}${view.account.balance !== null ? ` = ${money(c.risk_per_position * view.account.balance)} USD` : ""}` : DASH],
+          ["Maximum holding time", c?.max_holding_seconds !== undefined ? `${formatNumber(c.max_holding_seconds / 60, 0)} min` : DASH],
+          ["Daily trade quota", c?.entry_cooldown_seconds !== undefined && c.max_entries_per_minute !== undefined ? t("none (anti-churn: {s} s between entries, ≤ {n} entries per minute)", { s: c.entry_cooldown_seconds, n: c.max_entries_per_minute }) : DASH],
+        ]} />
+        <div className="flex justify-end"><ScalpingStops view={view} /></div>
+      </> : <EmptyState compact title={query.isError ? "The scalping account could not be read." : "Loading the scalping account"} />}
     </EnginePanel>
+  );
+}
+
+/** The DEMO accounts are watched, never traded from here; the other engines in one line each. */
+function OtherEngines({ data }: { data: RiskOverview }) {
+  const t = useT();
+  const st = useServerText();
+  const terminals = useQuery({ queryKey: ["terminals"], queryFn: api.terminals, refetchInterval: 60_000 }).data?.terminals ?? [];
+  const crypto = useCryptoHealth(60_000).data;
+  const ea = useEaOverview(60_000).data?.portfolios;
+  const states = ea ? [...new Set(ea.map((p) => p.control.state))].map((s) => `${ea.filter((p) => p.control.state === s).length} ${t(s.replace(/_/g, " "))}`).join(" · ") : null;
+  const lots = Object.entries(data.exposure.net_lots_by_symbol ?? {});
+  return (
+    <Card className="2xl:col-span-4" title="DEMO monitoring and other engines" actions={<Code>DEMO</Code>}>
+      <Pairs items={[
+        ...terminals.filter((x) => x.installed).map((x): [ReactNode, ReactNode] => {
+          const login = x.binding?.login_masked ?? x.monitor?.identity?.login_masked;
+          return [t("Account {a} balance", { a: login ? `•••${login.slice(-3)}` : x.terminal_id }), x.monitor?.account ? `${money(x.monitor.account.balance)} ${x.monitor.account.currency}` : DASH];
+        }),
+        ["Manual DEMO positions", data.exposure.available ? String(data.exposure.open_positions ?? 0) : DASH],
+        ...lots.map(([symbol, n]): [ReactNode, ReactNode] => [symbol, t("{n} lots", { n: formatNumber(n, 2) })]),
+        ["Crypto engine", crypto ? t(!crypto.enabled ? "off" : crypto.halt?.halted ? "stopped" : "running") : DASH],
+        ["EA portfolios", ea ? (ea.length ? states : t("none")) : DASH],
+      ]} />
+      {!data.exposure.available && data.exposure.detail && <p className="mt-3 text-xs text-amber-400">{st(data.exposure.detail)}</p>}
+      <p className="mt-3 text-xs text-ink-3"><T>DEMO accounts are monitored, not traded, and are not the PAPER ledgers.</T></p>
+    </Card>
   );
 }
 
@@ -220,24 +248,25 @@ interface Exposed { key: string; book: "intraday" | "scalping"; side: string; lo
 /** Every open PAPER position with its own ledger and price source: the ledgers are never added up. */
 function ExposureCard({ className }: { className?: string }) {
   const t = useT();
-  const intraday = useSignalPaper().data;
-  const scalping = useScalping(15_000).data;
+  const ledger = useSignalPaper(), engine = useScalping(15_000);
+  const intraday = ledger.data, scalping = engine.data;
   const source = useLiveTicks(60_000).data?.source;
   const rows: Exposed[] = [
     ...(intraday?.open ?? []).map((p): Exposed => ({ key: p.id, book: "intraday", side: `${p.side} ${p.instrument}`, lots: p.volume, loss: p.risk_money, source: sourceName(source) ?? DASH })),
-    ...(scalping?.active ?? []).filter((p) => p.status === "open").map((p): Exposed => ({ key: p.id, book: "scalping", side: `${p.side} XAUUSD`, lots: p.volume, loss: p.risk_money, source: sourceName(scalping?.quote.source) ?? DASH })),
+    ...(scalping?.active ?? []).map((p): Exposed => ({ key: p.id, book: "scalping", side: `${p.side} XAUUSD${p.status === "open" ? "" : ` · ${t(p.status)}`}`, lots: p.volume, loss: p.risk_money, source: sourceName(scalping?.quote.source) ?? DASH })),
   ];
   const name = { intraday: "Intraday PAPER", scalping: "Scalping Experimental PAPER" };
   return (
-    <Card title="Open exposure" subtitle="Open PAPER positions by ledger, each with its price source; the ledgers are never added up" padded={false} className={className}>
-      <ToolTable id="risk-exposure" rows={rows} rowKey={(r) => r.key} empty={<EmptyState compact title="No open PAPER position" />}
-        chips={[{ id: "all", label: "All ledgers", match: () => true }, { id: "intraday", label: "Intraday", match: (r) => r.book === "intraday" }, { id: "scalping", label: "Scalping", match: (r) => r.book === "scalping" }]}
+    <Card title="Open exposure" subtitle="open PAPER positions by book · each row carries its price source · books are never summed" padded={false} className={className}>
+      {rows.length > 0 && (ledger.isError || engine.isError) && <div className="p-4 pb-0"><Notice tone="warn" title={t("{book} could not be read: its positions may be missing or old here", { book: [ledger.isError && t(name.intraday), engine.isError && t(name.scalping)].filter(Boolean).join(", ") })} /></div>}
+      <ToolTable id="risk-exposure" plain rows={rows} rowKey={(r) => r.key} empty={<NoRows reads={[ledger, engine]} title="No open position"><T>Open risk is 0.00 USD in every book.</T></NoRows>}
+        chips={[{ id: "all", label: "All books", match: () => true }, { id: "intraday", label: "Intraday", match: (r) => r.book === "intraday" }, { id: "scalping", label: "Scalping", match: (r) => r.book === "scalping" }]}
         columns={[
-          { key: "book", header: "Ledger", cell: (r) => <span className="text-ink">{t(name[r.book])}</span> },
+          { key: "book", header: "Book", cell: (r) => <span className="text-ink">{t(name[r.book])}</span> },
           { key: "side", header: "Side", cell: (r) => r.side },
           { key: "lots", header: "Lots", align: "right", cell: (r) => <span className="num">{formatNumber(r.lots, 2)}</span> },
-          { key: "loss", header: "Loss at the stop, USD", align: "right", cell: (r) => <span className="num">{formatNumber(r.loss, 2)}</span> },
-          { key: "source", header: "Price source", hideBelow: "sm", cell: (r) => r.source },
+          { key: "loss", header: "Loss at stop USD", align: "right", cell: (r) => <span className="num">{formatNumber(r.loss, 2)}</span> },
+          { key: "source", header: "Price source", cell: (r) => r.source },
         ]} />
     </Card>
   );
@@ -283,24 +312,17 @@ function RiskBody({ data }: { data: RiskOverview }) {
   return (
     <div className="space-y-4">
       {data.config_error && <Notice tone="bad" title="Configuration is invalid"><TN text="{error}. Run {cmd}." nodes={{ error: data.config_error, cmd: <code>uv run maq config validate</code> }} /></Notice>}
+      {data.enforcement_enabled === false && <Notice tone="bad" title="Risk enforcement is off"><T>The drawdown stop, the daily limits and the exposure limits are skipped while it is off (risk_config.yaml).</T></Notice>}
       <SafetyStrip data={data} />
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid gap-4 2xl:grid-cols-2">
         <IntradayRisk data={data} />
         <ScalpingRisk />
       </div>
-      <div className="grid gap-4 xl:grid-cols-12">
-        <ExposureCard className="xl:col-span-8" />
-        <Card className="xl:col-span-4" title="DEMO monitoring" subtitle="MT5 DEMO account (operator trades), monitored and never traded from here" actions={<OriginBadge origin={data.exposure.origin} />}>
-          {data.exposure.available ? (
-            <KeyValue items={[
-              ["Open positions", data.exposure.open_positions ?? 0],
-              ["Max concurrent (config)", data.exposure.max_concurrent_positions ?? t("not set")],
-              ...Object.entries(data.exposure.net_lots_by_symbol ?? {}).map(([symbol, lots]) => [symbol, <span key={symbol} className="num">{t("{n} lots", { n: formatNumber(lots, 2) })}</span>] as [string, ReactNode]),
-            ]} />
-          ) : <EmptyState compact title="Exposure unknown"><TN text="{detail} — unknown is never shown as zero." nodes={{ detail: st(data.exposure.detail) }} /></EmptyState>}
-        </Card>
+      <div className="grid gap-4 2xl:grid-cols-12">
+        <ExposureCard className="2xl:col-span-8" />
+        <OtherEngines data={data} />
       </div>
-
+      <TechDetails lazy summary="Limits, risk decisions and safety events"><div className="space-y-4">
       <Grid className="lg:grid-cols-12">
         <Card className="lg:col-span-5" title="Rejection reasons" subtitle="Why the risk layer turned BUY/SELL into HOLD (last 7 days)">
           <p className="mb-3 text-[13px] text-ink-2"><b className="num text-ink">{data.decisions_today.approved}</b> {t("pre-approved")} · <b className="num text-ink">{data.decisions_today.rejected}</b> {t("rejected")} · <b className="num text-ink">{data.decisions_today.not_applicable}</b> HOLD <span className="text-ink-3">· {t("today, UTC")} · {t("{r} refused execution(s) · {s} safety event(s)", { r: data.refused_executions, s: data.safety_events.length })}</span></p>
@@ -379,6 +401,7 @@ function RiskBody({ data }: { data: RiskOverview }) {
           <KeyValue items={Object.entries(data.hard_limits).map(([k, v]) => [titleCase(k), <span key={k} className="num">{formatPercent(v, 0)}</span>])} />
         </Card>
       </Grid>
+      </div></TechDetails>
     </div>
   );
 }

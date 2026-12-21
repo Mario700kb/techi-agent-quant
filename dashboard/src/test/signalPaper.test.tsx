@@ -22,7 +22,7 @@ describe("signal paper trading", () => {
         recent_closed: [trade({})], notice: "PAPER positions from approved real AI signals.",
       },
     });
-    renderApp("/trading");
+    renderApp("/trading/intraday?tab=performance");
     const card = (await screen.findByText("Signal paper trading")).closest("section")!;
     await within(card).findByText("Win rate");
     expect(card.textContent).toContain("Take profit at 1.1042");
@@ -32,7 +32,7 @@ describe("signal paper trading", () => {
 
   it("explains when there is nothing yet", async () => {
     mockApi(scenarios.empty);
-    renderApp("/trading");
+    renderApp("/trading/intraday?tab=performance");
     expect(await screen.findByText("No signal paper positions yet")).toBeInTheDocument();
   });
 });
@@ -51,9 +51,10 @@ describe("tick value check", () => {
         notice: "PAPER",
       },
     });
-    renderApp("/trading");
-    expect((await screen.findAllByText("INCONSISTENT")).length).toBeGreaterThan(0);
+    renderApp("/trading/intraday?tab=performance");
     expect(await screen.findByText(/left out of every statistic/)).toHaveTextContent("SELL 0.69 XAUUSD");
+    await userEvent.click(screen.getByRole("tab", { name: "Broker DEMO" }));
+    expect((await screen.findAllByText("INCONSISTENT")).length).toBeGreaterThan(0);
   });
 });
 
@@ -84,7 +85,7 @@ describe("exit slippage", () => {
             risk_pct: 0.00996, account_currency: "USD", exit_slippage: 0.25 } })],
       },
     });
-    renderApp("/trading");
+    renderApp("/trading/intraday?tab=performance");
     const card = (await screen.findByText("Signal paper trading")).closest("section")!;
     await within(card).findByText("Win rate");
     expect(card.textContent).toContain("slippage 0.25");
@@ -107,7 +108,7 @@ describe("symbol diagnostics", () => {
         note: "order_calc_profit only computes in the terminal; no order was sent",
       },
     });
-    renderApp("/trading");
+    renderApp("/trading/intraday?tab=demo");
     const buttons = await screen.findAllByRole("button", { name: "Diagnose" });
     await userEvent.click(buttons[0]!);
     expect(await screen.findByText(/agrees with tick size x contract/)).toBeInTheDocument();

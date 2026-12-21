@@ -71,11 +71,13 @@ const NEW_TAB: Record<string, string> = {
 async function openTab(name: string) {
   if (name === "Strategies") {  // now in Strategy Manager
     await userEvent.click(screen.getAllByRole("link", { name: "Strategies" })[0]!);
+    await userEvent.click(await screen.findByRole("link", { name: "Strategy manager" }));
     await userEvent.click(await screen.findByRole("tab", { name: "Versions and registry" }));
   } else {
     if (!screen.queryByRole("tablist", { name: "Advanced Tools sections" })) {
       await userEvent.click(screen.getAllByRole("link", { name: "Research & Learning" })[0]!); // V3.1: the area, then its tab
-      await userEvent.click(screen.getAllByRole("link", { name: /Advanced Tools/ })[0]!);
+      await userEvent.click(await screen.findByRole("link", { name: "Tools and archive" }));
+      await userEvent.click(await screen.findByRole("link", { name: /^Backtest jobs/ }));
     }
     await userEvent.click(await screen.findByRole("tab", { name: NEW_TAB[name] ?? name }));
   }
@@ -297,7 +299,7 @@ const EMPTY: ResearchOverview = { versions: [], backtests: [], artifacts: [], ca
 describe("Advanced Tools tabs (C2; the former Strategy Factory tabs, v03.4.5)", () => {
   it("has accessible tabs, Backtest jobs first, each controlling its own panel", async () => {
     mocks(RESEARCH);
-    renderApp("/advanced");
+    renderApp("/advanced?tab=jobs");
     const list = await screen.findByRole("tablist", { name: "Advanced Tools sections" });
     const tabs = within(list).getAllByRole("tab");
     expect(tabs.map((t) => t.textContent)).toEqual(TAB_NAMES);
@@ -332,7 +334,7 @@ describe("Advanced Tools tabs (C2; the former Strategy Factory tabs, v03.4.5)", 
 
   it("moves between tabs with the arrow keys, Home and End (wrapping)", async () => {
     mocks(RESEARCH);
-    renderWithLocation("/advanced");
+    renderWithLocation("/advanced?tab=jobs");
     const first = await screen.findByRole("tab", { name: "Backtest jobs" });
     first.focus();
     await userEvent.keyboard("{ArrowRight}");

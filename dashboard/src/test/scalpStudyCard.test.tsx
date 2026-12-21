@@ -30,7 +30,7 @@ const card = async () => (await screen.findByText("Preregistered scalping study"
 
 it("shows the counts, the records and that nothing is decided yet", async () => {
   mockApi(scenarios.loaded, { "research/scalp-study": study() });
-  renderApp("/research");
+  renderApp("/research?view=history");
   const scope = await card();
   expect(await within(scope).findByText("Incomplete research: per-run records, not a decision")).toBeInTheDocument();
   expect(within(scope).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2.2");
@@ -43,7 +43,7 @@ it("shows the counts, the records and that nothing is decided yet", async () => 
 
 it("names a finish time only as a projection", async () => {
   mockApi(scenarios.loaded, { "research/scalp-study": study({ eta_projection: { kind: "projection", remaining: 88, finished_used: 10, rate_per_hour: 9.6, seconds_remaining: 33000, projected_finish_at: "2026-12-21T22:00:00Z", basis: "" } }) });
-  renderApp("/research");
+  renderApp("/research?view=history");
   const scope = await card();
   expect(await within(scope).findByText("Expected finish (projection)")).toBeInTheDocument();
   expect(scope).toHaveTextContent("9.6 jobs per hour, from the latest finished jobs");
@@ -51,8 +51,8 @@ it("names a finish time only as a projection", async () => {
 
 it("shows no card before the study is submitted", async () => {
   mockApi(scenarios.loaded, { "research/scalp-study": study({ status: "not_submitted", rows: [], stages: [stage("development", { submitted: 0 })] }) });
-  renderApp("/research");
-  await screen.findByRole("heading", { name: "Strategy Research" });
+  renderApp("/research?view=history");
+  await screen.findByRole("heading", { name: "History" });
   await vi.waitFor(() => expect(screen.queryByText("Preregistered scalping study")).not.toBeInTheDocument());
 });
 
@@ -62,7 +62,7 @@ it("in the second stage says what the first one decided, and still shows its rec
   mockApi(scenarios.loaded, { "research/scalp-study": { ...base, current_stage: "robustness", rows: [...base.rows, second],
     stages: [stage("development", { status: "finished" }), stage("robustness", { planned: 10, submitted: 10, finished: 1, progress_pct: 10 })] } });
   const { default: userEvent } = await import("@testing-library/user-event");
-  renderApp("/research");
+  renderApp("/research?view=history");
   const scope = await card();
   expect(await within(scope).findByText(/^The development evaluation chose which variants/)).toBeInTheDocument();
   expect(within(scope).getByRole("link", { name: /3\.00 · 90/ })).toBeInTheDocument();

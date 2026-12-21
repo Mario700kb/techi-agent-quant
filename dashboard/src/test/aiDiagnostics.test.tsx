@@ -138,7 +138,7 @@ it("shows AI cost & usage with budget warnings and saves warnings only (A7)", as
       monthly: { used: 1.5, level: "over", projected_level: "over" }, enforcement: { active: false, scheduler_affected: false, note: "warnings only" } },
   };
   const { calls } = mockApi(scenarios.loaded, { "ai-diagnostics": view, "ai-usage": data, "settings/ai-budget": data });
-  renderApp("/diagnostics");
+  renderApp("/signals?view=usage");
   const section = await screen.findByRole("region", { name: "AI cost and usage" });
   expect(await within(section).findByText("Month to date")).toBeInTheDocument();
   expect(within(section).getByText(/Near budget/)).toBeInTheDocument();

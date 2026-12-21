@@ -30,7 +30,7 @@ export function TerminalsCard() {
             { key: "identity", header: "Identity", cell: (r) => <Badge tone={IDENTITY[r.identity.status].tone} title={r.identity.detail}>{t(IDENTITY[r.identity.status].label)}</Badge> },
             { key: "connection", header: "Connection", cell: (r) => r.health.connection ?? DASH },
             { key: "positions", header: "Positions", align: "right", cell: (r) => (r.exposure ? r.exposure.positions : DASH) },
-            { key: "magics", header: "Magic numbers", hideBelow: "lg", cell: (r) => (r.exposure?.magics.length ? r.exposure.magics.join(", ") : DASH) },
+            { key: "magics", header: "Magic numbers", cell: (r) => (r.exposure?.magics.length ? r.exposure.magics.join(", ") : DASH) },
           ]} />
           <KeyValue items={[
             [t("Central exposure"), Object.entries(data.central_exposure.by_symbol).map(([s, v]) => `${s} ${formatNumber(v.long - v.short, 2)} lots`).join(" · ") || DASH],

@@ -32,9 +32,9 @@ function albanian(): Scenario {
 }
 
 describe("Strategy Router", () => {
-  it("stays reachable under Strategies as a legacy read-only page until its retirement (F9, F7)", () => {
+  it("is the Assignment view of Strategies (V3.1)", () => {
     const strategies = NAV_GROUPS.find((g) => g.group === "Strategies")!;
-    expect(strategies.items.find((i) => i.to === "/router")!.label).toBe("Strategy Router (legacy)");
+    expect(strategies.items.find((i) => i.to === "/router")!.label).toBe("Assignment");
   });
 
   it("shows the gateway, the locks, and an incompatible, unqualified strategy", async () => {

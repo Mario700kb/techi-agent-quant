@@ -1,11 +1,16 @@
 import { T, translate, useT, type Vars } from "../lib/i18n";
 import { Drawer, KpiRow, KpiTile, PathStep, SectionTitle, TechDetails } from "../components/kit";
 import { agentColor, InstrumentChart } from "../components/market";
-import { ConfiguredAgents, ConsensusCharts, NotAiNote } from "../components/aiSummary";
+import { ConfiguredAgents, ConsensusCharts, DecisionChain, NotAiNote, SpendAndCost } from "../components/aiViews";
+import { AiCostsCard } from "../components/aiCosts";
+import { AiUsagePanel } from "../components/AiUsagePanel";
+import { fusionText, RiskWord, votes } from "../components/IntradayWorkspace";
+import { chipClass } from "../components/ToolTable";
 import { CryptoChart } from "../components/crypto";
-import { FusionOverviewSection } from "../components/fusion2";
+import { FusionOverviewSection, PerformanceAndCost } from "../components/fusion2";
 import { PaperPath, paperReason, PaperStatus, RISK_STEP } from "../components/paperExecution";
 import { CheckCircle2, Circle, X, XCircle } from "lucide-react";
+import { closedAt } from "./Overview";
 import { useMemo } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useAgents, useAnalysedInstruments, useAnalysedTimeframes, useFusion, useSignal, useSignals } from "../api/hooks";
@@ -44,8 +49,11 @@ export function SignalsPage() {
   const t = useT();
   const { signalId } = useParams();
   const [search, setSearch] = useSearchParams();
+  // a signal's own address, and a link with a filter, open the history
+  const view = search.get("view") ?? (signalId || FILTER_KEYS.some((k) => search.get(k)) ? "history" : "chain");
   const filters = useMemo(() => filtersFromSearch(search), [search]);
-  const signals = useSignals(filters);
+  const signals = useSignals(filters, view === "history");
+  const instruments = useAnalysedInstruments().data ?? [];
   const navigate = useNavigate();
 
   const update = (key: string, value: string) => {
@@ -58,43 +66,56 @@ export function SignalsPage() {
 
   return (
     <>
-      <PageHeader title="Signals & Fusion" description="What the AI is doing now, why a PAPER trade was or was not opened, and every past decision. Nothing is ever sent to a broker." />
-      <div className="space-y-4">
-        <FusionOverviewSection />
-        <ConfiguredAgents />
-        <ConsensusCharts />
-        <NotAiNote />
-        <SignalKpis />
-        <Filters filters={filters} onChange={update} onReset={() => setSearch(new URLSearchParams(), { replace: true })} />
-        <Card title="Signal history" subtitle={signals.data ? t("{n} signal(s) · select a row for the decision path", { n: signals.data.total }) : undefined} padded={false}>
-          <QueryView query={signals}>
-            {(page) => (
-              <>
-                <DataTable
-                  rows={page.items}
-                  rowKey={(s) => s.id}
-                  onRowClick={(s) => navigate(`/signals/${s.id}?${search.toString()}`)}
-                  empty={<EmptyState title="No signals match"><T>Signals appear once analysis cycles have been recorded.</T></EmptyState>}
-                  columns={[
-                    { key: "when", header: "Time", cell: (s) => <Timestamp iso={s.created_at} /> },
-                    { key: "instrument", header: "Instrument", cell: (s) => <span className="font-semibold text-ink">{s.instrument}{s.simulated && <span className="ml-1.5 align-middle"><Badge tone="warn"><T>SIM</T></Badge></span>}</span> },
-                    { key: "fusion", header: "Fusion", cell: (s) => <ActionBadge action={s.research_action} /> },
-                    { key: "risk", header: "Risk (preliminary)", hideBelow: "sm", cell: (s) => <StatusPill state={s.risk_outcome} label={RISK_STEP[s.risk_outcome]} /> },
-                    { key: "paper", header: "PAPER result", cell: (s) => <PaperStatus paper={s.paper_execution} /> },
-                    { key: "votes", header: "Votes", cell: (s) => <VoteBar signal={s} />, hideBelow: "sm" },
-                    { key: "agents", header: "Agent votes", cell: (s) => <Votes signal={s} />, hideBelow: "lg" },
-                    { key: "confidence", header: "Confidence", cell: (s) => <ConfidenceBar value={s.confidence} />, hideBelow: "md" },
-                    { key: "warnings", header: "Warnings", hideBelow: "md", cell: (s) => (s.warnings?.items?.length ? <Badge tone="warn">{s.warnings.items.length}</Badge> : <span className="text-ink-3">{DASH}</span>) },
-                    { key: "origin", header: "Origin", cell: (s) => <OriginBadge origin={s.data_origin} />, hideBelow: "md" },
-                  ]}
-                />
-                <Pager total={page.total} offset={filters.offset ?? 0} onPage={(offset) => { const next = new URLSearchParams(search); next.set("offset", String(offset)); setSearch(next); }} />
-              </>
-            )}
-          </QueryView>
-        </Card>
-        <FusionHistory instrument={filters.instrument} />
-      </div>
+      <PageHeader title={view === "history" ? "Signal history" : view === "usage" ? "Usage and cost" : "Decision chain"} description="What the AI is doing now, why a PAPER trade was or was not opened, and every past decision. Nothing is ever sent to a broker." />
+      {view === "usage" ? (
+        <div className="space-y-4"><SpendAndCost /><TechDetails lazy summary="Prices, budgets, tokens and cost per result"><div className="space-y-4"><AiCostsCard /><AiUsagePanel /><PerformanceAndCost /></div></TechDetails></div>
+      ) : view === "history" ? (
+        <div className="space-y-4">
+          <Card title="Signal history" subtitle={signals.data ? t("{n} signal(s) · select a row for the decision path", { n: signals.data.total }) : undefined} padded={false}>
+            <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3" role="group" aria-label={t("Instrument")}>
+              {["", ...instruments].map((i) => <button key={i} type="button" aria-pressed={(filters.instrument ?? "") === i} className={chipClass((filters.instrument ?? "") === i)} onClick={() => update("instrument", i)}>{i || t("All")}</button>)}
+            </div>
+            <QueryView query={signals}>
+              {(page) => (
+                <>
+                  <DataTable
+                    rows={page.items}
+                    rowKey={(s) => s.id}
+                    onRowClick={(s) => navigate(`/signals/${s.id}?${search.toString()}`)}
+                    empty={<EmptyState title="No signals match"><T>Signals appear once analysis cycles have been recorded.</T></EmptyState>}
+                    columns={[
+                      { key: "when", header: "UTC", cell: (s) => <span className="num">{closedAt(s.created_at)}</span> },
+                      { key: "instrument", header: "Symbol", cell: (s) => <span>{s.instrument}{s.simulated && <span className="ml-1.5 align-middle"><Badge tone="warn"><T>SIM</T></Badge></span>}</span> },
+                      { key: "agents", header: "AI agents", cell: (s) => votes(s, t) },
+                      { key: "fusion", header: "Fusion", cell: (s) => fusionText(s, t) },
+                      { key: "risk", header: "Risk", cell: (s) => <RiskWord s={s} /> },
+                      { key: "paper", header: "PAPER outcome", cell: (s) => <PaperStatus paper={s.paper_execution} /> },
+                      { key: "confidence", header: "Confidence", align: "right", cell: (s) => <span className="num">{formatNumber(s.confidence, 2)}</span> },
+                      { key: "origin", header: "Origin", cell: (s) => <OriginBadge origin={s.data_origin} />, hideBelow: "xl" },
+                    ]}
+                  />
+                  <Pager total={page.total} offset={filters.offset ?? 0} onPage={(offset) => { const next = new URLSearchParams(search); next.set("offset", String(offset)); setSearch(next); }} />
+                </>
+              )}
+            </QueryView>
+          </Card>
+          <TechDetails summary="Filters, totals and Fusion decisions" defaultOpen={FILTER_KEYS.some((k) => k !== "instrument" && search.get(k))}>
+            <div className="space-y-4">
+              <SignalKpis />
+              <Filters filters={filters} onChange={update} onReset={() => setSearch(new URLSearchParams({ view: "history" }), { replace: true })} />
+              <FusionHistory instrument={filters.instrument} />
+            </div>
+          </TechDetails>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <DecisionChain />
+          <ConfiguredAgents />
+          <ConsensusCharts />
+          <NotAiNote />
+          <TechDetails lazy summary="Why trades opened or not: Fusion 2.1 state and decision funnel"><div className="space-y-4"><FusionOverviewSection /></div></TechDetails>
+        </div>
+      )}
       {signalId && <SignalDetail signalId={signalId} onClose={() => navigate(`/signals${search.toString() ? `?${search.toString()}` : ""}`)} />}
     </>
   );
@@ -182,21 +203,6 @@ function Filters({ filters, onChange, onReset }: { filters: SignalFilters; onCha
         ))}
       </div>
     </Card>
-  );
-}
-
-function Votes({ signal }: { signal: SignalView }) {
-  const votes = signal.agents.filter((a) => a.action);
-  if (!votes.length) return <span className="text-ink-3">{DASH}</span>;
-  return (
-    <div className="flex flex-wrap gap-1">
-      {signal.agents.map((a) => (
-        <span key={a.id} className="inline-flex items-center gap-1 rounded bg-surface-2 px-1.5 py-0.5 text-[11px]" title={`${a.agent_id}: ${a.action ?? a.status}`}>
-          <span className="font-mono text-ink-3">{a.agent_id}</span>
-          {a.action ? <ActionBadge action={a.action} /> : <span className="text-rose-500">{a.status}</span>}
-        </span>
-      ))}
-    </div>
   );
 }
 
@@ -321,7 +327,7 @@ function SignalDetail({ signalId, onClose }: { signalId: string; onClose: () => 
                 <SectionTitle>{t("Chart at signal time")} · {signal.instrument} M15</SectionTitle>
                 <div className="rounded-lg border border-line p-2">
                   {signal.data_origin === "market" ? (
-                    <CryptoChart symbol={signal.instrument} timeframe="M15" digits={2} showEma showVolume={false} />
+                    <CryptoChart symbol={signal.instrument} timeframe="M15" digits={2} height={280} full={false} />
                   ) : (
                     <InstrumentChart instrument={signal.instrument} timeframe="M15" count={400} height={280} initialCount={70} focusT={Date.parse(signal.created_at)} markT={Date.parse(signal.created_at)} showVolume={false} />
                   )}
@@ -350,8 +356,8 @@ function SignalDetail({ signalId, onClose }: { signalId: string; onClose: () => 
                     { key: "a", header: "Agent", cell: (a) => <span className="inline-flex items-center gap-2"><i className="size-2 rounded-sm" style={{ background: agentColor(a.agent_id) }} /><span className="font-mono text-xs text-ink">{a.agent_id}</span></span> },
                     { key: "v", header: "Vote", cell: (a) => (a.action ? <ActionBadge action={a.action} /> : <StatusPill state={a.status} />) },
                     { key: "c", header: "Confidence", cell: (a) => <ConfidenceBar value={a.confidence} basis={a.confidence_basis} /> },
-                    { key: "p", header: "SL / TP pips", align: "right", hideBelow: "sm", cell: (a) => <span className="num">{a.stop_loss_pips === null ? DASH : `${a.stop_loss_pips} / ${a.take_profit_pips ?? DASH}`}</span> },
-                    { key: "l", header: "Latency", align: "right", hideBelow: "sm", cell: (a) => <span className="num">{a.latency_ms === null ? DASH : `${(a.latency_ms / 1000).toFixed(1)}s`}</span> },
+                    { key: "p", header: "SL / TP pips", align: "right", cell: (a) => <span className="num">{a.stop_loss_pips === null ? DASH : `${a.stop_loss_pips} / ${a.take_profit_pips ?? DASH}`}</span> },
+                    { key: "l", header: "Latency", align: "right", cell: (a) => <span className="num">{a.latency_ms === null ? DASH : `${(a.latency_ms / 1000).toFixed(1)}s`}</span> },
                   ]}
                 />
               </div>

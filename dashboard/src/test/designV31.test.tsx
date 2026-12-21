@@ -27,8 +27,16 @@ describe("a table with tools", () => {
     expect(within(card).getByText("No row matches the search or the filter")).toBeInTheDocument();
   });
 
+  // the two tools belong to a table of six rows or more
+  const many = async () => {
+    const risk = scenarios.loaded.risk as { recent_decisions: Array<{ id: string }> };
+    mockApi(scenarios.loaded, { risk: { ...risk, recent_decisions: Array.from({ length: 8 }, (_, i) => ({ ...risk.recent_decisions[i % risk.recent_decisions.length]!, id: `r${i}` })) } });
+    renderApp("/risk");
+    return (await screen.findByText("Recent risk decisions")).closest("section")!;
+  };
+
   it("hides a column and remembers it; the last visible one stays", async () => {
-    const card = await open();
+    const card = await many();
     await userEvent.click(within(card).getByRole("button", { name: /Columns/ }));
     await userEvent.click(within(card).getByRole("checkbox", { name: "Notes" }));
     expect(within(card).queryByRole("columnheader", { name: "Notes" })).toBeNull();
@@ -38,7 +46,7 @@ describe("a table with tools", () => {
   });
 
   it("the row height is one choice for every table", async () => {
-    const card = await open();
+    const card = await many();
     await userEvent.click(within(card).getAllByRole("button", { name: /Comfortable/ })[0]!);
     expect(window.localStorage.getItem("techi.table.density")).toBe("compact");
     expect(screen.queryByRole("button", { name: /Comfortable/ })).toBeNull();
@@ -55,13 +63,14 @@ describe("windows and full screen", () => {
     renderApp("/charts/intraday?window=1");
     expect(await screen.findByRole("button", { name: "Emergency stop" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation")).toBeNull();
-    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Scalping Experimental PAPER" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Crypto PAPER" })).toBeNull();
     expect(screen.getByText("Writes locked")).toBeInTheDocument();
   });
 
   it("Escape ends the full screen", async () => {
-    mockApi(scenarios.loaded);
-    renderApp("/");
+    mockApi(scenarios.loaded, { "charts/intraday": view("intraday") });
+    renderApp("/trading/intraday");
     const button = (await screen.findAllByRole("button", { name: "Full screen" }))[0]!;
     await userEvent.click(button);
     expect(await screen.findByRole("button", { name: "Leave full screen" })).toBeInTheDocument();
@@ -108,6 +117,6 @@ describe("the end of the session", () => {
 it("an address that is no page offers the nine areas", async () => {
   mockApi(scenarios.loaded);
   renderApp("/no-such-page");
-  const empty = (await screen.findByText("Page not found")).closest("div")!;
-  expect(within(empty.parentElement!).getAllByRole("link").length).toBeGreaterThanOrEqual(9);
+  const card = (await screen.findByRole("heading", { name: "Page not found", level: 2 })).closest("section")!;
+  expect(within(card).getAllByRole("link")).toHaveLength(9);
 });

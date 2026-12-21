@@ -3,29 +3,38 @@
 // The state shown is the server's last answer. One that could not be refreshed is shown as unknown, never as running, and the stops
 // stay usable without it.
 import { useQueryClient } from "@tanstack/react-query";
-import { OctagonMinus, Pause } from "lucide-react";
+import { Icon } from "./icons";
+import { StopScope } from "./StopScope";
 import { useState } from "react";
 import { useTradeChart, type IntradayHalt, type TradeChartView } from "../api/charts";
 import { aiConfig } from "../api/client";
+import { useSignalPaper } from "../api/hooks";
 import type { Reauth } from "../api/types";
 import { useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
 import { errorText, useReauth } from "./reauth";
-import { Badge, Button, Card, Modal, Notice, Timestamp } from "./ui";
+import { Badge, Button, Modal, Notice, Timestamp } from "./ui";
 
 type Mode = "halt_new" | "flatten";
 const KEY = ["charts", "intraday"];
 
-export function IntradayStopCard() {
-  return (
-    <Card title="Intraday PAPER controls" subtitle="These stops affect Intraday PAPER only. Scalping Experimental PAPER has its own.">
-      <IntradayStops />
-    </Card>
-  );
+/** What the engine's header says about its stops: null while nothing stops it. */
+export function useIntradayHalt(query: ReturnType<typeof useTradeChart>): { halted: boolean; words: string | null } {
+  const t = useT();
+  const st = useServerText();
+  const halt = query.data?.halt;
+  const stale = query.isError || query.fetchStatus === "paused";
+  if (!query.data) return { halted: false, words: stale ? t("Stop state unknown") : null };
+  if (halt?.halted) {
+    const by = halt.own ?? halt.global;
+    const closing = (halt.own?.mode === "flatten" || halt.global?.mode === "flatten") && query.data.positions.some((p) => p.status === "open");
+    return { halted: true, words: `${t(closing ? "Closing all positions" : halt.own ? "Halted" : "Entries refused: global kill switch engaged")}${by ? ` · ${st(by.reason)}` : ""}` };
+  }
+  return { halted: false, words: stale ? t("Stop state unknown") : null };
 }
 
 /** The state of the stops and the two stops, wherever they are shown. */
-export function IntradayStops({ everyMs = 5000 }: { everyMs?: number }) {
+export function IntradayStops({ everyMs = 5000, compact = false }: { everyMs?: number; /** Only the controls while it simply runs (the engine's header names its state). */ compact?: boolean }) {
   const t = useT();
   const st = useServerText();
   const client = useQueryClient();
@@ -66,19 +75,22 @@ export function IntradayStops({ everyMs = 5000 }: { everyMs?: number }) {
   const known = halt !== null && !(stale && !halt.halted); // an old "running" proves nothing; an old stop is still worth showing
   const state = halt?.own ?? halt?.global ?? null;
   const flatten = halt?.own?.mode === "flatten" || halt?.global?.mode === "flatten";
-  const closing = flatten && (query.data?.positions ?? []).some((p) => p.status === "open");
+  const ledger = useSignalPaper(); // every instrument: the stop closes all of them, the chart lists XAUUSD only
+  const openCount = ledger.data && !ledger.isError ? ledger.data.open.length : null;
+  const closing = flatten && ((openCount ?? 0) > 0 || (query.data?.positions ?? []).some((p) => p.status === "open"));
   return (
     <>
       <div className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
-          {query.isPending && !halt && query.fetchStatus !== "paused" ? <Badge tone="neutral">{t("Loading")}</Badge>
-            : <Badge tone={!known ? "warn" : halt.halted ? "bad" : "ok"}>{t(!known ? "Unknown" : closing ? "Closing all positions" : halt.halted ? "Halted" : "Running")}</Badge>}
+          {query.isPending && !halt && query.fetchStatus !== "paused" ? !compact && <Badge tone="neutral">{t("Loading")}</Badge>
+            : !(compact && known && !halt.halted) && <Badge tone={!known ? "warn" : halt.halted ? "bad" : "ok"}>{t(!known ? "Unknown" : closing ? "Closing all positions" : halt.halted ? "Halted" : "Running")}</Badge>}
           {halt?.global && <Badge tone="bad">{t("The global kill switch is engaged")}</Badge>}
           {state && <span className="text-xs text-ink-3">{st(state.reason)} · <Timestamp iso={state.engaged_at} /></span>}
-          <div className="ml-auto flex flex-wrap gap-2">
-            {halt?.own && <Button tone="primary" onClick={resume}>{t("Resume")}</Button>}
-            <Button disabled={Boolean(halt?.own)} onClick={() => setAsked("halt_new")}><Pause className="size-4" aria-hidden />{t("Stop new entries")}</Button>
-            <Button tone="danger" disabled={halt?.own?.mode === "flatten"} onClick={() => setAsked("flatten")}><OctagonMinus className="size-4" aria-hidden />{t("Emergency stop")}</Button>
+          <div className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2 sm:ml-auto [&>button:last-child]:max-sm:col-span-2">
+            {halt?.own && <Button size="lg" onClick={resume}>{t("Resume")}</Button>}
+            <Button size="lg" disabled={Boolean(halt?.own)} onClick={() => setAsked("halt_new")}><Icon name="pause" size={16} />{t("Stop new entries")}</Button>
+            <i className="mx-2 hidden h-10 w-px bg-line sm:block" aria-hidden />
+            <Button size="lg" tone="danger" disabled={halt?.own?.mode === "flatten"} onClick={() => setAsked("flatten")}><Icon name="stop" size={16} />{t("Emergency stop")}</Button>
           </div>
         </div>
         {!known && (!query.isPending || stale) && <Notice tone="warn" title="Stop state unknown">{t("It could not be read whether Intraday PAPER is stopped. Both stops still work.")}</Notice>}
@@ -87,6 +99,11 @@ export function IntradayStops({ everyMs = 5000 }: { everyMs?: number }) {
       {asked && (
         <Modal title={asked === "flatten" ? "Emergency stop of Intraday PAPER?" : "Stop new entries of Intraday PAPER?"} onClose={close}>
           <div className="space-y-3 text-sm">
+            <StopScope items={[
+              ["Stops", "Intraday PAPER"], ["Keeps running", `${t("Scalping Experimental PAPER")}, ${t("Crypto PAPER")}`],
+              ["Open positions", openCount === null ? "unknown" : openCount === 0 ? "none open" : t(asked === "flatten" ? "{n} closed at the next fresh quote of its terminal" : "{n} kept with their stop, target and time limit", { n: openCount })],
+              ["After the stop", "Resume asks for your password and authenticator code."],
+            ]} />
             <p className="text-ink-2">{t(asked === "flatten"
               ? "No new analysis or virtual position starts, and the open Intraday position is closed at the next fresh quote of its terminal. Scalping keeps running."
               : "No new analysis or virtual position starts. An open Intraday position keeps its stop loss, take profit and time limit. Scalping keeps running.")}</p>

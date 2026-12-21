@@ -46,7 +46,7 @@ it("explains why no trade was opened, with the funnel in one population", async 
 
 it("shows the open position and never reads a HOLD as management advice", async () => {
   mockApi(scenarios.loaded, { "fusion2/overview": view() });
-  renderApp("/trading");
+  renderApp("/trading/intraday?tab=decisions");
   const card = await screen.findByRole("region", { name: "Position intelligence" });
   expect(within(card).getByText("+0.40 R")).toBeInTheDocument();
   expect(within(card).getByText("not recorded")).toBeInTheDocument();
@@ -63,7 +63,7 @@ it("shows a waiting and a refused plan with their reasons", async () => {
     invalidation_notes: [], max_gap_seconds: 2, events: [],
   };
   mockApi(scenarios.loaded, { "fusion2/overview": view({ plans: { capability_active: true, items: [plan, { ...plan, id: "p2", state: "REJECTED", reason: "limit_already_marketable", remaining_seconds: null, distance_to_entry: null }] } }) });
-  renderApp("/trading");
+  renderApp("/trading/intraday?tab=decisions");
   const card = await screen.findByRole("region", { name: "Local plans" });
   expect(within(card).getByText("Experimental")).toBeInTheDocument();
   expect(within(card).getByText("ARMED")).toBeInTheDocument();
@@ -76,7 +76,7 @@ it("labels everything new as off and offers no switch the server does not allow"
   const section = await screen.findByRole("region", { name: "Shadow and operating profiles" });
   expect(await within(section).findAllByText("Off, locked by the server")).toHaveLength(8);
   expect(within(section).queryByRole("button", { name: "Switch on" })).toBeNull();
-  expect(within(section).getByText("Nothing is running")).toBeInTheDocument();
+  expect(screen.getByText("Nothing is running")).toBeInTheDocument();
   expect(within(section).getByText("Off, NO-GO")).toBeInTheDocument();
   expect(within(section).getByText("Active baseline")).toBeInTheDocument();
 });
@@ -106,7 +106,7 @@ it("shows what each agent advised and that only a virtual copy follows it", asyn
       gpt: { status: "ok", action: "PROTECT", score: 0.7, reason: "Synthetic reason", protection: { kind: "breakeven" } }, claude: { status: "stale_state_version" } } }],
   };
   mockApi(scenarios.loaded, { "fusion2/overview": view({ position: { ...position!, management } }) });
-  renderApp("/trading");
+  renderApp("/trading/intraday?tab=decisions");
   const card = await screen.findByRole("region", { name: "Position intelligence" });
   expect(within(card).getByText("The PAPER position never follows this advice. Only a virtual copy does.")).toBeInTheDocument();
   expect(within(card).getByText("Tighten the stop")).toBeInTheDocument();
@@ -118,13 +118,13 @@ it("offers one approval only when the server allows the whole plan", async () =>
   mockApi(scenarios.loaded, { "fusion2/activation": { ...activation, server_ready: false } });
   renderApp("/diagnostics");
   const section = await screen.findByRole("region", { name: "Controlled activation" });
-  expect(await within(section).findByRole("button", { name: "Review and approve" })).toBeDisabled();
+  expect(await within(section).findByRole("button", { name: "Review and approve…" })).toBeDisabled();
 });
 
 it("approves the exact plan with password and code", async () => {
   const { calls } = mockApi(scenarios.loaded, { "fusion2/activation": { ...activation, server_ready: true }, "fusion2/activation/start": { ...activation, status: "running" } });
   renderApp("/diagnostics");
-  fireEvent.click(await screen.findByRole("button", { name: "Review and approve" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Review and approve…" }));
   const dialog = await screen.findByRole("dialog");
   expect(dialog).toHaveTextContent("at most $0.15 a day");
   fireEvent.change(within(dialog).getByLabelText(/Password/), { target: { value: "synthetic" } });

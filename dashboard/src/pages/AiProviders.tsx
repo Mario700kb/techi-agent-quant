@@ -7,11 +7,11 @@ import { useServerText } from "../lib/serverText";
 // finishes and is then cleared; it never enters the query cache or any storage.
 // Every change asks for the password and a fresh authenticator code (reauth).
 
-import { AiCostsCard } from "../components/aiCosts";
+import { AnalysisPreferencesPanel } from "./Settings";
 import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { useLocation } from "react-router";
+import { Link, Navigate, useLocation } from "react-router";
 import { aiConfig } from "../api/client";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
 import { useAiAccounts, useAiProviders, useAnalysisConfig, useAnalysisSchedule } from "../api/hooks";
@@ -29,14 +29,39 @@ const STATUS: Record<string, { tone: Tone; label: string }> = {
   untested: { tone: "neutral", label: "NOT TESTED" },
 };
 
+/** Analysis and schedule: when the paid analysis runs, and the defaults of a run by hand. */
+export function AnalysisSchedulePage() {
+  const providers = useAiProviders();
+  const until = useAiAccounts().data?.reauth_expires_at ?? null;
+  const reauth = useReauth(useWindowOpen(until), [["ai-accounts"], ["analysis-config"], ["control-state"], ["scheduler"]]);
+  return (
+    <>
+      <PageHeader title="Analysis and schedule" description="When the scheduled analysis runs and with which limits. Changes need your password and an authenticator code." />
+      <QueryView query={providers}>
+        {(info) => (
+          <div className="space-y-4">
+            <ScheduleCard ask={reauth.ask} paidEnabled={info.paid_analysis_enabled} />
+            <ScheduleCard ask={reauth.ask} paidEnabled={info.paid_analysis_enabled} profile="binance_spot" />
+            <p className="text-[13px] text-ink-3"><Link to="/scheduler" className="text-ink underline decoration-field underline-offset-2 hover:decoration-ink"><T>Mode, triggers and quotas of the scheduler</T></Link></p>
+            <AnalysisPreferencesPanel />
+          </div>
+        )}
+      </QueryView>
+      {reauth.dialog}
+    </>
+  );
+}
+
 // ---------------------------------------------------------------- page
 export function AiProvidersPage() {
   const t = useT();
+  const { hash } = useLocation();
   const providers = useAiProviders();
   const accounts = useAiAccounts();
   const until = accounts.data?.reauth_expires_at ?? null;
   const windowOpen = useWindowOpen(until);
   const reauth = useReauth(windowOpen, [["ai-accounts"], ["analysis-config"], ["agents"], ["control-state"], ["scheduler"]]);
+  if (hash === "#analysis-schedule") return <Navigate to="/settings/schedule#analysis-schedule" replace />; // links in older records
   return (
     <>
       <PageHeader
@@ -47,9 +72,6 @@ export function AiProvidersPage() {
         {(info) => (
           <div className="space-y-4">
             <PaidAnalysisCard info={info} ask={reauth.ask} />
-            <AiCostsCard />
-            <ScheduleCard ask={reauth.ask} paidEnabled={info.paid_analysis_enabled} />
-            <ScheduleCard ask={reauth.ask} paidEnabled={info.paid_analysis_enabled} profile="binance_spot" />
             <p className="flex items-center gap-1.5 text-xs text-ink-3">
               <ShieldCheck className="size-3.5" aria-hidden />
               {t("Changes need your password and an authenticator code; after that, 5 minutes without a code in this session. Testing a key only lists the provider's models: no prompt, no cost.")}

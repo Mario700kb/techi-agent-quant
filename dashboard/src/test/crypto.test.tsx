@@ -1,5 +1,5 @@
 // Phase 3.4: the Binance view of the Trading terminal (public market data, read-only).
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { tickDigits } from "../components/crypto";
@@ -23,8 +23,8 @@ describe("Trading terminal · Binance", () => {
     renderApp("/trading");
     expect(await screen.findByRole("tab", { name: "Intraday PAPER" })).toHaveAttribute("aria-selected", "true");
     await openBinance();
-    expect(window.localStorage.getItem("techi.trading.venue")).toBe("binance");
-    expect(await screen.findByText("Crypto instruments")).toBeInTheDocument();
+    expect(await screen.findByRole("group", { name: "Crypto instruments" })).toBeInTheDocument();
+    expect(window.localStorage.getItem("techi.trading.workspace")).toBe("crypto");
   });
 
   it("shows public Binance prices, candles, exchange rules and the feed state", async () => {
@@ -34,8 +34,9 @@ describe("Trading terminal · Binance", () => {
     await openBinance();
     expect((await screen.findAllByText("BTCUSDT")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("ETHUSDT").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("BINANCE · PUBLIC").length).toBeGreaterThan(0);
-    expect(await screen.findByRole("img", { name: /BTCUSDT M15 candlestick chart, Binance public data/ })).toBeInTheDocument();
+    expect(screen.getByText("Binance Spot · public market data")).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: /BTCUSDT H1 candlestick chart, Binance public data/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Rules and feed" }));
     expect(screen.getByText("BTCUSDT · exchange rules")).toBeInTheDocument();
     expect(screen.getByText("Binance feed")).toBeInTheDocument();
     expect(calls.some((c) => c.url.startsWith("/api/v1/crypto/BTCUSDT/bars"))).toBe(true);
@@ -49,9 +50,9 @@ describe("Trading terminal · Binance", () => {
     const { calls } = mockApi(scenarios.loaded);
     renderApp("/trading");
     await openBinance();
-    expect(await screen.findByText("Crypto paper trading")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("tab", { name: "AI-first" }));
-    expect((await screen.findAllByText("10,000.00 USDT")).length).toBeGreaterThan(0);
+    await userEvent.click(await screen.findByRole("button", { name: "AI-first" }));
+    expect((await screen.findAllByText("start 10,000.00")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("USDT").length).toBeGreaterThan(0);
     expect(screen.getAllByText("BUY").length).toBeGreaterThan(0);
     expect(calls.some((c) => c.url === "/api/v1/paper/signals?engine=binance_spot")).toBe(true);
   });
@@ -60,8 +61,7 @@ describe("Trading terminal · Binance", () => {
     const { calls } = mockApi(scenarios.loaded);
     renderApp("/trading");
     await openBinance();
-    expect(await screen.findByText("Crypto engine")).toBeInTheDocument();
-    expect(screen.getByText("RUNNING")).toBeInTheDocument();
+    expect(within(await screen.findByRole("region", { name: "Crypto PAPER" })).getByText("Running")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Stop crypto" }));
     await userEvent.click(screen.getByLabelText(/end the open crypto PAPER positions/));
     const dialog = screen.getByRole("dialog");
@@ -75,6 +75,7 @@ describe("Trading terminal · Binance", () => {
     const { calls } = mockApi(scenarios.loaded);
     renderApp("/trading");
     await openBinance();
+    await userEvent.click(await screen.findByRole("tab", { name: "Performance" }));
     expect(await screen.findByText("Strategy comparison")).toBeInTheDocument();
     expect(screen.getAllByText("Trend rule").length).toBeGreaterThan(1);  // table row + ledger tab
     expect(screen.getAllByText("Rule + AI veto").length).toBeGreaterThan(1);
@@ -87,9 +88,9 @@ describe("Trading terminal · Binance", () => {
     mockApi(scenarios.empty);
     renderApp("/trading");
     await openBinance();
-    expect(await screen.findByText("The Binance feed is off")).toBeInTheDocument();
+    expect((await screen.findAllByText("The Binance feed is off")).length).toBeGreaterThan(0);
     expect(screen.queryByRole("img", { name: /candlestick chart, Binance/ })).toBeNull();
-    expect(await screen.findByText(/No M15 candles for BTCUSDT/)).toBeInTheDocument();
+    expect(await screen.findByText(/No H1 candles for BTCUSDT/)).toBeInTheDocument();
   });
 
   it("speaks Albanian when the operator chose it", async () => {
@@ -98,8 +99,8 @@ describe("Trading terminal · Binance", () => {
     mockApi(data);
     renderApp("/trading");
     await openBinance();
-    expect(await screen.findByText("Lidhja me Binance është e fikur")).toBeInTheDocument();
-    expect(screen.getByText("Instrumentet crypto")).toBeInTheDocument();
+    expect((await screen.findAllByText("Lidhja me Binance është e fikur")).length).toBeGreaterThan(0);
+    expect(screen.getByRole("group", { name: "Instrumentet crypto" })).toBeInTheDocument();
   });
 
   it("shows the Binance feed and its own path on System health", async () => {
@@ -115,36 +116,23 @@ describe("Trading terminal · Binance", () => {
   it("says on System health that the feed is off", async () => {
     mockApi(scenarios.empty);
     renderApp("/health");
-    expect(await screen.findByText("The Binance feed is off")).toBeInTheDocument();
-    expect(screen.getByText("feed off on the server")).toBeInTheDocument();
+    expect((await screen.findAllByText("The Binance feed is off")).length).toBeGreaterThan(0);
+    expect(await screen.findByText("feed off on the server")).toBeInTheDocument();
   });
 
-  it("shows the Binance link next to MT5 in the header on every page", async () => {
+  it("names Binance beside the two terminals on the overview", async () => {
     mockApi(scenarios.loaded);
     renderApp("/");
-    expect(await screen.findByText("Binance connected")).toBeInTheDocument();
-    expect(screen.getAllByText(/^MT5 /).length).toBeGreaterThan(0);
-  });
-
-  it("says Binance is off in the header when the server has it off", async () => {
-    mockApi(scenarios.empty);
-    renderApp("/");
-    expect(await screen.findByText("Binance off")).toBeInTheDocument();
-  });
-
-  it("shows the Binance link in Albanian", async () => {
-    const data = JSON.parse(JSON.stringify(scenarios.loaded)) as Scenario;
-    (data.settings as { preferences: Record<string, unknown> }).preferences.language = "sq";
-    mockApi(data);
-    renderApp("/");
-    expect(await screen.findByText("Binance i lidhur")).toBeInTheDocument(); // brand names take the masculine (glossary)
+    const sources = (await screen.findByRole("heading", { name: "Market data and terminals" })).closest("section")!;
+    expect(within(sources).getByText("Binance")).toBeInTheDocument();
+    expect(within(sources).getByText("Crypto PAPER")).toBeInTheDocument();
   });
 });
 
 describe("AI Providers · two schedules", () => {
   it("shows a separate crypto schedule with crypto instruments only", async () => {
     mockApi(scenarios.loaded);
-    renderApp("/settings/ai-providers");
+    renderApp("/settings/schedule");
     const crypto = await screen.findByRole("region", { name: "Scheduled crypto analysis" });
     expect(within(crypto).getByLabelText("BTCUSDT")).toBeInTheDocument();
     expect(within(crypto).queryByLabelText("EURUSD")).toBeNull();
@@ -157,21 +145,21 @@ describe("AI Providers · a crypto symbol left in the MT5 schedule", () => {
   it("is shown as removed and never offered or sent by the MT5 card", async () => {
     const base = (scenarios.loaded as Record<string, any>)["config/analysis-schedule"];
     mockApi(scenarios.loaded, { "config/analysis-schedule": { ...base, config: { ...base.config, instruments: [] }, dropped_instruments: ["BTCUSDT"] } });
-    renderApp("/settings/ai-providers");
+    renderApp("/settings/schedule");
     const mt5 = await screen.findByRole("region", { name: "Scheduled analysis" });
     expect(within(mt5).getByText(/Removed from this schedule .*BTCUSDT/)).toBeInTheDocument();
     expect(within(mt5).queryByLabelText("BTCUSDT")).toBeNull();
   });
 });
 
-describe("Overview · the latest signal is a Binance symbol", () => {
+describe("Trading · the latest signal is a Binance symbol", () => {
   it("keeps the MT5 chart on an MT5 instrument instead of asking MT5 for ETHUSDT", async () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
     const loaded = scenarios.loaded as Record<string, any>;
     const overview = { ...loaded.overview, latest_signal: { ...loaded.overview.latest_signal, instrument: "ETHUSDT" } };
     const { calls } = mockApi(scenarios.loaded, { overview });
-    renderApp("/");
-    expect((await screen.findAllByRole("img", { name: /XAUUSD M15 candlestick chart/ })).length).toBeGreaterThan(0);
+    renderApp("/trading/intraday");
+    await waitFor(() => expect(calls.some((c) => /^\/api\/v1\/market\/XAUUSD\/bars\?.*timeframe=M15/.test(c.url))).toBe(true));
     expect(calls.some((c) => c.url.startsWith("/api/v1/market/ETHUSDT/bars"))).toBe(false);
     expect(screen.queryByText(/ETHUSDT is not offered by the broker/)).toBeNull();
   });

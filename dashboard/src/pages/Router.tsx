@@ -143,7 +143,7 @@ function StrategiesCard({ data }: { data: RouterStatus }) {
         empty={<EmptyState compact title="No strategy version is registered" />}
         columns={[
           { key: "strategy", header: "Strategy", cell: (s) => <span><span className="font-medium text-ink">{s.strategy_id}</span> <span className="text-ink-3">v{s.version_label}</span></span> },
-          { key: "market", header: "Market", cell: (s) => `${s.instrument} ${s.timeframe}`, hideBelow: "sm" },
+          { key: "market", header: "Market", cell: (s) => `${s.instrument} ${s.timeframe}` },
           { key: "mode", header: "Assignment", cell: (s) => <Badge tone={s.assignment.mode === "disabled" ? "neutral" : "warn"}>{MODE_LABEL[s.assignment.mode]}</Badge> },
           { key: "qualified", header: "Qualification", cell: (s) => <Badge tone={s.qualification.qualified ? "ok" : "bad"}>{`${s.qualification.qualified ? t("QUALIFIED") : t("NOT QUALIFIED")} ${checkCount(s.qualification.checks)}`}</Badge> },
           { key: "broker", header: "Broker compatibility", cell: (s) => <Badge tone={COMPAT[s.compatibility.state].tone}>{COMPAT[s.compatibility.state].label}</Badge> },

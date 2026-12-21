@@ -42,16 +42,16 @@ describe("candles", () => {
       expect(svg.querySelectorAll("rect").length).toBeGreaterThan(60); // bodies + volume
       expect(screen.getByText("AI BUY")).toBeInTheDocument();
       expect(screen.getByText("AI SELL ✕")).toBeInTheDocument(); // rejected by risk: hollow and marked
-      expect(screen.getByText("TP · PAPER")).toBeInTheDocument();
-      expect(screen.getByText("SL · PAPER")).toBeInTheDocument();
+      expect(screen.getByText("TP 1.08700")).toBeInTheDocument();
+      expect(screen.getByText("SL 1.08300")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument();
     });
   });
 
   it("explains missing bars instead of drawing an empty chart", async () => {
     mockApi(scenarios.empty);
-    renderApp("/trading");
-    expect((await screen.findAllByText(/No M15 bars for/)).length).toBeGreaterThan(0);
+    renderApp("/trading/intraday");
+    expect((await screen.findAllByText(/^(No M15 bars for|Bars unavailable)/)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/MAQ_GATEWAY_URL/).length).toBeGreaterThan(0);
   });
 
@@ -189,13 +189,13 @@ describe("chart view and placement", () => {
     expect(drawn(svgOf()).length).toBeLessThan(before);
   });
 
-  it("places a position that starts in a gap at the next candle, not at the last one", () => {
+  it("draws the levels of an open position over the whole chart, and its entry at the next candle after a gap", () => {
     const all = bars(40);
     const gapped = [...all.slice(0, 20), ...all.slice(26)]; // 6 bars missing (e.g. a weekend)
-    render(chart(gapped, { initialCount: 34, levels: [{ t: T0 + 22 * M15, side: "BUY", entry: 1003, sl: 1000, tp: 1006, label: "PAPER" }] }));
-    const step = (800 - 80) / 34;
-    const x = Number(svgOf().querySelector('line[data-level="Entry"]')!.getAttribute("x1"));
-    expect(x).toBeCloseTo(20 * step, 3); // the first candle after the gap
+    render(chart(gapped, { initialCount: 34, levels: [{ t: T0 + 22 * M15, side: "BUY", entry: 1003, sl: 1000, tp: 1006, label: "PAPER" }],
+      markers: [{ t: T0 + 22 * M15, action: "BUY", approved: true }] }));
+    expect(Number(svgOf().querySelector('line[data-level="Entry"]')!.getAttribute("x1"))).toBe(0);
+    expect(Number(svgOf().querySelector("path[data-marker-t]")!.getAttribute("data-marker-t"))).toBe(T0 + 26 * M15); // the first candle after the gap
   });
 
   it("places a marker that lies in a gap on the next candle and drops one before the first candle", () => {
@@ -212,6 +212,7 @@ describe("chart view and placement", () => {
     const two = [1, 2].map((k) => ({ t: at, action: "BUY" as const, approved: true, detail: `signal-${k}` }));
     const { rerender } = render(chart(candles, { markers: two }));
     expect(svgOf().querySelectorAll("path[data-marker-t]")).toHaveLength(2);
+    act(() => { svgOf().dispatchEvent(Object.assign(new MouseEvent("pointermove", { clientX: 670, clientY: 40, bubbles: true }), { pointerType: "mouse" })); });
     expect(screen.getByText(/signal-1/)).toBeInTheDocument();
     expect(screen.getByText(/signal-2/)).toBeInTheDocument();
     rerender(chart(candles, { markers: Array.from({ length: 5 }, () => ({ t: at, action: "BUY" as const, approved: true })) }));

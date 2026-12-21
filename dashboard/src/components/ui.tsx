@@ -1,6 +1,6 @@
-import { AlertTriangle, Inbox, Loader2, Lock, RefreshCw } from "lucide-react";
+import { AlertTriangle, ChevronRight, Inbox, Loader2, Lock, RefreshCw } from "lucide-react";
 import { useDensity } from "../lib/tableView";
-import { Children, createContext, useContext, type ReactNode } from "react";
+import { Children, createContext, useContext, useState, type ReactNode } from "react";
 import { ApiError } from "../api/client";
 import { DASH, formatPercent, formatTimestamp, localZoneName, relativeTime, titleCase } from "../lib/format";
 import { actionTone, usePreferences } from "../lib/preferences";
@@ -27,9 +27,9 @@ export function Card({ title, subtitle, actions, children, className, padded = t
         <header className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line px-4 py-2">
           <div className="min-w-0">
             {title && <h2 className="truncate text-[15px] font-semibold text-ink">{tr(title)}</h2>}
-            {subtitle && <p className="text-xs text-ink-3">{tr(subtitle)}</p>}
+            {subtitle && <p className="text-xs text-ink-3 [overflow-wrap:anywhere]">{tr(subtitle)}</p>}
           </div>
-          {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+          {actions && <div className="flex min-w-0 flex-wrap items-center gap-2 sm:shrink-0">{actions}</div>}
         </header>
       )}
       <div className={padded ? "p-4" : undefined}>{children}</div>
@@ -40,16 +40,15 @@ export function Card({ title, subtitle, actions, children, className, padded = t
 /** What the header already says (the area, and its tab): a page title that repeats it stays for a screen reader only. */
 export const PageTitles = createContext<readonly string[]>([]);
 
+/** The header already shows the area, so the page's own title and its description are there for a screen reader; actions stay visible. */
 export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
   const tr = useTr();
   const shown = useContext(PageTitles).includes(title);
   return (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h1 className={shown ? "sr-only" : "text-[17px] font-semibold leading-6 text-ink"}>{tr(title)}</h1>
-        {description && <p className="max-w-4xl text-[13px] text-ink-3">{tr(description)}</p>}
-      </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    <div className={cx("flex flex-wrap items-center justify-between gap-3", (!shown || Boolean(actions)) && "mb-4")}>
+      <h1 className={shown ? "sr-only" : "text-[17px] font-semibold leading-6 text-ink"}>{tr(title)}</h1>
+      {description && <p className="sr-only">{tr(description)}</p>}
+      {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
@@ -116,9 +115,9 @@ export function ExecutionDisabledBadge() {
   const t = useT();
   return (
     <span title={t("Broker writes are locked in code. No order can be sent.")}
-      className="inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-line bg-surface px-3 text-[13px] text-ink">
+      className="inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-line bg-surface px-3 text-[13px] text-ink max-sm:w-8 max-sm:justify-center max-sm:px-0">
       <Lock className="size-3.5 text-ink-3" aria-hidden />
-      {t("Writes locked")}
+      <span className="max-sm:sr-only">{t("Writes locked")}</span>
     </span>
   );
 }
@@ -232,9 +231,9 @@ export function EmptyState({ title, children, icon, action, compact }: {
 }) {
   const tr = useTr();
   return (
-    <div className={cx("flex flex-col items-center justify-center gap-2 px-4 text-center", compact ? "py-5" : "py-10")} role="status">
-      <div className="grid size-9 place-items-center rounded-full bg-surface-2 text-ink-3">{icon ?? <Inbox className="size-4" aria-hidden />}</div>
-      <div className="text-sm font-medium text-ink-2">{tr(title)}</div>
+    <div className={cx("flex flex-col items-center justify-center gap-2 px-4 text-center", compact ? "py-6" : "py-10")} role="status">
+      {(icon || !compact) && <div className="grid size-9 place-items-center rounded-full bg-surface-2 text-ink-3">{icon ?? <Inbox className="size-4" aria-hidden />}</div>}
+      <div className="text-sm font-medium text-ink">{tr(title)}</div>
       {children && <div className="max-w-md text-xs leading-relaxed text-ink-3 [overflow-wrap:anywhere]">{tr(children)}</div>}
       {action && <div className="mt-1">{action}</div>}
     </div>
@@ -261,6 +260,14 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
       )}
     </div>
   );
+}
+
+/** What stands where rows are missing: still loading, could not be read, or truly none. A failed read is never "nothing there". */
+export function NoRows({ reads, title, children }: { reads: Array<{ data: unknown; isError: boolean }>; title: string; children?: ReactNode }) {
+  const t = useT();
+  if (reads.some((r) => r.isError)) return <EmptyState compact title="Could not be read">{t("This is unknown, not empty. It is read again by itself.")}</EmptyState>;
+  if (reads.some((r) => r.data === undefined)) return <Loading />;
+  return <EmptyState compact title={title}>{children}</EmptyState>;
 }
 
 export function Loading({ label = "Loading" }: { label?: string }) {
@@ -293,18 +300,16 @@ export interface Column<T> {
   /** Allow this column to wrap (long text). Other columns stay on one line and the table scrolls. */
   wrap?: boolean;
   /** Hide below this breakpoint to keep small screens readable. */
-  hideBelow?: "sm" | "md" | "lg" | "xl" | "2xl";
+  /** left out on tablets and laptops only; a phone scrolls the whole table sideways */
+  hideBelow?: "xl" | "2xl";
 }
 
 const HIDE: Record<NonNullable<Column<unknown>["hideBelow"]>, string> = {
-  sm: "hidden sm:table-cell",
-  md: "hidden md:table-cell",
-  lg: "hidden lg:table-cell",
-  xl: "hidden xl:table-cell",
-  "2xl": "hidden 2xl:table-cell",
+  xl: "sm:max-xl:hidden",
+  "2xl": "sm:max-2xl:hidden",
 };
 
-export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense, sticky, selected }: {
+export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense, sticky, selected, expand }: {
   rows: T[];
   columns: Column<T>[];
   rowKey: (row: T) => string;
@@ -315,28 +320,31 @@ export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense, 
   sticky?: boolean;
   /** Key of the highlighted (selected) row. */
   selected?: string | null;
+  /** What a row opens to. */
+  expand?: (row: T) => ReactNode;
 }) {
+  const [openRows, setOpenRows] = useState<ReadonlySet<string>>(new Set());
   const tr = useTr();
   const t = useT();
   const [density] = useDensity();
   const tight = dense || density === "compact";
-  if (rows.length === 0) return <>{empty ?? <EmptyState title="Nothing recorded yet" />}</>;
   return (
     <div className={cx("max-w-full overflow-x-auto overscroll-x-contain [scrollbar-width:thin]", sticky && "max-h-[70vh] overflow-y-auto")} role="region" aria-label={t("Scrollable table")} tabIndex={0}>
       <table className="w-full min-w-full border-collapse text-sm">
         <thead>
           <tr className="sticky top-0 z-[1] border-b border-line bg-surface text-left text-xs text-ink-3">
+            {expand && <th scope="col" className="w-12 pl-4"><span className="sr-only">{t("Details")}</span></th>}
             {columns.map((column) => (
-              <th key={column.key} scope="col" className={cx("whitespace-nowrap px-3 py-2 font-medium first:pl-4 last:pr-4", sticky && "sticky top-0 z-10 bg-surface shadow-[inset_0_-1px_0_var(--color-line)]", column.align === "right" && "text-right", column.align === "center" && "text-center", column.hideBelow && HIDE[column.hideBelow])}>
+              <th key={column.key} scope="col" className={cx("h-10 whitespace-nowrap px-4 font-medium", sticky && "sticky top-0 z-10 bg-surface shadow-[inset_0_-1px_0_var(--color-line)]", column.align === "right" && "text-right", column.align === "center" && "text-center", column.hideBelow && HIDE[column.hideBelow])}>
                 {tr(column.header)}
               </th>
             ))}
           </tr>
         </thead>
         <tbody className="divide-y divide-line text-[13px]">
-          {rows.map((row) => (
+          {rows.map((row) => { const key = rowKey(row); const isOpen = openRows.has(key); return [
             <tr
-              key={rowKey(row)}
+              key={key}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
               onKeyDown={onRowClick ? (event) => {
                 if (event.key === "Enter") onRowClick(row);
@@ -347,15 +355,19 @@ export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense, 
               className={cx(onRowClick && "cursor-pointer hover:bg-surface-2 focus:bg-surface-2 focus:outline-none",
                 selected !== undefined && selected === rowKey(row) && "bg-surface-2 shadow-[inset_2px_0_0_var(--accent)]")}
             >
+              {expand && <td className="w-12 pl-4"><button type="button" aria-expanded={isOpen} aria-label={t("Details")} onClick={(e) => { e.stopPropagation(); setOpenRows((o) => { const next = new Set(o); if (!next.delete(key)) next.add(key); return next; }); }}
+                className="grid size-6 place-items-center rounded-md border border-line text-ink-3 hover:text-ink"><ChevronRight className={cx("size-3.5", isOpen && "rotate-90")} aria-hidden /></button></td>}
               {columns.map((column) => (
-                <td key={column.key} className={cx("px-3 align-middle text-ink-2 first:pl-4 last:pr-4", column.wrap ? "min-w-[12rem] [overflow-wrap:anywhere]" : "whitespace-nowrap", tight ? "py-1.5" : "py-2.5", column.align === "right" && "text-right", column.align === "center" && "text-center", column.hideBelow && HIDE[column.hideBelow], column.className)}>
+                <td key={column.key} className={cx("px-4 align-middle text-ink", column.wrap ? "min-w-[12rem] [overflow-wrap:anywhere]" : "whitespace-nowrap", tight ? "h-8 py-1" : "h-11 py-1.5", column.align === "right" && "text-right", column.align === "center" && "text-center", column.hideBelow && HIDE[column.hideBelow], column.className)}>
                   {column.cell(row)}
                 </td>
               ))}
-            </tr>
-          ))}
+            </tr>,
+            expand && isOpen && <tr key={`${key}-more`} className="bg-surface-2"><td colSpan={columns.length + 1} className="px-4 pb-4 pt-3 text-ink-3">{expand(row)}</td></tr>,
+          ]; })}
         </tbody>
       </table>
+      {rows.length === 0 && (empty ?? <EmptyState compact title="Nothing recorded yet" />)}
     </div>
   );
 }
@@ -491,13 +503,15 @@ function TitleText({ text }: { text: string }) {
   return <>{t(text)}</>;
 }
 
-export function Button({ children, onClick, disabled, tone = "neutral", type = "button", title }: {
+export function Button({ children, onClick, disabled, tone = "neutral", type = "button", title, size = "sm" }: {
   children: ReactNode;
   onClick?: () => void;
   disabled?: boolean;
   tone?: "neutral" | "primary" | "danger";
   type?: "button" | "submit";
   title?: string;
+  /** lg: the 40 px controls of an engine. */
+  size?: "sm" | "lg";
 }) {
   const styles = {
     neutral: "border border-field bg-surface-2 text-ink hover:border-ink-3",
@@ -507,7 +521,8 @@ export function Button({ children, onClick, disabled, tone = "neutral", type = "
   const tr = useTr();
   return (
     <button type={type} onClick={onClick} disabled={disabled} title={title}
-      className={cx("inline-flex min-h-8 items-center justify-center gap-2 rounded-lg px-3 py-1 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50", styles)}>
+      className={cx("inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium disabled:cursor-not-allowed", size === "lg" ? "min-h-10 px-4 text-sm max-sm:min-h-12" : "min-h-8 px-3 py-1 text-[13px] max-sm:min-h-11",
+        disabled && tone === "danger" ? "border border-rose-500/55 bg-surface-2 text-ink-3" : cx(styles, "disabled:opacity-45"), tone === "danger" && "font-semibold")}>
       {Children.map(children, (c) => tr(c))}
     </button>
   );

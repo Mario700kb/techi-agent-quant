@@ -7,7 +7,9 @@ import { Link } from "react-router";
 import { ApiError, api } from "../api/client";
 import { useAnalysisConfig, useSettings } from "../api/hooks";
 import type { AnalysisConfigView, AnalysisPreferences, Preferences, SettingsView } from "../api/types";
-import { Badge, Card, Grid, KeyValue, Notice, PageHeader, QueryView } from "../components/ui";
+import { TechDetails } from "../components/kit";
+import { FieldRow } from "../components/kitV31";
+import { Badge, Button, Card, Grid, KeyValue, Notice, PageHeader, QueryView } from "../components/ui";
 import { InstallAppButton, isStandalone, useInstallPrompt } from "../components/InstallApp";
 
 const RESEARCH = [
@@ -19,28 +21,45 @@ const RESEARCH = [
 ] as const;
 import { DASH, formatPercent, titleCase } from "../lib/format";
 
+/** Preferences: how the dashboard looks, for every device of the operator. */
 export function SettingsPage() {
   const settings = useSettings();
   return (
     <>
-      <PageHeader title="Settings" description="Display preferences can be changed here. Everything else is shown read-only." />
-      <QueryView query={settings}>{(data) => <SettingsBody data={data} />}</QueryView>
+      <PageHeader title="Preferences" description="Display preferences can be changed here. Everything else is shown read-only." />
+      <QueryView query={settings}>{(data) => <div className="space-y-4"><PreferencesForm preferences={data.preferences} /><InstallAppCard /></div>}</QueryView>
     </>
   );
 }
 
-function SettingsBody({ data }: { data: SettingsView }) {
+/** Maintenance: the tools that are rarely needed, and the configuration files as they stand. Read only. */
+export function MaintenancePage() {
+  const settings = useSettings();
+  return (
+    <>
+      <PageHeader title="Maintenance" description="Tools that are rarely needed and the configuration files as the server reads them." />
+      <div className="space-y-4">
+        <Card title="Maintenance" subtitle="each tool opens where it runs and asks for its own confirmation">
+          <FieldRow label="Legacy evidence register" action={<Go to="/advanced?tab=legacy" />}><T>read only</T></FieldRow>
+          <FieldRow label="Factory history" action={<Go to="/advanced?tab=factory-campaigns" />}><T>campaigns, backtests and evidence of the retired workflow</T></FieldRow>
+          <FieldRow label="Strategy registry" action={<Go to="/strategies?tab=versions" />}><T>register a bundled strategy file</T></FieldRow>
+          <FieldRow label="Engine output and gateway checks" action={<Go to="/health" />}><T>re-read local files, gateway diagnostics, provider checks</T></FieldRow>
+        </Card>
+        <QueryView query={settings}>{(data) => <TechDetails summary="Configuration files, read only"><ReadOnly data={data} /></TechDetails>}</QueryView>
+      </div>
+    </>
+  );
+}
+const Go = ({ to }: { to: string }) => <Link to={to} className="inline-flex h-8 items-center rounded-lg border border-field px-3 text-[13px] font-medium text-ink hover:bg-surface-2"><T>Open…</T></Link>;
+
+function ReadOnly({ data }: { data: SettingsView }) {
   const st = useServerText();
   const t = useT();
   return (
     <div className="space-y-4">
       <Notice tone="info" title="Read-only configuration">{st(data.read_only_notice)}</Notice>
       {data.config_error && <Notice tone="bad" title="Configuration is invalid">{data.config_error}</Notice>}
-      <Grid className="lg:grid-cols-2">
-        <PreferencesForm preferences={data.preferences} />
-        <AnalysisPreferencesPanel />
-      </Grid>
-      <Grid className="lg:grid-cols-2">
+      <Grid>
         <Card title="Execution safety" actions={<Lock className="size-4 text-ink-3" aria-hidden />}>
           <KeyValue
             items={[
@@ -52,7 +71,6 @@ function SettingsBody({ data }: { data: SettingsView }) {
           />
           <p className="mt-3 text-xs text-ink-3"><T>These protections are mandatory and cannot be changed from the dashboard.</T></p>
         </Card>
-        <InstallAppCard />
       </Grid>
       <Grid className="lg:grid-cols-3">
         <Card title="AI agents">
@@ -142,41 +160,39 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
     save.mutate({ ...draft, instruments: instruments.split(/[\s,]+/).filter(Boolean) });
   };
   const t = useT();
-  const field = "mt-1 min-h-9 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-action focus:outline-none";
+  const field = "h-9 w-full max-w-sm rounded-lg border border-field bg-canvas px-3 text-[13px] text-ink focus:border-action focus:outline-none";
   const error = save.error instanceof ApiError ? t("The API rejected these values (check the instrument symbols and the refresh interval).") : save.error ? t("Could not save.") : null;
   return (
-    <Card title="Display preferences">
-      <form onSubmit={submit} className="grid grid-cols-1 gap-3 sm:grid-cols-2" aria-label={t("Display preferences")}>
-        <label className="text-xs text-ink-3">{t("Language")}
-          <select className={field} value={draft.language ?? "en"} onChange={(e) => setDraft({ ...draft, language: e.target.value as NonNullable<Preferences["language"]> })}>
+    <Card title="Preferences" subtitle="stored on the server for every device">
+      <form onSubmit={submit} aria-label={t("Display preferences")}>
+        <FieldRow label="Language" htmlFor="pref-language">
+          <select id="pref-language" className={field} value={draft.language ?? "en"} onChange={(e) => setDraft({ ...draft, language: e.target.value as NonNullable<Preferences["language"]> })}>
             <option value="en">English</option><option value="sq">Shqip</option>
           </select>
-        </label>
-        <label className="text-xs text-ink-3">{t("Theme")}
-          <select className={field} value={draft.theme} onChange={(e) => setDraft({ ...draft, theme: e.target.value as Preferences["theme"] })}>
-            <option value="dark">{t("Dark")}</option><option value="light">{t("Light")}</option>
-          </select>
-        </label>
-        <label className="text-xs text-ink-3">{t("Up / down colours")}
-          <select className={field} value={draft.price_colors} onChange={(e) => setDraft({ ...draft, price_colors: e.target.value as Preferences["price_colors"] })}>
-            <option value="green_up">{t("Green up / red down")}</option><option value="red_up">{t("Red up / green down")}</option><option value="colorblind">{t("Colour-blind (blue / orange)")}</option>
-          </select>
-        </label>
-        <label className="text-xs text-ink-3">{t("Time zone")}
-          <select className={field} value={draft.timezone} onChange={(e) => setDraft({ ...draft, timezone: e.target.value as Preferences["timezone"] })}>
+        </FieldRow>
+        <FieldRow label="Time zone" htmlFor="pref-timezone">
+          <select id="pref-timezone" className={field} value={draft.timezone} onChange={(e) => setDraft({ ...draft, timezone: e.target.value as Preferences["timezone"] })}>
             <option value="utc">UTC</option><option value="local">{t("Browser local time")}</option>
           </select>
-        </label>
-        <label className="text-xs text-ink-3">{t("Refresh interval (seconds, 5–300)")}
-          <input type="number" min={5} max={300} className={field} value={draft.refresh_seconds} onChange={(e) => setDraft({ ...draft, refresh_seconds: Number(e.target.value) })} />
-        </label>
-        <label className="text-xs text-ink-3 sm:col-span-2">{t("Monitored instruments (comma-separated)")}
-          <input className={field} value={instruments} onChange={(e) => setInstruments(e.target.value)} placeholder="XAUUSD, EURUSD, GBPUSD" />
-        </label>
-        <div className="flex items-center gap-3 sm:col-span-2">
-          <button type="submit" disabled={save.isPending} className="min-h-9 rounded-md bg-action px-3 py-1.5 text-sm font-medium text-on-action hover:bg-action-hover disabled:opacity-50">
-            {t("Save preferences")}
-          </button>
+        </FieldRow>
+        <FieldRow label="Theme" htmlFor="pref-theme">
+          <select id="pref-theme" className={field} value={draft.theme} onChange={(e) => setDraft({ ...draft, theme: e.target.value as Preferences["theme"] })}>
+            <option value="dark">{t("Dark")}</option><option value="light">{t("Light")}</option>
+          </select>
+        </FieldRow>
+        <FieldRow label="Up / down colours" htmlFor="pref-colours">
+          <select id="pref-colours" className={field} value={draft.price_colors} onChange={(e) => setDraft({ ...draft, price_colors: e.target.value as Preferences["price_colors"] })}>
+            <option value="green_up">{t("Green up / red down")}</option><option value="red_up">{t("Red up / green down")}</option><option value="colorblind">{t("Colour-blind (blue / orange)")}</option>
+          </select>
+        </FieldRow>
+        <FieldRow label="Refresh interval (seconds, 5–300)" htmlFor="pref-refresh">
+          <input id="pref-refresh" type="number" min={5} max={300} className={field} value={draft.refresh_seconds} onChange={(e) => setDraft({ ...draft, refresh_seconds: Number(e.target.value) })} />
+        </FieldRow>
+        <FieldRow label="Monitored instruments (comma-separated)" htmlFor="pref-instruments">
+          <input id="pref-instruments" className={field} value={instruments} onChange={(e) => setInstruments(e.target.value)} placeholder="XAUUSD, EURUSD, GBPUSD" />
+        </FieldRow>
+        <div className="flex items-center gap-3 pt-4">
+          <Button type="submit" tone="primary" disabled={save.isPending}>{t("Save preferences")}</Button>
           {save.isSuccess && <span className="text-xs text-emerald-500">{t("Saved.")}</span>}
           {error && <span className="text-xs text-rose-500" role="alert">{error}</span>}
         </div>
@@ -185,7 +201,7 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
   );
 }
 
-function AnalysisPreferencesPanel() {
+export function AnalysisPreferencesPanel() {
   const config = useAnalysisConfig();
   return (
     <Card title="AI analysis preferences" subtitle="Defaults for the analysis form and per-call cost estimates (display only)">

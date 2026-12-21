@@ -288,7 +288,7 @@ describe("SF2 closure: research director, learning-guided mutation, validation a
         exploratory_label: "x", statuses: [], actions: [],
       },
     });
-    renderApp("/research");
+    renderApp("/research?view=campaigns");
     expect(await screen.findByText("Independent validation")).toBeInTheDocument();
     expect(screen.getByText("research results cannot be validated or promoted")).toBeInTheDocument();
     expect(screen.getByText("258")).toBeInTheDocument();

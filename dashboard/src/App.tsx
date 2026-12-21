@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, type ReactNode } from "react";
-import { Link, Navigate, Route, Routes, useLocation } from "react-router";
+import { Link, Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { Layout, NAV_GROUPS } from "./components/Layout";
-import { Button, EmptyState, Loading } from "./components/ui";
+import { Button, Card, EmptyState, Loading, PageHeader } from "./components/ui";
 import { T, useT } from "./lib/i18n";
 import { AuthGate } from "./lib/auth";
 import { PreferencesProvider } from "./lib/preferences";
@@ -15,7 +15,6 @@ const DiagnosticsPage = lazy(() => import("./pages/Diagnostics").then((m) => ({ 
 const AiModelsPage = lazy(() => import("./pages/AiModels").then((m) => ({ default: m.AiModelsPage })));
 const AiProfilesPage = lazy(() => import("./pages/AiProfiles").then((m) => ({ default: m.AiProfilesPage })));
 const AiProvidersPage = lazy(() => import("./pages/AiProviders").then((m) => ({ default: m.AiProvidersPage })));
-const ChartsPage = lazy(() => import("./pages/Charts").then((m) => ({ default: m.ChartsPage })));
 const ControlPage = lazy(() => import("./pages/Control").then((m) => ({ default: m.ControlPage })));
 const ConfigHistoryPage = lazy(() => import("./pages/ConfigHistory").then((m) => ({ default: m.ConfigHistoryPage })));
 const FactoryPage = lazy(() => import("./pages/Factory").then((m) => ({ default: m.FactoryPage })));
@@ -35,6 +34,9 @@ const RiskPage = lazy(() => import("./pages/Risk").then((m) => ({ default: m.Ris
 const RouterPage = lazy(() => import("./pages/Router").then((m) => ({ default: m.RouterPage })));
 const RunPage = lazy(() => import("./pages/Run").then((m) => ({ default: m.RunPage })));
 const SchedulerPage = lazy(() => import("./pages/Scheduler").then((m) => ({ default: m.SchedulerPage })));
+const AnalysisSchedulePage = lazy(() => import("./pages/AiProviders").then((m) => ({ default: m.AnalysisSchedulePage })));
+const MaintenancePage = lazy(() => import("./pages/Settings").then((m) => ({ default: m.MaintenancePage })));
+const ScalpingSettingsPage = lazy(() => import("./pages/ScalpingSettings").then((m) => ({ default: m.ScalpingSettingsPage })));
 const SettingsPage = lazy(() => import("./pages/Settings").then((m) => ({ default: m.SettingsPage })));
 const SignalsPage = lazy(() => import("./pages/Signals").then((m) => ({ default: m.SignalsPage })));
 const TradingPage = lazy(() => import("./pages/Trading").then((m) => ({ default: m.TradingPage })));
@@ -56,15 +58,27 @@ export class PageLoadBoundary extends Component<{ children: ReactNode }, { faile
   }
 }
 
+/** Older links to the trading charts open the same engine's workspace (query kept). */
+function OldCharts() {
+  const { portfolio } = useParams();
+  const { search } = useLocation();
+  return <Navigate to={`/trading/${portfolio}${search}`} replace />;
+}
+
 /** An address that is no page: the nine areas, so that nobody is left at a dead end. */
 function NotFound() {
   const t = useT();
+  const { pathname } = useLocation();
   return (
-    <EmptyState title="Page not found">
-      <span className="mt-3 flex flex-wrap justify-center gap-2">
-        {NAV_GROUPS.map((g) => <Link key={g.group} to={g.items[0]!.to} className="inline-flex h-9 items-center rounded-lg border border-line px-3 text-[13px] text-ink hover:bg-surface-2">{t(g.group)}</Link>)}
-      </span>
-    </EmptyState>
+    <>
+      <PageHeader title="Page not found" />
+      <Card title="Page not found" subtitle={pathname}>
+        <p className="mb-3 text-ink-3">{t("This address does not exist. Every earlier page has a place in one of the nine areas:")}</p>
+        <div className="flex flex-wrap gap-2">
+          {NAV_GROUPS.map((g) => <Link key={g.group} to={g.items[0]!.to} className="inline-flex h-8 items-center rounded-lg border border-field px-3 text-[13px] font-medium text-ink hover:bg-surface-2">{t(g.group)}</Link>)}
+        </div>
+      </Card>
+    </>
   );
 }
 
@@ -101,11 +115,15 @@ export function App() {
           <Route path="/signals/:signalId" element={<SignalsPage />} />
           <Route path="/risk" element={<RiskPage />} />
           <Route path="/trading" element={<TradingPage />} />
-          <Route path="/charts" element={<Navigate to="/charts/intraday" replace />} />
-          <Route path="/charts/:portfolio" element={<ChartsPage />} />
+          <Route path="/trading/:workspace" element={<TradingPage />} />
+          <Route path="/charts" element={<Navigate to="/trading" replace />} />
+          <Route path="/charts/:portfolio" element={<OldCharts />} />
           <Route path="/control" element={<ControlPage />} />
           <Route path="/health" element={<HealthPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/settings/scalping" element={<ScalpingSettingsPage />} />
+          <Route path="/settings/schedule" element={<AnalysisSchedulePage />} />
+          <Route path="/settings/maintenance" element={<MaintenancePage />} />
           <Route path="/settings/ai-providers" element={<AiProvidersPage />} />
           <Route path="/settings/ai-models" element={<AiModelsPage />} />
           <Route path="/settings/ai-profiles" element={<AiProfilesPage />} />

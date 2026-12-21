@@ -18,6 +18,8 @@ import { createQueryClient } from "../lib/queryClient";
 import { LEARNING_STALE_MS, applyQueryPolicy, followsLiveUpdates } from "../lib/queryPolicy";
 import { mockApi, scenarios } from "./render";
 
+(globalThis as { keepFolds?: boolean }).keepFolds = true; // what a page reads by itself: its folds stay closed
+
 const MINUTE = 60_000;
 
 class FakeEventSource {
@@ -73,13 +75,14 @@ const RESEARCH = {
 
 export const ROUTES = [
   "/", "/agents", "/diagnostics", "/factory", "/research", "/research?campaign=rc-0001", "/strategies", "/learning",
-  "/advanced", "/mt5", "/router", "/terminals", "/scheduler", "/signals", "/risk", "/trading", "/charts/intraday", "/charts/scalping", "/control", "/health",
+  "/advanced", "/mt5", "/router", "/terminals", "/scheduler", "/signals", "/risk", "/trading/intraday", "/trading/scalping", "/trading/crypto", "/control", "/health",
+  "/research?view=campaigns", "/research?view=lessons", "/research?view=candidates", "/research?view=backtests", "/research?view=history", "/strategies?tab=manager", "/signals?view=history", "/signals?view=usage", "/actions",
   "/settings", "/settings/ai-providers", "/settings/ai-models", "/settings/ai-profiles", "/settings/config-history",
-  "/settings/mt5-accounts", "/settings/security",
+  "/settings/mt5-accounts", "/settings/security", "/settings/scalping", "/settings/schedule", "/settings/maintenance",
 ];
 
 /** Pages with live quote charts (market/ticks once a second while visible, by design). */
-const LIVE_CHART_PAGES = new Set(["/", "/trading", "/charts/intraday", "/charts/scalping"]);
+const LIVE_CHART_PAGES = new Set(["/", "/trading/intraday", "/trading/scalping", "/trading/crypto"]);
 
 export interface PageCount { visible: Record<string, number>; hidden: Record<string, number>; visibleTotal: number; hiddenTotal: number }
 
@@ -145,6 +148,7 @@ describe("polling budget per page (reads per minute)", () => {
     const client = createQueryClient({ retry: false });
     const counts = await measure(route, client);
     report[route] = counts;
+    if (process.env.READS) console.log(route, counts.visibleTotal, JSON.stringify(Object.entries(counts.visible).sort((a, b) => b[1] - a[1]).slice(0, 14)));
     client.clear();
     // No read while the document is hidden: no interval, no stream-driven refetch.
     expect(counts.hidden).toEqual({});

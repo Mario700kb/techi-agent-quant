@@ -13,7 +13,7 @@ describe("UtcClock", () => {
     const clock = screen.getByTestId("utc-clock");
     expect(clock).toHaveTextContent("23:31:14");
     expect(clock).toHaveTextContent("UTC");
-    expect(clock).toHaveTextContent("Thu 19 Nov");
+    expect(clock.getAttribute("title")).toContain("Thu 19 Nov");
     expect(clock.getAttribute("title")).toContain("reset at 00:00 UTC");
   });
 
@@ -21,9 +21,9 @@ describe("UtcClock", () => {
     render(<LanguageScope language="sq"><UtcClock now={new Date("2026-11-26T02:44:00Z")} /></LanguageScope>);
     const clock = screen.getByTestId("utc-clock");
     expect(clock).toHaveTextContent("02:44:00");
-    expect(clock.textContent).toMatch(/enj/);
-    expect(clock.textContent).toMatch(/nën/);
-    expect(clock.textContent).not.toMatch(/Thu|Nov/);
+    expect(clock.getAttribute("title")).toMatch(/enj/);
+    expect(clock.getAttribute("title")).toMatch(/nën/);
+    expect(clock.getAttribute("title")).not.toMatch(/Thu|Nov/);
     expect(clock.getAttribute("title")).not.toMatch(/\b(AM|PM)\b/);
   });
 });

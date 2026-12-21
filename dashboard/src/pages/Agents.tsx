@@ -10,6 +10,7 @@ import { useAgent, useAgents, useRuns } from "../api/hooks";
 import type { AgentOutputView, AgentView, ReadinessKey, RunFilters } from "../api/types";
 import { AnalysisHistory, AnalysisPanel } from "../components/Analysis";
 import { Drawer, KpiRow, KpiTile, SectionTitle, StackBar, TechDetails } from "../components/kit";
+import { ConfiguredAgents, LatencyChart } from "../components/aiViews";
 import { agentColor } from "../components/market";
 import {
   ActionBadge,
@@ -48,15 +49,17 @@ export function AgentsPage() {
   return (
     <>
       <PageHeader
-        title="AI Agents"
+        title="Agents"
         description="Research agents, their readiness and results. Run an analysis on demand; results are recorded and nothing is sent to a broker. Opening this page never calls a provider."
-        actions={
+      />
+      <div className="space-y-4">
+        <ConfiguredAgents full actions={
           <Button onClick={() => probe.mutate()} disabled={probe.isPending} title={t("Free checks only: `<cli> --version`, `codex login status`, an unauthenticated GET to each provider's host and the NVIDIA /models listing. No prompt, no tokens.")}>
             <PlugZap className="size-3.5" aria-hidden /> {probe.isPending ? "Checking…" : "Check connectivity (free)"}
           </Button>
-        }
-      />
-      <div className="space-y-4">
+        } />
+        <LatencyChart />
+        <TechDetails summary="Run an analysis, readiness and every run" defaultOpen={Boolean(agentId)}><div className="space-y-4">
         <KpiRow>
           <KpiTile label="Research agents enabled" value={agents.data ? `${research.filter((a) => a.enabled).length} / ${research.length}` : DASH} hint={t("{n} configured", { n: research.filter((a) => a.configured).length })} />
           <KpiTile label="Healthy now" value={agents.data ? String(research.filter((a) => a.enabled && a.activity !== "error").length) : DASH} hint={t("{n} with a failed last run", { n: research.filter((a) => a.activity === "error").length })} />
@@ -110,6 +113,7 @@ export function AgentsPage() {
         </div>
         <AnalysisHistory />
         <RecentRuns />
+        </div></TechDetails>
       </div>
       {agentId && <AgentDetailPanel agentId={agentId} onClose={() => navigate("/agents")} />}
     </>
@@ -270,10 +274,10 @@ export function OutputsTable({ outputs, onOpen, showInstrument }: {
         { key: "status", header: "Status", cell: (o) => <span className="inline-flex gap-1"><StatusPill state={o.status} />{o.simulated && <SimulatedBadge />}</span> },
         { key: "action", header: "Action", cell: (o) => <ActionBadge action={o.action} /> },
         { key: "confidence", header: "Confidence", cell: (o) => <ConfidenceBar value={o.confidence} basis={o.confidence_basis} /> },
-        { key: "latency", header: "Latency", align: "right", cell: (o) => <span className="num text-xs">{formatLatency(o.latency_ms)}</span>, hideBelow: "md" },
-        { key: "tokens", header: "Tokens", align: "right", cell: (o) => <span className="num text-xs">{o.tokens_in === null ? DASH : `${o.tokens_in}/${o.tokens_out ?? DASH}`}</span>, hideBelow: "lg" },
-        { key: "cost", header: "Cost", align: "right", cell: (o) => <span className="num text-xs" title={t("Estimate: tokens x list price")}>{usd(o.cost_usd)}</span>, hideBelow: "lg" },
-        { key: "regime", header: "Regime", cell: (o) => t(titleCase(o.regime)), hideBelow: "lg" },
+        { key: "latency", header: "Latency", align: "right", cell: (o) => <span className="num text-xs">{formatLatency(o.latency_ms)}</span> },
+        { key: "tokens", header: "Tokens", align: "right", cell: (o) => <span className="num text-xs">{o.tokens_in === null ? DASH : `${o.tokens_in}/${o.tokens_out ?? DASH}`}</span> },
+        { key: "cost", header: "Cost", align: "right", cell: (o) => <span className="num text-xs" title={t("Estimate: tokens x list price")}>{usd(o.cost_usd)}</span> },
+        { key: "regime", header: "Regime", cell: (o) => t(titleCase(o.regime)) },
         { key: "note", header: "Rationale / error", wrap: true, cell: (o) => <span className={o.error ? "text-rose-500" : ""}>{o.error ?? o.rationale ?? DASH}</span> },
       ]}
     />
@@ -330,12 +334,12 @@ function RecentRuns() {
             columns={[
               { key: "when", header: "Started", cell: (r) => <Timestamp iso={r.started_at} /> },
               { key: "instrument", header: "Instrument", cell: (r) => <span className="font-medium text-ink">{r.instrument}</span> },
-              { key: "tf", header: "TF", cell: (r) => r.timeframe ?? DASH, hideBelow: "sm" },
-              { key: "source", header: "Source", cell: (r) => <Badge tone="neutral">{t(r.source === "operator" ? "OPERATOR" : r.source === "fixture" ? "FIXTURE" : "CYCLE")}</Badge>, hideBelow: "md" },
+              { key: "tf", header: "TF", cell: (r) => r.timeframe ?? DASH },
+              { key: "source", header: "Source", cell: (r) => <Badge tone="neutral">{t(r.source === "operator" ? "OPERATOR" : r.source === "fixture" ? "FIXTURE" : "CYCLE")}</Badge> },
               { key: "kind", header: "Agents", cell: (r) => (r.simulated ? <SimulatedBadge /> : <Badge tone="info"><T>REAL</T></Badge>) },
               { key: "status", header: "Status", cell: (r) => <StatusPill state={r.status} /> },
-              { key: "agents", header: "Agents ok / failed", cell: (r) => <span className="num text-xs">{r.agents_ok} / {r.agents_failed}</span>, hideBelow: "md" },
-              { key: "cost", header: "AI cost", align: "right", cell: (r) => <span className="num text-xs" title={t("Estimate: tokens x list price")}>{usd(r.cost_usd)}</span>, hideBelow: "md" },
+              { key: "agents", header: "Agents ok / failed", cell: (r) => <span className="num text-xs">{r.agents_ok} / {r.agents_failed}</span> },
+              { key: "cost", header: "AI cost", align: "right", cell: (r) => <span className="num text-xs" title={t("Estimate: tokens x list price")}>{usd(r.cost_usd)}</span> },
               { key: "fusion", header: "Fusion", cell: (r) => <ActionBadge action={r.fusion_action} /> },
               { key: "final", header: "After risk", cell: (r) => <ActionBadge action={r.final_action} /> },
               { key: "origin", header: "Origin", cell: (r) => <OriginBadge origin={r.data_origin} /> },

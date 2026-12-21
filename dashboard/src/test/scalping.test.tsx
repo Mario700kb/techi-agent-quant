@@ -65,23 +65,27 @@ async function openScalping(view: ScalpingView, more: Record<string, unknown> = 
   const mocked = mockApi(scenarios.loaded, { scalping: view, ...more });
   renderApp("/trading");
   fireEvent.click(await screen.findByRole("tab", { name: "Scalping Experimental PAPER" }));
-  const panel = await screen.findByRole("region", { name: "Scalping Experimental PAPER" });
-  return { ...mocked, panel };
+  await screen.findByRole("region", { name: "Scalping Experimental PAPER" }); // the engine's own frame has been read
+  const panel = document.getElementById("workspace-scalping")!; // the workspace: the frame, the chart and its tabs
+  const tab = async (name: RegExp | string) => { fireEvent.click(within(panel).getByRole("tab", { name })); await waitFor(() => expect(within(panel).getByRole("tab", { name })).toHaveAttribute("aria-selected", "true")); };
+  return { ...mocked, panel, tab };
 }
 const writes = (calls: Array<{ method: string; url: string }>) => calls.filter((c) => c.method !== "GET" && c.url.includes("/scalping"));
 
 it("shows the off state with the open gates and a disabled activation", async () => {
-  const { panel } = await openScalping(off());
-  expect(await within(panel).findByText("Off")).toBeInTheDocument();
-  expect(within(panel).getByText(/Quotes are read about every 2 seconds/)).toBeInTheDocument();
-  expect(within(panel).getByText(/nothing is sent to a broker/)).toBeInTheDocument();
+  const { panel, tab } = await openScalping(off());
+  expect(await within(panel).findByText(/^Off$/)).toBeInTheDocument();
+  expect(within(panel).getByText("Inactive")).toBeInTheDocument(); // the source of an engine that does not run
   expect(within(panel).getByRole("button", { name: "Activate" })).toBeDisabled();
-  const note = within(panel).getByText("Activation is disabled: 2 condition(s) open").closest("[role=note]") as HTMLElement;
-  expect(note).toHaveTextContent("Measured quote coverage");
-  expect(note).toHaveTextContent("Virtual ledger consistent");
-  expect(within(panel).getByText("Never activated")).toBeInTheDocument();
+  expect(within(panel).getByText("2 of 4 met")).toBeInTheDocument();
   expect(within(panel).getByRole("button", { name: "Stop new entries" })).toBeDisabled();
   expect(within(panel).getByRole("button", { name: "Emergency stop" })).toBeDisabled();
+  await tab("Protocol and qualification");
+  expect(within(panel).getByText(/Quotes are read about every 2 seconds, and nothing is sent to a broker/)).toBeInTheDocument();
+  expect(within(panel).getByText("Measured quote coverage")).toBeInTheDocument();
+  expect(within(panel).getByText("Virtual ledger consistent")).toBeInTheDocument();
+  expect(within(panel).getAllByText("open")).toHaveLength(2);
+  expect(within(panel).getByText("No active protocol")).toBeInTheDocument();
 });
 
 it("shows a running engine with five positions, the risk numbers and the results kept apart", async () => {
@@ -92,28 +96,28 @@ it("shows a running engine with five positions, the risk numbers and the results
     { experiment_id: "exp-1", evidence: "administrative" as const, reason: "emergency_stop", n: 1, net: -2, commission: 1 },
     { experiment_id: "old", evidence: "reliable" as const, reason: "take_profit", n: 99, net: 999, commission: 1 },
   ];
-  const { panel } = await openScalping(running({ recent, results, refusals_24h: { entry_cooldown: 12, max_positions: 3 }, last_duplicate_at: null }));
-  expect(await within(panel).findByText("activated by the operator")).toBeInTheDocument();
-  const active = within(panel).getByText("Active positions").closest("section") as HTMLElement;
-  expect(within(active).getAllByRole("row")).toHaveLength(1 + 5);
-  expect(within(active).getByText("5 of 5")).toBeInTheDocument();
-  expect(within(active).getByText("reserved")).toBeInTheDocument();
-  expect(within(active).getByText("40s / 900s")).toBeInTheDocument();
+  const { panel, tab } = await openScalping(running({ recent, results, refusals_24h: { entry_cooldown: 12, max_positions: 3 }, last_duplicate_at: null }));
+  expect(await within(panel).findByText(/^Running since 2026-12-21 · 2 trading days$/)).toBeInTheDocument();
+  const table = () => within(panel).getAllByRole("region", { name: "Scrollable table" }).at(-1)!;
+  expect(within(table()).getAllByRole("row")).toHaveLength(1 + 5);
+  expect(within(table()).getByText("reserved")).toBeInTheDocument();
+  expect(within(table()).getByText("0 min 40 s")).toBeInTheDocument();
+  expect(panel).toHaveTextContent("141.50 USD / 125.00 USD"); // open and reserved risk against its limit
+  expect(panel).toHaveTextContent("40.50 USD / 300.00 USD");
+  await tab(/^Protocol/);
   const account = within(panel).getByText("Virtual account and risk").closest("section") as HTMLElement;
   expect(account).toHaveTextContent("112.50 / 125.00");
-  expect(account).toHaveTextContent("40.50 / 300.00");
   expect(account).toHaveTextContent("259.50");
   expect(within(account).getByText("Opened today (a counter, not a quota)")).toBeInTheDocument();
-  expect(within(panel).getByText("Cooldown after the last entry")).toBeInTheDocument();
-  const reliable = within(panel).getByRole("region", { name: "Reliable results" });
-  expect(reliable).toHaveTextContent("3 closed");
+  await tab(/^Refusals/);
+  expect(within(panel).getAllByText("Cooldown after the last entry").length).toBeGreaterThan(0);
+  expect(within(panel).getByText(/None recorded/)).toBeInTheDocument();
+  await tab("Performance");
+  expect(within(panel).getByRole("region", { name: "Reliable results" })).toHaveTextContent("3 closed");
   expect(within(panel).getByRole("region", { name: "Inconclusive results" })).toHaveTextContent("2 closed");
   expect(within(panel).getByRole("region", { name: "Administrative results" })).toHaveTextContent("1 closed");
   expect(panel).not.toHaveTextContent("999"); // another experiment is not mixed in
   expect(within(panel).queryByText(/total/i)).toBeNull();
-  expect(within(panel).getByText("None recorded")).toBeInTheDocument();
-  // running: the configuration cannot be edited
-  expect(within(panel).getByLabelText(/Risk per position/)).toBeDisabled();
   expect(within(panel).getByRole("button", { name: "Activate" })).toBeDisabled();
 });
 
@@ -123,16 +127,17 @@ it("renders an unknown value as unavailable, never as zero", async () => {
     account: { initial_balance: 10000, balance: null, equity: null, unproven_gain: null, margin_used: null },
     risk: { positions: 0, max_positions: 5, open_risk: null, reserved_risk: null, aggregate_limit: null, day: "2026-12-21", day_baseline: null, day_loss: null, day_limit: null, day_remaining: null, breaker_at: null },
   });
-  const { panel } = await openScalping(unknown);
-  const account = (await within(panel).findByText("Virtual account and risk")).closest("section") as HTMLElement;
+  const { panel, tab } = await openScalping(unknown);
+  const quote = within(panel).getByText("Latest quote of the engine").closest("section") as HTMLElement;
+  for (const label of ["Bid", "Ask", "Spread", "Quote age"]) expect(within(quote).getByText(label).parentElement).toHaveTextContent("—");
+  const head = within(panel).getByRole("region", { name: "Scalping Experimental PAPER" });
+  for (const label of ["Balance", "Equity", "Reliable P&L today", "Open + reserved risk", "Open positions", "Daily drawdown"]) expect(within(head).getByText(label).parentElement).toHaveTextContent("—");
+  await tab(/^Protocol/);
+  const account = within(panel).getByText("Virtual account and risk").closest("section") as HTMLElement;
   for (const label of ["Balance", "Equity", "Margin used"]) expect(within(account).getByText(label).parentElement).toHaveTextContent("—");
   for (const label of ["Remaining capacity today", "Loss today"]) expect(within(account).getByText(label).closest("div")).toHaveTextContent("—");
-  expect(within(account).getByText(/Baseline of the day/).closest("div")).toHaveTextContent("—");
   expect(within(account).getByText("Daily breaker").closest("div")).toHaveTextContent("—");
   expect(account.textContent).not.toMatch(/(?<![\d,])0\.00/);
-  const quote = within(panel).getByText("XAUUSD quote").closest("section") as HTMLElement;
-  for (const label of ["Bid", "Ask", "Spread", "Quote age"]) expect(within(quote).getByText(label).parentElement).toHaveTextContent("—");
-  expect(within(quote).getByText(/No usable quote/)).toBeInTheDocument();
 });
 
 it("sends the emergency stop only to its own route, with a reason and no password", async () => {
@@ -203,7 +208,9 @@ it("shows the server's text when it refuses an activation", async () => {
 });
 
 it("refuses out-of-bounds configuration input and sends an accepted change with its base version", async () => {
-  const { calls, panel } = await openScalping(off(), { "scalping/config": json({ version: 4, sha256: "c".repeat(64) }) });
+  const { calls } = mockApi(scenarios.loaded, { scalping: off(), "scalping/config": json({ version: 4, sha256: "c".repeat(64) }) });
+  renderApp("/settings/scalping"); // V3.1: Settings › Trading
+  const panel = document.body;
   const risk = await within(panel).findByLabelText(/Risk per position/);
   expect(risk).toHaveValue(0.25); // a fraction is shown as a percentage
   const save = within(panel).getByRole("button", { name: "Save configuration" });
@@ -251,12 +258,12 @@ it("keeps Intraday PAPER separate: its card is in its own section and the scalpi
   const intraday = await screen.findByRole("tab", { name: "Intraday PAPER" });
   expect(intraday).toHaveAttribute("aria-selected", "true");
   expect(screen.getByRole("tab", { name: "Scalping Experimental PAPER" })).toHaveAttribute("aria-selected", "false");
-  expect(await screen.findByText("Signal paper trading")).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: "Intraday PAPER" })).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Scalping Experimental PAPER" })).toBeNull();
   fireEvent.click(screen.getByRole("tab", { name: "Scalping Experimental PAPER" }));
   expect(await screen.findByRole("region", { name: "Scalping Experimental PAPER" })).toBeInTheDocument();
-  expect(screen.queryByText("Signal paper trading")).toBeNull();
+  expect(screen.queryByRole("region", { name: "Intraday PAPER" })).toBeNull();
   fireEvent.click(screen.getByRole("tab", { name: "Intraday PAPER" }));
-  expect(await screen.findByText("Signal paper trading")).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: "Intraday PAPER" })).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Scalping Experimental PAPER" })).toBeNull();
 });

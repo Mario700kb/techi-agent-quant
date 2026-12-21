@@ -23,7 +23,7 @@ it("has nine areas and no Strategy Factory or Research Laboratory workflow (V3.1
   const paths = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.to));
   expect(paths).not.toContain("/factory");
   // /learning is a tab of the Strategy Manager and /mt5 part of Accounts and terminals (both redirect)
-  expect(paths).toEqual(expect.arrayContaining(["/research", "/strategies", "/advanced", "/trading", "/control", "/terminals"]));
+  expect(paths).toEqual(expect.arrayContaining(["/research", "/strategies", "/advanced", "/trading", "/control", "/health"]));
   expect(new Set(paths).size).toBe(paths.length); // no duplicate navigation entry
 });
 
@@ -57,7 +57,7 @@ it("v03.9.4-rc3: one simple AI-generation form; templates, datasets, costs and l
         first_opportunity: null, development_backtests: 12, robustness_backtests: 12, reserved_backtests: 8, max_backtests: 300,
         min_max_backtests: 16, default_max_backtests: 26, rule: "r" } },
   });
-  renderApp("/factory?tab=lab"); // the former Research Lab link opens Strategy Research
+  renderApp("/research?view=campaigns");
   fireEvent.click(await screen.findByText("Advanced form")); // P2-02: the complete form (the wizard is /research/new)
   // the normal workflow asks only for these; no strategy version list, no dataset or cost selects outside Advanced
   for (const label of ["Campaign name", "Instrument", "Timeframe", "AI model", "Research objective", "Maximum strategy versions", "Maximum AI budget (USD)"]) {
@@ -113,7 +113,7 @@ it("v03.9.4-rc3: without a resolvable configuration the AI-generation form fails
         problems: ["no registered development dataset of the released D span xauusd-factory-is"] } },
     "research/inputs": { configured: true, strategies: [], datasets: [], cost_models: [] },
   });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   fireEvent.click(await screen.findByText("Advanced form")); // P2-02: the complete form (the wizard is /research/new)
   fireEvent.change(screen.getByLabelText("Campaign name"), { target: { value: "x" } });
   expect(screen.getByText("No eligible configuration")).toBeInTheDocument();
@@ -136,7 +136,7 @@ it("Strategy Manager shows the research result apart from the lifecycle (a devel
           ea_compatible: { compatible: false, reason: "only agent_quant_mt5 versions run in the MT5 EA" } } } }],
   };
   mockApi(scenarios.loaded, { "factory/manager": list });
-  renderApp("/strategies");
+  renderApp("/strategies?tab=manager");
   const row = (await screen.findByText("SF-XAU-B3-H5-VEX-V1 v0.1")).closest("tr")!;
   expect(within(row).getByText("research_eligible")).toBeInTheDocument();
   expect(within(row).getByText("rc-0002, rc-0003")).toBeInTheDocument();
@@ -219,7 +219,7 @@ it("Strategy Manager shows the lifecycle track, PAPER/DEMO eligibility only, the
     ],
   };
   mockApi(scenarios.loaded, { "factory/manager": list });
-  renderApp("/strategies");
+  renderApp("/strategies?tab=manager");
   const rowOf = async (n: string) => (await screen.findByText(`S-${n} v1.0`)).closest("tr")!;
   expect(within(await rowOf("a")).getByText("PAPER: blocked")).toBeInTheDocument();
   expect(within(await rowOf("b")).getByText("PAPER: eligible")).toBeInTheDocument();
@@ -251,6 +251,6 @@ it("the overview lists what needs the operator from the actions inbox and links 
   const link = await screen.findByRole("link", { name: "Start the draft campaign DRAFT-X" });
   expect(link).toHaveAttribute("href", "/research?campaign=rc-0040");
   expect(screen.queryByText(/Decide approval request/)).toBeNull(); // a blocked action is not "needs your action"
-  expect(screen.getByRole("link", { name: "All operator actions (1)" })).toHaveAttribute("href", "/actions");
+  expect(screen.getByRole("link", { name: "All" })).toHaveAttribute("href", "/actions");
   expect(calls.some((c) => c.url.startsWith("/api/v1/research/campaigns"))).toBe(false);
 });

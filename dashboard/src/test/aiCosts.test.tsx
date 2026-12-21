@@ -34,7 +34,7 @@ const COSTS: AiCostSummary = {
 describe("Settings → AI Providers · AI costs", () => {
   it("shows today, 7 days, 30 days and the total, per model, as an estimate", async () => {
     mockApi(scenarios.loaded, { "ai-costs": COSTS });
-    renderApp("/settings/ai-providers");
+    renderApp("/signals?view=usage");
     expect(await screen.findByText("AI costs (estimate)")).toBeInTheDocument();
     expect((await screen.findAllByText("$6.37")).length).toBe(2);  // 30 days and total (the costs answer after the title)
     expect(screen.getAllByText("$0.0081").length).toBeGreaterThan(0);  // today: a cent fraction stays visible
@@ -49,7 +49,7 @@ describe("Settings → AI Providers · AI costs", () => {
       today: { ...totals(0.0081, 2, 1), unknown_cost_calls: 0, complete: true },
       all_time: { ...totals(6.37, 349, 103, 14), unknown_cost_calls: 29, complete: false } } };
     mockApi(scenarios.loaded, { "ai-costs": incomplete });
-    renderApp("/settings/ai-providers");
+    renderApp("/signals?view=usage");
     expect(await screen.findByText("≥ $6.37")).toBeInTheDocument();
     expect(screen.getAllByText("$0.0081").length).toBeGreaterThan(0); // complete: no ≥
     expect(screen.getByText("14 call(s) have no price yet")).toBeInTheDocument();
@@ -58,7 +58,7 @@ describe("Settings → AI Providers · AI costs", () => {
 
   it("saves only the prices the operator changed", async () => {
     const { calls } = mockApi(scenarios.loaded, { "ai-costs": COSTS });
-    renderApp("/settings/ai-providers");
+    renderApp("/signals?view=usage");
     await userEvent.click(await screen.findByText("Prices per model (USD per 1M tokens)"));
     const input = screen.getByLabelText("gpt-6-luna input price");
     const output = screen.getByLabelText("gpt-6-luna output price");
@@ -73,7 +73,7 @@ describe("Settings → AI Providers · AI costs", () => {
 
   it("refuses a half-filled price instead of saving 0", async () => {
     const { calls } = mockApi(scenarios.loaded, { "ai-costs": COSTS });
-    renderApp("/settings/ai-providers");
+    renderApp("/signals?view=usage");
     await userEvent.click(await screen.findByText("Prices per model (USD per 1M tokens)"));
     await userEvent.type(screen.getByLabelText("gpt-6-luna input price"), "0.5");
     await userEvent.click(screen.getByRole("button", { name: "Save prices" }));
@@ -85,7 +85,7 @@ describe("Settings → AI Providers · AI costs", () => {
     const data = JSON.parse(JSON.stringify(scenarios.loaded)) as Scenario;
     (data.settings as { preferences: Record<string, unknown> }).preferences.language = "sq";
     mockApi(data, { "ai-costs": COSTS });
-    renderApp("/settings/ai-providers");
+    renderApp("/signals?view=usage");
     expect(await screen.findByText("Kostot e AI (vlerësim)")).toBeInTheDocument();
     expect(screen.getByText("Sot (UTC)")).toBeInTheDocument();
   });

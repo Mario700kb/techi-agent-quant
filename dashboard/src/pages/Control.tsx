@@ -159,15 +159,15 @@ function LedgerCard() {
           <LedgerTotals totals={d.totals} />
           <DataTable dense rows={d.rows} rowKey={(r: LedgerRow) => r.id} empty={<EmptyState compact title="No PAPER or DEMO row yet" />} columns={[
             { key: "mode", header: "Mode", cell: (r) => <Badge tone={LEDGER_MODE[r.mode].tone} title={r.source}>{t(LEDGER_MODE[r.mode].label)}</Badge> },
-            { key: "source", header: "Source", hideBelow: "lg", cell: (r) => <code className="text-xs">{r.source}</code> },
+            { key: "source", header: "Source", cell: (r) => <code className="text-xs">{r.source}</code> },
             { key: "strategy", header: "Strategy version", cell: (r) => r.strategy_version ? <code className="text-xs" title={r.strategy_version}>{r.strategy_version.length > 16 ? `${r.strategy_version.slice(0, 12)}…` : r.strategy_version}</code> : DASH },
-            { key: "terminal", header: "Terminal", hideBelow: "md", cell: (r) => r.terminal ?? DASH },
+            { key: "terminal", header: "Terminal", cell: (r) => r.terminal ?? DASH },
             { key: "side", header: "Side", cell: (r) => r.side ?? DASH },
             { key: "volume", header: "Volume", align: "right", cell: (r) => num(r.volume) },
-            { key: "opened", header: "Opened", hideBelow: "lg", cell: (r) => r.opened_at ? <Timestamp iso={r.opened_at} /> : DASH },
+            { key: "opened", header: "Opened", cell: (r) => r.opened_at ? <Timestamp iso={r.opened_at} /> : DASH },
             { key: "closed", header: "Closed", cell: (r) => r.closed_at ? <Timestamp iso={r.closed_at} /> : r.status === "open" ? t("open") : DASH },
             { key: "net", header: "Net", align: "right", cell: (r) => pnl(r.net) },
-            { key: "gross", header: "Gross", align: "right", hideBelow: "md", cell: (r) => pnl(r.gross) },
+            { key: "gross", header: "Gross", align: "right", cell: (r) => pnl(r.gross) },
           ]} />
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-3 py-2">
             <Button disabled={cursors.length === 0} onClick={() => setCursors([])}><T>Newest</T></Button>
@@ -320,7 +320,7 @@ function PortfoliosCard({ data, selected, onSelect, onCreate }: { data: EaOvervi
         columns={[
           { key: "id", header: "Portfolio", cell: (p) => <span><span className="font-mono text-xs text-ink">{p.id}</span>{p.archived_at && <span className="ml-1 text-ink-3">✕</span>}</span> },
           { key: "kind", header: "Mode", cell: (p) => <KindTag kind={p.kind} compact /> },
-          { key: "strategy", header: "Strategy", hideBelow: "lg", cell: (p) => p.assignment ? <span className="block max-w-[13rem] truncate" title={`${p.assignment.strategy_id ?? "?"} v${p.assignment.version_label ?? "?"}`}>{`${shortStrategy(p.assignment.strategy_id)} v${p.assignment.version_label ?? "?"}`}</span> : DASH },
+          { key: "strategy", header: "Strategy", cell: (p) => p.assignment ? <span className="block max-w-[13rem] truncate" title={`${p.assignment.strategy_id ?? "?"} v${p.assignment.version_label ?? "?"}`}>{`${shortStrategy(p.assignment.strategy_id)} v${p.assignment.version_label ?? "?"}`}</span> : DASH },
           { key: "state", header: "State · EA", cell: (p) => <div className="flex flex-col items-start gap-0.5"><ControlTag state={p.control.state} /><HealthTag p={p} /></div> },
           { key: "equity", header: "Equity", align: "right", cell: (p) => num(p.ea.status?.ledger?.equity ?? null) },
           { key: "pnl", header: "Realized", align: "right", cell: (p) => pnl(p.ledger.realized_pnl) },
@@ -505,9 +505,9 @@ function PositionsBlock({ p }: { p: EaPortfolioDetail }) {
         { key: "entry", header: "Entry", align: "right", cell: (r) => num(r.entry_price) },
         { key: "sl", header: "SL", align: "right", cell: (r) => num(r.sl) },
         { key: "tp", header: "TP", align: "right", cell: (r) => num(r.tp) },
-        { key: "bars", header: "Bars", align: "right", hideBelow: "md", cell: (r) => num(r.bars_held, 0) },
+        { key: "bars", header: "Bars", align: "right", cell: (r) => num(r.bars_held, 0) },
         { key: "unrealized", header: "Unrealized", align: "right", cell: (r) => pnl(r.unrealized) },
-        { key: "opened", header: "Opened", hideBelow: "lg", cell: (r) => <Timestamp iso={r.opened_at} /> },
+        { key: "opened", header: "Opened", cell: (r) => <Timestamp iso={r.opened_at} /> },
       ]} />
     </Card>
   );
@@ -550,8 +550,8 @@ function TradesBlock({ id }: { id: string }) {
             { key: "exit", header: "Exit", align: "right", cell: (r) => num(r.exit_price) },
             { key: "reason", header: "Exit reason", cell: (r) => r.exit_reason.toUpperCase() },
             { key: "net", header: "Net", align: "right", cell: (r) => pnl(r.net) },
-            { key: "balance", header: "Balance", align: "right", hideBelow: "md", cell: (r) => num(r.balance_after) },
-            { key: "closed", header: "Closed", hideBelow: "lg", cell: (r) => <Timestamp iso={r.exit_time} /> },
+            { key: "balance", header: "Balance", align: "right", cell: (r) => num(r.balance_after) },
+            { key: "closed", header: "Closed", cell: (r) => <Timestamp iso={r.exit_time} /> },
           ]} />
         )}
       </QueryView>

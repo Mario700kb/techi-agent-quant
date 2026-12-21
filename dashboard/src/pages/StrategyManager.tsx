@@ -16,7 +16,8 @@ import type { ManagerVersionDetail, StrategyDossier } from "../api/types";
 import { LifecycleCard, ManagerNotice, ManagerPanel, StateBadge } from "../components/factory/Manager";
 import type { Go } from "../components/factory/Panels";
 import { short } from "../components/factory/Research";
-import { VersionCharts } from "../components/strategySummary";
+import { TechDetails } from "../components/kit";
+import { ResultsTable, VersionsView } from "../components/strategyViews";
 import { TabBar, TabPanels, useSearchParam, useTab, type TabDef } from "../components/factory/Tabs";
 import { Card, DataTable, EmptyState, ErrorState, Grid, KeyValue, Loading, Notice, PageHeader, QueryView } from "../components/ui";
 import { DASH, formatNumber } from "../lib/format";
@@ -32,6 +33,7 @@ const TABS = [
   { id: "learning", label: "Learning" },
 ] as const satisfies ReadonlyArray<TabDef<string>>;
 type TabId = (typeof TABS)[number]["id"];
+const MANAGER_TABS = TABS.filter((x) => x.id !== "research");
 
 const VERSION_ID = /^[0-9a-f]{64}$/;
 
@@ -50,19 +52,23 @@ export function useLegacyGo(): Go {
   };
 }
 
+/** Strategies: the versions first (Figma V3.1); the manager with its registry and learning tabs, and the research results, are views of their own. */
 export function StrategyManagerPage() {
+  const [raw] = useSearchParam("tab");
   const [tab, setTab] = useTab(TABS);
   const go = useLegacyGo();
+  if (!raw) return <><PageHeader title="Versions" description="Every strategy version with its lifecycle state and stored backtests. A development candidate is never a formally qualified strategy." /><VersionsView /></>;
+  if (tab === "research") return <><PageHeader title="Research results" /><ResearchResults /></>;
   return (
     <>
-      <PageHeader title="Strategy Manager" description="Every strategy version: lineage, research campaign, development, stress and robustness results, preregistered checks, learning history, lifecycle and qualification. A development candidate is never a formally qualified strategy." />
-      <TabBar tabs={TABS} selected={tab} onSelect={(id) => setTab(id)} label="Strategy Manager sections" idPrefix="manager" />
-      <TabPanels tabs={TABS} selected={tab} idPrefix="manager" render={(id: TabId) => {
+      <PageHeader title="Strategy manager" description="Every strategy version: lineage, research campaign, development, stress and robustness results, preregistered checks, learning history, lifecycle and qualification. A development candidate is never a formally qualified strategy." />
+      <TabBar tabs={MANAGER_TABS} selected={tab} onSelect={(id) => setTab(id)} label="Strategy Manager sections" idPrefix="manager" />
+      <TabPanels tabs={MANAGER_TABS} selected={tab} idPrefix="manager" render={(id: TabId) => {
         switch (id) {
-          case "manager": return <div className="space-y-4"><VersionCharts /><ManagerPanel /><ManagerNotice /></div>;
+          case "manager": return <div className="space-y-4"><ManagerPanel /><ManagerNotice /></div>;
           case "versions": return <div className="space-y-3"><OpenSelected /><StrategiesPanel go={go} /></div>;
-          case "research": return <ResearchResults />;
           case "learning": return <LearningPanel />;
+          case "research": return null;
         }
       }} />
     </>
@@ -84,12 +90,15 @@ function OpenSelected() {
 function ResearchResults() {
   const learning = useQuery({ queryKey: ["research-learning"], queryFn: api.researchLearning });
   return (
-    <QueryView query={learning}>{(l) => (
-      <div className="space-y-4">
-        <QualificationCard l={l} />
-        <DossierCard strategies={l.comparison.strategies.map((s) => s.strategy_version)} />
-      </div>
-    )}</QueryView>
+    <div className="space-y-4">
+      <ResultsTable />
+      <TechDetails lazy summary="Qualification stages and dossiers"><QueryView query={learning}>{(l) => (
+        <div className="space-y-4">
+          <QualificationCard l={l} />
+          <DossierCard strategies={l.comparison.strategies.map((s) => s.strategy_version)} />
+        </div>
+      )}</QueryView></TechDetails>
+    </div>
   );
 }
 
@@ -190,7 +199,7 @@ function DossierBody({ d }: { d: StrategyDossier }) {
       <DataTable rows={Object.entries(d.dsr).map(([eid, x]) => ({ id: eid, ...x }))} rowKey={(r) => r.id} dense columns={[
         { key: "id", header: "Evidence", cell: (r) => <code>{short(r.id)}</code> },
         { key: "dsr", header: "DSR at N_sel", align: "right", cell: (r) => (r.available ? formatNumber(r.dsr_n_sel ?? null, 3) : t(r.reason ?? "unavailable")) },
-        { key: "raw", header: "DSR at N_raw", align: "right", hideBelow: "lg", cell: (r) => formatNumber(r.dsr_n_raw ?? null, 3) },
+        { key: "raw", header: "DSR at N_raw", align: "right", cell: (r) => formatNumber(r.dsr_n_raw ?? null, 3) },
         { key: "eff", header: "DSR at N_eff", align: "right", cell: (r) => formatNumber(r.dsr_n_eff ?? null, 3) },
         { key: "g4", header: "G4 (report)", cell: (r) => r.g4_status ? t(r.g4_status) : DASH },
       ]} />

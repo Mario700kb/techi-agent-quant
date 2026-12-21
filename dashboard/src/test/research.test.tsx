@@ -268,8 +268,8 @@ it("operates automated campaigns from the jobs tab: preset, status actions, no-q
     },
     "research/campaigns/rc-0001": campaign,
   });
-  renderApp("/research");
-  expect(await screen.findByText("Automated campaigns")).toBeInTheDocument();
+  renderApp("/research?view=campaigns");
+  expect(await screen.findByRole("heading", { name: "Campaigns", level: 2 })).toBeInTheDocument();
   expect(await screen.findByText("Paid AI generation is disabled")).toBeInTheDocument(); // C2: stated plainly
   expect(screen.getByText(/paid AI generation is not released/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Start" })).toBeInTheDocument(); // the draft can start; the completed one has no action
@@ -317,7 +317,7 @@ it("v03.9.3-rc2: an inconclusive campaign shows its technical failures apart and
     },
     "research/campaigns/rc-0002": campaign,
   });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   expect(await screen.findByText("completed with technical errors")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "B3 wave 1 (preregistered)" }));
   expect(await screen.findByText("No financial conclusion")).toBeInTheDocument();
@@ -366,7 +366,7 @@ it("v03.9.4-rc3: a campaign created after the B3 preset sends only the roles of 
       trial_accounting: { n_raw: 283, n_sel: 25, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
     },
   });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   fireEvent.click(await screen.findByText("Advanced form")); // P2-02: the complete form (the wizard is /research/new)
   fireEvent.click(await screen.findByRole("button", { name: "Use the prepared B3 wave 1 campaign" }));
   expect(screen.getByText("Research hypotheses (1)")).toBeInTheDocument(); // grouped by recorded organisation
@@ -400,7 +400,7 @@ it("v03.9.4-rc4: cancelled campaigns are hidden by default and shown on request 
       trial_accounting: { n_raw: 283, n_sel: 25, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
     },
   });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   expect(await screen.findByText("campaign rc-0010")).toBeInTheDocument();
   expect(screen.queryByText("campaign rc-0009")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("checkbox", { name: "Show cancelled (2)" }));
@@ -445,7 +445,7 @@ it("v03.9.6: a finished campaign shows allocation, budget, lineage and stop reas
     "research/campaigns/rc-0016": campaign,
     "research/campaigns/rc-0016/continuation-parents": parentsOf("rc-0016", [P, C]),
   });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   fireEvent.click(await screen.findByRole("button", { name: "Techi-XAU-Research-06" }));
   expect(await screen.findByText(/7 initial · 1 reserved for improvement · 2 improvement rounds · 1 per round/)).toBeInTheDocument();
   expect(screen.getByText(/remaining 3.7479 USD/)).toBeInTheDocument();
@@ -520,7 +520,7 @@ it("v03.9.7: the campaign shows the elite, parent selection, trade-count evoluti
     },
     "research/campaigns/rc-0018": campaign,
   });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   fireEvent.click(await screen.findByRole("button", { name: "Continuation of rc-0017" }));
   expect(await screen.findByText(/SF-XAU-M15-MOM-001-C74-01 v1.0 · stress net 401.49 · 124 trades/)).toBeInTheDocument();
   expect(screen.getByText(/elite \(bounded retry\) · SF-XAU-M15-MOM-001-C74-01 v1.0/)).toBeInTheDocument();
@@ -573,7 +573,7 @@ it("v03.9.8: a cut-off AI request is shown apart from the backtests, with its bo
     },
     "research/campaigns/rc-0019": campaign,
   });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   fireEvent.click(await screen.findByRole("button", { name: "TECHI-XAU-RESEARCH-08" }));
   expect(await screen.findByText(/16 of 16 runs with evidence · 0 backtest failures/)).toBeInTheDocument();
   expect(screen.getByText(/4 · 0 failed · 1 recovered · failed calls cost 3.1714 USD · 1 improvement rounds · 0 technical attempts/)).toBeInTheDocument();
@@ -619,7 +619,7 @@ it("v03.9.9 H2: effective round limits are shown and the continuation refuses ro
     "research/campaigns/rc-0016": campaign,
     "research/campaigns/rc-0016/continuation-parents": parentsOf("rc-0016", [P, C]),
   });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   fireEvent.click(await screen.findByRole("button", { name: "Techi-XAU-Research-06" }));
   expect(await screen.findByText(/7 initial · 1 reserved for improvement · 2 improvement rounds · 1 per round/)).toBeInTheDocument();
   expect(screen.getByText(/remaining 3.7479 USD/)).toBeInTheDocument();
@@ -691,7 +691,7 @@ it("v03.9.9 H3: a Pareto research candidate and the Pareto front are shown besid
     },
     "research/campaigns/rc-0018": campaign,
   });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   fireEvent.click(await screen.findByRole("button", { name: "Continuation of rc-0017" }));
   expect(await screen.findByText(/SF-XAU-M15-MOM-001-C74-01 v1.0 · stress net 401.49 · 124 trades/)).toBeInTheDocument();
   expect(screen.getByText(/elite \(bounded retry\) · SF-XAU-M15-MOM-001-C74-01 v1.0/)).toBeInTheDocument();
@@ -749,7 +749,7 @@ it("v03.9.9 H6: a hybrid campaign shows its mode, measured AI usage, Python expl
     },
     "research/campaigns/rc-0019": campaign,
   });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   fireEvent.click(await screen.findByRole("button", { name: "TECHI-XAU-RESEARCH-08" }));
   expect(await screen.findByText(/16 of 16 runs with evidence · 0 backtest failures/)).toBeInTheDocument();
   expect(screen.getByText(/4 · 0 failed · 1 recovered · failed calls cost 3.1714 USD · 1 improvement rounds · 0 technical attempts/)).toBeInTheDocument();
@@ -859,7 +859,7 @@ it("v03.9.9 H6: a hybrid continuation sends the mode and the exploration limits"
     "research/campaigns/rc-0016": campaign,
     "research/campaigns/rc-0016/continuation-parents": parentsOf("rc-0016", [P, C]),
   });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   fireEvent.click(await screen.findByRole("button", { name: "Techi-XAU-Research-06" }));
   expect(await screen.findByText(/7 initial · 1 reserved for improvement · 2 improvement rounds · 1 per round/)).toBeInTheDocument();
   expect(screen.getByText(/remaining 3.7479 USD/)).toBeInTheDocument();
@@ -926,7 +926,7 @@ it("H9: an unavailable robustness stage names the missing capability and the res
     },
     "research/campaigns/rc-0022": campaign,
   });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   fireEvent.click(await screen.findByRole("button", { name: "HYBRID-02" }));
   expect(await screen.findByText("Robustness unavailable: missing dataset capability")).toBeInTheDocument();
   expect(screen.getAllByText(/unavailable: needs broker bar spread \(MT5 export\)/).length).toBe(2);
@@ -980,7 +980,7 @@ it("shows the campaign phase, cost against budget, the operator-action panel and
     },
     "research/campaigns/rc-0030": campaign,
   });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   expect(await screen.findByText("DRAFT-01: draft, not started")).toBeInTheDocument();
   fireEvent.click(await screen.findByRole("button", { name: "PHASE-01" }));
   const header = await screen.findByTestId("campaign-progress");
@@ -1099,7 +1099,7 @@ it("resolveGeneration adds acknowledge_unavailable and the style only when the o
 
 it("the creation forms offer the explicit acknowledgement (unchecked) and the style selector with unavailable profiles disabled and explained", async () => {
   mockApi(scenarios.loaded, { ...research, "research/campaigns": ackView() });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   fireEvent.click(await screen.findByText("Advanced form")); // P2-02: the complete form (the wizard is /research/new)
   const ack = await screen.findAllByLabelText(/Accept: robustness unavailable for strategies that read the bar spread/);
   expect(ack.length).toBeGreaterThan(0);
@@ -1117,7 +1117,7 @@ it("the chosen style lists the stated limitation of its cost profile (H7 swap fr
   const profiles = (view.styles as { profiles: Array<Record<string, unknown>> }).profiles;
   profiles[0] = { ...profiles[0], limitations: [{ code: "swap_constant_current_specification", cost_profile: "cp-0002", detail: "constant current-specification assumption" }] };
   mockApi(scenarios.loaded, { ...research, "research/campaigns": view });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   fireEvent.click(await screen.findByText("Advanced form")); // P2-02: the complete form (the wizard is /research/new)
   expect(screen.queryByText(/Limitation \(cp-0002\)/)).toBeNull();
   fireEvent.change(screen.getByLabelText("Research style"), { target: { value: "intraday" } });
@@ -1141,7 +1141,7 @@ it("the campaign detail shows datasets & capabilities, the style and the technic
       cycles: [{ at: "2026-12-07T00:00:00Z", parent: A, space_root: "x", seed: "1", points: [], versions: [], improved: false, technical: ["v1", "v2"] }] },
   };
   mockApi(scenarios.loaded, { ...research, "research/campaigns": ackView(), "research/campaigns/rc-0050": campaign });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   fireEvent.click(await screen.findByRole("button", { name: "CAP-01" }));
   fireEvent.click(await screen.findByText(/Datasets & capabilities/));
   expect(await screen.findByText("HistData")).toBeInTheDocument();
@@ -1184,7 +1184,7 @@ it("W3: the campaign view shows the automatic lifecycle, its next step and the a
       next: { kind: "none", step: null, gate: null, detail: "nothing further in this campaign" } },
   };
   mockApi(scenarios.loaded, { ...research, "research/campaigns": w3List(), "research/campaigns/rc-0031": campaign });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   expect(await screen.findByText("auto")).toBeInTheDocument(); // the list badge
   fireEvent.click(await screen.findByRole("button", { name: "W3 campaign" }));
   const box = await screen.findByTestId("campaign-lifecycle");
@@ -1214,7 +1214,7 @@ it("W3: campaign creation sends the lifecycle opt-in, defaulting to the policy a
   const inputs = { configured: true, datasets: [D, R], cost_models: [C], dataset_details: [], cost_details: [{ sha256: C, profile: "cp-0001", name: "IC Raw", scenario: "base" }],
     strategies: [{ sha256: H5, strategy_id: "SF-XAU-B3-H5-VEX", label: "0.1", version: "0.1", timeframe: "M15", category: "hypothesis", failed: false }] };
   const { calls } = mockApi(scenarios.loaded, { ...research, "research/inputs": inputs, "research/campaigns": w3List({ campaigns: [], preset }) });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   fireEvent.click(await screen.findByText("Advanced form")); // P2-02: the complete form (the wizard is /research/new)
   const toggle = await screen.findByRole("checkbox", { name: "Automatic lifecycle" });
   expect(toggle).toBeChecked(); // the policy default
@@ -1290,7 +1290,7 @@ const GAP_LABEL = "Re-evaluate under the current gap policy (WA-1, source_minute
 
 it("WA-1: a legacy campaign's recovery may be re-evaluated under the current gap policy (sent only when checked)", async () => {
   const { calls } = mockWa1(wa1Campaign({}));
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   fireEvent.click(await screen.findByRole("button", { name: "rc-0021 robustness" }));
   const box = await screen.findByRole("checkbox", { name: GAP_LABEL });
   expect(screen.getAllByText(/Development is re-run under the new rule before robustness; old evidence is kept\./).length).toBeGreaterThan(0);
@@ -1315,7 +1315,7 @@ it("WA-1: a campaign under the current gap policy offers no re-evaluation and sh
     methodology_change: { of: "rc-0021", gap_policy: { from: null, to: "source_minutes/1" },
       reason: "WA-1 design R, operator decision 2026-12-08 (AQ #29)", note: "x" },
   }));
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   fireEvent.click(await screen.findByRole("button", { name: "rc-0021 robustness" }));
   expect(await screen.findByRole("button", { name: "Prepare recovery campaign" })).toBeInTheDocument();
   expect(screen.queryByRole("checkbox", { name: GAP_LABEL })).not.toBeInTheDocument();
@@ -1356,7 +1356,7 @@ it("F5: the campaign detail renders at most one primary action, the server's nex
     },
     "research/campaigns/rc-0040": base,
   });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   fireEvent.click(await screen.findByRole("button", { name: base.name }));
   const detail = await screen.findByTestId("campaign-detail");
   const primary = () => within(detail).getAllByRole("button").filter((b) => b.className.split(" ").includes("bg-action"));

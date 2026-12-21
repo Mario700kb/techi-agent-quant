@@ -99,23 +99,19 @@ describe("AI Agents V2", () => {
 });
 
 describe("Overview V2", () => {
-  it("labels every financial figure with its source", async () => {
+  it("names the ledger and the unit of every financial figure", async () => {
     mockApi(scenarios.loaded);
     renderApp("/");
-    const account = (await screen.findByText("MT5 Demo account")).closest("section")!;
-    expect(within(account).getAllByText("DEMO").length).toBeGreaterThanOrEqual(3); // balance, equity, free margin
-    const paper = screen.getByText("Paper trading").closest("section")!;
-    expect(within(paper).getAllByText("PAPER").length).toBeGreaterThanOrEqual(3);
-    expect(screen.getByText("Latest prices")).toBeInTheDocument();
-    expect(screen.getByText("AI analysis activity")).toBeInTheDocument();
-    expect(screen.getByText("Recent errors")).toBeInTheDocument();
-    expect(screen.getAllByText(/FRESH/).length).toBeGreaterThan(0);
+    const intraday = await screen.findByRole("region", { name: "Intraday PAPER" });
+    expect(within(intraday).getByText(/AI signals → Fusion → risk → PAPER/)).toBeInTheDocument();
+    expect(within(intraday).getAllByText("USD").length).toBeGreaterThan(0);
+    expect(screen.getByText("Intraday · Scalping · never summed")).toBeInTheDocument();
   });
 
   it("explains a rejected non-demo account instead of showing figures", async () => {
     const data = clone(scenarios.loaded);
     const overview = data.overview as any;
-    overview.broker = { ...overview.broker, state: "rejected", account: null, detail: "REAL account rejected: Phase 2 monitors DEMO accounts only" };
+    data.broker = { ...overview.broker, state: "rejected", account: null, detail: "REAL account rejected: Phase 2 monitors DEMO accounts only" };
     mockApi(data);
     renderApp("/");
     expect(await screen.findByText("Non-DEMO account rejected")).toBeInTheDocument();
@@ -125,12 +121,11 @@ describe("Overview V2", () => {
 describe("Signals V2", () => {
   it("filters by timeframe and explains the fusion", async () => {
     const { calls } = mockApi(scenarios.loaded);
-    renderApp("/signals");
+    renderApp("/signals?view=history");
     const form = await screen.findByRole("form", { name: "Signal filters" });
     await waitFor(() => expect(within(form).getAllByRole("option", { name: "M5" }).length).toBe(1));
     await userEvent.selectOptions(within(form).getByLabelText("Timeframe"), "M5");
     await waitFor(() => expect(calls.some((c) => c.url.includes("timeframe=M5"))).toBe(true));
-    expect(screen.getAllByLabelText(/^Votes:/).length).toBeGreaterThan(0);
   });
 
   it("shows the voting breakdown and a plain-language explanation", async () => {
@@ -150,7 +145,7 @@ describe("Risk Center V2", () => {
     const gauge = screen.getByRole("meter", { name: "Daily loss" });
     expect(gauge).not.toHaveAttribute("aria-valuenow");
     expect(screen.getByText(/daily-loss check fails closed/)).toBeInTheDocument();
-    expect(screen.getByText("Rejection reasons")).toBeInTheDocument();
+    expect(screen.getAllByText("Rejection reasons").length).toBeGreaterThan(0);
     expect(screen.getByText("Safety timeline")).toBeInTheDocument();
   });
 
@@ -167,7 +162,7 @@ describe("Risk Center V2", () => {
 describe("Trading Monitor V2", () => {
   it("shows broker symbols, specifications and the read-only status", async () => {
     mockApi(scenarios.loaded);
-    renderApp("/trading");
+    renderApp("/trading/intraday?tab=demo");
     expect(await screen.findByText("Symbol specifications")).toBeInTheDocument();
     expect((await screen.findAllByText("READ-ONLY")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("Broker symbol").length).toBeGreaterThan(0);
@@ -177,7 +172,7 @@ describe("Trading Monitor V2", () => {
     const data = clone(scenarios.loaded);
     data.broker = { ...(data.broker as any), state: "rejected", account: null, rejected_account_kind: "real" };
     mockApi(data);
-    renderApp("/trading");
+    renderApp("/trading/intraday?tab=demo");
     expect(await screen.findByText("REAL account rejected")).toBeInTheDocument();
   });
 });
@@ -195,14 +190,14 @@ describe("System Health V2", () => {
     await userEvent.click(screen.getByRole("button", { name: "Run diagnostics" }));
     expect(await screen.findByLabelText("Gateway diagnostic steps")).toBeInTheDocument();
     expect(screen.getByText("ALL CHECKS PASSED")).toBeInTheDocument();
-    expect(screen.getByText("Data sync")).toBeInTheDocument();
+    expect(screen.getByText("Data sync and build")).toBeInTheDocument();
   });
 });
 
 describe("Settings V2", () => {
   it("saves AI analysis preferences", async () => {
     const { calls } = mockApi(scenarios.empty);
-    renderApp("/settings");
+    renderApp("/settings/schedule");
     const form = await screen.findByRole("form", { name: "AI analysis preferences" });
     await userEvent.type(within(form).getByLabelText("Estimated cost per call for Claude"), "0.02");
     await userEvent.click(within(form).getByRole("button", { name: "Save analysis preferences" }));

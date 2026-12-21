@@ -4,7 +4,7 @@ import { useRefresh } from "../api/hooks";
 import type { HostLevel } from "../api/types";
 import { useT } from "../lib/i18n";
 import type { Tone } from "../lib/status";
-import { Badge, Card, DataTable, Timestamp } from "./ui";
+import { Badge, Card, StatusDot, Timestamp } from "./ui";
 
 // AQ #14: the host timer's real health check report, read through an authenticated read-only route.
 const LEVEL: Record<HostLevel, { label: string; tone: Tone }> = {
@@ -35,9 +35,9 @@ export function HostHealth() {
   const view = query.isError ? undefined : query.data;
   const overall = view?.available && view.status ? LEVEL[view.status] : undefined;
   return (
-    <section aria-label={t("Host health checks")}>
+    <section aria-label={t("Host health checks")} className="grid min-w-0">
       <Card
-        title="Host health checks"
+        title="Host resources"
         subtitle={view?.generated_at ? <>{t("Last check")} <Timestamp iso={view.generated_at} /></> : undefined}
         actions={
           !view ? <Badge tone="warn">{t("Unavailable")}</Badge>
@@ -48,16 +48,17 @@ export function HostHealth() {
         }
         padded={false}
       >
-        <DataTable
-          rows={view?.available ? view.checks : []}
-          rowKey={(c) => c.name}
-          empty={<div className="p-4 text-sm text-ink-3">{t(view && !view.configured ? "The host health report is not connected." : "No host health report is available.")}</div>}
-          columns={[
-            { key: "name", header: "Check", cell: (c) => t(NAMES[c.name] ?? c.name) },
-            { key: "status", header: "Status", cell: (c) => <Badge tone={LEVEL[c.status].tone}>{t(LEVEL[c.status].label)}</Badge> },
-            { key: "detail", header: "Detail", cell: (c) => <span className="text-ink-2">{c.detail}</span> },
-          ]}
-        />
+        {view?.available ? (
+          <ul className="divide-y divide-line">
+            {view.checks.map((c) => (
+              <li key={c.name} className="grid min-h-11 grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-3 px-4 py-2.5 text-[13px]" title={c.detail}>
+                <StatusDot tone={LEVEL[c.status].tone} />
+                <span className="font-medium text-ink">{t(NAMES[c.name] ?? c.name)}<span className="sr-only"> · {t(LEVEL[c.status].label)}</span></span>
+                <span className="truncate text-right text-xs text-ink-3">{c.detail}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <div className="p-4 text-sm text-ink-3">{t(view && !view.configured ? "The host health report is not connected." : "No host health report is available.")}</div>}
       </Card>
     </section>
   );

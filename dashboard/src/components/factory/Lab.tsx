@@ -51,9 +51,9 @@ export function LabCampaigns({ data }: { data: ResearchOverview }) {
       { key: "k", header: "Calls", cell: (c) => <span className="num">{c.budget.calls_used}/{c.budget.max_calls}</span>, align: "right" },
       { key: "c", header: "Cand. acc./ref.", cell: (c) => <span className="num">{c.candidates.accepted}/{c.candidates.refused}</span>, align: "right" },
       { key: "f", header: "State", cell: (c) => t(c.results ? "results recorded" : c.snapshot ? "snapshot taken" : c.budget.frozen ? "frozen" : "open") },
-      { key: "v", header: "Verdicts", cell: (c) => <span className="num text-xs" title={verdicts(c)}>{verdicts(c, true)}</span>, hideBelow: "md" },
+      { key: "v", header: "Verdicts", cell: (c) => <span className="num text-xs" title={verdicts(c)}>{verdicts(c, true)}</span> },
       { key: "r", header: "Result", cell: (c) => c.results ? <Badge tone={c.results.label === "NO QUALIFIED CANDIDATES" ? "warn" : "ok"}><>{c.results.label}</></Badge> : DASH },
-      { key: "h", header: "Pre-registration", cell: (c) => <Mono>{c.preregistration_sha256.slice(0, 12)}</Mono>, hideBelow: "lg" },
+      { key: "h", header: "Pre-registration", cell: (c) => <Mono>{c.preregistration_sha256.slice(0, 12)}</Mono> },
     ]} />
   );
 }

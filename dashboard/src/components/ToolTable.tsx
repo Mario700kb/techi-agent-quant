@@ -9,9 +9,9 @@ import { cx, DataTable, EmptyState, type Column } from "./ui";
 export interface Chip<T> { id: string; label: string; match: (row: T) => boolean }
 
 const TOOL = "inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs text-ink-3 hover:text-ink";
-export const chipClass = (active: boolean) => cx("h-8 whitespace-nowrap rounded-full border px-3 text-[13px]", active ? "border-field bg-surface-2 text-ink" : "border-line text-ink-3 hover:text-ink");
+export const chipClass = (active: boolean) => cx("h-8 whitespace-nowrap rounded-full border px-3 text-[13px] max-sm:h-11 max-sm:px-4", active ? "border-field bg-surface-2 text-ink" : "border-line text-ink-3 hover:text-ink");
 
-export function ToolTable<T>({ id, rows, columns, rowKey, search, chips, empty, pageSize = 20, onRowClick, selected, tools }: {
+export function ToolTable<T>({ id, rows, columns, rowKey, search, chips, empty, pageSize = 20, onRowClick, selected, tools, beside, plain = false, expand }: {
   /** Names the stored column choice. */
   id: string;
   rows: T[];
@@ -25,6 +25,12 @@ export function ToolTable<T>({ id, rows, columns, rowKey, search, chips, empty, 
   onRowClick?: (row: T) => void;
   selected?: string | null;
   tools?: ReactNode;
+  /** more choices of the same kind that open elsewhere, after the chips */
+  beside?: ReactNode;
+  /** Only the chips above the rows (a short list). */
+  plain?: boolean;
+  /** What a row opens to; the first column then holds its button. */
+  expand?: (row: T) => ReactNode;
 }) {
   const t = useT();
   const [query, setQuery] = useState("");
@@ -39,7 +45,7 @@ export function ToolTable<T>({ id, rows, columns, rowKey, search, chips, empty, 
   const shown = columns.filter((c) => !hidden.includes(c.key));
   return (
     <div>
-      <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+      {(search || (chips && chips.length > 1) || tools || !plain) && <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
         {search && (
           <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-field bg-canvas px-3 sm:w-56">
             <Search className="size-4 shrink-0 text-ink-3" aria-hidden />
@@ -48,26 +54,27 @@ export function ToolTable<T>({ id, rows, columns, rowKey, search, chips, empty, 
           </label>
         )}
         {chips && chips.length > 1 && (
-          <div className="flex flex-wrap gap-2" role="group" aria-label={t("Filter")}>
+          <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none] max-sm:*:shrink-0" role="group" aria-label={t("Filter")}>
             {chips.map((c) => (
               <button key={c.id} type="button" aria-pressed={active?.id === c.id} onClick={() => { setChip(c.id); setPage(0); }} className={chipClass(active?.id === c.id)}>
                 {t(c.label)} · <span className="num">{rows.filter(c.match).length}</span>
               </button>
             ))}
+            {beside}
           </div>
         )}
-        <div className="ml-auto flex items-center gap-2">{tools}<DensityToggle /><ColumnMenu id={id} columns={columns} /></div>
-      </div>
-      <DataTable rows={found.slice(at * pageSize, (at + 1) * pageSize)} columns={shown.length ? shown : columns} rowKey={rowKey} onRowClick={onRowClick} selected={selected}
+        <div className="ml-auto flex items-center gap-2">{tools}{!plain && rows.length >= 6 && <><DensityToggle /><ColumnMenu id={id} columns={columns} /></>}</div>
+      </div>}
+      <DataTable rows={found.slice(at * pageSize, (at + 1) * pageSize)} columns={shown.length ? shown : columns} rowKey={rowKey} onRowClick={onRowClick} selected={selected} expand={expand}
         empty={rows.length ? <EmptyState compact title="No row matches the search or the filter" /> : empty} />
       {found.length > 0 && (
         <div className="flex min-h-12 items-center justify-between gap-3 border-t border-line px-4 text-[13px] text-ink-3">
           <span>{t("{n} rows", { n: found.length })}</span>
-          {pages > 1 && (
-            <span className="flex items-center gap-2">
-              <button type="button" className="grid size-8 place-items-center rounded-lg border border-line hover:text-ink disabled:opacity-40" disabled={at === 0} onClick={() => setPage(at - 1)} aria-label={t("Previous page")}><ChevronLeft className="size-4" aria-hidden /></button>
-              <span className="num">{at + 1} / {pages}</span>
-              <button type="button" className="grid size-8 place-items-center rounded-lg border border-line hover:text-ink disabled:opacity-40" disabled={at >= pages - 1} onClick={() => setPage(at + 1)} aria-label={t("Next page")}><ChevronRight className="size-4" aria-hidden /></button>
+          {(
+            <span className="flex items-center gap-1">
+              <button type="button" className="grid size-8 place-items-center max-sm:size-11 rounded-lg border border-field bg-surface-2 text-ink disabled:opacity-45" disabled={at === 0} onClick={() => setPage(at - 1)} aria-label={t("Previous page")}><ChevronLeft className="size-4" aria-hidden /></button>
+              <span className="num px-2">{at + 1} / {pages}</span>
+              <button type="button" className="grid size-8 place-items-center max-sm:size-11 rounded-lg border border-field bg-surface-2 text-ink disabled:opacity-45" disabled={at >= pages - 1} onClick={() => setPage(at + 1)} aria-label={t("Next page")}><ChevronRight className="size-4" aria-hidden /></button>
             </span>
           )}
         </div>

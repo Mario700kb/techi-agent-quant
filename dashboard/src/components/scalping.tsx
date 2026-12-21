@@ -3,19 +3,21 @@
 // adds results of different evidence classes together and never turns an unknown value into zero. Nothing here can reach a broker,
 // and nothing here touches the Intraday PAPER engine.
 import { useQueryClient } from "@tanstack/react-query";
-import { OctagonMinus, Pause } from "lucide-react";
+import { Icon } from "./icons";
+import { StopScope } from "./StopScope";
+import { FieldRow } from "./kitV31";
+import { protocolNumber } from "../lib/scalpProtocols";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../api/client";
-import { useScalping, type Evidence, type ScalpBound, type ScalpGate, type ScalpPosition, type ScalpingView, type TickStreamView } from "../api/scalping";
+import { type Evidence, type ScalpBound, type ScalpGate, type ScalpingView, type TickStreamView } from "../api/scalping";
 import { DASH, formatDuration, formatNumber, formatPercent, formatPrice, formatSigned } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
 import type { Tone } from "../lib/status";
 import { Meter, TechDetails } from "./kit";
 import { errorText, FIELD, useReauth, useWindowOpen } from "./reauth";
-import { ActionBadge, Badge, Button, Card, cx, DataTable, FreshnessBadge, Grid, KeyValue, Modal, Money, Notice, OriginBadge, QueryView, Stat, Timestamp } from "./ui";
+import { Badge, Button, Card, cx, KeyValue, Modal, Money, Notice, Stat, Timestamp } from "./ui";
 
-const NAME = "Scalping Experimental PAPER";
 
 // ------------------------------------------------------------------------------------------------ vocabulary (codes -> English)
 export const STATUS: Record<string, [Tone, string]> = {
@@ -57,7 +59,7 @@ export const NOTE: Record<string, string> = {
   held_shorter_than_five_polls: "Held for less than five polls", fewer_than_five_ticks: "Fewer than five ticks or one second between entry and exit", polled_after_ticks: "The tick protocol lost its permission; protected with polled quotes", unobserved_gap: "A gap without observations", beyond_the_target_after_a_gap: "First price after the gap was beyond the target; whether the stop came first is unknown",
   quote_source_changed: "The quote source changed", quote_clock_changed: "The quote's clock changed", late_quote: "Priced by a late quote",
 };
-const CLASSES: Array<[Evidence, string, string]> = [
+export const CLASSES: Array<[Evidence, string, string]> = [
   ["reliable", "Reliable", "Observed without a gap, held long enough, no administrative close."],
   ["inconclusive", "Inconclusive", "A gap, a late quote, a changed quote source or clock, or a holding time of under ten seconds."],
   ["administrative", "Administrative", "Closed by the daily breaker, an emergency stop or the kill switch."],
@@ -78,63 +80,8 @@ function Hash({ sha, full = false }: { sha: string | null | undefined; full?: bo
   return <span className={cx("font-mono text-xs", full && "break-all")} title={sha ?? undefined}>{full ? sha ?? DASH : short(sha)}</span>;
 }
 
-// ------------------------------------------------------------------------------------------------ the panel
-export function ScalpingPanel() {
-  const t = useT();
-  const query = useScalping();
-  return (
-    <section aria-label={t(NAME)} className="space-y-4">
-      <QueryView query={query}>{(view) => <Panel view={view} />}</QueryView>
-    </section>
-  );
-}
-
-function Panel({ view }: { view: ScalpingView }) {
-  const t = useT();
-  const running = view.status === "running";
-  const active = view.active;
-  const shown = view.experiment?.config ?? view.config.values; // a running experiment keeps its own configuration
-  const results = view.results.filter((r) => view.experiment === null || r.experiment_id === view.experiment.id);
-  return (
-    <>
-      <Controls view={view} />
-      {view.transport === "ticks" ? (
-        <Notice tone="info" title="Every tick is judged, and nothing is sent to a broker">
-          {t("Stops, targets and time limits are checked on every tick of the scalping terminal, in order. Commission and slippage are assumptions, and what the broker never sent to the terminal is unknown. Every position is virtual, on a separate USD 10,000 account.")}
-        </Notice>
-      ) : <Notice tone="info" title="Quotes are read about every 2 seconds, and nothing is sent to a broker">
-        {t("Results of positions held for seconds are not reliable evidence: the engine sees a price only at each poll, so a stop, a target or a fill inside a poll is never observed. Every position is virtual, on a separate USD 10,000 account. Intraday PAPER is a different engine with a different account.")}
-      </Notice>}
-      {view.tick_stream && <TickStreamCard stream={view.tick_stream} />}
-      <Grid className="xl:grid-cols-2">
-        <QuoteCard view={view} />
-        <AccountCard view={view} cfg={shown} />
-      </Grid>
-      <Card title="Active positions" subtitle={t("At most {n} at the same time; each is virtual.", { n: view.risk.max_positions })} padded={false}
-        actions={<Badge tone={active.length ? "info" : "neutral"}>{t("{n} of {max}", { n: active.length, max: view.risk.max_positions })}</Badge>}>
-        <PositionsTable rows={active} maxHold={shown.max_holding_seconds ?? null} live empty={<p className="p-4 text-sm text-ink-3"><T>No active position.</T></p>} />
-      </Card>
-      <Grid className="xl:grid-cols-2">
-        <CostsCard view={view} cfg={shown} />
-        <RefusalsCard view={view} />
-      </Grid>
-      <Card title="Closed positions and results" subtitle="Results are kept apart by evidence class and are never added together. They are not a performance claim." padded={false}>
-        <div className="space-y-4 p-3 sm:p-4">
-          <div className="grid gap-3 md:grid-cols-3">
-            {CLASSES.map(([key, label, hint]) => <ClassBlock key={key} cls={key} label={label} hint={hint} rows={results.filter((r) => r.evidence === key)} />)}
-          </div>
-          {results.some((r) => r.evidence === null) && <p className="text-xs text-ink-3"><T>Some closed positions carry no evidence class; they are not counted above.</T></p>}
-        </div>
-        <PositionsTable rows={view.recent.slice(0, 15)} maxHold={shown.max_holding_seconds ?? null} empty={<p className="border-t border-line p-4 text-sm text-ink-3"><T>No closed position yet.</T></p>} />
-      </Card>
-      <ExperimentCard view={view} />
-      <ConfigForm key={view.config.version} view={view} locked={running || active.length > 0 || view.closing_all} />
-    </>
-  );
-}
-
 /** MT-4: whether the terminal's ticks arrive completely and in time. A measurement, also while the engine uses polled quotes. */
-function TickStreamCard({ stream }: { stream: TickStreamView }) {
+export function TickStreamCard({ stream }: { stream: TickStreamView }) {
   const t = useT();
   const st = useServerText();
   const ms = (value: number | null | undefined) => (value === null || value === undefined ? DASH : `${formatNumber(value, 0)} ms`);
@@ -160,78 +107,33 @@ function TickStreamCard({ stream }: { stream: TickStreamView }) {
 // ------------------------------------------------------------------------------------------------ status, gates, controls
 type Dialog = "activate" | "stop" | "emergency" | null;
 
-function Controls({ view }: { view: ScalpingView }) {
-  const t = useT();
-  const st = useServerText();
-  const code = useCode();
-  const running = view.status === "running";
-  const [tone, label] = STATUS[view.status] ?? ["neutral", view.status];
-  const open = view.gates.filter((g) => !g.ok);
-  return (
-    <Card className="border-t-[3px] border-t-scalping" title={NAME} subtitle="A virtual XAUUSD engine on its own USD 10,000 account. Off until the operator activates it. After a server restart an activated engine checks its ledger and goes on."
-      actions={<><OriginBadge origin="paper" /><Badge tone="accent">{t("EXPERIMENTAL")}</Badge></>}>
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <div>
-            <div className="text-xs font-medium text-ink-3"><T>Status</T></div>
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              <Badge tone={view.closing_all ? "warn" : tone}>{view.closing_all ? t("Closing all positions") : t(label)}</Badge>
-              {view.status_reason && <span className="text-xs text-ink-2">{st(view.status_reason)}</span>}
-              {view.status_at && <span className="text-xs text-ink-3"><Timestamp iso={view.status_at} /></span>}
-            </div>
-          </div>
-          <Stat label="Server permission" value={<Badge tone={view.server_allowed ? "ok" : "bad"}>{t(view.server_allowed ? "Allowed" : "Not allowed")}</Badge>} />
-          <Stat label="Engine heartbeat" value={<span className="text-sm"><Timestamp iso={view.last_tick_at} /></span>} />
-          <div className="ml-auto"><ScalpingStops view={view} /></div>
-        </div>
-        {view.closing_all && <Notice tone="warn" title="Closing all positions"><T>Every open virtual position is being closed at the next observed price. No new entry is made.</T></Notice>}
-        {view.problem && <Notice tone="bad" title="Configuration problem">{st(view.problem)}</Notice>}
-        {!running && open.length > 0 && (
-          <Notice tone="warn" title={t("Activation is disabled: {n} condition(s) open", { n: open.length })}>
-            {open.map((g) => t(GATE[g.key] ?? g.label)).join("; ")}
-          </Notice>
-        )}
-        {view.blockers.length > 0 && (
-          <div>
-            <h3 className="mb-1.5 text-sm font-semibold text-ink-2"><T>Why no entry is possible now</T></h3>
-            <ul className="flex flex-wrap gap-1.5" aria-label={t("Current blockers")}>
-              {view.blockers.map((b) => <li key={b}><Badge tone="warn" title={b}>{code(b, BLOCKER)}</Badge></li>)}
-            </ul>
-          </div>
-        )}
-        <Gates gates={view.gates} eligible={view.eligible} />
-        <p className="text-xs text-ink-3"><T>A stop is final for this activation: only a new activation with your password and a code starts the engine again. Both stops affect this virtual engine only.</T></p>
-      </div>
-    </Card>
-  );
-}
-
 /** Activate, stop new entries, emergency stop: the engine's own controls, wherever they are shown. */
 export function ScalpingStops({ view }: { view: ScalpingView }) {
   const t = useT();
   const [dialog, setDialog] = useState<Dialog>(null);
   const running = view.status === "running";
   const open = view.gates.filter((g) => !g.ok);
+  const offered = protocolNumber(view.protocol.sha256);
   const canActivate = view.server_allowed && open.length === 0 && !running && !view.closing_all && view.problem === null;
   const canEmergency = (running || view.active.some((p) => p.status === "open")) && !view.closing_all;
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2 [&>button:last-child]:max-sm:col-span-2">
         {/* neutral on purpose: a filled coral button never stands next to the emergency stop */}
-        <Button disabled={!canActivate} onClick={() => setDialog("activate")}
-          title={canActivate ? undefined : t("Activation needs every condition met and the engine not running.")}><T>Activate</T></Button>
-        <Button disabled={!running} onClick={() => setDialog("stop")}><Pause className="size-4" aria-hidden /><T>Stop new entries</T></Button>
-        <span className="mx-1 hidden h-8 border-l border-line sm:block" aria-hidden />
-        <Button tone="danger" disabled={!canEmergency} onClick={() => setDialog("emergency")}><OctagonMinus className="size-4" aria-hidden /><T>Emergency stop</T></Button>
+        <Button size="lg" disabled={!canActivate} onClick={() => setDialog("activate")}
+          title={canActivate ? undefined : t("Activation needs every condition met and the engine not running.")}>{offered ? t("Activate protocol {p}…", { p: offered }) : t("Activate")}</Button>
+        <Button size="lg" disabled={!running} onClick={() => setDialog("stop")}><Icon name="pause" size={16} /><T>Stop new entries</T></Button>
+        <i className="mx-2 hidden h-10 w-px bg-line sm:block" aria-hidden />
+        <Button size="lg" tone="danger" disabled={!canEmergency} onClick={() => setDialog("emergency")}><Icon name="stop" size={16} /><T>Emergency stop</T></Button>
       </div>
       {dialog === "activate" && <ActivateDialog view={view} onClose={() => setDialog(null)} />}
-      {dialog === "stop" && <StopDialog emergency={false} onClose={() => setDialog(null)} />}
-      {dialog === "emergency" && <StopDialog emergency onClose={() => setDialog(null)} />}
+      {dialog === "stop" && <StopDialog view={view} emergency={false} onClose={() => setDialog(null)} />}
+      {dialog === "emergency" && <StopDialog view={view} emergency onClose={() => setDialog(null)} />}
     </>
   );
 }
 
-function Gates({ gates, eligible }: { gates: ScalpGate[]; eligible: boolean }) {
+export function Gates({ gates, eligible }: { gates: ScalpGate[]; eligible: boolean }) {
   const t = useT();
   const st = useServerText();
   return (
@@ -315,7 +217,8 @@ function ActivateDialog({ view, onClose }: { view: ScalpingView; onClose: () => 
   );
 }
 
-function StopDialog({ emergency, onClose }: { emergency: boolean; onClose: () => void }) {
+function StopDialog({ view, emergency, onClose }: { view: ScalpingView; emergency: boolean; onClose: () => void }) {
+  const open = view.active.filter((p) => p.status === "open").length;
   const t = useT();
   const st = useServerText();
   const client = useQueryClient();
@@ -342,6 +245,11 @@ function StopDialog({ emergency, onClose }: { emergency: boolean; onClose: () =>
   return (
     <Modal title={emergency ? "Emergency stop of Scalping Experimental PAPER?" : "Stop new entries of Scalping Experimental PAPER?"} onClose={onClose} labelledBy="scalping-stop-title">
       <form onSubmit={submit} aria-label={t(emergency ? "Emergency stop" : "Stop new entries")} className="space-y-3">
+        <StopScope items={[
+          ["Stops", "Scalping Experimental PAPER"], ["Keeps running", `${t("Intraday PAPER")}, ${t("Crypto PAPER")}`],
+          ["Open positions", open === 0 ? "none open" : t(emergency ? "{n} closed at the next observed price" : "{n} kept with their stop, target and time limit", { n: open })],
+          ["After the stop", t("Final for this activation: it cannot be resumed. A later activation starts the protocol the server offers ({p}) and needs all its gates.", { p: view.protocol.key })],
+        ]} />
         <p className="text-sm text-ink-2">
           {emergency
             ? <T>This closes every open virtual scalping position at the next observed price and stops new entries. Intraday PAPER is not affected, and nothing is sent to a broker.</T>
@@ -360,25 +268,7 @@ function StopDialog({ emergency, onClose }: { emergency: boolean; onClose: () =>
   );
 }
 
-// ------------------------------------------------------------------------------------------------ market and account
-function QuoteCard({ view }: { view: ScalpingView }) {
-  const t = useT();
-  const q = view.quote;
-  const stale = q.age_seconds !== null && q.age_seconds > q.max_age_seconds;
-  return (
-    <Card title="XAUUSD quote" subtitle={view.transport === "ticks" ? "The latest tick of the scalping terminal." : "The monitor's poll, about every 2 seconds. Not a tick stream."} actions={<FreshnessBadge freshness={q.freshness} />}>
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <Stat label="Bid" value={<span className="num">{formatPrice(q.bid, "XAUUSD")}</span>} />
-        <Stat label="Ask" value={<span className="num">{formatPrice(q.ask, "XAUUSD")}</span>} />
-        <Stat label="Spread" value={<span className="num">{formatPrice(q.spread, "XAUUSD")}</span>} hint={view.config.values.max_spread === undefined ? undefined : t("limit {n}", { n: formatPrice(view.config.values.max_spread, "XAUUSD") })} />
-        <Stat label="Quote age" value={<span className={cx("num", stale && "text-amber-500")}>{q.age_seconds === null ? DASH : `${formatNumber(q.age_seconds, 1)} s`}</span>} hint={t("limit {n} s", { n: formatNumber(q.max_age_seconds, 1) })} />
-      </div>
-      <p className="mt-3 text-xs text-ink-3">{t(q.usable ? "The quote is usable for the engine." : "No usable quote: the engine makes no entry and prices no position.")}</p>
-    </Card>
-  );
-}
-
-function AccountCard({ view, cfg }: { view: ScalpingView; cfg: Record<string, number> }) {
+export function AccountCard({ view, cfg }: { view: ScalpingView; cfg: Record<string, number> }) {
   const r = view.risk;
   const a = view.account;
   const breaker = r.day_baseline === null ? DASH : r.breaker_at ? "tripped" : "not tripped";
@@ -411,7 +301,7 @@ function AccountCard({ view, cfg }: { view: ScalpingView; cfg: Record<string, nu
   );
 }
 
-function CostsCard({ view, cfg }: { view: ScalpingView; cfg: Record<string, number> }) {
+export function CostsCard({ view, cfg }: { view: ScalpingView; cfg: Record<string, number> }) {
   const t = useT();
   return (
     <Card title="Modelled costs and entry limits" subtitle="Assumptions of the experiment, not broker statements.">
@@ -431,68 +321,14 @@ function CostsCard({ view, cfg }: { view: ScalpingView; cfg: Record<string, numb
   );
 }
 
-function RefusalsCard({ view }: { view: ScalpingView }) {
-  const t = useT();
-  const code = useCode();
-  const counts = Object.entries(view.refusals_24h).sort((a, b) => b[1] - a[1]);
-  return (
-    <Card title="Refusals and decisions" subtitle="Why entries were not made.">
-      <div className="space-y-3">
-        {counts.length === 0 ? <p className="text-sm text-ink-3"><T>No refusal in the last 24 hours.</T></p> : (
-          <ul className="divide-y divide-line text-sm" aria-label={t("Refusals in the last 24 hours")}>
-            {counts.map(([key, n]) => <li key={key} className="flex justify-between gap-3 py-1.5"><span className="text-ink-2" title={key}>{code(key, REFUSAL)}</span><span className="num text-ink">{n}</span></li>)}
-          </ul>
-        )}
-        <KeyValue items={[["Last duplicate rejection", view.last_duplicate_at ? <Timestamp key="d" iso={view.last_duplicate_at} /> : t("None recorded")]]} />
-        <TechDetails summary={t("Latest decisions ({n})", { n: view.decisions.length })}>
-          <DataTable rows={view.decisions.slice(0, 10)} rowKey={(d) => `${d.at}-${d.code ?? d.event}-${d.strategy ?? ""}-${d.side ?? ""}`} dense
-            empty={<p className="text-sm text-ink-3"><T>No decision recorded yet.</T></p>}
-            columns={[
-              { key: "at", header: "Time", cell: (d) => <Timestamp iso={d.at} /> },
-              { key: "event", header: "Decision", cell: (d) => <Badge tone={d.event === "accepted" ? "ok" : "neutral"}>{t(d.event === "accepted" ? "accepted" : "refused")}</Badge> },
-              { key: "side", header: "Side", cell: (d) => <ActionBadge action={d.side} /> },
-              { key: "strategy", header: "Strategy", hideBelow: "sm", cell: (d) => <span className="text-xs">{d.strategy ?? DASH}</span> },
-              { key: "code", header: "Reason", wrap: true, cell: (d) => <span className="text-xs">{d.code ? code(d.code, REFUSAL) : DASH}</span> },
-            ]} />
-        </TechDetails>
-      </div>
-    </Card>
-  );
-}
-
 // ------------------------------------------------------------------------------------------------ positions and results
-export function PositionsTable({ rows, maxHold, live = false, empty }: { rows: ScalpPosition[]; maxHold: number | null; live?: boolean; empty: ReactNode }) {
-  const t = useT();
-  const code = useCode();
-  const notes = (p: ScalpPosition) => (p.notes.length ? p.notes.map((n) => code(n, NOTE)).join("; ") : DASH);
-  return (
-    <DataTable rows={rows} rowKey={(p) => p.id} dense empty={empty}
-      columns={[
-        { key: "side", header: "Side", cell: (p) => <span className="inline-flex items-center gap-2"><ActionBadge action={p.side} /><span className="num text-xs">{p.volume}</span></span> },
-        { key: "status", header: "Status", cell: (p) => <Badge tone={p.status === "open" ? "info" : p.status === "reserved" ? "warn" : "neutral"}>{t(p.status === "open" ? "open" : p.status === "reserved" ? "reserved" : p.status)}</Badge> },
-        { key: "entry", header: "Entry", align: "right", cell: (p) => <span className="num">{formatPrice(p.entry_price, "XAUUSD")}</span> },
-        { key: "sl", header: "Stop", align: "right", hideBelow: "sm", cell: (p) => <span className="num">{formatPrice(p.stop_loss, "XAUUSD")}</span> },
-        { key: "tp", header: "Target", align: "right", hideBelow: "sm", cell: (p) => <span className="num">{formatPrice(p.take_profit, "XAUUSD")}</span> },
-        { key: "risk", header: "Risk at stop", align: "right", cell: (p) => <span className="num">{usd(p.risk_money)}</span> },
-        { key: "net", header: live ? "Net now" : "Net", align: "right", cell: (p) => <span className={cx("num", p.net !== null && p.net > 0 && "text-emerald-400", p.net !== null && p.net < 0 && "text-rose-400")}>{formatSigned(p.net)}</span> },
-        { key: "held", header: live ? "Held / maximum" : "Held", align: "right", hideBelow: "md",
-          cell: (p) => <span className="num text-xs">{p.held_seconds === null ? DASH : live ? `${p.held_seconds}s / ${maxHold ?? "?"}s` : `${p.held_seconds}s`}</span> },
-        ...(live ? [] : [
-          { key: "reason", header: "Closed by", hideBelow: "sm" as const, cell: (p: ScalpPosition) => <span className="text-xs">{code(p.close_reason, REASON)}</span> },
-          { key: "evidence", header: "Evidence", cell: (p: ScalpPosition) => <EvidenceBadge evidence={p.evidence} /> },
-        ]),
-        { key: "notes", header: "Notes", wrap: true, hideBelow: "lg", cell: (p) => <span className="text-xs text-ink-3">{notes(p)}</span> },
-      ]} />
-  );
-}
-
 function EvidenceBadge({ evidence }: { evidence: Evidence | null }) {
   const t = useT();
   if (!evidence) return <span className="text-ink-3">{DASH}</span>;
   return <Badge tone={evidence === "reliable" ? "ok" : evidence === "inconclusive" ? "warn" : "neutral"}>{t(evidence)}</Badge>;
 }
 
-function ClassBlock({ cls, label, hint, rows }: { cls: Evidence; label: string; hint: string; rows: ScalpingView["results"] }) {
+export function ClassBlock({ cls, label, hint, rows }: { cls: Evidence; label: string; hint: string; rows: ScalpingView["results"] }) {
   const t = useT();
   const code = useCode();
   const n = rows.reduce((sum, r) => sum + r.n, 0);
@@ -516,7 +352,7 @@ function ClassBlock({ cls, label, hint, rows }: { cls: Evidence; label: string; 
 }
 
 // ------------------------------------------------------------------------------------------------ experiment
-function ExperimentCard({ view }: { view: ScalpingView }) {
+export function ExperimentCard({ view }: { view: ScalpingView }) {
   const e = view.experiment;
   return (
     <Card title="Experiment and protocol" subtitle="The protocol and the configuration are fixed by their hashes for the whole experiment.">
@@ -526,6 +362,7 @@ function ExperimentCard({ view }: { view: ScalpingView }) {
         ["Protocol", <span key="p"><span className="mr-2 text-xs text-ink-3">{view.protocol.key}</span><Hash sha={e?.protocol_sha256 ?? view.protocol.sha256} /></span>],
         ["Configuration", <Hash key="c" sha={e?.config_sha256 ?? view.config.sha256} />],
         ["Trading days", e ? e.trading_days : DASH],
+        ["Engine heartbeat", view.last_tick_at ? <Timestamp key="h" iso={view.last_tick_at} /> : DASH],
       ]} />
     </Card>
   );
@@ -553,6 +390,7 @@ const FIELDS: Record<string, FieldMeta> = {
   session_start_hour: { label: "Entry session starts", kind: "int", unit: "UTC hour" },
   session_end_hour: { label: "Entry session ends", kind: "int", unit: "UTC hour" },
 };
+const MODELLED = ["commission_per_lot", "slippage_per_side"];
 const EPS = 1e-9;
 const tidy = (n: number) => String(Number(n.toPrecision(10)));
 const toText = (key: string, raw: number) => (FIELDS[key]?.kind === "percent" ? tidy(raw * 100) : tidy(raw));
@@ -574,7 +412,7 @@ export function checkField(key: string, text: string, bound: ScalpBound): { raw:
   return { raw };
 }
 
-function ConfigForm({ view, locked }: { view: ScalpingView; locked: boolean }) {
+export function ConfigForm({ view, locked }: { view: ScalpingView; locked: boolean }) {
   const t = useT();
   const bounds = view.config.bounds;
   const keys = Object.keys(bounds);
@@ -601,29 +439,33 @@ function ConfigForm({ view, locked }: { view: ScalpingView; locked: boolean }) {
     run: (credentials) => api.scalpingConfig(credentials, values, view.config.version),
   });
   return (
-    <Card title="Configuration" subtitle="Every value stays inside the hard limits of the approved profile. The server checks them again."
+    <Card title="Scalping configuration" subtitle={locked ? "locked while an experiment runs · identified by its sha256" : "every value stays inside the hard limits of the approved profile · saving asks for your password and code"}
       actions={<Badge tone="neutral">{t("version {n}", { n: view.config.version })}</Badge>}>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (ready) save(); }} aria-label={t("Configuration of Scalping Experimental PAPER")}>
         {locked && <Notice tone="warn" title="The configuration cannot be changed now"><T>Stop the engine and wait until no position is left: a running experiment keeps its configuration.</T></Notice>}
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {keys.map((k) => {
-            const meta = FIELDS[k];
-            const bound = bounds[k] as ScalpBound;
-            const check = checks[k];
-            const bad = check && "problem" in check ? check : null;
-            const scale = meta?.kind === "percent" ? 100 : 1;
-            return (
-              <div key={k}>
-                <label className="block text-xs text-ink-3" htmlFor={`scalp-${k}`}>{t(meta?.label ?? k)}{meta?.unit && <span className="ml-1">({t(meta.unit)})</span>}</label>
-                <input id={`scalp-${k}`} type="number" inputMode="decimal" step="any" className={cx(FIELD, bad && "border-rose-500")} value={text[k] ?? ""} disabled={locked}
-                  aria-invalid={bad ? true : undefined} aria-describedby={`scalp-${k}-hint`} onChange={(e) => setText({ ...text, [k]: e.target.value })} />
-                <p id={`scalp-${k}-hint`} className={cx("mt-0.5 text-[11px]", bad ? "text-rose-500" : "text-ink-3")} role={bad ? "alert" : undefined}>
-                  {bad ? t(bad.problem, bad.vars) : t("Limit {min} to {max}; approved {value}", { min: tidy((bound.min ?? 0) * scale), max: tidy(bound.max * scale), value: tidy(bound.default * scale) })}
-                </p>
-              </div>
-            );
-          })}
-        </div>
+        {([["Limits", keys.filter((k) => !MODELLED.includes(k))], ["Modelled costs (assumptions every reliable result depends on)", keys.filter((k) => MODELLED.includes(k))]] as const).map(([group, list]) => (
+          <div key={group}>
+            <h3 className="text-xs font-normal text-ink-3">{t(group)}</h3>
+            {list.map((k) => {
+              const meta = FIELDS[k];
+              const bound = bounds[k] as ScalpBound;
+              const check = checks[k];
+              const bad = check && "problem" in check ? check : null;
+              const scale = meta?.kind === "percent" ? 100 : 1;
+              return (
+                <FieldRow key={k} htmlFor={`scalp-${k}`} label={<>{t(meta?.label ?? k)}{meta?.unit && <span className="ml-1">({t(meta.unit)})</span>}</>}>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <input id={`scalp-${k}`} type="number" inputMode="decimal" step="any" className={cx("num h-9 w-full max-w-[200px] rounded-lg border bg-canvas px-3 text-[13px] text-ink focus:border-action focus:outline-none disabled:opacity-60", bad ? "border-rose-500" : "border-field")} value={text[k] ?? ""} disabled={locked}
+                      aria-invalid={bad ? true : undefined} aria-describedby={`scalp-${k}-hint`} onChange={(e) => setText({ ...text, [k]: e.target.value })} />
+                    <span id={`scalp-${k}-hint`} className={cx("text-xs", bad ? "text-rose-500" : "text-ink-3")} role={bad ? "alert" : undefined}>
+                      {bad ? t(bad.problem, bad.vars) : t("Limit {min} to {max}; approved {value}", { min: tidy((bound.min ?? 0) * scale), max: tidy(bound.max * scale), value: tidy(bound.default * scale) })}
+                    </span>
+                  </div>
+                </FieldRow>
+              );
+            })}
+          </div>
+        ))}
         {relation && <p role="alert" className="text-xs text-rose-500">{t(relation)}</p>}
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Button disabled={!changed || locked} onClick={() => setText(Object.fromEntries(keys.map((k) => [k, toText(k, initial[k] ?? 0)])))}><T>Discard changes</T></Button>

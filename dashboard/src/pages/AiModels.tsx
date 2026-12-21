@@ -84,7 +84,7 @@ function ModelsBody({ data, ask, windowOpen, until }: { data: AiModelsView; ask:
         </div>
       </div>
     ) },
-    { key: "roles", header: "Roles", hideBelow: "lg", cell: (m) => <span className="text-xs">{m.roles.map(roleLabel).join(", ") || DASH}</span> },
+    { key: "roles", header: "Roles", cell: (m) => <span className="text-xs">{m.roles.map(roleLabel).join(", ") || DASH}</span> },
     { key: "price", header: "In / out USD per MTok", align: "right", cell: (m) => m.effective_price ? (
       <div>
         <span className="num text-ink">{usd(m.effective_price.input_per_mtok)} / {usd(m.effective_price.output_per_mtok)}</span>
@@ -92,7 +92,7 @@ function ModelsBody({ data, ask, windowOpen, until }: { data: AiModelsView; ask:
       </div>
     ) : <Badge tone="warn" title={t("An unknown price is never guessed: the model stays unpriced and a USD budget is refused")}>{t("NO PRICE")}</Badge> },
     { key: "daily", header: "Today (UTC)", align: "right", cell: (m) => <BudgetCell period={m.budget.daily} /> },
-    { key: "monthly", header: "This month", align: "right", hideBelow: "md", cell: (m) => <BudgetCell period={m.budget.monthly} /> },
+    { key: "monthly", header: "This month", align: "right", cell: (m) => <BudgetCell period={m.budget.monthly} /> },
     { key: "actions", header: "", align: "right", cell: (m) => (
       <div className="flex justify-end gap-1.5">
         <Button onClick={() => setEditing(m)}><T>Edit</T></Button>

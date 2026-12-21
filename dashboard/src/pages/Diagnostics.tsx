@@ -9,8 +9,8 @@ import { DASH, formatLatency, formatMoney, formatNumber, formatPercent, formatSi
 import { useT } from "../lib/i18n";
 import { ShadowExperiments } from "../components/ShadowExperiments";
 import { CostAndReplay } from "../components/CostAndReplay";
-import { AiUsagePanel } from "../components/AiUsagePanel";
-import { AgentOperationsSection, PerformanceAndCost, ShadowAndProfiles } from "../components/fusion2";
+import { TechDetails } from "../components/kit";
+import { AgentOperationsSection, ExperimentalFunctions, ShadowAndProfiles } from "../components/fusion2";
 import { ActivationSection } from "../components/fusionActivation";
 
 // A7: read-only diagnostics of the AI agents, their consensus and the PAPER trade plans, computed by the API from
@@ -60,7 +60,22 @@ function outcomeColumns<T extends DiagOutcome>(first: { key: string; header: str
   ];
 }
 
+/** Controls (Figma V3.1): what the operator can switch in the AI, then the evidence it is judged by. */
 export function DiagnosticsPage() {
+  return (
+    <>
+      <PageHeader title="Controls" description="How each AI agent, the consensus and the PAPER trade plans performed, measured in R on recorded AI-signal PAPER outcomes." />
+      <div className="space-y-4">
+        <div className="grid items-start gap-4 xl:grid-cols-2"><ActivationSection /><ExperimentalFunctions /></div>
+        <TechDetails lazy summary="Shadow experiments, functions and operating profiles"><div className="space-y-4"><ShadowAndProfiles /><ShadowExperiments /></div></TechDetails>
+        <TechDetails lazy summary="AI diagnostics: outcomes, agents, consensus and trade plans"><Performance /></TechDetails>
+      </div>
+    </>
+  );
+}
+
+/** How the agents, the consensus and the PAPER trade plans performed, in R on recorded outcomes. */
+function Performance() {
   const t = useT();
   const refresh = useRefresh();
   const [period, setPeriod] = useState<number | null>(null);
@@ -71,11 +86,7 @@ export function DiagnosticsPage() {
   });
   return (
     <>
-      <PageHeader
-        title="AI Diagnostics"
-        description="How each AI agent, the consensus and the PAPER trade plans performed, measured in R on recorded AI-signal PAPER outcomes."
-        actions={
-          <>
+      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
             <label className="text-xs text-ink-3">
               <span className="sr-only">{t("Period")}</span>
               <select
@@ -94,9 +105,7 @@ export function DiagnosticsPage() {
             >
               <Download size={14} aria-hidden /> {t("Evidence (JSON)")}
             </a>
-          </>
-        }
-      />
+      </div>
       <QueryView query={query}>{(view) => <DiagnosticsBody view={view} />}</QueryView>
     </>
   );
@@ -269,19 +278,9 @@ function DiagnosticsBody({ view }: { view: AiDiagnostics }) {
         </Card>
       </section>
 
-      <ActivationSection />
-
-      <PerformanceAndCost />
-
       <AgentOperationsSection />
 
-      <AiUsagePanel />
-
       <CostAndReplay view={view} />
-
-      <ShadowAndProfiles />
-
-      <ShadowExperiments />
 
       <section aria-label={t("Evaluation epochs")}>
         <Card title="Evaluation epochs" subtitle="Release, fusion configuration and AI profile of the runs (OD-23). Compare epochs, not the mixed total." padded={false}>

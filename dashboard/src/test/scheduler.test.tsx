@@ -82,7 +82,7 @@ function analytics(): HoldAnalytics {
 describe("AI Scheduler page", () => {
   it("is in the navigation under AI & Fusion", () => {
     const group = NAV_GROUPS.find((g) => g.group === "AI & Fusion")!;
-    expect(group.items.find((i) => i.to === "/scheduler")!.label).toBe("AI Scheduler");
+    expect(group.items.find((i) => i.to === "/scheduler")!.label).toBe("Scheduler");
   });
 
   it("shows the default fixed interval mode with explicit empty states", async () => {
@@ -93,7 +93,7 @@ describe("AI Scheduler page", () => {
     expect(within(status).getByText("OFF")).toBeInTheDocument();
     expect(screen.getByLabelText(/Dry run/)).toBeDisabled();
     expect(screen.getByRole("link", { name: "Open AI analysis schedule" })).toHaveAttribute(
-      "href", "/settings/ai-providers#analysis-schedule",
+      "href", "/settings/schedule#analysis-schedule",
     );
     expect(within(status).getByText("No context yet")).toBeInTheDocument();
     expect(screen.getByText("AI contexts are not built")).toBeInTheDocument();
@@ -152,7 +152,7 @@ describe("AI Scheduler page", () => {
   it("shows an error state when the API fails", async () => {
     mockApi(scenarios.loaded, { scheduler: new Response("{}", { status: 500 }) });
     renderApp("/scheduler");
-    expect(await screen.findByText("Could not load this data")).toBeInTheDocument();
+    expect((await screen.findAllByText("Could not load this data")).length).toBeGreaterThan(0);
   });
 
   it("is fully localized in Albanian", async () => {
@@ -160,7 +160,7 @@ describe("AI Scheduler page", () => {
     (data.settings as { preferences: Record<string, unknown> }).preferences.language = "sq";
     mockApi(data, { scheduler: busy(), "scheduler/hold-analytics": analytics(), "control-state": controlState });
     renderApp("/scheduler");
-    expect((await screen.findAllByText("Planifikuesi AI")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Planifikuesi")).length).toBeGreaterThan(0);
     await waitFor(() => expect(screen.getAllByText("Pajtimi i regjimit nuk u arrit").length).toBeGreaterThan(0));
     expect(screen.getAllByText("Hibrid adaptiv").length).toBeGreaterThan(0);
     expect(screen.getByText("PROVË PA THIRRJE")).toBeInTheDocument();

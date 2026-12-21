@@ -1,4 +1,4 @@
-// Trading charts (CH-2): two independent views, each on its own terminal and portfolio. Synthetic prices near 1000; the API is mocked.
+// The workspaces of the Trading Terminal (V3.1; the former Trading charts, CH-2): two independent views, each on its own terminal and portfolio. Synthetic prices near 1000; the API is mocked.
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
@@ -6,8 +6,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChartPosition, TradeChartView } from "../api/charts";
 import { CandleChart, MAX_DRAWN_TRADES, type Candle, type ChartTrade } from "../components/CandleChart";
-import { CHART_VIEWS } from "../components/tradeCharts";
-import { ChartsPage } from "../pages/Charts";
+import { TradingPage } from "../pages/Trading";
 import { mockApi, renderApp, scenarios } from "./render";
 
 beforeEach(() => {
@@ -69,9 +68,23 @@ const SCALPING = view("scalping", {
   ],
 });
 
+/** The scalping engine's own read model: running, with nothing open. The chart's positions come from /charts/scalping. */
+const CONFIG = { risk_per_position: 0.0025, max_positions: 5, max_holding_seconds: 900, max_spread: 0.4, entry_cooldown_seconds: 30, max_entries_per_minute: 2 };
+const SCALP = {
+  transport: "polled", data_origin: "paper", notice: "synthetic", server_allowed: true, status: "running", status_reason: null, status_at: null, closing_all: false, problem: null, blockers: ["quote_too_old"], last_tick_at: null, eligible: true, gates: [],
+  quote: { bid: 1001.2, ask: 1001.4, spread: 0.2, age_seconds: 1, freshness: "fresh", usable: true, max_age_seconds: 5, source: { terminal_id: "ea-scalping", account_login_masked: "*****870" } },
+  account: { initial_balance: 10000, balance: 10050, equity: 10060, unproven_gain: 0, margin_used: 0 },
+  risk: { positions: 0, max_positions: 5, open_risk: 0, reserved_risk: 0, aggregate_limit: 125, day: "2026-12-18", day_baseline: 10000, day_loss: 0, day_limit: 300, day_remaining: 300, breaker_at: null },
+  today: { opened: 0, closed: 0, net: 0 }, active: [], recent: [], results: [], refusals_24h: {}, last_duplicate_at: null, decisions: [], config: { values: CONFIG, sha256: "c", bounds: {}, version: 1, stored: true },
+  experiment: { id: "exp-1", activated_at: "2026-12-18T07:00:00Z", config: CONFIG, config_sha256: "c", protocol_sha256: "p", trading_days: 1 }, protocol: { key: "SYN", sha256: "p", body: {} }, reauth_expires_at: null,
+};
+/** The closed positions of the open workspace: a tab under the chart. */
+const closedTab = async () => { await userEvent.click(await screen.findByRole("tab", { name: /^(Trade history|History and evidence)/ })); };
+const table = () => screen.getAllByRole("region", { name: "Scrollable table" }).at(-1)!;
+
 function setup(over: Record<string, unknown> = {}) {
   return mockApi(scenarios.loaded, {
-    "charts/intraday": INTRADAY, "charts/scalping": SCALPING, signals: { items: [], limit: 100, offset: 0, total: 0 },
+    "charts/intraday": INTRADAY, "charts/scalping": SCALPING, scalping: SCALP, signals: { items: [], limit: 100, offset: 0, total: 0 },
     "market/bars:primary": barsView(SRC_PRIMARY, 15), "market/ticks:primary": tickView(SRC_PRIMARY),
     "market/bars:ea-scalping": barsView(SRC_SCALP, 1), "market/ticks:ea-scalping": tickView(SRC_SCALP), ...over,
   });
@@ -114,7 +127,7 @@ describe("two independent views", () => {
     renderApp("/charts");
     expect(await screen.findByRole("heading", { name: "Intraday PAPER" })).toBeInTheDocument();
     const group = screen.getByRole("group", { name: "Timeframe" });
-    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(CHART_VIEWS.intraday.timeframes);
+    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["M5", "M15", "M30", "H1", "H4", "D1"]);
     expect(within(group).getByRole("button", { name: "M15" })).toHaveAttribute("aria-pressed", "true");
     await userEvent.click(screen.getByRole("tab", { name: "Scalping Experimental PAPER" }));
     const scalp = await screen.findByRole("heading", { name: "Scalping Experimental PAPER" });
@@ -152,39 +165,36 @@ describe("overlays", () => {
     const svg = await chart();
     await waitFor(() => expect(svg.querySelectorAll("[data-trade-exit]").length).toBe(3)); // win1, loss1, unk1; old1 is before the first bar
     expect(svg.querySelectorAll("[data-trade-entry]").length).toBe(3);
-    expect(svg.querySelectorAll("[data-trade-line]").length).toBe(3);
+    expect(svg.querySelectorAll("[data-trade-line]")).toHaveLength(0); // the way from entry to exit is drawn for the chosen one only
     expect(svg.querySelector('[data-trade-exit="old1"]')).toBeNull();
     expect(svg.querySelectorAll('line[data-level="SL"]')).toHaveLength(1); // the open position
+    await closedTab();
     const row = screen.getByRole("row", { name: /Stop loss/ });
     await userEvent.click(row);
     expect(svg.querySelectorAll('line[data-level="SL"]')).toHaveLength(2); // + the selected closed position's stop
     expect(svg.querySelectorAll('line[data-level="TP"]')).toHaveLength(2);
     expect(svg.querySelector('[data-trade="loss1"]')).toHaveAttribute("data-selected", "true");
-    const panel = screen.getByRole("heading", { name: "Selected position" }).closest("section")!;
-    expect(within(panel).getByText("Stop loss")).toBeInTheDocument(); // the reason for the exit
-    expect(within(panel).getByText("Inconclusive")).toBeInTheDocument(); // the evidence
-    expect(within(panel).getByText("The quote source changed")).toBeInTheDocument();
+    expect(svg.querySelectorAll("[data-trade-line]")).toHaveLength(1);
+    expect(within(row).getByText("Inconclusive")).toBeInTheDocument(); // the evidence
+    await userEvent.click(within(row).getByRole("button", { name: "Details" }));
+    expect(screen.getByText("quote_source_changed")).toBeInTheDocument();
     expect(svg.querySelector('[data-trade="loss1"] title')).toHaveTextContent(/Stop loss.*Inconclusive/); // on hover
     await userEvent.click(row); // a second click clears it
     expect(svg.querySelectorAll('line[data-level="SL"]')).toHaveLength(1);
   });
 
-  it("inconclusive, administrative and unknown exits look different from a reliable one (shape and line, not colour)", async () => {
+  it("inconclusive, administrative and unknown exits look different from a reliable one (shape, not colour)", async () => {
     setup();
     renderApp("/charts/scalping");
     const svg = await chart();
     await waitFor(() => expect(svg.querySelectorAll("[data-trade-exit]").length).toBe(3));
     const look = (id: string) => {
       const exit = svg.querySelector(`[data-trade-exit="${id}"]`)!;
-      return { dash: svg.querySelector(`[data-trade-line="${id}"]`)!.getAttribute("stroke-dasharray"), shape: exit.firstElementChild!.tagName, fill: exit.getAttribute("fill") };
+      return { shape: exit.firstElementChild!.tagName, fill: exit.getAttribute("fill") };
     };
     const reliable = look("s-rel");
     const inconclusive = look("s-inc");
     const administrative = look("s-adm");
-    expect(reliable.dash).toBeNull();
-    expect(inconclusive.dash).not.toBeNull();
-    expect(administrative.dash).not.toBeNull();
-    expect(new Set([reliable.dash, inconclusive.dash, administrative.dash]).size).toBe(3);
     expect(reliable).toMatchObject({ shape: "circle", fill: expect.not.stringContaining("surface") });
     expect(inconclusive).toMatchObject({ shape: "circle", fill: "var(--color-surface)" }); // hollow
     expect(administrative.shape).toBe("rect");
@@ -194,16 +204,18 @@ describe("overlays", () => {
     expect(await screen.findByText("Signal SELL ✕")).toBeInTheDocument();
     expect(screen.getByText("Signal BUY")).toBeInTheDocument();
     // the table says the same in words
-    const table = screen.getByRole("heading", { name: "Closed positions" }).closest("section")!;
-    for (const word of ["Reliable", "Inconclusive", "Administrative"]) expect(within(table).getByText(word)).toBeInTheDocument();
-    expect(screen.getByText(/not evidence of performance/)).toBeInTheDocument();
+    await closedTab();
+    for (const word of ["Reliable", "Inconclusive", "Administrative"]) expect(within(table()).getByText(word)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Performance" }));
+    expect(await screen.findByText(/no evidence of performance/)).toBeInTheDocument();
   });
 
   it("selects with the keyboard and says when a position is older than the loaded bars", async () => {
     setup();
     renderApp("/charts/intraday");
     const svg = await chart();
-    const old = screen.getAllByRole("row").find((r) => within(r).queryByText("+20.00 USD") === null && /\+7\.00 USD/.test(r.textContent ?? ""))!;
+    await closedTab();
+    const old = screen.getAllByRole("row").find((r) => /\+7\.00/.test(r.textContent ?? ""))!;
     expect(old).toHaveAttribute("tabindex", "0");
     fireEvent.keyDown(old, { key: "Enter" });
     expect(old).toHaveAttribute("aria-selected", "true");
@@ -236,14 +248,10 @@ describe("what is unknown, stale or missing", () => {
     setup({ "charts/intraday": view("intraday", { account: empty, positions: [position("n1", 100, { net: null, net_r: null, entry_price: null, stop_loss: null, take_profit: null, held_seconds: null, evidence: null, exit_price: null }),
       position("n2", 600, { status: "open", closed_at: null, exit_price: null, net: null, net_r: null, take_profit: null, stop_loss: null, evidence: null, held_seconds: null })] }) });
     renderApp("/charts/intraday");
-    const summary = (await screen.findByRole("heading", { name: "Summary" })).closest("section")!;
-    for (const label of ["Balance", "Equity", "Realized result", "Drawdown now", "Maximum drawdown", "Closed positions"]) {
-      expect(within(summary).getByText(label).nextElementSibling).toHaveTextContent(/^—$/);
-    }
-    const active = screen.getByRole("heading", { name: "Active positions" }).closest("section")!;
-    const cells = within(within(active).getAllByRole("row")[1]!).getAllByRole("cell").map((c) => c.textContent);
-    expect(cells.filter((c) => c === "—").length).toBeGreaterThanOrEqual(4); // entry, stop, target, duration, unrealized: no zeros
-    expect(summary.textContent).not.toMatch(/\b0\.00\b/);
+    await closedTab();
+    const cells = () => within(within(table()).getAllByRole("row")[1]!).getAllByRole("cell").map((c) => c.textContent);
+    await waitFor(() => expect(cells().filter((c) => c === "—").length).toBeGreaterThanOrEqual(3)); // entry, exit, result: no zeros
+    expect(table().textContent).not.toMatch(/\b0\.00\b/);
   });
 
   it("a terminal that is not configured shows its reason and draws no bars, and never another terminal's", async () => {
@@ -267,17 +275,15 @@ describe("what is unknown, stale or missing", () => {
     renderApp("/charts/scalping");
     expect(await screen.findByText("Source unknown")).toBeInTheDocument();
     expect(screen.getByText("The quote is older than its limit")).toBeInTheDocument(); // the blocker, in words
-    expect(screen.getByText("Positions not drawn on these candles")).toBeInTheDocument(); // was "Another source": the position of the other terminal is never drawn here
-    expect(screen.getByText(/Synthetic PAPER results, not broker results\./)).toBeInTheDocument(); // the server's notice
+    expect(screen.getByText(/1 priced elsewhere are only in the table/)).toBeInTheDocument(); // the position of the other terminal is never drawn here
   });
 
-  it("a halted engine shows its status and reason in the summary", async () => {
-    setup({ "charts/scalping": view("scalping", { status: "halted", status_reason: "daily loss breaker tripped" }) });
+  it("a halted engine shows its status and reason under its name", async () => {
+    setup({ scalping: { ...SCALP, status: "halted", status_reason: "daily loss breaker tripped" }, "charts/scalping": view("scalping", { status: "halted", status_reason: "daily loss breaker tripped" }) });
     renderApp("/charts/scalping");
-    const summary = (await screen.findByRole("heading", { name: "Summary" })).closest("section")!;
-    expect(within(summary).getByText("Halted")).toBeInTheDocument();
-    expect(within(summary).getByText("daily loss breaker tripped")).toBeInTheDocument();
-    expect(within(summary).getByText("Synthetic-Raw · ea-scalping · *****870 · Raw Spread")).toBeInTheDocument();
+    const head = await screen.findByRole("region", { name: "Scalping Experimental PAPER" });
+    expect(within(head).getByText(/^Halted · daily loss breaker tripped$/)).toBeInTheDocument();
+    expect(within(head).getByText(/Terminal 870/)).toBeInTheDocument();
   });
 });
 
@@ -359,8 +365,8 @@ describe("evidence and results", () => {
     await waitFor(() => expect(svg.querySelector('[data-trade="win1"]')).not.toBeNull());
     expect(svg.querySelector('[data-trade="win1"]')).toHaveAttribute("data-evidence", "recorded");
     expect(svg.querySelector('[data-trade="win1"]')).toHaveAttribute("aria-label", expect.stringContaining("Recorded"));
-    expect(svg.querySelector('[data-trade-line="win1"]')!.getAttribute("stroke-dasharray")).not.toBeNull(); // not the solid line of a reliable exit
-    expect(screen.getByText("Recorded exit")).toBeInTheDocument();
+    expect(svg.querySelector('[data-trade-exit="win1"]')!.getAttribute("fill")).toBe("var(--ink-3)"); // neutral, not the green of a reliable exit
+    expect(screen.getAllByText("Recorded").length).toBeGreaterThan(0); // the legend
   });
 
   it("an unknown result is not drawn or coloured as a loss", async () => {
@@ -370,8 +376,7 @@ describe("evidence and results", () => {
     await waitFor(() => expect(svg.querySelector('[data-trade="unk1"]')).not.toBeNull());
     expect(svg.querySelector('[data-trade="unk1"]')).toHaveAttribute("data-result", "unknown");
     expect(svg.querySelector('[data-trade="loss1"]')).toHaveAttribute("data-result", "loss");
-    expect(svg.querySelector('[data-trade-line="unk1"]')!.getAttribute("stroke")).toBe("var(--color-ink-3)");
-    expect(svg.querySelector('[data-trade-line="loss1"]')!.getAttribute("stroke")).not.toBe("var(--color-ink-3)");
+    await closedTab();
     const row = screen.getAllByRole("row").find((r) => /Unknown/.test(r.textContent ?? ""))!;
     expect(row.querySelector(".text-rose-400")).toBeNull();
     expect(row.querySelector(".text-emerald-400")).toBeNull();
@@ -407,11 +412,11 @@ describe("evidence and results", () => {
     expect(document.activeElement).toBe(mark("win1"));
     expect(fireEvent.keyDown(mark("win1"), { key: "ArrowRight", altKey: true })).toBe(true); // a browser shortcut is left alone
     await userEvent.keyboard("{ArrowRight}{Enter}"); // loss1 is selected like a click on its row
-    expect(await screen.findByRole("heading", { name: "Selected position" })).toBeInTheDocument();
     expect(mark("loss1")).toHaveAttribute("aria-pressed", "true");
+    await closedTab();
     expect(screen.getByRole("row", { name: /Stop loss/ })).toHaveAttribute("aria-selected", "true");
     expect(fireEvent.keyDown(mark("loss1"), { key: " " })).toBe(false); // Space does not scroll the page
-    await waitFor(() => expect(screen.queryByRole("heading", { name: "Selected position" })).toBeNull()); // the second press clears it
+    await waitFor(() => expect(mark("loss1")).toHaveAttribute("aria-pressed", "false")); // the second press clears it
   });
 
   it("without a selection callback the marks stay plain images and the chart an image", () => {
@@ -424,44 +429,44 @@ describe("evidence and results", () => {
 });
 
 describe("the portfolio read and the experiment", () => {
-  it("keeps showing the last equity and positions with a warning when a later read fails, and always shows when it was read", async () => {
+  it("keeps showing the last equity and positions with a warning when a later read fails", async () => {
     const { fetchMock } = setup();
     const base = fetchMock.getMockImplementation()!;
     let failing = false;
     fetchMock.mockImplementation(async (input, init) => (failing && String(input).includes("/charts/intraday") ? new Response("{}", { status: 500 }) : base(input, init)));
     const { client } = renderApp("/charts/intraday");
-    const summary = (await screen.findByRole("heading", { name: "Summary" })).closest("section")!;
+    await closedTab();
     expect(screen.queryByText("The chart data could not be refreshed")).toBeNull();
-    expect(within(summary).getByText("Last read").nextElementSibling!.querySelector("time")).toHaveAttribute("datetime", INTRADAY.as_of);
+    const rows = within(table()).getAllByRole("row").length;
+    expect(rows).toBeGreaterThan(1);
     failing = true;
     await act(async () => { await client.refetchQueries({ queryKey: ["charts", "intraday"] }); });
     expect(await screen.findByText("The chart data could not be refreshed")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Summary" })).toBeInTheDocument(); // the last read is still there
-    expect(screen.getByRole("heading", { name: "Closed positions" })).toBeInTheDocument();
+    expect(within(table()).getAllByRole("row")).toHaveLength(rows); // the last read is still there
   });
 
   it("shows the experiment's results class by class, never as one sum, and marks only the earlier experiments' rows", async () => {
-    const results: TradeChartView["account"]["results"] = [{ evidence: "reliable", closed: 3, net: 12 }, { evidence: "inconclusive", closed: 2, net: -4 }, { evidence: "administrative", closed: 1, net: 0 }];
-    setup({ "charts/scalping": view("scalping", { ...SCALPING, account: { ...account, realized: null, experiment_id: "exp-1", results }, positions: [...SCALPING.positions.filter((p) => p.id !== "s-rel"), { ...SCALPING.positions.find((p) => p.id === "s-rel")!, experiment_id: "exp-0" }] }) });
+    const results = [{ evidence: "reliable", closed: 3, net: 12 }, { evidence: "inconclusive", closed: 2, net: -4 }, { evidence: "administrative", closed: 1, net: 0 }];
+    setup({ scalping: { ...SCALP, results: results.map((x) => ({ experiment_id: "exp-1", evidence: x.evidence, reason: null, n: x.closed, net: x.net, commission: 1 })) },
+      "charts/scalping": view("scalping", { ...SCALPING, positions: [...SCALPING.positions.filter((p) => p.id !== "s-rel"), { ...SCALPING.positions.find((p) => p.id === "s-rel")!, experiment_id: "exp-0" }] }) });
     renderApp("/charts/scalping");
-    const summary = (await screen.findByRole("heading", { name: "Summary" })).closest("section")!;
-    const stat = within(summary).getByText("Realized result of this experiment").nextElementSibling as HTMLElement;
-    const lines = within(stat).getAllByRole("listitem").map((li) => li.textContent);
-    expect(lines).toEqual(["+12.00 USD (3) Reliable", "−4.00 USD (2) Inconclusive", "0.00 USD (1) Administrative"].map((x) => expect.stringMatching(new RegExp(x.replace(/[+().]/g, "\\$&").replace("−", "[−-]")))));
-    expect(summary.textContent).not.toMatch(/\+8\.00/); // 12 - 4: no sum
-    expect(within(summary).queryByText("Realized result")).toBeNull();
-    const labelled = screen.getAllByText("Earlier experiment");
-    expect(labelled).toHaveLength(1);
-    expect(labelled[0]!.closest("tr")).toHaveTextContent(/\+5\.00 USD/); // s-rel only
-    expect(labelled[0]!.closest("td")!.className).not.toMatch(/hidden/); // in a column that a phone shows too
-    const table = screen.getByRole("heading", { name: "Closed positions" }).closest("section")!;
-    expect(within(table).getAllByRole("row").length).toBe(4); // header + 3 closed: the other two carry no label
+    await userEvent.click(await screen.findByRole("tab", { name: "Performance" }));
+    for (const [name, n, net] of [["Reliable results", 3, "12.00"], ["Inconclusive results", 2, "4.00"], ["Administrative results", 1, "0.00"]] as const) {
+      const block = await screen.findByRole("region", { name });
+      expect(block).toHaveTextContent(`${n} closed`);
+      expect(block).toHaveTextContent(net);
+    }
+    expect(screen.getByRole("tabpanel", { name: "Performance" }).textContent).not.toMatch(/8\.00/); // 12 - 4: no sum
+    await closedTab();
+    expect(within(table()).getAllByRole("row")).toHaveLength(4); // header + 3 closed
+    for (const button of within(table()).getAllByRole("button", { name: "Details" })) await userEvent.click(button);
+    expect(screen.getAllByText(/Earlier experiment/)).toHaveLength(1); // s-rel only
   });
 });
 
 describe("a quote of another account", () => {
   const OTHER = { ...SRC_PRIMARY, account_login_masked: "*****999" };
-  const barCalls = (calls: Array<{ url: string }>) => urls(calls).filter((u) => /\/market\/XAUUSD\/bars/.test(u));
+  const barCalls = (calls: Array<{ url: string }>) => urls(calls).filter((u) => /\/market\/XAUUSD\/bars.*timeframe=M15/.test(u));
   const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
 
   it("draws no live price under the old account's bars, says so, and reads the bars again once", async () => {
@@ -482,7 +487,7 @@ describe("a quote of another account", () => {
     const base = fetchMock.getMockImplementation()!;
     let reads = 0;
     fetchMock.mockImplementation(async (input, init) => {
-      if (/\/market\/XAUUSD\/bars/.test(String(input)) && ++reads > 1) return new Response(JSON.stringify(barsView(OTHER, 15)), { status: 200 }); // the account switched
+      if (/\/market\/XAUUSD\/bars\?timeframe=M15/.test(String(input)) && ++reads > 1) return new Response(JSON.stringify(barsView(OTHER, 15)), { status: 200 }); // the account switched
       return base(input, init);
     });
     renderApp("/charts/intraday");
@@ -503,24 +508,26 @@ describe("a quote of another account", () => {
 });
 
 describe("the query cache keeps the terminals apart", () => {
+  const axis = (svg: Element) => svg.textContent ?? "";
   it("at the same timeframe each tab shows its own terminal's bars and quotes, never the other's cached ones", async () => {
     const { fetchMock } = setup({
-      "market/bars:ea-scalping": barsView(SRC_SCALP, 15, 2000), "market/ticks:primary": tickView(SRC_PRIMARY, { bid: 1001.2 }),
+      "market/bars:ea-scalping": barsView(SRC_SCALP, 15, 2000), "market/ticks:primary": tickView(SRC_PRIMARY, { bid: 1001.2 }), "charts/scalping": view("scalping"),
     });
     const base = fetchMock.getMockImplementation()!;
     const held: Array<() => void> = [];
     fetchMock.mockImplementation((input, init) => (String(input).includes("/market/ticks?terminal=ea-scalping") ? new Promise<Response>((resolve) => held.push(() => resolve(new Response("{}", { status: 500 })))) : base(input, init))); // its quotes arrive late
     renderApp("/charts/intraday");
     const intraday = await chart();
-    await waitFor(() => expect(intraday.querySelector('[data-line="live"] text')).toHaveTextContent("1,001.20"));
-    expect(intraday.closest("div.min-w-0")).toHaveTextContent(/C\s*1,00\d\.\d\d/);
+    await waitFor(() => expect(intraday.querySelector('[data-line="live"]')).not.toBeNull());
+    expect(axis(intraday)).toContain("1,001.20"); // its own live price on the axis
+    expect(axis(intraday)).toMatch(/99\d\.\d\d|1,00\d\.\d\d/);
 
     await userEvent.click(screen.getByRole("tab", { name: "Scalping Experimental PAPER" }));
     await screen.findByRole("heading", { name: "Scalping Experimental PAPER" });
     await userEvent.click(within(screen.getByRole("group", { name: "Timeframe" })).getByRole("button", { name: "M15" })); // the same timeframe as Intraday's
     const scalping = await chart();
-    await waitFor(() => expect(scalping.closest("div.min-w-0")).toHaveTextContent(/C\s*2,00\d\.\d\d/));
-    expect(scalping.closest("div.min-w-0")).not.toHaveTextContent(/C\s*1,00\d\.\d\d/);
+    await waitFor(() => expect(axis(scalping)).toMatch(/2,00\d\.\d\d/));
+    expect(axis(scalping)).not.toMatch(/1,00\d\.\d\d/);
     expect(scalping.querySelector('[data-line="live"]')).toBeNull(); // Intraday's cached quote is not this terminal's
     expect(screen.queryByText("Quote from another account")).toBeNull();
     expect(screen.queryByText("LIVE PRICE")).toBeNull();
@@ -528,8 +535,8 @@ describe("the query cache keeps the terminals apart", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Intraday PAPER" }));
     await screen.findByRole("heading", { name: "Intraday PAPER" });
     const back = await chart();
-    expect(back.closest("div.min-w-0")).toHaveTextContent(/C\s*1,00\d\.\d\d/);
-    expect(back.closest("div.min-w-0")).not.toHaveTextContent(/C\s*2,00\d\.\d\d/);
+    expect(axis(back)).toMatch(/1,00\d\.\d\d/);
+    expect(axis(back)).not.toMatch(/2,00\d\.\d\d/);
     held.forEach((release) => release()); // the late answers end with the test
   });
 });
@@ -551,15 +558,17 @@ describe("keyboard and narrow screens", () => {
     expect(tab(scalping)).toHaveAttribute("aria-selected", "true");
     expect(tab(scalping)).toHaveAttribute("tabindex", "0");
     expect(tab(intraday)).toHaveAttribute("tabindex", "-1");
+    await userEvent.keyboard("{ArrowRight}");
+    expect(await screen.findByRole("heading", { name: "Crypto PAPER" })).toBeInTheDocument();
     await userEvent.keyboard("{ArrowRight}"); // wraps
     expect(await screen.findByRole("heading", { name: intraday })).toBeInTheDocument();
     expect(tab(intraday)).toHaveFocus();
-    await userEvent.keyboard("{ArrowLeft}");
+    await userEvent.keyboard("{End}{ArrowLeft}");
     expect(await screen.findByRole("heading", { name: scalping })).toBeInTheDocument();
     await userEvent.keyboard("{Home}");
     expect(await screen.findByRole("heading", { name: intraday })).toBeInTheDocument();
     expect(tab(intraday)).toHaveFocus();
-    await userEvent.keyboard("{End}");
+    await userEvent.keyboard("{ArrowRight}");
     expect(await screen.findByRole("heading", { name: scalping })).toBeInTheDocument();
     expect(tab(scalping)).toHaveFocus();
     for (const key of ["ArrowLeft", "Home"]) {
@@ -579,6 +588,7 @@ describe("keyboard and narrow screens", () => {
     setup();
     renderApp("/charts/intraday");
     await chart();
+    await closedTab();
     const row = screen.getByRole("row", { name: /Stop loss/ });
     expect(fireEvent.keyDown(row, { key: " " })).toBe(false); // preventDefault was called
     expect(row).toHaveAttribute("aria-selected", "true");
@@ -597,6 +607,7 @@ describe("keyboard and narrow screens", () => {
       setup();
       renderApp("/charts/intraday");
       await chart();
+      await closedTab();
       await userEvent.click(screen.getByRole("row", { name: /Stop loss/ }));
       expect(scroll).toHaveBeenCalledTimes(1);
       await userEvent.click(screen.getByRole("row", { name: /Stop loss/ })); // clearing the selection does not scroll
@@ -617,8 +628,9 @@ describe("keyboard and narrow screens", () => {
       setup();
       renderApp("/charts/intraday");
       await chart();
+      await closedTab();
       await userEvent.click(screen.getByRole("row", { name: /Stop loss/ }));
-      expect(screen.getByRole("heading", { name: "Selected position" })).toBeInTheDocument();
+      expect(screen.getByRole("row", { name: /Stop loss/ })).toHaveAttribute("aria-selected", "true");
     } finally {
       Object.defineProperty(window, "innerWidth", { value: width, configurable: true, writable: true });
     }
@@ -629,20 +641,21 @@ describe("keyboard and narrow screens", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchInterval: false, staleTime: Infinity } } });
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={["/charts/intraday"]}>
-          <Routes><Route path="/charts/:portfolio" element={<ChartsPage />} /></Routes>
+        <MemoryRouter initialEntries={["/trading/intraday"]}>
+          <Routes><Route path="/trading/:workspace" element={<TradingPage />} /></Routes>
         </MemoryRouter>
       </QueryClientProvider>,
     );
     await chart();
+    await closedTab();
     await userEvent.click(screen.getByRole("row", { name: /Stop loss/ }));
-    expect(await screen.findByRole("heading", { name: "Selected position" })).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: /Stop loss/ })).toHaveAttribute("aria-selected", "true");
     await userEvent.click(screen.getByRole("tab", { name: "Scalping Experimental PAPER" }));
     await screen.findByRole("heading", { name: "Scalping Experimental PAPER" });
     await userEvent.click(screen.getByRole("tab", { name: "Intraday PAPER" }));
     await screen.findByRole("heading", { name: "Intraday PAPER" });
     await chart();
-    expect(screen.queryByRole("heading", { name: "Selected position" })).toBeNull();
+    await closedTab();
     expect(screen.getByRole("row", { name: /Stop loss/ })).toHaveAttribute("aria-selected", "false");
   });
 });
@@ -679,7 +692,7 @@ describe("a focus that is not a time, and the live candle across an account swit
     });
     const { client } = renderApp("/charts/scalping");
     const svg = await chart();
-    const header = () => svg.closest("div.min-w-0")!;
+    const header = () => { act(() => { svg.dispatchEvent(Object.assign(new MouseEvent("pointermove", { clientX: 680, clientY: 40, bubbles: true }), { pointerType: "mouse" })); }); return svg.closest("div.min-w-0")!; };
     await waitFor(() => expect(header()).toHaveTextContent(/O\s*1,000\.00/)); // the candle started from the first quote
     switched = true; // account switch: bars AND quotes now come from the new account
     await act(async () => { await client.refetchQueries({ queryKey: ["bars"] }); await client.refetchQueries({ queryKey: ["live-ticks"] }); });
@@ -703,7 +716,7 @@ const protocol = (terminal: "primary" | "ea-scalping", over: Partial<TradeChartV
 const bothTerminals = (over: Record<string, unknown> = {}) => setup({ "market/bars:primary": barsView(SRC_PRIMARY, 1), "market/ticks:primary": tickView(SRC_PRIMARY), ...over });
 const drawn = (svg: Element) => [...svg.querySelectorAll("[data-trade]")].map((g) => g.getAttribute("data-trade")).sort();
 const caption = () => screen.getByTitle("Market data source").textContent;
-const marketTerminals = (calls: Array<{ url: string }>) => new Set(urls(calls).filter((u) => u.includes("/market/")).map((u) => /terminal=([\w-]+)/.exec(u)?.[1]));
+const marketTerminals = (calls: Array<{ url: string }>) => new Set(urls(calls).filter((u) => u.includes("/market/") && u.includes("/bars")).map((u) => /terminal=([\w-]+)/.exec(u)?.[1]));
 
 describe("chart source binding", () => {
   it("protocol 2: the positions of ea-scalping are drawn on its candles only, the other terminal is not even requested", async () => {
@@ -713,12 +726,11 @@ describe("chart source binding", () => {
     await waitFor(() => expect(drawn(svg)).toEqual(["p2-a", "p2-b"]));
     expect(caption()).toContain("Synthetic-Raw");
     expect(marketTerminals(calls)).toEqual(new Set(["ea-scalping"]));
-    expect(screen.getByText("Positions not drawn on these candles")).toBeInTheDocument();
-    expect(screen.getByText(/^2 position\(s\) were priced by another terminal or account/)).toBeInTheDocument();
-    expect(screen.getAllByRole("row").filter((r) => /p1|synthetic/.test(r.textContent ?? "")).length).toBe(4); // nothing is hidden from the table
+    await closedTab();
+    expect(within(table()).getAllByRole("row")).toHaveLength(5); // header + 4: nothing is hidden from the table
     const group = screen.getByRole("group", { name: "Chart terminal" });
-    expect(within(group).getByRole("button", { name: "MT5 *****870 · Raw Spread" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(group).getByRole("button", { name: "MT5 *****361 · Standard" })).toHaveAttribute("aria-pressed", "false");
+    expect(within(group).getByRole("button", { name: /^T870 · / })).toHaveAttribute("aria-pressed", "true");
+    expect(within(group).getByRole("button", { name: /^T361 · / })).toHaveAttribute("aria-pressed", "false");
   });
 
   it("protocol 1: the positions of primary are drawn on its candles only, and the choice shows the other terminal with its own positions", async () => {
@@ -729,11 +741,11 @@ describe("chart source binding", () => {
     expect(caption()).toContain("Synthetic-Demo");
     expect(marketTerminals(calls)).toEqual(new Set(["primary"])); // no request for the other terminal before it is needed
     expect(svg.querySelectorAll("path[data-marker-t]")).toHaveLength(1); // only the signal of the shown terminal; the unknown one is never drawn
-    await userEvent.click(screen.getByRole("button", { name: "MT5 *****870 · Raw Spread" }));
+    await userEvent.click(screen.getByRole("button", { name: /^T870 · / }));
     await waitFor(() => expect(caption()).toContain("Synthetic-Raw"));
     expect(drawn(await chart())).toEqual(["p2-a", "p2-b"]);
     expect(marketTerminals(calls)).toEqual(new Set(["primary", "ea-scalping"]));
-    expect(screen.getByRole("button", { name: "MT5 *****870 · Raw Spread" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^T870 · / })).toHaveAttribute("aria-pressed", "true");
     expect((await chart()).querySelectorAll("path[data-marker-t]")).toHaveLength(1); // the signal of ea-scalping
   });
 
@@ -746,7 +758,7 @@ describe("chart source binding", () => {
     renderApp("/charts/scalping");
     await screen.findByRole("heading", { name: "Scalping Experimental PAPER" });
     await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(urls(calls).filter((u) => u.includes("/market/"))).toEqual([]);
+    expect(urls(calls).filter((u) => u.includes("/bars"))).toEqual([]);
     expect(screen.getByText(/Loading bars/)).toBeInTheDocument();
     release();
     await chart();
@@ -757,8 +769,8 @@ describe("chart source binding", () => {
     const { calls } = bothTerminals({ "charts/scalping": protocol("primary") });
     renderApp("/charts/scalping");
     await chart();
-    const rows = () => screen.getAllByRole("row");
-    const other = rows().find((r) => r.getAttribute("aria-selected") !== null && within(r).queryByText("MT5 *****870 · Raw Spread") && /20|^/.test(r.textContent ?? ""))!;
+    await closedTab();
+    const other = screen.getAllByRole("row").find((r) => within(r).queryByText("T870"))!;
     await userEvent.click(other);
     await waitFor(() => expect(caption()).toContain("Synthetic-Raw"));
     const svg = await chart();
@@ -766,24 +778,18 @@ describe("chart source binding", () => {
     expect(marketTerminals(calls)).toEqual(new Set(["primary", "ea-scalping"]));
     expect(svg.querySelectorAll('line[data-level="SL"]')).toHaveLength(1); // the selected one: its levels are drawn
     expect(svg.querySelector("[data-trade][data-selected]")).not.toBeNull();
-    expect(screen.getByRole("heading", { name: "Selected position" })).toBeInTheDocument();
     await userEvent.click(screen.getAllByRole("row").find((r) => r.getAttribute("aria-selected") === "true")!);
-    expect(screen.queryByRole("heading", { name: "Selected position" })).toBeNull();
+    expect(svg.querySelector("[data-trade][data-selected]")).toBeNull();
     expect(caption()).toContain("Synthetic-Raw"); // clearing does not switch back
   });
 
-  it("every position says in the table which terminal priced it (Scalping only)", async () => {
+  it("every position says in the table which terminal priced it", async () => {
     bothTerminals({ "charts/scalping": protocol("primary", { positions: both([position("p-x", 30, {}, NO_SOURCE)]) }) });
     renderApp("/charts/scalping");
-    const table = (await screen.findByRole("heading", { name: "Closed positions" })).closest("section")!;
-    expect(within(table).getAllByText("MT5 *****361 · Standard")).toHaveLength(2);
-    expect(within(table).getAllByText("MT5 *****870 · Raw Spread")).toHaveLength(2);
-    expect(within(table).getAllByText("Terminal not recorded")).toHaveLength(1);
-    document.body.innerHTML = "";
-    setup();
-    renderApp("/charts/intraday");
-    const intraday = (await screen.findByRole("heading", { name: "Closed positions" })).closest("section")!;
-    expect(within(intraday).queryByText("MT5 *****361 · Standard")).toBeNull();
+    await closedTab();
+    expect(within(table()).getAllByText("T361")).toHaveLength(2);
+    expect(within(table()).getAllByText("T870")).toHaveLength(2);
+    expect(within(table()).getAllByText("Terminal not recorded")).toHaveLength(1);
   });
 
   it("a position without a recorded terminal is never drawn, never switches the candles and is warned about", async () => {
@@ -795,13 +801,14 @@ describe("chart source binding", () => {
     expect(screen.getByText(/^1 position\(s\) have no recorded terminal/)).toBeInTheDocument();
     expect(screen.queryByText("Positions not drawn on these candles")).toBeNull();
     const before = urls(calls).length;
-    await userEvent.click(screen.getAllByRole("row").find((r) => within(r).queryByText("Terminal not recorded"))!);
-    expect(screen.getByRole("heading", { name: "Selected position" })).toBeInTheDocument();
+    await closedTab();
+    const unsourced = screen.getAllByRole("row").find((r) => within(r).queryByText("Terminal not recorded"))!;
+    await userEvent.click(unsourced);
+    expect(unsourced).toHaveAttribute("aria-selected", "true");
     expect(caption()).toContain("Synthetic-Demo");
     expect(svg.querySelectorAll('line[data-level="SL"]')).toHaveLength(0);
     expect(marketTerminals(calls)).toEqual(new Set(["primary"]));
     expect(urls(calls).slice(before).some((u) => u.includes("ea-scalping"))).toBe(false);
-    expect(screen.queryByRole("group", { name: "Chart terminal" })).toBeNull(); // nothing to choose: one terminal
   });
 
   it("the Intraday view draws no position of another terminal or without a source either", async () => {
@@ -811,6 +818,7 @@ describe("chart source binding", () => {
     await waitFor(() => expect(drawn(svg)).toEqual(["i-ok"]));
     expect(screen.getByText("Positions not drawn on these candles")).toBeInTheDocument();
     expect(screen.getByText("Positions without a recorded source")).toBeInTheDocument();
+    await closedTab();
     expect(screen.getAllByRole("row").filter((r) => /Take profit/.test(r.textContent ?? ""))).toHaveLength(3); // all listed
     expect(screen.queryByRole("group", { name: "Chart terminal" })).toBeNull(); // Intraday has one terminal
   });
@@ -820,7 +828,7 @@ describe("chart source binding", () => {
     renderApp("/charts/scalping");
     const svg = await chart();
     await waitFor(() => expect(drawn(svg)).toEqual(["mine"]));
-    expect(screen.getByText(/^1 position\(s\) were priced by another terminal or account/)).toBeInTheDocument();
+    expect(screen.getByText(/1 priced elsewhere are only in the table/)).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Chart terminal" })).toBeNull(); // same terminal: nothing to switch to
   });
 
@@ -831,10 +839,10 @@ describe("chart source binding", () => {
     const { calls } = bothTerminals({ "charts/scalping": protocol("primary"), "market/bars:primary": history });
     renderApp("/charts/scalping");
     expect(await screen.findByText("Original market data unavailable")).toBeInTheDocument();
-    expect(screen.getByText(/^The candle history of MT5 \*{5}361 · Standard is unavailable: the original market data source of 2 position/)).toBeInTheDocument();
+    expect(screen.getByText(/^The candle history of (T361|Intraday) is unavailable: the original market data source of 2 position/)).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: /candlestick chart/ })).toBeNull();
     expect(marketTerminals(calls)).toEqual(new Set(["primary"]));
-    await userEvent.click(screen.getByRole("button", { name: "MT5 *****870 · Raw Spread" })); // a deliberate choice shows the other terminal's own positions
+    await userEvent.click(screen.getByRole("button", { name: /^T870 · / })); // a deliberate choice shows the other terminal's own positions
     expect(drawn(await chart())).toEqual(["p2-a", "p2-b"]);
   });
 
@@ -842,9 +850,9 @@ describe("chart source binding", () => {
     bothTerminals({ "charts/scalping": protocol("ea-scalping", { positions: [position("p1-a", 10, {}, SRC_PRIMARY)] }) }); // protocol 2 has no position yet
     renderApp("/charts/scalping");
     await chart();
-    await userEvent.click(screen.getByRole("button", { name: "MT5 *****361 · Standard" }));
+    await userEvent.click(screen.getByRole("button", { name: /^T361 · / }));
     await waitFor(() => expect(caption()).toContain("Synthetic-Demo"));
-    await userEvent.click(screen.getByRole("button", { name: "MT5 *****870 · Raw Spread" }));
+    await userEvent.click(screen.getByRole("button", { name: /^T870 · / }));
     await waitFor(() => expect(caption()).toContain("Synthetic-Raw"));
     expect(drawn(await chart())).toEqual([]);
   });
@@ -852,9 +860,9 @@ describe("chart source binding", () => {
   it("a position recorded under another login is listed under that login, not under the terminal's usual account", async () => {
     bothTerminals({ "charts/scalping": protocol("ea-scalping", { positions: [position("theirs", 20, {}, SRC_ELSEWHERE)] }) });
     renderApp("/charts/scalping");
-    const table = (await screen.findByRole("heading", { name: "Closed positions" })).closest("section")!;
-    expect(within(table).getByText("MT5 *****999 · ea-scalping")).toBeInTheDocument();
-    expect(within(table).queryByText("MT5 *****870 · Raw Spread")).toBeNull();
+    await closedTab();
+    expect(within(table()).getByText("T999")).toBeInTheDocument();
+    expect(within(table()).queryByText("T870")).toBeNull();
   });
 
   it("without a recorded broker server, or on candles that name no source, nothing is drawn and the page says why", async () => {
@@ -887,8 +895,8 @@ describe("chart source binding", () => {
     bothTerminals({ "charts/scalping": protocol("primary", { positions: [position("nx", -600, {}, NO_SOURCE)] }) });
     renderApp("/charts/scalping");
     await chart();
+    await closedTab();
     await userEvent.click(screen.getAllByRole("row").find((r) => within(r).queryByText("Terminal not recorded"))!);
-    expect(screen.getByRole("heading", { name: "Selected position" })).toBeInTheDocument();
     expect(screen.queryByText("Older than the loaded bars")).toBeNull();
   }, 15_000);
 

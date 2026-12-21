@@ -51,7 +51,7 @@ function HistoryBody({ data, ask }: { data: ConfigKindsView; ask: Ask }) {
     { key: "versions", header: "Versions", align: "right", cell: (d) => <span className="num">{d.versions}</span> },
     { key: "active", header: "Applied", align: "right", cell: (d) => d.mode === "library" ? <span className="text-xs text-ink-3" title={t("all published")}>{t("all@published")}</span> : <span className="num">{d.active !== null ? `v${d.active}` : DASH}</span> },
     { key: "pending", header: "Pending", align: "right", cell: (d) => d.pending.length ? <Badge tone="warn">{t("{n} PENDING", { n: d.pending.length })}</Badge> : <span className="text-ink-3">{DASH}</span> },
-    { key: "updated", header: "Last change", hideBelow: "md", cell: (d) => <Timestamp iso={d.updated} /> },
+    { key: "updated", header: "Last change", cell: (d) => <Timestamp iso={d.updated} /> },
   ];
   return (
     <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -110,10 +110,10 @@ function DocumentHistory({ doc, ask }: { doc: Doc; ask: Ask }) {
     ) },
     { key: "version", header: "Version", align: "right", cell: (v) => <span className="num">v{v.version}</span> },
     { key: "status", header: "Status", cell: (v) => <Badge tone={STATUS[v.status].tone}>{t(STATUS[v.status].label)}</Badge> },
-    { key: "by", header: "By", hideBelow: "md", cell: (v) => <span className="font-mono text-[11px]">{v.created_by ? v.created_by.slice(0, 8) : t("system import")}</span> },
+    { key: "by", header: "By", cell: (v) => <span className="font-mono text-[11px]">{v.created_by ? v.created_by.slice(0, 8) : t("system import")}</span> },
     { key: "at", header: "Saved", cell: (v) => <Timestamp iso={v.created_at} /> },
     { key: "note", header: "Note", wrap: true, cell: (v) => <span className="text-xs">{v.note ?? DASH}</span> },
-    { key: "sha", header: "SHA-256", hideBelow: "lg", cell: (v) => <span className="font-mono text-[11px] text-ink-3">{v.sha256.slice(0, 12)}</span> },
+    { key: "sha", header: "SHA-256", cell: (v) => <span className="font-mono text-[11px] text-ink-3">{v.sha256.slice(0, 12)}</span> },
     { key: "actions", header: "", align: "right", cell: (v) => (
       <div className="flex justify-end gap-1.5">
         {v.status === "pending" && doc.mode === "single" && <><Button tone="primary" onClick={() => activate(v)}><T>Apply</T></Button><Button onClick={() => discard(v)}><T>Discard</T></Button></>}

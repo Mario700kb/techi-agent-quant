@@ -69,22 +69,28 @@ it("the actions page lists every action with its gate, deep link and reauth flag
   const { calls } = mockApi(scenarios.loaded, { "operator/actions": INBOX });
   renderApp("/actions");
   const list = await screen.findByTestId("operator-actions");
-  const rows = within(list).getAllByRole("row").slice(1); // after the header; what blocks work first
-  expect(rows).toHaveLength(5);
+  // the open actions first; one that is not possible now has a chip of its own. A row opens to what it needs.
+  const body = () => within(list).getAllByRole("row").slice(1);
+  expect(body()).toHaveLength(4);
+  for (const button of within(list).getAllByRole("button", { name: "Details" })) fireEvent.click(button);
+  const all = body();
+  const rows = [0, 2, 4, 6].map((i) => all[i]!), more = [1, 3, 5, 7].map((i) => all[i]!); // a row, and what it opened to
   expect(rows[0]).toHaveTextContent("EA portfolio EA-1 is EMERGENCY STOPPED");
   expect(within(rows[0]!).getByText("Critical")).toBeInTheDocument();
   expect(within(rows[0]!).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/control");
-  expect(within(rows[1]!).getByText("Re-authentication required")).toBeInTheDocument();
+  expect(within(more[1]!).getByText("Re-authentication required")).toBeInTheDocument();
   expect(within(rows[1]!).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/research?campaign=rc-0040");
-  expect(within(rows[2]!).getByText("Host command")).toBeInTheDocument();
-  expect(within(rows[2]!).getByText(/no compatible registered dataset/)).toBeInTheDocument();
-  expect(within(rows[4]!).getByText("Not possible now")).toBeInTheDocument();
-  expect(within(rows[4]!).getByText(/promotion is disabled/)).toBeInTheDocument();
+  expect(within(more[2]!).getByText("Host command")).toBeInTheDocument();
+  expect(within(more[2]!).getByText(/no compatible registered dataset/)).toBeInTheDocument();
   expect(screen.getByText("Register a compatible dataset: 1")).toBeInTheDocument();
   expect(within(rows[3]!).getByText("Optional")).toBeInTheDocument();
   expect(screen.getByText("New AI budget (Continue Research): 0 (+1 optional)")).toBeInTheDocument();
   expect(screen.getByText("Native evidence (Windows): 0")).toBeInTheDocument(); // a policy gate listed by the server
   expect(screen.getByText(/never performs an action/)).toBeInTheDocument();
+  fireEvent.click(within(list).getByRole("button", { name: /^Not possible now/ }));
+  expect(within(body()[0]!).getByText("Not possible now")).toBeInTheDocument();
+  fireEvent.click(within(list).getByRole("button", { name: "Details" }));
+  expect(within(list).getByText(/promotion is disabled/)).toBeInTheDocument();
   expect(calls.filter((c) => c.method !== "GET" && c.url !== "/api/v1/auth/logout")).toEqual([]);
 });
 

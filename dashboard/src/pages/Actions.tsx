@@ -6,7 +6,8 @@ import { Link } from "react-router";
 import { api } from "../api/client";
 import type { OperatorAction, OperatorActionSeverity, OperatorActionsView } from "../api/types";
 import { Badge, Card, EmptyState, Notice, PageHeader, QueryView, Timestamp } from "../components/ui";
-import { KpiTile } from "../components/kit";
+import { KpiTile, TechDetails } from "../components/kit";
+import { TagRequired } from "../components/kitV31";
 import { ToolTable } from "../components/ToolTable";
 import { DASH } from "../lib/format";
 import { T, useT } from "../lib/i18n";
@@ -29,9 +30,8 @@ export const GATE_LABEL: Record<string, string> = {
   native_evidence: "Native evidence (Windows)",
   ea_control: "EA control",
 };
-const SEVERITY_TONE: Record<OperatorActionSeverity, "bad" | "warn" | "info" | "neutral"> = {
-  critical: "bad", warning: "warn", action: "info", info: "neutral", blocked: "neutral",
-};
+/** Where the action belongs, from what it is about; the gate itself stands in the opened row. */
+const AREA: Record<string, string> = { campaign: "Research", approval_request: "Strategies", strategy_version: "Strategies", ea_portfolio: "EA PAPER" };
 const GROUP: Record<OperatorActionSeverity, "urgent" | "required" | "optional" | "blocked"> = { critical: "urgent", warning: "urgent", action: "required", info: "optional", blocked: "blocked" };
 const SEVERITY_LABEL: Record<OperatorActionSeverity, string> = {
   critical: "Critical", warning: "Blocks work", action: "Required", info: "Optional", blocked: "Not possible now",
@@ -63,21 +63,44 @@ function ActionsBody({ data }: { data: OperatorActionsView }) {
   const failed = Object.entries(data.sources).filter(([, state]) => state === "error").map(([name]) => name);
   return (
     <div className="space-y-4">
-      <p className="text-xs text-ink-3"><b className="font-medium text-ink-2">{t("Nothing here is executed")}</b> · {st(data.notice, data.notice_msg)}</p>
       {failed.length > 0 && (
         <Notice tone="warn" title={t("Some sources could not be read")}>{failed.join(", ")}</Notice>
       )}
       {data.truncated && (
         <Notice tone="warn" title={t("Some lists were cut to their most recent entries")}>{(data.truncated_sources ?? []).join(", ")}</Notice>
       )}
-      <div className="grid gap-4 xl:grid-cols-12">
-        <div className="grid grid-cols-2 content-start gap-2 sm:grid-cols-4 xl:col-span-5 xl:grid-cols-2">
-          <KpiTile label="Blocks work" value={<span className={urgent.length ? "text-amber-400" : undefined}>{urgent.length}</span>} hint="something waits for this decision" />
-          <KpiTile label="Required" value={data.actions.filter((a) => GROUP[a.severity] === "required").length} hint="the next step of a process" />
-          <KpiTile label="Optional" value={data.optional_count ?? 0} hint="only if you want it" />
-          <KpiTile label="Not possible now" value={data.blocked_count} hint="a condition on the server is open" />
+      <div className="grid gap-4 2xl:grid-cols-12">
+        <div className="grid grid-cols-2 content-start gap-2 sm:grid-cols-4 2xl:col-span-4">
+          <KpiTile label="Blocks work" value={<span className={urgent.length ? "text-amber-400" : undefined}>{urgent.length}</span>} />
+          <KpiTile label="Required" value={data.actions.filter((a) => GROUP[a.severity] === "required").length} />
+          <KpiTile label="Optional" value={data.optional_count ?? 0} />
+          <KpiTile label="Completed · 7 d" value={DASH} />
         </div>
-        <Card className="xl:col-span-7" title="Gates" subtitle="Every decision that only the operator can take, with what waits at each one">
+        <Card className="2xl:col-span-8" title="Actions opened and closed, last 7 days">
+          <EmptyState compact title="No history yet"><T>The server reports only the actions that are open now; completed ones and their dates are not recorded.</T></EmptyState>
+        </Card>
+      </div>
+      <Card title="All actions" subtitle="grouped by urgency" padded={false}>
+        <div data-testid="operator-actions">
+          <ToolTable id="operator-actions" rows={rows} rowKey={(a) => a.id} pageSize={8} search={(a) => `${st(a.title, a.title_msg)} ${gateLabel(a.gate, t)} ${a.detail ?? ""}`}
+            empty={<EmptyState compact title="Nothing waits for you"><T>The research orchestrator continues on its own; new gates appear here.</T></EmptyState>}
+            chips={[
+              { id: "open", label: "Open@actions", match: (a) => GROUP[a.severity] !== "blocked" }, { id: "urgent", label: "Blocks work", match: (a) => GROUP[a.severity] === "urgent" },
+              { id: "required", label: "Required", match: (a) => GROUP[a.severity] === "required" }, { id: "optional", label: "Optional", match: (a) => GROUP[a.severity] === "optional" },
+              ...(data.blocked_count ? [{ id: "blocked", label: "Not possible now", match: (a: OperatorAction) => GROUP[a.severity] === "blocked" }] : []),
+            ]}
+            expand={(a) => <ActionText a={a} />}
+            columns={[
+              { key: "group", header: "Group", cell: (a) => <GroupTag a={a} /> },
+              { key: "area", header: "Area", cell: (a) => (AREA[a.target.type] ? t(AREA[a.target.type]!) : gateLabel(a.gate, t)) },
+              { key: "action", header: "Action", wrap: true, cell: (a) => <span data-gate={a.gate}>{st(a.title, a.title_msg)}</span> },
+              { key: "since", header: "Since", cell: (a) => (a.since ? <Timestamp iso={a.since} /> : DASH) },
+              { key: "open", header: "", align: "right", cell: (a) => <Link to={a.link} className="inline-flex h-8 items-center rounded-lg border border-field px-3 text-[13px] font-medium text-ink hover:bg-surface-2"><T>Open</T></Link> },
+            ]} />
+        </div>
+      </Card>
+      <TechDetails summary="Every decision that only the operator can take">
+        <div className="space-y-3">
           <div className="flex flex-wrap gap-2" aria-label={t("Gates")}>
             {data.gates.map((g) => (
               <Badge key={g.id} tone={g.count > 0 ? "warn" : "neutral"} title={st(g.description)}>
@@ -85,40 +108,27 @@ function ActionsBody({ data }: { data: OperatorActionsView }) {
               </Badge>
             ))}
           </div>
-        </Card>
-      </div>
-      <Card title="All actions" subtitle={t("{n} open, {optional} optional, {blocked} blocked", { n: data.count, optional: data.optional_count ?? 0, blocked: data.blocked_count })} padded={false}>
-        <div data-testid="operator-actions">
-          <ToolTable id="operator-actions" rows={rows} rowKey={(a) => a.id} search={(a) => `${st(a.title, a.title_msg)} ${gateLabel(a.gate, t)} ${a.detail ?? ""}`}
-            empty={<EmptyState compact title="Nothing waits for you"><T>The research orchestrator continues on its own; new gates appear here.</T></EmptyState>}
-            chips={[
-              { id: "all", label: "All", match: () => true }, { id: "urgent", label: "Blocks work", match: (a) => GROUP[a.severity] === "urgent" },
-              { id: "required", label: "Required", match: (a) => GROUP[a.severity] === "required" }, { id: "optional", label: "Optional", match: (a) => GROUP[a.severity] === "optional" },
-              { id: "blocked", label: "Not possible now", match: (a) => GROUP[a.severity] === "blocked" },
-            ]}
-            columns={[
-              { key: "group", header: "Group", cell: (a) => <Badge tone={SEVERITY_TONE[a.severity]}>{t(SEVERITY_LABEL[a.severity])}</Badge> },
-              { key: "area", header: "Area", hideBelow: "lg", cell: (a) => gateLabel(a.gate, t) },
-              { key: "action", header: "Action", wrap: true, cell: (a) => <ActionText a={a} /> },
-              { key: "since", header: "Since", hideBelow: "sm", cell: (a) => (a.since ? <Timestamp iso={a.since} /> : DASH) },
-              { key: "open", header: "", align: "right", cell: (a) => <Link to={a.link} className="inline-flex h-8 items-center rounded-lg border border-field px-3 text-[13px] font-medium text-ink hover:bg-surface-2"><T>Open</T></Link> },
-            ]} />
+          <p className="text-xs text-ink-3"><b className="font-medium text-ink-2">{t("Nothing here is executed")}</b> · {st(data.notice, data.notice_msg)}</p>
         </div>
-      </Card>
+      </TechDetails>
     </div>
   );
+}
+
+function GroupTag({ a }: { a: OperatorAction }) {
+  const t = useT();
+  if (GROUP[a.severity] === "required") return <TagRequired>{t(SEVERITY_LABEL[a.severity])}</TagRequired>;
+  return <Badge tone={GROUP[a.severity] === "urgent" ? "warn" : "neutral"}>{t(SEVERITY_LABEL[a.severity])}</Badge>;
 }
 
 function ActionText({ a }: { a: OperatorAction }) {
   const t = useT();
   const st = useServerText();
   return (
-    <div className="space-y-1 py-0.5" data-gate={a.gate}>
-      <div className="text-[13px] font-medium text-ink [overflow-wrap:anywhere]">{st(a.title, a.title_msg)}</div>
+    <div className="space-y-1 text-[13px]">
       <div className="flex flex-wrap items-center gap-2 text-xs text-ink-3">
-        <span className="lg:hidden">{gateLabel(a.gate, t)}</span>
+        <span>{gateLabel(a.gate, t)}</span>
         {(a.reauth_required || a.performed_by === "host_command") && <span>{t(a.performed_by === "host_command" ? "Host command" : "Re-authentication required")}</span>}
-        {a.since && <span className="sm:hidden"><Timestamp iso={a.since} /></span>}
       </div>
       {a.detail && <div className="text-xs text-ink-3 [overflow-wrap:anywhere]">{st(a.detail)}</div>}
       {a.blocked && <div className="text-xs text-amber-400">{st(a.blocked, a.blocked_msg)}</div>}

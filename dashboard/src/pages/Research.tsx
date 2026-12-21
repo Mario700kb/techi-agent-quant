@@ -6,10 +6,11 @@
 // strategy. Engineering acceptance, financial result, qualification and learning eligibility are shown apart, and
 // LEGACY_UNVERIFIED archives are never mixed with sealed evidence.
 
-import { ResearchSummary } from "../components/strategySummary";
+import { ResearchResult } from "../components/factory/Manager";
+import { BacktestsView, CandidatesTable, HistoryView, LessonsView, LifecycleView, ResearchOverview, useLearning } from "../components/researchViews";
 import { useQuery } from "@tanstack/react-query";
 import { useState, type ChangeEvent, type FormEvent } from "react";
-import { Link, Navigate, useSearchParams } from "react-router";
+import { Navigate, useSearchParams } from "react-router";
 import { api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
 import type { AgentEstimate, LifecycleTrace, DiagnosticsGroup, HypothesisStatus, HypothesisView, Lesson, ResearchLearning, ResearchBacktestSpec, ResearchEvidenceSummary, ResearchInputCost, ResearchInputDataset, ResearchInputStrategy, ResearchPackage, ResearchStatuses } from "../api/types";
@@ -52,12 +53,27 @@ export const RESEARCH_LEGACY_TABS: Record<string, string> = {
   windows: "/advanced?tab=windows",
 };
 
-/** Strategy Research: the one campaign workflow (list, creation, detail). */
+/** The views of the area, named as in the row above the content. */
+const VIEW_TITLE: Record<string, string> = { campaigns: "Campaigns", lifecycle: "Lifecycle", lessons: "Lessons and hypotheses", candidates: "Candidates", backtests: "Backtests and datasets", history: "History" };
+
+function CandidatesView() {
+  const learning = useLearning();
+  return (
+    <div className="space-y-4">
+      <CandidatesTable detail={(r) => <div className="text-ink">{r.research && <ResearchResult res={r.research} state={r.state} />}</div>} />
+      {learning.data && <TechDetails lazy summary="Qualification stages and dossiers"><div className="space-y-4"><QualificationCard l={learning.data} /><DossierCard strategies={learning.data.comparison.strategies.map((x) => x.strategy_version)} /></div></TechDetails>}
+    </div>
+  );
+}
+
+/** Research & Learning: one view at a time (Figma V3.1). */
 export function ResearchPage() {
   const [params] = useSearchParams();
   const overview = useQuery({ queryKey: ["research-overview"], queryFn: api.researchOverview, refetchInterval: useRefresh() });
   const windowOpen = useWindowOpen(overview.data?.reauth_expires_at ?? null);
   const reauth = useReauth(windowOpen, INVALIDATE);
+  // a campaign link of an earlier release (?campaign=) opens the campaign list
+  const view = params.get("view") ?? (params.get("campaign") ? "campaigns" : "overview");
   const legacy = params.get("tab");
   const target = legacy ? RESEARCH_LEGACY_TABS[legacy] : undefined;
   if (target) {  // the former tab's other parameters (e.g. ?evidence=) are kept
@@ -68,14 +84,14 @@ export function ResearchPage() {
   }
   return (
     <>
-      <PageHeader title="Strategy Research" description="Create a campaign, choose the AI model, the objective, the strategy families, the limits and the budget, and start it: generation, registration, backtests, stress, robustness, learning, improvement and ranking then run automatically. Research records only: nothing here sends an order."
-        actions={<Link to="/research/new" className="inline-flex h-10 items-center rounded-lg bg-action px-4 text-sm font-medium text-on-action hover:bg-action-hover"><T>New campaign</T></Link>} />
-      <div className="space-y-4">
-        <ResearchSummary />
-        <ScalpStudyCard />
-        <div id="campaigns" className="scroll-mt-20"><CampaignsCard ask={reauth.ask} /></div>
-        <ProgramOverviewCard />
-      </div>
+      <PageHeader title={VIEW_TITLE[view] ?? "Overview@research"} description="Research records only: nothing here sends an order, promotes a strategy or changes Intraday, Scalping or Fusion." />
+      {view === "campaigns" ? <CampaignsCard ask={reauth.ask} />
+        : view === "lifecycle" ? <LifecycleView />
+        : view === "lessons" ? <div className="space-y-4"><LessonsView /><TechDetails lazy summary="Learning monitor: rounds, accounting, comparison"><LearningMonitor /></TechDetails><TechDetails lazy summary="Experiments and hypotheses"><HypothesesPanel ask={reauth.ask} /></TechDetails></div>
+        : view === "candidates" ? <CandidatesView />
+        : view === "backtests" ? <BacktestsView />
+        : view === "history" ? <div className="space-y-4"><HistoryView /><ScalpStudyCard /><TechDetails lazy summary="Research program, trials and data spans"><ProgramOverviewCard /></TechDetails></div>
+        : <ResearchOverview />}
       {reauth.dialog}
     </>
   );
@@ -331,7 +347,7 @@ export function EvidencePanel({ ask, compare, toggle, storeReady }: { ask: Ask; 
               { key: "cmp", header: "Compare", cell: (r) => <input type="checkbox" aria-label={t("Compare")} checked={compare.includes(r.evidence_id)} onClick={(e) => e.stopPropagation()} onChange={() => toggle(r.evidence_id)} /> },
               { key: "id", header: "Evidence", cell: (r) => <code className="text-xs">{short(r.evidence_id)}</code> },
               { key: "source", header: "Source", cell: (r) => t(SOURCE[r.source] ?? r.source) },
-              { key: "window", header: "Window", hideBelow: "lg", cell: (r) => `${r.window_start.slice(0, 10)} → ${r.window_end.slice(0, 10)}` },
+              { key: "window", header: "Window", cell: (r) => `${r.window_start.slice(0, 10)} → ${r.window_end.slice(0, 10)}` },
               { key: "trades", header: "Trades", align: "right", cell: (r) => r.trades },
               { key: "net", header: "Net", align: "right", cell: (r) => money(r.net) },
               { key: "statuses", header: "Statuses", wrap: true, cell: (r) => <StatusSet statuses={{ engineering: r.engineering_verdict, financial: r.financial_verdict, qualification: "not_qualified", eligibility: r.eligibility_status, learning_eligible: r.learning_eligible, promotion_eligible: false }} /> },
@@ -381,9 +397,9 @@ function EvidenceDetail({ id }: { id: string }) {
                 { key: "seq", header: "#", align: "right", cell: (r) => r.seq },
                 { key: "side", header: "Side", cell: (r) => String(r.side) },
                 { key: "entry", header: "Entry", cell: (r) => String(r.entry_time) },
-                { key: "exit", header: "Exit", hideBelow: "md", cell: (r) => String(r.exit_time) },
+                { key: "exit", header: "Exit", cell: (r) => String(r.exit_time) },
                 { key: "volume", header: "Volume", align: "right", cell: (r) => String(r.volume) },
-                { key: "reason", header: "Exit reason", hideBelow: "lg", cell: (r) => String(r.exit_reason || DASH) },
+                { key: "reason", header: "Exit reason", cell: (r) => String(r.exit_reason || DASH) },
                 { key: "net", header: "Net", align: "right", cell: (r) => String(r.net) },
               ]} />
             )}</QueryView>
@@ -508,7 +524,7 @@ export function WindowsPanel({ ask, ready }: { ask: Ask; ready: boolean }) {
               { key: "id", header: "Package", cell: (p) => p.package_id },
               { key: "rev", header: "Revision", align: "right", cell: (p) => p.revision },
               { key: "ex5", header: "EX5", cell: (p) => <code className="text-xs">{short(p.ex5_sha256)}</code> },
-              { key: "window", header: "Tester window", hideBelow: "lg", cell: (p) => `${String(p.spec.from_date ?? DASH)} → ${String(p.spec.to_date ?? DASH)}` },
+              { key: "window", header: "Tester window", cell: (p) => `${String(p.spec.from_date ?? DASH)} → ${String(p.spec.to_date ?? DASH)}` },
               { key: "state", header: "State", cell: (p) => <Badge tone={p.state === "evidence_imported" ? "ok" : "info"}>{p.state === "evidence_imported" ? t("Evidence imported") : t("Awaiting collection")}</Badge> },
               { key: "seal", header: "Collection", cell: (p) => (p.state === "awaiting_collection" && ready
                 ? <label className="cursor-pointer text-xs text-ink"><input type="file" accept=".zip" className="hidden" aria-label={t("Seal a collection")}
@@ -628,14 +644,14 @@ export function LearningMonitor() {
                   <p className="mb-1 text-xs text-ink-3">{t(SOURCE[source] ?? source)}</p>
                   <DataTable rows={rows} rowKey={(r) => r.evidence_id} dense columns={[
                     { key: "id", header: "Evidence", cell: (r) => <code>{short(r.evidence_id)}</code> },
-                    { key: "auth", header: "Data", hideBelow: "md", cell: (r) => t(r.data_authorization) },
+                    { key: "auth", header: "Data", cell: (r) => t(r.data_authorization) },
                     { key: "trades", header: "Trades", align: "right", cell: (r) => r.trades },
                     { key: "net", header: "Net", align: "right", cell: (r) => money(r.net) },
                     { key: "exp", header: "Expectancy", align: "right", cell: (r) => money(r.expectancy) },
-                    { key: "pf", header: "Profit factor", align: "right", hideBelow: "md", cell: (r) => formatNumber(r.profit_factor, 2) },
-                    { key: "dd", header: "Max drawdown", align: "right", hideBelow: "lg", cell: (r) => formatNumber(r.max_drawdown, 2) },
+                    { key: "pf", header: "Profit factor", align: "right", cell: (r) => formatNumber(r.profit_factor, 2) },
+                    { key: "dd", header: "Max drawdown", align: "right", cell: (r) => formatNumber(r.max_drawdown, 2) },
                     { key: "r", header: "Mean R", align: "right", cell: (r) => formatNumber(r.mean_r, 2) },
-                    { key: "fail", header: "Failure reasons", hideBelow: "lg", cell: (r) => r.failure_reasons.join(", ") || DASH },
+                    { key: "fail", header: "Failure reasons", cell: (r) => r.failure_reasons.join(", ") || DASH },
                   ]} />
                 </div>
               ))}
@@ -839,12 +855,12 @@ export function LessonsCard({ lessons }: { lessons: Lesson[] }) {
       {lessons.length === 0 ? <p className="text-xs text-ink-3"><T>No lesson yet.</T></p> : (
         <DataTable rows={lessons} rowKey={(r) => r.lesson_id} dense columns={[
           { key: "pattern", header: "Pattern", cell: (r) => <span><Badge tone={r.pattern.kind === "failure" ? "warn" : "ok"}>{r.pattern.code}</Badge></span> },
-          { key: "evidence", header: "Evidence", hideBelow: "md", cell: (r) => r.evidence_refs.map(short).join(", ") },
+          { key: "evidence", header: "Evidence", cell: (r) => r.evidence_refs.map(short).join(", ") },
           { key: "n", header: "Sample", align: "right", cell: (r) => r.uncertainty.sample_size },
-          { key: "ci", header: "95% interval (net/trade)", hideBelow: "lg", cell: (r) => r.uncertainty.ci95 ? `${formatNumber(r.uncertainty.ci95[0], 2)} … ${formatNumber(r.uncertainty.ci95[1], 2)}` : DASH },
+          { key: "ci", header: "95% interval (net/trade)", cell: (r) => r.uncertainty.ci95 ? `${formatNumber(r.uncertainty.ci95[0], 2)} … ${formatNumber(r.uncertainty.ci95[1], 2)}` : DASH },
           { key: "tier", header: "Tier", cell: (r) => <Badge tone={r.tier === "G" ? "ok" : "neutral"} title={r.not_generator_visible_because.join("; ")}>{r.tier}</Badge> },
           { key: "span", header: "Span", cell: (r) => r.span_class },
-          { key: "hyp", header: "Proposed hypothesis", hideBelow: "lg", cell: (r) => r.proposed_hypothesis.title },
+          { key: "hyp", header: "Proposed hypothesis", cell: (r) => r.proposed_hypothesis.title },
         ]} />
       )}
     </Card>
@@ -865,7 +881,7 @@ export function ExperimentsCard({ l, ask }: { l: ResearchLearning; ask: Ask }) {
           { key: "title", header: "Title", cell: (r) => r.content.title },
           { key: "profile", header: "Profile", cell: (r) => r.content.profile },
           { key: "trials", header: "Trials", align: "right", cell: (r) => r.content.trials.length },
-          { key: "kinds", header: "Kinds", hideBelow: "lg", cell: (r) => [...new Set(r.content.trials.map((x) => x.kind))].join(", ") || DASH },
+          { key: "kinds", header: "Kinds", cell: (r) => [...new Set(r.content.trials.map((x) => x.kind))].join(", ") || DASH },
           { key: "v", header: "Version", align: "right", cell: (r) => r.version },
         ]} />
       )}
@@ -917,7 +933,7 @@ export function AccountingCard({ l }: { l: ResearchLearning }) {
             { key: "kind", header: "Unit", cell: (u) => t(u.kind) },
             { key: "ref", header: "Reference", cell: (u) => <code>{short(u.ref)}</code> },
             { key: "sharpe", header: "Representative daily SR", align: "right", cell: (u) => formatNumber(u.sharpe, 4) },
-            { key: "calendar", header: "Calendar", hideBelow: "lg", cell: (u) => u.calendar },
+            { key: "calendar", header: "Calendar", cell: (u) => u.calendar },
           ]} />
         </TechDetails>
       )}
@@ -1028,7 +1044,7 @@ export function DossierCard({ strategies }: { strategies: string[] }) {
             <DataTable rows={Object.entries(d.dsr).map(([id, x]) => ({ id, ...x }))} rowKey={(r) => r.id} dense columns={[
               { key: "id", header: "Evidence", cell: (r) => <code>{short(r.id)}</code> },
               { key: "dsr", header: "DSR at N_sel", align: "right", cell: (r) => (r.available ? formatNumber(r.dsr_n_sel ?? null, 3) : t(r.reason ?? "unavailable")) },
-              { key: "raw", header: "DSR at N_raw", align: "right", hideBelow: "lg", cell: (r) => formatNumber(r.dsr_n_raw ?? null, 3) },
+              { key: "raw", header: "DSR at N_raw", align: "right", cell: (r) => formatNumber(r.dsr_n_raw ?? null, 3) },
               { key: "eff", header: "DSR at N_eff", align: "right", cell: (r) => formatNumber(r.dsr_n_eff ?? null, 3) },
               { key: "g4", header: "G4 (report)", cell: (r) => r.g4_status ? t(r.g4_status) : DASH },
             ]} />
@@ -1102,10 +1118,10 @@ function AcquisitionCard() {
           <DataTable rows={Object.entries(a.sources)} rowKey={([k]) => k} dense columns={[
             { key: "src", header: "Source", cell: ([, s]) => s.name },
             { key: "st", header: "Status", cell: ([, s]) => <Badge tone={s.status === "available" ? "ok" : "bad"} title={s.blocked_reason ?? undefined}>{t(s.status)}</Badge> },
-            { key: "cov", header: "Coverage", hideBelow: "md", cell: ([, s]) => s.coverage },
-            { key: "ba", header: "Bid / ask", hideBelow: "lg", cell: ([, s]) => s.bid_ask },
-            { key: "ts", header: "Timestamps", hideBelow: "lg", cell: ([, s]) => s.timestamps },
-            { key: "lic", header: "Licence", hideBelow: "lg", cell: ([, s]) => s.licence },
+            { key: "cov", header: "Coverage", cell: ([, s]) => s.coverage },
+            { key: "ba", header: "Bid / ask", cell: ([, s]) => s.bid_ask },
+            { key: "ts", header: "Timestamps", cell: ([, s]) => s.timestamps },
+            { key: "lic", header: "Licence", cell: ([, s]) => s.licence },
           ]} />
           {a.partitions.length === 0 ? <p className="text-xs text-ink-3"><T>No partition has been downloaded yet.</T></p> : (
             <DataTable rows={a.partitions} rowKey={(r) => `${r.source}/${r.symbol}/${r.partition}`} dense columns={[
@@ -1113,9 +1129,9 @@ function AcquisitionCard() {
               { key: "state", header: "State", cell: (r) => <Badge tone={r.state === "verified" ? "ok" : r.state === "downloading" ? "warn" : "bad"} title={r.last_error ?? undefined}>{t(r.state)}</Badge> },
               { key: "ticks", header: "Ticks", align: "right", cell: (r) => r.quality.ticks?.toLocaleString() ?? DASH },
               { key: "q", header: "Quality", cell: (r) => <Badge tone={r.quality.ok ? "ok" : "bad"}>{r.quality.ok ? t("ok") : t("issues")}</Badge> },
-              { key: "spr", header: "Source spread", hideBelow: "md", cell: (r) => <Badge tone={r.quality.spread?.varies ? "ok" : "warn"} title={r.quality.spread?.meaning}>{r.quality.spread?.varies ? t("varies") : t("constant markup")}</Badge> },
-              { key: "orig", header: "Original", hideBelow: "lg", cell: (r) => r.original ? <code title={r.original.sha256}>{`${short(r.original.sha256)} · ${(r.original.bytes / 1e6).toFixed(1)} MB`}</code> : DASH },
-              { key: "bars", header: "M1 bars", align: "right", hideBelow: "md", cell: (r) => r.derived?.rows ?? DASH },
+              { key: "spr", header: "Source spread", cell: (r) => <Badge tone={r.quality.spread?.varies ? "ok" : "warn"} title={r.quality.spread?.meaning}>{r.quality.spread?.varies ? t("varies") : t("constant markup")}</Badge> },
+              { key: "orig", header: "Original", cell: (r) => r.original ? <code title={r.original.sha256}>{`${short(r.original.sha256)} · ${(r.original.bytes / 1e6).toFixed(1)} MB`}</code> : DASH },
+              { key: "bars", header: "M1 bars", align: "right", cell: (r) => r.derived?.rows ?? DASH },
               { key: "imp", header: "Import", cell: (r) => <Badge tone={r.import.status === "registered" ? "ok" : "warn"}>{t(r.import.status)}</Badge> },
             ]} />
           )}
@@ -1152,7 +1168,7 @@ export function DataPanel() {
                 { key: "years", header: "Years", cell: (r) => (r.years ?? []).join(", ") || DASH },
                 { key: "rows", header: "Rows", align: "right", cell: (r) => r.rows ?? DASH },
                 { key: "q", header: "Quality", cell: (r) => <Badge tone={r.quality?.ok ? "ok" : "bad"}>{r.quality?.ok ? t("ok") : t("issues")}</Badge> },
-                { key: "tz", header: "Time zone", hideBelow: "md", cell: (r) => t(r.time?.status ?? "unknown") },
+                { key: "tz", header: "Time zone", cell: (r) => t(r.time?.status ?? "unknown") },
                 { key: "cls", header: "Proposed class", cell: (r) => <Badge tone="warn" title={r.classification?.reason}>{r.classification?.proposed_class ?? "U"}</Badge> },
               ]} />
             )}
@@ -1168,7 +1184,7 @@ export function DataPanel() {
               { key: "comp", header: "Components", cell: (r) => (
                 <span className="flex flex-wrap gap-1">{Object.entries(r.content.components).map(([k, v]) => <Badge key={k} tone={BASIS_TONE[v.basis]} title={v.assumption ?? v.source}>{k}: {t(v.basis)}</Badge>)}</span>
               ) },
-              { key: "spread", header: "Spread sessions", hideBelow: "lg", cell: (r) => Object.entries(r.content.spread_by_session).map(([k, v]) => `${k}: ${v.basis}`).join(", ") },
+              { key: "spread", header: "Spread sessions", cell: (r) => Object.entries(r.content.spread_by_session).map(([k, v]) => `${k}: ${v.basis}`).join(", ") },
             ]} />
           )
         )}</QueryView>

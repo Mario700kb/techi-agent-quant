@@ -22,18 +22,15 @@ import {
   PageHeader,
   QueryView,
   ReadinessPill,
-  StatusDot,
   StatusPill,
   Timestamp,
 } from "../components/ui";
-import { DASH, formatDuration, formatLatency, titleCase } from "../lib/format";
-import { ControlStateRibbon } from "../components/ControlState";
-import { KpiTile } from "../components/kit";
+import { DASH, formatLatency, titleCase } from "../lib/format";
+import { TechDetails } from "../components/kit";
 import { TerminalsCard } from "../components/Terminals";
 import { ToolTable } from "../components/ToolTable";
-import { useScalping } from "../api/scalping";
-import { statusStyle } from "../lib/status";
-import { ActivityTable } from "./Overview";
+import { BackupsCard, PaperExecutions, ReleaseCard, ServicesCard, SourceCharts, TerminalsTable } from "../components/systemCards";
+import { closedAt } from "./Overview";
 
 const CATEGORIES = ["", "safety", "kill_switch", "broker", "market_data", "ingest", "analysis", "system", "config"];
 
@@ -41,17 +38,11 @@ export function HealthPage() {
   const st = useServerText();
   const health = useHealth();
   const errors = useEvents({ severity: "error", limit: 25 });
-  const engine = useEngineEvents();
   const client = useQueryClient();
   const ingest = useMutation({ mutationFn: api.ingest, onSuccess: () => void client.invalidateQueries() });
   const t = useT();
-  return (
-    <>
-      <PageHeader
-        title="System Health"
-        description="Backend, database, MT5 gateway and AI provider configuration, with the service event log."
-        actions={
-          <button
+  const reread = (
+    <button
             type="button"
             onClick={() => ingest.mutate()}
             disabled={ingest.isPending}
@@ -60,7 +51,12 @@ export function HealthPage() {
           >
             <RefreshCw className="size-3.5" aria-hidden /> <T>Re-read engine output</T>
           </button>
-        }
+  );
+  return (
+    <>
+      <PageHeader
+        title="System Health"
+        description="Backend, database, MT5 gateway and AI provider configuration, with the service event log."
       />
       {ingest.data && (
         <div className="mb-4">
@@ -72,25 +68,12 @@ export function HealthPage() {
       <QueryView query={health}>
         {(h) => (
           <div className="space-y-4">
-            <ControlStateRibbon full />
-            <TerminalsCard />
-            <TickLatency />
-            <div className="grid items-start gap-4 xl:grid-cols-12">
-              <Card title="Services" subtitle="What the API sees of each part" padded={false} className="xl:col-span-5" actions={<StatusPill state={h.status} />}>
-                <ul className="divide-y divide-line">
-                  {h.components.map((c) => (
-                    <li key={c.name} className="flex items-center gap-3 px-4 py-2.5">
-                      <StatusDot tone={statusStyle(c.state).tone} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-[13px] font-medium text-ink">{t(titleCase(c.name))}</span>
-                        <span className="block text-xs text-ink-3 [overflow-wrap:anywhere]"><span>{c.detail ? st(c.detail, c.detail_msg) : DASH}</span> · <TN text="checked {time}" nodes={{ time: <Timestamp iso={c.checked_at} /> }} /></span>
-                      </span>
-                      <span className="shrink-0 text-right text-xs text-ink-3"><span className="block text-[13px] text-ink">{t(statusStyle(c.state).label)}</span><span className="num">{formatLatency(c.latency_ms)}</span></span>
-                    </li>
-                  ))}
-                </ul>
-              </Card>
-              <div className="xl:col-span-7"><HostHealth /></div>
+            <TerminalsTable />
+            <SourceCharts />
+            <div className="grid items-stretch gap-4 md:grid-cols-2 2xl:grid-cols-3">
+              <ServicesCard health={h} className="md:max-2xl:col-span-2" />
+              <HostHealth />
+              <BackupsCard />
             </div>
             {h.schema_revision !== h.schema_head && <Notice tone="warn" title="Database schema is not at head"><TN text="Run {cmd}." nodes={{ cmd: <code>uv run maq-api db upgrade</code> }} /></Notice>}
             {h.restart_required && (
@@ -98,8 +81,13 @@ export function HealthPage() {
                 <TN text="The API runs commit {running}, but the checkout is now at {checkout}." nodes={{ running: <code>{h.build?.short_commit}</code>, checkout: <code>{h.checkout_commit}</code> }} />
               </Notice>
             )}
+            <div className="grid gap-4 2xl:grid-cols-12"><EventsCard className="2xl:col-span-8" /></div>
+            <PaperExecutions />
+            <div className="grid gap-4 2xl:grid-cols-12"><ReleaseCard health={h} className="2xl:col-span-4" /></div>
+            <TechDetails lazy summary="Diagnostics, backups in detail and logs"><div className="space-y-4">
+            <div className="flex justify-end">{reread}</div>
             <BackupRecovery />
-            <EventsCard />
+            <TerminalsCard />
             <ConnectionMap health={h} />
             <BinanceHealth />
             <Grid className="lg:grid-cols-2">
@@ -124,14 +112,20 @@ export function HealthPage() {
             <Card title="Recent errors" padded={false}>
               <QueryView query={errors}>{(rows) => <ActivityTable events={[...h.recent_errors, ...rows.filter((r) => !h.recent_errors.some((e) => e.id === r.id))].slice(0, 25)} />}</QueryView>
             </Card>
-            <Grid className="lg:grid-cols-2">
-              <ReleaseCard health={h} />
-              <SyncCard health={h} />
-            </Grid>
+            <SyncCard health={h} />
+            <EngineLog />
+            </div></TechDetails>
           </div>
         )}
       </QueryView>
-      <div className="mt-4 space-y-4">
+    </>
+  );
+}
+
+/** logs/events.db of the engine pipeline, read only. */
+function EngineLog() {
+  const engine = useEngineEvents();
+  return (
         <Card title="Engine event log" subtitle="logs/events.db — hash-chained, read-only here (verify with `uv run maq audit verify`)" padded={false}>
           <QueryView query={engine}>
             {(log) =>
@@ -153,21 +147,32 @@ export function HealthPage() {
             }
           </QueryView>
         </Card>
-      </div>
-    </>
+  );
+}
+
+function ActivityTable({ events }: { events: EventView[] }) {
+  const st = useServerText();
+  return (
+    <DataTable rows={events} rowKey={(e) => String(e.id)} dense empty={<EmptyState title="No events yet" />} columns={[
+      { key: "ts", header: "When", cell: (e) => <Timestamp iso={e.ts} /> },
+      { key: "severity", header: "Severity", cell: (e) => <StatusPill state={e.severity} /> },
+      { key: "category", header: "Category", cell: (e) => <Badge tone="neutral">{e.category}</Badge> },
+      { key: "message", header: "Message", wrap: true, cell: (e) => <span className="text-ink">{st(e.message)}</span> },
+      { key: "source", header: "Source", cell: (e) => <span className="font-mono text-xs text-ink-3">{e.source}</span> },
+    ]} />
   );
 }
 
 const text = (e: EventView) => `${e.message} ${e.source} ${e.category}`;
-function EventsCard() {
+function EventsCard({ className }: { className?: string }) {
   const t = useT();
   const st = useServerText();
   const [category, setCategory] = useState("");
   const events = useEvents({ category: category || undefined, limit: 100 });
   return (
-    <Card title="Service events" subtitle="The latest 100 of the chosen category" padded={false}>
+    <Card title="System events" padded={false} className={className}>
       <QueryView query={events}>{(rows) => (
-        <ToolTable id="system-events" rows={rows} rowKey={(e) => String(e.id)} pageSize={12} search={text} empty={<EmptyState title="No events yet" />}
+        <ToolTable id="system-events" rows={rows} rowKey={(e) => String(e.id)} pageSize={6} search={text} empty={<EmptyState title="No events yet" />}
           chips={[{ id: "all", label: "All", match: () => true }, { id: "error", label: "Errors", match: (e) => e.severity === "error" || e.severity === "critical" }, { id: "warning", label: "Warnings", match: (e) => e.severity === "warning" }]}
           tools={
             <select aria-label={t("Event category")} value={category} onChange={(e) => setCategory(e.target.value)} className="h-8 rounded-lg border border-field bg-surface-2 px-2 text-xs">
@@ -175,46 +180,12 @@ function EventsCard() {
             </select>
           }
           columns={[
-            { key: "ts", header: "When", cell: (e) => <Timestamp iso={e.ts} /> },
-            { key: "severity", header: "Severity", cell: (e) => <StatusPill state={e.severity} /> },
-            { key: "category", header: "Category", hideBelow: "sm", cell: (e) => <Badge tone="neutral">{e.category}</Badge> },
-            { key: "source", header: "Source", hideBelow: "lg", cell: (e) => <span className="font-mono text-xs text-ink-3">{e.source}</span> },
+            { key: "ts", header: "UTC", cell: (e) => <span className="num">{closedAt(e.ts)}</span> },
+            { key: "severity", header: "Severity", cell: (e) => <Badge tone={e.severity === "error" || e.severity === "critical" ? "bad" : e.severity === "warning" ? "warn" : "neutral"}>{t(titleCase(e.severity))}</Badge> },
+            { key: "source", header: "Source", cell: (e) => <span className="font-mono text-xs text-ink-3">{e.source}</span> },
             { key: "message", header: "Message", wrap: true, cell: (e) => <span className="text-ink">{st(e.message)}</span> },
           ]} />
       )}</QueryView>
-    </Card>
-  );
-}
-
-/** The scalping terminal's ticks in the running hour, as the server measured them. No history is recorded, so no line is drawn. */
-function TickLatency() {
-  const t = useT();
-  const stream = useScalping(30_000).data?.tick_stream;
-  if (!stream) return null;
-  const ms = (v: number | null | undefined) => (v === null || v === undefined ? DASH : `${Math.round(v)} ms`);
-  const three = (q: { p50?: number | null; p95?: number | null; p99?: number | null }) => t("p95 {a} · p99 {b}", { a: ms(q.p95), b: ms(q.p99) });
-  const { audit } = stream.hour;
-  return (
-    <section aria-label={t("Live tick stream")} className="grid grid-cols-2 gap-2 xl:grid-cols-4">
-      <KpiTile label="Tick stream · Scalping" value={<span className="inline-flex items-center gap-2"><StatusDot tone={stream.problem === null ? "ok" : "warn"} />{t(stream.problem === null ? "Live" : "Not live")}</span>} hint={t("{n} ticks this hour", { n: stream.hour.ticks.toLocaleString("en-US") })} />
-      <KpiTile label="Gateway to decision, median" value={ms(stream.hour.gateway_to_decision_ms.p50)} hint={three(stream.hour.gateway_to_decision_ms)} />
-      <KpiTile label="Broker's time to here, median" value={ms(stream.hour.broker_to_api_ms.p50)} hint={three(stream.hour.broker_to_api_ms)} />
-      <KpiTile label="Missing ticks" value={audit.expected ? String(audit.missing ?? 0) : DASH} hint={audit.expected ? t("of {n} in the terminal's history", { n: audit.expected.toLocaleString("en-US") }) : t("not checked yet")} />
-    </section>
-  );
-}
-
-function ReleaseCard({ health: h }: { health: Health }) {
-  const t = useT();
-  return (
-    <Card title="Release identity" subtitle="What runs now, as the API reports it">
-      <KeyValue items={[
-        ["Overall", <StatusPill key="o" state={h.status} />],
-        ["Up since", t("up {duration}", { duration: formatDuration(h.uptime_seconds) })],
-        ["Build", <span key="b" className="font-mono text-xs">{h.build?.build ?? h.version}</span>],
-        ["Commit", <span key="c" className="font-mono text-xs [overflow-wrap:anywhere]">{h.build?.commit ? `${h.build.branch ?? t("detached")} · ${h.build.short_commit}${h.build.dirty ? ` · ${t("modified")}` : ""} (${h.build.source})` : t("commit UNKNOWN (no git metadata)")}</span>],
-        ["Database", <span key="d">{h.database} · {t("schema {revision} (head {head})", { revision: h.schema_revision ?? "?", head: h.schema_head ?? "?" })}</span>],
-      ]} />
     </Card>
   );
 }
@@ -348,9 +319,10 @@ function ProvidersCard() {
 }
 
 function SyncCard({ health }: { health: Health }) {
+  const t = useT();
   const broker = useBroker().data;
   return (
-    <Card title="Data sync">
+    <Card title="Data sync and build">
       <KeyValue
         items={[
           ["Last real AI analysis", <Timestamp key="a" iso={health.last_successful_analysis_at} />],
@@ -360,6 +332,8 @@ function SyncCard({ health }: { health: Health }) {
           ["Gateway failures in a row", broker ? String(broker.consecutive_failures) : DASH],
           ["Next gateway retry", <Timestamp key="n" iso={broker?.next_retry_at} />],
           ["API started", <Timestamp key="s" iso={health.started_at} relative={false} />],
+          ["Commit", <span key="c" className="font-mono text-xs [overflow-wrap:anywhere]">{health.build?.commit ? `${health.build.branch ?? t("detached")} · ${health.build.short_commit}${health.build.dirty ? ` · ${t("modified")}` : ""} (${health.build.source})` : t("commit UNKNOWN (no git metadata)")}</span>],
+          ["Database", `${health.database} · ${t("schema {revision} (head {head})", { revision: health.schema_revision ?? "?", head: health.schema_head ?? "?" })}`],
         ]}
       />
     </Card>

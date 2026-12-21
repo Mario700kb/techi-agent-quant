@@ -12,3 +12,10 @@ beforeAll(async () => {
 }, 60_000);
 
 afterEach(() => cleanup());
+
+// The folds of a page (kit.TechDetails, ``lazy``) build and read their content once they are opened. A test looks for that content, so every lazy
+// fold is opened here as an operator would; a test about what a page reads by itself keeps them closed.
+new MutationObserver(() => {
+  if ((globalThis as { keepFolds?: boolean }).keepFolds) return;
+  document.querySelectorAll<HTMLDetailsElement>('details[data-fold="lazy"]:not([open])').forEach((fold) => { fold.open = true; });
+}).observe(document, { childList: true, subtree: true });

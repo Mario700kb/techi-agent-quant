@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { formatSigned } from "../lib/format";
-import { T, useLanguage, useT } from "../lib/i18n";
+import { useLanguage, useT } from "../lib/i18n";
 import { usePreferences } from "../lib/preferences";
 import { useWidth } from "./CandleChart";
 import { FULL_BOX, FullScreenButton, useFullScreen } from "./FullScreen";
@@ -11,8 +11,9 @@ export interface EquityPointView { ts: string; balance: number; equity: number }
 export interface EquityMark { ts: string; profit: number; reason: string | null; instrument?: string; side?: string; balance_after?: number; counted?: boolean }
 
 const DAY = 86_400_000;
-const RANGES = { "1W": 7 * DAY, "1M": 30 * DAY, ALL: Infinity } as const;
+const RANGES = { "1D": DAY, "1W": 7 * DAY, "1M": 31 * DAY, "3M": 92 * DAY, ALL: Infinity } as const;
 type Range = keyof typeof RANGES;
+const COMPACT: Range[] = ["1W", "1M", "ALL"];
 const AXIS = 64; // the values stand on the right, next to "now"
 const money = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const short = (v: number) => (Math.abs(v) < 1e-9 ? 0 : v).toLocaleString("en-US", { maximumFractionDigits: 0 });
@@ -30,7 +31,7 @@ function ticks(lo: number, hi: number, n: number): number[] {
  * Equity (area, green above the starting balance and red below), the realized balance and the fall from the running peak, from recorded points
  * only: the line is flat between two of them, because nothing in between was recorded. Closes are marked; hovering shows the values at that time.
  */
-export function EquityChart({ points, marks = [], baseline, currency = "USD", height: given = 190, drawdown = true, ranges = true }: {
+export function EquityChart({ points, marks = [], baseline, currency = "USD", height: given = 170, drawdown = true, ranges = true, advanced = false, first = "ALL" }: {
   points: EquityPointView[];
   marks?: EquityMark[];
   baseline: number;
@@ -38,6 +39,10 @@ export function EquityChart({ points, marks = [], baseline, currency = "USD", he
   height?: number;
   drawdown?: boolean;
   ranges?: boolean;
+  /** The Performance tab: every range, the metrics strip, the series to show and the full screen. */
+  advanced?: boolean;
+  /** The range at the start. */
+  first?: Range;
 }) {
   const t = useT();
   const language = useLanguage();
@@ -46,7 +51,8 @@ export function EquityChart({ points, marks = [], baseline, currency = "USD", he
   const width = measured || 720;
   const svg = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
-  const [range, setRange] = useState<Range>("ALL");
+  const [range, setRange] = useState<Range>(first)
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const screen = useFullScreen(240);
   const height = screen.height ?? given;
   const all = useMemo(() => {
@@ -97,19 +103,19 @@ export function EquityChart({ points, marks = [], baseline, currency = "USD", he
   return (
     <div className={screen.full ? `${FULL_BOX} space-y-2` : "space-y-2"}>
       <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
-        <span className="text-ink-3">{t("Equity")} <b className="num text-ink">{money(last.e)}</b></span>
+        <span className="text-ink">{t("Equity")} <b className="num">{money(last.e)}</b></span>
         <span className={cx("num", change >= 0 ? "text-emerald-400" : "text-rose-400")}>{formatSigned(change)} ({((change / baseline) * 100).toFixed(2)} %)</span>
-        {last.b !== last.e && <span className="text-ink-3">{t("Realized balance")} <b className="num text-ink">{money(last.b)}</b></span>}
+        {advanced && last.b !== last.e && <span className="text-ink-3">{t("Realized balance")} <b className="num text-ink">{money(last.b)}</b></span>}
         <span className="text-ink-3">{t("max drawdown")} <b className="num text-ink">{Math.abs(maxDd * 100).toFixed(2)} %</b></span>
         <span className="ml-auto flex items-center gap-2">{ranges && (
           <span className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5" role="group" aria-label={t("Period")}>
-            {(Object.keys(RANGES) as Range[]).map((r) => (
+            {(advanced ? (Object.keys(RANGES) as Range[]) : COMPACT).map((r) => (
               <button key={r} type="button" aria-pressed={range === r} onClick={() => { setRange(r); setHover(null); }}
-                className={cx("h-7 rounded-md px-2.5 text-xs font-medium", range === r ? "bg-surface text-ink ring-1 ring-line" : "text-ink-3 hover:text-ink")}>{t(r === "ALL" ? "All@range" : r)}</button>
+                className={cx("h-7 rounded-md px-2.5 text-xs font-medium", range === r ? "bg-surface text-ink ring-1 ring-line" : "text-ink-3 hover:text-ink")}>{t(r)}</button>
             ))}
           </span>
         )}
-        <FullScreenButton full={screen.full} onClick={screen.toggle} /></span>
+        {advanced && <FullScreenButton full={screen.full} onClick={screen.toggle} />}</span>
       </div>
       <div ref={box} className="relative">
         <svg ref={svg} width={width} height={total} viewBox={`0 0 ${width} ${total}`} className="block max-w-full" role="img"
@@ -128,9 +134,9 @@ export function EquityChart({ points, marks = [], baseline, currency = "USD", he
           <line x1={0} x2={plotW} y1={base} y2={base} className="stroke-ink-3" strokeDasharray="4 4" />
           <rect x={plotW + 2} y={base - 10} width={AXIS - 4} height={20} rx={4} className="fill-surface-2" />
           <text x={plotW + 8} y={base + 4} className="num fill-ink text-[11px]">{short(baseline)}</text>
-          <path d={step((d) => y(d.b))} fill="none" className="stroke-ink-3" />
-          <path d={equityPath} fill="none" className="stroke-ink" strokeWidth={1.75} />
-          {marks.map((m, i) => {
+          {!hidden.has("bal") && <path d={step((d) => y(d.b))} fill="none" className="stroke-ink-3" strokeWidth={1.25} />}
+          {!hidden.has("eq") && <path d={equityPath} fill="none" className="stroke-ink" strokeWidth={1.75} />}
+          {!hidden.has("mk") && marks.map((m, i) => {
             const at = Date.parse(m.ts);
             if (at < t0 || at > t1) return null;
             // At the balance *after* the close (the new step level), at the close time.
@@ -142,11 +148,12 @@ export function EquityChart({ points, marks = [], baseline, currency = "USD", he
               </circle>
             );
           })}
-          {drawdown && (
+          {drawdown && !hidden.has("dd") && (
             <g role="img" aria-label={t("Paper drawdown, worst {p}", { p: `${(worst * 100).toFixed(2)}%` })}>
               <line x1={0} x2={plotW} y1={ddTop} y2={ddTop} className="stroke-line" />
               <path d={step((d) => yd(d.dd)) + close(ddTop)} className="fill-rose-500/20" />
               <path d={step((d) => yd(d.dd))} fill="none" className="stroke-rose-400" />
+              <text x={4} y={ddTop + 12} className="fill-ink-3 text-[11px]">{t("Drawdown from the running peak")}</text>
               <text x={plotW + 8} y={ddTop + 4} className="num fill-ink-3 text-[11px]">0 %</text>
               <text x={plotW + 8} y={ddTop + ddH} className="num fill-ink-3 text-[11px]">{worst < 0 ? `−${Math.abs(worst * 100).toFixed(1)} %` : ""}</text>
             </g>
@@ -167,7 +174,17 @@ export function EquityChart({ points, marks = [], baseline, currency = "USD", he
           </div>
         )}
       </div>
-      {drawdown && <p className="text-[11px] text-ink-3"><T>Below: drawdown from the running peak.</T></p>}
+      {advanced && (
+        <div className="flex flex-wrap items-center gap-2 pt-1" role="group" aria-label={t("Series visibility")}>
+          <span className="text-xs text-ink-3">{t("Series visibility")}</span>
+          {([["eq", "Equity", "bg-ink"], ["bal", "Realized balance", "bg-ink-3"], ["mk", "Trade markers", "bg-emerald-400"], ["dd", "Drawdown", "bg-rose-400"]] as const).map(([k, label, tone]) => (
+            <button key={k} type="button" aria-pressed={!hidden.has(k)} onClick={() => setHidden((h) => { const next = new Set(h); if (!next.delete(k)) next.add(k); return next; })}
+              className={cx("inline-flex h-8 items-center gap-2 rounded-full border px-3 text-[13px]", hidden.has(k) ? "border-line text-ink-3 line-through opacity-60" : "border-field bg-surface-2 text-ink")}>
+              <i className={cx("h-[3px] w-3 rounded-sm", tone)} aria-hidden />{t(label)}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

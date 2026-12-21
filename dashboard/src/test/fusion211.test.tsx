@@ -38,7 +38,7 @@ it.each([
   ["PENDING", "pending", "PENDING"], ["UNKNOWN", "not_recorded", "UNKNOWN"],
 ] as const)("names the result %s in the signal list", async (status, code, label) => {
   show({ ...refused, status, code, facts: {}, steps: steps("passed", "passed", "unknown", "unknown") });
-  renderApp("/signals");
+  renderApp("/signals?view=history");
   const row = await waitFor(() => {
     const found = screen.getAllByText("Pre-approved").map((x) => x.closest("tr")).find(Boolean);
     if (!found) throw new Error("no signal row yet");

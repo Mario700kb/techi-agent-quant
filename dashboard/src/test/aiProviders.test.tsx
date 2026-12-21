@@ -183,7 +183,7 @@ describe("scheduled analysis", () => {
     const { calls } = mockApi(scenarios.loaded, {
       "config/ai-providers": { ...providers, paid_analysis_allowed: true, paid_analysis_enabled: true },
     });
-    renderApp("/settings/ai-providers");
+    renderApp("/settings/ai-providers#analysis-schedule"); // the earlier address opens Analysis and schedule
     const card = await screen.findByRole("region", { name: "Scheduled analysis" });
     expect(within(card).getByText("OFF")).toBeInTheDocument();
     const instrument = within(card).getAllByRole("checkbox")[0]!;

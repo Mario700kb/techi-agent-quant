@@ -1,5 +1,4 @@
-import { Minus, Plus, RotateCcw } from "lucide-react";
-import { FULL_BOX, FullScreenButton, useFullScreen } from "./FullScreen";
+import { ChartColumn, Minus, Plus, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { BarView, MarketSource, Preferences } from "../api/types";
 import { usePreferences } from "../lib/preferences";
@@ -39,6 +38,10 @@ export interface ChartLevels {
   label: string;
   /** A closed position: the levels stop at this time instead of running to the right edge. */
   tEnd?: number;
+  /** "#1 " before SL and TP on the price axis, when several positions are open. */
+  tag?: string;
+  /** What the entry is called on the price axis ("#1 BUY"); null draws no entry line. */
+  entryTag?: string | null;
 }
 
 /** A closed PAPER position: entry and exit joined by a thin line coloured by its result. The shapes carry the evidence, not the colour. */
@@ -117,7 +120,7 @@ export function sourceCaption(source: { [K in keyof MarketSource]?: string | nul
 
 /** Taller on large screens, shorter on phones. */
 export function useChartHeight(): number {
-  const pick = () => (typeof window === "undefined" ? 460 : window.innerWidth < 640 ? 320 : window.innerWidth < 1024 ? 400 : 480);
+  const pick = () => (typeof window === "undefined" ? 460 : window.innerWidth < 640 ? 320 : window.innerWidth < 1024 ? 400 : window.innerWidth < 1600 ? 440 : window.innerWidth < 2200 ? 420 : 560);
   const [height, setHeight] = useState(pick);
   useEffect(() => {
     const onResize = () => setHeight(pick());
@@ -127,18 +130,18 @@ export function useChartHeight(): number {
   return height;
 }
 
-export function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
-  const ref = useRef<T | null>(null);
+/** The width of an element, followed as it changes; also of one that appears only once its data have arrived. */
+export function useWidth<T extends HTMLElement>(): [(el: T | null) => void, number] {
+  const [el, ref] = useState<T | null>(null);
   const [width, setWidth] = useState(0);
   useEffect(() => {
-    const el = ref.current;
     if (!el) return;
     setWidth(el.clientWidth);
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => setWidth(el.clientWidth));
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [el]);
   return [ref, width];
 }
 
@@ -149,7 +152,11 @@ export interface CandleChartProps {
   tfMinutes: number;
   height: number;
   compact?: boolean;
+  /** EMA 20 always; ``showEma`` adds EMA 50. ``ema``: the colour of the engine whose chart this is. */
   showEma?: boolean;
+  ema?: string;
+  /** Height and full screen are the frame's (a card with the button in its header). */
+  full?: boolean;
   showVolume?: boolean;
   markers?: ChartMarker[];
   levels?: ChartLevels[];
@@ -176,19 +183,26 @@ export interface CandleChartProps {
 }
 
 const PAD_TOP = 8;
+const TOOL = "grid size-8 place-items-center rounded-lg border border-line bg-surface text-ink-3 hover:text-ink";
+const WIDE = "h-8 whitespace-nowrap rounded-lg border border-line bg-surface px-2 text-[11px] font-medium hover:text-ink";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const two = (x: number) => String(x).padStart(2, "0");
 
 export function CandleChart({
-  candles, digits, tfMinutes, height: given, compact = false, showEma = true, showVolume = true, markers = [], levels = [], trades = [], selectedTradeId = null, onSelectTrade,
-  livePrice, staleQuote, seriesKey, source, focusT, markT, initialCount = 100, label, toolbar,
+  candles, digits, tfMinutes, height: given, compact = false, showEma: ema50Asked = true, showVolume: volumeAsked = true, markers = [], levels = [], trades = [], selectedTradeId = null, onSelectTrade,
+  livePrice, staleQuote, seriesKey, source, focusT, markT, initialCount = 100, label, toolbar, ema: emaColor = "var(--engine-intraday)", full = false,
 }: CandleChartProps) {
   const { price_colors, timezone } = usePreferences();
   const t = useT();
+  // the operator's own choice for this chart: volume on or off, and EMA 20, EMA 20 and 50, or none
+  const [volumeOff, setVolumeOff] = useState(false);
+  const [emas, setEmas] = useState<0 | 1 | 2 | null>(null);
+  useEffect(() => setEmas(null), [ema50Asked]);
+  const shownEmas = emas ?? (ema50Asked ? 2 : 1);
+  const showEma = shownEmas === 2, showVolume = volumeAsked && !volumeOff;
   const colors = candleColors(price_colors);
   const [boxRef, width] = useWidth<HTMLDivElement>();
-  const screen = useFullScreen();
-  const height = screen.height ?? given;
+  const height = given;
   const [count, setCount] = useState(initialCount);
   // the scrolled-back view is anchored in TIME (open time of its last visible candle); null follows the newest bar
   const [anchorT, setAnchorT] = useState<number | null>(null);
@@ -235,9 +249,9 @@ export function CandleChart({
   // wide enough for the longest price label (crypto prices such as 60,400.00 are longer than FX)
   const widest = candles.reduce((m, k) => Math.max(m, k.h), Math.max(livePrice ?? 0, staleQuote?.price ?? 0));
   const labelW = widest.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits }).length * 6.8 + 14;
-  const axisW = compact ? 0 : Math.max(width < 520 ? 64 : 80, Math.ceil(labelW));
+  const axisW = compact ? 0 : Math.max(width < 520 ? 76 : 116, Math.ceil(labelW)); // room for "#1 BUY 2,646.20"
   const bottom = compact ? 0 : 24;
-  const volH = !compact && showVolume ? Math.round(height * 0.15) : 0;
+  const volH = !compact && showVolume ? Math.min(width < 520 ? 32 : 56, Math.round(height * 0.12)) : 0;
   const gap = volH ? 8 : 0;
   const plotW = Math.max(10, width - axisW);
   const plotH = height - bottom - volH - gap;
@@ -267,8 +281,8 @@ export function CandleChart({
     const x = (i: number) => (i - start + 0.5) * step;
     const y = (v: number) => PAD_TOP + (plotH - 2 * PAD_TOP) * (1 - (v - lo) / (hi - lo));
     const closes = candles.map((k) => k.c);
-    return { vis, lo, hi, step, bw, x, y, e20: showEma && !compact ? ema(closes, 20) : null, e50: showEma && !compact ? ema(closes, 50) : null };
-  }, [candles, start, stop, tfMs, levels, livePrice, staleQuote?.price, plotW, plotH, visibleCount, showEma, compact]);
+    return { vis, lo, hi, step, bw, x, y, e20: !compact && shownEmas > 0 ? ema(closes, 20) : null, e50: showEma && !compact ? ema(closes, 50) : null };
+  }, [candles, start, stop, tfMs, levels, livePrice, staleQuote?.price, plotW, plotH, visibleCount, showEma, shownEmas, compact]);
 
   // mouse-wheel zoom: a non-passive listener (so the page does not scroll) bound by a callback ref, because
   // the SVG only exists once the box has a width, which is after the first render
@@ -386,36 +400,41 @@ export function CandleChart({
   const lastUp = priceNow >= last.o;
   const caption = sourceCaption(source);
   const ticks = geo ? niceTicks(geo.lo, geo.hi, Math.max(3, Math.floor(plotH / 56))) : [];
+  /** The levels of one position as the price axis names them. */
+  const levelRows = (lv: ChartLevels) => {
+    const rows: Array<{ name: "Entry" | "SL" | "TP"; price: number; color: string; text: string }> = [];
+    if (lv.tp !== null) rows.push({ name: "TP", price: lv.tp, color: colors.up, text: `${lv.tag ?? ""}TP` });
+    if (lv.entryTag !== null) rows.push({ name: "Entry", price: lv.entry, color: emaColor, text: lv.entryTag ?? lv.side });
+    rows.push({ name: "SL", price: lv.sl, color: colors.down, text: `${lv.tag ?? ""}SL` });
+    return rows;
+  };
+  const tags = (() => {
+    if (!geo || compact) return [];
+    const out: Array<{ key: string; y: number; ly: number; color: string; text: string; short?: string }> = levels.flatMap((lv) => {
+      const { ei, ej } = levelSpan(candles, lv, tfMs);
+      return ei >= stop || ej < start ? [] : levelRows(lv).map((r) => ({ key: `${lv.id ?? lv.t}-${r.name}`, y: geo.y(r.price), ly: 0, color: r.color, text: `${r.text} ${fmt(r.price)}`, short: r.text }));
+    });
+    if (stop === n && (hasLive || staleQuote)) out.push({ key: hasLive ? "live" : "stale", y: geo.y(hasLive ? priceNow : staleQuote!.price), ly: 0, color: hasLive ? (lastUp ? colors.up : colors.down) : "var(--ink-3)", text: fmt(hasLive ? priceNow : staleQuote!.price) });
+    out.sort((a, b) => a.y - b.y).forEach((g) => { g.ly = g.y; });
+    const GAP = 22, top = 10, end = plotH - 10;
+    const push = () => { for (let k = 1; k < out.length; k++) out[k]!.ly = Math.max(out[k]!.ly, out[k - 1]!.ly + GAP); };
+    push();
+    if (out.length && out[out.length - 1]!.ly > end) { out[out.length - 1]!.ly = end; for (let k = out.length - 2; k >= 0; k--) out[k]!.ly = Math.min(out[k]!.ly, out[k + 1]!.ly - GAP); }
+    if (out.length && out[0]!.ly < top) { out[0]!.ly = top; push(); }
+    return out;
+  })();
   const every = geo ? Math.max(1, Math.ceil((width < 520 ? 70 : 96) / geo.step)) : 1;
 
   return (
-    <div className={screen.full ? FULL_BOX : "min-w-0"} title={compact ? [caption ?? t("source unknown"), hasLive ? null : staleQuote?.text].filter(Boolean).join(" · ") : undefined}>
+    <div className="group/chart relative min-w-0" title={compact ? [caption ?? t("source unknown"), hasLive ? null : staleQuote?.text].filter(Boolean).join(" · ") : undefined}>
       {!compact && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-1.5 font-mono text-xs text-ink-3" aria-live="polite">
-          <span>O <b className="font-medium text-ink">{fmt(shown.o)}</b></span>
-          <span>H <b className="font-medium text-ink">{fmt(shown.h)}</b></span>
-          <span>L <b className="font-medium text-ink">{fmt(shown.l)}</b></span>
-          <span>C <b className="font-medium text-ink">{fmt(shown.c)}</b></span>
-          <span style={{ color: shown.c >= shown.o ? colors.up : colors.down }}>{shown.c >= shown.o ? "+" : "−"}{Math.abs((shown.c / shown.o - 1) * 100).toFixed(2)}%</span>
-          <span className="hidden sm:inline">{t("Vol")} <b className="font-medium text-ink">{Math.round(shown.v).toLocaleString("en-US")}</b></span>
-          {geo?.e20 && geo.e50 && (
-            <>
-              <span className="hidden md:inline" style={{ color: "var(--ink-2)" }}>EMA 20 {fmt(geo.e20[hover?.i ?? stop - 1] ?? 0)}</span>
-              <span className="hidden md:inline" style={{ color: "var(--field)" }}>EMA 50 {fmt(geo.e50[hover?.i ?? stop - 1] ?? 0)}</span>
-            </>
-          )}
-          {shownMarkers.map((m, j) => (
-            <span key={j} className="font-sans font-semibold" style={{ color: m.action === "BUY" ? colors.up : colors.down }}>
-              {m.name ?? "AI"} {m.action} · {m.status ?? t(m.approved ? "pre-approved" : "rejected by risk")}{m.paper ? ` · ${m.paper}` : ""}{m.detail ? ` · ${m.detail}` : ""}
-            </span>
-          ))}
-          <span className="ml-auto flex items-center gap-1 font-sans">
-            {toolbar}
-            <button type="button" onClick={() => zoom(0.8)} aria-label={t("Zoom in")} className="grid size-8 place-items-center rounded-md border border-line text-ink-2 hover:bg-surface-2"><Plus className="size-3.5" /></button>
-            <button type="button" onClick={() => zoom(1.25)} aria-label={t("Zoom out")} className="grid size-8 place-items-center rounded-md border border-line text-ink-2 hover:bg-surface-2"><Minus className="size-3.5" /></button>
-            <button type="button" onClick={reset} aria-label={t("Reset chart view")} className="grid size-8 place-items-center rounded-md border border-line text-ink-2 hover:bg-surface-2"><RotateCcw className="size-3.5" /></button>
-            <FullScreenButton full={screen.full} onClick={screen.toggle} />
-          </span>
+        <div className={`absolute right-[124px] top-0 z-10 flex items-center gap-1 ${full ? "" : "opacity-0 focus-within:opacity-100 group-hover/chart:opacity-100 [@media(hover:none)]:opacity-100"}`}>
+          {toolbar}
+          <button type="button" onClick={() => setEmas(((shownEmas + 1) % 3) as 0 | 1 | 2)} title={t("EMA 20, EMA 20 and 50, or none")} className={`${WIDE} ${shownEmas > 0 ? "text-ink" : "text-ink-3 line-through"}`}>EMA{shownEmas === 2 ? " 20/50" : shownEmas === 1 ? " 20" : ""}</button>
+          {volumeAsked && <button type="button" onClick={() => setVolumeOff(!volumeOff)} aria-pressed={!volumeOff} aria-label={t("Volume")} title={t("Volume")} className={volumeOff ? TOOL : TOOL.replace("text-ink-3", "text-ink")}><ChartColumn className="size-3.5" /></button>}
+          <button type="button" onClick={() => zoom(0.8)} aria-label={t("Zoom in")} className={TOOL}><Plus className="size-3.5" /></button>
+          <button type="button" onClick={() => zoom(1.25)} aria-label={t("Zoom out")} className={TOOL}><Minus className="size-3.5" /></button>
+          <button type="button" onClick={reset} aria-label={t("Reset chart view")} className={TOOL}><RotateCcw className="size-3.5" /></button>
         </div>
       )}
       <div ref={boxRef} className="relative w-full select-none" style={{ height, touchAction: compact ? "auto" : "pan-y" }}>
@@ -438,8 +457,8 @@ export function CandleChart({
               if (yy < 2 || yy > plotH - 2) return null;
               return (
                 <g key={tv}>
-                  <line x1={0} x2={plotW} y1={yy} y2={yy} className="stroke-line" strokeWidth={1} />
-                  <text x={plotW + 8} y={yy + 4} className="fill-ink-3 font-mono" fontSize={11}>{fmt(tv)}</text>
+                  <line x1={0} x2={plotW} y1={yy} y2={yy} className="stroke-grid" strokeWidth={1} />
+                  {tags.every((g) => Math.abs(g.ly - yy) >= 14) && <text x={plotW + 8} y={yy + 4} className="num fill-ink-3" fontSize={11}>{fmt(tv)}</text>}
                 </g>
               );
             })}
@@ -448,57 +467,27 @@ export function CandleChart({
               if (i % every || geo.x(i) < 24 || geo.x(i) > plotW - 24) return null;
               return (
                 <g key={`t${k.t}`}>
-                  <line x1={geo.x(i)} x2={geo.x(i)} y1={0} y2={plotH} className="stroke-line" strokeWidth={1} opacity={0.5} />
-                  <text x={geo.x(i)} y={height - 7} textAnchor="middle" className="fill-ink-3 font-mono" fontSize={11}>{timeLabel(k.t)}</text>
+                  <text x={geo.x(i)} y={height - 7} textAnchor="middle" className="num fill-ink-3" fontSize={11}>{timeLabel(k.t)}</text>
                 </g>
               );
             })}
             {levels.map((lv) => {
               const { ei, ej } = levelSpan(candles, lv, tfMs);
               if (ei >= stop || ej < start) return null;
-              const xs = Math.max(0, geo.x(Math.max(ei, start)) - geo.step / 2);
+              // an open position's levels cross the whole chart; a closed one keeps them inside its own time
+              const xs = lv.tEnd === undefined ? 0 : Math.max(0, geo.x(Math.max(ei, start)) - geo.step / 2);
               const xe = lv.tEnd === undefined ? plotW : Math.min(plotW, geo.x(ej) + geo.step / 2);
-              const yE = geo.y(lv.entry);
-              const yS = geo.y(lv.sl);
-              const rows: Array<[number, string, string]> = [[lv.entry, "var(--color-ink-2)", "Entry"], [lv.sl, colors.down, "SL"]];
-              if (lv.tp !== null) rows.unshift([lv.tp, colors.up, "TP"]);
-              return (
-                <g key={`lv${lv.id ?? `${lv.t}${lv.entry}`}`}>
-                  {lv.tp !== null && <rect x={xs} y={Math.min(geo.y(lv.tp), yE)} width={xe - xs} height={Math.abs(yE - geo.y(lv.tp))} fill={colors.up} opacity={0.09} />}
-                  <rect x={xs} y={Math.min(yS, yE)} width={xe - xs} height={Math.abs(yE - yS)} fill={colors.down} opacity={0.09} />
-                  {rows.map(([v, c, name]) => {
-                    const yy = geo.y(v);
-                    const text = `${t(name)}${compact ? "" : ` · ${lv.label}`}`;
-                    const tw = text.length * 6.6 + 10;
-                    const narrow = xe - xs < tw + 20;
-                    const tx = narrow ? Math.max(0, xs - tw - 6) : xs + 6;
-                    return (
-                      <g key={name}>
-                        <line data-level={name} x1={xs} x2={xe} y1={yy} y2={yy} stroke={c} strokeWidth={1.2} />
-                        {!compact && (
-                          <>
-                            {narrow && <line x1={tx + tw} x2={xs} y1={yy} y2={yy} stroke={c} strokeWidth={1} />}
-                            <rect x={tx} y={yy - 10} width={tw} height={20} rx={4} className="fill-surface-2" stroke={c} />
-                            <text x={tx + 5} y={yy + 4} fontSize={11.5} fontWeight={600} className="fill-ink">{text}</text>
-                            <rect x={plotW + 2} y={yy - 10} width={axisW - 4} height={20} rx={4} className="fill-surface" stroke={c} />
-                            <text x={plotW + 8} y={yy + 4} fontSize={11} className="fill-ink font-mono">{fmt(v)}</text>
-                          </>
-                        )}
-                      </g>
-                    );
-                  })}
-                </g>
-              );
+              return <g key={`lv${lv.id ?? `${lv.t}${lv.entry}`}`}>{levelRows(lv).map((r) => <line key={r.name} data-level={r.name} x1={xs} x2={xe} y1={geo.y(r.price)} y2={geo.y(r.price)} stroke={r.color} strokeWidth={1} strokeDasharray={r.name === "Entry" ? "2 3" : "6 4"} />)}</g>;
             })}
             {volH > 0 && (() => {
               const vmax = Math.max(...geo.vis.map((k) => k.v), 1);
               return geo.vis.map((k, j) => {
                 const h = Math.max(1, (k.v / vmax) * volH);
-                return <rect key={`v${k.t}`} x={geo.x(start + j) - geo.bw / 2} y={plotH + gap + volH - h} width={geo.bw} height={h} fill="var(--field)" opacity={0.32} />;
+                return <rect key={`v${k.t}`} x={geo.x(start + j) - geo.bw / 2} y={plotH + gap + volH - h} width={geo.bw} height={h} fill="var(--line)" />;
               });
             })()}
-            {geo.e20 && geo.e50 && [[geo.e20, "var(--ink-2)"], [geo.e50, "var(--field)"]].map(([series, color]) => (
-              <path key={color as string} d={geo.vis.map((_, j) => `${j ? "L" : "M"}${geo.x(start + j).toFixed(1)},${geo.y((series as number[])[start + j] ?? 0).toFixed(1)}`).join("")} fill="none" stroke={color as string} strokeWidth={1.6} strokeLinejoin="round" />
+            {[[geo.e20, emaColor], [geo.e50, "var(--field)"]].filter(([series]) => series).map(([series, color]) => (
+              <path key={color as string} d={geo.vis.map((_, j) => `${j ? "L" : "M"}${geo.x(start + j).toFixed(1)},${geo.y((series as number[])[start + j] ?? 0).toFixed(1)}`).join("")} fill="none" stroke={color as string} strokeWidth={1.5} strokeLinejoin="round" />
             ))}
             {geo.vis.map((k, j) => {
               const i = start + j;
@@ -540,12 +529,12 @@ export function CandleChart({
                 }
               };
               return drawn.map(({ tr, a, b }) => {
-                const color = tr.result === "win" ? colors.up : tr.result === "loss" ? colors.down : "var(--color-ink-3)";
+                const color = tr.evidence === "reliable" ? "var(--ok)" : tr.evidence === "inconclusive" ? "var(--warn)" : "var(--ink-3)"; // the evidence, as in the legend; the result is in the text
                 const picked = tr.id === selectedTradeId;
                 const dash = tr.evidence === "reliable" ? undefined : tr.evidence === "recorded" ? "10 2" : tr.evidence === "inconclusive" ? "5 3" : tr.evidence === "administrative" ? "1.5 3" : "6 2 1 2";
                 const xi = cx(a), yi = cy(tr.entry), xo = cx(b), yo = cy(tr.exit);
                 const r = picked ? 5.5 : 4.5;
-                const hollow = tr.evidence === "inconclusive" || tr.evidence === "unknown";
+                const hollow = tr.evidence !== "reliable" && tr.evidence !== "recorded";
                 const shape = tr.evidence === "administrative"
                   ? <rect x={xo - r} y={yo - r} width={2 * r} height={2 * r} />
                   : tr.evidence === "unknown" ? <path d={`M${xo},${yo - r - 1}L${xo + r + 1},${yo}L${xo},${yo + r + 1}L${xo - r - 1},${yo}Z`} /> : <circle cx={xo} cy={yo} r={r} />;
@@ -563,12 +552,12 @@ export function CandleChart({
                         {seen(b) && <circle cx={xo} cy={yo} r={12} stroke="none" />}
                       </g>
                     )}
-                    <line data-trade-line={tr.id} x1={xi} y1={yi} x2={xo} y2={yo} stroke={color} strokeWidth={picked ? 2.4 : 1.2} strokeDasharray={dash} strokeLinecap="round" />
+                    {picked && <line data-trade-line={tr.id} x1={xi} y1={yi} x2={xo} y2={yo} stroke={color} strokeWidth={1.5} strokeDasharray={dash} strokeLinecap="round" />}
                     {seen(a) && <path data-trade-entry={tr.id} d={up ? `M${xi},${yi - 5}L${xi + 4.5},${yi + 3}L${xi - 4.5},${yi + 3}Z` : `M${xi},${yi + 5}L${xi + 4.5},${yi - 3}L${xi - 4.5},${yi - 3}Z`}
-                      fill={up ? colors.up : colors.down} stroke="var(--color-surface)" strokeWidth={0.8} />}
+                      fill={emaColor} stroke="var(--color-surface)" strokeWidth={0.8} />}
                     {seen(b) && (
                       <g data-trade-exit={tr.id} fill={hollow ? "var(--color-surface)" : color} stroke={color} strokeWidth={1.6}>
-                        {picked && <circle cx={xo} cy={yo} r={10} fill="none" stroke="var(--color-accent)" strokeWidth={1.5} />}
+                        {picked && <circle cx={xo} cy={yo} r={10} fill="none" stroke="var(--ink)" strokeWidth={1.5} />}
                         {shape}
                       </g>
                     )}
@@ -623,23 +612,22 @@ export function CandleChart({
                 {!compact && (
                   <>
                     <text x={6} y={geo.y(staleQuote.price) - 5} fontSize={11} className="fill-ink-3">{staleQuote.text}</text>
-                    <rect x={plotW + 2} y={geo.y(staleQuote.price) - 10} width={axisW - 4} height={20} rx={4} className="fill-surface stroke-ink-3" strokeDasharray="3 2" />
-                    <text x={plotW + 8} y={geo.y(staleQuote.price) + 4} fontSize={11} className="fill-ink-3 font-mono">{fmt(staleQuote.price)}</text>
                   </>
                 )}
               </g>
             )}
             {stop === n && hasLive && (
               <g data-line="live" pointerEvents="none">
-                <line x1={0} x2={plotW} y1={geo.y(priceNow)} y2={geo.y(priceNow)} stroke={lastUp ? colors.up : colors.down} strokeWidth={1} opacity={0.7} />
-                {!compact && (
-                  <>
-                    <rect x={plotW + 2} y={geo.y(priceNow) - 10} width={axisW - 4} height={20} rx={4} fill={lastUp ? colors.up : colors.down} />
-                    <text x={plotW + 8} y={geo.y(priceNow) + 4} fontSize={11} fontWeight={600} fill="var(--on-bad)" className="num">{fmt(priceNow)}</text>
-                  </>
-                )}
+                <line x1={0} x2={plotW} y1={geo.y(priceNow)} y2={geo.y(priceNow)} stroke={lastUp ? colors.up : colors.down} strokeWidth={1} strokeDasharray="2 3" />
               </g>
             )}
+            {!compact && tags.map((g) => (
+              <g key={g.key} pointerEvents="none" data-tag={g.key}>
+                {Math.abs(g.ly - g.y) > 2 && <path d={`M${plotW - 6} ${g.y}L${plotW + 2} ${g.ly}`} stroke={g.color} fill="none" />}
+                <rect x={plotW + 2} y={g.ly - 10} width={axisW - 4} height={20} rx={4} fill={g.color} />
+                <text x={plotW + 8} y={g.ly + 4} fontSize={11} fontWeight={600} fill="var(--on-bad)" className="num">{width < 520 && g.short ? g.short : g.text}</text>
+              </g>
+            ))}
             {hover && !compact && (
               <g pointerEvents="none">
                 <line x1={geo.x(hover.i)} x2={geo.x(hover.i)} y1={0} y2={plotH + gap + volH} className="stroke-ink-3" strokeWidth={1} />
@@ -647,45 +635,51 @@ export function CandleChart({
                   <>
                     <line x1={0} x2={plotW} y1={hover.y} y2={hover.y} className="stroke-ink-3" strokeWidth={1} />
                     <rect x={plotW + 2} y={hover.y - 10} width={axisW - 4} height={20} rx={4} fill="var(--field)" />
-                    <text x={plotW + 8} y={hover.y + 4} fontSize={11} className="fill-ink font-mono">{fmt(geo.lo + (1 - (hover.y - PAD_TOP) / (plotH - 2 * PAD_TOP)) * (geo.hi - geo.lo))}</text>
+                    <text x={plotW + 8} y={hover.y + 4} fontSize={11} className="num fill-ink">{fmt(geo.lo + (1 - (hover.y - PAD_TOP) / (plotH - 2 * PAD_TOP)) * (geo.hi - geo.lo))}</text>
                   </>
                 )}
                 <rect x={geo.x(hover.i) - 48} y={height - bottom + 3} width={96} height={19} rx={4} fill="var(--field)" />
-                <text x={geo.x(hover.i)} y={height - 8} textAnchor="middle" fontSize={11} className="fill-ink font-mono">{hoverLabel(candles[hover.i]?.t ?? last.t)}</text>
+                <text x={geo.x(hover.i)} y={height - 8} textAnchor="middle" fontSize={11} className="num fill-ink">{hoverLabel(candles[hover.i]?.t ?? last.t)}</text>
               </g>
             )}
           </svg>
         )}
       </div>
-      {!compact && <p className="truncate px-1 pt-1 text-[11px] text-ink-3" title={t("Market data source")}>{caption ?? t("source unknown")}</p>}
+      {hover && !compact && geo && (
+        <div className="pointer-events-none absolute top-2 z-20 whitespace-nowrap rounded-lg border border-field bg-surface-2 px-3 py-2 text-xs leading-[18px]" aria-live="polite"
+          style={{ left: Math.max(0, Math.min(geo.x(hover.i) + 16, plotW - 230)) }}>
+          <b className="text-ink">{hoverLabel(shown.t)}</b>
+          <div className="num text-ink-3">O {fmt(shown.o)} · H {fmt(shown.h)}</div>
+          <div className="num text-ink-3">L {fmt(shown.l)} · C {fmt(shown.c)} · {t("Vol")} {Math.round(shown.v).toLocaleString("en-US")}</div>
+          {shownMarkers.map((m, j) => <div key={j} style={{ color: m.action === "BUY" ? colors.up : colors.down }}>{m.name ?? "AI"} {m.action} · {m.status ?? t(m.approved ? "pre-approved" : "rejected by risk")}{m.paper ? ` · ${m.paper}` : ""}{m.detail ? ` · ${m.detail}` : ""}</div>)}
+        </div>
+      )}
+      {!compact && <p className="sr-only" title={t("Market data source")}>{caption ?? t("source unknown")}</p>}
     </div>
   );
 }
 
-/** A chart legend row shared by the pages. */
-export function CandleLegend({ compact = false, signals = true, trades = false, accepted = "AI signal pre-approved by risk", refused = "rejected by risk" }: {
-  compact?: boolean; signals?: boolean; trades?: boolean; accepted?: string; refused?: string;
+const MARK: Array<[string, string, (up: string) => ReactNode]> = [
+  ["Reliable", "reliable", () => <circle cx="6" cy="6" r="4.5" fill="var(--ok)" />], ["Recorded", "recorded", () => <circle cx="6" cy="6" r="4.5" fill="var(--ink-3)" />],
+  ["Inconclusive", "inconclusive", () => <circle cx="6" cy="6" r="4" fill="none" stroke="var(--warn)" strokeWidth="1.5" />], ["Administrative", "administrative", () => <rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="var(--ink-3)" strokeWidth="1.5" />],
+  ["Unknown", "unknown", () => <path d="M6 1 11 6 6 11 1 6Z" fill="none" stroke="var(--ink-3)" strokeWidth="1.5" />],
+];
+
+/** The legend under a chart. */
+export function CandleLegend({ ema50 = false, ema = "var(--engine-intraday)", signals = false, trades = false, levels = null, evidence = MARK.map(([, k]) => k), accepted = "AI signal pre-approved by risk", refused = "rejected by risk" }: {
+  ema50?: boolean; ema?: string; signals?: boolean; trades?: boolean; /** open positions with levels; null says nothing about them */ levels?: number | null; evidence?: string[]; accepted?: string; refused?: string;
 }) {
   const { price_colors } = usePreferences();
   const t = useT();
   const { up, down } = candleColors(price_colors);
+  const line = (color: string, text: string) => <span className="inline-flex items-center gap-2"><i className="h-1 w-3 rounded-sm" style={{ background: color }} aria-hidden />{text}</span>;
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-3">
-      {!compact && <span className="inline-flex items-center gap-1.5"><i className="h-0.5 w-3.5 rounded" style={{ background: "var(--ink-2)" }} />EMA 20</span>}
-      {!compact && <span className="inline-flex items-center gap-1.5"><i className="h-0.5 w-3.5 rounded" style={{ background: "var(--field)" }} />EMA 50</span>}
-      {signals && <span className="inline-flex items-center gap-1.5"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill={up} /></svg>{t(accepted)}</span>}
-      {signals && <span className="inline-flex items-center gap-1.5"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill="none" stroke={up} strokeWidth="1.4" /></svg>{t(refused)}</span>}
-      {trades && (
-        <>
-          <span className="inline-flex items-center gap-1.5"><svg width="22" height="11" aria-hidden><line x1="1" y1="5.5" x2="21" y2="5.5" stroke={up} strokeWidth="1.4" /><circle cx="17" cy="5.5" r="3.4" fill={up} stroke={up} /></svg>{t("Reliable exit")}</span>
-          <span className="inline-flex items-center gap-1.5"><svg width="22" height="11" aria-hidden><line x1="1" y1="5.5" x2="21" y2="5.5" stroke={up} strokeWidth="1.4" strokeDasharray="10 2" /><circle cx="17" cy="5.5" r="3.4" fill={up} stroke={up} /></svg>{t("Recorded exit")}</span>
-          <span className="inline-flex items-center gap-1.5"><svg width="22" height="11" aria-hidden><line x1="1" y1="5.5" x2="21" y2="5.5" stroke={up} strokeWidth="1.4" strokeDasharray="5 3" /><circle cx="17" cy="5.5" r="3.4" fill="none" stroke={up} strokeWidth="1.4" /></svg>{t("Inconclusive exit")}</span>
-          <span className="inline-flex items-center gap-1.5"><svg width="22" height="11" aria-hidden><line x1="1" y1="5.5" x2="21" y2="5.5" stroke={up} strokeWidth="1.4" strokeDasharray="1.5 3" /><rect x="13.6" y="2.1" width="6.8" height="6.8" fill={up} stroke={up} /></svg>{t("Administrative exit")}</span>
-          <span className="inline-flex items-center gap-1.5"><svg width="22" height="11" aria-hidden><line x1="1" y1="5.5" x2="21" y2="5.5" stroke={up} strokeWidth="1.4" strokeDasharray="6 2 1 2" /><path d="M17 1.5 20.5 5.5 17 9.5 13.5 5.5Z" fill="none" stroke={up} strokeWidth="1.4" /></svg>{t("Unknown exit")}</span>
-        </>
-      )}
-      {signals && <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm" style={{ background: up, opacity: 0.45 }} />{t("to TP")}</span>}
-      {signals && <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm" style={{ background: down, opacity: 0.45 }} />{t("to SL")}</span>}
+    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-3">
+      {line(ema, "EMA 20")}{ema50 && line("var(--field)", "EMA 50")}
+      {signals && <><span className="inline-flex items-center gap-2"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill={up} /></svg>{t(accepted)}</span>
+        <span className="inline-flex items-center gap-2"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill="none" stroke={up} strokeWidth="1.4" /></svg>{t(refused)}</span></>}
+      {trades && MARK.filter(([, k]) => evidence.includes(k)).map(([label, k, draw]) => <span key={k} className="inline-flex items-center gap-2"><svg width="12" height="12" aria-hidden>{draw(up)}</svg>{t(label)}</span>)}
+      {levels !== null && (levels > 0 ? <>{line(up, "TP")}{line(down, "SL")}</> : <span>{t("No SL/TP lines: no open position")}</span>)}
     </div>
   );
 }

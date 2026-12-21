@@ -196,11 +196,11 @@ function VersionsCard({ selected, onSelect: setSelected }: { selected: string | 
                   { key: "v", header: "Version", cell: (r) => <span className="font-mono text-xs">{r.version}</span> },
                   { key: "status", header: "Status", cell: (r) => <Badge tone="neutral">{r.status}</Badge> },
                   { key: "market", header: "Market", cell: (r) => <span className="text-xs">{r.instrument} · {r.timeframe}</span> },
-                  { key: "hash", header: "Version id", hideBelow: "md", cell: (r) => <span className="font-mono text-[11px] text-ink-3" title={r.version_id}>{r.version_id.slice(0, 12)}</span> },
+                  { key: "hash", header: "Version id", cell: (r) => <span className="font-mono text-[11px] text-ink-3" title={r.version_id}>{r.version_id.slice(0, 12)}</span> },
                   { key: "ready", header: "Backtest", cell: (r) => r.readable === false
                     ? <Badge tone="warn">{t("newer format: not readable by this build")}</Badge>
                     : <ReadyBadge ready={r.backtest_ready} open={r.open_conventions} evidence={r.evidence_needed} perServer={r.evidence_needed_by_server} readyServers={r.ready_servers} /> },
-                  { key: "when", header: "Registered", hideBelow: "lg", cell: (r) => <Timestamp iso={r.registered_at} /> },
+                  { key: "when", header: "Registered", cell: (r) => <Timestamp iso={r.registered_at} /> },
                 ]}
               />
               {unregistered.length > 0 && (
@@ -337,9 +337,9 @@ export function SpecView({ spec, versionId, satisfied: overall, defaultServer, b
           columns={[
             { key: "id", header: "ID", cell: (c) => <span className="font-mono text-xs">{c.id}</span> },
             { key: "topic", header: "Topic", cell: (c) => <span className="text-xs font-medium text-ink">{c.topic}</span> },
-            { key: "q", header: "Question", wrap: true, hideBelow: "lg", cell: (c) => <span className="text-xs">{c.question}</span> },
+            { key: "q", header: "Question", wrap: true, cell: (c) => <span className="text-xs">{c.question}</span> },
             { key: "p", header: "Decision", wrap: true, cell: (c) => <span className="text-xs">{c.decision ?? c.proposal ?? DASH}{c.status !== "resolved" && c.proposal ? ` (${t("proposal")})` : ""}</span> },
-            { key: "e", header: "Evidence needed", wrap: true, hideBelow: "md", cell: (c) => !(c.requires ?? []).length ? DASH
+            { key: "e", header: "Evidence needed", wrap: true, cell: (c) => !(c.requires ?? []).length ? DASH
               : satisfied[c.id] ? <Badge tone="ok">{t("evidence {verdict} (trial {n})", { verdict: satisfied[c.id]!.verdict, n: satisfied[c.id]!.trial })}</Badge>
               : <span className="text-xs text-amber-600 dark:text-amber-400">{(c.requires ?? []).join(" · ")}</span> },
             { key: "s", header: "State", cell: (c) => c.status === "resolved" ? <Badge tone="ok">{t("decided")}</Badge> : <Badge tone="warn">{t("open")}</Badge> },

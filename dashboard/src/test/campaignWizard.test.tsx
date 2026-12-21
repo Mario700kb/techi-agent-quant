@@ -128,9 +128,9 @@ it("an invalid configuration shows the server's exact reason and cannot be creat
 
 it("the campaign list links to the wizard and keeps the complete form as the advanced form", async () => {
   mockApi(scenarios.loaded, { "research/campaigns": { ...CONFIG, campaigns: [], trial_accounting: { n_raw: 0, n_sel: 0, binding: "N_sel", format: "f" }, exploratory_label: "x" } });
-  renderApp("/research");
+  renderApp("/research?view=campaigns");
   expect(await screen.findByRole("link", { name: "New campaign" })).toHaveAttribute("href", "/research/new");
-  expect(screen.getByText("Advanced form")).toBeInTheDocument();
+  expect(await screen.findByText("Advanced form")).toBeInTheDocument();
 });
 
 async function toReview(config: CampaignConfigView, validation: CampaignValidation) {

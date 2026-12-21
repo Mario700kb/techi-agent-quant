@@ -1,5 +1,5 @@
 // The overview shows the second engine beside Intraday PAPER, each with its own account and terminal. Synthetic data only.
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { mockApi, renderApp, scenarios } from "./render";
 
@@ -30,41 +30,30 @@ const terminal = {
   identity: { status: "verified", detail: "synthetic" }, health: { connection: "connected", checked_at: now, last_ok_at: now, latency_ms: 2 }, exposure: null,
   positions: { available: true, observed_at: now, stale: false, positions: [], balance: 5432.1, equity: 5433.2 },
 };
-const card = async (title: string) => (await screen.findByText(title)).closest("section")!;
 const tile = (label: string, scope: HTMLElement) => within(scope).getByText(label).closest("section")!;
+const panel = () => screen.findByRole("region", { name: "Scalping Experimental PAPER" });
 
-it("shows the scalping account in cards of its own, named by the terminal that prices it", async () => {
+it("shows the scalping account in a panel of its own, named by the terminal that prices it", async () => {
   mockApi(scenarios.loaded, { scalping: view(), "market/ticks:ea-scalping": quotes, "terminals/ea-scalping": terminal });
   renderApp("/");
-  const tiles = await screen.findByRole("region", { name: "Scalping Experimental PAPER" });
-  expect(await within(tiles).findByText("MT5 *****361 · primary")).toBeInTheDocument();
-  expect(tile("Paper equity", tiles)).toHaveTextContent("$10,107.50");
-  expect(tile("Booked today", tiles)).toHaveTextContent("12.34");
-  const reliable = tile("Reliable results", tiles);
-  expect(reliable).toHaveTextContent("2");
-  expect(reliable).toHaveTextContent("5 closed without reliable evidence"); // never added up, and no other experiment in it
-  expect(reliable).not.toHaveTextContent("72");
-  expect(tile("Open risk", tiles)).toHaveTextContent("1 open · limit $126.00");
-  expect(await card("Scalping positions")).toHaveTextContent("2,001.00");
-  const account = await card("MT5 Demo account · Scalping");
-  expect(await within(account).findByText(/5,432\.10/)).toBeInTheDocument();
-  expect(account).toHaveTextContent("Sim-Demo · *****870");
-  const cards = screen.getByRole("region", { name: "Scalping cards" });
-  expect(await within(cards).findByText("2,345.60")).toBeInTheDocument(); // this terminal's price, not primary's
-  expect(within(cards).getByText("The running experiment is priced by MT5 *****361 · primary, not by this terminal.")).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Intraday PAPER" })).toBeInTheDocument();
+  const scalping = await panel();
+  expect(await within(scalping).findByText(/price source Terminal 361/)).toBeInTheDocument();
+  expect(tile("Equity", scalping)).toHaveTextContent("10,107.50");
+  expect(tile("Open positions", scalping)).toHaveTextContent("1");
+  expect(tile("Daily loss used", scalping)).toHaveTextContent("0.40");
+  const intraday = screen.getByRole("region", { name: "Intraday PAPER" });
+  expect(intraday).not.toHaveTextContent("10,107.50"); // never the other ledger's figure
+  expect(screen.getByText("Intraday · Scalping · never summed")).toBeInTheDocument();
 });
 
 it("keeps the known numbers of a running engine when an open position has no price", async () => {
   mockApi(scenarios.loaded, { scalping: view({ account: { initial_balance: 10000, balance: 10100, equity: null, unproven_gain: null, margin_used: 5 }, quote: { ...view().quote, bid: null, ask: null, usable: false, freshness: "unavailable" } }) });
   renderApp("/");
-  const tiles = await screen.findByRole("region", { name: "Scalping Experimental PAPER" });
-  expect(await within(tiles).findByText("The virtual equity cannot be computed")).toBeInTheDocument();
-  expect(within(tiles).queryByText("never activated")).toBeNull();
-  expect(tile("Paper equity", tiles)).toHaveTextContent("—");
-  expect(tile("Booked today", tiles)).toHaveTextContent("12.34");
-  expect(tile("Open risk", tiles)).toHaveTextContent("$25.00");
-  expect(tile("Opened today", tiles)).toHaveTextContent("4");
+  const scalping = await panel();
+  await waitFor(() => expect(tile("Open positions", scalping)).toHaveTextContent("1"));
+  expect(within(scalping).queryByText("never activated")).toBeNull();
+  expect(tile("Equity", scalping)).toHaveTextContent("—");
+  expect(tile("Daily loss used", scalping)).toHaveTextContent("0.40");
 });
 
 it("shows dashes, never zeros or the other terminal's numbers, when scalping was never activated or cannot be read", async () => {
@@ -72,12 +61,11 @@ it("shows dashes, never zeros or the other terminal's numbers, when scalping was
     risk: { ...view().risk, positions: 0, open_risk: 0, aggregate_limit: null, day_baseline: null, day_loss: null, day_limit: null, day_remaining: null } });
   mockApi(scenarios.loaded, { scalping: never });
   const { unmount } = renderApp("/");
-  const tiles = await screen.findByRole("region", { name: "Scalping Experimental PAPER" });
-  expect(await within(tiles).findByText("never activated")).toBeInTheDocument();
-  for (const label of ["Paper equity", "Booked today", "Reliable results", "Open risk", "Opened today", "Loss today"]) expect(tile(label, tiles)).toHaveTextContent("—");
+  const scalping = await panel();
+  expect(await within(scalping).findByText("never activated")).toBeInTheDocument();
+  for (const label of ["Equity", "P&L today", "Open positions", "Daily loss used"]) expect(tile(label, scalping)).toHaveTextContent("—");
   unmount();
-  mockApi(scenarios.loaded, {}); // no /scalping, no quotes and no account of that terminal
+  mockApi(scenarios.loaded, {}); // no /scalping
   renderApp("/");
   expect(await screen.findByText("The scalping account could not be read.", {}, { timeout: 5000 })).toBeInTheDocument();
-  expect(await within(await card("MT5 Demo account · Scalping")).findByText("No account data", {}, { timeout: 5000 })).toBeInTheDocument();
 });

@@ -22,7 +22,7 @@ describe("navigation (V3.1: nine areas)", () => {
     expect(NAV_GROUPS.map((g) => g.group)).toEqual(AREAS);
     const paths = NAV.map((i) => i.to);
     expect(new Set(paths).size).toBe(paths.length);
-    expect(paths).toEqual(expect.arrayContaining(["/settings/security", "/router", "/advanced", "/control", "/terminals", "/executions", "/scheduler"]));
+    expect(paths).toEqual(expect.arrayContaining(["/settings/security", "/router", "/advanced", "/control", "/health", "/actions", "/scheduler"]));
   });
 
   it("the sidebar is the nine areas; the pages of the open area are tabs, with only the current one marked", async () => {
@@ -34,10 +34,12 @@ describe("navigation (V3.1: nine areas)", () => {
     expect(within(full).getByRole("link", { name: "Research & Learning" })).toHaveAttribute("aria-current", "page");
     expect(within(full).getByRole("link", { name: "Settings" })).not.toHaveAttribute("aria-current");
     const tabs = screen.getByRole("navigation", { name: "Pages of this area" });
-    expect(within(tabs).getAllByRole("link").map((l) => l.textContent)).toEqual(["Strategy Research", "Advanced Tools", "History archive"]);
-    expect(within(tabs).getByRole("link", { name: "History archive" })).toHaveAttribute("aria-current", "page");
-    expect(within(tabs).getByRole("link", { name: "History archive" })).toHaveAttribute("href", "/advanced?tab=factory-campaigns");
-    expect(within(tabs).getByRole("link", { name: "Advanced Tools" })).not.toHaveAttribute("aria-current");
+    expect(within(tabs).getAllByRole("link").map((l) => l.textContent)).toEqual([
+      "Overview", expect.stringMatching(/^Campaigns/), "Lifecycle", "Lessons and hypotheses", expect.stringMatching(/^Candidates/), "Backtests and datasets", "History", "Tools and archive",
+    ]);
+    expect(within(tabs).getByRole("link", { name: "Tools and archive" })).toHaveAttribute("aria-current", "page");
+    expect(within(tabs).getByRole("link", { name: "Overview" })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: "New campaign" })).toHaveAttribute("href", "/research/new");
   });
 
   it("an area of one page has no tabs, and its title is written once", async () => {
@@ -49,75 +51,77 @@ describe("navigation (V3.1: nine areas)", () => {
 
   it("finds the page and the area of a sub-path", () => {
     const none = new URLSearchParams();
-    expect(currentNavItem("/advanced", new URLSearchParams("tab=jobs"))?.label).toBe("Advanced Tools");
+    expect(currentNavItem("/advanced", new URLSearchParams("tab=jobs"))?.label).toBe("Tools and archive");
     expect(currentNavItem("/settings/ai-models", none)?.label).toBe("AI Models");
-    expect(currentNavItem("/strategies/abc", none)?.label).toBe("Strategy Manager");
+    expect(currentNavItem("/strategies/abc", none)?.label).toBe("Versions");
     expect(currentArea("/runs/run-1", none)?.group).toBe("AI & Fusion");
     expect(currentArea("/no-such-page", none)).toBeUndefined();
   });
 });
 
-// Every route of the dashboard before F8/F9/F14 (App.tsx at 1e14368) and the legacy ?tab= links: each resolves to a
-// page reachable from the navigation (the header names its navigation link), never to "Page not found".
-const ROUTES: Array<[string, string]> = [
-  ["/", "Overview"],
-  ["/actions", "Operator actions"],
-  ["/agents", "AI Agents"],
-  ["/agents/gpt", "AI Agents"],
-  ["/diagnostics", "AI Diagnostics"],
-  ["/runs/run-1", "AI Agents"],
-  ["/factory", "Strategy Manager"],
-  ["/factory?tab=lab", "Strategy Research"],
-  ["/factory?tab=strategies", "Strategy Manager"],
-  ["/factory?tab=cost-profiles", "Advanced Tools"],
-  ["/factory?tab=evidence", "History archive"],
-  ["/research", "Strategy Research"],
-  ["/research?tab=jobs", "Advanced Tools"],
-  ["/research?tab=learning", "Strategy Manager"],
-  ["/research?tab=legacy", "History archive"],
-  ["/strategies", "Strategy Manager"],
-  ["/learning", "Strategy Manager"],
-  ["/advanced", "Advanced Tools"],
-  ["/mt5", "Accounts and terminals"],
-  ["/charts", "Trading charts"],
-  ["/charts/scalping", "Trading charts"],
-  ["/router", "Strategy Router (legacy)"],
-  ["/terminals", "Accounts and terminals"],
-  ["/scheduler", "AI Scheduler"],
-  ["/signals", "Signals & Fusion"],
-  ["/signals/sig-1", "Signals & Fusion"],
-  ["/risk", "Risk Center"],
-  ["/trading", "Trading terminal"],
-  ["/control", "Trading Control Center"],
-  ["/health", "System Health"],
-  ["/settings", "Settings"],
-  ["/settings/ai-providers", "AI Providers"],
-  ["/settings/ai-models", "AI Models"],
-  ["/settings/ai-profiles", "AI Profiles"],
-  ["/settings/config-history", "Configuration history"],
-  ["/settings/mt5-accounts", "MT5 Accounts"],
-  ["/settings/security", "Security"],
+// Every route of the dashboard before F8/F9/F14 (App.tsx at 1e14368), the ones V3.1 replaced and the legacy ?tab= links: each resolves to one of
+// the nine areas (the header names it) and to one of its views (the row above the content), never to "Page not found".
+const ROUTES: Array<[string, string, string]> = [
+  ["/", "Overview", ""],
+  ["/actions", "Operator Actions", ""],
+  ["/agents", "AI & Fusion", "Agents"],
+  ["/agents/gpt", "AI & Fusion", "Agents"],
+  ["/diagnostics", "AI & Fusion", "Controls"],
+  ["/runs/run-1", "AI & Fusion", "Agents"],
+  ["/factory", "Strategies", "Strategy manager"],
+  ["/factory?tab=lab", "Research & Learning", "Overview"],
+  ["/factory?tab=strategies", "Strategies", "Strategy manager"],
+  ["/factory?tab=cost-profiles", "Research & Learning", "Tools and archive"],
+  ["/factory?tab=evidence", "Research & Learning", "Tools and archive"],
+  ["/research", "Research & Learning", "Overview"],
+  ["/research?campaign=rc-1", "Research & Learning", "Campaigns"],
+  ["/research?tab=jobs", "Research & Learning", "Tools and archive"],
+  ["/research?tab=learning", "Strategies", "Strategy manager"],
+  ["/research?tab=legacy", "Research & Learning", "Tools and archive"],
+  ["/strategies", "Strategies", "Versions"],
+  ["/learning", "Strategies", "Strategy manager"],
+  ["/advanced", "Research & Learning", "Tools and archive"],
+  ["/mt5", "System", ""],
+  ["/charts", "Trading Terminal", ""],
+  ["/charts/scalping", "Trading Terminal", ""],
+  ["/router", "Strategies", "Assignment"],
+  ["/terminals", "System", ""],
+  ["/scheduler", "AI & Fusion", "Scheduler"],
+  ["/signals", "AI & Fusion", "Decision chain"],
+  ["/signals?outcome=BUY", "AI & Fusion", "Signal history"],
+  ["/signals/sig-1", "AI & Fusion", "Signal history"],
+  ["/risk", "Risk Management", ""],
+  ["/trading", "Trading Terminal", ""],
+  ["/control", "Strategies", "EA PAPER portfolios"],
+  ["/health", "System", ""],
+  ["/settings", "Settings", ""],
+  ["/settings/ai-providers", "Settings", ""],
+  ["/settings/ai-models", "Settings", ""],
+  ["/settings/ai-profiles", "Settings", ""],
+  ["/settings/config-history", "Settings", ""],
+  ["/settings/mt5-accounts", "Settings", ""],
+  ["/settings/security", "Settings", ""],
 ];
 
 describe("every former route still resolves (F9: no route lost)", () => {
-  it.each(ROUTES)("%s -> %s", async (route, area) => {
+  it.each(ROUTES)("%s -> %s %s", async (route, area, tab) => {
     mockApi(scenarios.loaded);
     renderApp(route);
-    await waitFor(() => expect(screen.getByTestId("current-area")).toHaveTextContent(new RegExp(area.replace(/[()]/g, "\\$&"), "i")));
+    await waitFor(() => expect(screen.getByTestId("current-area")).toHaveTextContent(area));
+    if (tab) await waitFor(() => expect(screen.getByRole("navigation", { name: "Pages of this area" }).querySelector("[aria-current=page]")).toHaveTextContent(tab));
     expect(screen.queryByText("Page not found")).toBeNull();
   });
 
   it("an unknown path is still a 404 page", async () => {
     mockApi(scenarios.loaded);
     renderApp("/no-such-page");
-    expect(await screen.findByText("Page not found")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Page not found", level: 1 })).toBeInTheDocument();
   });
 });
 
 describe("Accounts and terminals (F8)", () => {
-  it("lists MT5 once under System; credentials stay in Settings", () => {
-    const system = NAV_GROUPS.find((g) => g.group === "System")!;
-    expect(system.items.map((i) => i.to)).toContain("/terminals");
+  it("belong to System; credentials stay in Settings", () => {
+    expect(currentArea("/terminals", new URLSearchParams())?.group).toBe("System");
     expect(NAV.map((i) => i.to)).not.toContain("/mt5");
     expect(NAV.filter((i) => /MT5/.test(i.label)).map((i) => i.to)).toEqual(["/settings/mt5-accounts"]);
   });
@@ -150,7 +154,7 @@ describe("Strategy lifecycle: Learning tab (F9)", () => {
     mockApi(scenarios.loaded);
     renderApp("/learning");
     expect(await screen.findByRole("tab", { name: "Learning" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("heading", { name: "Strategy Manager" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Strategy manager" })).toBeInTheDocument();
   });
 });
 
@@ -191,7 +195,7 @@ describe("one strategy page (F14)", () => {
     expect(await screen.findByText("not eligible")).toBeInTheDocument(); // the dossier
     expect(screen.getAllByText("#9 FAIL").length).toBeGreaterThan(0);  // the manager detail
     expect(screen.getByText("No specification in this record")).toBeInTheDocument();
-    expect(screen.getByTestId("current-area")).toHaveTextContent("Strategy Manager");
+    expect(screen.getByTestId("current-area")).toHaveTextContent("Strategies");
     const paths = calls.map((c) => c.url.split("?")[0]);
     expect(paths).toContain(`/api/v1/research/strategies/${VID}`);
     expect(paths).toContain(`/api/v1/factory/manager/versions/${VID}`);
@@ -217,7 +221,7 @@ describe("one strategy page (F14)", () => {
       timeframe: "M5", engine: "agent_quant_mt5", source: "generated", registered_at: "2026-11-26T00:39:00Z", state: "backtested",
       state_source: "evidence", archived: false, trials: 1, verdict: "FAIL", trial_row: 9, dsr_max: 0.2 }] };
     const { calls } = mockApi(scenarios.loaded, { "factory/manager": list, [`factory/manager/versions/${VID}`]: DETAIL });
-    renderApp("/strategies");
+    renderApp("/strategies?tab=manager");
     await userEvent.click(await screen.findByRole("button", { name: /SF-SYN-001 v0.4/ }));
     expect(await screen.findByRole("link", { name: "Open strategy page" })).toHaveAttribute("href", `/strategies/${VID}`);
     expect(calls.some((c) => c.url.startsWith("/api/v1/factory/research"))).toBe(false);

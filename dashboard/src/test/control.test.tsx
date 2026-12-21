@@ -32,7 +32,7 @@ describe("Trading Control Center", () => {
   it("sits with the strategies whose portfolios it shows", () => {
     const monitor = NAV_GROUPS.find((g) => g.group === "Strategies")!;
     const paths = monitor.items.map((i) => i.to);
-    expect(paths).toEqual(["/strategies", "/control", "/router"]);
+    expect(paths).toEqual(["/strategies", "/strategies?tab=research", "/control", "/strategies?tab=manager", "/router"]);
   });
 
   it("shows the status bar, the separated modes and the selected portfolio", async () => {

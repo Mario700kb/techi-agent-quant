@@ -19,11 +19,11 @@ const view = (halt: IntradayHalt | null | undefined, open = false): TradeChartVi
   account: { initial_balance: 10000, balance: 10000, equity: 10000, realized: 0, closed: 0, experiment_id: null, results: [], drawdown: { current: 0, current_share: 0, max: 0, max_share: 0 } },
 });
 const running: IntradayHalt = { halted: false, own: null, global: null };
-const open = async (halt: IntradayHalt | null | undefined, position = false, path = "/charts/intraday") => {
+const open = async (halt: IntradayHalt | null | undefined, position = false, path = "/trading/intraday") => {
   const data = { ...(JSON.parse(JSON.stringify(scenarios.loaded)) as Scenario), "charts/intraday": view(halt, position) } as Scenario;
   const api = mockApi(data);
   renderApp(path);
-  await screen.findByText("Intraday PAPER controls");
+  await screen.findByRole("region", { name: "Intraday PAPER" });
   return api;
 };
 
@@ -59,8 +59,8 @@ describe("Intraday PAPER's own stops", () => {
 
   it("shows an unknown state as unknown and keeps both stops usable", async () => {
     await open(undefined);
-    expect(await screen.findByText("Stop state unknown")).toBeInTheDocument();
-    expect(within(screen.getByText("Intraday PAPER controls").closest("section") as HTMLElement).queryByText("Running")).toBeNull();
+    expect((await screen.findAllByText("Stop state unknown")).length).toBeGreaterThan(0);
+    expect(within(screen.getByRole("region", { name: "Intraday PAPER" })).queryByText("Running")).toBeNull();
     expect(screen.getByRole("button", { name: "Emergency stop" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Stop new entries" })).toBeEnabled();
   });
@@ -78,14 +78,15 @@ describe("Intraday PAPER's own stops", () => {
         : json({ halted: true, own: { mode: "flatten", reason: "stopped from the dashboard", engaged_at: at }, global: null });
       return answer(input, init);
     }));
-    renderApp("/charts/intraday");
-    await screen.findByText("Intraday PAPER controls");
-    return { fail, card: () => within(screen.getByText("Intraday PAPER controls").closest("section") as HTMLElement) };
+    renderApp("/trading/intraday");
+    await screen.findByRole("region", { name: "Intraday PAPER" });
+    return { fail, card: () => within(screen.getByRole("region", { name: "Intraday PAPER" })) };
   };
 
   it("shows the server's answer to the stop although the next read fails", async () => {
     const { fail, card } = await failing();
-    expect(await card().findByText("Running")).toBeInTheDocument();
+    expect(await card().findByRole("button", { name: "Emergency stop" })).toBeEnabled();
+    expect(card().queryByText("Halted")).toBeNull();
     await userEvent.click(card().getByRole("button", { name: "Emergency stop" }));
     fail.read = true;
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Emergency stop" }));
@@ -110,10 +111,11 @@ describe("Intraday PAPER's own stops", () => {
       }
       return rest(input, init);
     }));
-    const { client } = renderApp("/charts/intraday");
-    const card = () => within(screen.getByText("Intraday PAPER controls").closest("section") as HTMLElement);
-    await screen.findByText("Intraday PAPER controls");
-    expect(await card().findByText("Running")).toBeInTheDocument();
+    const { client } = renderApp("/trading/intraday");
+    const card = () => within(screen.getByRole("region", { name: "Intraday PAPER" }));
+    await screen.findByRole("region", { name: "Intraday PAPER" });
+    expect(await card().findByRole("button", { name: "Emergency stop" })).toBeEnabled();
+    expect(card().queryByText("Halted")).toBeNull();
     await userEvent.click(card().getByRole("button", { name: "Emergency stop" }));
     hold = true;
     void client.refetchQueries({ queryKey: ["charts", "intraday"] }); // the old read is on its way and still says "running"
@@ -134,9 +136,9 @@ describe("Intraday PAPER's own stops", () => {
       if (url.includes("/config/intraday-halt")) return json({ halted: true, own: { mode: "halt_new", reason: "stopped from the dashboard", engaged_at: at }, global: null });
       return rest(input, init);
     }));
-    renderApp("/charts/intraday");
-    const card = () => within(screen.getByText("Intraday PAPER controls").closest("section") as HTMLElement);
-    await screen.findByText("Intraday PAPER controls");
+    renderApp("/trading/intraday");
+    const card = () => within(screen.getByRole("region", { name: "Intraday PAPER" }));
+    await screen.findByRole("region", { name: "Intraday PAPER" });
     await userEvent.click(card().getByRole("button", { name: "Stop new entries" }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Stop new entries" }));
     expect(await card().findByText("Halted")).toBeInTheDocument();

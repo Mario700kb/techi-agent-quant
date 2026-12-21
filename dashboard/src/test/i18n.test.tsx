@@ -63,7 +63,7 @@ describe("Albanian (sq)", () => {
     renderApp("/");
     expect((await screen.findAllByText("Shkrimet të bllokuara")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("Terminali i tregtimit").length).toBeGreaterThan(0);
-    expect((await screen.findAllByText("Sinjali i fundit i fusion-it")).length).toBeGreaterThan(0); // the page is its own chunk (P2-04)
+    expect((await screen.findAllByText("Aktiviteti i fundit i tregtimit")).length).toBeGreaterThan(0); // the page is its own chunk (P2-04)
     await waitFor(() => expect(screen.queryAllByText(/Po ngarkohet…/).length).toBe(0), { timeout: 3000 });
     for (const button of screen.queryAllByRole("button")) {
       expect(button.textContent ?? "").not.toMatch(FORBIDDEN_SQ);

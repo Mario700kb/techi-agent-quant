@@ -1,21 +1,18 @@
 // UI v3 building blocks shared by the pages: KPI tiles, the status ribbon, a side drawer,
 // limit meters, stacked outcome bars and collapsible technical details.
 import { ChevronRight, X } from "lucide-react";
-import { Children, useEffect, type ReactNode } from "react";
+import { Children, useEffect, useState, type ReactNode } from "react";
 import { NavLink } from "react-router";
 import { useT, useTr } from "../lib/i18n";
 import { cx, OriginBadge } from "./ui";
 
-export function KpiTile({ label, value, hint, origin, className }: { label: string; value: ReactNode; hint?: ReactNode; origin?: string; className?: string }) {
+export function KpiTile({ label, value, hint, origin, unit, className }: { label: string; value: ReactNode; hint?: ReactNode; origin?: string; unit?: string; className?: string }) {
   const tr = useTr();
   return (
-    <section className={cx("flex min-w-0 flex-col rounded-lg bg-surface-2 p-3", className)}>
-      <div className="flex items-center justify-between gap-2 text-xs text-ink-3">
-        <span className="truncate">{tr(label)}</span>
-        {origin && <OriginBadge origin={origin} />}
-      </div>
-      <div className="num mt-1 truncate text-xl font-semibold text-ink">{tr(value)}</div>
-      {hint && <div className="mt-0.5 text-xs text-ink-3">{tr(hint)}</div>}
+    <section className={cx("min-w-0 rounded-lg bg-surface-2 p-3", className)}>
+      <div className="flex items-center justify-between gap-2 text-xs leading-4 text-ink-3"><span className="truncate">{tr(label)}</span>{origin && <OriginBadge origin={origin} />}</div>
+      <div className="num mt-1 truncate text-xl font-semibold leading-7 text-ink">{tr(value)}{unit && value !== "—" && <small className="ml-1 text-xs font-medium text-ink-3">{unit}</small>}</div>
+      {hint && <div className="truncate text-xs leading-5 text-ink-3" title={typeof hint === "string" ? hint : undefined}>{tr(hint)}</div>}
     </section>
   );
 }
@@ -86,7 +83,7 @@ export function Meter({ label, used, limit, format, note, detail }: { label: str
     <div>
       <div className="flex items-baseline justify-between gap-3 text-[13px]">
         <span className="text-ink-3">{t(label)}</span>
-        <span className="num text-ink-3"><b className="text-ink">{known ? format(used) : t("unknown")}</b> / {limit !== null && limit !== undefined ? format(limit) : "?"}{note && ` ${t(note)}`}</span>
+        <span className="num text-ink-3"><b className="text-ink">{known ? format(used) : t("unknown")}</b> / {limit !== null && limit !== undefined ? format(limit) : "?"}{note && ` ${t(note).replace(/ %/g, "\u00a0%")}`}</span>
       </div>
       <div className="relative mt-2 h-2 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label={t(label)} aria-valuenow={known ? used : undefined} aria-valuemin={0} aria-valuemax={limit ?? undefined}>
         {known && r > 0 && <div className={cx("h-full rounded-full", fill)} style={{ width: `${Math.max(r * 100, 1)}%` }} />}
@@ -114,15 +111,16 @@ export function StackBar({ parts, label }: { parts: Array<{ label: string; value
 }
 
 /** Technical details, folded away by default. */
-export function TechDetails({ summary, children, defaultOpen = false }: { summary: ReactNode; children: ReactNode; defaultOpen?: boolean }) {
+export function TechDetails({ summary, children, defaultOpen = false, lazy = false }: { summary: ReactNode; children: ReactNode; defaultOpen?: boolean; /** build (and read) the content only once it is opened */ lazy?: boolean }) {
   const tr = useTr();
+  const [opened, setOpened] = useState(defaultOpen || !lazy);
   return (
-    <details className="group rounded-lg border border-line bg-surface-2/60" open={defaultOpen}>
+    <details data-fold={lazy ? "lazy" : undefined} className="group rounded-lg border border-line bg-surface-2/60" open={defaultOpen} onToggle={(e) => { if (e.currentTarget.open) setOpened(true); }}>
       <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium text-ink-2 [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-4 transition-transform group-open:rotate-90" aria-hidden />
         {tr(summary)}
       </summary>
-      <div className="px-3 pb-3 text-sm">{children}</div>
+      <div className="px-3 pb-3 text-sm">{opened && children}</div>
     </details>
   );
 }
@@ -140,31 +138,33 @@ export function PathStep({ step, title, value, detail }: { step: number; title: 
 }
 
 const SETTINGS: Array<{ group: string; items: Array<{ to: string; label: string }> }> = [
-  { group: "Account", items: [{ to: "/settings", label: "Preferences and overview" }, { to: "/settings/security", label: "Account and security" }] },
-  { group: "Trading", items: [{ to: "/settings/mt5-accounts", label: "MT5 accounts" }, { to: "/control", label: "EA PAPER portfolios" }] },
+  { group: "Account", items: [{ to: "/settings/security", label: "Account and security" }, { to: "/settings", label: "Preferences" }] },
+  { group: "Trading", items: [{ to: "/settings/mt5-accounts", label: "MT5 accounts" }, { to: "/settings/scalping", label: "Scalping configuration" }] },
   { group: "AI", items: [
-    { to: "/settings/ai-providers", label: "AI providers" }, { to: "/settings/ai-models", label: "AI models" }, { to: "/settings/ai-profiles", label: "AI profiles" }, { to: "/scheduler", label: "Analysis and schedule" },
+    { to: "/settings/ai-providers", label: "AI providers" }, { to: "/settings/ai-models", label: "AI models" }, { to: "/settings/ai-profiles", label: "AI profiles" }, { to: "/settings/schedule", label: "Analysis and schedule" },
   ] },
-  { group: "Audit", items: [{ to: "/settings/config-history", label: "Configuration history" }, { to: "/health", label: "System and maintenance" }] },
+  { group: "Audit", items: [{ to: "/settings/config-history", label: "Configuration history" }, { to: "/settings/maintenance", label: "Maintenance" }] },
 ];
 
-/** The settings pages, grouped (V3.1). On a narrow screen the groups stand side by side and scroll. */
-export function SettingsNav() {
+/** The settings, grouped (Figma V3.1): a card beside the open one. ``foot`` holds the sign-out. */
+export function SettingsNav({ foot }: { foot?: ReactNode }) {
   const t = useT();
   return (
-    <nav aria-label={t("Settings sections")} className="flex min-w-0 gap-4 overflow-x-auto rounded-xl border border-line bg-surface p-3 [scrollbar-width:none] xl:sticky xl:top-20 xl:block xl:space-y-3">
-      {SETTINGS.map(({ group, items }) => (
-        <div key={group} className="shrink-0">
-          <div className="px-3 pb-1 text-xs text-ink-3">{t(group)}</div>
-          <div className="flex gap-1 xl:block xl:space-y-0.5">
+    <nav aria-label={t("Settings sections")} className="min-w-0 rounded-xl border border-line bg-surface">
+      <h2 className="flex min-h-14 items-center border-b border-line px-4 text-[15px] font-semibold text-ink">{t("Settings")}</h2>
+      <div className="p-2">
+        {SETTINGS.map(({ group, items }) => (
+          <div key={group}>
+            <div className="px-3 pb-1 pt-3 text-xs leading-5 text-ink-3">{t(group)}</div>
             {items.map((item) => (
-              <NavLink key={item.to} to={item.to} end className={({ isActive }) => cx("flex h-10 items-center whitespace-nowrap rounded-lg px-3 text-sm font-medium", isActive ? "bg-surface-2 text-ink shadow-[inset_3px_0_0_var(--action)]" : "text-ink-3 hover:bg-surface-2 hover:text-ink")}>
+              <NavLink key={item.to} to={item.to} end className={({ isActive }) => cx("flex h-10 items-center rounded-lg px-3 text-sm font-medium", isActive ? "bg-surface-2 text-ink shadow-[inset_3px_0_0_var(--action)]" : "text-ink-3 hover:bg-surface-2 hover:text-ink")}>
                 {t(item.label)}
               </NavLink>
             ))}
           </div>
-        </div>
-      ))}
+        ))}
+        {foot && <div className="mt-2 border-t border-line px-2 pt-2">{foot}</div>}
+      </div>
     </nav>
   );
 }

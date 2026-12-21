@@ -33,6 +33,8 @@ export const useAnalysedInstruments = () =>
 export const useRisk = () => useQuery({ queryKey: ["risk"], queryFn: api.risk, refetchInterval: useRefresh() });
 export const useBroker = () => useQuery({ queryKey: ["broker"], queryFn: api.broker, refetchInterval: useRefresh() });
 export const useMarket = () => useQuery({ queryKey: ["market"], queryFn: api.market, refetchInterval: useRefresh() });
+/** Whether the market is open and its quote current, for a page without live prices: every 30 s, not with every poll of the broker link (2 s). */
+export const useMarketState = () => useQuery({ queryKey: ["market-state"], queryFn: api.market, refetchInterval: 30_000 });
 export const useMarketHistory = (instrument: string | undefined) =>
   useQuery({
     queryKey: ["market-history", instrument],
@@ -100,8 +102,8 @@ export const usePositions = () => useQuery({ queryKey: ["positions"], queryFn: a
 export const useDeals = () => useQuery({ queryKey: ["deals"], queryFn: api.deals, refetchInterval: useRefresh() });
 export const useSignalPaper = () => useQuery({ queryKey: ["signal-paper"], queryFn: () => api.signalPaper(), refetchInterval: useRefresh() });
 /** Phase 3.5: the separate crypto PAPER ledger (Binance Spot rules, USDT). */
-export const useCryptoPaper = (ledger: "binance_spot" | "binance_rule" | "binance_veto" = "binance_spot") =>
-  useQuery({ queryKey: ["signal-paper", ledger], queryFn: () => api.signalPaper(ledger), refetchInterval: 5000 });
+export const useCryptoPaper = (ledger: "binance_spot" | "binance_rule" | "binance_veto" = "binance_spot", everyMs = 5000) =>
+  useQuery({ queryKey: ["signal-paper", ledger], queryFn: () => api.signalPaper(ledger), refetchInterval: everyMs });
 /** Crypto plan phase 2: the trend ensemble's daily decision and the three ledgers. */
 /** Estimated AI spend (tokens x list price per model). */
 /** Strategy Factory SF-1 (research only). */
@@ -259,7 +261,7 @@ export const usePromotion = (id: string | null) =>
 export const useApprovals = (status: "pending" | "decided" | "all") =>
   useQuery({ queryKey: ["factory-approvals", status], queryFn: () => managerApi.approvals(status), refetchInterval: 60_000 });
 /** Trading Control Center (v03.5.0): EA portfolios; telemetry is imported by the server every few seconds. */
-export const useEaOverview = () => useQuery({ queryKey: ["ea"], queryFn: eaApi.overview, refetchInterval: Math.min(useRefresh(), 5000) });
+export const useEaOverview = (everyMs = 5000) => useQuery({ queryKey: ["ea"], queryFn: eaApi.overview, refetchInterval: Math.max(everyMs, Math.min(useRefresh(), 5000)) });
 export const useEaPortfolio = (id: string | null) =>
   useQuery({ queryKey: ["ea", "portfolio", id], queryFn: () => eaApi.portfolio(id!), enabled: Boolean(id), refetchInterval: Math.min(useRefresh(), 5000) });
 export const useEaTrades = (id: string | null) =>

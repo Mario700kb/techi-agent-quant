@@ -282,10 +282,10 @@ export function AnalysisHistory({ limit }: { limit?: number }) {
               { key: "what", header: "Instrument", cell: (r) => <span className="font-medium text-ink">{r.instrument} <span className="text-ink-3">{r.timeframe}</span></span> },
               { key: "mode", header: "Mode", cell: (r) => <Badge tone={r.mode === "research" ? "warn" : "ok"}>{r.mode === "research" ? t("RESEARCH") : t("SIMULATION")}</Badge> },
               { key: "state", header: "State", cell: (r) => <StatusPill state={r.state} /> },
-              { key: "agents", header: "Agents", cell: (r) => <span className="font-mono text-xs">{(r.agents.ids ?? []).join(", ")}</span>, hideBelow: "md" },
-              { key: "duration", header: "Duration", align: "right", cell: (r) => <span className="num text-xs">{r.duration_ms === null ? "—" : formatDuration(r.duration_ms / 1000)}</span>, hideBelow: "sm" },
-              { key: "data", header: "Data", cell: (r) => <span className="text-xs" title={r.provenance?.market_data?.label}>{dataLabel(r, t)}</span>, hideBelow: "lg" },
-              { key: "error", header: "Errors", wrap: true, cell: (r) => <span className="text-xs text-rose-500">{r.error ?? ""}</span>, hideBelow: "lg" },
+              { key: "agents", header: "Agents", cell: (r) => <span className="font-mono text-xs">{(r.agents.ids ?? []).join(", ")}</span> },
+              { key: "duration", header: "Duration", align: "right", cell: (r) => <span className="num text-xs">{r.duration_ms === null ? "—" : formatDuration(r.duration_ms / 1000)}</span> },
+              { key: "data", header: "Data", cell: (r) => <span className="text-xs" title={r.provenance?.market_data?.label}>{dataLabel(r, t)}</span> },
+              { key: "error", header: "Errors", wrap: true, cell: (r) => <span className="text-xs text-rose-500">{r.error ?? ""}</span> },
               { key: "run", header: "Result", cell: (r) => (r.run_id ? <Link to={`/runs/${r.run_id}`} className="text-xs text-ink underline decoration-field underline-offset-2 hover:decoration-ink"><T>Open →</T></Link> : <span className="text-xs text-ink-3">—</span>) },
             ]}
           />

@@ -1,477 +1,266 @@
-import { PaperStatus, RISK_STEP } from "../components/paperExecution";
-import { Lock, Play } from "lucide-react";
-import { useState } from "react";
+// Overview, as approved in Figma V3.1 (frame "Overview"): seven answers, the two MT5 engines side by side, their latest closes, the price sources,
+// what waits for the operator and how far research got. Each figure belongs to the ledger of its panel; nothing is added up across ledgers.
+import { type ReactNode } from "react";
 import { Link } from "react-router";
-import { useAnalysisConfig, useAnalysisRequests, useEvents, useLiveTick, useLiveTicks, useMarket, useOverview, useRisk, useSignalPaper, useSignals } from "../api/hooks";
-import { isActive } from "../components/Analysis";
-import { T, TN, useT } from "../lib/i18n";
-import { useServerText } from "../lib/serverText";
-import type { EventView, LiveTicksView, Overview, SignalPaperView } from "../api/types";
-import { CandleLegend } from "../components/CandleChart";
+import { useTradeChart, type ChartPosition } from "../api/charts";
+import { useBroker, useControlState, useCryptoHealth, useEvents, useLiveTicks, useMarket, useOverview, useRisk, useSignalPaper } from "../api/hooks";
+import { useScalping } from "../api/scalping";
+import type { Overview } from "../api/types";
+import { scheduleWaits } from "../components/ControlState";
+import { EvidenceMark, LINK } from "../components/enginePanels";
 import { DayBars, EquityChart } from "../components/EquityChart";
-import { LineChart } from "../components/LineChart";
-import { EnginePanel, EngineState, LatestCloses, LINK, OperatorCard, PanelHeading, SourcesCard, StatusTiles } from "../components/enginePanels";
 import { KpiTile } from "../components/kit";
+import { Code, sourceState, StateWord, TagRequired, type SourceState } from "../components/kitV31";
+import { STATUS } from "../components/scalping";
+import { SCALPING_TERMINAL, useScalpingEquity } from "../components/scalpingOverview";
 import { ResearchPipeline } from "../components/strategySummary";
-import { useTradeChart } from "../api/charts";
-import { ScalpingCards, ScalpingKpis, sourceName } from "../components/scalpingOverview";
-import { ConsensusHeatmap, InstrumentChart, SemiGauge, tickIsFresh } from "../components/market";
-import {
-  ActionBadge,
-  Badge,
-  Card,
-  ConfidenceBar,
-  cx,
-  DataTable,
-  EmptyState,
-  Freshness,
-  FreshnessBadge,
-  KeyValue,
-  Money,
-  Notice,
-  OriginBadge,
-  PageHeader,
-  QueryView,
-  SimulatedBadge,
-  StatusPill,
-  Timestamp,
-} from "../components/ui";
-import { formatDuration, formatPercent, formatPrice, titleCase } from "../lib/format";
+import { ToolTable } from "../components/ToolTable";
+import { Badge, Card, cx, EmptyState, NoRows, PageHeader, QueryView, StatusDot } from "../components/ui";
+import { DASH, formatNumber, formatPercent, formatSigned } from "../lib/format";
+import { useT, useTr } from "../lib/i18n";
+import { useLiveBook } from "../lib/liveBook";
+import { useServerText } from "../lib/serverText";
+import type { Tone } from "../lib/status";
+import { accountType, shortName, terminalTitle } from "../lib/terminals";
+import { useOperatorActions } from "./Actions";
 
-const money = (v: number, signed = false) =>
-  `${signed && v > 0 ? "+" : v < 0 ? "−" : ""}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const pct = (v: number, d = 1) => `${(v * 100).toFixed(d)}%`;
+const EVERY_MS = 60_000;
+const usd = (v: number | null | undefined) => formatNumber(v, 2);
+const signed = (v: number | null | undefined) => <span className={v && v > 0 ? "text-emerald-400" : v && v < 0 ? "text-rose-400" : undefined}>{formatSigned(v)}</span>;
 
 export function OverviewPage() {
   const query = useOverview();
   return (
     <>
-      <PageHeader
-        title="Overview"
-        description="Paper results, AI decisions, markets and risk at a glance. Monitoring only: nothing on this dashboard can send an order."
-        actions={
-          <Link to="/agents" className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-action px-3 text-xs font-medium text-on-action hover:bg-action-hover">
-            <Play className="size-3.5" aria-hidden /> <T>New analysis</T>
-          </Link>
-        }
-      />
-      <QueryView query={query}>{(data) => <OverviewBody data={data} />}</QueryView>
+      <PageHeader title="Overview" />
+      <QueryView query={query}>{(data) => (
+        <div className="space-y-4">
+          <Tiles data={data} />
+          <div className="grid gap-4 2xl:grid-cols-2"><IntradayBook /><ScalpingBook /></div>
+          <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-12">
+            <LatestActivity className="lg:col-span-2 2xl:col-span-5" />
+            <Sources className="2xl:col-span-4" />
+            <OperatorList className="2xl:col-span-3" />
+          </div>
+          <ResearchPipeline compact />
+        </div>
+      )}</QueryView>
     </>
   );
 }
 
-/** Unrealized P&L of an open PAPER position at the live quote, from its recorded sizing; null when unknown. */
-function liveProfit(p: SignalPaperView["open"][number], ticks: LiveTicksView | undefined): number | null {
-  const t = ticks?.ticks.find((x) => x.instrument === p.instrument && x.available);
-  const size = p.sizing;
-  if (!t || t.bid === null || t.ask === null || !size?.tick_size || !size.tick_value_used) return null;
-  const close = p.side === "BUY" ? t.bid : t.ask;
-  const dir = p.side === "BUY" ? 1 : -1;
-  return (dir * (close - p.entry_price) / size.tick_size) * size.tick_value_used * p.volume;
-}
-
-function paperStats(sp: SignalPaperView | undefined, ticks?: LiveTicksView) {
-  if (!sp) return null;
-  const has = sp.closed_trades > 0 || sp.open.length > 0;
-  const openPnl = sp.open.reduce((s, p) => s + (liveProfit(p, ticks) ?? p.profit ?? 0), 0);
-  let curve = sp.equity_curve ?? [];
-  const live = sp.open.length > 0 && sp.open.some((p) => liveProfit(p, ticks) !== null);
-  if (live) curve = [...curve, { ts: new Date().toISOString(), balance: sp.balance, equity: sp.balance + openPnl }];
-  const equity = live ? sp.balance + openPnl : curve.length ? curve[curve.length - 1]!.equity : sp.balance + openPnl;
-  return { has, openPnl, equity, curve, live };
-}
-
-function OverviewBody({ data }: { data: Overview }) {
-  const st = useServerText();
-  const signalPaper = useSignalPaper();
-  const market = useMarket();
-  const risk = useRisk();
-  const sp = signalPaper.data;
-  const liveTicks = useLiveTicks();
-  const intraday = useTradeChart("intraday", 60_000).data;
-  const stats = paperStats(sp, liveTicks.data);
-  const account = data.broker.account;
-  const instruments = (market.data?.instruments ?? []).filter((q) => q.freshness !== "unavailable" || q.broker_symbol);
-  const [selected, setSelected] = useState<string | null>(null);
-  // The main chart reads MT5 DEMO bars: the latest signal is its default only when it is an MT5
-  // instrument (a Binance signal such as ETHUSDT is shown in the Trading terminal → Binance view).
-  const latest = data.latest_signal?.instrument;
-  const latestMt5 = latest && market.data?.instruments.some((q) => q.instrument === latest) ? latest : undefined;
-  const symbol = selected ?? latestMt5 ?? instruments[0]?.instrument ?? market.data?.instruments[0]?.instrument ?? null;
-  const limits = risk.data?.limits;
-  const maxOpenRisk = Number(limits?.account_level?.max_open_risk ?? NaN);
-  const dailyLoss = Number(limits?.daily_level?.daily_loss_limit ?? NaN);
-  const maxTrades = Number(limits?.daily_level?.max_daily_trades ?? NaN);
-  const maxPositions = Number(limits?.account_level?.max_concurrent_positions ?? NaN);
-  const r = sp?.risk;
-  const t = useT();
-
+function Tile({ label, tone, value, note, frame, to }: { label: string; tone?: Tone | "closed"; value: ReactNode; note: ReactNode; frame?: "warn" | "bad"; to: string }) {
+  const tr = useTr();
   return (
-    <div className="space-y-4">
-      {data.kill_switch.engaged && (
-        <Notice tone="bad" title={t("Kill switch engaged ({mode})", { mode: data.kill_switch.mode ?? "?" })}>
-          <TN text="{reason} — by {by}. Release it with {cmd}."
-            nodes={{ reason: data.kill_switch.reason, by: data.kill_switch.engaged_by, cmd: <code>uv run maq kill-switch release</code> }} />
-        </Notice>
-      )}
-      {account && account.kind !== "demo" && (
-        <Notice tone="bad" title={t("The connected account is {kind}", { kind: account.kind.toUpperCase() })}>
-          <T>It is shown read-only. Only DEMO accounts are ever eligible for execution, and execution is disabled in Phase 1.</T>
-        </Notice>
-      )}
-
-      <StatusTiles data={data} />
-
-      <div className="grid gap-4 xl:grid-cols-2">
-        <EnginePanel engine="intraday" id="overview-intraday" title="Intraday PAPER"
-          subtitle={<><T>AI signals → Fusion → risk → PAPER</T>{sourceName(liveTicks.data?.source) && <><span aria-hidden>·</span><span>{sourceName(liveTicks.data?.source)}</span></>}</>}
-          state={<EngineState status={intraday?.status} />}>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            <KpiTile label="Paper equity" value={stats?.has ? money(stats.equity) : "—"}
-              hint={stats?.has && sp ? <span className={stats.equity >= sp.initial_balance ? "text-emerald-400" : "text-rose-400"}>{stats.equity >= sp.initial_balance ? "+" : "−"}{pct(Math.abs(stats.equity / sp.initial_balance - 1), 2)} {t("since start")}</span> : t("no paper trades yet")} />
-            <KpiTile label="Realized P&L today" value={stats?.has && r ? <span className={r.pnl_today > 0 ? "text-emerald-400" : r.pnl_today < 0 ? "text-rose-400" : ""}>{money(r.pnl_today, true)}</span> : "—"} hint={r ? t("{n} trade(s) today · UTC day", { n: r.trades_today }) : t("PAPER ledger")} />
-            <KpiTile label="Open risk" value={r?.open_risk_fraction === null || r?.open_risk_fraction === undefined || !stats?.has ? "—" : pct(r.open_risk_fraction, 2)}
-              hint={t("{n} open · limit {limit}", { n: sp?.open.length ?? 0, limit: Number.isFinite(maxOpenRisk) ? pct(maxOpenRisk) : "?" })} />
-            <KpiTile label="Win rate" value={sp?.win_rate === null || sp?.win_rate === undefined ? "—" : `${Math.round(sp.win_rate * 100)}%`} hint={sp ? t("{n} closed paper trade(s)", { n: sp.closed_trades }) : "—"} />
-            <KpiTile label="Signals today (UTC)" value={String(data.signals_today.total)}
-              hint={<><ActionBadge action="BUY" /> {data.signals_today.buy} · <ActionBadge action="SELL" /> {data.signals_today.sell} · {data.signals_today.risk_rejected} {t("rejected")}</>} />
-            <KpiTile label="Drawdown" value={r && stats?.has ? pct(r.drawdown, 2) : "—"} hint="from the paper peak · hard stop 50%" />
-          </div>
-          <PanelHeading title="Equity & drawdown" note={(stats?.curve.length ?? 0) >= 2 ? "PAPER · Intraday ledger, recorded DEMO quotes" : "PAPER · Intraday ledger"}><Link to="/charts/intraday" className={LINK}><T>Charts and positions</T></Link></PanelHeading>
-          {sp && stats && stats.curve.length >= 2 ? <EquityChart points={stats.curve} marks={sp.equity_marks ?? []} baseline={sp.initial_balance} />
-            : data.paper.equity_curve.length ? (
-              <LineChart label={t("Paper equity")} series={[
-                { name: t("Equity (paper)"), className: "stroke-ink", points: data.paper.equity_curve.map((p) => ({ t: Date.parse(p.ts), v: p.equity })) },
-                { name: t("Balance (paper)"), className: "stroke-ink-3", points: data.paper.equity_curve.map((p) => ({ t: Date.parse(p.ts), v: p.balance })) },
-              ]} />
-            ) : <EmptyState title="No equity recorded" compact><T>The curve appears once the paper trader has recorded at least two points.</T></EmptyState>}
-          {stats?.live && <p className="text-xs text-ink-3"><T>The last point values the open PAPER positions at the current DEMO quote.</T></p>}
-          <PanelHeading title="Realized P&L per day" note="USD, UTC days, the last 14 with a close" />
-          <DayBars label={t("Realized P&L per day")} closes={sp?.equity_marks ?? []} />
-        </EnginePanel>
-        <ScalpingKpis />
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-12">
-        <LatestCloses className="lg:col-span-2 xl:col-span-5" />
-        <SourcesCard className="xl:col-span-4" />
-        <OperatorCard className="xl:col-span-3" />
-      </div>
-      <ResearchPipeline link />
-
-      <div className="grid gap-4 lg:grid-cols-12">
-        <Card className="lg:col-span-8" title={symbol ? `${symbol} · M15` : t("Market")} subtitle="Completed DEMO bars, AI signals and open PAPER positions"
-          actions={<OriginBadge origin="demo" />} padded={false}>
-          {instruments.length > 1 && (
-            <div className="flex gap-1 overflow-x-auto border-b border-line px-3 py-2" role="tablist" aria-label={t("Instrument")}>
-              {instruments.slice(0, 8).map((q) => (
-                <button key={q.instrument} type="button" role="tab" aria-selected={q.instrument === symbol} onClick={() => setSelected(q.instrument)}
-                  className={cx("min-h-8 shrink-0 rounded-md px-2.5 text-xs font-semibold", q.instrument === symbol ? "bg-surface-2 text-ink ring-1 ring-line" : "text-ink-3 hover:text-ink")}>
-                  {q.instrument}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="p-3">
-            {symbol ? <InstrumentChart instrument={symbol} height={380} /> : <EmptyState title="No instruments configured" />}
-            <div className="mt-2"><CandleLegend /></div>
-          </div>
-        </Card>
-        <div className="space-y-4 lg:col-span-4">
-          <LatestSignalCard data={data} />
-          <Card title="Agent consensus" subtitle="Latest real decisions, all instruments">
-            <ConsensusHeatmap limit={10} />
-          </Card>
-        </div>
-      </div>
-
-      {instruments.length > 0 && (
-        <section aria-labelledby="latest-prices" className="space-y-2">
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 id="latest-prices" className="text-sm font-semibold text-ink"><T>Latest prices</T></h2>
-          <Link to="/trading" className="text-xs text-ink underline decoration-field underline-offset-2 hover:decoration-ink"><T>Trading terminal →</T></Link>
-        </div>
-        <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
-          {instruments.slice(0, 6).map((q) => (
-            <MiniMarket key={q.instrument} instrument={q.instrument} active={q.instrument === symbol} onSelect={() => setSelected(q.instrument)} />
-          ))}
-        </div>
-        </section>
-      )}
-
-      <ScalpingCards />
-
-      <div className="grid gap-4 lg:grid-cols-12">
-        <PaperPositionsCard sp={sp} legacy={data.paper} className="lg:col-span-8" />
-        <Card className="lg:col-span-4" title="Risk limits" subtitle="PAPER ledger · resets 00:00 UTC" actions={<StatusPill state={data.risk_status} />}>
-          <div className="grid grid-cols-3 gap-2">
-            <SemiGauge label="Daily loss" value={r ? Math.max(0, -(r.pnl_today_fraction ?? 0)) : null} max={Number.isFinite(dailyLoss) ? dailyLoss : null} format={(v) => pct(v)} />
-            <SemiGauge label="Open positions" value={sp ? sp.open.length : null} max={Number.isFinite(maxPositions) ? maxPositions : null} format={(v) => String(Math.round(v))} />
-            <SemiGauge label="Trades today" value={r ? r.trades_today : null} max={Number.isFinite(maxTrades) ? maxTrades : null} format={(v) => String(Math.round(v))} />
-          </div>
-          <div className="mt-4 border-t border-line pt-3">
-            <KeyValue items={[
-              ["Kill switch", <StatusPill key="k" state={data.kill_switch.engaged ? "halted" : "ok"} label={data.kill_switch.engaged ? "Engaged" : "Released"} />],
-              ["Broker writes", <Badge key="b" tone="neutral"><Lock className="size-3" aria-hidden /><T>Locked in code</T></Badge>],
-              ["Open risk at stops", r?.open_risk_fraction === null || r?.open_risk_fraction === undefined ? "—" : t("{used} of {limit}", { used: pct(r.open_risk_fraction, 2), limit: Number.isFinite(maxOpenRisk) ? pct(maxOpenRisk) : "?" })],
-            ]} />
-          </div>
-        </Card>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <Card title="P&L by instrument" subtitle="Closed and open PAPER positions">
-          <PnlByInstrument sp={sp} />
-        </Card>
-        <AccountCard data={data} />
-        <AnalysisActivityCard />
-        <Card title="Service health" actions={<Link to="/health" className="text-xs text-ink underline decoration-field underline-offset-2 hover:decoration-ink"><T>Details</T></Link>}>
-            <ul className="space-y-2 text-sm">
-              <li className="flex items-center justify-between gap-2"><span className="text-ink-2"><T>System</T></span><StatusPill state={data.system_status} /></li>
-              <li className="flex items-center justify-between gap-2"><span className="text-ink-2"><T>Account type</T></span>{account ? <OriginBadge origin={account.origin} /> : <Badge tone="neutral"><T>UNKNOWN</T></Badge>}</li>
-              {data.services.map((service) => (
-                <li key={service.name} className="flex items-center justify-between gap-2">
-                  <span className="text-ink-2">{t(titleCase(service.name))}</span>
-                  <StatusPill state={service.state} title={service.detail ? st(service.detail, service.detail_msg) : undefined} />
-                </li>
-              ))}
-            </ul>
-          </Card>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-12">
-        <Card title="Recent activity" subtitle="Safety, broker link, analysis, ingest, configuration" padded={false} className="lg:col-span-8">
-          <ActivityTable events={data.recent_activity} />
-        </Card>
-        <div className="lg:col-span-4"><RecentErrorsCard /></div>
-      </div>
-    </div>
+    <Link to={to} className={cx("flex min-w-0 flex-col gap-1 rounded-xl border bg-surface px-4 py-3 hover:bg-surface-2", frame === "bad" ? "border-rose-500/55" : frame === "warn" ? "border-amber-500/50" : "border-line")}>
+      <span className="text-xs leading-4 text-ink-3">{tr(label)}</span>
+      <span className={cx("flex items-center gap-2 whitespace-nowrap text-[15px] font-semibold leading-5", frame === "warn" ? "text-amber-400" : "text-ink")}>
+        {tone === "closed" ? <i className="size-2 shrink-0 rounded-full border-[1.5px] border-dotted border-ink-3" aria-hidden /> : tone && <StatusDot tone={tone} />}<span className="num truncate">{tr(value)}</span>
+      </span>
+      <span className="truncate text-xs leading-5 text-ink-3" title={typeof note === "string" ? note : undefined}>{tr(note)}</span>
+    </Link>
   );
 }
 
-function MiniMarket({ instrument, active, onSelect }: { instrument: string; active: boolean; onSelect: () => void }) {
+/** "Is everything working, and does anything need me?" in seven tiles. */
+function Tiles({ data }: { data: Overview }) {
   const t = useT();
-  const market = useMarket();
-  const signals = useSignals({ instrument, limit: 100 });
-  const q = market.data?.instruments.find((x) => x.instrument === instrument);
-  const tick = useLiveTick(instrument);
-  const last = signals.data?.items.find((s) => !s.simulated);
+  const st = useServerText();
+  const intraday = useTradeChart("intraday", EVERY_MS).data;
+  const ledger = useSignalPaper();
+  const scalping = useScalping(15_000).data;
+  const quotes = useLiveTicks(EVERY_MS, SCALPING_TERMINAL).data;
+  const control = useControlState();
+  const actions = useOperatorActions().data;
+  const critical = useEvents({ severity: "critical", limit: 5 }).data;
+  const open = (n: number | undefined) => (n === undefined ? DASH : String(n));
+  const state = (status: string | undefined): [Tone, string] => STATUS[status ?? ""] ?? ["neutral", "Unknown"];
+  const [iTone, iWord] = state(intraday?.status);
+  const waits = intraday?.status === "running" ? scheduleWaits(control) : null;
+  const [sTone, sWord] = state(scalping?.status);
+  const terminal = (id: string, connection: string | null | undefined, login: string | null | undefined, note: string) => {
+    const ok = connection === "connected";
+    return <Tile label={terminalTitle(t, id, login)} tone={connection ? (ok ? "ok" : "bad") : "neutral"} value={connection ? (ok ? "Connected" : "Disconnected") : "Unknown"} note={note} frame={connection && !ok ? "bad" : undefined} to="/health" />;
+  };
+  const today = (critical ?? []).filter((e) => e.ts.slice(0, 10) === new Date().toISOString().slice(0, 10));
+  const alerts = (data.kill_switch.engaged ? 1 : 0) + today.length + (data.broker.state !== "connected" && data.broker.state !== "not_configured" ? 1 : 0);
+  const decision = actions?.actions.find((a) => a.severity === "critical" || a.severity === "warning" || a.severity === "action");
+  const xau = quotes?.ticks.find((x) => x.instrument === "XAUUSD");
   return (
-    <section className={cx("relative flex min-w-0 flex-col gap-1.5 rounded-xl border bg-surface p-3", active ? "border-field ring-1 ring-field" : "border-line")}>
-      <div className="flex items-center gap-2">
-        <span className="text-sm font-semibold text-ink">{instrument}</span>
-        {last && <ActionBadge action={last.research_action} />}
-        <span className="ml-auto"><FreshnessBadge freshness={q?.freshness} detail={q?.freshness_detail} /></span>
-      </div>
-      <div className="flex items-baseline gap-2">
-        <span className="num text-base font-semibold text-ink">{formatPrice(tick?.available ? tick.bid : q?.bid, instrument)}</span>
-        {tickIsFresh(tick) && (tick?.age_seconds ?? 99) < 10 && <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400"><i className="size-1.5 animate-pulse rounded-full bg-emerald-400 motion-reduce:animate-none" /><T>live price</T></span>}
-      </div>
-      <InstrumentChart instrument={instrument} height={64} compact count={60} />
-      <button type="button" onClick={onSelect} aria-label={t("Show {instrument} on the main chart", { instrument })} className="absolute inset-0 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-action" />
+    <section aria-label={t("System status")} className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-7">
+      <Tile label="Intraday engine" tone={waits ? "warn" : iTone} value={waits ?? iWord} note={intraday?.status_reason ?? "AI → Fusion → risk → PAPER"} frame={iTone === "bad" ? "bad" : waits ? "warn" : undefined} to="/trading/intraday" />
+      <Tile label="Scalping engine" tone={sTone} value={sWord} note="rule-based" frame={sTone === "bad" ? "bad" : undefined} to="/trading/scalping" />
+      {terminal("primary", data.broker.state === "not_configured" ? null : data.broker.state, data.broker.account?.login_masked, "Intraday prices")}
+      {terminal(SCALPING_TERMINAL, quotes?.state, quotes?.source?.account_login_masked, xau?.available ? "live ticks" : "no current quote")}
+      <Tile label="Open PAPER positions" value={`${open(ledger.isError ? undefined : ledger.data?.risk?.open_positions ?? ledger.data?.open.length)} · ${open(scalping?.risk.positions)}`} note="Intraday · Scalping · never summed" to="/trading" />
+      <Tile label="Critical alerts" tone={critical ? (alerts ? "bad" : "ok") : "neutral"} value={critical ? String(alerts) : DASH} note={data.kill_switch.engaged ? "Global kill switch engaged" : today[0] ? st(today[0].message) : critical ? "none" : "could not be read"} frame={alerts ? "bad" : undefined} to="/health" />
+      <Tile label="Operator decision" tone={actions ? (decision ? "warn" : "ok") : "neutral"} value={actions ? (decision ? "Needed" : "None needed") : "Unknown"} note={decision ? st(decision.title, decision.title_msg) : actions ? "nothing waits" : "could not be read"} frame={decision ? "warn" : undefined} to="/actions" />
     </section>
   );
 }
 
-function LatestSignalCard({ data }: { data: Overview }) {
+function Book({ engine, title, meta, state, tags, kpis, chart, children }: { engine: "intraday" | "scalping"; title: string; meta: string; state: ReactNode; tags?: ReactNode; kpis: ReactNode; chart: ReactNode; children: ReactNode }) {
+  const t = useT();
   return (
-    <Card title="Latest fusion signal" subtitle="Ensemble decision of the research agents, then the risk layer"
-      actions={data.latest_signal && <span className="flex gap-1">{data.latest_signal.simulated && <SimulatedBadge />}<OriginBadge origin={data.latest_signal.data_origin} /></span>}>
-      {data.latest_fusion && data.latest_signal ? (
-        <div className="space-y-3">
-          <div className="flex items-baseline justify-between gap-2">
-            <div className="text-lg font-semibold text-ink">{data.latest_fusion.instrument}</div>
-            <Timestamp iso={data.latest_fusion.created_at} />
+    <section aria-label={t(title)} className={cx("min-w-0 rounded-xl border border-line bg-surface", engine === "intraday" ? "shadow-[inset_0_3px_0_var(--engine-intraday)]" : "shadow-[inset_0_3px_0_var(--engine-scalping)]")}>
+      <header className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line px-4 py-2">
+        <div className="min-w-0"><h2 className="text-[15px] font-semibold leading-5 text-ink"><Link to={`/trading/${engine}`}>{t(title)}</Link></h2><p className="text-xs leading-4 text-ink-3">{meta}</p></div>
+        <div className="flex flex-wrap items-center gap-2">{tags}{state}</div>
+      </header>
+      <div className="p-4">
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{kpis}</div>
+        <div className="mb-2 mt-4 flex flex-wrap items-center gap-2">
+          <b className="text-[13px] font-semibold text-ink">{t("Equity & drawdown")}</b><span className="text-xs text-ink-3">{t(engine === "intraday" ? "PAPER · Intraday ledger" : "PAPER · Scalping virtual account")}</span>
+          <Link to={`/trading/${engine}?tab=performance`} className={cx(LINK, "ml-auto")}>{t("Performance")}</Link>
+        </div>
+        {chart}
+        <div className="mt-3">{children}</div>
+      </div>
+    </section>
+  );
+}
+
+function IntradayBook() {
+  const t = useT();
+  const paper = useSignalPaper().data;
+  const limits = useRisk().data?.limits;
+  const quotes = useLiveTicks().data;
+  const book = useLiveBook(paper, quotes);
+  const r = paper?.risk;
+  const max = limits?.account_level?.max_concurrent_positions, lossLimit = limits?.daily_level?.daily_loss_limit;
+  const worst = r && r.pnl_today_fraction !== null && r.open_risk_fraction !== null ? Math.max(0, r.open_risk_fraction - r.pnl_today_fraction) * 100 : null;
+  const xau = quotes?.ticks.find((x) => x.instrument === "XAUUSD");
+  const source = [t("AI signals → Fusion → risk → PAPER"), `${t("price source")} ${terminalTitle(t, "primary", quotes?.source?.account_login_masked)}`, accountType(quotes?.source?.account_type)].filter(Boolean).join(" · ");
+  return (
+    <Book engine="intraday" title="Intraday PAPER" meta={source} state={<StateWord state={sourceState(quotes?.state, xau?.freshness)} />}
+      kpis={<>
+        <KpiTile label="Equity" value={usd(book?.equity)} unit="USD" hint={paper ? t("start {v}", { v: usd(paper.initial_balance) }) : undefined} />
+        <KpiTile label="P&L today" value={r ? signed(r.pnl_today) : DASH} unit="USD" hint={book ? t("realized · open {v}", { v: formatSigned(book.open) }) : undefined} />
+        <KpiTile label="Open positions" value={r ? String(r.open_positions) : DASH} hint={typeof max === "number" ? t("of {n} allowed", { n: max }) : undefined} />
+        <KpiTile label="Daily loss used" value={worst === null ? DASH : formatNumber(worst, 2)} unit="%" hint={typeof lossLimit === "number" ? t("worst case at stops · limit {v}", { v: formatPercent(lossLimit, 2) }) : undefined} />
+      </>}
+      chart={book && book.curve.length >= 2 ? <EquityChart points={book.curve} marks={paper?.equity_marks ?? []} baseline={paper!.initial_balance} first="1M" height={112} /> : <NoCurve />}>
+      <DayTitle title="Realized P&L per day" note="USD, last 14 trading days" />
+      <DayBars label={t("Realized P&L per day")} closes={paper?.equity_marks ?? []} />
+    </Book>
+  );
+}
+
+function ScalpingBook() {
+  const t = useT();
+  const query = useScalping(15_000);
+  const view = query.data;
+  const quotes = useLiveTicks(EVERY_MS, SCALPING_TERMINAL).data;
+  const { points, marks, closes, read } = useScalpingEquity(view);
+  const summed = read.data !== undefined && !read.isError;
+  const r = view?.risk;
+  const running = view?.status === "running";
+  const day = new Date().toISOString().slice(0, 10);
+  const today = closes.filter((p) => p.closed_at!.slice(0, 10) === day);
+  const sum = (cls: boolean) => today.filter((p) => (p.evidence === "reliable") === cls).reduce((a, p) => a + p.net!, 0);
+  const known = view?.account.balance != null;
+  const own = view?.quote.source;
+  const state: SourceState = !view ? "unavailable" : !running ? "idle" : sourceState("connected", view.quote.freshness);
+  const meta = [t("Rule-based"), own?.terminal_id && `${t("price source")} ${terminalTitle(t, own.terminal_id, own.account_login_masked)}`, own?.terminal_id === "primary" && `${terminalTitle(t, SCALPING_TERMINAL, quotes?.source?.account_login_masked)} ${t("validates ticks only")}`].filter(Boolean).join(" · ");
+  return (
+    <Book engine="scalping" title="Scalping Experimental PAPER" meta={meta} state={<StateWord state={state} />} tags={<><Code scalping>EXPERIMENTAL</Code><Code>NOT AI</Code></>}
+      kpis={<>
+        <KpiTile label="Equity" value={usd(view?.account.equity)} unit="USD" hint={!view ? (query.isError ? "The scalping account could not be read." : undefined) : !known ? "never activated" : t("start {v}", { v: usd(view.account.initial_balance) })} />
+        <KpiTile label="P&L today" value={known && summed ? signed(sum(true)) : DASH} unit="USD" hint={known && summed ? t("reliable · {v} not counted", { v: formatSigned(sum(false)) }) : undefined} />
+        <KpiTile label="Open positions" value={known && r ? String(r.positions) : DASH} hint={r ? t("of {n} allowed", { n: r.max_positions }) : undefined} />
+        <KpiTile label="Daily loss used" value={known && r?.day_loss != null && r.day_baseline ? formatNumber((r.day_loss / r.day_baseline) * 100, 2) : DASH} unit="%" hint={r?.breaker_at ? "daily breaker tripped" : r?.day_limit && r.day_baseline ? t("baseline − equity · limit {v}", { v: formatPercent(r.day_limit / r.day_baseline, 2) }) : undefined} />
+      </>}
+      chart={points.length >= 2 ? <EquityChart points={points} marks={marks} baseline={view!.account.initial_balance} height={112} /> : <NoCurve />}>
+      <DayTitle title="Reliable P&L per day" note="USD, inconclusive results excluded" />
+      <DayBars label={t("Reliable P&L per day")} closes={closes.filter((p) => p.evidence === "reliable").map((p) => ({ ts: p.closed_at!, profit: p.net! }))} />
+    </Book>
+  );
+}
+
+const DayTitle = ({ title, note }: { title: string; note: string }) => {
+  const t = useT();
+  return <div className="mb-1 flex flex-wrap items-center gap-2"><b className="text-[13px] font-semibold text-ink">{t(title)}</b><span className="text-xs text-ink-3">{t(note)}</span></div>;
+};
+const NoCurve = () => <div className="rounded-lg border border-dashed border-line"><EmptyState compact title="Not enough recorded points yet." /></div>;
+
+type Close = ChartPosition & { book: "intraday" | "scalping" };
+function LatestActivity({ className }: { className?: string }) {
+  const i = useTradeChart("intraday", EVERY_MS), s = useTradeChart("scalping", EVERY_MS);
+  const intraday = i.data, scalping = s.data;
+  const closed = (book: Close["book"], list: ChartPosition[] | undefined): Close[] => (list ?? []).filter((p) => p.status === "closed").map((p) => ({ ...p, book }));
+  const rows = [...closed("intraday", intraday?.positions), ...closed("scalping", scalping?.positions)].sort((a, b) => (b.closed_at ?? "").localeCompare(a.closed_at ?? ""));
+  return (
+    <Card title="Latest trading activity" subtitle="Last XAUUSD closes, one book at a time" padded={false} className={className}>
+      <ToolTable id="overview-closes" rows={rows} rowKey={(p) => `${p.book}-${p.id}`} pageSize={5} plain empty={<NoRows reads={[i, s]} title="No closed trade yet" />}
+        chips={[{ id: "intraday", label: "Intraday", match: (p) => p.book === "intraday" }, { id: "scalping", label: "Scalping", match: (p) => p.book === "scalping" }]}
+        columns={[
+          { key: "t", header: "Closed UTC", cell: (p) => <span className="num" title={p.closed_at ?? undefined}>{closedAt(p.closed_at)}</span> },
+          { key: "side", header: "Side", cell: (p) => p.side },
+          { key: "size", header: "Size", align: "right", cell: (p) => <span className="num font-medium text-ink">{formatNumber(p.volume, 2)}</span> },
+          { key: "ev", header: "Evidence", cell: (p) => <EvidenceMark evidence={p.evidence} /> },
+          { key: "pnl", header: "P&L USD", align: "right", cell: (p) => <span className={cx("num font-medium", p.evidence !== "reliable" && p.evidence !== "recorded" ? "text-ink-3" : (p.net ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400")}>{formatSigned(p.net)}</span> },
+        ]} />
+    </Card>
+  );
+}
+/** "19 Dec", in the page's language. */
+export const dayName = (iso: string) => new Date(iso).toLocaleDateString(document.documentElement.lang === "sq" ? "sq-AL" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+/** "18:12:40" today, "19 Dec 14:02" before; UTC, the month in the page's language. */
+export function closedAt(iso: string | null | undefined): string {
+  if (!iso) return DASH;
+  if (iso.slice(0, 10) === new Date().toISOString().slice(0, 10)) return iso.slice(11, 19);
+  return `${dayName(iso)} ${iso.slice(11, 16)}`;
+}
+
+function Sources({ className }: { className?: string }) {
+  const t = useT();
+  const broker = useBroker().data;
+  const market = useMarket().data?.instruments.find((q) => q.instrument === "XAUUSD");
+  const quotes = useLiveTicks(EVERY_MS, SCALPING_TERMINAL).data;
+  const scalping = useScalping(15_000).data;
+  const crypto = useCryptoHealth(10_000).data;
+  const priced = scalping?.quote.source?.terminal_id;
+  const rows: Array<[string, string, SourceState]> = [
+    [shortName("primary", broker?.account?.login_masked), priced === "primary" ? "Intraday + Scalping P1 prices" : "Intraday prices", sourceState(broker?.state, market?.freshness)],
+    [shortName(SCALPING_TERMINAL, quotes?.source?.account_login_masked), priced === SCALPING_TERMINAL ? "Scalping prices" : scalping ? "tick validation only" : "Scalping terminal", sourceState(quotes?.state, quotes?.ticks.find((x) => x.instrument === "XAUUSD")?.freshness)],
+    ["Binance", "Crypto PAPER", crypto?.enabled ? sourceState(crypto.state, crypto.state === "connected" ? "fresh" : null) : "idle"],
+  ];
+  return (
+    <Card title="Market data and terminals" subtitle="Availability per hour, last 24 h (UTC)" className={className} actions={<Link to="/health" className={LINK}>{t("System")}</Link>}>
+      <div className="grid gap-3">
+        {rows.map(([name, use, state]) => (
+          <div key={name} className="grid grid-cols-[136px_minmax(0,1fr)_auto] items-center gap-3">
+            <div className="min-w-0"><b className="font-medium text-ink">{name}</b><div className="truncate text-[11px] leading-[14px] text-ink-3">{t(use)}</div></div>
+            {/* the hours are not recorded by the server yet: an empty strip, never a guess */}
+            <div className="grid grid-cols-[repeat(24,1fr)] gap-0.5" role="img" aria-label={t("The hourly availability is not recorded yet")} title={t("The hourly availability is not recorded yet")}>
+              {Array.from({ length: 24 }, (_, i) => <i key={i} className="h-4 rounded-sm bg-surface-2" />)}
+            </div>
+            <StateWord state={state} />
           </div>
-          <KeyValue
-            items={[
-              ["Fusion", <ActionBadge key="f" action={data.latest_fusion.action} />],
-              ["After risk", <ActionBadge key="r" action={data.latest_signal.final_action} />],
-              ["Risk (preliminary)", <StatusPill key="o" state={data.latest_signal.risk_outcome} label={RISK_STEP[data.latest_signal.risk_outcome]} />],
-              ["PAPER result", <PaperStatus key="p" paper={data.latest_signal.paper_execution} />],
-              ["Agreement", formatPercent(data.latest_fusion.agreement_ratio)],
-              ["Confidence", <ConfidenceBar key="c" value={data.latest_fusion.average_confidence} basis={data.latest_fusion.simulated ? "simulated_heuristic" : undefined} />],
-              ["Regime", <T key="g">{titleCase(data.latest_fusion.regime)}</T>],
-            ]}
-          />
-          <Link to={`/signals/${data.latest_signal.id}`} className="inline-block text-xs font-medium text-ink underline decoration-field underline-offset-2 hover:decoration-ink"><T>Open signal →</T></Link>
-        </div>
-      ) : (
-        <EmptyState title="No analysis recorded yet">
-          <TN text="Run {cmd} (dry run) — its cycle files appear here automatically." nodes={{ cmd: <code>uv run python scripts/run_loop.py --max-cycles 1</code> }} />
-        </EmptyState>
-      )}
+        ))}
+      </div>
     </Card>
   );
 }
 
-function PnlByInstrument({ sp }: { sp: SignalPaperView | undefined }) {
-  const by: Record<string, number> = {};
-  for (const p of [...(sp?.recent_closed ?? []), ...(sp?.open ?? [])]) if (p.profit !== null) by[p.instrument] = (by[p.instrument] ?? 0) + p.profit;
-  const rows = Object.entries(by).sort((a, b) => b[1] - a[1]);
-  if (!rows.length) return <EmptyState title="No paper P&L yet" compact />;
-  const max = Math.max(...rows.map(([, v]) => Math.abs(v)), 0.01);
-  return (
-    <ul className="space-y-2 text-sm">
-      {rows.map(([instrument, v]) => (
-        <li key={instrument} className="grid grid-cols-[4.5rem_1fr_1fr_5.5rem] items-center">
-          <span className="font-semibold text-ink">{instrument}</span>
-          <span className="flex h-3.5 justify-end border-r border-line">{v < 0 && <b className="h-full rounded-l bg-rose-500" style={{ width: `${(Math.abs(v) / max) * 100}%` }} />}</span>
-          <span className="flex h-3.5">{v > 0 && <b className="h-full rounded-r bg-emerald-500" style={{ width: `${(v / max) * 100}%` }} />}</span>
-          <span className={cx("num text-right", v > 0 ? "text-emerald-400" : v < 0 ? "text-rose-400" : "text-ink-2")}>{money(v, true)}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function PaperPositionsCard({ sp, legacy, className }: { sp: SignalPaperView | undefined; legacy: Overview["paper"]; className?: string }) {
+function OperatorList({ className }: { className?: string }) {
+  const t = useT();
   const st = useServerText();
-  const t = useT();
-  const open = sp?.open ?? [];
+  const query = useOperatorActions();
+  const rows = (query.data?.actions ?? []).filter((a) => a.severity !== "blocked");
+  const waiting = rows.filter((a) => a.severity !== "info");
   return (
-    <Card title="Paper trading" subtitle="Open PAPER positions · simulated locally, never sent to a broker" actions={<OriginBadge origin="paper" />} padded={false} className={className}>
-      {open.length ? (
-        <DataTable
-          rows={open}
-          rowKey={(p) => p.id}
-          columns={[
-            { key: "i", header: "Instrument", cell: (p) => <span className="font-semibold text-ink">{p.instrument}</span> },
-            { key: "s", header: "Side", cell: (p) => <ActionBadge action={p.side} /> },
-            { key: "v", header: "Lots", align: "right", cell: (p) => <span className="num">{p.volume.toFixed(2)}</span> },
-            { key: "e", header: "Entry", align: "right", cell: (p) => <span className="num">{formatPrice(p.entry_price, p.instrument)}</span> },
-            { key: "sl", header: "SL", align: "right", hideBelow: "sm", cell: (p) => <span className="num">{formatPrice(p.stop_loss, p.instrument)}</span> },
-            { key: "tp", header: "TP", align: "right", hideBelow: "sm", cell: (p) => <span className="num">{formatPrice(p.take_profit, p.instrument)}</span> },
-            { key: "r", header: "Risk", align: "right", hideBelow: "md", cell: (p) => <span className="num">{p.risk_money === null ? "—" : money(p.risk_money)}</span> },
-            { key: "p", header: "P&L", align: "right", cell: (p) => <span className={cx("num", (p.profit ?? 0) > 0 ? "text-emerald-400" : (p.profit ?? 0) < 0 ? "text-rose-400" : "")}>{p.profit === null ? "—" : money(p.profit, true)}</span> },
-            { key: "o", header: "Opened", hideBelow: "lg", cell: (p) => <Timestamp iso={p.opened_at} /> },
-          ]}
-        />
-      ) : sp && sp.closed_trades > 0 ? (
-        <EmptyState title="No open PAPER position" compact>{t("{n} closed · win rate {rate}", { n: sp.closed_trades, rate: sp.win_rate === null ? "—" : `${Math.round(sp.win_rate * 100)}%` })}</EmptyState>
-      ) : legacy.available ? (
-        <div className="p-4">
-          <KeyValue items={[
-            ["Balance", <Money key="b" value={legacy.balance} origin="paper" />],
-            ["Equity", <Money key="e" value={legacy.equity} origin="paper" />],
-            ["Realized P&L", <Money key="p" value={legacy.realized_pnl} origin="paper" signed />],
-            ["Closed trades", legacy.closed_trades],
-            ["Open", legacy.open_orders.length],
-            ["Updated", <Timestamp key="u" iso={legacy.updated_at} />],
-          ]} />
-        </div>
-      ) : (
-        <EmptyState title="No paper-trading results yet">{st(legacy.note)}</EmptyState>
-      )}
-    </Card>
-  );
-}
-
-function AccountCard({ data }: { data: Overview }) {
-  const t = useT();
-  const account = data.broker.account;
-  const staleAfter = 120;
-  return (
-    <Card title="MT5 Demo account" subtitle="Read from the broker through the gateway (read-only)" actions={<StatusPill state={data.broker.state} />}>
-      {account ? (
-        <div className="space-y-3">
-          <KeyValue
-            items={[
-              ["Balance", <Money key="b" value={account.balance} currency={account.currency} origin={account.origin} />],
-              ["Equity", <Money key="e" value={account.equity} currency={account.currency} origin={account.origin} />],
-              ["Free margin", <Money key="f" value={account.margin_free} currency={account.currency} origin={account.origin} />],
-              ["Margin level", account.margin_level === null ? t("— (no open positions)") : `${account.margin_level.toFixed(0)}%`],
-            ]}
-          />
-          <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink-3">
-            <Freshness ageSeconds={account.age_seconds} staleAfter={staleAfter} /> {account.server} · {account.login_masked}
-          </div>
-        </div>
-      ) : (
-        <EmptyState compact title={data.broker.state === "rejected" ? "Non-DEMO account rejected" : "No account data"}>
-          {data.broker.state === "not_configured"
-            ? t("No MT5 gateway is configured (MAQ_GATEWAY_URL). The dashboard works without one.")
-            : data.broker.detail ?? t("The gateway is not answering.")}
-        </EmptyState>
-      )}
-    </Card>
-  );
-}
-
-function AnalysisActivityCard() {
-  const t = useT();
-  const config = useAnalysisConfig();
-  const requests = useAnalysisRequests(isActive(config.data?.active_request));
-  const active = config.data?.active_request;
-  return (
-    <Card title="AI analysis activity" actions={<Link to="/agents" className="text-xs text-ink underline decoration-field underline-offset-2 hover:decoration-ink"><T>Agents</T></Link>}>
-      {active && (
-        <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-ink-2">
-          <StatusPill state={active.state} /> {active.instrument} {active.timeframe} ·{" "}
-          {Object.entries(active.progress?.agents ?? {}).map(([a, st]) => `${a}: ${st}`).join(", ")}
-        </div>
-      )}
-      <QueryView query={requests}>
-        {(rows) =>
-          rows.length ? (
-            <ul className="space-y-2 text-sm">
-              {rows.slice(0, 4).map((r) => (
-                <li key={r.id} className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-ink">{r.instrument} <span className="text-ink-3">{r.timeframe} · {t(r.mode === "research" ? "research" : "simulation")}</span></span>
-                  <span className="flex items-center gap-2 text-xs text-ink-3">
-                    {r.duration_ms !== null && formatDuration(r.duration_ms / 1000)} <StatusPill state={r.state} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <EmptyState compact title="No operator analysis yet"><T>Engine cycles still appear under Signals.</T></EmptyState>
-          )
-        }
-      </QueryView>
-    </Card>
-  );
-}
-
-function RecentErrorsCard() {
-  const st = useServerText();
-  const errors = useEvents({ severity: "error", limit: 5 });
-  const critical = useEvents({ severity: "critical", limit: 5 });
-  const rows = [...(critical.data ?? []), ...(errors.data ?? [])].sort((a, b) => b.id - a.id).slice(0, 5);
-  return (
-    <Card title="Recent errors" subtitle="Errors and critical safety events" actions={<Link to="/health" className="text-xs text-ink underline decoration-field underline-offset-2 hover:decoration-ink"><T>All events</T></Link>}>
-      {rows.length ? (
-        <ul className="space-y-2 text-xs">
-          {rows.map((e) => (
-            <li key={e.id} className="flex gap-2">
-              <StatusPill state={e.severity} />
-              <span className="min-w-0 text-ink-2 [overflow-wrap:anywhere]">{st(e.message)} <span className="text-ink-3">· <Timestamp iso={e.ts} /></span></span>
+    <Card title="Operator actions" subtitle={query.data ? t("{n} open, by urgency", { n: waiting.length }) : undefined} padded={false} className={className} actions={<Link to="/actions" className={LINK}>{t("All")}</Link>}>
+      {waiting.length === 0 ? <EmptyState compact title={query.data ? "Nothing waits for you" : "Unknown"} /> : (
+        <ul className="divide-y divide-line" data-testid="overview-actions">
+          {waiting.slice(0, 4).map((a) => (
+            <li key={a.id} className="grid grid-cols-[104px_1fr] items-center gap-3 px-4 py-3">
+              <span>{a.severity === "action" ? <TagRequired>{t("Required")}</TagRequired> : <Badge tone={a.severity === "critical" ? "bad" : "warn"}>{t("Blocks work")}</Badge>}</span>
+              <Link to={a.link} className="min-w-0 text-[13px] font-medium text-ink hover:underline">{st(a.title, a.title_msg)}</Link>
             </li>
           ))}
         </ul>
-      ) : (
-        <EmptyState compact title="No errors recorded" />
       )}
     </Card>
   );
 }
-
-export function ActivityTable({ events }: { events: EventView[] }) {
-  const st = useServerText();
-  return (
-    <DataTable
-      rows={events}
-      rowKey={(e) => String(e.id)}
-      dense
-      empty={<EmptyState title="No events yet" />}
-      columns={[
-        { key: "ts", header: "When", cell: (e) => <Timestamp iso={e.ts} /> },
-        { key: "severity", header: "Severity", cell: (e) => <StatusPill state={e.severity} /> },
-        { key: "category", header: "Category", cell: (e) => <Badge tone="neutral">{e.category}</Badge>, hideBelow: "sm" },
-        { key: "message", header: "Message", wrap: true, cell: (e) => <span className="text-ink">{st(e.message)}</span> },
-        { key: "source", header: "Source", cell: (e) => <span className="font-mono text-xs text-ink-3">{e.source}</span>, hideBelow: "lg" },
-      ]}
-    />
-  );
-}
-

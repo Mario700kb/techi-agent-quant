@@ -141,7 +141,7 @@ export function VersionStatuses({ versions, selected, onSelect }: { versions: Re
         empty={<EmptyState compact title="No strategy version recorded" />} columns={[
         { key: "id", header: "Strategy", cell: (v) => <span className={cx("font-medium", v.version_id === selected && "text-ink underline decoration-field underline-offset-2 hover:decoration-ink")} aria-current={v.version_id === selected ? "true" : undefined}>{v.strategy_id} v{v.version}</span> },
         { key: "src", header: "Source", cell: (v) => v.source },
-        { key: "tf", header: "Market", hideBelow: "md", cell: (v) => <span className="text-xs">{v.instrument && v.timeframe ? `${v.instrument} · ${v.timeframe}` : DASH}</span> },
+        { key: "tf", header: "Market", cell: (v) => <span className="text-xs">{v.instrument && v.timeframe ? `${v.instrument} · ${v.timeframe}` : DASH}</span> },
         { key: "st", header: "Readiness / outcome / eligibility", cell: (v) => <StatusTriple v={v} />, wrap: true },
         { key: "why", header: "Eligibility reason", cell: (v) => <span className="text-xs text-ink-3">{v.eligibility.reason}</span>, wrap: true },
       ]} />
@@ -446,8 +446,8 @@ export function CostProfiles({ data }: { data: ResearchOverview }) {
         { key: "v", header: "Evidence", cell: (p) => <Badge tone={p.verdict === "PASS" ? "info" : "neutral"}>{p.verdict}</Badge> },
         { key: "p50", header: "p50", cell: (p) => num(p.overall?.p50 ?? p.overall?.median), align: "right" },
         { key: "p95", header: "p95", cell: (p) => num(p.overall?.p95), align: "right" },
-        { key: "m", header: "Markup", hideBelow: "md", wrap: true, cell: (p) => <span className="num text-xs [overflow-wrap:anywhere]">{markupText(p.markup)}</span> },
-        { key: "rp", header: "Representativeness", hideBelow: "lg", cell: (p) => p.representativeness ?? DASH },
+        { key: "m", header: "Markup", wrap: true, cell: (p) => <span className="num text-xs [overflow-wrap:anywhere]">{markupText(p.markup)}</span> },
+        { key: "rp", header: "Representativeness", cell: (p) => p.representativeness ?? DASH },
         { key: "h", header: "Profile", cell: (p) => <span className="num text-xs">{short(p.profile_sha256)}</span> },
       ]} />
     </Card>

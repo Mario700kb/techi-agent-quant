@@ -10,7 +10,7 @@
 // under Advanced Configuration. Existing-strategy evaluation is separate and groups versions by their recorded organisation.
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
 import type { InformationLevel, MechanismDirection, MechanismFamily, MechanismSettings, LifecycleChild, LifecyclePolicy, DirectorSettings, EvolutionSettings, PopulationFinalist, PopulationLedgerCounter, ResearchMode, CampaignLifecycleView, CampaignValidation, ContinuationParents, EffectiveAllocation, EvaluationResolution, StyleAvailability, CapabilityView, CampaignActionName, CampaignNextAction, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignVerdict, CampaignTemplate, CampaignsView, CampaignRow, QualificationStage, GapPolicy, LabPreview, ResearchInputs } from "../api/types";
@@ -21,6 +21,8 @@ import { Badge, Button, Card, DataTable, EmptyState, KeyValue, Notice, QueryView
 import { DASH, formatNumber } from "../lib/format";
 import { T, translate, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
+import { CampaignUsage, CampaignWhy, isActive } from "../components/researchViews";
+import { ToolTable } from "../components/ToolTable";
 
 const short = (sha: string) => `${sha.slice(0, 10)}…`;
 const STATUS_TONE: Record<string, "ok" | "bad" | "info" | "warn"> = { running: "info", completed: "ok", cancelled: "warn", stopped_limit: "warn", paused: "warn", draft: "info" };
@@ -79,18 +81,10 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
     confirmLabel: t("Create"), run: (reauth) => researchApi.createCampaign(reauth, body),
   });
   return (
-    <Card title="Automated campaigns" subtitle={t("Configure once; the research worker runs the screen, the G2 benchmark, the mandatory cost stress, robustness, ranking and learning. A legitimate outcome is no qualified candidate.")}>
-      <QueryView query={list}>{(data) => (
+    <QueryView query={list}>{(data) => {
+      const cancelled = data.campaigns.filter((c) => c.status === "cancelled").length;
+      return (
         <div className="space-y-4">
-          <KpiRow>
-            <KpiTile label="Selection trials (N_sel, binding)" value={data.trial_accounting.n_sel} />
-            <KpiTile label="Backtest executions (N_raw)" value={data.trial_accounting.n_raw} />
-            <KpiTile label="AI generation" value={data.generation.available ? t("available") : t("not released")} />
-            {data.validation && (
-              <KpiTile label="Independent validation" value={data.validation.available ? t("available") : t("not available")}
-                hint={data.validation.available ? data.validation.validation_spans.join(", ") : t("research results cannot be validated or promoted")} />
-            )}
-          </KpiRow>
           {!data.generation.available && (
             <Notice tone="warn" title={t("Paid AI generation is disabled")}>
               {t("Campaigns evaluate existing strategies only: no AI request is answered until the operator releases paid generation.")} <span className="text-ink-3">({data.generation.reason})</span>
@@ -108,43 +102,53 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
               </ul>
             </Notice>
           )}
-          {data.campaigns.some((c) => c.status === "cancelled") && (
-            <label className="flex items-center gap-2 text-xs text-ink-3">
-              <input type="checkbox" checked={showCancelled} onChange={(e) => setShowCancelled(e.target.checked)} />
-              {`${t("Show cancelled")} (${data.campaigns.filter((c) => c.status === "cancelled").length})`}
-            </label>
-          )}
-          <DataTable rows={data.campaigns.filter((c) => showCancelled || c.status !== "cancelled")} rowKey={(c) => c.key} dense empty={<EmptyState compact title="No campaigns" />} columns={[
-            { key: "name", header: "Campaign", cell: (c) => <button type="button" className="text-left underline" onClick={() => setSelected(c.key)}>{c.name}</button> },
-            { key: "mode", header: "Mode", cell: (c) => t(campaignModeLabel(c)) },
-            { key: "status", header: "Status", cell: (c) => (
-              <span className="flex flex-wrap items-center gap-1">
-                <Badge tone={STATUS_TONE[c.status] ?? "info"}>{t(c.status)}</Badge>
-                {c.lifecycle_automatic && <Badge tone="neutral" title={t("Automatic lifecycle")}>{t("auto")}</Badge>}
-              </span>
-            ) },
-            { key: "strategies", header: "Strategies", align: "right", cell: (c) => c.strategies },
-            { key: "outcome", header: "Outcome", cell: (c) => (c.outcome ? (
-              <span className="flex flex-wrap items-center gap-1">
-                {t(outcomeLabel(c))}
-                {c.evaluation && c.evaluation !== "complete" && <Badge tone="warn">{t(EVALUATION_LABEL[c.evaluation] ?? c.evaluation)}</Badge>}
-              </span>
-            ) : c.recovery_of ? `${t("recovery of")} ${c.recovery_of}` : DASH) },
-            { key: "actions", header: "", cell: (c) => (
-              <span className="flex gap-1">
-                {c.status === "draft" && <Button onClick={() => act(c.key, "start")}><T>Start</T></Button>}
-                {c.status === "running" && <Button onClick={() => act(c.key, "pause")}><T>Pause</T></Button>}
-                {c.status === "paused" && <Button onClick={() => act(c.key, "resume")}><T>Resume</T></Button>}
-                {["draft", "running", "paused"].includes(c.status) && <Button tone="danger" onClick={() => act(c.key, "cancel")}><T>Cancel</T></Button>}
-              </span>
-            ) },
-          ]} />
+          <Card title="Campaigns" subtitle="progress, AI budget and outcome" padded={false}>
+            <ToolTable id="campaigns" rows={data.campaigns.filter((c) => showCancelled || c.status !== "cancelled")} rowKey={(c) => c.key} pageSize={8} search={(c) => `${c.key} ${c.name} ${c.outcome ?? ""}`}
+              selected={selected || null} empty={<EmptyState compact title="No campaigns" />}
+              chips={[{ id: "all", label: "All", match: () => true }, { id: "active", label: "Active", match: isActive }, { id: "done", label: "Completed", match: (c) => c.status === "completed" }]}
+              tools={cancelled > 0 && <label className="flex items-center gap-2 text-xs text-ink-3"><input type="checkbox" checked={showCancelled} onChange={(e) => setShowCancelled(e.target.checked)} />{`${t("Show cancelled")} (${cancelled})`}</label>}
+              expand={(c) => <span><b className="text-ink">{t(c.status === "completed" ? "Outcome" : "Status")}</b> · <CampaignWhy c={c} /></span>}
+              columns={[
+                { key: "name", header: "Campaign", cell: (c) => <button type="button" className="text-left underline decoration-field underline-offset-2 hover:decoration-ink" onClick={() => setSelected(c.key)}>{c.name}</button> },
+                { key: "key", header: "Key", hideBelow: "xl", cell: (c) => <span className="font-mono text-xs text-ink-3">{c.key}</span> },
+                { key: "mode", header: "Family", cell: (c) => t(campaignModeLabel(c)) },
+                { key: "status", header: "State", cell: (c) => (
+                  <span className="flex items-center gap-1">
+                    <Badge tone={STATUS_TONE[c.status] ?? "info"}>{t(c.status)}</Badge>
+                    {c.lifecycle_automatic && <Badge tone="neutral" title={t("Automatic lifecycle")}>{t("auto")}</Badge>}
+                  </span>
+                ) },
+                { key: "versions", header: "Versions evaluated", cell: (c) => <CampaignUsage c={c} what="versions" /> },
+                { key: "spend", header: "AI spend USD", cell: (c) => <CampaignUsage c={c} what="spend" /> },
+                { key: "outcome", header: "Result", cell: (c) => (c.outcome ? (
+                  <span className="flex items-center gap-1">
+                    {t(outcomeLabel(c))}
+                    {c.evaluation && c.evaluation !== "complete" && <Badge tone="warn">{t(EVALUATION_LABEL[c.evaluation] ?? c.evaluation)}</Badge>}
+                  </span>
+                ) : c.recovery_of ? `${t("recovery of")} ${c.recovery_of}` : DASH) },
+                { key: "actions", header: "", cell: (c) => (
+                  <span className="flex gap-1">
+                    {c.status === "draft" && <Button onClick={() => act(c.key, "start")}><T>Start</T></Button>}
+                    {c.status === "running" && <Button onClick={() => act(c.key, "pause")}><T>Pause</T></Button>}
+                    {c.status === "paused" && <Button onClick={() => act(c.key, "resume")}><T>Resume</T></Button>}
+                    {isActive(c) && <Button onClick={() => act(c.key, "cancel")}><T>Cancel</T></Button>}
+                  </span>
+                ) },
+              ]} />
+          </Card>
           {message && <p role="status" className="text-xs text-rose-500">{message}</p>}
-          {selected && <CampaignDetail campaignKey={selected} ask={ask} />}
-          <div className="flex flex-wrap items-center gap-2">
-            <Link to="/research/new" className="inline-flex h-9 items-center rounded-lg border border-field px-3 text-[13px] font-medium text-ink hover:bg-surface-2"><T>New campaign</T></Link>
-            <span className="text-xs text-ink-3"><T>The guided wizard (validated as you go). The complete form stays available below as the advanced form.</T></span>
-          </div>
+          {selected && <Card title={data.campaigns.find((c) => c.key === selected)?.name ?? selected} subtitle={selected} actions={<Button onClick={() => setSelected("")}><T>Close</T></Button>}><CampaignDetail key={selected} campaignKey={selected} ask={ask} /></Card>}
+          <TechDetails summary={t("Trial accounting and validation")}>
+            <KpiRow>
+              <KpiTile label="Selection trials (N_sel, binding)" value={data.trial_accounting.n_sel} />
+              <KpiTile label="Backtest executions (N_raw)" value={data.trial_accounting.n_raw} />
+              <KpiTile label="AI generation" value={data.generation.available ? t("available") : t("not released")} />
+              {data.validation && (
+                <KpiTile label="Independent validation" value={data.validation.available ? t("available") : t("not available")}
+                  hint={data.validation.available ? data.validation.validation_spans.join(", ") : t("research results cannot be validated or promoted")} />
+              )}
+            </KpiRow>
+          </TechDetails>
           <TechDetails summary={t("Advanced form")}>
             {(() => {
               const current = mode ?? (data.generation.available ? "generate" : "existing");
@@ -182,8 +186,8 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
             })()}
           </TechDetails>
         </div>
-      )}</QueryView>
-    </Card>
+      );
+    }}</QueryView>
   );
 }
 

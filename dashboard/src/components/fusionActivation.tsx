@@ -75,10 +75,13 @@ function Activation({ view, refetch }: { view: ActivationView; refetch: () => Pr
   });
   return (
     <>
-      <Card title="Controlled activation" subtitle="One approval. Then each stage advances only on its own evidence and returns by itself when a limit is broken."
-        actions={idle ? <Button tone="danger" disabled={!view.server_ready} onClick={approve}><T>Review and approve</T></Button>
-          : view.status === "running" ? <Button disabled={busy} onClick={pause}><T>Pause new stages</T></Button>
-          : <Button onClick={() => reauth.ask({ title: "Continue the activation?", confirmLabel: "Continue", run: (credentials) => api.fusionActivationResume(credentials) })}><T>Continue</T></Button>}>
+      <Card title="Fusion 2.1 activation plan" subtitle={t(view.status === "running" ? "Running" : view.status === "paused" ? "Paused" : view.status === "stopped" ? "Stopped" : "not approved")}>
+        <div className="space-y-3">
+          <p className="text-[13px] text-ink-3">{idle ? <T>One approval. Then each stage advances only on its own evidence and returns by itself when a limit is broken. It asks for your password and authenticator code every time.</T> : <T>Each stage advances only on its own evidence and returns by itself when a limit is broken.</T>}</p>
+          {idle ? <Button tone="primary" disabled={!view.server_ready} onClick={approve}><T>Review and approve…</T></Button>
+            : view.status === "running" ? <Button disabled={busy} onClick={pause}><T>Pause new stages</T></Button>
+            : <Button onClick={() => reauth.ask({ title: "Continue the activation?", confirmLabel: "Continue", run: (credentials) => api.fusionActivationResume(credentials) })}><T>Continue</T></Button>}
+        <TechDetails summary="Stages, conditions and reports">
         <div className="space-y-4">
           {!view.server_ready && idle && <Notice tone="warn" title="Not allowed by the server"><T>The server configuration does not allow every function of the plan yet.</T></Notice>}
           {view.server_ready && idle && <Notice tone="info" title={view.status === "stopped" ? "Stopped: a new approval is needed" : "Ready: nothing new is on yet"}><T>One approval with password and code starts the whole sequence.</T></Notice>}
@@ -94,8 +97,8 @@ function Activation({ view, refetch }: { view: ActivationView; refetch: () => Pr
             columns={[
               { key: "stage", header: "Stage", wrap: true, cell: (s) => <span className="font-medium text-ink">{t(s.title)}<span className="block text-xs font-normal text-ink-3">{t(s.does)}</span><span className="block text-xs font-normal text-ink-2 sm:hidden">{t(CODE[s.code] ?? s.code)}</span></span> },
               { key: "state", header: "Status", cell: (s) => <Badge tone={(STATE[s.state] ?? ["neutral"])[0] as Tone}>{t((STATE[s.state] ?? ["", s.state])[1])}</Badge> },
-              { key: "why", header: "Now", wrap: true, hideBelow: "sm", cell: (s) => { const line = evidenceLine(s, t); return <span className="text-sm text-ink-2">{t(CODE[s.code] ?? s.code)}{line && <span className="block text-xs text-ink-3">{line}</span>}</span>; } },
-              { key: "gate", header: "Condition", wrap: true, hideBelow: "lg", cell: (s) => <span className="text-xs text-ink-3">{t(s.gate)}{s.rollback && <span className="block">{t("Return rule")}: {t(s.rollback)}</span>}</span> },
+              { key: "why", header: "Now", wrap: true, cell: (s) => { const line = evidenceLine(s, t); return <span className="text-sm text-ink-2">{t(CODE[s.code] ?? s.code)}{line && <span className="block text-xs text-ink-3">{line}</span>}</span>; } },
+              { key: "gate", header: "Condition", wrap: true, cell: (s) => <span className="text-xs text-ink-3">{t(s.gate)}{s.rollback && <span className="block">{t("Return rule")}: {t(s.rollback)}</span>}</span> },
             ]} />
           {view.checkpoints.length > 0 && (
             <div><h3 className="mb-2 text-sm font-semibold text-ink-2"><T>Recorded reports</T></h3>
@@ -106,7 +109,7 @@ function Activation({ view, refetch }: { view: ActivationView; refetch: () => Pr
                   { key: "speed", header: "Median cycle", align: "right", cell: (c) => formatLatency(c.report.parallel.cycle_ms_median) },
                   { key: "cost", header: "AI cost", align: "right", cell: (c) => `$${formatNumber(c.report.ai_cost_usd, 2)}` },
                   { key: "paper", header: "PAPER trades", align: "right", cell: (c) => Object.values(c.report.paper_trades).reduce((a, b) => a + b, 0) },
-                  { key: "advice", header: "Advice rounds", align: "right", hideBelow: "md", cell: (c) => Object.values(c.report.management_rounds).reduce((a, b) => a + b, 0) },
+                  { key: "advice", header: "Advice rounds", align: "right", cell: (c) => Object.values(c.report.management_rounds).reduce((a, b) => a + b, 0) },
                 ]} />
               <p className="mt-2 text-xs text-ink-3"><T>Technical reports. They are not a financial conclusion.</T></p></div>
           )}
@@ -121,6 +124,8 @@ function Activation({ view, refetch }: { view: ActivationView; refetch: () => Pr
               ...(view.authorization ? [["Recorded authorization", <span key="a" className="font-mono text-xs">{`v${view.authorization.version} ${view.authorization.sha256.slice(0, 16)}`}</span>] as [ReactNode, ReactNode]] : []),
             ]} />
           </TechDetails>
+        </div>
+        </TechDetails>
         </div>
       </Card>
       {reauth.dialog}

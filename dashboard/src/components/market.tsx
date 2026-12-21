@@ -1,12 +1,10 @@
 // Shared market widgets: the instrument candle chart with its AI markers and PAPER levels,
 // the agent consensus heatmap and the semicircle limit gauge.
-import { RISK_STEP } from "./paperExecution";
-import { Link } from "react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useAgents, useBars, useLiveSource, useLiveTick, useSignalPaper, useSignals } from "../api/hooks";
+import { useBars, useLiveSource, useLiveTick, useSignalPaper, useSignals } from "../api/hooks";
 import type { LiveTickView, MarketSource, PaperExecution, SignalPaperTradeView, SignalView } from "../api/types";
 import { formatPercent, priceDigits } from "../lib/format";
-import { T, translate, useT, type Vars } from "../lib/i18n";
+import { translate, useT, type Vars } from "../lib/i18n";
 import { CandleChart, toCandles, type Candle, type ChartLevels, type ChartMarker } from "./CandleChart";
 import { cx, EmptyState, Loading, Notice } from "./ui";
 
@@ -66,6 +64,9 @@ export function useForeignQuote(barsSource: MarketSource | null | undefined, quo
   }, [key]);
   return foreign;
 }
+
+/** Seconds since the broker's own time of a quote (never since the last read); null when unknown. */
+export const quoteAge = (tick: LiveTickView | undefined): number | null => (tick?.time ? Math.max(0, (Date.now() - Date.parse(tick.time)) / 1000) : tick?.age_seconds ?? null);
 
 /** The age of a quote in the words the live badge uses. */
 export function tickAgeText(age: number): string {
@@ -201,100 +202,6 @@ export function InstrumentChart({ instrument, timeframe = "M15", height, compact
   );
 }
 
-const AGENT_ORDER = ["gpt", "claude", "gemini", "deepseek"]; // a fifth agent (NVIDIA) gets its row with its first answer
 const AGENT_COLORS: Record<string, string> = { gpt: "#3987e5", claude: "#d95926", gemini: "#9085e9", deepseek: "#d55181", nvidia: "#c98500" };
 export const agentColor = (id: string) => AGENT_COLORS[id] ?? "#818c9e";
 
-const CELL: Record<string, string> = {
-  BUY: "bg-emerald-500/80 text-on-bad",
-  SELL: "bg-rose-500/80 text-on-bad",
-  HOLD: "bg-slate-600/60 text-ink-2",
-};
-
-/** Agents × the latest real decisions: what each voted, the fusion result and the risk outcome. */
-export function ConsensusHeatmap({ limit = 12 }: { limit?: number }) {
-  const t = useT();
-  const signals = useSignals({ limit: limit * 2 });
-  const agents = useAgents();
-  const rows = (signals.data?.items ?? []).filter((s) => !s.simulated).slice(0, limit).reverse();
-  if (signals.isPending) return <Loading />;
-  if (!rows.length) return <EmptyState title="No real AI decisions yet" compact>{"Each analysis run adds a column here."}</EmptyState>;
-  const ids = [...new Set([...AGENT_ORDER, ...rows.flatMap((s) => s.agents.map((a) => a.agent_id))])].filter((id) => rows.some((s) => s.agents.some((a) => a.agent_id === id)) || AGENT_ORDER.includes(id));
-  const name = (id: string) => agents.data?.find((a) => a.id === id)?.display_name ?? id;
-  const cols = `minmax(4.5rem,auto) repeat(${rows.length}, minmax(1.4rem, 1fr))`;
-  return (
-    <div className="space-y-3">
-      <div className="overflow-x-auto pb-1">
-        <div className="grid min-w-[22rem] items-center gap-[3px] text-xs" style={{ gridTemplateColumns: cols }} role="table" aria-label={t("Agent votes on the latest decisions")}>
-          <span />
-          {rows.map((s) => <span key={s.id} className="truncate text-center font-mono text-[10px] text-ink-3" title={`${s.instrument} · ${s.created_at}`}>{s.instrument.slice(0, 3)}</span>)}
-          {ids.map((id) => (
-            <Row key={id} label={<><i className="size-2 shrink-0 rounded-sm" style={{ background: agentColor(id) }} />{name(id).split(" ")[0]}</>}>
-              {rows.map((s) => {
-                const out = s.agents.find((a) => a.agent_id === id);
-                const action = out?.action;
-                return (
-                  <span key={s.id} title={`${name(id)} · ${s.instrument} · ${action ?? out?.status ?? t("not selected")}`}
-                    className={cx("grid h-7 place-items-center rounded font-mono text-[11px] font-semibold", action ? CELL[action] : "bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_3px,var(--color-line)_3px_6px)] text-ink-3")}>
-                    {action ? action[0] : "–"}
-                  </span>
-                );
-              })}
-            </Row>
-          ))}
-          <Row label={<b className="text-ink"><T>Fusion</T></b>}>
-            {rows.map((s) => (
-              <Link key={s.id} to={`/signals/${s.id}`} title={t("Open {instrument} {action}", { instrument: s.instrument, action: s.research_action })}
-                className={cx("grid h-7 place-items-center rounded font-mono text-[11px] font-semibold ring-1 ring-inset ring-white/25 hover:ring-white/60", CELL[s.research_action])}>
-                {s.research_action[0]}
-              </Link>
-            ))}
-          </Row>
-          <Row label={<T>Risk (preliminary)</T>}>
-            {rows.map((s) => (
-              <span key={s.id} className={cx("text-center text-xs font-bold", s.risk_outcome === "approved" ? "text-emerald-400" : s.risk_outcome === "rejected" ? "text-rose-400" : "text-ink-3")}
-                title={t(RISK_STEP[s.risk_outcome] ?? s.risk_outcome)}>{s.risk_outcome === "approved" ? "✓" : s.risk_outcome === "rejected" ? "✕" : "·"}</span>
-            ))}
-          </Row>
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-3">
-        <span className="inline-flex items-center gap-1"><i className="size-2.5 rounded-sm bg-emerald-500/75" />B BUY</span>
-        <span className="inline-flex items-center gap-1"><i className="size-2.5 rounded-sm bg-rose-500/75" />S SELL</span>
-        <span className="inline-flex items-center gap-1"><i className="size-2.5 rounded-sm bg-slate-600/60" />H HOLD</span>
-        <span><T>– abstained · ✓ pre-approved by risk, not an entry · ✕ rejected · click Fusion to open</T></span>
-      </div>
-    </div>
-  );
-}
-
-function Row({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <>
-      <span className="flex items-center gap-1.5 whitespace-nowrap pr-2 text-ink-2">{label}</span>
-      {children}
-    </>
-  );
-}
-
-/** A semicircle gauge of a used limit; unknown is drawn empty and says so. */
-export function SemiGauge({ value, max, format, label }: { value: number | null | undefined; max: number | null | undefined; format: (v: number) => string; label: string }) {
-  const t = useT();
-  const known = value !== null && value !== undefined && max !== null && max !== undefined && max > 0;
-  const r = known ? Math.min(1, Math.max(0, value / max)) : 0;
-  const tone = !known ? "var(--color-ink-3)" : r >= 1 ? "var(--bad)" : r >= 0.8 ? "var(--warn)" : "var(--ok)";
-  const cx0 = 100, cy = 96, R = 78;
-  const a = Math.PI * (1 - Math.max(r, 0.005));
-  const ex = cx0 + R * Math.cos(a), ey = cy - R * Math.sin(a);
-  return (
-    <figure className="m-0 text-center">
-      <svg viewBox="0 0 200 112" className="mx-auto w-full max-w-[11rem]" role="meter" aria-label={t(label)} aria-valuenow={known ? value : undefined} aria-valuemin={0} aria-valuemax={max ?? undefined}>
-        <path d={`M${cx0 - R},${cy}A${R},${R} 0 0 1 ${cx0 + R},${cy}`} fill="none" className="stroke-surface-2" strokeWidth={13} strokeLinecap="round" />
-        {known && <path d={`M${cx0 - R},${cy}A${R},${R} 0 0 1 ${ex.toFixed(1)},${ey.toFixed(1)}`} fill="none" stroke={tone} strokeWidth={13} strokeLinecap="round" />}
-        <text x={cx0} y={cy - 14} textAnchor="middle" fontSize={30} fontWeight={650} className="fill-ink">{known ? format(value) : "—"}</text>
-        <text x={cx0} y={cy + 10} textAnchor="middle" fontSize={16} className="fill-ink-3">{known ? t("of {max}", { max: format(max) }) : t("unknown")}</text>
-      </svg>
-      <figcaption className="-mt-1 text-xs text-ink-2">{t(label)}</figcaption>
-    </figure>
-  );
-}

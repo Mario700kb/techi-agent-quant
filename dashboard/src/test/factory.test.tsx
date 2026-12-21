@@ -126,8 +126,8 @@ describe("Strategy Factory", () => {
     expect(await screen.findByText("Versionet e strategjive")).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { name: /Menaxheri i strategjive/ }).length).toBeGreaterThan(0);
     await userEvent.click(screen.getAllByRole("link", { name: "Kërkimi dhe mësimi" })[0]!); // V3.1: the area, then its tab
-    await userEvent.click(screen.getAllByRole("link", { name: /Mjete të avancuara/ })[0]!);
-    await userEvent.click(await screen.findByRole("tab", { name: "Kostot e tregut" }));
+    await userEvent.click(screen.getAllByRole("link", { name: /Mjetet dhe arkivi/ })[0]!);
+    await userEvent.click(await screen.findByRole("link", { name: /Kostot e tregut/ }));
     expect(await screen.findByText("Ende jo përfaqësues")).toBeInTheDocument();
   });
 });

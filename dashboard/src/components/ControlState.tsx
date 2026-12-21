@@ -1,9 +1,10 @@
 import { Link } from "react-router";
-import { useControlState } from "../api/hooks";
+import { useBroker, useControlState } from "../api/hooks";
 import type { ControlState, SchedulerMode } from "../api/types";
 import { useT } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 import type { Tone } from "../lib/status";
-import { Badge, cx, Notice, Timestamp } from "./ui";
+import { Badge, Notice, Timestamp } from "./ui";
 
 export const MODE_LABEL: Record<SchedulerMode, string> = {
   FIXED_INTERVAL: "Fixed interval",
@@ -11,7 +12,7 @@ export const MODE_LABEL: Record<SchedulerMode, string> = {
   ADAPTIVE_HYBRID: "Adaptive hybrid",
 };
 
-const SCHEDULER_STATUS: Record<ControlState["scheduler"]["status"], { label: string; tone: Tone }> = {
+export const SCHEDULER_STATUS: Record<ControlState["scheduler"]["status"], { label: string; tone: Tone }> = {
   off: { label: "Schedule off", tone: "warn" },
   halted: { label: "Intraday analysis stopped", tone: "bad" },
   worker_off: { label: "Scheduler worker off", tone: "warn" },
@@ -21,6 +22,12 @@ const SCHEDULER_STATUS: Record<ControlState["scheduler"]["status"], { label: str
   overdue: { label: "No recent scheduled run", tone: "warn" },
   recent: { label: "Recent scheduled run", tone: "ok" },
 };
+/** Why no scheduled analysis starts now; null while the schedule works. An unread state says so and is never "running". */
+export function scheduleWaits(state: { data?: ControlState; isError: boolean }): string | null {
+  if (state.isError) return "Schedule state unknown";
+  const s = state.data?.scheduler.status;
+  return s && ["off", "worker_off", "paid_off", "dry_run", "overdue"].includes(s) ? SCHEDULER_STATUS[s].label : null;
+}
 const EA_STATUS: Record<ControlState["ea_bridge_status"], { label: string; tone: Tone }> = {
   inert: { label: "Inert", tone: "neutral" },
   unverified: { label: "UNVERIFIED", tone: "warn" },
@@ -29,41 +36,40 @@ const EA_STATUS: Record<ControlState["ea_bridge_status"], { label: string; tone:
   ready: { label: "Ready", tone: "ok" },
 };
 
-export const ANALYSIS_SCHEDULE_LINK = "/settings/ai-providers#analysis-schedule";
+export const ANALYSIS_SCHEDULE_LINK = "/settings/schedule#analysis-schedule";
 
-/** On every page only what needs attention (nothing when all is as intended); ``full`` lists the whole state (System, AI Scheduler). */
-export function ControlStateRibbon({ full = false }: { full?: boolean }) {
+/** On every page: only what stops every engine, or that the state itself could not be read. */
+export function ControlStateBanner() {
+  const t = useT();
+  const st = useServerText();
+  const query = useControlState();
+  const broker = useBroker().data;
+  const foreign = broker?.account && broker.account.kind !== "demo";
+  const rejected = (broker?.state === "rejected" || foreign) && <div className="mb-4"><Notice tone="bad" title={foreign ? t("The connected account is {kind}", { kind: broker.account!.kind.toUpperCase() }) : "Non-DEMO account rejected"}>{t("The terminal is logged into an account that is not DEMO. Its data are refused and no engine uses it.")}{broker?.detail ? ` ${st(broker.detail)}` : ""}</Notice></div>;
+  if (query.isError) return <>{rejected}<div className="mb-4"><Notice tone="warn" title="Control state unavailable" /></div></>;
+  if (!query.data?.kill_switch_engaged) return rejected || null;
+  return <>{rejected}<div className="mb-4"><Notice tone="bad" title="Global kill switch engaged">{t("Every engine refuses new entries; it is released only from the command line.")} <code>uv run maq kill-switch release</code></Notice></div></>;
+}
+
+/** The whole effective state in one row (AI Scheduler). */
+export function ControlStateRibbon() {
   const t = useT();
   const query = useControlState();
   const state = query.isError ? undefined : query.data;
   const scheduler = state ? SCHEDULER_STATUS[state.scheduler.status] : undefined;
   const ea = state ? EA_STATUS[state.ea_bridge_status] : undefined;
-  const calm = state && scheduler && ea && !state.kill_switch_engaged && scheduler.tone !== "warn" && scheduler.tone !== "bad" && ea.tone !== "warn" && ea.tone !== "bad";
-  if (!full && (calm || (!state && !query.isError))) return null;
-
   return (
-    <div role="region" aria-label={t(full ? "Effective system state" : "Needs attention")}
-      className={cx("flex flex-wrap items-center gap-1.5", full ? "rounded-xl border border-line bg-surface px-4 py-3" : "border-b border-line bg-surface px-4 py-1.5 lg:px-6 2xl:px-7")}>
+    <div role="region" aria-label={t("Effective system state")} className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-surface px-4 py-3">
       {!state || !scheduler || !ea ? (
-        <Badge tone={query.isError ? "warn" : "neutral"}>
-          {t(query.isError ? "Control state unavailable" : "Loading control state")}
-        </Badge>
+        <Badge tone={query.isError ? "warn" : "neutral"}>{t(query.isError ? "Control state unavailable" : "Loading control state")}</Badge>
       ) : (
         <>
-          <Link to="/scheduler" className="rounded-md focus-visible:outline-2 focus-visible:outline-accent">
-            <Badge tone={scheduler.tone}>{t(scheduler.label)} · {t(MODE_LABEL[state.scheduler.mode])}</Badge>
-          </Link>
-          {full && <Badge tone="neutral">
-            {t("Paid AI")} · {t(state.paid_execution_enabled ? "ON" : "OFF")}
-          </Badge>}
-          {(full || state.kill_switch_engaged) && <Badge tone={state.kill_switch_engaged ? "bad" : "neutral"}>
-            {t("Kill switch")} · {t(state.kill_switch_engaged ? "Engaged" : "Released")}
-          </Badge>}
-          {(full || ea.tone === "warn" || ea.tone === "bad") && <Badge tone={ea.tone}>{t("EA bridge")} · {t(ea.label)}</Badge>}
-          {full && <Badge>{state.mt5_login_masked ? `MT5 ${state.mt5_login_masked}` : t("MT5 identity unavailable")}</Badge>}
-          {full && <Badge title={state.commit ?? undefined}>
-            {state.release ?? t("Release unknown")} · {state.commit?.slice(0, 12) ?? t("Commit unknown")}
-          </Badge>}
+          <Link to="/scheduler" className="rounded-md focus-visible:outline-2 focus-visible:outline-accent"><Badge tone={scheduler.tone}>{t(scheduler.label)} · {t(MODE_LABEL[state.scheduler.mode])}</Badge></Link>
+          <Badge>{t("Paid AI")} · {t(state.paid_execution_enabled ? "ON" : "OFF")}</Badge>
+          <Badge tone={state.kill_switch_engaged ? "bad" : "neutral"}>{t("Kill switch")} · {t(state.kill_switch_engaged ? "Engaged" : "Released")}</Badge>
+          <Badge tone={ea.tone}>{t("EA bridge")} · {t(ea.label)}</Badge>
+          <Badge>{state.mt5_login_masked ? `MT5 ${state.mt5_login_masked}` : t("MT5 identity unavailable")}</Badge>
+          <Badge title={state.commit ?? undefined}>{state.release ?? t("Release unknown")} · {state.commit?.slice(0, 12) ?? t("Commit unknown")}</Badge>
         </>
       )}
     </div>

@@ -76,9 +76,9 @@ describe("Market freshness (Phase 2.5)", () => {
       observed_at: null, suggested_offset_hours: 2, warning: "ticks arrive 7200s in the future: restart with --server-offset-hours 2",
     };
     mockApi(scenarios.loaded, { market });
-    renderApp("/trading");
+    renderApp("/trading/intraday?tab=demo");
     const card = (await screen.findByText("Instruments")).closest("section")!;
-    expect(await within(card).findByText("Broker server time looks wrong")).toBeInTheDocument();
+    expect(await screen.findByText("Broker server time looks wrong")).toBeInTheDocument();
     for (const label of ["FRESH", "STALE", "MARKET CLOSED", "UNAVAILABLE"]) expect(within(card).getAllByText(label).length).toBeGreaterThan(0);
     expect(within(card).getByText(/while the market should be open/)).toBeInTheDocument();
   });
@@ -112,7 +112,7 @@ describe("Build metadata and runtime (Phase 2.5)", () => {
     mockApi(scenarios.loaded);
     renderApp("/health");
     expect(await screen.findByText(/commit UNKNOWN/)).toBeInTheDocument();
-    expect((await screen.findAllByText("0.1.0+unknown")).length).toBeGreaterThanOrEqual(2); // stat + footer
+    expect((await screen.findAllByText("0.1.0+unknown")).length).toBeGreaterThan(0);
   });
 
   it("shows the running commit and asks for a restart when the checkout moved", async () => {

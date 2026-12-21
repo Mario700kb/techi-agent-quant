@@ -128,8 +128,8 @@ function CampaignProvenance({ campaigns }: { campaigns: ResearchCampaign[] }) {
           { key: "p", header: "AI research", cell: (c) => <Badge tone={c.ai_research_effective === "excluded" ? "info" : "warn"}>{c.ai_research_effective === "excluded" ? "EXCLUDED" : "ELIGIBLE ONLY"}</Badge> },
           { key: "s", header: "Research sources", wrap: true, cell: (c) => <span className="text-xs">{researchSources(c, t)}</span> },
           { key: "snap", header: "Snapshot", cell: (c) => <span className="num text-xs" title={c.snapshot?.sha256}>{short(c.snapshot?.sha256)}</span> },
-          { key: "ds", header: "Dataset", hideBelow: "lg", cell: (c) => <span className="num text-xs" title={c.snapshot?.dataset_sha256}>{short(c.snapshot?.dataset_sha256)}</span> },
-          { key: "ctx", header: "Generation contexts", align: "right", hideBelow: "md", cell: (c) => <span className="num">{c.snapshot?.research_sources?.generation_contexts.length ?? DASH}</span> },
+          { key: "ds", header: "Dataset", cell: (c) => <span className="num text-xs" title={c.snapshot?.dataset_sha256}>{short(c.snapshot?.dataset_sha256)}</span> },
+          { key: "ctx", header: "Generation contexts", align: "right", cell: (c) => <span className="num">{c.snapshot?.research_sources?.generation_contexts.length ?? DASH}</span> },
         ]} />
     </Card>
   );
@@ -179,12 +179,12 @@ function TrialsTable({ backtests, selected, onSelect }: { backtests: ResearchBac
         empty={<EmptyState compact title="No backtest recorded yet" />} columns={[
           { key: "r", header: "Trial row", cell: (b) => <span className={cx("num", b.row === selected && "font-semibold text-ink underline decoration-field underline-offset-2 hover:decoration-ink")} aria-current={b.row === selected ? "true" : undefined}>#{b.row}</span> },
           { key: "s", header: "Strategy", cell: (b) => <span className="text-xs">{b.strategy_id ?? DASH} v{b.version ?? DASH}</span> },
-          { key: "c", header: "Campaign", hideBelow: "md", cell: (b) => b.campaign ?? DASH },
-          { key: "sv", header: "Server", hideBelow: "lg", cell: (b) => b.server ?? DASH },
+          { key: "c", header: "Campaign", cell: (b) => b.campaign ?? DASH },
+          { key: "sv", header: "Server", cell: (b) => b.server ?? DASH },
           { key: "v", header: "Verdict", cell: (b) => <Badge tone={b.verdict === "PASS" ? "ok" : b.verdict === "FAIL" ? "bad" : "warn"}>{b.verdict}</Badge> },
           { key: "n", header: "Configurations / gate runs", align: "right", cell: (b) => <span className="num">{b.runs} / {b.gate_runs}</span> },
-          { key: "d", header: "Corrected DSR (N · max over configurations)", align: "right", hideBelow: "md", cell: (b) => <span className="num text-xs">{b.corrected_dsr_n ?? DASH} · {dsrNum(b.corrected_dsr_max)}</span> },
-          { key: "t", header: "Recorded", hideBelow: "lg", cell: (b) => <Timestamp iso={b.created_at} /> },
+          { key: "d", header: "Corrected DSR (N · max over configurations)", align: "right", cell: (b) => <span className="num text-xs">{b.corrected_dsr_n ?? DASH} · {dsrNum(b.corrected_dsr_max)}</span> },
+          { key: "t", header: "Recorded", cell: (b) => <Timestamp iso={b.created_at} /> },
         ]} />
     </Card>
   );
@@ -225,7 +225,7 @@ function ConfigurationsTable({ bt }: { bt: ResearchBacktest }) {
           { key: "in", header: "IS net (Σ monthly)", align: "right", cell: (x) => <span className="num text-ink">{num(sum(x.in_sample?.monthly_net))}</span> },
           { key: "om", header: "OOS months", align: "right", cell: (x) => <span className="num">{x.out_of_sample ? Object.keys(x.out_of_sample.monthly_net).length : DASH}</span> },
           { key: "on", header: "OOS net (Σ monthly)", align: "right", cell: (x) => <span className="num text-teal-400">{num(sum(x.out_of_sample?.monthly_net))}</span> },
-          { key: "od", header: "OOS daily points", align: "right", hideBelow: "md", cell: (x) => <span className="num">{x.out_of_sample?.daily.length ?? DASH}</span> },
+          { key: "od", header: "OOS daily points", align: "right", cell: (x) => <span className="num">{x.out_of_sample?.daily.length ?? DASH}</span> },
         ]} />
       )}
     </Card>
@@ -258,9 +258,9 @@ function MarketResearchRecords({ data }: { data: ResearchOverview }) {
           { key: "r", header: "Row", cell: (s) => <span className="num">#{s.row}</span> },
           { key: "h", header: "Snapshot sha256", cell: (s) => <span className="num text-xs" title={s.sha256 ?? undefined}>{short(s.sha256)}</span> },
           { key: "v", header: "Identity", cell: (s) => <Badge tone={s.verified ? "ok" : "bad"}>{s.verified ? "VERIFIED" : "MISMATCH"}</Badge> },
-          { key: "f", header: "Format / window", hideBelow: "md", cell: (s) => <span className="text-xs">{s.format ?? DASH} · {s.window ?? DASH}</span> },
+          { key: "f", header: "Format / window", cell: (s) => <span className="text-xs">{s.format ?? DASH} · {s.window ?? DASH}</span> },
           { key: "t", header: "Recorded", cell: (s) => <Timestamp iso={s.created_at} /> },
-          { key: "b", header: "By", hideBelow: "lg", cell: (s) => s.recorded_by ?? DASH },
+          { key: "b", header: "By", cell: (s) => s.recorded_by ?? DASH },
         ]} />
     </Card>
   );
@@ -275,9 +275,9 @@ function Artifacts({ artifacts }: { artifacts: ResearchArtifact[] }) {
         { key: "k", header: "Kind", cell: (a) => <span className="font-mono text-xs">{a.kind}</span> },
         { key: "b", header: "Bound trial", align: "right", cell: (a) => <span className="num">{a.bound_trial_row ?? DASH}</span> },
         { key: "l", header: "Label", wrap: true, cell: (a) => <span className="text-xs">{a.label ? st(a.label) : DASH}</span> },
-        { key: "d", header: "Verified digests", align: "right", hideBelow: "md", cell: (a) => <span className="num">{a.verified_digests ?? DASH}</span> },
-        { key: "g", header: "Gate runs", align: "right", hideBelow: "md", cell: (a) => <span className="num">{a.gate_runs.length}</span> },
-        { key: "t", header: "Recorded", hideBelow: "lg", cell: (a) => <Timestamp iso={a.created_at} /> },
+        { key: "d", header: "Verified digests", align: "right", cell: (a) => <span className="num">{a.verified_digests ?? DASH}</span> },
+        { key: "g", header: "Gate runs", align: "right", cell: (a) => <span className="num">{a.gate_runs.length}</span> },
+        { key: "t", header: "Recorded", cell: (a) => <Timestamp iso={a.created_at} /> },
       ]} />
     </Card>
   );

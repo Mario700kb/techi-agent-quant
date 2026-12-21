@@ -1151,7 +1151,11 @@ code reads, add it to the schema too.
 - V3.1 is the permanent design baseline: refine in place, never a V3.2. Nine areas in `components/Layout.tsx` `NAV_GROUPS`; their pages are tabs.
 - Colours have one meaning (`index.css`): coral = primary action and current page only, red fill = emergency stop only, engine colours = identity only.
 - The two MT5 ledgers are never added up. A figure the server does not give is a dash or an empty state, never an estimate.
-- Reuse `EnginePanel`, `ToolTable`, `ColumnChart`, `EquityChart`, `useFullScreen`, `IntradayStops`, `ScalpingStops`. A hidden page never reads its session
+- One trading workspace: `/trading/{intraday|scalping|crypto}` (`IntradayWorkspace`, `ScalpingWorkspace`, `CryptoWorkspace` on `workspace.tsx`); `/charts*` redirects.
+- Reuse `kit`, `kitV31`, `ToolTable`, `Lines`, `ColumnChart`, `EquityChart`, `useFullScreen`, `IntradayStops`, `ScalpingStops`. A function the design does not show stays
+  in a lazy `TechDetails` at the foot of its page (`data-fold="lazy"`: read only once opened). `ControlStateBanner` warns on every page.
+- The design's own steps: the side-by-side grids start at 1600 px (`2xl`), the chart's panels at 1024 px; a phone scrolls a whole table sideways, it hides no column.
+- `pollingBudget.test.tsx` limits the reads of every page: slow a read down, never raise the limit. A hidden page never reads its session
   (`SessionWarning`): that read extends it.
 - A UI-only change ships with `techi-deploy dashboard` (`deploy/runbooks/dashboard-deploy.md`): never recreate the API for it.
 

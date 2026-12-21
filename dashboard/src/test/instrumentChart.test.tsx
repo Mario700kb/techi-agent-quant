@@ -81,11 +81,15 @@ describe("instrument chart price line", () => {
     const { rerender } = render(<InstrumentChart instrument="TEST" timeframe="M1" height={300} />);
     tick = quote({ freshness: "fresh", bid: 1002, time: new Date(at).toISOString() });
     rerender(<InstrumentChart instrument="TEST" timeframe="M1" height={300} />);
+    // the values of a bar stand under the pointer
+    const point = () => act(() => { screen.getByRole("img", { name: /TEST M1 candlestick chart/ }).dispatchEvent(Object.assign(new MouseEvent("pointermove", { clientX: 670, clientY: 40, bubbles: true }), { pointerType: "mouse" })); });
     const header = () => screen.getByRole("img", { name: /TEST M1 candlestick chart/ }).closest("div.min-w-0")!;
+    point();
     expect(header()).toHaveTextContent(/O\s*1,003\.00/);
     barsSource = { ...A, account_login_masked: "*****111" }; // bars and quotes now from the new account
     tick = quote({ freshness: "fresh", bid: 1050, time: new Date(at).toISOString() });
     rerender(<InstrumentChart instrument="TEST" timeframe="M1" height={300} />);
+    point();
     expect(header()).toHaveTextContent(/O\s*1,050\.00/);
     expect(header()).toHaveTextContent(/L\s*1,050\.00/);
   });

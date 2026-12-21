@@ -114,7 +114,6 @@ it("the Execution Monitor separates the technical outcome from the verdict and s
     ai_schedule: { enabled: true, interval_minutes: 30, max_runs_per_day: 44, runs_today: 3, instruments: ["XAUUSD"] }, recent_sandboxes: [], notice: "n" },
     "monitor/active": { format: "x", at: "x", active: 1, jobs_queued: 0, jobs_running: 1, analysis: 0, confirmatory_looks: [], campaigns_running: 0, studies_running: 0 } });
   renderApp("/executions");
-  expect(await screen.findByText("1 executing")).toBeInTheDocument();
   expect(await screen.findByText("g4c-0001 · r013-ev")).toBeInTheDocument();
   expect(screen.getByText("fail")).toBeInTheDocument();
   fireEvent.click(screen.getByText("backtest abc"));

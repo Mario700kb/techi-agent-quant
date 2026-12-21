@@ -11,6 +11,8 @@ import { aiConfig, schedulerApi } from "../api/client";
 import { useControlState, useHoldAnalytics, useScheduler } from "../api/hooks";
 import type { ContextState, ControlState, HoldAnalytics, RiskStatus, SchedulerChanges, SchedulerEvent, SchedulerMode, SchedulerSettings, SchedulerView } from "../api/types";
 import { ControlStateRibbon, MODE_LABEL, SchedulerBanner } from "../components/ControlState";
+import { SchedulerCards } from "../components/aiViews";
+import { TechDetails } from "../components/kit";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
 import { Badge, Button, Card, DataTable, EmptyState, ErrorState, KeyValue, Loading, Notice, PageHeader, QueryView, Timestamp } from "../components/ui";
 import { DASH } from "../lib/format";
@@ -105,13 +107,13 @@ export function SchedulerPage() {
   const reauth = useReauth(windowOpen, [["scheduler"], ["control-state"], ["analysis-schedule"]]);
   return (
     <>
-      <PageHeader title="AI Scheduler" description="When the AI analysis runs, what the market scanner sees, and the AI market context. Nothing on this page can trade." />
+      <PageHeader title="Scheduler" description="When the AI analysis runs, what the market scanner sees, and the AI market context. Nothing on this page can trade." />
       <div className="space-y-4">
-        <ControlStateRibbon full />
+        <SchedulerCards />
         {control.isError && <Notice tone="warn" title="Control state unavailable" />}
         {!control.isError && control.data && <SchedulerBanner state={control.data.scheduler} />}
         <QueryView query={query}>{(data) => (
-          <Body data={data} state={control.isError ? undefined : control.data?.scheduler} ask={reauth.ask} />
+          <TechDetails summary="Switch, mode, quotas, market context and scanner events"><div className="space-y-4"><ControlStateRibbon /><Body data={data} state={control.isError ? undefined : control.data?.scheduler} ask={reauth.ask} /></div></TechDetails>
         )}</QueryView>
       </div>
       {reauth.dialog}
@@ -476,7 +478,7 @@ function HoldBody({ data }: { data: HoldAnalytics }) {
         { key: "hold", header: "HOLD %", align: "right", cell: (a) => <span className="num">{a.hold_pct ?? DASH}</span> },
         { key: "fail", header: "Failed", align: "right", cell: (a) => <span className="num">{a.failed}</span> },
         { key: "conf", header: "Confidence HOLD / direction", align: "right", cell: (a) => <span className="num">{a.confidence_hold?.toFixed(2) ?? DASH} / {a.confidence_directional?.toFixed(2) ?? DASH}</span> },
-        { key: "lat", header: "Latency p50 / p90 (s)", align: "right", hideBelow: "md", cell: (a) => <span className="num">{a.latency_p50_s ?? DASH} / {a.latency_p90_s ?? DASH}</span> },
+        { key: "lat", header: "Latency p50 / p90 (s)", align: "right", cell: (a) => <span className="num">{a.latency_p50_s ?? DASH} / {a.latency_p90_s ?? DASH}</span> },
       ]} />
       <DataTable dense rows={themes} rowKey={(r) => r.code} empty={<EmptyState compact title="No HOLD reason codes recorded" />} columns={[
         { key: "theme", header: "Agents' HOLD reasons (theme)", cell: (r) => t(THEME_LABEL[r.code] ?? r.code) },

@@ -7,7 +7,7 @@ import { useServerText } from "../lib/serverText";
 // here, sent once, then cleared. The login is only ever shown masked. Orders stay locked.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { MonitorCog, ShieldCheck } from "lucide-react";
+import { ChevronRight, MonitorCog, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, mt5Config, terminalAccounts } from "../api/client";
 import { useQuery } from "@tanstack/react-query";
@@ -16,7 +16,13 @@ import { useBroker, useMt5Accounts } from "../api/hooks";
 import type { AccountTransitionView, BrokerView, Mt5AccountView, Mt5AccountsView, TerminalConnectionPhase } from "../api/types";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
 import { accountTypeName } from "../components/CandleChart";
-import { Badge, Button, Card, KeyValue, Notice, PageHeader, QueryView, Timestamp } from "../components/ui";
+import { Icon } from "../components/icons";
+import { TechDetails } from "../components/kit";
+import { FieldRow, StateWord } from "../components/kitV31";
+import { chipClass } from "../components/ToolTable";
+import { Badge, Button, Card, KeyValue, Modal, Notice, PageHeader, QueryView, Timestamp } from "../components/ui";
+import { DASH } from "../lib/format";
+import { terminalTitle } from "../lib/terminals";
 import type { Tone } from "../lib/status";
 
 /** v03.4.8: what each in-progress transition state means for the operator. */
@@ -127,37 +133,46 @@ function Body({ data, ask, windowOpen }: { data: Mt5AccountsView; ask: Ask; wind
   const [chosen, setChosen] = useSearchParam("terminal");
   const ids = (terminals.data?.terminals ?? []).filter((x) => x.installed || x.terminal_id === "primary").map((x) => x.terminal_id);
   const terminal = chosen && ids.includes(chosen) ? chosen : "primary";
+  const [replacing, setReplacing] = useState<string | null>(null);
+  const change = (id: string) => { setReplacing(null); window.requestAnimationFrame(() => { setReplacing(id); document.getElementById("mt5-stored")?.setAttribute("open", ""); document.getElementById(`mt5-account-${id}`)?.scrollIntoView?.({ block: "center" }); }); };
+  const accountOf = (id: string) => data.accounts.find((a) => a.terminal === id) ?? (id === "primary" ? data.accounts.find((a) => a.is_active) : undefined);
   return (
     <div className="space-y-4">
-      <div role="tablist" aria-label={t("Terminal")} className="flex flex-wrap gap-2">
-        {(ids.length ? ids : ["primary"]).map((id) => (
-          <button key={id} type="button" role="tab" aria-selected={terminal === id} onClick={() => setChosen(id)}
-            className={terminal === id ? "rounded-md border border-action px-3 py-1 text-xs font-medium" : "rounded-md border border-line px-3 py-1 text-xs"}>
-            {id}
-          </button>
-        ))}
+      <div className="grid items-stretch gap-4 2xl:grid-cols-2">
+        {(ids.length ? ids : ["primary"]).map((id) => <TerminalStatus key={id} terminal={id} ask={ask} account={accountOf(id)} onChangePassword={change} />)}
       </div>
-      <TerminalStatus terminal={terminal} ask={ask} />
       {!data.gateway_admin && (
         <Notice tone="warn" title="Account switching is not available on this server">
           <T>Accounts can be stored, but activating needs the gateway admin route (MAQ_GATEWAY_ADMIN_TOKEN_FILE on the api and the gateway). Until then the terminal keeps the account set up on the server.</T>
         </Notice>
       )}
-      <p className="flex items-center gap-1.5 text-xs text-ink-3">
-        <ShieldCheck className="size-3.5" aria-hidden />
-        {st(data.notice)} <T>Changes need your password and an authenticator code; after that, 5 minutes without a code.</T>
-        {windowOpen && data.reauth_expires_at && (
-          <Badge tone="ok">{t("CONFIRMED UNTIL {time}", { time: new Date(data.reauth_expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}</Badge>
-        )}
-      </p>
-      {data.demo_servers && data.demo_servers.length > 0 && (
-        <p className="text-xs text-ink-3">{t("Allowed DEMO servers: {servers}", { servers: data.demo_servers.join(", ") })}</p>
-      )}
-      {data.accounts.map((account) => (
-        <AccountCard key={account.id} account={account} ask={ask} gatewayAdmin={data.gateway_admin} terminal={terminal}
-          busy={!!data.transition && data.transition.state !== "idle" && data.transition.state !== "degraded"} />
-      ))}
-      <AddAccountForm ask={ask} first={data.accounts.length === 0} />
+      <details id="mt5-stored" className="group rounded-xl border border-line bg-surface" open={data.accounts.length === 0 || chosen !== null}>
+        <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2 px-4 text-[15px] font-semibold text-ink [&::-webkit-details-marker]:hidden"><ChevronRight className="size-4 text-ink-3 transition-transform group-open:rotate-90" aria-hidden /><T>Stored accounts: passwords, account type and connection</T></summary>
+        <div className="space-y-4 border-t border-line p-4">
+          <div className="flex flex-wrap items-center gap-3 text-[13px] text-ink-3"><T>Connect an account to</T>
+            <div role="tablist" aria-label={t("Terminal")} className="flex flex-wrap gap-2">
+              {(ids.length ? ids : ["primary"]).map((id) => (
+                <button key={id} type="button" role="tab" aria-selected={terminal === id} onClick={() => setChosen(id)} className={chipClass(terminal === id)}>{id}</button>
+              ))}
+            </div>
+          </div>
+          <p className="flex items-center gap-1.5 text-xs text-ink-3">
+            <ShieldCheck className="size-3.5" aria-hidden />
+            {st(data.notice)} <T>Changes need your password and an authenticator code; after that, 5 minutes without a code.</T>
+            {windowOpen && data.reauth_expires_at && (
+              <Badge tone="ok">{t("CONFIRMED UNTIL {time}", { time: new Date(data.reauth_expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}</Badge>
+            )}
+          </p>
+          {data.demo_servers && data.demo_servers.length > 0 && (
+            <p className="text-xs text-ink-3">{t("Allowed DEMO servers: {servers}", { servers: data.demo_servers.join(", ") })}</p>
+          )}
+          {data.accounts.map((account) => (
+            <AccountCard key={account.id} account={account} ask={ask} gatewayAdmin={data.gateway_admin} terminal={terminal} replace={replacing === account.id}
+              busy={!!data.transition && data.transition.state !== "idle" && data.transition.state !== "degraded"} />
+          ))}
+          <AddAccountForm ask={ask} first={data.accounts.length === 0} />
+        </div>
+      </details>
     </div>
   );
 }
@@ -212,7 +227,7 @@ function AddAccountForm({ ask, first }: { ask: Ask; first: boolean }) {
   );
 }
 
-function AccountCard({ account, ask, gatewayAdmin, busy, terminal }: { account: Mt5AccountView; ask: Ask; gatewayAdmin: boolean; busy: boolean; terminal: string }) {
+function AccountCard({ account, ask, gatewayAdmin, busy, terminal, replace }: { account: Mt5AccountView; ask: Ask; gatewayAdmin: boolean; busy: boolean; terminal: string; /** open with the new password asked */ replace: boolean }) {
   const st = useServerText();
   const t = useT();
   const client = useQueryClient();
@@ -220,6 +235,7 @@ function AccountCard({ account, ask, gatewayAdmin, busy, terminal }: { account: 
   const [newPassword, setNewPassword] = useState<string | null>(null);
   const [newInvestor, setNewInvestor] = useState(account.password?.mode === "investor");
   const [accountType, setAccountType] = useState(account.account_type ?? "");
+  useEffect(() => { if (replace) setNewPassword(""); }, [replace]);
   useEffect(() => setLabel(account.label), [account.version, account.label]);
   useEffect(() => setAccountType(account.account_type ?? ""), [account.version, account.account_type]);
   // v03.7.3: an account bound to a further terminal shows that terminal's live phase (the same query as its card)
@@ -238,7 +254,7 @@ function AccountCard({ account, ask, gatewayAdmin, busy, terminal }: { account: 
       ? { tone: "neutral" as Tone, label: "INACTIVE · LAST LOGIN OK" }
       : STATUS[account.status];
   return (
-    <section aria-label={t("MT5 account {label}", { label: account.label })} className="space-y-3 rounded-xl border border-line bg-surface p-4">
+    <section id={`mt5-account-${account.id}`} aria-label={t("MT5 account {label}", { label: account.label })} className="space-y-3 rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-semibold text-ink">{account.label}</span>
         {account.is_active && <Badge tone="ok"><T>ACTIVE</T></Badge>}
@@ -348,45 +364,73 @@ function AccountCard({ account, ask, gatewayAdmin, busy, terminal }: { account: 
   );
 }
 
-/** v03.7.2: the chosen terminal's live state, in the same place as its accounts. */
-function TerminalStatus({ terminal, ask }: { terminal: string; ask: Ask }) {
+/** One terminal: the account it holds, its state and its two host actions (Figma V3.1). */
+function TerminalStatus({ terminal, ask, account, onChangePassword }: { terminal: string; ask: Ask; account: Mt5AccountView | undefined; onChangePassword: (id: string) => void }) {
   const t = useT();
   const client = useQueryClient();
   const detail = useQuery(terminalQuery(terminal));
+  const [leaving, setLeaving] = useState(false);
+  const [failed, setFailed] = useState(false);
   const d = detail.data;
   const m = d?.monitor;
   const mgmt = d?.account_management;
   const life = d?.lifecycle;
   const conn = d?.connection;
   const attempt = Boolean(conn?.in_progress || life?.pending);
+  const login = d?.binding?.login_masked ?? account?.login_masked ?? m?.identity?.login_masked;
+  const waiting = attempt ? t("A connection attempt is in progress; wait for it to finish") : undefined;
+  const disconnect = async () => {
+    setFailed(false);
+    try {
+      await terminalAccounts.disconnect(terminal, "disconnect from Settings > MT5 accounts");
+      setLeaving(false);
+    } catch {
+      setFailed(true);
+      return;
+    }
+    for (const key of [["terminal", terminal], ["terminals"], ["mt5-accounts"]]) void client.invalidateQueries({ queryKey: key });
+  };
   return (
-    <Card title={t("Terminal {terminal}", { terminal })} subtitle={t("Connecting an account never authorizes trading; the global and terminal locks stay in force.")}>
-      <KeyValue items={[
-        ["Account", d?.binding ? `${d.binding.server} ${d.binding.login_masked ?? ""}` : t(terminal === "primary" ? "the active account below" : "no account bound")],
-        ["Connection", conn
-          ? <span key="c" className="flex flex-wrap items-center justify-end gap-2"><Badge tone={PHASE[conn.phase].tone}><T>{PHASE[conn.phase].label}</T></Badge>{conn.detail && conn.phase !== "connected" ? <span className="text-xs text-ink-3">{conn.detail}</span> : null}</span>
-          : m ? <Badge key="c" tone={m.state === "connected" ? "ok" : "warn"}>{m.state}</Badge> : "—"],
-        ["Heartbeat", m?.heartbeat_age_seconds == null ? t("no heartbeat yet") : t("{age} s ago (limit {max} s)", { age: Math.round(m.heartbeat_age_seconds), max: m.heartbeat_max_age_seconds })],
-        ["Identity", d?.activation && !d.binding
-          ? <Badge key="i" tone={d.activation.status === "verified" ? "ok" : "warn"}>{d.activation.status === "verified" ? t("active account verified") : d.activation.status}</Badge>
-          : d ? <Badge key="i" tone={d.identity.status === "verified" ? "ok" : "warn"}>{d.identity.status}</Badge> : "—"],
-        ...(mgmt?.last_login ? [["Last login", `${mgmt.last_login.state}: ${mgmt.last_login.detail}`] as [string, string]] : []),
-        ...(mgmt?.retry_after ? [["Next login allowed", mgmt.retry_after] as [string, string]] : []),
-        ...(life?.last_result?.status ? [["Last host action", `${life.last_result.action ?? ""} ${life.last_result.status} ${life.last_result.detail ?? ""}`] as [string, string]] : []),
-        ...(life?.pending ? [["Host request", t("host request pending")] as [string, string]] : []),
-      ]} />
-      {terminal !== "primary" && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button disabled={!life?.available || attempt} title={attempt ? t("A connection attempt is in progress; wait for it to finish") : undefined} onClick={() => ask({
-            title: t("Restart {terminal}", { terminal }), confirmLabel: "Request restart",
-            detail: t("The host recreates only this terminal's container. Accounts, credentials, locks and permissions do not change."),
-            run: (r) => terminalAccounts.restart(terminal, r),
-          })}><T>Restart terminal</T></Button>
-          <Button tone="danger" disabled={!d?.binding || attempt} title={attempt ? t("A connection attempt is in progress; wait for it to finish") : undefined} onClick={async () => {
-            await terminalAccounts.disconnect(terminal, "disconnect from Settings > MT5 accounts");
-            for (const key of [["terminal", terminal], ["terminals"], ["mt5-accounts"]]) void client.invalidateQueries({ queryKey: key });
-          }}><T>Disconnect</T></Button>
-        </div>
+    <Card title={`${terminalTitle(t, terminal, login)} · ${terminal}`} subtitle={[accountTypeName(account?.account_type ?? null) ? t(accountTypeName(account?.account_type ?? null)!) : null, login ? `•••${login.slice(-3)}` : null].filter(Boolean).join(" ") || t("no account bound")}
+      actions={conn && conn.phase !== "connected" ? <Badge tone={PHASE[conn.phase].tone}><T>{PHASE[conn.phase].label}</T></Badge> : <StateWord state={conn?.phase === "connected" || m?.state === "connected" ? "live" : m ? "unavailable" : "idle"} />}>
+      <FieldRow label="Server">{d?.binding?.server ?? account?.server ?? m?.identity?.server ?? DASH}</FieldRow>
+      <FieldRow label="Login">{login ? `•••${login.slice(-3)}` : DASH}</FieldRow>
+      <FieldRow label={account?.password?.mode === "investor" ? "Investor password" : "Password"} action={account && <Button onClick={() => onChangePassword(account.id)}><T>Change…</T></Button>}>{account?.password ? "••••••••" : t("not stored")}</FieldRow>
+      {conn?.detail && conn.phase !== "connected" && <p className="mt-3 text-xs text-amber-400">{conn.detail}</p>}
+      {terminal !== "primary" ? (
+        <>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button disabled={!life?.available || attempt} title={waiting} onClick={() => ask({
+              title: t("Restart {terminal}", { terminal }), confirmLabel: "Request restart",
+              detail: t("The host recreates only this terminal's container. Accounts, credentials, locks and permissions do not change."),
+              run: (r) => terminalAccounts.restart(terminal, r),
+            })}><T>Restart terminal…</T></Button>
+            <Button disabled={!d?.binding || attempt} title={waiting} onClick={() => setLeaving(true)}><span className="text-rose-400"><Icon name="stop" size={16} /></span><T>Disconnect…</T></Button>
+          </div>
+          <p className="mt-2 text-xs text-ink-3"><T>Disconnect stops the tick collection of this terminal and asks for confirmation.</T></p>
+        </>
+      ) : <p className="mt-4 text-xs text-ink-3"><T>This terminal is restarted on the server only.</T></p>}
+      <div className="mt-4"><TechDetails summary="Connection details">
+        <KeyValue items={[
+          ["Heartbeat", m?.heartbeat_age_seconds == null ? t("no heartbeat yet") : t("{age} s ago (limit {max} s)", { age: Math.round(m.heartbeat_age_seconds), max: m.heartbeat_max_age_seconds })],
+          ["Identity", d?.activation && !d.binding
+            ? <Badge key="i" tone={d.activation.status === "verified" ? "ok" : "warn"}>{d.activation.status === "verified" ? t("active account verified") : d.activation.status}</Badge>
+            : d ? <Badge key="i" tone={d.identity.status === "verified" ? "ok" : "warn"}>{d.identity.status}</Badge> : DASH],
+          ...(mgmt?.last_login ? [["Last login", `${mgmt.last_login.state}: ${mgmt.last_login.detail}`] as [string, string]] : []),
+          ...(mgmt?.retry_after ? [["Next login allowed", mgmt.retry_after] as [string, string]] : []),
+          ...(life?.last_result?.status ? [["Last host action", `${life.last_result.action ?? ""} ${life.last_result.status} ${life.last_result.detail ?? ""}`] as [string, string]] : []),
+          ...(life?.pending ? [["Host request", t("host request pending")] as [string, string]] : []),
+        ]} />
+        <p className="mt-2 text-xs text-ink-3"><T>Connecting an account never authorizes trading; the global and terminal locks stay in force.</T></p>
+      </TechDetails></div>
+      {leaving && (
+        <Modal title={t("Disconnect {terminal}?", { terminal: terminalTitle(t, terminal, login) })} onClose={() => setLeaving(false)}>
+          <div className="space-y-3 text-sm text-ink-2">
+            <p><T>The terminal logs out of its account and its prices and ticks stop. An engine that reads this terminal gets no price until an account is connected again. Nothing is sent to a broker.</T></p>
+            {failed && <p role="alert" className="text-xs text-rose-400"><T>The request failed. Check the connection to the API.</T></p>}
+            <div className="flex justify-end gap-2"><Button onClick={() => setLeaving(false)}><T>Cancel</T></Button><Button onClick={() => void disconnect()}><span className="text-rose-400"><Icon name="stop" size={16} /></span><T>Disconnect</T></Button></div>
+          </div>
+        </Modal>
       )}
     </Card>
   );
