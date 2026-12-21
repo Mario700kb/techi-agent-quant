@@ -274,7 +274,9 @@ function useNow(everyMs = 1000): number {
   return now;
 }
 
-const ageText = (seconds: number) => (seconds < 1 ? `${seconds.toFixed(1)} s` : seconds < 120 ? `${Math.round(seconds)} s` : seconds < 7200 ? `${Math.round(seconds / 60)} min` : `${Math.round(seconds / 3600)} h`);
+/** One format for both terminals (operator 2026-12-22: "0.1 s" next to "3 s" read as two units and moved the bar): whole
+ *  seconds, "<1 s" below one second, then minutes and hours. */
+export const ageText = (seconds: number) => (seconds < 1 ? "<1 s" : seconds < 120 ? `${Math.round(seconds)} s` : seconds < 7200 ? `${Math.round(seconds / 60)} min` : `${Math.round(seconds / 3600)} h`);
 
 /** Whether XAUUSD trades now, from the primary terminal's own classification of its quote. */
 function MarketPill() {
@@ -293,7 +295,8 @@ function TerminalPill({ name, state, age, freshFor, title, stale = false }: { st
   return (
     <span className={PILL} title={title}>
       <StatusDot tone={old ? "warn" : style.tone} />{name}
-      <b className={cx("num font-medium", old ? "text-amber-300" : "text-ink")}>{state === "connected" && age !== null ? ageText(age) : t(style.label)}</b>
+      {/* a fixed width: the bar never moves when the age changes length ("<1 s", "12 s", "2 min") */}
+      <b data-age className={cx("num font-medium", state === "connected" && age !== null && "inline-block min-w-[3.25rem] text-right", old ? "text-amber-300" : "text-ink")}>{state === "connected" && age !== null ? ageText(age) : t(style.label)}</b>
       <span className="sr-only">{title}</span>
     </span>
   );
