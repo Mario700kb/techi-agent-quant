@@ -47,11 +47,26 @@ v03.22.0 (telemetry, read only): while the sandbox runs, the launcher samples IT
 `<results>/.<name>.live.json` (0640, worker uid; replaced atomically; removed at the end); the result carries the last
 sample as `telemetry`. Sampling never changes the command, the limits or the outcome; a missing cgroup is "unavailable".
 The request file is removed after processing. One request at a time (the worker sends one job at a time).
+
+Concurrency (2026-12-21, operator approval): the optional config key `parallel` (an integer 1..10, absent = 1) lets up
+to N requests run at once. With N > 1 every request is first CLAIMED by an atomic rename to `.<name>.json.claimed` in
+the requests folder (a request that is gone was claimed by someone else and is skipped), then validated (the same
+checks: the claimed file is validated under its original name) and run in its own thread; the claim is removed
+before the one result is written; any error of a thread is answered by one `refused` result. Nothing a stopped
+launcher left behind runs twice (`recover`, at every start): a claim, or a request still in place whose container
+exists, is killed by name and answered `refused: interrupted` (the worker fails the job; the campaign's recovery may
+run it again as a new attempt); a request whose result exists is dropped. One `serve` at a time (`single_instance`, an
+flock in systemd's RuntimeDirectory). `parallel > 1` needs `cpu_shares`. Confirmatory validation and consumption are
+serialized by one lock (the register check and its O_EXCL entry are never interleaved). N = 1 is the earlier loop.
+The optional config key `cpu_shares` (an integer 2..1024) adds `--cpu-shares <n>` right after `--cpus`: the sandboxes
+then get a LOWER CPU weight than the default-weight (1024) trading, API and database containers under contention;
+absent = the earlier command byte for byte.
 """
 
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -59,7 +74,9 @@ import re
 import stat
 import subprocess
 import sys
+import threading
 import time
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
@@ -104,7 +121,13 @@ HARD_CAPS: Final = {"cpus": 2.0, "memory_mb": 3072, "pids": 64, "wall_seconds": 
 #: A fixed constant, not a config value: no config can make a job outlive the trading or database services.
 SANDBOX_OOM_SCORE_ADJ: Final = 1000
 CONFIG_KEYS: Final = frozenset({"image", "uid", "work_root", "requests", "results", "limits"})
-OPTIONAL_CONFIG_KEYS: Final = frozenset({"confirmatory"})
+OPTIONAL_CONFIG_KEYS: Final = frozenset({"confirmatory", "parallel", "cpu_shares"})
+#: the most requests that may run at once (``parallel``) and the CPU weight range of ``cpu_shares``
+PARALLEL_MAX: Final = 10
+CPU_SHARES_RANGE: Final = (2, 1024)
+CLAIMED_SUFFIX: Final = ".claimed"
+#: confirmatory validation and consumption never interleave between two concurrent requests
+_REGISTER_LOCK = threading.Lock()
 MAX_REQUEST: Final = 4096
 POLL_SECONDS: Final = 2
 SAMPLE_SECONDS: Final = 10
@@ -138,6 +161,15 @@ def check_config(cfg: Any) -> dict[str, Any]:
         for key in CONFIRM_KEYS:
             if not str(conf[key]).startswith("/") or os.path.realpath(conf[key]) != str(conf[key]).rstrip("/"):
                 raise SystemExit(f"config confirmatory.{key}: an absolute real path")
+    if "parallel" in cfg and (isinstance(cfg["parallel"], bool) or not isinstance(cfg["parallel"], int)
+                              or not 1 <= cfg["parallel"] <= PARALLEL_MAX):  # fmt: skip
+        raise SystemExit(f"config parallel: an integer 1..{PARALLEL_MAX}")
+    lo, hi = CPU_SHARES_RANGE
+    if "cpu_shares" in cfg and (isinstance(cfg["cpu_shares"], bool) or not isinstance(cfg["cpu_shares"], int)
+                                or not lo <= cfg["cpu_shares"] <= hi):  # fmt: skip
+        raise SystemExit(f"config cpu_shares: an integer {lo}..{hi}")
+    if int(cfg.get("parallel", 1)) > 1 and "cpu_shares" not in cfg:
+        raise SystemExit("config parallel > 1 needs cpu_shares (parallel sandboxes always run at a lower CPU weight)")
     if not IMAGE.fullmatch(str(cfg["image"])):
         raise SystemExit("config image: a sha256 image id")
     if not isinstance(cfg["uid"], int) or cfg["uid"] <= 0:
@@ -168,7 +200,8 @@ def command(cfg: dict[str, Any], name: str, inputs: str, output: str, kind: str 
         raise Refused("memory_above_limit", f"memory_mb {memory_mb} outside {MIN_MEMORY_MB}..{lim['memory_mb']}")
     memory = f"{int(lim['memory_mb']) if memory_mb is None else memory_mb}m"
     base = ["docker", "run", "--rm", "--name", name, "--network", "none", "--read-only", "--cap-drop", "ALL",
-            "--security-opt", "no-new-privileges", "--cpus", f"{float(lim['cpus']):g}", "--memory", memory,
+            "--security-opt", "no-new-privileges", "--cpus", f"{float(lim['cpus']):g}",
+            *(["--cpu-shares", str(int(cfg["cpu_shares"]))] if "cpu_shares" in cfg else []), "--memory", memory,
             "--memory-swap", memory, "--oom-score-adj", str(SANDBOX_OOM_SCORE_ADJ), "--pids-limit", str(int(lim["pids"])),
             "--ulimit", f"cpu={int(lim['cpu_seconds'])}:{int(lim['cpu_seconds'])}", "--user", f"{uid}:{uid}",
             "--tmpfs", "/tmp:size=64m",  # noqa: S108 - a tmpfs inside the container
@@ -298,8 +331,9 @@ def _owned_dir(path: str, uid: int, what: str) -> os.stat_result:
     return info
 
 
-def validate(cfg: dict[str, Any], path: Path) -> dict[str, Any]:
-    """The request at ``path`` as (name, inputs, output, kind, memory_mb), or ``Refused``."""
+def validate(cfg: dict[str, Any], path: Path, filename: str | None = None) -> dict[str, Any]:
+    """The request at ``path`` as (name, inputs, output, kind, memory_mb), or ``Refused``. ``filename``: the request's
+    own file name when ``path`` is its claimed copy (parallel mode)."""
     uid = int(cfg["uid"])
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_uid != uid or info.st_size > MAX_REQUEST:
@@ -319,7 +353,7 @@ def validate(cfg: dict[str, Any], path: Path) -> dict[str, Any]:
                                   or not MIN_MEMORY_MB <= memory_mb <= int(cfg["limits"]["memory_mb"])):
         raise Refused("memory_above_limit", f"memory_mb: an integer {MIN_MEMORY_MB}..{cfg['limits']['memory_mb']}")
     name, inputs, output, image = (str(req[k]) for k in ("name", "inputs", "output", "image"))
-    if not NAME.fullmatch(name) or path.name != f"{name}.json":
+    if not NAME.fullmatch(name) or (filename or path.name) != f"{name}.json":
         raise Refused("bad_name")
     if image != cfg["image"]:
         raise Refused("image_not_approved", image[:19])
@@ -423,17 +457,21 @@ def _cleanup_live(cfg: dict[str, Any], name: str) -> None:
     (Path(cfg["results"]) / f".{name}.live.json").unlink(missing_ok=True)
 
 
-def process(cfg: dict[str, Any], path: Path, run: Any = subprocess.run) -> dict[str, Any]:
-    """Validate one request, run the fixed command, write the result, remove the request."""
+def process(cfg: dict[str, Any], path: Path, run: Any = subprocess.run, *,
+            filename: str | None = None) -> dict[str, Any]:  # fmt: skip
+    """Validate one request, run the fixed command, write the result, remove the request. ``filename`` (parallel mode):
+    ``path`` is the claimed copy of the request ``filename``; the claim is removed BEFORE the one result is written."""
     started = datetime.now(UTC).isoformat()
-    name = path.name.removesuffix(".json") if NAME.fullmatch(path.name.removesuffix(".json")) else None
+    stem = (filename or path.name).removesuffix(".json")
+    name = stem if NAME.fullmatch(stem) else None
     try:
-        req = validate(cfg, path)
-        argv = command(cfg, req["name"], req["inputs"], req["output"], req["kind"], req["memory_mb"], req["look"])
-        wall = float(cfg["limits"]["wall_seconds"])
-        if req["kind"] == "confirmatory_look":
-            wall = float(min(CONFIRM_LIMITS["wall_seconds"], HARD_CAPS["wall_seconds"]))
-            consume(cfg, req["name"], req["look"])  # the span is consumed from here on, whatever follows
+        with _REGISTER_LOCK:  # validation + consumption of one request at a time (cheap; a look's register is exact)
+            req = validate(cfg, path, filename)
+            argv = command(cfg, req["name"], req["inputs"], req["output"], req["kind"], req["memory_mb"], req["look"])
+            wall = float(cfg["limits"]["wall_seconds"])
+            if req["kind"] == "confirmatory_look":
+                wall = float(min(CONFIRM_LIMITS["wall_seconds"], HARD_CAPS["wall_seconds"]))
+                consume(cfg, req["name"], req["look"])  # the span is consumed from here on, whatever follows
         if run is subprocess.run:  # production: the same command, sampled (v03.22.0 telemetry)
             rc, err, telemetry = run_monitored(cfg, argv, req["name"], req["kind"], wall)
             body = {"returncode": rc, "stderr": err[-2000:], "telemetry": telemetry}
@@ -447,9 +485,11 @@ def process(cfg: dict[str, Any], path: Path, run: Any = subprocess.run) -> dict[
     except Refused as error:
         body = {"returncode": 126, "refused": error.code, "stderr": str(error)[:500]}
     body.update(started=started, finished=datetime.now(UTC).isoformat())
+    if filename is not None:  # parallel: the claim goes first, so a restart can never report this request twice
+        path.unlink(missing_ok=True)
     if name is not None:
         _write_result(cfg, name, body)
-    log(f"{path.name}: {body.get('refused') or 'rc ' + str(body['returncode'])}")
+    log(f"{filename or path.name}: {body.get('refused') or 'rc ' + str(body['returncode'])}")
     path.unlink(missing_ok=True)
     return body
 
@@ -457,6 +497,130 @@ def process(cfg: dict[str, Any], path: Path, run: Any = subprocess.run) -> dict[
 def pending(cfg: dict[str, Any]) -> list[Path]:
     folder = Path(cfg["requests"])
     return sorted(p for p in folder.iterdir() if p.name.endswith(".json") and not p.name.startswith("."))
+
+
+def claim(path: Path) -> Path | None:
+    """Parallel mode: take the request by an atomic rename to ``.<file>.claimed`` in the same folder; None when it is
+    gone (taken by another claim, or removed)."""
+    target = path.with_name(f".{path.name}{CLAIMED_SUFFIX}")
+    try:
+        os.rename(path, target)
+    except FileNotFoundError:
+        return None
+    return target
+
+
+def _interrupted(cfg: dict[str, Any], stem: str, why: str) -> None:
+    """One ``refused: interrupted`` result unless a result was already written (never two results)."""
+    if not (Path(cfg["results"]) / f"{stem}.json").exists():
+        now = datetime.now(UTC).isoformat()
+        _write_result(cfg, stem, {"returncode": 126, "refused": "interrupted", "started": now, "finished": now,
+                                  "stderr": why})  # fmt: skip
+
+
+def _container_exists(name: str, run: Any) -> bool:
+    """Whether Docker knows a container of this (validated) name, running or not. No answer counts as yes: the request
+    is then answered ``interrupted`` rather than run a second time."""
+    try:
+        done = run(["docker", "inspect", "--format", "{{.State.Status}}", name], capture_output=True, text=True,
+                   check=False, timeout=60)  # fmt: skip
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return int(getattr(done, "returncode", 1)) == 0
+
+
+def recover(cfg: dict[str, Any], run: Any = subprocess.run) -> list[str]:
+    """At start: nothing a stopped launcher left behind runs twice.
+
+    * a claim (``.<name>.json.claimed``, parallel mode): never run again; its sandbox (if any) is killed by its
+      validated name and its result says ``refused: interrupted`` unless a result was already written;
+    * a request still in place (``<name>.json``, the one-at-a-time loop never claims): when a result exists it already
+      ran (only the removal was missed) and it is dropped; when a container of its name exists it is running or
+      stopping: killed, ``refused: interrupted``; otherwise it never started and stays for normal processing."""
+    found = []
+    folder = Path(cfg["requests"])
+    for path in sorted(folder.iterdir()):
+        claimed = path.name.startswith(".") and path.name.endswith(".json" + CLAIMED_SUFFIX)
+        in_place = not path.name.startswith(".") and path.name.endswith(".json")
+        if not (claimed or in_place):
+            continue
+        stem = path.name[1:].removesuffix(".json" + CLAIMED_SUFFIX) if claimed else path.name.removesuffix(".json")
+        if not NAME.fullmatch(stem):
+            if claimed:
+                path.unlink(missing_ok=True)
+            continue
+        if in_place:
+            if (Path(cfg["results"]) / f"{stem}.json").exists():
+                path.unlink(missing_ok=True)
+                found.append(stem)
+                log(f"{stem}: already ran (its result exists): the request is dropped")
+                continue
+            if not _container_exists(stem, run):
+                continue  # never started: processed normally
+        found.append(stem)
+        try:
+            run(["docker", "kill", stem], capture_output=True, text=True, check=False, timeout=60)
+        except (OSError, subprocess.SubprocessError) as error:  # still answered and never run again
+            log(f"{stem}: docker kill failed: {type(error).__name__}")
+        _cleanup_live(cfg, stem)
+        _interrupted(cfg, stem, "the launcher stopped while this request was running: it is never run again")
+        path.unlink(missing_ok=True)  # last: a stop in the middle of this recovery is recovered again
+        log(f"{stem}: interrupted request recovered (never run again)")
+    return found
+
+
+def lock_path(cfg: dict[str, Any]) -> Path:
+    """The single-instance lock: systemd's private RuntimeDirectory when set, else beside the requests folder."""
+    runtime = os.environ.get("RUNTIME_DIRECTORY", "").split(":")[0]
+    return Path(runtime) / "serve.lock" if runtime else Path(cfg["requests"]).parent / ".techi-research-launcher.lock"
+
+
+def single_instance(cfg: dict[str, Any]) -> Any:
+    """Hold an exclusive lock for the life of ``serve``: a second instance refuses before it recovers anything."""
+    handle = open(lock_path(cfg), "a+", encoding="ascii")  # noqa: SIM115 - held until the process ends
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as error:
+        handle.close()
+        raise SystemExit("another techi-research-launcher serve is running (single instance)") from error
+    return handle
+
+
+def serve_parallel(cfg: dict[str, Any], parallel: int, *, run: Any = subprocess.run, rounds: int | None = None,
+                   sleep: Any = time.sleep) -> None:  # fmt: skip
+    """Up to ``parallel`` requests at once, each claimed first (``rounds``: tests stop after that many polls)."""
+    recover(cfg, run)
+    active: set[Future[dict[str, Any]]] = set()
+    with ThreadPoolExecutor(max_workers=parallel, thread_name_prefix="launch") as pool:
+        done = 0
+        while rounds is None or done < rounds:
+            active = {f for f in active if not f.done()}
+            for request in pending(cfg):
+                if len(active) >= parallel:
+                    break
+                taken = claim(request)
+                if taken is None:
+                    continue
+                active.add(pool.submit(_process_claimed, cfg, taken, request.name, run))
+            done += 1
+            sleep(POLL_SECONDS)
+
+
+def _process_claimed(cfg: dict[str, Any], taken: Path, filename: str, run: Any) -> dict[str, Any]:
+    """One claimed request in its thread: ANY error is logged, answered by one ``refused`` result (unless a result
+    exists) and the claim removed, so a request never fails silently inside a future."""
+    try:
+        return process(cfg, taken, run, filename=filename)
+    except Exception as error:
+        log(f"{filename}: {type(error).__name__}: {error}")
+        taken.unlink(missing_ok=True)
+        stem = filename.removesuffix(".json")
+        code = "unreadable" if isinstance(error, OSError) else "launcher_error"
+        if NAME.fullmatch(stem) and not (Path(cfg["results"]) / f"{stem}.json").exists():
+            now = datetime.now(UTC).isoformat()
+            _write_result(cfg, stem, {"returncode": 126, "refused": code, "started": now, "finished": now,
+                                      "stderr": f"{type(error).__name__}: {str(error)[:300]}"})  # fmt: skip
+        return {"returncode": 126, "refused": code}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -468,7 +632,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.action == "check":
         print(" ".join(command(cfg, "techi-research-<job>-<nonce>", "<work>/<job>/in", "<work>/<job>/out")))
         return 0
-    log(f"serving: image {cfg['image'][:19]} limits {cfg['limits']}")
+    parallel = int(cfg.get("parallel", 1))
+    log(f"serving: image {cfg['image'][:19]} limits {cfg['limits']} parallel {parallel} "
+        f"cpu_shares {cfg.get('cpu_shares', 'default')}")
+    lock = single_instance(cfg)  # noqa: F841 - held while serving
+    if parallel > 1:
+        serve_parallel(cfg, parallel)
+        return 0
+    recover(cfg)  # claims of an earlier parallel run, and a request a stopped launcher left running
     while True:
         for request in pending(cfg):
             try:

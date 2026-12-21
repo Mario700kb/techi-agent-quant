@@ -35,8 +35,13 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     cpus: 0.5
-    mem_limit: 512m
-    memswap_limit: 512m
+    # TECHI_WORKER_MEM_LIMIT (default 512m): the worker process itself (its slot threads parse results and seal
+    # evidence); the sandboxes are separate containers of the host launcher
+    mem_limit: ${TECHI_WORKER_MEM_LIMIT:-512m}
+    memswap_limit: ${TECHI_WORKER_MEM_LIMIT:-512m}
+    # TECHI_WORKER_STOP_GRACE_PERIOD (default 10s, Docker's own): 20m lets a stop drain the running slots (wall 900 s +
+    # launch margin 120 s + staging + import); REQUIRED before a recreate with more than one slot
+    stop_grace_period: ${TECHI_WORKER_STOP_GRACE_PERIOD:-10s}
     # P1-09: ended before the main stack under host memory pressure (a leased job is leased again after
     # 30 minutes); only the sandbox (launcher, 1000) goes first. One worker, one job at a time.
     oom_score_adj: 500
@@ -71,6 +76,13 @@ services:
       TECHI_WORKER_HEARTBEAT: /tmp/techi-research-worker.heartbeat.json
       TECHI_WORKER_HEARTBEAT_MAX_AGE_SECONDS: "900"
       TECHI_WORKER_HOST_RESERVE_MB: ${TECHI_WORKER_HOST_RESERVE_MB:-512}
+      # concurrency (2026-12-21): slots 1..10 (1 = one job at a time), slot admission CPU pressure bound, and a
+      # backtest sandbox's lower memory limit (empty = the limits' memory); set in the env file, then recreate.
+      # The host launcher's "parallel" must be >= TECHI_WORKER_CONCURRENCY + 1 (a confirmatory look needs its own
+      # request); with more than one slot, drain before every recreate (TECHI_WORKER_STOP_GRACE_PERIOD=20m)
+      TECHI_WORKER_CONCURRENCY: ${TECHI_WORKER_CONCURRENCY:-1}
+      TECHI_WORKER_MAX_CPU_SOME_AVG10: ${TECHI_WORKER_MAX_CPU_SOME_AVG10:-20}
+      TECHI_WORKER_BACKTEST_MEMORY_MB: ${TECHI_WORKER_BACKTEST_MEMORY_MB:-}
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONPATH: /app
     secrets: [techi_db_app_password]

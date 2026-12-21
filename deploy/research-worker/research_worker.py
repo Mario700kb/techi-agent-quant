@@ -36,17 +36,35 @@ F23 (independent audit 2026-12-13) liveness and admission:
   duration; after ``ADMISSION_STARVED_SECONDS`` the line says STARVED. While a backtest is deferred no screening job
   starts either (backtests keep priority). The launcher protocol is unchanged.
 
+Concurrency (2026-12-21, operator approval): ``TECHI_WORKER_CONCURRENCY`` (1..``CONCURRENCY_MAX``, default 1 = one job
+at a time, the loop above unchanged). With N > 1 the main loop is a dispatcher with N job slots (threads) in this one
+process; slot 0 leases under ``TECHI_WORKER_NAME`` (an in-flight lease stays valid), slot k under ``<name>-s<k>`` (each
+lease owner distinct; ``jobs.lease`` stays the atomic conditional update, so no job is ever leased twice). Campaign
+lifecycle, confirmatory and factor-study ticks stay in the main loop and run only while no slot runs (as with one
+slot: a campaign never sees a succeeded job before its evidence is imported). At most one job is admitted per pass,
+checked under ONE lock (``SlotAdmission``): fewer than N jobs run; host MemAvailable + what the running sandboxes use
+(the launcher's live samples) - the full memory reserved by every running job covers the new job's sandbox memory +
+the host reserve; CPU pressure ``some avg10`` <= ``TECHI_WORKER_MAX_CPU_SOME_AVG10`` (default 20). Unreadable host
+files refuse (fail closed). The launcher's ``parallel`` must be >= N + 1 (a confirmatory look needs its own request).
+So the number of running jobs drops by itself when the trading services or the host need the resources.
+``TECHI_WORKER_BACKTEST_MEMORY_MB`` (256..the limits' memory, default = the limits' memory, the earlier request byte for
+byte) is sent as the launcher request's validated lower ``memory_mb`` of a backtest and used for its admission. On
+SIGTERM nothing new is leased and every running slot finishes (its result is recorded and imported) before exit.
+Results depend only on the job specification and its inputs, never on N.
+
 The database password is read from a secret file and never put on a command line. Nothing here reaches a broker.
 """
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
 import signal
 import subprocess
 import sys
+import threading
 import time
 import traceback
 import urllib.parse
@@ -87,6 +105,17 @@ host_reserve_mb = HOST_RESERVE_MB_DEFAULT
 _deferred_since: float | None = None
 _deferred_logged = 0.0
 _admission_reason = ""
+#: concurrency (``TECHI_WORKER_CONCURRENCY``): job slots of this one process; 1 = the earlier loop
+CONCURRENCY_MAX = 10
+concurrency = 1
+#: slot admission: the CPU pressure bound
+MAX_CPU_SOME_AVG10_DEFAULT = 20.0
+max_cpu_some_avg10 = MAX_CPU_SOME_AVG10_DEFAULT
+#: ``TECHI_WORKER_BACKTEST_MEMORY_MB``: a backtest sandbox's lower memory limit (None = the limits' memory, unchanged)
+backtest_memory_mb: int | None = None
+#: the heartbeat file and the error counters are shared by the slot threads; ``_slot_errors``: failed jobs in a row
+_STATE_LOCK = threading.Lock()
+_slot_errors = 0
 
 
 def _stop(*_: Any) -> None:
@@ -108,22 +137,46 @@ def env(name: str) -> str:
     return value
 
 
-def heartbeat(phase: str, job: str | None = None, *, path: Path | None = None) -> None:
+def heartbeat(phase: str, job: str | None = None, *, path: Path | None = None, running: int | None = None) -> None:
     """F23: atomically replace the heartbeat file (``techi-worker-heartbeat/1``). Never raises: a heartbeat that cannot
     be written goes stale, and the healthcheck reports it; the work itself is not interrupted."""
     target = path or _heartbeat_path
     if target is None:
         return
     body = {"format": HEARTBEAT_FORMAT, "at": time.time(), "pid": os.getpid(), "phase": phase, "job": job,
-            "consecutive_errors": _consecutive_errors,
+            "consecutive_errors": _consecutive_errors + _slot_errors,
             "admission_deferred_since": None if _deferred_since is None
             else round(time.time() - (time.monotonic() - _deferred_since), 3)}  # fmt: skip
+    if running is not None:  # concurrency > 1: the slots in use (absent with one slot: the earlier body)
+        body["running"] = running
     try:
-        tmp = target.with_name(f".{target.name}.tmp")
-        tmp.write_text(json.dumps(body), encoding="utf-8")
-        os.replace(tmp, target)
+        with _STATE_LOCK:  # slot threads beat while their sandboxes run: one writer at a time
+            tmp = target.with_name(f".{target.name}.tmp")
+            tmp.write_text(json.dumps(body), encoding="utf-8")
+            os.replace(tmp, target)
     except OSError as error:
         log(f"heartbeat not written: {error.__class__.__name__}")
+
+
+def _count_error(*, slot: bool = False) -> None:
+    global _consecutive_errors, _slot_errors
+    with _STATE_LOCK:
+        if slot:
+            _slot_errors += 1
+        else:
+            _consecutive_errors += 1
+
+
+def _slot_ok() -> None:
+    global _slot_errors
+    with _STATE_LOCK:
+        _slot_errors = 0
+
+
+def _clear_errors() -> None:
+    global _consecutive_errors
+    with _STATE_LOCK:
+        _consecutive_errors = 0
 
 
 def database_url() -> str:
@@ -135,7 +188,8 @@ def database_url() -> str:
 
 def launcher_runner(folder: Path, wall_seconds: int,
                     beat: Callable[[str], None] | None = None,
-                    on_result: Callable[[str, dict[str, Any]], None] | None = None) -> Any:  # fmt: skip
+                    on_result: Callable[[str, dict[str, Any]], None] | None = None,
+                    backtest_memory: int | None = None) -> Any:  # fmt: skip
     """A ``broker.Runner`` that hands the sandbox to the host launcher instead of calling Docker.
 
     From the broker's fixed command it takes only the container name, the two staged directories and the image; the
@@ -162,6 +216,8 @@ def launcher_runner(folder: Path, wall_seconds: int,
         ):  # SF2-04 (backtests: unchanged)
             request["kind"] = "screen"
             request["memory_mb"] = int(argv[argv.index("--memory") + 1].removesuffix("m"))
+        elif backtest_memory is not None:  # TECHI_WORKER_BACKTEST_MEMORY_MB: a validated LOWER limit (absent: unchanged)
+            request["memory_mb"] = backtest_memory
         requests, results = folder / "requests", folder / "results"
         tmp = requests / f".{name}.tmp"
         tmp.write_text(json.dumps(request), encoding="utf-8")
@@ -247,6 +303,8 @@ def job_memory_mb(limits: broker.Limits | None, kind: str) -> int:
     """The sandbox memory limit a job of ``kind`` runs with: the worker's limits (the launcher's own config for a
     backtest is the same 3072 MiB), a screening job at most ``broker.SCREEN_MEMORY_MB``."""
     memory = int(getattr(limits, "memory_mb", 0) or broker.HARD_LIMITS.memory_mb)
+    if kind == "backtest" and backtest_memory_mb is not None:
+        return min(memory, backtest_memory_mb)
     return min(memory, broker.SCREEN_MEMORY_MB) if kind == "screen" else memory
 
 
@@ -353,27 +411,46 @@ def run_one(database: Database, store: Path, worker: str, image: str, limits: br
     it. F23: a job is leased only when ``admission(<its sandbox memory MiB>)`` allows it (default
     ``memory_admission``); otherwise it stays queued (deferred, logged) and, while a backtest is deferred, no screening
     job starts. Returns whether a job was leased."""
-    admit = admission or memory_admission
+    leased = lease_next(database, worker, limits, admission or memory_admission, resources)
+    if leased is None:
+        return False
+    execute_leased(database, store, worker, image, limits, outbox, evidence, launch, *leased)
+    return True
+
+
+def lease_next(database: Database, worker: str, limits: broker.Limits, admit: Callable[[int], bool],
+               resources: Callable[[], bool]) -> tuple[str, dict[str, Any], Any] | None:  # fmt: skip
+    """The admission and lease step of ``run_one`` (a backtest first, a screening job only when no backtest is
+    queued and ``resources`` allow it): (job id, its raw spec, the parsed spec), or None (nothing leased)."""
     with database.session() as session:
         leased = None
         if admit(job_memory_mb(limits, "backtest")):
             leased = jobs.lease(session, worker, kinds=("backtest",))
         elif _leasable(session, "backtest"):
-            return _defer("backtest")
+            _defer("backtest")
+            return None
         if leased is None and resources():
             if admit(job_memory_mb(limits, "screen")):
                 leased = jobs.lease(session, worker, kinds=("screen",))
             elif _leasable(session, "screen"):
-                return _defer("screen")
+                _defer("screen")
+                return None
         if leased is None:
             _admitted("no job is waiting any more")
-            return False
+            return None
         _admitted("resumed")
         job_id, job_raw, spec = leased.id, dict(leased.spec), jobs.parse_spec(leased.spec)
         heartbeat("job", job_id)
+    return job_id, job_raw, spec
+
+
+def execute_leased(database: Database, store: Path, worker: str, image: str, limits: broker.Limits, outbox: Path,
+                   evidence: EvidenceStore, launch: Any, job_id: str, job_raw: dict[str, Any], spec: Any) -> None:  # fmt: skip
+    """Run one leased job to its recorded outcome (``worker``: the lease owner that completes or fails it); a
+    succeeded backtest is sealed and imported exactly once."""
     if isinstance(spec, jobs.ScreenJob):
         run_screen(database, store, worker, image, limits, launch, job_id, spec)
-        return True
+        return
     assert isinstance(spec, jobs.BacktestJob)
     log(f"leased {job_id} {spec.strategy_version[:12]} on {spec.dataset[:12]}")
     started = time.monotonic()
@@ -388,7 +465,7 @@ def run_one(database: Database, store: Path, worker: str, image: str, limits: br
             log(
                 f"job {job_id} failed: {document.get('error')} {str(document.get('detail', ''))[:200]}"
             )
-            return True
+            return
         jobs.complete(session, job_id, worker, result_sha256=document["result_sha256"],
                       result=document["result"])  # fmt: skip
     log(
@@ -404,7 +481,170 @@ def run_one(database: Database, store: Path, worker: str, image: str, limits: br
         bundle.unlink()
     except ImportRefused as error:
         log(f"evidence {bundle.name} NOT imported: {error.code} {error} (kept in the outbox)")
-    return True
+
+
+# ---------------------------------------------------------------------------- concurrency (N > 1)
+def slot_owner(worker: str, slot: int) -> str:
+    """The lease owner of a slot: slot 0 is the worker's own name (an in-flight lease stays valid)."""
+    return worker if slot == 0 else f"{worker}-s{slot}"
+
+
+def _host_reading(read: Callable[[str], str]) -> tuple[float, float]:
+    """(MemAvailable MiB, CPU pressure some avg10) of the host; raises on anything unreadable."""
+    mem = next(line for line in read("/proc/meminfo").splitlines() if line.startswith("MemAvailable:"))
+    some = next(line for line in read("/proc/pressure/cpu").splitlines() if line.startswith("some "))
+    return int(mem.split()[1]) / 1024, float(dict(part.split("=", 1) for part in some.split()[1:])["avg10"])
+
+
+def launcher_live_mb(launch_dir: Path) -> float:
+    """The memory the running sandboxes use now (MiB): the launcher's own cgroup samples (``results/.<name>.live.json``,
+    ``memory_current_bytes``, every ``SAMPLE_SECONDS``); a missing or unreadable sample counts 0 (conservative)."""
+    total = 0
+    try:
+        samples = list((launch_dir / "results").glob(".*.live.json"))
+    except OSError:
+        return 0.0
+    for path in samples:
+        try:
+            value = json.loads(path.read_text(encoding="utf-8")).get("memory_current_bytes")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            total += value
+    return total / (1024 * 1024)
+
+
+class SlotAdmission:
+    """N > 1: whether one more job may be leased now, every condition checked under ONE lock (see the module text).
+
+    Every RUNNING job keeps its full memory need reserved for its whole run: free = MemAvailable + what the running
+    sandboxes already use (``live_mb``, never more than they reserved) - everything reserved; a new job needs free >=
+    its need + the host reserve, and CPU pressure ``some avg10`` <= the bound. ``read`` (tests) answers ``/proc``;
+    without one, a non-Linux platform has nothing to read (admitted)."""
+
+    def __init__(self, slots: int, reserve_mb: int, max_psi: float, *, read: Callable[[str], str] | None = None,
+                 platform: str = sys.platform, live_mb: Callable[[], float] | None = None) -> None:  # fmt: skip
+        self.slots, self.reserve_mb, self.max_psi = slots, reserve_mb, max_psi
+        self.read, self.platform, self.live_mb = read, platform, live_mb
+        self.lock = threading.Lock()
+        self.reserved: list[int] = []
+
+    @property
+    def running(self) -> int:
+        return len(self.reserved)
+
+    def check(self, required_mb: int) -> bool:
+        global _admission_reason
+        with self.lock:
+            if len(self.reserved) >= self.slots:
+                _admission_reason = f"{len(self.reserved)} of {self.slots} slots busy"
+                return False
+            read = self.read
+            if read is None:
+                if not self.platform.startswith("linux"):
+                    return True
+                read = _read_text
+            try:
+                available, psi = _host_reading(read)
+            except (OSError, StopIteration, ValueError, KeyError, IndexError):
+                _admission_reason = "host memory or CPU pressure unreadable (fail closed)"
+                return False
+            reserved = sum(self.reserved)
+            in_use = min(max(self.live_mb() if self.live_mb is not None else 0.0, 0.0), float(reserved))
+            free = available + in_use - reserved
+            if free < required_mb + self.reserve_mb:
+                _admission_reason = (f"MemAvailable {available:.0f} MB + sandboxes' use {in_use:.0f} MB - reserved "
+                                     f"{reserved} MB < sandbox {required_mb} MB + reserve {self.reserve_mb} MB")  # fmt: skip
+                return False
+            if psi > self.max_psi:
+                _admission_reason = f"cpu some avg10 {psi:g} > {self.max_psi:g}"
+                return False
+            return True
+
+    def started(self, mb: int) -> None:
+        with self.lock:
+            self.reserved.append(mb)
+
+    def finished(self, mb: int) -> None:
+        with self.lock:
+            if mb in self.reserved:
+                self.reserved.remove(mb)
+
+
+def _slot_job(admission: SlotAdmission, run: Callable[[], None], job_id: str, mb: int) -> None:
+    try:
+        run()
+        _slot_ok()
+    except Exception:
+        _count_error(slot=True)
+        log(f"slot error ({job_id}):\n" + traceback.format_exc(limit=5))
+    finally:
+        admission.finished(mb)
+
+
+def serve_slots(database: Database, store: Path, worker: str, image: str, limits: broker.Limits, outbox: Path,
+                evidence: EvidenceStore, launch: Any, admission: SlotAdmission, *,
+                lifecycle: Callable[[], None] | None = None, resources: Callable[[], bool] = screen_resources_ok,
+                stop: Callable[[], bool] = lambda: STOP, sleep: Callable[[float], None] = time.sleep,
+                rounds: int | None = None) -> None:  # fmt: skip
+    """The dispatcher of N slots: at most ONE new job per pass (admission reads the host afresh each time), each job in
+    its own thread. The lifecycle (campaigns, confirmatory looks, factor studies) runs in this thread ONLY when no slot
+    is running and nothing was leased (the queue is idle: the contract of one job at a time, so a campaign never sees a
+    succeeded job before its evidence is imported and no look runs beside a slot), every ``LIFECYCLE_SECONDS``. On
+    ``stop``: lease nothing more and wait for every running slot (drain). ``rounds``: tests stop after that many
+    passes."""
+    threads: dict[int, threading.Thread] = {}
+    running_jobs: dict[int, str] = {}
+    last_lifecycle, passes = 0.0, 0
+    try:
+        while not stop() and (rounds is None or passes < rounds):
+            passes += 1
+            for k in [k for k, t in threads.items() if not t.is_alive()]:
+                threads.pop(k).join()
+                running_jobs.pop(k, None)
+            leased_any = False
+            try:
+                for k in range(admission.slots):
+                    if k in threads or stop():
+                        continue
+                    owner = slot_owner(worker, k)
+                    got = lease_next(database, owner, limits, admission.check, resources)
+                    if got is None:
+                        break
+                    job_id, job_raw, spec = got
+                    mb = job_memory_mb(limits, getattr(spec, "kind", "backtest"))
+                    admission.started(mb)
+                    run = functools.partial(execute_leased, database, store, owner, image, limits, outbox, evidence,
+                                            launch, job_id, job_raw, spec)  # fmt: skip
+                    thread = threading.Thread(target=_slot_job, args=(admission, run, job_id, mb), name=f"slot-{k}",
+                                              daemon=False)  # fmt: skip
+                    threads[k], running_jobs[k] = thread, job_id
+                    thread.start()
+                    leased_any = True
+                    break  # one admission per pass: the next one reads the host afresh
+                _clear_errors()
+            except Exception:
+                _count_error()
+                log("error:\n" + traceback.format_exc(limit=5))
+            heartbeat("slots" if threads else ("deferred" if _deferred_since is not None else "idle"),
+                      ",".join(running_jobs[k] for k in sorted(running_jobs)) or None, running=len(threads))  # fmt: skip
+            idle = not leased_any and not any(t.is_alive() for t in threads.values())
+            if idle and lifecycle is not None and time.monotonic() - last_lifecycle >= LIFECYCLE_SECONDS:
+                last_lifecycle = time.monotonic()
+                try:
+                    lifecycle()
+                except Exception:
+                    log("lifecycle error:\n" + traceback.format_exc(limit=5))
+            for _ in range(1 if leased_any else POLL_SECONDS):
+                if stop():
+                    break
+                sleep(1)
+    finally:
+        if threads:
+            log(f"draining {len(threads)} running slot(s): nothing new is leased")
+            heartbeat("draining", running=len(threads))
+        for thread in threads.values():
+            thread.join()
 
 
 class WorkerStore:
@@ -625,17 +865,58 @@ def _reserve_from_env() -> int:
     return int(raw)
 
 
+def _concurrency_from_env() -> int:
+    """``TECHI_WORKER_CONCURRENCY``: an integer 1..``CONCURRENCY_MAX``; absent = 1; anything else is refused at start."""
+    raw = os.environ.get("TECHI_WORKER_CONCURRENCY", "").strip()
+    if not raw:
+        return 1
+    if not raw.isdigit() or not 1 <= int(raw) <= CONCURRENCY_MAX:
+        sys.exit(f"research-worker: TECHI_WORKER_CONCURRENCY must be 1..{CONCURRENCY_MAX}")
+    return int(raw)
+
+
+def _max_psi_from_env() -> float:
+    """``TECHI_WORKER_MAX_CPU_SOME_AVG10``: a number 0..100 (CPU pressure, percent); absent = the default."""
+    raw = os.environ.get("TECHI_WORKER_MAX_CPU_SOME_AVG10", "").strip()
+    if not raw:
+        return MAX_CPU_SOME_AVG10_DEFAULT
+    try:
+        value = float(raw)
+    except ValueError:
+        value = -1.0
+    if not 0 <= value <= 100:
+        sys.exit("research-worker: TECHI_WORKER_MAX_CPU_SOME_AVG10 must be 0..100")
+    return value
+
+
+def _backtest_memory_from_env(limits: broker.Limits) -> int | None:
+    """``TECHI_WORKER_BACKTEST_MEMORY_MB``: an integer 256..the limits' memory (the launcher refuses more); absent =
+    None (the earlier request, byte for byte)."""
+    raw = os.environ.get("TECHI_WORKER_BACKTEST_MEMORY_MB", "").strip()
+    if not raw:
+        return None
+    if not raw.isdigit() or not 256 <= int(raw) <= int(limits.memory_mb):
+        sys.exit(f"research-worker: TECHI_WORKER_BACKTEST_MEMORY_MB must be 256..{limits.memory_mb}")
+    return int(raw)
+
+
 def main() -> int:
     global _heartbeat_path, host_reserve_mb, _consecutive_errors, _confirm_host
+    global concurrency, max_cpu_some_avg10, backtest_memory_mb
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
     _heartbeat_path = Path(os.environ.get("TECHI_WORKER_HEARTBEAT") or HEARTBEAT_DEFAULT)
     host_reserve_mb = _reserve_from_env()
+    concurrency = _concurrency_from_env()
+    max_cpu_some_avg10 = _max_psi_from_env()
     heartbeat("starting")
     store = Path(env("TECHI_WORKER_STORE"))
     image = env("TECHI_RESEARCH_ENGINE_IMAGE")
     worker = env("TECHI_WORKER_NAME")
+    if concurrency > 1 and not jobs._WORKER.fullmatch(slot_owner(worker, concurrency - 1)):
+        sys.exit("research-worker: TECHI_WORKER_NAME is too long for its slot names (<name>-s<k>, at most 64)")
     limits = broker.limits_from_manifest(json.loads(Path(env("TECHI_WORKER_LIMITS")).read_bytes()))
+    backtest_memory_mb = _backtest_memory_from_env(limits)
     outbox = Path(env("TECHI_WORKER_OUTBOX"))
     evidence = EvidenceStore(Path(env("TECHI_WORKER_EVIDENCE_STORE")))
     database = Database(database_url())
@@ -648,7 +929,8 @@ def main() -> int:
     def finished(name: str, body: dict[str, Any]) -> None:
         record_finished(database, name, body)
 
-    launch = launcher_runner(launch_dir, limits.wall_seconds, beat=beat, on_result=finished)
+    launch = launcher_runner(launch_dir, limits.wall_seconds, beat=beat, on_result=finished,
+                             backtest_memory=backtest_memory_mb)  # fmt: skip
     from maq_api.research import confirmatory_exec as cx
 
     _confirm_host = cx.HostRun(launch_dir=launch_dir,
@@ -660,6 +942,19 @@ def main() -> int:
     log(
         f"started: image {image[:19]} limits {limits} store {store} host reserve {host_reserve_mb} MB"
     )
+    if concurrency > 1:
+        log(f"concurrency {concurrency} slots, cpu some avg10 <= {max_cpu_some_avg10:g}, backtest memory "
+            f"{job_memory_mb(limits, 'backtest')} MB")  # fmt: skip
+        admission = SlotAdmission(concurrency, host_reserve_mb, max_cpu_some_avg10,
+                                  live_mb=lambda: launcher_live_mb(launch_dir))  # fmt: skip
+        try:
+            serve_slots(database, store, worker, image, limits, outbox, evidence, launch, admission,
+                        lifecycle=lambda: lifecycle_tick(database, store))  # fmt: skip
+        finally:
+            database.dispose()
+            heartbeat("stopped")
+            log("stopped")
+        return 0
     last_lifecycle = 0.0
     try:
         while not STOP:

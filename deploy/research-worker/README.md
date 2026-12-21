@@ -77,6 +77,33 @@ sudo docker run --rm --user 10001:10001 --network techi_backend --read-only --ca
   /opt/research-worker/stage_inputs.py --store /store --acquisition /acq
 ```
 
+### Concurrency and limits without a release (2026-12-21)
+
+Everything below is configuration of the installed image and launcher; no rebuild. Defaults keep one job at a time.
+
+1. Launcher (`/etc/techi/research-launcher.json`, root-owned): add `"parallel": <1..10>` (requests run at once) and
+   `"cpu_shares": <2..1024>` (sandbox CPU weight; trading, API and database containers keep Docker's default 1024, so
+   e.g. 128 gives them priority under contention). `parallel > 1` is refused without `cpu_shares`. **`parallel` must be
+   >= `TECHI_WORKER_CONCURRENCY` + 1**: a confirmatory look sends its own request (the worker cannot read this file).
+   Check, then restart the host service:
+   `sudo /opt/techi/deploy/host/techi-research-launcher check && sudo systemctl restart techi-research-launcher`.
+   A restart never runs a request twice: a claimed request, or one still in place whose container exists, is killed
+   and answered `refused: interrupted`; one whose result exists is dropped. Only one `serve` can run (a file lock).
+2. Worker (`/etc/techi/research-worker.env`): `TECHI_WORKER_CONCURRENCY=<1..10>` (job slots),
+   `TECHI_WORKER_BACKTEST_MEMORY_MB=<256..limits memory>` (a backtest sandbox's lower memory limit, reserved for the
+   job's whole run by admission), `TECHI_WORKER_HOST_RESERVE_MB` (memory kept free for the trading stack),
+   `TECHI_WORKER_MAX_CPU_SOME_AVG10` (CPU pressure bound, default 20), `TECHI_WORKER_MEM_LIMIT` (the worker container
+   itself, default 512m) and `TECHI_WORKER_STOP_GRACE_PERIOD=20m` (wall 900 s + launch margin 120 s + staging +
+   import). Then `sudo $P up -d` (recreates the worker only). An invalid value stops the worker at start with its reason.
+3. **With more than one slot, every stop or recreate must drain first**: set the 20m grace above, or
+   `sudo docker stop --time 1500 techi-research-research-worker-1` before `up -d`. A shorter stop kills the worker while
+   jobs run: their leases expire after 30 minutes and the jobs run again (attempt 2); results are never doubled, but
+   time is lost.
+4. Raise in steps (1 -> 5 -> 10) and watch `docker stats`, `/proc/pressure/cpu`, `free -m`, the tick latency and the
+   API latency. Admission lowers the running count by itself: one job per pass, each running job keeps its full memory
+   need reserved, and a new job needs MemAvailable + the sandboxes' measured use - all reservations >= its need + the
+   reserve, with CPU pressure under the bound. Campaign, confirmatory and factor-study ticks run only while no job runs.
+
 ## Behaviour to know
 
 - **Recovery:** the container restarts by itself after a crash. A job that was running when the worker died keeps its
