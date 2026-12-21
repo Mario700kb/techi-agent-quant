@@ -1083,7 +1083,7 @@ code reads, add it to the schema too.
   waits for it. A run chosen by hand is refused with the reason.
 - Enabling the account needs the operator's statement about NVIDIA's terms (`ai_accounts.check_usage`, audited, ended by every
   switch-off); without a stored one `selectable_agents` refuses the agent. Never confirm it on the operator's behalf.
-- Hard limits of the MT5 schedule (operator decision 2026-12-17): 44 runs a day (`MT5_RUNS_CAP`) and 3 an hour (`MAX_CYCLES_CAP`,
+- Hard limits of the MT5 schedule (operator decisions 2026-12-17 and 2026-12-21): 54 runs a day (`MT5_RUNS_CAP`, 44 until 2026-12-21) and 3 an hour (`MAX_CYCLES_CAP`,
   `MAX_PER_HOUR`); a higher stored value counts as the limit.
 - The AI profile slots stay four; `nvidia` uses its account's model and the shipped prompt. The schedule refuses it without an enabled
   account or with a daily limit below the runs a day. NVIDIA's trial terms allow testing and evaluation only, not production.

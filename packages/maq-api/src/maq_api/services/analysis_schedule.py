@@ -41,7 +41,7 @@ STATE_KEY = "analysis_schedule_state"
 MIN_INTERVAL, MAX_INTERVAL = 15, 240
 MAX_RUNS_CAP = 200
 MAX_PER_HOUR = 3  # MT5, FIXED_INTERVAL; the other modes: ``scheduling.settings.MAX_CYCLES_CAP``
-MT5_RUNS_CAP = 44  # operator decision 2026-12-17: a hard limit a day; a higher stored value counts as 44
+MT5_RUNS_CAP = 54  # operator decisions 2026-12-17 (44) and 2026-12-21 (+10, the whole trading day): a hard limit a day; a higher stored value counts as 54
 KEY_PREFIX = "sched-"
 
 

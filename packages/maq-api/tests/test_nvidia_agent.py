@@ -461,24 +461,24 @@ def test_switching_the_agent_off_ends_the_confirmation(
     assert put(enabled=True)["error"] == "usage_terms_unconfirmed"
 
 
-# ================================================================ the hard limits: 3 an hour, 44 a day
+# ================================================================ the hard limits: 3 an hour, 54 a day (44 until 2026-12-21)
 def test_stored_values_above_the_hard_limits_count_as_the_limits(client: TestClient) -> None:
     with client.app.state.context.database.session() as session:  # type: ignore[attr-defined]
-        session.add(DashboardSetting(key="analysis_schedule", value={"max_runs_per_day": 60}))
+        session.add(DashboardSetting(key="analysis_schedule", value={"max_runs_per_day": 70}))
         session.add(
             DashboardSetting(key="analysis_schedule_crypto", value={"max_runs_per_day": 60})
         )
         session.add(DashboardSetting(key=modes.SETTINGS_KEY, value={"max_cycles_per_hour": 6}))
     with client.app.state.context.database.session() as session:  # type: ignore[attr-defined]
-        assert analysis_schedule.load(session)["max_runs_per_day"] == 44
+        assert analysis_schedule.load(session)["max_runs_per_day"] == 54
         assert (
             analysis_schedule.load(session, analysis_schedule.CRYPTO_PROFILE)["max_runs_per_day"]
             == 60
         )
         assert modes.load(session)["max_cycles_per_hour"] == 3
     seen = client.get("/api/v1/config/analysis-schedule").json()
-    assert seen["limits"]["max_runs_cap"] == 44
-    for url, change in (("/api/v1/config/analysis-schedule", {"max_runs_per_day": 45}),
+    assert seen["limits"]["max_runs_cap"] == 54
+    for url, change in (("/api/v1/config/analysis-schedule", {"max_runs_per_day": 55}),
                         ("/api/v1/scheduler/settings", {"max_cycles_per_hour": 4})):  # fmt: skip
         assert client.put(url, json={**change, **reauth(client)}).status_code == 422
 
