@@ -4,7 +4,7 @@
  "release_commit": "6e2e490",
  "commits": [
   "d06e55d..6e2e490 (AQ #38, #15)",
-  "dashboard f982473 (AQ #38)"
+  "dashboard f74942e (AQ #38)"
  ],
  "approval": "operator, 2026-12-21 (chat): point 5 of the eight-point approval; 'sapo te mbyllet trade aktual vazhdo me deploy nese ka mbaruar edhe backtest'; 'vazhdo me deploy trade u mbyll' (16:56 UTC); dashboard: 'bej gati dhe deploy frontendin nga figma ta kalojme live', 'vazhdo me figmen ta mbyllim 100%'",
  "images": {
@@ -15,15 +15,16 @@
   "mt5_ea": "sha256:0ce6eab55d52aae4905dd8169ae5997511fb63c69d7b5f4e1a142cff7485253b (unchanged)"
  },
  "dashboard": {
-  "release": "5135fae629fd",
-  "commit": "f982473d3d4b",
-  "bundle_sha256": "5135fae629fd32daf61c98c98481ae5b899567db40e10b20d6623f1cc72ea152",
-  "previous": "cf4847743fa6 (commit e1503dc)",
-  "at": "2026-12-21T18:37:13Z",
-  "content": "the pages follow the approved Figma V3.1 frames; UI only, no API answer changed",
+  "release": "42c517e65c2c",
+  "commit": "f74942e53eca",
+  "bundle_sha256": "42c517e65c2c8af507832ea0b0ed1afe9ac307eb50f74a3a1a8510e1a9a496ab",
+  "previous": "b57bc3d8fd11 (commit 2f335ee)",
+  "at": "2026-12-21T19:21:58Z",
+  "content": "the pages follow the approved Figma V3.1 frames; no page reads the 40 s research record by itself; UI only, no API answer changed",
   "approval": "operator, 2026-12-21 (chat): the seven-point specification 'V3.1 Exact Figma Implementation' (fast class A route) and 'vazhdo me figmen ta mbyllim 100%'",
-  "qa": "741 dashboard tests, browser smoke, npm audit, Fast CI green on f982473, independent review (11 confirmed findings, all corrected before the deployment); compared with the Figma frames at five sizes on synthetic data",
-  "observation": "no container recreated, 0 restarts, no 5xx answer; the pages with the operator's own data are still to be compared after a sign-in"
+  "qa": "757 dashboard tests, npm audit, Fast CI green on f74942e; the pages were read with the operator's own data after a sign-in: no failed request, no page error",
+  "incident": "19:00 to 19:03 UTC, release 5135fae629fd: several heavy research reads at once filled the API's database pool; the scheduled-analysis tick failed twice and one Binance poll failed. No engine restart; the tick stream recorded the hours 17 and 18 UTC as good. Server cost recorded as B14 to B16",
+  "observation": "no container recreated, 0 restarts, 0 errors in the 6 minutes to 19:22:38Z"
  },
  "previous_images": {
   "api": "sha256:1fd31536a4eab047852754f388d819aceb4ba28b14470c78bf2966abec7d6a4c (v03.29.0-rc1; tagged rollback-pre-v03.30.0-rc1)"
@@ -48,6 +49,23 @@
    "commit": "e1503dc97f76",
    "bundle_sha256": "cf4847743fa690115a0f8850f65a0585961145a65a12cbadcd84934bb57407e6",
    "previous": "b86e964c5109 (commit 6e2e490)"
+  },
+  {
+   "release": "5135fae629fd",
+   "commit": "f982473d3d4b",
+   "bundle_sha256": "5135fae629fd32daf61c98c98481ae5b899567db40e10b20d6623f1cc72ea152",
+   "previous": "cf4847743fa6 (commit e1503dc)",
+   "at": "2026-12-21T18:37:13Z",
+   "content": "the pages follow the approved Figma V3.1 frames; UI only, no API answer changed",
+   "approval": "operator, 2026-12-21 (chat): the seven-point specification 'V3.1 Exact Figma Implementation' (fast class A route) and 'vazhdo me figmen ta mbyllim 100%'",
+   "qa": "741 dashboard tests, browser smoke, npm audit, Fast CI green on f982473, independent review (11 confirmed findings, all corrected before the deployment); compared with the Figma frames at five sizes on synthetic data",
+   "observation": "no container recreated, 0 restarts, no 5xx answer; the pages with the operator's own data are still to be compared after a sign-in"
+  },
+  {
+   "release": "b57bc3d8fd11",
+   "commit": "2f335eef1c65",
+   "at": "2026-12-21T19:12:03Z",
+   "why": "heavy research reads run one at a time"
   }
  ]
 }
