@@ -1,0 +1,44 @@
+{
+  "format": "techi-candidate-acceptance/2",
+  "release": "v03.30.0-rc1: the preregistered scalping study in Strategy Research, dashboard deployment without an API restart, 54 scheduled analyses a day, UTC labels (replaces the undeployed v03.29.1-rc1)",
+  "recorded_at": "2026-12-21",
+  "deployed": null,
+  "commit": "6e2e49063c8f",
+  "schema": "0027_account_type_ea_magic (no migration)",
+  "change_class": "C (app.py, deploy.py)",
+  "api": {
+    "image": "sha256:4ad4c6828380911683876eb11ae1bd812202ad4e4159be1d73f7e90522f9e24d",
+    "archive_sha256": "7c75dae8fb139f3f5987f8f41d7985864ffdd528d411688a5a2c01c2b9d7c3d5",
+    "scan": {
+      "critical": 0,
+      "high": 60,
+      "new_against_production": "9 newly published for libsqlite3-0 (severity unknown), none severe; no dependency changed"
+    }
+  },
+  "dashboard_bundle": {
+    "sha256": "b86e964c5109346789a9e666b15a765121f635aa8ddc61c828e7094d46d77b74",
+    "files": 61,
+    "npm_audit": {
+      "critical": 0,
+      "high": 0,
+      "low": 0,
+      "moderate": 0,
+      "status": "passed"
+    }
+  },
+  "ci": "50816985529 on 6e2e490: full regression 10 of 10",
+  "security": "50816991477 on 6e2e490: 17 of 17 (PostgreSQL 18 in 4 parts)",
+  "review": "independent: PASS WITH FIXES, none blocking the API image; 8 findings fixed with tests in 6e2e490, 2 documented in the runbook, 1 minor shown in the card",
+  "continuity": "protocol 1: 6 of 6 seeds byte-identical to v03.29.0-rc1; approved AI Fusion 2.1 plan sha256 unchanged",
+  "unchanged": "broker locks True/False/False, risk limits, protocols 1-4 and their hashes, the P4 gate, Intraday rules, the hold-out",
+  "deployment_plan": "ONLY after the operator's confirmation and only in the daily break (22:05-22:45Z): install deploy.py and the dashboard overlay, seed the dashboard bundle, techi-deploy apply with the image and the overlay (verified backup first, only the api container)",
+  "rollback": "techi-deploy apply --label v033000-rc1-rollback --api-image sha256:1fd31536a4ea… --execute; the dashboard overlay stays (an older API shows one unavailable card) or is removed from the stack file",
+  "operator_after_deployment": [
+    "AI Scheduler: runs a day 54",
+    "every AI account: daily call limit at least 54 (60 recommended)"
+  ],
+  "not_proven": [
+    "the first dashboard switch on the real host (tested on temporary folders only)",
+    "the external proxy's own caching of index.html"
+  ]
+}
