@@ -10,7 +10,7 @@ import { ApiError } from "../api/client";
 import type { Reauth } from "../api/types";
 import { Button, Modal } from "./ui";
 
-export const FIELD = "mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-sky-500 focus:outline-none";
+export const FIELD = "mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-action focus:outline-none";
 
 export function errorText(error: unknown, t: (text: string, vars?: Vars) => string = (text, vars) => translate("en", text, vars),
   st: (text: string) => string = (text) => text): string {

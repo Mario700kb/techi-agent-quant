@@ -19,8 +19,8 @@ describe("candles", () => {
   it("converts API bars and follows the colour preference", () => {
     const [candle] = toCandles([{ time: "2026-11-20T10:00:00Z", open: 1, high: 2, low: 0.5, close: 1.5, tick_volume: 7 }]);
     expect(candle).toEqual({ t: Date.parse("2026-11-20T10:00:00Z"), o: 1, h: 2, l: 0.5, c: 1.5, v: 7 });
-    expect(candleColors("green_up").up).toBe("#22ab76");
-    expect(candleColors("red_up").up).toBe("#e5534b");
+    expect(candleColors("green_up").up).toBe("var(--ok)");
+    expect(candleColors("red_up").up).toBe("var(--bad)");
     expect(candleColors("colorblind")).toEqual({ up: "#38bdf8", down: "#f97316" });
   });
 

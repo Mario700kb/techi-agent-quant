@@ -78,7 +78,7 @@ function CostsBody({ data }: { data: AiCostSummary }) {
             { key: "agents", header: "Per agent", wrap: true, hideBelow: "md",
               cell: (r) => <span className="font-mono text-[11px] text-ink-3">{Object.entries(r.agents).map(([a, c]) => `${a} ${usd(c)}`).join(" · ")}</span> },
             { key: "usd", header: "Cost", align: "right", cell: (r) => <span className="num text-xs">{usd(r.usd)}</span> },
-            { key: "open", header: "", cell: (r) => <Link to={`/runs/${r.run_id}`} className="text-xs text-accent hover:underline">{t("Open →")}</Link> },
+            { key: "open", header: "", cell: (r) => <Link to={`/runs/${r.run_id}`} className="text-xs text-ink underline decoration-field underline-offset-2 hover:decoration-ink">{t("Open →")}</Link> },
           ]}
         />
       </details>

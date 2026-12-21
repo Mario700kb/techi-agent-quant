@@ -124,8 +124,8 @@ describe("Strategy Factory", () => {
     mockApi(data, { "factory/strategies": UNREGISTERED, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
     renderApp("/factory?tab=strategies"); // C2: the former Factory tab redirects into Strategy Manager
     expect(await screen.findByText("Versionet e strategjive")).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /Menaxheri i strategjive/ }).length).toBeGreaterThan(0);
-    await userEvent.click(screen.getAllByRole("button", { name: "Diagnostikimi" })[0]!); // F9: a collapsed secondary area
+    expect(screen.getAllByRole("heading", { name: /Menaxheri i strategjive/ }).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getAllByRole("link", { name: "Kërkimi dhe mësimi" })[0]!); // V3.1: the area, then its tab
     await userEvent.click(screen.getAllByRole("link", { name: /Mjete të avancuara/ })[0]!);
     await userEvent.click(await screen.findByRole("tab", { name: "Kostot e tregut" }));
     expect(await screen.findByText("Ende jo përfaqësues")).toBeInTheDocument();

@@ -134,6 +134,6 @@ describe("equity chart", () => {
     renderApp("/");
     const chart = await screen.findByRole("img", { name: "Paper equity and realized balance" });
     expect(chart.querySelectorAll("circle").length).toBeGreaterThanOrEqual(1); // the close marker
-    expect(screen.getByText("+68.20 (0.68%)")).toBeInTheDocument();
+    expect(screen.getByText("+68.20 (0.68 %)")).toBeInTheDocument();
   });
 });

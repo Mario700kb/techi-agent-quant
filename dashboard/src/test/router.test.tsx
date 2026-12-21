@@ -32,10 +32,9 @@ function albanian(): Scenario {
 }
 
 describe("Strategy Router", () => {
-  it("stays reachable under Diagnostics as a legacy read-only page until its retirement (F9, F7)", () => {
-    const diagnostics = NAV_GROUPS.find((g) => g.group === "Diagnostics")!;
-    expect(diagnostics.secondary).toBe(true);
-    expect(diagnostics.items.find((i) => i.to === "/router")!.label).toBe("Strategy Router (legacy)");
+  it("stays reachable under Strategies as a legacy read-only page until its retirement (F9, F7)", () => {
+    const strategies = NAV_GROUPS.find((g) => g.group === "Strategies")!;
+    expect(strategies.items.find((i) => i.to === "/router")!.label).toBe("Strategy Router (legacy)");
   });
 
   it("shows the gateway, the locks, and an incompatible, unqualified strategy", async () => {

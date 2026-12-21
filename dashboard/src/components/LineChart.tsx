@@ -5,7 +5,7 @@ import { useT } from "../lib/i18n";
 export interface Series {
   name: string;
   points: Array<{ t: number; v: number }>;
-  className: string; // stroke colour, e.g. "stroke-sky-400"
+  className: string; // stroke colour, e.g. "stroke-ink"
 }
 
 /**

@@ -216,7 +216,7 @@ describe("safety: no UI action can reach a broker", () => {
   it.each(["/", "/agents", "/signals", "/risk", "/trading", "/health", "/settings", "/settings/ai-providers", "/settings/mt5-accounts", "/settings/ai-models", "/settings/ai-profiles", "/settings/config-history"])("clicking every button on %s", async (path) => {
     const { calls } = mockApi(scenarios.loaded);
     renderApp(path);
-    await screen.findAllByText("TRADING EXECUTION: DISABLED");
+    await screen.findAllByText("Writes locked");
     await waitFor(() => expect(screen.queryAllByText(/Loading…/).length).toBe(0), { timeout: 3000 });
     for (const button of screen.queryAllByRole("button")) {
       if ((button as HTMLButtonElement).disabled || /navigation|Close/i.test(button.getAttribute("aria-label") ?? "")) continue;

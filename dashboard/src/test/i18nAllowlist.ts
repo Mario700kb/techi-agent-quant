@@ -3,7 +3,7 @@
 
 /** JSX text that may appear outside <T>: brand, trading/indicator terms, language names. */
 export const RAW_TEXT_ALLOWED = new Set([
-  "TECHI", "AGENT QUANT", "LEGACY_UNVERIFIED", "TECHI Agent Quant", "Techi", "DEMO · PAPER · V3", "UTC", "SQ", "EN", "English", "Shqip",
+  "TECHI", "AGENT QUANT", "LEGACY_UNVERIFIED", "TECHI Agent Quant", "TECHI Quant", "Techi", "DEMO · PAPER · V3", "UTC", "SQ", "EN", "English", "Shqip",
   "EMA 20", "EMA 50", "EMA 20 / 50", "AI", "B BUY", "S SELL", "H HOLD", "BUY", "SELL", "HOLD", "OK",
   // MT5 account types (broker names of the account type, also form values)
   "standard", "raw",
@@ -20,6 +20,7 @@ export const MISSING_KEY_ALLOWED = new Set([
 
 /** Dictionary entries whose Albanian value is deliberately identical to the English key (technical/trading terms). */
 export const SAME_IN_BOTH_ALLOWED = new Set([
+  "1M", "Crypto PAPER", // one month; the name of the third engine
   "Scalping S1", "scalping S0", "breakeven", // v03.24.0: names
   "Standard", "Raw Spread", "Intraday PAPER", "Scalping Experimental PAPER", // v03.26.0: the names of the two virtual engines
   // A5: profile codes and technical terms kept as written

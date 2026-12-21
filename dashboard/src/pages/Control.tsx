@@ -521,7 +521,7 @@ function EquityBlock({ id, currency }: { id: string; currency: string }) {
       <QueryView query={equity}>
         {(e) => (
           <div className="grid gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,1fr)]">
-            <LineChart label="Balance" height={160} series={[{ name: t("Balance ({c})", { c: currency }), className: "stroke-sky-500",
+            <LineChart label="Balance" height={160} series={[{ name: t("Balance ({c})", { c: currency }), className: "stroke-ink",
               points: e.points.map((pt) => ({ t: Date.parse(pt.t), v: pt.balance })) }]} />
             <KeyValue items={[
               ["Max drawdown", <span key="m" className="tabular-nums">{formatPercent(e.max_drawdown, 2)}</span>],

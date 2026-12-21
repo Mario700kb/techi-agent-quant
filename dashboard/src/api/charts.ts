@@ -36,5 +36,5 @@ export interface TradeChartView {
 }
 
 /** One portfolio's chart read, about every 5 s while the page is visible (the query key holds the portfolio: the views never share it). */
-export const useTradeChart = (portfolio: ChartPortfolio) =>
-  useQuery({ queryKey: ["charts", portfolio], queryFn: () => api.tradeChart(portfolio), refetchInterval: Math.min(useRefresh(), 5000) });
+export const useTradeChart = (portfolio: ChartPortfolio, everyMs = 5000) =>
+  useQuery({ queryKey: ["charts", portfolio], queryFn: () => api.tradeChart(portfolio), refetchInterval: Math.max(everyMs, Math.min(useRefresh(), 5000)) });

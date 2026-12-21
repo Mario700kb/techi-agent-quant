@@ -1,127 +1,206 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { formatSigned } from "../lib/format";
+import { T, useLanguage, useT } from "../lib/i18n";
 import { usePreferences } from "../lib/preferences";
-import { useT } from "../lib/i18n";
+import { useWidth } from "./CandleChart";
+import { cx } from "./ui";
 
 export interface EquityPointView { ts: string; balance: number; equity: number }
-export interface EquityMark { ts: string; profit: number; reason: string | null; instrument?: string; side?: string; balance_after?: number }
+/** ``counted: false``: a close that is no evidence of performance (hollow amber mark). */
+export interface EquityMark { ts: string; profit: number; reason: string | null; instrument?: string; side?: string; balance_after?: number; counted?: boolean }
 
+const DAY = 86_400_000;
+const RANGES = { "1W": 7 * DAY, "1M": 30 * DAY, ALL: Infinity } as const;
+type Range = keyof typeof RANGES;
+const AXIS = 64; // the values stand on the right, next to "now"
 const money = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const short = (v: number) => (Math.abs(v) >= 10_000 ? `${(v / 1000).toFixed(1)}K` : v.toLocaleString("en-US", { maximumFractionDigits: 0 }));
+const short = (v: number) => (Math.abs(v) < 1e-9 ? 0 : v).toLocaleString("en-US", { maximumFractionDigits: 0 });
+
+/** Round axis values: 1, 2 or 5 times a power of ten, about ``n`` of them. */
+function ticks(lo: number, hi: number, n: number): number[] {
+  const raw = Math.max((hi - lo) / n, 1e-9), p = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map((m) => m * p).find((s) => s >= raw) ?? raw;
+  const out: number[] = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) out.push(v);
+  return out;
+}
 
 /**
- * Equity (area, green above the starting balance and red below) and realized balance (a step
- * line), from recorded points only. Closes are marked; hovering shows the values at that time.
+ * Equity (area, green above the starting balance and red below), the realized balance and the fall from the running peak, from recorded points
+ * only: the line is flat between two of them, because nothing in between was recorded. Closes are marked; hovering shows the values at that time.
  */
-export function EquityChart({ points, marks = [], baseline, currency = "USD", height = 240 }: {
+export function EquityChart({ points, marks = [], baseline, currency = "USD", height = 190, drawdown = true, ranges = true }: {
   points: EquityPointView[];
   marks?: EquityMark[];
   baseline: number;
   currency?: string;
   height?: number;
+  drawdown?: boolean;
+  ranges?: boolean;
 }) {
   const t = useT();
-  const id = useId().replace(/:/g, "");
+  const language = useLanguage();
   const { timezone } = usePreferences();
-  const ref = useRef<SVGSVGElement>(null);
+  const [box, measured] = useWidth<HTMLDivElement>();
+  const width = measured || 720;
+  const svg = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
-  const data = useMemo(() => points.map((p) => ({ t: Date.parse(p.ts), e: p.equity, b: p.balance })), [points]);
-  if (data.length < 2) {
+  const [range, setRange] = useState<Range>("ALL");
+  const all = useMemo(() => {
+    let peak = baseline;
+    return points.map((p) => { peak = Math.max(peak, p.equity); return { t: Date.parse(p.ts), e: p.equity, b: p.balance, dd: peak > 0 ? p.equity / peak - 1 : 0 }; });
+  }, [points, baseline]);
+  if (all.length < 2) {
     return <div className="flex items-center justify-center rounded-lg border border-dashed border-line text-xs text-ink-3" style={{ height }}>{t("Not enough recorded points yet.")}</div>;
   }
-  const width = 720;
-  const pad = { top: 16, right: 16, bottom: 28, left: 64 };
-  const t0 = data[0]!.t;
-  const t1 = data[data.length - 1]!.t;
+  const last = all[all.length - 1]!;
+  const cut = last.t - RANGES[range];
+  // the point before the window goes with it: the line is flat from there
+  const from = all.findIndex((d) => d.t >= cut);
+  const window = from > 0 ? [{ ...all[from - 1]!, t: cut }, ...all.slice(from)] : all;
+  const data = window.length > 1 ? window : all;
+  const t0 = data[0]!.t, t1 = last.t;
   const values = [...data.flatMap((d) => [d.e, d.b]), baseline];
-  let v0 = Math.min(...values);
-  let v1 = Math.max(...values);
-  const margin = Math.max((v1 - v0) * 0.12, 1);
-  v0 -= margin;
-  v1 += margin;
-  const x = (t: number) => pad.left + ((t - t0) / Math.max(t1 - t0, 1)) * (width - pad.left - pad.right);
-  const y = (v: number) => pad.top + (1 - (v - v0) / (v1 - v0)) * (height - pad.top - pad.bottom);
-  const yBase = y(baseline);
-  const equityPath = data.map((d, i) => `${i ? "L" : "M"}${x(d.t).toFixed(1)},${y(d.e).toFixed(1)}`).join(" ");
-  const areaPath = `${equityPath} L${x(t1).toFixed(1)},${yBase.toFixed(1)} L${x(t0).toFixed(1)},${yBase.toFixed(1)} Z`;
-  const balancePath = data.map((d, i) => {
-    if (i === 0) return `M${x(d.t).toFixed(1)},${y(d.b).toFixed(1)}`;
-    return `H${x(d.t).toFixed(1)} V${y(d.b).toFixed(1)}`; // a step: the balance changes at closes only
-  }).join(" ");
-  const ticksY = Array.from({ length: 4 }, (_, i) => v0 + ((v1 - v0) * (i + 0.5)) / 4);
-  const ticksX = Array.from({ length: 5 }, (_, i) => t0 + ((t1 - t0) * i) / 4);
-  const time = (t: number) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...(timezone === "utc" ? { timeZone: "UTC" } : {}) });
-  const last = data[data.length - 1]!;
+  const margin = Math.max((Math.max(...values) - Math.min(...values)) * 0.1, 1);
+  const v0 = Math.min(...values) - margin, v1 = Math.max(...values) + margin;
+  const plotW = Math.max(width - AXIS, 80);
+  const top = 6, ddH = drawdown ? 34 : 0, ddTop = height + 14, total = height + (drawdown ? ddH + 14 : 0) + 22;
+  const x = (at: number) => ((at - t0) / Math.max(t1 - t0, 1)) * plotW;
+  const y = (v: number) => top + (1 - (v - v0) / (v1 - v0)) * (height - top);
+  const worst = Math.min(...data.map((d) => d.dd), 0);
+  const yd = (v: number) => ddTop + (worst < 0 ? v / worst : 0) * ddH;
+  const step = (get: (d: (typeof data)[number]) => number) => data.map((d, i) => (i ? `H${x(d.t).toFixed(1)}V${get(d).toFixed(1)}` : `M${x(d.t).toFixed(1)},${get(d).toFixed(1)}`)).join("");
+  const equityPath = step((d) => y(d.e));
+  const close = (level: number) => `V${level.toFixed(1)}H0Z`;
+  const base = y(baseline);
+  const long = t1 - t0 > 1.5 * DAY;
+  const zone = timezone === "utc" ? { timeZone: "UTC" } : {};
+  const locale = language === "sq" ? "sq-AL" : "en-GB";
+  const time = (at: number) => new Date(at).toLocaleString(locale, long ? { day: "numeric", month: "short", ...zone } : { hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...zone });
+  const n = Math.max(2, Math.min(7, Math.floor(plotW / 110)));
   const change = last.e - baseline;
-  const point = hover === null ? null : data[hover]!;
+  const maxDd = Math.min(...all.map((d) => d.dd));
+  const point = hover === null ? null : data[hover] ?? null;
 
   const onMove = (event: React.MouseEvent<SVGSVGElement>) => {
-    const box = ref.current?.getBoundingClientRect();
-    if (!box) return;
-    const at = t0 + (((event.clientX - box.left) / box.width) * width - pad.left) / (width - pad.left - pad.right) * (t1 - t0);
+    const rect = svg.current?.getBoundingClientRect();
+    if (!rect) return;
+    const at = t0 + ((event.clientX - rect.left) / plotW) * (t1 - t0);
     let best = 0;
-    data.forEach((d, i) => { if (Math.abs(d.t - at) < Math.abs(data[best]!.t - at)) best = i; });
+    data.forEach((d, i) => { if (d.t <= at) best = i; });
     setHover(best);
   };
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-4 text-xs">
-        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-emerald-400" />{t("Equity")} <span className="num text-ink">{money(last.e)}</span></span>
-        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-sky-400" />{t("Realized balance")} <span className="num text-ink">{money(last.b)}</span></span>
-        <span className={change >= 0 ? "num text-emerald-400" : "num text-rose-400"}>
-          {change >= 0 ? "+" : "−"}{money(Math.abs(change))} ({((change / baseline) * 100).toFixed(2)}%)
-        </span>
-        <span className="text-ink-3">{t("vs {baseline} {currency}", { baseline: money(baseline), currency })}</span>
+      <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+        <span className="text-ink-3">{t("Equity")} <b className="num text-ink">{money(last.e)}</b></span>
+        <span className={cx("num", change >= 0 ? "text-emerald-400" : "text-rose-400")}>{formatSigned(change)} ({((change / baseline) * 100).toFixed(2)} %)</span>
+        {last.b !== last.e && <span className="text-ink-3">{t("Realized balance")} <b className="num text-ink">{money(last.b)}</b></span>}
+        <span className="text-ink-3">{t("max drawdown")} <b className="num text-ink">{Math.abs(maxDd * 100).toFixed(2)} %</b></span>
+        {ranges && (
+          <span className="ml-auto inline-flex rounded-lg border border-line bg-surface-2 p-0.5" role="group" aria-label={t("Period")}>
+            {(Object.keys(RANGES) as Range[]).map((r) => (
+              <button key={r} type="button" aria-pressed={range === r} onClick={() => { setRange(r); setHover(null); }}
+                className={cx("h-7 rounded-md px-2.5 text-xs font-medium", range === r ? "bg-surface text-ink ring-1 ring-line" : "text-ink-3 hover:text-ink")}>{t(r === "ALL" ? "All@range" : r)}</button>
+            ))}
+          </span>
+        )}
       </div>
-      <svg ref={ref} viewBox={`0 0 ${width} ${height}`} className="w-full" role="img" aria-label={t("Paper equity and realized balance")}
-        onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
-        <defs>
-          <linearGradient id={`up-${id}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#34d399" stopOpacity="0.35" /><stop offset="100%" stopColor="#34d399" stopOpacity="0.02" />
-          </linearGradient>
-          <linearGradient id={`down-${id}`} x1="0" y1="1" x2="0" y2="0">
-            <stop offset="0%" stopColor="#fb7185" stopOpacity="0.35" /><stop offset="100%" stopColor="#fb7185" stopOpacity="0.02" />
-          </linearGradient>
-          <clipPath id={`above-${id}`}><rect x="0" y="0" width={width} height={yBase} /></clipPath>
-          <clipPath id={`below-${id}`}><rect x="0" y={yBase} width={width} height={height - yBase} /></clipPath>
-        </defs>
-        {ticksY.map((v) => (
+      <div ref={box} className="relative">
+        <svg ref={svg} width={width} height={total} viewBox={`0 0 ${width} ${total}`} className="block max-w-full" role="img"
+          aria-label={t("Paper equity and realized balance")} onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
+          {ticks(v0, v1, 3).map((v) => (
+            <g key={v}>
+              <line x1={0} x2={plotW} y1={y(v)} y2={y(v)} className="stroke-grid" />
+              {Math.abs(y(v) - base) > 14 && <text x={plotW + 8} y={y(v) + 4} className="num fill-ink-3 text-[11px]">{short(v)}</text>}
+            </g>
+          ))}
+          {Array.from({ length: n }, (_, i) => t0 + ((t1 - t0) * i) / (n - 1)).map((at, i) => (
+            <text key={at} x={x(at)} y={total - 5} textAnchor={i === 0 ? "start" : i === n - 1 ? "end" : "middle"} className="fill-ink-3 text-[11px]">{time(at)}</text>
+          ))}
+          <svg x={0} y={0} width={plotW} height={base}><path d={equityPath + close(base)} className="fill-emerald-500/15" /></svg>
+          <svg x={0} y={base} width={plotW} height={Math.max(height - base, 0)} viewBox={`0 ${base} ${plotW} ${Math.max(height - base, 1)}`}><path d={equityPath + close(base)} className="fill-rose-500/20" /></svg>
+          <line x1={0} x2={plotW} y1={base} y2={base} className="stroke-ink-3" strokeDasharray="4 4" />
+          <rect x={plotW + 2} y={base - 10} width={AXIS - 4} height={20} rx={4} className="fill-surface-2" />
+          <text x={plotW + 8} y={base + 4} className="num fill-ink text-[11px]">{short(baseline)}</text>
+          <path d={step((d) => y(d.b))} fill="none" className="stroke-ink-3" />
+          <path d={equityPath} fill="none" className="stroke-ink" strokeWidth={1.75} />
+          {marks.map((m, i) => {
+            const at = Date.parse(m.ts);
+            if (at < t0 || at > t1) return null;
+            // At the balance *after* the close (the new step level), at the close time.
+            const level = m.balance_after ?? data.reduce((best, d) => (Math.abs(d.t - at) < Math.abs(best.t - at) ? d : best), data[0]!).b;
+            return (
+              <circle key={`${m.ts}-${i}`} cx={x(at)} cy={y(level)} r={m.counted === false ? 3.5 : 4} strokeWidth={m.counted === false ? 1.75 : 1.5}
+                className={m.counted === false ? "fill-surface stroke-amber-400" : cx("stroke-surface", m.profit >= 0 ? "fill-emerald-400" : "fill-rose-400")}>
+                <title>{t("{side} {instrument} closed ({reason}): {profit}", { side: m.side ?? "", instrument: m.instrument ?? "", reason: m.reason ?? "?", profit: formatSigned(m.profit) })}</title>
+              </circle>
+            );
+          })}
+          {drawdown && (
+            <g role="img" aria-label={t("Paper drawdown, worst {p}", { p: `${(worst * 100).toFixed(2)}%` })}>
+              <line x1={0} x2={plotW} y1={ddTop} y2={ddTop} className="stroke-line" />
+              <path d={step((d) => yd(d.dd)) + close(ddTop)} className="fill-rose-500/20" />
+              <path d={step((d) => yd(d.dd))} fill="none" className="stroke-rose-400" />
+              <text x={plotW + 8} y={ddTop + 4} className="num fill-ink-3 text-[11px]">0 %</text>
+              <text x={plotW + 8} y={ddTop + ddH} className="num fill-ink-3 text-[11px]">{worst < 0 ? `−${Math.abs(worst * 100).toFixed(1)} %` : ""}</text>
+            </g>
+          )}
+          {point && (
+            <g>
+              <line x1={x(point.t)} x2={x(point.t)} y1={top} y2={drawdown ? ddTop + ddH : height} className="stroke-ink-3" strokeDasharray="3 3" />
+              <circle cx={x(point.t)} cy={y(point.e)} r={3.5} className="fill-ink" />
+            </g>
+          )}
+        </svg>
+        {point && (
+          <div className="pointer-events-none absolute top-1 z-10 rounded-md border border-line bg-surface-2 px-2.5 py-1.5 text-xs text-ink-3" style={{ left: Math.max(0, Math.min(x(point.t) + 10, plotW - 180)) }}>
+            <div>{new Date(point.t).toLocaleString(locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...zone })}{timezone === "utc" ? " UTC" : ""}</div>
+            <div>{t("Equity")} <b className="num text-ink">{money(point.e)} {currency}</b></div>
+            <div>{t("Balance")} <b className="num text-ink">{money(point.b)} {currency}</b></div>
+            <div>{t("Drawdown")} <b className="num text-ink">{Math.abs(point.dd * 100).toFixed(2)} %</b></div>
+          </div>
+        )}
+      </div>
+      {drawdown && <p className="text-[11px] text-ink-3"><T>Below: drawdown from the running peak.</T></p>}
+    </div>
+  );
+}
+
+/** The booked result of each UTC day that has one, newest on the right. */
+export function DayBars({ closes, days = 14, label, height = 92 }: { closes: Array<{ ts: string; profit: number }>; days?: number; label: string; height?: number }) {
+  const t = useT();
+  const language = useLanguage();
+  const [box, measured] = useWidth<HTMLDivElement>();
+  const width = measured || 720;
+  const by = new Map<string, number>();
+  for (const c of closes) by.set(c.ts.slice(0, 10), (by.get(c.ts.slice(0, 10)) ?? 0) + c.profit);
+  const rows = [...by.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-days);
+  if (rows.length === 0) return <p className="text-xs text-ink-3">{t("No closed position yet.")}</p>;
+  const lo = Math.min(0, ...rows.map(([, v]) => v)), hi = Math.max(0, ...rows.map(([, v]) => v));
+  const pad = Math.max((hi - lo) * 0.08, 0.5);
+  const y = (v: number) => ((hi + pad - v) / (hi - lo + 2 * pad)) * height;
+  const plotW = Math.max(width - AXIS, 80), slot = plotW / Math.max(rows.length, 5), bar = Math.min(slot * 0.62, 48);
+  const name = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString(language === "sq" ? "sq-AL" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  const every = Math.ceil(56 / slot);
+  return (
+    <div ref={box}>
+      <svg width={width} height={height + 20} viewBox={`0 0 ${width} ${height + 20}`} className="block max-w-full" role="img" aria-label={`${label}: ${rows.map(([d, v]) => `${name(d)} ${formatSigned(v)}`).join(", ")}`}>
+        {ticks(lo - pad, hi + pad, 3).map((v) => (
           <g key={v}>
-            <line x1={pad.left} x2={width - pad.right} y1={y(v)} y2={y(v)} className="stroke-line" strokeDasharray="2 4" />
-            <text x={pad.left - 8} y={y(v) + 4} textAnchor="end" className="fill-ink-3 text-[10px]">{short(v)}</text>
+            <line x1={0} x2={plotW} y1={y(v)} y2={y(v)} className={Math.abs(v) < 1e-9 ? "stroke-ink-3" : "stroke-grid"} />
+            <text x={plotW + 8} y={y(v) + 4} className="num fill-ink-3 text-[11px]">{short(v)}</text>
           </g>
         ))}
-        {ticksX.map((tx) => <text key={tx} x={x(tx)} y={height - 8} textAnchor="middle" className="fill-ink-3 text-[10px]">{time(tx)}</text>)}
-        <path d={areaPath} fill={`url(#up-${id})`} clipPath={`url(#above-${id})`} />
-        <path d={areaPath} fill={`url(#down-${id})`} clipPath={`url(#below-${id})`} />
-        <line x1={pad.left} x2={width - pad.right} y1={yBase} y2={yBase} className="stroke-slate-500" strokeDasharray="4 4" />
-        <path d={balancePath} fill="none" className="stroke-sky-400" strokeWidth={1.5} />
-        <path d={equityPath} fill="none" className="stroke-emerald-400" strokeWidth={2} clipPath={`url(#above-${id})`} />
-        <path d={equityPath} fill="none" className="stroke-rose-400" strokeWidth={2} clipPath={`url(#below-${id})`} />
-        {marks.map((m) => {
-          const at = Date.parse(m.ts);
-          if (at < t0 || at > t1) return null;
-          // At the balance *after* the close (the new step level), at the close time.
-          const level = m.balance_after ?? data.reduce((best, d) => (Math.abs(d.t - at) < Math.abs(best.t - at) ? d : best), data[0]!).b;
-          return (
-            <circle key={m.ts} cx={x(at)} cy={y(level)} r={4.5} className={m.profit >= 0 ? "fill-emerald-400 stroke-surface" : "fill-rose-400 stroke-surface"} strokeWidth={2}>
-              <title>{t("{side} {instrument} closed ({reason}): {profit}", { side: m.side ?? "", instrument: m.instrument ?? "", reason: m.reason ?? "?", profit: `${m.profit >= 0 ? "+" : ""}${money(m.profit)}` })}</title>
-            </circle>
-          );
-        })}
-        {point && (
-          <g>
-            <line x1={x(point.t)} x2={x(point.t)} y1={pad.top} y2={height - pad.bottom} className="stroke-ink-3" strokeDasharray="3 3" />
-            <circle cx={x(point.t)} cy={y(point.e)} r={4} className={point.e >= baseline ? "fill-emerald-400" : "fill-rose-400"} />
-            <circle cx={x(point.t)} cy={y(point.b)} r={3} className="fill-sky-400" />
-            <g transform={`translate(${Math.min(x(point.t) + 10, width - pad.right - 150)},${pad.top + 4})`}>
-              <rect width={150} height={52} rx={6} className="fill-surface-2 stroke-line" />
-              <text x={8} y={16} className="fill-ink-3 text-[10px]">{time(point.t)}</text>
-              <text x={8} y={31} className="fill-emerald-400 text-[11px]">{t("Equity")} {money(point.e)}</text>
-              <text x={8} y={45} className="fill-sky-400 text-[11px]">{t("Balance")} {money(point.b)}</text>
-            </g>
+        {rows.map(([day, v], i) => (
+          <g key={day}>
+            <rect x={i * slot + (slot - bar) / 2} y={Math.min(y(0), y(v))} width={bar} height={Math.max(Math.abs(y(v) - y(0)), 1)} rx={2} className={v >= 0 ? "fill-emerald-400" : "fill-rose-400"}>
+              <title>{`${name(day)}: ${formatSigned(v)} USD`}</title>
+            </rect>
+            {(rows.length - 1 - i) % every === 0 && <text x={i * slot + slot / 2} y={height + 15} textAnchor="middle" className="fill-ink-3 text-[11px]">{name(day)}</text>}
           </g>
-        )}
+        ))}
       </svg>
     </div>
   );

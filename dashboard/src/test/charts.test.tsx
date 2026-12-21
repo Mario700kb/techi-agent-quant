@@ -77,7 +77,12 @@ function setup(over: Record<string, unknown> = {}) {
   });
 }
 const chart = async () => screen.findByRole("group", { name: /XAUUSD .* candlestick chart/ });
-const urls = (calls: Array<{ url: string }>) => calls.map((c) => c.url);
+/** The page's own requests. The header of every page reads the age of the scalping quote ONCE a minute (Layout ScalpingPill); that one read is left out. */
+const urls = (calls: Array<{ url: string }>) => {
+  const all = calls.map((c) => c.url);
+  const header = all.findIndex((u) => u.includes("/market/ticks?terminal=ea-scalping"));
+  return all.filter((_, i) => i !== header);
+};
 
 describe("two independent views", () => {
   it("each view requests only its own terminal and portfolio", async () => {

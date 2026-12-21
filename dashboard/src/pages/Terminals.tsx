@@ -30,7 +30,7 @@ export function TerminalsPage() {
       <PageHeader title="Accounts and terminals" description="The MT5 DEMO account, every MT5 terminal with its bound account and what it holds, and the gateway. Read only: nothing here routes, places or closes an order."
         actions={
           <span className="flex items-center gap-2">
-            <Link to="/settings/mt5-accounts" className="text-xs text-sky-500 hover:underline"><T>Manage DEMO accounts</T></Link>
+            <Link to="/settings/mt5-accounts" className="text-xs text-ink underline decoration-field underline-offset-2 hover:decoration-ink"><T>Manage DEMO accounts</T></Link>
             {broker.data && <StatusPill state={broker.data.state} />}
           </span>
         } />
@@ -57,7 +57,7 @@ function TerminalsSection() {
         <div className="flex flex-wrap gap-2">
           {data.terminals.map((x) => (
             <button key={x.terminal_id} type="button" onClick={() => setSelected(x.terminal_id)} aria-pressed={selected === x.terminal_id}
-              className={selected === x.terminal_id ? "rounded-md border border-sky-500 px-3 py-1 text-xs" : "rounded-md border border-line px-3 py-1 text-xs"}>
+              className={selected === x.terminal_id ? "rounded-md border border-action px-3 py-1 text-xs" : "rounded-md border border-line px-3 py-1 text-xs"}>
               {x.terminal_id}
             </button>
           ))}
@@ -240,7 +240,7 @@ function AccountCard({ d }: { d: TerminalDetail }) {
   return (
     <Card title="Terminal account" subtitle={t("Accounts are configured and connected in one place: Settings > MT5 accounts, on this terminal's tab.")}>
       <p className="text-xs">{d.binding ? t("Bound account: {server} {login}", { server: d.binding.server, login: d.binding.login_masked ?? "" }) : t("no account bound")}</p>
-      <a className="mt-2 inline-block text-xs text-sky-500 underline" href={`/settings/mt5-accounts?terminal=${encodeURIComponent(d.terminal_id)}`}>{t("Manage the account of {terminal}", { terminal: d.terminal_id })}</a>
+      <a className="mt-2 inline-block text-xs text-ink underline" href={`/settings/mt5-accounts?terminal=${encodeURIComponent(d.terminal_id)}`}>{t("Manage the account of {terminal}", { terminal: d.terminal_id })}</a>
     </Card>
   );
 }

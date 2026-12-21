@@ -52,7 +52,7 @@ export function usePreferences(): Preferences {
 export function actionTone(action: string | null | undefined, scheme: Preferences["price_colors"]): string {
   if (action === "HOLD" || !action) return "text-ink-2";
   const up = action === "BUY";
-  if (scheme === "colorblind") return up ? "text-sky-500 dark:text-sky-400" : "text-orange-500 dark:text-orange-400";
+  if (scheme === "colorblind") return up ? "text-ink dark:text-ink" : "text-orange-500 dark:text-orange-400";
   const green = "text-emerald-600 dark:text-emerald-400";
   const red = "text-rose-600 dark:text-rose-400";
   if (scheme === "red_up") return up ? red : green;

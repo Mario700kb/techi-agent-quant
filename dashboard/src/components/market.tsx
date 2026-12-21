@@ -206,8 +206,8 @@ const AGENT_COLORS: Record<string, string> = { gpt: "#3987e5", claude: "#d95926"
 export const agentColor = (id: string) => AGENT_COLORS[id] ?? "#818c9e";
 
 const CELL: Record<string, string> = {
-  BUY: "bg-emerald-500/75 text-white",
-  SELL: "bg-rose-500/75 text-white",
+  BUY: "bg-emerald-500/80 text-on-bad",
+  SELL: "bg-rose-500/80 text-on-bad",
   HOLD: "bg-slate-600/60 text-ink-2",
 };
 
@@ -282,7 +282,7 @@ export function SemiGauge({ value, max, format, label }: { value: number | null 
   const t = useT();
   const known = value !== null && value !== undefined && max !== null && max !== undefined && max > 0;
   const r = known ? Math.min(1, Math.max(0, value / max)) : 0;
-  const tone = !known ? "var(--color-ink-3)" : r >= 0.9 ? "#e5534b" : r >= 0.66 ? "#e0a526" : "var(--color-accent)";
+  const tone = !known ? "var(--color-ink-3)" : r >= 0.9 ? "var(--bad)" : r >= 0.66 ? "var(--warn)" : "var(--ok)";
   const cx0 = 100, cy = 96, R = 78;
   const a = Math.PI * (1 - Math.max(r, 0.005));
   const ex = cx0 + R * Math.cos(a), ey = cy - R * Math.sin(a);

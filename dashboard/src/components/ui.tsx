@@ -1,5 +1,5 @@
 import { AlertTriangle, Inbox, Loader2, Lock, RefreshCw } from "lucide-react";
-import { Children, type ReactNode } from "react";
+import { Children, createContext, useContext, type ReactNode } from "react";
 import { ApiError } from "../api/client";
 import { DASH, formatPercent, formatTimestamp, localZoneName, relativeTime, titleCase } from "../lib/format";
 import { actionTone, usePreferences } from "../lib/preferences";
@@ -21,28 +21,32 @@ export function Card({ title, subtitle, actions, children, className, padded = t
 }) {
   const tr = useTr();
   return (
-    <section className={cx("min-w-0 rounded-xl border border-line bg-surface shadow-sm shadow-black/5", className)}>
+    <section className={cx("min-w-0 rounded-xl border border-line bg-surface", className)}>
       {(title || actions) && (
-        <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-line px-3 py-3 sm:px-4">
+        <header className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line px-4 py-2">
           <div className="min-w-0">
-            {title && <h2 className="truncate text-[15px] font-semibold tracking-tight text-ink">{tr(title)}</h2>}
-            {subtitle && <p className="mt-0.5 text-xs leading-relaxed text-ink-3">{tr(subtitle)}</p>}
+            {title && <h2 className="truncate text-[15px] font-semibold text-ink">{tr(title)}</h2>}
+            {subtitle && <p className="text-xs text-ink-3">{tr(subtitle)}</p>}
           </div>
           {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
         </header>
       )}
-      <div className={padded ? "p-3 sm:p-4" : undefined}>{children}</div>
+      <div className={padded ? "p-4" : undefined}>{children}</div>
     </section>
   );
 }
 
+/** What the header already says (the area, and its tab): a page title that repeats it stays for a screen reader only. */
+export const PageTitles = createContext<readonly string[]>([]);
+
 export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
   const tr = useTr();
+  const shown = useContext(PageTitles).includes(title);
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight text-ink sm:text-2xl">{tr(title)}</h1>
-        {description && <p className="mt-1 max-w-3xl text-sm leading-relaxed text-ink-3">{tr(description)}</p>}
+        <h1 className={shown ? "sr-only" : "text-[17px] font-semibold leading-6 text-ink"}>{tr(title)}</h1>
+        {description && <p className="max-w-4xl text-[13px] text-ink-3">{tr(description)}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -65,7 +69,7 @@ export function Badge({ tone = "neutral", children, title, className }: {
     <span
       title={title}
       className={cx(
-        "inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-semibold tracking-wide ring-1 ring-inset",
+        "inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium",
         TONE_CLASSES[tone],
         className,
       )}
@@ -106,13 +110,15 @@ export function ActionBadge({ action }: { action: string | null | undefined }) {
   return <span className={cx("font-mono text-xs font-bold tracking-wider", actionTone(action, price_colors))}>{action}</span>;
 }
 
-export function ExecutionDisabledBadge({ compact = false }: { compact?: boolean }) {
+/** The safe state, so it is neutral (V3.1 §2.3). */
+export function ExecutionDisabledBadge() {
   const t = useT();
   return (
-    <Badge tone="bad" title={t("Broker writes are locked in code. No order can be sent.")}>
-      <Lock className="size-3" aria-hidden />
-      {t(compact ? "EXECUTION DISABLED" : "TRADING EXECUTION: DISABLED")}
-    </Badge>
+    <span title={t("Broker writes are locked in code. No order can be sent.")}
+      className="inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-line bg-surface px-3 text-[13px] text-ink">
+      <Lock className="size-3.5 text-ink-3" aria-hidden />
+      {t("Writes locked")}
+    </span>
   );
 }
 
@@ -175,7 +181,7 @@ export function ConfidenceBar({ value, basis }: { value: number | null | undefin
   return (
     <div className="flex items-center gap-2" title={title}>
       <div className="h-1.5 w-16 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label={t(heuristic ? "Heuristic score" : "Confidence")} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={1}>
-        <div className={cx("h-full rounded-full", heuristic ? "bg-slate-500" : "bg-accent")} style={{ width: `${pct * 100}%` }} />
+        <div className={cx("h-full rounded-full", heuristic ? "bg-field" : "bg-ink-2")} style={{ width: `${pct * 100}%` }} />
       </div>
       <span className="num text-xs text-ink-2">{formatPercent(pct)}</span>
       {heuristic && <span className="text-[10px] font-semibold uppercase tracking-wide text-ink-3"><HeuristicLabel /></span>}
@@ -324,7 +330,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense, 
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-line">
+        <tbody className="divide-y divide-line text-[13px]">
           {rows.map((row) => (
             <tr
               key={rowKey(row)}
@@ -354,7 +360,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense, 
 export function Notice({ tone = "info", title, children }: { tone?: Tone; title: string; children?: ReactNode }) {
   const tr = useTr();
   return (
-    <div className={cx("rounded-lg px-3 py-2 text-xs ring-1 ring-inset", TONE_CLASSES[tone])} role="note">
+    <div className={cx("rounded-lg px-4 py-3 text-[13px] ring-1 ring-inset", TONE_CLASSES[tone])} role="note">
       <div className="font-semibold">{tr(title)}</div>
       {children && <div className="mt-0.5 opacity-90">{tr(children)}</div>}
     </div>
@@ -417,7 +423,7 @@ const TEXT_TONE: Record<Tone, string> = {
   ok: "text-emerald-600 dark:text-emerald-400",
   warn: "text-amber-600 dark:text-amber-300",
   bad: "text-rose-600 dark:text-rose-300",
-  info: "text-sky-600 dark:text-sky-300",
+  info: "text-ink",
   accent: "text-violet-600 dark:text-violet-300",
   neutral: "text-ink-2",
 };
@@ -491,14 +497,14 @@ export function Button({ children, onClick, disabled, tone = "neutral", type = "
   title?: string;
 }) {
   const styles = {
-    neutral: "border border-line bg-surface text-ink-2 hover:bg-surface-2",
-    primary: "bg-sky-600 text-white hover:bg-sky-500",
-    danger: "bg-rose-600 text-white hover:bg-rose-500",
+    neutral: "border border-field bg-surface-2 text-ink hover:border-ink-3",
+    primary: "bg-action text-on-action hover:bg-action-hover",
+    danger: "bg-rose-500 text-on-bad shadow-[inset_0_0_0_1px_var(--on-bad)] hover:opacity-90",
   }[tone];
   const tr = useTr();
   return (
     <button type={type} onClick={onClick} disabled={disabled} title={title}
-      className={cx("inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50", styles)}>
+      className={cx("inline-flex min-h-8 items-center justify-center gap-2 rounded-lg px-3 py-1 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50", styles)}>
       {Children.map(children, (c) => tr(c))}
     </button>
   );

@@ -157,7 +157,7 @@ function AgentCard({ agent, selected }: { agent: AgentView; selected: boolean })
   const [state, stateLabel] = STATUS_OF(agent);
   return (
     <Link to={selected ? "/agents" : `/agents/${agent.id}`} className="block min-w-0 focus:outline-none" aria-current={selected ? "true" : undefined}>
-      <section className={cx("flex h-full flex-col gap-3 rounded-xl border bg-surface p-3 sm:p-4", selected ? "border-sky-500/60 ring-1 ring-sky-500/30" : "border-line hover:border-sky-500/40")}>
+      <section className={cx("flex h-full flex-col gap-3 rounded-xl border bg-surface p-3 sm:p-4", selected ? "border-field ring-1 ring-field" : "border-line hover:border-field")}>
         <div className="flex items-start gap-2.5">
           <i className="mt-1.5 size-2.5 shrink-0 rounded-sm" style={{ background: agentColor(agent.id) }} />
           <div className="min-w-0 flex-1">

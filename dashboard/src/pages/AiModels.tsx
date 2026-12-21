@@ -72,7 +72,7 @@ function ModelsBody({ data, ask, windowOpen, until }: { data: AiModelsView; ask:
         </div>
         <div className="font-mono text-[11px] text-ink-3">{m.model_id}</div>
         {m.research_capable && (
-          <button type="button" className="mt-0.5 text-[11px] text-accent underline-offset-2 hover:underline" onClick={() => setExporting(m.key)}><T>Research export</T></button>
+          <button type="button" className="mt-0.5 text-[11px] text-ink underline decoration-field underline-offset-2 hover:decoration-ink-offset-2 hover:underline" onClick={() => setExporting(m.key)}><T>Research export</T></button>
         )}
       </div>
     ) },

@@ -27,7 +27,7 @@ export function FactorDiscovery({ ask }: { ask: Ask }) {
       <div className="flex flex-wrap gap-2" role="tablist" aria-label={t("Factor discovery sections")}>
         {SECTIONS.map((x) => (
           <button key={x.id} type="button" role="tab" aria-selected={section === x.id} onClick={() => setSection(x.id)}
-            className={`rounded-md px-3 py-1.5 text-sm ${section === x.id ? "bg-sky-500/15 font-medium text-ink" : "text-ink-2 hover:bg-surface-2"}`}>{t(x.label)}</button>
+            className={`rounded-md px-3 py-1.5 text-sm ${section === x.id ? "bg-surface-2 font-medium text-ink" : "text-ink-2 hover:bg-surface-2"}`}>{t(x.label)}</button>
         ))}
       </div>
       {section === "overview" && <Overview onOpen={setSection} />}
@@ -53,7 +53,7 @@ function Overview({ onOpen }: { onOpen: (id: string) => void }) {
               [t("State"), v.budget.left > 0 ? t("open") : <Badge key="d" tone="neutral">{t("complete (budget spent)")}</Badge>],
             ]} />
             <p className="mt-2 text-xs text-ink-3"><T>Exploratory results are never a strategy, a gate or a qualification.</T></p>
-            <button type="button" className="mt-2 text-sm text-sky-600 hover:underline dark:text-sky-400" onClick={() => onOpen("exploratory")}>{t("Open exploratory studies")}</button>
+            <button type="button" className="mt-2 text-sm text-ink underline decoration-field underline-offset-2 hover:decoration-ink" onClick={() => onOpen("exploratory")}>{t("Open exploratory studies")}</button>
           </>
         )}</QueryView>
       </Card>
@@ -68,8 +68,8 @@ function Overview({ onOpen }: { onOpen: (id: string) => void }) {
               [t("Burned windows"), v.ledger.burned_windows.map((w) => `${w.start.slice(0, 10)} … ${w.end.slice(0, 10)} (${w.claim})`).join(" · ") || "–"],
             ]} />
             <div className="mt-2 flex gap-4 text-sm">
-              <button type="button" className="text-sky-600 hover:underline dark:text-sky-400" onClick={() => onOpen("confirmatory")}>{t("Open confirmatory research")}</button>
-              <button type="button" className="text-sky-600 hover:underline dark:text-sky-400" onClick={() => onOpen("history")}>{t("Open execution history and results")}</button>
+              <button type="button" className="text-ink underline decoration-field underline-offset-2 hover:decoration-ink" onClick={() => onOpen("confirmatory")}>{t("Open confirmatory research")}</button>
+              <button type="button" className="text-ink underline decoration-field underline-offset-2 hover:decoration-ink" onClick={() => onOpen("history")}>{t("Open execution history and results")}</button>
             </div>
           </>
         )}</QueryView>

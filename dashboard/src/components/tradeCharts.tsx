@@ -2,13 +2,14 @@
 // The view reads GET /charts/{portfolio} and draws what it says: entries, exits, levels. It computes no result of its own, shows
 // an unknown number as a dash and never reads another terminal's bars or quotes. A position or signal is drawn only on the candles of the
 // terminal that priced it (its recorded source, never guessed); the others stay in the tables with a warning. Nothing here can reach a broker.
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useTradeChart, type ChartEvidence, type ChartPortfolio, type ChartPosition, type ChartSource } from "../api/charts";
 import { useBars, useLiveTick, useLiveTicks, useSignals } from "../api/hooks";
 import { DASH, formatDuration, formatMoney, formatPercent, formatPrice, formatSigned, priceDigits } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
 import { CandleChart, CandleLegend, sourceCaption, toCandles, useChartHeight, type ChartLevels, type ChartMarker, type ChartTrade } from "./CandleChart";
+import { EnginePanel, EngineState } from "./enginePanels";
 import { chartQuote, LiveBadge, signalMarkers, sourceDiffers, TF_MINUTES, tickIsFresh, useForeignQuote, useLiveCandles } from "./market";
 import { BLOCKER, NOTE, REASON, REFUSAL, STATUS, useCode } from "./scalping";
 import { ActionBadge, Badge, Card, cx, DataTable, EmptyState, KeyValue, Loading, Notice, QueryView, Stat, Timestamp } from "./ui";
@@ -47,6 +48,11 @@ function savedTimeframe(portfolio: ChartPortfolio): string {
 
 /** The mark of an exit: "recorded" has its own, so that a recorded exit is never drawn or named as a reliable one. */
 const evidenceKind = (e: ChartEvidence | null): ChartTrade["evidence"] => (e === "reliable" || e === "recorded" || e === "inconclusive" || e === "administrative" ? e : "unknown");
+
+/** The figures of the last read, under the engine's name. */
+function Summary({ children }: { children: ReactNode }) {
+  return <section aria-labelledby="charts-summary"><h3 id="charts-summary" className="sr-only"><T>Summary</T></h3>{children}</section>;
+}
 
 export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
   const cfg = CHART_VIEWS[portfolio];
@@ -146,30 +152,48 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
 
   return (
     <section aria-label={t(cfg.title)} className="space-y-4">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h2 className="text-lg font-semibold text-ink">{t(cfg.title)}</h2>
-        {shown !== null && <Badge tone="neutral" title={t("The terminal that prices this view")}>{t("Terminal {terminal}", { terminal: shown ?? "" })}</Badge>}
-        {involved.length > 1 && (
-          <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t("Chart terminal")}>
-            {involved.map((id) => (
-              <button key={id} type="button" aria-pressed={shown === id} onClick={() => setChosen(id)}
-                className={cx("min-h-9 rounded-md border px-2.5 text-xs font-semibold", shown === id ? "border-sky-500 bg-surface-2 text-ink" : "border-line text-ink-3 hover:text-ink")}>{terminalName(id, id === data?.source.terminal_id ? data.source.account_login_masked : null)}</button>
+      {view.isError && data && (
+        <Notice tone="warn" title="The chart data could not be refreshed">{t("The last read of the portfolio failed: the equity and the positions below are those of the last successful read (see Last read).")}</Notice>
+      )}
+      <EnginePanel engine={portfolio} id={`charts-${portfolio}`} title={cfg.title}
+        subtitle={shown !== null ? <span title={t("The terminal that prices this view")}>{t("Terminal {terminal}", { terminal: shown })}</span> : undefined}
+        state={data && <EngineState status={data.status} />}
+        actions={<>
+          {involved.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t("Chart terminal")}>
+              {involved.map((id) => (
+                <button key={id} type="button" aria-pressed={shown === id} onClick={() => setChosen(id)}
+                  className={cx("min-h-9 rounded-md border px-2.5 text-xs font-semibold", shown === id ? "border-field bg-surface-2 text-ink" : "border-line text-ink-3 hover:text-ink")}>{terminalName(id, id === data?.source.terminal_id ? data.source.account_login_masked : null)}</button>
+              ))}
+            </div>
+          )}
+            <div className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5" role="group" aria-label={t("Timeframe")}>
+            {cfg.timeframes.map((tf) => (
+              <button key={tf} type="button" aria-pressed={timeframe === tf} onClick={() => choose(tf)}
+                className={cx("h-8 rounded-md px-2.5 text-xs font-medium", timeframe === tf ? "bg-surface text-ink ring-1 ring-line" : "text-ink-3 hover:text-ink")}>{tf}</button>
             ))}
           </div>
-        )}
-        <div className="ml-auto flex flex-wrap items-center gap-1" role="group" aria-label={t("Timeframe")}>
-          {cfg.timeframes.map((tf) => (
-            <button key={tf} type="button" aria-pressed={timeframe === tf} onClick={() => choose(tf)}
-              className={cx("min-h-9 rounded-md border px-2.5 text-xs font-semibold", timeframe === tf ? "border-sky-500 bg-surface-2 text-ink" : "border-line text-ink-3 hover:text-ink")}>{tf}</button>
-          ))}
-        </div>
-      </div>
+        </>}>
+        {data ? <Summary>{((d) => (
+          <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+            <Stat label="Last read" value={<span className="text-sm font-medium"><Timestamp iso={d.as_of} /></span>} />
+            <Stat label="Status" value={<Badge tone={STATUS[d.status]?.[0] ?? "neutral"}>{t(STATUS[d.status]?.[1] ?? d.status)}</Badge>} hint={d.status_reason ? st(d.status_reason) : undefined} />
+            <Stat label="Balance" value={<span className="num">{money(d.account.balance)}</span>} />
+            <Stat label="Equity" value={<span className="num">{money(d.account.equity)}</span>} />
+            {d.account.experiment_id === null && d.account.results.length === 0
+              ? <Stat label="Realized result" value={<span className="num">{result(d.account.realized)}</span>} />
+              : <Stat label="Realized result of this experiment" value={d.account.results.length === 0 ? DASH : (
+                <ul className="space-y-0.5 text-sm">{d.account.results.map((r) => (
+                  <li key={r.evidence}><span className="num">{result(r.net)}</span> <span className="text-ink-3">({r.closed}) {evidenceName(r.evidence)}</span></li>))}</ul>)} />}
+            <Stat label="Drawdown now" value={<span className="num">{d.account.drawdown.current === null ? DASH : `${money(d.account.drawdown.current)} (${formatPercent(d.account.drawdown.current_share, 2)})`}</span>} />
+            <Stat label="Maximum drawdown" value={<span className="num">{d.account.drawdown.max === null ? DASH : `${money(d.account.drawdown.max)} (${formatPercent(d.account.drawdown.max_share, 2)})`}</span>} />
+            <Stat label="Closed positions" value={<span className="num">{d.account.closed ?? DASH}</span>} />
+            <Stat label="Source" value={<span className="text-sm font-medium [overflow-wrap:anywhere]">{sourceCaption(d.source) ?? t("source unknown")}</span>} />
+          </div>
+            ))(data)}</Summary> : <p className="text-xs text-ink-3">{t(view.isError ? "The portfolio could not be read." : "Loading the portfolio")}</p>}
+        {data && <p className="border-t border-line pt-3 text-xs text-ink-3"><b className="font-medium text-ink-2">{t("PAPER only")}</b> · {st(data.notice)} <T>Inconclusive, administrative and unknown results are not evidence of performance.</T></p>}
+      </EnginePanel>
 
-      {data && (
-        <Notice tone="info" title="PAPER only">
-          {st(data.notice)} <T>Inconclusive, administrative and unknown results are not evidence of performance.</T>
-        </Notice>
-      )}
       <div className="space-y-2" aria-label={t("Warnings")} role="group">
         {quoteProblem && (
           <Notice tone="warn" title="Stale or missing quote">
@@ -218,29 +242,8 @@ export function TradeChartView({ portfolio }: { portfolio: ChartPortfolio }) {
         </div>
       </Card>
 
-      {view.isError && data && (
-        <Notice tone="warn" title="The chart data could not be refreshed">{t("The last read of the portfolio failed: the equity and the positions below are those of the last successful read (see Last read).")}</Notice>
-      )}
       <QueryView query={view}>{(d) => (
         <>
-          <Card title="Summary">
-            <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-4">
-              <Stat label="Last read" value={<span className="text-sm font-medium"><Timestamp iso={d.as_of} /></span>} />
-              <Stat label="Status" value={<Badge tone={STATUS[d.status]?.[0] ?? "neutral"}>{t(STATUS[d.status]?.[1] ?? d.status)}</Badge>} hint={d.status_reason ? st(d.status_reason) : undefined} />
-              <Stat label="Balance" value={<span className="num">{money(d.account.balance)}</span>} />
-              <Stat label="Equity" value={<span className="num">{money(d.account.equity)}</span>} />
-              {d.account.experiment_id === null && d.account.results.length === 0
-                ? <Stat label="Realized result" value={<span className="num">{result(d.account.realized)}</span>} />
-                : <Stat label="Realized result of this experiment" value={d.account.results.length === 0 ? DASH : (
-                  <ul className="space-y-0.5 text-sm">{d.account.results.map((r) => (
-                    <li key={r.evidence}><span className="num">{result(r.net)}</span> <span className="text-ink-3">({r.closed}) {evidenceName(r.evidence)}</span></li>))}</ul>)} />}
-              <Stat label="Drawdown now" value={<span className="num">{d.account.drawdown.current === null ? DASH : `${money(d.account.drawdown.current)} (${formatPercent(d.account.drawdown.current_share, 2)})`}</span>} />
-              <Stat label="Maximum drawdown" value={<span className="num">{d.account.drawdown.max === null ? DASH : `${money(d.account.drawdown.max)} (${formatPercent(d.account.drawdown.max_share, 2)})`}</span>} />
-              <Stat label="Closed positions" value={<span className="num">{d.account.closed ?? DASH}</span>} />
-              <Stat label="Source" value={<span className="text-sm font-medium [overflow-wrap:anywhere]">{sourceCaption(d.source) ?? t("source unknown")}</span>} />
-            </div>
-          </Card>
-
           {selected && (
             <Card title="Selected position" actions={<button type="button" className="min-h-8 rounded-md border border-line px-2 text-xs text-ink-2 hover:bg-surface-2" onClick={() => setSelectedId(null)}>{t("Clear selection")}</button>}>
               {older && <div className="mb-3"><Notice tone="warn" title="Older than the loaded bars">{t("This position opened before the first loaded bar, so the chart is not moved. A longer timeframe loads more history.")}</Notice></div>}

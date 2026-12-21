@@ -139,7 +139,7 @@ export function VersionStatuses({ versions, selected, onSelect }: { versions: Re
     <Card title="Strategy status" subtitle="Readiness, backtest outcome and trading eligibility are separate · select a row for its detail">
       <DataTable rows={versions} rowKey={(v) => v.version_id} dense onRowClick={onSelect ? (v) => onSelect(v.version_id) : undefined}
         empty={<EmptyState compact title="No strategy version recorded" />} columns={[
-        { key: "id", header: "Strategy", cell: (v) => <span className={cx("font-medium", v.version_id === selected && "text-accent underline")} aria-current={v.version_id === selected ? "true" : undefined}>{v.strategy_id} v{v.version}</span> },
+        { key: "id", header: "Strategy", cell: (v) => <span className={cx("font-medium", v.version_id === selected && "text-ink underline decoration-field underline-offset-2 hover:decoration-ink")} aria-current={v.version_id === selected ? "true" : undefined}>{v.strategy_id} v{v.version}</span> },
         { key: "src", header: "Source", cell: (v) => v.source },
         { key: "tf", header: "Market", hideBelow: "md", cell: (v) => <span className="text-xs">{v.instrument && v.timeframe ? `${v.instrument} · ${v.timeframe}` : DASH}</span> },
         { key: "st", header: "Readiness / outcome / eligibility", cell: (v) => <StatusTriple v={v} />, wrap: true },
@@ -204,7 +204,7 @@ function MonthlyBars({ months, label }: { months: Array<[string, number, "in" | 
         const h = (Math.abs(v) / max) * (zero - 10);
         return (
           <rect key={`${m}-${seg}`} x={pad + i * bw + 1} width={Math.max(bw - 2, 1)} y={v >= 0 ? zero - h : zero} height={h}
-            className={cx(seg === "in" ? (v >= 0 ? "fill-sky-400/70" : "fill-rose-300/45") : (v >= 0 ? "fill-teal-400/90" : "fill-rose-500/80"))}>
+            className={cx(seg === "in" ? (v >= 0 ? "fill-ink" : "fill-rose-300/45") : (v >= 0 ? "fill-teal-400/90" : "fill-rose-500/80"))}>
             <title>{`${m} (${t(seg === "in" ? "in-sample" : "out-of-sample")}): ${v.toFixed(2)} USD`}</title>
           </rect>
         );
@@ -227,7 +227,7 @@ export function Performance({ bt, artifact }: { bt: ResearchBacktest | undefined
   const t = useT();
   const base = bt?.series.find((s) => s.slippage === 0.1) ?? bt?.series[0];
   const oos = base?.out_of_sample?.daily ?? [];
-  const equity = [{ name: t("Equity (OOS)"), className: "stroke-sky-400", points: oos.map((d) => ({ t: Date.parse(String(d[0])), v: Number(d[1]) })) }];
+  const equity = [{ name: t("Equity (OOS)"), className: "stroke-ink", points: oos.map((d) => ({ t: Date.parse(String(d[0])), v: Number(d[1]) })) }];
   const drawdown = [{ name: t("Drawdown % (OOS, daily close)"), className: "stroke-rose-400", points: oos.map((d) => ({ t: Date.parse(String(d[0])), v: Number(d[2]) })) }];
   const run = artifact?.gate_runs.find((r) => r.slippage === 0.1) ?? artifact?.gate_runs[0];
   const own = base?.out_of_sample?.monthly_net;

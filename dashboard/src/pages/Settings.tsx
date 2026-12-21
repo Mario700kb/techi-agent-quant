@@ -67,7 +67,7 @@ function SettingsBody({ data }: { data: SettingsView }) {
               </span>,
             ])}
           />
-          <p className="mt-3 text-xs text-ink-3"><TN text="CLI agents: config/model_config.yaml and config/deepseek_config.yaml. API keys: {link}." nodes={{ link: <Link to="/settings/ai-providers" className="text-sky-500 hover:underline"><T>Settings → AI Providers</T></Link> }} /></p>
+          <p className="mt-3 text-xs text-ink-3"><TN text="CLI agents: config/model_config.yaml and config/deepseek_config.yaml. API keys: {link}." nodes={{ link: <Link to="/settings/ai-providers" className="text-ink underline decoration-field underline-offset-2 hover:decoration-ink"><T>Settings → AI Providers</T></Link> }} /></p>
         </Card>
         <Card title="Analysis schedules">
           <KeyValue items={Object.entries(data.schedules).map(([k, v]) => [titleCase(k), <span key={k} className="text-xs">{v === null ? DASH : typeof v === "string" ? st(v) : String(v)}</span>])} />
@@ -144,7 +144,7 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
     save.mutate({ ...draft, instruments: instruments.split(/[\s,]+/).filter(Boolean) });
   };
   const t = useT();
-  const field = "mt-1 min-h-9 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-sky-500 focus:outline-none";
+  const field = "mt-1 min-h-9 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-action focus:outline-none";
   const error = save.error instanceof ApiError ? t("The API rejected these values (check the instrument symbols and the refresh interval).") : save.error ? t("Could not save.") : null;
   return (
     <Card title="Display preferences">
@@ -176,7 +176,7 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
           <input className={field} value={instruments} onChange={(e) => setInstruments(e.target.value)} placeholder="XAUUSD, EURUSD, GBPUSD" />
         </label>
         <div className="flex items-center gap-3 sm:col-span-2">
-          <button type="submit" disabled={save.isPending} className="min-h-9 rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-50">
+          <button type="submit" disabled={save.isPending} className="min-h-9 rounded-md bg-action px-3 py-1.5 text-sm font-medium text-on-action hover:bg-action-hover disabled:opacity-50">
             {t("Save preferences")}
           </button>
           {save.isSuccess && <span className="text-xs text-emerald-500">{t("Saved.")}</span>}
@@ -202,7 +202,7 @@ function AnalysisPreferencesForm({ config }: { config: AnalysisConfigView }) {
   const [draft, setDraft] = useState<AnalysisPreferences>(config.preferences);
   useEffect(() => setDraft(config.preferences), [config.preferences]);
   const save = useMutation({ mutationFn: api.updateAnalysisPreferences, onSuccess: () => void client.invalidateQueries() });
-  const field = "mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-sky-500 focus:outline-none";
+  const field = "mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-action focus:outline-none";
   const submit = (event: FormEvent) => {
     event.preventDefault();
     save.mutate(draft);
@@ -245,7 +245,7 @@ function AnalysisPreferencesForm({ config }: { config: AnalysisConfigView }) {
         <p className="mt-1 text-[11px] text-ink-3"><T>Estimates are shown in the confirmation dialog; they do not enable or limit anything. Paid analysis itself is enabled only on the server.</T></p>
       </fieldset>
       <div className="flex items-center gap-3 sm:col-span-2">
-        <button type="submit" disabled={save.isPending} className="rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-50"><T>Save analysis preferences</T></button>
+        <button type="submit" disabled={save.isPending} className="rounded-md bg-action px-3 py-1.5 text-sm font-medium text-on-action hover:bg-action-hover disabled:opacity-50"><T>Save analysis preferences</T></button>
         {save.isSuccess && <span className="text-xs text-emerald-500"><T>Saved.</T></span>}
         {save.isError && <span className="text-xs text-rose-500" role="alert"><T>The API rejected these values.</T></span>}
       </div>

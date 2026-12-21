@@ -66,7 +66,7 @@ function FusionStatus({ view }: { view: FusionOverviewView }) {
     <section aria-label={t("AI Fusion overview")} className="space-y-4">
       {view.kill_switch && <Notice tone="bad" title="Kill switch engaged">{view.kill_switch}</Notice>}
       {view.activation.status === "not_approved" && view.activation.server_ready && (
-        <Notice tone="info" title="AI Fusion 2.1 waits for your approval"><Link className="font-medium text-accent hover:underline" to="/diagnostics"><T>Review and approve the activation plan →</T></Link></Notice>
+        <Notice tone="info" title="AI Fusion 2.1 waits for your approval"><Link className="font-medium text-ink underline decoration-field underline-offset-2 hover:decoration-ink" to="/diagnostics"><T>Review and approve the activation plan →</T></Link></Notice>
       )}
       {Object.keys(view.running_agents).length > 0 && (
         <Notice tone="info" title="An analysis is running">{Object.entries(view.running_agents).map(([agent, state]) => `${agent}: ${t(AGENT_STATE[state] ?? state)}`).join(" · ")}</Notice>
@@ -208,7 +208,7 @@ function PositionCard({ position: p }: { position: PositionContext | null }) {
                     <p className="[overflow-wrap:anywhere]">{p.thesis.setup ?? DASH}</p>
                     {p.thesis.invalidation.length > 0 && <p className="text-xs text-ink-3">{t("Invalidated when")}: {p.thesis.invalidation.join(" · ")}</p>}
                     <div className="flex flex-wrap gap-2 text-xs">{p.thesis.votes.map((v) => <span key={v.agent} className="rounded-md border border-line px-1.5 py-0.5">{v.agent} <ActionBadge action={v.action} /></span>)}</div>
-                    <Link className="text-xs font-medium text-accent hover:underline" to={`/runs/${p.thesis.run_id}`}><T>Open the analysis →</T></Link>
+                    <Link className="text-xs font-medium text-ink underline decoration-field underline-offset-2 hover:decoration-ink" to={`/runs/${p.thesis.run_id}`}><T>Open the analysis →</T></Link>
                   </div>
                 ) : <p className="text-sm text-ink-3"><T>Not recorded for this position.</T></p>}
               </div>

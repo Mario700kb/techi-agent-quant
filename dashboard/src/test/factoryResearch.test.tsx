@@ -70,10 +70,11 @@ const NEW_TAB: Record<string, string> = {
 
 async function openTab(name: string) {
   if (name === "Strategies") {  // now in Strategy Manager
-    await userEvent.click(screen.getAllByRole("link", { name: /Strategy Manager/ })[0]!);
+    await userEvent.click(screen.getAllByRole("link", { name: "Strategies" })[0]!);
     await userEvent.click(await screen.findByRole("tab", { name: "Versions and registry" }));
   } else {
     if (!screen.queryByRole("tablist", { name: "Advanced Tools sections" })) {
+      await userEvent.click(screen.getAllByRole("link", { name: "Research & Learning" })[0]!); // V3.1: the area, then its tab
       await userEvent.click(screen.getAllByRole("link", { name: /Advanced Tools/ })[0]!);
     }
     await userEvent.click(await screen.findByRole("tab", { name: NEW_TAB[name] ?? name }));

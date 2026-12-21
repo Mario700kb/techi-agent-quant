@@ -42,7 +42,7 @@ export function RunPage() {
     <>
       <PageHeader
         title="Analysis result"
-        actions={<Link to="/agents" className="inline-flex items-center gap-1 text-xs text-accent hover:underline"><ArrowLeft className="size-3" /> <T>Agents</T></Link>}
+        actions={<Link to="/agents" className="inline-flex items-center gap-1 text-xs text-ink underline decoration-field underline-offset-2 hover:decoration-ink"><ArrowLeft className="size-3" /> <T>Agents</T></Link>}
       />
       <QueryView query={query}>{(detail) => <RunBody detail={detail} />}</QueryView>
     </>
@@ -223,7 +223,7 @@ function ProvenanceCard({ provenance }: { provenance: RunProvenance }) {
             ["Cost acknowledged", t(provenance.cost_acknowledged ? "yes" : "no")],
             ["Automatic retries", String(provenance.retries)],
             ["Paper trade", !provenance.paper_trade ? DASH : provenance.paper_trade.opened
-              ? <Link key="p" to="/trading" className="text-xs text-sky-500 hover:underline"><T>opened (PAPER)</T></Link>
+              ? <Link key="p" to="/trading" className="text-xs text-ink underline decoration-field underline-offset-2 hover:decoration-ink"><T>opened (PAPER)</T></Link>
               : <span key="p" className="text-xs text-ink-3">{t("not opened: {reason}", { reason: provenance.paper_trade.reason ?? "" })}</span>],
             ["Code", provenance.code ? <span key="b" className="font-mono text-xs">{provenance.code.build}{provenance.code.branch ? ` (${provenance.code.branch})` : ""}</span> : t("UNKNOWN")],
           ]}

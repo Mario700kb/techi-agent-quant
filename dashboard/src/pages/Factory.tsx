@@ -192,7 +192,7 @@ function VersionsCard({ selected, onSelect: setSelected }: { selected: string | 
                 onRowClick={(r) => setSelected(r.version_id)}
                 empty={<T>No version registered yet.</T>}
                 columns={[
-                  { key: "id", header: "Strategy", cell: (r) => <span className={`font-mono text-xs ${r.version_id === selected ? "font-semibold text-accent underline" : "text-ink"}`} aria-current={r.version_id === selected ? "true" : undefined}>{r.strategy_id}</span> },
+                  { key: "id", header: "Strategy", cell: (r) => <span className={`font-mono text-xs ${r.version_id === selected ? "font-semibold text-ink underline decoration-field underline-offset-2 hover:decoration-ink" : "text-ink"}`} aria-current={r.version_id === selected ? "true" : undefined}>{r.strategy_id}</span> },
                   { key: "v", header: "Version", cell: (r) => <span className="font-mono text-xs">{r.version}</span> },
                   { key: "status", header: "Status", cell: (r) => <Badge tone="neutral">{r.status}</Badge> },
                   { key: "market", header: "Market", cell: (r) => <span className="text-xs">{r.instrument} · {r.timeframe}</span> },

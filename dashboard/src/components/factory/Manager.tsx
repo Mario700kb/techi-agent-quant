@@ -46,7 +46,7 @@ const FILTERS = [
 ] as const;
 const DRAFT_HEADERS = ["Draft", "Source", "Note", "Created", "Registered"];
 const INVALIDATE = [...PROMOTION_INVALIDATE, ["factory-manager-compare"]];
-const SELECT = "rounded-md border border-line bg-surface-2 px-2 py-1 text-xs text-ink focus:border-sky-500 focus:outline-none";
+const SELECT = "rounded-md border border-line bg-surface-2 px-2 py-1 text-xs text-ink focus:border-action focus:outline-none";
 
 export function StateBadge({ state }: { state: LifecycleState | undefined | null }) {
   if (!state) return <span className="text-ink-3">{DASH}</span>;
@@ -207,7 +207,7 @@ export function ManagerPanel() {
                         </tr>
                         {open && (
                           <tr><td colSpan={13} className="space-y-3 bg-canvas px-3 py-3">
-                            <Link to={`/strategies/${encodeURIComponent(r.version_id)}`} className="inline-block text-xs text-sky-500 hover:underline">{t("Open strategy page")}</Link>
+                            <Link to={`/strategies/${encodeURIComponent(r.version_id)}`} className="inline-block text-xs text-ink underline decoration-field underline-offset-2 hover:decoration-ink">{t("Open strategy page")}</Link>
                             <LifecycleTrack row={r} />
                             {r.research && <ResearchResult res={r.research} state={r.state} />}
                             <VersionLifecycle id={r.version_id} ask={reauth.ask} />

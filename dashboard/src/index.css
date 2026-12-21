@@ -2,39 +2,138 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Self-hosted (SIL Open Font License, assets/fonts/*-OFL.txt): the page loads nothing from another origin. */
+@font-face {
+  font-family: "Inter";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./assets/fonts/inter-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Inter";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./assets/fonts/inter-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("./assets/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* TECHI Quant V3.1 (operator palette 2026-12-20, Figma "V3.1 — Design System"). Coral marks the one primary action and the active
+   navigation; green, amber and red are states and data; the engine colours only tell the two MT5 engines apart. The light theme keeps the
+   same roles with darker tones. */
 :root {
-  --canvas: #f5f7fa;
+  --canvas: #f5f5f6;
+  --sidebar: #ffffff;
   --surface: #ffffff;
-  --surface-2: #eef2f7;
-  --line: #dde3ec;
-  --ink: #0f172a;
-  --ink-2: #475569;
-  --ink-3: #64748b;
-  --accent: #0284c7;
+  --surface-2: #efeff1;
+  --line: #dcdde1;
+  --field: #868891;
+  --ink: #17181b;
+  --ink-2: #44464d;
+  --ink-3: #64666e;
+  --accent: #b8492f;
+  --action: #b8492f;
+  --action-hover: #a03e27;
+  --on-action: #ffffff;
+  --grid: #e6e7ea;
+  --engine-intraday: #2c7f91;
+  --engine-scalping: #6a5bbd;
+  --ok-300: #15803d;
+  --ok: #16a34a;
+  --ok-600: #15803d;
+  --warn-300: #92500b;
+  --warn: #c2790f;
+  --warn-600: #92500b;
+  --bad-300: #b4321f;
+  --bad: #d24a38;
+  --bad-600: #b4321f;
+  --on-bad: #ffffff;
 }
 
 .dark {
-  --canvas: #0a0e15;
-  --surface: #10151f;
-  --surface-2: #161d2a;
-  --line: #222b3a;
-  --ink: #e6ebf2;
-  --ink-2: #aeb8c7;
-  --ink-3: #818c9e;
-  --accent: #5b9bff;
+  --canvas: #0b0c0e;
+  --sidebar: #0e1012;
+  --surface: #18181c;
+  --surface-2: #1d1d21;
+  --line: #2a2b30;
+  --field: #686a72;
+  --ink: #f2f2f4;
+  --ink-2: #c6c7cc;
+  --ink-3: #9a9ca4;
+  --accent: #d87963;
+  --action: #e8674e;
+  --action-hover: #d87963;
+  --on-action: #0b0c0e;
+  --grid: #232328;
+  --engine-intraday: #6fb3c2;
+  --engine-scalping: #a397e0;
+  --ok-300: #66c967;
+  --ok: #66c967;
+  --ok-600: #66c967;
+  --warn-300: #d9a35e;
+  --warn: #d9a35e;
+  --warn-600: #d9a35e;
+  --bad-300: #e06a5a;
+  --bad: #e06a5a;
+  --bad-600: #e06a5a;
+  --on-bad: #0b0c0e;
 }
 
 @theme inline {
   --color-canvas: var(--canvas);
+  --color-sidebar: var(--sidebar);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-line: var(--line);
+  --color-field: var(--field);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
   --color-ink-3: var(--ink-3);
   --color-accent: var(--accent);
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans SC", sans-serif;
+  --color-action: var(--action);
+  --color-action-hover: var(--action-hover);
+  --color-on-action: var(--on-action);
+  --color-on-bad: var(--on-bad);
+  --color-grid: var(--grid);
+  --color-intraday: var(--engine-intraday);
+  --color-scalping: var(--engine-scalping);
+  /* the state scales used across the pages, one meaning each: every step of a scale is the palette's one tone */
+  --color-emerald-300: var(--ok-300);
+  --color-emerald-400: var(--ok);
+  --color-emerald-500: var(--ok);
+  --color-emerald-600: var(--ok-600);
+  --color-emerald-700: var(--ok-600);
+  --color-amber-300: var(--warn-300);
+  --color-amber-400: var(--warn);
+  --color-amber-500: var(--warn);
+  --color-amber-600: var(--warn-600);
+  --color-amber-700: var(--warn-600);
+  --color-rose-300: var(--bad-300);
+  --color-rose-400: var(--bad);
+  --color-rose-500: var(--bad);
+  --color-rose-600: var(--bad-600);
+  --color-rose-700: var(--bad-600);
+  --color-violet-300: var(--engine-scalping);
+  --color-violet-400: var(--engine-scalping);
+  --color-violet-500: var(--engine-scalping);
+  --color-violet-600: var(--engine-scalping);
+  --color-violet-700: var(--engine-scalping);
+  --color-slate-400: var(--ink-3);
+  --color-slate-500: var(--field);
+  --color-slate-600: var(--field);
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* geometry: controls 8 px, surfaces 12 px, mode codes 6 px */
+  --radius-md: 8px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
 }
 
 html,
@@ -45,13 +144,20 @@ body,
 
 body {
   @apply bg-canvas text-ink font-sans antialiased;
+  font-size: 14px;
+  line-height: 20px;
   -webkit-tap-highlight-color: transparent;
-  font-feature-settings: "cv11", "ss01";
+  font-feature-settings: "tnum" 1;
 }
 
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: 2px;
+}
+
+/* figures: Inter with tabular numerals; JetBrains Mono is for identifiers only */
 .num {
   font-variant-numeric: tabular-nums;
-  @apply font-mono;
 }
 
 @media (prefers-reduced-motion: reduce) {

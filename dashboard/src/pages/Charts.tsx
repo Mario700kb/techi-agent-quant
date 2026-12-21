@@ -2,6 +2,7 @@
 // (/charts/intraday, /charts/scalping). The two views share nothing: not their bars, quotes, timeframe, zoom or selection.
 import { useEffect, type KeyboardEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
+import { engineTab, SWATCH } from "../components/enginePanels";
 import { IntradayStopCard } from "../components/intradayStop";
 import { CHART_VIEWS, TradeChartView } from "../components/tradeCharts";
 import { cx, PageHeader } from "../components/ui";
@@ -33,12 +34,12 @@ export function ChartsPage() {
         title="Trading charts"
         description="XAUUSD candles of each PAPER portfolio from its own MT5 terminal, with entries, exits and levels. Nothing here can send an order."
       />
-      <div className="mb-4 inline-flex rounded-lg border border-line bg-surface-2 p-0.5" role="tablist" aria-label={t("PAPER portfolio")} onKeyDown={onKeyDown}>
+      <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label={t("PAPER portfolio")} onKeyDown={onKeyDown}>
         {keys.map((key) => (
           <Link key={key} to={`/charts/${key}`} role="tab" id={`charts-tab-${key}`} aria-selected={portfolio === key} tabIndex={portfolio === key ? 0 : -1}
             aria-controls={portfolio === key ? `charts-panel-${key}` : undefined} /* only the open panel exists */
-            className={cx("inline-flex min-h-9 items-center rounded-md px-3 text-sm font-semibold", portfolio === key ? "bg-surface text-ink shadow-sm ring-1 ring-line" : "text-ink-3 hover:text-ink")}>
-            {t(CHART_VIEWS[key].title)}
+            className={engineTab(portfolio === key)}>
+            <i className={cx("h-1 w-3 rounded-full", SWATCH[key])} aria-hidden />{t(CHART_VIEWS[key].title)}
           </Link>
         ))}
       </div>

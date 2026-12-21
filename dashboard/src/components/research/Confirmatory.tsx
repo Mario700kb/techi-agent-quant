@@ -171,7 +171,7 @@ function LookStatusCard({ claim }: { claim: ConfirmatoryClaim }) {
       <div className="space-y-4">
         <ol className="flex flex-wrap gap-2 text-xs" aria-label={t("Execution phases")}>
           {PHASES.map(([p, label], i) => (
-            <li key={p} className={`rounded-md px-2 py-1 ${i <= reached ? "bg-sky-500/15 text-ink" : "bg-surface-2 text-ink-3"}`}>
+            <li key={p} className={`rounded-md px-2 py-1 ${i <= reached ? "bg-surface-2 text-ink" : "bg-surface-2 text-ink-3"}`}>
               {i + 1}. {t(label)}{i === reached && running ? ` · ${t("current")}` : ""}
             </li>
           ))}

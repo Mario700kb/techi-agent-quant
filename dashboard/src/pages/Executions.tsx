@@ -105,7 +105,7 @@ export function ExecutionsPage() {
             <div className="flex flex-wrap gap-2" role="tablist" aria-label={t("Filter")}>
               {FILTERS.map((x) => (
                 <button key={x.id} type="button" role="tab" aria-selected={filter === x.id} onClick={() => setFilter(x.id)}
-                  className={`rounded-md px-3 py-1 text-xs ${filter === x.id ? "bg-sky-500/15 font-medium text-ink" : "text-ink-2 hover:bg-surface-2"}`}>{t(x.label)}</button>
+                  className={`rounded-md px-3 py-1 text-xs ${filter === x.id ? "bg-surface-2 font-medium text-ink" : "text-ink-2 hover:bg-surface-2"}`}>{t(x.label)}</button>
               ))}
             </div>
             <Card title={t("Active and awaiting ({n})", { n: active.length })}>
@@ -135,7 +135,7 @@ function ExecTable({ rows, onOpen, open, empty }: { rows: ExecutionItem[]; onOpe
   return (
     <DataTable rows={rows} rowKey={(r) => r.id} dense onRowClick={(r) => onOpen(r.id)} selected={open} empty={<p className="text-xs text-ink-3">{empty}</p>} columns={[
       { key: "type", header: "Type", cell: (r) => t(TYPE_LABEL[r.type] ?? r.type) },
-      { key: "title", header: "Execution", cell: (r) => r.link ? <Link className="text-sky-600 hover:underline dark:text-sky-400" to={r.link}>{r.title ?? r.ref}</Link> : (r.title ?? r.ref), wrap: true },
+      { key: "title", header: "Execution", cell: (r) => r.link ? <Link className="text-ink underline decoration-field underline-offset-2 hover:decoration-ink" to={r.link}>{r.title ?? r.ref}</Link> : (r.title ?? r.ref), wrap: true },
       { key: "state", header: "State", cell: (r) => <StateBadge state={r.state} /> },
       { key: "phase", header: "Phase", cell: (r) => r.phase ?? "" },
       { key: "started", header: "Started", cell: (r) => <Timestamp iso={r.started_at} /> },

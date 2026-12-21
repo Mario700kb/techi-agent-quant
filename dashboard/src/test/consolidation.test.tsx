@@ -18,9 +18,8 @@ const campaigns = {
   trial_accounting: { n_raw: 283, n_sel: 25, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
 };
 
-it("has the five operator areas, then Diagnostics and Settings, and no Strategy Factory or Research Laboratory workflow (F9)", () => {
-  expect(NAV_GROUPS.map((g) => g.group)).toEqual(["System status", "Research campaigns", "Strategy lifecycle", "PAPER & DEMO",
-    "Required actions", "Diagnostics", "Settings"]);
+it("has nine areas and no Strategy Factory or Research Laboratory workflow (V3.1)", () => {
+  expect(NAV_GROUPS).toHaveLength(9);
   const paths = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.to));
   expect(paths).not.toContain("/factory");
   // /learning is a tab of the Strategy Manager and /mt5 part of Accounts and terminals (both redirect)

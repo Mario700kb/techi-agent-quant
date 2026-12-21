@@ -62,10 +62,10 @@ export function statusStyle(state: string | null | undefined): StatusStyle {
 }
 
 const ORIGINS: Record<string, StatusStyle> = {
-  demo: { tone: "info", label: "DEMO" },
+  demo: { tone: "neutral", label: "DEMO" },
   real: { tone: "bad", label: "REAL · READ-ONLY" },
   contest: { tone: "warn", label: "CONTEST" },
-  paper: { tone: "accent", label: "PAPER" },
+  paper: { tone: "neutral", label: "PAPER" },
   synthetic: { tone: "warn", label: "SYNTHETIC" },
   fixture: { tone: "warn", label: "FIXTURE" },
   market: { tone: "info", label: "BINANCE · PUBLIC" },
@@ -78,19 +78,19 @@ export function originStyle(origin: string | null | undefined): StatusStyle {
 }
 
 export const TONE_CLASSES: Record<Tone, string> = {
-  ok: "bg-emerald-500/12 text-emerald-600 ring-emerald-500/30 dark:text-emerald-400",
+  ok: "bg-emerald-500/10 text-emerald-600 ring-emerald-500/30 dark:text-emerald-400",
   warn: "bg-amber-500/12 text-amber-700 ring-amber-500/30 dark:text-amber-300",
   bad: "bg-rose-500/12 text-rose-700 ring-rose-500/30 dark:text-rose-300",
-  info: "bg-sky-500/12 text-sky-700 ring-sky-500/30 dark:text-sky-300",
+  info: "bg-surface-2 text-ink ring-line",
   accent: "bg-violet-500/12 text-violet-700 ring-violet-500/30 dark:text-violet-300",
-  neutral: "bg-slate-500/12 text-ink-2 ring-slate-500/25",
+  neutral: "bg-surface-2 text-ink-3 ring-line",
 };
 
 export const DOT_CLASSES: Record<Tone, string> = {
   ok: "bg-emerald-500",
   warn: "bg-amber-400",
   bad: "bg-rose-500",
-  info: "bg-sky-400",
+  info: "bg-ink-2",
   accent: "bg-violet-400",
   neutral: "bg-slate-500",
 };

@@ -10,9 +10,12 @@ import { useScalping, type ScalpingView } from "../api/scalping";
 import { formatPercent, formatPrice, formatSigned, priceDigits } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import { CandleChart, toCandles } from "./CandleChart";
+import { useTradeChart } from "../api/charts";
+import { EnginePanel, EngineState, LINK, PanelHeading } from "./enginePanels";
+import { DayBars, EquityChart } from "./EquityChart";
 import { KpiTile } from "./kit";
 import { chartQuote, LiveBadge, SemiGauge, TF_MINUTES, useForeignQuote, useLiveCandles } from "./market";
-import { PositionsTable, STATUS } from "./scalping";
+import { PositionsTable } from "./scalping";
 import { Badge, Card, cx, EmptyState, Freshness, KeyValue, Money, OriginBadge, StatusPill } from "./ui";
 
 export const SCALPING_TERMINAL = "ea-scalping";
@@ -21,17 +24,6 @@ const EVERY_MS = 15_000; // as the other cards here; the scalping page itself re
 const BASE_MS = 30_000; // the quote itself arrives on the open event stream (MT-4); this read is its base and tells when the stream is silent
 const usd = (v: number | null | undefined) => (v === null || v === undefined ? "—" : `${v < 0 ? "−" : ""}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const ratio = (part: number | null, whole: number | null) => (part === null || !whole ? null : part / whole);
-
-/** The name of an engine above its cards, with the account that prices it. */
-export function EngineHeading({ id, title, source, children }: { id: string; title: string; source?: string | null; children?: React.ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <h2 id={id} className="text-sm font-semibold text-ink"><T>{title}</T></h2>
-      {source && <span className="text-xs text-ink-3">{source}</span>}
-      {children}
-    </div>
-  );
-}
 
 /** "MT5 *****870 · ea-scalping", from what the server reports; null while unknown. */
 export function sourceName(source: { terminal_id?: string | null; account_login_masked?: string | null } | null | undefined): string | null {
@@ -42,17 +34,31 @@ export function sourceName(source: { terminal_id?: string | null; account_login_
 export function ScalpingKpis() {
   const t = useT();
   const query = useScalping(EVERY_MS);
+  const chart = useTradeChart("scalping", 60_000).data;
   const view = query.data;
-  const [tone, label] = STATUS[view?.status ?? ""] ?? ["neutral", view?.status ?? "Unknown"];
+  // the account's balance after each recorded close, back from the balance of now: every close moved it, whatever its evidence class
+  const closes = (chart?.positions ?? []).filter((p) => p.status === "closed" && p.closed_at !== null && p.net !== null).sort((x, y) => x.closed_at!.localeCompare(y.closed_at!));
+  const balance = view?.account.balance ?? null;
+  let level = balance === null ? 0 : balance - closes.reduce((sum, p) => sum + p.net!, 0);
+  const points = balance === null || !view || closes.length === 0 ? [] : [
+    { ts: closes[0]!.opened_at ?? closes[0]!.closed_at!, balance: level, equity: level },
+    ...closes.map((p) => { level += p.net!; return { ts: p.closed_at!, balance: level, equity: level }; }),
+    { ts: new Date().toISOString(), balance, equity: view.account.equity ?? balance },
+  ];
+  let after = points[0]?.balance ?? 0;
+  const marks = closes.map((p) => { after += p.net!; return { ts: p.closed_at!, profit: p.net!, reason: p.close_reason, instrument: INSTRUMENT, side: p.side, balance_after: after, counted: p.evidence === "reliable" }; });
   return (
-    <section aria-labelledby="overview-scalping" className="space-y-2">
-      <EngineHeading id="overview-scalping" title="Scalping Experimental PAPER" source={view && sourceName(view.quote.source)}>
-        {view && <Badge tone={tone}>{t(label)}</Badge>}
-        <Link to="/charts/scalping" className="ml-auto text-xs text-accent hover:underline"><T>Scalping charts →</T></Link>
-      </EngineHeading>
+    <EnginePanel engine="scalping" id="overview-scalping" title="Scalping Experimental PAPER"
+      subtitle={<><T>Rule-based, no AI</T>{view && sourceName(view.quote.source) && <><span aria-hidden>·</span><span>{sourceName(view.quote.source)}</span></>}</>}
+      state={<><Badge tone="accent">{t("EXPERIMENTAL")}</Badge>{view && <EngineState status={view.status} />}</>}>
       {view && query.isError && <p className="text-xs text-amber-500">{t("The scalping account could not be read. These are the last known values.")}</p>}
       {view ? <Tiles view={view} /> : <p className="text-xs text-ink-3">{t(query.isError ? "The scalping account could not be read." : "Loading the scalping account")}</p>}
-    </section>
+      <PanelHeading title="Equity & drawdown" note="PAPER · Scalping virtual account"><Link to="/charts/scalping" className={LINK}><T>Charts and positions</T></Link></PanelHeading>
+      <EquityChart points={points} marks={marks} baseline={view?.account.initial_balance ?? 10_000} />
+      <p className="text-xs text-ink-3"><T>The balance includes every recorded close. Filled marks are reliable closes; hollow amber marks are no evidence of performance.</T></p>
+      <PanelHeading title="Reliable P&L per day" note="USD, UTC days, reliable closes only" />
+      <DayBars label={t("Reliable P&L per day")} closes={closes.filter((p) => p.evidence === "reliable").map((p) => ({ ts: p.closed_at!, profit: p.net! }))} />
+    </EnginePanel>
   );
 }
 
@@ -65,10 +71,10 @@ function Tiles({ view }: { view: ScalpingView }) {
   const known = a.balance !== null; // without a balance the account was never activated; an open position without a price only hides the equity
   const others = closed.reduce((s, x) => s + x.n, 0) - n("reliable");
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-      <KpiTile label="Paper equity" value={usd(a.equity)} origin="paper"
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <KpiTile label="Paper equity" value={usd(a.equity)}
         hint={!known ? t("never activated") : since === null ? t("The virtual equity cannot be computed") : <span className={since >= 0 ? "text-emerald-400" : "text-rose-400"}>{since >= 0 ? "+" : "−"}{formatPercent(Math.abs(since), 2)} {t("since start")}</span>} />
-      <KpiTile label="Booked today" value={known ? formatSigned(today.net) : "—"} origin="paper" hint={t("{n} closed · all evidence classes", { n: today.closed })} />
+      <KpiTile label="Booked today" value={known ? <span className={(today.net ?? 0) > 0 ? "text-emerald-400" : (today.net ?? 0) < 0 ? "text-rose-400" : ""}>{formatSigned(today.net)}</span> : "—"} hint={t("{n} closed · all evidence classes", { n: today.closed })} />
       <KpiTile label="Reliable results" value={view.experiment ? String(n("reliable")) : "—"} hint={t("{n} closed without reliable evidence", { n: others })} />
       <KpiTile label="Open risk" value={known ? usd(r.open_risk) : "—"} hint={t("{n} open · limit {limit}", { n: r.positions, limit: usd(r.aggregate_limit) })} />
       <KpiTile label="Opened today" value={known ? String(today.opened) : "—"} hint={t("a counter, not a quota")} />

@@ -46,7 +46,7 @@ export function AnalysisPanel() {
     <Card
       title="Operator analysis"
       subtitle="Run the research agents on demand. Results are recorded; nothing is sent to a broker."
-      actions={<Bot className="size-4 text-sky-400" aria-hidden />}
+      actions={<Bot className="size-4 text-ink" aria-hidden />}
     >
       <QueryView query={config}>{(data) => <AnalysisForm config={data} />}</QueryView>
     </Card>
@@ -88,7 +88,7 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
     event.preventDefault();
     create.mutate();
   };
-  const field = "mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-sky-500 focus:outline-none";
+  const field = "mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-action focus:outline-none";
   return (
     <div className="space-y-3">
       <Notice tone="warn" title="AI analysis is not trading authorization">{st(config.notice)}</Notice>
@@ -113,7 +113,7 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
           <legend><T>Mode</T></legend>
           <div className="mt-1 grid gap-2 sm:grid-cols-2">
             {config.modes.map((m) => (
-              <label key={m.id} className={cx("flex cursor-pointer gap-2 rounded-md border p-2", mode === m.id ? "border-sky-500/60 bg-sky-500/5" : "border-line", !m.available && "opacity-60")}>
+              <label key={m.id} className={cx("flex cursor-pointer gap-2 rounded-md border p-2", mode === m.id ? "border-field bg-surface-2" : "border-line", !m.available && "opacity-60")}>
                 <input type="radio" name="mode" value={m.id} checked={mode === m.id} onChange={() => setMode(m.id)} disabled={!m.available} className="mt-0.5" />
                 <span>
                   <span className="flex flex-wrap items-center gap-1 text-sm text-ink">{m.label} {m.paid ? <Badge tone="warn"><T>MAY COST MONEY</T></Badge> : <Badge tone="ok"><T>FREE</T></Badge>}</span>
@@ -164,7 +164,7 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
 function RunProgress({ request }: { request: AnalysisRequestView }) {
   const agents = Object.entries(request.progress?.agents ?? {});
   return (
-    <div className="rounded-lg border border-sky-500/30 bg-sky-500/5 p-3" aria-live="polite">
+    <div className="rounded-lg border border-field bg-surface-2 p-3" aria-live="polite">
       <div className="flex flex-wrap items-center gap-2 text-sm text-ink">
         <StatusPill state={request.state} /> {titleCase(request.mode)} · {request.instrument} {request.timeframe}
       </div>
@@ -286,7 +286,7 @@ export function AnalysisHistory({ limit }: { limit?: number }) {
               { key: "duration", header: "Duration", align: "right", cell: (r) => <span className="num text-xs">{r.duration_ms === null ? "—" : formatDuration(r.duration_ms / 1000)}</span>, hideBelow: "sm" },
               { key: "data", header: "Data", cell: (r) => <span className="text-xs" title={r.provenance?.market_data?.label}>{dataLabel(r, t)}</span>, hideBelow: "lg" },
               { key: "error", header: "Errors", wrap: true, cell: (r) => <span className="text-xs text-rose-500">{r.error ?? ""}</span>, hideBelow: "lg" },
-              { key: "run", header: "Result", cell: (r) => (r.run_id ? <Link to={`/runs/${r.run_id}`} className="text-xs text-accent hover:underline"><T>Open →</T></Link> : <span className="text-xs text-ink-3">—</span>) },
+              { key: "run", header: "Result", cell: (r) => (r.run_id ? <Link to={`/runs/${r.run_id}`} className="text-xs text-ink underline decoration-field underline-offset-2 hover:decoration-ink"><T>Open →</T></Link> : <span className="text-xs text-ink-3">—</span>) },
             ]}
           />
           );

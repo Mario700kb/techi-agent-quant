@@ -80,8 +80,8 @@ function analytics(): HoldAnalytics {
 }
 
 describe("AI Scheduler page", () => {
-  it("is in the navigation under Diagnostics (the AI pages, F9)", () => {
-    const group = NAV_GROUPS.find((g) => g.group === "Diagnostics")!;
+  it("is in the navigation under AI & Fusion", () => {
+    const group = NAV_GROUPS.find((g) => g.group === "AI & Fusion")!;
     expect(group.items.find((i) => i.to === "/scheduler")!.label).toBe("AI Scheduler");
   });
 

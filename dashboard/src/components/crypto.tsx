@@ -42,7 +42,7 @@ export function CryptoTerminal() {
         <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:hidden" role="tablist" aria-label={t("Crypto instruments")}>
           {rows.map((r) => (
             <button key={r.symbol} type="button" role="tab" aria-selected={r.symbol === selected?.symbol} onClick={() => setPicked(r.symbol)}
-              className={cx("min-h-10 shrink-0 rounded-lg border px-3 text-left text-xs", r.symbol === selected?.symbol ? "border-sky-500/60 bg-sky-500/10 text-ink" : "border-line bg-surface text-ink-2")}>
+              className={cx("min-h-10 shrink-0 rounded-lg border px-3 text-left text-xs", r.symbol === selected?.symbol ? "border-field bg-surface-2 text-ink" : "border-line bg-surface text-ink-2")}>
               <span className="block font-semibold">{r.symbol}</span>
               <span className="num block text-[11px] text-ink-3">{formatCrypto(r.bid, tickDigits(r.tick_size))}</span>
             </button>
@@ -207,7 +207,7 @@ function InstrumentRow({ row, active, onPick }: { row: CryptoInstrumentView; act
   const ask = tick?.available ? tick.ask : row.ask;
   return (
     <button type="button" onClick={onPick} aria-pressed={active}
-      className={cx("grid w-full grid-cols-[1fr_auto] gap-x-2 gap-y-0.5 px-3 py-2.5 text-left hover:bg-surface-2", active && "bg-sky-500/8")}>
+      className={cx("grid w-full grid-cols-[1fr_auto] gap-x-2 gap-y-0.5 px-3 py-2.5 text-left hover:bg-surface-2", active && "bg-surface-2")}>
       <span className="min-w-0">
         <span className="block text-sm font-semibold text-ink">{row.symbol}</span>
         <span className="block truncate font-mono text-[11px] text-ink-3">{row.base_asset ?? DASH} / {row.quote_asset ?? DASH} · {row.status ?? DASH}</span>

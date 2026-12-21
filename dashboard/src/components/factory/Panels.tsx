@@ -177,7 +177,7 @@ function TrialsTable({ backtests, selected, onSelect }: { backtests: ResearchBac
       ) : undefined}>
       <DataTable rows={backtests} rowKey={(b) => String(b.row)} dense onRowClick={(b) => onSelect(b.row)}
         empty={<EmptyState compact title="No backtest recorded yet" />} columns={[
-          { key: "r", header: "Trial row", cell: (b) => <span className={cx("num", b.row === selected && "font-semibold text-accent underline")} aria-current={b.row === selected ? "true" : undefined}>#{b.row}</span> },
+          { key: "r", header: "Trial row", cell: (b) => <span className={cx("num", b.row === selected && "font-semibold text-ink underline decoration-field underline-offset-2 hover:decoration-ink")} aria-current={b.row === selected ? "true" : undefined}>#{b.row}</span> },
           { key: "s", header: "Strategy", cell: (b) => <span className="text-xs">{b.strategy_id ?? DASH} v{b.version ?? DASH}</span> },
           { key: "c", header: "Campaign", hideBelow: "md", cell: (b) => b.campaign ?? DASH },
           { key: "sv", header: "Server", hideBelow: "lg", cell: (b) => b.server ?? DASH },
@@ -222,7 +222,7 @@ function ConfigurationsTable({ bt }: { bt: ResearchBacktest }) {
         <DataTable rows={bt.series} rowKey={(x) => `${x.scenario}-${x.slippage}`} dense columns={[
           { key: "g", header: "Configuration", cell: (x) => `${x.scenario} / s=${x.slippage.toFixed(2)}` },
           { key: "im", header: "IS months", align: "right", cell: (x) => <span className="num">{x.in_sample ? Object.keys(x.in_sample.monthly_net).length : DASH}</span> },
-          { key: "in", header: "IS net (Σ monthly)", align: "right", cell: (x) => <span className="num text-sky-400">{num(sum(x.in_sample?.monthly_net))}</span> },
+          { key: "in", header: "IS net (Σ monthly)", align: "right", cell: (x) => <span className="num text-ink">{num(sum(x.in_sample?.monthly_net))}</span> },
           { key: "om", header: "OOS months", align: "right", cell: (x) => <span className="num">{x.out_of_sample ? Object.keys(x.out_of_sample.monthly_net).length : DASH}</span> },
           { key: "on", header: "OOS net (Σ monthly)", align: "right", cell: (x) => <span className="num text-teal-400">{num(sum(x.out_of_sample?.monthly_net))}</span> },
           { key: "od", header: "OOS daily points", align: "right", hideBelow: "md", cell: (x) => <span className="num">{x.out_of_sample?.daily.length ?? DASH}</span> },
@@ -298,7 +298,7 @@ export function EvidencePanel({ data }: { data: ResearchOverview }) {
       <Artifacts artifacts={data.artifacts} />
       <Activity data={data} limit={data.activity.length} filter={filter} actions={
         <input type="search" aria-label={t("Filter activity")} placeholder={t("Filter activity")} value={filter} onChange={(e) => setFilter(e.target.value)}
-          className="w-44 rounded-md border border-line bg-surface-2 px-2 py-1 text-xs text-ink placeholder:text-ink-3 focus:border-sky-500 focus:outline-none" />
+          className="w-44 rounded-md border border-line bg-surface-2 px-2 py-1 text-xs text-ink placeholder:text-ink-3 focus:border-action focus:outline-none" />
       } />
     </div>
   );

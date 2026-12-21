@@ -65,8 +65,8 @@ export function toCandles(bars: BarView[]): Candle[] {
 
 /** Candle colours follow the operator's BUY/SELL colour preference (incl. the colour-blind scheme). */
 export function candleColors(scheme: Preferences["price_colors"]): { up: string; down: string } {
-  const green = "#22ab76";
-  const red = "#e5534b";
+  const green = "var(--ok)";
+  const red = "var(--bad)";
   if (scheme === "colorblind") return { up: "#38bdf8", down: "#f97316" };
   if (scheme === "red_up") return { up: red, down: green };
   return { up: green, down: red };
@@ -126,7 +126,7 @@ export function useChartHeight(): number {
   return height;
 }
 
-function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
+export function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
   const ref = useRef<T | null>(null);
   const [width, setWidth] = useState(0);
   useEffect(() => {
@@ -397,8 +397,8 @@ export function CandleChart({
           <span className="hidden sm:inline">{t("Vol")} <b className="font-medium text-ink">{Math.round(shown.v).toLocaleString("en-US")}</b></span>
           {geo?.e20 && geo.e50 && (
             <>
-              <span className="hidden md:inline" style={{ color: "#e3b341" }}>EMA 20 {fmt(geo.e20[hover?.i ?? stop - 1] ?? 0)}</span>
-              <span className="hidden md:inline" style={{ color: "#a78bfa" }}>EMA 50 {fmt(geo.e50[hover?.i ?? stop - 1] ?? 0)}</span>
+              <span className="hidden md:inline" style={{ color: "var(--ink-2)" }}>EMA 20 {fmt(geo.e20[hover?.i ?? stop - 1] ?? 0)}</span>
+              <span className="hidden md:inline" style={{ color: "var(--field)" }}>EMA 50 {fmt(geo.e50[hover?.i ?? stop - 1] ?? 0)}</span>
             </>
           )}
           {shownMarkers.map((m, j) => (
@@ -490,10 +490,10 @@ export function CandleChart({
               const vmax = Math.max(...geo.vis.map((k) => k.v), 1);
               return geo.vis.map((k, j) => {
                 const h = Math.max(1, (k.v / vmax) * volH);
-                return <rect key={`v${k.t}`} x={geo.x(start + j) - geo.bw / 2} y={plotH + gap + volH - h} width={geo.bw} height={h} fill={k.c >= k.o ? colors.up : colors.down} opacity={0.32} />;
+                return <rect key={`v${k.t}`} x={geo.x(start + j) - geo.bw / 2} y={plotH + gap + volH - h} width={geo.bw} height={h} fill="var(--field)" opacity={0.32} />;
               });
             })()}
-            {geo.e20 && geo.e50 && [[geo.e20, "#e3b341"], [geo.e50, "#a78bfa"]].map(([series, color]) => (
+            {geo.e20 && geo.e50 && [[geo.e20, "var(--ink-2)"], [geo.e50, "var(--field)"]].map(([series, color]) => (
               <path key={color as string} d={geo.vis.map((_, j) => `${j ? "L" : "M"}${geo.x(start + j).toFixed(1)},${geo.y((series as number[])[start + j] ?? 0).toFixed(1)}`).join("")} fill="none" stroke={color as string} strokeWidth={1.6} strokeLinejoin="round" />
             ))}
             {geo.vis.map((k, j) => {
@@ -550,7 +550,7 @@ export function CandleChart({
                   <g key={`tr${tr.id}`} data-trade={tr.id} data-evidence={tr.evidence} data-result={tr.result} data-selected={picked || undefined}
                     tabIndex={tr.id === stop1 ? 0 : -1} role={onSelectTrade ? "button" : "img"} aria-pressed={onSelectTrade ? picked : undefined} aria-label={tr.text}
                     onFocus={() => setMarkFocus(tr.id)} onKeyDown={(event) => onMarkKey(event, tr.id)} onClick={onSelectTrade ? (event) => onMarkClick(event, tr.id) : undefined}
-                    className={`focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500${onSelectTrade ? " cursor-pointer" : ""}`}>
+                    className={`focus-visible:outline focus-visible:outline-2 focus-visible:outline-action${onSelectTrade ? " cursor-pointer" : ""}`}>
                     <title>{tr.text}</title>
                     {onSelectTrade && ( // an invisible, wider target: the line and the marks alone are too thin for a finger or a pointer
                       <g data-trade-hit={tr.id} fill="transparent" stroke="transparent" pointerEvents="all">
@@ -631,7 +631,7 @@ export function CandleChart({
                 {!compact && (
                   <>
                     <rect x={plotW + 2} y={geo.y(priceNow) - 10} width={axisW - 4} height={20} rx={4} fill={lastUp ? colors.up : colors.down} />
-                    <text x={plotW + 8} y={geo.y(priceNow) + 4} fontSize={11} fontWeight={600} fill="#fff" className="font-mono">{fmt(priceNow)}</text>
+                    <text x={plotW + 8} y={geo.y(priceNow) + 4} fontSize={11} fontWeight={600} fill="var(--on-bad)" className="num">{fmt(priceNow)}</text>
                   </>
                 )}
               </g>
@@ -642,11 +642,11 @@ export function CandleChart({
                 {hover.y < plotH && (
                   <>
                     <line x1={0} x2={plotW} y1={hover.y} y2={hover.y} className="stroke-ink-3" strokeWidth={1} />
-                    <rect x={plotW + 2} y={hover.y - 10} width={axisW - 4} height={20} rx={4} fill="#2a3446" />
+                    <rect x={plotW + 2} y={hover.y - 10} width={axisW - 4} height={20} rx={4} fill="var(--field)" />
                     <text x={plotW + 8} y={hover.y + 4} fontSize={11} className="fill-ink font-mono">{fmt(geo.lo + (1 - (hover.y - PAD_TOP) / (plotH - 2 * PAD_TOP)) * (geo.hi - geo.lo))}</text>
                   </>
                 )}
-                <rect x={geo.x(hover.i) - 48} y={height - bottom + 3} width={96} height={19} rx={4} fill="#2a3446" />
+                <rect x={geo.x(hover.i) - 48} y={height - bottom + 3} width={96} height={19} rx={4} fill="var(--field)" />
                 <text x={geo.x(hover.i)} y={height - 8} textAnchor="middle" fontSize={11} className="fill-ink font-mono">{hoverLabel(candles[hover.i]?.t ?? last.t)}</text>
               </g>
             )}
@@ -667,8 +667,8 @@ export function CandleLegend({ compact = false, signals = true, trades = false, 
   const { up, down } = candleColors(price_colors);
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-3">
-      {!compact && <span className="inline-flex items-center gap-1.5"><i className="h-0.5 w-3.5 rounded" style={{ background: "#e3b341" }} />EMA 20</span>}
-      {!compact && <span className="inline-flex items-center gap-1.5"><i className="h-0.5 w-3.5 rounded" style={{ background: "#a78bfa" }} />EMA 50</span>}
+      {!compact && <span className="inline-flex items-center gap-1.5"><i className="h-0.5 w-3.5 rounded" style={{ background: "var(--ink-2)" }} />EMA 20</span>}
+      {!compact && <span className="inline-flex items-center gap-1.5"><i className="h-0.5 w-3.5 rounded" style={{ background: "var(--field)" }} />EMA 50</span>}
       {signals && <span className="inline-flex items-center gap-1.5"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill={up} /></svg>{t(accepted)}</span>}
       {signals && <span className="inline-flex items-center gap-1.5"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill="none" stroke={up} strokeWidth="1.4" /></svg>{t(refused)}</span>}
       {trades && (

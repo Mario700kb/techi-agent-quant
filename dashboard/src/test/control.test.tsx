@@ -29,10 +29,10 @@ function albanian(): Scenario {
 }
 
 describe("Trading Control Center", () => {
-  it("is the first link of PAPER & DEMO (the portfolios), before the trading terminal (F9)", () => {
-    const monitor = NAV_GROUPS.find((g) => g.group === "PAPER & DEMO")!;
+  it("sits with the strategies whose portfolios it shows", () => {
+    const monitor = NAV_GROUPS.find((g) => g.group === "Strategies")!;
     const paths = monitor.items.map((i) => i.to);
-    expect(paths).toEqual(["/control", "/trading", "/charts/intraday", "/terminals"]); // CH-2: the trading charts sit next to the terminal
+    expect(paths).toEqual(["/strategies", "/control", "/router"]);
   });
 
   it("shows the status bar, the separated modes and the selected portfolio", async () => {

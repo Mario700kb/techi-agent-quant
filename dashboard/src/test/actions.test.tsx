@@ -62,7 +62,7 @@ it("no badge without open actions", async () => {
   renderApp("/risk");
   await waitFor(() => expect(calls.some((c) => c.url === "/api/v1/operator/actions")).toBe(true));
   expect(screen.queryByTestId("nav-actions-badge")).toBeNull();
-  expect(screen.getAllByRole("link", { name: "Operator actions" })[0]).toHaveAttribute("href", "/actions");
+  expect(screen.getAllByRole("link", { name: /^Operator actions/i })[0]).toHaveAttribute("href", "/actions");
 });
 
 it("the actions page lists every action with its gate, deep link and reauth flag; it executes nothing", async () => {

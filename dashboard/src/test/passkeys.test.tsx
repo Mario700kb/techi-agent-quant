@@ -106,7 +106,7 @@ describe("passkey sign-in", () => {
     await waitFor(() => expect(calls.some((c) => c.url === "/api/v1/auth/passkey/options")).toBe(true)); // prepared before the tap
     const before = calls.length;
     await userEvent.click(button);
-    expect((await screen.findAllByText("TRADING EXECUTION: DISABLED")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Writes locked")).length).toBeGreaterThan(0);
     expect(get).toHaveBeenCalledOnce();
     expect(callsAtPrompt).toBe(before); // no network request between the tap and the prompt
     const verify = calls.find((c) => c.url === "/api/v1/auth/passkey/verify")!;

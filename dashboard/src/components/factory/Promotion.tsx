@@ -60,7 +60,7 @@ export function PromotionChainPanel({ id, ask }: { id: string; ask?: Ask }) {
       <h3 className="text-[11px] font-semibold uppercase tracking-wide text-ink-3"><T>Promotion chain</T></h3>
       <ol className="grid gap-1 sm:grid-cols-2 xl:grid-cols-5">
         {c.steps.map((s, i) => (
-          <li key={s.key} className={cx("rounded-md border border-line px-2 py-1.5", c.next === s.key && "border-sky-500/60 bg-surface-2")}
+          <li key={s.key} className={cx("rounded-md border border-line px-2 py-1.5", c.next === s.key && "border-field bg-surface-2")}
             aria-current={c.next === s.key ? "step" : undefined}>
             <div className="flex items-center justify-between gap-2">
               <span className="font-medium text-ink"><span className="tabular-nums text-ink-3">{i + 1}. </span>{t(STEP_LABEL[s.key])}</span>

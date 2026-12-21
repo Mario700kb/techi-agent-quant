@@ -41,7 +41,7 @@ async function render(route: string, language: "en" | "sq") {
   const { calls } = mockApi(scenario(language));
   // an isolated QueryClient per render (renderApp): the page's queries never share cache with the other locale's render
   const { client } = renderApp(route);
-  await screen.findAllByText(language === "sq" ? "EKZEKUTIMI I TREGTIMIT: I ÇAKTIVIZUAR" : "TRADING EXECUTION: DISABLED");
+  await screen.findAllByText(language === "sq" ? "Shkrimet të bllokuara" : "Writes locked");
   await waitFor(() => expect(screen.queryAllByText(/^(Loading…|Po ngarkohet…)$/)).toHaveLength(0), { timeout: 3000 });
   // text nodes joined with a separator: adjacent elements must not glue a label digit to a figure
   const read = () => {

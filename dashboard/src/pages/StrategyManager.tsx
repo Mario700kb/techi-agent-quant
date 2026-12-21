@@ -74,7 +74,7 @@ function OpenSelected() {
   if (!selected || !VERSION_ID.test(selected)) return null;
   return (
     <p className="text-xs">
-      <Link to={strategyPath(selected)} className="text-sky-500 hover:underline"><T>Open strategy page</T></Link>
+      <Link to={strategyPath(selected)} className="text-ink underline decoration-field underline-offset-2 hover:decoration-ink"><T>Open strategy page</T></Link>
       <span className="ml-2 font-mono text-[11px] text-ink-3">{short(selected)}</span>
     </p>
   );
@@ -98,7 +98,7 @@ export function StrategyDetailPage() {
   const { id = "" } = useParams();
   const valid = VERSION_ID.test(id);
   const detail = useManagerVersion(valid ? id : null);
-  const back = <Link to="/strategies" className="inline-flex items-center gap-1 text-xs text-sky-500 hover:underline"><ArrowLeft className="size-3.5" aria-hidden /><T>Back to Strategy Manager</T></Link>;
+  const back = <Link to="/strategies" className="inline-flex items-center gap-1 text-xs text-ink underline decoration-field underline-offset-2 hover:decoration-ink"><ArrowLeft className="size-3.5" aria-hidden /><T>Back to Strategy Manager</T></Link>;
   if (!valid) {
     return (
       <>

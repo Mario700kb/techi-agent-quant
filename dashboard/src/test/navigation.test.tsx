@@ -1,11 +1,10 @@
-// F8 / F9 / F14 (fusion plan, 2026-12-09): five operator areas with at most nine default links, then Diagnostics and
-// Settings collapsed; every former route still resolves (table below); MT5 appears once, as Accounts and terminals with
+// F8 / F14 (fusion plan, 2026-12-09) and V3.1 (2026-12-21): nine areas with their pages as tabs; every former route still resolves (table below); MT5 appears once, as Accounts and terminals with
 // the account card of the former /mt5 page; the strategy page reads the dossier and the manager only.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ManagerVersionDetail, StrategyDossier } from "../api/types";
-import { DEFAULT_NAV, NAV, NAV_GROUPS, currentNavItem } from "../components/Layout";
+import { NAV, NAV_GROUPS, currentArea, currentNavItem } from "../components/Layout";
 import { applyQueryPolicy, followsLiveUpdates } from "../lib/queryPolicy";
 import { json, mockApi, renderApp, scenarios } from "./render";
 
@@ -16,40 +15,45 @@ afterEach(() => {
 
 const VID = "e".repeat(64);
 
-describe("navigation (F9)", () => {
-  it("has at most ten default links in the five operator areas (CH-2 added the trading charts); Diagnostics and Settings are secondary", () => {
-    expect(DEFAULT_NAV.length).toBeLessThanOrEqual(10);
-    expect(NAV_GROUPS.filter((g) => !g.secondary).map((g) => g.group)).toEqual(["System status", "Research campaigns", "Strategy lifecycle", "PAPER & DEMO", "Required actions"]);
-    expect(NAV_GROUPS.filter((g) => g.secondary).map((g) => g.group)).toEqual(["Diagnostics", "Settings"]);
+const AREAS = ["Overview", "Trading Terminal", "Research & Learning", "Strategies", "AI & Fusion", "Risk Management", "System", "Operator Actions", "Settings"];
+
+describe("navigation (V3.1: nine areas)", () => {
+  it("lists every page once, in one of the nine areas", () => {
+    expect(NAV_GROUPS.map((g) => g.group)).toEqual(AREAS);
     const paths = NAV.map((i) => i.to);
     expect(new Set(paths).size).toBe(paths.length);
-    expect(paths).toEqual(expect.arrayContaining(["/settings/security", "/router", "/advanced"]));
+    expect(paths).toEqual(expect.arrayContaining(["/settings/security", "/router", "/advanced", "/control", "/terminals", "/executions", "/scheduler"]));
   });
 
-  it("renders at most ten links until a secondary area is opened", async () => {
-    mockApi(scenarios.loaded);
-    renderApp("/");
-    const navs = await screen.findAllByRole("navigation", { name: "Main" });
-    for (const nav of navs) expect(within(nav).getAllByRole("link").length).toBeLessThanOrEqual(10);
-    const full = navs[navs.length - 1]!;
-    expect(within(full).queryByRole("link", { name: "Security" })).toBeNull();
-    await userEvent.click(within(full).getByRole("button", { name: "Settings" }));
-    expect(within(full).getByRole("link", { name: "Security" })).toHaveAttribute("href", "/settings/security");
-    await userEvent.click(within(full).getByRole("button", { name: "Diagnostics" }));
-    expect(within(full).getByRole("link", { name: "Strategy Router (legacy)" })).toHaveAttribute("href", "/router");
-    expect(within(full).getByRole("link", { name: "History archive" })).toHaveAttribute("href", "/advanced?tab=factory-campaigns");
-  });
-
-  it("opens the secondary area of the current page and marks only the matching link", async () => {
+  it("the sidebar is the nine areas; the pages of the open area are tabs, with only the current one marked", async () => {
     mockApi(scenarios.loaded);
     renderApp("/advanced?tab=legacy");
     const navs = await screen.findAllByRole("navigation", { name: "Main" });
+    for (const nav of navs) expect(within(nav).getAllByRole("link")).toHaveLength(9);
     const full = navs[navs.length - 1]!;
-    expect(within(full).getByRole("link", { name: "History archive" })).toHaveAttribute("aria-current", "page");
-    expect(within(full).getByRole("link", { name: "Advanced Tools" })).not.toHaveAttribute("aria-current");
+    expect(within(full).getByRole("link", { name: "Research & Learning" })).toHaveAttribute("aria-current", "page");
+    expect(within(full).getByRole("link", { name: "Settings" })).not.toHaveAttribute("aria-current");
+    const tabs = screen.getByRole("navigation", { name: "Pages of this area" });
+    expect(within(tabs).getAllByRole("link").map((l) => l.textContent)).toEqual(["Strategy Research", "Advanced Tools", "History archive"]);
+    expect(within(tabs).getByRole("link", { name: "History archive" })).toHaveAttribute("aria-current", "page");
+    expect(within(tabs).getByRole("link", { name: "History archive" })).toHaveAttribute("href", "/advanced?tab=factory-campaigns");
+    expect(within(tabs).getByRole("link", { name: "Advanced Tools" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("an area of one page has no tabs, and its title is written once", async () => {
+    mockApi(scenarios.loaded);
+    renderApp("/");
+    expect(await screen.findByRole("heading", { name: "Overview", level: 1 })).toHaveClass("sr-only"); // the header shows it
+    expect(screen.queryByRole("navigation", { name: "Pages of this area" })).toBeNull();
+  });
+
+  it("finds the page and the area of a sub-path", () => {
+    const none = new URLSearchParams();
     expect(currentNavItem("/advanced", new URLSearchParams("tab=jobs"))?.label).toBe("Advanced Tools");
-    expect(currentNavItem("/settings/ai-models", new URLSearchParams())?.label).toBe("AI Models");
-    expect(currentNavItem("/strategies/abc", new URLSearchParams())?.label).toBe("Strategy Manager");
+    expect(currentNavItem("/settings/ai-models", none)?.label).toBe("AI Models");
+    expect(currentNavItem("/strategies/abc", none)?.label).toBe("Strategy Manager");
+    expect(currentArea("/runs/run-1", none)?.group).toBe("AI & Fusion");
+    expect(currentArea("/no-such-page", none)).toBeUndefined();
   });
 });
 
@@ -99,7 +103,7 @@ describe("every former route still resolves (F9: no route lost)", () => {
   it.each(ROUTES)("%s -> %s", async (route, area) => {
     mockApi(scenarios.loaded);
     renderApp(route);
-    await waitFor(() => expect(screen.getByTestId("current-area")).toHaveTextContent(area));
+    await waitFor(() => expect(screen.getByTestId("current-area")).toHaveTextContent(new RegExp(area.replace(/[()]/g, "\\$&"), "i")));
     expect(screen.queryByText("Page not found")).toBeNull();
   });
 
@@ -111,9 +115,9 @@ describe("every former route still resolves (F9: no route lost)", () => {
 });
 
 describe("Accounts and terminals (F8)", () => {
-  it("lists MT5 once under PAPER & DEMO; credentials stay in Settings", () => {
-    const paper = NAV_GROUPS.find((g) => g.group === "PAPER & DEMO")!;
-    expect(paper.items.map((i) => i.to)).toContain("/terminals");
+  it("lists MT5 once under System; credentials stay in Settings", () => {
+    const system = NAV_GROUPS.find((g) => g.group === "System")!;
+    expect(system.items.map((i) => i.to)).toContain("/terminals");
     expect(NAV.map((i) => i.to)).not.toContain("/mt5");
     expect(NAV.filter((i) => /MT5/.test(i.label)).map((i) => i.to)).toEqual(["/settings/mt5-accounts"]);
   });

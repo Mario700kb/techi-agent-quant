@@ -306,7 +306,7 @@ function Wizard({ config }: { config: CampaignConfigView }) {
         {STEPS.map((label, i) => (
           <li key={label}>
             <button type="button" aria-current={i === step ? "step" : undefined} onClick={() => setStep(i)}
-              className={i === step ? "rounded-md bg-sky-600 px-3 py-1.5 font-medium text-white" : "rounded-md border border-line px-3 py-1.5 text-ink-2"}>
+              className={i === step ? "rounded-md bg-action px-3 py-1.5 font-medium text-on-action" : "rounded-md border border-line px-3 py-1.5 text-ink-2"}>
               {`${i + 1}. ${t(label)}`}
             </button>
           </li>

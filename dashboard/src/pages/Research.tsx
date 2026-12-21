@@ -317,7 +317,7 @@ export function EvidencePanel({ ask, compare, toggle, storeReady }: { ask: Ask; 
     <div className="space-y-4">
       <Card title="Sealed evidence" subtitle={t("techi-research-evidence/1 bundles; Docker and native sources are never equivalent.")} actions={
         storeReady
-          ? <label className="cursor-pointer text-xs text-sky-500"><input type="file" accept=".zip" className="hidden" onChange={(e) => void upload(e)} aria-label={t("Import a sealed bundle")} /><T>Import a sealed bundle</T></label>
+          ? <label className="cursor-pointer text-xs text-ink"><input type="file" accept=".zip" className="hidden" onChange={(e) => void upload(e)} aria-label={t("Import a sealed bundle")} /><T>Import a sealed bundle</T></label>
           : <span className="text-xs text-ink-3"><T>Import needs the evidence store</T></span>
       }>
         <QueryView query={list}>{(data) => (
@@ -364,7 +364,7 @@ function EvidenceDetail({ id }: { id: string }) {
           <Card title="Equity and drawdown" subtitle={t("Cumulative trade net from trades.csv, not a broker balance.")}>
             <QueryView query={equity}>{(e) => (
               <LineChart label="Equity and drawdown" series={[
-                { name: t("Cumulative net"), className: "stroke-sky-400", points: e.points.filter((p) => p.t).map((p) => ({ t: Date.parse(p.t!), v: p.equity })) },
+                { name: t("Cumulative net"), className: "stroke-ink", points: e.points.filter((p) => p.t).map((p) => ({ t: Date.parse(p.t!), v: p.equity })) },
                 { name: t("Drawdown"), className: "stroke-rose-400", points: e.points.filter((p) => p.t).map((p) => ({ t: Date.parse(p.t!), v: p.drawdown })) },
               ]} />
             )}</QueryView>
@@ -493,7 +493,7 @@ export function WindowsPanel({ ask, ready }: { ask: Ask; ready: boolean }) {
             <ol className="list-decimal space-y-1 pl-5 text-sm">{data.steps.map((s) => <li key={s}>{t(s)}</li>)}</ol>
             <div className="mt-3">
               {ready
-                ? <label className="cursor-pointer text-xs text-sky-500"><input type="file" accept=".zip" className="hidden" aria-label={t("Register an issued package")}
+                ? <label className="cursor-pointer text-xs text-ink"><input type="file" accept=".zip" className="hidden" aria-label={t("Register an issued package")}
                     onChange={(e) => void pick(t("Register an issued package"), (c, n) => (r) => researchApi.registerPackage(r, n, c))(e)} /><T>Register an issued package</T></label>
                 : <span className="text-xs text-ink-3"><T>Registration needs the evidence store and the EX5 allow-list</T></span>}
             </div>
@@ -506,7 +506,7 @@ export function WindowsPanel({ ask, ready }: { ask: Ask; ready: boolean }) {
               { key: "window", header: "Tester window", hideBelow: "lg", cell: (p) => `${String(p.spec.from_date ?? DASH)} → ${String(p.spec.to_date ?? DASH)}` },
               { key: "state", header: "State", cell: (p) => <Badge tone={p.state === "evidence_imported" ? "ok" : "info"}>{p.state === "evidence_imported" ? t("Evidence imported") : t("Awaiting collection")}</Badge> },
               { key: "seal", header: "Collection", cell: (p) => (p.state === "awaiting_collection" && ready
-                ? <label className="cursor-pointer text-xs text-sky-500"><input type="file" accept=".zip" className="hidden" aria-label={t("Seal a collection")}
+                ? <label className="cursor-pointer text-xs text-ink"><input type="file" accept=".zip" className="hidden" aria-label={t("Seal a collection")}
                     onChange={(e) => void pick(t("Seal and import the collection"), (c, n) => (r) => researchApi.sealCollection(r, p.package_id, n, c))(e)} /><T>Seal a collection</T></label>
                 : (p.evidence_id ? <code className="text-xs">{short(p.evidence_id)}</code> : DASH)) },
             ]} />

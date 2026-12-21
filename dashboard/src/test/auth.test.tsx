@@ -81,7 +81,7 @@ describe("sign-in", () => {
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
     await userEvent.type(await screen.findByLabelText("Authenticator code"), "123456");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect((await screen.findAllByText("TRADING EXECUTION: DISABLED")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Writes locked")).length).toBeGreaterThan(0);
     const totp = calls.find((c) => c.url === "/api/v1/auth/totp")!;
     expect(totp.body).toEqual({ pre_auth_token: "pre-auth-1", code: "123456" });
   });
@@ -95,7 +95,7 @@ describe("sign-in", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Use a recovery code instead" }));
     await userEvent.type(screen.getByLabelText("Recovery code"), "ABCDE-FGHIJ");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect((await screen.findAllByText("TRADING EXECUTION: DISABLED")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Writes locked")).length).toBeGreaterThan(0);
   });
 
   it("explains a missing operator account", async () => {
@@ -119,7 +119,7 @@ describe("enrolment", () => {
     expect(go).toBeDisabled();
     await userEvent.click(screen.getByLabelText("I have stored these codes"));
     await userEvent.click(go);
-    expect((await screen.findAllByText("TRADING EXECUTION: DISABLED")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Writes locked")).length).toBeGreaterThan(0);
   });
 });
 
@@ -127,7 +127,7 @@ describe("session", () => {
   it("sends the CSRF token on writes and keeps it out of web storage", async () => {
     const { calls } = authBackend({ stage: "full" });
     renderApp("/settings");
-    await screen.findAllByText("TRADING EXECUTION: DISABLED");
+    await screen.findAllByText("Writes locked");
     await waitFor(() => expect(screen.queryAllByText(/Loading…/).length).toBe(0), { timeout: 3000 });
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
     const logout = calls.find((c) => c.url === "/api/v1/auth/logout")!;

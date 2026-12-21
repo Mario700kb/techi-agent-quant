@@ -1359,7 +1359,7 @@ it("F5: the campaign detail renders at most one primary action, the server's nex
   renderApp("/research");
   fireEvent.click(await screen.findByRole("button", { name: base.name }));
   const detail = await screen.findByTestId("campaign-detail");
-  const primary = () => within(detail).getAllByRole("button").filter((b) => b.className.includes("bg-sky-600"));
+  const primary = () => within(detail).getAllByRole("button").filter((b) => b.className.split(" ").includes("bg-action"));
   await waitFor(() => expect(within(detail).getByTestId("campaign-next-action")).toBeInTheDocument());
   expect(primary()).toHaveLength(1); // recovery, robustness and continuation are all possible: ONE recommendation
   expect(within(detail).queryByText("Needs your action")).toBeNull();

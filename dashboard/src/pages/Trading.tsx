@@ -11,6 +11,7 @@ import { agentColor, InstrumentChart, TIMEFRAMES, type ChartTimeframe } from "..
 import type { MarketView, ServerTime } from "../api/types";
 import { CryptoTerminal } from "../components/crypto";
 import { ScalpingPanel } from "../components/scalping";
+import { engineTab, LINK, SWATCH, type Engine } from "../components/enginePanels";
 import { EquityChart } from "../components/EquityChart";
 import { LineChart } from "../components/LineChart";
 import {
@@ -36,88 +37,49 @@ import {
 } from "../components/ui";
 import { DASH, formatDuration, formatLatency, formatNumber, formatPercent, formatPrice, formatUtcOffset, linkSecurityLabel, priceDigits, titleCase } from "../lib/format";
 
-type Venue = "mt5" | "binance";
 const VENUE_KEY = "techi.trading.venue";
+const SECTION_KEY = "techi.trading.paper-section";
+const ENGINES: Record<Engine, { label: string; description: string }> = {
+  intraday: { label: "Intraday PAPER", description: "Candles from the MT5 DEMO account, AI signals and PAPER positions — read-only. Every value is labelled DEMO, PAPER or UNAVAILABLE; nothing here can send an order." },
+  scalping: { label: "Scalping Experimental PAPER", description: "Virtual XAUUSD scalping on its own USD 10,000 account, off by default. It does not change the Intraday PAPER engine." },
+  crypto: { label: "Crypto PAPER", description: "Binance Spot public prices: candles and live quotes, read-only. No key, no account; nothing here can send an order." },
+};
 
+/** Three separate engines, one choice (V3.1). The two stored choices of the earlier page are read and kept. */
 export function TradingPage() {
   const t = useT();
-  const [venue, setVenue] = useState<Venue>(() => {
+  const [engine, setEngine] = useState<Engine>(() => {
     try {
-      return window.localStorage.getItem(VENUE_KEY) === "binance" ? "binance" : "mt5";
-    } catch {
-      return "mt5";
-    }
-  });
-  const choose = (next: Venue) => {
-    setVenue(next);
-    try {
-      window.localStorage.setItem(VENUE_KEY, next);
-    } catch {
-      /* private mode: the choice lasts for this page only */
-    }
-  };
-  return (
-    <>
-      <PageHeader
-        title="Trading terminal"
-        description={venue === "binance"
-          ? "Binance Spot public prices: candles and live quotes, read-only. No key, no account; nothing here can send an order."
-          : "Candles from the MT5 DEMO account, AI signals and PAPER positions — read-only. Every value is labelled DEMO, PAPER or UNAVAILABLE; nothing here can send an order."}
-      />
-      <div className="mb-4 inline-flex rounded-lg border border-line bg-surface-2 p-0.5" role="tablist" aria-label={t("Market")}>
-        {([["mt5", "MT5 · DEMO"], ["binance", "Binance · crypto"]] as const).map(([key, label]) => (
-          <button key={key} type="button" role="tab" aria-selected={venue === key} onClick={() => choose(key)}
-            className={cx("min-h-9 rounded-md px-3 text-sm font-semibold", venue === key ? "bg-surface text-ink shadow-sm ring-1 ring-line" : "text-ink-3 hover:text-ink")}>
-            {t(label)}
-          </button>
-        ))}
-      </div>
-      {venue === "binance" ? <CryptoTerminal /> : <Mt5Sections />}
-    </>
-  );
-}
-
-type PaperSection = "intraday" | "scalping";
-const SECTION_KEY = "techi.trading.paper-section";
-
-/** MT5: two separate PAPER engines, each in its own clearly titled section. Intraday (the default) is the page as it always was. */
-function Mt5Sections() {
-  const t = useT();
-  const [section, setSection] = useState<PaperSection>(() => {
-    try {
+      if (window.localStorage.getItem(VENUE_KEY) === "binance") return "crypto";
       return window.localStorage.getItem(SECTION_KEY) === "scalping" ? "scalping" : "intraday";
     } catch {
       return "intraday";
     }
   });
-  const choose = (next: PaperSection) => {
-    setSection(next);
+  const choose = (next: Engine) => {
+    setEngine(next);
     try {
-      window.localStorage.setItem(SECTION_KEY, next);
+      window.localStorage.setItem(VENUE_KEY, next === "crypto" ? "binance" : "mt5");
+      if (next !== "crypto") window.localStorage.setItem(SECTION_KEY, next);
     } catch {
       /* private mode: the choice lasts for this page only */
     }
   };
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5" role="tablist" aria-label={t("PAPER engine")}>
-          {([["intraday", "Intraday PAPER"], ["scalping", "Scalping Experimental PAPER"]] as const).map(([key, label]) => (
-            <button key={key} type="button" role="tab" id={`paper-tab-${key}`} aria-selected={section === key} aria-controls={`paper-panel-${key}`} onClick={() => choose(key)}
-              className={cx("min-h-9 rounded-md px-3 text-sm font-semibold", section === key ? "bg-surface text-ink shadow-sm ring-1 ring-line" : "text-ink-3 hover:text-ink")}>
-              {t(label)}
-            </button>
+      <PageHeader title="Trading terminal" />
+      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-3">
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label={t("PAPER engine")}>
+          {(Object.keys(ENGINES) as Engine[]).map((key) => (
+            <button key={key} type="button" role="tab" id={`paper-tab-${key}`} aria-selected={engine === key} aria-controls={engine === key ? `paper-panel-${key}` : undefined} onClick={() => choose(key)}
+              className={engineTab(engine === key)}><i className={cx("h-1 w-3 rounded-full", SWATCH[key])} aria-hidden />{t(ENGINES[key].label)}</button>
           ))}
         </div>
-        <p className="min-w-0 text-xs text-ink-3">
-          {section === "scalping"
-            ? <T>Virtual XAUUSD scalping on its own USD 10,000 account, off by default. It does not change the Intraday PAPER engine.</T>
-            : <T>AI-signal positions on the Intraday PAPER account. The Scalping Experimental PAPER engine is a separate section.</T>}
-          {section === "intraday" && <>{" "}<Link to="/charts/intraday" className="font-semibold text-sky-400 hover:underline">{t("Stop or resume Intraday PAPER")}</Link></>}
-        </p>
+        <p className="min-w-0 flex-1 basis-80 text-xs text-ink-3">{t(ENGINES[engine].description)}</p>
+        {engine !== "crypto" && <Link to={`/charts/${engine}`} className={LINK}>{t(engine === "intraday" ? "Stop or resume Intraday PAPER" : "Scalping charts")}</Link>}
       </div>
-      <div role="tabpanel" id={`paper-panel-${section}`} aria-labelledby={`paper-tab-${section}`}>
-        {section === "scalping" ? <ScalpingPanel /> : <Mt5Terminal />}
+      <div role="tabpanel" id={`paper-panel-${engine}`} aria-labelledby={`paper-tab-${engine}`}>
+        {engine === "crypto" ? <CryptoTerminal /> : engine === "scalping" ? <ScalpingPanel /> : <Mt5Terminal />}
       </div>
     </>
   );
@@ -134,6 +96,29 @@ function Mt5Terminal() {
   const [showVolume, setShowVolume] = useState(true);
   const instruments = market.data?.instruments ?? [];
   const selected = picked ?? instruments.find((q) => q.freshness === "fresh")?.instrument ?? instruments.find((q) => q.broker_symbol)?.instrument ?? instruments[0]?.instrument;
+  const row = (q: MarketView["instruments"][number]) => (
+    <li key={q.instrument}>
+      <button type="button" onClick={() => setPicked(q.instrument)} aria-pressed={q.instrument === selected}
+        title={q.quote_time ? t("quote {time} · limit {limit}s", { time: q.quote_time, limit: q.threshold_seconds ?? "?" }) : undefined}
+        className={cx("grid w-full grid-cols-[1fr_auto] gap-x-2 gap-y-0.5 px-3 py-2.5 text-left hover:bg-surface-2", q.instrument === selected && "bg-surface-2")}>
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold text-ink">{q.instrument}</span>
+          <span className="block truncate font-mono text-[11px] text-ink-3">{q.broker_symbol ?? DASH} · {t("spread")} {formatPrice(q.spread, q.instrument)}</span>
+        </span>
+        <span className="text-right">
+          <span className="num block text-sm text-ink">{formatPrice(live(q.instrument)?.bid ?? q.bid, q.instrument)}</span>
+          <span className="num block text-[11px] text-ink-3">{formatPrice(live(q.instrument)?.ask ?? q.ask, q.instrument)}</span>
+        </span>
+        <span className="col-span-2 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-3">
+          <FreshnessBadge freshness={q.freshness} detail={q.freshness_detail ?? q.error} />
+          {q.origin !== "unavailable" && <OriginBadge origin={q.origin} />}
+          <span className="num">{formatDuration(q.age_seconds)}</span>
+          {q.freshness !== "fresh" && (q.freshness_detail ?? q.error) && <span className="w-full [overflow-wrap:anywhere]">{q.freshness_detail ?? q.error}</span>}
+          {q.freshness === "market_closed" && q.next_open_at && <span><T>opens</T> <Timestamp iso={q.next_open_at} /></span>}
+        </span>
+      </button>
+    </li>
+  );
   return (
     <>
       <div className="space-y-4">
@@ -141,7 +126,7 @@ function Mt5Terminal() {
           <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:hidden" role="tablist" aria-label={t("Instrument")}>
             {instruments.map((q) => (
               <button key={q.instrument} type="button" role="tab" aria-selected={q.instrument === selected} onClick={() => setPicked(q.instrument)}
-                className={cx("min-h-10 shrink-0 rounded-lg border px-3 text-left text-xs", q.instrument === selected ? "border-sky-500/60 bg-sky-500/10 text-ink" : "border-line bg-surface text-ink-2")}>
+                className={cx("min-h-10 shrink-0 rounded-lg border px-3 text-left text-xs", q.instrument === selected ? "border-field bg-surface-2 text-ink" : "border-line bg-surface text-ink-2")}>
                 <span className="block font-semibold">{q.instrument}</span>
                 <span className="num block text-[11px] text-ink-3">{formatPrice(live(q.instrument)?.bid ?? q.bid, q.instrument)}</span>
               </button>
@@ -155,31 +140,13 @@ function Mt5Terminal() {
                 {(data) => (
                   <>
                     <MarketSummary market={data} />
-                    <ul className="divide-y divide-line">
-                      {data.instruments.map((q) => (
-                        <li key={q.instrument}>
-                          <button type="button" onClick={() => setPicked(q.instrument)} aria-pressed={q.instrument === selected}
-                            title={q.quote_time ? t("quote {time} · limit {limit}s", { time: q.quote_time, limit: q.threshold_seconds ?? "?" }) : undefined}
-                            className={cx("grid w-full grid-cols-[1fr_auto] gap-x-2 gap-y-0.5 px-3 py-2.5 text-left hover:bg-surface-2", q.instrument === selected && "bg-sky-500/8")}>
-                            <span className="min-w-0">
-                              <span className="block text-sm font-semibold text-ink">{q.instrument}</span>
-                              <span className="block truncate font-mono text-[11px] text-ink-3">{q.broker_symbol ?? DASH} · {t("spread")} {formatPrice(q.spread, q.instrument)}</span>
-                            </span>
-                            <span className="text-right">
-                              <span className="num block text-sm text-ink">{formatPrice(live(q.instrument)?.bid ?? q.bid, q.instrument)}</span>
-                              <span className="num block text-[11px] text-ink-3">{formatPrice(live(q.instrument)?.ask ?? q.ask, q.instrument)}</span>
-                            </span>
-                            <span className="col-span-2 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-3">
-                              <FreshnessBadge freshness={q.freshness} detail={q.freshness_detail ?? q.error} />
-                              {q.origin !== "unavailable" && <OriginBadge origin={q.origin} />}
-                              <span className="num">{formatDuration(q.age_seconds)}</span>
-                              {q.freshness !== "fresh" && (q.freshness_detail ?? q.error) && <span className="w-full [overflow-wrap:anywhere]">{q.freshness_detail ?? q.error}</span>}
-                              {q.freshness === "market_closed" && q.next_open_at && <span><T>opens</T> <Timestamp iso={q.next_open_at} /></span>}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
+                    <ul className="divide-y divide-line">{data.instruments.filter((q) => q.freshness !== "unavailable").map(row)}</ul>
+                    {data.instruments.some((q) => q.freshness === "unavailable") && (
+                      <details className="border-t border-line" open={data.instruments.every((q) => q.freshness === "unavailable")}>
+                        <summary className="cursor-pointer px-3 py-3 text-xs text-ink-3">{t("{n} symbols have no quotes on this account", { n: data.instruments.filter((q) => q.freshness === "unavailable").length })}</summary>
+                        <ul className="divide-y divide-line border-t border-line">{data.instruments.filter((q) => q.freshness === "unavailable").map(row)}</ul>
+                      </details>
+                    )}
                   </>
                 )}
               </QueryView>
@@ -324,7 +291,7 @@ function AiPanel({ instrument }: { instrument: string }) {
                 </li>
               ))}
             </ul>
-            <Link to={`/signals/${s.id}`} className="inline-block text-xs font-medium text-accent hover:underline"><T>Open signal details →</T></Link>
+            <Link to={`/signals/${s.id}`} className="inline-block text-xs font-medium text-ink underline decoration-field underline-offset-2 hover:decoration-ink"><T>Open signal details →</T></Link>
           </div>
         )}
       </Card>
@@ -547,7 +514,7 @@ function QuoteHistory({ instrument }: { instrument: string }) {
           <LineChart
             label={`${instrument} bid`}
             digits={priceDigits(instrument)}
-            series={[{ name: `${instrument} bid (${rows[0]?.data_origin ?? "unavailable"})`, className: "stroke-sky-400", points: rows.map((r) => ({ t: Date.parse(r.observed_at), v: r.bid })) }]}
+            series={[{ name: `${instrument} bid (${rows[0]?.data_origin ?? "unavailable"})`, className: "stroke-ink", points: rows.map((r) => ({ t: Date.parse(r.observed_at), v: r.bid })) }]}
           />
         )}
       </QueryView>

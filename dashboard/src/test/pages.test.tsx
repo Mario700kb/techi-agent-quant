@@ -17,7 +17,7 @@ describe.each(["empty", "loaded"] as const)("every page renders (%s)", (name) =>
   it.each(PAGES)("%s", async (path) => {
     mockApi(scenarios[name]);
     renderApp(path);
-    expect((await screen.findAllByText("TRADING EXECUTION: DISABLED")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Writes locked")).length).toBeGreaterThan(0);
     await waitFor(() => expect(screen.queryAllByText(/Loading…/).length).toBe(0), { timeout: 3000 });
     expect(screen.queryByText("Could not load this data")).not.toBeInTheDocument();
     for (const button of screen.queryAllByRole("button")) {

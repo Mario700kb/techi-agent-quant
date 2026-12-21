@@ -14,14 +14,14 @@ afterEach(() => {
 const FORBIDDEN = /\b(buy|sell|order|execute|place|trade now|close position|flatten|go live|enable trading|unlock)\b/i;
 
 async function openBinance() {
-  await userEvent.click(await screen.findByRole("tab", { name: "Binance · crypto" }));
+  await userEvent.click(await screen.findByRole("tab", { name: "Crypto PAPER" }));
 }
 
 describe("Trading terminal · Binance", () => {
   it("keeps MT5 as the default and remembers the operator's choice", async () => {
     mockApi(scenarios.loaded);
     renderApp("/trading");
-    expect(await screen.findByRole("tab", { name: "MT5 · DEMO" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("tab", { name: "Intraday PAPER" })).toHaveAttribute("aria-selected", "true");
     await openBinance();
     expect(window.localStorage.getItem("techi.trading.venue")).toBe("binance");
     expect(await screen.findByText("Crypto instruments")).toBeInTheDocument();

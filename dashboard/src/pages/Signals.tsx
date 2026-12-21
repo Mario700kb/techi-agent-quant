@@ -111,7 +111,7 @@ function SignalKpis() {
       <KpiTile label="Real AI signals" value={show(n(all))} hint="simulated runs excluded" />
       <KpiTile label="Directional (BUY / SELL)" value={show(directional)} hint={n(all) ? t("{p} of fused decisions", { p: formatPercent((directional ?? 0) / n(all)!) }) : "—"} />
       <KpiTile label="Pre-approved by risk" value={show(n(approved))} hint="not an entry: each one is checked again at the live price" />
-      <KpiTile label="Rejected by risk" value={show(n(rejected))} hint={<Link to="/risk" className="text-accent hover:underline"><T>reasons in Risk Center →</T></Link>} />
+      <KpiTile label="Rejected by risk" value={show(n(rejected))} hint={<Link to="/risk" className="text-ink underline decoration-field underline-offset-2 hover:decoration-ink"><T>reasons in Risk Center →</T></Link>} />
     </KpiRow>
   );
 }
@@ -123,7 +123,7 @@ function Filters({ filters, onChange, onReset }: { filters: SignalFilters; onCha
   const instruments = useAnalysedInstruments();
   const timeframes = useAnalysedTimeframes();
   const agents = useAgents();
-  const field = "mt-1 block min-h-9 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-sky-500 focus:outline-none";
+  const field = "mt-1 block min-h-9 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-action focus:outline-none";
   const active = FILTER_KEYS.filter((k) => (filters as Record<string, unknown>)[k]);
   return (
     <Card padded={false}>
@@ -373,7 +373,7 @@ function SignalDetail({ signalId, onClose }: { signalId: string; onClose: () => 
             <TechDetails summary="Technical details · provenance">
               <KeyValue items={[
                 ["Signal id", <span key="i" className="font-mono text-xs">{signal.id}</span>],
-                ["Run", <Link key="r" to={`/runs/${signal.run_id}`} className="text-accent hover:underline"><T>Open analysis run →</T></Link>],
+                ["Run", <Link key="r" to={`/runs/${signal.run_id}`} className="text-ink underline decoration-field underline-offset-2 hover:decoration-ink"><T>Open analysis run →</T></Link>],
                 ["Confidence", <ConfidenceBar key="c" value={signal.confidence} />],
                 ["Trading dept.", titleCase(signal.trading_decision)],
                 ["Broker execution", titleCase(signal.execution_status ?? "not executed")],

@@ -9,19 +9,19 @@ import { cx, OriginBadge } from "./ui";
 export function KpiTile({ label, value, hint, origin, className }: { label: string; value: ReactNode; hint?: ReactNode; origin?: string; className?: string }) {
   const tr = useTr();
   return (
-    <section className={cx("flex min-w-0 flex-col rounded-xl border border-line bg-surface p-3 sm:p-4", className)}>
+    <section className={cx("flex min-w-0 flex-col rounded-lg bg-surface-2 p-3", className)}>
       <div className="flex items-center justify-between gap-2 text-xs text-ink-3">
         <span className="truncate">{tr(label)}</span>
         {origin && <OriginBadge origin={origin} />}
       </div>
-      <div className="num mt-1 truncate text-xl font-semibold text-ink sm:text-2xl">{tr(value)}</div>
+      <div className="num mt-1 truncate text-xl font-semibold text-ink">{tr(value)}</div>
       {hint && <div className="mt-0.5 text-xs text-ink-3">{tr(hint)}</div>}
     </section>
   );
 }
 
 export function KpiRow({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cx("grid grid-cols-2 gap-3 lg:grid-cols-4", className)}>{children}</div>;
+  return <div className={cx("grid grid-cols-2 gap-2 lg:grid-cols-4", className)}>{children}</div>;
 }
 
 /** A row of labelled states (the first thing to read on a page). */
@@ -79,7 +79,7 @@ export function SectionTitle({ children }: { children: ReactNode }) {
 export function Meter({ label, used, limit, format, note }: { label: string; used: number | null | undefined; limit: number | null | undefined; format: (v: number) => string; note?: string }) {
   const known = used !== null && used !== undefined && Number.isFinite(used) && limit !== null && limit !== undefined && limit > 0;
   const r = known ? Math.min(1, Math.max(0, used / limit)) : 0;
-  const fill = r >= 0.9 ? "bg-rose-500" : r >= 0.66 ? "bg-amber-400" : "bg-sky-500";
+  const fill = r >= 0.9 ? "bg-rose-500" : r >= 0.66 ? "bg-amber-400" : "bg-ink-2";
   const t = useT();
   return (
     <div className="border-b border-line py-2.5 last:border-b-0">
@@ -152,7 +152,7 @@ export function SettingsTabs() {
     <nav aria-label={t("Settings sections")} className="-mx-1 mb-4 flex gap-1 overflow-x-auto border-b border-line px-1">
       {tabs.map((tab) => (
         <NavLink key={tab.to} to={tab.to} end
-          className={({ isActive }) => cx("-mb-px min-h-10 shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium", isActive ? "border-sky-500 text-ink" : "border-transparent text-ink-3 hover:text-ink")}>
+          className={({ isActive }) => cx("-mb-px min-h-10 shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium", isActive ? "border-action text-ink" : "border-transparent text-ink-3 hover:text-ink")}>
           {t(tab.label)}
         </NavLink>
       ))}

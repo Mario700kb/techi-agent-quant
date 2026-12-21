@@ -34,7 +34,7 @@ describe("installable app", () => {
   it("uses the TECHI logo in the sidebar", async () => {
     mockApi(scenarios.loaded);
     renderApp("/");
-    await screen.findAllByText("TECHI");
+    await screen.findAllByText("TECHI Quant");
     expect(document.querySelectorAll('aside svg[data-logo="techi"]').length).toBeGreaterThan(0);
   });
 

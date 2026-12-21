@@ -134,7 +134,7 @@ function Body({ data, ask, windowOpen }: { data: Mt5AccountsView; ask: Ask; wind
       <div role="tablist" aria-label={t("Terminal")} className="flex flex-wrap gap-2">
         {(ids.length ? ids : ["primary"]).map((id) => (
           <button key={id} type="button" role="tab" aria-selected={terminal === id} onClick={() => setChosen(id)}
-            className={terminal === id ? "rounded-md border border-sky-500 px-3 py-1 text-xs font-medium" : "rounded-md border border-line px-3 py-1 text-xs"}>
+            className={terminal === id ? "rounded-md border border-action px-3 py-1 text-xs font-medium" : "rounded-md border border-line px-3 py-1 text-xs"}>
             {id}
           </button>
         ))}
