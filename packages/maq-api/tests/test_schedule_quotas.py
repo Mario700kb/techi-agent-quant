@@ -35,6 +35,9 @@ def test_the_rule() -> None:
     assert rule({}, ["nvidia"], 10)["nvidia"]["code"] == "agent_not_ready"
     assert rule({}, ["gpt"], 10) == {}  # the original agents keep their other transports
     assert rule(_facts(gpt={"daily_call_limit": 1}), ["claude"], 10) == {}  # only the chosen agents count
+    # the other schedule profile's runs on the same account count too
+    assert rule(_facts(gpt={"daily_call_limit": 100}), ["gpt"], 60, {"gpt": 40}) == {}
+    assert "at least 101" in rule(_facts(gpt={"daily_call_limit": 100}), ["gpt"], 61, {"gpt": 40})["gpt"]["message"]
 
 
 def test_the_cap_is_100_and_the_hourly_maximum_is_unchanged(paid: TestClient) -> None:  # noqa: F811
@@ -69,7 +72,7 @@ def test_every_chosen_agent_is_checked_before_saving(paid: TestClient, monkeypat
     refused = paid.put(URL, json={"max_runs_per_day": 41, **reauth(paid)})
     body = refused.json()
     assert refused.status_code == 409 and body["error"] == "agent_limit_too_low" and body["field"] == "max_runs_per_day"
-    assert "gpt" in body["message"] and "deepseek" in body["message"]
+    assert "gpt" in body["message"]  # the first to fix; the dashboard shows every agent's check
     assert paid.get(URL).json()["config"]["max_runs_per_day"] == 40  # nothing was saved
     seen = paid.get(URL).json()
     assert seen["agent_quotas"]["gpt"]["daily_call_limit"] == 40 and seen["quota_problems"] == {}
@@ -83,3 +86,40 @@ def test_the_budget_is_checked_from_the_measured_cost(paid: TestClient, monkeypa
     assert paid.put(URL, json={"agents": ["gpt"], "max_runs_per_day": 20, **reauth(paid)}).status_code == 200
     refused = paid.put(URL, json={"max_runs_per_day": 21, **reauth(paid)})
     assert refused.status_code == 409 and refused.json()["error"] == "agent_budget_too_low"
+
+
+def test_the_crypto_schedule_counts_on_the_same_accounts(paid: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    from maq_api.db.models import DashboardSetting
+
+    _limits(paid, monkeypatch, {"acct-gpt": 0, "acct-deepseek": 0}, limit=100)
+    with paid.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        db.add(DashboardSetting(key="analysis_schedule_crypto", value={"enabled": True, "agents": ["gpt"],
+                                                                        "max_runs_per_day": 40}))  # fmt: skip
+    assert paid.get(URL).json()["shared_runs"] == {"gpt": 40}
+    assert paid.put(URL, json={"agents": ["gpt"], "max_runs_per_day": 60, **reauth(paid)}).status_code == 200
+    refused = paid.put(URL, json={"max_runs_per_day": 61, **reauth(paid)})
+    assert refused.status_code == 409 and "at least 101" in refused.json()["message"]
+
+
+def test_the_cost_of_a_call_is_the_live_models_own(paid: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Calls of an earlier, cheaper model never estimate the cost of the model the account uses now."""
+    from datetime import UTC, datetime
+
+    from maq_api.db.models import AgentOutput, AnalysisRun
+
+    _limits(paid, monkeypatch, {"acct-gpt": 0, "acct-deepseek": 0}, limit=100)
+    service = paid.app.state.context.analysis  # type: ignore[attr-defined]
+    with paid.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        for n, (model, cost) in enumerate([("old-cheap", 0.001)] * 5 + [("new-model", 0.05)] * 3):
+            run = AnalysisRun(id=f"q{n}", source_key=f"q{n}", source="operator", data_origin="demo", instrument="XAUUSD",
+                              timeframe="M15", started_at=datetime.now(UTC), status="completed", agents_ok=1, agents_failed=0,
+                              simulated=False)  # fmt: skip
+            db.add(run)
+            db.flush()
+            db.add(AgentOutput(run_id=run.id, agent_id="gpt", model=model, status="ok", cost_usd=cost))
+    monkeypatch.setattr(service, "enabled_accounts", lambda session: {"gpt": type("A", (), {
+        "id": "acct-gpt", "daily_call_limit": 100, "default_model": "new-model"})()})  # fmt: skip
+    with paid.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        found = service.schedule_quotas(db, ["gpt"])["gpt"]
+    assert found["model"] == "new-model" and found["priced_calls"] == 3 and found["per_call_usd"] == 0.05
+

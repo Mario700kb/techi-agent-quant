@@ -203,9 +203,10 @@ def _schedule_view(db: Any, ctx: Ctx, profile: str) -> dict[str, Any]:
     body = analysis_schedule.view(db, ctx.analysis.paid_enabled, analysis_schedule.PROFILES[profile],
                                   _schedule_instruments(ctx, profile))  # fmt: skip
     body["agent_quotas"] = ctx.analysis.schedule_quotas(db, list(RESEARCH_AGENTS))
+    body["shared_runs"] = analysis_schedule.shared_runs(db, analysis_schedule.PROFILES[profile])
     config = body["config"]
     body["quota_problems"] = analysis_schedule.quota_problems(body["agent_quotas"], list(config["agents"]),
-                                                              int(config["max_runs_per_day"]))  # fmt: skip
+                                                              int(config["max_runs_per_day"]), body["shared_runs"])  # fmt: skip
     return body
 
 
@@ -233,11 +234,13 @@ def set_schedule(body: ScheduleBody, request: Request, ctx: Ctx,
                 stored = analysis_schedule.load(db, analysis_schedule.PROFILES[profile])
                 chosen = list(clean.get("agents") or stored["agents"])
                 runs = int(clean.get("max_runs_per_day") or stored["max_runs_per_day"])
-                problems = analysis_schedule.quota_problems(ctx.analysis.schedule_quotas(db, chosen), chosen, runs)
-                if problems:
-                    order = ("agent_not_ready", "agent_limit_too_low", "agent_budget_too_low")  # the first to fix
+                problems = analysis_schedule.quota_problems(
+                    ctx.analysis.schedule_quotas(db, chosen), chosen, runs,
+                    analysis_schedule.shared_runs(db, analysis_schedule.PROFILES[profile]))  # fmt: skip
+                if problems:  # the first to fix; the dashboard lists every agent's check before saving
+                    order = ("agent_not_ready", "agent_limit_too_low", "agent_budget_too_low")
                     first = min(problems.values(), key=lambda p: order.index(p["code"]))
-                    raise ConfigError(409, first["code"], "; ".join(p["message"] for p in problems.values()),
+                    raise ConfigError(409, first["code"], first["message"],
                                       "max_runs_per_day" if first["code"] != "agent_not_ready" else "agents")  # fmt: skip
             analysis_schedule.update(db, operator.id, clean, paid_allowed=ctx.analysis.paid_allowed,
                                      profile=analysis_schedule.PROFILES[profile],

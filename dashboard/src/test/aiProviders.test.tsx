@@ -240,6 +240,8 @@ describe("the schedule's quota rule (the server's analysis_schedule.quota_proble
     expect(scheduleQuotaProblems({}, ["nvidia"], 10)[0]!.code).toBe("agent_not_ready");
     expect(scheduleQuotaProblems({}, ["gpt"], 10)).toEqual([]);
     expect(scheduleQuotaProblems({ gpt: facts({ daily_call_limit: 1 }) }, ["claude"], 10)).toEqual([]);
+    expect(scheduleQuotaProblems({ gpt: facts({}) }, ["gpt"], 60, { gpt: 40 })).toEqual([]);
+    expect(scheduleQuotaProblems({ gpt: facts({}) }, ["gpt"], 61, { gpt: 40 })[0]).toMatchObject({ code: "agent_limit_too_low", need: 101 });
     expect([runsInRange(0, 100), runsInRange(1, 100), runsInRange(100, 100), runsInRange(101, 100), runsInRange(2.5, 100)]).toEqual([false, true, true, false, false]);
   });
 });

@@ -491,8 +491,8 @@ class AnalysisService:
 
     def schedule_quotas(self, session: Session, agent_ids: list[str]) -> dict[str, dict[str, Any]]:
         """Agent -> what bounds its scheduled runs a day (read only): its enabled account, the account's daily call
-        limit and calls used today (UTC), the model's daily USD budget and the estimated cost of one call (mean of the
-        last 7 days' real priced calls; None from fewer than ``analysis_schedule.MIN_PRICED_CALLS``)."""
+        limit and calls used today (UTC), the model's daily USD budget and the estimated cost of one call of THAT model
+        (mean of its last 7 days' real priced calls; None from fewer than ``analysis_schedule.MIN_PRICED_CALLS``)."""
         from maq_api.services import analysis_schedule
 
         accounts = self.enabled_accounts(session)
@@ -511,7 +511,8 @@ class AnalysisService:
             budget = found[1].budgets.daily_usd if found is not None else None
             n, total = session.execute(select(func.count(AgentOutput.id), func.sum(AgentOutput.cost_usd))
                                        .join(AnalysisRun, AnalysisRun.id == AgentOutput.run_id)
-                                       .where(AgentOutput.agent_id == name, AgentOutput.cost_usd.is_not(None),
+                                       .where(AgentOutput.agent_id == name, AgentOutput.model == model,  # this model's price only
+                                              AgentOutput.cost_usd.is_not(None),
                                               AnalysisRun.simulated.is_(False), AgentOutput.created_at >= since)).one()  # fmt: skip
             out[name] = {"account": True, "daily_call_limit": int(account.daily_call_limit),
                          "calls_today": ai_accounts.calls_today(session, account.id), "model": model,

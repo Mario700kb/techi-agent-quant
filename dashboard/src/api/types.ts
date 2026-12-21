@@ -1222,6 +1222,8 @@ export interface AnalysisScheduleView {
   agent_quotas?: Record<string, ScheduleAgentQuota>;
   /** The stored configuration checked with that rule (empty: every chosen agent can carry the daily maximum). */
   quota_problems?: Record<string, { code: string; message: string }>;
+  /** Agent -> the daily maximum the other schedule profile keeps on the same account (counted in the check). */
+  shared_runs?: Record<string, number>;
 }
 
 export interface ScheduleAgentQuota {

@@ -166,8 +166,23 @@ def view(db: Session, paid_enabled: bool, profile: Profile = MT5_PROFILE,
                           if profile is MT5_PROFILE else {})}}  # fmt: skip
 
 
-def quota_problems(facts: dict[str, dict[str, Any]], agents: list[str], runs: int) -> dict[str, dict[str, str]]:
-    """Agent -> {code, message} for every chosen agent that cannot take ``runs`` scheduled runs a day (one call each).
+def shared_runs(db: Session, profile: Profile) -> dict[str, int]:
+    """Agent -> the daily maximum of the OTHER schedule profiles that are on and call it: they draw on the same account."""
+    out: dict[str, int] = {}
+    for other in PROFILES.values():
+        if other is profile:
+            continue
+        config = load(db, other)
+        if config["enabled"]:
+            for agent in dict.fromkeys(config["agents"] or []):
+                out[str(agent)] = out.get(str(agent), 0) + int(config["max_runs_per_day"])
+    return out
+
+
+def quota_problems(facts: dict[str, dict[str, Any]], agents: list[str], runs: int,
+                   shared: dict[str, int] | None = None) -> dict[str, dict[str, str]]:  # fmt: skip
+    """Agent -> {code, message} for every chosen agent that cannot take ``runs`` scheduled runs a day (one call each)
+    plus the runs the other schedule profiles keep on the same account (``shared``).
     The dashboard applies the same rule to its draft (``scheduleQuota`` in AiProviders.tsx): keep the two in step.
 
     * ``agent_not_ready``: NVIDIA without an enabled account (no other transport exists for it);
@@ -177,24 +192,22 @@ def quota_problems(facts: dict[str, dict[str, Any]], agents: list[str], runs: in
     out: dict[str, dict[str, str]] = {}
     for agent in agents:
         f = facts.get(agent) or {}
+        need = runs + int((shared or {}).get(agent, 0))
         if not f.get("account"):
             if agent == "nvidia":
                 out[agent] = {"code": "agent_not_ready",
                               "message": "enable the NVIDIA account first (Settings → AI Providers)"}  # fmt: skip
             continue
         limit = f.get("daily_call_limit")
-        if limit is not None and int(limit) < runs:
+        if limit is not None and int(limit) < need:
             out[agent] = {"code": "agent_limit_too_low", "message": (
-                f"raise the {agent} account's daily limit to at least {runs} first (now {limit}): without calls left, "
-                "it would be left out of the later analyses of the day")}  # fmt: skip
+                f"raise the {agent} account's daily limit to at least {need} first (now {limit}): without calls left, it would be left out of the later analyses of the day")}  # fmt: skip
             continue
         budget, per_call = f.get("daily_budget_usd"), f.get("per_call_usd")
-        if budget is not None and per_call is not None and per_call * runs > float(budget):
+        if budget is not None and per_call is not None and per_call * need > float(budget):
+            covers = int(float(budget) / per_call + 1e-9) if per_call > 0 else need
             out[agent] = {"code": "agent_budget_too_low", "message": (
-                f"the {agent} model's daily budget of {float(budget):.2f} USD covers about "
-                f"{int(float(budget) / per_call + 1e-9) if per_call > 0 else runs} run(s) at {per_call:.4f} USD a call (last 7 "
-                f"days); {runs} need about {per_call * runs:.2f} USD: raise the budget in AI Models or lower the daily "
-                "maximum")}  # fmt: skip
+                f"the {agent} model's daily budget of {float(budget):.2f} USD covers about {covers} run(s) at {per_call:.4f} USD a call (last 7 days); {need} need about {per_call * need:.2f} USD: raise the budget in AI Models or lower the daily maximum")}  # fmt: skip
     return out
 
 

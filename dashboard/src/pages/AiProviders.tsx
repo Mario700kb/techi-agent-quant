@@ -144,8 +144,11 @@ function ScheduleCard({ ask, paidEnabled, profile }: { ask: Ask; paidEnabled: bo
   const perDay = Math.round((24 * 60) / value.interval_minutes) * value.instruments.length;
   const quotas = schedule.data.agent_quotas;
   const inRange = runsInRange(value.max_runs_per_day, limits.max_runs_cap);
-  const problems = inRange ? scheduleQuotaProblems(quotas, value.agents, value.max_runs_per_day) : [];
-  const blocked = !inRange || problems.length > 0;
+  const problems = inRange ? scheduleQuotaProblems(quotas, value.agents, value.max_runs_per_day, schedule.data.shared_runs) : [];
+  // as on the server: the quotas are checked when the agents or the daily maximum change, and when the schedule is turned on
+  const touchesQuota = "agents" in draft || "max_runs_per_day" in draft;
+  const blocked = !inRange || (touchesQuota && problems.length > 0);
+  const blockedOn = !inRange || problems.length > 0;
   const problemText = (p: ReturnType<typeof scheduleQuotaProblems>[number]) =>
     p.code === "agent_not_ready" ? t("Enable the NVIDIA account first (Settings → AI Providers).")
       : p.code === "agent_limit_too_low" ? t("{agent}: daily call limit {have} is below {need} runs a day; raise it first.", { agent: AGENT_LABELS[p.agent] ?? p.agent, have: p.have ?? "?", need: p.need })
@@ -250,7 +253,7 @@ function ScheduleCard({ ask, paidEnabled, profile }: { ask: Ask; paidEnabled: bo
         {current.enabled ? (
           <Button onClick={() => save({ enabled: false }, "Turn scheduled analysis OFF", "Turn OFF")}><T>Turn OFF</T></Button>
         ) : (
-          <Button tone="primary" disabled={!value.instruments.length || !value.agents.length || blocked}
+          <Button tone="primary" disabled={!value.instruments.length || !value.agents.length || blockedOn}
             onClick={() => save({ ...draft, enabled: true }, "Turn scheduled analysis ON", "Turn ON and confirm costs", true,
               t("Paid analyses will start every {n} min for {list} ({timeframe}), up to {max} a day, without a confirmation per run.", { n: value.interval_minutes, list: value.instruments.join(", "), timeframe: value.timeframe, max: value.max_runs_per_day }))}>
             <T>Turn ON</T>
