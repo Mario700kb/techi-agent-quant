@@ -42,7 +42,9 @@ describe("Intraday PAPER's own stops", () => {
 
   it("offers the emergency stop after a plain stop, and a resume that asks for the password", async () => {
     const { calls } = await open({ halted: true, own: { mode: "halt_new", reason: "stopped from the dashboard", engaged_at: at }, global: null });
-    expect(await screen.findByRole("button", { name: "Stop new entries" })).toBeDisabled();
+    await screen.findByRole("button", { name: "Stop new entries" });
+    // the button exists before the stop state arrives: wait for the state itself (a slow runner showed the gap, CI 2026-12-21)
+    await waitFor(() => expect(screen.getByRole("button", { name: "Stop new entries" })).toBeDisabled());
     expect(screen.getByRole("button", { name: "Emergency stop" })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Resume" }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
