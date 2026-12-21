@@ -120,7 +120,7 @@ export function ExecutionsPage() {
                 [t("Worker last seen"), <Timestamp key="w" iso={m.worker.last_seen} />],
                 [t("Leases (active / expired)"), `${String(m.worker.leases.active ?? "?")} / ${String(m.worker.leases.expired ?? "?")}${m.worker.leases.stuck ? ` · ${t("stuck")}` : ""}`],
                 [t("Sandbox now"), m.worker.sandbox ? <Resources key="s" tel={m.worker.sandbox} /> : t("none")],
-                [t("AI PAPER schedule"), m.ai_schedule.enabled ? t("on · every {m} min · {done} of {max} runs today", { m: m.ai_schedule.interval_minutes ?? "?", done: m.ai_schedule.runs_today, max: m.ai_schedule.max_runs_per_day ?? "?" }) : t("off")],
+                [t("AI PAPER schedule"), m.ai_schedule.enabled ? t("on · every {m} min · {done} of {max} runs today (UTC)", { m: m.ai_schedule.interval_minutes ?? "?", done: m.ai_schedule.runs_today, max: m.ai_schedule.max_runs_per_day ?? "?" }) : t("off")],
               ]} />
             </Card>
           </div>

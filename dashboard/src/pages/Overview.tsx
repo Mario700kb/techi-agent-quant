@@ -162,7 +162,7 @@ function OverviewBody({ data }: { data: Overview }) {
         <Kpi label="Win rate" value={sp?.win_rate === null || sp?.win_rate === undefined ? "—" : `${Math.round(sp.win_rate * 100)}%`} hint={sp ? t("{n} closed paper trade(s)", { n: sp.closed_trades }) : "—"} />
         <Kpi label="Open risk" value={r?.open_risk_fraction === null || r?.open_risk_fraction === undefined || !stats?.has ? "—" : pct(r.open_risk_fraction)}
           hint={t("{n} open · limit {limit}", { n: sp?.open.length ?? 0, limit: Number.isFinite(maxOpenRisk) ? pct(maxOpenRisk) : "?" })} />
-        <Kpi label="Signals today" value={String(data.signals_today.total)}
+        <Kpi label="Signals today (UTC)" value={String(data.signals_today.total)}
           hint={<><ActionBadge action="BUY" /> {data.signals_today.buy} · <ActionBadge action="SELL" /> {data.signals_today.sell} · {data.signals_today.risk_rejected} {t("rejected")}</>} />
         <Kpi label="Drawdown" value={r && stats?.has ? pct(r.drawdown, 2) : "—"} hint="from the paper peak · hard stop 50%" />
       </div>

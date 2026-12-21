@@ -172,7 +172,7 @@ function StatusBar({ data, state, ask }: { data: SchedulerView; state?: ControlS
     // Mode falls back to the scheduler's own settings when /control-state is unavailable.
     { label: "Mode", value: <span className="inline-flex flex-wrap items-center gap-1.5"><span className="font-semibold text-ink">{t(MODE_LABEL[state?.mode ?? data.settings.mode])}</span>{(state?.dry_run ?? (data.settings.mode !== "FIXED_INTERVAL" && data.settings.dry_run)) && <Badge tone="warn">{t("DRY RUN")}</Badge>}</span> },
     { label: "Master switch", value: state ? <MasterSwitch on={state.master_switch} ask={ask} /> : DASH },
-    { label: "Scheduled runs today", value: <span className="num font-semibold text-ink">{data.quota.runs_today} / {data.quota.max_runs_per_day}</span> },
+    { label: "Scheduled runs today (UTC)", value: <span className="num font-semibold text-ink">{data.quota.runs_today} / {data.quota.max_runs_per_day}</span> },
     { label: "AI context", value: latest ? (
       <span className="inline-flex flex-wrap items-center gap-1.5">
         <StateBadge state={latest.state} />
@@ -343,8 +343,8 @@ function QuotaCard({ data }: { data: SchedulerView }) {
     <Card title="Quotas" subtitle="Daily counters reset at 00:00 UTC" padded={false}>
       <div className="px-3 py-2">
         <KeyValue items={[
-          ["Scheduled runs today", <span key="r" className="num">{q.runs_today} / {q.max_runs_per_day}</span>],
-          ["Scheduled runs still planned today", <span key="p" className="num">{q.planned_runs}</span>],
+          ["Scheduled runs today (UTC)", <span key="r" className="num">{q.runs_today} / {q.max_runs_per_day}</span>],
+          ["Scheduled runs still planned today (UTC)", <span key="p" className="num">{q.planned_runs}</span>],
           ["AI analyses in the last hour", <span key="h" className="num">{q.starts_last_hour} / {q.max_cycles_per_hour}</span>],
           ["Cooldown", q.cooldown_until ? <Timestamp key="c" iso={q.cooldown_until} relative={false} /> : t("{n} min, not active", { n: q.cooldown_minutes })],
           ["Retry budget", <span key="b" className="num">{q.retry_budget}</span>],
