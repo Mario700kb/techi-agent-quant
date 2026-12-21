@@ -99,7 +99,7 @@ class EvidenceStore:
         except FileNotFoundError:
             if not create:
                 raise
-            path.mkdir(mode=0o750)
+            path.mkdir(mode=0o750, exist_ok=True)  # two job slots may create the same folder at once
             info = path.lstat()
         if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
             raise ImportRefused("store_unsafe", f"{path.name} is not a real directory")

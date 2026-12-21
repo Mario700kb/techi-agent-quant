@@ -87,8 +87,10 @@ Everything below is configuration of the installed image and launcher; no rebuil
    >= `TECHI_WORKER_CONCURRENCY` + 1**: a confirmatory look sends its own request (the worker cannot read this file).
    Check, then restart the host service:
    `sudo /opt/techi/deploy/host/techi-research-launcher check && sudo systemctl restart techi-research-launcher`.
-   A restart never runs a request twice: a claimed request, or one still in place whose container exists, is killed
-   and answered `refused: interrupted`; one whose result exists is dropped. Only one `serve` can run (a file lock).
+   Restart it only when no job runs (drain the worker first). A claimed request, or one still in place whose container
+   exists, is killed and answered `refused: interrupted`; one whose result exists is dropped. With `parallel` 1 a sandbox
+   that ended while the launcher was down leaves no trace: its request is refused (`output_not_empty`). One `serve` runs
+   at a time (a lock in systemd's RuntimeDirectory; do not start a second one by hand).
 2. Worker (`/etc/techi/research-worker.env`): `TECHI_WORKER_CONCURRENCY=<1..10>` (job slots),
    `TECHI_WORKER_BACKTEST_MEMORY_MB=<256..limits memory>` (a backtest sandbox's lower memory limit, reserved for the
    job's whole run by admission), `TECHI_WORKER_HOST_RESERVE_MB` (memory kept free for the trading stack),

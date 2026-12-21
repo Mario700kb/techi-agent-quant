@@ -71,6 +71,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import stat
 import subprocess
 import sys
@@ -131,6 +132,7 @@ _REGISTER_LOCK = threading.Lock()
 MAX_REQUEST: Final = 4096
 POLL_SECONDS: Final = 2
 SAMPLE_SECONDS: Final = 10
+KILL_ATTEMPTS: Final = 3
 CGROUP_ROOT: Final = "/sys/fs/cgroup/system.slice"
 
 
@@ -380,15 +382,27 @@ def validate(cfg: dict[str, Any], path: Path, filename: str | None = None) -> di
 
 
 def _write_result(cfg: dict[str, Any], name: str, body: dict[str, Any]) -> None:
-    results = Path(cfg["results"])
-    target = results / f"{name}.json"
-    tmp = results / f".{name}.tmp"
-    tmp.write_text(json.dumps({"format": RESULT_FORMAT, "name": name, "image": cfg["image"], **body}),
-                   encoding="utf-8")  # fmt: skip
-    if os.geteuid() == 0:  # the service runs as root; the worker uid reads its result
-        os.chown(tmp, int(cfg["uid"]), int(cfg["uid"]))
-    tmp.chmod(0o640)
-    os.replace(tmp, target)
+    _publish(cfg, Path(cfg["results"]) / f"{name}.json",
+             {"format": RESULT_FORMAT, "name": name, "image": cfg["image"], **body})  # fmt: skip
+
+
+def _publish(cfg: dict[str, Any], target: Path, body: dict[str, Any]) -> None:
+    """Write ``body`` beside ``target`` and rename it into place. The folder belongs to the worker uid and this service
+    is root: the temporary file is created here (``O_EXCL`` + ``O_NOFOLLOW``, an unpredictable name) and its owner and
+    mode are set through the descriptor, so a link planted in the folder is never followed."""
+    tmp = target.with_name(f".{target.stem.lstrip('.')}.{secrets.token_hex(8)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(body))
+            handle.flush()
+            if os.geteuid() == 0:  # the service runs as root; the worker uid reads its result
+                os.fchown(handle.fileno(), int(cfg["uid"]), int(cfg["uid"]))
+            os.fchmod(handle.fileno(), 0o640)
+        os.replace(tmp, target)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def sample_cgroup(container_id: str, root: str = CGROUP_ROOT) -> dict[str, Any]:
@@ -410,13 +424,18 @@ def sample_cgroup(container_id: str, root: str = CGROUP_ROOT) -> dict[str, Any]:
 
 
 def _write_live(cfg: dict[str, Any], name: str, body: dict[str, Any]) -> None:
-    results = Path(cfg["results"])
-    tmp = results / f".{name}.live.tmp"
-    tmp.write_text(json.dumps(body), encoding="utf-8")
-    if os.geteuid() == 0:
-        os.chown(tmp, int(cfg["uid"]), int(cfg["uid"]))
-    tmp.chmod(0o640)
-    os.replace(tmp, results / f".{name}.live.json")
+    _publish(cfg, Path(cfg["results"]) / f".{name}.live.json", body)
+
+
+def _kill(name: str, run: Any) -> bool:
+    """Kill the container of a validated name; a Docker that does not answer is asked again (never raises)."""
+    for _ in range(KILL_ATTEMPTS):
+        try:
+            run(["docker", "kill", name], capture_output=True, text=True, check=False, timeout=60)
+            return True
+        except (OSError, subprocess.SubprocessError) as error:
+            log(f"{name}: docker kill failed: {type(error).__name__}")
+    return False
 
 
 def run_monitored(cfg: dict[str, Any], argv: list[str], name: str, kind: str, wall: float,
@@ -429,27 +448,33 @@ def run_monitored(cfg: dict[str, Any], argv: list[str], name: str, kind: str, wa
     started_iso, start = datetime.now(UTC).isoformat(), clock()
     proc = popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     container, last, stderr = "", None, ""
-    while True:
-        try:
-            _, stderr = proc.communicate(timeout=SAMPLE_SECONDS)
-            break
-        except subprocess.TimeoutExpired:
-            if clock() - start > wall:
-                subprocess.run(["docker", "kill", name], capture_output=True, text=True, check=False, timeout=60)  # noqa: S603, S607
-                proc.communicate()
-                _cleanup_live(cfg, name)
-                return 124, f"timeout: wall-clock limit {wall:g} s, container killed", last
+    try:
+        while True:
             try:
-                container = container or str(inspect() or "")
-                if container and re.fullmatch(r"[0-9a-f]{64}", container):
-                    last = {"name": name, "kind": kind, "started": started_iso,
-                            "sampled_at": datetime.now(UTC).isoformat(), "container": container[:12],
-                            "memory_limit_bytes": int(lim["memory_mb"]) * 1024 * 1024, "cpus": lim["cpus"],
-                            "wall_seconds": wall, **sample(container)}  # fmt: skip
-                    _write_live(cfg, name, last)
-            except (OSError, ValueError, subprocess.SubprocessError):
-                pass  # telemetry is best effort; the run is never affected
-    _cleanup_live(cfg, name)
+                _, stderr = proc.communicate(timeout=SAMPLE_SECONDS)
+                break
+            except subprocess.TimeoutExpired:
+                if clock() - start > wall:
+                    killed = _kill(name, subprocess.run)
+                    try:
+                        proc.communicate(timeout=60)
+                    except subprocess.TimeoutExpired:  # Docker does not answer: end the client, never this thread
+                        killed = False
+                        proc.kill()
+                    how = "container killed" if killed else "docker did not confirm that the container was killed"
+                    return 124, f"timeout: wall-clock limit {wall:g} s, {how}", last
+                try:
+                    container = container or str(inspect() or "")
+                    if container and re.fullmatch(r"[0-9a-f]{64}", container):
+                        last = {"name": name, "kind": kind, "started": started_iso,
+                                "sampled_at": datetime.now(UTC).isoformat(), "container": container[:12],
+                                "memory_limit_bytes": int(lim["memory_mb"]) * 1024 * 1024, "cpus": lim["cpus"],
+                                "wall_seconds": wall, **sample(container)}  # fmt: skip
+                        _write_live(cfg, name, last)
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    pass  # telemetry is best effort; the run is never affected
+    finally:
+        _cleanup_live(cfg, name)  # whatever happened: a finished run never leaves a live sample behind
     return int(proc.returncode), stderr or "", last
 
 
@@ -526,7 +551,9 @@ def _container_exists(name: str, run: Any) -> bool:
                    check=False, timeout=60)  # fmt: skip
     except (OSError, subprocess.SubprocessError):
         return True
-    return int(getattr(done, "returncode", 1)) == 0
+    if int(getattr(done, "returncode", 1)) == 0:
+        return True
+    return "no such" not in str(getattr(done, "stderr", "") or "").lower()  # e.g. an unreachable daemon: no answer
 
 
 def recover(cfg: dict[str, Any], run: Any = subprocess.run) -> list[str]:
@@ -549,6 +576,11 @@ def recover(cfg: dict[str, Any], run: Any = subprocess.run) -> list[str]:
             if claimed:
                 path.unlink(missing_ok=True)
             continue
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != int(cfg["uid"]):  # never a request of the worker
+            log(f"{path.name}: not a regular file of the worker: dropped")
+            path.unlink(missing_ok=True)
+            continue
         if in_place:
             if (Path(cfg["results"]) / f"{stem}.json").exists():
                 path.unlink(missing_ok=True)
@@ -558,10 +590,7 @@ def recover(cfg: dict[str, Any], run: Any = subprocess.run) -> list[str]:
             if not _container_exists(stem, run):
                 continue  # never started: processed normally
         found.append(stem)
-        try:
-            run(["docker", "kill", stem], capture_output=True, text=True, check=False, timeout=60)
-        except (OSError, subprocess.SubprocessError) as error:  # still answered and never run again
-            log(f"{stem}: docker kill failed: {type(error).__name__}")
+        _kill(stem, run)  # without an answer it is still answered below and never run again
         _cleanup_live(cfg, stem)
         _interrupted(cfg, stem, "the launcher stopped while this request was running: it is never run again")
         path.unlink(missing_ok=True)  # last: a stop in the middle of this recovery is recovered again

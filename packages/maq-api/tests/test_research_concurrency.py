@@ -12,6 +12,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -81,12 +82,15 @@ class Docker:
         self.lock = threading.Lock()
         self.barrier = barrier
         self.existing = existing  # containers ``docker inspect`` knows
+        self.missing = "error: no such object"
 
     def __call__(self, argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         with self.lock:
             self.calls.append(list(argv))
         if argv[1] == "inspect":
-            return subprocess.CompletedProcess(argv, 0 if argv[-1] in self.existing else 1, "running\n", "")
+            if argv[-1] in self.existing:
+                return subprocess.CompletedProcess(argv, 0, "running\n", "")
+            return subprocess.CompletedProcess(argv, 1, "", self.missing)
         if argv[1] == "run" and self.barrier is not None:
             self.barrier.wait(timeout=10)
         return subprocess.CompletedProcess(argv, 0, "", "")
@@ -136,7 +140,7 @@ def test_never_more_than_parallel_requests_are_taken(host: Any, cfg: dict[str, A
 
     def slow(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         if argv[1] == "inspect":  # no container of that name: the requests never started
-            return subprocess.CompletedProcess(argv, 1, "", "")
+            return subprocess.CompletedProcess(argv, 1, "", "error: no such object")
         release.wait(timeout=10)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
@@ -219,6 +223,58 @@ def test_a_docker_error_never_loses_a_recovered_request(host: Any, cfg: dict[str
     assert host.recover(cfg, docker) == [_name(1)]
     assert json.loads((Path(cfg["results"]) / f"{_name(1)}.json").read_text())["refused"] == "interrupted"
     assert os.listdir(cfg["requests"]) == []
+
+
+def test_an_unreachable_docker_is_not_an_absent_container(host: Any, cfg: dict[str, Any]) -> None:
+    request, docker = _request(cfg, 1), Docker()
+    docker.missing = "Cannot connect to the Docker daemon"
+    assert host.recover(cfg, docker) == [_name(1)] and not request.exists()  # answered, never run a second time
+
+
+def test_a_planted_link_is_never_written_through(host: Any, cfg: dict[str, Any], tmp_path: Path,
+                                                 monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    victim, results = tmp_path / "victim", Path(cfg["results"])
+    victim.write_text("keep")
+    for planted in (f".{_name(1)}.tmp", f"{_name(1)}.json", f".{_name(1)}.live.json"):
+        (results / planted).symlink_to(victim)
+    host._write_result(cfg, _name(1), {"returncode": 0})
+    host._write_live(cfg, _name(1), {"x": 1})
+    assert victim.read_text() == "keep" and not (results / f"{_name(1)}.json").is_symlink()
+    monkeypatch.setattr(host.secrets, "token_hex", lambda _n: "known")
+    (results / f".{_name(2)}.known.tmp").symlink_to(victim)
+    with pytest.raises(FileExistsError):
+        host._write_result(cfg, _name(2), {"returncode": 0})
+    assert victim.read_text() == "keep"
+    claim = Path(cfg["requests"]) / f".{_name(3)}.json.claimed"
+    claim.symlink_to(victim)
+    docker = Docker()
+    assert host.recover(cfg, docker) == [] and not claim.is_symlink() and docker.calls == []
+
+
+def test_a_kill_docker_does_not_answer_ends_the_run_and_its_live_sample(host: Any, cfg: dict[str, Any],
+                                                                        monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    asked, clock = [], iter([0.0, 1.0, 10_000.0])
+
+    class Client:
+        returncode, ended = 0, False
+
+        def communicate(self, timeout: float | None = None) -> tuple[str, str]:
+            raise subprocess.TimeoutExpired("docker", timeout or 0)
+
+        def kill(self) -> None:
+            self.ended = True
+
+    def silent(argv: list[str], **_: Any) -> Any:
+        asked.append(argv)
+        raise subprocess.TimeoutExpired(argv, 60)
+
+    monkeypatch.setattr(host.subprocess, "run", silent)
+    client = Client()
+    code, why, _ = host.run_monitored(cfg, ["docker"], _name(1), "backtest", 900.0, popen=lambda *a, **k: client,
+                                      inspect=lambda: "a" * 64, sample=lambda _c: {"memory_current_bytes": 1},
+                                      clock=lambda: next(clock))  # fmt: skip
+    assert code == 124 and "did not confirm" in why and client.ended and len(asked) == host.KILL_ATTEMPTS
+    assert os.listdir(cfg["results"]) == []
 
 
 # ---------------------------------------------------------------------------- worker: configuration
@@ -321,12 +377,39 @@ def test_admission_reserves_every_running_job_and_reads_pressure(worker: Any, tm
     for read in (lambda _p: "garbage", unreadable):
         assert not worker.SlotAdmission(3, 512, 20.0, read=read).check(256)
         assert "fail closed" in worker._admission_reason
-    results = tmp_path / "results"
+
+
+def test_only_fresh_samples_of_this_workers_own_sandboxes_make_room(worker: Any, tmp_path: Path) -> None:
+    """A sandbox a killed worker left behind, or an old sample, never cancels a reservation."""
+    results, now = tmp_path / "results", datetime(2026, 12, 21, 12, tzinfo=UTC)
     results.mkdir()
-    (results / ".a.live.json").write_text(json.dumps({"memory_current_bytes": 300 * 1024 * 1024}))
-    (results / ".b.live.json").write_text("not json")
-    (results / "c.json").write_text(json.dumps({"memory_current_bytes": 999 * 1024 * 1024}))  # a result, not a sample
-    assert worker.launcher_live_mb(tmp_path) == 300.0 and worker.launcher_live_mb(tmp_path / "missing") == 0.0
+
+    def sample(name: str, mb: int, age: int = 5) -> None:
+        (results / f".{name}.live.json").write_text(json.dumps(
+            {"memory_current_bytes": mb * 1024 * 1024, "sampled_at": (now - timedelta(seconds=age)).isoformat()}))
+
+    worker._ACTIVE.update({"mine": 1024, "big": 1024, "old": 1024, "broken": 1024, "unsampled": 1024})
+    sample("mine", 300)
+    sample("big", 5000)  # at most its own reservation
+    sample("old", 400, age=600)
+    sample("orphan", 900)
+    (results / ".broken.live.json").write_text("not json")
+    assert worker.launcher_live_mb(tmp_path, now=now) == 300.0 + 1024.0
+    assert worker.launcher_live_mb(tmp_path / "missing", now=now) == 0.0
+
+
+def test_a_request_is_active_only_while_the_worker_waits_for_it(worker: Any, tmp_path: Path) -> None:
+    for folder in ("requests", "results"):
+        (tmp_path / folder).mkdir()
+    name, seen = _name(1), {}
+
+    def beat(_name: str) -> None:
+        seen.update(worker._ACTIVE)
+        (tmp_path / "results" / f"{name}.json").write_text(json.dumps({"returncode": 0, "image": IMAGE}))
+
+    argv = ["docker", "run", "--name", name, "--memory", "3072m", "-v", "/i:/in:ro", "-v", "/o:/out:rw", IMAGE, "--job", "x"]
+    assert worker.launcher_runner(tmp_path, 5, beat=beat, backtest_memory=1024)(argv).returncode == 0
+    assert seen == {name: 1024} and worker._ACTIVE == {}
 
 
 # ---------------------------------------------------------------------------- worker: slots on a real queue

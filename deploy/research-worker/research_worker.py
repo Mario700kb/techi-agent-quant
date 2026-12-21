@@ -69,6 +69,7 @@ import time
 import traceback
 import urllib.parse
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -116,6 +117,9 @@ backtest_memory_mb: int | None = None
 #: the heartbeat file and the error counters are shared by the slot threads; ``_slot_errors``: failed jobs in a row
 _STATE_LOCK = threading.Lock()
 _slot_errors = 0
+#: the sandboxes this worker is waiting for: launcher request name -> the memory it reserved (MiB)
+_ACTIVE: dict[str, int] = {}
+LIVE_MAX_AGE_SECONDS = 60  # the launcher samples every 10 s
 
 
 def _stop(*_: Any) -> None:
@@ -219,6 +223,16 @@ def launcher_runner(folder: Path, wall_seconds: int,
         elif backtest_memory is not None:  # TECHI_WORKER_BACKTEST_MEMORY_MB: a validated LOWER limit (absent: unchanged)
             request["memory_mb"] = backtest_memory
         requests, results = folder / "requests", folder / "results"
+        with _STATE_LOCK:
+            _ACTIVE[name] = int(request.get("memory_mb") or argv[argv.index("--memory") + 1].removesuffix("m"))
+        try:
+            return wait(argv, name, image, request, requests, results)
+        finally:
+            with _STATE_LOCK:
+                _ACTIVE.pop(name, None)
+
+    def wait(argv: list[str], name: str, image: str, request: dict[str, Any], requests: Path,
+             results: Path) -> subprocess.CompletedProcess[str]:  # fmt: skip
         tmp = requests / f".{name}.tmp"
         tmp.write_text(json.dumps(request), encoding="utf-8")
         os.replace(tmp, requests / f"{name}.json")
@@ -496,22 +510,25 @@ def _host_reading(read: Callable[[str], str]) -> tuple[float, float]:
     return int(mem.split()[1]) / 1024, float(dict(part.split("=", 1) for part in some.split()[1:])["avg10"])
 
 
-def launcher_live_mb(launch_dir: Path) -> float:
-    """The memory the running sandboxes use now (MiB): the launcher's own cgroup samples (``results/.<name>.live.json``,
-    ``memory_current_bytes``, every ``SAMPLE_SECONDS``); a missing or unreadable sample counts 0 (conservative)."""
-    total = 0
-    try:
-        samples = list((launch_dir / "results").glob(".*.live.json"))
-    except OSError:
-        return 0.0
-    for path in samples:
+def launcher_live_mb(launch_dir: Path, *, now: datetime | None = None) -> float:
+    """The memory THIS worker's running sandboxes use now (MiB): the launcher's own cgroup samples
+    (``results/.<name>.live.json``) of the requests in ``_ACTIVE``, each at most its own reservation and at most
+    ``LIVE_MAX_AGE_SECONDS`` old. Anything else (a sandbox a killed worker left behind, an old or unreadable sample)
+    counts 0, so it never makes room for a new job."""
+    now = now or datetime.now(UTC)
+    with _STATE_LOCK:
+        active = dict(_ACTIVE)
+    total = 0.0
+    for name, reserved_mb in active.items():
         try:
-            value = json.loads(path.read_text(encoding="utf-8")).get("memory_current_bytes")
-        except (OSError, ValueError, AttributeError):
+            sample = json.loads((launch_dir / "results" / f".{name}.live.json").read_text(encoding="utf-8"))
+            used = sample["memory_current_bytes"]
+            age = (now - datetime.fromisoformat(sample["sampled_at"])).total_seconds()
+        except (OSError, ValueError, TypeError, KeyError):
             continue
-        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
-            total += value
-    return total / (1024 * 1024)
+        if isinstance(used, int) and not isinstance(used, bool) and used > 0 and abs(age) <= LIVE_MAX_AGE_SECONDS:
+            total += min(used / (1024 * 1024), float(reserved_mb))
+    return total
 
 
 class SlotAdmission:
@@ -618,8 +635,12 @@ def serve_slots(database: Database, store: Path, worker: str, image: str, limits
                                             launch, job_id, job_raw, spec)  # fmt: skip
                     thread = threading.Thread(target=_slot_job, args=(admission, run, job_id, mb), name=f"slot-{k}",
                                               daemon=False)  # fmt: skip
+                    try:
+                        thread.start()
+                    except RuntimeError:  # no thread available: the lease expires and the job is leased again
+                        admission.finished(mb)
+                        raise
                     threads[k], running_jobs[k] = thread, job_id
-                    thread.start()
                     leased_any = True
                     break  # one admission per pass: the next one reads the host afresh
                 _clear_errors()
