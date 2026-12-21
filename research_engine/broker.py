@@ -294,14 +294,18 @@ def write_evidence(job_raw: dict[str, Any], document: dict[str, Any], store: Pat
     """IRE-5: seal the container run as a techi-research-evidence/1 bundle named by its evidence id."""
     from maq_api.factory.spec import load as load_strategy
     from maq_api.research import evidence
+    from research_engine import scalp_replay
 
     spec = jobs.parse_spec(job_raw)
     assert isinstance(spec, jobs.BacktestJob)
-    strategy = load_strategy(
-        json.loads((store / "strategies" / f"{spec.strategy_version}.json").read_bytes())
-    )
-    bundle = evidence.build_docker_bundle(job_raw, document, image=image, instrument=strategy.instrument,
-                                          timeframe=strategy.timeframe, authorization=authorization)  # fmt: skip
+    raw = (store / "strategies" / f"{spec.strategy_version}.json").read_bytes()
+    if scalp_replay.is_scalp_strategy(raw):  # R1: a scalping study variant (XAUUSD M1)
+        instrument, timeframe = scalp_replay.variant_meta(raw)
+    else:
+        strategy = load_strategy(json.loads(raw))
+        instrument, timeframe = strategy.instrument, strategy.timeframe
+    bundle = evidence.build_docker_bundle(job_raw, document, image=image, instrument=instrument,
+                                          timeframe=timeframe, authorization=authorization)  # fmt: skip
     manifest = evidence.validate(bundle)
     evidence_dir.mkdir(parents=True, exist_ok=True)
     target = evidence_dir / f"{manifest.evidence_id}.zip"

@@ -179,6 +179,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     rcjobs.add_argument("action", choices=["check", "backfill"])
     rcjobs.add_argument("--store", type=Path, help="the research input store (default MAQ_RESEARCH_STORE_DIR)")
     rcjobs.add_argument("--execute", action="store_true", help="backfill: write the missing links (default: dry run)")
+    rscalp = sub.add_parser(
+        "research-scalp",
+        help="R1-R4 preregistered scalping study: grid|plan (offline), submit and register-evidence (dry run unless "
+             "--execute), evaluate (read only)",
+    )  # fmt: skip
+    rscalp.add_argument("action", choices=["grid", "plan", "submit", "evaluate", "register-evidence"])
+    rscalp.add_argument("--stage", choices=["development", "robustness"], default="development")
+    rscalp.add_argument("--dataset", help="the registered third-party M1 dataset sha256 of the stage")
+    rscalp.add_argument("--development-dataset", help="robustness: the development dataset (default --dataset)")
+    rscalp.add_argument("--costs", action="append", metavar="SCENARIO=SHA256",
+                        help="a costs/2 file of the Raw profile per scenario (base, spread_x1_5, spread_x2, "
+                             "slippage_x2, combined_stress)")  # fmt: skip
+    rscalp.add_argument("--store", type=Path, help="submit: the research input store (default MAQ_RESEARCH_STORE_DIR)")
+    rscalp.add_argument("--execute", action="store_true",
+                        help="submit: write the variant files and queue the jobs; register-evidence: link the trials")  # fmt: skip
+    rscalp.add_argument("--operator", help="register-evidence --execute: the operator the experiment is written for")
     from maq_api import service_cli
 
     service_cli.register(sub)  # MCI: service identities + research administration (host only)
@@ -352,6 +368,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _research_acquire(args)
     if args.command == "research":  # offline: no settings, no DB
         return _research_native(args)
+    if args.command == "research-scalp" and args.action in ("grid", "plan"):  # offline: no settings, no DB
+        from maq_api.research import scalp_cli
+
+        return scalp_cli.run(args, None, None)
     if args.command == "research-data" and args.action == "inspect":  # offline: no settings, no DB
         return _research_data(args, None)
     if args.command == "research-data" and args.action == "feature-inspect":  # offline: no settings, no DB
@@ -455,6 +475,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         from maq_api import service_cli as svc
 
         return svc.run(args, settings.database_url)
+    if args.command == "research-scalp":
+        from maq_api.research import scalp_cli
+
+        return scalp_cli.run(args, settings.database_url, args.store or settings.research_store_dir)
     if args.command == "research-campaign-jobs":
         from maq_api.research import campaign_jobs
 

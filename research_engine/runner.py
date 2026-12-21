@@ -71,6 +71,11 @@ SF2-04: ``--kind screen`` (``--batch``, ``--costs-base``, ``--costs-stress`` ins
 a screening batch (``research_engine.screening``, ``techi-screen-result/1``, never evidence). The data preparation of
 one run is ``prepare_run`` (header -> strategy/source checks -> ``parse_source`` -> ``derive_frame`` -> ``place``); the
 screening path calls its parts so the dataset is parsed once per batch and each timeframe derived once.
+
+R1 (operator approval D3, 2026-12-21): a ``backtest`` job whose strategy file is a ``techi-scalp-variant/1`` document of
+the frozen scalping preregistration (``maq_api.research.scalp_study``) is run by ``research_engine.scalp_replay``
+(``techi-research-result/2`` plus a ``scalping`` block; the same hold-out, span, dataset and cost checks; its
+``engine_sha256`` adds the replay and the reused ``maq_api.scalping`` modules). Every other job is unchanged.
 """
 
 from __future__ import annotations
@@ -848,6 +853,10 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
         raise RunError("dataset_mismatch", "the dataset file does not hash to the job's dataset")
     if sha256(costs_raw) != job.cost_model:
         raise RunError("cost_model_mismatch", "the cost file does not hash to the job's cost_model")
+    from research_engine import scalp_replay
+
+    if scalp_replay.is_scalp_strategy(strategy_raw):  # R1 (D3 2026-12-21): a preregistered scalping study variant
+        return scalp_replay.run_job(job, strategy_raw, dataset_raw, costs_raw, purpose=purpose)
     strategy = load_strategy_bytes(strategy_raw)
     if strategy.version_id() != job.strategy_version:
         raise RunError("strategy_mismatch", "the strategy is not the job's strategy version")
