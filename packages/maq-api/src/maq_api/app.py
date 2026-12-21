@@ -30,6 +30,7 @@ from maq_api.context import AppContext
 from maq_api.ea import service as ea_service
 from maq_api.factory import lifecycle as factory_lifecycle
 from maq_api.logging_setup import RequestContextMiddleware
+from maq_api.research.ledger_cache import DisplayBusy, note_write
 from maq_api.routes import (
     ai_config,
     ai_diagnostics,
@@ -479,6 +480,8 @@ def create_app(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         response = await call_next(request)
+        if request.method not in ("GET", "HEAD", "OPTIONS") and response.status_code < 400:
+            note_write()  # AQ #38: the next display read shows the result of this write (never a stale view)
         for name, value in _SECURITY_HEADERS.items():
             response.headers.setdefault(name, value)
         if request.url.path.startswith(f"{API_PREFIX}/"):
@@ -516,6 +519,13 @@ def create_app(
         log.warning("database pool busy: request refused with 503", extra={"event": "db_pool_busy"})
         return JSONResponse({"error": "database_busy", "message": "The database is busy; retry shortly."},
                             503, headers={"Retry-After": "2"})  # fmt: skip
+
+    @app.exception_handler(DisplayBusy)
+    async def display_busy(_: Request, error: DisplayBusy) -> JSONResponse:
+        # AQ #38: every heavy display slot stayed taken; nothing was computed and nothing is held. The client retries.
+        log.warning("heavy display read refused with 503", extra={"event": "display_busy"})
+        return JSONResponse({"error": "display_busy", "message": "The server is computing other views; retry shortly."},
+                            503, headers={"Retry-After": str(DisplayBusy.retry_after)})  # fmt: skip
 
     @app.exception_handler(Exception)
     async def unexpected(_: Request, error: Exception) -> JSONResponse:

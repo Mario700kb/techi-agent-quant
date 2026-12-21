@@ -45,7 +45,7 @@ from maq_api.db.models import (
     ResearchLegacyEvidence,
     ResearchPackageIssue,
 )
-from maq_api.research import importer, jobs, worker_status
+from maq_api.research import importer, jobs, ledger_cache, worker_status
 from maq_api.research.importer import EvidenceStore, ImportRefused
 from maq_api.routes.auth import error_response
 from maq_api.routes.config_center import Reauth, _reauth, _reauth_expires
@@ -694,6 +694,10 @@ def trading_styles(db: Db, ctx: Ctx, response: Response) -> Any:
     return jsonable_encoder(styles.availability(db, index=_ApiStore(ctx.settings.research_store_dir).index()))
 
 
+#: AQ #38 (B14): a campaign's view for display, kept per campaign and store index until one of the tables it read changes
+CAMPAIGN_VIEW: Final = ledger_cache.View("campaign", entries=16, long=True)
+
+
 @router.get("/research/campaigns/{key}")
 def campaign_detail(key: Annotated[str, PathParam(pattern=CAMPAIGN_KEY)], db: Db, ctx: Ctx,
                     response: Response) -> Any:  # fmt: skip
@@ -701,12 +705,18 @@ def campaign_detail(key: Annotated[str, PathParam(pattern=CAMPAIGN_KEY)], db: Db
     from maq_api.services import config_versions as cv
 
     response.headers["Cache-Control"] = "no-store"
+    index = _ApiStore(ctx.settings.research_store_dir).index()
+    # the store index is a file, not a table: the view is kept per (campaign, index) and recomputed when either changes
+    # a hybrid campaign's next optimization step also reads the free storage (fail closed): part of the key
+    kept = (key, hashlib.sha256(json.dumps(index, sort_keys=True, default=str).encode()).hexdigest(),
+            campaigns.storage_ok()[0])
     try:
-        return jsonable_encoder(
-            campaigns.summary(db, key, _ApiStore(ctx.settings.research_store_dir).index())
-        )
+        body, how = CAMPAIGN_VIEW.get(db, lambda s: jsonable_encoder(campaigns.summary(s, key, index)), kept,
+                                      sessions=ctx.database.session)  # fmt: skip
     except cv.VersionError as error:
         raise HTTPException(error.status, detail=error.message) from None
+    response.headers["X-Display-Cache"] = how
+    return body
 
 
 def _campaign_write(

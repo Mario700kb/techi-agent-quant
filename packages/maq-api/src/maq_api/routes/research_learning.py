@@ -36,6 +36,7 @@ from maq_api.research import (
     diagnostics,
     evidence,
     firewall,
+    ledger_cache,
     lessons,
     profiles,
     qualification,
@@ -225,17 +226,23 @@ def _agent_gates(db: Any, ctx: Any) -> dict[str, Any]:
 _ONE_AT_A_TIME: Final = threading.Lock()
 
 
+#: AQ #38 (B15): the research record for display, kept until one of the tables it read changes (``ledger_cache.View``)
+# the research record changes with every imported evidence: after a write it is still served stale (40 s and more)
+LEARNING_VIEW: Final = ledger_cache.View("learning", long=True, fresh_after_write=False, guard=_ONE_AT_A_TIME)
+
+
 @router.get("/research/learning")
 def learning(db: Db, ctx: Ctx, response: Response) -> Any:
     response.headers["Cache-Control"] = "no-store"
     db.commit()  # a waiting request holds no pooled connection
-    with _ONE_AT_A_TIME:
-        return _learning(db, ctx)
+
+    body, how = LEARNING_VIEW.get(db, lambda session: _learning(session, ctx), sessions=ctx.database.session)
+    response.headers["X-Display-Cache"] = how
+    body["agents"] = {**body["agents"], "gates": _agent_gates(db, ctx)}  # the live switches are never kept
+    return body
 
 
 def _learning(db: Any, ctx: Any) -> Any:
-    from maq_api.research import ledger_cache  # v03.22.0: display only (stale-while-revalidate)
-
     read_at = ledger_cache.inputs(db)
     # AQ #30: every record's rows and diagnostics are built once for this request
     reads = _Reads(db, _cost_assumptions(db))
@@ -249,8 +256,8 @@ def _learning(db: Any, ctx: Any) -> Any:
         return dict(trial_ledger.accounting(session, all_returns, exps.reruns(session), stress,
                                             exps.reevaluations(session)))  # fmt: skip
 
-    ledger = ledger_cache.get(db, sessions=ctx.database.session, refresh_build=ledger_cache.shared,
-                              build=lambda s: ledger_cache.shared(s, from_this_request, read_at))  # fmt: skip
+    # AQ #38: the ledger of this very snapshot (the learning view is kept as a whole; a stale ledger is never kept in it)
+    ledger = {**ledger_cache.shared(db, from_this_request, read_at), "cache": None}
     return jsonable_encoder({
         "comparison": diagnostics.compare(corpus["diagnostics"]), "refused": corpus["refused"],
         "lessons": corpus["lessons"], "hypotheses": hypotheses, "experiments": experiments,
@@ -260,7 +267,7 @@ def _learning(db: Any, ctx: Any) -> Any:
                           "versions": _qualification(db, ledger, all_returns, hypotheses=hypotheses,
                                                      experiments=experiments, stress=stress)},
         "spans": spans.register(), "profiles": {"limits": profiles.PARITY_LIMITS, "notice": profiles.NOTICE},
-        "agents": {"roles": list(agents.ROLES), "gates": _agent_gates(db, ctx)},
+        "agents": {"roles": list(agents.ROLES)},  # + "gates", read for every request (never kept: they change often)
         "taxonomy": {"format": diagnostics.TAXONOMY, "thresholds": diagnostics.THRESHOLDS},
         "hypothesis_statuses": list(hyp.STATUSES), "hypothesis_edges": {k: sorted(v) for k, v in hyp.EDGES.items()},
         "trial_kinds": list(exps.TRIAL_KINDS),

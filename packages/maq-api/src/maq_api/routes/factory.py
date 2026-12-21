@@ -10,9 +10,9 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -35,6 +35,7 @@ from maq_api.factory import (
     research_lab,
 )
 from maq_api.market_provenance import active_server
+from maq_api.research import ledger_cache
 from maq_api.routes.auth import error_response
 from maq_api.routes.config_center import Reauth, _reauth, _reauth_expires
 from maq_api.routes.deps import Ctx, Db, client_ip
@@ -444,15 +445,22 @@ def _lifecycle_error(error: lifecycle.VersionLifecycleError) -> JSONResponse:
     )
 
 
+#: AQ #38 (B14): every registered version's row for display, kept until one of the tables it read changes
+MANAGER_VIEW: Final = ledger_cache.View("manager")
+
+
 @router.get("/manager")
-def manager_list(request: Request, ctx: Ctx, view: Literal["active", "archived", "all"] = "active",
+def manager_list(request: Request, ctx: Ctx, response: Response,
+                 view: Literal["active", "archived", "all"] = "active",
                  q: FILTER = None, state: FILTER = None, family: FILTER = None, timeframe: FILTER = None,
                  campaign: FILTER = None, verdict: FILTER = None) -> dict[str, Any]:  # fmt: skip
     """The Strategy Manager list (``active`` hides archived versions; ``archived`` is the archived view)."""
     with ctx.database.session() as db:
+        kept, how = MANAGER_VIEW.get(db, manager.every_row, sessions=ctx.database.session)
         body = manager.listing(db, view=view, q=q, state=state, family=family, timeframe=timeframe,
-                               campaign=campaign, verdict=verdict)  # fmt: skip
+                               campaign=campaign, verdict=verdict, kept=kept)  # fmt: skip
         body["reauth_expires_at"] = _reauth_expires(request, db)
+    response.headers["X-Display-Cache"] = how
     return body
 
 

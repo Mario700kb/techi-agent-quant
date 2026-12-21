@@ -1157,6 +1157,12 @@ code reads, add it to the schema too.
 - The design's own steps: the side-by-side grids start at 1600 px (`2xl`), the chart's panels at 1024 px; a phone scrolls a whole table sideways, it hides no column.
 - The API process runs the engines: a read that costs it seconds goes through `oneByOne` (`api/hooks.ts`) and `lib/queryPolicy.ts`; `/research/learning` (40 s and more) is read only
   when the operator asks (`lib/learning.tsx`, `heavyReads.test.tsx`).
+- Server side (AQ #38, development): `/research/learning`, `/factory/manager`, `/research/campaigns/{key}`, `/router` and `/ea` keep their
+  answer in a `ledger_cache.View` (one snapshot, marks of every table read: count + sum(xmin); stale + one refresh after a change; two heavy slots,
+  waits hold no connection, 503 `display_busy`). Display only: never let a gate, decision, engine, assignment or start read a View; a non-table
+  input (a file, the gateway, the locks, free storage) goes into the view's key (checked again by `accept`) or is read again per request. After a
+  successful API write a changed view is computed, not served stale (the research record excepted); one `dashboard_settings` row read by key is
+  tracked by its row.
 - `pollingBudget.test.tsx` limits the reads of every page: slow a read down, never raise the limit. A hidden page never reads its session
   (`SessionWarning`): that read extends it.
 - A UI-only change ships with `techi-deploy dashboard` (`deploy/runbooks/dashboard-deploy.md`): never recreate the API for it.

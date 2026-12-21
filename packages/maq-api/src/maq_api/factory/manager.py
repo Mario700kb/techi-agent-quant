@@ -211,9 +211,11 @@ def research_results(session: Session, only: str | None = None) -> dict[str, dic
 
 def listing(session: Session, *, view: str = "active", q: str | None = None, state: str | None = None,
             family: str | None = None, timeframe: str | None = None, campaign: str | None = None,
-            verdict: str | None = None) -> dict[str, Any]:  # fmt: skip
-    """The Strategy Manager list: ``active`` hides archived versions, ``archived`` shows only them."""
-    every = rows(session)
+            verdict: str | None = None, kept: dict[str, Any] | None = None) -> dict[str, Any]:  # fmt: skip
+    """The Strategy Manager list: ``active`` hides archived versions, ``archived`` shows only them. ``kept``: the
+    ``every_row`` value of this database state (AQ #38: the route keeps it for display), else read now."""
+    kept = every_row(session) if kept is None else kept
+    every = kept["rows"]
     found = [r for r in every if view == "all" or (view == "archived") == r["archived"]]
     if q:
         needle = q.strip().lower()
@@ -236,7 +238,12 @@ def listing(session: Session, *, view: str = "active", q: str | None = None, sta
                        "timeframe": sorted({r["timeframe"] for r in every}),
                        "campaign": sorted({r["campaign"] for r in every if r["campaign"]}),
                        "verdict": sorted({r["verdict"] or "NONE" for r in every})},
-            "drafts": drafts(session)}  # fmt: skip
+            "drafts": kept["drafts"]}  # fmt: skip
+
+
+def every_row(session: Session) -> dict[str, Any]:
+    """What every filter of ``listing`` starts from: the rows of every registered version and the drafts."""
+    return {"rows": rows(session), "drafts": drafts(session)}
 
 
 # --------------------------------------------------------------------------- detail / compare

@@ -19,14 +19,15 @@ its effect is always PAUSED: entries need a separate ``resume`` (reauth).
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import ConfigDict, Field
 
 from maq_api.ea import service
 from maq_api.market_source import EA_SCALPING
+from maq_api.research import ledger_cache
 from maq_api.routes.auth import error_response
 from maq_api.routes.config_center import REAUTH_WINDOW, Reauth, _reauth, _reauth_expires
 from maq_api.routes.deps import Ctx, client_ip
@@ -151,13 +152,21 @@ def _write(request: Request, ctx: Ctx, body: Reauth, needs_reauth: bool, run: An
     return JSONResponse(result[1], result[0])
 
 
+#: AQ #38 (B16): the version list for display, kept until one of the tables it read changes. A start or a resume
+#: checks the version's lifecycle state again itself (``service``), never this list.
+EA_VERSIONS_VIEW: Final = ledger_cache.View("ea_versions")
+
+
 @router.get("")
-def overview(request: Request, ctx: Ctx) -> dict[str, Any]:
+def overview(request: Request, ctx: Ctx, response: Response) -> dict[str, Any]:
     with ctx.database.session() as db:
         body = service.overview(db, ctx.ea_importer.latest, environment=ctx.settings.ea_environment,
                                 gateway=_gateway(ctx))  # fmt: skip
-        body["versions"] = service.eligible_versions(db)
+        versions, how = EA_VERSIONS_VIEW.get(db, lambda s: {"versions": service.eligible_versions(s)},
+                                             sessions=ctx.database.session)  # fmt: skip
+        body["versions"] = versions["versions"]
         body["reauth_expires_at"] = _reauth_expires(request, db)
+    response.headers["X-Display-Cache"] = how
     body["reauth_window_seconds"] = int(REAUTH_WINDOW.total_seconds())
     body["reauth_actions"] = sorted(NEEDS_REAUTH)
     return body
