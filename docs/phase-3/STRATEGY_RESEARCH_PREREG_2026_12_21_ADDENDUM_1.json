@@ -1,0 +1,89 @@
+{
+ "addendum": 1,
+ "amends": {
+  "file": "docs/phase-3/STRATEGY_RESEARCH_PREREG_2026_12_21.json",
+  "sha256": "da0ad45a2d73329c94af1df1ee473afefba1893ad355e0363c13872e5abe094e"
+ },
+ "clarified_definitions": {
+  "B0_schedule": "B0 trades the P4 New York broker schedule (incl. Asia); its signal rules equal P1-P4, but it is not P1's 07-20 UTC window",
+  "S11": "stop-width buckets with edges 1 / 2 / 3 / 5 USD",
+  "S12": "New York clock: asia 18:00-03:00, europe 03:00-08:00, america 08:00-17:00",
+  "S3": "stop reference = the signal bar's close; stop beyond the last 5-bar M1 fractal + 1 modeled spread on the bid chart, bounded [1.0, 4.0] x ATR(M1)",
+  "S5": "retest limit at the broken level within 3 / 5 bars; filled only when a bar trades through the limit by >= 1 spread, at the limit or worse, plus adverse slippage",
+  "S6": "as preregistered; same fill rule as S5"
+ },
+ "cost_profile": {
+  "combined_stress_definition": "spread x2 AND slippage x2 (0.20); commission unchanged (the preregistration names no commission stress)",
+  "derived_from": "cp-0001",
+  "differences_vs_cp0001": [
+   "slippage_points 5 -> 10 (0.10 USD/oz per market fill, the live scalping slippage_per_side)",
+   "scenarios replaced by exactly the four below",
+   "name, note"
+  ],
+  "key": "cp-0004",
+  "scenarios": {
+   "combined_stress": {
+    "slippage_add_points": 10.0,
+    "spread_multiplier": 2.0
+   },
+   "slippage_x2": {
+    "slippage_add_points": 10.0
+   },
+   "spread_x1_5": {
+    "spread_multiplier": 1.5
+   },
+   "spread_x2": {
+    "spread_multiplier": 2.0
+   }
+  },
+  "sha256": "4a3b59327239aa20d4b82dcf9733c5e95bef274058b65b11963468e705e02081",
+  "unchanged": [
+   "spread_by_session (all six buckets)",
+   "commission_per_lot_round_turn 7.0",
+   "latency_ms",
+   "swap (unavailable)"
+  ]
+ },
+ "created": "2026-12-21T11:25:00Z",
+ "datasets": {
+  "development": {
+   "first_bar_utc": "2018-01-01T23:01:00",
+   "last_bar_utc": "2019-12-31T21:59:00",
+   "partitions": 24,
+   "rows": 706408,
+   "sha256": "1828d9a96010b00ba0de4f71bab6687ebdaca7ee356e0849fdc2e451f5324913"
+  },
+  "robustness": {
+   "first_bar_utc": "2020-01-01T23:00:00",
+   "last_bar_utc": "2021-12-01T04:59:00",
+   "note": "December 2021 excluded: the span xauusd-histdata-d ends 2021-12-31T00:00Z, as the earlier merge",
+   "partitions": 23,
+   "rows": 677685,
+   "sha256": "aff8b732b136e18de6b9f3ea59128e8bd2603d9e3b61fa58b97a60a714c1e863"
+  }
+ },
+ "execution": {
+  "ai_budget_usd": 0,
+  "holdout_access": false,
+  "jobs_development": "18 documents (B0 + 17) x 5 scenarios = 90"
+ },
+ "format": "techi-research-prereg-addendum/1",
+ "frozen_before_results": true,
+ "gates_on_stress": "every stress run must pass G1, G2, G3 and G5, as qualification._screen (independent review finding 2)",
+ "operator_decisions": [
+  "D1-D4 approved 2026-12-21",
+  "execution approval A-G 2026-12-21"
+ ],
+ "results_seen": "none (no study job had been submitted)",
+ "robustness_rule": "robustness jobs only after all 90 development jobs succeeded; only B0 + development candidates; same documents; no re-tuning",
+ "statistics": {
+  "bootstrap": "paired block bootstrap, 1 block = 1 trading session (New York 17:00 close), 10,000 resamples, fixed seed",
+  "ci": 0.95,
+  "holm": "over the 17 variants, one-sided adjusted p <= 0.025, a missing variant counts as p = 1",
+  "sensitivity_reported_only": [
+   "acceptance numbers without inconclusive trades (gap_unresolved, data_end)",
+   "S9 paired delta from its first eligible session (after the 20-day warm-up)"
+  ]
+ },
+ "stress_semantics": "a stress scenario re-prices the SAME trades: decisions, stops/targets, the spread limit, sizing, exits, cooldowns and the session breaker follow the base scenario; the stressed spread / slippage / commission apply to fills, exits and money results only (independent review finding 1)"
+}
