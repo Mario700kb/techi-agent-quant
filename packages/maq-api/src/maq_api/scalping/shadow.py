@@ -50,8 +50,17 @@ class ShadowContext:
         return getattr(self.real, name)
 
 
+class Prefixed(logging.LoggerAdapter):  # type: ignore[type-arg]
+    def process(self, msg: Any, kwargs: Any) -> tuple[Any, Any]:
+        return f"SHADOW (hypothetical, {KEY}): {msg}", kwargs
+
+
 class ShadowEngine(TickEngine):
     """Version 4 only, on the shadow database. Its account identity is checked against the real one's declared account."""
+
+    def __init__(self, ctx: Any) -> None:
+        super().__init__(ctx)
+        self.log = Prefixed(log, {})  # never read as the official engine's lines
 
     def next_protocol(self) -> str:
         return protocol.PROTOCOL_V4_SHA256
@@ -117,6 +126,7 @@ class Shadow:
     def tick(self) -> None:
         """One pass. Never touches the official ledger."""
         if official_v4_running(self.ctx.real):
+            self.engine.running, self.engine.bars = False, None  # silent: no bar is read for it either
             return
         now = datetime.now(UTC)
         if not self.started:

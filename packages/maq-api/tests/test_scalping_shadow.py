@@ -66,3 +66,18 @@ def test_it_stays_silent_while_an_official_version_4_runs(make_client: Callable[
     assert not observer.started
     with rig.ctx.database.session() as db:
         assert ledger.account(db) is not None  # the official one, unchanged
+
+
+def test_its_lines_are_never_read_as_the_official_engines(make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+                                                           caplog: pytest.LogCaptureFixture) -> None:
+    rig = TickRig(make_client(scalping_paper=True, scalping_tick_protocol=True, background_tasks=False), monkeypatch, protocol.PROTOCOL_V4_SHA256)
+    observer = shadow.Shadow(rig.ctx, tmp_path / shadow.FILE)
+    with caplog.at_level("ERROR"):
+        observer.engine.log.error("scalping PAPER halted: %s", "synthetic")
+    assert caplog.records[-1].getMessage().startswith("SHADOW (hypothetical, SQ-XAU-SCALP-PAPER-04-SHADOW)")
+    with rig.ctx.database.session() as db:
+        bind_terminal(db)
+        activate(db, CONFIG, rig.now, protocol_sha256=protocol.PROTOCOL_V4_SHA256)
+    observer.engine.running = True
+    observer.tick()
+    assert observer.engine.running is False and observer.engine.bars is None  # silent: no bar is read for it

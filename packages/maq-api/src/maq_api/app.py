@@ -361,14 +361,18 @@ def create_app(
                     from maq_api.services import scalping_bars as shadow_bars
 
                     file = scalping_shadow.path()
-                    if file is not None:
+
+                    async def shadow_run(found: Path) -> None:
+                        """In a task of its own: its migrations never delay the start of anything else."""
                         try:
-                            observer = await asyncio.to_thread(scalping_shadow.Shadow, context, file)
+                            observer = await asyncio.to_thread(scalping_shadow.Shadow, context, found)
                         except Exception:  # never a reason to stop anything else
                             logging.getLogger("maq_api").exception("the shadow observation of protocol 4 could not start")
-                        else:
-                            tasks += [asyncio.create_task(_repeat(observer.tick, 1)),
-                                      asyncio.create_task(shadow_bars.run_forever(context, engine=observer.engine))]  # fmt: skip
+                            return
+                        await asyncio.gather(_repeat(observer.tick, 1), shadow_bars.run_forever(context, engine=observer.engine))
+
+                    if file is not None:
+                        tasks.append(asyncio.create_task(shadow_run(file)))
             for meter in context.feed_meters:
                 tasks.append(asyncio.create_task(_repeat(meter.tick, paper_every)))
             tasks.append(asyncio.create_task(_schedule_loop(context)))  # off unless enabled

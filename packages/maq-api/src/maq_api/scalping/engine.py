@@ -51,6 +51,7 @@ class Engine:
 
     def __init__(self, ctx: Any) -> None:
         self.ctx = ctx
+        self.log: Any = log  # the shadow of protocol 4 logs under its own name
         self.terminal = protocol.TERMINALS[self.next_protocol()]  # whose quotes: follows the account's experiment
         self.bars: Bars | None = None
         self.running = False  # as of the last pass; decides whether bars are read at all
@@ -108,7 +109,7 @@ class Engine:
                 return row is not None and (row.status == "running" or row.flatten_requested
                                             or bool(ledger.active_positions(db)))  # fmt: skip
         except Exception:
-            log.exception("scalping PAPER: the earlier state could not be read")
+            self.log.exception("scalping PAPER: the earlier state could not be read")
             return True
 
     # ------------------------------------------------------------ inputs
@@ -219,11 +220,11 @@ class Engine:
                     moved, good = step(db, now)
                 changed |= moved
             except ledger.LedgerError as error:
-                log.error("scalping PAPER halted: %s", error)
+                self.log.error("scalping PAPER halted: %s", error)
                 self._halt(str(error), now)
                 return True
             except Exception:
-                log.exception("scalping PAPER: this step was lost")
+                self.log.exception("scalping PAPER: this step was lost")
             else:
                 if step == self._protect:  # what was stored was processed, even when one part of it failed
                     self.recovered, self.pending_halt, self.last_quote = True, None, self.reading or self.last_quote
@@ -266,7 +267,7 @@ class Engine:
                     ledger.set_status(db, row, "halted", reason, now)
         except Exception:
             self.pending_halt = reason
-            log.exception("scalping PAPER: the halt could not be stored; the next good pass stores it")
+            self.log.exception("scalping PAPER: the halt could not be stored; the next good pass stores it")
 
     def _protect(self, db: Session, now: datetime) -> tuple[bool, bool]:
         """Everything that only reduces risk. Returns (something changed, everything worked)."""
@@ -303,19 +304,19 @@ class Engine:
                         changed |= self._observe(db, row, p, market, config, now)
                 except Exception:
                     good = False
-                    log.exception("scalping PAPER: position %s could not be evaluated", p.id)
+                    self.log.exception("scalping PAPER: position %s could not be evaluated", p.id)
         tripped = False
         try:
             limits = self.limits() or Limits()
         except Exception:  # the experiment's own limit still applies
             good, limits = False, Limits()
-            log.exception("scalping PAPER: the global limits could not be read")
+            self.log.exception("scalping PAPER: the global limits could not be read")
         try:
             with db.begin_nested():  # never undoes an exit of this pass
                 tripped = self._breaker(db, row, market, config, limits, now)
         except Exception:
             good = False
-            log.exception("scalping PAPER: the daily breaker could not be evaluated")
+            self.log.exception("scalping PAPER: the daily breaker could not be evaluated")
         moved, closed = self._flatten(db, row, market, config, now, tripped, halt)
         changed, good = changed or moved, good and closed
         self.running = row.status == "running"
@@ -423,7 +424,7 @@ class Engine:
                                                 ledger.position_notes(p))
             except Exception:
                 good = False
-                log.exception("scalping PAPER: position %s could not be closed", p.id)
+                self.log.exception("scalping PAPER: position %s could not be closed", p.id)
         if row.flatten_requested and not ledger.active_positions(db):
             row.flatten_requested = False
             db.flush()

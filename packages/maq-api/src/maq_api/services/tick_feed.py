@@ -29,7 +29,7 @@ ALIVE_SECONDS: Final = 3.0  # between two messages; heartbeats come every second
 LATE_SECONDS: Final = 10.0  # from the broker's time to here: older is no price at all
 SOURCE_SECONDS: Final = 2.0  # since the gateway's last good read of the terminal
 EVENT: Final = "tick_hour"
-SCHEMA: Final = "techi-tick-hour/1"
+SCHEMA: Final = "techi-tick-hour/2"  # /2 (2026-12-21): open seconds follow the broker's own hours (market_open), 16:00 to 17:00 New York included
 MAX_SAMPLES: Final = 60_000  # per hour and measure
 
 
