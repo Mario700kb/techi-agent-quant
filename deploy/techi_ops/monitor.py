@@ -77,10 +77,16 @@ from deploy.techi_ops.common import (
 LEVELS = {"ok": 0, "warn": 1, "crit": 2}
 TS_FORMAT: Final = "%Y-%m-%dT%H:%M:%SZ"
 REMINDERS: Final = "_reminders"  # key of the state file next to the check names; an older release ignores it
+SILENT: Final = "_scheduler_silent"  # state file: the scheduler check warned about missing runs and none came since
 UNSENT, MAX_UNSENT = "_unsent", 20  # state file: events the outbox did not take
 REMIND_HOURS: Final = (1, 6)  # a check that stays critical: after one hour, then every six hours
 OVERLAY = re.compile(r"^compose\.[a-z0-9.-]+\.yaml$")
-# One read-only query inside the postgres container; no value of the query reaches the alert text.
+# The API's own limits of the scheduled runs a day (``analysis_schedule``: DEFAULTS and MT5_RUNS_CAP; a test compares them).
+RUNS_DEFAULT: Final = 40
+RUNS_CAP: Final = 100
+OPEN_LIMIT_S: Final = 5400  # an analysis open for longer hangs (five agents of at most 900 s) and blocks every later one
+# One read-only query inside the postgres container; of its values only ages and run counts reach the alert text.
+# ``runs_today`` / ``runs_yesterday`` count like ``analysis_schedule.runs_today``: every ``sched-`` request of the UTC day.
 OPS_QUERY = (
     "SELECT json_build_object("
     "'snapshot_age_s', extract(epoch from now() - (SELECT max(observed_at) FROM market_snapshots"
@@ -89,7 +95,24 @@ OPS_QUERY = (
     "'mode', (SELECT value FROM dashboard_settings WHERE key = 'analysis_scheduler_mode'),"
     "'last_scheduled_run_age_s', extract(epoch from now() - (SELECT max(started_at) FROM analysis_requests"
     " WHERE idempotency_key LIKE 'sched-%' AND mode = 'research'"
-    " AND provenance->'trigger'->>'kind' = 'schedule')))"
+    " AND provenance->'trigger'->>'kind' = 'schedule')),"
+    "'last_scheduled_request_age_s', extract(epoch from now() - (SELECT max(created_at) FROM analysis_requests"
+    " WHERE idempotency_key LIKE 'sched-%')),"
+    "'runs_today', (SELECT count(*) FROM analysis_requests WHERE idempotency_key LIKE 'sched-%'"
+    " AND created_at >= date_trunc('day', now(), 'UTC')),"
+    "'runs_yesterday', (SELECT count(*) FROM analysis_requests WHERE idempotency_key LIKE 'sched-%'"
+    " AND created_at < date_trunc('day', now(), 'UTC')"
+    " AND created_at >= date_trunc('day', now(), 'UTC') - interval '24 hours'),"
+    "'open_request_age_s', extract(epoch from now() - (SELECT min(coalesce(started_at, created_at)) FROM analysis_requests"
+    " WHERE state IN ('queued', 'running'))),"
+    "'schedule_changed_age_s', (SELECT extract(epoch from now() - max(updated_at)) FROM dashboard_settings"
+    " WHERE key IN ('analysis_schedule', 'analysis_scheduler_mode')),"
+    "'schedule_error', (SELECT value->>'last_result' LIKE 'error:%' FROM dashboard_settings"
+    " WHERE key = 'analysis_schedule_state'),"
+    "'schedule_state_age_s', (SELECT extract(epoch from now() - updated_at) FROM dashboard_settings"
+    " WHERE key = 'analysis_schedule_state'),"
+    "'mode_state_age_s', (SELECT extract(epoch from now() - updated_at) FROM dashboard_settings"
+    " WHERE key = 'analysis_scheduler_mode_state'))"
 )
 # The last stored link state of every MT5 terminal after the first (broker_status keeps changes only).
 # ``age_s``: since when the link is down (the first row after the last connected one), or since it is connected.
@@ -389,34 +412,81 @@ class Monitor:
         return Check("gateway_data", status, f"newest market snapshot {int(age)} s old",
                      {"snapshot_age_s": round(age)})  # fmt: skip
 
-    def scheduler(self, data: dict[str, Any] | None) -> Check:
+    def scheduler(self, data: dict[str, Any] | None, was_silent: bool = False) -> Check:
+        """``was_silent``: this check already warned about missing runs and none came since (``SILENT``)."""
         if data is None:
             return Check("scheduler", "warn", "database not readable for the scheduler check")
         schedule = _json_value(data.get("schedule")) or {}
         mode_cfg = _json_value(data.get("mode")) or {}
         if not schedule.get("enabled"):
             return Check(
-                "scheduler", "ok", "scheduled analysis OFF (operator choice)", {"enabled": False}
+                "scheduler", "ok", "scheduled analysis OFF (operator choice)", {"enabled": False, "silent": False}
             )
         mode = str(mode_cfg.get("mode") or "FIXED_INTERVAL")
         if mode != "FIXED_INTERVAL" and mode_cfg.get("dry_run"):
-            return Check("scheduler", "ok", f"{mode} in dry run", {"enabled": True, "mode": mode})
+            return Check("scheduler", "ok", f"{mode} in dry run", {"enabled": True, "mode": mode, "silent": False})
         if mode == "EVENT_DRIVEN":
-            return Check("scheduler", "ok", "event-driven: no fixed cadence", {"mode": mode})
+            return Check("scheduler", "ok", "event-driven: no fixed cadence", {"mode": mode, "silent": False})
         minutes = max(1, int(mode_cfg.get("periodic_context_minutes") or 60)
                       if mode == "ADAPTIVE_HYBRID" else int(schedule.get("interval_minutes") or 15))  # fmt: skip
-        info = {"enabled": True, "mode": mode, "interval_minutes": minutes}
+        info = {"enabled": True, "mode": mode, "interval_minutes": minutes, "silent": False}
         if weekend_closure(self.now()):
             return Check("scheduler", "ok", "XAUUSD weekend closure: cadence not checked", info)
         age = data.get("last_scheduled_run_age_s")
         limit = timedelta(minutes=2 * minutes).total_seconds()
+        if age is not None and float(age) > limit:
+            pause = self._no_run_expected(schedule, data, float(age), limit, mode, was_silent)
+            if pause:
+                return Check("scheduler", "ok", pause, info)
         if age is None or float(age) > limit:
+            # a used-up maximum explains the missing runs: this warning has another reason and ends with it
+            info["silent"] = was_silent or not self._used_up(schedule, data)
             last = "none" if age is None else f"{int(float(age) // 60)} min ago"
             return Check("scheduler", "warn", f"schedule ON but no scheduled real run within "
                                               f"{2 * minutes} min (last: {last})", info)  # fmt: skip
         return Check(
             "scheduler", "ok", f"last scheduled real run {int(float(age) // 60)} min ago", info
         )
+
+    @staticmethod
+    def _used_up(schedule: dict[str, Any], data: dict[str, Any]) -> bool:
+        try:
+            return int(data["runs_today"]) >= min(RUNS_CAP, int(schedule.get("max_runs_per_day", RUNS_DEFAULT)))
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return False
+
+    def _no_run_expected(self, schedule: dict[str, Any], data: dict[str, Any], age: float, limit: float,
+                         mode: str, was_silent: bool) -> str | None:  # fmt: skip
+        """Why the silence is no fault although the last run is older than ``limit`` seconds, or None. The daily maximum
+        (UTC day, set by the operator at any time) is used up, or runs are allowed again only since less than ``limit``:
+        since 00:00 UTC, or since the operator changed the schedule. Anything not known keeps the warning."""
+        try:
+            maximum = min(RUNS_CAP, int(schedule.get("max_runs_per_day", RUNS_DEFAULT)))
+            today, yesterday = int(data["runs_today"]), int(data["runs_yesterday"])
+            request_age = float(data["last_scheduled_request_age_s"])
+            changed_age = float(data["schedule_changed_age_s"])
+            fixed = mode == "FIXED_INTERVAL"
+            alive_age = float(data["schedule_state_age_s" if fixed else "mode_state_age_s"])
+            open_age = float(data["open_request_age_s"] or 0)  # null: no analysis is open
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return None
+        # A pause never hides a scheduler that stopped (its state row is written at least once a period),
+        # an analysis that hangs, or a newest request that was counted but never started.
+        if maximum < 1 or alive_age > limit or open_age > OPEN_LIMIT_S or age > request_age:
+            return None
+        if fixed and data.get("schedule_error") and alive_age <= 120:  # a tick that keeps failing writes the row every 20 s
+            return None
+        if was_silent and changed_age < age:  # only a real run ends a warning, never a new setting
+            return None
+        if self._used_up(schedule, data):
+            return f"daily maximum reached ({today}/{maximum} scheduled runs): no more before 00:00 UTC"
+        now = self.now().astimezone(UTC)
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        if yesterday >= maximum and (now - midnight).total_seconds() <= limit:
+            return f"daily maximum reached yesterday ({yesterday}/{maximum}): waiting for the first run of the day"
+        if changed_age <= limit:
+            return f"schedule changed {int(changed_age // 60)} min ago: waiting for the first run"
+        return None
 
     # ------------------------------------------------------------------ backup
     def backup(self, directory: Path, max_age_hours: float, *, full: bool = False) -> Check:
@@ -609,6 +679,14 @@ def _seconds_since(stamp: Any, now: datetime) -> float:
         return -1.0  # unknown: due now
 
 
+def was_silent(state_file: Path | None) -> bool:
+    try:
+        value = json.loads(state_file.read_text()) if state_file is not None else None
+    except (OSError, ValueError):
+        return False
+    return isinstance(value, dict) and value.get(SILENT) is True
+
+
 def transitions(checks: list[Check], state_file: Path | None, now: datetime,
                 send: Callable[[dict[str, Any]], None] = lambda _event: None) -> list[dict[str, Any]]:  # fmt: skip
     """Alerts for checks whose status changed since the last run (state file, 0600), and reminders while a check
@@ -647,6 +725,9 @@ def transitions(checks: list[Check], state_file: Path | None, now: datetime,
                 events.append({**event, "reminder": True})
                 last = {"at": stamp, "sent": sent + 1}
             kept[check.name] = last
+    # an unreadable database says nothing about the runs: then the mark stays as it was
+    if next((c.data["silent"] for c in checks if "silent" in c.data), previous.get(SILENT)) is True:
+        current[SILENT] = True
     current[REMINDERS] = {name: kept[name] for name in kept if current[name] == "crit"}
     unsent, failure = [*waiting, *events], None
     while unsent and failure is None:
@@ -787,7 +868,8 @@ def main(argv: list[str] | None = None, monitor: Monitor | None = None) -> int:
     if not {"gateway_data", "scheduler"} <= set(args.skip):
         ops = monitor.ops_data()
         collectors["gateway_data"] = lambda: monitor.gateway_data(ops)
-        collectors["scheduler"] = lambda: monitor.scheduler(ops)
+        silent = was_silent(Path(args.state) if args.state else None)
+        collectors["scheduler"] = lambda: monitor.scheduler(ops, silent)
     checks = [collect() for name, collect in collectors.items() if name not in args.skip]
     overall = worst(checks)
     now = monitor.now()

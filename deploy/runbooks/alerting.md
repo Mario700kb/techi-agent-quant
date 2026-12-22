@@ -38,10 +38,43 @@ No critical alert is lost (P1-15; in Git since 2026-12-22, **not installed yet**
 - Telegram only: a message refused with 400 or 413 is replaced at once by a short plain form. If that is refused too,
   the chat is the reason and every alert stays pending.
 
-**Install order** (the files import from each other; an import error ends with exit 1, which systemd counts as a success):
-stop `techi-healthcheck.timer`, `techi-alert-telegram.timer` and `techi-daily-summary.timer`; copy `common.py`, `dbroles.py`, `telegram.py`,
-`alerting.py`, `monitor.py`, `daily_summary.py` in this order; run `techi-healthcheck` and `techi-alert drain` (dry run) once by hand; start the
-timers. Rollback: the same stop, the reverse order, the same two runs.
+A used-up daily maximum is no fault (operator, 2026-12-22; in Git, **not installed yet**). The `scheduler` check stays ok, with
+the reason in its text, while no scheduled run can be due: the maximum chosen in the dashboard is used up (UTC day), and for two
+periods (120 minutes at 60) after 00:00 UTC or after a change of the schedule. It still warns when:
+
+- the scheduler itself stopped: its own state row is older than two periods, or (FIXED_INTERVAL) names an error;
+- an analysis is queued or running for more than 90 minutes, or the newest scheduled request never started;
+- runs are possible again and none starts within two periods. Starts that begin to fail DURING the pause therefore show at the
+  latest at 02:00 UTC of the next day; nothing can show them earlier, because nothing is started;
+- a warning about missing runs was there before the schedule was changed: only a real run ends it.
+
+**Install and rollback** (P1-15 and the daily maximum are ONE set; the six files import from each other). Needs the operator's
+written approval of this exact action. `tools/release/alert_tools_install.sh` does the whole of it:
+
+- it refuses, with nothing changed, a file that does not match the manifest, a full disk, a host where a backup or the daily
+  summary runs or starts within ten minutes, and installed tools that do not load or whose own dry run already fails (an
+  alert whose delivery is unclear counts: answer it first, section 5);
+- it prints the way back before anything stops, keeps the old files and this script in the backup directory, stops the three timers for about a minute and exchanges `common.py`, `dbroles.py`, `telegram.py`,
+  `alerting.py`, `monitor.py`, `daily_summary.py` by rename. A lost connection or Ctrl-C does not stop it from there on;
+- it then loads every module, asks for a NEW health report (an import error ends with exit 1, which systemd counts as a
+  success; one that takes more than four minutes is stopped), compares each check with before (a higher level is a failure) and
+  repeats the dry runs. Any failure puts the old files back, and every end starts the timers; a timer that does not start is
+  named and ends with an error;
+- only a power loss or SIGKILL in that minute leaves work: run the printed rollback, or the same install again. Both start
+  timers that stand still, also when they say `ALREADY INSTALLED` or that the old files are in use already;
+- it changes no unit, schedule, setting, outbox line or delivery record and deletes nothing: the backup directory and
+  `/opt/techi/deploy/.alert-tools-work` stay.
+
+```bash
+# developer machine, the commit whose full CI and Security passed
+bash tools/release/alert_tools_install.sh stage <commit> /tmp/alert-tools-stage     # then copy the directory to the host
+# host
+sudo bash <stage>/alert_tools_install.sh install <stage>          # prints the backup directory /root/alert-tools-<time>
+sudo bash <stage>/alert_tools_install.sh rollback <backup>        # the way back, at any later time
+```
+
+LAB proof (Ubuntu 24.04 and 26.04, real systemd, stand-ins for Docker, PostgreSQL and Telegram):
+`bash tools/release/alert_tools_rehearsal.sh 18857ee <commit> ubuntu:26.04`.
 
 Since 2026-12-22 the `backup` check is also `crit` when the backup or prune unit failed, and `worker` when the
 research launcher unit is not running; `backup` warns when a backup job needs 70 % of its memory limit. Without a channel they

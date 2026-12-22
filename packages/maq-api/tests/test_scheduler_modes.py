@@ -561,3 +561,46 @@ def test_a_live_price_in_a_closed_session_still_starts(paid: TestClient, monkeyp
     assert context.analysis.verdict("EURUSD").current
     assert tick(paid, now + timedelta(minutes=1)) == "mode:started"
     wait_idle(paid)
+
+
+# --------------------------------------------------------------------------- the host's health check (AQ #14)
+def _state_rows(client: TestClient) -> dict[str, datetime | None]:
+    with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        rows = {k: db.get(DashboardSetting, k) for k in ("analysis_schedule_state", modes.STATE_KEY)}
+        return {k: row.updated_at if row else None for k, row in rows.items()}
+
+
+def test_a_used_up_maximum_leaves_a_sign_of_life(paid: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    """deploy/techi_ops/monitor.py reads the age of these rows to tell a pause from a scheduler that stopped."""
+    enable(paid, max_runs_per_day=1)
+    set_mode(paid, mode="ADAPTIVE_HYBRID", dry_run=False)
+    start = datetime.now(UTC)  # the analysis compares the bars with the real clock
+    holder = {"now": start}
+    fake_bars(paid, monkeypatch, holder)
+    for minute in (0, 15):
+        holder["now"] = start + timedelta(minutes=minute)
+        tick(paid, holder["now"])
+        wait_idle(paid)
+    assert len(requests(paid)) == 1
+    for seconds in (20, 1800, 3600, 7200):
+        before = _state_rows(paid)[modes.STATE_KEY]
+        time.sleep(0.01)
+        holder["now"] = start + timedelta(minutes=15, seconds=seconds)
+        tick(paid, holder["now"])
+        assert _state_rows(paid)[modes.STATE_KEY] != before, seconds
+    assert len(requests(paid)) == 1
+
+
+def test_fixed_interval_leaves_a_sign_of_life_once_an_interval_and_names_an_error(paid: TestClient) -> None:  # fmt: skip
+    enable(paid, max_runs_per_day=1)
+    start = datetime.now(UTC)
+    tick(paid, start)
+    wait_idle(paid)
+    before = _state_rows(paid)["analysis_schedule_state"]
+    time.sleep(0.01)
+    assert tick(paid, start + timedelta(minutes=16)) == "max_runs"
+    assert _state_rows(paid)["analysis_schedule_state"] != before
+    paid.app.state.context.scheduler.record_failure(RuntimeError("x"))  # type: ignore[attr-defined]
+    with paid.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        state = db.get(DashboardSetting, "analysis_schedule_state").value  # type: ignore[union-attr]
+    assert state["last_result"].startswith("error:")
