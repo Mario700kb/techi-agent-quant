@@ -110,7 +110,7 @@ column readable.
 | Step | Who | What happens |
 |---|---|---|
 | `sudo techi-release request api\|dashboard ...` | `techi-release` | the files are copied into a root-only store with their sha256; the dry run of `techi-deploy` is kept as the plan. Nothing is loaded, installed or restarted |
-| `sudo techi-release-approve <id>` | operator, at a terminal | shows commit, image, migration, sha256 and plan; the operator compares them with the CI release record and types the id |
+| `sudo techi-release-approve <id>` | operator, at a terminal | shows commit, image, migration, sha256 and plan; the operator compares image id and sha256 with an own source (below) and types the id |
 | `sudo techi-release run <id>` | `techi-release` | hashes the files again and runs `docker load` and `techi-deploy ... --execute` with fixed arguments, once |
 
 A request is valid for 24 hours, an approval for 60 minutes and one run; a failed run uses it up. The id is the start of the
@@ -119,8 +119,10 @@ Records: `/var/lib/techi-release` (`log.jsonl`, one directory per request). They
 
 `techi-release` works in a system unit of its own (`techi-release-*.service`, made with `systemd-run`): the account cannot
 kill, freeze or limit an approved deployment through its own session. This needs cgroup v2 (`stat -fc %T /sys/fs/cgroup`
-says `cgroup2fs`); without it the tool refuses. For an API image the commit is what the requester
-states, and the approval says so: compare it with the CI release record. For a dashboard it must be the manifest's commit.
+says `cgroup2fs`); without it the tool refuses. The commit is what the requester
+states, for an API image and for a dashboard, and the approval says so: the dashboard's manifest must name the same commit,
+but the requester sends that file too. Only the image id or the sha256 proves the origin, compared with a source of the
+operator's own: the CI release record, or an own build of that commit (`dashboard-deploy.md`).
 
 ```bash
 # files of the approved commit, root-owned: bin/techi-release, bin/techi-release-approve, techi_ops/release_gate.py

@@ -331,8 +331,8 @@ def make(args: argparse.Namespace, out: Callable[[str], None], run: Execute) -> 
 
 def describe(request: dict[str, Any], identity: str) -> list[str]:
     lines = [f"Request {identity} of {request['by']}, {request['at']}", f"  kind      {request['kind']}",
-             f"  commit    {request['commit']}"
-             + (" (as stated by the requester, NOT checked)" if request["kind"] == "api" else "")]  # fmt: skip
+             # the manifest of a dashboard comes from the requester too: that it names the same commit proves no origin
+             f"  commit    {request['commit']} (as stated by the requester, NOT checked)"]  # fmt: skip
     if request["kind"] == "api":
         lines += [f"  label     {request['label']}", f"  image     {request['api_image']}",
                   f"  migration {'YES: the database schema changes' if request['migrate'] else 'no'}"]  # fmt: skip
@@ -352,7 +352,8 @@ def approve(identity: str, out: Callable[[str], None], ask: Callable[[str], str]
         raise Refused(f"request {identity} is {state(home, request)}, not waiting")
     for line in describe(request, identity):
         out(line)
-    out("Compare commit, image and sha256 with the release record of CI before you approve.")
+    out("Nothing above proves where the files come from. Compare the image id or the sha256 with a source of your own")
+    out("(the release record of CI, or your own build of that commit), never with a text of the requester.")
     if (
         ask(f"Type the id to approve (valid {APPROVAL_MINUTES} minutes, one run): ").strip()
         != identity

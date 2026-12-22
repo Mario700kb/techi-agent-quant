@@ -210,7 +210,9 @@ def test_the_commit_of_a_dashboard_is_the_one_of_its_manifest(host: Host) -> Non
     with pytest.raises(Refused):
         host.request(**{**page, "bundle": ""})
     host.approve(host.request(**page, commit="d" * 40))
-    assert "d" * 40 in "\n".join(host.lines)
+    shown = "\n".join(host.lines)  # the manifest comes from the requester: its commit is no proof
+    assert f"{'d' * 40} (as stated by the requester, NOT checked)" in shown
+    assert "Nothing above proves where the files come from" in shown
 
 
 def test_the_work_leaves_the_session_of_the_caller(host: Host) -> None:
