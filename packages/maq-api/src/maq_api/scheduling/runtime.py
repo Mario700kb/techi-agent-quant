@@ -13,7 +13,8 @@ kill switch, server ceiling + panel switch), so those gates are shared, never du
    An MT5 account switch (``monitor.held()``) or a missing gateway skips the scan.
 2. Store the new events (``scheduler_scan_events``, unique ``dedup_key``).
 3. ``gate.decide``; the decision code is stored on the candidate's event and in the mode state.
-4. ``start``: ``AnalysisScheduler._start`` (the same create -> confirm -> submit path, ``sched-``
+4. ``start``: not while the market of the instrument is closed (one event, no gateway read; a periodic
+   run stays due, an event keeps its retry budget); else ``AnalysisScheduler._start`` (the same create -> confirm -> submit path, ``sched-``
    key, ``scheduled=True``: every daily limit and the reserve rule apply unchanged). Dry run: the
    start is only virtual (it counts for cooldown / dedup / max per hour, so the log shows what the
    mode would do), and no request is created.
@@ -264,11 +265,12 @@ class ModeRunner:
             instrument = self._instrument_for(config, trigger, events)
         if decision.action != "start" or instrument is None:
             return f"mode:{decision.code}"
-        result = await self.scheduler._start(instrument, config, now, trigger={
+        result = "market_closed" if self.scheduler.market_closed(instrument, now) else await self.scheduler._start(
+            instrument, config, now, trigger={
             "mode": mode.value, "kind": trigger.get("kind"), "timeframe": trigger.get("timeframe"),
             "direction": trigger.get("direction"), "version_id": trigger.get("version_id"),
             "key": trigger.get("key"), "retry": bool(trigger.get("retry"))},
-            context_enabled=bool(cfg["context_enabled"]))  # fmt: skip
+            context_enabled=bool(cfg["context_enabled"]), tried=self._tried(trigger))  # fmt: skip
         with self.ctx.database.session() as db:
             state = modes.state(db)
             if result == "started":
@@ -284,6 +286,14 @@ class ModeRunner:
             state["last_decision"] = {**record, "code": f"start:{result}"}
             modes._put(db, modes.STATE_KEY, state)
         return f"mode:{result}"
+
+    @staticmethod
+    def _tried(trigger: Mapping[str, Any]) -> str:
+        """One name for all tries of one trigger: the periodic run is due until it starts; an event is itself (its retry
+        keeps ``created_at``), so the same kind of event on another day is recorded again."""
+        if trigger.get("kind") == "periodic":
+            return f"periodic|{trigger.get('timeframe')}"
+        return f"{trigger.get('key')}|{trigger.get('created_at')}"
 
     def _refine(self, db: Session, instrument: str | None, decision: gate.Decision, starts: list[datetime],
                 state: dict[str, Any], cfg: dict[str, Any],

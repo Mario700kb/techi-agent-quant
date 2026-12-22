@@ -21,8 +21,10 @@ from maq_api.db.models import (
     EaPortfolio,
     FactoryStrategyVersion,
     SchedulerScanEvent,
+    SystemEvent,
 )
 from maq_api.scheduling import context as ctxmod
+from maq_api.scheduling import settings as modes
 from tests.auth_support import PASSWORD, fresh_code
 from tests.factories import research_signal
 
@@ -415,3 +417,147 @@ def test_one_provider_at_its_limit_never_stops_the_scheduler(paid: TestClient, m
     blocked.add("claude")
     tick(paid, now + timedelta(minutes=1))
     assert seen[0] is None and seen[1] is not None and "gpt" in seen[1] and "claude" in seen[1]
+
+
+def _skipped(client: TestClient) -> list[str]:
+    with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        return list(db.scalars(select(SystemEvent.message).where(SystemEvent.code == "analysis_schedule_skipped")
+                               .order_by(SystemEvent.id)))  # fmt: skip
+
+
+def _late_periodic(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> datetime:
+    """A live hybrid schedule whose periodic run is two hours late and that sees no new bar (A04-01)."""
+    enable(client)
+    assert set_mode(client, mode="ADAPTIVE_HYBRID", dry_run=False).status_code == 200
+    now = datetime.now(UTC)
+    fake_bars(client, monkeypatch, {"now": now})
+    tick(client, now)
+    wait_idle(client)
+    with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        state = modes.state(db)
+        state.update(last_periodic_at=(now - timedelta(hours=3)).isoformat(), starts=[])
+        modes._put(db, modes.STATE_KEY, state)
+    return now
+
+
+def test_a_closed_market_is_one_event_without_a_gateway_read_and_starts_after_the_reopening(
+    paid: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from maq_api.services.freshness import Freshness, Session, Verdict
+
+    now = _late_periodic(paid, monkeypatch)
+    before, created = len(_skipped(paid)), len(requests(paid))
+    context = paid.app.state.context  # type: ignore[attr-defined]
+    reopen = now + timedelta(hours=1)
+    with monkeypatch.context() as patch:
+        patch.setattr(context.monitor, "verdict", lambda instrument, now=None: Verdict(
+            Freshness.MARKET_CLOSED, "weekend", "market closed (weekend)", 1400.0, 120,
+            Session("closed", "weekend", reopen)))  # fmt: skip
+
+        async def never(*_args: Any) -> None:
+            raise AssertionError("no gateway read while the market is closed")
+
+        patch.setattr(context.analysis, "market_context", never)
+        for n in range(1, 10):
+            assert tick(paid, now + timedelta(seconds=20 * n)) == "mode:market_closed"
+    assert len(_skipped(paid)) == before + 1 and "market closed for EURUSD" in _skipped(paid)[-1]
+    assert len(requests(paid)) == created
+    assert tick(paid, now + timedelta(minutes=4)) == "mode:started"  # the trigger stayed due
+    wait_idle(paid)
+
+
+def test_the_same_refusal_with_another_age_is_one_event_and_a_new_cause_is_recorded(
+    paid: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from maq_api.services.analysis import AnalysisError
+
+    now = _late_periodic(paid, monkeypatch)
+    before = len(_skipped(paid))
+    texts = iter([f"the quote is stale ({n} s old)" for n in range(100, 105)] + ["the gateway is unreachable"])
+
+    async def refuse(*_args: Any) -> None:
+        raise AnalysisError("stale_data", next(texts))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(paid.app.state.context.analysis, "market_context", refuse)  # type: ignore[attr-defined]
+        for n in range(1, 7):
+            assert tick(paid, now + timedelta(seconds=20 * n)) == "mode:skipped"
+    assert [m.split(": ", 1)[1] for m in _skipped(paid)[before:]] == [
+        "skipped EURUSD: the quote is stale (100 s old)", "skipped EURUSD: the gateway is unreachable"]  # fmt: skip
+    assert "gateway is unreachable" in paid.get(SCHEDULE).json()["state"]["last_result"]
+
+
+def test_each_lost_event_is_recorded_and_a_periodic_run_has_one_name() -> None:
+    from maq_api.scheduling.runtime import ModeRunner
+
+    event = {"key": "breakout|M15|up|", "kind": "breakout", "timeframe": "M15", "created_at": "2026-12-21T10:00:00+00:00"}
+    assert ModeRunner._tried(event) == ModeRunner._tried({**event, "retry": True, "attempts": 1})
+    assert ModeRunner._tried(event) != ModeRunner._tried({**event, "created_at": "2026-12-22T10:00:00+00:00"})
+    periodic = {"kind": "periodic", "timeframe": "M15"}
+    assert ModeRunner._tried({**periodic, "key": "periodic|M15|late", "created_at": "a"}) == ModeRunner._tried(
+        {**periodic, "key": "periodic|M15|2026-12-22T10:00:00+00:00", "created_at": "b"})  # fmt: skip
+
+
+def test_a_new_closure_is_recorded_again_and_a_stale_quote_of_a_closed_session_counts_as_closed(
+    paid: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from maq_api.services.freshness import Freshness, Session, Verdict
+
+    now = _late_periodic(paid, monkeypatch)
+    before = len(_skipped(paid))
+    context = paid.app.state.context  # type: ignore[attr-defined]
+    for n, state in enumerate((Freshness.MARKET_CLOSED, Freshness.STALE)):
+        reopen = now + timedelta(days=7 * n, hours=1)
+        monkeypatch.setattr(context.monitor, "verdict", lambda instrument, now=None, s=state, r=reopen: Verdict(
+            s, "weekend", "market closed (weekend)", 1400.0, 120, Session("closed", "weekend", r)))  # fmt: skip
+        for i in range(3):
+            assert tick(paid, now + timedelta(seconds=20 * (3 * n + i + 1))) == "mode:market_closed"
+    assert len(_skipped(paid)) == before + 2
+
+
+@pytest.mark.parametrize("episode", ["start", "enable", "mode"])
+def test_a_new_episode_records_the_same_refusal_again(
+    paid: TestClient, monkeypatch: pytest.MonkeyPatch, episode: str
+) -> None:
+    from maq_api.services.analysis import AnalysisError
+
+    now = _late_periodic(paid, monkeypatch)
+    before, minute = len(_skipped(paid)), iter(range(1, 60))
+
+    async def refuse(*_args: Any) -> None:
+        raise AnalysisError("stale_data", "the gateway is unreachable")
+
+    def refused() -> int:
+        with paid.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+            state = modes.state(db)  # the periodic run is late again
+            state.update(last_periodic_at=(now - timedelta(hours=3)).isoformat(), starts=[], triggers={})
+            modes._put(db, modes.STATE_KEY, state)
+        with monkeypatch.context() as patch:
+            patch.setattr(paid.app.state.context.analysis, "market_context", refuse)  # type: ignore[attr-defined]
+            for _ in range(2):
+                assert tick(paid, now + timedelta(minutes=next(minute))) == "mode:skipped"
+        return len(_skipped(paid)) - before
+
+    assert refused() == 1
+    if episode == "start":
+        assert tick(paid, now + timedelta(minutes=next(minute))) == "mode:started"
+        wait_idle(paid)
+    elif episode == "enable":
+        enable(paid, enabled=False)
+        enable(paid)
+    else:
+        assert set_mode(paid, mode="EVENT_DRIVEN").status_code == 200
+        assert set_mode(paid, mode="ADAPTIVE_HYBRID").status_code == 200
+    assert refused() == 2
+
+
+def test_a_live_price_in_a_closed_session_still_starts(paid: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from maq_api.services.freshness import Freshness, Session, Verdict
+
+    now = _late_periodic(paid, monkeypatch)
+    context = paid.app.state.context  # type: ignore[attr-defined]
+    monkeypatch.setattr(context.monitor, "verdict", lambda instrument, now=None: Verdict(
+        Freshness.FRESH, "ok", "fresh", 1.0, 120, Session("closed", "daily_break", None)))  # fmt: skip
+    assert context.analysis.verdict("EURUSD").current
+    assert tick(paid, now + timedelta(minutes=1)) == "mode:started"
+    wait_idle(paid)

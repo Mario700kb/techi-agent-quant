@@ -238,6 +238,11 @@ def update(db: Session, actor: str, clean: dict[str, Any],
                             **({"profile": apply_profile} if apply_profile else {})})  # fmt: skip
     if after["mode"] != before["mode"]:
         _put(db, STATE_KEY, {"mode_since": now, "scan": {}, "pending": None, "triggers": {}})
+        from maq_api.services.analysis_schedule import MT5_PROFILE
+
+        schedule = _get(db, MT5_PROFILE.state_key)
+        if schedule.pop("last_cause", None):  # the next refusal is recorded again (A04-01)
+            _put(db, MT5_PROFILE.state_key, schedule)
     audit.append(db, action="config.analysis_scheduler_mode", target_type="analysis",
                  target_id=SETTINGS_KEY, actor=actor,
                  severity="warning" if after["mode"] != before["mode"] else "info",

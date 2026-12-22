@@ -22,6 +22,7 @@ other gate:
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -266,7 +267,8 @@ def update(db: Session, actor: str, clean: dict[str, Any], *, paid_allowed: bool
     after["updated_by"], after["updated_at"] = actor, _now().isoformat()
     _put(db, profile.config_key, after)
     if after["enabled"] != before["enabled"]:
-        _put(db, profile.state_key, {**_get(db, profile.state_key), "next_run_at": _now().isoformat()
+        kept = {k: v for k, v in _get(db, profile.state_key).items() if k != "last_cause"}  # a new episode
+        _put(db, profile.state_key, {**kept, "next_run_at": _now().isoformat()
                                      if after["enabled"] else None, "queue": []})  # fmt: skip
     elif after["enabled"] and after["interval_minutes"] != before["interval_minutes"]:
         _reschedule(db, before["interval_minutes"], after["interval_minutes"], profile)
@@ -313,14 +315,19 @@ class AnalysisScheduler:
         _put(db, key, {**_get(db, key), **changes})
 
     def _outcome(self, db: Session, result: str, now: datetime, *, repeat: bool = True,
-                 warning: bool = False, **changes: Any) -> None:  # fmt: skip
+                 warning: bool = False, cause: str | None = None, **changes: Any) -> None:  # fmt: skip
         """Store the result and keep it in the event history (``last_result`` is overwritten).
 
-        With ``repeat=False`` an unchanged result is not recorded again (checked every 20 s).
+        With ``repeat=False`` an unchanged result is not recorded again (checked every 20 s). ``cause`` names the
+        result without its changing parts (ages, times): the same cause as last time is not recorded again.
         """
-        previous = _get(db, self._profile.state_key).get("last_result")
+        before = _get(db, self._profile.state_key)
+        if cause is not None or before.get("last_cause"):  # FIXED_INTERVAL keeps its earlier state keys
+            changes["last_cause"] = cause
         self._state(db, last_result=result[:300], last_checked_at=now.isoformat(), **changes)
-        if repeat or result[:300] != previous:
+        same = cause == before.get("last_cause") if cause is not None else (
+            not repeat and result[:300] == before.get("last_result"))  # fmt: skip
+        if not same:
             self.ctx.recorder.record(db, EventCategory.ANALYSIS,
                                      Severity.WARNING if warning else Severity.INFO,
                                      "analysis_schedule_skipped",
@@ -448,9 +455,33 @@ class AnalysisScheduler:
         assert instrument is not None
         return await self._start(instrument, config, now)
 
+    @staticmethod
+    def _cause(tried: str | None, instrument: str, error: Exception) -> str | None:
+        """A mode's trigger is tried again every 20 s while its reason lasts: one event, not one per try (A04-01).
+        ``tried`` names that trigger (None = FIXED_INTERVAL: every refusal is recorded)."""
+        if tried is None:
+            return None
+        return f"{tried}|{instrument}|{re.sub(r'[0-9]+', '#', str(error))}"[:300]
+
+    def market_closed(self, instrument: str, now: datetime) -> bool:
+        """A closed market stops a mode's start before any gateway read, as FIXED_INTERVAL does (A04-01). A
+        periodic run stays due and starts after the reopening; an event trigger keeps its own retry budget and is
+        dropped as after any other refusal."""
+        from maq_api.services.freshness import Freshness
+
+        verdict = self.ctx.analysis.verdict(instrument, now=now)
+        if verdict.state is not Freshness.MARKET_CLOSED and (verdict.current or verdict.session.state != "closed"):
+            return False  # a closed session with a stale quote (link down at the weekend) is closed as well
+        opens = verdict.session.opens_at
+        retry = max(opens or now + timedelta(minutes=5), now + timedelta(minutes=1))
+        with self.ctx.database.session() as db:
+            self._outcome(db, f"waiting: market closed for {instrument}; next try {retry:%H:%M} UTC (no AI call)", now,
+                          cause=f"market_closed|{instrument}|{(opens or now.date()).isoformat()}")  # fmt: skip
+        return True
+
     async def _start(self, instrument: str, config: dict[str, Any], now: datetime,
                      trigger: dict[str, Any] | None = None,
-                     context_enabled: bool | None = None) -> str:  # fmt: skip
+                     context_enabled: bool | None = None, tried: str | None = None) -> str:  # fmt: skip
         profile = self._profile
         from maq_api.routes.operator import analysis_preferences
         from maq_api.services.analysis import AnalysisError
@@ -465,7 +496,8 @@ class AnalysisScheduler:
                 due = state.get("next_run_at")
                 if not state.get("queue") and (due is None or datetime.fromisoformat(due) > retry):
                     self._state(db, next_run_at=retry.isoformat())
-                self._outcome(db, f"skipped {instrument}: {error}", now, warning=True)
+                self._outcome(db, f"skipped {instrument}: {error}", now, warning=True,
+                              cause=self._cause(tried, instrument, error))  # fmt: skip
             return "skipped"
         with ctx.database.session() as db:
             try:
@@ -494,12 +526,14 @@ class AnalysisScheduler:
                                         f"scheduled analysis of {instrument} {config['timeframe']} started",
                                         details={"request_id": request_id})  # fmt: skip
                 self._state(db, last_run_at=now.isoformat(), last_request_id=request_id,
+                            **({"last_cause": None} if _get(db, profile.state_key).get("last_cause") else {}),
                             last_result=f"started {instrument}" + "".join(
                                 f"; left out: {a}: {why}" for a, why in
                                 ((request.provenance or {}).get("agents_left_out") or {}).items())[:300], last_checked_at=now.isoformat())  # fmt: skip
             except AnalysisError as error:  # e.g. a daily account limit: recorded, no call made
                 db.rollback()
-                self._outcome(db, f"not started {instrument}: {error}", now, warning=True)
+                self._outcome(db, f"not started {instrument}: {error}", now, warning=True,
+                              cause=self._cause(tried, instrument, error))  # fmt: skip
                 return "refused"
         service.submit(request_id, market)
         ctx.bump()
