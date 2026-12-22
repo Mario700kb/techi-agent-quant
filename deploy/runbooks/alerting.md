@@ -26,7 +26,7 @@ at the first activation), except the last alert of a check that is still critica
 implicit TLS only, certificate and host name always verified, TLS 1.2 or newer. The password is read only from the
 credential file named in the config, never from the environment, and never printed.
 
-No critical alert is lost (P1-15; in Git since 2026-12-22, **not installed yet**):
+No critical alert is lost (P1-15; installed 2026-12-22 22:46 UTC, `docs/evidence/ops/ALERT_TOOLS_20261222.json`):
 
 - an alert the outbox did not take (full disk, locked file) is kept in the state file of the health check and written first by
   the next run, also when the check has recovered. Only when the state file cannot be written either can a short failure
@@ -38,7 +38,7 @@ No critical alert is lost (P1-15; in Git since 2026-12-22, **not installed yet**
 - Telegram only: a message refused with 400 or 413 is replaced at once by a short plain form. If that is refused too,
   the chat is the reason and every alert stays pending.
 
-A used-up daily maximum is no fault (operator, 2026-12-22; in Git, **not installed yet**). The `scheduler` check stays ok, with
+A used-up daily maximum is no fault (operator, 2026-12-22; installed with P1-15). The `scheduler` check stays ok, with
 the reason in its text, while no scheduled run can be due: the maximum chosen in the dashboard is used up (UTC day), and for two
 periods (120 minutes at 60) after 00:00 UTC or after a change of the schedule. It still warns when:
 

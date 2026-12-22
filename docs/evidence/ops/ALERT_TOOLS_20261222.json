@@ -1,0 +1,41 @@
+{
+  "record": "installation of the alert tools: P1-15 and the scheduler's daily maximum, one set (AQ #14)",
+  "date_utc": "2026-12-22T22:46Z",
+  "commit": "47eecbc20e5a4edc4868d5bac277caaf020331f3",
+  "approval": "operator, written, 2026-12-22: joint installation from 47eecbc, window 23:45-00:30 Tirana, independent recheck first, no restart of API, database, MT5 or engines, a real Telegram test afterwards",
+  "ci": {
+    "ci": "51177524543 success (10/10)",
+    "security": "51177529984 success (17/17)"
+  },
+  "independent_recheck": {
+    "health_check": "GO; one LOW finding in a test (midnight UTC), fixed after the installation",
+    "install_script": "GO; three LOW findings, none blocks"
+  },
+  "tool": "tools/release/alert_tools_install.sh; rehearsal 72 checks, 0 failures on Ubuntu 24.04 and 26.04",
+  "manifest_sha256": "6bbc92af3962159ddfa51480741087f9522f337361099355d7eeafcbcd475298",
+  "files_sha256": {
+    "deploy/techi_ops/common.py": "fdffae51551694b6fbae6075967983a18ac9545ba6b075957b7d819fc78ece33",
+    "deploy/techi_ops/dbroles.py": "943a052fe498523c1347e4b0b212fe8580016aba9a6c4526605b29a382abee0c",
+    "deploy/techi_ops/telegram.py": "db8ce51b1ec820c955dfbefcd6a16aed9d83dcf112c444685c4964ce1fc33f43",
+    "deploy/techi_ops/alerting.py": "82ee83feefc348e515a27a766a98c5a0ec4efc6aea1ee437ae698fa244774848",
+    "deploy/techi_ops/monitor.py": "c122233477cf5c2dc46dbb47c3ff1ad76eb12ce5c95b8eae36b1d0e89e5f93f9",
+    "deploy/techi_ops/daily_summary.py": "a6b4d776265758178db39bc57c427dbde06433d34e97687984b6a7206f607a6d"
+  },
+  "result": {
+    "duration_s": 14,
+    "health_check": "13 of 13 ok",
+    "containers": "6 healthy, same start times, none restarted",
+    "telegram": "one TEST message delivered 2026-12-22T22:46:40Z; a second run sent nothing",
+    "outbox_and_delivery_record": "only grew",
+    "units_settings_schedules": "unchanged",
+    "latest_backup_set": "20261222T181734Z, ciphertext and anchor verified before the installation"
+  },
+  "rollback": "bash /root/alert-tools-20261222T224617Z-3023869/alert_tools_install.sh rollback /root/alert-tools-20261222T224617Z-3023869 (old files verified against their hashes; rehearsed in the LAB, not run on the host)",
+  "not_yet_verified": [
+    "a real critical alert with a reminder",
+    "a used-up daily maximum on the production host"
+  ],
+  "container_restarts": 0,
+  "migrations": 0,
+  "locks_changed": false
+}

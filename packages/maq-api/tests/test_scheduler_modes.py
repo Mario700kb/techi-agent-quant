@@ -594,6 +594,8 @@ def test_a_used_up_maximum_leaves_a_sign_of_life(paid: TestClient, monkeypatch: 
 def test_fixed_interval_leaves_a_sign_of_life_once_an_interval_and_names_an_error(paid: TestClient) -> None:  # fmt: skip
     enable(paid, max_runs_per_day=1)
     start = datetime.now(UTC)
+    if (start + timedelta(minutes=16)).date() != start.date():
+        pytest.skip("the second tick would fall on the next UTC day, where the count starts again")
     tick(paid, start)
     wait_idle(paid)
     before = _state_rows(paid)["analysis_schedule_state"]

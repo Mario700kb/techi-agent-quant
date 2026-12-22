@@ -24,7 +24,7 @@
     "containers": "6, unchanged",
     "failed_units": 0
   },
-  "not_yet_verified": "the first scheduled run (2026-12-22T22:10Z)",
+  "first_scheduled_run": "2026-12-22T22:10Z success, delivered once at 22:12Z",
   "known_limits": [
     "a torn outbox line hides the next event until a rerun",
     "after the 120 s limit a query may keep running inside PostgreSQL"
