@@ -97,7 +97,7 @@ These three weigh more for reliability than any new feature.
 |---|---|---|
 | A0 audit | complete | nothing (#7) |
 | A1 pending releases | partial | Part A waits for OD-10, OD-12 and OD-13 (#19); ADR status waits for OD-31 (#20); observe the clock change of 2027-03-14 (#10) |
-| A2 stabilization | partial | restore drill (#8); alert channel (#14); first CI run on GitHub (#15; passed 2026-12-19); egress allowlist (#17); NPM (#12) |
+| A2 stabilization | partial | alert channel (#14; Telegram live since 2026-12-22); first CI run on GitHub (#15; passed 2026-12-19); egress allowlist (#17); NPM (#12) |
 | A3 research engine | complete, conditional | nothing new |
 | A4 evidence | partial | the DEMO ledger is empty until recording starts |
 | A5 factory and learning | partial | in production; no strategy has qualified |
@@ -149,7 +149,7 @@ Every step is its own release with its own approval. Nothing here lifts a lock, 
 gateway on *****870, then on *****361 by 2027-02-28. The results of the final verification and the open findings are in the
 [record](../evidence/release/NEXT_WAVE_2026_12_CANDIDATES.json), section `final_verification`.
 
-**In parallel, without a release:** the restore drill (#8), the alert channel (#14) and the investor password of *****870 (#25).
+**In parallel, without a release:** the alert channel (#14; Telegram live since 2026-12-22) and the investor password of *****870 (#25).
 
 ### What stays out
 

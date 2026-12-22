@@ -400,7 +400,7 @@ Production is one on-prem Hyper-V VM (Ubuntu 26.04.1 LTS, 8 vCPU, 15 GiB RAM) ru
 | **EA file bridge** (signed manifests, `ea/importer.py`) | deployed, **inert**: no EA key mounted, overlay off, EA writes answer 503 | doc 10 §1 |
 | **EA portfolios** (`ea_*` tables) | deployed, **empty (0 rows)**; the EA is not installed in the production terminal | doc 10 §1 |
 | Hold-out evaluation / Qualified PAPER eligibility | **not possible**: no engine in the image (`strategy_holdout_evaluations` = 0) | doc 10 §1; M-11 |
-| Backups | operational, but on the same VM, volume group and disk as the database; the off-VM (NAS) copy ran 2026-12-09 to 2026-12-13 and is disabled by operator policy since 2026-12-13 (verified local backups only, [OD-02](phase-3/DECISIONS.md#state-20261219)); no restore drill | M-02, M-03 |
+| Backups | operational, but on the same VM, volume group and disk as the database; the off-VM (NAS) copy ran 2026-12-09 to 2026-12-13 and is disabled by operator policy since 2026-12-13 (verified local backups only, [OD-02](phase-3/DECISIONS.md#state-20261219)); a real restore was never tested and is not required (operator, 2026-12-22; risk accepted) | M-02, M-03 |
 | Monitoring and alerting | absent | M-20 |
 | Audit chain | operational: 361 rows, 0 broken links | doc 01 §2 |
 

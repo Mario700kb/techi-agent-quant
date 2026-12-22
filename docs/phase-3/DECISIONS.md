@@ -1114,7 +1114,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | Id | Pri | Topic | Depends on | Status |
 |---|---|---|---|---|
 | OD-01 | P0 | Source preservation off the Mac | — | OPEN |
-| OD-02 | P0 | Off-VM backups, audit anchor, retention | NAS (NFSv3) | DECIDED 2026-12-09 (off-VM copy live); **the operator disabled the off-VM (NAS) copy on 2026-12-13**; verified local backups only; D1 deferred; [state 2026-12-19](#state-20261219) |
+| OD-02 | P0 | Off-VM backups, audit anchor, retention | NAS (NFSv3) | DECIDED 2026-12-09 (off-VM copy live); **the operator disabled the off-VM (NAS) copy on 2026-12-13**; verified local backups only; **a real restore test is no longer a requirement (operator, 2026-12-22); it was never done**; [state 2026-12-19](#state-20261219) |
 | OD-03 | P0 | Host remote access on the production VM (M-04) | — | CLOSED; verified removal |
 | OD-04 | P0 | Host remote management on the production VM (M-05) | B (full RMM kept) | DECIDED 2026-12-09: residual risk accepted; token removed from the unit; platform token actions pending |
 | OD-05 | P0 | AI-agent privileges on production | — | Existing access retained; privilege acceptance pending |
@@ -1239,6 +1239,16 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
     to uid 501 on the share, could delete its own off-VM sets); the share is also reachable over SMB; the NAS is on
     the same site (no site-loss protection); the restore path is unproven until D1; custody record (CA, KEK, age
     identity, terminal-lifecycle key) and an off-VM image bundle remain open items.
+- **Decision (operator, 2026-12-22, written): a real restore test is not a requirement of this project.** It covers the
+  deferred drill D1, the isolated restore of AQ #8 and package P0-4 of the audit roadmap of 2026-12-22; they are closed as
+  not planned, and none of them is a condition for the step from P0 to P1 any more.
+  - **Fact on record: no real production backup has ever been restored.** The restore tools passed with synthetic sets
+    only. SHA-256 verification proves that a set is unchanged, not that it can be decrypted or restored; the recovery
+    time is unknown. The operator accepts this risk (M-03).
+  - Kept: the automatic six-hour backups, encryption, integrity verification and the existing restore tools
+    (`restore`, `techi-restore-promote`, `restore_proof.sh`, their runbooks and tests). The safety checks of the
+    promotion tool (P0-5) stay.
+  - Agents do not ask for the age identity and do not propose the test again.
 
 <a id="od-03"></a>
 ### OD-03 · [P0] Host remote access on the production VM (M-04): remove the tool or keep it?
@@ -2310,7 +2320,7 @@ ADR README (release line): lists 0017 as Proxmox, omits 0018 and 0021, and mixes
 
 | Decision | What is in production | Evidence | Still open |
 |---|---|---|---|
-| OD-02 | Encrypted local backups every six hours, verified; the off-VM (NAS) copy is off by operator policy since 2026-12-13 | RELEASE_STATUS, policy note of 2026-12-13; `V03261_RC1_DEPLOYMENT.json` | Restore drill D1 (deferred by the operator); custody record |
+| OD-02 | Encrypted local backups every six hours, verified; the off-VM (NAS) copy is off by operator policy since 2026-12-13 | RELEASE_STATUS, policy note of 2026-12-13; `V03261_RC1_DEPLOYMENT.json` | Custody record. A real restore test is not required (operator, 2026-12-22; never done) |
 | OD-25 | The primary gateway re-detects the server clock after a verified login | `V03250_WEEKEND1_DEPLOYMENT.json` | The DST switch of 2027-03-14 is observed when it happens |
 | OD-27 | Health check every five minutes, ten checks, journal and local outbox | AQ #14; RELEASE_STATUS | The e-mail sender: an account and its credentials from the operator |
 | OD-29 | GitHub Actions has run nothing since 2026-12-01; both workflows start by hand only. The operator chose GitHub for the next full run | `.github/workflows`; AQ #15; [OD-29](#od-29) | A first passing run (met 2026-12-19, see the [update of 2026-12-22](#update-20261222)); possibly the workflow files on `main` |

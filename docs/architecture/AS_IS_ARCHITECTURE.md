@@ -63,7 +63,7 @@ flowchart LR
 | MT5 gateway (Wine terminal + Windows Python gateway) | commit f397d0b, image b455c49a | deployed, operational | DEMO only, read-only (quotes, bars, account); non-root, read-only rootfs, all capabilities dropped; egress filter to broker endpoints | A0 06 §2.2; A0 11 §4 |
 | PostgreSQL | 18.7-alpine, head `0017_scheduler_context` | deployed | 47 tables, no schema drift; config-audit chain 361 rows, 0 broken; database role privileges weaken the append-only guarantees (M-07; detail restricted) | A0 03 §1 |
 | Execution locks | `BROKER_WRITES_LOCKED=True`; MANUAL/AUTO DEMO writes False | deployed, verified in the running image | REAL locked; autonomous DEMO locked | A0 03 §1; brief §2 |
-| Backups | 6-hourly sealed sets | operational, partial | Same volume group and virtual disk as the database; no off-VM copy; no prune; no restore drill (M-02, M-03) | A0 03 §1 weak 2; A0 11 §2 |
+| Backups | 6-hourly sealed sets | operational, partial | Same volume group and virtual disk as the database; no off-VM copy; no prune; a real restore never tested (accepted by the operator 2026-12-22) (M-02, M-03) | A0 03 §1 weak 2; A0 11 §2 |
 | EA compile lab | Wine MetaEditor build 6328 in a no-network container | operational (compile only) | Every recorded build 0 errors / 0 warnings; terminal layer and Strategy Tester **never ran** | A0 06 §2.3 |
 | Monitoring / alerting | none | missing | Logs cover about 2 days (M-20) | A0 11 §2 |
 | Host access | remote access, remote management and agent host privileges (categories only, S4-D2) | operational | Controls outside the web path are procedural (M-04, M-05, M-06; OD-03/04/05; owner: operator) | restricted `07_…` §2, §5; `18_…` M-04..M-06 |
@@ -171,7 +171,7 @@ flowchart TB
 | AQ → Windows job dispatch | Manual GUI runs; no reproducibility | M-18, A5-F07 |
 | Engine on a research host or in a release image | Promotion cannot run; every result depends on the Mac | M-11 |
 | Isolated hold-out evaluator | Hold-out relies on code guards and Mac file custody | M-10 |
-| Off-VM backups and restore drill | Single point of loss for data and backups | M-02, M-03 |
+| Off-VM backups (a restore test is not required since 2026-12-22, OD-02) | Single point of loss for data and backups | M-02, M-03 |
 | Monitoring and alerts | Silent failures (for example about 23 h without automatic AI runs) | M-20, M-21 |
 | PAPER → learning | No feedback from results | M-15 |
 | EA lifecycle in AQ | EA versions, assignments and heartbeat invisible | M-19 |

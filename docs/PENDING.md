@@ -459,7 +459,7 @@ A1 required implementation, in order:
 | Source off the Mac | **Done** by Stage 3. Record the closure of `GH-SYNC` and OD-01 (both still OPEN). Fix the Gold Bot origin transport (operator) | Remote contains 52ebfc2, f397d0b, 1a21bd9, dc32283, 883cfa0 | `git log --remotes=origin` check (done 2026-11-28) |
 | Mac backup on HDD | **Done, CONDITIONAL**. Decide whether to keep it unencrypted. Record where the excluded secret-bearing items are held (the operator states the KEK and recovery keys are recorded separately: NOT VERIFIED) | Decision recorded | — |
 | Off-VM production backup | The off-VM (NAS) copy ran 2026-12-09 to 2026-12-13 and is disabled by operator policy since 2026-12-13; verified local backups only (OD-02). Earlier text: pull the sealed backups to an off-VM target with retention | Backups survive the loss of the VM | Backup prune unit test |
-| Restore drill | Restore from the off-VM copy into an isolated VM | Report shows equal row counts | One restore |
+| Restore drill | **NOT PLANNED** (operator, 2026-12-22, OD-02): never done, risk accepted | — | — |
 | Host remote access (M-04) | RustDesk removal completed and verified; exact rollback package and encrypted configuration preserved. OD-03 closed. | The A0 acceptance criterion of M-04 (`findings.json` → `master_findings` → `acceptance`, restricted) | Read-only host check defined in the restricted evidence |
 | Host remote management (M-05) | OD-04 retains required `techi-agent.service`; running as root with an established connection. Privilege and command capability remain open risk items. Configuration changes need approval. Owner: operator | The A0 acceptance criterion of M-05 (restricted) | Read-only host check defined in the restricted evidence |
 | Agent host privileges (M-06) | OD-05 preserves existing key-based SSH and administrative access. Additional accounts and policy changes require separate approval. Owner: operator | The decided privilege scope is in effect (M-06 acceptance, restricted) | Privilege audit + app smoke |
@@ -1006,7 +1006,7 @@ Current decision status and scope are in [phase-3/DECISIONS.md](phase-3/DECISION
 | OD | Topic (short) | Pri | Phase(s) |
 |---|---|---|---|
 | OD-01 | Off-Mac source preservation | P0 | A2 P0 (substance executed by A2a.1 Stage 3; still OPEN) |
-| OD-02 | DECIDED 2026-12-09 (off-VM NAS copy); the off-VM copy is disabled by operator policy since 2026-12-13, verified local backups only; restore drill D1 deferred by the operator | P0 | A2 P0 |
+| OD-02 | DECIDED 2026-12-09 (off-VM NAS copy); the off-VM copy is disabled by operator policy since 2026-12-13, verified local backups only; restore test not required since 2026-12-22 (never done, risk accepted) | P0 | A2 P0 |
 | OD-03 | Host remote access on the production VM (M-04) | P0 | A2 P0; A0 acceptance |
 | OD-04 | Host remote management + credential rotation (M-05) | P0 | A2 P0 |
 | OD-05 | AI-agent host privileges on production (M-06) | P0 | A2 P0 |
@@ -1047,7 +1047,7 @@ Current decision status and scope are in [phase-3/DECISIONS.md](phase-3/DECISION
 |---|---|---|
 | Whether R5 Stage B ever ran; the current Live PAPER, R5 and R6.2 state on the Windows terminal | B2 migration starts from an unknown state | B2 step 1 (A1-D27) |
 | Linode VM current state (`3.2b`) | Decommissioning is irreversible | OD-30 (operator) |
-| Earlier restore drill of 2026-11-16 (memory only) | There is no evidenced restore | A2 P0 restore drill |
+| Earlier restore drill of 2026-11-16 (memory only) | There is no evidenced restore | none: not required since 2026-12-22 (OD-02) |
 | KEK and recovery keys "recorded separately" (operator statement) | Continuity if the Mac is lost | A2 P0, HDD backup item |
 | Two 8-digit test-fixture numbers ending in 361 | They may be real DEMO logins in pushed history | A2 P0 |
 | Host capacity for Docker research containers (no Windows VM after OD-20) | A3 placement | OD-09 |

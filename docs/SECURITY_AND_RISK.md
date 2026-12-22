@@ -57,7 +57,7 @@ restricted evidence named in the row (`18_…` = `work/a0-full-system-audit/18_R
 |---|---|---|---|---|---|
 | M-01 | HIGH · P0 | Production source and all EA work existed only on the Mac (A0: 152 + 65 commits on no remote; Stage 1 count 225 AQ + 48 Gold Bot *(memory only)*) | **PARTIALLY MITIGATED (A2a.1):** Stage 3 pushed 31 AQ + 7 Gold Bot branches to the private origins, no force; 38/38 and 25/25 local branches equal GitHub at the end of Stage 3 (before the Stage 4 branch `techi/docs`); Stage 2 git bundles on an external disk. Still open: no release tags; no restore-and-rebuild test; uncommitted work and ~324 documents + ~496 code/config files under `work/` exist only on the Mac and the external disk | A2a | OD-01 |
 | M-02 | HIGH · P0 | All production backups live on the same VM, volume group and virtual disk as the database; no off-VM copy; audit anchor co-located; retention prune never runs (backup volume fills around early March 2027) | **PARTIALLY MITIGATED (A2a.1):** the Stage 2 external disk is a second copy of Mac-side source and documents. Production DB backups are still on the VM; whether any production backup set is on the external disk is NOT VERIFIED. Later: the off-VM (NAS) copy ran 2026-12-09 to 2026-12-13 and is disabled by operator policy since 2026-12-13; verified local backups only ([DECISIONS OD-02](phase-3/DECISIONS.md#state-20261219)) | A2a | OD-02 |
-| M-03 | HIGH · P1 | No restore drill evidenced since 2026-11-16; KEK / backup-key availability for a restore unverified | OPEN | A2a | OD-02 |
+| M-03 | HIGH · P1 | No restore drill evidenced since 2026-11-16; KEK / backup-key availability for a restore unverified | **RISK ACCEPTED by the operator 2026-12-22, not mitigated**: a real restore was never tested and is no longer required; restore tools rehearsed with synthetic sets only | none | OD-02 |
 | M-04 † | HIGH · P0 | Host remote access on the production VM (category: remote access). Related incident I-03. Evidence: `18_…` M-04; `07_…` §2, §5 | CLOSED 2026-11-29: the tool was removed under OD-03, checked again 2026-12-09; independent console recovery NOT VERIFIED | A2a | OD-03 |
 | M-05 † | HIGH · P0 | Host remote management on the production VM (category: remote management). Evidence: `18_…` M-05; `09_…` §2.8 | OPEN; remediation NOT VERIFIED; owner: **operator** | A2a | OD-04 |
 | M-06 † | HIGH · P1 | Host privileges and a single host trust domain on the production VM (categories: host privileges, key custody, encryption at rest); controls outside the web path are procedural. Evidence: `18_…` M-06; `07_…` §5, §12.3 | OPEN; owner: **operator** (decision), engineering (implementation) | A2a | OD-05, D-A8-11 |
@@ -254,7 +254,7 @@ From `findings.json` → `not_verified` and A0 07 §13 (detail restricted).
 - Whether the host remote-access and remote-management credentials were rotated (M-04, M-05).
 - Whether inbound remote sessions ever occurred; the state of the home access path (M-04, M-28).
 - Whether remote-access credential material remains in local agent transcripts (I-03).
-- Backup-key and key-escrow custody; whether a restore drill ever ran after 2026-11-16 (M-03).
+- Backup-key and key-escrow custody; no real restore has been tested (M-03, accepted by the operator 2026-12-22).
 - Terminal-level trading defaults and the broker server history relevant to REAL prevention (M-09, OD-28).
 - Windows host hardening state, DEMO key custody and the installed R6.2 / R6.4 packages (M-17, A6-16).
 - Whether every generator input path excludes hold-out-window data.
@@ -269,8 +269,8 @@ Agents must not perform these (see [GOVERNANCE](GOVERNANCE.md#7-operator-only-ac
 1. Remediate host remote access: rotate its credentials or remove the tool (OD-03, M-04, I-03).
 2. Remediate host remote management: remove or reduce it; rotate its credentials (OD-04, M-05).
 3. Decide the host privileges of agent sessions on production and apply them (OD-05, M-06).
-4. Choose and set up the off-VM backup target; run a restore drill (OD-02, M-03). *(The NAS target ran 2026-12-09 to
-   2026-12-13 and is disabled by operator policy since 2026-12-13; restore drill D1 deferred by the operator.)*
+4. ~~Choose and set up the off-VM backup target; run a restore drill (OD-02, M-03).~~ *(The NAS target ran 2026-12-09 to
+   2026-12-13 and is disabled by operator policy since 2026-12-13; the restore drill is not required since 2026-12-22, never done.)*
 5. Decide the hold-out boundary and custody; move post-boundary files off the Mac with recorded hashes (OD-06, OD-07).
 6. Confirm that no REAL credentials exist on any TECHI terminal (OD-28).
 7. GitHub: enable dependency alerts and secret scanning; review third-party app access and deploy-key permissions

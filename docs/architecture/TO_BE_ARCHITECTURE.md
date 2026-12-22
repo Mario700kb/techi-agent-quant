@@ -39,7 +39,7 @@ flowchart TB
     OBS["Healthcheck + alert outbox [N]"]
     PG["PostgreSQL [M]: owner and least-privilege app role split"]
     GW["MT5 gateway [E], D3 fix [M]"]
-    BK["Backup [M] -> off-VM copy + restore drill"]
+    BK["Backup [M] -> off-VM copy"]
   end
   subgraph LRV["Research engine containers [N], Docker; placement OD-09"]
     ENG["AQ engine + validator, independent reproduction"]
@@ -87,7 +87,7 @@ flowchart TB
 | MT5 gateway | E/M | Read-only; D3 server-time offset fix before 2027-03-14 | OD-25 | M-23 |
 | PostgreSQL | M | Owner/app role split, migration-free grants | OD-32 | M-07 |
 | Observability | N | Healthcheck, alert outbox, broadened status model | OD-27 | M-20 |
-| Backup and recovery | M | Off-VM copy, prune, quarterly restore drill, off-host audit anchor | OD-02 | M-02, M-03 |
+| Backup and recovery | M | Off-VM copy, prune, off-host audit anchor | OD-02 | M-02, M-03 |
 | Host security | M | Host remote access and remote management removed or reduced; agent account with a read-only privilege allowlist; deploys via an operator-held path (owner: operator) | OD-03, OD-04, OD-05 | M-04..M-06 |
 | Mac | M | Development only; hold-out files removed with recorded hashes | OD-07 | M-10 |
 

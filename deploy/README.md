@@ -121,7 +121,7 @@ capacity checks, five-day retention and dashboard status. Production activation 
 Wave 1 rehearsed the [isolated recovery path](runbooks/disaster-recovery.md#4-isolated-off-vm-restore-drill)
 with a synthetic PostgreSQL backup and network-disabled local containers. The source
 and restored row counts matched and the audit anchor verified. Production configuration
-and the operator restore drill are **NOT VERIFIED** (A0 M-02/M-03).
+is **NOT VERIFIED**; a restore of a real production set was never tested and is not required (OD-02, 2026-12-22).
 
 ### 6a. Application database role (AQ #13, A0 M-07; prepared, not deployed)
 

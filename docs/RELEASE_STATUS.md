@@ -65,7 +65,7 @@ about 30 minutes ([CHANGELOG](../CHANGELOG.md)).
 | **M-23** | MEDIUM | A wrong offset inherited from the MetaQuotes bootstrap account makes the freshness classifier refuse IC quotes during the US/EU DST gap as of 2027-03-14 | The gateway change uses the verified server after account login. Synthetic DST-gap validation is in §6. Closing M-23 requires a gateway release | gateway release |
 | **M-24** | MEDIUM | No passing CI run from 2026-11-21 (billing block) until 2026-12-19; CI runs on GitHub Actions again (first passing manual `ci.yml` + `security.yml` 2026-12-19, `fast.yml` per push since 2026-12-20; [record](evidence/release/CI_PERFORMANCE_2026_12_20.json)). Still open: dependency alerts and secret scanning are off (checked 2026-12-22); 82 High CVEs (api) and 12 (gateway) are accepted under fail-on-critical with no per-CVE record | CI part met (OD-29 closure awaits the operator); dependency alerts and secret scanning; a per-CVE review record | every release |
 | **M-01** | HIGH | Production and EA source existed only on the Mac | **Partly addressed** by Stage 3 (private push; bundles on an external disk in Stage 2). Still open: release tags and a restore-build-digest test | every release |
-| M-02 / M-03 | HIGH | Backups share the VM, volume group and disk with the database; there has never been a restore drill. The off-VM (NAS) copy ran 2026-12-09 to 2026-12-13 and is disabled by operator policy since 2026-12-13: verified local backups only (OD-02) | Off-VM copy (disabled by operator policy since 2026-12-13); a first restore drill (D1, deferred by the operator) | migration-bearing releases (Part B) |
+| M-02 / M-03 | HIGH | Backups share the VM, volume group and disk with the database; there has never been a restore drill. The off-VM (NAS) copy ran 2026-12-09 to 2026-12-13 and is disabled by operator policy since 2026-12-13: verified local backups only (OD-02) | Off-VM copy (disabled by operator policy since 2026-12-13); no restore test: not required since 2026-12-22, risk accepted by the operator | migration-bearing releases (Part B) |
 | M-07 | HIGH | Database role privileges weaken the append-only guarantees of the approval tables (detail restricted, S4-D2) | Split the owner and application roles (OD-32) | Part B |
 | M-08 | HIGH | No segregation of duties: OD-P4 `self_approval = "allowed"`, OD-P1 `False`, agent-briefed QA | OD-11 | Part B |
 | M-10 | HIGH | Three hold-out boundaries are in use (A0 brief 2026-08-10, AQ 2026-08-11T01:30Z, EA 2026-08-11T00:00Z) | OD-06, OD-07 | Part B |
@@ -86,7 +86,7 @@ M-30 and M-08; A2b closes M-07, M-20 and M-24).
 | Clean-clone image + scan + signature | not done |
 | 0018 rehearsal on a current production copy | not done |
 | Bundle with rollback | not done |
-| Restore drill | not done |
+| Restore drill | not done; not required since 2026-12-22 (operator, OD-02) |
 | Monitoring | not done |
 
 ## 4. v03.5.1 shipping decision: OD-10 (OPEN)

@@ -96,7 +96,7 @@ A0 doc 16 (line 8) recommended splitting A2 into **A2a** (P0 continuity and secu
 
 | Workstream | = A0 label | Order | Scope |
 |---|---|---|---|
-| **A2 P0 continuity & security track** | A2a | runs **first**; A1, A3, A6, A7 wait for it | off-Mac source copy; off-VM backup + retention + restore drill; host remote access, remote management and agent privileges (M-04..M-06, owner: operator); hold-out boundary + custody; REAL-credential statement |
+| **A2 P0 continuity & security track** | A2a | runs **first**; A1, A3, A6, A7 wait for it | off-Mac source copy; off-VM backup + retention (restore drill not planned, OD-02); host remote access, remote management and agent privileges (M-04..M-06, owner: operator); hold-out boundary + custody; REAL-credential statement |
 | **A2 stabilization track** | A2b | after the P0 track; before v03.5.1 Part B | DB role split; DB timeouts and lock logging; session-touch throttle; healthcheck + alert channel; backup prune; log retention; CI billing + PostgreSQL CI + CVE review; egress allowlist; terminal build pin |
 
 **A2a.1 has already executed part of the P0 track.** "A2a.1" is the operator-directed first increment of that track. Source: the Lead's summary of A2a.1 Stages 1–3 in the Stage 4 brief (`work/a2a1-stage4/STAGE4_BRIEF.md` §2).
@@ -107,7 +107,7 @@ A0 doc 16 (line 8) recommended splitting A2 into **A2a** (P0 continuity and secu
 | Source off the Mac (M-01, historical `GH-SYNC`) | **DONE** (Stage 3 PASS: private push; 38/38 AQ and 25/25 Gold Bot branches equal GitHub at the end of Stage 3, before the Stage 4 branch `techi/docs`; 0 unpushed) | Stage 4 brief §2. Gate commits 52ebfc2, f397d0b, 1a21bd9, dc32283 and 883cfa0 are present in the origin remote-tracking refs (`git log --remotes=origin`, 2026-11-28). OD-01 is still formally OPEN |
 | Mac workspace backup on external HDD (Stage 2) | **DONE, CONDITIONAL**: unencrypted by operator choice; secret-bearing items excluded (they exist only on the Mac); the read-back may have been served from cache | Stage 4 brief §2 |
 | Off-VM **production** backup + retention (M-02, `BK-9`) | **Ran 2026-12-09 to 2026-12-13 (NAS); disabled by operator policy since 2026-12-13**: verified local backups only. The HDD copy is of the Mac, not of the production VM backups | doc 17 M-02; [DECISIONS OD-02](../phase-3/DECISIONS.md#state-20261219) |
-| Restore drill (M-03) | **NOT DONE** | doc 17 M-03 |
+| Restore drill (M-03) | **NOT PLANNED** (operator, 2026-12-22): never done, risk accepted | OD-02 |
 | Host remote access, remote management, credential rotation, agent host privileges (M-04..M-06, `SEC-ROT`; owner: operator) | **NOT DONE** | docs 17, 21 §6 |
 | Hold-out boundary + custody (M-10, OD-06, OD-07) | **NOT DONE** | doc 19 |
 | REAL-credential statement (M-09, OD-28) | **NOT DONE** | doc 19 |

@@ -18,7 +18,7 @@ until the 3.3 cutover. `BROKER_WRITES_LOCKED: Final = True`.
 | | Target | Basis | Status |
 |---|---|---|---|
 | RPO | ≤ 6 h | backup timer every 6 h (CLOUD_OPERATIONS §2) | **assumption**; WAL archiving (≈ minutes) is a later upgrade (LINODE_DEPLOYMENT_DESIGN §6) |
-| RTO, DB restore on the same VM | ≤ 1 h | small DB (< 1 GB year 1) | **unmeasured**: drill D1/D6 records it |
+| RTO, DB restore on the same VM | ≤ 1 h | small DB (< 1 GB year 1) | **unmeasured**; no drill is planned (OD-02, 2026-12-22) |
 | RTO, full rebuild on a new VM | ≤ 4 h | §5 below | **unmeasured**: drill D2 (3.8) |
 
 No figure here has been measured. The drill reports replace them.
@@ -316,6 +316,9 @@ set once (9 to 25 GB, NOT MEASURED over the network; the local equivalent takes 
 
 ## 4. Isolated off-VM restore drill
 
+> **Not required since 2026-12-22** (operator decision, OD-02) and never done with a real set. Sections 4, 4a and D1 stay
+> as the procedure for a real recovery. Agents do not propose the test and do not ask for the age identity.
+
 Use a disposable scratch VM with egress disabled, a fresh Docker project and an empty
 database volume. Use a scratch environment file with the verified PostgreSQL and API
 images and scratch database credentials. Load the verified backup image with the local
@@ -367,7 +370,7 @@ tools/release/restore_proof.sh --set <dir>/techi-backup-<stamp>.manifest.json --
 
 Expected: `"result": "PASS"`, the revision of the running release, and the same table count as production
 (`docs/PROJECT_STATE.md`). Store the printed JSON in `docs/evidence/deploy/`; it has no price and no credential.
-It does not prove the KEK or a full rebuild (drill D1). Rehearsed 2026-12-22 with a synthetic set: PASS, 75 tables. A real set: **NOT DONE**.
+It does not prove the KEK or a full rebuild (drill D1). Rehearsed 2026-12-22 with a synthetic set: PASS, 75 tables. A real set: **NOT DONE, not required** (OD-02).
 
 ### Drill D1 on a scratch VM with RTO measurement (P0-08; operator, after section 3a is live)
 
