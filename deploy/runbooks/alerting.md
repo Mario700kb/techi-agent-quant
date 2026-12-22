@@ -1,6 +1,6 @@
 # Runbook: Telegram or e-mail alerts from the health-check outbox and the external heartbeat (P1-08, OD-27)
 
-**State (2026-12-09): prepared in Git, NOT installed, NOT enabled.** OD-27 is decided (e-mail; operator, 2026-11-30:
+**State (2026-12-22): Telegram is installed and enabled (section 1a). E-mail: prepared in Git, NOT installed, NOT enabled.** OD-27 is decided (e-mail; operator, 2026-11-30:
 "For this release, journal and durable outbox are sufficient. Do not invent SMTP credentials or enable an unconfigured
 sender."). No provider, account or credential exists. Until the operator supplies them, every mail action exits 3
 (BLOCKED) and the alerts stay in the journal and the outbox. Nothing here is a second monitoring platform: the health
@@ -25,14 +25,14 @@ at the first activation); at most `max_per_run` (10) per run and `max_per_hour` 
 implicit TLS only, certificate and host name always verified, TLS 1.2 or newer. The password is read only from the
 credential file named in the config, never from the environment, and never printed.
 
-Since 2026-12-22 (Git) the `backup` check is also `crit` when the backup or prune unit failed, and `worker` when the
-research launcher unit is not running; `backup` warns when a backup job needs 70 % of its memory limit. Without a sender they
+Since 2026-12-22 the `backup` check is also `crit` when the backup or prune unit failed, and `worker` when the
+research launcher unit is not running; `backup` warns when a backup job needs 70 % of its memory limit. Without a channel they
 are visible only in the journal, the outbox and the dashboard. A planned restart of the launcher can show `crit` for one
 check; it clears at the next one.
 
 **Channel (operator direction 2026-12-22): Telegram first (section 1a); e-mail stays prepared (section 1) and is deferred.**
 
-## 1a. Telegram: prepared in Git, NOT installed
+## 1a. Telegram: installed and enabled 2026-12-22 (`docs/evidence/ops/P0_BACKUP_TELEGRAM_20261222.json`)
 
 One bot, one private chat, one direction: the tool sends and never reads or obeys a message. An alert holds the check
 name, the levels, the time and the detail line; addresses and long numbers are removed, because bot messages are stored
@@ -60,6 +60,37 @@ Then section 4 with `techi-alert-telegram.service` and `.timer`. Sections 5 and 
 `drain` command takes `$T $L`. `HTTP 401` = wrong token, `400` = wrong chat id, `403` = the bot is blocked or was not
 started, `429` = too many messages: the alert stays pending in all four cases. Revoke a leaked token in `@BotFather`
 (`/revoke`). An alert reaches the chat within about 10 minutes. It cannot report that the VM itself is down (section 7).
+
+## 1b. The daily PAPER summary (operator request 2026-12-22)
+
+`techi-daily-summary` sends one message a day, ten minutes after the broker's close (17:10 New York time, Monday to
+Friday): trades opened, closed, won and lost, net result, closing reasons and positions still open, for **Intraday** and
+for **Scalping** apart. The two ledgers are never added up, nor are the evidence classes or experiments of Scalping;
+crypto and the shadow experiments are not in it. A small chart shows the last five sessions (for Scalping only the
+reliable class of the current experiment). It reports PAPER trades for the operator's monitoring. It is no
+evidence for a rule, a parameter or a qualification: these trades lie in the protected period (GOVERNANCE.md section 3).
+
+It reads PostgreSQL in a read-only transaction and appends one line to the outbox; the channels of this runbook deliver
+it. The figures therefore stay in the outbox (root only) and, with Telegram, on Telegram's servers. The journal gets no
+figure. A second run for the same session writes nothing. An unreadable or hanging database sends a warning and the runs
+of 17:40 and 19:10 try again. After an outage only the last ended session is reported; to repeat a session by hand, start
+the service before the next close (17:00 New York).
+
+```bash
+# files of the release commit through the manifest (host-tooling-install.md section 2):
+#   techi_ops/daily_summary.py, techi_ops/alerting.py, techi_ops/telegram.py, bin/techi-daily-summary
+# the manifest does not cover deploy/systemd: compare techi-daily-summary.{service,timer} by hand (section 2)
+sudo bash -c 'set -a; . /etc/techi/compose-stack.env; exec /opt/techi/deploy/bin/techi-daily-summary'   # dry run
+sudo install -o root -g root -m 0644 /opt/techi/deploy/systemd/techi-daily-summary.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start techi-daily-summary.service        # the last ended session; the alert timer delivers it
+sudo systemctl enable --now techi-daily-summary.timer
+```
+
+Install `telegram.py` BEFORE `alerting.py` and roll back in the reverse order: the new `alerting.py` cannot send through
+the old `telegram.py` (alerts would stay pending). An agent never displays the figures, the signs or the chart: it runs the
+dry run, and a `techi-alert drain` dry run while a summary is pending, with `>/dev/null` and reads the exit status. Off again:
+`sudo systemctl disable --now techi-daily-summary.timer`.
 
 ## 1. What the operator provides for e-mail (nothing is invented by an agent)
 

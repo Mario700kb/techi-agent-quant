@@ -1,0 +1,16 @@
+# TEMPLATE (AQ #14). NOT INSTALLED, NOT ENABLED. Ten minutes after the broker's daily close, in New York time, so the
+# US clock change is in it (23:10 in Tirana for most of the year). The two later runs repeat a failed one; after a
+# success they write nothing. After an outage one run is made up, for the last ended session only
+# (OnBootSec: once more when PostgreSQL is surely up).
+[Unit]
+Description=TECHI daily PAPER summary after the broker's close
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 17:10:00 America/New_York
+OnCalendar=Mon..Fri *-*-* 17:40:00 America/New_York
+OnCalendar=Mon..Fri *-*-* 19:10:00 America/New_York
+OnBootSec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

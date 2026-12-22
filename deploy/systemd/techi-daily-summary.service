@@ -1,0 +1,20 @@
+# TEMPLATE (AQ #14). NOT INSTALLED, NOT ENABLED. Install only after deploy/runbooks/alerting.md section 1b.
+# Reads the PAPER ledgers (read-only transaction) and appends one line to the health-check outbox; the alert units
+# deliver it. No network of its own, no credential: PostgreSQL is read inside its container, as the health check does.
+[Unit]
+Description=TECHI daily PAPER summary of Intraday and Scalping (AQ #14)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/techi/compose-stack.env
+ExecStart=/opt/techi/deploy/bin/techi-daily-summary --execute
+TimeoutStartSec=5min
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+Environment=DOCKER_CONFIG=/etc/techi/docker
+ProtectSystem=strict
+ReadWritePaths=/var/lib/techi-ops

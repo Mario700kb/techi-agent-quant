@@ -40,13 +40,14 @@ class Session:
         except ValueError:
             return reply.status, None
 
-    def send(self, chat_id: int, text: str, before: Callable[[], None]) -> tuple[str, str]:
+    def send(self, chat_id: int, text: str, before: Callable[[], None], html: bool = False) -> tuple[str, str]:
         """(state, detail): ``delivered``; ``failed`` = Telegram refused it (4xx, 429 included: token, chat or
         rate, so the alert stays pending); ``uncertain`` = no clear answer, it may have arrived."""
         before()
         try:
             status, body = self._call("sendMessage", {"chat_id": chat_id, "text": text,
-                                                      "link_preview_options": {"is_disabled": True}})  # fmt: skip
+                                                      "link_preview_options": {"is_disabled": True},
+                                                      **({"parse_mode": "HTML"} if html else {})})  # fmt: skip
         except Exception as error:
             return "uncertain", type(error).__name__
         if status == 200 and isinstance(body, dict) and body.get("ok") is True:

@@ -88,6 +88,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html
+import itertools
 import json
 import os
 import re
@@ -514,6 +516,32 @@ def _clean(value: Any, limit: int) -> str:
     return text[:limit] or "?"
 
 
+def _report(event: dict[str, Any]) -> list[tuple[str, str]]:
+    """The (style, text) lines of a report event (``techi-daily-summary``), cleaned and bounded; else empty."""
+    lines = event.get("report")
+    if not isinstance(lines, list):
+        return []
+    return [(str(line[0]), CONTROL.sub(" ", str(line[1])).rstrip()[:200]) for line in lines[:80]
+            if isinstance(line, (list, tuple)) and len(line) == 2]  # fmt: skip
+
+
+def _report_html(lines: list[tuple[str, str]]) -> str:
+    """Telegram's HTML: titles bold, table lines in one fixed-width block. All text is masked and escaped."""
+    out, size = [], 0
+    for style, block in itertools.groupby(lines, key=lambda line: line[0]):
+        kept = []
+        for _, raw in block:
+            text = _public(raw)
+            size += len(text) + 1
+            if size > 3500:  # Telegram refuses more than 4096 characters
+                break
+            kept.append(html.escape(text, quote=False))
+        if kept:
+            text = "\n".join(kept)
+            out.append(f"<pre>{text}</pre>" if style == "table" else f"<b>{text}</b>" if style == "title" else text)
+    return "\n".join(out)
+
+
 def render(alert: Alert, config: MailConfig, now: datetime) -> EmailMessage:
     event = alert.event or {}
     check, before, after = (_clean(event.get("check"), 40), _clean(event.get("from"), 10),
@@ -536,6 +564,7 @@ def render(alert: Alert, config: MailConfig, now: datetime) -> EmailMessage:
         f"transition: {before} -> {after}",
         f"time (UTC): {_clean(event.get('ts'), 20)}",
         f"detail:     {_clean(event.get('detail'), 1000)}",
+        *(["", *(text for _, text in _report(event)), ""] if _report(event) else []),
         f"alert id:   {alert.id}",
         "",
         "Source: techi-healthcheck outbox, delivered by techi-alert (OD-27).",
@@ -550,6 +579,8 @@ def _public(text: str) -> str:
 
 def render_telegram(alert: Alert, config: TelegramConfig) -> str:
     event = alert.event or {}
+    if lines := _report(event):
+        return _report_html(lines)
     level = _clean(event.get("to"), 10)
     mark = {"crit": "\U0001f534", "warn": "\U0001f7e1", "ok": "\U0001f7e2"}.get(level, "\u26aa")
     test = " (TEST)" if event.get("test") is True else ""
@@ -675,7 +706,8 @@ class TelegramChannel:
 
     def deliver(self, alert: Alert, now: datetime, before: Callable[[], None]) -> tuple[str, str, dict[str, str]]:
         text = render_telegram(alert, self.config)
-        return *self.session.send(self.config.chat_id, text, before), {"channel": "telegram"}
+        html_text = bool(_report(alert.event or {}))
+        return *self.session.send(self.config.chat_id, text, before, html_text), {"channel": "telegram"}
 
     def close(self) -> None:
         self.session.close()
