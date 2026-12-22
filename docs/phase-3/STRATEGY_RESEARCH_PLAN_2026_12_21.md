@@ -131,6 +131,10 @@ operator-approved release.
 | R6 | MT5 M1 export from the 870 Raw terminal, 2024-01..2025-09 (existing `TechiFactoryExport.mq5`, `InpTimeframe = PERIOD_M1`, `InpTo <= 2026-08-08`) | broker M1 with bar spread; registration needs R2 |
 | R7 | NVIDIA: refuse models whose catalogue entry does not offer chat completions (`supported_endpoints`) | prevents the 404 class below |
 
+**Correction 2026-12-23 (R5, R6):** the end date 2026-08-08 is wrong for development data. Development ends at **2025-09-25T09:40Z** (`research.spans`, `xauusd-factory-is`);
+an export that goes past it becomes class C (veto only) as a whole. `TechiFactoryExport.mq5` defaults to an end inside the hold-out, so the end is always set by hand and checked before
+the start. No export under R5 or R6 is recorded.
+
 No migration, no API route change, no dashboard change is needed for R1-R4 (results appear in the existing research
 views).
 

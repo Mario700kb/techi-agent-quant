@@ -26,12 +26,31 @@ Preregistration `da0ad45a2d73…`, experiment `x-0031`, 90 of 90 jobs succeeded,
 | S9-h1-on | 2164 | -0.363 | 0.31 | 26.0 | 8369 | 0.19 / 0.83 | +0.030 | -0.007 … +0.067 | 0.62634 | pass | -0.649 | +0.071 | 28 % | 2019-12-27 |
 
 Every variant fails G1 and G3 and has a negative mean in every cost scenario, every session and on both sides.
-S3 (structure stop) is the only variant that is better than B0 after Holm (+0.046 R, p 0.0017); it still loses 0.35 R per trade and misses the preregistered minimum improvement.
+S3 (structure stop) is the only variant that is better than B0 after Holm (+0.046 R, p 0.0017) *(not established, see the correction below)*; it still loses 0.35 R per trade and misses the preregistered minimum improvement.
+
+> **Correction 2026-12-23 (F-1, F-5).** Two statements of this report are wrong. The decision (NO-GO for all 17 variants) does not change.
+>
+> 1. **"R before costs" is not a gross result.** The column fits net / planned loss + cost / stop. The planned loss is the stop plus exit slippage and commission, so the two
+>    parts have different denominators and the sum is too high (formula inferred: the script that made the column was not found). A driftless synthetic path gives +0.064 with it and
+>    +0.014 (se 0.011) with one denominator. The recorded stress runs of the same trades bound the mean before costs (R = planned loss):
+>
+>    | Variant | R before costs | Variant | R before costs | Variant | R before costs |
+>    |---|---|---|---|---|---|
+>    | B0 | -0.051 … +0.005 | S2-m5-0.75 | -0.049 … +0.008 | S5-5 | -0.105 … -0.033 |
+>    | S2-m1-1.0 | -0.051 … +0.005 | S2-m5-1.0 | -0.050 … +0.008 | S6-0.3 | -0.319 … -0.176 |
+>    | S2-m1-1.5 | -0.051 … +0.005 | S3 | -0.039 … +0.023 | S6-0.5 | -0.325 … -0.184 |
+>    | S2-m1-2.0 | -0.049 … +0.007 | S4-0.1 | -0.048 … +0.004 | S8 | -0.041 … +0.010 |
+>    | S2-m1-2.5 | -0.050 … +0.007 | S4-0.25 | -0.049 … +0.004 | S9-h1-on | -0.023 … +0.023 |
+>    | S2-m5-0.5 | -0.051 … +0.004 | S5-3 | -0.092 … -0.024 | S9-h1-off | -0.025 … +0.025 |
+>
+>    So no variant shows an edge before costs. Lower costs alone would bring these rules to about zero, not to a profit. These are bounds of the mean, not confidence intervals.
+> 2. **"S3 is better than B0 after Holm" is not established.** B0's account ran out in 2018-11 and S3's in 2019-03, so the difference compares different periods. With identical
+>    synthetic rules and a cost level that changes over time, that comparison found a difference in 54 of 100 cases, and in 2 of 100 on common sessions. S3 was rejected either way.
 
 ## Is the study valid? What it can and cannot say
 
 1. **Costs against the volatility of the period.** The median modeled round-trip cost is 0.41-0.47 of the stop: the median stop is 1.0-1.25 USD at a median ATR(M1) of 0.38 USD. Before costs the rules earn
-   about +0.02 to +0.07 R (S6: -0.13 R). The modeled costs therefore decide the result. In December 2026 the cost was estimated at 16-20 % of the stop: today's market is not the one tested.
+   about +0.02 to +0.07 R (S6: -0.13 R) *(wrong, see the correction above: about zero, S5 and S6 below zero)*. The modeled costs therefore decide the result. In December 2026 the cost was estimated at 16-20 % of the stop: today's market is not the one tested.
 2. **Minimum-stop floor.** The stop must be at least five spreads. In 2018-2019 that floor decides most stops, so the ATR variants are nearly one test: S2-m1-1.5 = B0 (100 %), S2-m1-1.0 and S2-m5-0.5 share 94 % of their trades,
    S2-m5-0.75 88 %, S2-m1-2.0 80 %.
 3. **Capital exhaustion.** Every variant except S9-h1-on (-8,368 USD) loses the account down to the minimum lot. B0 lost half of it by 2018-02-13 and trades last on 2018-11-15, so 2019 is hardly tested and the net result (about -9,533 USD) is a floor, not a

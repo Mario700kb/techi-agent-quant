@@ -173,6 +173,19 @@ restart more than about 9 minutes into a trading hour makes it incomplete, and t
 
 The observation also ends by itself after 60 completed trading days. A stop is final for that activation. After a restart, waiting intents are dropped and open positions stay protected.
 
+## Errata of the protocol texts (2026-12-23)
+
+The texts of protocols 1 to 4 are part of their hashes and are not changed. In three places they say something else than the code does. **The code decides**; the
+engine behaves the same as before.
+
+| Id | The text says | The code does |
+|---|---|---|
+| SC-1 | Pullback: the bar before touched EMA20 | BUY: the low of the bar before is at or below EMA20 (SELL: its high at or above). A bar that lies wholly on the other side counts too |
+| SC-2 | The limit of 2.5 ATR on the signal bar's range is named for the breakout only | The limit applies to the pullback as well (`scalping/signals.py`) |
+| SC-10 | No entry at a worse or near-equal price than an open one of the same side | Near-equal prices are refused, as the text says. Beyond that spacing the **better** price is refused (BUY below, SELL above an open one: averaging down) and the worse price is allowed |
+
+A later protocol states these rules as they run, or changes them on purpose.
+
 ## Continuity of the earlier experiments
 
 - A0, ENTRY-01, EXIT-01 (P4), EXIT-02 (P5), EXIT-03 (P-AI), S0 and S1 keep their protocols, hashes, gates and records. No
