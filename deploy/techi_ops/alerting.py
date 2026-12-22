@@ -1,4 +1,4 @@
-"""``techi-alert``: e-mail delivery of the health-check outbox and a heartbeat probe (P1-08, OD-27).
+"""``techi-alert``: Telegram or e-mail delivery of the health-check outbox and a heartbeat probe (P1-08, OD-27).
 
 OD-27 is DECIDED (e-mail, operator 2026-11-30) but the sender is NOT configured: no provider, account or
 credential exists. Without the sender config every mail action is BLOCKED (exit 3) and the alerts stay in
@@ -7,6 +7,7 @@ the outbox. Standard library only; dry run by default. Runbook: deploy/runbooks/
     techi-alert drain      [--config FILE] [--outbox FILE] [--ledger FILE] [--execute]
                            [--requeue ID|all] [--acknowledge ID|all]
     techi-alert test-alert [--config FILE] [--outbox FILE] [--execute]
+    techi-alert telegram-chats --token-file FILE
     techi-alert heartbeat  [--report FILE] [--max-age-minutes 15] [--json]
 
 drain
@@ -44,6 +45,20 @@ drain
     named in the config: a regular file of the running user without group/other access (opened with
     O_NOFOLLOW and checked on the open descriptor), one ASCII line. Never from the environment, never
     printed, never written to the ledger; errors name only the exception class or the SMTP code.
+
+    Telegram (operator direction 2026-12-22; ``telegram.py``): a config with the format
+    ``techi-alert-telegram/1`` sends the same alerts to one chat through the Bot API, with the same ledger
+    rules, limits and exit codes. A refusal (4xx) is transient: it means the token, the chat or the rate, never
+    this message. The text has no address and no long number (``_public``), because Telegram stores it. Each
+    channel has its own config and its own ledger::
+
+    {"format": "techi-alert-telegram/1", "chat_id": 123456789, "credential_file": "...",
+     "max_per_run": 10, "max_per_hour": 30, "max_alert_age_hours": 24, "timeout_seconds": 30,
+     "subject_prefix": "[TECHI]", "host_label": "production VM"}
+
+telegram-chats
+    Set-up only: the ids of the chats that wrote to the bot, so the operator can fill in ``chat_id`` without
+    putting the token into a URL or the shell history.
 
 test-alert
     Appends one synthetic ``test_alert`` line to the outbox (``--execute``); the next ``drain`` delivers it
@@ -91,9 +106,11 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Final
 
+from deploy.techi_ops import telegram
 from deploy.techi_ops.common import Blocked, OpsError, Refused, dump_json
 
 FORMAT: Final = "techi-alert-mail/1"
+TELEGRAM_FORMAT: Final = "techi-alert-telegram/1"
 LEDGER_FORMAT: Final = "techi-alert-delivery/1"
 DEFAULT_CONFIG: Final = Path("/etc/techi/alert-mail.json")
 DEFAULT_OUTBOX: Final = Path("/var/lib/techi-ops/alerts.jsonl")
@@ -120,6 +137,8 @@ BOUNDS: Final = {
 MAX_RECIPIENTS: Final = 5
 ADDRESS: Final = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 HOST: Final = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
+IPV4: Final = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
+LONG_NUMBER: Final = re.compile(r"\b\d{6,}\b")  # an account number, never a time stamp (those hold letters)
 CONTROL: Final = re.compile(r"[\x00-\x1f\x7f]+")
 TS_FORMAT: Final = "%Y-%m-%dT%H:%M:%SZ"
 DONE: Final = frozenset({"delivered", "expired", "invalid", "rejected", "acknowledged"})
@@ -149,6 +168,22 @@ class MailConfig:
     timeout_seconds: int = 30
     subject_prefix: str = "[TECHI]"
     host_label: str = "production VM"
+
+
+@dataclass(frozen=True)
+class TelegramConfig:
+    chat_id: int
+    credential_file: Path  # the bot token
+    ca_file: Path | None = None  # public certificate authorities only
+    max_per_run: int = 10
+    max_per_hour: int = 30
+    max_alert_age_hours: int = 24
+    timeout_seconds: int = 30
+    subject_prefix: str = "[TECHI]"
+    host_label: str = "production VM"
+
+
+Config = MailConfig | TelegramConfig
 
 
 def _require_own_file(path: Path, what: str, *, private: bool) -> None:
@@ -253,7 +288,31 @@ def parse_config(raw: Any) -> MailConfig:
     )
 
 
-def load_config(path: Path) -> MailConfig:
+def parse_telegram(raw: dict[str, Any]) -> TelegramConfig:
+    required, optional = {"format", "chat_id", "credential_file"}, {*BOUNDS, "subject_prefix", "host_label"}
+    if set(raw) - required - optional or required - set(raw):
+        raise Refused(f"config: exactly the keys {sorted(required)}, optionally {sorted(optional)}")
+    if any(_placeholders(value) for value in raw.values()):
+        raise Blocked("the Telegram config still holds <placeholders>: not configured")
+    values = {**DEFAULTS, **raw}
+    chat, token = values["chat_id"], values["credential_file"]
+    if isinstance(chat, bool) or not isinstance(chat, int) or chat == 0:
+        raise Refused("config chat_id: the numeric id that `techi-alert telegram-chats` prints")
+    if not isinstance(token, str) or not token.startswith("/"):
+        raise Refused("config credential_file: an absolute path")
+    return TelegramConfig(
+        chat_id=chat,
+        credential_file=Path(token),
+        max_per_run=_bounded(values, "max_per_run"),
+        max_per_hour=_bounded(values, "max_per_hour"),
+        max_alert_age_hours=_bounded(values, "max_alert_age_hours"),
+        timeout_seconds=_bounded(values, "timeout_seconds"),
+        subject_prefix=_text(values, "subject_prefix", 40),
+        host_label=_text(values, "host_label", 60),
+    )
+
+
+def load_config(path: Path) -> Config:
     """The sender config; absent = BLOCKED (the production state), wrong = Refused."""
     if not path.exists() and not path.is_symlink():
         raise Blocked(NOT_CONFIGURED.format(path=path))
@@ -262,7 +321,8 @@ def load_config(path: Path) -> MailConfig:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (UnicodeDecodeError, ValueError):
         raise Refused(f"sender config {path} is not valid JSON") from None
-    config = parse_config(raw)
+    is_telegram = isinstance(raw, dict) and raw.get("format") == TELEGRAM_FORMAT
+    config: Config = parse_telegram(raw) if is_telegram else parse_config(raw)
     if config.credential_file is not None:
         _require_own_file(config.credential_file, "credential file", private=True)
     if config.ca_file is not None:
@@ -270,7 +330,7 @@ def load_config(path: Path) -> MailConfig:
     return config
 
 
-def read_password(config: MailConfig) -> str:
+def read_password(config: Config) -> str:
     """The SMTP password from the credential file: opened without following a symlink, owner and mode
     checked on the OPEN descriptor (no check-then-open race), one ASCII line. Errors never quote it."""
     path = config.credential_file
@@ -423,7 +483,7 @@ class Plan:
                 "already_delivered": self.delivered}  # fmt: skip
 
 
-def plan(alerts: list[Alert], ledger: Ledger, config: MailConfig, now: datetime) -> Plan:
+def plan(alerts: list[Alert], ledger: Ledger, config: Config, now: datetime) -> Plan:
     result = Plan()
     last = ledger.last()
     sendable: list[Alert] = []
@@ -484,11 +544,28 @@ def render(alert: Alert, config: MailConfig, now: datetime) -> EmailMessage:
     return message
 
 
+def _public(text: str) -> str:
+    return LONG_NUMBER.sub("<number>", IPV4.sub("<address>", text))
+
+
+def render_telegram(alert: Alert, config: TelegramConfig) -> str:
+    event = alert.event or {}
+    level = _clean(event.get("to"), 10)
+    mark = {"crit": "\U0001f534", "warn": "\U0001f7e1", "ok": "\U0001f7e2"}.get(level, "\u26aa")
+    test = " (TEST)" if event.get("test") is True else ""
+    return "\n".join([
+        f"{mark} {config.subject_prefix} {_clean(event.get('check'), 40)}: {_clean(event.get('from'), 10)}"
+        f" -> {level.upper()}{test}",
+        _public(_clean(event.get("detail"), 500)),
+        f"{_clean(event.get('ts'), 20)} | {config.host_label} | {alert.id}",
+    ])  # fmt: skip
+
+
 # ---------------------------------------------------------------------- transport
 Connect = Callable[[MailConfig, str], smtplib.SMTP]
 
 
-def tls_context(config: MailConfig) -> ssl.SSLContext:
+def tls_context(config: Config) -> ssl.SSLContext:
     context = ssl.create_default_context(cafile=str(config.ca_file) if config.ca_file else None)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     # a real check (not an assert, which python -O removes): never send without certificate AND host name
@@ -574,6 +651,43 @@ def _send(smtp: smtplib.SMTP, config: MailConfig, message: EmailMessage,
     return (_refusal(code) if 400 <= code < 600 else "uncertain"), f"DATA {code}"
 
 
+@dataclass
+class MailChannel:
+    smtp: smtplib.SMTP
+    config: MailConfig
+
+    def deliver(self, alert: Alert, now: datetime, before: Callable[[], None]) -> tuple[str, str, dict[str, str]]:
+        message = render(alert, self.config, now)
+        state, detail = _send(self.smtp, self.config, message, before)
+        return state, detail, {"message_id": str(message["Message-ID"])}
+
+    def close(self) -> None:
+        try:
+            self.smtp.quit()
+        except Exception:  # the session is over either way
+            self.smtp.close()
+
+
+@dataclass
+class TelegramChannel:
+    session: telegram.Session
+    config: TelegramConfig
+
+    def deliver(self, alert: Alert, now: datetime, before: Callable[[], None]) -> tuple[str, str, dict[str, str]]:
+        text = render_telegram(alert, self.config)
+        return *self.session.send(self.config.chat_id, text, before), {"channel": "telegram"}
+
+    def close(self) -> None:
+        self.session.close()
+
+
+def open_channel(config: Config, secret: str, connector: Connect) -> MailChannel | TelegramChannel:
+    if isinstance(config, TelegramConfig):
+        session = telegram.Session(secret, config.timeout_seconds, tls_context(config))
+        return TelegramChannel(session, config)
+    return MailChannel(connector(config, secret), config)
+
+
 @contextmanager
 def _exclusive(ledger: Path) -> Iterator[None]:
     import fcntl  # POSIX host tool
@@ -601,7 +715,7 @@ def _resolve(selection: list[str], ambiguous: list[Alert], flag: str) -> list[Al
     return [known[item] for item in dict.fromkeys(selection)]
 
 
-def drain(config: MailConfig, outbox: Path, ledger_path: Path, *, execute: bool, now: datetime,
+def drain(config: Config, outbox: Path, ledger_path: Path, *, execute: bool, now: datetime,
           connector: Connect = connect, out: Callable[[str], None] = print,
           requeue: list[str] | None = None, acknowledge: list[str] | None = None) -> int:  # fmt: skip
     requeue, acknowledge = requeue or [], acknowledge or []
@@ -616,7 +730,8 @@ def drain(config: MailConfig, outbox: Path, ledger_path: Path, *, execute: bool,
             out(f"DRY RUN: would record alert {alert.id} requeued (sent again by the next run)")
         for alert in todo.send:
             out(f"----- message for alert {alert.id} -----")
-            out(render(alert, config, now).as_string().replace("\r\n", "\n").rstrip("\n"))
+            out(render_telegram(alert, config) if isinstance(config, TelegramConfig)
+                else render(alert, config, now).as_string().replace("\r\n", "\n").rstrip("\n"))  # fmt: skip
         out(f"DRY RUN: {dump_json(todo.summary())}")
         out("no connection opened, nothing written; add --execute to send")
         return _ambiguous_report(todo.ambiguous, out) or 0
@@ -645,23 +760,20 @@ def drain(config: MailConfig, outbox: Path, ledger_path: Path, *, execute: bool,
         if todo.send:
             password = read_password(config)
             try:
-                smtp = connector(config, password)
+                channel = open_channel(config, password, connector)
             except OpsError:
                 raise  # a refusal of our own (e.g. an unverified TLS context): exit 2
             except Exception as error:  # only the class / SMTP code is reported
-                out(f"techi-alert: connection to the mail server failed: {describe(error)}; "
+                out(f"techi-alert: connection to the alert channel failed: {describe(error)}; "
                     f"{len(todo.send)} alert(s) stay pending")  # fmt: skip
                 return _ambiguous_report(todo.ambiguous, out) or 1
             try:
                 consecutive = 0
                 for alert in todo.send:
-                    message = render(alert, config, now)
-                    state, detail = _send(smtp, config, message,
-                                          partial(ledger.append, alert, "sending", now))  # fmt: skip
-                    extra = (
-                        {"error": detail} if detail else {"message_id": str(message["Message-ID"])}
+                    state, detail, sent = channel.deliver(
+                        alert, now, partial(ledger.append, alert, "sending", now)
                     )
-                    ledger.append(alert, state, now, **extra)
+                    ledger.append(alert, state, now, **({"error": detail} if detail else sent))
                     if state == "delivered":
                         counts["delivered"] += 1
                         consecutive = 0
@@ -679,10 +791,7 @@ def drain(config: MailConfig, outbox: Path, ledger_path: Path, *, execute: bool,
                         todo.ambiguous.append(alert)
                     break  # transient, uncertain or too many rejections: the next run continues
             finally:
-                try:
-                    smtp.quit()
-                except Exception:  # the session is over either way
-                    smtp.close()
+                channel.close()
         summary = {**todo.summary(), **counts}
         out(f"techi-alert drain: {json.dumps(summary, sort_keys=True)}")
         return _ambiguous_report(todo.ambiguous, out) or status
@@ -693,7 +802,7 @@ def _ambiguous_report(ambiguous: list[Alert], out: Callable[[str], None]) -> int
     if not ambiguous:
         return 0
     out(f"techi-alert: {len(ambiguous)} AMBIGUOUS alert(s) (delivery unknown, never retried "
-        f"automatically): {' '.join(a.id for a in ambiguous)}. Check the mailbox, then "
+        f"automatically): {' '.join(a.id for a in ambiguous)}. Check the mailbox or chat, then "
         "--acknowledge ID (arrived) or --requeue ID (did not) with --execute")  # fmt: skip
     return EXIT_AMBIGUOUS
 
@@ -711,6 +820,25 @@ def test_alert(
         return 0
     OutboxNotifier(outbox).send(event)
     out(f"test alert appended to {outbox}; the next `techi-alert drain --execute` delivers it")
+    return 0
+
+
+def telegram_chats(token_file: Path, out: Callable[[str], None] = print) -> int:
+    config = TelegramConfig(chat_id=0, credential_file=token_file)
+    try:
+        session = telegram.Session(read_password(config), config.timeout_seconds, tls_context(config))
+        try:
+            found = session.chats()
+        finally:
+            session.close()
+    except OpsError:
+        raise
+    except Exception as error:
+        raise OpsError(f"Telegram is not reachable: {describe(error)}") from None
+    for chat, kind in found:
+        out(f"chat_id {chat} ({kind})")
+    if not found:
+        out("no chat yet: open the bot in Telegram, press Start, and run this again")
     return 0
 
 
@@ -739,7 +867,7 @@ def main(argv: list[str] | None = None, now: Callable[[], datetime] = lambda: da
                                      formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
     sub = parser.add_subparsers(dest="action", required=True)
     d = sub.add_parser(
-        "drain", help="send pending outbox alerts by e-mail (dry run unless --execute)"
+        "drain", help="send pending outbox alerts by Telegram or e-mail (dry run unless --execute)"
     )
     d.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     d.add_argument("--outbox", type=Path, default=DEFAULT_OUTBOX)
@@ -763,6 +891,8 @@ def main(argv: list[str] | None = None, now: Callable[[], datetime] = lambda: da
     t.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     t.add_argument("--outbox", type=Path, default=DEFAULT_OUTBOX)
     t.add_argument("--execute", action="store_true")
+    c = sub.add_parser("telegram-chats", help="set-up: ids of the chats that wrote to the bot")
+    c.add_argument("--token-file", type=Path, required=True)
     h = sub.add_parser("heartbeat", help="exit 0 while the health-check report is fresh, else 2")
     h.add_argument("--report", type=Path, default=DEFAULT_REPORT)
     h.add_argument("--max-age-minutes", type=float, default=15.0)
@@ -779,6 +909,8 @@ def main(argv: list[str] | None = None, now: Callable[[], datetime] = lambda: da
                 args.config
             )  # BLOCKED without a sender: no synthetic line before one exists
             return test_alert(args.outbox, execute=args.execute, now=now())
+        if args.action == "telegram-chats":
+            return telegram_chats(args.token_file)
         status, info = heartbeat(args.report, args.max_age_minutes, now())
         if args.json:
             print(json.dumps(info, sort_keys=True))

@@ -1139,7 +1139,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-24 | P2 | Crypto AI PAPER | — | OPEN |
 | OD-25 | P1 | Gateway time-offset defect D3 (deadline 2027-03-14) | — | APPROVED (A); **deployed 2026-12-18** with the primary gateway (`3423d23`); observe the DST switch of March 2027; [state 2026-12-19](#state-20261219) |
 | OD-26 | P2 | Control Center delivery | — | **APPROVED 2026-11-30**: UI-1 development, release preparation and the controlled deployment of the exact rc2 image |
-| OD-27 | P1 | Monitoring alert channel | — | **DECIDED 2026-11-30: email** (sender not yet configured; journal + outbox now) |
+| OD-27 | P1 | Monitoring alert channel | — | **DECIDED 2026-11-30: email**; operator direction 2026-12-22: Telegram first, email deferred (prepared, not installed) |
 | OD-28 | P2 | Confirm no REAL credentials on any TECHI terminal | — | OPEN |
 | OD-29 | P2 | GitHub Actions billing | 2026-12-19 | DIRECTION GIVEN: full CI runs are made on GitHub (option A in effect); closure condition met (first manual run passed on 2026-12-19; CI on GitHub per push since 2026-12-20); recorded closure awaits the operator (AQ #15); [details](#od-29) |
 | OD-30 | P2 | Formally close superseded phases | — | OPEN |
@@ -1629,6 +1629,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Status: DECIDED, option A (email).** The sender is **not configured**: no provider, account or credential exists. The
   health check alerts go to the journal and the local outbox (`/var/lib/techi-ops/alerts.jsonl`) until an SMTP sender
   is set up under a separate approval.
+- **Operator direction (2026-12-22):** leave e-mail for now and use Telegram. Channel prepared in `techi-alert`
+  ([alerting.md](../../deploy/runbooks/alerting.md) section 1a); bot, token and installation wait for the operator.
 
 <a id="od-28"></a>
 ### OD-28 · [P2] Confirm that no REAL credentials exist on any TECHI terminal (including one broker-server entry whose live status is NOT VERIFIED)

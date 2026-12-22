@@ -93,9 +93,9 @@ route: `docker compose exec -T api maq-api ready --json`.
 
 `techi-healthcheck` (timer: 5 min) checks containers, `pg_isready`, readiness (schema
 revision), backup freshness, disk, memory/PSI and ERROR/CRITICAL lines in the api's JSON log.
-Alerts go to the journal and `/var/lib/techi-ops/alerts.jsonl` on a state change. E-mail is the
-decided channel (OD-27); `techi-alert drain` delivers the outbox once the operator configures the
-sender (BLOCKED until then; runbook `runbooks/alerting.md`, which also holds the external heartbeat
+Alerts go to the journal and `/var/lib/techi-ops/alerts.jsonl` on a state change. Telegram is
+the first channel, e-mail is deferred (OD-27); `techi-alert drain` delivers the outbox once the
+operator configures a channel (BLOCKED until then; runbook `runbooks/alerting.md`, which also holds the external heartbeat
 plan). An external uptime monitor (3.2b) can only see `/api/v1/livez`.
 
 ## 6. Backups (R5-B5)

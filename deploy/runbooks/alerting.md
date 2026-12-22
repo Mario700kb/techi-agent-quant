@@ -1,4 +1,4 @@
-# Runbook: e-mail alerts from the health-check outbox and the external heartbeat (P1-08, OD-27)
+# Runbook: Telegram or e-mail alerts from the health-check outbox and the external heartbeat (P1-08, OD-27)
 
 **State (2026-12-09): prepared in Git, NOT installed, NOT enabled.** OD-27 is decided (e-mail; operator, 2026-11-30:
 "For this release, journal and durable outbox are sufficient. Do not invent SMTP credentials or enable an unconfigured
@@ -30,7 +30,38 @@ research launcher unit is not running; `backup` warns when a backup job needs 70
 are visible only in the journal, the outbox and the dashboard. A planned restart of the launcher can show `crit` for one
 check; it clears at the next one.
 
-## 1. What the operator provides (nothing is invented by an agent)
+**Channel (operator direction 2026-12-22): Telegram first (section 1a); e-mail stays prepared (section 1) and is deferred.**
+
+## 1a. Telegram: prepared in Git, NOT installed
+
+One bot, one private chat, one direction: the tool sends and never reads or obeys a message. An alert holds the check
+name, the levels, the time and the detail line; addresses and long numbers are removed, because bot messages are stored
+by Telegram and are not end-to-end encrypted. Anyone with the bot token can send as the bot and read what is written to it.
+
+The operator, in Telegram: open `@BotFather`, `/newbot`, choose a name; keep the token out of every chat, document and
+command line. Open the new bot and press **Start**. Then on the host, after a written approval of the installation:
+
+```bash
+# files of the release commit through the manifest (host-tooling-install.md section 2):
+#   techi_ops/telegram.py, techi_ops/alerting.py, techi_ops/monitor.py, bin/techi-alert
+CRED=<absolute path outside /home and /root; not recorded in Git>
+sudo install -o root -g root -m 0600 /dev/null "$CRED"
+sudo bash -c 'read -rsp "Bot token: " p; printf "%s\n" "$p" > "$0"; unset p; echo' "$CRED"
+sudo /opt/techi/deploy/bin/techi-alert telegram-chats --token-file "$CRED"        # prints: chat_id <number> (private)
+sudo install -o root -g root -m 0644 /opt/techi/deploy/config/alert-telegram.json.example /etc/techi/alert-telegram.json
+sudoedit /etc/techi/alert-telegram.json                                            # chat_id as a number, credential_file
+T="--config /etc/techi/alert-telegram.json"; L="--ledger /var/lib/techi-ops/alert-telegram-ledger.jsonl"
+sudo /opt/techi/deploy/bin/techi-alert drain $T $L                                 # dry run: the exact messages
+sudo /opt/techi/deploy/bin/techi-alert test-alert $T --execute
+sudo /opt/techi/deploy/bin/techi-alert drain $T $L --execute                       # the test alert reaches the chat
+```
+
+Then section 4 with `techi-alert-telegram.service` and `.timer`. Sections 5 and 6 apply with the same names; every
+`drain` command takes `$T $L`. `HTTP 401` = wrong token, `400` = wrong chat id, `403` = the bot is blocked or was not
+started, `429` = too many messages: the alert stays pending in all four cases. Revoke a leaked token in `@BotFather`
+(`/revoke`). An alert reaches the chat within about 10 minutes. It cannot report that the VM itself is down (section 7).
+
+## 1. What the operator provides for e-mail (nothing is invented by an agent)
 
 1. An SMTP submission service (a mail provider or the organisation's relay) and its **host name**, **port** and
    **security**: `starttls` (usually port 587) or `tls` (implicit TLS, usually port 465). Plain SMTP is refused.

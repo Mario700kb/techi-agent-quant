@@ -578,7 +578,7 @@ def test_any_exception_in_the_session_reports_only_its_class(
     assert drain(tmp_path, config, "--execute") == 1
     captured = capsys.readouterr()
     text = captured.out + captured.err
-    assert "connection to the mail server failed: UnicodeEncodeError;" in text
+    assert "connection to the alert channel failed: UnicodeEncodeError;" in text
     assert "Traceback" not in text and not any(ch in text for ch in "\u00e4\u00f6\u00fc")
     assert "synthetic-p" not in text and states(tmp_path) == []
 
@@ -670,12 +670,14 @@ def test_the_monitor_itself_never_sends_mail() -> None:
     assert "smtplib" not in (ROOT / "deploy" / "techi_ops" / "monitor.py").read_text()
 
 
-def test_units_are_templates_and_never_enabled_by_the_repository() -> None:
-    service = (ROOT / "deploy" / "systemd" / "techi-alert-mail.service").read_text()
-    timer = (ROOT / "deploy" / "systemd" / "techi-alert-mail.timer").read_text()
+@pytest.mark.parametrize("channel", ["mail", "telegram"])
+def test_units_are_templates_and_never_enabled_by_the_repository(channel: str) -> None:
+    service = (ROOT / "deploy" / "systemd" / f"techi-alert-{channel}.service").read_text()
+    timer = (ROOT / "deploy" / "systemd" / f"techi-alert-{channel}.timer").read_text()
     assert service.startswith("# TEMPLATE") and timer.startswith("# TEMPLATE")
     assert "NOT ENABLED" in service and "NOT ENABLED" in timer
-    assert "drain --execute --config /etc/techi/alert-mail.json" in service
+    assert f"drain --execute --config /etc/techi/alert-{channel}.json" in service
+    assert f"alert-{channel}-ledger.jsonl" in service
     assert "Environment=" not in service  # no secret or setting from the environment
     for directive in ("NoNewPrivileges=yes", "CapabilityBoundingSet=\n", "ProtectSystem=strict",
                       "ReadWritePaths=/var/lib/techi-ops\n", "ProtectHome=yes", "PrivateTmp=yes",

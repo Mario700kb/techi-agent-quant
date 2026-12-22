@@ -1,0 +1,12 @@
+# TEMPLATE (AQ #14). NOT INSTALLED, NOT ENABLED. Every 5 minutes, offset from the health check:
+# an alert written by techi-healthcheck reaches the chat within about 10 minutes.
+[Unit]
+Description=TECHI Telegram alerts every 5 minutes
+
+[Timer]
+OnBootSec=4min
+OnUnitActiveSec=5min
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target

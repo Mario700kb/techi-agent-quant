@@ -1,0 +1,11 @@
+{
+  "format": "techi-alert-telegram/1",
+  "chat_id": "<number printed by techi-alert telegram-chats>",
+  "credential_file": "<absolute path of the root-owned 0600 file holding only the bot token>",
+  "max_per_run": 10,
+  "max_per_hour": 30,
+  "max_alert_age_hours": 24,
+  "timeout_seconds": 30,
+  "subject_prefix": "[TECHI]",
+  "host_label": "production VM"
+}
