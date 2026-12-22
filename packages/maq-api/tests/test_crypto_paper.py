@@ -126,6 +126,7 @@ def test_a_sell_closes_the_open_buy_net_of_fees(env: Any) -> None:
     assert "closed the open BUY" in reason
     (trade,) = rows(env)
     assert trade.status == "closed" and trade.close_reason == "opposite_signal"
+    assert (trade.details or {})["exit_evidence"]["bid"] == 60_300.00
     gross = (60_300.00 - 60_000.01) * trade.volume
     fees = 0.001 * (60_000.01 + 60_300.00) * trade.volume
     assert trade.profit == pytest.approx(gross - fees) and (trade.details or {})[

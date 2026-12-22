@@ -353,14 +353,20 @@ def pairwise_agreement(session: Session, *, since: datetime | None = None,
 
 
 def fused_hold_reason(fusion: Any) -> str:
-    """Why the ensemble said HOLD, from what the fusion recorded (no recomputation)."""
+    """Why the ensemble said HOLD, from what the fusion recorded (no recomputation). The rule that decided is named, as in
+    ``scheduling.context.fusion_reason``: differing regime labels block nothing when the votes asked for no trade."""
     details = fusion.details or {}
-    if fusion.regime_ok is False:
-        return "regime_disagreement"
-    if (details.get("quorum") or {}).get("ok") is False:
-        return "quorum_not_met"
     counts = details.get("counts") or {}
-    if not counts.get("BUY") and not counts.get("SELL"):
+    if counts and not counts.get("BUY") and not counts.get("SELL"):
+        return "all_agents_hold"
+    if (details.get("quorum") or {}).get("ok") is False:
+        return "quorum_not_met"  # asked only of a score beyond a threshold, and before the regime
+    score, limits = fusion.directional_score, details.get("thresholds") or {}
+    inside = (score is not None and None not in (limits.get("buy"), limits.get("sell"))
+              and float(limits["sell"]) < score < float(limits["buy"]))  # fmt: skip
+    if fusion.regime_ok is False and not inside:  # an old row without a score or thresholds counts as before
+        return "regime_disagreement"
+    if not counts:
         return "all_agents_hold"
     return "below_threshold"
 
@@ -370,7 +376,8 @@ def signal_frequency(session: Session, *, since: datetime | None = None,
     """BUY / SELL / HOLD over every real analysis run (traded or not): the ensemble's decision, why
     it held, how many directional decisions became a PAPER trade, and each agent's own mix."""
     query = (
-        select(AnalysisRun.id, FusionDecision.action, FusionDecision.regime_ok, FusionDecision.details, *_EPOCH)
+        select(AnalysisRun.id, FusionDecision.action, FusionDecision.regime_ok, FusionDecision.directional_score,
+               FusionDecision.details, *_EPOCH)
         .join(AnalysisRun, AnalysisRun.id == FusionDecision.run_id)
         .where(AnalysisRun.simulated.is_(False))
     )
@@ -391,7 +398,7 @@ def signal_frequency(session: Session, *, since: datetime | None = None,
     for run in rows:
         action = run.action if run.action in ("BUY", "SELL") else "HOLD"
         fused[action] += 1
-        by_epoch[_epoch(*run[4:])][action] += 1
+        by_epoch[_epoch(*run[5:])][action] += 1
         if action == "HOLD":
             reasons[fused_hold_reason(run)] += 1
         else:

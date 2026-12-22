@@ -125,6 +125,9 @@ def test_one_position_per_instrument_and_an_opposite_signal_reverses(env: Any) -
     assert first.exit_price == 1.10100  # a BUY closes at the bid
     assert first.profit == pytest.approx((1.10100 - 1.10010) / 0.00001 * 1.0 * 0.5)  # +45
     assert second.side == "SELL" and second.status == "open" and second.entry_price == 1.10100
+    facts = (first.details or {})["exit_evidence"]  # every exit keeps the quote it was decided on
+    assert (facts["bid"], facts["ask"]) == (1.10100, 1.10110) and facts["read_at"]
+    assert facts["poll_now"] == (NOW + timedelta(minutes=10)).isoformat()
 
 
 def test_take_profit_stop_loss_and_expiry_close_from_live_quotes(env: Any) -> None:

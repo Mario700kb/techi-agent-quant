@@ -6,6 +6,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from maq_api.db.models import AgentOutput, AnalysisRun, FusionDecision, SignalPaperTrade
@@ -286,6 +287,25 @@ def test_frequency_covers_runs_without_trades_and_explains_fused_holds(client: T
     assert f["conversion_rate"] == round(6 / 7, 4)
     agents = {a["agent_id"]: a for a in f["agents"]}
     assert agents["deepseek"]["failed"] == 1 and agents["gemini"]["hold"] == 4
+
+
+@pytest.mark.parametrize(("regime_ok", "votes", "quorum", "score", "reason"), [
+    (False, (0, 0), True, 0.0, "all_agents_hold"),  # differing labels blocked nothing
+    (False, (1, 0), True, 0.2, "below_threshold"),  # nor here: the score asked for no trade
+    (False, (1, 1), True, 0.0, "below_threshold"),
+    (False, (2, 0), True, 0.4, "regime_disagreement"),
+    (False, (0, 2), True, -0.35, "regime_disagreement"),  # a score on the threshold passed it
+    (False, (2, 0), True, None, "regime_disagreement"),  # an old row without a score
+    (False, (1, 0), False, 0.4, "quorum_not_met"),
+    (True, (1, 0), False, 0.4, "quorum_not_met"),
+    (True, (1, 1), True, 0.0, "below_threshold"),
+])  # fmt: skip
+def test_the_hold_reason_names_the_rule_that_decided(regime_ok: bool, votes: tuple[int, int], quorum: bool,
+                                                     score: float | None, reason: str) -> None:  # fmt: skip
+    counts = {"BUY": votes[0], "SELL": votes[1], "HOLD": 4 - sum(votes)}
+    row = FusionDecision(action="HOLD", regime_ok=regime_ok, directional_score=score,
+                         details={"counts": counts, "quorum": {"ok": quorum}, "thresholds": {"buy": 0.35, "sell": -0.35}})  # fmt: skip
+    assert diag.fused_hold_reason(row) == reason
 
 
 def exp_report(**over: Any) -> dict[str, Any]:

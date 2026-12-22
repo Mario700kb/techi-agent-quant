@@ -310,7 +310,7 @@ def _fresh_quote(monitor: Any, instrument: str) -> tuple[float, float, str | Non
 
 def _quote_evidence(monitor: Any, instrument: str, now: datetime, bid: float,
                     ask: float) -> dict[str, Any]:  # fmt: skip
-    """The facts of the quote a poll decided on (F18-C1): the poll's ``now``, when the quote was
+    """The facts of the quote an exit was decided on (F18-C1): the poll's or the decision's ``now``, when the quote was
     read, the broker quote time and when the monitor observed it (the MarketSnapshot row)."""
     quote = monitor.snapshot.quotes.get(instrument)
 
@@ -542,8 +542,9 @@ def structure_stop(side: str, entry: float, distance: float, spread: float, atr_
 
     Any stop wider than ``max_stop_atr`` x ATR means no position. A stop inside the nearest
     intact swing (SELL: high above the entry, BUY: low below) is widened to the swing plus a
-    buffer (refused when that is too far); a stop already beyond it is kept. Sizing then uses
-    the used distance, so the loss at the stop stays within the budget. The reward/risk check of
+    buffer (refused when that is too far); a stop already beyond the swing AND its buffer is kept,
+    one beyond the swing but inside the buffer is widened too (the comment in risk_config.yaml
+    names only the swing). Sizing then uses the used distance, so the loss at the stop stays within the budget. The reward/risk check of
     ``open_from_signal`` then runs on the final stop, widened or not.
     """
     if not cfg or not cfg.get("enabled"):
@@ -815,8 +816,8 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
         quote_now = _fresh_quote(monitor, instrument)
         if quote_now is None:
             return Refusal("spot: a SELL would close the open BUY, but there is no fresh quote", "no_fresh_quote")
-        _close(session, recorder, held, quote_now[0], "opposite_signal",
-               monitor.snapshot.specs.get(instrument), now)  # fmt: skip
+        _close(session, recorder, held, quote_now[0], "opposite_signal", monitor.snapshot.specs.get(instrument), now,
+               _quote_evidence(monitor, instrument, now, quote_now[0], quote_now[1]))  # fmt: skip
         return Refusal("spot: the SELL closed the open BUY (no short selling on Binance Spot)", "spot_closed_long")
     sized = sized_entry(
         session, monitor, side=side, instrument=instrument, final_signal=final_signal,
@@ -833,7 +834,8 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
         if open_trade.side == side:
             return Refusal(f"a PAPER {side} {instrument} position is already open", "position_already_open")
         _close(session, recorder, open_trade, sized.bid if open_trade.side == "BUY" else sized.ask,
-               "opposite_signal", sized.spec, now)  # fmt: skip
+               "opposite_signal", sized.spec, now,
+               _quote_evidence(monitor, instrument, now, sized.bid, sized.ask))  # fmt: skip
     ttl = int(final_signal.get("ttl_minutes") or default_ttl_minutes)
     ttl = max(1, min(ttl, MAX_TTL_MINUTES))
     provenance = quote_provenance(monitor, instrument)  # v03.4.8 F-06 (new rows only)
