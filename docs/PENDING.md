@@ -19,6 +19,21 @@
 > **State 2026-12-19.** Production and releases: [PROJECT_STATE.md](PROJECT_STATE.md). Decisions and what is already implemented:
 > [DECISIONS.md, implementation state](phase-3/DECISIONS.md#state-20261219). Where an older section below differs, those win.
 
+## 000. AI Scheduler: open defects (recorded 2026-12-22, operator; audit package P1-11; not started)
+
+Found by the reviews of A04-01 (closed-market retries; fixed in Git, not deployed). All existed before that fix. None
+starts a paid call or changes a trading rule.
+
+- **SCH-1. The scanner reads bars while the market is closed.** `scheduling/runtime.py` says it scans only instruments
+  whose market is open, but `_scan` has no such check: 3 bar reads per tick and instrument, measured in a test, the whole
+  weekend. Wanted: no gateway read by the scanner in a closed session with no current price.
+- **SCH-2. The Scheduler page shows "Started" for a refused start.** `dashboard/src/pages/Scheduler.tsx` turns every
+  decision `start:*` into "Started", so also `start:market_closed`, `start:skipped` and `start:refused`. Wanted: the
+  result of the start, with "Market closed" and "Not started" as their own texts.
+- **SCH-3. The state-aware measurement counts refused starts.** `state_aware.measure` adds one to `gate_starts` for each
+  tick with a start decision, also while the market is closed (by reading, not measured). `fusion2/activation.py` shows
+  that number as evidence: do not read it as real starts before this is fixed.
+
 ## 00. Weekend audit backlog (recorded 2026-12-07; not approved for implementation)
 
 ### WA-1. Aggregated bars: separate signal aggregation from execution-price evaluation (rc-0021 / rc-0023 / rc-0024)

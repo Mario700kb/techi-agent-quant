@@ -170,6 +170,9 @@ Rules:
 - **Lifted on 2026-12-19 (OD-46)** for five packages only: MT-1/CH-1, MD-1, MT-2, CH-2 and MT-3 of
   `docs/roadmap/NEXT_ROADMAP_2026-12.md`, as changed by OD-47 (two terminals only). Development, tests, review and release
   preparation; every deployment still needs its own approval. The freeze holds for everything else.
+- **Opened on 2026-12-22 for development only** (operator, written): phase P1 of the audit roadmap of 2026-12-22, first
+  P1-15 (critical alerts), P1-2 (agent access) and the Intraday diagnostics. A package that names its own OD still
+  needs that decision; no deployment without its own approval.
 - **FINALIZATION MODE:** work means operating, verifying and recording what exists:
   - research campaigns from the dashboard;
   - registrations through the existing routes;

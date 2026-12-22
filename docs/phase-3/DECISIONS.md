@@ -1302,6 +1302,9 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   - PS-2: the Linux installer writes the enrollment token into `ExecStart` of a world-readable unit (0644) and the
     agent accepts it only as a command-line option; to be corrected in the TECHI Platform installer (credential file /
     LoadCredential, or removal of the option after enrolment).
+- **Check after the self-update of 2026-12-19 18:22 UTC (run 2026-12-22 16:09 UTC, counts only):** active, 0 automatic
+  restarts, one established connection, operational once, the command channel reconnected each time (12 connected, 11
+  disconnected), 0 authentication errors, no enrollment token at start, RustDesk absent.
 
 <a id="od-05"></a>
 ### OD-05 · [P0] Which host privileges do AI agent sessions keep on production after A0 (M-06)?
@@ -1315,6 +1318,15 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Context (2026-11-28):** The operator granted host privileges to agent sessions on 2026-11-19 with the rule "read-only checks directly; deploys, restarts and DB writes need approval each time" *(memory only)*. A0 M-06: the rule is procedural only. Detail: `work/a0-full-system-audit/18_RISK_AND_TECHNICAL_DEBT_REGISTER.md` M-06 (restricted).
 - **Operator direction (2026-11-29):** Preserve existing SSH key authentication and administrative access. Additional accounts and SSH/sudo configuration changes require separate approval.
 - **Status:** EXISTING ACCESS RETAINED. SSH key access and sudo were verified. Independent recovery and least-privilege acceptance remain pending.
+- **Prepared (2026-12-22, audit package P1-2):** option B as a runbook and a tool, not installed:
+  [agent-access.md](../../deploy/runbooks/agent-access.md), `techi-readonly`. A security review refused the first version (free
+  read-only SQL: one SELECT could end every database session or hold the locks of paid analyses); agents now get a closed
+  list of questions with counts per day.
+- **Operator direction (2026-12-22, written):** prepare a read-only account for audits by AI and a separate deployment
+  mechanism with the operator's approval; no change of the existing privileges before the access test and the rollback
+  plan. Prepared: `techi-release` (request and run) and `techi-release-approve` (operator), rehearsed in a LAB with
+  `tools/release/access_rehearsal.sh`.
+- **Status: OPTION B PREPARED, NOT INSTALLED.** The existing access is unchanged; the installation needs its own approval.
 
 <a id="od-06"></a>
 ### OD-06 · [P0] Which protected hold-out boundary is canonical?
@@ -1644,6 +1656,13 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Operator request (2026-12-22):** one Telegram message a day with the PAPER trades of Intraday and Scalping, kept
   apart. `techi-daily-summary` (alerting.md section 1b), installed and enabled the same day: monitoring only,
   no evidence for a rule or parameter.
+- **Acceptance (operator, 2026-12-22, written): the TEST alert was received in Telegram.** It opens the gate from P0 to P1
+  of the audit roadmap for development. It does not accept P0 as a whole: P0-1 waits for four automatic backup cycles, P0-2
+  (no separate `noswap` staging) and P0-3 (no check from outside the VM) are partly implemented, P0-4 is not planned
+  (OD-02), P0-5 is accepted apart (next point).
+- **Technical acceptance of P0-5 (operator, 2026-12-22, written): only for the tests made in the LAB** with synthetic data
+  (`techi-restore-promote` with the overlays of the running stack, and the way back). It is no acceptance of a real
+  restore: none was ever made (OD-02), and the tool was never used in production.
 
 <a id="od-28"></a>
 ### OD-28 · [P2] Confirm that no REAL credentials exist on any TECHI terminal (including one broker-server entry whose live status is NOT VERIFIED)
