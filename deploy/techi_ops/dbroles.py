@@ -50,9 +50,9 @@ from deploy.techi_ops.common import Result
 StdinRunner = Callable[[Sequence[str], str], Result]
 
 
-def run_with_input(args: Sequence[str], stdin: str) -> Result:
+def run_with_input(args: Sequence[str], stdin: str, pass_fds: Sequence[int] = ()) -> Result:
     """argv list, shell=False; SQL and secrets travel on stdin only, never on a command line."""
-    completed = subprocess.run(list(args), input=stdin, capture_output=True, text=True, check=False)  # noqa: S603
+    completed = subprocess.run(list(args), input=stdin, capture_output=True, text=True, check=False, pass_fds=pass_fds)  # noqa: S603
     return Result(completed.returncode, completed.stdout, completed.stderr)
 
 

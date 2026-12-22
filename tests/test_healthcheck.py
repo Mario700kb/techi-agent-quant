@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections import namedtuple
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
@@ -11,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from deploy.techi_ops import monitor
-from deploy.techi_ops.common import Blocked, Result
+from deploy.techi_ops.common import Blocked, Result, append_line, lock_file
 from deploy.techi_ops.monitor import Check, Monitor, transitions
 from tests.markers import POSIX, posix_only
 
@@ -219,6 +220,107 @@ def test_alerts_only_on_change(tmp_path: Path) -> None:
     back = transitions([Check("disk", "ok", "50 %")], state, NOW)
     assert [(e["from"], e["to"]) for e in back] == [("warn", "ok")]
     assert not POSIX or oct(state.stat().st_mode & 0o777) == "0o600"
+
+
+def test_a_check_that_stays_critical_is_reminded_without_spam(tmp_path: Path) -> None:
+    state, crit = tmp_path / "state.json", [Check("backup", "crit", "stale"), Check("disk", "warn", "75 %")]
+    assert len(transitions(crit, state, NOW)) == 2
+    sent = {m: transitions(crit, state, NOW + timedelta(minutes=m)) for m in range(5, 24 * 60, 5)}
+    at = [m for m, events in sent.items() if events]
+    assert all(event["reminder"] is True for events in sent.values() for event in events)
+    assert at == [60, 420, 780, 1140]  # after one hour, then every six; never for a warning
+    later = NOW + timedelta(days=1)
+    assert [e["to"] for e in transitions([Check("backup", "ok", "-"), crit[1]], state, later)] == ["ok"]
+    assert transitions([Check("backup", "ok", "-"), crit[1]], state, later + timedelta(days=1)) == []
+    assert len(transitions(crit, state, later)) == 1  # a new failure starts again: no early reminder
+    assert transitions(crit, state, later + timedelta(minutes=55)) == []
+
+
+def test_an_alert_that_could_not_be_written_is_raised_again(tmp_path: Path) -> None:
+    def full(_event: dict[str, object]) -> None:
+        raise OSError(28, "No space left on device")
+
+    state, crit = tmp_path / "state.json", [Check("disk", "crit", "100 %")]
+    seen: list[dict[str, object]] = []
+    for later in (crit, [Check("disk", "ok", "50 %")]):  # also when the check recovered in between
+        state.unlink(missing_ok=True)
+        seen.clear()
+        for _ in range(2):  # the second failure keeps one event, not two
+            with pytest.raises(OSError):
+                transitions(crit, state, NOW, full)
+        transitions(later, state, NOW, seen.append)
+        assert [e["to"] for e in seen] == ["crit", "ok"][: 1 if later is crit else 2]
+        assert transitions(later, state, NOW, seen.append) == [] and "_unsent" not in state.read_text()
+
+
+def test_alerts_that_wait_for_the_outbox_keep_their_order_and_a_bound(tmp_path: Path) -> None:
+    state, seen = tmp_path / "state.json", []
+
+    def second_fails(event: dict[str, object]) -> None:
+        if event["check"] == "b":
+            raise BlockingIOError
+        seen.append(event["check"])
+
+    checks = [Check("a", "crit", "-"), Check("b", "crit", "-"), Check("c", "warn", "x" * 5000)]
+    for _ in range(3):
+        with pytest.raises(OSError):
+            transitions(checks, state, NOW, second_fails)
+    assert seen == ["a"]  # written once
+    transitions(checks, state, NOW, lambda e: seen.append(e["check"]))
+    assert seen == ["a", "b", "c"]
+
+    def full(_event: dict[str, object]) -> None:
+        raise OSError(28, "No space left on device")
+
+    for n in range(60):
+        with pytest.raises(OSError):
+            transitions([Check("a", "crit" if n % 2 else "ok", "-"), *checks[1:]], state, NOW, full)
+    kept = json.loads(state.read_text())["_unsent"]
+    assert len(kept) <= monitor.MAX_UNSENT and kept[-1]["to"] == "crit" and state.stat().st_size < 10_000
+
+
+@pytest.mark.parametrize("content", ["[]", "{", '{"_reminders": 3, "disk": "crit"}', '{"_reminders": {"disk": {"at": 5}}, "disk": "crit"}'])
+def test_a_damaged_state_file_never_stops_the_check(tmp_path: Path, content: str) -> None:
+    state = tmp_path / "state.json"
+    state.write_text(content)
+    transitions([Check("disk", "crit", "95 %")], state, NOW)
+    assert transitions([Check("disk", "crit", "95 %")], state, NOW + timedelta(minutes=5)) == []
+
+
+def test_a_full_disk_is_critical_and_never_repeats_an_alert_that_was_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def full(*_args: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    m = make(tmp_path, {" ps ": Result(0, PS_OK, ""), "ready --json": Result(0, READY, ""), "config --services": SERVICES},
+             used=0.9)  # fmt: skip
+    outbox, state = tmp_path / "outbox.jsonl", tmp_path / "s.json"
+    args = ["--json", "--skip", "backup", "--skip", "gateway_data", "--skip", "scheduler", "--skip", "scalping",
+            "--skip", "terminals", "--state", str(state), "--notify", f"outbox:{outbox}",
+            "--report", str(tmp_path / "health.json")]  # fmt: skip
+    with monkeypatch.context() as patch:  # nothing can be written: not exit 1, which systemd counts as a success
+        patch.setattr(monitor, "write_exclusive", full)
+        patch.setattr(monitor, "append_line", full)
+        assert monitor.main(args, m) == 2
+    assert "next run tries again" in capsys.readouterr().err and not outbox.exists()
+    state.write_text("{}")
+    with monkeypatch.context() as patch:  # only new files fail: the state goes into the existing file
+        patch.setattr(monitor, "write_exclusive", full)
+        for _ in range(3):
+            assert monitor.main(args, m) == 2
+    assert outbox.read_text().count("\n") == 1
+
+
+@posix_only
+def test_a_short_write_is_an_error_and_the_next_line_is_whole(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path, write = tmp_path / "outbox.jsonl", os.write
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "write", lambda fd, data: write(fd, data[:5]))
+        with pytest.raises(OSError, match="short write"):
+            append_line(path, '{"check": "disk"}')
+    append_line(path, '{"check": "backup"}')
+    assert path.read_text().splitlines()[1] == '{"check": "backup"}'
 
 
 def test_outbox_and_blocked_email(tmp_path: Path) -> None:
@@ -640,3 +742,38 @@ def test_another_feed_never_hides_a_silent_gateway() -> None:
         assert not any(
             word in query.upper() for word in ("INSERT", "UPDATE ", "DELETE", "DROP", "ALTER")
         )
+
+
+@posix_only
+def test_a_suspended_writer_never_hangs_the_check(tmp_path: Path) -> None:
+    import fcntl
+
+    with open(tmp_path / "outbox.jsonl", "a") as other:
+        fcntl.flock(other, fcntl.LOCK_EX)
+        with open(tmp_path / "outbox.jsonl", "a") as mine, pytest.raises(OSError):
+            lock_file(mine.fileno(), 0.1)
+
+
+def test_a_failed_write_is_never_exit_1_even_when_every_check_is_ok(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(*_args: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    m = make(tmp_path, {" ps ": Result(0, PS_OK, ""), "ready --json": Result(0, READY, ""), "config --services": SERVICES})
+    args = ["--skip", "backup", "--skip", "gateway_data", "--skip", "scheduler", "--skip", "scalping", "--skip", "terminals"]
+    assert monitor.main(args, m) == 0
+    monkeypatch.setattr(monitor, "write_exclusive", full)
+    assert monitor.main([*args, "--state", str(tmp_path / "s.json")], m) == 2
+    assert monitor.main([*args, "--report", str(tmp_path / "r.json")], m) == 2
+
+
+def test_a_shorter_state_written_in_place_stays_readable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def full(*_args: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    state = tmp_path / "s.json"
+    transitions([Check("disk", "crit", "-"), Check("backup", "crit", "-")], state, NOW)
+    monkeypatch.setattr(monitor, "write_exclusive", full)
+    transitions([Check("disk", "ok", "-")], state, NOW)
+    assert json.loads(state.read_text())["disk"] == "ok"

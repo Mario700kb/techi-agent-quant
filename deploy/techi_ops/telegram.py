@@ -40,18 +40,23 @@ class Session:
         except ValueError:
             return reply.status, None
 
-    def send(self, chat_id: int, text: str, before: Callable[[], None], html: bool = False) -> tuple[str, str]:
+    def send(self, chat_id: int, text: str, before: Callable[[], None], html: bool = False,
+             short: str | None = None) -> tuple[str, str]:  # fmt: skip
         """(state, detail): ``delivered``; ``failed`` = Telegram refused it (4xx, 429 included: token, chat or
-        rate, so the alert stays pending); ``uncertain`` = no clear answer, it may have arrived."""
+        rate, so the alert stays pending); ``uncertain`` = no clear answer, it may have arrived. After a 400 or 413,
+        which can mean this text, ``short`` is sent once in its place."""
+        message = {"chat_id": chat_id, "text": text, "link_preview_options": {"is_disabled": True}}
+        note = ""
         before()
         try:
-            status, body = self._call("sendMessage", {"chat_id": chat_id, "text": text,
-                                                      "link_preview_options": {"is_disabled": True},
-                                                      **({"parse_mode": "HTML"} if html else {})})  # fmt: skip
+            status, body = self._call("sendMessage", {**message, **({"parse_mode": "HTML"} if html else {})})
+            if status in (400, 413) and short is not None:
+                note = f"HTTP {status}: short form sent"
+                status, body = self._call("sendMessage", {**message, "text": short})
         except Exception as error:
             return "uncertain", type(error).__name__
         if status == 200 and isinstance(body, dict) and body.get("ok") is True:
-            return "delivered", ""
+            return "delivered", note
         return ("failed" if 300 <= status < 500 else "uncertain"), f"HTTP {status}"
 
     def chats(self) -> list[tuple[int, str]]:

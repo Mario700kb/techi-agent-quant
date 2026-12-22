@@ -293,6 +293,10 @@ def main(argv: list[str] | None = None, now: Callable[[], datetime] = lambda: da
         print(plain(lines) if lines else event["detail"])
         print("DRY RUN: nothing written; add --execute")
         return 0 if lines else 1
-    OutboxNotifier(args.outbox).send(event)
+    try:
+        OutboxNotifier(args.outbox).send(event)
+    except OSError as error:  # the timer's later runs of the day try again
+        print(f"techi-daily-summary: not written ({type(error).__name__})", file=sys.stderr)
+        return 1
     print(f"techi-daily-summary: session {session} {'written' if lines else 'NOT READABLE'}")
     return 0 if lines else 1

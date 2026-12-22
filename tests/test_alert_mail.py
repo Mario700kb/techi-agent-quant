@@ -7,6 +7,7 @@ import base64
 import datetime as dt
 import json
 import os
+import smtplib
 import socket
 import ssl
 import threading
@@ -224,10 +225,10 @@ def write_outbox(path: Path, *events: dict[str, Any]) -> Path:
     return path
 
 
-def drain(tmp_path: Path, config: Path, *extra: str) -> int:
+def drain(tmp_path: Path, config: Path, *extra: str, now: dt.datetime = NOW) -> int:
     args = ["drain", "--config", str(config), "--outbox", str(tmp_path / "alerts.jsonl"),
             "--ledger", str(tmp_path / "ledger.jsonl"), *extra]  # fmt: skip
-    return alerting.main(args, now=lambda: NOW)
+    return alerting.main(args, now=lambda: now)
 
 
 def states(tmp_path: Path) -> list[tuple[int, str]]:
@@ -348,11 +349,17 @@ def test_a_refused_message_is_retried_and_earlier_ones_are_not(
     write_outbox(tmp_path / "alerts.jsonl", alert(30, "a"), alert(20, "b"), alert(10, "c"))
     config = write_config(tmp_path, pki, server.port)
     server.fail_data = {1}
-    assert drain(tmp_path, config, "--execute") == 1  # b refused: the run stops, c waits
-    assert [s.split(": ")[1].split()[0] for s in server.subjects()] == ["a"]
-    assert states(tmp_path)[-1] == (2, "failed")
+    assert drain(tmp_path, config, "--execute") == 1  # b refused for now: c does not wait for it
+    assert [s.split(": ")[1].split()[0] for s in server.subjects()] == ["a", "c"]
+    assert (2, "failed") in states(tmp_path)
     assert drain(tmp_path, config, "--execute") == 0
-    assert [s.split(": ")[1].split()[0] for s in server.subjects()] == ["a", "b", "c"]
+    assert [s.split(": ")[1].split()[0] for s in server.subjects()] == ["a", "c", "b"]
+
+
+def test_invalid_unicode_never_stops_the_queue(tmp_path: Path, pki: dict[str, Path], server: FakeSmtp) -> None:
+    write_outbox(tmp_path / "alerts.jsonl", {**alert(9, "a"), "detail": "torn \ud800"}, alert(5, "b"))
+    assert drain(tmp_path, write_config(tmp_path, pki, server.port), "--execute") == 0
+    assert checks(server) == ["a", "b"]
 
 
 def checks(server: FakeSmtp) -> list[str]:
@@ -452,17 +459,17 @@ def test_rate_limits_per_run_and_per_hour(
     assert len(server.messages) == 3
 
 
-def test_old_and_malformed_lines_are_recorded_never_sent(
+def test_old_lines_expire_and_a_damaged_line_is_reported_once(
     tmp_path: Path, pki: dict[str, Path], server: FakeSmtp
 ) -> None:
     outbox = write_outbox(tmp_path / "alerts.jsonl", alert(60 * 48, "old"), alert(5, "new"))
     with open(outbox, "a", encoding="utf-8") as handle:
-        handle.write("not json\n")
+        handle.write("not json\nnot json either\n")
         handle.write(json.dumps(alert(1, "torn")))  # no newline yet: still being written
     assert drain(tmp_path, write_config(tmp_path, pki, server.port), "--execute") == 0
-    assert [s.split(": ")[1].split()[0] for s in server.subjects()] == ["new"]
-    assert {(1, "expired"), (3, "invalid"), (2, "delivered")} <= set(states(tmp_path))
-    assert all(line != 4 for line, _ in states(tmp_path))
+    assert [s.split(": ")[1].split()[0] for s in server.subjects()] == ["new", "alert_outbox"]
+    assert {(1, "expired"), (3, "invalid"), (2, "delivered"), (4, "delivered")} <= set(states(tmp_path))
+    assert all(line != 5 for line, _ in states(tmp_path))
 
 
 def test_a_rewritten_outbox_is_refused_so_nothing_is_resent(
@@ -687,3 +694,73 @@ def test_units_are_templates_and_never_enabled_by_the_repository(channel: str) -
         assert directive in service, directive
     assert service.count("ReadWritePaths=") == 1  # only the outbox / ledger directory
     assert os.access(ROOT / "deploy" / "bin" / "techi-alert", os.X_OK)
+
+
+def test_messages_the_server_keeps_refusing_never_block_a_new_alert(
+    tmp_path: Path, pki: dict[str, Path], server: FakeSmtp
+) -> None:
+    write_outbox(tmp_path / "alerts.jsonl", alert(30, "a"), alert(29, "b"), alert(28, "c"))
+    config = write_config(tmp_path, pki, server.port)
+    server.fail_data = {0, 1, 2, 4, 5, 6}
+    assert drain(tmp_path, config, "--execute") == 1 and server.attempts == 3  # stops after three refusals
+    write_outbox(tmp_path / "alerts.jsonl", alert(5, "backup"))
+    assert drain(tmp_path, config, "--execute") == 1
+    assert checks(server) == ["backup"]
+
+
+def test_invalid_unicode_in_a_report_or_a_name_never_stops_the_queue(
+    tmp_path: Path, pki: dict[str, Path], server: FakeSmtp
+) -> None:
+    write_outbox(tmp_path / "alerts.jsonl", {**alert(9, "a"), "report": [["text", "torn \ud800 \u2028 x"]]},
+                 {**alert(8, "b"), "check": "b\u2028c"}, alert(5, "d"))  # fmt: skip
+    assert drain(tmp_path, write_config(tmp_path, pki, server.port), "--execute") == 0
+    assert len(server.messages) == 3
+
+
+def test_refused_alerts_take_turns_and_none_starves(
+    tmp_path: Path, pki: dict[str, Path], server: FakeSmtp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real, tried = alerting._send, []
+
+    def fake(smtp, config, message, before):  # a, b, c are refused for ever, d only the first time
+        name = message["Subject"].split(": ")[1].split(" ")[0]
+        tried.append(name)
+        return ("failed", "DATA 451") if name in "abc" or tried.count("d") == 1 else real(smtp, config, message, before)
+
+    monkeypatch.setattr(alerting, "_send", fake)
+    outbox, config = tmp_path / "alerts.jsonl", write_config(tmp_path, pki, server.port)
+    write_outbox(outbox, alert(30, "a"), alert(29, "b"), alert(28, "c"))
+    drain(tmp_path, config, "--execute")
+    write_outbox(outbox, alert(5, "d", "crit"))
+    for minute in range(1, 5):
+        drain(tmp_path, config, "--execute", now=NOW + dt.timedelta(minutes=minute))
+    assert checks(server) == ["d"]
+
+
+def test_a_server_that_hangs_up_after_a_refusal_does_not_block_the_next_alert(
+    tmp_path: Path, pki: dict[str, Path], server: FakeSmtp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real, bad = smtplib.SMTP.rcpt, [True]
+
+    def rcpt(self, recipient, options=()):
+        if not bad[0]:
+            return real(self, recipient)
+        self.close()
+        return 421, b"bye"
+
+    render = alerting.render
+    monkeypatch.setattr(alerting, "render", lambda a, c, now: (bad.__setitem__(0, a.event["check"] == "bad"), render(a, c, now))[1])
+    monkeypatch.setattr(smtplib.SMTP, "rcpt", rcpt)
+    write_outbox(tmp_path / "alerts.jsonl", alert(30, "bad", "crit"), alert(5, "backup", "crit"))
+    config = write_config(tmp_path, pki, server.port)
+    for _ in range(3):
+        drain(tmp_path, config, "--execute")
+    assert checks(server) == ["backup"]
+
+
+def test_a_test_alert_that_cannot_be_written_says_so(
+    tmp_path: Path, pki: dict[str, Path], server: FakeSmtp, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = write_config(tmp_path, pki, server.port)
+    assert alerting.main(["test-alert", "--config", str(config), "--outbox", str(tmp_path), "--execute"], now=lambda: NOW) == 1
+    assert "was not written" in capsys.readouterr().err

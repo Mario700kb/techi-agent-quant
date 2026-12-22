@@ -20,8 +20,9 @@ drain
 
     * ``sending`` is recorded BEFORE the message data, ``delivered`` after the server accepted it: a
       delivered alert is never sent again;
-    * a transient failure (a 4xx reply, a refused MAIL command, a connection, TLS or timeout error before
-      the data phase) is ``failed``: the run stops and the next run retries it;
+    * a transient failure (a refused MAIL command, a connection, TLS or timeout error before the data
+      phase) is ``failed``: the run stops and the next run retries it. A 4xx reply to RCPT or DATA is ``failed``
+      too, but it concerns one message: the run goes on with the next alert;
     * a permanent refusal of THIS message (a 5xx reply to RCPT or DATA, for example a spam filter) is
       ``rejected`` with the SMTP code only: never retried, and the run continues with the next alert (no
       head-of-line blocking). Three consecutive rejections stop the run (most likely a configuration
@@ -33,8 +34,10 @@ drain
       ``--acknowledge ID`` (it arrived: done) or ``--requeue ID`` (it did not: send it again); ``all``
       applies to every ambiguous alert;
     * alerts older than ``max_alert_age_hours`` are recorded ``expired`` and never sent (a backlog after a
-      long outage, or at the first activation, is not mailed);
-    * a line that is not a health-check alert is recorded ``invalid``.
+      long outage, or at the first activation, is not mailed). Never the last alert of a check that is still
+      critical: it is sent however old it is. A reminder that a later alert of its check replaced expires too;
+    * a line that is not a health-check alert (torn by an interrupted write) is reported itself: one message
+      for the last such line, because an alert may be missing; the others are recorded ``invalid``.
 
     Dry run (default): validates the config and the credential file's owner and mode (the password is not
     read), renders the exact messages of this run, opens no connection and writes nothing.
@@ -48,8 +51,9 @@ drain
 
     Telegram (operator direction 2026-12-22; ``telegram.py``): a config with the format
     ``techi-alert-telegram/1`` sends the same alerts to one chat through the Bot API, with the same ledger
-    rules, limits and exit codes. A refusal (4xx) is transient: it means the token, the chat or the rate, never
-    this message. The text has no address and no long number (``_public``), because Telegram stores it. Each
+    rules, limits and exit codes. A refusal (4xx) is transient: it means the token, the chat or the rate. Only
+    400 and 413 can mean this message: a short plain form is sent at once in its place, so one message never
+    holds back the others; if that is refused too, the chat is the reason and the alerts stay pending. The text has no address and no long number (``_public``), because Telegram stores it. Each
     channel has its own config and its own ledger::
 
     {"format": "techi-alert-telegram/1", "chat_id": 123456789, "credential_file": "...",
@@ -98,8 +102,8 @@ import ssl
 import stat
 import sys
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass, field
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from email import policy
 from email.message import EmailMessage
@@ -109,7 +113,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from deploy.techi_ops import telegram
-from deploy.techi_ops.common import Blocked, OpsError, Refused, dump_json
+from deploy.techi_ops.common import Blocked, OpsError, Refused, append_line, dump_json
 
 FORMAT: Final = "techi-alert-mail/1"
 TELEGRAM_FORMAT: Final = "techi-alert-telegram/1"
@@ -141,12 +145,13 @@ ADDRESS: Final = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+
 HOST: Final = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
 IPV4: Final = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
 LONG_NUMBER: Final = re.compile(r"\b\d{6,}\b")  # an account number, never a time stamp (those hold letters)
-CONTROL: Final = re.compile(r"[\x00-\x1f\x7f]+")
+CONTROL: Final = re.compile(r"[\x00-\x1f\x7f\x85\u2028\u2029\ud800-\udfff]+")  # a lone surrogate stops a send
 TS_FORMAT: Final = "%Y-%m-%dT%H:%M:%SZ"
 DONE: Final = frozenset({"delivered", "expired", "invalid", "rejected", "acknowledged"})
 UNCERTAIN: Final = frozenset({"sending", "uncertain"})
 EXIT_AMBIGUOUS: Final = 4
 MAX_CONSECUTIVE_REJECTIONS: Final = 3
+PER_MESSAGE: Final = ("RCPT ", "DATA ", "SMTPDataError ")  # SMTP refusals of one message, not of the session
 NOT_CONFIGURED: Final = (
     "the e-mail sender is not configured (OD-27 decided e-mail; no provider, account or credential "
     "exists yet): {path} is absent. Alerts stay in the outbox; see deploy/runbooks/alerting.md"
@@ -449,13 +454,21 @@ class Ledger:
     def append(self, alert: Alert, state: str, now: datetime, **extra: str) -> None:
         record = {"format": LEDGER_FORMAT, "id": alert.id, "line": alert.line, "sha256": alert.sha256,
                   "state": state, "at": now.strftime(TS_FORMAT), **extra}  # fmt: skip
-        fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         try:
-            os.write(fd, (json.dumps(record, sort_keys=True) + "\n").encode())
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+            self._drop_torn_tail()
+            append_line(self.path, json.dumps(record, sort_keys=True))
+        except OSError as error:
+            raise OpsError(f"delivery ledger {self.path} cannot be written ({type(error).__name__})") from None
         self.records.append(record)
+
+    def _drop_torn_tail(self) -> None:
+        """A last line without its newline was never a record (``read`` ignores it). Ended by the next record it
+        would read as damage and stop every later alert, so it is cut off. The caller holds the drain lock."""
+        if not self.path.exists():
+            return
+        data = self.path.read_bytes()
+        if data and not data.endswith(b"\n"):
+            os.truncate(self.path, data.rfind(b"\n") + 1)
 
 
 def check_consistency(alerts: list[Alert], ledger: Ledger) -> None:
@@ -488,8 +501,11 @@ class Plan:
 def plan(alerts: list[Alert], ledger: Ledger, config: Config, now: datetime) -> Plan:
     result = Plan()
     last = ledger.last()
+    requeued = {record.get("id") for record in ledger.records if record.get("state") == "requeued"}
     sendable: list[Alert] = []
-    oldest = now - timedelta(hours=config.max_alert_age_hours)
+    damaged: list[Alert] = []
+    oldest = (now - timedelta(hours=config.max_alert_age_hours)).strftime(TS_FORMAT)
+    newest = {alert.event["check"]: alert.line for alert in alerts if alert.event}  # last line of each check
     for alert in alerts:
         state = (last.get(alert.id) or {}).get("state")
         if state in DONE:
@@ -499,11 +515,33 @@ def plan(alerts: list[Alert], ledger: Ledger, config: Config, now: datetime) -> 
             result.ambiguous.append(alert)
             continue
         if alert.event is None:
-            result.invalid.append(alert)
-        elif datetime.strptime(alert.event["ts"], TS_FORMAT).replace(tzinfo=UTC) < oldest:
+            damaged.append(alert)
+            continue
+        current = newest[alert.event["check"]] == alert.line
+        still_critical = current and alert.event["to"] == "crit"
+        replaced = alert.event.get("reminder") is True and not current
+        by_operator = alert.id in requeued  # the operator was told that it is sent again
+        if not by_operator and (replaced or (alert.event["ts"] < oldest and not still_critical)):
             result.expire.append(alert)
         else:
             sendable.append(alert)
+    if damaged:
+        last_damaged = damaged[-1]
+        # its own time is unknown (the next readable line is at least as young), so it never expires
+        ts = next((a.event["ts"] for a in alerts[last_damaged.line:] if a.event), now.strftime(TS_FORMAT))
+        sendable.append(replace(last_damaged, event={
+            "ts": ts, "check": "alert_outbox", "from": "ok", "to": "warn",
+            "detail": f"line {last_damaged.line} of the alert outbox is damaged: an alert may be missing. "
+                      "See the state of every check: techi-healthcheck on the host"}))  # fmt: skip
+        sendable.sort(key=lambda alert: alert.line)
+        result.invalid = damaged[:-1]
+    # alerts the mail server refused one by one go last, the longest untried first: none keeps another from its turn
+    def turn(alert: Alert) -> tuple[bool, str, int]:
+        record = last.get(alert.id) or {}
+        refused = str(record.get("error", "")).startswith(PER_MESSAGE)
+        return refused, str(record.get("at")) if refused else "", alert.line
+
+    sendable.sort(key=turn)
     budget = min(config.max_per_run,
                  max(0, config.max_per_hour - ledger.delivered_since(now - timedelta(hours=1))))  # fmt: skip
     result.send, result.deferred = sendable[:budget], max(0, len(sendable) - budget)
@@ -592,6 +630,15 @@ def render_telegram(alert: Alert, config: TelegramConfig) -> str:
     ])  # fmt: skip
 
 
+def short_telegram(alert: Alert) -> str:
+    """Plain ASCII without the detail: what is sent when Telegram refuses the message itself."""
+    event = alert.event or {}
+    check, before, after, ts = (re.sub(r"[^\x20-\x7e]", "?", _clean(event.get(key), 40))
+                                for key in ("check", "from", "to", "ts"))  # fmt: skip
+    return (f"[TECHI] {check}: {before} -> {after.upper()}\n"
+            f"The full message was refused; it is in the outbox on the host.\n{ts} | {alert.id}")  # fmt: skip
+
+
 # ---------------------------------------------------------------------- transport
 Connect = Callable[[MailConfig, str], smtplib.SMTP]
 
@@ -664,7 +711,8 @@ def _send(smtp: smtplib.SMTP, config: MailConfig, message: EmailMessage,
         for recipient in config.to:
             code, _ = smtp.rcpt(recipient)
             if code not in (250, 251):
-                smtp.rset()
+                with suppress(Exception):  # a server that hangs up now refused this alert all the same
+                    smtp.rset()
                 return _refusal(code), f"RCPT {code}"
     except Exception as error:  # nothing was sent yet: transient
         return "failed", describe(error)
@@ -673,6 +721,8 @@ def _send(smtp: smtplib.SMTP, config: MailConfig, message: EmailMessage,
         # bytes go out as they are: the SMTP policy already gives CRLF line ends
         code, _ = smtp.data(message.as_bytes())
     except smtplib.SMTPDataError as error:  # the DATA command itself was refused before any content
+        with suppress(Exception):
+            smtp.rset()  # the session stays usable for the next alert
         return _refusal(error.smtp_code), describe(error)
     except Exception as error:  # the content may have reached the server
         return "uncertain", describe(error)
@@ -707,7 +757,8 @@ class TelegramChannel:
     def deliver(self, alert: Alert, now: datetime, before: Callable[[], None]) -> tuple[str, str, dict[str, str]]:
         text = render_telegram(alert, self.config)
         html_text = bool(_report(alert.event or {}))
-        return *self.session.send(self.config.chat_id, text, before, html_text), {"channel": "telegram"}
+        state, detail = self.session.send(self.config.chat_id, text, before, html_text, short_telegram(alert))
+        return state, detail, {"channel": "telegram"}
 
     def close(self) -> None:
         self.session.close()
@@ -812,12 +863,12 @@ def drain(config: Config, outbox: Path, ledger_path: Path, *, execute: bool, now
                         continue
                     out(f"techi-alert: alert {alert.id} {state}: {detail}")
                     status = 1
-                    if state == "rejected":
-                        counts["rejected"] += 1
+                    if state == "rejected" or (state == "failed" and detail.startswith(PER_MESSAGE)):
+                        counts["rejected"] += state == "rejected"
                         consecutive += 1
                         if consecutive < MAX_CONSECUTIVE_REJECTIONS:
-                            continue  # a permanent refusal of this message never blocks the next
-                        out(f"techi-alert: {consecutive} consecutive rejections; stopping (check the "
+                            continue  # a refusal of this message never blocks the next (4xx: pending, tried again)
+                        out(f"techi-alert: {consecutive} consecutive refusals; stopping (check the "
                             "sender and recipient configuration)")  # fmt: skip
                     elif state == "uncertain":
                         todo.ambiguous.append(alert)
@@ -850,7 +901,10 @@ def test_alert(
     if not execute:
         out(f"DRY RUN: would append to {outbox}: {json.dumps(event, sort_keys=True)}")
         return 0
-    OutboxNotifier(outbox).send(event)
+    try:
+        OutboxNotifier(outbox).send(event)
+    except OSError as error:  # a full disk, or another writer holds the outbox
+        raise OpsError(f"the test alert was not written ({type(error).__name__}); try again") from None
     out(f"test alert appended to {outbox}; the next `techi-alert drain --execute` delivers it")
     return 0
 

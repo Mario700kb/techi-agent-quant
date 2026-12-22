@@ -40,7 +40,8 @@ The compose overlay set comes from ``--overlay`` or ``TECHI_COMPOSE_OVERLAYS`` (
 ``techi-backup-run``; default ``compose.linode.yaml``), and ``--env-file`` may be repeated, so the
 checks see exactly the running on-prem stack.
 
-Notifications go through an adapter and only on a **state change** (``--state`` file):
+Notifications go through an adapter and only on a **state change** and as a reminder
+while a check stays critical (after one hour, then every six hours; ``--state`` file):
 ``stdout`` (journal) and ``outbox:<file>`` (JSONL, 0600) are implemented. E-mail is the decided
 channel (OD-27), but the health check never sends mail itself: ``techi-alert drain``
 (deploy/techi_ops/alerting.py) delivers the outbox once the operator configures the sender, so
@@ -59,7 +60,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from deploy.techi_ops.backup import DEFER_FILE, default_max_age_hours, offsite_deferral, set_sizes
 from deploy.techi_ops.backup import Ctl as BackupCtl
@@ -67,12 +68,17 @@ from deploy.techi_ops.common import (
     Blocked,
     OpsError,
     Runner,
+    append_line,
     dump_json,
     run_command,
     write_exclusive,
 )
 
 LEVELS = {"ok": 0, "warn": 1, "crit": 2}
+TS_FORMAT: Final = "%Y-%m-%dT%H:%M:%SZ"
+REMINDERS: Final = "_reminders"  # key of the state file next to the check names; an older release ignores it
+UNSENT, MAX_UNSENT = "_unsent", 20  # state file: events the outbox did not take
+REMIND_HOURS: Final = (1, 6)  # a check that stays critical: after one hour, then every six hours
 OVERLAY = re.compile(r"^compose\.[a-z0-9.-]+\.yaml$")
 # One read-only query inside the postgres container; no value of the query reaches the alert text.
 OPS_QUERY = (
@@ -580,10 +586,7 @@ class OutboxNotifier(Notifier):
         self.path = path
 
     def send(self, event: dict[str, Any]) -> None:
-        if not self.path.exists():
-            write_exclusive(self.path, b"")
-        with open(self.path, "a", encoding="utf-8") as handle:
-            handle.write(json.dumps(event, sort_keys=True) + "\n")
+        append_line(self.path, json.dumps(event, sort_keys=True))
 
 
 def notifier(spec: str) -> Notifier:
@@ -599,27 +602,78 @@ def notifier(spec: str) -> Notifier:
     raise ValueError(f"unknown notifier {spec!r}")
 
 
-def transitions(checks: list[Check], state_file: Path | None,
-                now: datetime) -> list[dict[str, Any]]:  # fmt: skip
-    """Alerts for checks whose status changed since the last run (state file, 0600)."""
-    previous: dict[str, str] = {}
+def _seconds_since(stamp: Any, now: datetime) -> float:
+    try:
+        return (now - datetime.strptime(stamp, TS_FORMAT).replace(tzinfo=UTC)).total_seconds()
+    except (TypeError, ValueError):
+        return -1.0  # unknown: due now
+
+
+def transitions(checks: list[Check], state_file: Path | None, now: datetime,
+                send: Callable[[dict[str, Any]], None] = lambda _event: None) -> list[dict[str, Any]]:  # fmt: skip
+    """Alerts for checks whose status changed since the last run (state file, 0600), and reminders while a check
+    stays critical. An event ``send`` could not write is kept in the state and sent first by the next run, also when
+    the check has recovered by then; the error is raised after the state is saved. When the state cannot be saved
+    either, the next run compares with the older state: a change that lasts is raised again."""
+    previous: dict[str, Any] = {}
     if state_file is not None and state_file.is_file():
         try:
             previous = json.loads(state_file.read_text())
         except ValueError:
             previous = {}
-    events = []
-    current = {c.name: c.status for c in checks}
+    if not isinstance(previous, dict):
+        previous = {}
+    reminders = previous.get(REMINDERS)
+    if not isinstance(reminders, dict):
+        reminders = {}
+    waiting = previous.get(UNSENT)
+    waiting = [e for e in waiting if isinstance(e, dict) and "check" in e] if isinstance(waiting, list) else []
+    events: list[dict[str, Any]] = []
+    current: dict[str, Any] = {c.name: c.status for c in checks}
+    kept: dict[str, dict[str, Any]] = {}
+    stamp = now.strftime(TS_FORMAT)
     for check in checks:
         before = previous.get(check.name, "ok")
+        event = {"ts": stamp, "check": check.name, "from": before, "to": check.status, "detail": check.detail}
         if before != check.status:
-            events.append({"ts": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "check": check.name,
-                           "from": before, "to": check.status, "detail": check.detail})  # fmt: skip
+            events.append(event)
+            kept[check.name] = {"at": stamp, "sent": 0}
+        elif check.status == "crit":
+            last = reminders.get(check.name)
+            last = last if isinstance(last, dict) else {"at": stamp, "sent": 0}
+            raw = last.get("sent")
+            sent = raw if isinstance(raw, int) else 0
+            if not 0 <= _seconds_since(last.get("at"), now) < REMIND_HOURS[1 if sent > 0 else 0] * 3600:
+                events.append({**event, "reminder": True})
+                last = {"at": stamp, "sent": sent + 1}
+            kept[check.name] = last
+    current[REMINDERS] = {name: kept[name] for name in kept if current[name] == "crit"}
+    unsent, failure = [*waiting, *events], None
+    while unsent and failure is None:
+        try:
+            send(unsent[0])
+            unsent.pop(0)
+        except OSError as error:
+            failure = error
+    if len(unsent) > MAX_UNSENT:  # the state file stays small: only failures are kept
+        unsent = [e for e in unsent if e.get("to") == "crit"][-MAX_UNSENT:]
+    if unsent:
+        current[UNSENT] = [{**e, "detail": str(e.get("detail"))[:200]} for e in unsent]
     if state_file is not None:
+        data = json.dumps(current).encode()
         tmp = state_file.with_name(state_file.name + ".tmp")
-        tmp.unlink(missing_ok=True)
-        write_exclusive(tmp, json.dumps(current).encode())
-        os.replace(tmp, state_file)
+        try:
+            tmp.unlink(missing_ok=True)
+            write_exclusive(tmp, data)
+            os.replace(tmp, state_file)
+        except OSError:  # a full disk still takes the bytes of the existing file; else every run repeats the alerts
+            if not state_file.is_file():
+                raise
+            with open(state_file, "r+b") as handle:
+                handle.write(data)
+                handle.truncate()
+    if failure is not None:
+        raise failure
     return events
 
 
@@ -737,14 +791,27 @@ def main(argv: list[str] | None = None, monitor: Monitor | None = None) -> int:
     checks = [collect() for name, collect in collectors.items() if name not in args.skip]
     overall = worst(checks)
     now = monitor.now()
-    for event in transitions(checks, Path(args.state) if args.state else None, now):
+
+    def notify(event: dict[str, Any]) -> None:
         for target in notifiers:
             target.send(event)
+
+    failed = []
+    try:
+        transitions(checks, Path(args.state) if args.state else None, now, notify)
+    except OSError as error:  # e.g. a full disk: the state is not saved, so the next run raises the alerts again
+        failed.append(f"alerts or their state could not be written ({type(error).__name__}); the next run tries again")
     if args.report:
-        write_report(Path(args.report), overall, checks, now)
+        try:
+            write_report(Path(args.report), overall, checks, now)
+        except OSError as error:
+            failed.append(f"the report could not be written ({type(error).__name__})")
     if args.json:
         print(dump_json({"status": overall, "checks": [c.as_dict() for c in checks]}))
     else:
         for check in checks:
             print(f"{check.status.upper():<5} {check.name:<11} {check.detail}")
+    if failed:  # never exit 1: systemd counts it as a success (SuccessExitStatus=1)
+        print(f"techi-healthcheck: {'; '.join(failed)}", file=sys.stderr)
+        return LEVELS["crit"]
     return LEVELS[overall]

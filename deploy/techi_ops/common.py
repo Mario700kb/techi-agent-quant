@@ -9,10 +9,16 @@ import os
 import re
 import stat
 import subprocess
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # Windows: development and tests only
+    fcntl = None  # type: ignore[assignment]
 
 EXIT_OK, EXIT_FAIL, EXIT_REFUSED, EXIT_BLOCKED = 0, 1, 2, 3
 
@@ -124,6 +130,38 @@ def write_exclusive(path: Path, data: bytes, mode: int = 0o600) -> None:
         handle.write(data)
 
 
+def lock_file(fd: int, seconds: float = 10.0) -> None:
+    """Exclusive lock with a time limit: a suspended holder must not hang a health check without end."""
+    if fcntl is None:
+        return
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            return fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise
+        time.sleep(0.05)
+
+
+def append_line(path: Path, line: str) -> None:
+    """Append one complete line (0600, fsync). A line torn by an earlier interrupted write is ended first, so it
+    never takes this one with it. A short write raises: the caller must not record the line as written."""
+    data = line.encode() + b"\n"
+    fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
+    try:
+        lock_file(fd)  # another writer in the middle of its line is not a torn line
+        if os.fstat(fd).st_size:
+            os.lseek(fd, -1, os.SEEK_END)
+            if os.read(fd, 1) != b"\n":
+                data = b"\n" + data
+        if os.write(fd, data) != len(data):
+            raise OSError(f"short write to {path}")
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def dump_json(value: Any) -> str:
     return json.dumps(value, indent=2, sort_keys=True)
 
@@ -138,9 +176,9 @@ class Result:
 Runner = Callable[[Sequence[str]], Result]
 
 
-def run_command(args: Sequence[str]) -> Result:
+def run_command(args: Sequence[str], errors: str = "strict", pass_fds: Sequence[int] = ()) -> Result:
     # argv list, shell=False; the program is a fixed tool name (docker, age) or an explicit path
     # stdin is closed: the output is captured, so a question of the tool would wait unseen
     completed = subprocess.run(list(args), capture_output=True, text=True, check=False,  # noqa: S603
-                               stdin=subprocess.DEVNULL)  # fmt: skip
+                               stdin=subprocess.DEVNULL, errors=errors, pass_fds=pass_fds)  # fmt: skip
     return Result(completed.returncode, completed.stdout, completed.stderr)

@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from deploy.techi_ops import alerting, telegram
+from deploy.techi_ops.monitor import OutboxNotifier
 from tests.markers import posix_only
 from tests.test_alert_mail import NOW, ROOT, alert, drain, pki, states, write_outbox
 
@@ -97,13 +98,110 @@ def test_each_alert_reaches_the_chat_once(tmp_path: Path, api: Api) -> None:
     assert [s for _, s in states(tmp_path)] == ["sending", "delivered"] * 2
 
 
-@pytest.mark.parametrize("status", [401, 403, 400, 429])
+@pytest.mark.parametrize("status", [401, 403, 429])
 def test_a_refusal_keeps_the_alert_for_the_next_run(tmp_path: Path, api: Api, status: int) -> None:
     config = write_config(tmp_path)
     write_outbox(tmp_path / "alerts.jsonl", alert(9), alert(5))
     api.replies = [status]
     assert drain(tmp_path, config, "--execute") == 1 and len(api.paths) == 1
     assert drain(tmp_path, config, "--execute") == 0 and len(api.sent) == 2
+
+
+@pytest.mark.parametrize("status", [400, 413])
+def test_a_message_telegram_refuses_goes_out_short_and_never_holds_back_the_next(
+    tmp_path: Path, api: Api, status: int
+) -> None:
+    config = write_config(tmp_path)
+    write_outbox(tmp_path / "alerts.jsonl", alert(9, "backup\ud800", "crit"), alert(5, "disk"))
+    api.replies = [status]
+    assert drain(tmp_path, config, "--execute") == 0 and len(api.paths) == 3
+    assert "backup: ok -> CRIT" in api.sent[0]["text"] and "backup detail" not in api.sent[0]["text"]
+    assert "disk detail" in api.sent[1]["text"]
+    assert drain(tmp_path, config, "--execute") == 0 and len(api.sent) == 2
+
+
+def test_a_refused_short_form_means_the_chat_so_every_alert_stays_pending(tmp_path: Path, api: Api) -> None:
+    config = write_config(tmp_path)
+    write_outbox(tmp_path / "alerts.jsonl", alert(9), alert(5))
+    api.replies = [400, 400]
+    assert drain(tmp_path, config, "--execute") == 1 and len(api.paths) == 2 and api.sent == []
+    assert drain(tmp_path, config, "--execute") == 0 and len(api.sent) == 2
+
+
+def test_a_critical_alert_outlives_an_outage_of_more_than_a_day(tmp_path: Path, api: Api) -> None:
+    config, hour = write_config(tmp_path), 60
+    write_outbox(tmp_path / "alerts.jsonl",
+                 alert(50 * hour, "backup", "crit"), alert(40 * hour, "disk", "crit"),
+                 {**alert(49 * hour, "backup", "crit"), "reminder": True},
+                 alert(39 * hour, "disk", "ok"), alert(38 * hour, "memory", "warn"))  # fmt: skip
+    assert drain(tmp_path, config, "--execute") == 0
+    assert [m["text"].splitlines()[1] for m in api.sent] == ["backup detail"]  # once, although it is still critical
+    assert drain(tmp_path, config, "--execute") == 0 and len(api.sent) == 1
+
+
+def test_missed_reminders_arrive_as_one(tmp_path: Path, api: Api) -> None:
+    config = write_config(tmp_path)
+    reminder = {**alert(0, "backup", "crit"), "reminder": True}
+    write_outbox(tmp_path / "alerts.jsonl", alert(800, "backup", "crit"),
+                 *({**reminder, "detail": f"reminder {n}"} for n in range(3)))  # fmt: skip
+    assert drain(tmp_path, config, "--execute") == 0
+    assert [m["text"].splitlines()[1] for m in api.sent] == ["backup detail", "reminder 2"]
+
+
+def test_an_interrupted_write_costs_at_most_its_own_line_and_is_reported(tmp_path: Path, api: Api) -> None:
+    config, outbox = write_config(tmp_path), tmp_path / "alerts.jsonl"
+    outbox.write_text('{"check": "disk", "to": "wa')
+    OutboxNotifier(outbox).send(alert(1, "backup", "crit"))
+    assert drain(tmp_path, config, "--execute") == 0
+    assert "alert_outbox: ok -> WARN" in api.sent[0]["text"] and "line 1 " in api.sent[0]["text"]
+    assert "backup: ok -> CRIT" in api.sent[1]["text"]
+    assert drain(tmp_path, config, "--execute") == 0 and len(api.sent) == 2
+
+
+def test_a_damaged_line_is_reported_even_after_a_long_outage(tmp_path: Path, api: Api) -> None:
+    config, outbox = write_config(tmp_path), tmp_path / "alerts.jsonl"
+    outbox.write_text('{"check": "ba\n')
+    write_outbox(outbox, alert(30 * 60, "disk", "warn"))
+    assert drain(tmp_path, config, "--execute") == 0
+    assert len(api.sent) == 1 and "alert_outbox" in api.sent[0]["text"]
+
+
+def test_a_reminder_sent_again_by_the_operator_is_sent(tmp_path: Path, api: Api) -> None:
+    config = write_config(tmp_path)
+    write_outbox(tmp_path / "alerts.jsonl", {**alert(400, "backup", "crit"), "reminder": True})
+    api.replies = [0]
+    assert drain(tmp_path, config, "--execute") == 4
+    write_outbox(tmp_path / "alerts.jsonl", {**alert(40, "backup", "crit"), "reminder": True})
+    api.replies = [429]  # refused for now: the operator's order still stands on the next run
+    assert drain(tmp_path, config, "--execute", "--requeue", "all") == 1 and api.sent == []
+    assert drain(tmp_path, config, "--execute") == 0 and len(api.sent) == 2
+
+
+def test_a_ledger_that_cannot_be_written_sends_nothing(
+    tmp_path: Path, api: Api, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = write_config(tmp_path)
+    write_outbox(tmp_path / "alerts.jsonl", alert(9))
+
+    def full(_path: Path, _line: str) -> None:
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(alerting, "append_line", full)
+        assert drain(tmp_path, config, "--execute") == 1 and api.paths == []
+    assert "cannot be written" in capsys.readouterr().err
+    assert drain(tmp_path, config, "--execute") == 0 and len(api.sent) == 1
+
+
+def test_a_torn_ledger_record_never_stops_later_alerts(tmp_path: Path, api: Api) -> None:
+    config, ledger = write_config(tmp_path), tmp_path / "ledger.jsonl"
+    write_outbox(tmp_path / "alerts.jsonl", alert(9))
+    assert drain(tmp_path, config, "--execute") == 0
+    with open(ledger, "a", encoding="utf-8") as handle:
+        handle.write('{"at": "2026')
+    for n in (2, 3):
+        write_outbox(tmp_path / "alerts.jsonl", alert(1, f"check{n}", "crit"))
+        assert drain(tmp_path, config, "--execute") == 0 and len(api.sent) == n
 
 
 @pytest.mark.parametrize("status", [0, 502])

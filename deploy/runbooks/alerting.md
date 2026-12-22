@@ -15,15 +15,33 @@ check (`techi-healthcheck`, timer every 5 minutes) is unchanged and still writes
 | Delivery ledger | `/var/lib/techi-ops/alert-mail-ledger.jsonl` (root, 0600) | append-only: `sending` / `delivered` / `failed` / `rejected` / `uncertain` / `requeued` / `acknowledged` / `expired` / `invalid` per alert |
 
 Delivery rules (tested in `tests/test_alert_mail.py`): a delivered alert is never sent again. A transient failure
-(4xx reply, connection, TLS or timeout error) is `failed`: the run stops and the next run retries it. A permanent
+(connection, TLS or timeout error, a refused sender) is `failed`: the run stops and the next run retries it; after a 4xx
+reply to one message the run goes on with the next alert and tries that one again later. A permanent
 refusal of one message (5xx to RCPT or DATA, for example a spam filter) is `rejected` with the SMTP code only, never
-retried, and the run continues with the next alert (three consecutive rejections stop the run: most likely a
+retried, and the run continues with the next alert (three consecutive refusals stop the run: most likely a
 configuration problem). Delivery is at most once: a connection lost during the data phase (`uncertain`), or a run
 killed between `sending` and its outcome, makes the alert AMBIGUOUS; it is never retried automatically and every run
 exits 4 until the operator decides (section 5). Alerts older than `max_alert_age_hours` (default 24) are recorded `expired`, not mailed (no backlog storm
-at the first activation); at most `max_per_run` (10) per run and `max_per_hour` (30) per rolling hour. STARTTLS or
+at the first activation), except the last alert of a check that is still critical: it is sent however old it is; at most `max_per_run` (10) per run and `max_per_hour` (30) per rolling hour. STARTTLS or
 implicit TLS only, certificate and host name always verified, TLS 1.2 or newer. The password is read only from the
 credential file named in the config, never from the environment, and never printed.
+
+No critical alert is lost (P1-15; in Git since 2026-12-22, **not installed yet**):
+
+- an alert the outbox did not take (full disk, locked file) is kept in the state file of the health check and written first by
+  the next run, also when the check has recovered. Only when the state file cannot be written either can a short failure
+  pass without a message; the unit then ends with exit 2 and the journal says so;
+- a check that stays critical is reminded after one hour, then every six hours; a warning is not. Reminders missed during an
+  outage arrive as one;
+- a line torn by an interrupted write no longer takes the next alert with it. It is reported once as `alert_outbox: ok -> WARN`:
+  an alert may be missing, so look at `techi-healthcheck`;
+- Telegram only: a message refused with 400 or 413 is replaced at once by a short plain form. If that is refused too,
+  the chat is the reason and every alert stays pending.
+
+**Install order** (the files import from each other; an import error ends with exit 1, which systemd counts as a success):
+stop `techi-healthcheck.timer`, `techi-alert-telegram.timer` and `techi-daily-summary.timer`; copy `common.py`, `dbroles.py`, `telegram.py`,
+`alerting.py`, `monitor.py`, `daily_summary.py` in this order; run `techi-healthcheck` and `techi-alert drain` (dry run) once by hand; start the
+timers. Rollback: the same stop, the reverse order, the same two runs.
 
 Since 2026-12-22 the `backup` check is also `crit` when the backup or prune unit failed, and `worker` when the
 research launcher unit is not running; `backup` warns when a backup job needs 70 % of its memory limit. Without a channel they
@@ -43,7 +61,7 @@ command line. Open the new bot and press **Start**. Then on the host, after a wr
 
 ```bash
 # files of the release commit through the manifest (host-tooling-install.md section 2):
-#   techi_ops/telegram.py, techi_ops/alerting.py, techi_ops/monitor.py, bin/techi-alert
+#   techi_ops/common.py, techi_ops/telegram.py, techi_ops/alerting.py, techi_ops/monitor.py, bin/techi-alert
 CRED=<absolute path outside /home and /root; not recorded in Git>
 sudo install -o root -g root -m 0600 /dev/null "$CRED"
 sudo bash -c 'read -rsp "Bot token: " p; printf "%s\n" "$p" > "$0"; unset p; echo' "$CRED"
@@ -78,7 +96,7 @@ the service before the next close (17:00 New York).
 
 ```bash
 # files of the release commit through the manifest (host-tooling-install.md section 2):
-#   techi_ops/daily_summary.py, techi_ops/alerting.py, techi_ops/telegram.py, bin/techi-daily-summary
+#   techi_ops/common.py, techi_ops/telegram.py, techi_ops/alerting.py, techi_ops/daily_summary.py, bin/techi-daily-summary
 # the manifest does not cover deploy/systemd: compare techi-daily-summary.{service,timer} by hand (section 2)
 sudo bash -c 'set -a; . /etc/techi/compose-stack.env; exec /opt/techi/deploy/bin/techi-daily-summary'   # dry run
 sudo install -o root -g root -m 0644 /opt/techi/deploy/systemd/techi-daily-summary.{service,timer} /etc/systemd/system/
@@ -105,8 +123,8 @@ dry run, and a `techi-alert drain` dry run while a summary is pending, with `>/d
 
 ## 2. Install (operator, after a written approval of this exact action)
 
-Stage the release commit's `deploy/techi_ops/alerting.py`, `deploy/bin/techi-alert` and `deploy/techi_ops/monitor.py`
-through the host tooling manifest (`host-tooling-install.md` section 2: it covers `deploy/bin`, `deploy/techi_ops` and
+Stage the release commit's `deploy/techi_ops/common.py`, `telegram.py`, `alerting.py`, `monitor.py` and
+`deploy/bin/techi-alert` through the host tooling manifest (`host-tooling-install.md` section 2: it covers `deploy/bin`, `deploy/techi_ops` and
 `deploy/host`, and their sha256 lines are checked before installing). The manifest does NOT cover `deploy/systemd`:
 before section 4 compare each unit template by hand with the release commit
 (`sha256sum <staged file>` against `git show <release-commit>:deploy/systemd/<name> | sha256sum`).
@@ -171,7 +189,7 @@ wait for the operator (takes precedence over 1).
 - **Refused: the outbox no longer matches the delivery ledger**: someone rewrote or truncated the outbox. Nothing is
   sent (a re-send could duplicate every alert). Never edit the outbox or the ledger. To start over deliberately: stop
   the timer, rename both files with the same date suffix (they are evidence; never delete them), start the timer.
-- Size: one outbox line per state change (a few hundred bytes); no rotation is needed in normal operation.
+- Size: one outbox line per state change or reminder (a few hundred bytes); no rotation is needed in normal operation.
 
 ## 6. Rollback
 
