@@ -156,7 +156,7 @@ class TestTopology:
         )
 
     def test_split_host_https_with_configuration(self) -> None:
-        topo = self.detect("https://10.5.50.20:8765", "Windows", "Linux", topology_override="split")
+        topo = self.detect("https://10.0.0.20:8765", "Windows", "Linux", topology_override="split")
         assert topo["kind"] == "split" and topo["warnings"] == []
         assert {n["role"]: n for n in topo["nodes"]}["gateway"]["location"] == "another machine"
 

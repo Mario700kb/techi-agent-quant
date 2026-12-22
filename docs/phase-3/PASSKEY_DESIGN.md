@@ -7,9 +7,9 @@ where it differs from the proposal.
 ## 1. Why now
 
 - The operator moved dashboard access behind NPM on 2026-11-30: `https://quant.techi.com.al`, Let's Encrypt
-  certificate `*.techi.com.al` (verified from the Mac and the host 2026-11-30; NPM `10.5.50.79` is a trusted proxy,
+  certificate `*.techi.com.al` (verified from the Mac and the host 2026-11-30; NPM `<npm-proxy-ip>` is a trusted proxy,
   `MAQ_API_PUBLIC_ORIGIN=https://quant.techi.com.al`).
-- WebAuthn needs a registrable domain and a trusted TLS certificate. The IP edge `https://10.5.50.215:8443` (Caddy
+- WebAuthn needs a registrable domain and a trusted TLS certificate. The IP edge `https://<vm-ip>:8443` (Caddy
   local CA, IP SAN) can never host passkeys, but the NPM host can.
 - A passkey cannot be phished, holds no shared secret on the server, and needs no TOTP code. Today a typo in
   the password counts towards the lockout (10 failures since 973fe1e).
@@ -75,7 +75,9 @@ New table `operator_passkeys`:
 ## 5. Changes to invariants
 
 - `PUBLIC_ROUTES` grows from 4 to 6 (`POST /auth/passkey/options`, `POST /auth/passkey/verify`). This needs the
-  ADR-0015 amendment and an update of the route-count tests and CLAUDE.md ("the public route list stays exactly four").
+  ADR-0015 amendment and an update of the route-count tests and CLAUDE.md, which said "the public route list stays
+  exactly four". Done with OD-36 A: CLAUDE.md now says the public list stays exactly six (four + the two passkey
+  sign-in routes).
 - "TOTP is mandatory" becomes "every full session needs two factors: password + TOTP, password + recovery code, or a
   user-verified passkey". There is still no bypass flag.
 - New dependency: `webauthn` (Duo Labs py_webauthn), in `packages/maq-api` only. It needs the usual dependency review
@@ -107,7 +109,7 @@ New table `operator_passkeys`:
   EdDSA (Ed25519) and RS256 with at least 2048 bits.
 - **Origin and RP ID** are derived from `MAQ_API_PUBLIC_ORIGIN` (production: `https://quant.techi.com.al` →
   RP ID `quant.techi.com.al`). An http origin or an IP address disables passkeys. `MAQ_API_PASSKEYS=0` turns them off
-  without a rebuild. The IP edge `https://10.5.50.215:8443` keeps password + TOTP unchanged.
+  without a rebuild. The IP edge `https://<vm-ip>:8443` keeps password + TOTP unchanged.
 - **Challenges:** 32 random bytes, 2 minutes, single use (removed on first use whatever the outcome), held in
   process memory (bounded to 256). A sign-in challenge is bound to the browser by the cookie
   `__Host-techi_passkey` (HttpOnly, Secure, SameSite=Strict, Path=/, 2 minutes); a registration challenge to the

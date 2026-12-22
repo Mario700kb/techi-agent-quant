@@ -225,7 +225,7 @@ def test_passkeys_need_an_https_domain_origin(make_client: Callable[..., TestCli
     assert plain.post(f"{API}/auth/passkey/options").status_code == 404
     settings = plain.app.state.context.settings  # type: ignore[attr-defined]
     for origin, expected in (("https://quant.techi.com.al", ("quant.techi.com.al", "https://quant.techi.com.al")),
-                             ("https://10.5.50.215:8443", None), ("http://quant.techi.com.al", None),
+                             ("https://10.0.0.15:8443", None), ("http://quant.techi.com.al", None),
                              ("http://localhost:5173", ("localhost", "http://localhost:5173")),
                              ("http://127.0.0.1:5173", None)):  # fmt: skip
         assert replace(settings, public_origin=origin).passkey_rp == expected
@@ -320,7 +320,7 @@ def test_unauthorized_enrollment_is_refused(pk_client: TestClient) -> None:
     ("change", "reason"),
     [
         ({"origin": "https://evil.example"}, "origin_mismatch"),
-        ({"origin": "https://10.5.50.215:8443"}, "origin_mismatch"),
+        ({"origin": "https://10.0.0.15:8443"}, "origin_mismatch"),
         ({"rp_id": "evil.example"}, "rp_id_mismatch"),
         ({"uv": False}, "user_not_verified"),
         ({"up": False}, "user_not_present"),

@@ -1744,10 +1744,10 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Status: OPEN.** No written operator decision recorded.
 
 - **Read-only investigation 2026-11-30 (OD-36 work; no production change):**
-  - Every home / ZeroTier client reaches the VM through the router NAT and appears as `10.5.50.1`, on the IP edge
-    (`DOCKER-USER` allows `10.5.50.1` and `10.5.50.111` on :8443) and through NPM (`10.5.50.79` → API :8000, chain
+  - Every home / ZeroTier client reaches the VM through the router NAT and appears as `<router-ip>`, on the IP edge
+    (`DOCKER-USER` allows `<router-ip>` and `<second-allowed-ip>` on :8443) and through NPM (`<npm-proxy-ip>` → API :8000, chain
     `TECHI-NPM-API` allows only the NPM address). One address stands for "the router and everything behind it".
-  - The API (`serve --behind-proxy`, uvicorn 0.54) honours `X-Forwarded-*` only from `10.5.50.79` and `172.30.0.2`
+  - The API (`serve --behind-proxy`, uvicorn 0.54) honours `X-Forwarded-*` only from `<npm-proxy-ip>` and `172.30.0.2`
     and takes the right-most untrusted address. A client-sent `X-Forwarded-For` or `Forwarded` is ignored on both
     paths. The Caddy edge overwrites `X-Forwarded-For` and drops `X-Real-IP`.
   - **Finding (MEDIUM):** through NPM a client-sent `X-Real-IP` becomes the client address the API sees (probe:

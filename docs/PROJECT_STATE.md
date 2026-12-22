@@ -166,12 +166,12 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
 ### Passkey sign-in and NPM access (OD-36 A, 2026-11-30)
 
 - **NPM:** the operator moved dashboard access behind the central NPM: `https://quant.techi.com.al` (Let's Encrypt
-  `*.techi.com.al`, valid to 2027-02-05; NPM `10.5.50.79` → API :8000, source-restricted). The Caddy IP edge
-  `https://10.5.50.215:8443` stays available. Verified read-only 2026-11-30.
+  `*.techi.com.al`, valid to 2027-02-05; NPM `<npm-proxy-ip>` → API :8000, source-restricted). The Caddy IP edge
+  `https://<vm-ip>:8443` stays available. Verified read-only 2026-11-30.
 - **OD-36 A approved:** passkey (WebAuthn) sign-in, implemented on `techi/development` with the lockout threshold 10 and
   safe recovery ([PASSKEY_DESIGN](phase-3/PASSKEY_DESIGN.md) §8–9). **Not deployed**: release candidate A7 RC7 awaits
   a separate operator approval ([RELEASE_STATUS §6e](RELEASE_STATUS.md#6e-a7-releases-2026-11-30)).
-- **M-28 / OD-35 (read-only):** all home clients appear as the router address `10.5.50.1`; through NPM a client-sent
+- **M-28 / OD-35 (read-only):** all home clients appear as the router address `<router-ip>`; through NPM a client-sent
   `X-Real-IP` sets the client address the API sees (rate-limit evasion, client-chosen session/audit address; no
   privilege). Recommended NPM change recorded in [OD-35](phase-3/DECISIONS.md#od-35); not made.
 

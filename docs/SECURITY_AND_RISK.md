@@ -196,6 +196,7 @@ accounts is **NOT VERIFIED**. This file does not reproduce them.
 |---|---|---|---|
 | Agent Quant | one 8-digit number ending in 361 | `packages/maq-api/tests/test_ea_bridge.py`, `services/mt5-gateway/tests/test_gateway_ea.py` | `techi/v0350`, `techi/v0350-release`, `techi/v0351-promotion`, `techi/v0351-release` |
 | Gold Bot | a different 8-digit number ending in 361 | `tests/demo_exec.cpp`, `tests/scalp_exec.cpp`, `tests/host/DemoBroker.mqh` | R5 (`DemoBroker.mqh`, `demo_exec.cpp` only), R6.2, R6.3 research, R6.4 |
+| Agent Quant (found 2026-12-22) | a third 8-digit number ending in 361 (value A), not the one above | `packages/maq-api/tests/test_terminal_lifecycle.py` (a copied MT5 journal line), `docs/evidence/ire7/ATTEMPT_001.json` (an MT5 Strategy Tester report file name, which MT5 names after the account login) | `techi/development` and history since 2026-12-01 |
 
 - The production gateway's active IC Markets DEMO account is also masked `*****361` (A0 A1-F05). Whether either
   fixture equals it is NOT VERIFIED (the comparison needs the unmasked login, which agents must not read).
@@ -204,6 +205,10 @@ accounts is **NOT VERIFIED**. This file does not reproduce them.
 - **Recommended (operator decision, no action taken):** the operator compares the two values with the real accounts.
   If either is real, replace it with an obviously synthetic value in a reviewed commit. History rewriting is not
   recommended: the repositories are private and the value is not a credential.
+- **Public repository (2026-12-22 audit, `tasks/consolidation-audit-20261222/public-exposure-audit.md` outside Git):** value A is
+  probably a real DEMO login (MT5 generated the report name). Remediation without rewriting history: the operator
+  compares the values; a real value in a test is replaced by a synthetic one in a reviewed commit; recorded evidence
+  stays as recorded; history is accepted. No rotation is needed (identifier, DEMO account, no credential exposed).
 - **Premise changed (2026-12-22):** the Agent Quant repository is now public, so the recommendation above rests on a
   premise that no longer holds; this item needs the operator's re-decision (no action taken).
 

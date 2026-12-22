@@ -555,7 +555,7 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
     5. Phone for a desktop (QR / hybrid): sign in on the desktop with the phone's passkey.
     6. Cancel the device prompt once: no error, nothing saved.
     7. Rename one passkey. Remove it with the password and a new code; that device can no longer sign in.
-    8. Fallback: password + TOTP still works at https://quant.techi.com.al and at https://10.5.50.215:8443. The IP
+    8. Fallback: password + TOTP still works at https://quant.techi.com.al and at https://<vm-ip>:8443. The IP
        address shows no passkey button.
     9. Configuration history / audit shows `auth.passkey_registered`, `auth.passkey_revoked` and
        `auth.login_succeeded` with factor `passkey`.
@@ -579,7 +579,7 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
     - Rollback: `techi.env.pre-a7-rc7` (RC6) after `db downgrade --to 0017_scheduler_context`; not needed.
   - **Pre-existing, not caused by RC7:** behind the proxy the only allowed Origin is `MAQ_API_PUBLIC_ORIGIN`
     (`https://quant.techi.com.al`, set by the NPM overlay). Non-GET requests through the IP edge
-    `https://10.5.50.215:8443`, sign-in included, therefore answer `403 origin_refused`; this was already seen at
+    `https://<vm-ip>:8443`, sign-in included, therefore answer `403 origin_refused`; this was already seen at
     20:40 on RC6. Password + TOTP works at `https://quant.techi.com.al`. Restoring sign-in on the IP address needs a
     configuration decision, which is outside this release.
   - **M-28 risk acceptance (operator, 2026-11-30):** the operator accepts the temporary residual risk of M-28 / OD-35
