@@ -97,12 +97,12 @@ These three weigh more for reliability than any new feature.
 |---|---|---|
 | A0 audit | complete | nothing (#7) |
 | A1 pending releases | partial | Part A waits for OD-10, OD-12 and OD-13 (#19); ADR status waits for OD-31 (#20); observe the clock change of 2027-03-14 (#10) |
-| A2 stabilization | partial | restore drill (#8); alert channel (#14); first CI run on GitHub (#15); egress allowlist (#17); NPM (#12) |
+| A2 stabilization | partial | restore drill (#8); alert channel (#14); first CI run on GitHub (#15; passed 2026-12-19); egress allowlist (#17); NPM (#12) |
 | A3 research engine | complete, conditional | nothing new |
 | A4 evidence | partial | the DEMO ledger is empty until recording starts |
 | A5 factory and learning | partial | in production; no strategy has qualified |
 | A6 historical data | partial | hold-out custody (OD-07) |
-| A7 AI and PAPER | partial | Fusion 2.1 experiments run; Scalping PAPER waits for its activation (#31) |
+| A7 AI and PAPER | partial | Fusion 2.1 experiments run; Scalping PAPER protocol 4 activated by the operator 2026-12-22 (#31) |
 | A8 dashboard | partial | charts (section 4) |
 | A9 final acceptance | not started | after A1 to A8 |
 | B1 EA safety | complete, conditional | nothing new |
@@ -135,6 +135,16 @@ Every step is its own release with its own approval. Nothing here lifts a lock, 
 | 4 | activation | scalping protocol 2 on *****870 | not started | 2 to 3 trading days of measurement; the operator's own activation |
 
 **Done on 2026-12-19/20:** scalping protocol 1 activated by the operator; the three releases in one closed market (operator decision: no waiting weeks).
+
+**State on 2026-12-22** (facts from the records; no decision is made here):
+
+| Item | State on 2026-12-22 | Evidence |
+|---|---|---|
+| Scalping protocol 2 | deployed with v03.27.0-rc3 (2026-12-20); the running protocol 1 experiment went on under protocol 1 | [record](../evidence/deploy/V03270_RC3_DEPLOYMENT.json) |
+| Scalping protocol 3 | deployed with v03.28.0-rc1, not offered | [record](../evidence/deploy/V03280_RC1_DEPLOYMENT.json) |
+| Scalping protocol 4 | offered in v03.29.0-rc1 (2026-12-21); activated by the operator on 2026-12-22 at 01:57:04 UTC on *****870 | [offer](../evidence/deploy/V03290_RC1_DEPLOYMENT.json), [activation](../evidence/deploy/SCALPING_P4_ACTIVATION_2026-12-22.json) |
+| CI | on GitHub Actions: first passing manual full run 2026-12-19, `fast.yml` per push since 2026-12-20 (#15) | [record](../evidence/release/CI_PERFORMANCE_2026_12_20.json) |
+| Migration 0027 (N-8) | deployed 2026-12-20 with v03.27.0-rc3 | [record](../evidence/deploy/V03270_RC3_DEPLOYMENT.json) |
 **Next, each with its own approval:** both account types declared, then the second price source (`prices`); protocol 2 after its measured coverage; the
 gateway on *****870, then on *****361 by 2027-02-28. The results of the final verification and the open findings are in the
 [record](../evidence/release/NEXT_WAVE_2026_12_CANDIDATES.json), section `final_verification`.
@@ -170,7 +180,7 @@ Full CI runs on GitHub (OD-29).
 | N-5 | One controlled change of the primary MT5 gateway? | open; by 2027-02-28 |
 | N-6 | Price history from 2026-08-10 on in the chart? | decided for the operator's display only; never research |
 | N-7 | Investor password for *****870 (#25)? | open |
-| N-8 | Migration 0027 in production? | open |
+| N-8 | Migration 0027 in production? | deployed 2026-12-20 with v03.27.0-rc3 ([record](../evidence/deploy/V03270_RC3_DEPLOYMENT.json)) |
 
 ## 7. What was not checked
 

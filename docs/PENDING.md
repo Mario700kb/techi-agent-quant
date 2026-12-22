@@ -8,7 +8,7 @@
 
 **Ground rules:**
 - The decision register records approvals and their scope. OD-25 A covers Wave 1 local code and synthetic tests.
-- A0 is a **CONDITIONAL PASS**. The waiver of I-01, I-03 and I-04 is **not granted**.
+- A0 is a **PASS with waivers**: the waiver of I-01, I-03 and I-04 was granted on 2026-11-30 ([DECISIONS](phase-3/DECISIONS.md#operator-decisions-2026-12-11), "Record correction (2026-12-11)").
 - **A2, A1 D3 and A8 UI-1 have started.** Their Wave 1 implementations are integrated in development. **B5 is BLOCKED**.
 - **Locks are unchanged:**
   - `BROKER_WRITES_LOCKED=True`;
@@ -142,7 +142,8 @@
     restriction on the share (operator), drill D1 (prepared separately, scratch VM, never production), prune --apply and
     backup-mode decisions later.
   - **Decision 2026-12-09 (operator): P0-08 and OD-02 accepted as complete; backup implementation phase CLOSED.** The
-    operator visually verified the files on the NAS. Automated local + NAS backups stay operational; local retention
+    operator visually verified the files on the NAS. Automated local + NAS backups stay operational (*later: the NAS copy is
+    disabled by operator policy since 2026-12-13; verified local backups only, [OD-02](phase-3/DECISIONS.md#state-20261219)*); local retention
     unchanged; offsite pruning stays a dry run; encryption, sha256 verification and identity checks preserved. **D1 is
     DEFERRED by explicit operator decision (not passed)**: no test VM, no further backup or restore tests. Residual risks
     and NAS limitations recorded in DECISIONS.md#od-02. Next: P0-10 (dedicated DEMO account isolation, OD-28).
@@ -370,7 +371,7 @@ Secret rotation, credentials, Windows execution and broker-account actions are *
 
 | Phase | Status | Next concrete action | Blocking gate (see CRITICAL_PATH §5) |
 |---|---|---|---|
-| A0 | COMPLETE (CONDITIONAL PASS) | Operator records the waiver decision for I-01/I-03/I-04 | G0 |
+| A0 | COMPLETE (PASS with waivers of I-01/I-03/I-04, 2026-11-30) | Done: waiver recorded (waiver granted 2026-11-30: [DECISIONS](phase-3/DECISIONS.md#operator-decisions-2026-12-11), "Record correction (2026-12-11)") | G0 |
 | A1 | STARTED (D3 development integrated) | D3 gateway fix (deadline 2027-03-14), then Part A | G3 (after the A2 P0 track) |
 | A2 | STARTED (partial) | P0 track: host remote access, remote management and agent privileges (M-04..M-06), off-VM backup + restore drill, hold-out boundary | G0, G1 |
 | A3 | COMPLETE (CONDITIONAL PASS) 2026-12-01, development only | Condition: IRE-1 campaign-digest reproduction waits for OD-07. Release of the IRE phases needs a deployment approval | G6 |
@@ -394,7 +395,7 @@ Secret rotation, credentials, Windows execution and broker-account actions are *
 | Field | Content |
 |---|---|
 | Objective | Turn CONDITIONAL PASS into PASS, or record that it stays conditional |
-| Status | COMPLETE, CONDITIONAL PASS (doc 21 §1) |
+| Status | COMPLETE, CONDITIONAL PASS (doc 21 §1); PASS with waivers since 2026-11-30 (waiver granted 2026-11-30: [DECISIONS](phase-3/DECISIONS.md#operator-decisions-2026-12-11), "Record correction (2026-12-11)") |
 | Pending | (1) Operator waiver of I-01 (hold-out rows displayed), I-03 (remote-access credential material displayed in a session) and I-04 (a full MT5 login displayed). (2) Host remote-access credentials rotated or the tool removed (OD-03, M-04; owner: operator). (3) Canonical hold-out boundary (OD-06) and the AI PAPER forward-data policy (OD-23). (4) Optional: delete local agent transcripts that may hold that material. Whether those transcripts exist is NOT VERIFIED (doc 21 §6) |
 | Acceptance | Written waiver, or written refusal, recorded in the decision log |
 | Model | Operator decision. No model work |
@@ -457,7 +458,7 @@ A1 required implementation, in order:
 |---|---|---|---|
 | Source off the Mac | **Done** by Stage 3. Record the closure of `GH-SYNC` and OD-01 (both still OPEN). Fix the Gold Bot origin transport (operator) | Remote contains 52ebfc2, f397d0b, 1a21bd9, dc32283, 883cfa0 | `git log --remotes=origin` check (done 2026-11-28) |
 | Mac backup on HDD | **Done, CONDITIONAL**. Decide whether to keep it unencrypted. Record where the excluded secret-bearing items are held (the operator states the KEK and recovery keys are recorded separately: NOT VERIFIED) | Decision recorded | — |
-| Off-VM production backup | OD-02 activation deferred until centralized NPM migration completes; keep existing six-hour timer. Pull the sealed backups to an off-VM target with retention (OD-02) | Backups survive the loss of the VM | Backup prune unit test |
+| Off-VM production backup | The off-VM (NAS) copy ran 2026-12-09 to 2026-12-13 and is disabled by operator policy since 2026-12-13; verified local backups only (OD-02). Earlier text: pull the sealed backups to an off-VM target with retention | Backups survive the loss of the VM | Backup prune unit test |
 | Restore drill | Restore from the off-VM copy into an isolated VM | Report shows equal row counts | One restore |
 | Host remote access (M-04) | RustDesk removal completed and verified; exact rollback package and encrypted configuration preserved. OD-03 closed. | The A0 acceptance criterion of M-04 (`findings.json` → `master_findings` → `acceptance`, restricted) | Read-only host check defined in the restricted evidence |
 | Host remote management (M-05) | OD-04 retains required `techi-agent.service`; running as root with an established connection. Privilege and command capability remain open risk items. Configuration changes need approval. Owner: operator | The A0 acceptance criterion of M-05 (restricted) | Read-only host check defined in the restricted evidence |
@@ -474,7 +475,7 @@ A1 required implementation, in order:
 | DB role split (M-07) | Non-login owner role; least-privilege application role; migration-free grants (OD-32) | The append-only guarantees bind the application role (M-07 acceptance) | Existing suite once under the app role; negative grant test |
 | DB timeouts, session lock (M-25) | Statement and lock timeouts, lock logging, session-touch throttle | Dashboard no longer freezes on the session row lock | Throttle unit test |
 | Monitoring (M-20, `SCH`, `3.8`) | Healthcheck with outbox + alert channel (OD-27); scheduler-event retention | An alert fires on a forced failure | One forced-failure drill; retention test |
-| CI (M-24, `CI-BILL`) | Fix billing (OD-29, operator); add a PostgreSQL CI job; CVE review | CI + Security green on the synced head | First CI run |
+| CI (M-24, `CI-BILL`) | CI runs on GitHub Actions again since 2026-12-19 ([record](evidence/release/CI_PERFORMANCE_2026_12_20.json); OD-29 recorded closure awaits the operator); still open: CVE review | CI + Security green on the synced head | First CI run |
 | Edge, egress, terminal (M-28) | api egress allowlist; edge identity; MT5 terminal build pin and alert | Egress denied outside the allowlist | One deny check |
 | Maintenance | Backup prune; log retention; next base-image bump (`BASE`, ≥ 2026-12-01, 7-day rule); release signing stays deferred while LAN-only (`B-2`); map the H2 findings H2-F01..F16 (`H2`) | Records exist | Grype gate on the base bump |
 | Home access path (M-28) | Per OD-35; owner: operator (router change) | The edge allowlist identifies individual clients (M-28 acceptance) | Access test from one client |
@@ -881,13 +882,14 @@ Current status per phase (2026-11-28) is in [roadmap/PHASE_REGISTRY.json](roadma
 
 **Changed since A0:**
 - `GH-SYNC` is done by A2a.1 Stage 3.
-- Its A0 blocker "repository is PUBLIC" was refuted by A0 QA (doc 20 §2.2): both repositories are private.
+- Its A0 blocker "repository is PUBLIC" was refuted by A0 QA (doc 20 §2.2): both repositories were private then. *Since then
+  `techi-agent-quant` has been made public (checked 2026-12-22; DECISIONS [OD-29](phase-3/DECISIONS.md#od-29) context 2026-12-19).*
 
 ### complete (15)
 
 | Original id | Title | A0 class | Pri | Target | ODs | Still relevant |
 |---|---|---|---|---|---|---|
-| `BK-9` | Off-VM backup copy | PENDING | P0 | A2 (P0 continuity & security track) | OD-02 | yes |
+| `BK-9` | Off-VM backup copy | PENDING | P0 | A2 (P0 continuity & security track) | OD-02 | off-VM (NAS) copy ran 2026-12-09 to 2026-12-13; disabled by operator policy since 2026-12-13 |
 | `GH-SYNC` | Source of production and EA work exists only on the Mac | PENDING | P0 | A2 (P0 continuity & security track) | OD-01 | yes |
 | `W8` | R6.3 S01/S02 July research acceptance | IMPLEMENTED_NOT_ACCEPTED | P0 | B3 | OD-15 | yes |
 | `OD-P5` | Seal the real protected hold-out | PENDING | P2 | A1, A2 (P0 continuity & security track) | OD-09, OD-10, OD-06, OD-07, OD-08 | yes |
@@ -915,7 +917,7 @@ Current status per phase (2026-11-28) is in [roadmap/PHASE_REGISTRY.json](roadma
 | `MT5-D2` | Provenance broker_company shows the terminal distributor | PENDING | P3 | A1 | — | yes |
 | `MT5-LU` | Supervisor restart after MT5 LiveUpdate | PENDING | P3 | A1 | — | yes |
 | `L10N` | Message codes for lab / AI-config errors | PARTIALLY_IMPLEMENTED | P3 | A8 | — | yes |
-| `CI-BILL` | GitHub Actions unavailable since 2026-11-21 | BLOCKED | P2 | A2 (stabilization track) | OD-29 | yes |
+| `CI-BILL` | GitHub Actions unavailable since 2026-11-21 | BLOCKED | P2 | A2 (stabilization track) | OD-29 | no: CI runs on GitHub since 2026-12-19 ([record](evidence/release/CI_PERFORMANCE_2026_12_20.json)); OD-29 recorded closure awaits the operator |
 | `F17-A` | SL/TP representative and Gemini time_horizon | PENDING | P3 | A7 | A1-D22 | yes |
 
 ### release (2)
@@ -1004,7 +1006,7 @@ Current decision status and scope are in [phase-3/DECISIONS.md](phase-3/DECISION
 | OD | Topic (short) | Pri | Phase(s) |
 |---|---|---|---|
 | OD-01 | Off-Mac source preservation | P0 | A2 P0 (substance executed by A2a.1 Stage 3; still OPEN) |
-| OD-02 | Temporary local full backup approved. Production activation and coverage, off-VM destination and production restore remain pending | P0 | A2 P0 |
+| OD-02 | DECIDED 2026-12-09 (off-VM NAS copy); the off-VM copy is disabled by operator policy since 2026-12-13, verified local backups only; restore drill D1 deferred by the operator | P0 | A2 P0 |
 | OD-03 | Host remote access on the production VM (M-04) | P0 | A2 P0; A0 acceptance |
 | OD-04 | Host remote management + credential rotation (M-05) | P0 | A2 P0 |
 | OD-05 | AI-agent host privileges on production (M-06) | P0 | A2 P0 |

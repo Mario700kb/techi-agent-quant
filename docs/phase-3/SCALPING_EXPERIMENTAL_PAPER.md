@@ -1,7 +1,16 @@
 # Scalping Experimental PAPER
 
-Protocol `SQ-XAU-SCALP-PAPER-01`, format `techi-scalping-paper-protocol/1`. Issues #31 to #37. Status: in production
-since 2026-12-19 (v03.26.1-rc1), allowed by the server, **not activated**.
+Protocol `SQ-XAU-SCALP-PAPER-01`, format `techi-scalping-paper-protocol/1`. Issues #31 to #37. In production since 2026-12-19
+(v03.26.1-rc1).
+
+Status per protocol (facts from the records; activations are the operator's own actions):
+
+| Protocol | Status | Evidence |
+|---|---|---|
+| 1 | Activated by the operator on 2026-12-19; the scalping account was already stopped when protocol 4 was activated | [NEXT_ROADMAP](../roadmap/NEXT_ROADMAP_2026-12.md) state table; [V03300_RC1](../evidence/deploy/V03300_RC1_DEPLOYMENT.json) |
+| 2 | Deployed with v03.27.0-rc3 (2026-12-20); the running protocol 1 experiment went on under protocol 1 | [V03270_RC3](../evidence/deploy/V03270_RC3_DEPLOYMENT.json) |
+| 3 | Deployed with v03.28.0-rc1, not offered; replaced by protocol 4 | [V03280_RC1](../evidence/deploy/V03280_RC1_DEPLOYMENT.json) |
+| 4 | Offered with v03.29.0-rc1 (2026-12-21); activated by the operator on 2026-12-22 at 01:57:04 UTC on `ea-scalping` (Raw Spread) | [activation record](../evidence/deploy/SCALPING_P4_ACTIVATION_2026-12-22.json) |
 
 | Identity | sha256 |
 |---|---|
@@ -11,7 +20,7 @@ since 2026-12-19 (v03.26.1-rc1), allowed by the server, **not activated**.
 The authoritative text is `maq_api.scalping.protocol.PROTOCOL`. `test_scalping_continuity.py` pins both hashes: a change is a
 new protocol and needs a new activation.
 
-## Protocol 2 (development, not deployed)
+## Protocol 2
 
 `SQ-XAU-SCALP-PAPER-02`, sha256 `74fc018437b37c86b843798b2eb1f70bce0fcbf865bbe48ce62ce4cb3f7fcebe` (OD-47,
 [ADR-0023](../adr/0023-two-terminals-two-engines.md)). Limits, signals, sizing, fills, exits and evidence rules are those below. What differs:
@@ -28,7 +37,7 @@ new protocol and needs a new activation.
 - The virtual balance carries over; results are reported per experiment and per evidence class, never added up.
 - It needs `TECHI_TERMINAL_MARKET_DATA=ea-scalping` on the host and both account types declared in Settings, MT5 accounts.
 
-## Protocol 4 (development; operator decision 2026-12-21, AQ #31)
+## Protocol 4 (operator decision 2026-12-21, AQ #31)
 
 `SQ-XAU-SCALP-PAPER-04`, offered instead of protocol 3 when `MAQ_API_SCALPING_TICK_PROTOCOL=1`. Protocol 3 is not activated any more.
 The strategy, fills, exits, costs and risk limits are those of protocol 3, so the effect of the sessions can be seen apart. What changes:

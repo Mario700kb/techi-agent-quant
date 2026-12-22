@@ -53,19 +53,8 @@
     ]
   },
   "production_reference": {
-    "release": "v03.26.1-rc1",
-    "api_commit": "958da47",
-    "api_image": "92c0ac7a",
-    "research_worker_image": "ad7b920f",
-    "research_sandbox_image": "e0f7417b",
-    "gateway_image": "217bb7e6",
-    "schema": "0026_scalping_paper",
-    "rollback_reference": {
-      "release": "v03.26.0-rc1",
-      "api_image": "599ca631"
-    },
-    "note": "updated 2026-12-19 from docs/evidence/deploy/V03261_RC1_DEPLOYMENT.json; the generated section of docs/PROJECT_STATE.md and docs/RELEASE_STATUS.md is the current head",
-    "ea_gateway_image": "4abf3537"
+    "source": "docs/PROJECT_STATE.md (generated section, from the latest docs/evidence/deploy/V*_DEPLOYMENT.json by tools/release/state_docs.py)",
+    "note": "values are no longer copied here (2026-12-22); the last copy named v03.26.1-rc1 / schema 0026_scalping_paper (from V03261_RC1_DEPLOYMENT.json, 2026-12-19) and was stale"
   },
   "locks": {
     "BROKER_WRITES_LOCKED": true,

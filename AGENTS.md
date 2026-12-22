@@ -31,7 +31,7 @@ never copied into Git.
 - **REAL trading is prohibited.** Never enter, store, request or use a REAL account or credential. Autonomous DEMO is
   locked. PAPER behaviour does not change without explicit approval.
 - **`WriteOrigin.AI` never writes**, PAPER included. No production module may construct an `operator_ticket` origin.
-- **Protected hold-out:** until OD-06 is decided, treat all XAUUSD data **on or after 2026-08-10T00:00Z** as
+- **Protected hold-out:** until the OD-06 A boundary is implemented in code, treat all XAUUSD data **on or after 2026-08-10T00:00Z** as
   protected. Do not open, print, sample or analyse it (`work/ic-evidence/`, post-boundary exports, price rows of the
   PAPER ledger). Never write "HOLD-OUT: UNTOUCHED"; use the exact statement in `docs/SECURITY_AND_RISK.md` §4.
 - **N is never reset.** Never delete a trial, a FAIL, a lifecycle event, an approval or an audit row. Append-only

@@ -1092,7 +1092,9 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
   in `H3_B_GOVERNANCE_DRAFTS.md` (listed below as open earlier decisions).
 - **Baseline:** A0 Full System Audit = **CONDITIONAL PASS** (`work/a0-full-system-audit/21_A0_FINAL_ACCEPTANCE_REPORT.md`).
   PASS needs an explicit operator waiver of incidents I-01, I-03 and I-04. **No waiver has been granted.**
-- **Production is unchanged by this section:** v03.5.0 (api commit 52ebfc2, gateway commit f397d0b, schema
+  *(Superseded: the waiver was granted on 2026-11-30; see "Record correction (2026-12-11)" under
+  [Operator decisions 2026-12-11](#operator-decisions-2026-12-11).)*
+- **At A0 (2026-11-28): production is unchanged by this section:** v03.5.0 (api commit 52ebfc2, gateway commit f397d0b, schema
   `0017_scheduler_context`); `BROKER_WRITES_LOCKED=True`, manual and automatic DEMO writes disabled
   ([GOVERNANCE](../GOVERNANCE.md#2-trading-locks)).
 - **Numbering:** `OD-xx` here are the A0 operator decisions. They are not the Phase 3.1B `OD-1 … OD-12` (D-26 block)
@@ -1139,7 +1141,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-26 | P2 | Control Center delivery | — | **APPROVED 2026-11-30**: UI-1 development, release preparation and the controlled deployment of the exact rc2 image |
 | OD-27 | P1 | Monitoring alert channel | — | **DECIDED 2026-11-30: email** (sender not yet configured; journal + outbox now) |
 | OD-28 | P2 | Confirm no REAL credentials on any TECHI terminal | — | OPEN |
-| OD-29 | P2 | GitHub Actions billing | 2026-12-19 | DIRECTION GIVEN: the next full CI run is made on GitHub (option A in effect); not proven by a run yet; [details](#od-29) |
+| OD-29 | P2 | GitHub Actions billing | 2026-12-19 | DIRECTION GIVEN: full CI runs are made on GitHub (option A in effect); closure condition met (first manual run passed on 2026-12-19; CI on GitHub per push since 2026-12-20); recorded closure awaits the operator (AQ #15); [details](#od-29) |
 | OD-30 | P2 | Formally close superseded phases | — | OPEN |
 | OD-31 | P2 | ADR governance sync and uncommitted doc edits | — | OPEN |
 | OD-32 | P1 | PostgreSQL owner / application role split | — | No written choice recorded; **the split is in production since 2026-11-30** (the api runs as `techi_app`, AQ #13); the entry stays open for the written record; [state 2026-12-19](#state-20261219) |
@@ -1161,7 +1163,8 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-48 | P1 | Risk-based change classes A/B/C (P0) | AQ #15, OD-46 | **DECIDED 2026-12-21** (operator decision, P0): A UI and presentation, B research / analytics / internal API, C trading / risk / execution / database / authentication / locks / gateways / migrations; class C procedures, the locks, the hold-out and independent review of critical changes are unchanged; [details](#od-48) |
 
 Also OPEN, outside OD-xx: the **waiver of incidents I-01, I-03 and I-04** (A0 doc 21 §6, item 1). No waiver has been
-granted (Stage 4 brief §1). Without the waiver, A0 stays CONDITIONAL PASS.
+granted (Stage 4 brief §1). Without the waiver, A0 stays CONDITIONAL PASS. *(Superseded: the waiver was granted on
+2026-11-30; see "Record correction (2026-12-11)" under [Operator decisions 2026-12-11](#operator-decisions-2026-12-11).)*
 
 ## Decisions OD-01 … OD-36
 
@@ -1654,6 +1657,10 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Context (2026-12-19):** the repository is public and Actions are enabled. The workflow files are on `techi/development` only; GitHub
   may refuse a manual start while `main` does not hold them. `tools/release/local_ci.py` stays the fallback.
 - **Status: DIRECTION GIVEN.** Closed when the first manual run on GitHub has passed (AQ #15).
+- **Update (2026-12-22, facts only):** the closure condition is met. The first manual full run passed on 2026-12-19 (`ci.yml`
+  run 50505678232 and `security.yml` run 50505681461, commit `82b3c8e`); since 2026-12-20 `fast.yml` runs for every push and
+  the full workflows run by hand for a release ([record](../evidence/release/CI_PERFORMANCE_2026_12_20.json); standard runners
+  of a public repository, no charge per minute). The recorded closure awaits the operator (AQ #15).
 
 <a id="od-30"></a>
 ### OD-30 · [P2] Formally close superseded phases (Linode VM/NPM, 10 old Gold Bot PRs and 20 issues, ADR-0014/0021, F18-B, Campaign-3, 3.3 cutover)
@@ -2301,7 +2308,7 @@ ADR README (release line): lists 0017 as Proxmox, omits 0018 and 0021, and mixes
 | OD-02 | Encrypted local backups every six hours, verified; the off-VM (NAS) copy is off by operator policy since 2026-12-13 | RELEASE_STATUS, policy note of 2026-12-13; `V03261_RC1_DEPLOYMENT.json` | Restore drill D1 (deferred by the operator); custody record |
 | OD-25 | The primary gateway re-detects the server clock after a verified login | `V03250_WEEKEND1_DEPLOYMENT.json` | The DST switch of 2027-03-14 is observed when it happens |
 | OD-27 | Health check every five minutes, ten checks, journal and local outbox | AQ #14; RELEASE_STATUS | The e-mail sender: an account and its credentials from the operator |
-| OD-29 | GitHub Actions has run nothing since 2026-12-01; both workflows start by hand only. The operator chose GitHub for the next full run | `.github/workflows`; AQ #15; [OD-29](#od-29) | A first passing run; possibly the workflow files on `main` |
+| OD-29 | GitHub Actions has run nothing since 2026-12-01; both workflows start by hand only. The operator chose GitHub for the next full run | `.github/workflows`; AQ #15; [OD-29](#od-29) | A first passing run (met 2026-12-19, see the [update of 2026-12-22](#update-20261222)); possibly the workflow files on `main` |
 | OD-31 | ADR statuses are unchanged | reconciliation table above | The operator accepts 0013, 0015, 0016 and 0017 and marks 0014 and 0021 superseded, or not |
 | OD-32 | The api runs as the least-privilege role `techi_app`; migrations run as the owner | AQ #13; role probes in every deployment record | The written choice |
 | OD-36 | Passkey sign-in on the public address | `V0361_RC1_DEPLOYMENT.json` | - |
@@ -2309,3 +2316,14 @@ ADR README (release line): lists 0017 as Proxmox, omits 0018 and 0021, and mixes
 
 Scalping Experimental PAPER (AQ #31 to #37): the operator approved its limits on 2026-12-19, then Phase A and, the same day, the
 controlled Phase B deployment of v03.26.1-rc1. The activation is **not approved**.
+
+<a id="update-20261222"></a>
+**Update 2026-12-22 (facts from records; no decision is made or changed here).** Activations of Scalping Experimental PAPER
+are the operator's own actions in the dashboard (password + TOTP); no agent activates one.
+
+| Item | Fact | Evidence |
+|---|---|---|
+| Scalping protocol 1 | Activated by the operator on 2026-12-19; the experiment ran on `primary`; the scalping account was already stopped when protocol 4 was activated | NEXT_ROADMAP state table; [activation record](../evidence/deploy/SCALPING_P4_ACTIVATION_2026-12-22.json) |
+| Scalping protocol 4 | Offered with v03.29.0-rc1 (2026-12-21); activated by the operator on 2026-12-22 at 01:57:04 UTC on `ea-scalping` (Raw Spread, *****870), protocol sha256 `06ca8dd9…`, configuration `ef095f1b…` | [activation record](../evidence/deploy/SCALPING_P4_ACTIVATION_2026-12-22.json) |
+| OD-29 | Closure condition met: first manual full run passed 2026-12-19; `fast.yml` per push since 2026-12-20 | [OD-29](#od-29); [record](../evidence/release/CI_PERFORMANCE_2026_12_20.json); the recorded closure awaits the operator |
+| Repository | `techi-agent-quant` is public | [OD-29](#od-29) context (2026-12-19) |

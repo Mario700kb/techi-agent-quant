@@ -6,7 +6,7 @@
 
 | Read next | For |
 |---|---|
-| [NEXT_ROADMAP_2026-12.md](NEXT_ROADMAP_2026-12.md) | **proposed 2026-12-19, not approved:** architecture review, phase review and the next steps for market-data routing, terminals and charts |
+| [NEXT_ROADMAP_2026-12.md](NEXT_ROADMAP_2026-12.md) | **2026-12-19; steps 1 to 5 approved for development (OD-46):** architecture review, phase review and the next steps for market-data routing, terminals and charts |
 | [CRITICAL_PATH.md](CRITICAL_PATH.md) | critical path, dependency graph, parallel tracks, decision gates, execution sequence |
 | [../PENDING.md](../PENDING.md) | per-phase work, acceptance, tests, model, approvals; the 69 historical phases |
 | [PHASE_REGISTRY.json](PHASE_REGISTRY.json) | machine-readable registry (16 program phases, 69 historical phases) |
@@ -36,7 +36,7 @@ Source: A0 doc 21; `pending_phases.json` `production_reference`.
 - autonomous DEMO is locked.
 
 **Governance:**
-- **A0 = CONDITIONAL PASS.** PASS requires an operator waiver of incidents I-01, I-03 and I-04, and **that waiver has not been granted** (doc 21 §1, §6).
+- **A0 = PASS (2026-11-30)** with the operator's written waiver of incidents I-01, I-03 and I-04, subject to documented residual-risk checks (doc 21 §1, §6; [DECISIONS](../phase-3/DECISIONS.md#operator-decisions-2026-12-11)). Before that waiver A0 was a CONDITIONAL PASS.
 - A0 recorded all 35 decisions as OPEN. The [decision register](../phase-3/DECISIONS.md#a0-register) records later approvals and their scope.
 - **No autonomous campaign is authorised by this roadmap.**
 
@@ -61,7 +61,7 @@ Efforts are A0 engineering estimates (doc 16), not commitments.
 
 | Id | Phase | Status | Depends on | Key decisions | Effort | Class |
 |---|---|---|---|---|---|---|
-| A0 | Full System Audit | **COMPLETE (CONDITIONAL PASS)** | — | waiver of I-01/I-03/I-04 | done | governance |
+| A0 | Full System Audit | **COMPLETE (PASS with waivers, 2026-11-30)** | — | waiver of I-01/I-03/I-04 (granted 2026-11-30, [DECISIONS](../phase-3/DECISIONS.md#operator-decisions-2026-12-11)) | done | governance |
 | A1 | Pending Release Completion | STARTED (D3 candidate verified offline; A2 P0 gate pending) | A2 P0 track | OD-10, OD-12, OD-13, OD-25, OD-31, OD-30; Part B: OD-08, OD-09, OD-11, OD-32 | 2–3 d + approvals | mandatory |
 | A2 | Core Platform Stabilization | **STARTED (partial)**: P0 track partly done by A2a.1 | A0 | P0: OD-01..OD-07, OD-28; stabilization: OD-27, OD-29, OD-32, OD-35 | P0 1.5–2.5 d + operator 2–4 h; stabilization 4–6 d | mandatory |
 | A3 | Integrated Research Engine (Docker-first; was "Windows Research Lab") | NOT STARTED | A2 P0 track, B1 | OD-20 (decided), OD-09, OD-22 | ~8–12 d | capability |
@@ -106,7 +106,7 @@ A0 doc 16 (line 8) recommended splitting A2 into **A2a** (P0 continuity and secu
 | Repository and documentation inventory (Stage 1) | **DONE** (PASS) | Stage 4 brief §2 |
 | Source off the Mac (M-01, historical `GH-SYNC`) | **DONE** (Stage 3 PASS: private push; 38/38 AQ and 25/25 Gold Bot branches equal GitHub at the end of Stage 3, before the Stage 4 branch `techi/docs`; 0 unpushed) | Stage 4 brief §2. Gate commits 52ebfc2, f397d0b, 1a21bd9, dc32283 and 883cfa0 are present in the origin remote-tracking refs (`git log --remotes=origin`, 2026-11-28). OD-01 is still formally OPEN |
 | Mac workspace backup on external HDD (Stage 2) | **DONE, CONDITIONAL**: unencrypted by operator choice; secret-bearing items excluded (they exist only on the Mac); the read-back may have been served from cache | Stage 4 brief §2 |
-| Off-VM **production** backup + retention (M-02, `BK-9`) | **NOT DONE**. The HDD copy is of the Mac, not of the production VM backups | doc 17 M-02 |
+| Off-VM **production** backup + retention (M-02, `BK-9`) | **Ran 2026-12-09 to 2026-12-13 (NAS); disabled by operator policy since 2026-12-13**: verified local backups only. The HDD copy is of the Mac, not of the production VM backups | doc 17 M-02; [DECISIONS OD-02](../phase-3/DECISIONS.md#state-20261219) |
 | Restore drill (M-03) | **NOT DONE** | doc 17 M-03 |
 | Host remote access, remote management, credential rotation, agent host privileges (M-04..M-06, `SEC-ROT`; owner: operator) | **NOT DONE** | docs 17, 21 §6 |
 | Hold-out boundary + custody (M-10, OD-06, OD-07) | **NOT DONE** | doc 19 |
@@ -215,7 +215,7 @@ Per-phase detail: [../PENDING.md §4](../PENDING.md#4-the-69-historical-phases-b
 
 ## 7. Rules that apply to every phase
 
-- **No decision is approved** until the operator records it in writing. **No incident waiver** has been granted.
+- **No decision is approved** until the operator records it in writing. The incident waiver of I-01, I-03 and I-04 was granted in writing on 2026-11-30 ([DECISIONS](../phase-3/DECISIONS.md#operator-decisions-2026-12-11)).
 - Every deploy, host change, Windows install, campaign, hold-out evaluation and DEMO run needs its own approval (doc 16, "Required operator approvals" rows).
 - Never infer acceptance from implementation. A phase is accepted only against its written acceptance criteria.
 - **Hold-out:**

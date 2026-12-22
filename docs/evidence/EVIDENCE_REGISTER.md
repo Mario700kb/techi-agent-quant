@@ -20,13 +20,13 @@
 **Reading rules:**
 - A report saying GO, PASS or "recommendation" **is not an acceptance**. Acceptance needs a written operator approval.
 - All 35 A0 operator decisions (OD-01..OD-35) are **OPEN**.
-- No incident waiver has been granted (I-01, I-03 and I-04 are not waived).
+- No incident waiver has been granted (I-01, I-03 and I-04 are not waived). *(Superseded: waived in writing on 2026-11-30, [DECISIONS](../phase-3/DECISIONS.md#operator-decisions-2026-12-11).)*
 - Restricted material appears only by name. Values (addresses, logins, keys, tokens) are never reproduced.
 
 ## 2. A0 Full System Audit (`work/a0-full-system-audit/`, 2026-11-28)
 
 **Overall:**
-- **Verdict: A0 = CONDITIONAL PASS.** PASS needs the operator's waiver of I-01, I-03 and I-04, which has not been granted (doc 21 §1, §6).
+- **Verdict: A0 = CONDITIONAL PASS.** PASS needs the operator's waiver of I-01, I-03 and I-04, which has not been granted (doc 21 §1, §6). *(Superseded: the waiver was granted on 2026-11-30, so A0 = PASS; [DECISIONS](../phase-3/DECISIONS.md#operator-decisions-2026-12-11).)*
 - **Status:** "STOPPED. Awaiting operator approval." No implementation phase has started (doc 21).
 
 | Doc | File | SHA-256 (16) | Class | What it proves |

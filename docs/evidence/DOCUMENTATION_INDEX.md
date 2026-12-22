@@ -14,9 +14,12 @@
 - "Original evidence" paths are local, plain-text paths on the operator's Mac (`work/…` is under the project folder). They are **not in Git** and some are restricted.
 - [EVIDENCE_REGISTER.md](EVIDENCE_REGISTER.md) says what each one proves.
 
-**Ground rules that apply to every document below** (Stage 4 brief §1–§2):
-- **A0 Full System Audit:** CONDITIONAL PASS. The waiver of incidents I-01, I-03 and I-04 has **not** been granted.
-- **Decisions:** all 35 A0 operator decisions (OD-01..OD-35) are OPEN.
+**Ground rules of 2026-11-28 (history; Stage 4 brief §1–§2).** The A0 and decision lines below are a snapshot of that
+day and are superseded: A0 is a PASS with the waivers of I-01, I-03 and I-04 granted on 2026-11-30 ([DECISIONS](../phase-3/DECISIONS.md#operator-decisions-2026-12-11)), and
+the current decision status (OD-01 … OD-48) is the summary table of [DECISIONS](../phase-3/DECISIONS.md). The lock, hold-out
+and infrastructure-detail rules still apply ([GOVERNANCE](../GOVERNANCE.md)).
+- **A0 Full System Audit (2026-11-28):** CONDITIONAL PASS. The waiver of incidents I-01, I-03 and I-04 had **not** been granted then.
+- **Decisions (2026-11-28):** all 35 A0 operator decisions (OD-01..OD-35) were OPEN.
 - **Locks:**
   - broker writes are locked;
   - MANUAL and AUTO DEMO writes are off;
@@ -45,6 +48,11 @@
 | **Agent instructions** | [AGENTS.md](../../AGENTS.md) (rules for all agents) and [CLAUDE.md](../../CLAUDE.md) (technical guide) | Agent 4 | [agents/prompts/system_prompt.md](../../agents/prompts/system_prompt.md) (runtime trading-agent prompt, not a coding-agent rule) | `work/a0-full-system-audit/A0_AGENT_BRIEF.md`; `work/a2a1-stage4/STAGE4_BRIEF.md` |
 | **Uncommitted and out-of-Git work** | [docs/evidence/UNCOMMITTED_WORK_REGISTER.md](UNCOMMITTED_WORK_REGISTER.md) | Agent 6 | [docs/evidence/GIT_PUBLICATION_ALLOWLIST.md](GIT_PUBLICATION_ALLOWLIST.md) | the AQ main checkout (`techi/binance-3-4`); `work/ic2b-compat-wt`; `work/bundle-tools/` |
 | **Document migration** | [docs/evidence/DOCUMENTATION_MIGRATION_MAP.md](DOCUMENTATION_MIGRATION_MAP.md) | Agent 6 | — | — |
+| **Deployment records** (added 2026-12-22) | [docs/evidence/deploy/](deploy/) (one JSON record per production deployment or operation; the latest `V*_DEPLOYMENT.json` generates the current-state block of PROJECT_STATE) | Lead | [CHANGELOG.md](../../CHANGELOG.md) (one entry per deployment record), [docs/RELEASE_STATUS.md](../RELEASE_STATUS.md) | — |
+| **Current development wave** (added 2026-12-22) | [docs/roadmap/NEXT_ROADMAP_2026-12.md](../roadmap/NEXT_ROADMAP_2026-12.md) (steps 1 to 5 approved for development, OD-46) | Lead | [docs/roadmap/README.md](../roadmap/README.md) | — |
+| **Two terminals, two engines** (added 2026-12-22) | [docs/adr/0023-two-terminals-two-engines.md](../adr/0023-two-terminals-two-engines.md) (ADR-0023, OD-47) | Lead | [MULTI_TERMINAL_ATTRIBUTION.md](../architecture/MULTI_TERMINAL_ATTRIBUTION.md) | — |
+| **Scalping Experimental PAPER** (added 2026-12-22) | [docs/phase-3/SCALPING_EXPERIMENTAL_PAPER.md](../phase-3/SCALPING_EXPERIMENTAL_PAPER.md) (protocols, limits, status per protocol) | Lead | [LIVE_TICKS.md](../architecture/LIVE_TICKS.md); deployment and activation records in [deploy/](deploy/) | — |
+| **Dashboard V3.1** (added 2026-12-22) | [CLAUDE.md](../../CLAUDE.md) section "Dashboard V3.1" (permanent design baseline) | Lead | [DASHBOARD_V31_BACKEND_REQUIREMENTS.md](../architecture/DASHBOARD_V31_BACKEND_REQUIREMENTS.md) | design source: the project's Figma file (key kept outside Git, restricted local record) |
 
 ## Gold Bot (repository `techi-gold-bot`)
 

@@ -102,7 +102,7 @@ No such approval exists.
 A0 recommends 2026-08-10T00:00Z for every read, 01:30Z kept only as seal metadata, and the 2026-08-10/11 overlap
 excluded from any hold-out verdict (OD-06).
 
-**Interim rules (until OD-06 is decided):**
+**Interim rules (until the OD-06 A boundary is implemented in code):**
 - Agents treat **all XAUUSD market data on or after 2026-08-10T00:00Z as protected**: do not open, print, `head`,
   sample or analyse it. This includes `work/ic-evidence/`, post-boundary exports, and price-level rows of the AI
   PAPER ledger.
@@ -120,10 +120,11 @@ excluded from any hold-out verdict (OD-06).
 - **July 2026 is seen.** W8 evaluated S01 and S02 on July 2026 (out-of-sample, now seen). It cannot serve again as
   independent validation for these strategies or their variants (W8 acceptance; A0 M-13).
 - **The factory OOS window 2025-09-25 → 2026-08-11 was reused by four campaigns.** A0 recommends reclassifying it as
-  "seen confirmation" data with a span registry (OD-18, OPEN). Until decided, do not present a result on it as
-  independent validation.
-- **N is never reset and never reduced.** Program N is 270 (factory DSR, cumulative across `PROGRAM_FAMILIES`;
-  CLAUDE.md "SF-MTF"). R6 runs must be added, not restarted at 2 (W8 QA-03). Which N binds G4 is OD-17 (OPEN).
+  "seen confirmation" data with a span registry. **OD-18 DECIDED 2026-12-02** (A: span register D/V/H/C; the factory OOS
+  window is C, veto only; the generator sees D only; [DECISIONS](phase-3/DECISIONS.md)). Never present a result on it as independent validation.
+- **N is never reset and never reduced** (factory DSR, cumulative across `PROGRAM_FAMILIES`; CLAUDE.md "SF-MTF"). R6 runs
+  must be added, not restarted at 2 (W8 QA-03). Which N binds G4: OD-17 A (DECIDED 2026-12-02), **superseded on 2026-12-04
+  by OD-39**: N_sel (selection trials) binds G4; N_raw (executions) is immutable and reported ([DECISIONS](phase-3/DECISIONS.md)).
 - Every started backtest or tester attempt is recorded (A0 D-A5-05 recommendation); a FAIL is never deleted
   (CLAUDE.md "Strategy lifecycle").
 
@@ -133,7 +134,8 @@ excluded from any hold-out verdict (OD-06).
   cost model, budget and spans (CLAUDE.md "Strategy Factory"; W8 R6.5 plan: at most 6 pre-registered variants, one
   pass on V, C as veto, H once with approval).
 - G3 and latch semantics (QA-01 / OD-16) and the N basis (QA-03 / OD-17) must be decided **before** any R6.5
-  pre-registration (W8 §7).
+  pre-registration (W8 §7). Both are decided: OD-16 B (2026-12-02) and OD-17 A (2026-12-02, superseded by OD-39 on
+  2026-12-04) ([DECISIONS](phase-3/DECISIONS.md)).
 - **No martingale, grid, averaging down, adding to losers or loss-recovery sizing**, in any line (Gold Bot
   `docs/RISK_POLICY.md:26`; R6.5 proposal; CLAUDE.md risk-kernel rules: stop loss required, size only from the risk
   budget, never rounded up to the minimum lot).
@@ -158,14 +160,14 @@ excluded from any hold-out verdict (OD-06).
    with no waiver for Critical; record the scan in the release manifest. Cryptographic signing is optional and never a deployment gate
    (OD-38, permanent, 2026-12-04); the archive SHA-256, scan record, commit, image digest, backup, rollback image and
    the approval in rule 1 stay mandatory.
-3. **Branch tips are not deployed commits.** Production is api 52ebfc2 / gateway f397d0b; `techi/v0350-release` and
-   `techi/v0351-release` carry later commits that are not deployed (`docs/RELEASE_STATUS.md`).
+3. **Branch tips are not deployed commits.** Production: see the generated block in
+   [PROJECT_STATE](PROJECT_STATE.md) (from the latest deployment record).
 4. **Prefer tighten-only, migration-free releases** (A0 OD-10 recommends shipping v03.5.1 Part A 274f05c alone;
    OPEN).
 5. **Before a deploy:** a fresh `pg_dump`, the rollback script by image digest, and a written rollback plan.
-6. **Rollback rule.** Roll back to the **previous release image** with a forward-only schema. Today that is v03.5.0 →
-   v03.4.11 (commit c1c201a, image `5d909d71`, schema 0013), whose downgrade path refuses to drop rows unless the counts are
-   confirmed (`docs/PROJECT_STATE.md`). The older "F17 final safe point" rule *(memory only, 2026-11-21)* is **not
+6. **Rollback rule.** Roll back to the **previous release image** with a forward-only schema. Each deployment record in
+   `docs/evidence/deploy/` names its previous image and rollback command; the current one is in the generated block of
+   [PROJECT_STATE](PROJECT_STATE.md). The older "F17 final safe point" rule *(memory only, 2026-11-21)* is **not
    safe**: going from schema 0017 back to 0006 drops factory evidence and scheduler data (A0 C-05, M-22). Do not
    execute it; the operator re-decides the baseline (OD-13, OPEN). Never prune release or rollback images without
    approval.
@@ -228,7 +230,8 @@ Agents prepare instructions for these; they never perform them.
 - An agent that breaks a rule (secret shown, hold-out read, unapproved write) stops, discloses it in its report as an
   incident with what was shown and where, and does not try to hide or "fix" it on production.
 - Incidents are listed in [SECURITY_AND_RISK §4](SECURITY_AND_RISK.md#4-process-incidents-and-the-hold-out-statement).
-  Only the operator can waive one, in writing. No waiver exists today.
+  Only the operator can waive one, in writing. The waiver of I-01, I-03 and I-04 was granted on 2026-11-30 (§6;
+  [DECISIONS 2026-12-11 record correction](phase-3/DECISIONS.md#operator-decisions-2026-12-11)).
 
 ## 9. Changing this document
 

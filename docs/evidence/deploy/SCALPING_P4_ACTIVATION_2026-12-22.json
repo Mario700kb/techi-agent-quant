@@ -1,0 +1,27 @@
+{
+ "format": "techi-operation-record/1",
+ "kind": "activation",
+ "operation": "Scalping Experimental PAPER: protocol 4 (SQ-XAU-SCALP-PAPER-04) activated by the operator in the dashboard",
+ "approval": "operator action: the activation itself, confirmed with the operator's password and TOTP code (the server refuses an activation without both); no agent activated it",
+ "at_utc": "2026-12-22T01:57:04Z",
+ "release": "v03.31.0-rc1 (protocol 4 offered since v03.29.0-rc1)",
+ "experiment": "9c3378c4ab3d468e949da6da283511fc",
+ "protocol_sha256": "06ca8dd90e0aae144b87522919bca59eb36b12caef5250d8f8bdd789071eef98",
+ "protocol_sha256_check": "equals maq_api.scalping.protocol.PROTOCOL_V4_SHA256 (pinned in packages/maq-api/tests/test_scalping_continuity.py)",
+ "configuration_sha256": "ef095f1b97946c5108d37c77730eaee1a366a6e04b2ba0e0c52308f8633c1c7f",
+ "source": {
+  "terminal": "ea-scalping",
+  "account_type": "raw_spread",
+  "server": "ICMarketsSC-Demo",
+  "login": "*****870"
+ },
+ "previous_experiment": "the protocol 1 experiment activated by the operator on 2026-12-19 at 19:13 UTC; the scalping account was already stopped when protocol 4 was activated (account event at 2026-12-22T01:57:04Z: stopped -> running)",
+ "method": "read-only query of the production database on 2026-12-22 (scalping experiment rows); no write, no restart, no deployment",
+ "production_change": "operator activation of an offered protocol; no deployment",
+ "unchanged": "images, schema 0027, ScalpingConfig hard limits, locks True/False/False",
+ "references": [
+  "docs/evidence/deploy/V03290_RC1_DEPLOYMENT.json (protocol 4 offered, not activated; the transition is the operator's own action)",
+  "docs/evidence/deploy/V03310_RC1_DEPLOYMENT.json (production release at the time of the activation)",
+  "docs/phase-3/SCALPING_EXPERIMENTAL_PAPER.md"
+ ]
+}

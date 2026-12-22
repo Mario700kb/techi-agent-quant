@@ -2,8 +2,9 @@
 
 - **Status:** consolidated register, 2026-11-28 (A2a.1 Stage 4, documentation recovery). It records known risks. It
   changes nothing, approves nothing and waives nothing.
-- **Baseline:** A0 Full System Audit = **CONDITIONAL PASS** (`work/a0-full-system-audit/21_A0_FINAL_ACCEPTANCE_REPORT.md`).
-  Production v03.5.0 (api commit 52ebfc2, gateway commit f397d0b, schema `0017_scheduler_context`).
+- **Baseline:** A0 Full System Audit = **CONDITIONAL PASS** (`work/a0-full-system-audit/21_A0_FINAL_ACCEPTANCE_REPORT.md`);
+  PASS with the waivers of I-01, I-03 and I-04 granted on 2026-11-30 (§4). Production state: see the generated block in
+  [PROJECT_STATE](PROJECT_STATE.md).
 - **Level of detail (operator decision S4-D2, approved 2026-11-28, A2a.1 Stage 5 brief §1):** a security finding is
   recorded here only by finding id, severity, status, remediation owner and a local evidence reference. Generic
   categories ("remote access", "host privileges", "database role") are used instead of descriptions. No IP address,
@@ -55,7 +56,7 @@ restricted evidence named in the row (`18_…` = `work/a0-full-system-audit/18_R
 | Id | Sev · Pri | Risk (safe level) | Status 2026-11-28 | Phase (owner) | Decision |
 |---|---|---|---|---|---|
 | M-01 | HIGH · P0 | Production source and all EA work existed only on the Mac (A0: 152 + 65 commits on no remote; Stage 1 count 225 AQ + 48 Gold Bot *(memory only)*) | **PARTIALLY MITIGATED (A2a.1):** Stage 3 pushed 31 AQ + 7 Gold Bot branches to the private origins, no force; 38/38 and 25/25 local branches equal GitHub at the end of Stage 3 (before the Stage 4 branch `techi/docs`); Stage 2 git bundles on an external disk. Still open: no release tags; no restore-and-rebuild test; uncommitted work and ~324 documents + ~496 code/config files under `work/` exist only on the Mac and the external disk | A2a | OD-01 |
-| M-02 | HIGH · P0 | All production backups live on the same VM, volume group and virtual disk as the database; no off-VM copy; audit anchor co-located; retention prune never runs (backup volume fills around early March 2027) | **PARTIALLY MITIGATED (A2a.1):** the Stage 2 external disk is a second copy of Mac-side source and documents. Production DB backups are still on the VM; whether any production backup set is on the external disk is NOT VERIFIED | A2a | OD-02 |
+| M-02 | HIGH · P0 | All production backups live on the same VM, volume group and virtual disk as the database; no off-VM copy; audit anchor co-located; retention prune never runs (backup volume fills around early March 2027) | **PARTIALLY MITIGATED (A2a.1):** the Stage 2 external disk is a second copy of Mac-side source and documents. Production DB backups are still on the VM; whether any production backup set is on the external disk is NOT VERIFIED. Later: the off-VM (NAS) copy ran 2026-12-09 to 2026-12-13 and is disabled by operator policy since 2026-12-13; verified local backups only ([DECISIONS OD-02](phase-3/DECISIONS.md#state-20261219)) | A2a | OD-02 |
 | M-03 | HIGH · P1 | No restore drill evidenced since 2026-11-16; KEK / backup-key availability for a restore unverified | OPEN | A2a | OD-02 |
 | M-04 † | HIGH · P0 | Host remote access on the production VM (category: remote access). Related incident I-03. Evidence: `18_…` M-04; `07_…` §2, §5 | CLOSED 2026-11-29: the tool was removed under OD-03, checked again 2026-12-09; independent console recovery NOT VERIFIED | A2a | OD-03 |
 | M-05 † | HIGH · P0 | Host remote management on the production VM (category: remote management). Evidence: `18_…` M-05; `09_…` §2.8 | OPEN; remediation NOT VERIFIED; owner: **operator** | A2a | OD-04 |
@@ -77,7 +78,7 @@ restricted evidence named in the row (`18_…` = `work/a0-full-system-audit/18_R
 | M-21 | HIGH · P1 | The effective scheduler state is hidden from the operator (matches ~23 h without automatic runs on 2026-11-26/27) | OPEN | A8 | OD-26 |
 | M-22 | HIGH · P1 | The "F17 final safe point" rollback would destroy data (schema 0006 vs 0017, unguarded downgrades) | OPEN | A1 | OD-13 |
 | M-23 | MEDIUM · P1 | Gateway server-time offset defect D3; hard deadline 2027-03-14 | FIXED in production 2026-12-18; observe the DST switch | A1 | OD-25 |
-| M-24 | MEDIUM · P2 | No CI since 2026-11-21 (billing); repository dependency alerts and secret scanning off; 82 / 12 High CVEs (api / gateway) accepted by standing exception; PostgreSQL-only tests never ran on v03.5.x | OPEN (OD-29). Since 2026-12-19 `tools/release/local_ci.py` runs the same checks with PostgreSQL and compares findings per CVE | A2b | OD-29 |
+| M-24 | MEDIUM · P2 | No CI since 2026-11-21 (billing); repository dependency alerts and secret scanning off; 82 / 12 High CVEs (api / gateway) accepted by standing exception; PostgreSQL-only tests never ran on v03.5.x | OPEN for the remaining parts (dependency alerts and secret scanning still off, checked 2026-12-22; no per-CVE record). CI part: runs on GitHub Actions again since 2026-12-19 ([record](evidence/release/CI_PERFORMANCE_2026_12_20.json); OD-29 recorded closure awaits the operator); `tools/release/local_ci.py` is the fallback | A2b | OD-29 |
 | M-25 | MEDIUM · P2 | Dashboard freezes from the `operator_sessions` row lock; no DB timeouts | FIXED in production 2026-11-30 (`7199e38`, `2f06e16`); `log_lock_waits` is a server setting that still needs approval (AQ #16) | A2b | — |
 | M-26 | MEDIUM · P2 | The factory learns only what was tried, not why it failed | OPEN | A5 | — |
 | M-27 | MEDIUM · P2 | Factory and R6 price the same broker differently; the spread profile comes from inside the protected window | OPEN | A6 | OD-33 |
@@ -179,9 +180,9 @@ deploy keys) is **DEFERRED**: agents do not touch these settings.
 |---|---|---|---|
 | GitHub access hygiene † | Third-party app access and deploy-key permissions to review (category: repository access; A2a.1 Stage 3 finding) | OPEN; S4-D6 DEFERRED | Operator (GitHub settings) |
 | Repository security features | Dependency alerts and secret scanning are disabled (A0 verified it for Agent Quant; Stage 3 reports it for both repositories) | OPEN; Stage 3 local scan of the pushed history found no real secret | Operator |
-| CI blocked | GitHub Actions blocked by billing since 2026-11-21; Stage 3 triggered 0 runs; v03.5.0 shipped on local scans only | OPEN (OD-29) | Operator |
+| CI blocked | GitHub Actions was blocked by billing from 2026-11-21; Stage 3 triggered 0 runs; v03.5.0 shipped on local scans only. Since 2026-12-19 CI runs on GitHub again ([record](evidence/release/CI_PERFORMANCE_2026_12_20.json)) | Resolved in fact; OD-29 recorded closure awaits the operator | Operator |
 | Unwaived synthetic test-key hits | gitleaks flags the published synthetic EA-protocol test key in 3 test files; not waived in `.gitleaksignore`, so a CI Security run would fail | OPEN (A6-26) | Engineering, with approval |
-| Visibility history | Both repositories are private now; the Agent Quant repository was public until at least 2026-11-15 *(memory only)*. Treat its older history as possibly public | Accepted fact | — |
+| Visibility history | The Agent Quant repository is **public** (checked with `gh repo view` on 2026-12-22; public by 2026-12-19, [DECISIONS OD-29](phase-3/DECISIONS.md#od-29)). It was public until at least 2026-11-15 *(memory only)* and private at A2a.1 Stage 3. Treat its whole history as public | Accepted fact | — |
 | Remote configuration | AQ `upstream` push URL disabled (`no-push://upstream-disabled`); Gold Bot origin is SSH and fails with `publickey`, pushes went over HTTPS through `gh` | Informational | Operator |
 | Release integrity | Releases are unsigned (B-2 deferred *(memory only)*); integrity rests on archive SHA-256, image id and the recorded Grype scan (A0 A1-D10) | Deferral recorded while LAN-only; A1-D10 OPEN | Operator |
 | High CVEs | api 82 High, gateway 12 High, accepted under `fail-on-critical` without a per-CVE record | OPEN (M-24) | Engineering |
@@ -203,6 +204,8 @@ accounts is **NOT VERIFIED**. This file does not reproduce them.
 - **Recommended (operator decision, no action taken):** the operator compares the two values with the real accounts.
   If either is real, replace it with an obviously synthetic value in a reviewed commit. History rewriting is not
   recommended: the repositories are private and the value is not a credential.
+- **Premise changed (2026-12-22):** the Agent Quant repository is now public, so the recommendation above rests on a
+  premise that no longer holds; this item needs the operator's re-decision (no action taken).
 
 ## 8. Remaining infrastructure risks (safe level)
 
@@ -213,18 +216,18 @@ only (`work/a0-full-system-audit/07_…`, `09_…`, `18_…` "All agent findings
 A2 Wave 1 host-security tooling exists in source under
 [`deploy/bin/techi-host-policy`](../deploy/bin/techi-host-policy). The targeted
 [`test_host_policy.py`](../tests/test_host_policy.py) covers candidate rendering, role separation and
-credential metadata. M-04, M-05 and M-06 remain OPEN. Production rollout and recovery access remain
+credential metadata. M-05 and M-06 remain OPEN; M-04 is CLOSED (2026-11-29, §3, OD-03). Production rollout and recovery access remain
 NOT VERIFIED pending operator decisions and host rehearsal.
 
 | Area (category) | Ref | Severity | Status | Remediation owner |
 |---|---|---|---|---|
-| Remote access | A6-01 (M-04) | HIGH | OPEN | Operator (OD-03) |
+| Remote access | A6-01 (M-04) | HIGH | CLOSED 2026-11-29 (§3; OD-03 CLOSED); independent console recovery NOT VERIFIED | Operator (OD-03) |
 | Remote management | A8-F03 (M-05) | HIGH | OPEN | Operator (OD-04) |
 | Host privileges | A6-02, A6-24 (M-06) | HIGH | OPEN | Operator (OD-05) |
 | Key custody and encryption at rest | A6-02, D-A8-11 (M-06) | HIGH | OPEN | Operator decision; engineering (A2 P0 track) |
 | Database role and database network scope | A6-03, A6-25 (M-07) | HIGH / LOW | OPEN | Engineering after OD-32 (A2 stabilization track) |
-| Backups | M-02, M-03 | HIGH | OPEN | Operator (OD-02); engineering (A2 P0 track) |
-| Monitoring | M-20 | HIGH | OPEN | Engineering after OD-27 (A2 stabilization track) |
+| Backups | M-02, M-03 | HIGH | OPEN; the off-VM (NAS) copy is disabled by operator policy since 2026-12-13 | Operator (OD-02); engineering (A2 P0 track) |
+| Monitoring | M-20 | HIGH | PARTIALLY MITIGATED (§3: health check since 2026-12-09; no external alert sender yet) | Engineering after OD-27 (A2 stabilization track) |
 | Edge access path | A6-06 (M-28) | MEDIUM | OPEN | Operator (OD-35) |
 | Egress | A6-07 (M-28) | MEDIUM | OPEN | Engineering (A2 stabilization track) |
 | MT5 terminal supply chain | A6-08 (M-28) | MEDIUM | OPEN | Engineering (A2 stabilization track); D-A8-10 |
@@ -251,7 +254,7 @@ From `findings.json` → `not_verified` and A0 07 §13 (detail restricted).
 - Whether every generator input path excludes hold-out-window data.
 - The legacy cloud VM state (A1-F19); Hyper-V host-level backups.
 - Whether the two "…361" fixture numbers are real accounts (§7).
-- PostgreSQL-only tests of v03.5.x (never run: CI blocked).
+- PostgreSQL-only tests of v03.5.x (never run while CI was blocked; the GitHub `security.yml` workflow runs PostgreSQL tests since 2026-12-19).
 
 ## 10. Operator-only remediation actions
 
@@ -260,9 +263,11 @@ Agents must not perform these (see [GOVERNANCE](GOVERNANCE.md#7-operator-only-ac
 1. Remediate host remote access: rotate its credentials or remove the tool (OD-03, M-04, I-03).
 2. Remediate host remote management: remove or reduce it; rotate its credentials (OD-04, M-05).
 3. Decide the host privileges of agent sessions on production and apply them (OD-05, M-06).
-4. Choose and set up the off-VM backup target; run a restore drill (OD-02, M-03).
+4. Choose and set up the off-VM backup target; run a restore drill (OD-02, M-03). *(The NAS target ran 2026-12-09 to
+   2026-12-13 and is disabled by operator policy since 2026-12-13; restore drill D1 deferred by the operator.)*
 5. Decide the hold-out boundary and custody; move post-boundary files off the Mac with recorded hashes (OD-06, OD-07).
 6. Confirm that no REAL credentials exist on any TECHI terminal (OD-28).
-7. GitHub: fix Actions billing; enable dependency alerts and secret scanning; review third-party app access and
-   deploy-key permissions (OD-29; §6; S4-D6 DEFERRED).
-8. Waive (or not) incidents I-01, I-03, I-04 in writing.
+7. GitHub: enable dependency alerts and secret scanning; review third-party app access and deploy-key permissions
+   (§6; S4-D6 DEFERRED). Actions billing: CI runs on GitHub since 2026-12-19 (OD-29 recorded closure awaits the operator).
+8. *(Done: incidents I-01, I-03 and I-04 were waived in writing on 2026-11-30, §4;
+   [DECISIONS](phase-3/DECISIONS.md#operator-decisions-2026-12-11).)*

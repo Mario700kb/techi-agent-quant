@@ -34,10 +34,8 @@ code (`BROKER_WRITES_LOCKED = True`, manual and automatic DEMO writes disabled; 
 strategies (no qualified strategy so far; program N 270). The Gold Bot repository holds the MQL5 EAs; the EA bridge
 in this repository is deployed but inert.
 
-Production (2026-11-28): one Ubuntu VM on an on-prem Hyper-V host runs api v03.5.0 (commit 52ebfc2), the MT5 gateway
-under Wine (commit f397d0b), PostgreSQL 18.7 and the edge proxy; schema head `0017_scheduler_context`; the AI
-scheduler runs ADAPTIVE_HYBRID with dry run off (A0 `01_…` line 19, `04_…` §7). v03.5.1 exists on
-`techi/v0351-release` and is not built and not deployed. The original multi-agent loop (`scripts/run_loop.py`, the
+Production state (release, images, schema head, rollback, locks): see the generated block in
+[docs/PROJECT_STATE.md](docs/PROJECT_STATE.md); this file does not copy it. The original multi-agent loop (`scripts/run_loop.py`, the
 "two departments" below) is legacy: it cannot send orders, and the 50 % drawdown hard stop and three-layer guards
 described below belong to it.
 
@@ -595,8 +593,8 @@ code reads, add it to the schema too.
   MT5 is `SimulatedTerminal`). Passkeys work there on `http://localhost:5173` (the only http RP origin allowed).
 - QA and plan: `tools/release/delivery.py qa|plan --from <deployed ref> [--to WORKTREE] [--run]` (component map,
   CRITICAL paths, area suites, evidence ledger `.qa-evidence/`). Host: `deploy/bin/techi-deploy apply|observe`.
-- The dashboard is built into the API image: a UI change ships a new API image (web stage + final copy only) and
-  recreates only the API container. The Dockerfile installs third-party dependencies in their own cached layer.
+- A UI-only change ships with `techi-deploy dashboard` (`deploy/runbooks/dashboard-deploy.md`): never recreate the API for it
+  (see "Dashboard V3.1" below). The Dockerfile installs third-party dependencies in their own cached layer.
 
 ### A7 request formats and research jobs (2026-12-01)
 - `RequestFormat.compact_providers` / `MAQ_API_AI_COMPACT_PROVIDERS` set compact context per agent (unset = the global
@@ -1140,7 +1138,7 @@ code reads, add it to the schema too.
   one behind a hole never wins and never opens. Never fall back to a polled quote or another terminal.
 - `PROTOCOL_V3` is frozen like the others (`test_scalping_continuity.py`). `Engine` stays the engine of protocols 1 and 2: keep them byte-identical.
 - The stream has no inbound message. Never add one, and never add an order route to it.
-- Protocol 4 (2026-12-21, AQ #31; v03.29.0-rc1 deployed 2026-12-21: OFFERED, not activated): offered instead of version 3 with `MAQ_API_SCALPING_TICK_PROTOCOL=1`. The broker's session in New York
+- Protocol 4 (2026-12-21, AQ #31; v03.29.0-rc1 deployed 2026-12-21: activated by the operator on 2026-12-22): offered instead of version 3 with `MAQ_API_SCALPING_TICK_PROTOCOL=1`. The broker's session in New York
   time (`scalping/schedule.py`), live conditions (`protocol.LIVE_V4`), every blocked signal recorded, the loss budget per session (ScalpDay key `S`+date,
   `ledger.ensure_day(since=)` carries the session's booked losses). Protocols 1-3 keep their behaviour and hash; `ScalpingConfig` is unchanged.
   The shadow (`scalping/shadow.py`) runs the same engine on its own SQLite file only, while no official version 4 runs; never pool its results.
@@ -1153,7 +1151,8 @@ code reads, add it to the schema too.
   `UPDATE_DASHBOARD_FIXTURES=1 uv run pytest packages/maq-api/tests/test_api_contract.py`.
 
 ### Dashboard V3.1 (2026-12-21, AQ #38; deployed as a bundle, dashboard release `5b9c56ab352b`, API v03.31.0-rc1)
-- V3.1 is the permanent design baseline: refine in place, never a V3.2. Nine areas in `components/Layout.tsx` `NAV_GROUPS`; their pages are tabs.
+- V3.1 is the permanent design baseline: refine in place, never a V3.2.
+- Design source: the V3.1 pages of the project's Figma file (file key kept outside Git, restricted local record); last synchronized with production on 2026-12-22. Nine areas in `components/Layout.tsx` `NAV_GROUPS`; their pages are tabs.
 - Colours have one meaning (`index.css`): coral = primary action only (the current page in the menu is marked by its background, operator 2026-12-21), red fill = emergency stop only, engine colours = identity only.
 - The two MT5 ledgers are never added up. A figure the server does not give is a dash or an empty state, never an estimate.
 - One trading workspace: `/trading/{intraday|scalping|crypto}` (`IntradayWorkspace`, `ScalpingWorkspace`, `CryptoWorkspace` on `workspace.tsx`); `/charts*` redirects.

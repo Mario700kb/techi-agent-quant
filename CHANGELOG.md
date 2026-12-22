@@ -15,11 +15,103 @@ the release lines in Git, the deployment reports and the operator session memory
   - `work/reports/…` and `work/a0-full-system-audit/…` are restricted local paths that are not in Git;
   - *memory only* means the fact comes only from the operator session notes and is not confirmed by Git or a report.
 - **NOT VERIFIED** means no evidence was found.
-- **No Git tags exist** (`git tag` is empty). The release is identified only by commit, image digest and image label.
+- **Git tags:** 73 local tags on 2026-12-22 (27 `rc/*` release tags, 46 `archive/*` tags; 74 on `origin`). A release is
+  identified by its commit, image digest and image label; the deployment record names them. *(Until Stage 3,
+  2026-11-28, `git tag` was empty.)*
 - **State and release status:** current state is in [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md); release gates are
   in [docs/RELEASE_STATUS.md](docs/RELEASE_STATUS.md).
 
-## v03.5.0-ui1-perf1-rc1 (2026-11-30): dashboard freeze fix, part 1 (current production API)
+## v03.6.0-rc1 … v03.31.0-rc1 (2026-12-01 … 2026-12-22): one entry per deployment record
+
+Generated on 2026-12-22 from [`docs/evidence/deploy/*_DEPLOYMENT.json`](docs/evidence/deploy/) and checked by hand on a
+sample; the record is the authority for every detail (images, backups, QA, observation, rollback). Newest first. The
+current production state is the generated block in [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md).
+
+- **Date:** UTC day of the deployment (from the record's pre-deployment backup or deployment time).
+- **Commit:** the release commit the images were built from.
+- **Migration:** as stated in the record; "not stated" means the record names none.
+- **Scope:** the record's `release` text, shortened; where the record names only the version, the RELEASE_STATUS §6
+  heading or the release commit's subject (quoted).
+- **Approval:** the date of the written operator approval quoted in the record (`approval`, `authorization` or
+  `authorized_by`); the full wording is in the record.
+- Operations that are not deployments (activations, host operations, storage cleanup) are recorded in the same folder,
+  e.g. [the Scalping protocol 4 activation of 2026-12-22](docs/evidence/deploy/SCALPING_P4_ACTIVATION_2026-12-22.json).
+
+| Release | Date (UTC) | Commit | Migration | Scope | Approval | Record |
+|---|---|---|---|---|---|---|
+| v03.31.0-rc1 | 2026-12-22 | `d11f977` | none (0027) | display views of the heavy dashboard reads (B14-B16), the scheduled-analysis daily maximum 1-100 with a quota check, the next Scalping configuration prepared during an experiment; dashboard `5b9c56ab352b` (commit `c22a89b`) | operator, 2026-12-21 | [V03310_RC1](docs/evidence/deploy/V03310_RC1_DEPLOYMENT.json) |
+| v03.30.0-rc1 | 2026-12-21 | `6e2e490` | none (0027) | scalping study in Strategy Research, independent dashboard; dashboard V3.1 releases `cf4847743fa6`, `5135fae629fd` and `42c517e65c2c` (UI only) | operator, 2026-12-21 | [V03300_RC1](docs/evidence/deploy/V03300_RC1_DEPLOYMENT.json) |
+| v03.29.0-rc1 | 2026-12-21 | `5b3f341` | none (0027) | Scalping protocol 4 offered, not activated; its shadow observation | operator, 2026-12-21 | [V03290_RC1](docs/evidence/deploy/V03290_RC1_DEPLOYMENT.json) |
+| v03.28.1-rc1 | 2026-12-20 | `8827740` | none (0027_account_type_ea_magic) | the overview shows Scalping beside Intraday PAPER; gateway and settings of v03.28.0-rc1 unchanged | operator, 2026-12-20 | [V03281_RC1](docs/evidence/deploy/V03281_RC1_DEPLOYMENT.json) |
+| v03.28.0-rc1 | 2026-12-20 | `71561b5` | none (0027_account_type_ea_magic) | live ticks of the scalping terminal are read and measured; scalping protocol 3 is not offered; MT5 gateway MT-3 + MT-4 on `ea-scalping` | operator, 2026-12-20 | [V03280_RC1](docs/evidence/deploy/V03280_RC1_DEPLOYMENT.json) |
+| v03.27.0-rc3 | 2026-12-20 | `8be9bd8` | 0027_account_type_ea_magic, applied with the owner role … | two terminals, two engines: OD-46, OD-47; an Intraday emergency stop of its own | operator, 2026-12-19 | [V03270_RC3](docs/evidence/deploy/V03270_RC3_DEPLOYMENT.json) |
+| v03.26.3-rc1 | 2026-12-19 | `1fc897f` | none (0026_scalping_paper) | both terminals watched, honest chart prices: MT-1, CH-1 | operator, 2026-12-19 | [V03263_RC1](docs/evidence/deploy/V03263_RC1_DEPLOYMENT.json) |
+| v03.26.2-rc1 | 2026-12-19 | `076bf10` | none (0026_scalping_paper) | maintenance, AQ #14, #15, #16, #18, #30 | operator, 2026-12-19 | [V03262_RC1](docs/evidence/deploy/V03262_RC1_DEPLOYMENT.json) |
+| v03.26.1-rc1 | 2026-12-19 | `958da47` | none (0026_scalping_paper) | Phase B: the corrected rule for prices after a quote gap, and the server permission for Scalping Experimental PAPER; NOT activated | operator, 2026-12-19 | [V03261_RC1](docs/evidence/deploy/V03261_RC1_DEPLOYMENT.json) |
+| v03.26.0-rc1 | 2026-12-19 | `b8f2501` | 0025_nvidia_agent -> 0026_scalping_paper: five new tables … | Phase A: the isolated Scalping Experimental PAPER code and its five empty tables, deployed OFF and not allowed; provider isolation for scheduled runs | operator, 2026-12-19 | [V03260_RC1](docs/evidence/deploy/V03260_RC1_DEPLOYMENT.json) |
+| primary MT5 gateway (with v03.25.0-rc1) | 2026-12-18 | `8ae453d` | not stated | D3 clock correction on the primary MT5 gateway (gateway commit `3423d23`); host maintenance | operator, 2026-12-18 | [V03250_WEEKEND1](docs/evidence/deploy/V03250_WEEKEND1_DEPLOYMENT.json) |
+| v03.25.0-rc1 | 2026-12-17 | `8ae453d` | not stated | NVIDIA as a provider and fifth research agent of its own, deployed disabled: no NVIDIA account exists; explicit regime rule for five valid answers (3 … | operator, 2026-12-17 | [V03250_RC1](docs/evidence/deploy/V03250_RC1_DEPLOYMENT.json) |
+| v03.24.1-rc1 | 2026-12-16 | `8310682` | not stated | AI Fusion 2.1.1 corrective release: bounded memory of the research, diagnostics and balance reads with identical results, the protection rule of … | operator, 2026-12-16 | [V03241_RC1](docs/evidence/deploy/V03241_RC1_DEPLOYMENT.json) |
+| v03.24.0-rc1 | 2026-12-15 | `50f0c4b` | not stated | AI Fusion 2.1: position intelligence inside the scheduled AI request for all four agents, controlled activation with one operator approval and … | operator, 2026-12-15 | [V03240_RC1](docs/evidence/deploy/V03240_RC1_DEPLOYMENT.json) |
+| v03.23.0-rc1 | 2026-12-15 | `0b02fb7` | not stated | AI Fusion 2.0 and intelligent trade management: dashboard AI Fusion overview, decision funnel, position intelligence, local plans, performance and … | operator, 2026-12-15 | [V03230_RC1](docs/evidence/deploy/V03230_RC1_DEPLOYMENT.json) |
+| v03.22.0-rc1 | 2026-12-15 | `dafe6ff` | not stated | overnight observability and research recovery: unified execution monitor techi-execution-monitor/1 (/monitor, /monitor/active, header indicator … | operator, 2026-12-15 | [V03220_RC1](docs/evidence/deploy/V03220_RC1_DEPLOYMENT.json) |
+| v03.21.2-rc1 | 2026-12-14 | `1caa2c4` | not stated | R013-EV execution workflow closure: confirmatory_exec techi-g4c-exec/1 - look-preflight / fresh-TOTP look authorization with the exact identities … | operator, 2026-12-14 | [V03212_RC1](docs/evidence/deploy/V03212_RC1_DEPLOYMENT.json) |
+| v03.21.1-rc1 | 2026-12-14 | `007d93f` | not stated | R013 final readiness: G4-C binding = the operator's activation record (research_g4c_activation; fresh password + TOTP; pinned acceptance a7ac9b28... … | operator, 2026-12-14 | [V03211_RC1](docs/evidence/deploy/V03211_RC1_DEPLOYMENT.json) |
+| v03.21.0-rc1 | 2026-12-14 | `f3abf23` | not stated | Master Confirmatory Implementation: reserved confirmatory span E techi-confirm-span/1 (2010-01-01..2017-12-01, embargo to 2018-01-01; techi-span/1 … | operator, 2026-12-14 | [V03210_RC1](docs/evidence/deploy/V03210_RC1_DEPLOYMENT.json) |
+| v03.20.0-rc1 | 2026-12-14 | `90d3d5c` | not stated | Master Alpha Implementation: G4 inputs techi-trial-accounting/3 (canonical evolution series, selection variance at the candidate's T); Dukascopy … | operator, 2026-12-14 | [V03200_RC1](docs/evidence/deploy/V03200_RC1_DEPLOYMENT.json) |
+| v03.19.3-rc1 | 2026-12-14 | `897f297` | not stated | Research 012 protocol integrity: explicit paired randomness techi-pairing/1 independent of the campaign key; independent context stream and the … | operator, 2026-12-14 | [V03193_RC1](docs/evidence/deploy/V03193_RC1_DEPLOYMENT.json) |
+| v03.19.2-rc1 | 2026-12-14 | `c1e30a9` | not stated | Market Intelligence final integration: immutable techi-feature-file/1 delivered to the research sandbox (job features sha, worker staging, launcher … | operator, 2026-12-14 | [V03192_RC1](docs/evidence/deploy/V03192_RC1_DEPLOYMENT.json) |
+| v03.19.1-rc1 | 2026-12-14 | `68bbe49` | not stated | Market Intelligence completion: common eligibility floor min_history_bars (MI-02), paired-arm independent random streams (MI-01), multi-series … | operator, 2026-12-14 | [V03191_RC1](docs/evidence/deploy/V03191_RC1_DEPLOYMENT.json) |
+| v03.19.0-rc1 | 2026-12-13 | `d0c8513` | not stated | Market Intelligence P0/P1 + zero-cost P2 infrastructure: development folds techi-dev-folds/1 and diagnostics techi-dev-diagnostics/1 (non-gating) … | operator, 2026-12-14 | [V03190_RC1](docs/evidence/deploy/V03190_RC1_DEPLOYMENT.json) |
+| v03.18.0-rc1 | 2026-12-13 | `28465c7` | not stated | Strategy Factory 2.2 + master remediation of the 2026-12-13 independent audit: financing-aware random nulls techi-benchmark-financing/1 … | operator, 2026-12-13 | [V03180_RC1](docs/evidence/deploy/V03180_RC1_DEPLOYMENT.json) |
+| v03.17.1-rc1 | 2026-12-13 | `7b20fec` | not stated | Strategy Factory 2.1.1 corrective release after Research 010 / rc-0043: finalist admission rule techi-sf21-finalist-rule/1 (F2) and behavioural … | operator, 2026-12-13 | [V03171_RC1](docs/evidence/deploy/V03171_RC1_DEPLOYMENT.json) |
+| v03.17.0-rc1 | 2026-12-13 | `712c4f0` | not stated | Strategy Factory 2.1: edge-aware screening fitness techi-sf2-fitness/2 opt-in per campaign, finalist-aware version allocation (RC-0042 fix) … | operator, 2026-12-12 | [V03170_RC1](docs/evidence/deploy/V03170_RC1_DEPLOYMENT.json) |
+| v03.16.0-rc2 | 2026-12-12 | `e4d4730` | not stated | historical calendar techi-xau-holiday-closures/4, G11/G14 validation workflow, frozen V1/V2 protocol, validation span V eligible and validation … | operator, 2026-12-12 | [V03160_RC2](docs/evidence/deploy/V03160_RC2_DEPLOYMENT.json) |
+| v03.15.2-rc1 | 2026-12-12 | `1613174` | not stated | read-only historical date-range export GET /bars/{symbol}/range in the MT5 gateway; deployed to the EA terminal service mt5-ea ONLY; api, worker … | operator, 2026-12-12 | [V03152_RC1](docs/evidence/deploy/V03152_RC1_DEPLOYMENT.json) |
+| v03.15.1-rc1 | 2026-12-12 | `d7eb9bf` | not stated | Strategy Factory 2.0 corrections: screening uses the campaign's evaluation gap policy source_minutes/1, live N_raw / N_sel, research director and … | operator, 2026-12-12 | [V03151_RC1](docs/evidence/deploy/V03151_RC1_DEPLOYMENT.json) |
+| v03.15.0-rc1 | 2026-12-12 | `f04cb3f` | not stated | Strategy Factory 2.0: local algorithmic research, batched screening, evolution controller, research director, conservative trial accounting; api + … | operator, 2026-12-12 | [V03150_RC1](docs/evidence/deploy/V03150_RC1_DEPLOYMENT.json) |
+| v03.14.1-rc1 | 2026-12-12 | `4ec8d4c` | not stated | hotfix rc-0035: techi-wire-v8/1 provider response contract for techi-generator/8, honest AI cost reporting, generation-failure summary, no … | operator, 2026-12-12 | [V03141_RC1](docs/evidence/deploy/V03141_RC1_DEPLOYMENT.json) |
+| v03.14.0-rc1 | 2026-12-11 | `b79c0b3` | not stated | Research Intelligence program: campaign allocation and continuation defects D-1..D-6, techi-strategy/3 Python research engine capabilities, regime / … | operator, 2026-12-12 | [V03140_RC1](docs/evidence/deploy/V03140_RC1_DEPLOYMENT.json) |
+| v03.13.4-rc1 | 2026-12-11 | `478c699` | not stated | operational release: H8 native research executor EX5 accepted as research_executor; api only; worker, sandbox, mt5, proxy, postgres unchanged; no … | operator, 2026-12-11 | [V03134_RC1](docs/evidence/deploy/V03134_RC1_DEPLOYMENT.json) |
+| v03.13.3-rc1 | 2026-12-10 | `aec6bf9` | not stated | System Health corrective: host health backup_offsite check + Backup & Recovery status record, option A; api + host tools; worker, sandbox, mt5, proxy … | operator, 2026-12-10 | [V03133_RC1](docs/evidence/deploy/V03133_RC1_DEPLOYMENT.json) |
+| v03.13.2-rc1 | 2026-12-09 | `757a862` | 0021_trading_terminals -> 0022_campaign_jobs | campaign-list trial accounting memo + P1-10 campaign_jobs, migration 0022; api + worker; sandbox, mt5, proxy unchanged | operator, 2026-12-09 | [V03132_RC1](docs/evidence/deploy/V03132_RC1_DEPLOYMENT.json) |
+| v03.13.1-rc1 | 2026-12-09 | `f5a47f4` | not stated | lifecycle recovery consistency + campaign wizard + P1-07; api + worker; sandbox, mt5 gateway, postgres, proxy unchanged | operator, 2026-12-09 | [V03131_RC1](docs/evidence/deploy/V03131_RC1_DEPLOYMENT.json) |
+| v03.13.0-rc1 | 2026-12-09 | `d7f39f1` | not stated | overnight wave: api + worker; sandbox v03.12.6-rc1 unchanged; mt5 gateway and Tier 2 host tooling deferred | operator, 2026-12-09 | [V03130_RC1](docs/evidence/deploy/V03130_RC1_DEPLOYMENT.json) |
+| v03.12.9-rc1 | 2026-12-08 | `7f647f0` | not stated | AQ #30 learning performance: api + worker; sandbox v03.12.6-rc1 unchanged | operator, 2026-12-08 | [V03129_RC1](docs/evidence/deploy/V03129_RC1_DEPLOYMENT.json) |
+| v03.12.8-rc1 | 2026-12-08 | `a942074` | not stated | Wave 2: api + worker; sandbox v03.12.6-rc1 unchanged; release commit "fix(release): delivery plan rebuilds the research worker when maq-api code it … | operator, 2026-12-08 | [V03128_RC1](docs/evidence/deploy/V03128_RC1_DEPLOYMENT.json) |
+| v03.12.7-rc1 | 2026-12-08 | `2c1c5e9` | not stated | api + worker; sandbox v03.12.6-rc1 unchanged; release commit "fix(research): a recovery re-runs failed robustness jobs as attempt N (recovery scope … | operator, 2026-12-08 | [V03127_RC1](docs/evidence/deploy/V03127_RC1_DEPLOYMENT.json) |
+| v03.12.6-rc1 | 2026-12-08 | `60aae51` | not stated | sandbox only: holiday calendar v3; release commit "feat(research): holiday calendar v3 - 2020-01-20 MLK early close documented (AQ #29)" | operator, 2026-12-08 | [V03126_RC1](docs/evidence/deploy/V03126_RC1_DEPLOYMENT.json) |
+| v03.12.5-rc1 | 2026-12-08 | `6e21808` | not stated | api + worker + sandbox; release commit "feat(research): WA-1 design R - source-minute gaps and partial-bucket exit evaluation (techi-aggregate/2) (AQ … | operator, 2026-12-08 | [V03125_RC1](docs/evidence/deploy/V03125_RC1_DEPLOYMENT.json) |
+| v03.12.4-rc1 | 2026-12-08 | `e9c12e8` | not stated | api + worker; sandbox v03.12.1-rc1 unchanged; release commit "fix(research): candidate verdict never shows 'qualified' while robustness is incomplete … | operator, 2026-12-08 | [V03124_RC1](docs/evidence/deploy/V03124_RC1_DEPLOYMENT.json) |
+| v03.12.3-rc1 | 2026-12-07 | `ffa1d64` | not stated | api + worker; sandbox v03.12.1-rc1 unchanged; release commit "fix(research): a job another campaign withdrew is recoverable (rc-0023); own … | not in the record | [V03123_RC1](docs/evidence/deploy/V03123_RC1_DEPLOYMENT.json) |
+| v03.12.0-rc1 | 2026-12-07 | `cb14040` | none (schema 0021_trading_terminals before and after) | release commit "feat(research): native interpreter executes spread gate and both rollover rules; canonical indicator rule" | operator, 2026-12-07 | [V03120_RC1](docs/evidence/deploy/V03120_RC1_DEPLOYMENT.json) |
+| v03.11.0-rc1 | 2026-12-07 | `3548c79` | not stated | overnight sprint consolidation | operator, 2026-12-07 | [V03110_RC1](docs/evidence/deploy/V03110_RC1_DEPLOYMENT.json) |
+| v03.10.1-rc1 | 2026-12-07 | `e4c5cc1` | not stated | H9 dataset compatibility | operator, 2026-12-07 | [V03101_RC1](docs/evidence/deploy/V03101_RC1_DEPLOYMENT.json) |
+| v03.10.0-rc1 | 2026-12-06 | `730cff1` | not stated | hybrid research H2-H6 | operator, 2026-12-06 | [V03100_RC1](docs/evidence/deploy/V03100_RC1_DEPLOYMENT.json) |
+| v03.9.8-rc1 | 2026-12-06 | `7ed4696` | not stated | AI improvement failure recovery | operator, 2026-12-06 | [V0398_RC1](docs/evidence/deploy/V0398_RC1_DEPLOYMENT.json) |
+| v03.9.7-rc1 | 2026-12-05 | `25ce5b1` | not stated | research evolution corrections D1-D5 | operator, 2026-12-05 | [V0397_RC1](docs/evidence/deploy/V0397_RC1_DEPLOYMENT.json) |
+| v03.9.6-rc2 | 2026-12-05 | `2bb2006` | not stated | research continuation; campaign AI ceiling 25 USD | operator, 2026-12-05 | [V0396_RC2](docs/evidence/deploy/V0396_RC2_DEPLOYMENT.json) |
+| v03.9.5-rc2 | 2026-12-05 | `c4d292c` | not stated | adaptive AI output budget | operator, 2026-12-05 | [V0395_RC2](docs/evidence/deploy/V0395_RC2_DEPLOYMENT.json) |
+| v03.9.5-rc1 | 2026-12-05 | `84607f7` | not stated | research intelligence | operator, 2026-12-05 | [V0395_RC1](docs/evidence/deploy/V0395_RC1_DEPLOYMENT.json) |
+| v03.9.4-rc1 … rc5 | 2026-12-04/05 | `bfd093b` (rc1) … `609bc9a` (rc5) | not stated | rc1; rc2 paid generation activation; rc3 campaign creation hotfix; rc4 worker gate, INCONCLUSIVE, hide cancelled; rc5 rc-0012 generation incident | operator, 2026-12-04 | [V0394](docs/evidence/deploy/V0394_DEPLOYMENT.json) |
+| v03.9.3-rc2 | 2026-12-04 | `1a593ec` | not stated | release commit "B3 rc-0002 corrective: timeframe resolution, documented holiday closures, outcome semantics, recovery (v03.9.3-rc2)" | operator, 2026-12-04 | [V0393_RC2](docs/evidence/deploy/V0393_RC2_DEPLOYMENT.json) |
+| v03.9.3-rc1 | 2026-12-04 | `57d790d` | not stated | release commit "Automated strategy lifecycle: G2 in the research engine, persistent campaigns, learning loop, exploratory PAPER adapter" | operator, 2026-12-04 | [V0393_RC1](docs/evidence/deploy/V0393_RC1_DEPLOYMENT.json) |
+| v03.9.2-rc1 | 2026-12-04 | `91c15a4` | not stated | release commit "G4 qualification: techi-trial-accounting/2, session calendar, stage policy (OD-39..OD-42)" | operator, 2026-12-04 | [V0392_RC1](docs/evidence/deploy/V0392_RC1_DEPLOYMENT.json) |
+| v03.9.1-rc1 | 2026-12-04 | `27ee76a` | not stated | release commit "Research operational completion: named dashboard inputs, Standard costs, host launcher" | operator, 2026-12-04 | [V0391_RC1](docs/evidence/deploy/V0391_RC1_DEPLOYMENT.json) |
+| research worker (OD-09) | 2026-12-04 | `97355f8` | not stated | release commit "OD-09: production research worker (control plane loop, input staging, compose, limits)" | operator, 2026-12-04 | [OD09_RESEARCH_WORKER](docs/evidence/deploy/OD09_RESEARCH_WORKER_DEPLOYMENT.json) |
+| v03.9.0-rc3 | 2026-12-04 | `56849cf` | not stated | release commit "A6/B4: research engine runs approved third-party bars with modeled costs, fail closed" | operator, 2026-12-04 | [V0390_RC3](docs/evidence/deploy/V0390_RC3_DEPLOYMENT.json) |
+| v03.8.0-rc2 | 2026-12-02 | `7a4b82c` | not stated | release commit "fix(a5): diagnose native evidence with MT5 direction codes (1 / -1)" | operator, 2026-12-02 | [V0380_RC2](docs/evidence/deploy/V0380_RC2_DEPLOYMENT.json) |
+| v03.8.0-rc1 | 2026-12-02 | `d0a9fbf` | not stated | release commit "docs: A5 complete (OD decisions, methodology, validator dev test, state)" | operator, 2026-12-02 | [V0380_RC1](docs/evidence/deploy/V0380_RC1_DEPLOYMENT.json) |
+| v03.7.3-rc3 | 2026-12-02 | `e546a35` | not stated | release commit "v03.7.3: primary's binding follows its activation once observed live" | operator, 2026-12-02 | [V0373_RC3](docs/evidence/deploy/V0373_RC3_DEPLOYMENT.json) |
+| v03.7.3-rc2 | 2026-12-02 | `1e23cf9` | not stated | release commit "fix(v03.7.3): primary's connection phase comes from its activation" | operator, 2026-12-02 | [V0373_RC2](docs/evidence/deploy/V0373_RC2_DEPLOYMENT.json) |
+| v03.7.3-rc1 | 2026-12-02 | `769e324` | not stated | release commit "v03.7.3: terminal account status reconciliation and connection phases" | operator, 2026-12-02 | [V0373_RC1](docs/evidence/deploy/V0373_RC1_DEPLOYMENT.json) |
+| v03.7.2-rc1 | 2026-12-02 | `9eb307a` | not stated | release commit "One place to connect MT5 accounts: terminal tabs and a single connect (v03.7.2 dev)" | operator, 2026-12-02 | [V0372_RC1](docs/evidence/deploy/V0372_RC1_DEPLOYMENT.json) |
+| v03.7.1-rc1 | 2026-12-02 | `fa3d95f` | not stated | release commit "v03.7.1 development: dashboard account management per terminal, lifecycle service, retry control, redaction" | operator, 2026-12-02 | [V0371_RC1](docs/evidence/deploy/V0371_RC1_DEPLOYMENT.json) |
+| v03.7.0-rc1 | 2026-12-01/02 | `c64440d` | 0021_trading_terminals | release commit "v03.7.0 development: read-only deal history, second terminal package, ADR-0022 (#21)" | operator, 2026-12-02 | [V0370_RC1](docs/evidence/deploy/V0370_RC1_DEPLOYMENT.json) |
+| v03.6.1-rc1 | 2026-12-01 | `abdd107` | 0020_research_evidence (unchanged; no migration) | research overlay added; schema unchanged | not in the record | [V0361_RC1](docs/evidence/deploy/V0361_RC1_DEPLOYMENT.json) |
+| v03.6.0-rc1 | 2026-12-01 | `79889b8` | 0020_research_evidence | release commit "UI-4 research dashboard, OD-10 promotion switch, attribution foundation" | operator, 2026-12-01 | [V0360_RC1](docs/evidence/deploy/V0360_RC1_DEPLOYMENT.json) |
+
+## v03.5.0-ui1-perf1-rc1 (2026-11-30): dashboard freeze fix, part 1
 
 - **Deployed** 2026-11-30 13:25 UTC, API only: commit `7199e38` (tag `rc/v03.5.0-ui1-perf1-rc1`, on rc2 `77bec76`),
   image `sha256:594e5c23…`. Schema `0017`.
@@ -52,7 +144,12 @@ the release lines in Git, the deployment reports and the operator session memory
 - **Rollback:** API image `sha256:d615606b…` (v03.5.0).
 - **Accepted** by the operator on 2026-11-30 under the five-minute observation policy.
 
-## Unreleased: v03.5.1 RC (prepared 2026-11-26; NOT built, NOT deployed)
+## v03.5.1 RC (prepared 2026-11-26; shipped through the development line)
+
+- **State (checked 2026-12-22):** the v03.5.1 RC was never built or deployed as its own release, but Part A `274f05c`,
+  Part B `d06a66b` and the release tip `1a21bd9` are ancestors of the v03.6.0-rc1 release commit `79889b8` and of
+  `techi/development`, so every production image from v03.6.0-rc1 on contains them. Migration `0018_strategy_promotion` is below the production schema head. Whether
+  promotion is switched on is a separate setting. The text below is the record of 2026-11-26.
 
 - **Branch:** `techi/v0351-release` 1a21bd9, on `techi/v0350-release` 8cb2d5d. Dev lines: `techi/v0350` 65f62c9 and
   `techi/v0351-promotion` 403f788..38a957e.
@@ -74,7 +171,7 @@ the release lines in Git, the deployment reports and the operator session memory
   - see [docs/RELEASE_STATUS.md](docs/RELEASE_STATUS.md).
 - **Evidence:** [RELEASE_NOTES_v0351](docs/phase-3/RELEASE_NOTES_v0351.md); `work/a0-full-system-audit/10_V0350_V0351_RELEASE_COMPARISON.md` §3, §5.
 
-## v03.5.0 (2026-11-26): EA control plane (gateway still current; API superseded by v03.5.0-ui1-rc2)
+## v03.5.0 (2026-11-26): EA control plane (API superseded by v03.5.0-ui1-rc2; gateway superseded by later gateway deployments)
 
 - **api:**
   - deployed commit 52ebfc2 (on `techi/v0350-release`; the branch tip 8cb2d5d is docs-only and not deployed), image `d615606b`;
