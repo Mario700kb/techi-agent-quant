@@ -74,7 +74,7 @@ restricted evidence named in the row (`18_…` = `work/a0-full-system-audit/18_R
 | M-17 † | HIGH · P1 | Research tester runs and DEMO execution share one Windows laptop; host hardening and DEMO key custody are open (category: Windows host). Evidence: `18_…` M-17; `07_…` §10, §12 | OPEN; owner: **operator** (host). A3 no longer closes it after the OD-20 decision of 2026-11-30 (no research VM); new owner disposition needed | — | OD-22 |
 | M-18 | HIGH · P1 | Research evidence is not bound to the binary and environment that produced it (no EX5 hash, terminal build, tick model; native report missing) | OPEN | A3 | OD-15 |
 | M-19 | HIGH · P1 | No operational connection between AQ and any MT5 EA; the EA bridge is deployed but inert | OPEN | A4 | — |
-| M-20 | HIGH · P1 | No monitoring or alerting; healthcheck timer not installed; "System OK" ignores scheduler, providers, EA bridge, backups | PARTIALLY MITIGATED: health check every 5 minutes with ten checks (scheduler, quotes, backups included) since 2026-12-09; no external alert until the OD-27 sender is configured | A2b | OD-27 |
+| M-20 | HIGH · P1 | No monitoring or alerting; healthcheck timer not installed; "System OK" ignores scheduler, providers, EA bridge, backups | PARTIALLY MITIGATED: health check every 5 minutes with ten checks (scheduler, quotes, backups included) since 2026-12-09; Telegram alerts since 2026-12-22 (OD-27); no check from outside the VM yet | A2b | OD-27 |
 | M-21 | HIGH · P1 | The effective scheduler state is hidden from the operator (matches ~23 h without automatic runs on 2026-11-26/27) | OPEN | A8 | OD-26 |
 | M-22 | HIGH · P1 | The "F17 final safe point" rollback would destroy data (schema 0006 vs 0017, unguarded downgrades) | OPEN | A1 | OD-13 |
 | M-23 | MEDIUM · P1 | Gateway server-time offset defect D3; hard deadline 2027-03-14 | FIXED in production 2026-12-18; observe the DST switch | A1 | OD-25 |
@@ -233,7 +233,7 @@ NOT VERIFIED pending operator decisions and host rehearsal.
 | Key custody and encryption at rest | A6-02, D-A8-11 (M-06) | HIGH | OPEN | Operator decision; engineering (A2 P0 track) |
 | Database role and database network scope | A6-03, A6-25 (M-07) | HIGH / LOW | OPEN | Engineering after OD-32 (A2 stabilization track) |
 | Backups | M-02, M-03 | HIGH | OPEN; the off-VM (NAS) copy is disabled by operator policy since 2026-12-13 | Operator (OD-02); engineering (A2 P0 track) |
-| Monitoring | M-20 | HIGH | PARTIALLY MITIGATED (§3: health check since 2026-12-09; no external alert sender yet) | Engineering after OD-27 (A2 stabilization track) |
+| Monitoring | M-20 | HIGH | PARTIALLY MITIGATED (§3: health check since 2026-12-09, Telegram alerts since 2026-12-22; no external heartbeat yet) | Engineering after OD-27 (A2 stabilization track) |
 | Edge access path | A6-06 (M-28) | MEDIUM | OPEN | Operator (OD-35) |
 | Egress | A6-07 (M-28) | MEDIUM | OPEN | Engineering (A2 stabilization track) |
 | MT5 terminal supply chain | A6-08 (M-28) | MEDIUM | OPEN | Engineering (A2 stabilization track); D-A8-10 |

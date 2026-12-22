@@ -179,7 +179,7 @@ the files that did not exist before (`techi_ops/full_backup.py`, `techi_ops/host
 Next: the off-VM copy is configured only afterwards, in `deploy/runbooks/disaster-recovery.md` section 3a (step 2
 onward), with its own approval.
 
-### 4.4 Backup recovery and promotion set (P0, 2026-12-22): prepared, NOT installed
+### 4.4 Backup recovery and promotion set (P0): steps 1-4 installed 2026-12-22 (`docs/evidence/ops/P0_BACKUP_TELEGRAM_20261222.json`), steps 5-6 open
 
 One approval, between two backup cycles, while staging is empty. Manifest from section 2 on the release commit; keep a
 `.pre-$STAMP` copy of every replaced file; section 4.3 shows the commands.

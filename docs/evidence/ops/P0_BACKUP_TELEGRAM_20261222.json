@@ -1,0 +1,50 @@
+{
+  "record": "host-operation",
+  "title": "P0 host tooling and Telegram alerts (AQ #8, AQ #14)",
+  "date": "2026-12-22",
+  "approval": "operator, written, 2026-12-22: push the Telegram channel, run full CI and security, install the backup, health and alert tools on the production VM if both pass, run one backup cycle, enable Telegram after the test message",
+  "commit": "c27035a",
+  "ci": {
+    "ci.yml": "51087766125 success 10/10",
+    "security.yml": "51087772687 success 17/17"
+  },
+  "installed": {
+    "deploy/techi_ops/common.py": "6cdc94f7a417dc3b339fc71367bc6624217db4db9b0718af42a41d59f1ca247e",
+    "deploy/techi_ops/backup.py": "76aa2e892aa845775f9cb16949b01bda030d9975e78f685518ca118fd4494c66",
+    "deploy/techi_ops/full_backup.py": "a4a3f98e40bdaff43f408e58b545a651a1703558e0ce446a6ec01ab07ad64861",
+    "deploy/techi_ops/monitor.py": "d316ed29f2205db3b43bb54b1bbb139481b981aa5b9ae91ec7197831df12be32",
+    "deploy/techi_ops/deploy.py": "ec7da7ae4858541a1cad4df6a279d26949aaeec363fb5722d52a35f1803cda84",
+    "deploy/techi_ops/promote.py": "fea381e8afe0c2f4cdb7e1d0e8b0819cd4a67cb36fb5d102b8d71556c60e5e37",
+    "deploy/techi_ops/telegram.py": "109b23a032533ce10c9d0d5586454fda6cdbac3107dc95cff7b713b2334db50e",
+    "deploy/techi_ops/alerting.py": "da91ebe2a48d3c93bfcbe2f253992d12d754db342785637dec90683e65eb6dbc",
+    "compose.onprem.yaml": "335f39704bcfc36c351ff3bf2ddd788e64773c37820e81672e34c6eab47892f4",
+    "deploy/bin/techi-alert": "53d903b05d800508af8a99a9cfb129135d91e23d51534d3ad08dbaa8f1bc703a",
+    "deploy/config/alert-telegram.json.example": "c1796deb1fbef1a302397443a78d0b8a4ee24452c5aa9c48a7c6284afaf6b67e",
+    "deploy/systemd/techi-alert-telegram.service": "544a08ea6809a484012eb548fa20aab587ab3d1ef7df204c51fd054e9c10bbb8",
+    "deploy/systemd/techi-alert-telegram.timer": "95bf9c9cf31e819de6b3fa94c25b92a877f8d2838c73116c91b761c51118f35e",
+    "deploy/bin/techi-backup-run": "9f0af44c5d2c3ccdd0b60a9d50cb6cf5945a37980b2979d2b62c767f1ff84aef"
+  },
+  "units": [
+    "techi-alert-telegram.service",
+    "techi-alert-telegram.timer (enabled, every 5 minutes)"
+  ],
+  "checks": {
+    "backup_cycle": "success, set 20261222T150855Z, staging empty",
+    "health_check": "13 of 13 ok",
+    "containers": "6 healthy, same container ids, none restarted",
+    "compose_diff": "backup and restore memory limits, comments, disabled one-shot check only",
+    "telegram": "two test messages delivered (one by hand, one by the installed unit); the operator confirmed receipt of the first"
+  },
+  "rollback": "copy the *.pre-20261222T1509Z files back; systemctl disable --now techi-alert-telegram.timer",
+  "not_done": [
+    "separate noswap tmpfs for staging",
+    "comment-only change of the tmpfiles unit",
+    "restore proof with a real set",
+    "external heartbeat",
+    "e-mail channel",
+    "four automatic cycles (first due 2026-12-22 18:17 UTC)"
+  ],
+  "container_restarts": 0,
+  "migrations": 0,
+  "locks_changed": false
+}
