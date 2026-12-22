@@ -1,0 +1,34 @@
+{
+  "record": "installation of the daily PAPER summary (AQ #14)",
+  "date_utc": "2026-12-22T15:42Z",
+  "commit": "18857eebe43d81d49993597b7e6ea35cd4811f60",
+  "approval": "operator, written, 2026-12-22: commit, push, full CI and security, installation, first message, daily schedule",
+  "ci": {
+    "ci": "success (10/10)",
+    "security": "success (17/17)",
+    "fast": "success"
+  },
+  "independent_review": "PASS WITH FIXES; text, layout and size fixes applied before the commit",
+  "files_sha256": {
+    "deploy/techi_ops/telegram.py": "971c2ea0ffe235ada1cc5ae03811c519a4a1cad435dc22cff36d3aac987dc3ab",
+    "deploy/techi_ops/alerting.py": "6e2e34efcbde25279c9156ecce382c0388d768825048b786f2b529d1d98e4e40",
+    "deploy/techi_ops/daily_summary.py": "13187de9d04f9d2dbb61544338f09e8d820c8d25fe04355f634001775478645b",
+    "deploy/bin/techi-daily-summary": "5a796e310f28293bd8eb07747bc8a2e432fa7afc13a98e327e447aafa1397e4f",
+    "deploy/systemd/techi-daily-summary.service": "65e87313927f45ea1c1ab6f8f95687c07184b5c50c5d28b810a8566c84192ec4",
+    "deploy/systemd/techi-daily-summary.timer": "d9bb535cae34c237188ee0a42119498192db92adc70ae0c3cf6d55376747bf02"
+  },
+  "result": {
+    "summary_unit": "success",
+    "first_report": "session 2026-12-21, delivered",
+    "second_run": "wrote nothing",
+    "containers": "6, unchanged",
+    "failed_units": 0
+  },
+  "not_yet_verified": "the first scheduled run (2026-12-22T22:10Z)",
+  "known_limits": [
+    "a torn outbox line hides the next event until a rerun",
+    "after the 120 s limit a query may keep running inside PostgreSQL"
+  ],
+  "rollback": "disable techi-daily-summary.timer; restore alerting.py, then telegram.py from *.pre-20261222T1541Z",
+  "figures": "none recorded here"
+}

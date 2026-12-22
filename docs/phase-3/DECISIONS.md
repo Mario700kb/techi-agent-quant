@@ -1632,7 +1632,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Operator direction (2026-12-22):** leave e-mail for now and use Telegram. Channel prepared in `techi-alert`
   ([alerting.md](../../deploy/runbooks/alerting.md) section 1a), installed and enabled the same day after the operator confirmed the test message.
 - **Operator request (2026-12-22):** one Telegram message a day with the PAPER trades of Intraday and Scalping, kept
-  apart. Prepared as `techi-daily-summary` (alerting.md section 1b): monitoring only, no evidence for a rule or parameter.
+  apart. `techi-daily-summary` (alerting.md section 1b), installed and enabled the same day: monitoring only,
+  no evidence for a rule or parameter.
 
 <a id="od-28"></a>
 ### OD-28 · [P2] Confirm that no REAL credentials exist on any TECHI terminal (including one broker-server entry whose live status is NOT VERIFIED)
