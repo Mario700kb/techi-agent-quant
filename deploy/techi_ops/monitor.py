@@ -8,7 +8,9 @@ Run by ``techi-healthcheck.timer`` every few minutes. Each check reports ``ok`` 
 ``postgres``    ``pg_isready`` inside the postgres container
 ``readiness``   ``maq-api ready --json`` inside the api container: database, schema at head
                 (migration revision), auth
-``backup``      the newest sealed backup set is intact and younger than ``--backup-max-age-hours``
+``backup``      the newest sealed backup set is intact and younger than ``--backup-max-age-hours``; crit at once
+                when the last run of the backup or retention unit failed (a stale set shows only hours later);
+                warn when the next set comes near the memory limit of the backup jobs
 ``backup_offsite`` (only with ``--backup-offsite DIR`` or ``TECHI_OFFSITE_DIR``) the off-VM share is
                 the expected mount (mount table, filesystem, identity marker) and its newest set is
                 complete (recorded sizes, age structure; the daily off-VM prune re-hashes) and younger
@@ -24,7 +26,8 @@ Run by ``techi-healthcheck.timer`` every few minutes. Each check reports ``ok`` 
                 real run within twice its interval is warn, except in the XAUUSD weekend closure (AQ #14)
 ``sandbox_image`` the execution sandbox image ID pinned in the research launcher config exists locally
                 (``docker image inspect``); missing = crit, because the worker could not start any job (P0-02)
-``worker``      the research worker of its own Compose project is running and healthy; warn otherwise (research only, AQ #14)
+``worker``      the research worker of its own Compose project is running and healthy; warn otherwise (research only, AQ #14);
+                crit when the research launcher unit is not running
 ``terminals``   the MT5 link of every terminal after the first, from the states the api stores: not connected for more than five
                 minutes is warn. ``containers`` sees a closed port only, not a lost MT5 link
 ``scalping``    Scalping Experimental PAPER: off is the operator's choice (ok); a halted engine, or an open virtual position that
@@ -58,7 +61,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from deploy.techi_ops.backup import DEFER_FILE, default_max_age_hours, offsite_deferral
+from deploy.techi_ops.backup import DEFER_FILE, default_max_age_hours, offsite_deferral, set_sizes
 from deploy.techi_ops.backup import Ctl as BackupCtl
 from deploy.techi_ops.common import (
     Blocked,
@@ -104,11 +107,22 @@ SCALPING_QUERY = (
     "'open', (SELECT count(*) FROM scalp_positions WHERE status IN ('reserved', 'open')))"
 )
 OPTIONAL_SERVICES = ("mt5", "mt5-ea", "proxy")
-WORKER = ("techi-research", "research-worker")  # its Compose project and service (compose.research-worker.yaml)
+WORKER = (
+    "techi-research",
+    "research-worker",
+)  # its Compose project and service (compose.research-worker.yaml)
 LAUNCHER_CONFIG = Path(
     "/etc/techi/research-launcher.json"
 )  # root-owned launcher config (not a secret)
 IMAGE_ID = re.compile(r"^sha256:[0-9a-f]{64}$")
+BACKUP_UNITS = ("techi-backup.service", "techi-backup-prune.service")
+LAUNCHER_UNIT = "techi-research-launcher.service"
+JOB_MEMORY_BYTES = (
+    768 * 1024**2
+)  # mem_limit of the backup jobs in compose.onprem.yaml (a test binds the two)
+JOB_MEMORY_WARN = 0.7
+STAGING = Path("/run/techi/backup-staging")
+STAGING_WARN = 1.5  # staging should hold this multiple of the last set; a cycle is refused below 1.1
 
 
 def weekend_closure(now: datetime) -> bool:
@@ -143,6 +157,28 @@ class Monitor:
     launcher_config: Path = LAUNCHER_CONFIG
     mounts: Path = Path("/proc/mounts")
     defer_file: Path = DEFER_FILE
+    staging: Path = STAGING
+
+    # ------------------------------------------------------------------ systemd units
+    def failed_units(self, names: tuple[str, ...], *, resident: bool = False) -> tuple[list[str], bool]:
+        """The units whose last run failed, and whether systemd answered for every one of them. A ``resident``
+        unit must also be active: with Restart=always a crash loop stays `activating` and never `failed`."""
+        try:
+            result = self.run(["systemctl", "show", "--property=Id,LoadState,ActiveState,Result", *names])
+        except OSError:
+            return [], False
+        units = [dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+                 for block in result.stdout.split("\n\n") if block.strip()]  # fmt: skip
+        failed = []
+        for u in units:
+            state = u.get("ActiveState")
+            if u.get("LoadState") != "loaded":
+                failed.append(f"{u.get('Id')} is not installed ({u.get('LoadState')})")
+            elif state == "failed":
+                failed.append(f"{u.get('Id')} failed ({u.get('Result')})")
+            elif resident and state != "active":
+                failed.append(f"{u.get('Id')} is not running ({state}, {u.get('Result')})")
+        return failed, result.returncode == 0 and {u.get("Id") for u in units} >= set(names)
 
     # ------------------------------------------------------------------ containers
     def containers(self) -> Check:
@@ -233,6 +269,13 @@ class Monitor:
         """The research worker runs in its own Compose project, so ``containers`` never sees it."""
         if not self.launcher_config.is_file():
             return Check("worker", "ok", "no research worker configured on this host")
+        failed, known = self.failed_units((LAUNCHER_UNIT,), resident=True)
+        if failed:
+            return Check("worker", "crit", failed[0])
+        if not known:
+            return Check(
+                "worker", "warn", "the state of the research launcher unit is not readable"
+            )
         result = self.run(["docker", "ps", "--all", "--filter", f"label=com.docker.compose.project={WORKER[0]}",
                            "--filter", f"label=com.docker.compose.service={WORKER[1]}", "--format", "{{.State}}|{{.Status}}"])  # fmt: skip
         if result.returncode != 0:
@@ -240,9 +283,19 @@ class Monitor:
         rows = [line.strip() for line in result.stdout.splitlines() if line.strip()]
         running = [r for r in rows if r.startswith("running|")]
         if not running:
-            return Check("worker", "warn", "research worker not running" if rows else "research worker container missing")
+            return Check(
+                "worker",
+                "warn",
+                "research worker not running" if rows else "research worker container missing",
+            )
         if not any("(healthy)" in r for r in running):
-            return Check("worker", "warn", "research worker starting" if "starting" in running[0] else "research worker unhealthy")
+            return Check(
+                "worker",
+                "warn",
+                "research worker starting"
+                if "starting" in running[0]
+                else "research worker unhealthy",
+            )
         return Check("worker", "ok", "research worker running and healthy")
 
     # ------------------------------------------------------------------ application data
@@ -251,15 +304,28 @@ class Monitor:
         if data is None:
             return Check("scalping", "warn", "database not readable for the scalping check")
         try:
-            status, overdue, held = data.get("status"), int(data.get("overdue") or 0), int(data.get("open") or 0)
+            status, overdue, held = (
+                data.get("status"),
+                int(data.get("overdue") or 0),
+                int(data.get("open") or 0),
+            )
         except (TypeError, ValueError, OverflowError):
             return Check("scalping", "warn", "the scalping check got no usable counts")
         info = {"status": status, "open": held, "overdue": overdue}
         if overdue:
-            return Check("scalping", "warn", f"{overdue} virtual position(s) past their time limit", info)
+            return Check(
+                "scalping", "warn", f"{overdue} virtual position(s) past their time limit", info
+            )
         if status == "halted":
-            return Check("scalping", "warn", "the engine halted itself; the dashboard names the reason", info)
-        return Check("scalping", "ok", "not activated" if status is None else f"stored status: {status}", info)
+            return Check(
+                "scalping", "warn", "the engine halted itself; the dashboard names the reason", info
+            )
+        return Check(
+            "scalping",
+            "ok",
+            "not activated" if status is None else f"stored status: {status}",
+            info,
+        )
 
     def terminals(self, grace_s: float = 300, silent_s: float = 1500) -> Check:
         """The MT5 link of each further terminal, as the api stored it. Its container can be healthy while the link is down."""
@@ -270,7 +336,10 @@ class Monitor:
         if not found:
             return Check("terminals", "ok", "no further MT5 terminal recorded")
         try:
-            rows = {name.removeprefix("mt5:"): (str(v["state"]), float(v["age_s"]), float(v["seen_s"])) for name, v in found.items()}
+            rows = {
+                name.removeprefix("mt5:"): (str(v["state"]), float(v["age_s"]), float(v["seen_s"]))
+                for name, v in found.items()
+            }
         except (AttributeError, KeyError, TypeError, ValueError):
             return Check("terminals", "warn", "the terminal check got no usable states")
         info = {"terminals": {name: state for name, (state, _, _) in rows.items()}}
@@ -279,7 +348,12 @@ class Monitor:
                 if seen > silent_s or (state != "connected" and age > grace_s)]  # fmt: skip
         if down:
             return Check("terminals", "warn", "; ".join(down), info)
-        return Check("terminals", "ok", ", ".join(f"{name} {state}" for name, (state, _, _) in sorted(rows.items())), info)
+        return Check(
+            "terminals",
+            "ok",
+            ", ".join(f"{name} {state}" for name, (state, _, _) in sorted(rows.items())),
+            info,
+        )
 
     def ops_data(self, query: str = OPS_QUERY) -> dict[str, Any] | None:
         """The read-only result of one fixed query (default OPS_QUERY), or None when the database cannot be read."""
@@ -345,7 +419,28 @@ class Monitor:
         )
         status = "ok" if report["fresh"] else ("crit" if not report.get("sets") or not report.get(
             "intact", True) else "warn")  # fmt: skip
-        return Check("backup", status, str(report["detail"]),
+        details = [str(report["detail"])]
+        if report.get("newest_manifest"):
+            sizes = set_sizes(Path(report["newest_manifest"]))
+            # the dump job holds two copies of its file in tmpfs, the snapshot job one
+            used = max(2 * sizes.get("dump", 0), sizes.get("state", 0)) / JOB_MEMORY_BYTES
+            if used >= JOB_MEMORY_WARN:
+                status = "warn" if status == "ok" else status
+                details.append(f"the backup jobs need {round(100 * used)} % of their memory limit")
+            try:
+                room = self.disk_usage(str(self.staging)).total
+            except OSError:
+                room = None  # no staging on this host; the cycle itself refuses without it
+            if room is not None and room < STAGING_WARN * sum(sizes.values()):
+                status = "warn" if status == "ok" else status
+                details.append(f"staging ({room >> 20} MiB) is getting too small for the next sets")
+        failed, known = self.failed_units(BACKUP_UNITS)
+        if failed:
+            status = "crit"
+        elif not known:
+            status = "warn" if status == "ok" else status
+            details.append("the state of the backup units is not readable")
+        return Check("backup", status, "; ".join(failed + details),
                      {k: report.get(k) for k in ("newest", "age_hours", "sets")})  # fmt: skip
 
     def backup_offsite(self, directory: Path, mount: Path, expected_id: str | None,

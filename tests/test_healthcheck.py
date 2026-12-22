@@ -29,6 +29,13 @@ READY = json.dumps({"ready": True, "checks": {"schema": {"ok": True, "current": 
 SERVICES = Result(0, "postgres\napi\nmigrate\n", "")
 
 
+def units(state: str = "inactive", result: str = "success") -> Result:
+    names = [*monitor.BACKUP_UNITS, monitor.LAUNCHER_UNIT]
+    return Result(
+        0, "\n".join(f"Id={n}\nLoadState=loaded\nActiveState={state}\nResult={result}\n" for n in names), ""
+    )
+
+
 class Fake:
     def __init__(self, replies: dict[str, Result]) -> None:
         self.replies = replies
@@ -40,6 +47,8 @@ class Fake:
         for needle, reply in self.replies.items():
             if needle in text:
                 return reply
+        if text.startswith("systemctl show"):
+            return units("active" if monitor.LAUNCHER_UNIT in text else "inactive")
         return Result(0, "", "")
 
 
@@ -50,12 +59,19 @@ def make(tmp_path: Path, replies: dict[str, Result], used: float = 0.3,
     pressure = tmp_path / "pressure"
     pressure.write_text("some avg10=0.00 avg60=0.50 avg300=0.10 total=1\n")
     return Monitor(["docker", "compose"], run=Fake(replies),
-                   disk_usage=lambda _p: Usage(100, int(100 * used), 100 - int(100 * used)),
+                   disk_usage=lambda _p: Usage(100 << 30, int(100 * used) << 30, (100 - int(100 * used)) << 30),
                    meminfo=meminfo, pressure=pressure, now=lambda: NOW)  # fmt: skip
 
 
 def test_all_ok(tmp_path: Path) -> None:
-    m = make(tmp_path, {" ps ": Result(0, PS_OK, ""), "ready --json": Result(0, READY, ""), "config --services": SERVICES})
+    m = make(
+        tmp_path,
+        {
+            " ps ": Result(0, PS_OK, ""),
+            "ready --json": Result(0, READY, ""),
+            "config --services": SERVICES,
+        },
+    )
     assert m.containers().status == "ok"
     assert m.postgres().status == "ok"
     ready = m.readiness()
@@ -116,6 +132,83 @@ def test_backup_missing_is_critical(tmp_path: Path) -> None:
     empty = tmp_path / "b"
     empty.mkdir()
     assert make(tmp_path, {}).backup(empty, 7).status == "crit"
+
+
+def _sealed(tmp_path: Path, dump: int, state: int) -> Path:
+    from tests.test_backupctl import fake_age, make_ctl, private, stage
+
+    staging, out = private(tmp_path / "staging"), private(tmp_path / "sets")
+    stage(staging, "20261116T030000Z")
+    recipients = tmp_path / "recipients"
+    recipients.write_text("age1" + "q" * 58 + "\n")
+    recipients.chmod(0o644)
+    manifest = (
+        out / make_ctl(now=NOW).seal(staging, out, recipients, fake_age(tmp_path))["manifest"]
+    )
+    data = json.loads(manifest.read_text())
+    for entry in data["entries"]:
+        entry["plaintext_bytes"] = state if "state" in entry["payload"] else dump
+    manifest.write_text(json.dumps(data))
+    return out
+
+
+def test_a_failed_backup_unit_is_critical_at_once(tmp_path: Path) -> None:
+    """2026-12-22: the set was still young enough, so nothing was reported for almost seven hours."""
+    out = _sealed(tmp_path, 1, 1)
+    assert make(tmp_path, {}).backup(out, 7).status == "ok"
+    check = make(tmp_path, {"systemctl": units("failed", "exit-code")}).backup(out, 7)
+    assert check.status == "crit" and check.detail.startswith(
+        "techi-backup.service failed (exit-code)"
+    )
+    for silent in (Result(0, "", ""), Result(1, "", "no bus")):
+        check = make(tmp_path, {"systemctl": silent}).backup(out, 7)
+        assert check.status == "warn" and "not readable" in check.detail
+
+
+@pytest.mark.parametrize(
+    ("dump", "state", "status"), [(129, 294, "ok"), (270, 294, "warn"), (129, 540, "warn")]
+)
+def test_backup_jobs_near_their_memory_limit_warn(
+    tmp_path: Path, dump: int, state: int, status: str
+) -> None:
+    check = make(tmp_path, {}).backup(_sealed(tmp_path, dump << 20, state << 20), 7)
+    assert check.status == status and ("memory limit" in check.detail) is (status == "warn")
+
+
+@pytest.mark.parametrize("unit", [("failed", "exit-code"), ("activating", "exit-code"), ("inactive", "success")])
+def test_a_launcher_unit_that_does_not_run_is_critical(tmp_path: Path, unit: tuple[str, str]) -> None:
+    """Restart=always: a crash loop is `activating (auto-restart)`, never `failed`."""
+    running = {"docker ps --all": Result(0, "running|Up 4 hours (healthy)", "")}
+    m = make(tmp_path, {**running, "systemctl": units(*unit)})
+    m.launcher_config = _launcher(tmp_path)
+    assert m.worker().status == "crit"
+    m = make(tmp_path, {**running, "systemctl": units("active")})
+    m.launcher_config = _launcher(tmp_path)
+    assert m.worker().status == "ok"
+
+
+def test_a_unit_that_is_not_installed_or_a_host_without_systemd(tmp_path: Path) -> None:
+    out = _sealed(tmp_path, 1, 1)
+    absent = Result(0, units().stdout.replace("LoadState=loaded", "LoadState=not-found"), "")
+    assert make(tmp_path, {"systemctl": absent}).backup(out, 7).status == "crit"
+    m = make(tmp_path, {})
+    fake = m.run
+
+    def no_systemctl(args: Sequence[str]) -> Result:
+        if args[0] == "systemctl":
+            raise FileNotFoundError("systemctl")
+        return fake(args)
+
+    m.run = no_systemctl
+    assert m.backup(out, 7).status == "warn"
+
+
+def test_a_staging_that_gets_too_small_warns_before_a_cycle_is_refused(tmp_path: Path) -> None:
+    out = _sealed(tmp_path, 124 << 20, 294 << 20)
+    m = make(tmp_path, {})
+    for total, status in ((1484, "ok"), (600, "warn")):
+        m.disk_usage = lambda _p, total=total: Usage(total << 20, 0, total << 20)
+        assert m.backup(out, 7).status == status
 
 
 def test_alerts_only_on_change(tmp_path: Path) -> None:
@@ -447,7 +540,9 @@ def test_backup_offsite_quarantine_warns_and_the_limit_follows_the_mode(
     (Result(0, "", ""), "warn", "missing"),
     (Result(1, "", "err"), "warn", "docker ps failed"),
 ])  # fmt: skip
-def test_the_research_worker_of_the_other_project_is_checked(tmp_path: Path, reply: Result, status: str, detail: str) -> None:
+def test_the_research_worker_of_the_other_project_is_checked(
+    tmp_path: Path, reply: Result, status: str, detail: str
+) -> None:
     m = make(tmp_path, {"docker ps --all": reply})
     m.launcher_config = _launcher(tmp_path)
     check = m.worker()
@@ -466,13 +561,18 @@ def test_the_research_worker_of_the_other_project_is_checked(tmp_path: Path, rep
     ({"status": "running", "overdue": "many", "open": 1}, "warn", "no usable counts"),
     ({"status": "running", "overdue": [1], "open": 1}, "warn", "no usable counts"),
 ])  # fmt: skip
-def test_the_scalping_engine_is_watched_without_a_price(tmp_path: Path, data: dict, status: str, detail: str) -> None:
+def test_the_scalping_engine_is_watched_without_a_price(
+    tmp_path: Path, data: dict, status: str, detail: str
+) -> None:
     m = make(tmp_path, {"exec -T postgres": _ops(**data)})
     check = m.scalping()
     assert check.status == status and detail in check.detail
     assert "default_transaction_read_only = on" in m.run.calls[-1]  # type: ignore[attr-defined]
     assert make(tmp_path, {"exec -T postgres": Result(2, "", "err")}).scalping().status == "warn"
-    assert not any(w in monitor.SCALPING_QUERY.upper() for w in ("INSERT", "UPDATE ", "DELETE", "DROP", "BALANCE", "PRICE", "NET"))
+    assert not any(
+        w in monitor.SCALPING_QUERY.upper()
+        for w in ("INSERT", "UPDATE ", "DELETE", "DROP", "BALANCE", "PRICE", "NET")
+    )
 
 
 # ---------------------------------------------------------------------- both MT5 terminals (MT-1)
@@ -489,15 +589,22 @@ MT5 = {"Service": "mt5", "State": "running", "Health": "healthy"}
     ({"Service": "mt5-ea", "State": "exited", "Health": ""}, "crit", "mt5-ea not running"),
     (None, "crit", "mt5-ea container missing"),
 ])  # fmt: skip
-def test_the_second_terminal_is_watched_like_the_first(tmp_path: Path, second: dict | None, status: str, detail: str) -> None:
+def test_the_second_terminal_is_watched_like_the_first(
+    tmp_path: Path, second: dict | None, status: str, detail: str
+) -> None:
     rows = [MT5, *([second] if second else [])]
-    m = make(tmp_path, {" ps ": _stack(*rows), "config --services": Result(0, "postgres\napi\nmt5\nmt5-ea\n", "")})
+    m = make(
+        tmp_path,
+        {" ps ": _stack(*rows), "config --services": Result(0, "postgres\napi\nmt5\nmt5-ea\n", "")},
+    )
     check = m.containers()
     assert check.status == status and detail in check.detail
 
 
 def test_a_host_without_the_second_terminal_is_not_an_alert(tmp_path: Path) -> None:
-    m = make(tmp_path, {" ps ": _stack(MT5), "config --services": Result(0, "postgres\napi\nmt5\n", "")})
+    m = make(
+        tmp_path, {" ps ": _stack(MT5), "config --services": Result(0, "postgres\napi\nmt5\n", "")}
+    )
     assert m.containers().status == "ok"
 
 
@@ -514,7 +621,9 @@ def _link(state: str, age: float, seen: float = 60) -> dict:
     ({"mt5:ea-scalping": {"state": "connected"}}, "warn", "no usable states"),
     (None, "ok", "no further MT5 terminal"),
 ])  # fmt: skip
-def test_a_lost_terminal_link_is_named(tmp_path: Path, found: dict | None, status: str, detail: str) -> None:
+def test_a_lost_terminal_link_is_named(
+    tmp_path: Path, found: dict | None, status: str, detail: str
+) -> None:
     check = make(tmp_path, {"exec -T postgres": _ops(terminals=found)}).terminals()
     assert check.status == status and detail in check.detail
     assert make(tmp_path, {"exec -T postgres": Result(2, "", "err")}).terminals().status == "warn"
@@ -528,4 +637,6 @@ def test_an_unreadable_stack_is_a_warning_not_silence(tmp_path: Path) -> None:
 def test_another_feed_never_hides_a_silent_gateway() -> None:
     assert "FROM market_snapshots WHERE source = 'mt5-gateway'" in monitor.OPS_QUERY
     for query in (monitor.TERMINALS_QUERY, monitor.SCALPING_QUERY):
-        assert not any(word in query.upper() for word in ("INSERT", "UPDATE ", "DELETE", "DROP", "ALTER"))
+        assert not any(
+            word in query.upper() for word in ("INSERT", "UPDATE ", "DELETE", "DROP", "ALTER")
+        )

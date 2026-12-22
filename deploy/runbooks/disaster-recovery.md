@@ -44,6 +44,31 @@ deploy/bin/techi-backupctl status --dir /var/backups/techi
 deploy/bin/techi-backupctl prune --dir /var/backups/techi            # dry run
 ```
 
+One cycle runs at a time (a lock on the backup directory; a second one is refused and changes nothing). Each cycle:
+
+1. **Recovers** what an interrupted cycle left in staging (`techi-backupctl recover`). A complete set (dump and state) is
+   sealed as a normal set; an incomplete one is removed. A file that no backup job writes, a link, or a backup job
+   that still runs is refused: look at it by hand, nothing is deleted.
+2. Checks the **space** in staging and in the backup directory: refused below 1.1 times the newest set. The health
+   check warns earlier, when staging cannot hold 1.5 times the newest set.
+3. Dumps, snapshots the state, seals, verifies, and removes the plaintext. A dump without its state archive is not sealed.
+
+A failed or refused cycle is recorded (Backup page, `techi-healthcheck`), and the next one needs no manual step. A failed
+backup unit is `crit` in the health check within 5 minutes. The jobs may use 768 MiB each; the check warns at 70 %.
+
+**Staging is in memory only.** `/run` alone does not guarantee this: a tmpfs page can be written to the swap file. Give
+staging its own tmpfs that never swaps (once, with approval, between two cycles while staging is empty):
+
+```bash
+# /etc/fstab, one line:
+tmpfs /run/techi/backup-staging tmpfs size=1280m,mode=0700,uid=10001,gid=10001,noswap,nosuid,nodev,noexec,nofail 0 0
+
+systemctl daemon-reload && mount /run/techi/backup-staging
+findmnt -no FSTYPE,SIZE,OPTIONS /run/techi/backup-staging               # tmpfs, 1.3G, noswap
+```
+
+`nofail` matters: without it a failed mount would stop the boot. Undo: `umount /run/techi/backup-staging` and remove the line. `noswap` needs Linux 6.4 or newer.
+
 For OD-02, choose a separate failure domain and mount the approved filesystem (the QNAP design, installation steps,
 capacity and failure behaviour are in section 3a). In the backup service environment set `TECHI_OFFSITE_DIR` (a 0700
 directory below the mount point), `TECHI_OFFSITE_MOUNT` (the mount point), `TECHI_OFFSITE_ID` (the content of the
@@ -326,6 +351,24 @@ time, the matching counts, the schema revision and the audit result. Record any 
 reference counts as **NOT VERIFIED**. Leave production promotion outside the drill. After
 the operator records the result, dispose of the scratch VM and its plaintext.
 
+### 4a. Restore proof on the operator's workstation (AQ #8)
+
+Proves that one real production set can be decrypted and restored, without a scratch VM and without touching production.
+**Needs the operator's written approval and the age identity**: the dump holds protected hold-out data.
+`tools/release/restore_proof.sh` keeps the plaintext and the database in the memory of one container without network,
+reads structure and counts only (tables, revision, number of audit events, audit chain), measures the time, and the
+container is discarded at the end. It has no swap, log or volume; the script checks that before it decrypts. Docker's
+VM needs about 6 GB of memory.
+
+```bash
+# copy ONE sealed set (manifest, anchor, *.age) to a private directory, then:
+tools/release/restore_proof.sh --set <dir>/techi-backup-<stamp>.manifest.json --identity <identity> --api-image <api image>
+```
+
+Expected: `"result": "PASS"`, the revision of the running release, and the same table count as production
+(`docs/PROJECT_STATE.md`). Store the printed JSON in `docs/evidence/deploy/`; it has no price and no credential.
+It does not prove the KEK or a full rebuild (drill D1). Rehearsed 2026-12-22 with a synthetic set: PASS, 75 tables. A real set: **NOT DONE**.
+
 ### Drill D1 on a scratch VM with RTO measurement (P0-08; operator, after section 3a is live)
 
 Goal: prove that the newest **off-VM** set restores into a new database, that the API starts on it with the KEK recovery
@@ -378,13 +421,15 @@ Run on the approved rollback host using the operator-held identity and private t
 
 ```bash
 install -d -m 0700 /run/techi/restore
+mount -t tmpfs -o size=1500m,mode=0700,noswap,nosuid,nodev,noexec tmpfs /run/techi/restore   # umount it at the end
 deploy/bin/techi-backupctl verify  --manifest /var/backups/techi/techi-backup-<stamp>.manifest.json
 deploy/bin/techi-backupctl decrypt --manifest … --identity <identity> --to /run/techi/restore
-TECHI_BACKUP_DIR=/run/techi/restore docker compose --env-file techi.env -f compose.yaml \
-  -f compose.linode.yaml --profile backup run --rm -e TECHI_RESTORE_DB=techi_restore \
-  restore techi-<stamp>.dump
-# -> "restored … into techi_restore: N tables, revision 0004a"
-docker compose … run --rm --no-deps -e MAQ_API_DATABASE_URL=postgresql+psycopg://techi@postgres:5432/techi_restore \
+chown -R 10001:10001 /run/techi/restore                    # the restore job runs as 10001
+# "${stack[@]}": the array of rollback.md section 1 (the layout of the running stack)
+TECHI_BACKUP_DIR=/run/techi/restore "${stack[@]}" --profile backup run --rm -T --no-deps \
+  -e TECHI_RESTORE_DB=techi_restore restore techi-<stamp>.dump
+# -> "restored … into techi_restore: N tables, revision <head>"
+"${stack[@]}" run --rm -T --no-deps -e MAQ_API_DATABASE_URL=postgresql+psycopg://techi@postgres:5432/techi_restore \
   migrate audit verify-config --anchor "$(cat /run/techi/restore/techi-<stamp>.anchor)"
 ```
 
@@ -402,7 +447,11 @@ Record: duration of each step, table count, revision, anchor result.
 
 ## 5. Promotion and full rebuild (D2)
 
+Stop the research worker first (its own Compose project). The tool reads the layout of the running stack from the
+environment and refuses without it.
+
 ```bash
+set -a; . /etc/techi/compose-stack.env; set +a
 deploy/bin/techi-restore-promote --restored techi_restore --anchor "<id> <hash>"   # dry run
 deploy/bin/techi-restore-promote --restored techi_restore --anchor "<id> <hash>" \
   --apply --confirm "PROMOTE techi_restore TO techi"
@@ -410,8 +459,10 @@ deploy/bin/techi-restore-promote --restored techi_restore --anchor "<id> <hash>"
 
 It checks the restored DB exists, is at head and matches the anchor, stops `api`, refuses if
 any session is connected, renames the live DB to `techi_pre_promote_<stamp>` (kept, never
-dropped), renames the restored DB to `techi`, runs `migrate`, starts `api` and waits for
-`ready`.
+dropped), renames the restored DB to `techi`, runs `migrate`, gives the application role its grants back
+(`techi-dbroles`; a restore drops them), starts `api` only, waits for `ready` and checks the role the api uses. It refuses
+while the research worker runs and never recreates PostgreSQL. Versions of the tool before 2026-12-22 used the retired
+Linode layout and could recreate PostgreSQL: do not run them with `--apply`. Way back: rollback.md section 4.
 
 Full rebuild on a new VM: host baseline (LINODE_DEPLOYMENT_DESIGN §7) → `/opt/techi` at the
 release commit → secrets from the password manager (including the KEK) → load the verified

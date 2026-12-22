@@ -116,6 +116,15 @@ class TestMergedConfiguration:
             assert service.get("mem_limit") and service.get("pids_limit"), name
             assert service.get("cpus"), name
 
+    def test_backup_jobs_have_the_memory_the_health_check_assumes(self, tmp_path: Path) -> None:
+        """2026-12-22: the 294 MB state archive did not fit into 256m; the dump job was next (2 x 129 MB)."""
+        from deploy.techi_ops.monitor import JOB_MEMORY_BYTES
+
+        services = compose_config(tmp_path, "backup")["services"]
+        for name in ("backup", "restore", "state-snapshot"):
+            assert int(services[name]["mem_limit"]) == JOB_MEMORY_BYTES, name
+        assert services["state-snapshot"]["healthcheck"] == {"disable": True}
+
     def test_api_env(self, tmp_path: Path) -> None:
         env = compose_config(tmp_path)["services"]["api"]["environment"]
         assert env["MAQ_DEPLOYMENT_TOPOLOGY"] == "single_host"

@@ -115,7 +115,13 @@ def fake_path(tmp_path: Path) -> dict[str, str]:
     docker = bindir / "docker"
     docker.write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
     docker.chmod(0o755)
+    flock = bindir / "flock"  # util-linux; absent on macOS
+    flock.write_text("#!/bin/sh\nexit ${FLOCK_STATUS:-0}\n")
+    flock.chmod(0o755)
+    sealed = tmp_path / "sealed"
+    sealed.mkdir(mode=0o700)
     env = {k: v for k, v in os.environ.items() if not k.startswith("TECHI_")}
+    env["TECHI_SEALED_DIR"] = str(sealed)
     env["PATH"] = f"{bindir}{os.pathsep}{env['PATH']}"
     env["TECHI_ENV_FILE"] = str(tmp_path / "techi.env")
     env["MARKER"] = str(marker)
@@ -136,7 +142,7 @@ def test_backup_run_is_a_dry_run_by_default(fake_path: dict[str, str], tmp_path:
     try:
         result = _run(fake_path, staging)
         assert result.returncode == 0, result.stderr
-        assert "DRY RUN" in result.stdout and "run --rm backup" in result.stdout
+        assert "DRY RUN" in result.stdout and "run --rm --no-deps backup" in result.stdout
         assert f"seal --staging {staging}" in result.stdout  # the env file's TECHI_BACKUP_DIR
         assert not Path(fake_path["MARKER"]).exists()  # docker was never called
         (staging / "techi-x.dump").write_text("plaintext")
@@ -208,7 +214,7 @@ def test_backup_run_uses_current_manifest_and_reports_upload_failure(
         """#!/bin/sh
 printf '%s\n' "$*" >> "$CALLS"
 case "$1" in
-  staging) printf '%s\n' '{"staging":"synthetic staging"}' ;;
+  recover|staging) printf '%s\n' '{"staging":"synthetic staging"}' ;;
   seal) printf '%s\n' '{"manifest":"techi-backup-20261116T030000Z.manifest.json"}' ;;
   upload) exit "$UPLOAD_STATUS" ;;
   offsite-defer)
@@ -269,7 +275,7 @@ def test_local_mode_ships_off_vm_and_prunes_only_after_a_verified_copy(
     ctl.write_text("""#!/bin/sh
 printf '%s\n' "$*" >> "$CALLS"
 case "$1" in
-  staging) printf '%s\n' '{"staging":"synthetic staging"}' ;;
+  recover|staging) printf '%s\n' '{"staging":"synthetic staging"}' ;;
   seal) printf '%s\n' '{"manifest":"techi-backup-20261116T030000Z.manifest.json"}' ;;
   upload) [ "$FAKE_OFFSITE" = ok ] || exit 2 ;;
   offsite-defer) [ "$FAKE_OFFSITE" = deferred ] || exit 1; printf '%s\n' '{"deferred": true}' ;;
@@ -311,7 +317,7 @@ def test_local_backup_prunes_only_after_verification(tmp_path: Path, failure: st
 printf '%s\n' "$*" >> "$CALLS"
 if [ "$1" = "$FAILURE" ]; then exit 1; fi
 case "$1" in
-  staging) printf '%s\n' '{"staging":"synthetic staging"}' ;;
+  recover|staging) printf '%s\n' '{"staging":"synthetic staging"}' ;;
   seal) printf '%s\n' '{"manifest":"techi-backup-20261116T030000Z.manifest.json"}' ;;
 esac
 """)
@@ -490,7 +496,7 @@ def test_backup_run_passes_extra_env_files_in_order(
         """#!/bin/sh
 printf 'ctl %s\\n' "$*" >> "$CALLS"
 case "$1" in
-  staging) printf '%s\\n' '{"staging":"synthetic staging"}' ;;
+  recover|staging) printf '%s\\n' '{"staging":"synthetic staging"}' ;;
   seal) printf '%s\\n' '{"manifest":"techi-backup-20261116T030000Z.manifest.json"}' ;;
 esac
 """
@@ -534,6 +540,48 @@ def test_backup_run_without_extra_env_files_is_unchanged(
     script = (DEPLOY / "bin" / "techi-backup-run").read_text()
     assert 'ENV_FILE="${TECHI_ENV_FILE:-$PROJECT/techi.env}"' in script
     assert '"$CTL" staging --env-file "$ENV_FILE"' in script
+
+
+@posix_shell
+def test_a_second_cycle_is_refused_before_it_touches_or_records_anything(
+    fake_path: dict[str, str], tmp_path: Path
+) -> None:
+    result = _run(
+        {**fake_path, "FLOCK_STATUS": "1"}, _staging(tmp_path, on_tmpfs=False), "--execute"
+    )
+    assert result.returncode == 2 and "another backup cycle is running" in result.stderr
+    assert not Path(fake_path["MARKER"]).exists()
+
+
+@posix_shell
+@pytest.mark.parametrize("failing", ["recover", "staging", "space"])
+def test_a_refused_cycle_is_recorded_and_starts_no_job(
+    fake_path: dict[str, str], tmp_path: Path, failing: str
+) -> None:
+    """2026-12-22: two refused cycles left no trace in the dashboard record."""
+    kit = tmp_path / "kit"
+    kit.mkdir()
+    script = kit / "techi-backup-run"
+    shutil.copy(DEPLOY / "bin" / script.name, script)
+    ctl = kit / "techi-backupctl"
+    ctl.write_text("""#!/bin/sh
+printf '%s\n' "$*" >> "$CALLS"
+if [ "$1" = "$FAILING" ]; then exit 2; fi
+case "$1" in recover|staging) printf '%s\n' '{"staging":"synthetic staging"}' ;; esac
+""")
+    ctl.chmod(0o755)
+    calls = tmp_path / "calls"
+    env = {**fake_path, "CALLS": str(calls), "FAILING": failing}
+    result = subprocess.run(
+        ["bash", str(script), "--execute"], env=env, capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 2, result.stderr
+    lines = calls.read_text().splitlines()
+    assert lines[0].startswith("record start ")
+    assert lines[1].startswith("recover ") and lines[1].endswith(" --apply")
+    step = "space" if failing == "space" else "staging"
+    assert lines[-1].startswith("record failed ") and lines[-1].endswith(f"--step {step}")
+    assert not Path(fake_path["MARKER"]).exists()  # docker was never called
 
 
 def test_offsite_templates_guard_the_mount_identity_and_hold_placeholders_only() -> None:

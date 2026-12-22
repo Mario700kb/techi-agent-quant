@@ -358,11 +358,12 @@ def apply(
                     "backup lookup").stdout.split()  # fmt: skip
     if not manifest:
         raise Refused("no backup manifest newer than the deployment start")
+    newest = max(manifest, key=lambda path: Path(path).name)  # recovery may have sealed an older set too
     must(
-        [str(TECHI / "deploy/bin/techi-backupctl"), "verify", "--manifest", manifest[0]],
+        [str(TECHI / "deploy/bin/techi-backupctl"), "verify", "--manifest", newest],
         "backup verify",
     )
-    out(f"backup verified: {Path(manifest[0]).name}")
+    out(f"backup verified: {Path(newest).name}")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(rendered_env)
     target.chmod(ENV.stat().st_mode & 0o777)

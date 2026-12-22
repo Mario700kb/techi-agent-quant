@@ -374,7 +374,7 @@ def locked_directory(out: Path) -> Iterator[int]:
 
 
 LEGACY_REASONS = {
-    "staging-recheck": "preflight", "local-lock": "preflight", "local-preflight": "preflight",
+    "staging": "preflight", "space": "preflight", "local-preflight": "preflight",
     "database-dump": "database-dump", "state-snapshot": "state-snapshot", "local-config": "configuration",
     "seal": "verification", "local-status": "verification", "verify-new-local-set": "verification",
     "offsite-upload": "publication", "offsite-status": "publication", "local-retention": "retention",

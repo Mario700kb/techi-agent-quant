@@ -25,6 +25,11 @@ at the first activation); at most `max_per_run` (10) per run and `max_per_hour` 
 implicit TLS only, certificate and host name always verified, TLS 1.2 or newer. The password is read only from the
 credential file named in the config, never from the environment, and never printed.
 
+Since 2026-12-22 (Git) the `backup` check is also `crit` when the backup or prune unit failed, and `worker` when the
+research launcher unit is not running; `backup` warns when a backup job needs 70 % of its memory limit. Without a sender they
+are visible only in the journal, the outbox and the dashboard. A planned restart of the launcher can show `crit` for one
+check; it clears at the next one.
+
 ## 1. What the operator provides (nothing is invented by an agent)
 
 1. An SMTP submission service (a mail provider or the organisation's relay) and its **host name**, **port** and

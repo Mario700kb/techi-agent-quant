@@ -10,6 +10,11 @@ tool is the one place where encryption happens:
               remove the sealed plaintext from staging. The host never holds the private key:
               a recipients file containing ``AGE-SECRET-KEY`` is refused.
 ``staging``   before a cycle: the TECHI_BACKUP_DIR of the env file is private, tmpfs, empty.
+``recover``   before a cycle: what an interrupted cycle left in staging no longer blocks the next one.
+              A complete set (dump, anchor, state, matching checksums) is sealed; anything less, or a
+              set that is already sealed, is removed from the tmpfs. A file this tool does not know, or
+              a backup container that still runs, is refused. Prints the plan only without ``--apply``.
+``space``     before a cycle: staging and the backup directory have room for a set 1.1 times the last one.
 ``verify``    ciphertext SHA-256, age structure, anchor and the set's own file names; with
               ``--identity --work-dir <tmpfs>`` also decrypt and check the plaintext SHA-256.
 ``decrypt``   for a restore drill: decrypt a set into a private directory, ready for
@@ -80,6 +85,14 @@ STATE = re.compile(r"^techi-state-(\d{8}T\d{6}Z)\.tar$")
 MANIFEST = re.compile(r"^techi-backup-(\d{8}T\d{6}Z)\.manifest\.json$")
 SET_DIRECTORY = re.compile(r"^\d{8}T\d{6}Z$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
+STAGED = re.compile(r"^techi-(\d{8}T\d{6}Z\.(dump(\.sha256)?|anchor)|state-\d{8}T\d{6}Z\.tar(\.sha256)?"
+                    r"|config-\d{8}T\d{6}Z\.tar\.gz(\.sha256)?)$")  # fmt: skip
+# the work directory of `maq-api state snapshot`: a killed job leaves it behind
+STAGED_WORK = re.compile(r"^\.snapshot-[A-Za-z0-9_]+$")
+STAGING_JOBS = frozenset(
+    {"backup", "state-snapshot"}
+)  # the Compose services that write into staging
+GROWTH = 1.1  # a cycle is refused below this multiple of the last set (techi-healthcheck warns below 1.5)
 PLAINTEXT_MAGIC = (b"PGDMP",)  # pg_dump custom format; a ciphertext must never start like this
 RECIPIENT = re.compile(r"^(age1[02-9ac-hj-np-z]{58}|ssh-(ed25519|rsa) [A-Za-z0-9+/=]+( \S+)?)$")
 IDENTITY_LINE = re.compile(r"^AGE-SECRET-KEY-1[0-9A-Z]+$")  # X25519 identity; age checks the key
@@ -182,6 +195,14 @@ class Ctl:
     def staging(self, env_file: Path) -> dict[str, Any]:
         """The staging directory the backup containers WILL write to (TECHI_BACKUP_DIR from
         the same env file Compose reads), checked before any dump: private, on tmpfs, empty."""
+        path = self._staging_dir(env_file)
+        leftovers = sorted(p.name for p in path.iterdir())
+        if leftovers:
+            raise Refused(f"staging directory {path} is not empty ({len(leftovers)} file(s); an "
+                          "earlier cycle left them, they may be plaintext)")  # fmt: skip
+        return {"staging": str(path)}
+
+    def _staging_dir(self, env_file: Path) -> Path:
         values = parse_env_file(env_file)
         raw = values.get("TECHI_BACKUP_DIR", "")
         if not raw:
@@ -189,11 +210,83 @@ class Ctl:
         path = Path(raw)
         require_private_dir(path, "staging directory (TECHI_BACKUP_DIR)")
         require_tmpfs(path, "staging directory (TECHI_BACKUP_DIR)", self.mounts, False)
-        leftovers = sorted(p.name for p in path.iterdir())
-        if leftovers:
-            raise Refused(f"staging directory {path} is not empty ({len(leftovers)} file(s); an "
-                          "earlier cycle left them, they may be plaintext)")  # fmt: skip
-        return {"staging": str(path)}
+        return path
+
+    def recover(self, env_file: Path, out: Path, recipients: Path, age_path: str | None = None,
+                *, apply: bool = False, local_policy: bool = False) -> dict[str, Any]:  # fmt: skip
+        """Clear what an interrupted cycle left in staging (2026-12-22: one killed job blocked every later
+        cycle). The caller holds the cycle lock. A dump without its state archive is not worth a set: the
+        cycle that follows at once writes a newer, complete one."""
+        staging = self._staging_dir(env_file)
+        files = sorted(staging.iterdir())
+        plan: dict[str, Any] = {"staging": str(staging), "files": [p.name for p in files]}
+        if not files:
+            return {**plan, "action": "empty"}
+        work = [p for p in files if STAGED_WORK.fullmatch(p.name) and p.is_dir() and not p.is_symlink()]
+        foreign = [p for p in files if p not in work
+                   and (p.is_symlink() or not p.is_file() or not STAGED.fullmatch(p.name))]  # fmt: skip
+        if foreign:
+            raise Refused(f"staging directory {staging} is not empty and holds {len(foreign)} file(s) that no "
+                          "backup job writes; nothing was removed")  # fmt: skip
+        running = self.run(["docker", "ps", "--filter", "label=com.docker.compose.oneoff=True",
+                            "--format", '{{.Label "com.docker.compose.service"}}'])  # fmt: skip
+        if running.returncode != 0 or STAGING_JOBS & set(running.stdout.split()):
+            raise Refused(
+                "a backup job still runs (or docker does not answer); staging was not touched"
+            )
+        problem = "an interrupted state snapshot" if work else leftover_problem(files, local_policy)
+        if problem is None:
+            stamp = next(m.group(1) for p in files if (m := DUMP.match(p.name)))
+            manifest = out / f"techi-backup-{stamp}.manifest.json"
+            damaged = os.path.lexists(manifest) and not self._verifies(manifest)
+            if os.path.lexists(manifest) and not damaged:
+                problem = f"{manifest.name} is sealed and verified already"
+            elif not apply:
+                return {**plan, "action": "would seal", "stamp": stamp}
+            else:
+                if damaged:  # keep the evidence; staging holds the only good copy
+                    aside = f"{manifest.name}.damaged-{self.clock():%Y%m%dT%H%M%SZ}"
+                    manifest.rename(manifest.with_name(aside))
+                # ciphertext without a valid manifest is the rest of a killed seal: no set owns it
+                for payload in (
+                    p.name for p in files if not p.name.endswith((".sha256", ".anchor"))
+                ):
+                    (out / f"{payload}.age").unlink(missing_ok=True)
+                (out / f"techi-{stamp}.anchor").unlink(missing_ok=True)
+                sealed = self.seal(staging, out, recipients, age_path, local_policy=local_policy)
+                return {**plan, "action": "sealed", "manifest": sealed["manifest"]}
+        if not apply:
+            return {**plan, "action": "would remove", "reason": problem}
+        for path in files:
+            if path in work:
+                shutil.rmtree(path)  # never follows a link
+            else:
+                path.unlink()
+        return {**plan, "action": "removed", "reason": problem}
+
+    def _verifies(self, manifest: Path) -> bool:
+        try:
+            self.verify(manifest)
+        except (OpsError, OSError, ValueError, KeyError, TypeError):
+            return False
+        return True
+
+    def space(self, staging: Path, out: Path) -> dict[str, Any]:
+        """Room for the next cycle, judged by the last set. Without a readable last set nothing is refused."""
+        size = max((sum(set_sizes(m).values()) for m in list_manifests(out, False)[-1:]), default=0)
+        needed = int(size * GROWTH)
+        free = {
+            "staging": shutil.disk_usage(staging).free,
+            "destination": shutil.disk_usage(out).free,
+        }
+        short = [name for name, value in free.items() if value < needed]
+        if short:
+            raise Refused(f"not enough space for a backup cycle in {' and '.join(short)}: free "
+                          f"{min(free[n] for n in short) >> 20} MiB, needed {needed >> 20} MiB")  # fmt: skip
+        return {
+            "needed_bytes": needed,
+            **{f"{name}_free_bytes": value for name, value in free.items()},
+        }
 
     # ------------------------------------------------------------------ seal
     def seal(self, staging: Path, out: Path, recipients_file: Path,
@@ -207,13 +300,13 @@ class Ctl:
         dump = dumps[0]
         stamp = DUMP.match(dump.name).group(1)  # type: ignore[union-attr]
         states = sorted(p for p in staging.iterdir() if STATE.match(p.name))
-        if len(states) > 1:
-            raise Refused(f"more than one state snapshot in staging ({len(states)})")
+        if len(states) != 1:
+            raise Refused(f"expected exactly one state snapshot in staging, found {len(states)}")
         anchor_file = staging / f"techi-{stamp}.anchor"
         if not anchor_file.is_file():
             raise Refused(f"{anchor_file.name} is missing (the audit anchor is part of the set)")
         config = staging / f"techi-config-{stamp}.tar.gz"
-        if (local_policy or full) and (not states or not config.is_file()):
+        if (local_policy or full) and not config.is_file():
             raise Refused("local backup needs both the state snapshot and configuration archive")
         payloads = [dump, *states]
         if config.is_file():
@@ -261,7 +354,12 @@ class Ctl:
             }  # fmt: skip
             if full:
                 manifest["backup_type"] = "full-application"
-            write_exclusive(manifest_path, (dump_json(manifest) + "\n").encode())
+            # the manifest appears complete or not at all: a killed seal never leaves a torn one
+            partial = out / f".{manifest_path.name}.partial"
+            partial.unlink(missing_ok=True)
+            written.append(partial)
+            write_exclusive(partial, (dump_json(manifest) + "\n").encode())
+            partial.rename(manifest_path)
             written.append(manifest_path)
             self.verify(manifest_path)
         except BaseException:
@@ -964,6 +1062,53 @@ def set_files(manifest: dict[str, Any], manifest_name: str) -> list[str]:
     return [manifest_name, manifest["anchor_file"], *(e["ciphertext"] for e in manifest["entries"])]
 
 
+def set_sizes(manifest_path: Path) -> dict[str, int]:
+    """Plaintext bytes per payload kind (``dump``, ``state``, ``config``) of a set; {} when it is unreadable."""
+    sizes: dict[str, int] = {}
+    try:
+        for entry in load_set(manifest_path)["entries"]:
+            kind = (
+                "dump"
+                if DUMP.match(entry["payload"])
+                else "state"
+                if STATE.match(entry["payload"])
+                else "config"
+            )
+            sizes[kind] = int(entry["plaintext_bytes"])
+    except (OpsError, OSError, KeyError, TypeError, ValueError):
+        return {}
+    return sizes
+
+
+def leftover_problem(files: list[Path], local_policy: bool = False) -> str | None:
+    """Why these staged files are not one complete set; None when they are."""
+    names = {p.name for p in files}
+    payloads = [p for p in files if not p.name.endswith((".sha256", ".anchor"))]
+    dumps = [m.group(1) for p in payloads if (m := DUMP.match(p.name))]
+    states = [m.group(1) for p in payloads if (m := STATE.match(p.name))]
+    if len(dumps) != 1 or len(states) != 1:
+        return f"{len(dumps)} dump(s) and {len(states)} state archive(s)"
+    if f"techi-{dumps[0]}.anchor" not in names:
+        return "the audit anchor is missing"
+    if local_policy and f"techi-config-{dumps[0]}.tar.gz" not in names:
+        return "the configuration archive is missing"
+    try:
+        if not timedelta(0) <= stamp_time(states[0]) - stamp_time(dumps[0]) <= STATE_WINDOW:
+            return "the state archive belongs to another cycle"
+        for payload in payloads:
+            sums = payload.with_name(payload.name + ".sha256")
+            if sums.name not in names or read_sha256_file(sums).get(payload.name) != sha256_file(
+                payload
+            ):
+                return f"{payload.name} has no matching checksum"
+    except (OpsError, ValueError):
+        return "malformed time stamp or checksum"
+    expected = {f"techi-{dumps[0]}.anchor"} | {
+        p.name + s for p in payloads for s in ("", ".sha256")
+    }
+    return None if names == expected else "files of more than one cycle"
+
+
 def _fingerprint(recipient: str) -> str:
     import hashlib
 
@@ -1052,6 +1197,21 @@ def main(argv: list[str] | None = None, ctl: Ctl | None = None) -> int:
                    help="accept a non-tmpfs --to (encrypted workstation disk only)")  # fmt: skip
     g = sub.add_parser("staging", help="check the staging dir named in the env file")
     g.add_argument("--env-file", required=True)
+    r = sub.add_parser(
+        "recover",
+        help="clear what an interrupted cycle left in staging (plan only without --apply)",
+    )
+    r.add_argument("--env-file", required=True)
+    r.add_argument("--out", required=True)
+    r.add_argument("--recipients", required=True)
+    r.add_argument("--age")
+    r.add_argument("--apply", action="store_true")
+    r.add_argument("--local-policy", action="store_true")
+    sp = sub.add_parser(
+        "space", help="refuse a cycle that does not fit (staging and backup directory)"
+    )
+    sp.add_argument("--staging", required=True)
+    sp.add_argument("--out", required=True)
     u = sub.add_parser("upload")
     u.add_argument("--manifest", required=True)
     u.add_argument("--backend", choices=["local-dir", "s3"], required=True)
@@ -1129,6 +1289,11 @@ def main(argv: list[str] | None = None, ctl: Ctl | None = None) -> int:
                                  args.plaintext_on_disk_ok)  # fmt: skip
         elif args.command == "staging":
             result = ctl.staging(Path(args.env_file))
+        elif args.command == "recover":
+            result = ctl.recover(Path(args.env_file), Path(args.out), Path(args.recipients), args.age,
+                                 apply=args.apply, local_policy=args.local_policy)  # fmt: skip
+        elif args.command == "space":
+            result = ctl.space(Path(args.staging), Path(args.out))
         elif args.command == "upload":
             result = ctl.upload(Path(args.manifest), args.backend,
                                 Path(args.target) if args.target else None,

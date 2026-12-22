@@ -86,14 +86,19 @@ services:
     build: !reset null   # the VM never builds (G-7 / D-59 edge image)
     ports: !reset []
 
+  # The three backup jobs write into tmpfs, which counts against their own memory limit and cannot be dropped:
+  # `backup` holds two copies of the dump, `state-snapshot` one archive. 256m killed the 294 MB archive on
+  # 2026-12-22. techi-healthcheck warns before a job reaches this limit again (JOB_MEMORY_BYTES in monitor.py).
   backup:
     build: !reset null
     image: ${TECHI_BACKUP_IMAGE:?set TECHI_BACKUP_IMAGE to the verified techi-backup image}
+    mem_limit: 768m
     cpus: 1.0
     pids_limit: 64
 
   restore:
     image: ${TECHI_BACKUP_IMAGE:?set TECHI_BACKUP_IMAGE to the verified techi-backup image}
+    mem_limit: 768m
     cpus: 1.0
     pids_limit: 64
 
@@ -110,7 +115,8 @@ services:
     tmpfs: ["/tmp"]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    mem_limit: 256m
+    healthcheck: {disable: true}   # a one-shot job; the api image's check only costs memory here
+    mem_limit: 768m
     cpus: 0.5
     pids_limit: 32
     restart: "no"

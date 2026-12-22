@@ -21,7 +21,7 @@ VM: 7422 MiB RAM, 8 vCPU; 1917 MiB used, 5504 MiB available; no OOM kill in the 
 | research-worker | compose.research-worker.yaml | 512 / 512 MiB / 0 | 105 MiB | 512 / 512 MiB / **500** |
 | research sandbox (per job, one at a time) | `/etc/techi/research-launcher.json` limits, cap in `deploy/host/techi-research-launcher` | 3072 / 3072 MiB / 0 | not measured | 3072 MiB until measured (target 2048) / **1000** (fixed in the launcher) |
 | research-validator, research-acquire (operator one-offs) | compose.research-validator.yaml / -acquire.yaml | 2 GiB / 2 GiB / 0 | not running | unchanged / **800** |
-| migrate, backup, restore, state-snapshot (one-shot) | compose.yaml + overlay | 512 / 256 / 256 / 256 MiB | exit after the job | unchanged |
+| migrate, backup, restore, state-snapshot (one-shot) | compose.yaml + overlay | 512 / 256 / 256 / 256 MiB | exit after the job | 512 / **768 / 768 / 768 MiB** (2026-12-22: the state archive reached 294 MB and its job was killed at 256; their tmpfs output counts against the limit) |
 
 Before P1-09 the terminals had a POSITIVE oom_score_adj (300 / 400): under host memory pressure the kernel would have
 ended a terminal first, the opposite of the roadmap. Note: `oom_score_adj` only orders victims of a host-wide OOM; a

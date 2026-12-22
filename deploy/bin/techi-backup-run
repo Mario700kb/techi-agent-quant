@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # techi-backup-run [--execute]   (R5-B5/B6)
 #
-# One backup cycle on the VM. WITHOUT --execute it only prints the plan and checks that the
-# staging directory is empty: nothing is started, written or removed.
+# One backup cycle on the VM. WITHOUT --execute it only prints the plan and what `recover` would do
+# with files of an interrupted cycle: nothing is started, written or removed.
+#   0. one cycle at a time (lock on the backup directory); files that an interrupted cycle left in
+#      staging are sealed (complete set) or removed, so one failure never blocks the next cycle;
+#      room for the new set
 #   1. pg_dump + audit anchor           (compose service `backup`, into the tmpfs staging dir)
 #   2. api state snapshot               (compose service `state-snapshot`, same dir)
 #   3. seal: age to public recipients   (techi-backupctl seal; plaintext leaves staging only
@@ -86,16 +89,18 @@ for overlay in $OVERLAYS; do
 done
 C+=(--profile backup)
 
-# R5-D P2-2: the staging directory is the TECHI_BACKUP_DIR that Compose will mount (same env
-# file), and it must be private, on tmpfs and empty BEFORE any dump is written, in a dry run
-# too. There is no separate override that could disagree with Compose.
-if ! STAGING_JSON="$("$CTL" staging --env-file "$ENV_FILE")"; then
-  echo "techi-backup-run: REFUSED: the staging check failed (see above); nothing was started" >&2
-  exit 2
+# One cycle at a time, in every mode. A second run is refused before it records or touches anything.
+if [ "$EXECUTE" = 1 ]; then
+  if [ ! -d "$OUT" ]; then
+    echo "techi-backup-run: REFUSED: the backup directory does not exist; nothing was started" >&2
+    exit 2
+  fi
+  exec 9< "$OUT"
+  if ! flock --nonblock 9; then
+    echo "techi-backup-run: REFUSED: another backup cycle is running; nothing was started" >&2
+    exit 2
+  fi
 fi
-STAGING="$(printf '%s' "$STAGING_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["staging"])')"
-
-trap 'status=$?; printf "techi-backup-run: FAILED step=%s exit=%s\n" "$step" "$status" >&2' ERR
 # Dashboard status record (Backup & Recovery panel), legacy and local mode, executed cycles only: best effort and
 # opt-in (nothing is written unless the status directory exists); it can never fail or change the cycle. Any
 # non-zero exit after this point (the local preflight included) records FAILED with the reason of the step.
@@ -109,7 +114,38 @@ if [ "$EXECUTE" = 1 ]; then
   "$CTL" record start --out "$OUT" >/dev/null 2>&1 || true
   trap record_outcome EXIT
 fi
-run_options=(--rm)
+
+# R5-D P2-2: the staging directory is the TECHI_BACKUP_DIR that Compose will mount (same env
+# file), and it must be private, on tmpfs and empty BEFORE any dump is written. There is no
+# separate override that could disagree with Compose. A refusal here is recorded as FAILED too.
+step=staging
+recover=("$CTL" recover --env-file "$ENV_FILE" --out "$OUT" --recipients "$RECIPIENTS")
+if [ "$EXECUTE" = 1 ]; then
+  recover+=(--apply)
+fi
+if [ "$MODE" = local ]; then
+  recover+=(--local-policy)
+fi
+if ! RECOVERY="$("${recover[@]}")"; then
+  echo "techi-backup-run: REFUSED: the staging check failed (see above); nothing was started" >&2
+  exit 2
+fi
+if [ "$EXECUTE" = 1 ]; then
+  printf '%s\n' "$RECOVERY"
+  if ! STAGING_JSON="$("$CTL" staging --env-file "$ENV_FILE")"; then
+    echo "techi-backup-run: REFUSED: the staging check failed (see above); nothing was started" >&2
+    exit 2
+  fi
+else
+  STAGING_JSON="$RECOVERY"
+fi
+STAGING="$(printf '%s' "$STAGING_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["staging"])')"
+trap 'status=$?; printf "techi-backup-run: FAILED step=%s exit=%s\n" "$step" "$status" >&2' ERR
+if [ "$EXECUTE" = 1 ]; then
+  step=space
+  "$CTL" space --staging "$STAGING" --out "$OUT"
+fi
+run_options=(--rm --no-deps)   # a backup job never starts or recreates PostgreSQL
 seal_option=""
 max_age_hours=7
 if [ "$MODE" = local ]; then
@@ -117,7 +153,7 @@ if [ "$MODE" = local ]; then
   "$CTL" local-space --staging "$STAGING" --out "$OUT" --recipients "$RECIPIENTS" \
     --staging-bytes "${TECHI_LOCAL_MIN_STAGING_BYTES:-0}" --out-bytes "${TECHI_LOCAL_MIN_FREE_BYTES:-0}"
   export TECHI_BACKUP_DIR="$STAGING"
-  run_options+=(--no-deps --pull never)
+  run_options+=(--pull never)
   seal_option=--local-policy
   max_age_hours=26
 fi
@@ -144,19 +180,14 @@ if [ "$MODE" = local ]; then
   steps+=("$CTL prune --dir $OUT --keep-days 5 --keep-last 2 --apply --confirm PRUNE  (skipped while an off-VM failure is deferred)")
 fi
 if [ "$EXECUTE" -ne 1 ]; then
-  echo "techi-backup-run: DRY RUN (nothing executed). Plan:"
+  echo "techi-backup-run: DRY RUN (nothing executed). Staging now:"
+  printf '%s\n' "$RECOVERY"
+  echo "Plan:"
   printf '  %s\n' "${steps[@]}"
   echo "  (dashboard status record start / success / failed: only when TECHI_BACKUP_STATUS_DIR exists)"
   exit 0
 fi
 
-if [ "$MODE" = local ]; then
-  step=local-lock
-  exec 9< "$OUT"
-  flock --nonblock 9
-  step=staging-recheck
-  "$CTL" staging --env-file "$ENV_FILE"
-fi
 step=database-dump
 "${C[@]}" run "${run_options[@]}" backup
 step=state-snapshot

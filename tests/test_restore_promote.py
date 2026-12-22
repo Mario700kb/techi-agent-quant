@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Sequence
 
 import pytest
@@ -108,7 +109,71 @@ def test_bad_anchor_is_refused(anchor: str) -> None:
         Promotion(COMPOSE, "techi_restore", anchor)
 
 
-def test_cli_default_is_a_dry_run(capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_running_stack_is_used_and_nothing_recreates_the_database(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(
+        "TECHI_COMPOSE_OVERLAYS", "compose.onprem.yaml compose.onprem.db-app-role.yaml"
+    )
+    monkeypatch.setenv("TECHI_EXTRA_ENV_FILES", "/etc/techi/external-npm.env")
+    args = ["--restored", "techi_restore", "--anchor", ANCHOR]
+    assert promote.main(args, FakeRunner()) == 0
+    commands = json.loads(capsys.readouterr().out)["commands"]
+    compose = [c for c in commands if c.startswith("docker compose")]
+    prefix = ("docker compose --project-directory /opt/techi --env-file /opt/techi/techi.env --env-file "
+              "/etc/techi/external-npm.env -f /opt/techi/compose.yaml -f /opt/techi/compose.onprem.yaml "
+              "-f /opt/techi/compose.onprem.db-app-role.yaml ")  # fmt: skip
+    assert compose and all(c.startswith(prefix) for c in compose)
+    assert not any("linode" in c for c in commands)
+    for command in compose:
+        if " run " in command or " up " in command:
+            assert "--no-deps" in command
+    order = [next(i for i, c in enumerate(commands) if needle in c) for needle in
+             ("--no-deps migrate", "techi-dbroles --container techi-postgres-1 apply", " verify --password-file",
+              " up -d --no-deps --no-build --pull never --wait", "maq-api ready", "check-api")]  # fmt: skip
+    # the first "maq-api ready" is the readiness of the started api: the checks call `migrate ready`
+    assert order == sorted(order)
+
+
+def test_without_the_stack_layout_it_refuses(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    args = ["--restored", "techi_restore", "--anchor", ANCHOR]
+    monkeypatch.delenv("TECHI_COMPOSE_OVERLAYS", raising=False)
+    assert promote.main(args, FakeRunner()) == 2 and "compose-stack.env" in capsys.readouterr().err
+    monkeypatch.setenv("TECHI_COMPOSE_OVERLAYS", "../evil.yaml")
+    assert promote.main(args, FakeRunner()) == 2
+
+
+def test_a_running_research_worker_changes_nothing() -> None:
+    runner = FakeRunner({**OK, "docker ps": "0123456789ab"})
+    with pytest.raises(OpsError, match="research worker still runs"):
+        Promotion(COMPOSE, "techi_restore", ANCHOR, run=runner).execute(
+            True, "PROMOTE techi_restore TO techi"
+        )
+    assert not any("RENAME" in " ".join(c) or c[-2:] == ["stop", "api"] for c in runner.calls)
+
+
+def test_a_failure_after_the_promotion_names_both_databases() -> None:
+    runner = FakeRunner(OK, fail_on="run --rm -T --no-deps migrate")
+    with pytest.raises(OpsError, match=r"after the promotion.*techi_pre_promote_s"):
+        Promotion(COMPOSE, "techi_restore", ANCHOR, run=runner, stamp="S").execute(
+            True, "PROMOTE techi_restore TO techi"
+        )
+    assert not any("up -d" in " ".join(c) for c in runner.calls)
+
+
+def test_commands_get_no_stdin() -> None:
+    from deploy.techi_ops.common import run_command
+
+    result = run_command([sys.executable, "-c", "import sys; print(repr(sys.stdin.read()))"])
+    assert result.stdout.strip() == "''"
+
+
+def test_cli_default_is_a_dry_run(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TECHI_COMPOSE_OVERLAYS", "compose.onprem.yaml")
     runner = FakeRunner()
     assert promote.main(["--restored", "techi_restore", "--anchor", ANCHOR], runner) == 0
     assert json.loads(capsys.readouterr().out)["dry_run"] is True and runner.calls == []
@@ -136,7 +201,7 @@ def test_failed_second_rename_renames_the_live_database_back() -> None:
         Promotion(COMPOSE, "techi_restore", ANCHOR, run=runner, stamp="S").execute(
             True, "PROMOTE techi_restore TO techi"
         )
-    renames = [" ".join(c).split(" -c ")[-1] for c in runner.calls if "RENAME" in " ".join(c)]
+    renames = [c[-1] for c in runner.calls if "RENAME" in c[-1]]
     assert renames == [
         'ALTER DATABASE "techi" RENAME TO "techi_pre_promote_s"',
         'ALTER DATABASE "techi_restore" RENAME TO "techi"',
@@ -153,3 +218,12 @@ def test_failed_compensation_says_exactly_what_to_do() -> None:
         Promotion(COMPOSE, "techi_restore", ANCHOR, run=runner, stamp="S").execute(
             True, "PROMOTE techi_restore TO techi"
         )
+
+
+def test_psql_authenticates_inside_the_container_and_passes_the_sql_as_an_argument() -> None:
+    # LAB 2026-12-22: PostgreSQL asks for a password on every connection, so a plain psql failed
+    command = Promotion(COMPOSE, "techi_restore", ANCHOR, stamp="S").psql("SELECT 1")
+    shell = command[command.index("-c") + 1]
+    assert 'PGPASSWORD="$(cat "$POSTGRES_PASSWORD_FILE")"' in shell
+    assert "SELECT" not in shell
+    assert command[-2:] == ["psql", "SELECT 1"]

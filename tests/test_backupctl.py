@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 from datetime import UTC, datetime, timedelta
@@ -707,6 +708,161 @@ class TestR5DHardening:
         (env["tmp"] / "techi.env").write_text("TECHI_DOMAIN=x\n")
         with pytest.raises(Refused, match="TECHI_BACKUP_DIR is not set"):
             make_ctl().staging(env["tmp"] / "techi.env")
+
+
+class TestRecovery:
+    """2026-12-22: a killed job left its files in staging and every later cycle was refused."""
+
+    def ctl(self, reply: Result | None = None) -> Ctl:
+        ctl = make_ctl()
+        reply = reply or Result(0, "", "")
+        ctl.run = lambda args: reply if args[0] == "docker" else via_python(args)
+        return ctl
+
+    def recover(self, env: dict, ctl: Ctl | None = None, *, apply: bool = True) -> dict:
+        env_file = env["tmp"] / "techi.env"
+        env_file.write_text(f"TECHI_BACKUP_DIR={env['staging']}\n")
+        return (ctl or self.ctl()).recover(
+            env_file, env["out"], env["recipients"], env["age"], apply=apply
+        )
+
+    def left(self, env: dict) -> list[str]:
+        return sorted(p.name for p in env["staging"].iterdir())
+
+    def test_a_complete_set_is_sealed_and_staging_is_free(self, env: dict) -> None:
+        before = self.left(env)
+        assert self.recover(env, apply=False)["action"] == "would seal"
+        assert self.left(env) == before and not list(env["out"].iterdir())
+        result = self.recover(env)
+        assert result["action"] == "sealed" and self.left(env) == []
+        assert make_ctl().verify(env["out"] / result["manifest"])["entries"] == 2
+        assert self.recover(env)["action"] == "empty"
+
+    def test_the_rest_of_a_killed_seal_does_not_block(self, env: dict) -> None:
+        (env["out"] / f"techi-{STAMP}.dump.age").write_bytes(b"half")
+        (env["out"] / f"techi-{STAMP}.anchor").write_text("half")
+        assert self.recover(env)["action"] == "sealed"
+
+    def test_a_set_sealed_before_the_kill_is_kept_and_its_plaintext_removed(
+        self, env: dict
+    ) -> None:
+        saved = {p.name: p.read_bytes() for p in env["staging"].iterdir()}
+        manifest = env["out"] / seal(env)["manifest"]
+        for name, data in saved.items():
+            (env["staging"] / name).write_bytes(data)
+        sealed = manifest.read_bytes()
+        assert self.recover(env)["action"] == "removed" and self.left(env) == []
+        assert manifest.read_bytes() == sealed and make_ctl().verify(manifest)
+
+    @pytest.mark.parametrize("damage", ["no-dump", "no-state", "no-anchor", "no-sum", "torn-state", "torn-sum",
+                                        "other-cycle"])  # fmt: skip
+    def test_an_incomplete_set_is_removed(self, env: dict, damage: str) -> None:
+        staging = env["staging"]
+        state = staging / f"techi-state-{STAMP}.tar"
+        if damage == "no-dump":
+            (staging / f"techi-{STAMP}.dump").unlink()
+        elif damage == "no-state":
+            state.unlink()
+        elif damage == "no-anchor":
+            (staging / f"techi-{STAMP}.anchor").unlink()
+        elif damage == "no-sum":
+            state.with_name(state.name + ".sha256").unlink()
+        elif damage == "torn-state":
+            state.write_bytes(state.read_bytes()[:10])
+        elif damage == "torn-sum":
+            state.with_name(state.name + ".sha256").write_text("ab")
+        else:
+            (staging / "techi-20260101T000000Z.anchor").write_text("1 " + "a" * 64)
+        assert self.recover(env, apply=False)["action"] == "would remove" and self.left(env)
+        result = self.recover(env)
+        assert result["action"] == "removed" and result["reason"]
+        assert self.left(env) == [] and not list(env["out"].iterdir())
+
+    def test_unknown_files_links_and_running_jobs_are_never_touched(self, env: dict) -> None:
+        for reply in (Result(0, "state-snapshot\n", ""), Result(1, "", "no daemon")):
+            with pytest.raises(Refused, match="still runs"):
+                self.recover(env, self.ctl(reply))
+        before = self.left(env)
+        extra = env["staging"] / "notes.txt"
+        extra.write_text("x")
+        with pytest.raises(Refused, match="not empty"):
+            self.recover(env)
+        extra.unlink()
+        link = env["staging"] / "techi-20260101T000000Z.dump"
+        link.symlink_to(env["identity"])
+        with pytest.raises(Refused, match="not empty"):
+            self.recover(env)
+        link.unlink()
+        assert self.left(env) == before
+
+    def test_a_state_snapshot_killed_while_it_writes_does_not_block(self, env: dict) -> None:
+        """The real job, killed: it leaves its work directory and a partial archive (review, 2026-12-22)."""
+        staging = env["staging"]
+        for path in staging.glob("techi-state-*"):
+            path.unlink()
+        source = env["tmp"] / "state"
+        source.mkdir()
+        (source / "large.bin").write_bytes(b"x" * (64 << 20))
+        code = ("import os,signal,sys,tarfile;from pathlib import Path;from maq_api import state_snapshot as s;"
+                "add=tarfile.TarFile.addfile;"
+                "tarfile.TarFile.addfile=lambda *a,**k:(add(*a,**k),os.kill(os.getpid(),signal.SIGKILL));"
+                "s.snapshot(Path(sys.argv[1]),Path(sys.argv[2]))")  # fmt: skip
+        subprocess.run([sys.executable, "-c", code, str(source), str(staging)], check=False)
+        names = self.left(env)
+        assert any(n.startswith(".snapshot-") for n in names)
+        assert any(n.startswith("techi-state-") for n in names)
+        assert self.recover(env)["action"] == "removed" and self.left(env) == []
+
+    def test_a_link_named_like_the_work_directory_is_foreign(self, env: dict) -> None:
+        kept = env["tmp"] / "kept"
+        kept.mkdir()
+        (kept / "file").write_text("x")
+        (env["staging"] / ".snapshot-abc").symlink_to(kept)
+        with pytest.raises(Refused, match="not empty"):
+            self.recover(env)
+        assert (kept / "file").exists()
+
+    @pytest.mark.parametrize("torn", [b"", b'{"format": "techi-ba'])
+    def test_a_torn_manifest_never_costs_the_plaintext(self, env: dict, torn: bytes) -> None:
+        manifest = env["out"] / f"techi-backup-{STAMP}.manifest.json"
+        manifest.write_bytes(torn)
+        assert self.recover(env)["action"] == "sealed"
+        assert make_ctl().verify(manifest)["entries"] == 2
+        assert [p.read_bytes() for p in env["out"].glob("*.damaged-*")] == [torn]
+
+    def test_local_mode_does_not_seal_a_set_without_its_configuration(self, env: dict) -> None:
+        env_file = env["tmp"] / "techi.env"
+        env_file.write_text(f"TECHI_BACKUP_DIR={env['staging']}\n")
+        plan = self.ctl().recover(env_file, env["out"], env["recipients"], env["age"], local_policy=True)
+        assert plan["action"] == "would remove" and "configuration" in plan["reason"]
+
+    def test_a_set_that_cannot_be_sealed_stays_in_staging(self, env: dict) -> None:
+        before = self.left(env)
+        env["age"] = fake_age(env["tmp"], mode="data", name="broken-age")
+        with pytest.raises(OpsError):
+            self.recover(env)
+        assert self.left(env) == before and not list(env["out"].iterdir())
+
+    def test_a_set_without_its_state_archive_is_never_sealed(self, env: dict) -> None:
+        for path in env["staging"].glob("techi-state-*"):
+            path.unlink()
+        with pytest.raises(Refused, match="state snapshot"):
+            seal(env)
+
+    def test_space_is_judged_by_the_last_set(
+        self, env: dict, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert make_ctl().space(env["staging"], env["out"])["needed_bytes"] == 0  # the first cycle
+        manifest = env["out"] / seal(env)["manifest"]
+        needed = int(sum(backup.set_sizes(manifest).values()) * backup.GROWTH)
+        free = {"value": needed}
+        monkeypatch.setattr(
+            backup.shutil, "disk_usage", lambda _p: shutil._ntuple_diskusage(9, 9, free["value"])
+        )
+        assert make_ctl().space(env["staging"], env["out"])["needed_bytes"] == needed > 0
+        free["value"] = needed - 1
+        with pytest.raises(Refused, match="staging and destination"):
+            make_ctl().space(env["staging"], env["out"])
 
 
 def _real_shm() -> bool:

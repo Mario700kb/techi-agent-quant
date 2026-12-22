@@ -140,5 +140,7 @@ Runner = Callable[[Sequence[str]], Result]
 
 def run_command(args: Sequence[str]) -> Result:
     # argv list, shell=False; the program is a fixed tool name (docker, age) or an explicit path
-    completed = subprocess.run(list(args), capture_output=True, text=True, check=False)  # noqa: S603
+    # stdin is closed: the output is captured, so a question of the tool would wait unseen
+    completed = subprocess.run(list(args), capture_output=True, text=True, check=False,  # noqa: S603
+                               stdin=subprocess.DEVNULL)  # fmt: skip
     return Result(completed.returncode, completed.stdout, completed.stderr)

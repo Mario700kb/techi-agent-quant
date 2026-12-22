@@ -179,6 +179,24 @@ the files that did not exist before (`techi_ops/full_backup.py`, `techi_ops/host
 Next: the off-VM copy is configured only afterwards, in `deploy/runbooks/disaster-recovery.md` section 3a (step 2
 onward), with its own approval.
 
+### 4.4 Backup recovery and promotion set (P0, 2026-12-22): prepared, NOT installed
+
+One approval, between two backup cycles, while staging is empty. Manifest from section 2 on the release commit; keep a
+`.pre-$STAMP` copy of every replaced file; section 4.3 shows the commands.
+
+| Order | File | Why this order |
+|---|---|---|
+| 1 | `compose.onprem.yaml` | the host already has 768m for `state-snapshot`; `diff` must show only the backup jobs' limits, comments and the disabled check |
+| 2 | `techi_ops/common.py`, `techi_ops/backup.py`, `techi_ops/full_backup.py` | the runner calls `recover` and `space` |
+| 3 | `techi_ops/monitor.py`, `techi_ops/deploy.py`, `techi_ops/promote.py` | `monitor.py` imports `backup.py` |
+| 4 | `bin/techi-backup-run` | last: it needs step 2 |
+| 5 | `systemd/techi-tmpfiles.conf` | comment only; keeps host = Git |
+| 6 | the staging tmpfs (disaster-recovery.md section 3) | separate step, own undo |
+
+Check: `techi-backup-run` (dry run), `systemctl start techi-backup.service` (one cycle), `techi-healthcheck`, then four
+automatic cycles with `Result=success`. Undo: copy the `.pre-$STAMP` files back in the opposite order. No container
+restarts: the limits apply to one-shot jobs only.
+
 ## 5. Not installed on purpose
 
 `config/*.example`, `systemd/*.conf` examples, `host/techi-terminal-tls`, the three newer runbooks and the units whose
