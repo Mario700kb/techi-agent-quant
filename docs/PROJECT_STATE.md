@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03300_RC1_DEPLOYMENT.json`](evidence/deploy/V03300_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03310_RC1_DEPLOYMENT.json`](evidence/deploy/V03310_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.30.0-rc1 (scalping study in Strategy Research, independent dashboard) + dashboard V3.1** |
-| Commits | `d06e55d..6e2e490 (AQ #38, #15)`; `dashboard f74942e (AQ #38)` |
-| Image digests (short) | api `4ad4c682`, mt5_ea `0ce6eab5`, mt5_primary `217bb7e6` |
+| Release | **v03.31.0-rc1: display views of the heavy dashboard reads (B14-B16), the scheduled-analysis daily maximum 1-100 with a quota check, the next Scalping configuration prepared during an experiment; dashboard c22a89b (top-...** |
+| Commits | `cf71aa9`; `5855d66`; `7951117`; `948f608`; `d11f977`; `e890aac`; `c22a89b` |
+| Image digests (short) | api `af1652f0` |
 | Sandbox / engine identity | not recorded in this deployment record |
-| Backups | techi-backup-20261221T170012Z |
-| Rollback target | dashboard: techi-deploy dashboard --rollback --execute; API: techi-deploy apply --label v033000-rc1-rollback --api-image <the previous api image named above> --execute, then roll the dashboard back... |
+| Backups | techi-backup-20261222T000422Z (verified by techi-deploy) |
+| Rollback target | API: techi-deploy apply --label v033100-rc1-rollback --api-image <previous api image above> --execute; dashboard: techi-deploy dashboard --rollback --execute (back to 42c517e65c2c); both dry-run be... |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->

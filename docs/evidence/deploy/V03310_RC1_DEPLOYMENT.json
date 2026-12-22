@@ -1,0 +1,41 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.31.0-rc1: display views of the heavy dashboard reads (B14-B16), the scheduled-analysis daily maximum 1-100 with a quota check, the next Scalping configuration prepared during an experiment; dashboard c22a89b (top-bar ages, volume colours)",
+  "release_commit": "d11f977bb16b (API); dashboard c22a89b5042f",
+  "commits": [
+    "cf71aa9",
+    "5855d66",
+    "7951117",
+    "948f608",
+    "d11f977",
+    "e890aac",
+    "c22a89b"
+  ],
+  "approval": "operator, 2026-12-21/22 (chat): 'TECHI QUANT — V3.1 BACKEND OPTIMIZATION' (LAB), the scheduler and Scalping requests ('raport para deploy', 'QA në LAB dhe review para deploy'), then 'po miratoj bej deploy' and 'vazhdo me deploy'",
+  "images": {
+    "api": "sha256:af1652f0a93ea37fa242e328a9a67f46fe86b25ee33bf58f590edb87fc269efc (commit d11f977bb16b; grype 0 critical / 60 high, 0 new against production; scalping continuity 6/6 identical with v03.30.0-rc1)",
+    "others": "unchanged (mt5, mt5-ea, postgres, proxy, research worker)"
+  },
+  "previous_images": {
+    "api": "sha256:4ad4c6828380911683876eb11ae1bd812202ad4e4159be1d73f7e90522f9e24d (v03.30.0-rc1, tagged techi-api:rollback-pre-v03.31.0-rc1)"
+  },
+  "dashboard": {
+    "release": "5b9c56ab352b",
+    "commit": "c22a89b5042f",
+    "previous": "42c517e65c2c (commit f74942e)",
+    "at": "2026-12-22T00:06:22Z"
+  },
+  "qa": "class CRITICAL (app.py, shared module, paid-analysis service): independent review of each change (all findings fixed), full CI + Security green on d11f977 (50919034408, 50919039610), Fast green on c22a89b (50927839297); LAB measurements in tasks/v31-backend-optimization-20261221 (outside Git)",
+  "migration": "none (0027)",
+  "backups": [
+    "techi-backup-20261222T000422Z (verified by techi-deploy)"
+  ],
+  "deploy": "2026-12-22 00:04:19Z to 00:06:22Z, at the start of the hour so that the protocol 4 tick hour stays complete; 0 analyses running; only the api container was recreated; the dashboard switched without a container",
+  "observation": "5 minutes (00:06:33Z to 00:11:33Z): clean, 0 restarts, 0 errors in the API log",
+  "post_checks": "facts identical before and after; locks True/False/False; ea-scalping tick stream live, 0 errors; the scheduled analysis ran at 00:10Z (stored daily maximum 44, cap now 100); Scalping stopped, protocol 4 offered and not activated",
+  "rollback": "API: techi-deploy apply --label v033100-rc1-rollback --api-image <previous api image above> --execute; dashboard: techi-deploy dashboard --rollback --execute (back to 42c517e65c2c); both dry-run before the deployment",
+  "open": [
+    "protocol 4 gate: 20 good hours, 95.2 %, 1 of 2 sessions at 00:12Z (the first counted hour of the new session closes at 01:00Z)",
+    "the display views under real load (X-Display-Cache)"
+  ]
+}
