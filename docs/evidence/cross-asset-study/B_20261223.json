@@ -1,0 +1,2423 @@
+{
+ "arms": {
+  "base": {
+   "mean_r": -0.141551662722271,
+   "p": 0.9796519315601779,
+   "sd_r": 1.035150130210966,
+   "t": -2.046612598414019,
+   "trades": 224
+  },
+  "doubled_cost": {
+   "mean_r": -0.1908374412074443,
+   "p": 0.9973982339517276,
+   "sd_r": 1.0222024020388254,
+   "t": -2.794156304632713,
+   "trades": 224
+  },
+  "old_confirmation": {
+   "mean_r": -0.09322173939912134,
+   "p": 0.962019331554756,
+   "sd_r": 1.0427037962975465,
+   "t": -1.7746158587023655,
+   "trades": 394
+  },
+  "other_side": {
+   "mean_r": -0.08918230481040558,
+   "p": 0.9613011713589614,
+   "sd_r": 1.090143329932762,
+   "t": -1.765989220886747,
+   "trades": 466
+  }
+ },
+ "checks": {
+  "controls": false,
+  "doubled_cost": false,
+  "mean_net_r": false,
+  "periods": false,
+  "season": false,
+  "sides": false
+ },
+ "diagnostics": {
+  "entry_one_hour_later": {
+   "mean_r": -0.15006690475816256,
+   "p": 0.9982552788648303,
+   "sd_r": 0.7689213926618573,
+   "t": -2.920969285325147,
+   "trades": 224
+  },
+  "lead_over_control_1": {
+   "mean_r": -0.05236935791186541,
+   "mechanism_shown": false,
+   "p": 0.7295721162169424
+  },
+  "season": {
+   "summer": {
+    "mean_r": -0.1170919482416734,
+    "p": 0.9070571096393522,
+    "sd_r": 1.0621801590739068,
+    "t": -1.3228484517402037,
+    "trades": 144
+   },
+   "winter": {
+    "mean_r": -0.1855791487873466,
+    "p": 0.953249436648478,
+    "sd_r": 0.9896607229296248,
+    "t": -1.6772115222140151,
+    "trades": 80
+   }
+  }
+ },
+ "format": "techi-cross-asset-study/1",
+ "hypothesis": "B",
+ "level": 0.025,
+ "passed": false,
+ "periods": {
+  "2018-2021": {
+   "execution": {
+    "held_across_30_missing_minutes": 0,
+    "late_exits": 0,
+    "median_stop_usd": 6.170892857142803,
+    "same_in_old_confirmation": 0,
+    "signals_without_an_entry_price": 0
+   },
+   "gates": {
+    "G1": false,
+    "G2": false,
+    "G3": true,
+    "G4": "trial ledger",
+    "G5": true
+   },
+   "max_drawdown": 0.047097,
+   "mean_r": -0.13770660687631228,
+   "p": 0.9331231034718916,
+   "reasons": {
+    "at_time": 75,
+    "stop": 65
+   },
+   "sd_r": 1.0866340288415863,
+   "t": -1.4994621028179953,
+   "trades": 140
+  },
+  "2024-2025": {
+   "execution": {
+    "held_across_30_missing_minutes": 0,
+    "late_exits": 0,
+    "median_stop_usd": 10.196249999999964,
+    "same_in_old_confirmation": 0,
+    "signals_without_an_entry_price": 0
+   },
+   "gates": {
+    "G1": false,
+    "G2": false,
+    "G3": true,
+    "G4": "trial ledger",
+    "G5": false
+   },
+   "max_drawdown": 0.041547,
+   "mean_r": -0.14796008913220215,
+   "p": 0.9233956272644903,
+   "reasons": {
+    "at_time": 46,
+    "stop": 38
+   },
+   "sd_r": 0.9494414581695384,
+   "t": -1.4282888164330705,
+   "trades": 84
+  }
+ },
+ "plan_sha256": "9e7a242f36875e0c83eb3d4dec766f3605868187de4c08296f311af9cea4d870",
+ "readiness": {
+  "2018-2021": {
+   "A": {
+    "complete": 953,
+    "complete_old_confirmation": 953,
+    "decision_days": 1008
+   },
+   "B": {
+    "complete": 938,
+    "complete_old_confirmation": 921,
+    "decision_days": 1009
+   },
+   "first": "2018-01-01T23:00:00+00:00",
+   "hours": 23232,
+   "incomplete_hours": 1048,
+   "last": "2021-12-01T04:00:00+00:00"
+  },
+  "2024-2025": {
+   "A": {
+    "complete": 410,
+    "complete_old_confirmation": 411,
+    "decision_days": 449
+   },
+   "B": {
+    "complete": 410,
+    "complete_old_confirmation": 410,
+    "decision_days": 448
+   },
+   "first": "2024-01-01T23:00:00+00:00",
+   "hours": 10282,
+   "incomplete_hours": 15,
+   "last": "2025-09-25T08:00:00+00:00"
+  }
+ },
+ "sha256": "8e6c716904ec073254809335ee507c202837909a8c6d9f5a8ed90c00aa277c4d",
+ "sides": {
+  "buy": {
+   "mean_r": -0.07583412448136427,
+   "p": 0.7632249293735109,
+   "sd_r": 1.0367020789150407,
+   "t": -0.7167147200647886,
+   "trades": 96
+  },
+  "sell": {
+   "mean_r": -0.19083981640295103,
+   "p": 0.9814871167937684,
+   "sd_r": 1.035304208252833,
+   "t": -2.085479838265547,
+   "trades": 128
+  }
+ },
+ "strategy_version": "7f14e2ab6670fce532800049969d130cf66d6bd39efd26c02830e91094e8f938",
+ "trades": [
+  {
+   "entry": "2018-03-05T14:00:00+00:00",
+   "exit": "2018-03-05T17:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0412219359587627,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 2.911071428571404
+  },
+  {
+   "entry": "2018-03-23T14:00:00+00:00",
+   "exit": "2018-03-23T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.30541801219948844,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 4.976785714285597
+  },
+  {
+   "entry": "2018-04-11T14:00:00+00:00",
+   "exit": "2018-04-11T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0300994356355713,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 3.9867857142855883
+  },
+  {
+   "entry": "2018-04-19T14:00:00+00:00",
+   "exit": "2018-04-19T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0272838002435956,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 4.398214285714175
+  },
+  {
+   "entry": "2018-04-27T14:00:00+00:00",
+   "exit": "2018-04-27T18:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0348367029548868,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 3.444642857142753
+  },
+  {
+   "entry": "2018-05-02T14:00:00+00:00",
+   "exit": "2018-05-02T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.2528955477632461,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 3.3610714285714494
+  },
+  {
+   "entry": "2018-05-03T14:00:00+00:00",
+   "exit": "2018-05-03T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.8134216335540527,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 4.04464285714289
+  },
+  {
+   "entry": "2018-06-01T14:00:00+00:00",
+   "exit": "2018-06-01T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.18611746758199202,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 3.277499999999918
+  },
+  {
+   "entry": "2018-06-19T14:00:00+00:00",
+   "exit": "2018-06-19T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.2919868276618848,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 3.904285714285834
+  },
+  {
+   "entry": "2018-08-01T14:00:00+00:00",
+   "exit": "2018-08-01T19:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0380952380952226,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 3.150000000000091
+  },
+  {
+   "entry": "2018-08-10T14:00:00+00:00",
+   "exit": "2018-08-10T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.8609589699241097,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 3.7167857142856064
+  },
+  {
+   "entry": "2018-08-13T14:00:00+00:00",
+   "exit": "2018-08-13T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0280280280280163,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 4.281428571428705
+  },
+  {
+   "entry": "2018-08-21T14:00:00+00:00",
+   "exit": "2018-08-21T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0398293029871846,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 3.0128571428570012
+  },
+  {
+   "entry": "2018-09-06T14:00:00+00:00",
+   "exit": "2018-09-06T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.6034532374100903,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 3.7232142857142208
+  },
+  {
+   "entry": "2018-09-21T14:00:00+00:00",
+   "exit": "2018-09-21T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.5031309556220975,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 3.9353571428571286
+  },
+  {
+   "entry": "2018-10-08T14:00:00+00:00",
+   "exit": "2018-10-08T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.6270044596261708,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 3.7639285714285506
+  },
+  {
+   "entry": "2018-10-11T14:00:00+00:00",
+   "exit": "2018-10-11T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0259379342288002,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 4.626428571428505
+  },
+  {
+   "entry": "2018-10-17T14:00:00+00:00",
+   "exit": "2018-10-17T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.1617883563846894,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 3.3310714285714766
+  },
+  {
+   "entry": "2018-11-16T14:00:00+00:00",
+   "exit": "2018-11-16T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.36879432624112285,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 3.1725000000001273
+  },
+  {
+   "entry": "2018-12-28T14:00:00+00:00",
+   "exit": "2018-12-28T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.30097914005956933,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 3.3557142857143845
+  },
+  {
+   "entry": "2019-01-04T14:00:00+00:00",
+   "exit": "2019-01-04T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0344509381728575,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 3.4832142857142117
+  },
+  {
+   "entry": "2019-01-08T14:00:00+00:00",
+   "exit": "2019-01-08T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 1,
+   "r": 1.3991468616696887,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 2.930357142857247
+  },
+  {
+   "entry": "2019-01-14T14:00:00+00:00",
+   "exit": "2019-01-14T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.4697895451459622,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 3.682499999999891
+  },
+  {
+   "entry": "2019-01-15T14:00:00+00:00",
+   "exit": "2019-01-15T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.8199174406605131,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 2.7685714285714766
+  },
+  {
+   "entry": "2019-02-07T14:00:00+00:00",
+   "exit": "2019-02-07T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0443388756927805,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 2.7064285714284324
+  },
+  {
+   "entry": "2019-02-11T14:00:00+00:00",
+   "exit": "2019-02-11T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.1502743208885904,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 2.6689285714285234
+  },
+  {
+   "entry": "2019-02-15T14:00:00+00:00",
+   "exit": "2019-02-15T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0473973762166569,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 2.531785714285661
+  },
+  {
+   "entry": "2019-02-19T14:00:00+00:00",
+   "exit": "2019-02-19T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0442687747035386,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 2.7107142857144026
+  },
+  {
+   "entry": "2019-02-21T14:00:00+00:00",
+   "exit": "2019-02-21T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0318815826928431,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 3.7639285714285506
+  },
+  {
+   "entry": "2019-02-22T14:00:00+00:00",
+   "exit": "2019-02-22T16:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0377485675766631,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 3.1789285714285143
+  },
+  {
+   "entry": "2019-03-06T14:00:00+00:00",
+   "exit": "2019-03-06T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.2829303500541469,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 2.9689285714287053
+  },
+  {
+   "entry": "2019-04-10T14:00:00+00:00",
+   "exit": "2019-04-10T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0394227384723547,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 3.0439285714285234
+  },
+  {
+   "entry": "2019-04-16T14:00:00+00:00",
+   "exit": "2019-04-16T16:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0338470837110791,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 3.5453571428570285
+  },
+  {
+   "entry": "2019-04-25T14:00:00+00:00",
+   "exit": "2019-04-25T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.3983510011778442,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 3.032142857142844
+  },
+  {
+   "entry": "2019-04-26T14:00:00+00:00",
+   "exit": "2019-04-26T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.03919216156766918,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 3.5721428571428078
+  },
+  {
+   "entry": "2019-05-06T14:00:00+00:00",
+   "exit": "2019-05-06T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.5088207985144345,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 2.6924999999998818
+  },
+  {
+   "entry": "2019-05-13T14:00:00+00:00",
+   "exit": "2019-05-13T17:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0325014509576191,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 3.692142857142926
+  },
+  {
+   "entry": "2019-05-21T14:00:00+00:00",
+   "exit": "2019-05-21T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 1,
+   "r": 1.4165544080228387,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 2.386071428571313
+  },
+  {
+   "entry": "2019-05-23T14:00:00+00:00",
+   "exit": "2019-05-23T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0406828913911943,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 2.9496428571428623
+  },
+  {
+   "entry": "2019-05-29T14:00:00+00:00",
+   "exit": "2019-05-29T19:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0384747509446781,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 3.118928571428569
+  },
+  {
+   "entry": "2019-05-30T14:00:00+00:00",
+   "exit": "2019-05-30T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.045143087464717,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 2.658214285714166
+  },
+  {
+   "entry": "2019-06-04T14:00:00+00:00",
+   "exit": "2019-06-04T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.39071711066339676,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 4.786071428571404
+  },
+  {
+   "entry": "2019-06-18T14:00:00+00:00",
+   "exit": "2019-06-18T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.713912868901846,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 5.336785714285725
+  },
+  {
+   "entry": "2019-06-28T14:00:00+00:00",
+   "exit": "2019-06-28T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.09497772377484136,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 7.054285714285697
+  },
+  {
+   "entry": "2019-07-25T14:00:00+00:00",
+   "exit": "2019-07-25T17:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0222841225626658,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 5.384999999999991
+  },
+  {
+   "entry": "2019-08-14T14:00:00+00:00",
+   "exit": "2019-08-14T16:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.014570053336797,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 8.23607142857145
+  },
+  {
+   "entry": "2019-08-19T14:00:00+00:00",
+   "exit": "2019-08-19T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.1477312697854276,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 6.09214285714279
+  },
+  {
+   "entry": "2019-09-12T14:00:00+00:00",
+   "exit": "2019-09-12T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 2.2278625409953237,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 7.513928571428551
+  },
+  {
+   "entry": "2019-10-11T14:00:00+00:00",
+   "exit": "2019-10-11T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0161896501879097,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 7.412142857142726
+  },
+  {
+   "entry": "2019-11-12T14:00:00+00:00",
+   "exit": "2019-11-12T19:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.028325746079908,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 4.2364285714286325
+  },
+  {
+   "entry": "2019-11-25T14:00:00+00:00",
+   "exit": "2019-11-25T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.4850284583023879,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 2.886428571428496
+  },
+  {
+   "entry": "2019-12-06T14:00:00+00:00",
+   "exit": "2019-12-06T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0320274521017907,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 3.746785714285579
+  },
+  {
+   "entry": "2019-12-10T14:00:00+00:00",
+   "exit": "2019-12-10T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.5114155251141904,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 2.5028571428572377
+  },
+  {
+   "entry": "2019-12-12T14:00:00+00:00",
+   "exit": "2019-12-12T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0423120513789046,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 2.8360714285713584
+  },
+  {
+   "entry": "2020-01-09T14:00:00+00:00",
+   "exit": "2020-01-09T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.44003308519438916,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 7.340357142857101
+  },
+  {
+   "entry": "2020-02-04T14:00:00+00:00",
+   "exit": "2020-02-04T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0222090025778223,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 5.403214285714284
+  },
+  {
+   "entry": "2020-02-20T14:00:00+00:00",
+   "exit": "2020-02-20T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0247076990955124,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 4.8567857142857065
+  },
+  {
+   "entry": "2020-02-21T14:00:00+00:00",
+   "exit": "2020-02-21T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0219435736677032,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 5.468571428571522
+  },
+  {
+   "entry": "2020-02-25T14:00:00+00:00",
+   "exit": "2020-02-25T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.0015591936741143615,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 12.82714285714269
+  },
+  {
+   "entry": "2020-02-27T14:00:00+00:00",
+   "exit": "2020-02-27T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0161336790550213,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 7.437857142857183
+  },
+  {
+   "entry": "2020-03-03T14:00:00+00:00",
+   "exit": "2020-03-03T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0179948586118184,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 6.66857142857134
+  },
+  {
+   "entry": "2020-03-24T14:00:00+00:00",
+   "exit": "2020-03-24T17:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0043066984542013,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 27.863571428571504
+  },
+  {
+   "entry": "2020-04-01T14:00:00+00:00",
+   "exit": "2020-04-01T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.8051187172371272,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 9.265714285714239
+  },
+  {
+   "entry": "2020-05-01T14:00:00+00:00",
+   "exit": "2020-05-01T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0118056287551342,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 10.16464285714278
+  },
+  {
+   "entry": "2020-05-14T14:00:00+00:00",
+   "exit": "2020-05-14T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.1937305845806056,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 7.587857142857274
+  },
+  {
+   "entry": "2020-05-18T14:00:00+00:00",
+   "exit": "2020-05-18T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.4166104489918201,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 9.529285714285606
+  },
+  {
+   "entry": "2020-05-26T14:00:00+00:00",
+   "exit": "2020-05-26T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0163910434655286,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 7.321071428571486
+  },
+  {
+   "entry": "2020-05-27T14:00:00+00:00",
+   "exit": "2020-05-27T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.914492977311324,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 6.941785714285743
+  },
+  {
+   "entry": "2020-06-02T14:00:00+00:00",
+   "exit": "2020-06-02T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 2.88815916553989,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 5.546785714285761
+  },
+  {
+   "entry": "2020-06-03T14:00:00+00:00",
+   "exit": "2020-06-03T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0136120563928,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 8.815714285714193
+  },
+  {
+   "entry": "2020-06-05T14:00:00+00:00",
+   "exit": "2020-06-05T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0128381476386927,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 9.347142857142899
+  },
+  {
+   "entry": "2020-06-09T14:00:00+00:00",
+   "exit": "2020-06-09T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.3967321930048592,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 8.393571428571477
+  },
+  {
+   "entry": "2020-06-15T14:00:00+00:00",
+   "exit": "2020-06-15T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 2.1166049146118353,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 8.386071428571313
+  },
+  {
+   "entry": "2020-06-22T14:00:00+00:00",
+   "exit": "2020-06-22T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.45341389728098813,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 8.866071428571331
+  },
+  {
+   "entry": "2020-06-23T14:00:00+00:00",
+   "exit": "2020-06-23T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.6837316739734991,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 7.5760714285713675
+  },
+  {
+   "entry": "2020-06-26T14:00:00+00:00",
+   "exit": "2020-06-26T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 3.620912617772073,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 5.799642857142771
+  },
+  {
+   "entry": "2020-07-23T14:00:00+00:00",
+   "exit": "2020-07-23T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.013322231473767,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 9.007499999999936
+  },
+  {
+   "entry": "2020-08-11T14:00:00+00:00",
+   "exit": "2020-08-11T17:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.006030908405576,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 19.897500000000036
+  },
+  {
+   "entry": "2020-08-25T14:00:00+00:00",
+   "exit": "2020-08-25T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0129285466928264,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 9.281785714285888
+  },
+  {
+   "entry": "2020-10-02T14:00:00+00:00",
+   "exit": "2020-10-02T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.1516507751183675,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 11.012142857142862
+  },
+  {
+   "entry": "2020-10-07T14:00:00+00:00",
+   "exit": "2020-10-07T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.42582358737095993,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 8.336785714285725
+  },
+  {
+   "entry": "2020-10-22T14:00:00+00:00",
+   "exit": "2020-10-22T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0177862474193995,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 6.746785714285579
+  },
+  {
+   "entry": "2020-11-09T14:00:00+00:00",
+   "exit": "2020-11-09T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0070917495092737,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 16.921071428571395
+  },
+  {
+   "entry": "2020-11-10T14:00:00+00:00",
+   "exit": "2020-11-10T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.057455540355672616,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 10.964999999999918
+  },
+  {
+   "entry": "2020-11-24T14:00:00+00:00",
+   "exit": "2020-11-24T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.22215292935592607,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 10.308214285714257
+  },
+  {
+   "entry": "2020-12-31T14:00:00+00:00",
+   "exit": "2020-12-31T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.13143549364021573,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 7.075714285714412
+  },
+  {
+   "entry": "2021-01-05T14:00:00+00:00",
+   "exit": "2021-01-05T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.31962492992917435,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 7.008214285714303
+  },
+  {
+   "entry": "2021-01-06T14:00:00+00:00",
+   "exit": "2021-01-06T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0095693779904271,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 12.539999999999964
+  },
+  {
+   "entry": "2021-01-08T14:00:00+00:00",
+   "exit": "2021-01-08T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0114285714285671,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 10.5
+  },
+  {
+   "entry": "2021-01-12T14:00:00+00:00",
+   "exit": "2021-01-12T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.0407596109309807,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 9.252857142857238
+  },
+  {
+   "entry": "2021-01-22T14:00:00+00:00",
+   "exit": "2021-01-22T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.4611753497033182,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 8.246785714285807
+  },
+  {
+   "entry": "2021-01-25T14:00:00+00:00",
+   "exit": "2021-01-25T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.3558368495077597,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 7.1099999999999
+  },
+  {
+   "entry": "2021-02-04T14:00:00+00:00",
+   "exit": "2021-02-04T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0131470829909563,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 9.127500000000055
+  },
+  {
+   "entry": "2021-02-08T14:00:00+00:00",
+   "exit": "2021-02-08T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0151310456633285,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 7.93071428571443
+  },
+  {
+   "entry": "2021-02-24T14:00:00+00:00",
+   "exit": "2021-02-24T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.7893231649189895,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 7.867500000000064
+  },
+  {
+   "entry": "2021-02-25T14:00:00+00:00",
+   "exit": "2021-02-25T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0121277747698925,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 9.894642857142799
+  },
+  {
+   "entry": "2021-03-01T14:00:00+00:00",
+   "exit": "2021-03-01T17:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.013600485731628,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 8.823214285714357
+  },
+  {
+   "entry": "2021-03-09T14:00:00+00:00",
+   "exit": "2021-03-09T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.4478310910028959,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 8.998928571428678
+  },
+  {
+   "entry": "2021-03-17T14:00:00+00:00",
+   "exit": "2021-03-17T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 3.207846410684523,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 5.134285714285625
+  },
+  {
+   "entry": "2021-03-25T14:00:00+00:00",
+   "exit": "2021-03-25T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.8462745098039088,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 6.375
+  },
+  {
+   "entry": "2021-03-29T14:00:00+00:00",
+   "exit": "2021-03-29T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 3,
+   "r": -0.010201957110139404,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 6.8614285714286325
+  },
+  {
+   "entry": "2021-03-31T14:00:00+00:00",
+   "exit": "2021-03-31T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0161220670793087,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 7.443214285714248
+  },
+  {
+   "entry": "2021-04-09T14:00:00+00:00",
+   "exit": "2021-04-09T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.4735223778613221,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 6.272142857142853
+  },
+  {
+   "entry": "2021-04-14T14:00:00+00:00",
+   "exit": "2021-04-14T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.01840894148583732,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 5.975357142857092
+  },
+  {
+   "entry": "2021-04-16T14:00:00+00:00",
+   "exit": "2021-04-16T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.017823042647988,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 6.732857142857256
+  },
+  {
+   "entry": "2021-04-19T14:00:00+00:00",
+   "exit": "2021-04-19T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.35422788116225884,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 8.751428571428505
+  },
+  {
+   "entry": "2021-04-28T14:00:00+00:00",
+   "exit": "2021-04-28T18:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.019707900756635,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 6.088928571428596
+  },
+  {
+   "entry": "2021-05-05T14:00:00+00:00",
+   "exit": "2021-05-05T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.8469356703791888,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 5.868214285714203
+  },
+  {
+   "entry": "2021-05-07T14:00:00+00:00",
+   "exit": "2021-05-07T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.69648270420666,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 8.600357142857092
+  },
+  {
+   "entry": "2021-05-10T14:00:00+00:00",
+   "exit": "2021-05-10T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.3322441960447249,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 6.230357142857201
+  },
+  {
+   "entry": "2021-05-19T14:00:00+00:00",
+   "exit": "2021-05-19T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.6136356327383747,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 11.105357142857201
+  },
+  {
+   "entry": "2021-05-27T14:00:00+00:00",
+   "exit": "2021-05-27T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.8005578800557976,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 7.169999999999845
+  },
+  {
+   "entry": "2021-05-28T14:00:00+00:00",
+   "exit": "2021-05-28T19:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0190508589896166,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 6.2989285714286325
+  },
+  {
+   "entry": "2021-06-01T14:00:00+00:00",
+   "exit": "2021-06-01T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.017291956152533,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 6.939642857142871
+  },
+  {
+   "entry": "2021-06-11T14:00:00+00:00",
+   "exit": "2021-06-11T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0203119332607835,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 5.907857142856983
+  },
+  {
+   "entry": "2021-07-12T14:00:00+00:00",
+   "exit": "2021-07-12T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.9661369066168468,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 6.876428571428505
+  },
+  {
+   "entry": "2021-07-19T14:00:00+00:00",
+   "exit": "2021-07-19T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.3748434941731913,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 7.416428571428469
+  },
+  {
+   "entry": "2021-07-20T14:00:00+00:00",
+   "exit": "2021-07-20T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 2.325235920852404,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 5.866071428571331
+  },
+  {
+   "entry": "2021-07-26T14:00:00+00:00",
+   "exit": "2021-07-26T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0212443095599315,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 5.648571428571358
+  },
+  {
+   "entry": "2021-08-04T14:00:00+00:00",
+   "exit": "2021-08-04T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 3.0492206726824937,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 5.22428571428577
+  },
+  {
+   "entry": "2021-08-11T14:00:00+00:00",
+   "exit": "2021-08-11T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0180325229431586,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 6.65464285714279
+  },
+  {
+   "entry": "2021-08-16T14:00:00+00:00",
+   "exit": "2021-08-16T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.17331061896649663,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 6.289285714285597
+  },
+  {
+   "entry": "2021-09-13T14:00:00+00:00",
+   "exit": "2021-09-13T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.05490196078429361,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 5.646428571428487
+  },
+  {
+   "entry": "2021-09-14T14:00:00+00:00",
+   "exit": "2021-09-14T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0184362139917624,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 6.508928571428669
+  },
+  {
+   "entry": "2021-09-15T14:00:00+00:00",
+   "exit": "2021-09-15T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0238297872340327,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 5.035714285714448
+  },
+  {
+   "entry": "2021-09-21T14:00:00+00:00",
+   "exit": "2021-09-21T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0215095064336388,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 5.578928571428605
+  },
+  {
+   "entry": "2021-09-23T14:00:00+00:00",
+   "exit": "2021-09-23T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.35654294229203304,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 7.909285714285716
+  },
+  {
+   "entry": "2021-09-28T14:00:00+00:00",
+   "exit": "2021-09-28T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.18682328498940348,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 8.938928571428505
+  },
+  {
+   "entry": "2021-10-06T14:00:00+00:00",
+   "exit": "2021-10-06T19:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0194208427258469,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 6.178928571428514
+  },
+  {
+   "entry": "2021-10-12T14:00:00+00:00",
+   "exit": "2021-10-12T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.9734420744458301,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 6.83142857142866
+  },
+  {
+   "entry": "2021-10-13T14:00:00+00:00",
+   "exit": "2021-10-13T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0140456483571556,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 8.54357142857134
+  },
+  {
+   "entry": "2021-10-15T14:00:00+00:00",
+   "exit": "2021-10-15T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.5376748069296493,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 6.844285714285661
+  },
+  {
+   "entry": "2021-10-25T14:00:00+00:00",
+   "exit": "2021-10-25T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.10221847795563463,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 6.358928571428578
+  },
+  {
+   "entry": "2021-10-26T14:00:00+00:00",
+   "exit": "2021-10-26T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0194714881780178,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 6.162857142857092
+  },
+  {
+   "entry": "2021-10-29T14:00:00+00:00",
+   "exit": "2021-10-29T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.0275682590093194,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 8.096785714285716
+  },
+  {
+   "entry": "2021-11-09T14:00:00+00:00",
+   "exit": "2021-11-09T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.1359823399558601,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 5.662499999999909
+  },
+  {
+   "entry": "2021-11-10T14:00:00+00:00",
+   "exit": "2021-11-10T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0171990171990106,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 6.9771428571427805
+  },
+  {
+   "entry": "2021-11-17T14:00:00+00:00",
+   "exit": "2021-11-17T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.022903885480564,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 5.239285714285643
+  },
+  {
+   "entry": "2021-11-22T14:00:00+00:00",
+   "exit": "2021-11-22T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0189189189189116,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 6.342857142857156
+  },
+  {
+   "entry": "2021-11-24T14:00:00+00:00",
+   "exit": "2021-11-24T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0212161394203374,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 5.656071428571295
+  },
+  {
+   "entry": "2024-02-28T14:00:00+00:00",
+   "exit": "2024-02-28T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.7942225702602004,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 4.104642857142835
+  },
+  {
+   "entry": "2024-03-01T14:00:00+00:00",
+   "exit": "2024-03-01T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0209150326797696,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 5.737500000000182
+  },
+  {
+   "entry": "2024-03-05T14:00:00+00:00",
+   "exit": "2024-03-05T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0148403339075356,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 8.086071428571358
+  },
+  {
+   "entry": "2024-03-08T14:00:00+00:00",
+   "exit": "2024-03-08T16:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.013547840812891,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 8.857500000000073
+  },
+  {
+   "entry": "2024-03-14T14:00:00+00:00",
+   "exit": "2024-03-14T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0214395099540905,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 5.597142857142899
+  },
+  {
+   "entry": "2024-03-25T14:00:00+00:00",
+   "exit": "2024-03-25T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.7095799335146056,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 8.272500000000036
+  },
+  {
+   "entry": "2024-03-26T14:00:00+00:00",
+   "exit": "2024-03-26T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.4963655244028925,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 9.63000000000011
+  },
+  {
+   "entry": "2024-03-27T14:00:00+00:00",
+   "exit": "2024-03-27T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.045307443365735126,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 9.269999999999982
+  },
+  {
+   "entry": "2024-03-28T14:00:00+00:00",
+   "exit": "2024-03-28T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0117671779785848,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 10.197857142857174
+  },
+  {
+   "entry": "2024-04-02T14:00:00+00:00",
+   "exit": "2024-04-02T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0120365394949136,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 9.969642857142844
+  },
+  {
+   "entry": "2024-04-05T14:00:00+00:00",
+   "exit": "2024-04-05T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.009617861743252,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 12.476785714285597
+  },
+  {
+   "entry": "2024-05-01T14:00:00+00:00",
+   "exit": "2024-05-01T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0158932879239635,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 7.550357142857138
+  },
+  {
+   "entry": "2024-05-02T14:00:00+00:00",
+   "exit": "2024-05-02T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.146461750200669,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 9.341785714285834
+  },
+  {
+   "entry": "2024-05-28T14:00:00+00:00",
+   "exit": "2024-05-28T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.44796988437751106,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 7.969285714285888
+  },
+  {
+   "entry": "2024-06-05T14:00:00+00:00",
+   "exit": "2024-06-05T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.015137180700118,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 7.927499999999782
+  },
+  {
+   "entry": "2024-06-10T14:00:00+00:00",
+   "exit": "2024-06-10T16:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0146271385660401,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 8.203928571428605
+  },
+  {
+   "entry": "2024-06-11T14:00:00+00:00",
+   "exit": "2024-06-11T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.12325925925928945,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 8.4375
+  },
+  {
+   "entry": "2024-06-14T14:00:00+00:00",
+   "exit": "2024-06-14T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.2857251242365937,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 9.414642857143008
+  },
+  {
+   "entry": "2024-06-20T14:00:00+00:00",
+   "exit": "2024-06-20T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0133222314737917,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 9.007500000000164
+  },
+  {
+   "entry": "2024-06-26T14:00:00+00:00",
+   "exit": "2024-06-26T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.1865579921081635,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 11.042142857143062
+  },
+  {
+   "entry": "2024-06-27T14:00:00+00:00",
+   "exit": "2024-06-27T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0185584092792326,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 6.4660714285714675
+  },
+  {
+   "entry": "2024-07-05T14:00:00+00:00",
+   "exit": "2024-07-05T18:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.013139371187256,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 9.13285714285712
+  },
+  {
+   "entry": "2024-07-09T14:00:00+00:00",
+   "exit": "2024-07-09T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.5545999478759384,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 6.851785714285597
+  },
+  {
+   "entry": "2024-07-15T14:00:00+00:00",
+   "exit": "2024-07-15T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0156184632548,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 7.683214285714257
+  },
+  {
+   "entry": "2024-07-16T14:00:00+00:00",
+   "exit": "2024-07-16T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0121304018195787,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 9.892499999999927
+  },
+  {
+   "entry": "2024-07-19T14:00:00+00:00",
+   "exit": "2024-07-19T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.4476911341899982,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 12.17357142857145
+  },
+  {
+   "entry": "2024-07-26T14:00:00+00:00",
+   "exit": "2024-07-26T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.5111420116233725,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 10.016785714285561
+  },
+  {
+   "entry": "2024-08-01T14:00:00+00:00",
+   "exit": "2024-08-01T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.8729464002537116,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 11.260714285714585
+  },
+  {
+   "entry": "2024-08-06T14:00:00+00:00",
+   "exit": "2024-08-06T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.008724100327167,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 13.75500000000011
+  },
+  {
+   "entry": "2024-08-07T14:00:00+00:00",
+   "exit": "2024-08-07T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.3625445609663591,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 10.318928571428387
+  },
+  {
+   "entry": "2024-08-12T14:00:00+00:00",
+   "exit": "2024-08-12T16:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.015323573676313,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 7.831071428571249
+  },
+  {
+   "entry": "2024-08-13T14:00:00+00:00",
+   "exit": "2024-08-13T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.5489603568601554,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 9.927857142857192
+  },
+  {
+   "entry": "2024-08-14T14:00:00+00:00",
+   "exit": "2024-08-14T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0107238605898285,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 11.190000000000055
+  },
+  {
+   "entry": "2024-08-15T14:00:00+00:00",
+   "exit": "2024-08-15T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.0420097988115857,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 10.278214285714512
+  },
+  {
+   "entry": "2024-08-16T14:00:00+00:00",
+   "exit": "2024-08-16T18:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0115834109008346,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 10.359642857142717
+  },
+  {
+   "entry": "2024-08-19T14:00:00+00:00",
+   "exit": "2024-08-19T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.0119184928873541,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 10.218214285714112
+  },
+  {
+   "entry": "2024-08-22T14:00:00+00:00",
+   "exit": "2024-08-22T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.011770888071484,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 10.194642857142753
+  },
+  {
+   "entry": "2024-09-12T14:00:00+00:00",
+   "exit": "2024-09-12T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0119811724433216,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 10.015714285714239
+  },
+  {
+   "entry": "2024-09-17T14:00:00+00:00",
+   "exit": "2024-09-17T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0126425104413785,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 9.49178571428547
+  },
+  {
+   "entry": "2024-10-01T14:00:00+00:00",
+   "exit": "2024-10-01T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.0729733147843221,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 8.471785714285943
+  },
+  {
+   "entry": "2024-10-08T14:00:00+00:00",
+   "exit": "2024-10-08T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.2879542831404973,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 12.686785714285634
+  },
+  {
+   "entry": "2024-10-21T14:00:00+00:00",
+   "exit": "2024-10-21T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 2.170408036710926,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 8.63892857142855
+  },
+  {
+   "entry": "2024-11-06T14:00:00+00:00",
+   "exit": "2024-11-06T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.09398665520488769,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 26.173928571428405
+  },
+  {
+   "entry": "2024-11-19T14:00:00+00:00",
+   "exit": "2024-11-19T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.41416540703945315,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 9.92357142857145
+  },
+  {
+   "entry": "2024-11-20T14:00:00+00:00",
+   "exit": "2024-11-20T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0143350825547377,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 8.371071428571668
+  },
+  {
+   "entry": "2024-11-27T14:00:00+00:00",
+   "exit": "2024-11-27T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 2.1776407546061347,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 9.730714285714384
+  },
+  {
+   "entry": "2024-12-10T14:00:00+00:00",
+   "exit": "2024-12-10T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0122538293216812,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 9.792857142857429
+  },
+  {
+   "entry": "2025-01-02T14:00:00+00:00",
+   "exit": "2025-01-02T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0136021374787674,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 8.822142857142808
+  },
+  {
+   "entry": "2025-01-07T14:00:00+00:00",
+   "exit": "2025-01-07T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.5709077976349919,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 8.033571428571122
+  },
+  {
+   "entry": "2025-01-16T14:00:00+00:00",
+   "exit": "2025-01-16T17:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0133683456672438,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 8.976428571428642
+  },
+  {
+   "entry": "2025-01-22T14:00:00+00:00",
+   "exit": "2025-01-22T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.21147110332748686,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 9.788571428571231
+  },
+  {
+   "entry": "2025-01-24T14:00:00+00:00",
+   "exit": "2025-01-24T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.8671842390850404,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 8.556428571428569
+  },
+  {
+   "entry": "2025-02-03T14:00:00+00:00",
+   "exit": "2025-02-03T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0104937693244798,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 11.435357142856901
+  },
+  {
+   "entry": "2025-02-11T14:00:00+00:00",
+   "exit": "2025-02-11T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.17128292268479026,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 18.916071428571286
+  },
+  {
+   "entry": "2025-02-12T14:00:00+00:00",
+   "exit": "2025-02-12T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.0002237887433931,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 12.767142857142971
+  },
+  {
+   "entry": "2025-02-14T14:00:00+00:00",
+   "exit": "2025-02-14T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0123470400176573,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 9.718928571428478
+  },
+  {
+   "entry": "2025-02-20T14:00:00+00:00",
+   "exit": "2025-02-20T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.3529696969696564,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 10.3125
+  },
+  {
+   "entry": "2025-03-04T14:00:00+00:00",
+   "exit": "2025-03-04T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.4749349231673628,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 12.759642857142808
+  },
+  {
+   "entry": "2025-03-05T14:00:00+00:00",
+   "exit": "2025-03-05T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.4972547147290673,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 13.464642857142735
+  },
+  {
+   "entry": "2025-03-13T14:00:00+00:00",
+   "exit": "2025-03-13T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0125504258180378,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 9.561428571428678
+  },
+  {
+   "entry": "2025-03-18T14:00:00+00:00",
+   "exit": "2025-03-18T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.22650001520543772,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 11.743928571428569
+  },
+  {
+   "entry": "2025-03-21T14:00:00+00:00",
+   "exit": "2025-03-21T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.0866995674160915,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 11.723571428571177
+  },
+  {
+   "entry": "2025-04-09T14:00:00+00:00",
+   "exit": "2025-04-09T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.6509347839680001,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 28.558928571428623
+  },
+  {
+   "entry": "2025-04-21T14:00:00+00:00",
+   "exit": "2025-04-21T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.1728490044146536,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 19.496785714286034
+  },
+  {
+   "entry": "2025-04-22T14:00:00+00:00",
+   "exit": "2025-04-22T16:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0032632130994745,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 36.77357142857136
+  },
+  {
+   "entry": "2025-04-23T14:00:00+00:00",
+   "exit": "2025-04-23T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.42736271636342726,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 38.749285714285634
+  },
+  {
+   "entry": "2025-05-05T14:00:00+00:00",
+   "exit": "2025-05-05T19:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.006308792880086,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 19.02107142857176
+  },
+  {
+   "entry": "2025-05-14T14:00:00+00:00",
+   "exit": "2025-05-14T19:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0055668770813744,
+   "reason": "stop",
+   "side": "buy",
+   "stop_usd": 21.55607142857116
+  },
+  {
+   "entry": "2025-05-15T14:00:00+00:00",
+   "exit": "2025-05-15T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0046449900464571,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 25.83428571428567
+  },
+  {
+   "entry": "2025-05-16T14:00:00+00:00",
+   "exit": "2025-05-16T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.4145689257722237,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 27.112500000000182
+  },
+  {
+   "entry": "2025-05-20T14:00:00+00:00",
+   "exit": "2025-05-20T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0063298293206833,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 18.957857142856938
+  },
+  {
+   "entry": "2025-05-29T14:00:00+00:00",
+   "exit": "2025-05-29T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.2316502906041258,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 18.864642857142826
+  },
+  {
+   "entry": "2025-06-13T14:00:00+00:00",
+   "exit": "2025-06-13T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.19428805727712012,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 22.64678571428567
+  },
+  {
+   "entry": "2025-06-16T14:00:00+00:00",
+   "exit": "2025-06-16T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -0.26229374949201917,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 17.575714285714184
+  },
+  {
+   "entry": "2025-06-20T14:00:00+00:00",
+   "exit": "2025-06-20T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.29373350006947013,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 15.422142857142717
+  },
+  {
+   "entry": "2025-06-23T14:00:00+00:00",
+   "exit": "2025-06-23T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.22310088665228375,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 17.884285714285852
+  },
+  {
+   "entry": "2025-06-26T14:00:00+00:00",
+   "exit": "2025-06-26T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.7939170959038258,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 14.560714285714312
+  },
+  {
+   "entry": "2025-07-22T14:00:00+00:00",
+   "exit": "2025-07-22T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0115894039735276,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 10.354285714285652
+  },
+  {
+   "entry": "2025-07-28T14:00:00+00:00",
+   "exit": "2025-07-28T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 1.1164421075692823,
+   "reason": "at_time",
+   "side": "buy",
+   "stop_usd": 13.041428571428696
+  },
+  {
+   "entry": "2025-08-04T14:00:00+00:00",
+   "exit": "2025-08-04T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 0.5498465829846271,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 12.803571428571558
+  },
+  {
+   "entry": "2025-08-29T14:00:00+00:00",
+   "exit": "2025-08-29T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0134939759036345,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 8.892857142857338
+  },
+  {
+   "entry": "2025-09-02T14:00:00+00:00",
+   "exit": "2025-09-02T14:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.006783356550189,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 17.69035714285701
+  },
+  {
+   "entry": "2025-09-09T14:00:00+00:00",
+   "exit": "2025-09-09T20:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": 2.248555297243432,
+   "reason": "at_time",
+   "side": "sell",
+   "stop_usd": 16.130357142857065
+  },
+  {
+   "entry": "2025-09-15T14:00:00+00:00",
+   "exit": "2025-09-15T15:00:00+00:00",
+   "late": false,
+   "missing_minutes": 0,
+   "r": -1.0090931233254987,
+   "reason": "stop",
+   "side": "sell",
+   "stop_usd": 13.196785714285852
+  }
+ ]
+}

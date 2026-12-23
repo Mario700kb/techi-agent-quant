@@ -1,0 +1,368 @@
+{
+ "file_sha256": {
+  "B.json": "0e6024cf7e1ba730acf550db6f1e851f0e4bc25050a4b82c0b95e86b062f2389",
+  "B.figures.json": "cc1ca00a7baf67eaf8b5b0bff618fc7fc877d848c95ca32158d82f22e052005a"
+ },
+ "plan": "9e7a242f36875e0c83eb3d4dec766f3605868187de4c08296f311af9cea4d870",
+ "version": "7f14e2ab6670fce532800049969d130cf66d6bd39efd26c02830e91094e8f938",
+ "all": {
+  "trades": 224,
+  "win_rate": 0.3839,
+  "profit_factor_r": 0.725,
+  "gross_r_before_all_costs": -0.0836,
+  "net_r": -0.1416,
+  "t": -2.05,
+  "p_one_sided": 0.9797,
+  "total_net_r": -31.7,
+  "max_drawdown_r": 34.7
+ },
+ "all_doubled": {
+  "trades": 224,
+  "win_rate": 0.3705,
+  "profit_factor_r": 0.647,
+  "gross_r_before_all_costs": -0.075,
+  "net_r": -0.1908,
+  "t": -2.79,
+  "p_one_sided": 0.9974,
+  "total_net_r": -42.7,
+  "max_drawdown_r": 44.0
+ },
+ "sides": {
+  "buy": {
+   "trades": 96,
+   "win_rate": 0.4167,
+   "profit_factor_r": 0.839,
+   "gross_r_before_all_costs": -0.0161,
+   "net_r": -0.0758,
+   "t": -0.72,
+   "p_one_sided": 0.7632,
+   "total_net_r": -7.3,
+   "max_drawdown_r": 11.0
+  },
+  "sell": {
+   "trades": 128,
+   "win_rate": 0.3594,
+   "profit_factor_r": 0.652,
+   "gross_r_before_all_costs": -0.1343,
+   "net_r": -0.1908,
+   "t": -2.09,
+   "p_one_sided": 0.9815,
+   "total_net_r": -24.4,
+   "max_drawdown_r": 28.5
+  }
+ },
+ "years": {
+  "2018": {
+   "trades": 20,
+   "win_rate": 0.45,
+   "profit_factor_r": 0.728,
+   "gross_r_before_all_costs": -0.021,
+   "net_r": -0.1226,
+   "t": -0.62,
+   "p_one_sided": 0.7333,
+   "total_net_r": -2.5,
+   "max_drawdown_r": 6.0
+  },
+  "2019": {
+   "trades": 34,
+   "win_rate": 0.3824,
+   "profit_factor_r": 0.59,
+   "gross_r_before_all_costs": -0.1252,
+   "net_r": -0.2327,
+   "t": -1.38,
+   "p_one_sided": 0.9157,
+   "total_net_r": -7.9,
+   "max_drawdown_r": 9.7
+  },
+  "2020": {
+   "trades": 32,
+   "win_rate": 0.2812,
+   "profit_factor_r": 0.734,
+   "gross_r_before_all_costs": -0.0996,
+   "net_r": -0.1448,
+   "t": -0.67,
+   "p_one_sided": 0.7481,
+   "total_net_r": -4.6,
+   "max_drawdown_r": 8.4
+  },
+  "2021": {
+   "trades": 54,
+   "win_rate": 0.3704,
+   "profit_factor_r": 0.846,
+   "gross_r_before_all_costs": -0.0255,
+   "net_r": -0.0793,
+   "t": -0.51,
+   "p_one_sided": 0.6935,
+   "total_net_r": -4.3,
+   "max_drawdown_r": 10.4
+  },
+  "2024": {
+   "trades": 47,
+   "win_rate": 0.3617,
+   "profit_factor_r": 0.609,
+   "gross_r_before_all_costs": -0.1767,
+   "net_r": -0.2181,
+   "t": -1.53,
+   "p_one_sided": 0.9375,
+   "total_net_r": -10.2,
+   "max_drawdown_r": 16.2
+  },
+  "2025": {
+   "trades": 37,
+   "win_rate": 0.4865,
+   "profit_factor_r": 0.861,
+   "gross_r_before_all_costs": -0.0321,
+   "net_r": -0.0589,
+   "t": -0.39,
+   "p_one_sided": 0.6512,
+   "total_net_r": -2.2,
+   "max_drawdown_r": 5.5
+  }
+ },
+ "exits": {
+  "at_time": 121,
+  "stop": 103
+ },
+ "periods": {
+  "2018-2021": {
+   "trades": 140,
+   "win_rate": 0.3643,
+   "profit_factor_r": 0.738,
+   "gross_r_before_all_costs": -0.066,
+   "net_r": -0.1377,
+   "t": -1.5,
+   "p_one_sided": 0.9331,
+   "total_net_r": -19.3,
+   "max_drawdown_r": 19.3,
+   "sides": {
+    "buy": {
+     "trades": 72,
+     "win_rate": 0.3611,
+     "profit_factor_r": 0.757,
+     "gross_r_before_all_costs": -0.0526,
+     "net_r": -0.1226,
+     "t": -0.96,
+     "p_one_sided": 0.8322,
+     "total_net_r": -8.8,
+     "max_drawdown_r": 8.8
+    },
+    "sell": {
+     "trades": 68,
+     "win_rate": 0.3676,
+     "profit_factor_r": 0.718,
+     "gross_r_before_all_costs": -0.0802,
+     "net_r": -0.1537,
+     "t": -1.15,
+     "p_one_sided": 0.8752,
+     "total_net_r": -10.5,
+     "max_drawdown_r": 14.4
+    }
+   },
+   "engine": {
+    "trades": 140,
+    "net": -46868.630714,
+    "expectancy": -334.775934,
+    "win_rate": 0.364286,
+    "profit_factor": 0.734427,
+    "max_drawdown": 0.047097,
+    "days": 1022,
+    "daily_sharpe": -0.04672491,
+    "skew": 2.368725,
+    "kurtosis": 24.935472,
+    "reasons": {
+     "at_time": 75,
+     "stop": 65
+    },
+    "label": "modeled_spread"
+   },
+   "annual_sharpe": -0.74,
+   "random": {
+    "median": -21142,
+    "p95": 35737,
+    "strategy_net": -46869,
+    "share_of_random_below": 0.28
+   },
+   "gates": {
+    "G1": false,
+    "G2": false,
+    "G3": true,
+    "G4": "trial ledger",
+    "G5": true
+   },
+   "execution": {
+    "held_across_30_missing_minutes": 0,
+    "late_exits": 0,
+    "median_stop_usd": 6.170892857142803,
+    "same_in_old_confirmation": 0,
+    "signals_without_an_entry_price": 0
+   },
+   "doubled": {
+    "trades": 140,
+    "win_rate": 0.3429,
+    "profit_factor_r": 0.645,
+    "gross_r_before_all_costs": -0.0537,
+    "net_r": -0.197,
+    "t": -2.18,
+    "p_one_sided": 0.9854,
+    "total_net_r": -27.6,
+    "max_drawdown_r": 27.6,
+    "max_drawdown": 0.065157
+   }
+  },
+  "2024-2025": {
+   "trades": 84,
+   "win_rate": 0.4167,
+   "profit_factor_r": 0.703,
+   "gross_r_before_all_costs": -0.113,
+   "net_r": -0.148,
+   "t": -1.43,
+   "p_one_sided": 0.9234,
+   "total_net_r": -12.4,
+   "max_drawdown_r": 16.2,
+   "sides": {
+    "buy": {
+     "trades": 24,
+     "win_rate": 0.5833,
+     "profit_factor_r": 1.176,
+     "gross_r_before_all_costs": 0.0935,
+     "net_r": 0.0644,
+     "t": 0.35,
+     "p_one_sided": 0.363,
+     "total_net_r": 1.5,
+     "max_drawdown_r": 2.5
+    },
+    "sell": {
+     "trades": 60,
+     "win_rate": 0.35,
+     "profit_factor_r": 0.577,
+     "gross_r_before_all_costs": -0.1956,
+     "net_r": -0.2329,
+     "t": -1.87,
+     "p_one_sided": 0.9695,
+     "total_net_r": -14.0,
+     "max_drawdown_r": 16.0
+    }
+   },
+   "engine": {
+    "trades": 84,
+    "net": -30566.645,
+    "expectancy": -363.888631,
+    "win_rate": 0.416667,
+    "profit_factor": 0.698766,
+    "max_drawdown": 0.041547,
+    "days": 453,
+    "daily_sharpe": -0.06680343,
+    "skew": 0.711557,
+    "kurtosis": 10.983151,
+    "reasons": {
+     "at_time": 46,
+     "stop": 38
+    },
+    "label": "modeled_spread"
+   },
+   "annual_sharpe": -1.06,
+   "random": {
+    "median": -12448,
+    "p95": 29758,
+    "strategy_net": -30567,
+    "share_of_random_below": 0.2
+   },
+   "gates": {
+    "G1": false,
+    "G2": false,
+    "G3": true,
+    "G4": "trial ledger",
+    "G5": false
+   },
+   "execution": {
+    "held_across_30_missing_minutes": 0,
+    "late_exits": 0,
+    "median_stop_usd": 10.196249999999964,
+    "same_in_old_confirmation": 0,
+    "signals_without_an_entry_price": 0
+   },
+   "doubled": {
+    "trades": 84,
+    "win_rate": 0.4167,
+    "profit_factor_r": 0.651,
+    "gross_r_before_all_costs": -0.1106,
+    "net_r": -0.1805,
+    "t": -1.75,
+    "p_one_sided": 0.9602,
+    "total_net_r": -15.2,
+    "max_drawdown_r": 17.2,
+    "max_drawdown": 0.043291
+   }
+  }
+ },
+ "arms": {
+  "base": {
+   "mean_r": -0.141551662722271,
+   "p": 0.9796519315601779,
+   "sd_r": 1.035150130210966,
+   "t": -2.046612598414019,
+   "trades": 224
+  },
+  "doubled_cost": {
+   "mean_r": -0.1908374412074443,
+   "p": 0.9973982339517276,
+   "sd_r": 1.0222024020388254,
+   "t": -2.794156304632713,
+   "trades": 224
+  },
+  "old_confirmation": {
+   "mean_r": -0.09322173939912134,
+   "p": 0.962019331554756,
+   "sd_r": 1.0427037962975465,
+   "t": -1.7746158587023655,
+   "trades": 394
+  },
+  "other_side": {
+   "mean_r": -0.08918230481040558,
+   "p": 0.9613011713589614,
+   "sd_r": 1.090143329932762,
+   "t": -1.765989220886747,
+   "trades": 466
+  }
+ },
+ "diagnostics": {
+  "entry_one_hour_later": {
+   "mean_r": -0.15006690475816256,
+   "p": 0.9982552788648303,
+   "sd_r": 0.7689213926618573,
+   "t": -2.920969285325147,
+   "trades": 224
+  },
+  "lead_over_control_1": {
+   "mean_r": -0.05236935791186541,
+   "mechanism_shown": false,
+   "p": 0.7295721162169424
+  },
+  "season": {
+   "summer": {
+    "mean_r": -0.1170919482416734,
+    "p": 0.9070571096393522,
+    "sd_r": 1.0621801590739068,
+    "t": -1.3228484517402037,
+    "trades": 144
+   },
+   "winter": {
+    "mean_r": -0.1855791487873466,
+    "p": 0.953249436648478,
+    "sd_r": 0.9896607229296248,
+    "t": -1.6772115222140151,
+    "trades": 80
+   }
+  }
+ },
+ "checks": {
+  "controls": false,
+  "doubled_cost": false,
+  "mean_net_r": false,
+  "periods": false,
+  "season": false,
+  "sides": false
+ },
+ "level": 0.025,
+ "passed": false
+}

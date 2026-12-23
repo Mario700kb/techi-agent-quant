@@ -1,7 +1,7 @@
 # Two intraday hypotheses with the dollar and silver (`techi-cross-asset-study/1`)
 
-**Status 2026-12-23: implemented for the LAB, tested on synthetic prices only. No backtest has been run.** A run needs the operator's approval of the plan's sha256.
-Nothing here is in production, reaches a campaign, a generator, Fusion, Intraday or Scalping, or changes a gate.
+**Status 2026-12-23: B was run once and failed: NO-GO (result below). A has not been run.** Nothing here is in production, reaches a campaign, a generator, Fusion,
+Intraday or Scalping, or changes a gate.
 
 The rules were written by an isolated author before any test and frozen (rules text sha256 `984acd5c…`). A third hypothesis (C, dollar news hour) was dropped by the
 operator. No number may be changed after a result is seen; a change is a new plan and a new hypothesis.
@@ -64,3 +64,37 @@ a value, so an edit needs a new approval.
 | From 2026-08-10 | protected | - | Never read |
 
 After a run the executions are recorded in the trial ledger as development looks (one per hypothesis; the controls and the stress are executions of it); N is never reset.
+
+## Result of B (2026-12-23): NO-GO
+
+One run in the LAB under plan `9e7a242f36875e0c83eb3d4dec766f3605868187de4c08296f311af9cea4d870`, commit `e51ea5a`, after full CI and Security. Every pass rule failed, and the
+rule loses before costs as well. No parameter was changed.
+
+| | Trades | Win rate | Profit factor | R before costs | Net R | Net R, doubled costs | Max drawdown | Sharpe (year) |
+|---|---|---|---|---|---|---|---|---|
+| All | 224 | 38.4 % | 0.73 | -0.084 | **-0.142** (t -2.05) | -0.191 | 34.7 R | - |
+| 2018-2021 | 140 | 36.4 % | 0.74 | -0.066 | -0.138 | -0.197 | 19.3 R / 4.7 % | -0.74 |
+| 2024-2025 | 84 | 41.7 % | 0.70 | -0.113 | -0.148 | -0.181 | 16.2 R / 4.2 % | -1.06 |
+| Buys | 96 | 41.7 % | 0.84 | -0.016 | -0.076 | - | 11.0 R | - |
+| Sells | 128 | 35.9 % | 0.65 | -0.134 | -0.191 | - | 28.5 R | - |
+
+R before costs = net R plus spread, slippage and commission over the stop. Percent drawdown is on an account that risks 0.25 % a trade.
+
+| Gate | 2018-2021 | 2024-2025 |
+|---|---|---|
+| G1 expectancy above zero | fail | fail |
+| G2 above 95 % of random strategies | fail (above 28 %) | fail (above 20 %) |
+| G3 drawdown at most 10 % | pass (4.7 %) | pass (4.2 %) |
+| G4 | not computed: G1 and G2 fail | same |
+| G5 at least 100 trades | pass (140) | fail (84) |
+
+- **Controls:** fading moves that ARE explained gave -0.089 R, and the confirmation of the day before gave -0.093 R. B is worse than both, so the idea "an unexplained move
+  returns" is not supported by these data.
+- **Season:** -0.117 R in London summer, -0.186 R in winter. Entry one hour later: -0.150 R.
+- **Execution:** no late exit, no trade held across 30 or more missing minutes, no signal without a price. Median stop 6.2 USD (2018-2021) and 10.2 USD (2024-2025).
+- **Not a reason to trade the opposite:** that would be a new hypothesis chosen after seeing this result.
+- **Trial accounting:** one development look (one hypothesis; the controls, the doubled cost and the later entry are executions of it). Not entered in the production ledger, which
+  was not touched; it must be counted when a version of this family is registered.
+
+Evidence: `docs/evidence/cross-asset-study/B_20261223.json` (the result with every trade) and `B_20261223_FIGURES.json`. The profit factor, win rate, Sharpe and random-strategy figures
+were read from the same run by a listener outside the study's code; it leaves the result byte-identical on synthetic prices.
