@@ -135,11 +135,12 @@ Rules:
 - **No repeats:** accepted tests and audits are not repeated.
 - **CI (operator directions 2026-12-19 and 2026-12-20, AQ #15):** on GitHub Actions. `fast.yml` starts by itself for every push to
   `techi/development` and checks what the commits since the last green run can have broken; a newer push ends the older run. It is
-  never release evidence. A release candidate needs the full regression on its own commit, started by hand: `ci.yml` and
-  `security.yml`. Python 3.13 is the primary version; 3.11 runs on request, after 7 days without a complete pass, and when
+  never a full regression. **Since 2026-12-23 (operator):** the full regression (`ci.yml` + `security.yml`, by hand) is no routine
+  step. A small change of any class is released on targeted local tests plus the Fast run. The full regression is for large
+  developments and for migrations, authentication, trading locks, broker writes and dependency changes.
+  Python 3.13 is the primary version; 3.11 runs on request, after 7 days without a complete pass, and when
   dependencies changed. No pull-request trigger. `tools/release/local_ci.py` is the fallback. Release images are built locally.
-  Full `ci.yml` + `security.yml` run **only on the final candidate commit**: never dispatch them before the candidate is final,
-  and never rely on a Fast run as release evidence.
+  When the full regression is needed it runs **only on the final candidate commit**, and the record says which checks ran.
 - **Risk-based change classes (OD-48, operator decision 2026-12-21, P0):** `delivery.py plan|qa` prints `risk_class` and its
   checks; the highest class of any changed file wins, and a path no rule names is C. The class picks the release procedure;
   `qa_level` still picks the tests.
@@ -148,7 +149,7 @@ Rules:
   |---|---|---|
   | A: UI and presentation | `dashboard/*` except `api/client.ts`, `lib/auth.tsx`, `lib/webauthn.ts`, `pages/Security.tsx`, `package-lock.json` (C) and the API contract files `api/types.ts`, `api/serverMessages.json` (B) | Typecheck, related vitest, build, Playwright smoke; npm audit only when the dashboard manifest or lock changed; component-only deployment |
   | B: research, analytics, internal API | `research_engine/*`, research worker, `maq_api/research/*`, `factory/*`, `services/ai_*`, `services/research_*`, research and diagnostics routes, API contract files, Python tests, CI and release tooling; minus `CLASS_C_KEEP` | Targeted tests and the API contract test; the full suite only when a shared module changed (`db/*`, `app.py`, `settings*`, `routes/deps*`, `permissions.py`, `maq_core/safety*`); focused review only for research-integrity modules, the sandbox's isolation and the CI gates (`FOCUSED_REVIEW`); component-only deployment |
-  | C: trading, risk, execution, database, authentication, locks, gateways, migrations, and everything CRITICAL not reclassified | Including `research/{spans,firewall,datasets,trial_ledger,qualification,jobs,protocols,confirmatory_spans,agents}.py`, `research/validation_*`, `factory/{holdout*,promotion*,lifecycle,generator,research_lab}.py`, `services/ai_{accounts,registry,profiles}.py`, `research_engine/{runner,broker}.py`, shared test fixtures and lock guard tests | Unchanged: full `ci.yml` + `security.yml` on the exact commit, independent review, verified backup, rollback, written approval, window, 5-minute observation, lock checks |
+  | C: trading, risk, execution, database, authentication, locks, gateways, migrations, and everything CRITICAL not reclassified | Including `research/{spans,firewall,datasets,trial_ledger,qualification,jobs,protocols,confirmatory_spans,agents}.py`, `research/validation_*`, `factory/{holdout*,promotion*,lifecycle,generator,research_lab}.py`, `services/ai_{accounts,registry,profiles}.py`, `research_engine/{runner,broker}.py`, shared test fixtures and lock guard tests | Targeted tests; full `ci.yml` + `security.yml` and independent review only for large or critical changes (rule above, 2026-12-23); verified backup, rollback, written approval, window, 5-minute observation, lock checks |
 
   Every deployment of any class keeps the mandatory controls below (operator approval, backup, verified rollback image,
   trading locks). The hold-out rules and independent review of critical changes are unchanged.

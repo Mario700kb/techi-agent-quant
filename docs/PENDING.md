@@ -21,7 +21,7 @@
 
 ## 000. AI Scheduler: open defects (recorded 2026-12-22, operator; audit package P1-11; not started)
 
-Found by the reviews of A04-01 (closed-market retries; fixed in Git, not deployed). All existed before that fix. None
+Found by the reviews of A04-01 (closed-market retries; deployed with v03.31.1-rc1 on 2026-12-23). All existed before that fix. None
 starts a paid call or changes a trading rule.
 
 - **SCH-1. The scanner reads bars while the market is closed.** `scheduling/runtime.py` says it scans only instruments
@@ -33,6 +33,12 @@ starts a paid call or changes a trading rule.
 - **SCH-3. The state-aware measurement counts refused starts.** `state_aware.measure` adds one to `gate_starts` for each
   tick with a start decision, also while the market is closed (by reading, not measured). `fusion2/activation.py` shows
   that number as evidence: do not read it as real starts before this is fixed.
+
+## 000a. OD-DATA-4: activation of 2010-2017 as development data (2026-12-23, prepared, needs approval)
+
+Decided and prepared ([DECISIONS](phase-3/DECISIONS.md#od-data-4), [A6 §13](phase-3/A6_HISTORICAL_DATA.md)). Open: the activation
+commit (register constant, engine calendar version, V protocol frozen again), its release, and the registration of the two
+datasets and the cost profile. Not useful before a new hypothesis exists; that hypothesis needs an independent author.
 
 ## 00. Weekend audit backlog (recorded 2026-12-07; not approved for implementation)
 

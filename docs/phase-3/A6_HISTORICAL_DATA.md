@@ -469,3 +469,23 @@ Tests: `packages/maq-api/tests/test_validation_g11_g14.py` (synthetic exports on
 - **Synthetic end-to-end acceptance** (`test_synthetic_end_to_end_acceptance_of_the_validation_chain`): eligibility
   assessment, frozen protocol, one-time claim, V1 and V2 runs, aggregated PASS, the look in the trial accounting,
   promotion accepted, a second claim refused; activation only by `monkeypatch` inside the test.
+
+## 13. 2010-2017 as development data (OD-DATA-4, 2026-12-23, prepared, not active)
+
+Decision, periods and reasons: [DECISIONS.md, OD-DATA-4](DECISIONS.md#od-data-4). What exists in code:
+
+| Part | Where | State |
+|---|---|---|
+| Span register version `5da764a1` | `research/spans.py`, `DEVELOPMENT_2010_SPANS` | inactive (`DEVELOPMENT_2010_ACTIVATED = False`) |
+| Release of the confirmatory span | `research/confirmatory_spans.py`, `released` | follows the same constant; no claim is accepted after it |
+| Closures 2010-01 to 2017-11 | `research/holiday_calendar_cme.py`, evidence `HOLIDAY_CLOSURES_CME_2010_2017.json` | staged, not read by the engine |
+| Costs | `docs/evidence/a6/cost_profiles/OD_DATA_4_raw_2010_2017.json` | not registered; every value modeled, no swap |
+
+- **Data:** HistData XAUUSD M1, 96 months, already stored; no new download. 151 gaps of 30 minutes or more until
+  2017-11: 136 match a documented CME closure, 15 do not and stay unsupported (a position held across one rejects the run).
+- **Use:** one frozen strategy, two development runs (2010-01 to 2013-02; 2013-04 to 2017-11), then the two existing
+  screens (2024-2025 and 2018-2021). The new datasets are never offered as a robustness source.
+- **Limits:** no broker cost, tariff or swap of those years is known, so positions held past 17:00 New York cannot be
+  judged; the feed kept quoting on some exchange holidays before 2013.
+- **Not enforced by code:** `techi-qualification-policy/1` reads the 2024-2025 and 2018-2021 screens only. That a failure
+  in 2010-2017 ends the study must be written in the study's pre-registration.

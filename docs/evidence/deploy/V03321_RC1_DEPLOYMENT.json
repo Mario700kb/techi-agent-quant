@@ -1,0 +1,30 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.32.1-rc1: Scalping PAPER protocol 5 without the coverage condition for its activation (OD-49)",
+  "release_commit": "3885310b3b76 (API and dashboard)",
+  "commits": [
+    "3885310"
+  ],
+  "approval": "operator, 2026-12-23 (chat): 'ma hq opsioni qe bllokon ndezjen' (remove the condition that blocks the activation)",
+  "images": {
+    "api": "sha256:31c70378e2944ecd9cc0f03709e2798c8211a8e971361d2c01fe62d7d3ecd917 (commit 3885310b3b76; grype 0 critical / 63 high)",
+    "others": "unchanged (mt5, mt5-ea, postgres, proxy, research worker)"
+  },
+  "previous_images": {
+    "api": "sha256:9b9d19385bbe4b5d509edfb7ef36a9295898c278ce34c354cd1fddc68c3e6dc0 (v03.32.0-rc1)"
+  },
+  "dashboard": "release 26105d99a974 (commit 3885310b3b76); before: 082843903eb7 (commit 96fcfecd89e5)",
+  "qa": "class CRITICAL by path, small by size: targeted local tests and the Fast run passed on 3885310. NO independent review and NO full CI: both runs were started and cancelled at the operator's word (full regression only when needed, OD-48 amended). Identity of the image checked; both dry runs passed",
+  "migration": "none (0027)",
+  "backups": [
+    "techi-backup-20261223T155937Z (verified by techi-deploy)"
+  ],
+  "deploy": "2026-12-23 15:59:37Z (backup) to 16:01:17Z; only the api container was recreated; dashboard switched by one rename at 16:01:14Z",
+  "observation": "5 minutes (to 16:06:19Z): clean, 0 restarts, 0 errors in the API log",
+  "post_checks": "facts identical before and after except the scalping account and experiment, changed by the operator's activation; locks True/False/False; protocol 5 offered with sha256 bbf4d9d13613; health check 13/13; only the api container has a new id",
+  "rollback": "API: techi-deploy apply --label v033201-rc1-rollback --api-image <previous api image above> --execute; dashboard: techi-deploy dashboard --rollback --execute (back to 082843903eb7); dry-run before the deployment",
+  "open": [
+    "protocol 5 was activated by the operator at 16:02:40Z; the measured coverage is recorded with the activation, it no longer blocks it",
+    "the free space of the virtualization host is not monitored by the health check"
+  ]
+}

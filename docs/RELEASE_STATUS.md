@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03310_RC1_DEPLOYMENT.json`](evidence/deploy/V03310_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03321_RC1_DEPLOYMENT.json`](evidence/deploy/V03321_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.31.0-rc1: display views of the heavy dashboard reads (B14-B16), the scheduled-analysis daily maximum 1-100 with a quota check, the next Scalping configuration prepared during an experiment; dashboard c22a89b (top-...** |
-| Commits | `cf71aa9`; `5855d66`; `7951117`; `948f608`; `d11f977`; `e890aac`; `c22a89b` |
-| Image digests (short) | api `af1652f0` |
+| Release | **v03.32.1-rc1: Scalping PAPER protocol 5 without the coverage condition for its activation (OD-49)** |
+| Commits | `3885310` |
+| Image digests (short) | api `31c70378` |
 | Sandbox / engine identity | not recorded in this deployment record |
-| Backups | techi-backup-20261222T000422Z (verified by techi-deploy) |
-| Rollback target | API: techi-deploy apply --label v033100-rc1-rollback --api-image <previous api image above> --execute; dashboard: techi-deploy dashboard --rollback --execute (back to 42c517e65c2c); both dry-run be... |
+| Backups | techi-backup-20261223T155937Z (verified by techi-deploy) |
+| Rollback target | API: techi-deploy apply --label v033201-rc1-rollback --api-image <previous api image above> --execute; dashboard: techi-deploy dashboard --rollback --execute (back to 082843903eb7); dry-run before... |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->

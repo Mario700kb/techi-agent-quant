@@ -51,8 +51,8 @@ wins; a path no rule names is C (fail closed):
   tests, CI and release tooling, minus ``CLASS_C_KEEP``. Targeted tests, the API contract test, the full suite only for
   a shared module, a focused review for ``FOCUSED_REVIEW``; component-only deployment.
 * C (trading, risk, execution, database, authentication, locks, gateways, migrations, everything CRITICAL not
-  reclassified): unchanged; full ci.yml + security.yml on the exact candidate commit, independent review, verified
-  backup, rollback, written approval, window, 5-minute observation, lock checks.
+  reclassified): targeted tests; full ci.yml + security.yml and independent review only for large or critical changes
+  (operator, 2026-12-23); verified backup, rollback, written approval, window, 5-minute observation, lock checks.
 * Every deployment of any class keeps ``ALWAYS_CONTROLS`` (approval, backup, rollback image, locks).
 """
 
@@ -245,7 +245,7 @@ CLASS_CHECKS: dict[str, tuple[str, ...]] = {
           "API contract test (packages/maq-api/tests/test_api_contract.py)",
           "full Python suite only when a shared module changed (db/*, app.py, settings*, routes/deps*, permissions.py, "
           "maq_core/safety*: class C)", "component-only deployment"),
-    "C": ("full ci.yml + security.yml on the exact candidate commit", "independent review",
+    "C": ("targeted tests; full ci.yml + security.yml and independent review for large or critical changes (OD-48, 2026-12-23)",
           "verified local backup", "verified rollback", "written operator approval", "deployment window",
           "5-minute observation", "lock checks (BROKER_WRITES_LOCKED True, DEMO writes False)"),
 }  # fmt: skip

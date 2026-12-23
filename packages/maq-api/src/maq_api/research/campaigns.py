@@ -2446,6 +2446,8 @@ def robustness_datasets(session: Session, content: Mapping[str, Any], versions: 
         # H1-D1 G3: the same whole-dataset rule as creation, so the picker never offers what create would refuse
         if _span_problem("robustness", str(sha), rng, manifest):
             continue
+        if spans.DEVELOPMENT_ONLY & set(spans.classify(rng[0], rng[1] + timedelta(minutes=1))["spans"]):  # OD-DATA-4
+            continue
         kind = str(manifest.get("source_kind") or "mt5_export")
         ok = True
         for spec in specs.values():

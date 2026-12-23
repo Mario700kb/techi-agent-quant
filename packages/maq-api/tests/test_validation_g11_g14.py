@@ -945,6 +945,7 @@ def test_a_bar_spread_reader_is_refused_while_a_window_has_no_usable_bar_spread(
 # ---------------------------------------------------------------------------- 10. stage-2 reproduction plan (task 4)
 CURRENT_REGISTER = "bc61da428a3c4643e924f6235301c62b6cfb30bb54b2c67109023f15ed4c1159"
 ELIGIBLE_REGISTER = "74811b4a5e18e0e4e576a923165e1891c86d37567ffbabed5a1a38ff9c4d8c88"
+DEVELOPMENT_2010_REGISTER = "5da764a103f4404788fced9d5a01769db682ae2216df8d09ca8dacf8cb35f837"  # OD-DATA-4, prepared
 
 
 def test_the_register_versions_are_pinned_and_differ_only_in_the_v_status(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -952,7 +953,7 @@ def test_the_register_versions_are_pinned_and_differ_only_in_the_v_status(monkey
     assert spans.REGISTER_SHA256 == CURRENT_REGISTER == spans.register()["sha256"]
     prepared = spans.register_with_v_eligible()
     assert prepared["sha256"] == ELIGIBLE_REGISTER
-    assert set(spans.REGISTER_VERSIONS) == {CURRENT_REGISTER, ELIGIBLE_REGISTER}
+    assert set(spans.REGISTER_VERSIONS) == {CURRENT_REGISTER, ELIGIBLE_REGISTER, DEVELOPMENT_2010_REGISTER}
     assert spans.REGISTER_VERSIONS[CURRENT_REGISTER].spans == spans.RESERVED_V_SPANS
     current = spans.register()
     assert [s["id"] for s in prepared["spans"]] == [s["id"] for s in current["spans"]]

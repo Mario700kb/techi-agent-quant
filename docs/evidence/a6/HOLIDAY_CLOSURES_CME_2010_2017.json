@@ -1,0 +1,134 @@
+{
+ "format": "techi-xau-cme-closures-evidence/1",
+ "read_on": "2026-12-23",
+ "instrument": "XAUUSD (CME Globex NYMEX / COMEX metals)",
+ "calendar": "packages/maq-api/src/maq_api/research/holiday_calendar_cme.py",
+ "status": "staged: not applied by the research engine",
+ "method": "Each published halt, early close and closure was read in the CME document itself. An independent extraction of the same documents (github.com/egao1980/cl-stack-calendars, pull request 144) was used as the first list and as a cross-check; one of its rows (2011-11-10 closed) contradicts the document and is not used.",
+ "gap_match": {
+  "feed": "HistData XAUUSD M1, 2010-01 .. 2017-11, gaps of 30 minutes or more",
+  "gaps": 151,
+  "documented": 136,
+  "undocumented_fail_closed": 15,
+  "data_read": "bar timestamps only, no price"
+ },
+ "entries": 89,
+ "by_kind": {
+  "closed": 21,
+  "early_close": 20,
+  "trading_halt": 48
+ },
+ "metals_regular_close": [
+  {
+   "until": "2015-09-18",
+   "close": "16:15 CT / 17:15 ET"
+  },
+  {
+   "from": "2015-09-21",
+   "close": "16:00 CT / 17:00 ET",
+   "note": "change date from trade press (recyclingtoday.com); the CME schedules print 16:15 up to 2015-09-08 and 16:00 from 2015-11-25"
+  }
+ ],
+ "archive_copies": {
+  "20100215064641/2010-presidents-day.pdf": {
+   "url": "https://web.archive.org/web/20100215064641/http://www.cmegroup.com:80/tools-information/holiday-calendar/files/2010-presidents-day.pdf",
+   "sha256": "ba379a7fa57efef43820583ada0002ea6cd8ccf0caf1b650d1cb6e8561f84253"
+  },
+  "20100331064226/2010-martin-luther-king.pdf": {
+   "url": "https://web.archive.org/web/20100331064226/http://www.cmegroup.com:80/tools-information/holiday-calendar/files/2010-martin-luther-king.pdf",
+   "sha256": "11af96423f788565a434209ebb94a82f69dd2c129621927cd898c2ff6c0978d3"
+  },
+  "20100601094225/2010-memorial-day.pdf": {
+   "url": "https://web.archive.org/web/20100601094225/http://www.cmegroup.com:80/tools-information/holiday-calendar/files/2010-memorial-day.pdf",
+   "sha256": "46a2f00f0f23c82189d86953092ee1171e0ec1c460891bda3ef0578518d12859"
+  },
+  "20100601111916/2010-good-friday.pdf": {
+   "url": "https://web.archive.org/web/20100601111916/http://www.cmegroup.com:80/tools-information/holiday-calendar/files/2010-good-friday.pdf",
+   "sha256": "d196ca746c20ecd416d38f8f95020e2e7d6cb7fa9ead089e0d58c88bed0ab1f5"
+  },
+  "20100602005637/2010-4th-of-july.pdf": {
+   "url": "https://web.archive.org/web/20100602005637/http://www.cmegroup.com:80/tools-information/holiday-calendar/files/2010-4th-of-july.pdf",
+   "sha256": "c6a0f8c0b079b85e4500d30d942247bc9aa14d6c70fe3ed73d6d77b21b65ee2c"
+  },
+  "20100602005641/2010-labor-day.pdf": {
+   "url": "https://web.archive.org/web/20100602005641/http://www.cmegroup.com:80/tools-information/holiday-calendar/files/2010-labor-day.pdf",
+   "sha256": "2aecfe737c9613f82b975a01812607e96c9284638e8bd9b9bd403edfae510620"
+  },
+  "20100821133122/2010-columbus-day.pdf": {
+   "url": "https://web.archive.org/web/20100821133122/http://www.cmegroup.com:80/tools-information/holiday-calendar/files/2010-columbus-day.pdf",
+   "sha256": "e8fbf61d914ebd3cd74de611a7b2d9a4d13a67e1233045ccc2fcbb57556be3f9"
+  },
+  "20101122094012/2010-thanksgiving.pdf": {
+   "url": "https://web.archive.org/web/20101122094012/http://www.cmegroup.com:80/tools-information/holiday-calendar/files/2010-thanksgiving.pdf",
+   "sha256": "4732afab4ca78ce21b3640f8ac41ced714123179c7cee1cb2b8c044bf9f2e2b5"
+  },
+  "20101214061238/2010-christmas.pdf": {
+   "url": "https://web.archive.org/web/20101214061238/http://www.cmegroup.com:80/tools-information/holiday-calendar/files/2010-christmas.pdf",
+   "sha256": "823018946c5f0907d1cef8b0152850d73e326d814c17450658f1437fb05fa14b"
+  },
+  "20101214061245/2011-new-years.pdf": {
+   "url": "https://web.archive.org/web/20101214061245/http://www.cmegroup.com:80/tools-information/holiday-calendar/files/2011-new-years.pdf",
+   "sha256": "42c289804cd3fa0830556ecb7fcc31493c452ba9e7325ebe7d7ce29613e41476"
+  },
+  "20111125001004/2012-thanksgiving.pdf": {
+   "url": "https://web.archive.org/web/20111125001004/http://www.cmegroup.com:80/tools-information/holiday-calendar/files/2012-thanksgiving.pdf",
+   "sha256": "cf154d9b4dc60ef5aaa46a84080e3f684ddd777fe5145fe7e264104fe5caf005"
+  },
+  "20120105160459/2012-martin-luther-king.pdf": {
+   "url": "https://web.archive.org/web/20120105160459/http://www.cmegroup.com:80/tools-information/holiday-calendar/files/2012-martin-luther-king.pdf",
+   "sha256": "458c94af0fd7b7d8445c229de6bbe05648ea588c2fea88180eefe46486e4d265"
+  },
+  "20120107060254/2012-christmas.pdf": {
+   "url": "https://web.archive.org/web/20120107060254/http://www.cmegroup.com/tools-information/holiday-calendar/files/2012-christmas.pdf",
+   "sha256": "7cf02a41ea3f740300e14536cb3f8f040e1a7dc325c2cd22f1d173372187784b"
+  },
+  "20120107064434/2012-presidents-day.pdf": {
+   "url": "https://web.archive.org/web/20120107064434/http://www.cmegroup.com/tools-information/holiday-calendar/files/2012-presidents-day.pdf",
+   "sha256": "82962a81045c268772a56e8c0c5919176eb65cb83be72a65113fbccf43ed87b1"
+  },
+  "20120107070731/2012-good-friday.pdf": {
+   "url": "https://web.archive.org/web/20120107070731/http://www.cmegroup.com/tools-information/holiday-calendar/files/2012-good-friday.pdf",
+   "sha256": "85471dca7e14df3cd2de6bb9b7d6a86124cea7664aef0a6f5413bb73fdf21806"
+  },
+  "20120915003402/2012-4th-of-july.xls": {
+   "url": "https://web.archive.org/web/20120915003402/http://www.cmegroup.com/tools-information/holiday-calendar/files/2012-4th-of-july.xls",
+   "sha256": "f40ce5188de85297171c650db13c7e351ff4e9603a1efa894dba8096ad6e5207"
+  },
+  "20120915003609/2012-labor-day.xls": {
+   "url": "https://web.archive.org/web/20120915003609/http://www.cmegroup.com/tools-information/holiday-calendar/files/2012-labor-day.xls",
+   "sha256": "e98a08b5104c680f196a123c27cca1446e28ce67ba5d3a26fbbbc79ca671c8e2"
+  },
+  "20130309115301/2013-martin-luther-king.xls": {
+   "url": "https://web.archive.org/web/20130309115301/http://www.cmegroup.com/tools-information/holiday-calendar/files/2013-martin-luther-king.xls",
+   "sha256": "99de0cc03e1195fc8dd6b6a5db43aba78f7d338a9d1144b84ba0d3470002272d"
+  },
+  "20130309115411/2011-holiday-calendars.zip": {
+   "url": "https://web.archive.org/web/20130309115411/http://www.cmegroup.com/tools-information/holiday-calendar/files/2011-holiday-calendars.zip",
+   "sha256": "63d5ed0c0961e8edc95f72fb6751b80e63f7bc1d9b60b55d619861658b54a696"
+  },
+  "20140326160333/2015-new-years-holiday-schedule.xls": {
+   "url": "https://web.archive.org/web/20140326160333/http://www.cmegroup.com/tools-information/holiday-calendar/files/2015-new-years-holiday-schedule.xls",
+   "sha256": "6035f45f690c5ec3046b490ea4213ba3a99f40821a7e7efbcf5638647b0e978c"
+  },
+  "20140326193052/2013-holiday-calendars.zip": {
+   "url": "https://web.archive.org/web/20140326193052/http://www.cmegroup.com/tools-information/holiday-calendar/files/2013-holiday-calendars.zip",
+   "sha256": "4a568d6fb668fd54f9362554f62a4e101074698e6d7429c014fb2f6676724648"
+  },
+  "20150326121739/2014-holiday-calendars.zip": {
+   "url": "https://web.archive.org/web/20150326121739/http://www.cmegroup.com/tools-information/holiday-calendar/files/2014-holiday-calendars.zip",
+   "sha256": "fdf7349901f9da3496477bc20e96534b694fcca1c9b110530a415c371f453317"
+  },
+  "20160808150227/2015-holiday-calendars.zip": {
+   "url": "https://web.archive.org/web/20160808150227/http://www.cmegroup.com/tools-information/holiday-calendar/files/2015-holiday-calendars.zip",
+   "sha256": "645d47a26dd76c3cc7bc65b3eecab3c3d14caf3684b92d7b4892d4261fa23905"
+  },
+  "20170628115819/2016-holiday-calendars.zip": {
+   "url": "https://web.archive.org/web/20170628115819/http://www.cmegroup.com/tools-information/holiday-calendar/files/2016-holiday-calendars.zip",
+   "sha256": "ce15abba12ee187796eb950570fec111f103e743ec2f67f4f3ed040ec64a8ad7"
+  },
+  "20210126094835/2017-holiday-calendars.zip": {
+   "url": "https://web.archive.org/web/20210126094835/https://www.cmegroup.com/tools-information/holiday-calendar/files/2017-holiday-calendars.zip",
+   "sha256": "f0dd1b522fc8ff8838861129a9a3966f874339f9a7bd9dd65c132616c0e1c1b2"
+  }
+ }
+}

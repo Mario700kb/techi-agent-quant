@@ -244,7 +244,7 @@ def span_tag(start: datetime, end: datetime) -> dict[str, Any]:
     from maq_api.research import confirmatory_spans, spans
 
     confirm = confirmatory_spans.classify(start, end)
-    if confirm["class"] != "NOT_E":
+    if confirm["class"] != "NOT_E" and not confirmatory_spans.released_window(start, end):
         return {"class": confirm["class"], "access": "integrity_only_until_g4c_claim",
                 "confirm_register_sha256": confirm["register_sha256"]}  # fmt: skip
     found = spans.classify(start, end)

@@ -388,6 +388,8 @@ def _check_body(session: Session, body: Mapping[str, Any]) -> dict[str, Any]:
     if not cs.embargo_covers(int(look_back), float(hold)):
         raise _refuse("embargo_too_short", f"the protocol needs {cs.embargo_days(int(look_back), float(hold))} days "
                       "of embargo; the registered embargo is shorter", "horizons")  # fmt: skip
+    if cs.released():
+        raise _refuse("span_released", "the span E was consumed and released to development (OD-DATA-4)", "windows")
     windows: Any = body.get("windows")
     need(isinstance(windows, list) and 1 <= len(windows) <= 8, "windows", "1-8 windows inside E")
     clean = []

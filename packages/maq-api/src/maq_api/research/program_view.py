@@ -107,7 +107,8 @@ def data_governance(session: Session) -> dict[str, Any]:
         consumed = [b for b in burned if b["start"] < s["end"] and s["start"] < b["end"]]
         out.append({"id": s["id"], "class": "E", "label": "confirmatory span E", "start": s["start"], "end": s["end"],
                     "status": "consumed" if consumed else s["status"], "provider": "HistData (tick bid/ask)",
-                    "permitted_use": PERMITTED["E"] if consumed else "one pre-registered G4-C look",
+                    "permitted_use": "development only (OD-DATA-4)" if cs.released()
+                    else PERMITTED["E"] if consumed else "one pre-registered G4-C look",
                     "exposure": f"consumed by {', '.join(b['claim'] for b in consumed)}" if consumed else "unexposed",
                     "source": s.get("decision")})  # fmt: skip
     emb = cs.register()["embargo"]

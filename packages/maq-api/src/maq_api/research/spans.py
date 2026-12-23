@@ -151,7 +151,33 @@ ELIGIBLE_V_SPANS: Final[tuple[Span, ...]] = tuple(
 #: frozen docs/evidence/a6/V_PROTOCOL_FINAL_2026-12-12.json, synthetic end-to-end acceptance). Development, screening,
 #: generation and learning still never read V (class V, not D); only the one-time validation workflow may.
 V_ELIGIBLE_ACTIVATED: Final = True
-SPANS: Final[tuple[Span, ...]] = ELIGIBLE_V_SPANS if V_ELIGIBLE_ACTIVATED else RESERVED_V_SPANS
+
+#: OD-DATA-4 (operator decision 2026-12-23), PREPARED (not active): 2010-2017 leaves the confirmatory role for good and
+#: becomes development data (``confirmatory_spans``: the one look of claim g4c-0001 / R013-EV consumed the span; its
+#: negative result, N_conf and the consumption record stay as they are). Two spans, because March 2013 fails
+#: ``techi-coverage/1`` (29.5 h of outages) and stays U: a window across it is refused, so each part is its own dataset
+#: and its own run. ``reserved``: executable for development jobs, never generator-visible. December 2017 stays the U
+#: embargo before the 2018-2021 span. The other spans are those of the active body, unchanged.
+_OD_DATA_4: Final = ("OD-DATA-4 2026-12-23: development only, released from the confirmatory span E after its one look "
+                     "(g4c-0001, failed); never confirmatory or validation evidence again; HistData (clock "
+                     "techi-histdata-clock/1); 2013-03 excluded by techi-coverage/1; not generator-visible")  # fmt: skip
+DEVELOPMENT_2010_SPANS: Final[tuple[Span, ...]] = (
+    Span("xauusd-histdata-d-2010-2013", "D", "XAUUSD", _t("2010-01-01T00:00:00"), _t("2013-03-01T00:00:00"),
+         "reserved", _OD_DATA_4, "pretraining_possible"),
+    Span("xauusd-histdata-d-2013-2017", "D", "XAUUSD", _t("2013-04-02T00:00:00"), _t("2017-12-01T00:00:00"),
+         "reserved", _OD_DATA_4, "pretraining_possible"),
+    *ELIGIBLE_V_SPANS,
+)  # fmt: skip
+#: the ids above: development only. Never offered as a robustness source (a finished campaign's automatic resumption would
+#: otherwise pick a newly registered 2010-2017 dataset by itself).
+DEVELOPMENT_ONLY: Final = frozenset({"xauusd-histdata-d-2010-2013", "xauusd-histdata-d-2013-2017"})
+#: reviewed activation constant of the body above. Activating it changes the register sha256 that every new result
+#: embeds and that the frozen V protocol pins (``evaluation_register_sha256``): the V protocol must be frozen again,
+#: unchanged in every other field, in the same reviewed commit and before any V read.
+DEVELOPMENT_2010_ACTIVATED: Final = False
+SPANS: Final[tuple[Span, ...]] = (
+    DEVELOPMENT_2010_SPANS if DEVELOPMENT_2010_ACTIVATED else ELIGIBLE_V_SPANS if V_ELIGIBLE_ACTIVATED else RESERVED_V_SPANS
+)  # fmt: skip
 
 
 def register() -> dict[str, Any]:
@@ -185,7 +211,7 @@ def _version(body_spans: tuple[Span, ...]) -> RegisterVersion:
 #: recorded result into a mismatch. Only reviewed bodies appear here; a later register change ADDS a version, never
 #: edits one (the sha256 values are pinned by a test).
 REGISTER_VERSIONS: Final[Mapping[str, RegisterVersion]] = {
-    v.sha256: v for v in (_version(RESERVED_V_SPANS), _version(ELIGIBLE_V_SPANS))
+    v.sha256: v for v in (_version(RESERVED_V_SPANS), _version(ELIGIBLE_V_SPANS), _version(DEVELOPMENT_2010_SPANS))
 }
 _PINNED: ContextVar[RegisterVersion | None] = ContextVar("techi_span_register", default=None)
 

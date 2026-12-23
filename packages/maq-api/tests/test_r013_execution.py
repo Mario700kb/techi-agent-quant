@@ -382,6 +382,29 @@ def test_the_report_route_serves_the_verified_sealed_result(make_client: Any, wo
     assert body["claim"]["verdict"] in ("pass", "fail") and "not a qualification" in body["notice"]
 
 
+def test_the_recorded_look_reads_the_same_after_the_span_becomes_development_data(
+    make_client: Any, world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OD-DATA-4: releasing 2010-2017 changes no recorded claim, verdict, report or N_conf."""
+    from maq_api.research import spans
+
+    client = make_client(research_evidence_dir=world["base"] / "evidence")
+    key = approved_claim(client, world)
+    publish(client, world)
+    view = client.get(f"{API}/{key}/look-preflight").json()
+    assert execute(client, key, view).status_code == 201
+    cx.worker_tick(database(client), host_run(world, FakeDocker(world["base"])))
+    report, listing = client.get(f"{API}/{key}/report").json(), client.get(API).json()
+    monkeypatch.setattr(spans, "DEVELOPMENT_2010_ACTIVATED", True)
+    monkeypatch.setattr(spans, "SPANS", spans.DEVELOPMENT_2010_SPANS)
+    after = spans.register_of(spans.DEVELOPMENT_2010_SPANS)["sha256"]
+    monkeypatch.setattr(spans, "REGISTER_SHA256", after)
+    assert client.get(f"{API}/{key}/report").json() == report
+    now = client.get(API).json()
+    assert now["claims"] == listing["claims"] and now["ledger"] == listing["ledger"]
+    assert now["ledger"]["n_conf"] == 1
+
+
 # ------------------------------------------------------------------ failures: counted, recorded, never retried
 def test_a_sandbox_failure_is_recorded_counted_and_never_retried(
     client: TestClient, world: dict[str, Any]

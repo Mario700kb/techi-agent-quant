@@ -1,0 +1,31 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.32.0-rc1: Scalping PAPER protocol 5, the operator's own risk values (OD-49)",
+  "release_commit": "96fcfecd89e5 (API and dashboard)",
+  "commits": [
+    "96fcfec"
+  ],
+  "approval": "operator, 2026-12-23 (chat): ordered the change of the Scalping PAPER limits directly in the system, asked to go live without waiting for a fixed hour, then 'vazhdo me deployn'",
+  "images": {
+    "api": "sha256:9b9d19385bbe4b5d509edfb7ef36a9295898c278ce34c354cd1fddc68c3e6dc0 (commit 96fcfecd89e5; grype 0 critical / 63 high)",
+    "others": "unchanged (mt5, mt5-ea, postgres, proxy, research worker)"
+  },
+  "previous_images": {
+    "api": "sha256:c2cf1c60378faedfbd3591ad477a412d0145887b329091a80fb270e6e17a6264 (v03.31.1-rc1, tagged techi-api:rollback-pre-v03.32.0-rc1)"
+  },
+  "dashboard": "release 082843903eb7 (commit 96fcfecd89e5); before: 5b9c56ab352b (commit c22a89b5042f)",
+  "qa": "class CRITICAL: independent review GO WITH FIXES, all findings fixed (the fixes were tested, not reviewed a second time); full CI 51361803159 and Security 51361812253 passed on 96fcfec; all 21011 files of the image on the host equal the built image except hostname and resolv.conf; both dry runs passed",
+  "migration": "none (0027)",
+  "backups": [
+    "techi-backup-20261223T154049Z (verified by techi-deploy)"
+  ],
+  "deploy": "2026-12-23 15:40:49Z (backup) to 15:42:34Z; only the api container was recreated; dashboard switched by one rename at 15:42:32Z",
+  "observation": "5 minutes (to 15:47:36Z): clean, 0 restarts, 0 errors in the API log",
+  "post_checks": "facts identical before and after except the scalping account, whose status the operator changed at 15:44:22Z (stopped); locks True/False/False; protocol 5 offered with its bounds; health check 13/13; only the api container has a new id",
+  "rollback": "API: techi-deploy apply --label v033200-rc1-rollback --api-image <previous api image above> --execute; dashboard: techi-deploy dashboard --rollback --execute (back to 5b9c56ab352b); dry-run before the deployment",
+  "incident": "Before the installation, during the load of this image, the virtual machine was paused by its host (last log line 15:00:07Z; started again 15:10:06Z, paused once more for about 280 s and resumed). The guest had free memory and disk; the operator reported 40 GB free on the host afterwards. Cause taken as the host's full disk, not proven from the host's own log. Effects: guest clock 280 s behind until chronyc makestep at 15:20Z (approved), the Intraday terminal updated itself to build 6414 and reconnected, three layers of the half-loaded image were damaged, removed (used by no other image) and loaded again",
+  "open": [
+    "protocol 5 starts only with the operator's activation; the coverage condition was not met at the deployment (54 of 57 complete hours good, 0.95 needed; the hour of the outage is not good)",
+    "the free space of the virtualization host is not monitored by the health check"
+  ]
+}

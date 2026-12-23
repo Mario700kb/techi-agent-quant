@@ -16,6 +16,11 @@ refused there (fail closed). This register adds the confirmatory MEANING on top 
   month). The embargo stays ``U`` in ``techi-span/1`` (already non-executable).
 
 A new provider covering E is still E (temporal exposure is provider-independent: ``touches_e``).
+
+OD-DATA-4 (operator decision 2026-12-23): the one look of claim g4c-0001 (R013-EV, failed) consumed E. The register below
+is the record that claim was sealed under and never changes. The release of E to development is a separate fact,
+``released``, true only once ``spans.DEVELOPMENT_2010_ACTIVATED`` is: from then on E accepts no claim, for ever, and its
+development use is decided by ``techi-span/1`` alone. The embargo stays closed in both states.
 """
 
 from __future__ import annotations
@@ -65,11 +70,22 @@ def register() -> dict[str, Any]:
     body = {"format": FORMAT, "spans": [E_SPAN.view()],
             "embargo": {"start": EMBARGO[0].isoformat(), "end": EMBARGO[1].isoformat(),
                         "min_days": MIN_EMBARGO_DAYS},
-            "span_register_sha256": spans.REGISTER_SHA256}  # fmt: skip
+            # the span register in force when E was reserved and claimed: a later span version never changes this record
+            "span_register_sha256": spans.register_with_v_eligible()["sha256"]}  # fmt: skip
     return {**body, "sha256": hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()}
 
 
 REGISTER_SHA256: Final = register()["sha256"]
+
+
+def released() -> bool:
+    """OD-DATA-4 is active: E is development data (``techi-span/1``) and takes no confirmatory claim any more."""
+    return spans.DEVELOPMENT_2010_ACTIVATED
+
+
+def released_window(start: datetime | str, end: datetime | str, instrument: str = "XAUUSD") -> bool:
+    """True when E no longer governs this window: E is released and the window lies inside it, off the embargo."""
+    return released() and classify(start, end, instrument)["class"] == "E"
 
 
 def embargo_days(lookback_sessions: int, holding_sessions: float = 0.0) -> int:
@@ -132,9 +148,14 @@ def assert_access(start: datetime | str, end: datetime | str, *, purpose: Purpos
     if purpose == "integrity":
         return found
     if purpose == "confirmatory":
+        if released():
+            raise ConfirmatoryRefused("span_released", "E was consumed and released to development: no further claim")
         if not claim_id:
             raise ConfirmatoryRefused("claim_required", "a confirmatory read needs an approved G4-C claim")
         return {**found, "claim_id": claim_id}
+    if purpose in ("development", "exploratory") and released_window(start, end) \
+            and spans.classify(start, end)["span_class"] == "D":  # fmt: skip
+        return {**found, "released": True}
     raise ConfirmatoryRefused(
         "confirmatory_span_refused", f"{purpose} work never reads the reserved confirmatory span E"
     )

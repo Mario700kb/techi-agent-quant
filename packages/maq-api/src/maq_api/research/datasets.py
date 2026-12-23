@@ -168,7 +168,8 @@ def classify_proposal(
         confirmatory_spans,  # MCI: the reserved confirmatory span E wins over every proposal but H
     )
 
-    if confirmatory_spans.touches_e(first, last + timedelta(minutes=1)):
+    end = last + timedelta(minutes=1)
+    if confirmatory_spans.touches_e(first, end) and not confirmatory_spans.released_window(first, end):
         return {"proposed_class": "E", "reason": "touches the reserved confirmatory span E (2010-2017) or its embargo: "
                 "integrity checks and one approved G4-C look only, never development or validation",
                 "exposed_by": [], "operator_decision_required": True}  # fmt: skip

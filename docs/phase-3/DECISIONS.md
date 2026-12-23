@@ -1161,6 +1161,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-46 | P1 | Feature freeze lifted for the next development wave | [freeze](../../AGENTS.md) | **DECIDED 2026-12-19**: steps 1 to 5 of [NEXT_ROADMAP_2026-12.md](../roadmap/NEXT_ROADMAP_2026-12.md) only (MT-1/CH-1, MD-1, MT-2, CH-2, MT-3); development, isolated tests, review and release preparation; no production deployment |
 | OD-47 | P1 | Two MT5 terminals only | OD-37, OD-46 | **DECIDED 2026-12-19**: *****361 (Standard) serves Intraday PAPER, *****870 (Raw Spread) serves Scalping Experimental PAPER; each engine uses its own terminal's quotes, specifications, spreads and costs; independent portfolios; no failover between terminals; a third terminal, more RAM and another account are rejected; a new versioned Scalping protocol for *****870; the source of a running experiment never changes silently; Gold Bot stays assigned to *****870 with its own execution authority. See [ADR-0023](../adr/0023-two-terminals-two-engines.md) |
 | OD-48 | P1 | Risk-based change classes A/B/C (P0) | AQ #15, OD-46 | **DECIDED 2026-12-21** (operator decision, P0): A UI and presentation, B research / analytics / internal API, C trading / risk / execution / database / authentication / locks / gateways / migrations; class C procedures, the locks, the hold-out and independent review of critical changes are unchanged; [details](#od-48) |
+| OD-DATA-4 | P1 | 2010-2017 becomes development data | OD-18, OD-39 | **DECIDED 2026-12-23**, prepared, not active: HistData 2010-01 to 2017-11 without March 2013 is development only, for good; 2018-2021 and 2024-2025 are robustness; 2022-2023 stays validation; gates unchanged; [details](#od-data-4) |
 | OD-49 | P1 | Scalping PAPER: the operator's own risk values (protocol 5) | OD-46, AQ #31 | **DECIDED 2026-12-23** (operator): the limits of 2026-12-19 stay with protocols 1 to 4; protocol 5 takes its risk limits from the operator's configuration only. Virtual account; every lock unchanged; [details](#od-49) |
 
 Also OPEN, outside OD-xx: the **waiver of incidents I-01, I-03 and I-04** (A0 doc 21 §6, item 1). No waiver has been
@@ -1817,6 +1818,37 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   Recorded factory runs keep their UTC-date returns (`utc-date-marks/1`, labelled); new runs use the session calendar.
 - **OD-42** B3 wave 1: 6 selection trials and 12 executions.
 
+<a id="od-data-4"></a>
+### OD-DATA-4 · [P1] 2010-2017 becomes development data (2026-12-23)
+
+- **Status: DECIDED 2026-12-23** (operator). Amends OD-DATA-3 (2026-12-14, `research/confirmatory_spans.py`), which
+  reserved 2010-2017 as the confirmatory span E. **Prepared, not active:** `spans.DEVELOPMENT_2010_ACTIVATED = False`.
+- **Reason:** the one confirmatory look of claim `g4c-0001` (R013-EV, 2026-12-15) failed and consumed E. The span can never
+  confirm anything again; as development data it gives eight more years.
+- **Periods.** A strategy is frozen after development; results of different periods are never added up.
+
+  | Role | Period | Source |
+  |---|---|---|
+  | Development | 2010-01-01 to 2013-02-28 and 2013-04-02 to 2017-11-30, two runs | HistData |
+  | Embargo | December 2017 | |
+  | Robustness 1 and 2 | 2018-2021; 2024-01 to 2025-09 | HistData; IC Markets |
+  | Validation | 2022-2023 without 2023-02 to 2023-07 | IC Markets |
+  | Hold-out | from 2026-08-10 | closed |
+
+- **Unchanged:** the negative R013-EV result, its claim, N_conf, the consumption record and every trial count; G1-G5 and
+  the DSR; the validation span; the hold-out. The two robustness periods are the two screens
+  `techi-qualification-policy/1` already requires, so the policy is not edited: 2010-2017 is one more filter before them.
+- **2022-2023 is independent of this program's data use** (checked 2026-12-23, read only): no evidence, job, campaign,
+  trial, generation, claim or cross-market feature overlaps it; the four registered 2022-2023 datasets were read for
+  integrity only. Disclosed limits: (1) on 2026-12-14 published results of two public gold projects whose test periods
+  include 2022-2023 (opening-range breakout and other intraday rules) were read, so a hypothesis of those families is not
+  independent of 2022-2023; (2) model pre-training may know the period; (3) about 390 sessions detect only a strong edge.
+- **Prepared with it:** `research/holiday_calendar_cme.py` (89 documented CME closures; 15 undocumented gaps stay
+  unsupported) and the modeled profile `docs/evidence/a6/cost_profiles/OD_DATA_4_raw_2010_2017.json`.
+- **Activation is one reviewed commit and its own release:** the constant; the engine calendar version that adopts the
+  closures (new engine identity); the V protocol frozen again under the new register sha256, no other field changed; then
+  the two datasets and the cost profile registered on the host.
+
 <a id="od-49"></a>
 ### OD-49 · [P1] Scalping PAPER: the operator's own risk values (2026-12-23)
 
@@ -1874,6 +1906,11 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Release evidence:** the full `ci.yml` + `security.yml` run only on the final candidate commit (no dispatch before the
   candidate is final); a Fast run is never release evidence. The PostgreSQL job of `security.yml` runs in 4 parts instead
   of 2, still proving that every collected API test ran exactly once (`postgres-complete`).
+- **Amended 2026-12-23 (operator):** the full regression is no routine step any more, class C included. A small change is
+  released on targeted local tests plus the automatic Fast run, and its deployment record names the checks that ran. The
+  full `ci.yml` + `security.yml` and an independent review stay for large developments and for migrations, authentication,
+  trading locks, broker writes, dependencies and the hold-out or research-integrity core. Where the two points above say
+  otherwise, this one wins. Operator approval, backup, rollback, observation and lock checks are unchanged.
 
 ### OD-45 · [P1] Unified architecture consolidation, phase C1 (2026-12-04)
 

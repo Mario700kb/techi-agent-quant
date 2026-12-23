@@ -21,7 +21,7 @@ the release lines in Git, the deployment reports and the operator session memory
 - **State and release status:** current state is in [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md); release gates are
   in [docs/RELEASE_STATUS.md](docs/RELEASE_STATUS.md).
 
-## v03.6.0-rc1 … v03.31.0-rc1 (2026-12-01 … 2026-12-22): one entry per deployment record
+## v03.6.0-rc1 … v03.32.1-rc1 (2026-12-01 … 2026-12-23): one entry per deployment record
 
 Generated on 2026-12-22 from [`docs/evidence/deploy/*_DEPLOYMENT.json`](docs/evidence/deploy/) and checked by hand on a
 sample; the record is the authority for every detail (images, backups, QA, observation, rollback). Newest first. The
@@ -39,6 +39,9 @@ current production state is the generated block in [docs/PROJECT_STATE.md](docs/
 
 | Release | Date (UTC) | Commit | Migration | Scope | Approval | Record |
 |---|---|---|---|---|---|---|
+| v03.32.1-rc1 | 2026-12-23 | `3885310` | none (0027) | Scalping PAPER protocol 5 can be activated without a coverage history (OD-49); activated by the operator at 16:02 UTC; dashboard `26105d99a974` | operator, 2026-12-23 | [V03321_RC1](docs/evidence/deploy/V03321_RC1_DEPLOYMENT.json) |
+| v03.32.0-rc1 | 2026-12-23 | `96fcfec` | none (0027) | Scalping PAPER protocol 5: the operator's own risk values (OD-49), offered, not activated; dashboard `082843903eb7` | operator, 2026-12-23 | [V03320_RC1](docs/evidence/deploy/V03320_RC1_DEPLOYMENT.json) |
+| v03.31.1-rc1 | 2026-12-23 | `3169a16` | none (0027) | the scheduler modes wait while the market is closed, the HOLD reason names the deciding rule, opposite-signal PAPER exits keep their quote evidence; API only | operator, 2026-12-23 | [V03311_RC1](docs/evidence/deploy/V03311_RC1_DEPLOYMENT.json) |
 | v03.31.0-rc1 | 2026-12-22 | `d11f977` | none (0027) | display views of the heavy dashboard reads (B14-B16), the scheduled-analysis daily maximum 1-100 with a quota check, the next Scalping configuration prepared during an experiment; dashboard `5b9c56ab352b` (commit `c22a89b`) | operator, 2026-12-21 | [V03310_RC1](docs/evidence/deploy/V03310_RC1_DEPLOYMENT.json) |
 | v03.30.0-rc1 | 2026-12-21 | `6e2e490` | none (0027) | scalping study in Strategy Research, independent dashboard; dashboard V3.1 releases `cf4847743fa6`, `5135fae629fd` and `42c517e65c2c` (UI only) | operator, 2026-12-21 | [V03300_RC1](docs/evidence/deploy/V03300_RC1_DEPLOYMENT.json) |
 | v03.29.0-rc1 | 2026-12-21 | `5b3f341` | none (0027) | Scalping protocol 4 offered, not activated; its shadow observation | operator, 2026-12-21 | [V03290_RC1](docs/evidence/deploy/V03290_RC1_DEPLOYMENT.json) |

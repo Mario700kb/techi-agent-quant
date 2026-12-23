@@ -786,7 +786,7 @@ def test_a_change_set_gets_the_highest_class_and_its_checks() -> None:
 
     critical = plan("dashboard/src/pages/Research.tsx", API + "research/campaigns.py", API + "research/spans.py")
     assert critical["risk_class"] == "C" and critical["class_reasons"] == [API + "research/spans.py"]
-    for check in ("full ci.yml + security.yml on the exact candidate commit", "independent review",
+    for check in ("targeted tests; full ci.yml + security.yml and independent review for large or critical changes (OD-48, 2026-12-23)",
                   "verified local backup", "verified rollback", "written operator approval", "deployment window",
                   "5-minute observation"):  # fmt: skip
         assert check in critical["checks"], check
