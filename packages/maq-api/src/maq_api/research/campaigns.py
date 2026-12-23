@@ -61,11 +61,13 @@ from maq_api.db.models import (
 from maq_api.permissions import Permission
 from maq_api.research import (
     diagnostics,
+    directional,
     evidence,
     firewall,
     jobs,
     lessons,
     qualification,
+    resolution,
     spans,
     trial_ledger,
 )
@@ -1774,14 +1776,21 @@ def _diag(session: Session, row: ResearchEvidence) -> dict[str, Any] | None:
               "data_authorization": row.data_authorization, "engineering_verdict": row.engineering_verdict,
               "financial_verdict": row.financial_verdict, "learning_eligible": row.learning_eligible,
               "eligibility": row.eligibility}  # fmt: skip
+    rows = _rows(session, row.evidence_id)
     try:
-        built = diagnostics.build(record, _rows(session, row.evidence_id))
+        built = diagnostics.build(record, rows)
     except diagnostics.DiagnosticsError:
         return None
     return {
         "record": record,
         "diagnostics": built,
-        "lessons": lessons.build(record, _rows(session, row.evidence_id)),
+        "lessons": lessons.build(record, rows),
+        # lesson policy 3: the result without the market's own move, beside the matched random strategies
+        "market": directional.from_fills(
+            rows,
+            benchmark_median=((row.metrics or {}).get("benchmark") or {}).get("median"),
+            bar_minutes=resolution.MINUTES.get(str(row.timeframe), 0),
+        ),
     }
 
 
@@ -2846,13 +2855,18 @@ def _lessons_of(session: Session, evaluations: Mapping[str, Any], version: str
             else None
         )
         development += dev_lessons.build(
-            record, diag["diagnostics"], random_median_net=median, stress=pair
+            record,
+            diag["diagnostics"],
+            random_median_net=median,
+            stress=pair,
+            market=diag["market"],
         )
     return items, development, eligibility, len(dev.get("technical") or [])
 
 
 #: v03.9.5: the order in which lessons of OTHER versions fill an improvement or history block (edge first)
-LESSON_PRIORITY: Final = ("negative_execution_adjusted_gross", "random_entry_comparison", "cost_sensitivity",
+LESSON_PRIORITY: Final = ("negative_execution_adjusted_gross", "market_adjusted_result", "random_entry_comparison",
+                          "cost_sensitivity",
                           "negative_after_commission", "entry_diagnostics", "session_performance",
                           "stop_take_profit", "exit_diagnostics", "month_performance")  # fmt: skip
 MAX_BLOCK_LESSONS: Final = 30  # the Improvement / History model limit
@@ -3418,6 +3432,8 @@ MEMORY_FORMAT: Final = "techi-research-memory/1"
 MEMORY_RULES: Final = (
     "net_above_random_median is a development observation on the data the versions were evaluated on: a positive "
     "value is not financial qualification",
+    "a positive net is no reason to keep a rule, a side or a session: in a rising or falling market the market's own "
+    "move can explain it; read the lessons market_adjusted_result and random_entry_comparison instead",
     "a lesson's sample.sufficient means enough trades for a development diagnostic only; parent_sample_sufficient "
     "false means a version traded too little to be continued as a parent",
     "trade_frequency.declining: successive versions trade less; a filter that removes trades without raising net above "
@@ -4334,7 +4350,8 @@ def history_block(session: Session, key: str, template_id: str, *, diversity: bo
         agg = mechanisms.setdefault(m["signature"], {"signature": m["signature"], "mechanism": m["key"],
                                                      "tags": m["tags"], "families": [], "versions": 0,
                                                      "above_random_median": 0, "survives_stress": 0,
-                                                     "positive_execution_adjusted_gross": 0, "lesson_ids": []})  # fmt: skip
+                                                     "positive_execution_adjusted_gross": 0,
+                                                     "positive_without_market": 0, "lesson_ids": []})  # fmt: skip
         agg["versions"] += 1
         if spec.get("type") and spec["type"] not in agg["families"]:
             agg["families"].append(spec["type"])
@@ -4345,6 +4362,8 @@ def history_block(session: Session, key: str, template_id: str, *, diversity: bo
             "survives_stress")))  # fmt: skip
         agg["positive_execution_adjusted_gross"] += int("negative_execution_adjusted_gross" not in kinds
                                                         and "negative_expectancy_before_costs" not in kinds)  # fmt: skip
+        agg["positive_without_market"] += int(float((kinds.get("market_adjusted_result") or {}).get(
+            "metrics", {}).get("net_without_market") or 0) > 0)  # fmt: skip
         agg["lesson_ids"] = sorted({*agg["lesson_ids"], *(str(x["lesson_id"]) for x in items)})[:10]
     if diversity:  # P1-02: the structural-diversity facts of every tested mechanism (``candidates.DIVERSITY``)
         for sig, agg in mechanisms.items():
@@ -5183,7 +5202,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                             "at": _iso(now),
                             "source": version_id,
                             "skipped": True,
-                            "result": "no eligible development lesson (techi-dev-learning-policy/2): not improved",
+                            "result": "no eligible development lesson (techi-dev-learning-policy/3): not improved",
                         }
                     )
                     changed = True

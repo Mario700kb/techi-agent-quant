@@ -98,8 +98,28 @@ A pass only at N_eff is **CONDITIONAL**, never a pass. The G4 threshold (DSR ≥
 - **What:** `research.directional.from_fills` splits each record's gross into the market part (side x market move per open-market minute x time held x volume) and the strategy part, in total and per side. It uses the recorded fills only; nothing is re-run or stored.
 - **Benchmark:** the recorded median of the random strategies with the same trade count, sides, holding times, volumes and costs (`protocol.benchmark`, unchanged).
 - **Where:** `GET /research/learning`, `development.records[].market` and `development.market_adjusted` (per timeframe, the gating development record of each version), and the Learning page.
-- **Not a gate and not generator-facing:** no lesson, lesson id, policy, prompt or gate changes. Sending it to the generator would be a new lesson policy version.
+- **Not a gate.** The generator never reads this view itself; since lesson policy 3 (below) the lessons are built on it.
 - **Limits:** one straight line over the whole span; the first and last fill stand for the market price; holidays count as open.
+
+### Lesson policy 3 (`techi-dev-learning-policy/3`, 2026-12-23, not deployed)
+
+The generator's lessons no longer turn past net into advice.
+
+| Lesson | Policy 2 | Policy 3 |
+|---|---|---|
+| Side | "Trade the buy side only" when buys were positive and sells negative | Only when the sides differ **without the market's move** and by at least 2.0 standard errors; else the figures without advice |
+| Session | "Skip the worst session" on its net | The same test, 2.9 standard errors (the extremes of six sessions are compared) |
+| Random entries | Net against the median of random strategies | The median moved to the strategy's own exposure: a strategy that holds its longs longer than its shorts holds more of the market than random entries do |
+| Exits | "Revise the stop" because stops hold the losses | No advice: a stop always holds the losses. The payoff advice needs an edge before commission that is lost after it |
+| Entry signal, turnover, cost stress | On gross, net or stressed net | The same questions on the strategy's part: a loss that a falling market explains is no reason to change the entries |
+| Months | "Add a regime condition" when most months lost | No advice: a month's net follows the market's month |
+| New: `market_adjusted_result` | - | Net, the market's part, the strategy's part; advises a new entry rule when the gross is the market's alone |
+
+- Without the market view a lesson states the facts and advises nothing; it never falls back to net.
+- The lineage memory (`research_memory`) still lists net and the plain random median as facts; its rules tell the generator not to read a positive net as a reason.
+- Two pre-declared limits: the split is one straight line over the span, and trades cluster, so the true standard errors are larger.
+- Policy 2 is kept (`POLICY_V2`, `build(version=2)`, same bytes and ids). Recorded lessons and campaigns are never rewritten; the Learning page still recognises them.
+- Eligibility, spans, the firewall, the benchmark and G1-G5 are unchanged.
 
 ## 6. Validator (OD-09)
 

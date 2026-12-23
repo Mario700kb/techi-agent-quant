@@ -772,6 +772,10 @@ Docs: `docs/phase-3/B3_RC0002_ROOT_CAUSE.md` and the A5/A6 documents.
   observations (never verdicts, never a blacklist). Firewall-checked in the pre-registration and before every call.
 - Lesson policy 2 (`techi-dev-learning-policy/2`): `negative_execution_adjusted_gross` / `negative_after_commission`
   (the gross already pays spread and slippage in the fill prices); policy-1 kinds stay readable, never produced.
+- Lesson policy 3 (`POLICY`; `POLICY_V2` stays reproducible with `build(version=2)`, never rewritten): advice comes only
+  from the result WITHOUT the market's own move (`directional.from_fills`), a side or session also beyond the policy's
+  standard errors, never from gross or net; the random median is moved to the strategy's exposure. No market view = no
+  advice.
 - `memory` (`campaigns.research_memory`, `techi-research-memory/1`, <= 16 KiB): the direct lineage across campaigns with
   permitted rule changes, trades, base/stress net, random median net, net above it, parent-sample sufficiency, previous
   hypotheses and outcomes; unsuccessful attempts (lineage first); tested mechanisms; interpretation rules.

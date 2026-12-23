@@ -92,6 +92,14 @@ V4_KINDS: Final = ("regime", "external")
 #: Market Intelligence P2: the external (cross-asset) features a techi-strategy/4 ``external`` indicator may read
 #: (``maq_api.features.crossasset`` techi-features-crossasset/1); values arrive aligned to the decision bars
 EXTERNAL_FEATURES: Final = ("usd_ret_z", "xau_xag_corr_120")
+#: LAB studies only (``maq_api.features.confirmation``): readable by a specification, never offered to a generator or a
+#: grammar, and refused by the campaign runner, which supplies no values for them
+STUDY_FEATURES: Final = (
+    "xau_unexplained_z6",
+    "xau_explained_share6",
+    "xau_move_z6",
+    "xau_usd_done_24",
+)
 REGIME_FLAGS: Final = ("trend_up", "trend_down", "range", "transition", "trending", "ranging", "vol_low",
                        "vol_normal", "vol_high")  # fmt: skip
 REGIME_VALUES: Final = ("efficiency", "vol_pct", "ema_slope_atr")
@@ -168,7 +176,8 @@ class Indicator(_V2Model):
     # at most within - 1 bars ago (a state flag only)
     feature: Literal["trend_up", "trend_down", "range", "transition", "trending", "ranging", "vol_low", "vol_normal",
                      "vol_high", "efficiency", "vol_pct", "ema_slope_atr", "usd_ret_z",
-                     "xau_xag_corr_120"] | None = None  # fmt: skip
+                     "xau_xag_corr_120", "xau_unexplained_z6", "xau_explained_share6", "xau_move_z6",
+                     "xau_usd_done_24"] | None = None  # fmt: skip
     within: Annotated[int, Field(ge=1, le=500)] | None = None
 
     @model_validator(mode="after")
@@ -243,7 +252,7 @@ class Indicator(_V2Model):
             return
         if self.feature is None:
             raise ValueError(f"{self.kind} needs feature")
-        if (self.kind == "external") != (self.feature in EXTERNAL_FEATURES):
+        if (self.kind == "external") != (self.feature in (*EXTERNAL_FEATURES, *STUDY_FEATURES)):
             raise ValueError(f"{self.kind}: feature {self.feature} belongs to the other kind")
         if self.kind == "external" and self.within is not None:
             raise ValueError("external: within is not used")
@@ -982,8 +991,10 @@ class StrategySpec(_Model):
     def feature_sets(self) -> list[str]:
         """The Market Intelligence feature sets this version reads (empty = price only)."""
         kinds = {i.kind for i in self.indicators.values()}
+        read = {i.feature for i in self.indicators.values()}
         return (["techi-features-regime/1"] if "regime" in kinds else []) + \
-            (["techi-features-crossasset/1"] if "external" in kinds else [])  # fmt: skip
+            (["techi-features-crossasset/1"] if read & set(EXTERNAL_FEATURES) else []) + \
+            (["techi-features-confirmation/1"] if read & set(STUDY_FEATURES) else [])  # fmt: skip
 
     # ------------------------------------------------------------------ techi-strategy/2 features
     def v2_features(self) -> list[str]:

@@ -28,11 +28,13 @@ import bisect
 import csv
 import hashlib
 import json
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final
 
+from maq_api.factory.market_research import session_bucket
 from maq_api.research import evidence, regimes
 from maq_api.research.dataset_profile import Loaded
 from maq_api.research.jobs import PROTECTED_FROM
@@ -396,7 +398,7 @@ def _unavailable(reason: str) -> dict[str, Any]:
     return {"format": MARKET_FORMAT, **LABEL, "status": "unavailable", "reason": reason}
 
 
-def from_fills(rows: Sequence[Mapping[str, Any]], *, benchmark_median: float | None = None,
+def from_fills(rows: Sequence[Mapping[str, Any]], *, benchmark_median: float | None = None, bar_minutes: int = 0,
                min_trades: int = 30) -> dict[str, Any]:  # fmt: skip
     """``techi-market-adjusted/1`` of one record's trade rows, in account currency (missing data: ``unavailable``).
 
@@ -428,22 +430,38 @@ def from_fills(rows: Sequence[Mapping[str, Any]], *, benchmark_median: float | N
     def part(trades: Sequence[tuple[int, datetime, datetime, float, float, float, float, float]]) -> dict[str, Any]:
         market = sum(s * drift * (_open_minutes(x) - _open_minutes(e)) * v * value for s, e, x, _, _, v, _, _ in trades)
         gross, net, n = sum(t[6] for t in trades), sum(t[7] for t in trades), len(trades)
+        own = [t[7] - t[0] * drift * (_open_minutes(t[2]) - _open_minutes(t[1])) * t[5] * value for t in trades]
+        mean = sum(own) / n if n else 0.0
+        error = math.sqrt(sum((x - mean) ** 2 for x in own) / (n - 1) / n) if n > 1 else None
         return {"trades": n, "sufficient": n >= min_trades, "gross": _r(gross, 2), "net": _r(net, 2),
                 "market_part": _r(market, 2), "strategy_part": _r(gross - market, 2),
                 "net_without_market": _r(net - market, 2),
                 "net_without_market_per_trade": _r((net - market) / n, 4) if n else None,
+                # trades of one strategy overlap and cluster: the true error is larger, never smaller
+                "standard_error": _r(error, 4),
                 "market_share_of_gross": _share(market, gross) if gross > 0 else None}  # fmt: skip
 
     whole = part(parsed)
     sides = {name: part([t for t in parsed if t[0] == sign]) for name, sign in (("buy", 1), ("sell", -1))}
+    sessions = {name: part([t for t in parsed if session_bucket(t[1]) == name])
+                for name in sorted({session_bucket(t[1]) for t in parsed})}  # fmt: skip
+    # the random strategies draw side, holding time and volume independently of each other; a strategy that holds its
+    # longs longer (or larger) than its shorts has more of the market in it than they do. The difference is exact
+    # under the same straight line and moves their median to the strategy's own exposure, trade by trade
+    count = len(parsed)
+    # a random strategy holds at least one bar, also where this one left within its entry bar
+    held = [max(_open_minutes(t[2]) - _open_minutes(t[1]), bar_minutes) for t in parsed]
+    unpaired = (drift * value * sum(t[0] for t in parsed) * (sum(held) / count) * (sum(t[5] for t in parsed) / count))
+    pairing = (whole["gross"] - whole["strategy_part"]) - unpaired
     benchmark = {"available": False} if benchmark_median is None else {
         "available": True, "format": "techi-random-benchmark/1", "statistic": "median",
-        "matched": ["trade count", "side mix", "holding time", "volume", "costs"],
-        "median_net": _r(float(benchmark_median), 2),
-        "net_above_benchmark": _r(sum(t[7] for t in parsed) - float(benchmark_median), 2)}  # fmt: skip
+        "matched": ["trade count", "side", "holding time", "volume", "costs"],
+        "median_net": _r(float(benchmark_median), 2), "exposure_correction": _r(pairing, 2),
+        "matched_net": _r(float(benchmark_median) + pairing, 2),
+        "net_above_benchmark": _r(sum(t[7] for t in parsed) - float(benchmark_median) - pairing, 2)}  # fmt: skip
     return {"format": MARKET_FORMAT, **LABEL, "status": "available", "sufficient": len(parsed) >= min_trades,
             "market_move": _r(last[4] - first[3], 2), "verdict": _verdict(whole["gross"], whole["market_share_of_gross"]),
-            "whole": whole, "by_side": sides,
+            "whole": whole, "by_side": sides, "by_session": sessions,
             # a side whose profit disappears without the market's own move: no reason to trade that side only
             "sides_carried_by_market": [k for k, v in sides.items() if v["net"] > 0 >= v["net_without_market"]],
             "benchmark": benchmark, "limitations": list(MARKET_LIMITATIONS)}  # fmt: skip

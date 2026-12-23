@@ -23,7 +23,9 @@ Content is ALLOWLISTED (``KINDS``, ``METRIC_KEYS``): the execution-adjusted gros
 slippage are inside the fill prices) and the commission-adjusted net, cost sensitivity (the
 campaign's mandatory stress run of the same strategy, dataset and window), entry and exit diagnostics, session and
 calendar-month performance, stop-loss / take-profit behaviour and the comparison with random entries of the same trade
-structure (the random strategies' MEDIAN only: no percentile, no gate threshold, no pass/fail). Every lesson carries
+structure (the random strategies' MEDIAN only: no percentile, no gate threshold, no pass/fail). Policy 3 (2026-12-23)
+adds the split into the market's own move and the strategy's part and advises a side or a session only on the latter.
+Every lesson carries
 its evidence provenance (evidence id, dataset sha256, window, spans, diagnostics id, policy sha256) and one testable
 hypothesis (title, mechanism, prediction, falsification, the kind of change). Gate verdicts, benchmark percentiles,
 DSR, trial counts, validation data and anything outside the policy spans never appear; the generator firewall
@@ -43,7 +45,7 @@ from maq_api.research import spans
 
 FORMAT: Final = "techi-dev-lesson/1"
 TIER: Final = "D"  # development diagnostic: improvement loop only; never G, never a reclassified X
-POLICY: Final[dict[str, Any]] = {
+POLICY_V2: Final[dict[str, Any]] = {
     # v03.9.5: policy 2 corrects the cost semantics (policy 1 called an execution-adjusted gross "before costs")
     "format": "techi-dev-learning-policy/2",
     "spans": ["xauusd-factory-is"],
@@ -57,6 +59,22 @@ POLICY: Final[dict[str, Any]] = {
               "a qualification or promotion claim"],
     "cost_semantics": "gross = execution-adjusted P&L: the modeled spread and slippage are inside the fill prices; "
                       "net = gross - commission + swap (commission-adjusted)",
+}  # fmt: skip
+POLICY_V2_SHA256: Final = hashlib.sha256(json.dumps(POLICY_V2, sort_keys=True).encode()).hexdigest()
+#: policy 3 (operator, 2026-12-23): no advice from past net alone. Eligibility and every data rule are policy 2's.
+#: Policy 2 lessons stay reproducible (``build(version=2)``) and recorded ones are never rewritten.
+POLICY: Final[dict[str, Any]] = {
+    **POLICY_V2,
+    "format": "techi-dev-learning-policy/3",
+    "market": "each result is split into the market's own move and the strategy's part (techi-market-adjusted/1); a "
+              "side or a session is only advised on the strategy's part, never on net",
+    "benchmark": "the random strategies' median, moved to the strategy's own exposure: the same trade count, side, "
+                 "holding time, volume and costs",
+    "advice": "only from the strategy's part; a loss or a gain that the market's own move explains gives none",
+    # a group is advised against only when the worst and the best differ by this many standard errors: about a 5 %
+    # error without any real difference, for two sides and for the extremes of six session buckets
+    "min_separation_side": 2.0,
+    "min_separation_session": 2.9,
 }  # fmt: skip
 POLICY_SHA256: Final = hashlib.sha256(json.dumps(POLICY, sort_keys=True).encode()).hexdigest()
 #: policy 2 kinds: an execution-adjusted gross (spread and slippage already paid) at or below zero, and a positive
@@ -74,6 +92,7 @@ KINDS: Final = (
     "session_performance",
     "month_performance",
     "random_entry_comparison",
+    "market_adjusted_result",  # policy 3
 )
 CHANGES: Final = ("entry_rule", "side_filter", "exit_rule", "stop_target", "session_filter", "regime_filter",
                   "turnover")  # fmt: skip
@@ -85,7 +104,9 @@ LIMITATION: Final = (
 )
 
 
-def eligibility(record: Mapping[str, Any], trades: int) -> dict[str, Any]:
+def eligibility(
+    record: Mapping[str, Any], trades: int, *, policy_sha256: str = POLICY_SHA256
+) -> dict[str, Any]:
     """Every policy rule for one evidence record (``record``: the campaign's evidence record view)."""
     reasons: list[str] = []
     if record.get("data_authorization") != POLICY["authorization"]:
@@ -122,7 +143,7 @@ def eligibility(record: Mapping[str, Any], trades: int) -> dict[str, Any]:
         "eligible": not reasons,
         "reasons": reasons,
         "spans": found,
-        "policy_sha256": POLICY_SHA256,
+        "policy_sha256": policy_sha256,
     }
 
 
@@ -144,19 +165,74 @@ def _groups(groups: Mapping[str, Mapping[str, Any]], minimum: int) -> dict[str, 
             for k, g in groups.items() if int(g["trades"]) >= minimum}  # fmt: skip
 
 
+def _fewer() -> dict[str, Any]:
+    return _hyp("Fewer, larger trades", "the strategy's own edge per trade is smaller than its costs per trade",
+                "market.net_without_market", "increase", 0, "turnover")  # fmt: skip
+
+
+def _apart(low: Mapping[str, Any], high: Mapping[str, Any], minimum: float) -> bool:
+    """Whether two groups' results without the market differ by at least ``minimum`` standard errors."""
+    a, b = low.get("standard_error"), high.get("standard_error")
+    if a is None or b is None or a + b <= 0:
+        return False
+    gap = float(high["net_without_market_per_trade"]) - float(low["net_without_market_per_trade"])
+    return bool(gap >= minimum * float(a**2 + b**2) ** 0.5)
+
+
+def _own(groups: Mapping[str, Mapping[str, Any]], minimum: int) -> dict[str, dict[str, Any]]:
+    """Policy 3: per group its trades and per-trade result with and without the market's move."""
+    return {k: {"trades": g["trades"], "expectancy": round(float(g["net"]) / g["trades"], 4),
+                "expectancy_without_market": g["net_without_market_per_trade"], "standard_error": g["standard_error"]}
+            for k, g in groups.items() if int(g["trades"]) >= minimum}  # fmt: skip
+
+
+def _separated(
+    groups: Mapping[str, Mapping[str, Any]], minimum: int, distance: float
+) -> tuple[str, str] | None:
+    """(worst, best) when the worst group loses without the market, the best earns and they are ``distance`` apart."""
+    usable = {k: g for k, g in groups.items() if int(g["trades"]) >= minimum}
+    if len(usable) < 2:
+        return None
+    order = sorted(usable, key=lambda k: float(usable[k]["net_without_market_per_trade"]))
+    worst, best = order[0], order[-1]
+    if not (
+        usable[worst]["net_without_market_per_trade"]
+        <= 0
+        < usable[best]["net_without_market_per_trade"]
+    ):
+        return None
+    return (worst, best) if _apart(usable[worst], usable[best], distance) else None
+
+
 def build(record: Mapping[str, Any], diag: Mapping[str, Any], *, random_median_net: float | None = None,
-          stress: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:  # fmt: skip
-    """Development lessons of one ELIGIBLE record (``diag``: its ``research.diagnostics`` body). Not eligible: []."""
+          stress: Mapping[str, Any] | None = None, market: Mapping[str, Any] | None = None,
+          version: int = 3) -> list[dict[str, Any]]:  # fmt: skip
+    """Development lessons of one ELIGIBLE record (``diag``: its ``research.diagnostics`` body). Not eligible: [].
+
+    ``market``: the record's ``directional.from_fills`` view. Without it policy 3 states the facts and advises
+    nothing (never a fall-back to net). ``version=2``: the earlier policy, byte for byte, to reproduce its recorded
+    lessons; no generator payload is built from it any more."""
+    if version not in (2, 3):
+        raise ValueError(f"unknown lesson policy version {version}")
+    v3 = version == 3
+    policy_sha256 = POLICY_SHA256 if v3 else POLICY_V2_SHA256
+    view = market if v3 and market and market.get("status") == "available" else None
+    edge = (
+        view is not None and view["whole"]["strategy_part"] > 0
+    )  # before commission, without the market's move
+    lost = (
+        view is not None and view["whole"]["net_without_market"] <= 0
+    )  # after every cost, without it
     s = diag["summary"]
     n = int(s["trades"])
-    found = eligibility(record, n)
+    found = eligibility(record, n, policy_sha256=policy_sha256)
     if not found["eligible"]:
         return []
     provenance = {"evidence_id": record.get("evidence_id"), "strategy_version": record.get("strategy_version"),
                   "dataset_sha256": record.get("dataset_sha256"), "source": record.get("source"),
                   "window": {"start": str(record.get("window_start")), "end": str(record.get("window_end"))},
                   "spans": found["spans"], "diagnostics_id": diag.get("diagnostics_id"),
-                  "authorization": record.get("data_authorization"), "policy_sha256": POLICY_SHA256}  # fmt: skip
+                  "authorization": record.get("data_authorization"), "policy_sha256": policy_sha256}  # fmt: skip
     minimum = int(POLICY["min_group_trades"])
     out: list[dict[str, Any]] = []
 
@@ -175,18 +251,34 @@ def build(record: Mapping[str, Any], diag: Mapping[str, Any], *, random_median_n
     # commission and the swap separate it from the net
     if gross <= 0:
         add("negative_execution_adjusted_gross", "execution-adjusted gross at or below zero: after the modeled spread "
-            "and slippage (paid in the fill prices) the entries carry no edge; commission and swap are not the "
-            "cause", {"trades": n, "execution_adjusted_gross": gross, "gross_per_trade": round(gross / n, 6),
+            "and slippage (paid in the fill prices) " + (
+                "the entries carry no edge" if not v3 or (view is not None and not edge) else
+                "the total is negative, but without the market's own move the entries earn" if edge else
+                "the total is negative; the market's own move could not be separated") +
+            "; commission and swap are not the cause", {"trades": n, "execution_adjusted_gross": gross, "gross_per_trade": round(gross / n, 6),
                       "net": net, "commission_and_swap": round(gross - net, 6)},
             _hyp("Change the entry signal", "the entries carry no edge after the spread and slippage they pay",
-                 "summary.gross", "increase", 0, "entry_rule"))  # fmt: skip
+                 "summary.gross" if not v3 else "market.strategy_part", "increase", 0, "entry_rule")
+            if not v3 or (view is not None and not edge) else None)  # fmt: skip
     elif net <= 0:
         add("negative_after_commission", "positive execution-adjusted gross, negative after the commission (and "
             "swap): the edge per trade is smaller than the commission per trade",
             {"trades": n, "execution_adjusted_gross": gross, "net": net,
              "commission_and_swap_per_trade": round((gross - net) / n, 6)},
             _hyp("Fewer, larger trades", "the per-trade edge is smaller than the per-trade commission", "summary.net",
-                 "increase", 0, "turnover"))  # fmt: skip
+                 "increase", 0, "turnover") if not v3 else _fewer() if edge and lost else None)  # fmt: skip
+    if view is not None:
+        w = view["whole"]
+        carried = gross > 0 and w["strategy_part"] <= 0
+        add("market_adjusted_result", f"net {w['net']}: the market's own move gives {w['market_part']} of the gross "
+            f"{w['gross']}; without it the net is {w['net_without_market']}",
+            {"net": w["net"], "gross": w["gross"], "market_part": w["market_part"],
+             "strategy_part": w["strategy_part"], "net_without_market": w["net_without_market"],
+             "net_without_market_per_trade": w["net_without_market_per_trade"],
+             "standard_error": w["standard_error"], "sides_carried_by_market": view["sides_carried_by_market"]},
+            _hyp("Replace the entry signal", "the gross is the market's own move over the hours held: any entries on "
+                 "these sides for as long would have earned it", "market.strategy_part", "increase", 0, "entry_rule")
+            if carried else _fewer() if net > 0 and edge and lost else None)  # fmt: skip
     if stress and stress.get("net") is not None:
         stressed = float(stress["net"])
         sensitivity = round((net - stressed) / abs(net), 6) if net else None
@@ -194,10 +286,31 @@ def build(record: Mapping[str, Any], diag: Mapping[str, Any], *, random_median_n
         add("cost_sensitivity", f"the mandatory cost stress ({stress.get('scenario')}) moves net from {net} to "
             f"{stressed}", {"base_net": net, "stress_net": stressed, "sensitivity": sensitivity,
                              "stress_scenario": stress.get("scenario"), "survives_stress": survives},
-            None if survives else _hyp("Require a larger edge per trade", "the result does not survive higher costs",
+            None if (survives if not v3 else not edge or view is None
+                     or stressed - view["whole"]["market_part"] > 0) else _hyp("Require a larger edge per trade", "the result does not survive higher costs",
                                        "stress.net", "increase", 0, "turnover"))  # fmt: skip
     sides = _groups(diag.get("sides") or {}, minimum)
-    if sides:
+    reversal = {
+        "immediate_reversal_share": (diag.get("excursions") or {}).get("immediate_reversal_share")
+    }
+    if v3 and view is None and sides:
+        add("entry_diagnostics", "by side: the market's own move could not be separated, so the sides cannot be "
+            "compared", {"sides": sides, **reversal}, None)  # fmt: skip
+    elif v3 and view is not None and sides:
+        own = _own(view["by_side"], minimum)
+        apart = _separated(view["by_side"], minimum, POLICY["min_separation_side"])
+        text = ", ".join(f"{k} {g['expectancy']} per trade, {g['expectancy_without_market']} without the market's move"
+                         for k, g in sorted(own.items()))  # fmt: skip
+        neither = bool(own) and all(
+            float(g["expectancy_without_market"]) <= 0 for g in own.values()
+        )
+        add("entry_diagnostics", f"by side: {text}", {"sides": own, **reversal, "sides_differ": apart is not None},
+            _hyp(f"Trade the {apart[1]} side only", f"without the market's move the {apart[0]} entries lose and the "
+                 f"{apart[1]} entries earn, further apart than chance explains",
+                 f"market.{apart[1]}.net_without_market_per_trade", "at_least", 0, "side_filter") if apart else
+            _hyp("Confirm the signal before entering", "neither side earns anything beyond the market's own move",
+                 "market.strategy_part", "increase", 0, "entry_rule") if neither else None)  # fmt: skip
+    elif sides:
         worst = min(sides, key=lambda k: sides[k]["expectancy"])
         best = max(sides, key=lambda k: sides[k]["expectancy"])
         split = sides[best]["expectancy"] > 0 >= sides[worst]["expectancy"] and best != worst
@@ -215,8 +328,9 @@ def build(record: Mapping[str, Any], diag: Mapping[str, Any], *, random_median_n
         add("exit_diagnostics", f"the {worst_exit} exits carry the largest loss ({exits[worst_exit]['net']})",
             {"exits": exits, "mean_win_r": (diag.get("r") or {}).get("mean_win_r"),
              "mean_loss_r": (diag.get("r") or {}).get("mean_loss_r")},
-            _hyp(f"Revise the {worst_exit} exit", f"the {worst_exit} exits concentrate the losses",
-                 f"exits.{worst_exit}.net", "increase", 0, "exit_rule"))  # fmt: skip
+            # policy 3: a stop always holds the losses; that alone is no reason to change it
+            None if v3 else _hyp(f"Revise the {worst_exit} exit", f"the {worst_exit} exits concentrate the losses",
+                                 f"exits.{worst_exit}.net", "increase", 0, "exit_rule"))  # fmt: skip
         stops = sum(v["trades"] for k, v in exits.items() if k.startswith("stop"))
         targets = exits.get("target", {}).get("trades", 0)
         payoff, win_rate = s.get("payoff_ratio"), s.get("win_rate")
@@ -228,13 +342,30 @@ def build(record: Mapping[str, Any], diag: Mapping[str, Any], *, random_median_n
                                                   "breakeven_win_rate": breakeven},
             _hyp("Rebalance the stop and the target", "the win rate is below the break-even win rate of the payoff",
                  "summary.win_rate", "at_least", breakeven or 0.5, "stop_target")
-            if breakeven is not None and win_rate is not None and win_rate < breakeven else None)  # fmt: skip
+            if breakeven is not None and win_rate is not None and win_rate < breakeven
+            # policy 3: moving the exits cannot create an edge the entries do not have
+            and (not v3 or (edge and lost)) else None)  # fmt: skip
     sessions = _groups(diag.get("sessions") or {}, minimum)
     if sessions:
-        worst_s = min(sessions, key=lambda k: sessions[k]["expectancy"])
-        best_s = max(sessions, key=lambda k: sessions[k]["expectancy"])
-        add("session_performance", f"best session {best_s} ({sessions[best_s]['expectancy']} per trade), worst "
-            f"{worst_s} ({sessions[worst_s]['expectancy']})", {"sessions": sessions},
+        apart_s = (
+            _separated(view["by_session"], minimum, POLICY["min_separation_session"])
+            if view
+            else None
+        )
+        own_s = _own(view["by_session"], minimum) if view else {}
+        figures = {k: g["expectancy_without_market"] for k, g in own_s.items()} or {
+            k: g["expectancy"] for k, g in sessions.items()}  # fmt: skip
+        worst_s, best_s = (
+            min(figures, key=lambda k: figures[k]),
+            max(figures, key=lambda k: figures[k]),
+        )
+        add("session_performance", f"best session {best_s} ({figures[best_s]} per trade), worst "
+            f"{worst_s} ({figures[worst_s]})" + (", without the market's move" if own_s else ""),
+            {"sessions": own_s or sessions,
+             **({"sessions_differ": apart_s is not None} if v3 else {})},
+            (_hyp(f"Skip the {apart_s[0]} session", f"without the market's move the {apart_s[0]} entries lose, further "
+                  "from the best session than chance explains", f"market.{apart_s[0]}.net_without_market_per_trade",
+                  "at_least", 0, "session_filter") if apart_s else None) if v3 else
             _hyp(f"Skip the {worst_s} session", f"the {worst_s} session loses on this data",
                  f"sessions.{worst_s}.expectancy", "at_least", 0, "session_filter")
             if sessions[worst_s]["expectancy"] < 0 else None)  # fmt: skip
@@ -247,13 +378,31 @@ def build(record: Mapping[str, Any], diag: Mapping[str, Any], *, random_median_n
              "best_month_net": max(m["net"] for m in months.values())},
             _hyp("Add a regime condition", "the result changes with the market regime from month to month",
                  "positive_months_share", "increase", 0.5, "regime_filter")
-            if positive / len(months) < 0.5 else None)  # fmt: skip
-    if random_median_net is not None:
+            # policy 3: a month's net follows the market's month; no advice from it
+            if not v3 and positive / len(months) < 0.5 else None)  # fmt: skip
+    if (
+        v3
+        and random_median_net is not None
+        and view is not None
+        and view["benchmark"].get("available")
+    ):
+        b = view["benchmark"]
+        above = b["net_above_benchmark"] > 0
+        add("random_entry_comparison", f"net {b['net_above_benchmark']} above the median random strategy with the same "
+            "trade count, side, holding time, volume and costs", {
+                "strategy_net": net, "matched_random_net": b["matched_net"],
+                "net_above_matched_random": b["net_above_benchmark"],
+                "exposure_correction": b["exposure_correction"], "above_random_median": above},
+            None if above else _hyp("Replace the entry signal", "entries do no better than random entries with the "
+                                    "same side, holding time, volume and costs", "market.net_above_random",
+                                    "increase", 0, "entry_rule"))  # fmt: skip
+    elif random_median_net is not None:
         beaten = net > random_median_net
         add("random_entry_comparison", f"net {net} against {random_median_net} for the median random strategy with "
             "the same trade structure", {"strategy_net": net, "random_median_net": random_median_net,
                                          "above_random_median": beaten},
-            None if beaten else _hyp("Replace the entry signal", "entries do no better than random entries with the "
+            # policy 3 without the market view: the exposure cannot be matched, so no advice
+            None if beaten or v3 else _hyp("Replace the entry signal", "entries do no better than random entries with the "
                                      "same holding times, sides and costs", "summary.net", "increase",
                                      random_median_net, "entry_rule"))  # fmt: skip
     return out
@@ -381,7 +530,9 @@ def outcomes(campaigns: Sequence[tuple[str, Mapping[str, Any]]],
     return out
 
 
-def prediction_values(diag: Mapping[str, Any]) -> dict[str, float]:
+def prediction_values(
+    diag: Mapping[str, Any], market: Mapping[str, Any] | None = None
+) -> dict[str, float]:
     """The metrics a development-lesson prediction can name (``_hyp``), read from one ``research.diagnostics`` body:
     ``summary.*``, ``sides|sessions|exits.<group>.<field>`` and ``positive_months_share``."""
     out: dict[str, float] = {}
@@ -398,6 +549,16 @@ def prediction_values(diag: Mapping[str, Any]) -> dict[str, float]:
         out["positive_months_share"] = round(
             sum(1 for m in months.values() if m["net"] > 0) / len(months), 6
         )
+    if market and market.get("status") == "available":  # policy 3: what its hypotheses predict
+        out["market.strategy_part"] = float(market["whole"]["strategy_part"])
+        out["market.net_without_market"] = float(market["whole"]["net_without_market"])
+        if market["benchmark"].get("available"):
+            out["market.net_above_random"] = float(market["benchmark"]["net_above_benchmark"])
+        for name, g in {**market["by_side"], **market["by_session"]}.items():
+            if g["net_without_market_per_trade"] is not None:
+                out[f"market.{name}.net_without_market_per_trade"] = float(
+                    g["net_without_market_per_trade"]
+                )
     return out
 
 

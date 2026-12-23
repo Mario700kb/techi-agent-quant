@@ -9,6 +9,8 @@ reserved-D / synthetic evidence never becomes a development lesson, and the gene
 from __future__ import annotations
 
 import json
+import random
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -49,6 +51,154 @@ def _diag(trades: int = 120, gross: float = -50.0, net: float = -90.0) -> dict[s
             "months": {"2024-03": grp(60, -40.0), "2024-04": grp(60, -50.0)}}  # fmt: skip
 
 
+def _part(trades: int, net: float, market: float, error: float = 0.2) -> dict[str, Any]:
+    own = net - market
+    return {"trades": trades, "sufficient": trades >= 30, "gross": net, "net": net, "market_part": market,
+            "strategy_part": own, "net_without_market": own, "net_without_market_per_trade": round(own / trades, 4),
+            "standard_error": error, "market_share_of_gross": None}  # fmt: skip
+
+
+def _market(buy: dict[str, Any], sell: dict[str, Any], *, sessions: dict[str, Any] | None = None,
+            median: float | None = -20.0, correction: float = 0.0, error: float = 0.2) -> dict[str, Any]:  # fmt: skip
+    net, part = buy["net"] + sell["net"], buy["market_part"] + sell["market_part"]
+    bench = {"available": False} if median is None else {
+        "available": True, "median_net": median, "exposure_correction": correction, "matched_net": median + correction,
+        "net_above_benchmark": net - median - correction}  # fmt: skip
+    return {"status": "available", "whole": _part(buy["trades"] + sell["trades"], net, part, error),
+            "by_side": {"buy": buy, "sell": sell}, "by_session": sessions or {},
+            "sides_carried_by_market": [k for k, v in (("buy", buy), ("sell", sell))
+                                        if v["net"] > 0 >= v["net_without_market"]], "benchmark": bench}  # fmt: skip
+
+
+def _by_kind(**kw: Any) -> dict[str, dict[str, Any]]:
+    built = dev_lessons.build(_record(), kw.pop("diag", _diag()), random_median_net=-20.0, **kw)
+    firewall.check({"development_lessons": dev_lessons.project(built)}, "generator")
+    return {x["kind"]: x for x in built}
+
+
+# ---------------------------------------------------------------------------- policy 3: no advice from net alone
+def test_a_side_that_only_rode_the_market_is_never_recommended() -> None:
+    # buys earn 30 and sells lose 120, exactly what the market's rise explains
+    by = _by_kind(market=_market(_part(80, 30.0, 34.0), _part(40, -120.0, -118.0)))
+    entry = by["entry_diagnostics"]
+    assert entry["metrics"]["sides_differ"] is False
+    assert entry["hypothesis"] is None or entry["hypothesis"]["change"] != "side_filter"
+    assert (
+        entry["hypothesis"]["title"] == "Confirm the signal before entering"
+    )  # neither side earns anything itself
+    assert by["market_adjusted_result"]["metrics"]["sides_carried_by_market"] == ["buy"]
+    # the same record under policy 2 told the generator to buy only
+    old = dev_lessons.build(_record(), _diag(), random_median_net=-20.0, version=2)
+    assert (
+        next(x for x in old if x["kind"] == "entry_diagnostics")["hypothesis"]["change"]
+        == "side_filter"
+    )
+
+
+def test_a_side_is_recommended_when_it_differs_beyond_the_market_and_beyond_chance() -> None:
+    clear = _by_kind(market=_market(_part(80, 100.0, 10.0), _part(40, -120.0, -10.0)))[
+        "entry_diagnostics"
+    ]
+    assert (
+        clear["hypothesis"]["change"] == "side_filter"
+        and clear["hypothesis"]["title"] == "Trade the buy side only"
+    )
+    noisy = _by_kind(market=_market(_part(80, 100.0, 10.0, 3.0), _part(40, -120.0, -10.0, 3.0)))[
+        "entry_diagnostics"
+    ]
+    assert noisy["metrics"]["sides_differ"] is False and noisy["hypothesis"] is None
+
+
+def test_a_session_is_skipped_only_beyond_the_market_and_beyond_chance() -> None:
+    sides = (_part(80, 100.0, 10.0), _part(40, -120.0, -10.0))
+    apart = {
+        "london": _part(50, 100.0, 0.0),
+        "asia": _part(40, -100.0, 0.0),
+        "new_york": _part(30, 3.0, 0.0),
+    }
+    found = _by_kind(market=_market(*sides, sessions=apart))["session_performance"]
+    assert (
+        found["hypothesis"]["title"] == "Skip the asia session"
+        and found["metrics"]["sessions_differ"] is True
+    )
+    carried = {**apart, "asia": _part(40, -100.0, -110.0)}
+    assert (
+        _by_kind(market=_market(*sides, sessions=carried))["session_performance"]["hypothesis"]
+        is None
+    )
+
+
+def test_the_random_comparison_uses_the_strategys_own_exposure() -> None:
+    # 10 above the median, but 25 of it come from holding the winning side longer than random entries do
+    by = _by_kind(market=_market(_part(80, 110.0, 40.0), _part(40, -120.0, -10.0), correction=25.0))
+    lesson = by["random_entry_comparison"]
+    assert lesson["metrics"] == {"strategy_net": -90.0, "matched_random_net": 5.0, "net_above_matched_random": -15.0,
+                                 "exposure_correction": 25.0, "above_random_median": False}  # fmt: skip
+    assert lesson["hypothesis"]["change"] == "entry_rule"
+
+
+def test_without_the_market_view_nothing_is_advised() -> None:
+    for market in (None, {"status": "unavailable"}):
+        by = _by_kind(market=market, stress={"scenario": "combined_stress", "net": -140.0})
+        assert "market_adjusted_result" not in by
+        assert not [k for k, x in by.items() if x["hypothesis"]]
+
+
+def test_a_loss_that_the_falling_market_explains_gives_no_advice() -> None:
+    # long only: 90 lost, the market's fall alone would have cost 250; the entries earn 160 of their own
+    view = _market(_part(80, 30.0, -170.0), _part(40, -120.0, -80.0), median=-200.0)
+    by = _by_kind(market=view, stress={"scenario": "combined_stress", "net": -140.0})
+    assert by["month_performance"]["metrics"]["positive_months"] == 0
+    assert "carry no edge" not in by["negative_execution_adjusted_gross"]["observation"]
+    assert {k for k, x in by.items() if x["hypothesis"]} <= {"entry_diagnostics"}
+
+
+def test_an_edge_that_the_costs_eat_asks_for_fewer_trades() -> None:
+    view = _market(_part(80, 10.0, 4.0), _part(40, -20.0, -2.0))
+    view["whole"].update(gross=20.0, strategy_part=18.0, net_without_market=-12.0)
+    by = _by_kind(market=view, diag=_diag(gross=20.0, net=-10.0))
+    assert by["negative_after_commission"]["hypothesis"]["change"] == "turnover"
+
+
+def _advice_on_random_entries(seed: int) -> dict[int, set[str | None]]:
+    from maq_api.research import diagnostics, directional
+
+    rng, start = random.Random(seed), datetime(2024, 1, 3, tzinfo=UTC)
+    price = [2000.0]
+    for _ in range(24 * 400):
+        price.append(price[-1] + 0.6 + rng.gauss(0, 3))
+    rows = []
+    for i in range(300):
+        a, hold, sign = rng.randrange(10, 24 * 395), rng.randrange(2, 14), rng.choice((1, -1))
+        gross = sign * (price[a + hold] - price[a]) * 10
+        rows.append({"trade_id": i, "side": "buy" if sign > 0 else "sell", "volume": 0.1, "gross": gross,
+                     "entry_time": (start + timedelta(hours=a)).isoformat(), "entry_price": price[a],
+                     "exit_time": (start + timedelta(hours=a + hold)).isoformat(), "exit_price": price[a + hold],
+                     "net": gross - 3, "commission": 3, "swap": 0, "stop": price[a] - sign * 8,
+                     "exit_reason": "time", "entry_reason": "random"})  # fmt: skip
+    record = _record(
+        window_start="2024-01-03T00:00:00+00:00", window_end="2025-02-20T00:00:00+00:00"
+    )
+    diag, view = diagnostics.build(record, rows), directional.from_fills(rows, benchmark_median=0.0)
+    return {v: {(x["hypothesis"] or {}).get("change") for x in dev_lessons.build(
+        record, diag, random_median_net=0.0, market=view, version=v)} for v in (2, 3)}  # fmt: skip
+
+
+def test_random_entries_in_a_rising_market_rarely_earn_one_sided_advice() -> None:
+    """The policy allows about 5 % by chance (11 of 300 seeds measured); policy 2 advised one side every time."""
+    found = [_advice_on_random_entries(seed) for seed in range(12)]
+    assert sum("side_filter" in f[2] for f in found) == 12
+    assert (
+        sum("side_filter" in f[3] for f in found) <= 2
+        and sum("session_filter" in f[3] for f in found) <= 2
+    )
+
+
+def test_an_unknown_policy_version_is_refused() -> None:
+    with pytest.raises(ValueError, match="policy version"):
+        dev_lessons.build(_record(), _diag(), version=4)
+
+
 # ---------------------------------------------------------------------------- eligibility rules
 @pytest.mark.parametrize(("change", "reason"), [
     ({"data_authorization": "synthetic"}, "data authorization"),
@@ -73,15 +223,18 @@ def test_too_few_trades_and_an_eligible_record() -> None:
 
 
 def test_lessons_are_allowlisted_with_provenance_and_pass_the_unchanged_firewall() -> None:
-    built = dev_lessons.build(_record(), _diag(), random_median_net=-20.0,
+    market = _market(_part(80, 100.0, 10.0), _part(40, -190.0, -10.0),
+                     sessions={"london": _part(50, 100.0, 0.0), "asia": _part(40, -100.0, 0.0)})  # fmt: skip
+    built = dev_lessons.build(_record(), _diag(), random_median_net=-20.0, market=market,
                               stress={"scenario": "combined_stress", "net": -140.0})  # fmt: skip
     kinds = {x["kind"] for x in built}
     # policy 2 (v03.9.5): the gross is execution-adjusted (spread and slippage in the fill prices), never "before costs"
     assert kinds == {"negative_execution_adjusted_gross", "cost_sensitivity", "entry_diagnostics", "exit_diagnostics",
-                     "stop_take_profit", "session_performance", "month_performance", "random_entry_comparison"}  # fmt: skip
+                     "session_performance", "month_performance", "random_entry_comparison",
+                     "market_adjusted_result", "stop_take_profit"}  # fmt: skip
     assert (
         not kinds & set(dev_lessons.LEGACY_KINDS)
-        and dev_lessons.POLICY["format"] == "techi-dev-learning-policy/2"
+        and dev_lessons.POLICY["format"] == "techi-dev-learning-policy/3"
     )
     gross = next(x for x in built if x["kind"] == "negative_execution_adjusted_gross")
     assert (
@@ -121,10 +274,10 @@ def test_lessons_are_allowlisted_with_provenance_and_pass_the_unchanged_firewall
     by = {x["kind"]: x for x in built}
     assert (
         by["entry_diagnostics"]["hypothesis"]["change"] == "side_filter"
-    )  # buy +, sell -: trade one side
+    )  # the sides differ without the market's move too
     assert by["session_performance"]["hypothesis"]["title"] == "Skip the asia session"
-    assert by["random_entry_comparison"]["metrics"] == {"strategy_net": -90.0, "random_median_net": -20.0,
-                                                        "above_random_median": False}  # fmt: skip
+    assert by["random_entry_comparison"]["metrics"]["net_above_matched_random"] == -70.0
+    assert by["random_entry_comparison"]["metrics"]["above_random_median"] is False
 
 
 def test_the_firewall_is_not_weakened() -> None:

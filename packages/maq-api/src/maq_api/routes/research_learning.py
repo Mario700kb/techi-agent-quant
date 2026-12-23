@@ -41,6 +41,7 @@ from maq_api.research import (
     lessons,
     profiles,
     qualification,
+    resolution,
     spans,
     trial_ledger,
 )
@@ -181,7 +182,11 @@ class _Reads:
         key = str(row.evidence_id)
         if key not in self._market:
             median = ((row.metrics or {}).get("benchmark") or {}).get("median")
-            self._market[key] = directional.from_fills(self.rows(key), benchmark_median=median)
+            self._market[key] = directional.from_fills(
+                self.rows(key),
+                benchmark_median=median,
+                bar_minutes=resolution.MINUTES.get(str(row.timeframe), 0),
+            )
         return self._market[key]
 
     def diagnostics(self, row: Any) -> dict[str, Any]:
@@ -328,17 +333,23 @@ def campaigns_monitor(
         median = ((row.metrics or {}).get("benchmark") or {}).get("median")
         options: list[dict[str, Any] | None] = [*pairs.get(row.evidence_id, [])] or [None]
         built = (
-            dev_lessons.build(record, diag, random_median_net=median, stress=options[0])
+            dev_lessons.build(
+                record, diag, random_median_net=median, stress=options[0], market=reads.market(row)
+            )
             if found["eligible"]
             else []
         )
         current |= {str(x["lesson_id"]) for x in built}
+        # the lessons recorded under policy 2 stay reproducible from the same evidence (never rewritten)
+        for option in options if found["eligible"] else []:
+            current |= {str(x["lesson_id"]) for x in dev_lessons.build(
+                record, diag, random_median_net=median, stress=option, version=2)}  # fmt: skip
         for other in (
             options[1:] if found["eligible"] else []
         ):  # another campaign paired another stress run
             current |= {str(x["lesson_id"]) for x in dev_lessons.build(
-                record, diag, random_median_net=median, stress=other) if x["kind"] == "cost_sensitivity"}  # fmt: skip
-        values[row.evidence_id] = dev_lessons.prediction_values(diag)
+                record, diag, random_median_net=median, stress=other, market=reads.market(row)) if x["kind"] == "cost_sensitivity"}  # fmt: skip
+        values[row.evidence_id] = dev_lessons.prediction_values(diag, reads.market(row))
         if found["eligible"]:
             eligible.add(row.evidence_id)
         m = row.metrics or {}

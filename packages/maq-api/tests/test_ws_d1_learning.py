@@ -86,17 +86,19 @@ def _spec(*, sides: tuple[str, ...] = ("buy",), trigger: str = "breakout", targe
 def test_existing_policy_kinds_and_lesson_bytes_are_unchanged() -> None:
     assert dev_lessons.FORMAT == "techi-dev-lesson/1" and dev_lessons.TIER == "D"
     assert (
-        dev_lessons.POLICY_SHA256
+        dev_lessons.POLICY_V2_SHA256
         == "5dee67eb09a50663b145757eb212906be6a0e461999a2091c4a080ac09decf30"
     )
+    assert dev_lessons.POLICY_SHA256 != dev_lessons.POLICY_V2_SHA256  # policy 3 is its own version
     assert dev_lessons.KINDS == (
         "negative_execution_adjusted_gross", "negative_after_commission", "negative_expectancy_before_costs",
         "negative_expectancy_after_costs", "cost_sensitivity", "entry_diagnostics", "exit_diagnostics",
-        "stop_take_profit", "session_performance", "month_performance", "random_entry_comparison")  # fmt: skip
+        "stop_take_profit", "session_performance", "month_performance", "random_entry_comparison",
+        "market_adjusted_result")  # fmt: skip
     rec = {k: v for k, v in _record().items() if k not in ("instrument", "timeframe")}
     diag = dict(_diag().items())
     built = dev_lessons.build(rec, diag, random_median_net=-20.0,
-                              stress={"scenario": "combined_stress", "net": -140.0})  # fmt: skip
+                              stress={"scenario": "combined_stress", "net": -140.0}, version=2)  # fmt: skip
     digest = hashlib.sha256(json.dumps(built, sort_keys=True).encode()).hexdigest()
     assert digest == "326fc9ca5b8f1ff5aad91b2c27ce0452c0ed84b9c39a08b3d2f3c38343264a46"
     # the existing projection never selects a diagnostic lesson: every earlier generator payload keeps its bytes
@@ -443,8 +445,27 @@ def _statistical(version: str, *, side: str = "buy", trades: int = 120) -> list[
     if side == "sell":
         sides = {"buy": _grp(80, -30.0), "sell": _grp(40, 120.0)}
     rec = _record(strategy_version=version, evidence_id=version[:1] * 64)
+
+    def part(g: dict[str, Any]) -> dict[str, Any]:  # the whole result is the strategy's own
+        own = {
+            "net_without_market": g["net"],
+            "net_without_market_per_trade": g["net"] / g["trades"],
+        }
+        return {
+            **g,
+            "gross": g["net"],
+            "market_part": 0.0,
+            "strategy_part": g["net"],
+            "standard_error": 0.1,
+            **own,
+        }
+
+    view = {"status": "available", "by_side": {k: part(g) for k, g in sides.items()}, "by_session": {},
+            "whole": part(_grp(trades, -90.0)), "sides_carried_by_market": [], "benchmark": {"available": False}}  # fmt: skip
     return dev_lessons.project(
-        dev_lessons.build(rec, _diag(trades=trades, sides=sides), random_median_net=-20.0)
+        dev_lessons.build(
+            rec, _diag(trades=trades, sides=sides), random_median_net=-20.0, market=view
+        )
     )
 
 
