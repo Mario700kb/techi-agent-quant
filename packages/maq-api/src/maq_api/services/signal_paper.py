@@ -295,6 +295,8 @@ def account_checks(state: dict[str, Any], account_level: dict[str, Any], new_tra
     for level in sorted(throttle, key=float):
         if drawdown >= float(level):
             multiplier = min(multiplier, float(throttle[level]))
+    if multiplier <= 0:  # no risk is left: a refusal, never a fraction of 0 that the sizing would read as "not given"
+        notes.append("drawdown_throttle_zero")
     return notes, multiplier
 
 

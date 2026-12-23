@@ -71,6 +71,10 @@ def test_account_checks_drawdown_stop_open_risk_and_throttle() -> None:
     assert signal_paper.account_checks({**calm, "drawdown": 0.30}, ACCOUNT, 0.01) == ([], 0.5)
     notes, _ = signal_paper.account_checks({**calm, "drawdown": 0.5}, ACCOUNT, 0.01)
     assert notes == ["max_drawdown_reached"]
+    # a configured throttle of 0 leaves no risk: refused, never the default risk
+    stopped = {**ACCOUNT, "drawdown_throttle": {0.10: 0.5, 0.25: 0.0}}
+    assert signal_paper.account_checks({**calm, "drawdown": 0.12}, stopped, 0.01) == ([], 0.5)
+    assert signal_paper.account_checks({**calm, "drawdown": 0.30}, stopped, 0.01) == (["drawdown_throttle_zero"], 0.0)
     # two open positions at ~1 % each: a third still fits at 3 %, a fourth does not
     assert signal_paper.account_checks({**calm, "open_risk_fraction": 0.02}, ACCOUNT, 0.01)[0] == []
     notes, _ = signal_paper.account_checks({**calm, "open_risk_fraction": 0.025}, ACCOUNT, 0.01)
@@ -104,6 +108,22 @@ def test_paper_losses_today_stop_paper_trading(client: TestClient, database: Any
     payload = check(client)
     assert payload["final_signal"]["action"] == "HOLD"
     assert "daily_loss_limit_reached" in payload["risk_notes"]
+
+
+@pytest.mark.parametrize(("factor", "action"), [("0.5", "BUY"), ("0.0", "HOLD")])
+def test_a_drawdown_throttle_of_zero_refuses_and_never_gives_the_full_risk(
+    client: TestClient, database: Any, monkeypatch: pytest.MonkeyPatch, factor: str, action: str
+) -> None:
+    monkeypatch.setenv("MAQ_RISK__ACCOUNT_LEVEL__DRAWDOWN_THROTTLE", f"{{0.10: {factor}, 0.25: 0.0, 0.40: 0.0}}")
+    add(database, profit=-1200.0, opened=DAY - timedelta(days=2))  # 12 % below the peak, not today
+    payload = check(client)
+    final = payload["final_signal"]
+    assert final["action"] == action, payload["risk_notes"]
+    if action == "HOLD":
+        assert payload["risk_notes"] == ["drawdown_throttle_zero"]
+    else:
+        assert payload["risk_notes"] == ["drawdown_throttle:0.5"]
+        assert 0 < final["risk"]["risk_fraction_of_initial"] <= 0.005
 
 
 def test_no_daily_trade_count_limit_by_default(client: TestClient, database: Any) -> None:

@@ -838,6 +838,7 @@ export const SQ: Record<string, string> = {
   "max_daily_volume_reached": "u arrit volumi maksimal ditor",
   "max_drawdown_reached": "u arrit drawdown-i maksimal",
   "max_open_risk_reached": "u arrit rreziku maksimal i hapur",
+  "drawdown_throttle_zero": "drawdown-i e uli rrezikun e lejuar në 0",
   "max_open_risk_unchecked:no_balance": "rreziku i hapur i pakontrolluar: mungon balanca",
   "max_positions_reached": "u arrit numri maksimal i pozicioneve",
   "max_same_direction_reached": "shumë pozicione në të njëjtin drejtim",
