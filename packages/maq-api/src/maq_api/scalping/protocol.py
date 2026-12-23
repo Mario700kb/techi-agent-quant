@@ -191,6 +191,8 @@ PROTOCOL_V5: Final[dict[str, Any]] = {
                    "spread and holding time. The global limits of the Intraday engine (risk per trade, daily loss, open risk, positions, maximum "
                    "drawdown and its throttle) do not apply to this virtual account; its margin rule does. The global kill switch, the emergency "
                    "stop, a stop loss on every position and the locks of every broker route apply unchanged",
+    "coverage_gate": "none (operator, 2026-12-23): the hours measured before an activation refuse nothing. They are measured and recorded with it. "
+                     "Every live condition of version 4 still judges each entry",
     "daily_breaker": f"{PROTOCOL_V4['daily_breaker']}. The limit is the configured share of the session's baseline alone",
     "strategy": "the signals, sizing rule, fills, exits, costs, sessions and live conditions of version 4, unchanged",
     "reading": "a test of operation with virtual money. Results depend on the chosen risk values: they are never pooled with or compared as "
@@ -205,6 +207,8 @@ TICKED: Final = frozenset({PROTOCOL_V3_SHA256, PROTOCOL_V4_SHA256, PROTOCOL_V5_S
 SESSIONED: Final = frozenset({PROTOCOL_V4_SHA256, PROTOCOL_V5_SHA256})
 #: Risk limited by the experiment's own configuration only.
 OWN_LIMITS: Final = frozenset({PROTOCOL_V5_SHA256})
+#: Activated whatever the hours before it measured; the measurement is recorded.
+UNGATED_COVERAGE: Final = frozenset({PROTOCOL_V5_SHA256})
 #: The terminal each known protocol reads. A release that does not know an experiment's protocol ends the experiment.
 TERMINALS: Final[dict[str, str]] = {PROTOCOL_V1_SHA256: PRIMARY, PROTOCOL_SHA256: EA_SCALPING, PROTOCOL_V3_SHA256: EA_SCALPING,
                                     PROTOCOL_V4_SHA256: EA_SCALPING, PROTOCOL_V5_SHA256: EA_SCALPING}  # fmt: skip
@@ -397,9 +401,10 @@ def gates(db: Session, ctx: Any, now: datetime, *, cached: bool = False) -> list
         kept = ctx.scalping.coverage = (now, measured_now)
     measured = kept[1]
     missing = [c["name"] for c in measured["checks"] if not c["ok"]]
-    gate("quote_coverage", "Measured quote coverage", measured["ok"],
-         f"needs {COVERAGE['good_session_hours_min']:g} good trading-session hours of this terminal in 7 days; open: "
-         + ", ".join(missing))  # fmt: skip
+    if offered(ctx.settings).sha256 not in UNGATED_COVERAGE:
+        gate("quote_coverage", "Measured quote coverage", measured["ok"],
+             f"needs {COVERAGE['good_session_hours_min']:g} good trading-session hours of this terminal in 7 days; open: "
+             + ", ".join(missing))  # fmt: skip
     try:
         monitor = ctx.markets.monitor(EA_SCALPING)
     except SourceUnavailable:

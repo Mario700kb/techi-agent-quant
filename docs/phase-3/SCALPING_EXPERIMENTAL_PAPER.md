@@ -67,12 +67,14 @@ broker route and asks no AI provider. Meeting its conditions means technical rea
 
 ## Protocol 5 (operator decision 2026-12-23, OD-49)
 
-`SQ-XAU-SCALP-PAPER-05`, sha256 `351c29c2dfd5fead6fdc68c4005e9f26c3aec8ff541ed198272e60b824eebd0e`, offered instead of protocol 4. Same
+`SQ-XAU-SCALP-PAPER-05`, sha256 `bbf4d9d136130e1a79bcbd63ca6ba8ec44227d98d0cc3dc6291a46f79aaaec6f`, offered instead of protocol 4. Same
 signals, fills, exits, costs and sessions. The operator's configuration alone limits the risk; the table below holds for protocols 1 to 4 and
 gives protocol 5's defaults. Decision, reasons and rollback: [DECISIONS.md](DECISIONS.md#od-49).
 
-To use it: save the values in Settings, Scalping; check that every activation condition except the running experiment is met; stop the
-experiment; activate. Losses already booked in the session count towards the new daily limit, and a daily breaker that has already tripped
+It has no coverage condition (operator, 2026-12-23): the measured hours are recorded with the activation and refuse nothing. The live
+conditions still judge every entry: a living stream, a current tick, 5 minutes without an interruption, at least 20 ticks in a minute.
+
+To use it: save the values in Settings, Scalping; stop the running experiment; activate. Losses already booked in the session count towards the new daily limit, and a daily breaker that has already tripped
 holds until the next session.
 
 - Risk per position: volume is never cut to fit the margin. From about 2 % some signals are refused as `margin_insufficient`, above

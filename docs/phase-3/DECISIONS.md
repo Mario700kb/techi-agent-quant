@@ -1829,6 +1829,10 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Changed:** risk per position, aggregate stop risk and daily loss up to 100 %; holding time up to 12 h; cooldowns, spacing,
   entries per minute and spread wide. The shared limits of the Intraday engine (risk per trade, daily loss, open risk,
   positions, maximum drawdown, throttle) no longer apply to this virtual account.
+- **Coverage condition removed** (operator, same day): the 7-day coverage measurement no longer refuses an activation of protocol 5. An
+  outage of the server had closed it for hours. The measurement is recorded with the activation; the live conditions of version 4
+  still refuse an entry on missing or late ticks. The text of protocol 5 changed before its first activation, so its first sha256
+  (`351c29c2`, v03.32.0-rc1) was never used by an experiment. Protocols 1 to 4 keep their condition.
 - **Unchanged:** defaults; signals, fills, exits, sessions; a stop on every position; the cost floors, the age of a quote,
   reward/risk of at least 1; 5 positions (the ledger has 5 slots); the margin rule; the kill switch and the emergency stop; the
   execution locks. Intraday, DEMO and REAL are not touched. Protocols 1 to 4 keep their text, sha256 and limits.

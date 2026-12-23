@@ -250,3 +250,30 @@ def test_a_used_up_account_halts_with_a_reason_and_never_fails(
         assert (row.status, row.status_reason) == ("halted", "the virtual account is used up")
     # the same pass still protects: the loss is beyond the day's limit, so the breaker closes what is open
     assert (last(rig).status, last(rig).close_reason) == ("closed", "daily_breaker")
+
+
+def test_missing_hours_refuse_no_activation_but_are_recorded(
+    make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = rig_of(make_client, monkeypatch, protocol.PROTOCOL_V5_SHA256)
+    with rig.ctx.database.session() as db:
+        bind_terminal(db)
+    rig.ctx.markets.refresh_types(rig.ctx.database)
+    rig.send(1000, 0, run=False)
+    with rig.ctx.database.session() as db:
+        found = {g["key"]: g["ok"] for g in protocol.gates(db, rig.ctx, rig.now)}
+        assert "quote_coverage" not in found and {"source", "tick_stream", "kill_switch"} <= set(
+            found
+        )
+        monkeypatch.setattr(protocol, "gates", lambda *a, **k: [])
+        monkeypatch.setattr(control, "_audit", lambda *a, **k: None)
+        made = control.activate(
+            db,
+            rig.ctx,
+            actor="op",
+            protocol_sha256=protocol.PROTOCOL_V5_SHA256,
+            config_sha256=cfg.sha256(cfg.stored(db)),
+            data_use_reference="synthetic",
+            now=rig.now,
+        )
+        assert made.eligibility["coverage"]["ok"] is False

@@ -209,7 +209,8 @@ def test_a_new_stream_and_sparse_ticks_block_entries(p4: TickRig) -> None:
     assert p4.codes()[-1] in ("stream_unsettled", "ticks_too_sparse")
 
 
-def test_its_gate_judges_the_broker_session(p4: TickRig) -> None:
+def test_its_gate_judges_the_broker_session(p4: TickRig, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(protocol, "UNGATED_COVERAGE", frozenset())  # version 5 is offered; the rule itself stays version 4's
     now = utc(2031, 3, 5, 3, 5)
     p4.now = now
     p4.send(1000, 0, run=False)

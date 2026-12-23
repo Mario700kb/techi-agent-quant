@@ -50,6 +50,12 @@ def save_config(db: Session, ctx: Any, actor: str, values: dict[str, Any], base_
     return {"version": version.version, "sha256": version.content_sha256}
 
 
+def _coverage(ctx: Any) -> dict[str, Any] | None:
+    """What the hours before this activation measured, required or not (``protocol.gates`` has just measured it)."""
+    kept = ctx.scalping.coverage
+    return dict(kept[1]) if kept is not None else None
+
+
 def activate(db: Session, ctx: Any, *, actor: str, protocol_sha256: str, config_sha256: str, data_use_reference: str,
              now: datetime | None = None) -> ScalpExperiment:  # fmt: skip
     """Start one experiment under exactly the protocol and configuration the operator confirmed."""
@@ -80,7 +86,7 @@ def activate(db: Session, ctx: Any, *, actor: str, protocol_sha256: str, config_
     if source is None or not source.complete:
         raise ConfigError(409, "gates_open", "the terminal's account is not known")
     made = ScalpExperiment(protocol=offer.body, protocol_sha256=protocol_sha256, config=cfg.content(config),
-                           config_sha256=config_sha256, eligibility={"gates": measured, "source": source.as_dict()},
+                           config_sha256=config_sha256, eligibility={"gates": measured, "source": source.as_dict(), "coverage": _coverage(ctx)},
                            data_use_reference=data_use_reference.strip()[:255], activated_by=actor, activated_at=now)  # fmt: skip
     db.add(made)
     db.flush()
