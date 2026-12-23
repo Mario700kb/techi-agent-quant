@@ -180,10 +180,11 @@ def portfolio(db: Session, row: ScalpAccount, active: list[ScalpPosition], marke
         return None
     held = exposures(active, market, config, now)
     budget = db.get(ScalpDay, day or day_key(now), populate_existing=True)
-    recent = list(db.scalars(select(ScalpPosition.reserved_at).where(
-        ScalpPosition.reserved_at > now - timedelta(hours=1))))  # fmt: skip
+    seconds = max(3600, config.entry_cooldown_seconds, config.strategy_loss_cooldown_seconds)  # a cooldown is never forgotten early
+    since = now - timedelta(seconds=seconds)
+    recent = list(db.scalars(select(ScalpPosition.reserved_at).where(ScalpPosition.reserved_at > since)))
     losses = db.execute(select(ScalpPosition.strategy, func.max(ScalpPosition.closed_at)).where(
-        ScalpPosition.closed_at > now - timedelta(hours=1), ScalpPosition.net < 0)
+        ScalpPosition.closed_at > since, ScalpPosition.net < 0)
         .group_by(ScalpPosition.strategy)).all()  # fmt: skip
     unproven = unproven_gain(db)
     return Portfolio(balance=row.balance - unproven, unproven_gain=unproven, peak_balance=row.peak_balance,
@@ -215,6 +216,8 @@ def ensure_day(db: Session, state: Portfolio, now: datetime, *, day: str | None 
         booked = -float(db.scalar(select(func.coalesce(func.sum(ScalpPosition.net), 0.0)).where(
             ScalpPosition.status == "closed", ScalpPosition.closed_at >= since, ScalpPosition.net < 0)) or 0.0)  # fmt: skip
     baseline = max(state.balance, state.equity) + booked
+    if baseline <= 0:  # a used-up account has no budget: no day, so no entry, and the exits of this pass go on
+        return state
     db.add(ScalpDay(day=key, baseline_equity=baseline, created_at=now))
     db.flush()
     event(db, now, "day", "baseline", entity=key, details={"equity": round(baseline, 2), **({"booked_losses": round(booked, 2)} if since else {})})

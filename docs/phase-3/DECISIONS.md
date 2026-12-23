@@ -1161,6 +1161,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-46 | P1 | Feature freeze lifted for the next development wave | [freeze](../../AGENTS.md) | **DECIDED 2026-12-19**: steps 1 to 5 of [NEXT_ROADMAP_2026-12.md](../roadmap/NEXT_ROADMAP_2026-12.md) only (MT-1/CH-1, MD-1, MT-2, CH-2, MT-3); development, isolated tests, review and release preparation; no production deployment |
 | OD-47 | P1 | Two MT5 terminals only | OD-37, OD-46 | **DECIDED 2026-12-19**: *****361 (Standard) serves Intraday PAPER, *****870 (Raw Spread) serves Scalping Experimental PAPER; each engine uses its own terminal's quotes, specifications, spreads and costs; independent portfolios; no failover between terminals; a third terminal, more RAM and another account are rejected; a new versioned Scalping protocol for *****870; the source of a running experiment never changes silently; Gold Bot stays assigned to *****870 with its own execution authority. See [ADR-0023](../adr/0023-two-terminals-two-engines.md) |
 | OD-48 | P1 | Risk-based change classes A/B/C (P0) | AQ #15, OD-46 | **DECIDED 2026-12-21** (operator decision, P0): A UI and presentation, B research / analytics / internal API, C trading / risk / execution / database / authentication / locks / gateways / migrations; class C procedures, the locks, the hold-out and independent review of critical changes are unchanged; [details](#od-48) |
+| OD-49 | P1 | Scalping PAPER: the operator's own risk values (protocol 5) | OD-46, AQ #31 | **DECIDED 2026-12-23** (operator): the limits of 2026-12-19 stay with protocols 1 to 4; protocol 5 takes its risk limits from the operator's configuration only. Virtual account; every lock unchanged; [details](#od-49) |
 
 Also OPEN, outside OD-xx: the **waiver of incidents I-01, I-03 and I-04** (A0 doc 21 §6, item 1). No waiver has been
 granted (Stage 4 brief §1). Without the waiver, A0 stays CONDITIONAL PASS. *(Superseded: the waiver was granted on
@@ -1815,6 +1816,29 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **OD-41** One calendar `xau-session-17ny/1` (`maq_markets.sessions`) for factory and research daily returns.
   Recorded factory runs keep their UTC-date returns (`utc-date-marks/1`, labelled); new runs use the session calendar.
 - **OD-42** B3 wave 1: 6 selection trials and 12 executions.
+
+<a id="od-49"></a>
+### OD-49 · [P1] Scalping PAPER: the operator's own risk values (2026-12-23)
+
+- **Status: DECIDED 2026-12-23** (operator: the values are to be set freely, because this is PAPER and the test must run).
+  Implemented as protocol 5 (`SQ-XAU-SCALP-PAPER-05`); it starts only when the operator activates it.
+- **Finding:** in both sessions of protocol 4 the entries stopped for the rest of the day (within the hour after 13:00 UTC on 2026-12-22,
+  08:13 UTC on 2026-12-23). Every later signal was refused as `daily_risk_exhausted`: the 3 % daily loss was nearly used, so no
+  room was left for one more stop. The page could not raise it, and the shared 3 % of `risk_config.yaml` would have cut any
+  higher value back.
+- **Changed:** risk per position, aggregate stop risk and daily loss up to 100 %; holding time up to 12 h; cooldowns, spacing,
+  entries per minute and spread wide. The shared limits of the Intraday engine (risk per trade, daily loss, open risk,
+  positions, maximum drawdown, throttle) no longer apply to this virtual account.
+- **Unchanged:** defaults; signals, fills, exits, sessions; a stop on every position; the cost floors, the age of a quote,
+  reward/risk of at least 1; 5 positions (the ledger has 5 slots); the margin rule; the kill switch and the emergency stop; the
+  execution locks. Intraday, DEMO and REAL are not touched. Protocols 1 to 4 keep their text, sha256 and limits.
+- **Reading:** a result under protocol 5 depends on the chosen values. It is never pooled with protocol 4 and is no evidence for
+  such values with real money.
+- **To know:** the account has no reset: a balance of 0 or less halts the run for good. Above about 5 % risk per position nearly
+  every signal is refused for margin. A daily breaker that has tripped holds for the rest of its session, also after a new activation.
+- **Rollback:** an earlier release does not know protocol 5: it ends the experiment (halted when its values are outside the
+  earlier limits, else stopped) and protects open positions with their own stop and the earlier 3 % daily limit, which can close
+  them sooner. A new activation is needed; wide saved values must first be saved again inside the earlier limits.
 
 <a id="od-48"></a>
 ### OD-48 · [P1] Risk-based change classes A/B/C (P0, 2026-12-21)

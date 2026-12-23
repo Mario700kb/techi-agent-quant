@@ -41,7 +41,7 @@ PROTOCOL_V1: Final[dict[str, Any]] = {
     "format": "techi-scalping-paper-protocol/1", "key": EXPERIMENT_V1, "instrument": cfg.INSTRUMENT,
     "question": "Does the local engine execute, limit and record short virtual XAUUSD positions as specified?",
     "account": {"initial_balance_usd": cfg.INITIAL_BALANCE, "separate_from": "Intraday PAPER, shadow experiments, DEMO"},
-    "hard_limits": cfg.bounds(), "signals": SIGNALS,
+    "hard_limits": cfg.APPROVED_BOUNDS, "signals": SIGNALS,
     "sizing": "planned loss = stop distance + exit slippage + commission, on the lower of balance and equity, rounded down",
     "sessions": "weekdays inside the configured UTC hours; no entry when the market closes within the holding time, and none on "
                 "US and year-end holidays with a closed or shortened session",
@@ -179,11 +179,35 @@ PROTOCOL_V4: Final[dict[str, Any]] = {
                            "pooled with these",
 }  # fmt: skip
 PROTOCOL_V4_SHA256: Final = cv.sha256(PROTOCOL_V4)
+
+# ---------------------------------------------------------------- version 5: the operator's own risk values (OD-49, 2026-12-23)
+EXPERIMENT_V5: Final = "SQ-XAU-SCALP-PAPER-05"
+PROTOCOL_V5: Final[dict[str, Any]] = {
+    **PROTOCOL_V4, "format": "techi-scalping-paper-protocol/5", "key": EXPERIMENT_V5,
+    "question": "How does the unchanged strategy of version 4 behave through a whole session when the operator's own risk values, and not "
+                "the approved profile of 2026-12-19, decide when it must pause?",
+    "hard_limits": cfg.bounds(),
+    "risk_limits": "only the configuration of the activation: risk per position, aggregate stop risk, daily loss, positions, cooldowns, spacing, "
+                   "spread and holding time. The global limits of the Intraday engine (risk per trade, daily loss, open risk, positions, maximum "
+                   "drawdown and its throttle) do not apply to this virtual account; its margin rule does. The global kill switch, the emergency "
+                   "stop, a stop loss on every position and the locks of every broker route apply unchanged",
+    "daily_breaker": f"{PROTOCOL_V4['daily_breaker']}. The limit is the configured share of the session's baseline alone",
+    "strategy": "the signals, sizing rule, fills, exits, costs, sessions and live conditions of version 4, unchanged",
+    "reading": "a test of operation with virtual money. Results depend on the chosen risk values: they are never pooled with or compared as "
+               "equals to those of version 4, and are no evidence for these values with real money",
+    "earlier_experiments": f"{EXPERIMENT_V1}, {EXPERIMENT}, {EXPERIMENT_V3} and {EXPERIMENT_V4} keep their own protocols, limits, positions and "
+                           "results; none is pooled with these",
+}  # fmt: skip
+PROTOCOL_V5_SHA256: Final = cv.sha256(PROTOCOL_V5)
 #: Judged on every tick.
-TICKED: Final = frozenset({PROTOCOL_V3_SHA256, PROTOCOL_V4_SHA256})
+TICKED: Final = frozenset({PROTOCOL_V3_SHA256, PROTOCOL_V4_SHA256, PROTOCOL_V5_SHA256})
+#: The broker's sessions, the live conditions and the loss budget per session.
+SESSIONED: Final = frozenset({PROTOCOL_V4_SHA256, PROTOCOL_V5_SHA256})
+#: Risk limited by the experiment's own configuration only.
+OWN_LIMITS: Final = frozenset({PROTOCOL_V5_SHA256})
 #: The terminal each known protocol reads. A release that does not know an experiment's protocol ends the experiment.
 TERMINALS: Final[dict[str, str]] = {PROTOCOL_V1_SHA256: PRIMARY, PROTOCOL_SHA256: EA_SCALPING, PROTOCOL_V3_SHA256: EA_SCALPING,
-                                    PROTOCOL_V4_SHA256: EA_SCALPING}  # fmt: skip
+                                    PROTOCOL_V4_SHA256: EA_SCALPING, PROTOCOL_V5_SHA256: EA_SCALPING}  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -196,10 +220,10 @@ class Offer:
 
 
 def offered(settings: Any) -> Offer:
-    """Protocol 2, or when the server allows the tick protocol, version 4 (operator 2026-12-21: version 3 is not activated any more).
-    Protocol 1 can no longer be activated. An experiment of version 3 would still run to its end."""
+    """Protocol 2, or when the server allows the tick protocol, version 5 (OD-49, operator 2026-12-23). Versions 1, 3 and 4 can no
+    longer be activated; a running experiment of version 3 or 4 goes on to its end."""
     if getattr(settings, "scalping_tick_protocol", False):
-        return Offer(EXPERIMENT_V4, PROTOCOL_V4_SHA256, PROTOCOL_V4)
+        return Offer(EXPERIMENT_V5, PROTOCOL_V5_SHA256, PROTOCOL_V5)
     return Offer(EXPERIMENT, PROTOCOL_SHA256, PROTOCOL)
 
 
@@ -369,7 +393,7 @@ def gates(db: Session, ctx: Any, now: datetime, *, cached: bool = False) -> list
     gate("kill_switch", "Global kill switch released", halted(SCALPING) is None, "the global kill switch is engaged")
     kept = ctx.scalping.coverage
     if not cached or kept is None or not timedelta(0) <= now - kept[0] < COVERAGE_CACHE:
-        measured_now = tick_coverage(db, ctx, config, now, v4=offered(ctx.settings).sha256 == PROTOCOL_V4_SHA256) if ticks else coverage(db, ctx, config, now)
+        measured_now = tick_coverage(db, ctx, config, now, v4=offered(ctx.settings).sha256 in SESSIONED) if ticks else coverage(db, ctx, config, now)
         kept = ctx.scalping.coverage = (now, measured_now)
     measured = kept[1]
     missing = [c["name"] for c in measured["checks"] if not c["ok"]]

@@ -49,8 +49,10 @@ export const REFUSAL: Record<string, string> = {
 };
 // protocol 4: a signal of a blocked minute is recorded with its first blocker
 for (const [key, text] of Object.entries(BLOCKER)) REFUSAL[key] ??= text;
-/** Version 4 follows the broker's session in New York time; the configured UTC hours are not used by it. */
-export const P4_KEY = "SQ-XAU-SCALP-PAPER-04";
+/** From version 4 on the engine follows the broker's session in New York time; the configured UTC hours are not used. Judged by the
+ *  protocol that runs, else by the one an activation would start. */
+export const followsSessions = (view: Pick<ScalpingView, "experiment" | "protocol">) =>
+  (protocolNumber(view.experiment?.protocol_sha256 ?? view.protocol.sha256) ?? 0) >= 4;
 export const REASON: Record<string, string> = {
   stop_loss: "Stop loss", take_profit: "Take profit", expired: "Time limit", daily_breaker: "Daily breaker", emergency_stop: "Emergency stop", kill_switch: "Kill switch", stopped: "Stopped",
   gap_unresolved: "Unresolved after a gap (may be better than reality)",
@@ -313,8 +315,8 @@ export function CostsCard({ view, cfg }: { view: ScalpingView; cfg: Record<strin
         ["Entries per minute (limit)", cfg.max_entries_per_minute ?? DASH],
         ["Cooldown between entries", cfg.entry_cooldown_seconds === undefined ? DASH : formatDuration(cfg.entry_cooldown_seconds)],
         ["Maximum holding time", cfg.max_holding_seconds === undefined ? DASH : formatDuration(cfg.max_holding_seconds)],
-        view.protocol.key === P4_KEY && (view.experiment === null || view.experiment.protocol_sha256 === view.protocol.sha256)
-          ? ["Entry session", t("The broker's session in New York time (protocol 4): Sunday 18:00 to Friday 17:00, without the daily break, the first hour after a reopening, the last 30 minutes before a close and holiday sessions")]
+        followsSessions(view)
+          ? ["Entry session", t("The broker's session in New York time: Sunday 18:00 to Friday 17:00, without the daily break, the first hour after a reopening, the last 30 minutes before a close and holiday sessions")]
           : ["Entry session (UTC hours)", cfg.session_start_hour === undefined ? DASH : t("{a}:00 to {b}:00", { a: cfg.session_start_hour, b: cfg.session_end_hour ?? "?" })],
       ]} />
     </Card>
@@ -370,13 +372,13 @@ export function ExperimentCard({ view }: { view: ScalpingView }) {
 
 // ------------------------------------------------------------------------------------------------ configuration
 type Kind = "percent" | "int" | "number";
-interface FieldMeta { label: string; kind: Kind; unit?: string }
+interface FieldMeta { label: string; kind: Kind; unit?: string; note?: { above: number; text: string } }
 const FIELDS: Record<string, FieldMeta> = {
-  risk_per_position: { label: "Risk per position", kind: "percent", unit: "% of equity" },
+  risk_per_position: { label: "Risk per position", kind: "percent", unit: "% of equity", note: { above: 0.02, text: "Large positions need margin: from about 2 % some signals are refused for it, above about 5 % nearly all." } },
   max_positions: { label: "Maximum open positions", kind: "int" },
   max_aggregate_risk: { label: "Aggregate stop risk", kind: "percent", unit: "% of equity" },
   daily_drawdown_limit: { label: "Daily equity drawdown limit", kind: "percent", unit: "% of the day's baseline" },
-  max_holding_seconds: { label: "Maximum holding time", kind: "int", unit: "seconds" },
+  max_holding_seconds: { label: "Maximum holding time", kind: "int", unit: "seconds", note: { above: 3600, text: "Entries end this long before the daily close: a longer holding time leaves fewer hours for entries." } },
   min_reward_risk: { label: "Minimum reward/risk after costs", kind: "number" },
   entry_cooldown_seconds: { label: "Cooldown between entries", kind: "int", unit: "seconds" },
   max_entries_per_minute: { label: "Entries per minute (limit)", kind: "int" },
@@ -442,7 +444,7 @@ export function ConfigForm({ view }: { view: ScalpingView }) {
     run: (credentials) => api.scalpingConfig(credentials, values, view.config.version),
   });
   return (
-    <Card title={running ? "Configuration of the next activation" : "Scalping configuration"} subtitle="every value stays inside the hard limits of the approved profile · saving asks for your password and code"
+    <Card title={running ? "Configuration of the next activation" : "Scalping configuration"} subtitle="your own values for the virtual account · saving asks for your password and code"
       actions={<Badge tone="neutral">{t("version {n}", { n: view.config.version })}</Badge>}>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (ready) save(); }} aria-label={t("Configuration of Scalping Experimental PAPER")}>
         {running && (
@@ -469,6 +471,7 @@ export function ConfigForm({ view }: { view: ScalpingView }) {
                     <span id={`scalp-${k}-hint`} className={cx("text-xs", bad ? "text-rose-500" : "text-ink-3")} role={bad ? "alert" : undefined}>
                       {bad ? t(bad.problem, bad.vars) : t("Limit {min} to {max}; approved {value}", { min: tidy((bound.min ?? 0) * scale), max: tidy(bound.max * scale), value: tidy(bound.default * scale) })}
                     </span>
+                    {meta?.note && (values[k] ?? 0) > meta.note.above && <span className="text-xs text-amber-500">{t(meta.note.text)}</span>}
                     {differs && <span className="text-xs text-amber-500">{t("running experiment: {value}", { value: tidy(Number(now) * scale) })}</span>}
                   </div>
                 </FieldRow>

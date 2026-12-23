@@ -285,7 +285,8 @@ class Engine:
         if row.status != "halted":  # a halted ledger still protects its open positions
             ledger.verify(db, row, active)
         config, problem = self._config(db, row)
-        changed = self._status(db, row, problem or self.pending_halt, now)
+        used_up = "the virtual account is used up" if row.balance <= 0 else None
+        changed = self._status(db, row, problem or self.pending_halt or used_up, now)
         if not self.recovered:
             ledger.event(db, now, "account", "recovered", details={"open": sum(p.status == "open" for p in active)})
         for p in active:  # a waiting intent survives neither a restart nor the end of the run

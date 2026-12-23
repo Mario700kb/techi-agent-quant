@@ -74,12 +74,13 @@ class ShadowEngine(TickEngine):
 
 
 def official_v4_running(ctx: Any) -> bool:
-    """Whether the official account runs or holds an experiment of version 4: then the shadow stays silent. Unknown counts as yes."""
+    """Whether the official account runs or holds an experiment on the same sessions (version 4 or 5): then the shadow stays silent.
+    Unknown counts as yes."""
     try:
         with ctx.database.session() as db:
             row = ledger.account(db)
             found = ledger.experiment(db, row) if row is not None else None
-            return found is not None and found.protocol_sha256 == protocol.PROTOCOL_V4_SHA256 and (
+            return found is not None and found.protocol_sha256 in protocol.SESSIONED and (
                 row is not None and (row.status == "running" or bool(ledger.active_positions(db))))
     except Exception:
         log.exception("scalping shadow: the official account could not be read")
@@ -108,6 +109,8 @@ class Shadow:
         with self.ctx.real.database.session() as real:
             source = protocol.source_now(real, self.ctx.real)
             config = cfg.stored(real)
+        if cfg.outside(config, protocol.PROTOCOL_V4["hard_limits"]):  # saved for version 5: the shadow observes version 4
+            config = cfg.ScalpingConfig()
         if source is None or not source.complete:
             return False
         with self.database.session() as db:

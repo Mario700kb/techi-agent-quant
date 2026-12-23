@@ -11,6 +11,7 @@ Status per protocol (facts from the records; activations are the operator's own 
 | 2 | Deployed with v03.27.0-rc3 (2026-12-20); the running protocol 1 experiment went on under protocol 1 | [V03270_RC3](../evidence/deploy/V03270_RC3_DEPLOYMENT.json) |
 | 3 | Deployed with v03.28.0-rc1, not offered; replaced by protocol 4 | [V03280_RC1](../evidence/deploy/V03280_RC1_DEPLOYMENT.json) |
 | 4 | Offered with v03.29.0-rc1 (2026-12-21); activated by the operator on 2026-12-22 at 01:57:04 UTC on `ea-scalping` (Raw Spread) | [activation record](../evidence/deploy/SCALPING_P4_ACTIVATION_2026-12-22.json) |
+| 5 | Decided on 2026-12-23 (OD-49); not activated | [OD-49](DECISIONS.md#od-49) |
 
 | Identity | sha256 |
 |---|---|
@@ -64,7 +65,22 @@ position and is never reported as an official result. `maq-api scalping shadow-r
 A local engine that opens and closes **virtual** XAUUSD positions on its own USD 10,000 account, next to Intraday PAPER. It has no
 broker route and asks no AI provider. Meeting its conditions means technical readiness for an experiment, not a trading edge.
 
-## Limits (operator decision 2026-12-19, #31)
+## Protocol 5 (operator decision 2026-12-23, OD-49)
+
+`SQ-XAU-SCALP-PAPER-05`, sha256 `351c29c2dfd5fead6fdc68c4005e9f26c3aec8ff541ed198272e60b824eebd0e`, offered instead of protocol 4. Same
+signals, fills, exits, costs and sessions. The operator's configuration alone limits the risk; the table below holds for protocols 1 to 4 and
+gives protocol 5's defaults. Decision, reasons and rollback: [DECISIONS.md](DECISIONS.md#od-49).
+
+To use it: save the values in Settings, Scalping; check that every activation condition except the running experiment is met; stop the
+experiment; activate. Losses already booked in the session count towards the new daily limit, and a daily breaker that has already tripped
+holds until the next session.
+
+- Risk per position: volume is never cut to fit the margin. From about 2 % some signals are refused as `margin_insufficient`, above
+  about 5 % nearly all (measured on synthetic signals at 4300 with a 2 USD stop).
+- Holding time: it must end before the daily close, so 4 hours leave about 18 hours for entries, 12 hours about 10.
+- The virtual account has no reset: a balance of 0 or less halts the run.
+
+## Limits (operator decision 2026-12-19, #31; protocols 1 to 4)
 
 | Limit | Value | An operator may |
 |---|---|---|

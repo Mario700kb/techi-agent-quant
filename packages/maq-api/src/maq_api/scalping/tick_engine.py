@@ -45,7 +45,8 @@ class TickEngine(Engine):
     def __init__(self, ctx: Any) -> None:
         super().__init__(ctx)
         self.ticking = False  # whether the followed experiment is judged on ticks
-        self.v4 = False  # ... and follows the broker's sessions (version 4)
+        self.v4 = False  # ... and follows the broker's sessions (versions 4 and 5)
+        self.own_limits = False  # ... and only the experiment's own configuration limits the risk (version 5)
         self.place = 0  # the feed's count of the last tick of a stored pass
         self.batch: list[Any] = []
         self.end: Any | None = None  # the last tick of the running pass
@@ -65,16 +66,22 @@ class TickEngine(Engine):
     def follow(self, db: Session, row: ScalpAccount | None) -> None:
         super().follow(db, row)
         followed = self._followed(db, row)
-        self.ticking, self.v4 = followed in protocol.TICKED, followed == protocol.PROTOCOL_V4_SHA256
+        self.ticking, self.v4 = followed in protocol.TICKED, followed in protocol.SESSIONED
+        self.own_limits = followed in protocol.OWN_LIMITS
 
     def reader(self, db: Session, row: ScalpAccount | None) -> Engine:
         followed = self._followed(db, row)
-        ticking, v4 = followed in protocol.TICKED, followed == protocol.PROTOCOL_V4_SHA256
-        if self._wanted(db, row) == self.terminal and (ticking, v4) == (self.ticking, self.v4):
+        ticking, v4, own = followed in protocol.TICKED, followed in protocol.SESSIONED, followed in protocol.OWN_LIMITS
+        if self._wanted(db, row) == self.terminal and (ticking, v4, own) == (self.ticking, self.v4, self.own_limits):
             return self
         other = type(self)(self.ctx)
-        other.terminal, other.ticking, other.v4 = self._wanted(db, row), ticking, v4
+        other.terminal, other.ticking, other.v4, other.own_limits = self._wanted(db, row), ticking, v4, own
         return other
+
+    def limits(self) -> Limits | None:
+        """Version 5: the configuration alone limits the risk. Of the global limits only the margin rule stays; unreadable ones still block."""
+        found = super().limits()
+        return Limits(margin_usage=found.margin_usage) if self.own_limits and found is not None else found
 
     # ------------------------------------------------------------ version 4: the broker's sessions
     def sessions(self) -> bool:

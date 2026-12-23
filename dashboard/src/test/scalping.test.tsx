@@ -2,7 +2,8 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ScalpPosition, ScalpingView } from "../api/scalping";
-import { checkField } from "../components/scalping";
+import { checkField, followsSessions } from "../components/scalping";
+import { protocolNumber } from "../lib/scalpProtocols";
 import { json, mockApi, renderApp, scenarios } from "./render";
 
 afterEach(() => {
@@ -299,4 +300,13 @@ it("keeps Intraday PAPER separate: its card is in its own section and the scalpi
   fireEvent.click(screen.getByRole("tab", { name: "Intraday PAPER" }));
   expect(await screen.findByRole("region", { name: "Intraday PAPER" })).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Scalping Experimental PAPER" })).toBeNull();
+});
+
+it("knows protocol 5 and names the broker's session for every protocol that follows it", () => {
+  const P4 = "06ca8dd90e0aae144b87522919bca59eb36b12caef5250d8f8bdd789071eef98", P5 = "351c29c2dfd5fead6fdc68c4005e9f26c3aec8ff541ed198272e60b824eebd0e";
+  const of = (running: string | null, offered: string) => followsSessions({ experiment: running ? { protocol_sha256: running } : null, protocol: { key: "k", sha256: offered, body: {} } } as never);
+  expect(protocolNumber(P5)).toBe(5);
+  expect(of(P4, P5)).toBe(true); // version 4 still runs while version 5 is offered
+  expect(of(null, P5)).toBe(true);
+  expect(of("aebd7f1079d1695481202965b34ca3b22a5a3066a21305eb76a82ef8e2255ac9", P5)).toBe(false);
 });

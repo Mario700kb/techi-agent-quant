@@ -70,8 +70,9 @@ def ask(state: Portfolio, config: ScalpingConfig = CONFIG, limits: Limits | None
 
 # ---------------------------------------------------------------- configuration
 @pytest.mark.parametrize("change", [
-    {"risk_per_position": 0.0026}, {"max_positions": 6}, {"max_aggregate_risk": 0.013}, {"daily_drawdown_limit": 0.031},
-    {"max_holding_seconds": 901}, {"min_reward_risk": 0.99}, {"max_entries_per_minute": 4}, {"entry_cooldown_seconds": 0},
+    {"risk_per_position": 1.01}, {"max_positions": 6}, {"max_aggregate_risk": 1.01}, {"daily_drawdown_limit": 1.01},
+    {"max_holding_seconds": 43_201}, {"min_reward_risk": 0.99}, {"max_entries_per_minute": 61}, {"entry_cooldown_seconds": 0},
+    {"daily_drawdown_limit": 0}, {"risk_per_position": -0.01}, {"max_aggregate_risk": 0.05, "risk_per_position": 0.06},
     {"commission_per_lot": 0}, {"slippage_per_side": 0}, {"max_quote_age_seconds": 6}, {"risk_per_position": float("nan")},
     {"martingale": True}, {"session_start_hour": 19, "session_end_hour": 8},
 ])  # fmt: skip

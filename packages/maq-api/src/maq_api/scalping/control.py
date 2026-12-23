@@ -26,7 +26,7 @@ def _audit(db: Session, action: str, actor: str | None, summary: str, details: d
                  severity="warning", summary=summary[:250], details=details)  # fmt: skip
 
 
-def save_config(db: Session, actor: str, values: dict[str, Any], base_version: int) -> dict[str, Any]:
+def save_config(db: Session, ctx: Any, actor: str, values: dict[str, Any], base_version: int) -> dict[str, Any]:
     """A new version of the configuration of the NEXT activation (operator 2026-12-21: it may be prepared while an
     experiment runs). A running experiment never reads it: the engine, its positions and its limits use the
     configuration stored with the experiment itself (``ScalpExperiment.config``, bound by its sha256), and only
@@ -37,6 +37,12 @@ def save_config(db: Session, actor: str, values: dict[str, Any], base_version: i
     note = (f"Scalping Experimental PAPER · next activation (experiment {exp.id} keeps its own configuration)"
             if running and exp is not None else "Scalping Experimental PAPER")  # fmt: skip
     try:
+        limits = protocol.offered(ctx.settings).body["hard_limits"]
+        beyond = cfg.outside(cfg.validated(values), limits)
+        if beyond:  # valid values, but not under the protocol an activation would start
+            first = beyond[0]
+            raise cv.VersionError(422, "invalid_scalping_config",
+                                  f"{first}: the offered protocol allows {limits[first]['min']:g} to {limits[first]['max']:g}", first)  # fmt: skip
         version = cv.propose(db, actor, cfg.KIND, cfg.KEY, values, base_version=base_version, note=note)
         cv.activate(db, actor, cfg.KIND, cfg.KEY, version.version)
     except cv.VersionError as error:
@@ -67,6 +73,9 @@ def activate(db: Session, ctx: Any, *, actor: str, protocol_sha256: str, config_
     config = cfg.stored(db)
     if config_sha256 != cfg.sha256(config):
         raise ConfigError(409, "config_changed", "the configuration is not the one you confirmed", "config_sha256")
+    beyond = cfg.outside(config, offer.body["hard_limits"])
+    if beyond:
+        raise ConfigError(409, "config_outside_protocol", f"this protocol does not allow the saved value of: {', '.join(beyond)}", beyond[0])
     source = protocol.source_now(db, ctx)  # what the experiment is bound to: another account, server or type opens nothing
     if source is None or not source.complete:
         raise ConfigError(409, "gates_open", "the terminal's account is not known")

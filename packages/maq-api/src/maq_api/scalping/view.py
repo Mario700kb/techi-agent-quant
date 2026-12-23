@@ -84,7 +84,7 @@ def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
     market = feed.market(now)
     active = ledger.active_positions(db)
     state = ledger.portfolio(db, row, active, market, config, now, day=feed.day(now)) if row is not None else None
-    limits = engine.limits() or Limits()
+    limits = feed.limits() or Limits()  # those of the experiment's own protocol
     day = db.get(ScalpDay, feed.day(now))
     loss = risk.daily_loss(state) if state is not None else None
     limit = risk.daily_limit(config, limits, day.baseline_equity) if day is not None else None
@@ -144,7 +144,7 @@ def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
         "last_duplicate_at": _iso(duplicate),
         "decisions": [{"at": _iso(d.at), "event": d.event, "code": d.code, **{k: (d.details or {}).get(k) for k in ("strategy", "side")}}
                       for d in decisions],
-        "config": {"values": cfg.content(saved), "sha256": cfg.sha256(saved), "bounds": cfg.bounds(),
+        "config": {"values": cfg.content(saved), "sha256": cfg.sha256(saved), "bounds": offer.body["hard_limits"],
                    "version": cv.latest_version(db, cfg.KIND, cfg.KEY), "stored": stored is not None,
                    # operator 2026-12-21: the saved values are those of the NEXT activation; while an experiment runs (or
                    # still closes positions) it keeps its own configuration, shown here apart
@@ -153,6 +153,6 @@ def view(db: Session, ctx: Any, now: datetime | None = None) -> dict[str, Any]:
                    "history": cfg.history(db, _used_by(db))},
         "experiment": None if exp is None else {"id": exp.id, "activated_at": _iso(exp.activated_at), "config": exp.config,
                                                 "config_sha256": exp.config_sha256, "protocol_sha256": exp.protocol_sha256,
-                                                "trading_days": ledger.trading_days(db, exp.id, sessions=exp.protocol_sha256 == protocol.PROTOCOL_V4_SHA256)},
+                                                "trading_days": ledger.trading_days(db, exp.id, sessions=exp.protocol_sha256 in protocol.SESSIONED)},
         "protocol": {"key": offer.key, "sha256": offer.sha256, "body": offer.body},
     }  # fmt: skip

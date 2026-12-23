@@ -95,15 +95,17 @@ class TickRig(Rig):
         self.force()
 
 
-@pytest.fixture(params=["protocol-3", "protocol-4"])
+@pytest.fixture(params=["protocol-3", "protocol-4", "protocol-5"])
 def rig(request: pytest.FixtureRequest, make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch) -> TickRig:
-    """Every test of the tick engine runs under version 3 and again under version 4, whose entries, exits, limits and fills are the same.
-    Version 4's own live conditions (enough ticks, a settled stream) are tested in test_scalping_p4.py and switched off here."""
+    """Every test of the tick engine runs under version 3 and again under versions 4 and 5, whose entries, exits and fills are the same (as are
+    the limits with the approved configuration used here).
+    The live conditions of version 4 (enough ticks, a settled stream) are tested in test_scalping_p4.py and switched off here."""
     if request.param == "protocol-3":
         return TickRig(make_client(scalping_paper=True, scalping_tick_protocol=True, background_tasks=False), monkeypatch)
     monkeypatch.setitem(protocol.LIVE_V4, "ticks_in_window_min", 0)
     monkeypatch.setitem(protocol.LIVE_V4, "settled_s", 0)
-    return TickRig(make_client(scalping_paper=True, scalping_tick_protocol=True, background_tasks=False), monkeypatch, protocol.PROTOCOL_V4_SHA256)
+    version = protocol.PROTOCOL_V4_SHA256 if request.param == "protocol-4" else protocol.PROTOCOL_V5_SHA256
+    return TickRig(make_client(scalping_paper=True, scalping_tick_protocol=True, background_tasks=False), monkeypatch, version)
 
 
 def last(rig: TickRig) -> ScalpPosition:

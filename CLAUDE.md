@@ -1122,7 +1122,10 @@ Doc: `docs/phase-3/SCALPING_EXPERIMENTAL_PAPER.md`; live ticks: `docs/architectu
 - Off unless `MAQ_API_SCALPING_PAPER=1` AND an activation of the exact `PROTOCOL_SHA256` + configuration sha (new
   password + code, every gate of `protocol.gates`). Never activate on the operator's behalf, never start it from a
   script.
-- `ScalpingConfig` bounds ARE the hard limits (0.25 % / 5 / 1.25 % / 3 % / 900 s / R >= 1): never raise one. The saved
+- `APPROVED_BOUNDS` (0.25 % / 5 / 1.25 % / 3 % / 900 s / R >= 1) are the hard limits of protocols 1 to 4 and part of their
+  sha: never change one. From protocol 5 on (OD-49, operator 2026-12-23) the operator chooses the risk values
+  (`ScalpingConfig`), and the shared limits of `risk_config.yaml` do not apply to this virtual account (`OWN_LIMITS`,
+  `TickEngine.limits`; its margin rule does). Never lower the cost floors, the quote age, R >= 1 or the 5 slots. The saved
   configuration (`config_versions` `scalping_config`) is that of the NEXT activation and may be saved while an
   experiment runs. Its readers: `control.activate` (binds it), `protocol.gates`, the shadow's `_start` and the page's
   next-activation block; the engine, its positions, limits and breaker use `ScalpExperiment.config` (bound by its
@@ -1148,6 +1151,8 @@ Doc: `docs/phase-3/SCALPING_EXPERIMENTAL_PAPER.md`; live ticks: `docs/architectu
 - Every ledger write of a tick goes through `ledger.observe_ticks`; `TickEngine.place` moves only when every position
   took the batch. A late tick or one behind a hole never wins and never opens. Never fall back to a polled quote or
   another terminal. `Engine` stays the engine of protocols 1 and 2: keep them byte-identical.
+- Protocol 5 is protocol 4 with the operator's own limits and is the one offered; protocol 4 runs to its end but is not
+  activated again. `SESSIONED` = 4 and 5; never compare with version 4's sha alone.
 - Protocol 4 (offered instead of version 3 under `MAQ_API_SCALPING_TICK_PROTOCOL=1`): the broker's session in New York
   time (`scalping/schedule.py`), live conditions (`protocol.LIVE_V4`), every blocked signal recorded, the loss budget
   per session (ScalpDay key `S`+date, `ledger.ensure_day(since=)` carries the session's booked losses). Protocols 1-3

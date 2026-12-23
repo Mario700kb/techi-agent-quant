@@ -69,7 +69,7 @@ def put_config(body: ConfigBody, request: Request, ctx: Ctx) -> JSONResponse:
         if refused is not None or operator is None:
             return _refused(refused or AuthError(403, "reauth_required"))
         with ctx.database.session() as db:
-            saved = control.save_config(db, operator.id, dict(body.values), body.base_version)
+            saved = control.save_config(db, ctx, operator.id, dict(body.values), body.base_version)
     except ConfigError as error:  # rolled back
         return _refused(error)
     ctx.bump()

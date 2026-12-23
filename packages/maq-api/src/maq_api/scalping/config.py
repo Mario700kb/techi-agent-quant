@@ -1,13 +1,17 @@
-"""The experimental configuration. The bounds ARE the hard limits: an operator can only choose inside them.
+"""The experimental configuration: the operator's own values.
 
-Operator decision 2026-12-19 (AQ #31, authoritative): USD 10,000 virtual, 0.25 % risk per position, at most 5 positions,
-1.25 % aggregate stop risk, 3 % daily equity drawdown, at most 15 minutes, reward/risk of at least 1 after costs.
+Defaults (operator decision 2026-12-19, AQ #31): USD 10,000 virtual, 0.25 % risk per position, at most 5 positions, 1.25 %
+aggregate stop risk, 3 % daily equity drawdown, at most 15 minutes, reward/risk of at least 1 after costs. Until protocol 4
+those were also the hard limits (``APPROVED_BOUNDS``, part of each of these frozen protocols). Operator decision 2026-12-23
+(OD-49): from protocol 5 on the operator chooses the risk values freely. What stays bounded is what keeps a result honest or
+what the ledger can store: the cost floors, the age of a quote, reward/risk of at least 1 and the 5 slots.
 A configuration is identified by its sha256; a running experiment never changes its configuration.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from typing import Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -25,20 +29,20 @@ KEY: Final = "paper"
 class ScalpingConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
-    risk_per_position: float = Field(default=0.0025, gt=0, le=0.0025)
+    risk_per_position: float = Field(default=0.0025, gt=0, le=1.0)
     max_positions: int = Field(default=5, ge=1, le=MAX_SLOTS)
-    max_aggregate_risk: float = Field(default=0.0125, gt=0, le=0.0125)
-    daily_drawdown_limit: float = Field(default=0.03, gt=0, le=0.03)
-    max_holding_seconds: int = Field(default=900, ge=30, le=900)
+    max_aggregate_risk: float = Field(default=0.0125, gt=0, le=1.0)
+    daily_drawdown_limit: float = Field(default=0.03, gt=0, le=1.0)
+    max_holding_seconds: int = Field(default=900, ge=30, le=43_200)
     min_reward_risk: float = Field(default=1.0, ge=1.0, le=5.0)
     # anti-churn: a safety limit, not a daily trade quota
-    entry_cooldown_seconds: int = Field(default=30, ge=10, le=3600)
-    max_entries_per_minute: int = Field(default=2, ge=1, le=3)
-    strategy_loss_cooldown_seconds: int = Field(default=300, ge=60, le=3600)
-    entry_spacing_atr: float = Field(default=0.5, ge=0.25, le=5.0)
+    entry_cooldown_seconds: int = Field(default=30, ge=1, le=86_400)
+    max_entries_per_minute: int = Field(default=2, ge=1, le=60)
+    strategy_loss_cooldown_seconds: int = Field(default=300, ge=1, le=86_400)
+    entry_spacing_atr: float = Field(default=0.5, ge=0.01, le=50.0)
     # market data
     max_quote_age_seconds: float = Field(default=5.0, ge=1.0, le=5.0)
-    max_spread: float = Field(default=0.40, gt=0, le=0.40)
+    max_spread: float = Field(default=0.40, gt=0, le=10.0)
     intent_validity_seconds: int = Field(default=10, ge=4, le=15)
     # modelled costs: assumptions, never below the recorded ones (SQ-XAU-SCALP-01)
     commission_per_lot: float = Field(default=7.0, ge=7.0, le=50.0)
@@ -64,14 +68,19 @@ def sha256(config: ScalpingConfig) -> str:
     return cv.sha256(content(config))
 
 
-def _validate(value: dict[str, Any], _: Session) -> dict[str, Any]:
+def validated(value: Mapping[str, Any]) -> ScalpingConfig:
+    """The configuration, or a ``VersionError`` that names the first wrong field."""
     try:
-        return content(ScalpingConfig.model_validate(value))
+        return ScalpingConfig.model_validate(value)
     except ValidationError as error:
         first = error.errors()[0]
         field = ".".join(str(p) for p in first["loc"]) or None
         raise cv.VersionError(422, "invalid_scalping_config", f"{field or 'configuration'}: {first['msg']}",
                               field) from None  # fmt: skip
+
+
+def _validate(value: dict[str, Any], _: Session) -> dict[str, Any]:
+    return content(validated(value))
 
 
 cv.register(cv.KindSpec(KIND, mode="single", validate=_validate, label="Scalping Experimental PAPER"))
@@ -93,6 +102,34 @@ def for_protection(value: Any) -> ScalpingConfig:
         if isinstance(cost, int | float) and not isinstance(cost, bool) and math.isfinite(cost):
             base[name] = max(base[name], float(cost))
     return ScalpingConfig.model_construct(**base)
+
+
+#: The hard limits of protocols 1 to 4. Part of their frozen text: never changed.
+APPROVED_BOUNDS: Final[dict[str, dict[str, float]]] = {
+    "risk_per_position": {"min": 0, "max": 0.0025, "default": 0.0025},
+    "max_positions": {"min": 1, "max": 5, "default": 5},
+    "max_aggregate_risk": {"min": 0, "max": 0.0125, "default": 0.0125},
+    "daily_drawdown_limit": {"min": 0, "max": 0.03, "default": 0.03},
+    "max_holding_seconds": {"min": 30, "max": 900, "default": 900},
+    "min_reward_risk": {"min": 1.0, "max": 5.0, "default": 1.0},
+    "entry_cooldown_seconds": {"min": 10, "max": 3600, "default": 30},
+    "max_entries_per_minute": {"min": 1, "max": 3, "default": 2},
+    "strategy_loss_cooldown_seconds": {"min": 60, "max": 3600, "default": 300},
+    "entry_spacing_atr": {"min": 0.25, "max": 5.0, "default": 0.5},
+    "max_quote_age_seconds": {"min": 1.0, "max": 5.0, "default": 5.0},
+    "max_spread": {"min": 0, "max": 0.4, "default": 0.4},
+    "intent_validity_seconds": {"min": 4, "max": 15, "default": 10},
+    "commission_per_lot": {"min": 7.0, "max": 50.0, "default": 7.0},
+    "slippage_per_side": {"min": 0.1, "max": 2.0, "default": 0.1},
+    "session_start_hour": {"min": 1, "max": 19, "default": 7},
+    "session_end_hour": {"min": 2, "max": 20, "default": 20},
+}
+
+
+def outside(config: ScalpingConfig, limits: Mapping[str, Mapping[str, float]]) -> list[str]:
+    """The fields of ``config`` that a protocol with these hard limits does not allow."""
+    values = content(config)
+    return [k for k, b in limits.items() if not b["min"] <= values[k] <= b["max"]]
 
 
 def bounds() -> dict[str, dict[str, float]]:
