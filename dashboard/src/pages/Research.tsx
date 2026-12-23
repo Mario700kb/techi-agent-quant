@@ -721,6 +721,31 @@ function DevelopmentLearningCard({ d, hypotheses }: { d: NonNullable<ResearchLea
           ]} />
         </TechDetails>
       )}
+      {d.market_adjusted && (
+        <TechDetails summary={t("Results without the market's own move")}>
+          <p className="mb-2 text-xs text-ink-3"><T>Development data only, never a gate and never sent to the generator. The benchmark is the median of random strategies with the same trade count, sides, holding times, volumes and costs.</T></p>
+          <DataTable rows={Object.entries(d.market_adjusted.timeframes).map(([tf, x]) => ({ tf, ...x }))} rowKey={(r) => r.tf} dense columns={[
+            { key: "tf", header: "Timeframe", cell: (r) => r.tf },
+            { key: "n", header: "Versions", align: "right", cell: (r) => r.versions },
+            { key: "out", header: "Too few trades or no data", align: "right", cell: (r) => r.small_sample + r.unavailable },
+            { key: "net", header: "Positive net", align: "right", cell: (r) => r.net_positive },
+            { key: "without", header: "Positive without the market", align: "right", cell: (r) => r.net_positive_without_market },
+            { key: "bench", header: "Above the matched benchmark", align: "right", cell: (r) => `${r.above_benchmark} / ${r.compared}` },
+            { key: "both", header: "All three", align: "right", cell: (r) => r.net_positive_and_both },
+          ]} />
+          <DataTable rows={d.records.filter((r) => r.eligible && r.market?.status === "available")} rowKey={(r) => r.evidence_id} dense columns={[
+            { key: "v", header: "Strategy version", cell: (r) => <code>{short(r.strategy_version)}</code> },
+            { key: "tf", header: "Timeframe", cell: (r) => r.timeframe ?? DASH },
+            { key: "net", header: "Net", align: "right", cell: (r) => money(r.market?.whole?.net ?? null) },
+            { key: "market", header: "Market part", align: "right", cell: (r) => money(r.market?.whole?.market_part ?? null) },
+            { key: "without", header: "Net without the market", align: "right", cell: (r) => money(r.market?.whole?.net_without_market ?? null) },
+            { key: "buy", header: "BUY without the market", align: "right", cell: (r) => money(r.market?.by_side?.buy.net_without_market ?? null) },
+            { key: "sell", header: "SELL without the market", align: "right", cell: (r) => money(r.market?.by_side?.sell.net_without_market ?? null) },
+            { key: "bench", header: "Net above the benchmark", align: "right", cell: (r) => money(r.market?.benchmark?.net_above_benchmark ?? null) },
+          ]} />
+          <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-ink-3">{d.market_adjusted.limitations.map((x) => <li key={x}>{st(x)}</li>)}</ul>
+        </TechDetails>
+      )}
       <TechDetails summary={t("Lessons by evidence record")}>
         <DataTable rows={d.records} rowKey={(r) => r.evidence_id} dense columns={[
           { key: "id", header: "Evidence", cell: (r) => <code>{short(r.evidence_id)}</code> },

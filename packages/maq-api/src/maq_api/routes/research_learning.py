@@ -34,6 +34,7 @@ from maq_api.db.models import ResearchEvidence, ResearchEvidenceTrade
 from maq_api.research import (
     agents,
     diagnostics,
+    directional,
     evidence,
     firewall,
     ledger_cache,
@@ -129,6 +130,7 @@ class _Reads:
         self._built: dict[str, dict[str, Any]] = {}
         self._returns: dict[str, dict[Any, float]] = {}
         self._costs: dict[str, dict[str, Any]] = {}
+        self._market: dict[str, dict[str, Any]] = {}
 
     def _check(self, key: str) -> None:
         if key in self._refused:
@@ -173,6 +175,15 @@ class _Reads:
             self._costs[key] = _breakdown(self.rows(key), assumption, row.source)
         return self._costs[key]
 
+    def market(self, row: Any) -> dict[str, Any]:
+        """``directional.from_fills`` of one record: its result without the market's own move, beside the recorded
+        median of the random strategies with the same trade structure."""
+        key = str(row.evidence_id)
+        if key not in self._market:
+            median = ((row.metrics or {}).get("benchmark") or {}).get("median")
+            self._market[key] = directional.from_fills(self.rows(key), benchmark_median=median)
+        return self._market[key]
+
     def diagnostics(self, row: Any) -> dict[str, Any]:
         """``diagnostics.build(_record(row), rows)`` of one record (the record is the same row in every reader)."""
         key = str(row.evidence_id)
@@ -186,6 +197,7 @@ class _Reads:
                 self.returns(row)
             if self.assumptions is not None:
                 self.costs(row)
+                self.market(row)
         return self._built[key]
 
 
@@ -292,7 +304,9 @@ def campaigns_monitor(
     produced, refused proposals, cost). Tier-G / Tier-X observations stay in ``lessons``; nothing is reclassified.
     P1-03 / P1-04 (derived on read, informational, never stored): the per-record execution cost breakdown, the lesson
     -> request -> candidate -> outcome attribution, the recurring weaknesses per timeframe and the firewall-checked
-    cross-timeframe mechanism preview (never sent anywhere)."""
+    cross-timeframe mechanism preview (never sent anywhere). ``market`` / ``market_adjusted``
+    (``techi-market-adjusted/1``): each record's result without the market's own move and beside the matched random
+    strategies; for the operator only, never in a lesson or a generator payload."""
     from maq_api.research import campaigns, dev_lessons
 
     reads = _Reads(db, _cost_assumptions(db)) if reads is None else reads
@@ -300,6 +314,7 @@ def campaigns_monitor(
                        for d in cv.documents(db, campaigns.KIND)), key=lambda x: str(x[0]))  # fmt: skip
     pairs = _stress_pairs(contents)
     rows, metrics, current, eligible, costs, values = [], {}, set(), set(), {}, {}
+    markets: dict[str, dict[str, Any]] = {}
     total = int(db.scalar(select(func.count()).select_from(ResearchEvidence)) or 0)
     newest = db.execute(select(*_EVIDENCE).order_by(ResearchEvidence.imported_at.desc(),
                                                     ResearchEvidence.evidence_id.desc()).limit(MAX_MONITORED))  # fmt: skip
@@ -333,12 +348,16 @@ def campaigns_monitor(
         breakdown = reads.costs(row)
         if breakdown.get("status") == "consistent" and breakdown.get("totals"):
             costs[row.evidence_id] = breakdown["totals"]
+        markets[row.evidence_id] = reads.market(row)
         rows.append({"evidence_id": row.evidence_id, "strategy_version": row.strategy_version,
                      "timeframe": row.timeframe, "eligible": found["eligible"], "reasons": found["reasons"],
                      "lessons": [{"kind": x["kind"], "observation": x["observation"],
                                   "hypothesis": (x["hypothesis"] or {}).get("title")} for x in built],
                      "costs": {k: breakdown.get(k) for k in ("status", "totals", "fill_check", "value_per_lot", "unavailable")
-                               if k in breakdown}})  # fmt: skip
+                               if k in breakdown},
+                     # the label and the limitations stand once, in the summary (``market_adjusted``)
+                     "market": {k: v for k, v in markets[row.evidence_id].items()
+                                if k != "limitations" and k not in directional.LABEL}})  # fmt: skip
     rounds = []
     for key, c in contents:
         for r in c.get("ai") or []:
@@ -366,6 +385,9 @@ def campaigns_monitor(
             "limits": {"max_records": MAX_MONITORED, "records_total": total, "truncated": total > MAX_MONITORED},
             "attribution": dev_lessons.attribution(contents, metrics, by_key, current, values),
             "weaknesses": dev_lessons.weaknesses(versions),
+            "market_adjusted": directional.market_summary({
+                v: (str(x.get("timeframe") or "unknown"), markets[e]) for v, x in versions.items()
+                if (e := str(x.get("gating_evidence") or "")) in markets and e in eligible}),
             "cross_timeframe": {"preview": preview, "firewall": check, "sent": False,
                                 "notice": dev_lessons.INFORMATIONAL}}  # fmt: skip
 

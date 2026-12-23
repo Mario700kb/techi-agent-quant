@@ -253,3 +253,111 @@ def test_the_command_refuses_holdout_bars(
     ev.write_bytes(evidence.trades_csv([]))
     assert cli(["research", "directional", "--evidence", str(ev), "--bars", str(bars)]) == 3
     assert "holdout_refused" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------------- techi-market-adjusted/1 (learning view)
+def test_open_minutes_count_only_the_hours_the_market_is_open() -> None:
+    def at(text: str) -> float:
+        return directional._open_minutes(datetime.fromisoformat(text))
+
+    # winter: the day closes at 22:00 UTC, reopens at 23:00; the week closes on Friday and reopens on Sunday
+    assert at("2025-01-15T12:30+00:00") - at("2025-01-15T11:00+00:00") == 90
+    assert at("2025-01-15T23:30+00:00") - at("2025-01-15T21:30+00:00") == 60
+    assert at("2025-01-19T23:30+00:00") - at("2025-01-17T21:30+00:00") == 60
+    assert at("2025-01-18T15:00+00:00") == at("2025-01-17T22:00+00:00") == at("2025-01-19T23:00+00:00")
+    # summer: one hour earlier in UTC; a whole week across the clock change of 2025-03-09 is 5 x 23 hours
+    assert at("2025-07-16T22:30+00:00") - at("2025-07-16T20:30+00:00") == 60
+    assert at("2025-03-13T16:00+00:00") - at("2025-03-06T17:00+00:00") == 5 * 23 * 60
+
+
+def test_the_learning_view_agrees_with_the_bar_based_separation() -> None:
+    """One formula: the recorded fills give the drift ``diagnose`` reads from the bars, spread over open-market
+    minutes instead of calendar minutes."""
+    data, times, opens = rising()
+    rows = [trade(k, "buy" if k % 3 else "sell", times, opens, a, a + 60)
+            for k, a in enumerate(range(300, N - 100, 97))]  # fmt: skip
+    money = run(data, rows)["decomposition"]["money"]
+    view = directional.from_fills(rows)
+    assert view["status"] == "available" and view["generator_visible"] is False and view["gating"] is False
+    first = datetime.fromisoformat(rows[0]["entry_time"])
+    last = max(datetime.fromisoformat(r["exit_time"]) for r in rows)
+
+    def signed(minutes: Any) -> float:
+        return sum((1 if r["side"] == "buy" else -1) * minutes(datetime.fromisoformat(r["entry_time"]),
+                                                               datetime.fromisoformat(r["exit_time"])) for r in rows)  # fmt: skip
+
+    def calendar(a: datetime, b: datetime) -> float:
+        return (b - a).total_seconds() / 60
+
+    def is_open(a: datetime, b: datetime) -> float:
+        return directional._open_minutes(b) - directional._open_minutes(a)
+
+    ratio = (signed(is_open) / is_open(first, last)) / (signed(calendar) / calendar(first, last))
+    assert view["whole"]["market_part"] == pytest.approx(money["drift_component"] * ratio, rel=0.02)
+    assert view["whole"]["gross"] == pytest.approx(money["gross"], abs=0.01)
+    w = view["whole"]
+    assert w["market_part"] + w["strategy_part"] == pytest.approx(w["gross"], abs=0.02)
+    for key in ("trades", "gross", "net", "market_part", "strategy_part"):
+        total = sum(view["by_side"][s][key] for s in ("buy", "sell"))
+        assert total == pytest.approx(w[key], abs=0.03)
+    assert directional.from_fills(evidence.read_trades(evidence.trades_csv(rows))) == view  # stored text rows
+
+
+def test_an_intraday_long_gets_its_whole_share_of_the_market_move() -> None:
+    """Held for five open hours, never overnight: calendar minutes would leave about a third of its drift to nights and
+    weekends, and call that part skill."""
+    data, times, opens = rising()
+    rows = [trade(k, "buy", times, opens, a, a + 60) for k, a in enumerate(range(300, N - 100, 97))
+            if times[a + 60] - times[a] == 60 * (times[301] - times[300])]  # fmt: skip
+    calendar = run(data, rows)["decomposition"]["money"]["drift_component"]
+    assert directional.from_fills(rows)["whole"]["market_part"] > 1.3 * calendar > 0
+
+
+def test_profit_of_longs_that_is_only_the_market_is_named_as_such() -> None:
+    """The learning error this view exists for: in a rising market random longs win and random shorts lose, which reads
+    like "trade the long side only". Without the market's move neither side earns anything."""
+    _, times, opens = rising()
+    rows = [trade(k, "buy" if k % 2 else "sell", times, opens, a, a + 60, spread=1.0)
+            for k, a in enumerate(range(300, N - 100, 60))]  # fmt: skip
+    view = directional.from_fills(rows, benchmark_median=0.0)
+    buy, sell = view["by_side"]["buy"], view["by_side"]["sell"]
+    assert buy["net"] > 0 > sell["net"] and view["market_move"] > 0
+    assert buy["net_without_market"] < 0 and view["sides_carried_by_market"] == ["buy"]
+    assert buy["market_part"] > 0 > sell["market_part"]
+
+
+def test_timing_survives_when_the_market_part_is_removed() -> None:
+    _, times, opens = rising()
+    rows = []
+    for k, a in enumerate(range(300, N - 100, 60)):  # a perfect-foresight side: skill by construction, both sides
+        rows.append(trade(k, "buy" if opens[a + 40] > opens[a] else "sell", times, opens, a, a + 40))
+    view = directional.from_fills(rows, benchmark_median=1.0)
+    assert view["whole"]["net"] > 0 and view["whole"]["net_without_market"] > 0
+    assert view["benchmark"]["net_above_benchmark"] == pytest.approx(view["whole"]["net"] - 1.0, abs=0.01)
+
+
+@pytest.mark.parametrize(("change", "reason"), [
+    ({"volume": ""}, "volume"), ({"exit_time": ""}, "time"), ({"side": "?"}, "side"),
+    ({"entry_time": "2026-08-10T00:00:00Z", "exit_time": "2026-08-10T01:00:00Z"}, "protected"),
+])  # fmt: skip
+def test_missing_or_protected_data_is_unavailable_never_estimated(change: dict[str, Any], reason: str) -> None:
+    _, times, opens = rising()
+    rows = [trade(k, "buy", times, opens, a, a + 60) for k, a in enumerate((300, 500, 700))]
+    view = directional.from_fills([*rows[:2], {**rows[2], **change}])
+    assert view["status"] == "unavailable" and reason in view["reason"] and "whole" not in view
+    assert directional.from_fills(rows[:1])["status"] == "unavailable"
+    small = directional.from_fills(rows)
+    assert small["sufficient"] is False and small["benchmark"] == {"available": False}
+
+
+def test_the_summary_counts_each_version_once_and_keeps_small_samples_apart() -> None:
+    _, times, opens = rising()
+    longs = [trade(k, "buy", times, opens, a, a + 60, spread=1.0) for k, a in enumerate(range(300, N - 100, 60))]
+    carried = directional.from_fills(longs, benchmark_median=1e9)
+    small = directional.from_fills(longs[:5])
+    out = directional.market_summary({"a": ("H1", carried), "b": ("H1", small),
+                                      "c": ("M15", directional.from_fills([]))})  # fmt: skip
+    assert out["timeframes"]["H1"] == {
+        "versions": 2, "unavailable": 0, "small_sample": 1, "net_positive": 1, "net_positive_without_market": 0,
+        "compared": 1, "above_benchmark": 0, "net_positive_and_both": 0}  # fmt: skip
+    assert out["timeframes"]["M15"]["unavailable"] == 1 and out["gating"] is False

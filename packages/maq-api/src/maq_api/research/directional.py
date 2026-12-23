@@ -30,12 +30,13 @@ import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final
 
 from maq_api.research import evidence, regimes
 from maq_api.research.dataset_profile import Loaded
 from maq_api.research.jobs import PROTECTED_FROM
+from maq_markets.sessions import NEW_YORK
 
 FORMAT: Final = "techi-directional/1"
 PARAMS: Final[Mapping[str, Any]] = {
@@ -232,6 +233,16 @@ def _group(
     return out
 
 
+def _verdict(move: float, share: float | None) -> str:
+    if move <= 0:
+        return "no_positive_result"
+    if share is not None and share >= PARAMS["largely_explained_min_share"]:
+        return "largely_explained_by_directional_drift"
+    if share is not None and share >= PARAMS["partly_explained_min_share"]:
+        return "partly_explained_by_directional_drift"
+    return "not_explained_by_directional_drift"
+
+
 def _value_per_price_unit(meta: Mapping[str, str]) -> float | None:
     try:
         tick_value, tick_size = float(meta["tick_value"]), float(meta["tick_size"])
@@ -280,16 +291,8 @@ def diagnose(
                  "net": _r(sum(t.net for t in trades)),
                  "gross_excess_over_drift": _r(sum(t.gross for t in trades) - drift_money),
                  "net_excess_over_drift": _r(sum(t.net for t in trades) - drift_money)}  # fmt: skip
-    p = PARAMS
-    move, share = primary["strategy_move"] or 0.0, primary["drift_share_of_strategy_move"]
-    if move <= 0:
-        verdict = "no_positive_result"
-    elif share is not None and share >= p["largely_explained_min_share"]:
-        verdict = "largely_explained_by_directional_drift"
-    elif share is not None and share >= p["partly_explained_min_share"]:
-        verdict = "partly_explained_by_directional_drift"
-    else:
-        verdict = "not_explained_by_directional_drift"
+    share = primary["drift_share_of_strategy_move"]
+    verdict = _verdict(primary["strategy_move"] or 0.0, share)
     buys = [t for t in trades if t.side > 0]
     held = sum(t.minutes for t in trades)
     long_share = len(buys) / len(trades)
@@ -360,3 +363,112 @@ def summary_lines(d: dict[str, Any]) -> list[str]:
         lines.append(f"regime {name}: trades {v['trades']} net {v['net']} win_rate {v['win_rate']}")
     lines.append(f"sha256 {d['sha256']}")
     return lines
+
+
+# ---------------------------------------------------------------------------- the learning view (on read, no bars)
+# ``techi-market-adjusted/1``: the same drift separation from the RECORDED fills of one evidence record, for the
+# learning monitor, which holds the trades but no bars. Beside it stands the comparison the evidence already carries:
+# the median of the random strategies with the same trade count, side mix, holding times, volumes and costs
+# (``protocol.benchmark``). Nothing is stored or re-run; the record, its metrics and its lessons are never changed.
+MARKET_FORMAT: Final = "techi-market-adjusted/1"
+OPEN_MINUTES_A_DAY: Final = 23 * 60
+MARKET_LIMITATIONS: Final = (
+    "the market reference is the record's own first entry and last exit fill (spread and slippage included), not a bar",
+    "the drift is spread evenly over the hours the market is open (Sunday 18:00 to Friday 17:00 New York without the "
+    "daily hour from 17:00); holidays count as open",
+    "one straight line over the whole span: a market that rose and fell inside it is not separated",
+    "a development observation, never evidence of an edge and never a gate",
+)
+
+
+def _open_minutes(when: datetime) -> float:
+    """Open-market minutes from a fixed Monday to ``when`` (differences count; O(1)). ``techi-directional/1`` keeps its
+    calendar minutes; here they would leave a third of the drift to nights and weekends an intraday strategy never
+    holds, and flatter it. In New York time + 6 h a session day opens at 00:00, closes at 23:00, Monday to Friday."""
+    local = when.astimezone(NEW_YORK).replace(tzinfo=None) + timedelta(hours=6)
+    weeks, day = divmod((local.date() - date(2001, 1, 1)).days, 7)  # 2001-01-01: a Monday
+    minute = local.hour * 60 + local.minute + local.second / 60
+    today = min(minute, OPEN_MINUTES_A_DAY) if day < 5 else 0.0
+    return (weeks * 5 + min(day, 5)) * OPEN_MINUTES_A_DAY + today
+
+
+def _unavailable(reason: str) -> dict[str, Any]:
+    return {"format": MARKET_FORMAT, **LABEL, "status": "unavailable", "reason": reason}
+
+
+def from_fills(rows: Sequence[Mapping[str, Any]], *, benchmark_median: float | None = None,
+               min_trades: int = 30) -> dict[str, Any]:  # fmt: skip
+    """``techi-market-adjusted/1`` of one record's trade rows, in account currency (missing data: ``unavailable``).
+
+    Per trade: market part = side x drift per open-market minute x open minutes held x volume x value per price unit; strategy part =
+    gross - market part; net = market part + strategy part - commission + swap. The value per price unit is the
+    record's own (median of gross / (price move x volume); one contract per record)."""
+    parsed: list[tuple[int, datetime, datetime, float, float, float, float, float]] = []
+    for row in rows:
+        side = SIDES.get(str(row.get("side", "")).lower())
+        values = [_num(row.get(k)) for k in ("entry_price", "exit_price", "volume", "gross", "net")]
+        if side is None or not row.get("entry_time") or not row.get("exit_time") or None in values:
+            return _unavailable("a trade has no side, time, price, volume, gross or net")
+        entry, exit_ = _time(row["entry_time"]), _time(row["exit_time"])
+        if entry >= PROTECTED_FROM or exit_ >= PROTECTED_FROM:
+            return _unavailable("a trade lies in the protected window")
+        ep, xp, volume, gross, net = (float(v) for v in values if v is not None)
+        if volume <= 0 or exit_ < entry:
+            return _unavailable("a trade has no positive volume or ends before it starts")
+        parsed.append((side, entry, exit_, ep, xp, volume, gross, net))
+    if len(parsed) < 2:
+        return _unavailable("fewer than two trades")
+    per_unit = sorted(g / (s * (xp - ep) * v) for s, _, _, ep, xp, v, g, _ in parsed if xp != ep and g)
+    first, last = min(parsed, key=lambda t: t[1]), max(parsed, key=lambda t: t[2])
+    span = _open_minutes(last[2]) - _open_minutes(first[1])
+    if not per_unit or per_unit[len(per_unit) // 2] <= 0 or span <= 0:
+        return _unavailable("no trade gives a value per price unit, or the trades span no time")
+    value, drift = per_unit[len(per_unit) // 2], (last[4] - first[3]) / span
+
+    def part(trades: Sequence[tuple[int, datetime, datetime, float, float, float, float, float]]) -> dict[str, Any]:
+        market = sum(s * drift * (_open_minutes(x) - _open_minutes(e)) * v * value for s, e, x, _, _, v, _, _ in trades)
+        gross, net, n = sum(t[6] for t in trades), sum(t[7] for t in trades), len(trades)
+        return {"trades": n, "sufficient": n >= min_trades, "gross": _r(gross, 2), "net": _r(net, 2),
+                "market_part": _r(market, 2), "strategy_part": _r(gross - market, 2),
+                "net_without_market": _r(net - market, 2),
+                "net_without_market_per_trade": _r((net - market) / n, 4) if n else None,
+                "market_share_of_gross": _share(market, gross) if gross > 0 else None}  # fmt: skip
+
+    whole = part(parsed)
+    sides = {name: part([t for t in parsed if t[0] == sign]) for name, sign in (("buy", 1), ("sell", -1))}
+    benchmark = {"available": False} if benchmark_median is None else {
+        "available": True, "format": "techi-random-benchmark/1", "statistic": "median",
+        "matched": ["trade count", "side mix", "holding time", "volume", "costs"],
+        "median_net": _r(float(benchmark_median), 2),
+        "net_above_benchmark": _r(sum(t[7] for t in parsed) - float(benchmark_median), 2)}  # fmt: skip
+    return {"format": MARKET_FORMAT, **LABEL, "status": "available", "sufficient": len(parsed) >= min_trades,
+            "market_move": _r(last[4] - first[3], 2), "verdict": _verdict(whole["gross"], whole["market_share_of_gross"]),
+            "whole": whole, "by_side": sides,
+            # a side whose profit disappears without the market's own move: no reason to trade that side only
+            "sides_carried_by_market": [k for k, v in sides.items() if v["net"] > 0 >= v["net_without_market"]],
+            "benchmark": benchmark, "limitations": list(MARKET_LIMITATIONS)}  # fmt: skip
+
+
+def market_summary(versions: Mapping[str, tuple[str, Mapping[str, Any]]]) -> dict[str, Any]:
+    """Per timeframe, over the gating development record of each version (``version -> (timeframe, from_fills)``):
+    how many are profitable, still are without the market's move, and beat the matched random strategies."""
+    out: dict[str, dict[str, int]] = {}
+    for timeframe, view in versions.values():
+        row = out.setdefault(timeframe, {"versions": 0, "unavailable": 0, "small_sample": 0, "net_positive": 0,
+                                         "net_positive_without_market": 0, "compared": 0, "above_benchmark": 0,
+                                         "net_positive_and_both": 0})  # fmt: skip
+        row["versions"] += 1
+        if view.get("status") != "available":
+            row["unavailable"] += 1
+            continue
+        if not view["sufficient"]:
+            row["small_sample"] += 1
+            continue
+        positive, without = view["whole"]["net"] > 0, view["whole"]["net_without_market"] > 0
+        compared = bool(view["benchmark"]["available"])
+        above = compared and view["benchmark"]["net_above_benchmark"] > 0
+        for key, hit in (("net_positive", positive), ("net_positive_without_market", without), ("compared", compared),
+                         ("above_benchmark", above), ("net_positive_and_both", positive and without and above)):  # fmt: skip
+            row[key] += int(hit)
+    return {"format": MARKET_FORMAT, **LABEL, "timeframes": dict(sorted(out.items())),
+            "limitations": list(MARKET_LIMITATIONS)}  # fmt: skip

@@ -412,6 +412,9 @@ def test_the_learning_monitor_adds_costs_attribution_and_weaknesses_on_read(
     )
     assert dev["weaknesses"]["format"] == "techi-learning-weaknesses/1"
     assert "never a gate" in dev["weaknesses"]["notice"]
+    assert record["market"]["format"] == "techi-market-adjusted/1" and "limitations" not in record["market"]
+    # synthetic evidence is never eligible: shown per record, never counted in the summary
+    assert dev["market_adjusted"]["timeframes"] == {} and dev["market_adjusted"]["generator_visible"] is False
     assert (
         dev["cross_timeframe"]["sent"] is False
         and dev["cross_timeframe"]["firewall"]["generator_facing"] is True

@@ -410,3 +410,85 @@ class TestFeatures:
             ca.compute(times, xau, {s: v for s, v in aligned.items() if s != "XAGUSD"})
         with pytest.raises(ValueError, match="xau_closes"):
             ca.compute(times, xau[:-1], aligned)
+
+
+# --------------------------------------------------------------------------- H1 dollar / silver data under gold decisions
+def _walk(symbol: str, start: datetime, n: int, seed: int, base: float) -> ms.Series:
+    rng, p, rows = random.Random(seed), base, []
+    for k in range(n):
+        o, p = p, p * math.exp(rng.gauss(0, 0.002))
+        rows.append((start + k * H1, o, max(o, p) * 1.0001, min(o, p) * 0.9999, p))
+    return ms.Series(symbol, 60, tuple(rows), SRC)
+
+
+class TestHourlySecondariesUnderFasterDecisions:
+    """What a cross-market hypothesis relies on: gold decides on M15 or H1, the dollar and silver bars are H1."""
+
+    #: a week across the US clock change of 2026-03-08 (the bars are UTC: no hour repeats or disappears)
+    start = datetime(2026, 3, 5, 0, 0, tzinfo=UTC)
+    hours = 24 * 40
+
+    def _columns(self, step: timedelta, legs: dict[str, ms.Series], gold: list[float]) -> dict[str, list[float | None]]:
+        from maq_api.features import featurefile
+
+        times = [self.start + (k + 1) * step for k in range(len(gold))]
+        return featurefile.external_columns(times, gold, legs, max_staleness=3 * step)
+
+    def _legs(self) -> dict[str, ms.Series]:
+        base = {"EURUSD": 1.1, "USDJPY": 150.0, "GBPUSD": 1.27, "USDCHF": 0.9, "XAGUSD": 23.0}
+        return {s: _walk(s, self.start, self.hours, i, b) for i, (s, b) in enumerate(base.items())}
+
+    def test_an_m15_decision_reads_only_the_last_closed_hour(self) -> None:
+        sec = self._legs()["EURUSD"]
+        decisions = [self.start + (k + 1) * timedelta(minutes=15) for k in range(self.hours * 4)]
+        got = ms.align(decisions, sec, max_staleness=timedelta(minutes=45))
+        by_open = {r[0]: r[4] for r in sec.rows}
+        for t, v in zip(decisions, got, strict=True):
+            hour = t.replace(minute=0)  # the bar that CLOSED at this full hour opened one hour earlier
+            assert v == by_open.get(hour - H1)
+        assert got[:3] == [None, None, None]  # nothing has closed yet: never the running bar
+
+    @pytest.mark.parametrize("minutes", [15, 60])
+    def test_changing_the_running_and_later_hours_never_changes_a_decision(self, minutes: int) -> None:
+        step, legs = timedelta(minutes=minutes), self._legs()
+        n = self.hours * 60 // minutes
+        rng = random.Random(77)
+        gold = [2000.0 * math.exp(rng.gauss(0, 0.001)) for _ in range(n)]
+        cut = self.start + timedelta(hours=self.hours - 48)
+        shocked = {s: ms.Series(s, 60, tuple(r if r[0] + H1 <= cut else (r[0], *(v * 1.3 for v in r[1:]))
+                                             for r in x.rows), SRC) for s, x in legs.items()}  # fmt: skip
+        before, after = self._columns(step, legs, gold), self._columns(step, shocked, gold)
+        known = int((cut - self.start) / step)  # decisions up to and including the cut
+        for name in ca.FEATURES:
+            assert before[name][:known] == after[name][:known]
+        assert before["usd_ret_z"][known - 1] is not None  # the comparison is not about empty values
+        assert before["usd_ret_24"][known + 4 :] != after["usd_ret_24"][known + 4 :]
+
+    def test_a_missing_hour_of_one_leg_gives_no_value_and_never_an_old_one(self) -> None:
+        legs = self._legs()
+        hole = self.start + timedelta(hours=700)
+        legs["USDCHF"] = ms.Series("USDCHF", 60, tuple(
+            r for r in legs["USDCHF"].rows if not hole <= r[0] < hole + 6 * H1), SRC)  # fmt: skip
+        got = self._columns(H1, legs, [2000.0 + k % 7 for k in range(self.hours)])["usd_ret_24"]
+        # decision index i closes at start + (i + 1) h; bars 700..705 are missing, three hours are bridged
+        assert [got[i] is None for i in range(699, 707)] == [False] * 4 + [True] * 3 + [False]
+
+    def test_lags_are_bars_not_hours_and_the_silver_correlation_needs_hourly_decisions(self) -> None:
+        """Pinned limits for whoever writes a hypothesis: 24 bars are 24 h on H1 and 6 h on M15; and on M15 the H1
+        silver price moves once in four decisions, so ``xau_xag_corr_120`` is far too low there even for two markets
+        that move together exactly."""
+        rng, quarter = random.Random(5), [2000.0]
+        for _ in range(self.hours * 4 - 1):
+            quarter.append(quarter[-1] * math.exp(rng.gauss(0, 0.001)))
+        hourly = quarter[3::4]
+        legs = self._legs()
+        legs["XAGUSD"] = ms.Series("XAGUSD", 60, tuple((self.start + k * H1, *([p / 80] * 4))
+                                                       for k, p in enumerate(hourly)), SRC)  # fmt: skip
+        h1 = self._columns(H1, legs, hourly)
+        m15 = self._columns(timedelta(minutes=15), legs, quarter)
+        assert min(v for v in h1["xau_xag_corr_120"] if v is not None) > 0.999
+        defined = [v for v in m15["xau_xag_corr_120"] if v is not None]
+        assert statistics.mean(defined) < 0.5
+        i = self.hours - 1  # the same instant: the last hour's close
+        assert m15["xag_ret_24"][4 * i + 3] == pytest.approx(math.log(hourly[i] / hourly[i - 6]))
+        assert h1["xag_ret_24"][i] == pytest.approx(math.log(hourly[i] / hourly[i - 24]))

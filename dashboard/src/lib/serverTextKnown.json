@@ -270,5 +270,9 @@
   "this server does not read prices from the scalping terminal",
   "the terminal's account is not known",
   "the account type is not declared as Raw Spread (Settings, MT5 accounts)",
-  "no current quote from this terminal"
+  "no current quote from this terminal",
+  "the market reference is the record's own first entry and last exit fill (spread and slippage included), not a bar",
+  "the drift is spread evenly over the hours the market is open (Sunday 18:00 to Friday 17:00 New York without the daily hour from 17:00); holidays count as open",
+  "one straight line over the whole span: a market that rose and fell inside it is not separated",
+  "a development observation, never evidence of an edge and never a gate"
 ]

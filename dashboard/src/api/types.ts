@@ -2936,7 +2936,7 @@ export interface DevelopmentLearning {
   records: Array<{ evidence_id: string; strategy_version: string; eligible: boolean; reasons: string[];
     lessons: Array<{ kind: string; observation: string; hypothesis: string | null }>;
     /** P1-04: modeled execution costs derived on read from the recorded fills (absent on older servers) */
-    timeframe?: string; costs?: CostBreakdownSummary }>;
+    timeframe?: string; costs?: CostBreakdownSummary; market?: MarketAdjusted }>;
   rounds: Array<{ campaign: string; id: string | null; kind: string; status: string; source: string | null; lessons: number;
     versions: string[]; refused_proposals: number; cost_usd: number | null; error: string | null }>;
   /** the newest evidence records the monitor reads; a cut is reported, never silent */
@@ -2945,6 +2945,8 @@ export interface DevelopmentLearning {
   attribution?: LessonAttribution;
   /** P1-03: recurring weaknesses per timeframe (informational, never a gate, filter or blacklist) */
   weaknesses?: LearningWeaknesses;
+  /** the results without the market's own move (techi-market-adjusted/1, operator only, never a gate) */
+  market_adjusted?: MarketAdjustedSummary;
   /** P1-03: the generator-safe cross-timeframe mechanism preview, firewall-checked, never sent */
   cross_timeframe?: { preview: Record<string, unknown>; firewall: Record<string, unknown>; sent: false; notice: string };
 }
@@ -2990,6 +2992,20 @@ export interface LessonAttribution {
   lessons: Array<{ lesson_id: string; kind: string | null; strategy_version: string | null; requests: Array<string | null>;
     campaigns: string[]; cited: boolean; reproduced: boolean | null; candidates: string[]; outcomes: AttributionSummary }>;
   totals: AttributionSummary & { requests: number; lessons: number; reproduced: number | null };
+}
+export interface MarketPart {
+  trades: number; sufficient: boolean; gross: number; net: number; market_part: number; strategy_part: number;
+  net_without_market: number; net_without_market_per_trade: number | null; market_share_of_gross: number | null;
+}
+export interface MarketAdjusted {
+  format: string; status: "available" | "unavailable"; reason?: string; sufficient?: boolean; market_move?: number; verdict?: string;
+  whole?: MarketPart; by_side?: Record<"buy" | "sell", MarketPart>; sides_carried_by_market?: string[];
+  benchmark?: { available: boolean; format?: string; statistic?: string; matched?: string[]; median_net?: number; net_above_benchmark?: number };
+}
+export interface MarketAdjustedSummary {
+  format: string; gating: boolean; generator_visible: boolean; limitations: string[];
+  timeframes: Record<string, { versions: number; unavailable: number; small_sample: number; net_positive: number;
+    net_positive_without_market: number; compared: number; above_benchmark: number; net_positive_and_both: number }>;
 }
 export interface LearningWeaknesses {
   format: string; notice: string; recurring_share: number; g5_sample: number; codes: Record<string, string>;

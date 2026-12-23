@@ -92,6 +92,15 @@ A pass only at N_eff is **CONDITIONAL**, never a pass. The G4 threshold (DSR ≥
   - a `reproduced` validator result.
 - **Tier-X:** everything else is diagnostic only.
 
+### Results without the market's own move (`techi-market-adjusted/1`, 2026-12-23)
+
+- **Why:** in a rising market random long entries win and random short entries lose. Read alone, that looks like "trade the long side only".
+- **What:** `research.directional.from_fills` splits each record's gross into the market part (side x market move per open-market minute x time held x volume) and the strategy part, in total and per side. It uses the recorded fills only; nothing is re-run or stored.
+- **Benchmark:** the recorded median of the random strategies with the same trade count, sides, holding times, volumes and costs (`protocol.benchmark`, unchanged).
+- **Where:** `GET /research/learning`, `development.records[].market` and `development.market_adjusted` (per timeframe, the gating development record of each version), and the Learning page.
+- **Not a gate and not generator-facing:** no lesson, lesson id, policy, prompt or gate changes. Sending it to the generator would be a new lesson policy version.
+- **Limits:** one straight line over the whole span; the first and last fill stand for the market price; holidays count as open.
+
 ## 6. Validator (OD-09)
 
 - **Image:** the `research-engine` image, with the entry point `python -m research_engine.validator`.

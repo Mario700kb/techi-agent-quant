@@ -189,7 +189,9 @@ it("Learning monitors the development lessons and the improvement rounds (tier D
             robustness: { evaluated: 0, pass: 0, fail: 0 }, medians: { trades: 551, gross: -744, net: -985, stress_net: -1772 }, codes: {},
             recurring: ["no_execution_adjusted_edge"], failing_gates: { G1: 24 },
             execution_costs: { versions: 24, trades: 15345, gross_before_execution: 2466.55, spread_cost: 20034.26, slippage_cost: 7718.25,
-              commission: 6337.17, cost_per_trade: 2.2215, share_of_gross_before_execution: 13.8208 } } } } },
+              commission: 6337.17, cost_per_trade: 2.2215, share_of_gross_before_execution: 13.8208 } } } },
+        market_adjusted: { format: "techi-market-adjusted/1", gating: false, generator_visible: false, limitations: ["a development observation, never evidence of an edge and never a gate"],
+          timeframes: { H1: { versions: 9, unavailable: 1, small_sample: 2, net_positive: 5, net_positive_without_market: 1, compared: 6, above_benchmark: 3, net_positive_and_both: 1 } } } },
     },
   });
   renderApp("/learning");
@@ -197,6 +199,8 @@ it("Learning monitors the development lessons and the improvement rounds (tier D
   expect(screen.getByText("Predictions held / failed")).toBeInTheDocument();
   expect(screen.getByText("Recurring weaknesses and execution costs by timeframe")).toBeInTheDocument();
   expect(screen.getByText("no_execution_adjusted_edge")).toBeInTheDocument();
+  expect(screen.getByText("Results without the market's own move")).toBeInTheDocument();
+  expect(screen.getByText("3 / 6")).toBeInTheDocument(); // above the matched benchmark, of the versions that carry one
   expect(screen.getByText("1382%")).toBeInTheDocument(); // costs exceed the edge before costs: shown, never hidden
   expect(screen.getByText(/reproduced observations: generator-visible/)).toBeInTheDocument();
   expect(screen.getByText(/restricted observations: diagnostics only/)).toBeInTheDocument();
