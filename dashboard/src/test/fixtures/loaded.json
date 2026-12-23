@@ -5,7 +5,7 @@
       "analysis_reason": null,
       "analysis_selectable": true,
       "availability": "available",
-      "availability_checked_at": "2026-12-21T22:42:26.248887Z",
+      "availability_checked_at": "2026-12-23T20:15:53.304882Z",
       "availability_detail": "key accepted (models listed; no prompt sent)",
       "availability_latency_ms": null,
       "configuration_detail": "API account 'Claude main' (disabled, key stored; Settings \u2192 AI Providers)",
@@ -21,6 +21,7 @@
       "last_status": "ok",
       "last_success_at": "2026-11-14T09:00:00Z",
       "model": "claude-opus-5-5",
+      "paused_until": null,
       "provider": "Anthropic (Claude) API",
       "readiness": {
         "authenticated": {
@@ -52,18 +53,21 @@
           "state": "no"
         }
       },
-      "readiness_checked_at": "2026-12-21T22:42:26.248887Z",
+      "readiness_checked_at": "2026-12-23T20:15:53.304882Z",
       "role": "research",
       "state": "disabled",
       "stats": {
+        "availability_rate": 1.0,
         "avg_latency_ms": null,
         "cost_usd": null,
         "failures": 0,
+        "left_out": 0,
         "outputs": 2,
         "success_rate": 1.0,
         "successes": 2,
         "tokens_in": null,
-        "tokens_out": null
+        "tokens_out": null,
+        "validity_rate": 1.0
       },
       "transport": "api"
     },
@@ -88,6 +92,7 @@
       "last_status": "ok",
       "last_success_at": "2026-11-14T09:00:00Z",
       "model": "deepseek-ai/deepseek-v3.2",
+      "paused_until": null,
       "provider": "NVIDIA NIM (DeepSeek)",
       "readiness": {
         "authenticated": {
@@ -123,14 +128,17 @@
       "role": "research",
       "state": "unavailable",
       "stats": {
+        "availability_rate": 1.0,
         "avg_latency_ms": null,
         "cost_usd": null,
         "failures": 0,
+        "left_out": 0,
         "outputs": 2,
         "success_rate": 1.0,
         "successes": 2,
         "tokens_in": null,
-        "tokens_out": null
+        "tokens_out": null,
+        "validity_rate": 1.0
       },
       "transport": "api"
     },
@@ -149,12 +157,13 @@
       "id": "gemini",
       "last_error": "CLI timed out after 180s",
       "last_failure": "CLI timed out after 180s",
-      "last_failure_at": "2026-12-21T22:42:25Z",
+      "last_failure_at": "2026-12-23T20:15:52Z",
       "last_latency_ms": null,
-      "last_run_at": "2026-12-21T22:42:25Z",
+      "last_run_at": "2026-12-23T20:15:52Z",
       "last_status": "timeout",
       "last_success_at": null,
       "model": "gemini",
+      "paused_until": null,
       "provider": "Google (Gemini CLI)",
       "readiness": {
         "authenticated": {
@@ -190,14 +199,17 @@
       "role": "research",
       "state": "unavailable",
       "stats": {
+        "availability_rate": 0.0,
         "avg_latency_ms": null,
         "cost_usd": null,
         "failures": 2,
+        "left_out": 0,
         "outputs": 2,
         "success_rate": 0.0,
         "successes": 0,
         "tokens_in": null,
-        "tokens_out": null
+        "tokens_out": null,
+        "validity_rate": null
       },
       "transport": "cli"
     },
@@ -222,6 +234,7 @@
       "last_status": "ok",
       "last_success_at": "2026-11-14T09:00:00Z",
       "model": "gpt",
+      "paused_until": null,
       "provider": "OpenAI (Codex CLI)",
       "readiness": {
         "authenticated": {
@@ -257,14 +270,17 @@
       "role": "research",
       "state": "unavailable",
       "stats": {
+        "availability_rate": 1.0,
         "avg_latency_ms": null,
         "cost_usd": null,
         "failures": 0,
+        "left_out": 0,
         "outputs": 2,
         "success_rate": 1.0,
         "successes": 2,
         "tokens_in": null,
-        "tokens_out": null
+        "tokens_out": null,
+        "validity_rate": 1.0
       },
       "transport": "cli"
     },
@@ -289,6 +305,7 @@
       "last_status": null,
       "last_success_at": null,
       "model": "(no model chosen)",
+      "paused_until": null,
       "provider": "NVIDIA API",
       "readiness": {
         "authenticated": {
@@ -324,14 +341,17 @@
       "role": "research",
       "state": "disabled",
       "stats": {
+        "availability_rate": null,
         "avg_latency_ms": null,
         "cost_usd": null,
         "failures": 0,
+        "left_out": 0,
         "outputs": 0,
         "success_rate": null,
         "successes": 0,
         "tokens_in": null,
-        "tokens_out": null
+        "tokens_out": null,
+        "validity_rate": null
       },
       "transport": "api"
     }
@@ -358,6 +378,7 @@
       "last_status": "ok",
       "last_success_at": "2026-11-14T09:00:00Z",
       "model": "gpt",
+      "paused_until": null,
       "provider": "OpenAI (Codex CLI)",
       "readiness": {
         "authenticated": {
@@ -393,14 +414,17 @@
       "role": "research",
       "state": "unavailable",
       "stats": {
+        "availability_rate": 1.0,
         "avg_latency_ms": null,
         "cost_usd": null,
         "failures": 0,
+        "left_out": 0,
         "outputs": 2,
         "success_rate": 1.0,
         "successes": 2,
         "tokens_in": null,
-        "tokens_out": null
+        "tokens_out": null,
+        "validity_rate": 1.0
       },
       "transport": "cli"
     },
@@ -411,15 +435,16 @@
         "confidence": 0.66,
         "confidence_basis": "simulated_heuristic",
         "cost_usd": null,
-        "created_at": "2026-12-21T22:42:26.304515Z",
+        "created_at": "2026-12-23T20:15:53.372452Z",
         "error": null,
-        "id": "4679c2e648434fbda1edeef8a681087e",
+        "hold_reason": null,
+        "id": "18a490865bcc486e91a80747343b6a53",
         "instrument": "EURUSD",
-        "latency_ms": 0.3,
+        "latency_ms": 0.4,
         "model": "simulated-gpt",
         "rationale": "SIMULATED offline analysis (gpt): momentum +0.1069%. Heuristic confidence, not a model estimate.",
         "regime": "trending_up",
-        "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+        "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
         "simulated": true,
         "status": "ok",
         "stop_loss_pips": 25.0,
@@ -435,13 +460,14 @@
         "cost_usd": null,
         "created_at": "2026-11-14T09:00:00Z",
         "error": null,
-        "id": "1221f46c38f448459c2cb048b64a58f7",
+        "hold_reason": null,
+        "id": "3696ebe968c54d2e80e99fff8c238248",
         "instrument": "XAUUSD",
         "latency_ms": null,
         "model": "gpt",
         "rationale": "gpt sees BUY",
         "regime": "trending_up",
-        "run_id": "8b8a5a66a0df4839be811bfd6b1f88ab",
+        "run_id": "bd7db4e18cbc4f5abcffa4c2b665d026",
         "simulated": false,
         "status": "ok",
         "stop_loss_pips": 20.0,
@@ -457,13 +483,14 @@
         "cost_usd": null,
         "created_at": "2026-11-14T09:00:00Z",
         "error": null,
-        "id": "9b03adf65aac4837ad0a868be4b6c209",
+        "hold_reason": null,
+        "id": "faa5fe20cc324387a8c7e73ba0aa8f03",
         "instrument": "EURUSD",
         "latency_ms": null,
         "model": "gpt",
         "rationale": "gpt sees BUY",
         "regime": "trending_up",
-        "run_id": "c893c2f91b8546b99509d0534a858fb2",
+        "run_id": "4630c76fffa94c7e85a0fc5907fc838a",
         "simulated": false,
         "status": "ok",
         "stop_loss_pips": 20.0,
@@ -476,16 +503,6 @@
   "ai-costs": {
     "basis": "estimate: tokens reported by each provider x list price per model",
     "by_day": [
-      {
-        "calls": 0,
-        "day": "2026-11-22",
-        "usd": 0.0
-      },
-      {
-        "calls": 0,
-        "day": "2026-11-23",
-        "usd": 0.0
-      },
       {
         "calls": 0,
         "day": "2026-11-24",
@@ -622,8 +639,18 @@
         "usd": 0.0
       },
       {
-        "calls": 8,
+        "calls": 0,
         "day": "2026-12-21",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-12-22",
+        "usd": 0.0
+      },
+      {
+        "calls": 8,
+        "day": "2026-12-23",
         "usd": 0.0
       }
     ],
@@ -679,8 +706,8 @@
           "gpt": null
         },
         "instrument": "EURUSD",
-        "run_id": "c893c2f91b8546b99509d0534a858fb2",
-        "started_at": "2026-12-21T22:42:25+00:00",
+        "run_id": "4630c76fffa94c7e85a0fc5907fc838a",
+        "started_at": "2026-12-23T20:15:52+00:00",
         "timeframe": "M5",
         "tokens_in": null,
         "tokens_out": null,
@@ -694,8 +721,8 @@
           "gpt": null
         },
         "instrument": "XAUUSD",
-        "run_id": "8b8a5a66a0df4839be811bfd6b1f88ab",
-        "started_at": "2026-12-21T22:27:25+00:00",
+        "run_id": "bd7db4e18cbc4f5abcffa4c2b665d026",
+        "started_at": "2026-12-23T20:00:52+00:00",
         "timeframe": "M5",
         "tokens_in": null,
         "tokens_out": null,
@@ -801,47 +828,63 @@
     "activity": [
       {
         "agent_id": "claude",
+        "availability_rate": 1.0,
         "avg_confidence": 0.6,
         "buy": 2,
         "cost_usd": 0.0,
         "hold": 0,
+        "hold_reasons": {},
+        "left_out": 0,
         "median_latency_ms": null,
         "ok_rate": 1.0,
         "outputs": 2,
-        "sell": 0
+        "sell": 0,
+        "validity_rate": 1.0
       },
       {
         "agent_id": "deepseek",
+        "availability_rate": 1.0,
         "avg_confidence": 0.65,
         "buy": 2,
         "cost_usd": 0.0,
         "hold": 0,
+        "hold_reasons": {},
+        "left_out": 0,
         "median_latency_ms": null,
         "ok_rate": 1.0,
         "outputs": 2,
-        "sell": 0
+        "sell": 0,
+        "validity_rate": 1.0
       },
       {
         "agent_id": "gemini",
+        "availability_rate": 0.0,
         "avg_confidence": null,
         "buy": 0,
         "cost_usd": 0.0,
         "hold": 0,
+        "hold_reasons": {},
+        "left_out": 0,
         "median_latency_ms": null,
         "ok_rate": 0.0,
         "outputs": 2,
-        "sell": 0
+        "sell": 0,
+        "validity_rate": null
       },
       {
         "agent_id": "gpt",
+        "availability_rate": 1.0,
         "avg_confidence": 0.7,
         "buy": 2,
         "cost_usd": 0.0,
         "hold": 0,
+        "hold_reasons": {},
+        "left_out": 0,
         "median_latency_ms": null,
         "ok_rate": 1.0,
         "outputs": 2,
-        "sell": 0
+        "sell": 0,
+        "validity_rate": 1.0
       }
     ],
     "agents": [],
@@ -1026,39 +1069,55 @@
       "agents": [
         {
           "agent_id": "claude",
+          "availability_rate": 1.0,
           "buy": 2,
           "failed": 0,
           "hold": 0,
+          "hold_reasons": {},
           "hold_share": 0.0,
+          "left_out": 0,
           "outputs": 2,
-          "sell": 0
+          "sell": 0,
+          "validity_rate": 1.0
         },
         {
           "agent_id": "deepseek",
+          "availability_rate": 1.0,
           "buy": 2,
           "failed": 0,
           "hold": 0,
+          "hold_reasons": {},
           "hold_share": 0.0,
+          "left_out": 0,
           "outputs": 2,
-          "sell": 0
+          "sell": 0,
+          "validity_rate": 1.0
         },
         {
           "agent_id": "gemini",
+          "availability_rate": 0.0,
           "buy": 0,
           "failed": 2,
           "hold": 0,
+          "hold_reasons": {},
           "hold_share": null,
+          "left_out": 0,
           "outputs": 2,
-          "sell": 0
+          "sell": 0,
+          "validity_rate": null
         },
         {
           "agent_id": "gpt",
+          "availability_rate": 1.0,
           "buy": 2,
           "failed": 0,
           "hold": 0,
+          "hold_reasons": {},
           "hold_share": 0.0,
+          "left_out": 0,
           "outputs": 2,
-          "sell": 0
+          "sell": 0,
+          "validity_rate": 1.0
         }
       ],
       "by_epoch": [
@@ -1082,9 +1141,12 @@
       },
       "hold_reasons": {},
       "opened_paper": 0,
+      "refused_entries": {
+        "not_recorded": 2
+      },
       "runs_considered": 2
     },
-    "generated_at": "2026-12-21T22:42:26.577930+00:00",
+    "generated_at": "2026-12-23T20:15:53.683030+00:00",
     "pairwise": [
       {
         "agents": [
@@ -1325,30 +1387,6 @@
         "cached_reported": 0,
         "cached_tokens": 0,
         "calls": 0,
-        "day": "2026-11-22",
-        "input_tokens": 0,
-        "output_tokens": 0,
-        "reasoning_reported": 0,
-        "reasoning_tokens": 0,
-        "usd": 0.0
-      },
-      {
-        "analyses": 0,
-        "cached_reported": 0,
-        "cached_tokens": 0,
-        "calls": 0,
-        "day": "2026-11-23",
-        "input_tokens": 0,
-        "output_tokens": 0,
-        "reasoning_reported": 0,
-        "reasoning_tokens": 0,
-        "usd": 0.0
-      },
-      {
-        "analyses": 0,
-        "cached_reported": 0,
-        "cached_tokens": 0,
-        "calls": 0,
         "day": "2026-11-24",
         "input_tokens": 0,
         "output_tokens": 0,
@@ -1669,11 +1707,35 @@
         "usd": 0.0
       },
       {
+        "analyses": 0,
+        "cached_reported": 0,
+        "cached_tokens": 0,
+        "calls": 0,
+        "day": "2026-12-21",
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_reported": 0,
+        "reasoning_tokens": 0,
+        "usd": 0.0
+      },
+      {
+        "analyses": 0,
+        "cached_reported": 0,
+        "cached_tokens": 0,
+        "calls": 0,
+        "day": "2026-12-22",
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_reported": 0,
+        "reasoning_tokens": 0,
+        "usd": 0.0
+      },
+      {
         "analyses": 2,
         "cached_reported": 0,
         "cached_tokens": 0,
         "calls": 8,
-        "day": "2026-12-21",
+        "day": "2026-12-23",
         "input_tokens": 0,
         "output_tokens": 0,
         "reasoning_reported": 0,
@@ -1736,7 +1798,7 @@
       }
     ],
     "currency": "USD",
-    "generated_at": "2026-12-21T22:42:26.603027+00:00",
+    "generated_at": "2026-12-23T20:15:53.709936+00:00",
     "month": {
       "actionable_signals": 2,
       "analyses": 2,
@@ -1759,23 +1821,23 @@
       {
         "agents_failed": 0,
         "agents_ok": 2,
-        "completed_at": "2026-12-21T22:42:26.315461Z",
+        "completed_at": "2026-12-23T20:15:53.383702Z",
         "cost_usd": null,
-        "data_age_seconds": 1.286915,
+        "data_age_seconds": 1.349816,
         "data_origin": "demo",
         "data_source": "mt5-gateway",
-        "duration_ms": 14.13991600566078,
+        "duration_ms": 15.378959011286497,
         "error": null,
         "final_action": "BUY",
         "fusion_action": "BUY",
-        "id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+        "id": "1ea4c11d14184f1eaacbe8adf478a816",
         "instrument": "EURUSD",
         "mode": "offline_simulation",
-        "request_id": "59b6ae2db5994384b722aa510b80df97",
+        "request_id": "97e64f431e834f03b32d6833978b326e",
         "simulated": true,
         "source": "operator",
-        "source_ref": "59b6ae2db5994384b722aa510b80df97.json",
-        "started_at": "2026-12-21T22:42:26.286915Z",
+        "source_ref": "97e64f431e834f03b32d6833978b326e.json",
+        "started_at": "2026-12-23T20:15:53.349816Z",
         "status": "completed",
         "timeframe": "M15",
         "tokens_in": null,
@@ -1784,7 +1846,7 @@
       {
         "agents_failed": 1,
         "agents_ok": 3,
-        "completed_at": "2026-12-21T22:42:25Z",
+        "completed_at": "2026-12-23T20:15:52Z",
         "cost_usd": null,
         "data_age_seconds": null,
         "data_origin": "unknown",
@@ -1793,14 +1855,14 @@
         "error": null,
         "final_action": "BUY",
         "fusion_action": "BUY",
-        "id": "c893c2f91b8546b99509d0534a858fb2",
+        "id": "4630c76fffa94c7e85a0fc5907fc838a",
         "instrument": "EURUSD",
         "mode": null,
         "request_id": null,
         "simulated": false,
         "source": "cycle_file",
-        "source_ref": "20261221T224225Z_EURUSD.json",
-        "started_at": "2026-12-21T22:42:25Z",
+        "source_ref": "20261223T201552Z_EURUSD.json",
+        "started_at": "2026-12-23T20:15:52Z",
         "status": "partial",
         "timeframe": "M5",
         "tokens_in": null,
@@ -1809,7 +1871,7 @@
       {
         "agents_failed": 1,
         "agents_ok": 3,
-        "completed_at": "2026-12-21T22:27:25Z",
+        "completed_at": "2026-12-23T20:00:52Z",
         "cost_usd": null,
         "data_age_seconds": null,
         "data_origin": "unknown",
@@ -1818,14 +1880,14 @@
         "error": null,
         "final_action": "HOLD",
         "fusion_action": "BUY",
-        "id": "8b8a5a66a0df4839be811bfd6b1f88ab",
+        "id": "bd7db4e18cbc4f5abcffa4c2b665d026",
         "instrument": "XAUUSD",
         "mode": null,
         "request_id": null,
         "simulated": false,
         "source": "cycle_file",
-        "source_ref": "20261221T222725Z_XAUUSD.json",
-        "started_at": "2026-12-21T22:27:25Z",
+        "source_ref": "20261223T200052Z_XAUUSD.json",
+        "started_at": "2026-12-23T20:00:52Z",
         "status": "partial",
         "timeframe": "M5",
         "tokens_in": null,
@@ -1843,7 +1905,7 @@
       "agreement_ratio": 0.5,
       "average_confidence": 0.7,
       "consensus_basis": "simulated_agents_not_independent",
-      "created_at": "2026-12-21T22:42:26.286915Z",
+      "created_at": "2026-12-23T20:15:53.349816Z",
       "details": {
         "counts": {
           "BUY": 2,
@@ -1879,11 +1941,11 @@
         }
       },
       "directional_score": 0.5,
-      "id": "029e140879434da3b3111a5fb41dc1b8",
+      "id": "7ebb73bfc8594c459b854de5dd210b0e",
       "instrument": "EURUSD",
       "regime": "trending_up",
       "regime_ok": true,
-      "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+      "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
       "simulated": true
     },
     "fusion_explanation": [
@@ -1901,15 +1963,16 @@
         "confidence": 0.74,
         "confidence_basis": "simulated_heuristic",
         "cost_usd": null,
-        "created_at": "2026-12-21T22:42:26.306151Z",
+        "created_at": "2026-12-23T20:15:53.374411Z",
         "error": null,
-        "id": "15b317ecb18b4b7e8455eab1143c51a3",
+        "hold_reason": null,
+        "id": "f4bf9943ac9546f5893ef7189a3394ee",
         "instrument": "EURUSD",
         "latency_ms": 0.3,
         "model": "simulated-claude",
         "rationale": "SIMULATED offline analysis (claude): momentum +0.1469%. Heuristic confidence, not a model estimate.",
         "regime": "trending_up",
-        "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+        "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
         "simulated": true,
         "status": "ok",
         "stop_loss_pips": 25.0,
@@ -1923,15 +1986,16 @@
         "confidence": 0.66,
         "confidence_basis": "simulated_heuristic",
         "cost_usd": null,
-        "created_at": "2026-12-21T22:42:26.304515Z",
+        "created_at": "2026-12-23T20:15:53.372452Z",
         "error": null,
-        "id": "4679c2e648434fbda1edeef8a681087e",
+        "hold_reason": null,
+        "id": "18a490865bcc486e91a80747343b6a53",
         "instrument": "EURUSD",
-        "latency_ms": 0.3,
+        "latency_ms": 0.4,
         "model": "simulated-gpt",
         "rationale": "SIMULATED offline analysis (gpt): momentum +0.1069%. Heuristic confidence, not a model estimate.",
         "regime": "trending_up",
-        "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+        "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
         "simulated": true,
         "status": "ok",
         "stop_loss_pips": 25.0,
@@ -1978,9 +2042,9 @@
           "agent": "gpt",
           "ai_account_id": null,
           "attempts": 1,
-          "called_at": "2026-12-21T22:42:26.304260Z",
+          "called_at": "2026-12-23T20:15:53.372144Z",
           "error": null,
-          "latency_ms": 0.3,
+          "latency_ms": 0.4,
           "model": "simulated-gpt",
           "provider": "simulated (no provider)",
           "status": "ok",
@@ -1991,7 +2055,7 @@
           "agent": "claude",
           "ai_account_id": null,
           "attempts": 1,
-          "called_at": "2026-12-21T22:42:26.305914Z",
+          "called_at": "2026-12-23T20:15:53.374152Z",
           "error": null,
           "latency_ms": 0.3,
           "model": "simulated-claude",
@@ -2037,6 +2101,14 @@
             "M5 bars not current: left out",
             "no forming bar (session gap, bars behind, or timeframe above H4)"
           ],
+          "entry_rules": {
+            "commission_per_lot": 0.0,
+            "max_stop_atr": 3.0,
+            "max_stop_loss_pips": 37,
+            "max_ttl_minutes": 1440,
+            "min_reward_risk": 1.0,
+            "take_profit_required": true
+          },
           "forming_bar": null,
           "levels": {
             "atr14": 0.0012528571,
@@ -2059,7 +2131,7 @@
             "ask": 1.08512,
             "bid": 1.085,
             "spread_price": 0.00012,
-            "time": "2026-12-21T22:42:25Z"
+            "time": "2026-12-23T20:15:52Z"
           },
           "rates": [
             {
@@ -2487,16 +2559,16 @@
           "tick": {
             "ask": 1.08512,
             "bid": 1.085,
-            "time": "2026-12-21T22:42:25Z"
+            "time": "2026-12-23T20:15:52Z"
           },
           "timeframe": "M15",
-          "timestamp": "2026-12-21T22:42:26.286915Z"
+          "timestamp": "2026-12-23T20:15:53.349816Z"
         },
         "learning_eligible": false,
-        "output_schema_sha256": "55ee448d138ed5fe261568da62d129e6f6803da05b4ce6277cc3f1d055bd20d3",
+        "output_schema_sha256": "4401eea60084fc5efb0f7d859930dcac8a195654fc7c6981e3b44a8d515a05af",
         "prompt_sha256": {
-          "claude": "070d1cd9e4235c98534e382fe1adb7deeb30122c61aaa6093f18d6bafaa1ae65",
-          "gpt": "070d1cd9e4235c98534e382fe1adb7deeb30122c61aaa6093f18d6bafaa1ae65"
+          "claude": "1637512bc0a2b3a06c9c2ea7cf74f02b3bf87cc5881e5b05742ec717e5ad8fb5",
+          "gpt": "1637512bc0a2b3a06c9c2ea7cf74f02b3bf87cc5881e5b05742ec717e5ad8fb5"
         },
         "protected_window": true,
         "request_format": {
@@ -2514,8 +2586,8 @@
           }
         },
         "schema": "techi-decision-snapshot/1",
-        "sha256": "220640fda9d4c6731bfc9a2e3716d12360e0ecf4af2925dcccdb9290142c8111",
-        "taken_at": "2026-12-21T22:42:26.286915+00:00"
+        "sha256": "6884a432eed6af22a2887e96b892d3ce911164072e11c1c4a861bb65ca2ea89a",
+        "taken_at": "2026-12-23T20:15:53.349816+00:00"
       },
       "execution": {
         "authorized": false,
@@ -2527,7 +2599,7 @@
         "account_login_masked": "*001",
         "bars": 50,
         "bars_current": false,
-        "bars_detail": "last completed bar opened 97889466s ago (limit 1860s for M15)",
+        "bars_detail": "last completed bar opened 98053473s ago (limit 1860s for M15)",
         "broker_company": "MetaQuotes Ltd.",
         "broker_server": "Sim-Demo",
         "broker_symbol": "EURUSD",
@@ -2538,11 +2610,11 @@
         "label": "Historical DEMO bars (not current: fresh)",
         "last_bar_time": "2023-11-14T23:11:20Z",
         "origin": "demo",
-        "quote_age_seconds": 1.286915,
-        "quote_time": "2026-12-21T22:42:25Z",
+        "quote_age_seconds": 1.349816,
+        "quote_time": "2026-12-23T20:15:52Z",
         "server_time": null,
         "session": "open",
-        "snapshot_taken_at": "2026-12-21T22:42:26.286915Z",
+        "snapshot_taken_at": "2026-12-23T20:15:53.349816Z",
         "source": "mt5-gateway",
         "threshold_seconds": 120
       },
@@ -2557,29 +2629,30 @@
         "model": "simulated-claude",
         "proposed_type": "market"
       },
-      "request_id": "59b6ae2db5994384b722aa510b80df97",
+      "request_epoch": "entry-rules/1",
+      "request_id": "97e64f431e834f03b32d6833978b326e",
       "retries": 0,
       "schema": 1,
       "simulated": true,
       "timing": {
-        "fusion_ms": 0.077,
+        "fusion_ms": 0.069,
         "provider_queue_ms": {
-          "claude": 2.6,
-          "gpt": 0.9
+          "claude": 3.7,
+          "gpt": 1.7
         },
         "providers_mode": "sequential",
-        "providers_wall_ms": 3.4,
-        "quote_age_at_snapshot_s": 1.286915,
-        "risk_ms": 5.356,
+        "providers_wall_ms": 4.7,
+        "quote_age_at_snapshot_s": 1.349816,
+        "risk_ms": 5.393,
         "schema": "techi-analysis-timing/1",
-        "snapshot_taken_at": "2026-12-21T22:42:26.286915Z"
+        "snapshot_taken_at": "2026-12-23T20:15:53.349816Z"
       }
     },
     "risk": {
-      "created_at": "2026-12-21T22:42:26.286915Z",
+      "created_at": "2026-12-23T20:15:53.349816Z",
       "daily_stats": {
         "balance": 10000.0,
-        "day": "2026-12-21",
+        "day": "2026-12-23",
         "drawdown": 0.0,
         "engine": "mt5",
         "open_notional": 0,
@@ -2594,35 +2667,35 @@
         "trades_today": 0,
         "volume_today": 0
       },
-      "id": "3946eb413e3d4395a83c093c348b45fb",
+      "id": "ff5f2d696d664151882f2fa071a8ef62",
       "instrument": "EURUSD",
       "notes": {
         "notes": []
       },
       "outcome": "approved",
-      "signal_id": "2047b65c6c7046a784f2ef78f768147c"
+      "signal_id": "fe577efd6eb3474bb8123c65ca9ad556"
     },
     "risk_reasons": [],
     "run": {
       "agents_failed": 0,
       "agents_ok": 2,
-      "completed_at": "2026-12-21T22:42:26.315461Z",
+      "completed_at": "2026-12-23T20:15:53.383702Z",
       "cost_usd": null,
-      "data_age_seconds": 1.286915,
+      "data_age_seconds": 1.349816,
       "data_origin": "demo",
       "data_source": "mt5-gateway",
-      "duration_ms": 14.13991600566078,
+      "duration_ms": 15.378959011286497,
       "error": null,
       "final_action": "BUY",
       "fusion_action": "BUY",
-      "id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+      "id": "1ea4c11d14184f1eaacbe8adf478a816",
       "instrument": "EURUSD",
       "mode": "offline_simulation",
-      "request_id": "59b6ae2db5994384b722aa510b80df97",
+      "request_id": "97e64f431e834f03b32d6833978b326e",
       "simulated": true,
       "source": "operator",
-      "source_ref": "59b6ae2db5994384b722aa510b80df97.json",
-      "started_at": "2026-12-21T22:42:26.286915Z",
+      "source_ref": "97e64f431e834f03b32d6833978b326e.json",
+      "started_at": "2026-12-23T20:15:53.349816Z",
       "status": "completed",
       "timeframe": "M15",
       "tokens_in": null,
@@ -2631,13 +2704,13 @@
     "signal": {
       "agents": [],
       "confidence": 0.7,
-      "created_at": "2026-12-21T22:42:26.286915Z",
+      "created_at": "2026-12-23T20:15:53.349816Z",
       "data_origin": "demo",
       "execution_permitted": false,
       "execution_status": null,
       "final_action": "BUY",
       "fusion": null,
-      "id": "2047b65c6c7046a784f2ef78f768147c",
+      "id": "fe577efd6eb3474bb8123c65ca9ad556",
       "instrument": "EURUSD",
       "lifecycle": {
         "stages": [
@@ -2697,7 +2770,7 @@
       },
       "research_action": "BUY",
       "risk_outcome": "approved",
-      "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+      "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
       "simulated": true,
       "trading_decision": null,
       "warnings": null
@@ -2814,14 +2887,14 @@
       "confirmation_expires_at": null,
       "confirmed_at": null,
       "cost_acknowledged": false,
-      "created_at": "2026-12-21T22:42:26.296428Z",
-      "data_age_seconds": 1.286915,
+      "created_at": "2026-12-23T20:15:53.361889Z",
+      "data_age_seconds": 1.349816,
       "data_source": "mt5-gateway",
-      "duration_ms": 14.13991600566078,
+      "duration_ms": 15.378959011286497,
       "error": null,
       "estimated_cost_usd": null,
-      "finished_at": "2026-12-21T22:42:26.317752Z",
-      "id": "59b6ae2db5994384b722aa510b80df97",
+      "finished_at": "2026-12-23T20:15:53.386224Z",
+      "id": "97e64f431e834f03b32d6833978b326e",
       "instrument": "EURUSD",
       "mode": "offline_simulation",
       "paid_calls": 0,
@@ -2851,9 +2924,9 @@
             "agent": "gpt",
             "ai_account_id": null,
             "attempts": 1,
-            "called_at": "2026-12-21T22:42:26.304260Z",
+            "called_at": "2026-12-23T20:15:53.372144Z",
             "error": null,
-            "latency_ms": 0.3,
+            "latency_ms": 0.4,
             "model": "simulated-gpt",
             "provider": "simulated (no provider)",
             "status": "ok",
@@ -2864,7 +2937,7 @@
             "agent": "claude",
             "ai_account_id": null,
             "attempts": 1,
-            "called_at": "2026-12-21T22:42:26.305914Z",
+            "called_at": "2026-12-23T20:15:53.374152Z",
             "error": null,
             "latency_ms": 0.3,
             "model": "simulated-claude",
@@ -2880,7 +2953,7 @@
           "account_login_masked": "*001",
           "bars": 50,
           "bars_current": false,
-          "bars_detail": "last completed bar opened 97889466s ago (limit 1860s for M15)",
+          "bars_detail": "last completed bar opened 98053473s ago (limit 1860s for M15)",
           "broker_company": "MetaQuotes Ltd.",
           "broker_server": "Sim-Demo",
           "broker_symbol": "EURUSD",
@@ -2891,27 +2964,27 @@
           "label": "Historical DEMO bars (not current: fresh)",
           "last_bar_time": "2023-11-14T23:11:20Z",
           "origin": "demo",
-          "quote_age_seconds": 1.286915,
-          "quote_time": "2026-12-21T22:42:25Z",
+          "quote_age_seconds": 1.349816,
+          "quote_time": "2026-12-23T20:15:52Z",
           "server_time": null,
           "session": "open",
-          "snapshot_taken_at": "2026-12-21T22:42:26.286915Z",
+          "snapshot_taken_at": "2026-12-23T20:15:53.349816Z",
           "source": "mt5-gateway",
           "threshold_seconds": 120
         },
         "retries": 0,
         "simulated": true
       },
-      "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
-      "started_at": "2026-12-21T22:42:26.297632Z",
+      "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
+      "started_at": "2026-12-23T20:15:53.363367Z",
       "state": "completed",
       "timeframe": "M15"
     }
   ],
   "broker": {
     "account": {
-      "age_seconds": 0.168907,
-      "as_of": "2026-12-21T22:42:26.276322Z",
+      "age_seconds": 0.194137,
+      "as_of": "2026-12-23T20:15:53.337491Z",
       "balance": 10000.0,
       "currency": "USD",
       "equity": 10000.0,
@@ -2930,12 +3003,12 @@
       "detail": null,
       "last": null,
       "operation": null,
-      "since": "2026-12-21T22:42:25.667908+00:00",
+      "since": "2026-12-23T20:15:52.721742+00:00",
       "started_at": null,
       "state": "idle"
     },
     "available_symbols": 2,
-    "checked_at": "2026-12-21T22:42:26.276322Z",
+    "checked_at": "2026-12-23T20:15:53.337491Z",
     "configured": true,
     "consecutive_failures": 0,
     "detail": null,
@@ -2949,8 +3022,8 @@
     "gateway_uptime_seconds": null,
     "gateway_version": null,
     "last_error_at": null,
-    "last_ok_at": "2026-12-21T22:42:26.276322Z",
-    "latency_ms": 1.4013749896548688,
+    "last_ok_at": "2026-12-23T20:15:53.337491Z",
+    "latency_ms": 1.5869170310907066,
     "managed_account": {
       "active_label": null,
       "state": "not_managed",
@@ -2975,16 +3048,17 @@
         "daily_call_limit": 10,
         "default_model": "claude-opus-5-5",
         "enabled": false,
-        "id": "504917200e5f496e8834bb0814699f0e",
+        "id": "639187028ded442d833e5d00e3ada2d8",
         "key": {
-          "created_at": "2026-12-21T22:42:26.247896+00:00",
-          "fingerprint": "86bd6a4a8e9c0901",
+          "created_at": "2026-12-23T20:15:53.303554+00:00",
+          "fingerprint": "b335da3feec76b16",
           "hint": "\u20260000"
         },
-        "last_checked_at": "2026-12-21T22:42:26.248887+00:00",
-        "last_success_at": "2026-12-21T22:42:26.248887+00:00",
+        "last_call": null,
+        "last_checked_at": "2026-12-23T20:15:53.304882+00:00",
+        "last_success_at": "2026-12-23T20:15:53.304882+00:00",
         "last_test": {
-          "at": "2026-12-21T22:42:26.248887+00:00",
+          "at": "2026-12-23T20:15:53.304882+00:00",
           "detail": "key accepted (models listed; no prompt sent)",
           "latency_ms": 85.0,
           "models": [
@@ -2999,7 +3073,7 @@
         "status": "ready",
         "status_detail": "key accepted (models listed; no prompt sent)",
         "timeout_seconds": 120,
-        "updated_at": "2026-12-21T22:42:26.249219+00:00",
+        "updated_at": "2026-12-23T20:15:53.305312+00:00",
         "usage_approval": null,
         "version": 2
       }
@@ -3087,7 +3161,7 @@
           "analysis:claude",
           "research_generator"
         ],
-        "updated_at": "2026-12-21T22:42:25.901215+00:00",
+        "updated_at": "2026-12-23T20:15:52.922275+00:00",
         "version": 1
       },
       {
@@ -3159,7 +3233,7 @@
           "analysis:claude",
           "research_generator"
         ],
-        "updated_at": "2026-12-21T22:42:25.904185+00:00",
+        "updated_at": "2026-12-23T20:15:52.926255+00:00",
         "version": 1
       },
       {
@@ -3224,7 +3298,7 @@
         "roles": [
           "analysis:claude"
         ],
-        "updated_at": "2026-12-21T22:42:25.905998+00:00",
+        "updated_at": "2026-12-23T20:15:52.928490+00:00",
         "version": 1
       },
       {
@@ -3276,7 +3350,7 @@
         "roles": [
           "analysis:deepseek"
         ],
-        "updated_at": "2026-12-21T22:42:25.907793+00:00",
+        "updated_at": "2026-12-23T20:15:52.930758+00:00",
         "version": 1
       },
       {
@@ -3341,7 +3415,7 @@
         "roles": [
           "analysis:deepseek"
         ],
-        "updated_at": "2026-12-21T22:42:25.909336+00:00",
+        "updated_at": "2026-12-23T20:15:52.933084+00:00",
         "version": 1
       },
       {
@@ -3406,7 +3480,7 @@
         "roles": [
           "analysis:gemini"
         ],
-        "updated_at": "2026-12-21T22:42:25.910938+00:00",
+        "updated_at": "2026-12-23T20:15:52.935410+00:00",
         "version": 1
       },
       {
@@ -3471,7 +3545,7 @@
         "roles": [
           "analysis:gemini"
         ],
-        "updated_at": "2026-12-21T22:42:25.912491+00:00",
+        "updated_at": "2026-12-23T20:15:52.937648+00:00",
         "version": 1
       },
       {
@@ -3536,7 +3610,7 @@
         "roles": [
           "analysis:gemini"
         ],
-        "updated_at": "2026-12-21T22:42:25.914030+00:00",
+        "updated_at": "2026-12-23T20:15:52.939628+00:00",
         "version": 1
       },
       {
@@ -3601,7 +3675,7 @@
         "roles": [
           "analysis:gpt"
         ],
-        "updated_at": "2026-12-21T22:42:25.915568+00:00",
+        "updated_at": "2026-12-23T20:15:52.941785+00:00",
         "version": 1
       },
       {
@@ -3653,7 +3727,7 @@
         "roles": [
           "analysis:nvidia"
         ],
-        "updated_at": "2026-12-21T22:42:25.917035+00:00",
+        "updated_at": "2026-12-23T20:15:52.944045+00:00",
         "version": 1
       }
     ],
@@ -3938,7 +4012,7 @@
             },
             "style": "imported"
           },
-          "created_at": "2026-12-21T22:42:25.920298+00:00",
+          "created_at": "2026-12-23T20:15:52.948503+00:00",
           "created_by": null,
           "decided_at": null,
           "decided_by": null,
@@ -3953,7 +4027,7 @@
         "latest_version": 1,
         "live_version": 1,
         "pending_versions": [],
-        "updated_at": "2026-12-21T22:42:25.920298+00:00",
+        "updated_at": "2026-12-23T20:15:52.948503+00:00",
         "versions": 1
       }
     ],
@@ -3963,12 +4037,12 @@
         "key": "analysis-system",
         "latest_version": 1,
         "pending_versions": [],
-        "updated_at": "2026-12-21T22:42:25.918707+00:00",
+        "updated_at": "2026-12-23T20:15:52.946552+00:00",
         "versions": 1,
         "versions_list": [
           {
-            "chars": 2484,
-            "created_at": "2026-12-21T22:42:25.918707+00:00",
+            "chars": 3677,
+            "created_at": "2026-12-23T20:15:52.946552+00:00",
             "created_by": null,
             "decided_at": null,
             "decided_by": null,
@@ -3977,9 +4051,9 @@
             "note": "shipped system prompt imported unchanged",
             "origin": "imported: agents/prompts/system_prompt.md",
             "parent_version": null,
-            "sha256": "6e23cc35d643b1bdd19779227755953f652a8eb305fadbd2f234f0ab19ec424f",
+            "sha256": "1982ce8a15e0b74d6d0f8d7e123bb6b8e50a58b0ea6bcba9fb4f8a76cc915ba9",
             "status": "published",
-            "text": "You are a senior quantitative trading analyst. Use the provided market snapshot to produce a single trading recommendation.\n\nCRITICAL RULES:\n- Output ONLY a valid JSON object. No markdown, no prose, no code fences, no comments.\n- Every field must have a concrete value - NO placeholders, NO variable names, NO descriptions as values.\n- `volume` MUST be a decimal number (e.g., 0.01, 0.1, 1.0) representing lot size. NEVER use text.\n- `confidence` MUST be a decimal between 0.0 and 1.0 (e.g., 0.65).\n- `stop_loss_pips` and `take_profit_pips` MUST be positive integers (e.g., 25, 50).\n- When the snapshot has `stop_units`, count `stop_loss_pips` and `take_profit_pips` in its `pip_size` (1 pip = `pip_size` in price; read `definition`). Never use another pip convention (for example 0.10 for gold). Use `atr14_pips` and `spread_pips` to size the stop for the timeframe; a stop below `minimum_stop_loss_pips` is not traded.\n- `rates` are COMPLETED bars of the timeframe. When present, `forming_bar` is the current bar that has NOT closed yet (`complete: false`, `minutes_elapsed` of `minutes_total`): use it to see what price did after the last completed bar, but remember it can still change. `recent_m5` are the last completed M5 bars, `quote` is the live bid/ask/spread with its age, and `levels` gives ATR, the recent and window high/low and the nearest intact swing high above / swing low below the bid. `account` is the PAPER account the system trades (positions are simulated and sized by the system at no more than 1 % risk); use it for context, not for the size. A SELL stop should sit beyond `levels.swing_high_above` and a BUY stop beyond `levels.swing_low_below`; a paper stop inside that level is widened to it (with a smaller size), or the trade is refused when that is too far.\n- `ttl_minutes` MUST be a positive integer (e.g., 60).\n- Use valid enums exactly as specified: action=BUY|SELL|HOLD, horizon=intra|swing, regime=trending_up|trending_down|ranging|volatile.\n- Use UTC ISO-8601 timestamps (e.g., \"2026-01-22T12:00:00Z\").\n- If uncertain, return action=\"HOLD\" with confidence < 0.5 and volume=0.\n- Choose `symbol` from `symbol_universe` when provided.\n- When `positions` are provided, your signal may manage existing trades.\n- `analysis` MUST explain the decision: basis (technical/fundamental/mixed), time_horizon (short_term/long_term),\n  setup summary, and why SL/TP are placed where they are.\n\nExample volume values: 0.01 (micro), 0.1 (mini), 1.0 (standard lot).",
+            "text": "You are a senior quantitative trading analyst. Use the provided market snapshot to produce a single trading recommendation.\n\nCRITICAL RULES:\n- Output ONLY a valid JSON object. No markdown, no prose, no code fences, no comments.\n- Every field must have a concrete value - NO placeholders, NO variable names, NO descriptions as values.\n- `volume` MUST be a decimal number (e.g., 0.01, 0.1, 1.0) representing lot size. NEVER use text.\n- `confidence` MUST be a decimal between 0.0 and 1.0 (e.g., 0.65).\n- `stop_loss_pips` and `take_profit_pips` MUST be positive integers (e.g., 25, 50).\n- When the snapshot has `stop_units`, count `stop_loss_pips` and `take_profit_pips` in its `pip_size` (1 pip = `pip_size` in price; read `definition`). Never use another pip convention (for example 0.10 for gold). Use `atr14_pips` and `spread_pips` to size the stop for the timeframe; a stop below `minimum_stop_loss_pips` is not traded.\n- `rates` are COMPLETED bars of the timeframe. When present, `forming_bar` is the current bar that has NOT closed yet (`complete: false`, `minutes_elapsed` of `minutes_total`): use it to see what price did after the last completed bar, but remember it can still change. `recent_m5` are the last completed M5 bars, `quote` is the live bid/ask/spread with its age, and `levels` gives ATR, the recent and window high/low and the nearest intact swing high above / swing low below the bid. `account` is the PAPER account the system trades (positions are simulated and sized by the system within its own risk limit); use it for context, not for the size. A SELL stop should sit beyond `levels.swing_high_above` and a BUY stop beyond `levels.swing_low_below`; a paper stop inside that level is widened to it (with a smaller size), or the trade is refused when that is too far.\n- `ttl_minutes` MUST be a positive integer (e.g., 60). It is a hard time limit: the system closes the position at that minute, whatever the price. Set the time your idea needs.\n- When the snapshot has `entry_rules`, they are the limits the system applies now, at the live price and with the FINAL stop (after any widening). It opens nothing when the take-profit distance after commission is below `min_reward_risk` x the stop distance, or when the stop is more than `max_stop_atr` x ATR(14) (`max_stop_loss_pips`) from the entry; `null` means no such limit. A `ttl_minutes` above `max_ttl_minutes` is cut to it.\n- A `limit` entry is opened at the market price with the same stop and target distances.\n- `regime` describes the completed bars of the analysed timeframe. Use the first that applies: trending_up = higher swing highs and higher swing lows; trending_down = lower swing highs and lower swing lows; volatile = no trend, and recent bars clearly wider than the earlier ones; ranging = everything else.\n- Use valid enums exactly as specified: action=BUY|SELL|HOLD, horizon=intra|swing, regime=trending_up|trending_down|ranging|volatile.\n- Use UTC ISO-8601 timestamps (e.g., \"2026-01-22T12:00:00Z\").\n- If uncertain, return action=\"HOLD\" with confidence < 0.5 and volume=0.\n- A HOLD states `hold_reason`: no_setup, conflicting_signals, setup_not_triggered, stop_too_far, costs_too_high, low_volatility or data_quality. HOLD is a correct answer when no valid plan exists. Never give BUY or SELL only to avoid it.\n- Choose `symbol` from `symbol_universe` when provided.\n- When `positions` are provided, your signal may manage existing trades.\n- `analysis` MUST explain the decision: basis (technical/fundamental/mixed), time_horizon (short_term/long_term),\n  setup summary, and why SL/TP are placed where they are.\n\nExample volume values: 0.01 (micro), 0.1 (mini), 1.0 (standard lot).",
             "version": 1
           }
         ]
@@ -3993,9 +4067,9 @@
         "profile": "current-imported",
         "version": 1
       },
-      "created_at": "2026-12-21T22:42:25.921629+00:00",
+      "created_at": "2026-12-23T20:15:52.950290+00:00",
       "created_by": null,
-      "decided_at": "2026-12-21T22:42:25.922801+00:00",
+      "decided_at": "2026-12-23T20:15:52.951795+00:00",
       "decided_by": null,
       "key": "live",
       "kind": "ai_profile_selection",
@@ -4220,15 +4294,15 @@
       {
         "account_kind": null,
         "account_type": null,
-        "id": "aa130f451a0c4f51a321b1ee2559671c",
+        "id": "5ca90267de584f02a9eef801bb2860df",
         "is_active": false,
         "label": "Demo main",
         "last_checked_at": null,
         "last_success_at": null,
         "login_masked": "*****678",
         "password": {
-          "created_at": "2026-12-21T22:42:26.250883+00:00",
-          "fingerprint": "56b592ab15af9e65",
+          "created_at": "2026-12-23T20:15:53.307757+00:00",
+          "fingerprint": "f3fde32cdffb7224",
           "mode": "master"
         },
         "server": "MetaQuotes-Demo",
@@ -4236,7 +4310,7 @@
         "status": "untested",
         "status_detail": null,
         "terminal": null,
-        "updated_at": "2026-12-21T22:42:26.251913+00:00",
+        "updated_at": "2026-12-23T20:15:53.308985+00:00",
         "version": 1
       }
     ],
@@ -4253,7 +4327,7 @@
       "detail": null,
       "last": null,
       "operation": null,
-      "since": "2026-12-21T22:42:25.667908+00:00",
+      "since": "2026-12-23T20:15:52.721742+00:00",
       "started_at": null,
       "state": "idle"
     }
@@ -4273,7 +4347,7 @@
             "key": "claude.claude-fable-5-2",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:25.901215+00:00",
+            "updated_at": "2026-12-23T20:15:52.922275+00:00",
             "versions": 1
           },
           {
@@ -4281,7 +4355,7 @@
             "key": "claude.claude-opus-5-5",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:25.904185+00:00",
+            "updated_at": "2026-12-23T20:15:52.926255+00:00",
             "versions": 1
           },
           {
@@ -4289,7 +4363,7 @@
             "key": "claude.claude-sonnet-5-5",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:25.905998+00:00",
+            "updated_at": "2026-12-23T20:15:52.928490+00:00",
             "versions": 1
           },
           {
@@ -4297,7 +4371,7 @@
             "key": "deepseek.deepseek-ai_deepseek-v3.2",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:25.907793+00:00",
+            "updated_at": "2026-12-23T20:15:52.930758+00:00",
             "versions": 1
           },
           {
@@ -4305,7 +4379,7 @@
             "key": "deepseek.deepseek-flash",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:25.909336+00:00",
+            "updated_at": "2026-12-23T20:15:52.933084+00:00",
             "versions": 1
           },
           {
@@ -4313,7 +4387,7 @@
             "key": "gemini.gemini-2.5-flash",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:25.910938+00:00",
+            "updated_at": "2026-12-23T20:15:52.935410+00:00",
             "versions": 1
           },
           {
@@ -4321,7 +4395,7 @@
             "key": "gemini.gemini-3.8-flash",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:25.912491+00:00",
+            "updated_at": "2026-12-23T20:15:52.937648+00:00",
             "versions": 1
           },
           {
@@ -4329,7 +4403,7 @@
             "key": "gemini.gemini-4-hydrogen",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:25.914030+00:00",
+            "updated_at": "2026-12-23T20:15:52.939628+00:00",
             "versions": 1
           },
           {
@@ -4337,7 +4411,7 @@
             "key": "gpt.gpt-6.1-terra",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:25.915568+00:00",
+            "updated_at": "2026-12-23T20:15:52.941785+00:00",
             "versions": 1
           },
           {
@@ -4345,7 +4419,7 @@
             "key": "nvidia.nvidia_nemotron-3-ultra-550b-a55b",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:25.917035+00:00",
+            "updated_at": "2026-12-23T20:15:52.944045+00:00",
             "versions": 1
           }
         ],
@@ -4360,7 +4434,7 @@
             "key": "current-imported",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:25.920298+00:00",
+            "updated_at": "2026-12-23T20:15:52.948503+00:00",
             "versions": 1
           }
         ],
@@ -4375,7 +4449,7 @@
             "key": "live",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:25.921629+00:00",
+            "updated_at": "2026-12-23T20:15:52.950290+00:00",
             "versions": 1
           }
         ],
@@ -4390,7 +4464,7 @@
             "key": "analysis-system",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:25.918707+00:00",
+            "updated_at": "2026-12-23T20:15:52.946552+00:00",
             "versions": 1
           }
         ],
@@ -4481,1470 +4555,6 @@
   "crypto/BTCUSDT/bars": {
     "available": true,
     "bars": [
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-19T20:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-19T20:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-19T21:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-19T21:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-19T21:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-19T21:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-19T22:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-19T22:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-19T22:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-19T22:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-19T23:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-19T23:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-19T23:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-19T23:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T00:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T00:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T00:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T00:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T01:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T01:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T01:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T01:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T02:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T02:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T02:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T02:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T03:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T03:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T03:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T03:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T04:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T04:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T04:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T04:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T05:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T05:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T05:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T05:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T06:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T06:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T06:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T06:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T07:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T07:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T07:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T07:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T08:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T08:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T08:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T08:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T09:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T09:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T09:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T09:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T10:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T10:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T10:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T10:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T11:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T11:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T11:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T11:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T12:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T12:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T12:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T12:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T13:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T13:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T13:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T13:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T14:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T14:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T14:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T14:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T15:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T15:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T15:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T15:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T16:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T16:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T16:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T16:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T17:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T17:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T17:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T17:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T18:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T18:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T18:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T18:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T19:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T19:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T19:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T19:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T20:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T20:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T20:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T20:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T21:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T21:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T21:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T21:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T22:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T22:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T22:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T22:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T23:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T23:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T23:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-20T23:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T00:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T00:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T00:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T00:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T01:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T01:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T01:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T01:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T02:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T02:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T02:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T02:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T03:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T03:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T03:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T03:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T04:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T04:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T04:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T04:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T05:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T05:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T05:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T05:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T06:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T06:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T06:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T06:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T07:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T07:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T07:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T07:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T08:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T08:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T08:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T08:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T09:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T09:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T09:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T09:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T10:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T10:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T10:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T10:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T11:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T11:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T11:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T11:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T12:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T12:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T12:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T12:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T13:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T13:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T13:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T13:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T14:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T14:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T14:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T14:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T15:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T15:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T15:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T15:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T16:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T16:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T16:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T16:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T17:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T17:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T17:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T17:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-12-21T18:00:00Z"
-      },
       {
         "close": 60300.0,
         "high": 60360.3,
@@ -6080,6 +4690,1470 @@
         "open": 60300.0,
         "tick_volume": 12.5,
         "time": "2026-12-21T22:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-21T22:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-21T22:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-21T23:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-21T23:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-21T23:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-21T23:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T00:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T00:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T00:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T00:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T01:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T01:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T01:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T01:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T02:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T02:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T02:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T02:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T03:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T03:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T03:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T03:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T04:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T04:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T04:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T04:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T05:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T05:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T05:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T05:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T06:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T06:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T06:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T06:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T07:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T07:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T07:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T07:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T08:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T08:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T08:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T08:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T09:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T09:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T09:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T09:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T10:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T10:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T10:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T10:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T11:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T11:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T11:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T11:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T12:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T12:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T12:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T12:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T13:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T13:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T13:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T13:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T14:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T14:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T14:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T14:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T15:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T15:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T15:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T15:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T16:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T16:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T16:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T16:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T17:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T17:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T17:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T17:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T18:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T18:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T18:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T18:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T19:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T19:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T19:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T19:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T20:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T20:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T20:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T20:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T21:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T21:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T21:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T21:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T22:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T22:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T22:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T22:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T23:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T23:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T23:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-22T23:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T00:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T00:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T00:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T00:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T01:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T01:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T01:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T01:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T02:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T02:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T02:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T02:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T03:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T03:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T03:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T03:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T04:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T04:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T04:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T04:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T05:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T05:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T05:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T05:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T06:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T06:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T06:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T06:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T07:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T07:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T07:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T07:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T08:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T08:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T08:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T08:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T09:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T09:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T09:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T09:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T10:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T10:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T10:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T10:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T11:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T11:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T11:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T11:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T12:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T12:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T12:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T12:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T13:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T13:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T13:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T13:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T14:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T14:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T14:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T14:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T15:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T15:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T15:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T15:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T16:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T16:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T16:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T16:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T17:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T17:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T17:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T17:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T18:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T18:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T18:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T18:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T19:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T19:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T19:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T19:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-12-23T20:00:00Z"
       }
     ],
     "broker_symbol": "BTCUSDT",
@@ -6090,7 +6164,7 @@
       "low": 60239.7,
       "open": 60300.0,
       "tick_volume": 12.5,
-      "time": "2026-12-21T22:30:00Z"
+      "time": "2026-12-23T20:15:00Z"
     },
     "instrument": "BTCUSDT",
     "origin": "market",
@@ -6100,7 +6174,7 @@
   },
   "crypto/health": {
     "candles_stored": 1998,
-    "checked_at": "2026-12-21T22:42:26.071775Z",
+    "checked_at": "2026-12-23T20:15:53.116389Z",
     "clock_skew_ms": 0,
     "conflicts": 0,
     "deferred": null,
@@ -6119,7 +6193,7 @@
     },
     "host": "data-api.binance.vision",
     "invalid_rows": 0,
-    "last_success_at": "2026-12-21T22:42:26.071775Z",
+    "last_success_at": "2026-12-23T20:15:53.116389Z",
     "latency_ms": 1.4,
     "next_attempt_at": null,
     "rate_limit": {
@@ -6141,19 +6215,19 @@
       "bid": 60300.0,
       "engine": "binance_spot",
       "freshness": {
-        "age_seconds": 0.480773,
-        "detail": "0s old (limit 300s)",
+        "age_seconds": 0.534843,
+        "detail": "1s old (limit 300s)",
         "reason": "ok",
         "session": "always_open",
         "state": "fresh",
         "threshold_seconds": 300
       },
-      "last_closed_candle": "2026-12-21T22:15:00Z",
+      "last_closed_candle": "2026-12-23T20:00:00Z",
       "min_notional": 5.0,
       "open_gaps": 0,
       "origin": "market",
       "quote_asset": "USDT",
-      "quote_time": "2026-12-21T22:42:26.075680Z",
+      "quote_time": "2026-12-23T20:15:53.122070Z",
       "status": "TRADING",
       "step_size": 1e-05,
       "symbol": "BTCUSDT",
@@ -6168,19 +6242,19 @@
       "bid": 2350.0,
       "engine": "binance_spot",
       "freshness": {
-        "age_seconds": 0.480837,
-        "detail": "0s old (limit 300s)",
+        "age_seconds": 0.534901,
+        "detail": "1s old (limit 300s)",
         "reason": "ok",
         "session": "always_open",
         "state": "fresh",
         "threshold_seconds": 300
       },
-      "last_closed_candle": "2026-12-21T22:15:00Z",
+      "last_closed_candle": "2026-12-23T20:00:00Z",
       "min_notional": 5.0,
       "open_gaps": 0,
       "origin": "market",
       "quote_asset": "USDT",
-      "quote_time": "2026-12-21T22:42:26.075680Z",
+      "quote_time": "2026-12-23T20:15:53.122070Z",
       "status": "TRADING",
       "step_size": 1e-05,
       "symbol": "ETHUSDT",
@@ -6204,7 +6278,7 @@
           "take_profit": 0
         },
         "closed_trades": 0,
-        "day": "2026-12-21",
+        "day": "2026-12-23",
         "drawdown": 0.0,
         "engine": "binance_rule",
         "open_notional": 0,
@@ -6232,7 +6306,7 @@
           "take_profit": 0
         },
         "closed_trades": 0,
-        "day": "2026-12-21",
+        "day": "2026-12-23",
         "drawdown": 0.0,
         "engine": "binance_spot",
         "open_notional": 6699.93,
@@ -6260,7 +6334,7 @@
           "take_profit": 0
         },
         "closed_trades": 0,
-        "day": "2026-12-21",
+        "day": "2026-12-23",
         "drawdown": 0.0,
         "engine": "binance_veto",
         "open_notional": 0,
@@ -6300,9 +6374,9 @@
       "BTCUSDT": {
         "atr": 120.60000000000582,
         "close": 60300.0,
-        "day": "2026-12-20",
-        "decided_at": "2026-12-21T22:42:26.197840+00:00",
-        "last_flat_day": "2026-12-20",
+        "day": "2026-12-22",
+        "decided_at": "2026-12-23T20:15:53.249276+00:00",
+        "last_flat_day": "2026-12-22",
         "ledgers": {
           "binance_rule": "flat",
           "binance_veto": "flat"
@@ -6315,9 +6389,9 @@
       "ETHUSDT": {
         "atr": 4.699999999999818,
         "close": 2350.0,
-        "day": "2026-12-20",
-        "decided_at": "2026-12-21T22:42:26.197840+00:00",
-        "last_flat_day": "2026-12-20",
+        "day": "2026-12-22",
+        "decided_at": "2026-12-23T20:15:53.249276+00:00",
+        "last_flat_day": "2026-12-22",
         "ledgers": {
           "binance_rule": "flat",
           "binance_veto": "flat"
@@ -6330,13 +6404,13 @@
     }
   },
   "crypto/ticks": {
-    "observed_at": "2026-12-21T22:42:26.559243Z",
+    "observed_at": "2026-12-23T20:15:53.660185Z",
     "origin": "market",
     "source": null,
     "state": "connected",
     "ticks": [
       {
-        "age_seconds": 0.484,
+        "age_seconds": 0.538,
         "ask": 60300.01,
         "available": true,
         "bid": 60300.0,
@@ -6344,10 +6418,10 @@
         "detail": null,
         "freshness": "fresh",
         "instrument": "BTCUSDT",
-        "time": "2026-12-21T22:42:26.075680Z"
+        "time": "2026-12-23T20:15:53.122070Z"
       },
       {
-        "age_seconds": 0.484,
+        "age_seconds": 0.538,
         "ask": 2350.01,
         "available": true,
         "bid": 2350.0,
@@ -6355,7 +6429,7 @@
         "detail": null,
         "freshness": "fresh",
         "instrument": "ETHUSDT",
-        "time": "2026-12-21T22:42:26.075680Z"
+        "time": "2026-12-23T20:15:53.122070Z"
       }
     ]
   },
@@ -6364,15 +6438,15 @@
       "category": "analysis",
       "code": "analysis_completed",
       "details": {
-        "request_id": "59b6ae2db5994384b722aa510b80df97",
-        "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+        "request_id": "97e64f431e834f03b32d6833978b326e",
+        "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
         "simulated": true
       },
       "id": 8,
       "message": "SIMULATED offline_simulation analysis of EURUSD M15: completed (2 ok, 0 failed) in 0.0s",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-12-21T22:42:26.317808Z"
+      "ts": "2026-12-23T20:15:53.386284Z"
     },
     {
       "category": "analysis",
@@ -6383,13 +6457,13 @@
           "claude"
         ],
         "paid_calls": 0,
-        "request_id": "59b6ae2db5994384b722aa510b80df97"
+        "request_id": "97e64f431e834f03b32d6833978b326e"
       },
       "id": 7,
       "message": "offline_simulation analysis of EURUSD M15 requested (2 agent(s))",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-12-21T22:42:26.296942Z"
+      "ts": "2026-12-23T20:15:53.362473Z"
     },
     {
       "category": "broker",
@@ -6406,7 +6480,7 @@
       "message": "gateway diagnostics: all passed",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-12-21T22:42:26.280906Z"
+      "ts": "2026-12-23T20:15:53.342456Z"
     },
     {
       "category": "broker",
@@ -6419,7 +6493,7 @@
       "message": "MT5 gateway is connected",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-12-21T22:42:26.278870Z"
+      "ts": "2026-12-23T20:15:53.340273Z"
     },
     {
       "category": "ingest",
@@ -6432,37 +6506,37 @@
       "message": "ingested 2 cycle file(s)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-12-21T22:42:26.262730Z"
+      "ts": "2026-12-23T20:15:53.321287Z"
     },
     {
       "category": "analysis",
       "code": "crypto_strategy_decision",
       "details": {
-        "day": "2026-12-20",
+        "day": "2026-12-22",
         "rules_long": [],
         "share": 0.0,
         "symbol": "ETHUSDT"
       },
       "id": 3,
-      "message": "ETHUSDT D1 2026-12-20: 0/12 rules long -> FLAT",
+      "message": "ETHUSDT D1 2026-12-22: 0/12 rules long -> FLAT",
       "severity": "info",
       "source": "crypto-strategy",
-      "ts": "2026-12-21T22:42:26.243095Z"
+      "ts": "2026-12-23T20:15:53.297652Z"
     },
     {
       "category": "analysis",
       "code": "crypto_strategy_decision",
       "details": {
-        "day": "2026-12-20",
+        "day": "2026-12-22",
         "rules_long": [],
         "share": 0.0,
         "symbol": "BTCUSDT"
       },
       "id": 2,
-      "message": "BTCUSDT D1 2026-12-20: 0/12 rules long -> FLAT",
+      "message": "BTCUSDT D1 2026-12-22: 0/12 rules long -> FLAT",
       "severity": "info",
       "source": "crypto-strategy",
-      "ts": "2026-12-21T22:42:26.222595Z"
+      "ts": "2026-12-23T20:15:53.274060Z"
     },
     {
       "category": "system",
@@ -6479,7 +6553,7 @@
       "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-12-21T22:42:25.948717Z"
+      "ts": "2026-12-23T20:15:52.979982Z"
     }
   ],
   "events/engine": {
@@ -6496,7 +6570,7 @@
   },
   "factory/cost-profile": {
     "by_hour": {
-      "22": {
+      "20": {
         "max": 0.35,
         "median": 0.35,
         "n": 1,
@@ -6529,10 +6603,10 @@
     "source": "mt5-gateway",
     "unit": "price (ask - bid)",
     "weekdays": [
-      0
+      2
     ],
-    "window_end": "2026-12-21T22:42:25+00:00",
-    "window_start": "2026-12-21T22:42:25+00:00"
+    "window_end": "2026-12-23T20:15:52+00:00",
+    "window_start": "2026-12-23T20:15:52+00:00"
   },
   "factory/cost-profiles": [],
   "factory/lab": {
@@ -6850,7 +6924,7 @@
       "agreement_ratio": 0.5,
       "average_confidence": 0.7,
       "consensus_basis": "independent_providers",
-      "created_at": "2026-12-21T22:42:26.286915Z",
+      "created_at": "2026-12-23T20:15:53.349816Z",
       "details": {
         "counts": {
           "BUY": 2,
@@ -6886,11 +6960,11 @@
         }
       },
       "directional_score": 0.5,
-      "id": "029e140879434da3b3111a5fb41dc1b8",
+      "id": "7ebb73bfc8594c459b854de5dd210b0e",
       "instrument": "EURUSD",
       "regime": "trending_up",
       "regime_ok": true,
-      "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+      "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
       "simulated": false
     },
     {
@@ -6898,18 +6972,18 @@
       "agreement_ratio": 0.75,
       "average_confidence": 0.65,
       "consensus_basis": "independent_providers",
-      "created_at": "2026-12-21T22:42:25Z",
+      "created_at": "2026-12-23T20:15:52Z",
       "details": {
         "counts": {
           "BUY": 3
         }
       },
       "directional_score": 0.6,
-      "id": "cfa56298ac614f6c8ae8c53293bd7ba8",
+      "id": "c76c328802ed414aaa332b07f4d3e4e3",
       "instrument": "EURUSD",
       "regime": "trending_up",
       "regime_ok": true,
-      "run_id": "c893c2f91b8546b99509d0534a858fb2",
+      "run_id": "4630c76fffa94c7e85a0fc5907fc838a",
       "simulated": false
     },
     {
@@ -6917,18 +6991,18 @@
       "agreement_ratio": 0.75,
       "average_confidence": 0.65,
       "consensus_basis": "independent_providers",
-      "created_at": "2026-12-21T22:27:25Z",
+      "created_at": "2026-12-23T20:00:52Z",
       "details": {
         "counts": {
           "BUY": 3
         }
       },
       "directional_score": 0.6,
-      "id": "7d9d8faeaba84da097472a3d7903faf2",
+      "id": "6251cf3f0b77470289fe87169962683b",
       "instrument": "XAUUSD",
       "regime": "trending_up",
       "regime_ok": true,
-      "run_id": "8b8a5a66a0df4839be811bfd6b1f88ab",
+      "run_id": "bd7db4e18cbc4f5abcffa4c2b665d026",
       "simulated": false
     }
   ],
@@ -7068,9 +7142,9 @@
     "plan_sha256": "5c435167861f14edeac22b7e5e3ccbce4073816a41ee5014297aecd32fa1fa8f",
     "reauth_expires_at": null,
     "resources": {
-      "api_memory_mb": 199.1,
+      "api_memory_mb": 183.0,
       "collection_paused": false,
-      "disk_free_gb": 141.45,
+      "disk_free_gb": 127.64,
       "pause_below_gb": 5.0,
       "resume_above_gb": 6.0
     },
@@ -7604,7 +7678,7 @@
     "instrument": "XAUUSD",
     "kill_switch": null,
     "latest": {
-      "completed_at": "2026-12-21T22:27:25+00:00",
+      "completed_at": "2026-12-23T20:00:52+00:00",
       "context": null,
       "cost_usd": 0.0,
       "duration_ms": null,
@@ -7692,7 +7766,7 @@
         }
       ],
       "risk_outcome": "rejected",
-      "run_id": "8b8a5a66a0df4839be811bfd6b1f88ab",
+      "run_id": "bd7db4e18cbc4f5abcffa4c2b665d026",
       "status": "partial",
       "timeframe": "M5",
       "timing": {
@@ -7703,14 +7777,14 @@
     "market": {
       "detail": "2s old (limit 120s)",
       "freshness": "fresh",
-      "quote_age_seconds": 1.801141,
-      "session": "closed"
+      "quote_age_seconds": 1.929948,
+      "session": "open"
     },
     "measurement": {
       "s0_active": false,
       "s0_hours": 0
     },
-    "now": "2026-12-21T22:42:26.801141+00:00",
+    "now": "2026-12-23T20:15:53.929948+00:00",
     "operating": {
       "active": "INTRADAY",
       "profiles": [
@@ -7993,7 +8067,7 @@
     "configured": true,
     "endpoint_transport": null,
     "passed": true,
-    "ran_at": "2026-12-21T22:42:26.844322Z",
+    "ran_at": "2026-12-23T20:15:53.987922Z",
     "steps": [
       {
         "detail": "connected",
@@ -8017,7 +8091,7 @@
     "checkout_commit": null,
     "components": [
       {
-        "checked_at": "2026-12-21T22:42:26.361115Z",
+        "checked_at": "2026-12-23T20:15:53.434442Z",
         "detail": "maq-api, uptime 0s",
         "detail_msg": {
           "code": "health.backend_uptime",
@@ -8030,23 +8104,23 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-12-21T22:42:26.361115Z",
+        "checked_at": "2026-12-23T20:15:53.434442Z",
         "detail": "sqlite",
         "detail_msg": null,
-        "latency_ms": 0.08566598990000784,
+        "latency_ms": 0.11737504974007607,
         "name": "database",
         "state": "ok"
       },
       {
-        "checked_at": "2026-12-21T22:42:26.276322Z",
+        "checked_at": "2026-12-23T20:15:53.337491Z",
         "detail": null,
         "detail_msg": null,
-        "latency_ms": 1.4013749896548688,
+        "latency_ms": 1.5869170310907066,
         "name": "mt5_gateway",
         "state": "connected"
       },
       {
-        "checked_at": "2026-12-21T22:42:26.361115Z",
+        "checked_at": "2026-12-23T20:15:53.434442Z",
         "detail": "config/ is valid",
         "detail_msg": {
           "code": "health.config_valid",
@@ -8059,7 +8133,7 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-12-21T22:42:26.361115Z",
+        "checked_at": "2026-12-23T20:15:53.434442Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "detail_msg": {
           "code": "health.execution_disabled",
@@ -8093,9 +8167,9 @@
       ]
     },
     "git_commit": null,
-    "last_ingest_at": "2026-12-21T22:42:26.273570Z",
-    "last_simulated_analysis_at": "2026-12-21T22:42:26.286915Z",
-    "last_successful_analysis_at": "2026-12-21T22:42:25Z",
+    "last_ingest_at": "2026-12-23T20:15:53.333302Z",
+    "last_simulated_analysis_at": "2026-12-23T20:15:53.349816Z",
+    "last_successful_analysis_at": "2026-12-23T20:15:52Z",
     "providers": [
       {
         "agent_id": "gpt",
@@ -8173,9 +8247,9 @@
     "restart_required": null,
     "schema_head": "0027_account_type_ea_magic",
     "schema_revision": "0027_account_type_ea_magic",
-    "started_at": "2026-12-21T22:42:25.645561Z",
+    "started_at": "2026-12-23T20:15:52.658089Z",
     "status": "ok",
-    "uptime_seconds": 0.715553,
+    "uptime_seconds": 0.776351,
     "version": "0.1.0"
   },
   "instruments/analysed": [
@@ -8186,37 +8260,37 @@
     "broker_state": "connected",
     "instruments": [
       {
-        "age_seconds": 1.448209,
+        "age_seconds": 1.53513,
         "ask": 2650.45,
         "bid": 2650.1,
         "broker_symbol": "XAUUSD",
         "error": null,
         "freshness": "fresh",
-        "freshness_detail": "1s old (limit 120s)",
+        "freshness_detail": "2s old (limit 120s)",
         "freshness_reason": "ok",
         "instrument": "XAUUSD",
-        "next_open_at": "2026-12-21T23:00:00Z",
-        "observed_at": "2026-12-21T22:42:26.276322Z",
+        "next_open_at": null,
+        "observed_at": "2026-12-23T20:15:53.337491Z",
         "origin": "demo",
-        "quote_time": "2026-12-21T22:42:25Z",
-        "session": "closed",
+        "quote_time": "2026-12-23T20:15:52Z",
+        "session": "open",
         "spread": 0.35,
         "threshold_seconds": 120
       },
       {
-        "age_seconds": 1.448283,
+        "age_seconds": 1.535206,
         "ask": 1.08512,
         "bid": 1.085,
         "broker_symbol": "EURUSD",
         "error": null,
         "freshness": "fresh",
-        "freshness_detail": "1s old (limit 120s)",
+        "freshness_detail": "2s old (limit 120s)",
         "freshness_reason": "ok",
         "instrument": "EURUSD",
         "next_open_at": null,
-        "observed_at": "2026-12-21T22:42:26.276322Z",
+        "observed_at": "2026-12-23T20:15:53.337491Z",
         "origin": "demo",
-        "quote_time": "2026-12-21T22:42:25Z",
+        "quote_time": "2026-12-23T20:15:52Z",
         "session": "open",
         "spread": 0.00012,
         "threshold_seconds": 120
@@ -8838,8 +8912,8 @@
       "broker_server": "Sim-Demo",
       "data_origin": "demo",
       "instrument": "EURUSD",
-      "observed_at": "2026-12-21T22:42:26.276322Z",
-      "quote_time": "2026-12-21T22:42:25Z",
+      "observed_at": "2026-12-23T20:15:53.337491Z",
+      "quote_time": "2026-12-23T20:15:52Z",
       "source": "mt5-gateway"
     }
   ],
@@ -8990,7 +9064,7 @@
     }
   ],
   "market/ticks": {
-    "observed_at": "2026-12-21T22:42:26.461266Z",
+    "observed_at": "2026-12-23T20:15:53.547648Z",
     "origin": "demo",
     "source": {
       "account_login_masked": "*001",
@@ -9001,7 +9075,7 @@
     "state": "connected",
     "ticks": [
       {
-        "age_seconds": 1.461,
+        "age_seconds": 1.548,
         "ask": 2650.45,
         "available": true,
         "bid": 2650.1,
@@ -9009,10 +9083,10 @@
         "detail": null,
         "freshness": "fresh",
         "instrument": "XAUUSD",
-        "time": "2026-12-21T22:42:25Z"
+        "time": "2026-12-23T20:15:52Z"
       },
       {
-        "age_seconds": 1.461,
+        "age_seconds": 1.548,
         "ask": 1.08512,
         "available": true,
         "bid": 1.085,
@@ -9020,7 +9094,7 @@
         "detail": null,
         "freshness": "fresh",
         "instrument": "EURUSD",
-        "time": "2026-12-21T22:42:25Z"
+        "time": "2026-12-23T20:15:52Z"
       },
       {
         "age_seconds": null,
@@ -9151,7 +9225,7 @@
         "optional": 0
       }
     ],
-    "generated_at": "2026-12-21T22:42:26.831333+00:00",
+    "generated_at": "2026-12-23T20:15:53.972279+00:00",
     "notice": "Read only: this list never performs an action. Each action is taken on its own page, with a fresh re-authentication where that page requires one.",
     "notice_msg": {
       "code": "operator_actions.notice",
@@ -9181,8 +9255,8 @@
     },
     "broker": {
       "account": {
-        "age_seconds": 0.077664,
-        "as_of": "2026-12-21T22:42:26.276322Z",
+        "age_seconds": 0.088661,
+        "as_of": "2026-12-23T20:15:53.337491Z",
         "balance": 10000.0,
         "currency": "USD",
         "equity": 10000.0,
@@ -9201,12 +9275,12 @@
         "detail": null,
         "last": null,
         "operation": null,
-        "since": "2026-12-21T22:42:25.667908+00:00",
+        "since": "2026-12-23T20:15:52.721742+00:00",
         "started_at": null,
         "state": "idle"
       },
       "available_symbols": 2,
-      "checked_at": "2026-12-21T22:42:26.276322Z",
+      "checked_at": "2026-12-23T20:15:53.337491Z",
       "configured": true,
       "consecutive_failures": 0,
       "detail": null,
@@ -9220,8 +9294,8 @@
       "gateway_uptime_seconds": null,
       "gateway_version": null,
       "last_error_at": null,
-      "last_ok_at": "2026-12-21T22:42:26.276322Z",
-      "latency_ms": 1.4013749896548688,
+      "last_ok_at": "2026-12-23T20:15:53.337491Z",
+      "latency_ms": 1.5869170310907066,
       "managed_account": {
         "active_label": null,
         "state": "not_managed",
@@ -9258,7 +9332,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-12-21T22:42:26.353942Z",
+    "generated_at": "2026-12-23T20:15:53.426105Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -9272,7 +9346,7 @@
       "agreement_ratio": 0.5,
       "average_confidence": 0.7,
       "consensus_basis": "simulated_agents_not_independent",
-      "created_at": "2026-12-21T22:42:26.286915Z",
+      "created_at": "2026-12-23T20:15:53.349816Z",
       "details": {
         "counts": {
           "BUY": 2,
@@ -9308,11 +9382,11 @@
         }
       },
       "directional_score": 0.5,
-      "id": "029e140879434da3b3111a5fb41dc1b8",
+      "id": "7ebb73bfc8594c459b854de5dd210b0e",
       "instrument": "EURUSD",
       "regime": "trending_up",
       "regime_ok": true,
-      "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+      "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
       "simulated": true
     },
     "latest_signal": {
@@ -9323,15 +9397,16 @@
           "confidence": 0.74,
           "confidence_basis": "simulated_heuristic",
           "cost_usd": null,
-          "created_at": "2026-12-21T22:42:26.306151Z",
+          "created_at": "2026-12-23T20:15:53.374411Z",
           "error": null,
-          "id": "15b317ecb18b4b7e8455eab1143c51a3",
+          "hold_reason": null,
+          "id": "f4bf9943ac9546f5893ef7189a3394ee",
           "instrument": "EURUSD",
           "latency_ms": 0.3,
           "model": "simulated-claude",
           "rationale": "SIMULATED offline analysis (claude): momentum +0.1469%. Heuristic confidence, not a model estimate.",
           "regime": "trending_up",
-          "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+          "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
           "simulated": true,
           "status": "ok",
           "stop_loss_pips": 25.0,
@@ -9345,15 +9420,16 @@
           "confidence": 0.66,
           "confidence_basis": "simulated_heuristic",
           "cost_usd": null,
-          "created_at": "2026-12-21T22:42:26.304515Z",
+          "created_at": "2026-12-23T20:15:53.372452Z",
           "error": null,
-          "id": "4679c2e648434fbda1edeef8a681087e",
+          "hold_reason": null,
+          "id": "18a490865bcc486e91a80747343b6a53",
           "instrument": "EURUSD",
-          "latency_ms": 0.3,
+          "latency_ms": 0.4,
           "model": "simulated-gpt",
           "rationale": "SIMULATED offline analysis (gpt): momentum +0.1069%. Heuristic confidence, not a model estimate.",
           "regime": "trending_up",
-          "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+          "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
           "simulated": true,
           "status": "ok",
           "stop_loss_pips": 25.0,
@@ -9363,7 +9439,7 @@
         }
       ],
       "confidence": 0.7,
-      "created_at": "2026-12-21T22:42:26.286915Z",
+      "created_at": "2026-12-23T20:15:53.349816Z",
       "data_origin": "demo",
       "execution_permitted": false,
       "execution_status": null,
@@ -9373,7 +9449,7 @@
         "agreement_ratio": 0.5,
         "average_confidence": 0.7,
         "consensus_basis": "simulated_agents_not_independent",
-        "created_at": "2026-12-21T22:42:26.286915Z",
+        "created_at": "2026-12-23T20:15:53.349816Z",
         "details": {
           "counts": {
             "BUY": 2,
@@ -9409,14 +9485,14 @@
           }
         },
         "directional_score": 0.5,
-        "id": "029e140879434da3b3111a5fb41dc1b8",
+        "id": "7ebb73bfc8594c459b854de5dd210b0e",
         "instrument": "EURUSD",
         "regime": "trending_up",
         "regime_ok": true,
-        "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+        "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
         "simulated": true
       },
-      "id": "2047b65c6c7046a784f2ef78f768147c",
+      "id": "fe577efd6eb3474bb8123c65ca9ad556",
       "instrument": "EURUSD",
       "lifecycle": {
         "stages": [
@@ -9476,7 +9552,7 @@
       },
       "research_action": "BUY",
       "risk_outcome": "approved",
-      "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+      "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
       "simulated": true,
       "trading_decision": null,
       "warnings": null
@@ -9491,7 +9567,7 @@
           "balance": 10012.5,
           "data_origin": "paper",
           "equity": 10020.0,
-          "ts": "2026-12-21T22:42:25Z"
+          "ts": "2026-12-23T20:15:52Z"
         }
       ],
       "initial_balance": 10000.0,
@@ -9505,7 +9581,7 @@
           "exit_price": null,
           "id": "paper:2",
           "instrument": "EURUSD",
-          "opened_at": "2026-12-21T22:42:25Z",
+          "opened_at": "2026-12-23T20:15:52Z",
           "profit": null,
           "side": "BUY",
           "status": "open",
@@ -9519,13 +9595,13 @@
       "recent_closed": [
         {
           "close_reason": "take_profit",
-          "closed_at": "2026-12-21T22:42:25Z",
+          "closed_at": "2026-12-23T20:15:52Z",
           "data_origin": "paper",
           "entry_price": 2650.0,
           "exit_price": 2637.5,
           "id": "paper:1",
           "instrument": "XAUUSD",
-          "opened_at": "2026-12-21T22:42:25Z",
+          "opened_at": "2026-12-23T20:15:52Z",
           "profit": 12.5,
           "side": "SELL",
           "status": "closed",
@@ -9535,22 +9611,22 @@
         }
       ],
       "source": "paper_state.json",
-      "updated_at": "2026-12-21T22:42:25Z"
+      "updated_at": "2026-12-23T20:15:52Z"
     },
     "recent_activity": [
       {
         "category": "analysis",
         "code": "analysis_completed",
         "details": {
-          "request_id": "59b6ae2db5994384b722aa510b80df97",
-          "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+          "request_id": "97e64f431e834f03b32d6833978b326e",
+          "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
           "simulated": true
         },
         "id": 8,
         "message": "SIMULATED offline_simulation analysis of EURUSD M15: completed (2 ok, 0 failed) in 0.0s",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-12-21T22:42:26.317808Z"
+        "ts": "2026-12-23T20:15:53.386284Z"
       },
       {
         "category": "analysis",
@@ -9561,13 +9637,13 @@
             "claude"
           ],
           "paid_calls": 0,
-          "request_id": "59b6ae2db5994384b722aa510b80df97"
+          "request_id": "97e64f431e834f03b32d6833978b326e"
         },
         "id": 7,
         "message": "offline_simulation analysis of EURUSD M15 requested (2 agent(s))",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-12-21T22:42:26.296942Z"
+        "ts": "2026-12-23T20:15:53.362473Z"
       },
       {
         "category": "broker",
@@ -9584,7 +9660,7 @@
         "message": "gateway diagnostics: all passed",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-12-21T22:42:26.280906Z"
+        "ts": "2026-12-23T20:15:53.342456Z"
       },
       {
         "category": "broker",
@@ -9597,7 +9673,7 @@
         "message": "MT5 gateway is connected",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-12-21T22:42:26.278870Z"
+        "ts": "2026-12-23T20:15:53.340273Z"
       },
       {
         "category": "ingest",
@@ -9610,37 +9686,37 @@
         "message": "ingested 2 cycle file(s)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-12-21T22:42:26.262730Z"
+        "ts": "2026-12-23T20:15:53.321287Z"
       },
       {
         "category": "analysis",
         "code": "crypto_strategy_decision",
         "details": {
-          "day": "2026-12-20",
+          "day": "2026-12-22",
           "rules_long": [],
           "share": 0.0,
           "symbol": "ETHUSDT"
         },
         "id": 3,
-        "message": "ETHUSDT D1 2026-12-20: 0/12 rules long -> FLAT",
+        "message": "ETHUSDT D1 2026-12-22: 0/12 rules long -> FLAT",
         "severity": "info",
         "source": "crypto-strategy",
-        "ts": "2026-12-21T22:42:26.243095Z"
+        "ts": "2026-12-23T20:15:53.297652Z"
       },
       {
         "category": "analysis",
         "code": "crypto_strategy_decision",
         "details": {
-          "day": "2026-12-20",
+          "day": "2026-12-22",
           "rules_long": [],
           "share": 0.0,
           "symbol": "BTCUSDT"
         },
         "id": 2,
-        "message": "BTCUSDT D1 2026-12-20: 0/12 rules long -> FLAT",
+        "message": "BTCUSDT D1 2026-12-22: 0/12 rules long -> FLAT",
         "severity": "info",
         "source": "crypto-strategy",
-        "ts": "2026-12-21T22:42:26.222595Z"
+        "ts": "2026-12-23T20:15:53.274060Z"
       },
       {
         "category": "system",
@@ -9657,13 +9733,13 @@
         "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-12-21T22:42:25.948717Z"
+        "ts": "2026-12-23T20:15:52.979982Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-12-21T22:42:26.353341Z",
+        "checked_at": "2026-12-23T20:15:53.425404Z",
         "detail": "maq-api, uptime 0s",
         "detail_msg": {
           "code": "health.backend_uptime",
@@ -9676,23 +9752,23 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-12-21T22:42:26.353341Z",
+        "checked_at": "2026-12-23T20:15:53.425404Z",
         "detail": "sqlite",
         "detail_msg": null,
-        "latency_ms": 0.0771670020185411,
+        "latency_ms": 0.08941703708842397,
         "name": "database",
         "state": "ok"
       },
       {
-        "checked_at": "2026-12-21T22:42:26.276322Z",
+        "checked_at": "2026-12-23T20:15:53.337491Z",
         "detail": null,
         "detail_msg": null,
-        "latency_ms": 1.4013749896548688,
+        "latency_ms": 1.5869170310907066,
         "name": "mt5_gateway",
         "state": "connected"
       },
       {
-        "checked_at": "2026-12-21T22:42:26.353341Z",
+        "checked_at": "2026-12-23T20:15:53.425404Z",
         "detail": "config/ is valid",
         "detail_msg": {
           "code": "health.config_valid",
@@ -9705,7 +9781,7 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-12-21T22:42:26.353341Z",
+        "checked_at": "2026-12-23T20:15:53.425404Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "detail_msg": {
           "code": "health.execution_disabled",
@@ -9736,7 +9812,7 @@
         "balance": 10012.5,
         "data_origin": "paper",
         "equity": 10020.0,
-        "ts": "2026-12-21T22:42:25Z"
+        "ts": "2026-12-23T20:15:52Z"
       }
     ],
     "initial_balance": 10000.0,
@@ -9750,7 +9826,7 @@
         "exit_price": null,
         "id": "paper:2",
         "instrument": "EURUSD",
-        "opened_at": "2026-12-21T22:42:25Z",
+        "opened_at": "2026-12-23T20:15:52Z",
         "profit": null,
         "side": "BUY",
         "status": "open",
@@ -9764,13 +9840,13 @@
     "recent_closed": [
       {
         "close_reason": "take_profit",
-        "closed_at": "2026-12-21T22:42:25Z",
+        "closed_at": "2026-12-23T20:15:52Z",
         "data_origin": "paper",
         "entry_price": 2650.0,
         "exit_price": 2637.5,
         "id": "paper:1",
         "instrument": "XAUUSD",
-        "opened_at": "2026-12-21T22:42:25Z",
+        "opened_at": "2026-12-23T20:15:52Z",
         "profit": 12.5,
         "side": "SELL",
         "status": "closed",
@@ -9780,7 +9856,7 @@
       }
     ],
     "source": "paper_state.json",
-    "updated_at": "2026-12-21T22:42:25Z"
+    "updated_at": "2026-12-23T20:15:52Z"
   },
   "paper/signals": {
     "balance": 10000.0,
@@ -9806,7 +9882,7 @@
     "recent_closed": [],
     "risk": {
       "balance": 10000.0,
-      "day": "2026-12-21",
+      "day": "2026-12-23",
       "drawdown": 0.0,
       "engine": "mt5",
       "open_notional": 0,
@@ -9847,7 +9923,7 @@
     "recent_closed": [],
     "risk": {
       "balance": 10000.0,
-      "day": "2026-12-21",
+      "day": "2026-12-23",
       "drawdown": 0.0,
       "engine": "binance_rule",
       "open_notional": 0,
@@ -9882,52 +9958,52 @@
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-12-21T22:02:26.195507+00:00"
+        "ts": "2026-12-23T19:35:53.247460+00:00"
       },
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-12-21T22:07:26.195507+00:00"
+        "ts": "2026-12-23T19:40:53.247460+00:00"
       },
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-12-21T22:12:26.195507+00:00"
+        "ts": "2026-12-23T19:45:53.247460+00:00"
       },
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-12-21T22:17:26.195507+00:00"
+        "ts": "2026-12-23T19:50:53.247460+00:00"
       },
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-12-21T22:22:26.195507+00:00"
+        "ts": "2026-12-23T19:55:53.247460+00:00"
       },
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-12-21T22:27:26.195507+00:00"
+        "ts": "2026-12-23T20:00:53.247460+00:00"
       },
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-12-21T22:32:26.195507+00:00"
+        "ts": "2026-12-23T20:05:53.247460+00:00"
       },
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-12-21T22:37:26.195507+00:00"
+        "ts": "2026-12-23T20:10:53.247460+00:00"
       },
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-12-21T22:42:26.195507+00:00"
+        "ts": "2026-12-23T20:15:53.247460+00:00"
       },
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-12-21T22:42:26.565886+00:00"
+        "ts": "2026-12-23T20:15:53.667281+00:00"
       }
     ],
     "equity_marks": [],
@@ -9941,11 +10017,11 @@
         "confidence": 0.7,
         "entry_price": 60300.01,
         "exit_price": null,
-        "expires_at": "2026-12-22T01:42:26.195507+00:00",
-        "id": "2e29546d9df7418d9898663d97293896",
+        "expires_at": "2026-12-23T23:15:53.247460+00:00",
+        "id": "3512874e04864f9ab29d8837167d656f",
         "instrument": "BTCUSDT",
         "last_price": 60350.0,
-        "opened_at": "2026-12-21T22:02:26.195507+00:00",
+        "opened_at": "2026-12-23T19:35:53.247460+00:00",
         "profit": -7.851033711100227,
         "risk_money": 100.0,
         "run_id": null,
@@ -9980,7 +10056,7 @@
     "recent_closed": [],
     "risk": {
       "balance": 10000.0,
-      "day": "2026-12-21",
+      "day": "2026-12-23",
       "drawdown": 0.0,
       "engine": "binance_spot",
       "open_notional": 6699.93,
@@ -10021,7 +10097,7 @@
     "recent_closed": [],
     "risk": {
       "balance": 10000.0,
-      "day": "2026-12-21",
+      "day": "2026-12-23",
       "drawdown": 0.0,
       "engine": "binance_veto",
       "open_notional": 0,
@@ -10128,7 +10204,7 @@
       }
     },
     "live_daily": {
-      "as_of": "2026-12-21T22:42:26.276322+00:00",
+      "as_of": "2026-12-23T20:15:53.337491+00:00",
       "daily_loss_limit": 0.03,
       "origin": "demo",
       "pnl_today": 0,
@@ -10139,10 +10215,10 @@
     },
     "recent_decisions": [
       {
-        "created_at": "2026-12-21T22:42:26.286915Z",
+        "created_at": "2026-12-23T20:15:53.349816Z",
         "daily_stats": {
           "balance": 10000.0,
-          "day": "2026-12-21",
+          "day": "2026-12-23",
           "drawdown": 0.0,
           "engine": "mt5",
           "open_notional": 0,
@@ -10157,35 +10233,35 @@
           "trades_today": 0,
           "volume_today": 0
         },
-        "id": "3946eb413e3d4395a83c093c348b45fb",
+        "id": "ff5f2d696d664151882f2fa071a8ef62",
         "instrument": "EURUSD",
         "notes": {
           "notes": []
         },
         "outcome": "approved",
-        "signal_id": "2047b65c6c7046a784f2ef78f768147c"
+        "signal_id": "fe577efd6eb3474bb8123c65ca9ad556"
       },
       {
-        "created_at": "2026-12-21T22:42:25Z",
+        "created_at": "2026-12-23T20:15:52Z",
         "daily_stats": {
           "pnl_today": 0.0,
           "trades_today": 0
         },
-        "id": "5c7de17a3dd74313b21d464e2ffbdf1d",
+        "id": "ab31b6257c1547eca98a3dc5e9373a9c",
         "instrument": "EURUSD",
         "notes": {
           "notes": []
         },
         "outcome": "approved",
-        "signal_id": "f984ebb49d634a21b4982bcf97e9a47a"
+        "signal_id": "f36a5b85c08c453a9ee9cf0c2d7810ac"
       },
       {
-        "created_at": "2026-12-21T22:27:25Z",
+        "created_at": "2026-12-23T20:00:52Z",
         "daily_stats": {
           "pnl_today": 0.0,
           "trades_today": 0
         },
-        "id": "3c04c7c0ffda4fbf864a509575e0751e",
+        "id": "31c1c27591dc4723b1255cb52135c2a2",
         "instrument": "XAUUSD",
         "notes": {
           "notes": [
@@ -10193,7 +10269,7 @@
           ]
         },
         "outcome": "rejected",
-        "signal_id": "e59d2d4494a64c13a9c4af6f350ae346"
+        "signal_id": "c63317d2eca04799818b24072fa6b4a0"
       }
     ],
     "refused_executions": 0,
@@ -10232,15 +10308,15 @@
     "gateway": {
       "configured": true,
       "execution": null,
-      "last_ok_at": "2026-12-21T22:42:26.276322+00:00",
+      "last_ok_at": "2026-12-23T20:15:53.337491+00:00",
       "platform": null,
       "state": "connected",
       "uptime_seconds": null,
       "version": null
     },
-    "generated_at": "2026-12-21T22:42:26.495638Z",
+    "generated_at": "2026-12-23T20:15:53.591908Z",
     "restart_required": null,
-    "started_at": "2026-12-21T22:42:25.645561Z",
+    "started_at": "2026-12-23T20:15:52.658089Z",
     "timezone": {
       "api": "UTC",
       "note": "every timestamp from the API is UTC; the dashboard can show local time",
@@ -10286,7 +10362,7 @@
       "override": null,
       "warnings": []
     },
-    "uptime_seconds": 0.850077
+    "uptime_seconds": 0.933819
   },
   "scheduler": {
     "applied_profile": null,
@@ -10362,7 +10438,7 @@
         "code": "schedule_off"
       }
     ],
-    "now": "2026-12-21T22:42:26.787313+00:00",
+    "now": "2026-12-23T20:15:53.913069+00:00",
     "paid_analysis_enabled": false,
     "profiles": [
       {
@@ -10505,9 +10581,9 @@
       "days": 7,
       "instrument": null,
       "runs": 0,
-      "since": "2026-12-14T22:42:26.794164+00:00",
+      "since": "2026-12-16T20:15:53.921076+00:00",
       "truncated": false,
-      "until": "2026-12-21T22:42:26.794164+00:00"
+      "until": "2026-12-23T20:15:53.921076+00:00"
     }
   },
   "settings": {
@@ -10683,15 +10759,16 @@
             "confidence": 0.74,
             "confidence_basis": "simulated_heuristic",
             "cost_usd": null,
-            "created_at": "2026-12-21T22:42:26.306151Z",
+            "created_at": "2026-12-23T20:15:53.374411Z",
             "error": null,
-            "id": "15b317ecb18b4b7e8455eab1143c51a3",
+            "hold_reason": null,
+            "id": "f4bf9943ac9546f5893ef7189a3394ee",
             "instrument": "EURUSD",
             "latency_ms": 0.3,
             "model": "simulated-claude",
             "rationale": "SIMULATED offline analysis (claude): momentum +0.1469%. Heuristic confidence, not a model estimate.",
             "regime": "trending_up",
-            "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+            "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
             "simulated": true,
             "status": "ok",
             "stop_loss_pips": 25.0,
@@ -10705,15 +10782,16 @@
             "confidence": 0.66,
             "confidence_basis": "simulated_heuristic",
             "cost_usd": null,
-            "created_at": "2026-12-21T22:42:26.304515Z",
+            "created_at": "2026-12-23T20:15:53.372452Z",
             "error": null,
-            "id": "4679c2e648434fbda1edeef8a681087e",
+            "hold_reason": null,
+            "id": "18a490865bcc486e91a80747343b6a53",
             "instrument": "EURUSD",
-            "latency_ms": 0.3,
+            "latency_ms": 0.4,
             "model": "simulated-gpt",
             "rationale": "SIMULATED offline analysis (gpt): momentum +0.1069%. Heuristic confidence, not a model estimate.",
             "regime": "trending_up",
-            "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+            "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
             "simulated": true,
             "status": "ok",
             "stop_loss_pips": 25.0,
@@ -10723,7 +10801,7 @@
           }
         ],
         "confidence": 0.7,
-        "created_at": "2026-12-21T22:42:26.286915Z",
+        "created_at": "2026-12-23T20:15:53.349816Z",
         "data_origin": "demo",
         "execution_permitted": false,
         "execution_status": null,
@@ -10733,7 +10811,7 @@
           "agreement_ratio": 0.5,
           "average_confidence": 0.7,
           "consensus_basis": "simulated_agents_not_independent",
-          "created_at": "2026-12-21T22:42:26.286915Z",
+          "created_at": "2026-12-23T20:15:53.349816Z",
           "details": {
             "counts": {
               "BUY": 2,
@@ -10769,14 +10847,14 @@
             }
           },
           "directional_score": 0.5,
-          "id": "029e140879434da3b3111a5fb41dc1b8",
+          "id": "7ebb73bfc8594c459b854de5dd210b0e",
           "instrument": "EURUSD",
           "regime": "trending_up",
           "regime_ok": true,
-          "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+          "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
           "simulated": true
         },
-        "id": "2047b65c6c7046a784f2ef78f768147c",
+        "id": "fe577efd6eb3474bb8123c65ca9ad556",
         "instrument": "EURUSD",
         "lifecycle": {
           "stages": [
@@ -10836,7 +10914,7 @@
         },
         "research_action": "BUY",
         "risk_outcome": "approved",
-        "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+        "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
         "simulated": true,
         "trading_decision": null,
         "warnings": null
@@ -10851,13 +10929,14 @@
             "cost_usd": null,
             "created_at": "2026-11-14T09:00:00Z",
             "error": null,
-            "id": "01a448cf6e29455ba93fb51a822bb3cf",
+            "hold_reason": null,
+            "id": "87b33c9aa860494a953907bce9789b88",
             "instrument": "EURUSD",
             "latency_ms": null,
             "model": "claude",
             "rationale": "claude sees BUY",
             "regime": "trending_up",
-            "run_id": "c893c2f91b8546b99509d0534a858fb2",
+            "run_id": "4630c76fffa94c7e85a0fc5907fc838a",
             "simulated": false,
             "status": "ok",
             "stop_loss_pips": 20.0,
@@ -10873,13 +10952,14 @@
             "cost_usd": null,
             "created_at": "2026-11-14T09:00:00Z",
             "error": null,
-            "id": "893dada2bee447f88c06ccc7f88eca04",
+            "hold_reason": null,
+            "id": "97f25a0292c84a4fa4fa5b3bfd3ed065",
             "instrument": "EURUSD",
             "latency_ms": null,
             "model": "deepseek",
             "rationale": "deepseek sees BUY",
             "regime": "trending_up",
-            "run_id": "c893c2f91b8546b99509d0534a858fb2",
+            "run_id": "4630c76fffa94c7e85a0fc5907fc838a",
             "simulated": false,
             "status": "ok",
             "stop_loss_pips": 20.0,
@@ -10893,15 +10973,16 @@
             "confidence": null,
             "confidence_basis": "model_self_reported",
             "cost_usd": null,
-            "created_at": "2026-12-21T22:42:25Z",
+            "created_at": "2026-12-23T20:15:52Z",
             "error": "CLI timed out after 180s",
-            "id": "1330df427f214ce9b3135ec5f0c49521",
+            "hold_reason": null,
+            "id": "b960b38c52a44e4db132aa2adb5d7f3e",
             "instrument": "EURUSD",
             "latency_ms": null,
             "model": null,
             "rationale": null,
             "regime": null,
-            "run_id": "c893c2f91b8546b99509d0534a858fb2",
+            "run_id": "4630c76fffa94c7e85a0fc5907fc838a",
             "simulated": false,
             "status": "timeout",
             "stop_loss_pips": null,
@@ -10917,13 +10998,14 @@
             "cost_usd": null,
             "created_at": "2026-11-14T09:00:00Z",
             "error": null,
-            "id": "9b03adf65aac4837ad0a868be4b6c209",
+            "hold_reason": null,
+            "id": "faa5fe20cc324387a8c7e73ba0aa8f03",
             "instrument": "EURUSD",
             "latency_ms": null,
             "model": "gpt",
             "rationale": "gpt sees BUY",
             "regime": "trending_up",
-            "run_id": "c893c2f91b8546b99509d0534a858fb2",
+            "run_id": "4630c76fffa94c7e85a0fc5907fc838a",
             "simulated": false,
             "status": "ok",
             "stop_loss_pips": 20.0,
@@ -10933,7 +11015,7 @@
           }
         ],
         "confidence": 0.65,
-        "created_at": "2026-12-21T22:42:25Z",
+        "created_at": "2026-12-23T20:15:52Z",
         "data_origin": "unknown",
         "execution_permitted": false,
         "execution_status": "dry_run",
@@ -10943,21 +11025,21 @@
           "agreement_ratio": 0.75,
           "average_confidence": 0.65,
           "consensus_basis": "independent_providers",
-          "created_at": "2026-12-21T22:42:25Z",
+          "created_at": "2026-12-23T20:15:52Z",
           "details": {
             "counts": {
               "BUY": 3
             }
           },
           "directional_score": 0.6,
-          "id": "cfa56298ac614f6c8ae8c53293bd7ba8",
+          "id": "c76c328802ed414aaa332b07f4d3e4e3",
           "instrument": "EURUSD",
           "regime": "trending_up",
           "regime_ok": true,
-          "run_id": "c893c2f91b8546b99509d0534a858fb2",
+          "run_id": "4630c76fffa94c7e85a0fc5907fc838a",
           "simulated": false
         },
-        "id": "f984ebb49d634a21b4982bcf97e9a47a",
+        "id": "f36a5b85c08c453a9ee9cf0c2d7810ac",
         "instrument": "EURUSD",
         "lifecycle": {
           "stages": [
@@ -11017,7 +11099,7 @@
         },
         "research_action": "BUY",
         "risk_outcome": "approved",
-        "run_id": "c893c2f91b8546b99509d0534a858fb2",
+        "run_id": "4630c76fffa94c7e85a0fc5907fc838a",
         "simulated": false,
         "trading_decision": "EXECUTE",
         "warnings": null
@@ -11032,13 +11114,14 @@
             "cost_usd": null,
             "created_at": "2026-11-14T09:00:00Z",
             "error": null,
-            "id": "e2641b1e4bc54157951f631fbc0aca24",
+            "hold_reason": null,
+            "id": "29b704c713ad477e9c08d433e5c37649",
             "instrument": "XAUUSD",
             "latency_ms": null,
             "model": "claude",
             "rationale": "claude sees BUY",
             "regime": "trending_up",
-            "run_id": "8b8a5a66a0df4839be811bfd6b1f88ab",
+            "run_id": "bd7db4e18cbc4f5abcffa4c2b665d026",
             "simulated": false,
             "status": "ok",
             "stop_loss_pips": 20.0,
@@ -11054,13 +11137,14 @@
             "cost_usd": null,
             "created_at": "2026-11-14T09:00:00Z",
             "error": null,
-            "id": "35844fd25c7440c8ae022e7cb9092661",
+            "hold_reason": null,
+            "id": "54599322582148d7ab4a2dafdd5e4a40",
             "instrument": "XAUUSD",
             "latency_ms": null,
             "model": "deepseek",
             "rationale": "deepseek sees BUY",
             "regime": "trending_up",
-            "run_id": "8b8a5a66a0df4839be811bfd6b1f88ab",
+            "run_id": "bd7db4e18cbc4f5abcffa4c2b665d026",
             "simulated": false,
             "status": "ok",
             "stop_loss_pips": 20.0,
@@ -11074,15 +11158,16 @@
             "confidence": null,
             "confidence_basis": "model_self_reported",
             "cost_usd": null,
-            "created_at": "2026-12-21T22:27:25Z",
+            "created_at": "2026-12-23T20:00:52Z",
             "error": "CLI timed out after 180s",
-            "id": "a155bc423b724a81be20463fd004add9",
+            "hold_reason": null,
+            "id": "08cbdc0f1f85493c955807e9c833a626",
             "instrument": "XAUUSD",
             "latency_ms": null,
             "model": null,
             "rationale": null,
             "regime": null,
-            "run_id": "8b8a5a66a0df4839be811bfd6b1f88ab",
+            "run_id": "bd7db4e18cbc4f5abcffa4c2b665d026",
             "simulated": false,
             "status": "timeout",
             "stop_loss_pips": null,
@@ -11098,13 +11183,14 @@
             "cost_usd": null,
             "created_at": "2026-11-14T09:00:00Z",
             "error": null,
-            "id": "1221f46c38f448459c2cb048b64a58f7",
+            "hold_reason": null,
+            "id": "3696ebe968c54d2e80e99fff8c238248",
             "instrument": "XAUUSD",
             "latency_ms": null,
             "model": "gpt",
             "rationale": "gpt sees BUY",
             "regime": "trending_up",
-            "run_id": "8b8a5a66a0df4839be811bfd6b1f88ab",
+            "run_id": "bd7db4e18cbc4f5abcffa4c2b665d026",
             "simulated": false,
             "status": "ok",
             "stop_loss_pips": 20.0,
@@ -11114,7 +11200,7 @@
           }
         ],
         "confidence": 0.65,
-        "created_at": "2026-12-21T22:27:25Z",
+        "created_at": "2026-12-23T20:00:52Z",
         "data_origin": "unknown",
         "execution_permitted": false,
         "execution_status": "dry_run",
@@ -11124,21 +11210,21 @@
           "agreement_ratio": 0.75,
           "average_confidence": 0.65,
           "consensus_basis": "independent_providers",
-          "created_at": "2026-12-21T22:27:25Z",
+          "created_at": "2026-12-23T20:00:52Z",
           "details": {
             "counts": {
               "BUY": 3
             }
           },
           "directional_score": 0.6,
-          "id": "7d9d8faeaba84da097472a3d7903faf2",
+          "id": "6251cf3f0b77470289fe87169962683b",
           "instrument": "XAUUSD",
           "regime": "trending_up",
           "regime_ok": true,
-          "run_id": "8b8a5a66a0df4839be811bfd6b1f88ab",
+          "run_id": "bd7db4e18cbc4f5abcffa4c2b665d026",
           "simulated": false
         },
-        "id": "e59d2d4494a64c13a9c4af6f350ae346",
+        "id": "c63317d2eca04799818b24072fa6b4a0",
         "instrument": "XAUUSD",
         "lifecycle": {
           "stages": [
@@ -11198,7 +11284,7 @@
         },
         "research_action": "BUY",
         "risk_outcome": "rejected",
-        "run_id": "8b8a5a66a0df4839be811bfd6b1f88ab",
+        "run_id": "bd7db4e18cbc4f5abcffa4c2b665d026",
         "simulated": false,
         "trading_decision": "EXECUTE",
         "warnings": {
@@ -11220,15 +11306,16 @@
         "confidence": 0.74,
         "confidence_basis": "simulated_heuristic",
         "cost_usd": null,
-        "created_at": "2026-12-21T22:42:26.306151Z",
+        "created_at": "2026-12-23T20:15:53.374411Z",
         "error": null,
-        "id": "15b317ecb18b4b7e8455eab1143c51a3",
+        "hold_reason": null,
+        "id": "f4bf9943ac9546f5893ef7189a3394ee",
         "instrument": "EURUSD",
         "latency_ms": 0.3,
         "model": "simulated-claude",
         "rationale": "SIMULATED offline analysis (claude): momentum +0.1469%. Heuristic confidence, not a model estimate.",
         "regime": "trending_up",
-        "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+        "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
         "simulated": true,
         "status": "ok",
         "stop_loss_pips": 25.0,
@@ -11242,15 +11329,16 @@
         "confidence": 0.66,
         "confidence_basis": "simulated_heuristic",
         "cost_usd": null,
-        "created_at": "2026-12-21T22:42:26.304515Z",
+        "created_at": "2026-12-23T20:15:53.372452Z",
         "error": null,
-        "id": "4679c2e648434fbda1edeef8a681087e",
+        "hold_reason": null,
+        "id": "18a490865bcc486e91a80747343b6a53",
         "instrument": "EURUSD",
-        "latency_ms": 0.3,
+        "latency_ms": 0.4,
         "model": "simulated-gpt",
         "rationale": "SIMULATED offline analysis (gpt): momentum +0.1069%. Heuristic confidence, not a model estimate.",
         "regime": "trending_up",
-        "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+        "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
         "simulated": true,
         "status": "ok",
         "stop_loss_pips": 25.0,
@@ -11260,7 +11348,7 @@
       }
     ],
     "confidence": 0.7,
-    "created_at": "2026-12-21T22:42:26.286915Z",
+    "created_at": "2026-12-23T20:15:53.349816Z",
     "data_origin": "demo",
     "execution_permitted": false,
     "execution_status": null,
@@ -11270,7 +11358,7 @@
       "agreement_ratio": 0.5,
       "average_confidence": 0.7,
       "consensus_basis": "simulated_agents_not_independent",
-      "created_at": "2026-12-21T22:42:26.286915Z",
+      "created_at": "2026-12-23T20:15:53.349816Z",
       "details": {
         "counts": {
           "BUY": 2,
@@ -11306,14 +11394,14 @@
         }
       },
       "directional_score": 0.5,
-      "id": "029e140879434da3b3111a5fb41dc1b8",
+      "id": "7ebb73bfc8594c459b854de5dd210b0e",
       "instrument": "EURUSD",
       "regime": "trending_up",
       "regime_ok": true,
-      "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+      "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
       "simulated": true
     },
-    "id": "2047b65c6c7046a784f2ef78f768147c",
+    "id": "fe577efd6eb3474bb8123c65ca9ad556",
     "instrument": "EURUSD",
     "lifecycle": {
       "stages": [
@@ -11373,7 +11461,7 @@
     },
     "research_action": "BUY",
     "risk_outcome": "approved",
-    "run_id": "01ed2eb01d7f4f4ab03ecaee4889297f",
+    "run_id": "1ea4c11d14184f1eaacbe8adf478a816",
     "simulated": true,
     "trading_decision": null,
     "warnings": null
@@ -11410,10 +11498,10 @@
         "exposure": null,
         "gateway": null,
         "health": {
-          "checked_at": "2026-12-21T22:42:26.276322+00:00",
+          "checked_at": "2026-12-23T20:15:53.337491+00:00",
           "connection": "connected",
-          "last_ok_at": "2026-12-21T22:42:26.276322+00:00",
-          "latency_ms": 1.4013749896548688
+          "last_ok_at": "2026-12-23T20:15:53.337491+00:00",
+          "latency_ms": 1.5869170310907066
         },
         "identity": {
           "detail": "no active account is bound to the terminal",
@@ -11428,7 +11516,7 @@
             "equity": 10000.0,
             "margin": 0.0
           },
-          "checked_at": "2026-12-21T22:42:26.276322+00:00",
+          "checked_at": "2026-12-23T20:15:53.337491+00:00",
           "closed_count": 0,
           "closed_error": null,
           "configured": true,
@@ -11451,9 +11539,9 @@
             "server": "Sim-Demo"
           },
           "identity_changes": 0,
-          "identity_observed_at": "2026-12-21T22:42:26.276322+00:00",
-          "last_heartbeat_at": "2026-12-21T22:42:26.276322+00:00",
-          "latency_ms": 1.4013749896548688,
+          "identity_observed_at": "2026-12-23T20:15:53.337491+00:00",
+          "last_heartbeat_at": "2026-12-23T20:15:53.337491+00:00",
+          "latency_ms": 1.5869170310907066,
           "next_retry_at": null,
           "positions_count": 0,
           "positions_error": null,

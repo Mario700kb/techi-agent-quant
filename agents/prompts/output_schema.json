@@ -117,6 +117,9 @@
     "ttl_minutes": {
       "type": "integer",
       "minimum": 1
+    },
+    "hold_reason": {
+      "description": "HOLD only, one of: no_setup, conflicting_signals, setup_not_triggered, stop_too_far, costs_too_high, low_volatility, data_quality"
     }
   }
 }

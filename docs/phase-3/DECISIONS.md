@@ -1163,6 +1163,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-48 | P1 | Risk-based change classes A/B/C (P0) | AQ #15, OD-46 | **DECIDED 2026-12-21** (operator decision, P0): A UI and presentation, B research / analytics / internal API, C trading / risk / execution / database / authentication / locks / gateways / migrations; class C procedures, the locks, the hold-out and independent review of critical changes are unchanged; [details](#od-48) |
 | OD-DATA-4 | P1 | 2010-2017 becomes development data | OD-18, OD-39 | **DECIDED 2026-12-23**, prepared, not active: HistData 2010-01 to 2017-11 without March 2013 is development only, for good; 2018-2021 and 2024-2025 are robustness; 2022-2023 stays validation; gates unchanged; [details](#od-data-4) |
 | OD-49 | P1 | Scalping PAPER: the operator's own risk values (protocol 5) | OD-46, AQ #31 | **DECIDED 2026-12-23** (operator): the limits of 2026-12-19 stay with protocols 1 to 4; protocol 5 takes its risk limits from the operator's configuration only. Virtual account; every lock unchanged; [details](#od-49) |
+| OD-51 | P1 | Intraday: usable NVIDIA answers, live entry rules in the prompt, a reserve plan | AQ #35, #38 | **DECIDED 2026-12-23** (operator): implemented for installation; votes, quorum, thresholds and risk limits unchanged; [details](#od-51) |
 | OD-50 | P3 | The dollar/silver intraday hypotheses are closed | AQ #38 | **DECIDED 2026-12-23** (operator): B and A each had one LAB run and failed (NO-GO); no variant is created, no further research cycle starts without the operator's decision; gates unchanged; [details](#od-50) |
 
 Also OPEN, outside OD-xx: the **waiver of incidents I-01, I-03 and I-04** (A0 doc 21 §6, item 1). No waiver has been
@@ -1849,6 +1850,27 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Activation is one reviewed commit and its own release:** the constant; the engine calendar version that adopts the
   closures (new engine identity); the V protocol frozen again under the new register sha256, no other field changed; then
   the two datasets and the cost profile registered on the host.
+
+<a id="od-51"></a>
+### OD-51 · [P1] Intraday: usable NVIDIA answers, live entry rules in the prompt, a reserve plan (2026-12-23)
+
+- **Status: DECIDED 2026-12-23** (operator). Development is approved; the installation needs its own approval.
+- **Finding:** NVIDIA: 35 of 96 answers refused between 2026-12-21 and 2026-12-23, mostly for a missing field the system does not use
+  (`volume`) or needs only for a trade (`ttl_minutes`). 12 of 92 decisions to trade were refused for the plan of one agent
+  although another agent had voted the same side. The prompt named neither the entry limits nor the meaning of the regimes.
+- **NVIDIA:** a field no vote, price, size, risk or time limit reads never refuses its answer; everything else stays strict and nothing
+  is filled in. After three permanent provider errors in a row (401, 402, 403, 404, 410) the agent is left out for 6 hours, with
+  the reason on the page; a change or a test of its account ends that at once. Availability and validity are two rates;
+  failures and the runs made without the agent stay counted.
+- **Prompt:** the entry limits come from the configuration in use with every request (`entry_rules`); the prompt holds no copy of a
+  number. The four regimes are defined. A HOLD states a reason; a HOLD without one stays valid and is shown as such.
+- **Reserve plan:** when the leading plan is refused as a plan, the next agreeing agent's plan passes the same checks. A valid reserve
+  plan may close the opposite position, under the rule every valid signal follows; nothing is closed before a plan has passed.
+- **Unchanged:** votes, weights, quorum of 2, score thresholds, regime rule, risk limits, Scalping, the Strategy Factory, the gates.
+- **Measured apart:** runs with the new request carry `request_epoch`; their experiment pairs are never pooled with earlier ones.
+- **Acceptance after the installation:** NVIDIA at least 90 % usable answers in its first 80 analyses, else its removal from the schedule is
+  proposed; at least 95 % of the HOLDs with a reason; the prompt goes back when usable answers fall below 95 % (Claude, GPT,
+  DeepSeek) or 90 % (Gemini).
 
 <a id="od-50"></a>
 ### OD-50 · [P3] The dollar/silver intraday hypotheses are closed (2026-12-23)

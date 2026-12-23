@@ -15,7 +15,8 @@ Rules enforced here (the routes add password + TOTP reauth on every write):
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
@@ -151,6 +152,67 @@ def calls_today(db: Session, account_id: str, now: datetime | None = None) -> in
     return int(db.scalar(query) or 0)
 
 
+#: Provider answers that the same request meets again until somebody acts: key rejected, no credit, no access, model
+#: unknown or retired. Not a refused answer, a timeout, a rate limit or a 5xx.
+PERMANENT_HTTP = (401, 402, 403, 404, 410)
+PAUSE_AFTER = 3  # permanent errors in a row (operator decision 2026-12-23)
+PAUSE_FOR = timedelta(hours=6)  # then the next scheduled analysis asks the agent once more
+_HTTP_ERROR = re.compile(r"Error code: (\d{3})\b")
+
+
+@dataclass(frozen=True)
+class Pause:
+    http_status: int
+    since: datetime  # the last of the errors
+    until: datetime
+    reason: str
+
+
+def pause(db: Session, account: AiAccount, now: datetime | None = None) -> Pause | None:
+    """The temporary exclusion of an account whose last ``PAUSE_AFTER`` real calls all failed permanently, or None.
+
+    Derived from the recorded calls on every read, so it needs no restart to end: a change or a test of the account
+    starts the count again, and after ``PAUSE_FOR`` the agent takes part once more (another permanent error then renews
+    the pause). It sends nothing and changes no vote, weight or quorum."""
+    changed = max(t for t in (account.updated_at, account.last_checked_at) if t is not None)
+    # The run's own start, never the output's time: older rows of good answers carry a time the model wrote.
+    calls = db.execute(select(AgentOutput.status, AgentOutput.error, AnalysisRun.started_at)
+                       .join(AnalysisRun, AnalysisRun.id == AgentOutput.run_id)
+                       .where(AgentOutput.ai_account_id == account.id, AnalysisRun.started_at > changed,
+                              AnalysisRun.simulated.is_(False))
+                       .order_by(AnalysisRun.started_at.desc()).limit(PAUSE_AFTER)).all()  # fmt: skip
+    found = [_HTTP_ERROR.search(error or "") if status != "ok" else None for status, error, _ in calls]
+    codes = [int(m.group(1)) for m in found if m is not None]
+    if len(codes) < PAUSE_AFTER or any(code not in PERMANENT_HTTP for code in codes):
+        return None
+    since = calls[0].started_at
+    until = since + PAUSE_FOR
+    if (now or _now()) >= until:
+        return None
+    return Pause(codes[0], since, until, (
+        f"paused after {PAUSE_AFTER} permanent errors in a row (last: HTTP {codes[0]}); asked again after "
+        f"{until:%Y-%m-%d %H:%M} UTC, or once its account is tested or changed in Settings → AI Providers"))  # fmt: skip
+
+
+def paused(db: Session, provider: str) -> Pause | None:
+    """``pause`` of a provider's enabled account. Only a fifth agent is ever paused."""
+    if provider != "nvidia":
+        return None
+    account = db.scalars(select(AiAccount).where(AiAccount.provider == provider, AiAccount.enabled.is_(True),
+                                                 AiAccount.deleted_at.is_(None))).first()  # fmt: skip
+    return pause(db, account) if account is not None else None
+
+
+def last_call(db: Session, account_id: str) -> dict[str, Any] | None:
+    """The account's latest real call: what a free test cannot show."""
+    row = db.execute(select(AgentOutput.status, AgentOutput.error, AnalysisRun.started_at)
+                     .join(AnalysisRun, AnalysisRun.id == AgentOutput.run_id)
+                     .where(AgentOutput.ai_account_id == account_id, AnalysisRun.simulated.is_(False))
+                     .order_by(AnalysisRun.started_at.desc()).limit(1)).first()  # fmt: skip
+    return None if row is None else {"status": row.status, "error": (row.error or "")[:300] or None,
+                                     "at": row.started_at.isoformat()}  # fmt: skip
+
+
 def view(db: Session, account: AiAccount) -> dict[str, Any]:
     cred = _credential(db, account)
     last = db.scalars(select(AiAccountTest).where(AiAccountTest.ai_account_id == account.id)
@@ -180,6 +242,7 @@ def view(db: Session, account: AiAccount) -> dict[str, Any]:
             "models": list((last.models or {}).get("ids", [])),
             "at": last.created_at.isoformat() if last.created_at else None,
         },
+        "last_call": last_call(db, account.id),
         "usage_approval": usage_approval(db) if account.provider == "nvidia" else None,
         "version": account.version,
         "updated_at": account.updated_at.isoformat() if account.updated_at else None,

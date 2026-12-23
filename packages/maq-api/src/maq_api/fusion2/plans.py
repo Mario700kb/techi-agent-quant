@@ -74,7 +74,8 @@ def transition(db: Session, plan: AiTradePlan, to: str, at: datetime, reason: st
 
 
 def representative(run: AnalysisRun, action: str) -> dict[str, Any] | None:
-    """The answer whose plan the decision uses: the most confident agreeing agent, first called on a tie."""
+    """The leading answer of a decision: the most confident agreeing agent, first called on a tie. The shadow arms trade
+    its plan. A baseline position may trade the next agreeing agent's plan (``provenance.plan_source.instead_of``)."""
     order = [
         c.get("agent") for c in (run.provenance or {}).get("calls") or [] if isinstance(c, dict)
     ]

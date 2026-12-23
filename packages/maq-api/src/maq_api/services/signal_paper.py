@@ -50,9 +50,10 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Final
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
@@ -394,21 +395,74 @@ DEFAULT_ENTRY_CHECKS: dict[str, Any] = {"require_take_profit": True, "min_reward
                                         "commission_per_lot": 0.0}  # fmt: skip
 
 
+def stated_rules(structure_cfg: dict[str, Any] | None, entry_cfg: dict[str, Any] | None,
+                 units: dict[str, Any], *, engine: str = MT5, price: float = 0.0) -> dict[str, Any]:  # fmt: skip
+    """The limits ``open_from_signal`` applies with these settings, for the agents' snapshot. Read from the same values and
+    defaults as the checks, so the request never states a limit the entry does not have. ``units``: the snapshot's ``stop_units``."""
+    checks = {**DEFAULT_ENTRY_CHECKS, **(entry_cfg or {})}
+    farthest = float(structure_cfg.get("max_stop_atr", 3.0)) if structure_cfg and structure_cfg.get("enabled") else None
+    commission = max(float(checks.get("commission_per_lot") or 0.0), 0.0)
+    if engine == BINANCE_SPOT:  # as in ``sized_entry``: the taker fee on both sides, at this price
+        commission = max(commission, 2 * SPOT_FEE_RATE * price)
+    atr_value, pip = units.get("atr14_price"), units.get("pip_size")
+    return {
+        "min_reward_risk": max(float(checks.get("min_reward_risk") or 1.0), 1.0),
+        "max_stop_atr": farthest,
+        "max_stop_loss_pips": math.floor(farthest * atr_value / pip + RISK_EPSILON) if farthest and atr_value and pip else None,
+        "commission_per_lot": round(commission, 10),
+        "take_profit_required": bool(checks.get("require_take_profit", True)),
+        "max_ttl_minutes": MAX_TTL_MINUTES,
+    }
+
+
 class Refusal(str):
     """Why no position was opened: the English reason (a ``str``, as before) plus ``code``.
 
     ``code`` is a ``maq_risk.sizing.RefusalCode`` value for the v03.4.8 sizing and margin
     refusals; since v03.24.1 (AF21-08) every refusal names one. ``facts``: the distances from the entry and the
-    reward/risk that were compared, as far as they were known (record only).
+    reward/risk that were compared, as far as they were known (record only). ``plans_refused``: the plans that were
+    refused before this answer, by agent and code, when more than one agent's plan was tried (record only).
     """
 
     code: str | None
     facts: dict[str, float]
+    plans_refused: list[dict[str, str | None]]
 
     def __new__(cls, text: str, code: str | None = None, facts: dict[str, float] | None = None) -> Refusal:
         value = super().__new__(cls, text)
-        value.code, value.facts = code, dict(facts or {})
+        value.code, value.facts, value.plans_refused = code, dict(facts or {}), []
         return value
+
+
+#: Refusals of ``sized_entry`` that concern the plan itself (its stop or its target). Only these let the next agreeing
+#: agent's plan be tried: market, data, size and margin refusals are about the moment or the account, not the plan.
+#: ``no_stop_loss`` cannot come from a leading plan while ``require_stop_loss`` is on: the risk guard turns that decision
+#: into a HOLD before this point, and a HOLD tries nothing. It matters for the plans that follow.
+PLAN_REFUSALS: Final = frozenset({
+    "no_stop_loss", "no_take_profit", "stop_too_tight", "stop_too_far", "structure_stop_too_far",
+    "target_not_a_price", "reward_risk_below_minimum",
+})  # fmt: skip
+
+
+def agreeing_plans(signals: list[dict[str, Any]], action: str, leading: str | None) -> list[dict[str, Any]]:
+    """The other answers that voted ``action``, most confident first (call order decides a tie, as in the fusion)."""
+    return sorted((s for s in signals if s.get("action") == action and s.get("model") != leading),
+                  key=lambda s: -float(s.get("confidence") or 0.0))  # fmt: skip
+
+
+def _with_plan(final_signal: dict[str, Any], plan: dict[str, Any], throttle: float = 1.0) -> dict[str, Any]:
+    """The decision with another agreeing agent's stop, target, time limit and entry. The side, the symbol and the
+    confidence stay the decision's. The drawdown throttle scales this agent's own risk fraction as it scaled the
+    leading one, and the smaller of the two is used."""
+    raw = plan.get("risk")
+    own: dict[str, Any] = raw if isinstance(raw, dict) else {}
+    risk = {**(final_signal.get("risk") or {}), "stop_loss_pips": own.get("stop_loss_pips"),
+            "take_profit_pips": own.get("take_profit_pips")}  # fmt: skip
+    wanted, allowed = _pips(own.get("risk_fraction_of_initial")), _pips(risk.get("risk_fraction_of_initial"))
+    asked = [f for f in (allowed, wanted * throttle if wanted else None) if f]
+    if asked:
+        risk["risk_fraction_of_initial"] = min(asked)
+    return {**final_signal, "risk": risk, "ttl_minutes": plan.get("ttl_minutes"), "entry": plan.get("entry")}
 
 
 def _refused(error: SizingRefused) -> Refusal:
@@ -786,7 +840,9 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
                      max_position_fraction: float | None = None,
                      default_ttl_minutes: int = DEFAULT_TTL_MINUTES,
                      max_margin_usage: float | None = None,
-                     entry_semantics: dict[str, Any] | None = None) -> SignalPaperTrade | str:  # fmt: skip
+                     entry_semantics: dict[str, Any] | None = None,
+                     alternates: Sequence[dict[str, Any]] = (),
+                     throttle: float = 1.0) -> SignalPaperTrade | str:  # fmt: skip
     """Open a paper position for an approved signal, or return why not (never raises).
 
     Final release gate (2026-11-20): every BUY/SELL needs a valid stop and take profit, and the
@@ -800,6 +856,12 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
 
     v03.23.0: ``entry_semantics`` is record only (the proposed entry type and that this engine enters
     at the market quote); it never changes the decision.
+
+    ``alternates``: the plans of the other agents that voted this side (``agreeing_plans``). They are tried in order,
+    through the same checks, only while the plan before was refused for the plan itself (``PLAN_REFUSALS``). When every
+    plan is refused as a plan, the first refusal is returned, as without them; a plan refused for the market, the size or
+    the margin ends the attempts with that refusal. The position records whose plan it used, and a refusal the plans
+    refused before it (``Refusal.plans_refused``). ``throttle``: the drawdown multiplier the decision already carries.
     """
     checks = {**DEFAULT_ENTRY_CHECKS, **(entry_cfg or {})}
     now = now or _now()
@@ -819,20 +881,51 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
         _close(session, recorder, held, quote_now[0], "opposite_signal", monitor.snapshot.specs.get(instrument), now,
                _quote_evidence(monitor, instrument, now, quote_now[0], quote_now[1]))  # fmt: skip
         return Refusal("spot: the SELL closed the open BUY (no short selling on Binance Spot)", "spot_closed_long")
-    sized = sized_entry(
-        session, monitor, side=side, instrument=instrument, final_signal=final_signal,
-        per_trade_risk=per_trade_risk, atr_value=atr_value, timeframe=timeframe,
-        last_bar_time=last_bar_time, structure_bars=structure_bars, structure_cfg=structure_cfg,
-        checks=checks, now=now, engine=engine, max_position_fraction=max_position_fraction,
-        max_margin_usage=max_margin_usage)  # fmt: skip
+
+    def check(signal: dict[str, Any]) -> SizedEntry | str:
+        return sized_entry(
+            session, monitor, side=side, instrument=instrument, final_signal=signal,
+            per_trade_risk=per_trade_risk, atr_value=atr_value, timeframe=timeframe,
+            last_bar_time=last_bar_time, structure_bars=structure_bars, structure_cfg=structure_cfg,
+            checks=checks, now=now, engine=engine, max_position_fraction=max_position_fraction,
+            max_margin_usage=max_margin_usage)  # fmt: skip
+
+    sized = first = check(final_signal)
+    fallback: dict[str, Any] | None = None
+    tried: list[dict[str, str | None]] = []  # the plans refused as plans, in order
+    agent = final_signal.get("model")
+    for plan in alternates:
+        code = getattr(sized, "code", None)
+        if code not in PLAN_REFUSALS:
+            break
+        tried.append({"agent": agent, "code": code})
+        candidate, agent = _with_plan(final_signal, plan, throttle), plan.get("model")
+        sized = check(candidate)
+        if not isinstance(sized, str):
+            final_signal = candidate
+            fallback = {"agent": agent, "model": plan.get("model_name"), "refused": tried}
+            if entry_semantics is not None:
+                from maq_api.fusion2.entry import baseline_semantics
+
+                entry_semantics = {**entry_semantics, **baseline_semantics(candidate)}
+
+    def refuse(answer: str) -> str:
+        if tried and isinstance(answer, Refusal):
+            answer.plans_refused = tried
+        return answer
+
     if isinstance(sized, str):
-        return sized
+        code = getattr(sized, "code", None)
+        if tried and code in PLAN_REFUSALS:
+            tried.append({"agent": agent, "code": code})
+            sized = first
+        return refuse(str(sized) if not isinstance(sized, Refusal) else sized)
     open_trade = session.scalars(select(SignalPaperTrade).where(
         SignalPaperTrade.engine == engine, SignalPaperTrade.instrument == instrument,
         SignalPaperTrade.status == "open")).first()  # fmt: skip
     if open_trade is not None:
         if open_trade.side == side:
-            return Refusal(f"a PAPER {side} {instrument} position is already open", "position_already_open")
+            return refuse(Refusal(f"a PAPER {side} {instrument} position is already open", "position_already_open"))
         _close(session, recorder, open_trade, sized.bid if open_trade.side == "BUY" else sized.ask,
                "opposite_signal", sized.spec, now,
                _quote_evidence(monitor, instrument, now, sized.bid, sized.ask))  # fmt: skip
@@ -848,7 +941,8 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
         last_price=sized.entry, last_checked_at=now, data_origin="paper", engine=engine,
         details={**sized.details, "ttl_minutes": ttl,
                  **({"quote_provenance": provenance} if provenance is not None else {}),
-                 **({"entry_semantics": entry_semantics} if entry_semantics else {})},
+                 **({"entry_semantics": entry_semantics} if entry_semantics else {}),
+                 **({"plan_fallback": fallback} if fallback else {})},
     )  # fmt: skip
     session.add(trade)
     session.flush()

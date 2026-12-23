@@ -1,3 +1,4 @@
+import { AGENT_HOLD_REASONS } from "../lib/holdReasons";
 import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -6,7 +7,7 @@ import { useRefresh } from "../api/hooks";
 import type { AiDiagnostics, DiagOutcome } from "../api/types";
 import { Badge, Card, DataTable, Grid, KeyValue, Notice, PageHeader, QueryView, Stat, Timestamp } from "../components/ui";
 import { DASH, formatLatency, formatMoney, formatNumber, formatPercent, formatSigned } from "../lib/format";
-import { useT } from "../lib/i18n";
+import { T, useT } from "../lib/i18n";
 import { ShadowExperiments } from "../components/ShadowExperiments";
 import { CostAndReplay } from "../components/CostAndReplay";
 import { TechDetails } from "../components/kit";
@@ -35,6 +36,18 @@ const HOLD_REASONS: Record<string, string> = {
   quorum_not_met: "Quorum not met",
   regime_disagreement: "Regime disagreement",
   below_threshold: "Score below the threshold",
+};
+
+/** Why the entry opened nothing after a decision to trade; an unknown code is shown as it is. */
+const REFUSED: Record<string, string> = {
+  final_hold: "Stopped by the risk rules",
+  reward_risk_below_minimum: "Reward/risk below the minimum",
+  stop_too_far: "Stop too far",
+  structure_stop_too_far: "Stop behind the swing too far",
+  stop_too_tight: "Stop too tight",
+  position_already_open: "Position already open",
+  kill_switch: "Intraday was stopped",
+  not_recorded: "Not recorded",
 };
 
 const r = (value: number | null | undefined) => (value === null || value === undefined ? DASH : `${formatSigned(value, 2)} R`);
@@ -147,7 +160,12 @@ function DiagnosticsBody({ view }: { view: AiDiagnostics }) {
             <Stat label="Ensemble BUY / SELL / HOLD" value={`${view.frequency.fused.buy} / ${view.frequency.fused.sell} / ${view.frequency.fused.hold}`} />
             <Stat label="HOLD share" value={pct(view.frequency.fused.hold_share)} />
             <Stat label="Directional decisions opened in PAPER" value={pct(view.frequency.conversion_rate)} hint={t("{n} of {m}", { n: view.frequency.opened_paper, m: view.frequency.directional_decisions })} />
-            <KeyValue items={Object.entries(view.frequency.hold_reasons).map(([reason, n]) => [t(HOLD_REASONS[reason] ?? reason), n])} />
+            <div className="space-y-3">
+              <div><p className="text-xs text-ink-3"><T>Why the ensemble held</T></p>
+                <KeyValue items={Object.entries(view.frequency.hold_reasons).map(([reason, n]) => [t(HOLD_REASONS[reason] ?? reason), n])} /></div>
+              {Object.keys(view.frequency.refused_entries ?? {}).length > 0 && <div><p className="text-xs text-ink-3"><T>Decisions to trade refused at entry</T></p>
+                <KeyValue items={Object.entries(view.frequency.refused_entries).map(([reason, n]) => [t(REFUSED[reason] ?? reason), n])} /></div>}
+            </div>
           </div>
           <DataTable
             rows={view.frequency.agents}
@@ -157,7 +175,10 @@ function DiagnosticsBody({ view }: { view: AiDiagnostics }) {
               { key: "agent", header: "Agent", cell: (a) => <span className="font-medium text-ink">{a.agent_id}</span> },
               { key: "mix", header: "BUY / SELL / HOLD", align: "right", cell: (a) => `${a.buy} / ${a.sell} / ${a.hold}` },
               { key: "hold", header: "HOLD share", align: "right", cell: (a) => pct(a.hold_share) },
+              { key: "why", header: "Agent's reasons for HOLD", wrap: true, cell: (a) => Object.entries(a.hold_reasons ?? {}).map(([reason, n]) => `${t(AGENT_HOLD_REASONS[reason] ?? reason)} ${n}`).join(" · ") || DASH },
               { key: "failed", header: "Failed", align: "right", cell: (a) => a.failed },
+              { key: "answered", header: "Answered", align: "right", cell: (a) => <span title={t("Runs the provider answered, of all runs that wanted this agent ({n} made without it)", { n: a.left_out ?? 0 })}>{pct(a.availability_rate)}</span> },
+              { key: "valid", header: "Usable answers", align: "right", cell: (a) => <span title={t("Of the answers received, how many passed the checks")}>{pct(a.validity_rate)}</span> },
             ]}
           />
         </Card>

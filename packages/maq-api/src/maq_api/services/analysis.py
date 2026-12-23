@@ -98,6 +98,9 @@ CORE_AGENTS = ("gpt", "claude", "gemini", "deepseek")  # ``models`` of fusion_co
 EXTRA_AGENTS = ("nvidia",)  # v03.25.0: in the fusion of a run only when that run selected it
 #: the entry decisions of a run that selected the fifth agent are their own baseline epoch (diagnostics, experiments)
 FIVE_AGENT_EPOCH = "five-agent-entry/1"
+#: runs whose request states the live entry rules, defines the regimes and asks for a HOLD reason: results before and
+#: after are never pooled (``fusion2.results``)
+ENTRY_RULES_EPOCH = "entry-rules/1"
 #: operator decision 2026-12-17: with five valid answers three agents must agree on the regime. Four or fewer keep the
 #: 0.66 ratio of fusion_config.yaml (3 of 4, 2 of 3, 2 of 2), which is never lowered.
 FIVE_AGENT_REGIME = {5: 3}
@@ -149,6 +152,48 @@ def schema_for(name: str, schema: dict[str, Any]) -> dict[str, Any]:
     own = copy.deepcopy(schema)
     own["properties"]["model"]["enum"] = [name]
     return own
+
+
+#: Answer fields that no vote, regime, price, size, risk or time limit is taken from. A fifth agent is asked for them like
+#: the others, but its answer is not refused over them. Every other field stays mandatory and strictly checked, except the
+#: ``ttl_minutes`` of a HOLD: it only shortens how long the scheduler keeps that HOLD, and without it the operator's own
+#: limit holds.
+UNUSED_ANSWER_FIELDS = ("timestamp", "volume", "horizon", "analysis", "reason_codes", "invalidation")
+
+
+def accepted_schema(name: str, schema: dict[str, Any]) -> dict[str, Any]:
+    """What an answer must satisfy. For the four original agents the schema they are sent. For a fifth agent the same rules
+    without the fields the system does not use; ``ttl_minutes`` (the time limit of a position) only for BUY and SELL."""
+    own = schema_for(name, schema)
+    if name not in EXTRA_AGENTS:
+        return own
+    own["required"] = [f for f in own["required"] if f not in (*UNUSED_ANSWER_FIELDS, "ttl_minutes")]
+    context = own["properties"]["context"]
+    context["required"] = [f for f in context["required"] if f != "key_levels"]
+    own["if"] = {"properties": {"action": {"enum": ["BUY", "SELL"]}}, "required": ["action"]}
+    own["then"] = {"required": ["ttl_minutes"]}
+    return own
+
+
+def drop_unused(signal: dict[str, Any], schema: dict[str, Any]) -> None:
+    """Remove the unused fields of an answer that do not fit their own description, and name the ones that are missing or
+    were removed in ``ignored_fields``. Nothing is repaired or filled in."""
+    from jsonschema import Draft7Validator  # type: ignore[import-untyped]
+
+    fields = schema["properties"]
+    ignored = []
+    for name in (*UNUSED_ANSWER_FIELDS, *(("ttl_minutes",) if signal.get("action") == "HOLD" else ())):
+        if name not in signal or not Draft7Validator(fields[name]).is_valid(signal[name]):
+            signal.pop(name, None)
+            ignored.append(name)
+    context, levels = signal.get("context"), fields["context"]["properties"]["key_levels"]
+    if isinstance(context, dict) and ("key_levels" not in context
+                                      or not Draft7Validator(levels).is_valid(context["key_levels"])):  # fmt: skip
+        context.pop("key_levels", None)
+        ignored.append("context.key_levels")
+    signal.pop("ignored_fields", None)  # the server's own note, never the model's
+    if ignored:
+        signal["ignored_fields"] = ignored
 
 
 def with_extra_agents(config: dict[str, Any], extra: Sequence[str]) -> dict[str, Any]:
@@ -591,7 +636,8 @@ class AnalysisService:
                 else:  # refused until the stored confirmation was read (a failed read keeps the refusal)
                     out[name] = "its terms of use are not confirmed (Settings → AI Providers)"
                     if ai_accounts.usage_approval(session) is not None:
-                        out[name] = limits.get(name)
+                        paused = ai_accounts.pause(session, accounts[name])
+                        out[name] = limits.get(name) or (paused.reason if paused else None)
         except Exception:
             log.exception("could not read AI accounts")
         try:  # v03.5.0: the live AI profile can switch a slot off or point it at a registry model
@@ -1080,6 +1126,7 @@ class AnalysisService:
         snapshot["stop_units"] = stop_units(spec["digits"], spec["point"], tick.bid, tick.ask,
                                             [{"high": b.high, "low": b.low, "close": b.close}
                                              for b in bars])  # fmt: skip
+        snapshot["entry_rules"] = self._entry_rules(instrument, snapshot["stop_units"], tick.ask)
         snapshot.update(_fresh_context(instrument, timeframe, rates, last_bar, tick, extra, now))
         current = verdict.current and bars_ok
         provenance = {
@@ -1159,7 +1206,8 @@ class AnalysisService:
 
         # The unit of stop_loss_pips / take_profit_pips, the spread and the ATR (2026-11-18).
         rates = [{"high": b.high, "low": b.low, "close": b.close} for b in bars]
-        snapshot["stop_units"] = stop_units(spec.digits, spec.point, tick.bid, tick.ask, rates)
+        units = stop_units(spec.digits, spec.point, tick.bid, tick.ask, rates)
+        snapshot.update(stop_units=units, entry_rules=self._entry_rules(instrument, units, tick.ask))
         snapshot.update(_fresh_context(instrument, timeframe, snapshot_rates, last_bar, tick,
                                        extra or {}, now))  # fmt: skip
         current = verdict.current and bars_ok
@@ -1326,6 +1374,8 @@ class AnalysisService:
             config["fusion_extra_agents"], config["decision_epoch"] = extra, FIVE_AGENT_EPOCH
             config["fusion_config_sha256"] = hashlib.sha256(
                 f"{config['fusion_config_sha256']}+{','.join(extra)}+{FIVE_AGENT_EPOCH}".encode()).hexdigest()  # fmt: skip
+        if market.snapshot.get("entry_rules"):  # the request states the entry rules and defines the regimes
+            provenance["request_epoch"] = ENTRY_RULES_EPOCH
         # v03.23.0, record only: where the time of this cycle went, and whose plan the decision uses
         provenance["timing"] = timing = {
             "schema": "techi-analysis-timing/1", "providers_mode": "parallel" if parallel else "sequential",
@@ -1354,6 +1404,7 @@ class AnalysisService:
             account_of = {a.name: getattr(a, "ai_account_id", None) for a in agents} if paid else {}
             for output in run.outputs:
                 output.ai_account_id = account_of.get(output.agent_id)  # counts the daily limit
+                output.created_at = run.started_at  # the server's time: never the ``timestamp`` a model wrote
                 tokens = usage.get(output.agent_id)
                 if tokens:
                     output.tokens_in = tokens.get("prompt_tokens")
@@ -1387,6 +1438,12 @@ class AnalysisService:
                                          market.snapshot)  # fmt: skip
                 timing["paper_entry_ms"] = round((time.perf_counter() - entry_started) * 1000, 1)
                 run.provenance = {**(run.provenance or {}), "timing": dict(timing)}
+                fallback = paper.get("plan_fallback")
+                if fallback:  # the leading plan was refused: the record names and describes the plan that opened
+                    used = next(s for s in signals if s.get("model") == fallback["agent"])
+                    run.provenance = {**run.provenance, "plan_source": {
+                        "agent": fallback["agent"], "model": fallback["model"], "action": used.get("action"),
+                        **baseline_semantics(used), "instead_of": source.get("model")}}  # fmt: skip
                 request.provenance = {**request.provenance, "paper_trade": paper}
                 run.provenance = {**(run.provenance or {}), "paper_trade": paper}
             elif trigger == "veto":  # crypto plan phase 2: the trend ledgers act on the votes
@@ -1404,6 +1461,41 @@ class AnalysisService:
                 details={"request_id": request_id, "run_id": run.id, "simulated": not paid},
             )  # fmt: skip
 
+    def _entry_settings(self, engine: str) -> tuple[
+            float | None, dict[str, Any] | None, dict[str, Any] | None, dict[str, Any]]:  # fmt: skip
+        """(risk per trade, stop rules, entry checks, other limits) of one PAPER ledger, as configured now. The entry and the
+        rules stated to the agents (``_entry_rules``) both read this."""
+        profile, config = self._profile(engine), self._config()
+        # crypto plan phase 0: the crypto ledger reads its own (merged, validated) risk values
+        risk_model = profile.risk_model if profile is not None else (
+            config.risk if config is not None else None)  # fmt: skip
+        paper_cfg: dict[str, Any] = ({
+            "max_position_fraction": profile.paper.max_position_fraction,
+            "default_ttl_minutes": profile.paper.default_ttl_minutes,
+        } if profile is not None else {})  # fmt: skip
+        if risk_model is None:  # strict defaults when the config cannot be read
+            return None, None, None, {**paper_cfg, "max_margin_usage": 0.5}
+        # v03.4.8: the margin in use after the trade, as a share of the PAPER equity
+        paper_cfg["max_margin_usage"] = risk_model.pre_trade.max_margin_usage
+        # Release gate: valid SL and TP and reward/risk >= 1 for every position
+        entry_cfg = {**risk_model.paper_entry.model_dump(mode="json"),
+                     "commission_per_lot": risk_model.sizing.commission_per_lot}  # fmt: skip
+        return (risk_model.trade_level.per_trade_risk, risk_model.structure_stop.model_dump(mode="json"),
+                entry_cfg, paper_cfg)  # fmt: skip
+
+    def _entry_rules(self, instrument: str, units: dict[str, Any], price: float) -> dict[str, Any]:
+        """The entry limits of this instrument's ledger as the agents read them (snapshot ``entry_rules``); empty when they
+        cannot be read: the request then states none, as before."""
+        from maq_api.services import signal_paper
+
+        engine = self.market_for(instrument)[0]
+        try:
+            _, structure_cfg, entry_cfg, _ = self._entry_settings(engine)
+        except Exception:  # an invalid engine profile: the entry itself refuses it
+            log.exception("the entry rules could not be read")
+            return {}
+        return signal_paper.stated_rules(structure_cfg, entry_cfg, units, engine=engine, price=price)
+
     def _open_paper(self, session: Session, run_id: str, request_id: str, instrument: str,
                     payload: dict[str, Any],
                     snapshot: dict[str, Any] | None = None) -> dict[str, Any]:  # fmt: skip
@@ -1420,31 +1512,19 @@ class AnalysisService:
             return {"opened": False, "reason": halt.reason(), "reason_code": "kill_switch"}
         try:
             engine, market = self.market_for(instrument)
-            profile = self._profile(engine)
-            config = self._config()
-            # crypto plan phase 0: the crypto ledger reads its own (merged, validated) risk values
-            risk_model = profile.risk_model if profile is not None else (
-                config.risk if config is not None else None)  # fmt: skip
-            per_trade = risk_model.trade_level.per_trade_risk if risk_model is not None else None
-            structure_cfg = (risk_model.structure_stop.model_dump(mode="json")
-                             if risk_model is not None else None)  # fmt: skip
-            # Release gate: valid SL and TP and reward/risk >= 1 for every position (strict
-            # defaults when the config cannot be read).
-            entry_cfg = ({**risk_model.paper_entry.model_dump(mode="json"),
-                          "commission_per_lot": risk_model.sizing.commission_per_lot}
-                         if risk_model is not None else None)  # fmt: skip
-            paper_cfg: dict[str, Any] = ({
-                "max_position_fraction": profile.paper.max_position_fraction,
-                "default_ttl_minutes": profile.paper.default_ttl_minutes,
-            } if profile is not None else {})  # fmt: skip
-            # v03.4.8: the margin in use after the trade, as a share of the PAPER equity (strict
-            # default when the config cannot be read).
-            paper_cfg["max_margin_usage"] = (risk_model.pre_trade.max_margin_usage
-                                             if risk_model is not None else 0.5)  # fmt: skip
+            per_trade, structure_cfg, entry_cfg, paper_cfg = self._entry_settings(engine)
             # F17-B3: the swing levels come from the completed bars and the forming bar.
             bars = list((snapshot or {}).get("rates") or [])
             if (snapshot or {}).get("forming_bar"):
                 bars.append(snapshot["forming_bar"])  # type: ignore[index]
+            # MT5 only: the plans of the other agents that voted this side, for a leading plan refused as a plan
+            leading = ((payload.get("fusion") or {}).get("representative_signal") or {}).get("model")
+            others = (signal_paper.agreeing_plans(payload.get("signals") or [], str(final["action"]).upper(), leading)
+                      if engine == signal_paper.MT5 else [])  # fmt: skip
+            throttle = payload.get("risk_multiplier")
+            throttle = 1.0 if throttle is None else float(throttle)
+            if throttle <= 0:  # a throttle of 0 leaves no risk to give to another plan
+                others = []
             with session.begin_nested():
                 from maq_api.services.stops import atr
 
@@ -1455,16 +1535,20 @@ class AnalysisService:
                     timeframe=(snapshot or {}).get("timeframe"),
                     last_bar_time=_last_bar_time(snapshot),
                     structure_bars=bars, structure_cfg=structure_cfg, entry_cfg=entry_cfg,
-                    entry_semantics={**baseline_semantics(final), **entry_record(snapshot)}, **paper_cfg,
+                    entry_semantics={**baseline_semantics(final), **entry_record(snapshot)},
+                    alternates=others, throttle=throttle, **paper_cfg,
                 )  # fmt: skip
         except Exception as error:  # paper trading never breaks a run
             log.exception("paper trade could not be opened")
             return {"opened": False, "reason": f"error: {type(error).__name__}", "reason_code": "entry_error"}
         if isinstance(result, str):
             code, facts = getattr(result, "code", None), getattr(result, "facts", None)
+            tried = getattr(result, "plans_refused", None)
             return {"opened": False, "reason": str(result), **({"reason_code": code} if code else {}),
+                    **({"plans_refused": tried} if tried else {}),
                     **({"facts": {k: round(float(v), 10) for k, v in facts.items()}} if facts else {})}  # fmt: skip
-        return {"opened": True, "trade_id": result.id}
+        used = (result.details or {}).get("plan_fallback")
+        return {"opened": True, "trade_id": result.id, **({"plan_fallback": used} if used else {})}
 
     def _management_question(self, instrument: str,
                              agents: list[SignalAgent]) -> tuple[Any, dict[str, Any] | None]:  # fmt: skip
@@ -1728,6 +1812,7 @@ class AnalysisService:
         with self.database.session() as session:
             paper = signal_paper.risk_state(session, engine=engine)
         final = {**final, "symbol": final.get("symbol") or instrument}
+        multiplier = 1.0
         if risk_cfg.get("enforcement", {}).get("enabled", True):
             final, notes = legacy("risk.risk_guard", root).apply_basic_risk(final, risk_cfg)
             account_level = risk_cfg.get("account_level", {}) or {}
@@ -1760,6 +1845,7 @@ class AnalysisService:
             stages["risk_ms"] = round((time.perf_counter() - stage) * 1000, 3)
         return {**base, "fusion": fused, "final_signal": final, "risk_notes": notes,
                 "daily_stats": ledger, "risk_ledger": "paper" if engine == "mt5" else f"paper:{engine}",
+                "risk_multiplier": multiplier,
                 "demo_daily_stats": market.daily_stats or None}  # fmt: skip
 
     # ------------------------------------------------------------------ agents
@@ -1909,6 +1995,7 @@ def build_provider_agents(
                 signal: dict[str, Any] = extract(text)
                 if name in EXTRA_AGENTS and isinstance(signal, dict):
                     signal["model"] = name  # the server knows who answered; a model's own name is never trusted
+                    drop_unused(signal, own)
                 validate(signal, own)
                 return signal
 
@@ -1934,7 +2021,7 @@ def build_provider_agents(
                 provider_label=f"{ai_providers.PROVIDERS[name].label} API",
                 complete=api_agents.completion_for(account, deepseek,
                                                    prompt_cache=effective.prompt_cache),
-                system_prompt=system_prompt, prompt_for=prompt_for, parse=parser(name, own),
+                system_prompt=system_prompt, prompt_for=prompt_for, parse=parser(name, accepted_schema(name, schema)),
             ))  # fmt: skip
         elif name in ("gpt", "claude", "gemini"):
             settings = getattr(cli, name)

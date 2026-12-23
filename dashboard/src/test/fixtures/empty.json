@@ -21,6 +21,7 @@
       "last_status": null,
       "last_success_at": null,
       "model": "claude",
+      "paused_until": null,
       "provider": "Anthropic (Claude Code CLI)",
       "readiness": {
         "authenticated": {
@@ -56,14 +57,17 @@
       "role": "research",
       "state": "never_run",
       "stats": {
+        "availability_rate": null,
         "avg_latency_ms": null,
         "cost_usd": null,
         "failures": 0,
+        "left_out": 0,
         "outputs": 0,
         "success_rate": null,
         "successes": 0,
         "tokens_in": null,
-        "tokens_out": null
+        "tokens_out": null,
+        "validity_rate": null
       },
       "transport": "cli"
     },
@@ -88,6 +92,7 @@
       "last_status": null,
       "last_success_at": null,
       "model": "deepseek-ai/deepseek-v3.2",
+      "paused_until": null,
       "provider": "NVIDIA NIM (DeepSeek)",
       "readiness": {
         "authenticated": {
@@ -123,14 +128,17 @@
       "role": "research",
       "state": "unavailable",
       "stats": {
+        "availability_rate": null,
         "avg_latency_ms": null,
         "cost_usd": null,
         "failures": 0,
+        "left_out": 0,
         "outputs": 0,
         "success_rate": null,
         "successes": 0,
         "tokens_in": null,
-        "tokens_out": null
+        "tokens_out": null,
+        "validity_rate": null
       },
       "transport": "api"
     },
@@ -155,6 +163,7 @@
       "last_status": null,
       "last_success_at": null,
       "model": "gemini",
+      "paused_until": null,
       "provider": "Google (Gemini CLI)",
       "readiness": {
         "authenticated": {
@@ -190,14 +199,17 @@
       "role": "research",
       "state": "unavailable",
       "stats": {
+        "availability_rate": null,
         "avg_latency_ms": null,
         "cost_usd": null,
         "failures": 0,
+        "left_out": 0,
         "outputs": 0,
         "success_rate": null,
         "successes": 0,
         "tokens_in": null,
-        "tokens_out": null
+        "tokens_out": null,
+        "validity_rate": null
       },
       "transport": "cli"
     },
@@ -222,6 +234,7 @@
       "last_status": null,
       "last_success_at": null,
       "model": "gpt",
+      "paused_until": null,
       "provider": "OpenAI (Codex CLI)",
       "readiness": {
         "authenticated": {
@@ -257,14 +270,17 @@
       "role": "research",
       "state": "unavailable",
       "stats": {
+        "availability_rate": null,
         "avg_latency_ms": null,
         "cost_usd": null,
         "failures": 0,
+        "left_out": 0,
         "outputs": 0,
         "success_rate": null,
         "successes": 0,
         "tokens_in": null,
-        "tokens_out": null
+        "tokens_out": null,
+        "validity_rate": null
       },
       "transport": "cli"
     },
@@ -289,6 +305,7 @@
       "last_status": null,
       "last_success_at": null,
       "model": "(no model chosen)",
+      "paused_until": null,
       "provider": "NVIDIA API",
       "readiness": {
         "authenticated": {
@@ -324,14 +341,17 @@
       "role": "research",
       "state": "disabled",
       "stats": {
+        "availability_rate": null,
         "avg_latency_ms": null,
         "cost_usd": null,
         "failures": 0,
+        "left_out": 0,
         "outputs": 0,
         "success_rate": null,
         "successes": 0,
         "tokens_in": null,
-        "tokens_out": null
+        "tokens_out": null,
+        "validity_rate": null
       },
       "transport": "api"
     }
@@ -358,6 +378,7 @@
       "last_status": null,
       "last_success_at": null,
       "model": "gpt",
+      "paused_until": null,
       "provider": "OpenAI (Codex CLI)",
       "readiness": {
         "authenticated": {
@@ -393,14 +414,17 @@
       "role": "research",
       "state": "unavailable",
       "stats": {
+        "availability_rate": null,
         "avg_latency_ms": null,
         "cost_usd": null,
         "failures": 0,
+        "left_out": 0,
         "outputs": 0,
         "success_rate": null,
         "successes": 0,
         "tokens_in": null,
-        "tokens_out": null
+        "tokens_out": null,
+        "validity_rate": null
       },
       "transport": "cli"
     },
@@ -409,16 +433,6 @@
   "ai-costs": {
     "basis": "estimate: tokens reported by each provider x list price per model",
     "by_day": [
-      {
-        "calls": 0,
-        "day": "2026-11-22",
-        "usd": 0.0
-      },
-      {
-        "calls": 0,
-        "day": "2026-11-23",
-        "usd": 0.0
-      },
       {
         "calls": 0,
         "day": "2026-11-24",
@@ -557,6 +571,16 @@
       {
         "calls": 0,
         "day": "2026-12-21",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-12-22",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-12-23",
         "usd": 0.0
       }
     ],
@@ -799,9 +823,10 @@
       },
       "hold_reasons": {},
       "opened_paper": 0,
+      "refused_entries": {},
       "runs_considered": 0
     },
-    "generated_at": "2026-12-21T22:42:25.315276+00:00",
+    "generated_at": "2026-12-23T20:15:52.251140+00:00",
     "pairwise": [],
     "plan": {
       "entry": {
@@ -1006,30 +1031,6 @@
       "warn_at": 0.8
     },
     "by_day": [
-      {
-        "analyses": 0,
-        "cached_reported": 0,
-        "cached_tokens": 0,
-        "calls": 0,
-        "day": "2026-11-22",
-        "input_tokens": 0,
-        "output_tokens": 0,
-        "reasoning_reported": 0,
-        "reasoning_tokens": 0,
-        "usd": 0.0
-      },
-      {
-        "analyses": 0,
-        "cached_reported": 0,
-        "cached_tokens": 0,
-        "calls": 0,
-        "day": "2026-11-23",
-        "input_tokens": 0,
-        "output_tokens": 0,
-        "reasoning_reported": 0,
-        "reasoning_tokens": 0,
-        "usd": 0.0
-      },
       {
         "analyses": 0,
         "cached_reported": 0,
@@ -1365,11 +1366,35 @@
         "reasoning_reported": 0,
         "reasoning_tokens": 0,
         "usd": 0.0
+      },
+      {
+        "analyses": 0,
+        "cached_reported": 0,
+        "cached_tokens": 0,
+        "calls": 0,
+        "day": "2026-12-22",
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_reported": 0,
+        "reasoning_tokens": 0,
+        "usd": 0.0
+      },
+      {
+        "analyses": 0,
+        "cached_reported": 0,
+        "cached_tokens": 0,
+        "calls": 0,
+        "day": "2026-12-23",
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_reported": 0,
+        "reasoning_tokens": 0,
+        "usd": 0.0
       }
     ],
     "by_provider": [],
     "currency": "USD",
-    "generated_at": "2026-12-21T22:42:25.350730+00:00",
+    "generated_at": "2026-12-23T20:15:52.288441+00:00",
     "month": {
       "actionable_signals": 0,
       "analyses": 0,
@@ -1481,7 +1506,7 @@
       "detail": null,
       "last": null,
       "operation": null,
-      "since": "2026-12-21T22:42:24.558963+00:00",
+      "since": "2026-12-23T20:15:51.197381+00:00",
       "started_at": null,
       "state": "idle"
     },
@@ -1598,7 +1623,7 @@
           "analysis:claude",
           "research_generator"
         ],
-        "updated_at": "2026-12-21T22:42:24.796262+00:00",
+        "updated_at": "2026-12-23T20:15:51.491178+00:00",
         "version": 1
       },
       {
@@ -1670,7 +1695,7 @@
           "analysis:claude",
           "research_generator"
         ],
-        "updated_at": "2026-12-21T22:42:24.799975+00:00",
+        "updated_at": "2026-12-23T20:15:51.496363+00:00",
         "version": 1
       },
       {
@@ -1735,7 +1760,7 @@
         "roles": [
           "analysis:claude"
         ],
-        "updated_at": "2026-12-21T22:42:24.802018+00:00",
+        "updated_at": "2026-12-23T20:15:51.499281+00:00",
         "version": 1
       },
       {
@@ -1787,7 +1812,7 @@
         "roles": [
           "analysis:deepseek"
         ],
-        "updated_at": "2026-12-21T22:42:24.803840+00:00",
+        "updated_at": "2026-12-23T20:15:51.502339+00:00",
         "version": 1
       },
       {
@@ -1852,7 +1877,7 @@
         "roles": [
           "analysis:deepseek"
         ],
-        "updated_at": "2026-12-21T22:42:24.805463+00:00",
+        "updated_at": "2026-12-23T20:15:51.504944+00:00",
         "version": 1
       },
       {
@@ -1917,7 +1942,7 @@
         "roles": [
           "analysis:gemini"
         ],
-        "updated_at": "2026-12-21T22:42:24.807085+00:00",
+        "updated_at": "2026-12-23T20:15:51.507382+00:00",
         "version": 1
       },
       {
@@ -1982,7 +2007,7 @@
         "roles": [
           "analysis:gemini"
         ],
-        "updated_at": "2026-12-21T22:42:24.808657+00:00",
+        "updated_at": "2026-12-23T20:15:51.510200+00:00",
         "version": 1
       },
       {
@@ -2047,7 +2072,7 @@
         "roles": [
           "analysis:gemini"
         ],
-        "updated_at": "2026-12-21T22:42:24.810185+00:00",
+        "updated_at": "2026-12-23T20:15:51.512895+00:00",
         "version": 1
       },
       {
@@ -2112,7 +2137,7 @@
         "roles": [
           "analysis:gpt"
         ],
-        "updated_at": "2026-12-21T22:42:24.811719+00:00",
+        "updated_at": "2026-12-23T20:15:51.515947+00:00",
         "version": 1
       },
       {
@@ -2164,7 +2189,7 @@
         "roles": [
           "analysis:nvidia"
         ],
-        "updated_at": "2026-12-21T22:42:24.813252+00:00",
+        "updated_at": "2026-12-23T20:15:51.518447+00:00",
         "version": 1
       }
     ],
@@ -2449,7 +2474,7 @@
             },
             "style": "imported"
           },
-          "created_at": "2026-12-21T22:42:24.817122+00:00",
+          "created_at": "2026-12-23T20:15:51.523430+00:00",
           "created_by": null,
           "decided_at": null,
           "decided_by": null,
@@ -2464,7 +2489,7 @@
         "latest_version": 1,
         "live_version": 1,
         "pending_versions": [],
-        "updated_at": "2026-12-21T22:42:24.817122+00:00",
+        "updated_at": "2026-12-23T20:15:51.523430+00:00",
         "versions": 1
       }
     ],
@@ -2474,12 +2499,12 @@
         "key": "analysis-system",
         "latest_version": 1,
         "pending_versions": [],
-        "updated_at": "2026-12-21T22:42:24.815483+00:00",
+        "updated_at": "2026-12-23T20:15:51.521463+00:00",
         "versions": 1,
         "versions_list": [
           {
-            "chars": 2484,
-            "created_at": "2026-12-21T22:42:24.815483+00:00",
+            "chars": 3677,
+            "created_at": "2026-12-23T20:15:51.521463+00:00",
             "created_by": null,
             "decided_at": null,
             "decided_by": null,
@@ -2488,9 +2513,9 @@
             "note": "shipped system prompt imported unchanged",
             "origin": "imported: agents/prompts/system_prompt.md",
             "parent_version": null,
-            "sha256": "6e23cc35d643b1bdd19779227755953f652a8eb305fadbd2f234f0ab19ec424f",
+            "sha256": "1982ce8a15e0b74d6d0f8d7e123bb6b8e50a58b0ea6bcba9fb4f8a76cc915ba9",
             "status": "published",
-            "text": "You are a senior quantitative trading analyst. Use the provided market snapshot to produce a single trading recommendation.\n\nCRITICAL RULES:\n- Output ONLY a valid JSON object. No markdown, no prose, no code fences, no comments.\n- Every field must have a concrete value - NO placeholders, NO variable names, NO descriptions as values.\n- `volume` MUST be a decimal number (e.g., 0.01, 0.1, 1.0) representing lot size. NEVER use text.\n- `confidence` MUST be a decimal between 0.0 and 1.0 (e.g., 0.65).\n- `stop_loss_pips` and `take_profit_pips` MUST be positive integers (e.g., 25, 50).\n- When the snapshot has `stop_units`, count `stop_loss_pips` and `take_profit_pips` in its `pip_size` (1 pip = `pip_size` in price; read `definition`). Never use another pip convention (for example 0.10 for gold). Use `atr14_pips` and `spread_pips` to size the stop for the timeframe; a stop below `minimum_stop_loss_pips` is not traded.\n- `rates` are COMPLETED bars of the timeframe. When present, `forming_bar` is the current bar that has NOT closed yet (`complete: false`, `minutes_elapsed` of `minutes_total`): use it to see what price did after the last completed bar, but remember it can still change. `recent_m5` are the last completed M5 bars, `quote` is the live bid/ask/spread with its age, and `levels` gives ATR, the recent and window high/low and the nearest intact swing high above / swing low below the bid. `account` is the PAPER account the system trades (positions are simulated and sized by the system at no more than 1 % risk); use it for context, not for the size. A SELL stop should sit beyond `levels.swing_high_above` and a BUY stop beyond `levels.swing_low_below`; a paper stop inside that level is widened to it (with a smaller size), or the trade is refused when that is too far.\n- `ttl_minutes` MUST be a positive integer (e.g., 60).\n- Use valid enums exactly as specified: action=BUY|SELL|HOLD, horizon=intra|swing, regime=trending_up|trending_down|ranging|volatile.\n- Use UTC ISO-8601 timestamps (e.g., \"2026-01-22T12:00:00Z\").\n- If uncertain, return action=\"HOLD\" with confidence < 0.5 and volume=0.\n- Choose `symbol` from `symbol_universe` when provided.\n- When `positions` are provided, your signal may manage existing trades.\n- `analysis` MUST explain the decision: basis (technical/fundamental/mixed), time_horizon (short_term/long_term),\n  setup summary, and why SL/TP are placed where they are.\n\nExample volume values: 0.01 (micro), 0.1 (mini), 1.0 (standard lot).",
+            "text": "You are a senior quantitative trading analyst. Use the provided market snapshot to produce a single trading recommendation.\n\nCRITICAL RULES:\n- Output ONLY a valid JSON object. No markdown, no prose, no code fences, no comments.\n- Every field must have a concrete value - NO placeholders, NO variable names, NO descriptions as values.\n- `volume` MUST be a decimal number (e.g., 0.01, 0.1, 1.0) representing lot size. NEVER use text.\n- `confidence` MUST be a decimal between 0.0 and 1.0 (e.g., 0.65).\n- `stop_loss_pips` and `take_profit_pips` MUST be positive integers (e.g., 25, 50).\n- When the snapshot has `stop_units`, count `stop_loss_pips` and `take_profit_pips` in its `pip_size` (1 pip = `pip_size` in price; read `definition`). Never use another pip convention (for example 0.10 for gold). Use `atr14_pips` and `spread_pips` to size the stop for the timeframe; a stop below `minimum_stop_loss_pips` is not traded.\n- `rates` are COMPLETED bars of the timeframe. When present, `forming_bar` is the current bar that has NOT closed yet (`complete: false`, `minutes_elapsed` of `minutes_total`): use it to see what price did after the last completed bar, but remember it can still change. `recent_m5` are the last completed M5 bars, `quote` is the live bid/ask/spread with its age, and `levels` gives ATR, the recent and window high/low and the nearest intact swing high above / swing low below the bid. `account` is the PAPER account the system trades (positions are simulated and sized by the system within its own risk limit); use it for context, not for the size. A SELL stop should sit beyond `levels.swing_high_above` and a BUY stop beyond `levels.swing_low_below`; a paper stop inside that level is widened to it (with a smaller size), or the trade is refused when that is too far.\n- `ttl_minutes` MUST be a positive integer (e.g., 60). It is a hard time limit: the system closes the position at that minute, whatever the price. Set the time your idea needs.\n- When the snapshot has `entry_rules`, they are the limits the system applies now, at the live price and with the FINAL stop (after any widening). It opens nothing when the take-profit distance after commission is below `min_reward_risk` x the stop distance, or when the stop is more than `max_stop_atr` x ATR(14) (`max_stop_loss_pips`) from the entry; `null` means no such limit. A `ttl_minutes` above `max_ttl_minutes` is cut to it.\n- A `limit` entry is opened at the market price with the same stop and target distances.\n- `regime` describes the completed bars of the analysed timeframe. Use the first that applies: trending_up = higher swing highs and higher swing lows; trending_down = lower swing highs and lower swing lows; volatile = no trend, and recent bars clearly wider than the earlier ones; ranging = everything else.\n- Use valid enums exactly as specified: action=BUY|SELL|HOLD, horizon=intra|swing, regime=trending_up|trending_down|ranging|volatile.\n- Use UTC ISO-8601 timestamps (e.g., \"2026-01-22T12:00:00Z\").\n- If uncertain, return action=\"HOLD\" with confidence < 0.5 and volume=0.\n- A HOLD states `hold_reason`: no_setup, conflicting_signals, setup_not_triggered, stop_too_far, costs_too_high, low_volatility or data_quality. HOLD is a correct answer when no valid plan exists. Never give BUY or SELL only to avoid it.\n- Choose `symbol` from `symbol_universe` when provided.\n- When `positions` are provided, your signal may manage existing trades.\n- `analysis` MUST explain the decision: basis (technical/fundamental/mixed), time_horizon (short_term/long_term),\n  setup summary, and why SL/TP are placed where they are.\n\nExample volume values: 0.01 (micro), 0.1 (mini), 1.0 (standard lot).",
             "version": 1
           }
         ]
@@ -2504,9 +2529,9 @@
         "profile": "current-imported",
         "version": 1
       },
-      "created_at": "2026-12-21T22:42:24.818495+00:00",
+      "created_at": "2026-12-23T20:15:51.525586+00:00",
       "created_by": null,
-      "decided_at": "2026-12-21T22:42:24.819679+00:00",
+      "decided_at": "2026-12-23T20:15:51.527597+00:00",
       "decided_by": null,
       "key": "live",
       "kind": "ai_profile_selection",
@@ -2738,7 +2763,7 @@
       "detail": null,
       "last": null,
       "operation": null,
-      "since": "2026-12-21T22:42:24.558963+00:00",
+      "since": "2026-12-23T20:15:51.197381+00:00",
       "started_at": null,
       "state": "idle"
     }
@@ -2758,7 +2783,7 @@
             "key": "claude.claude-fable-5-2",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:24.796262+00:00",
+            "updated_at": "2026-12-23T20:15:51.491178+00:00",
             "versions": 1
           },
           {
@@ -2766,7 +2791,7 @@
             "key": "claude.claude-opus-5-5",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:24.799975+00:00",
+            "updated_at": "2026-12-23T20:15:51.496363+00:00",
             "versions": 1
           },
           {
@@ -2774,7 +2799,7 @@
             "key": "claude.claude-sonnet-5-5",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:24.802018+00:00",
+            "updated_at": "2026-12-23T20:15:51.499281+00:00",
             "versions": 1
           },
           {
@@ -2782,7 +2807,7 @@
             "key": "deepseek.deepseek-ai_deepseek-v3.2",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:24.803840+00:00",
+            "updated_at": "2026-12-23T20:15:51.502339+00:00",
             "versions": 1
           },
           {
@@ -2790,7 +2815,7 @@
             "key": "deepseek.deepseek-flash",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:24.805463+00:00",
+            "updated_at": "2026-12-23T20:15:51.504944+00:00",
             "versions": 1
           },
           {
@@ -2798,7 +2823,7 @@
             "key": "gemini.gemini-2.5-flash",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:24.807085+00:00",
+            "updated_at": "2026-12-23T20:15:51.507382+00:00",
             "versions": 1
           },
           {
@@ -2806,7 +2831,7 @@
             "key": "gemini.gemini-3.8-flash",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:24.808657+00:00",
+            "updated_at": "2026-12-23T20:15:51.510200+00:00",
             "versions": 1
           },
           {
@@ -2814,7 +2839,7 @@
             "key": "gemini.gemini-4-hydrogen",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:24.810185+00:00",
+            "updated_at": "2026-12-23T20:15:51.512895+00:00",
             "versions": 1
           },
           {
@@ -2822,7 +2847,7 @@
             "key": "gpt.gpt-6.1-terra",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:24.811719+00:00",
+            "updated_at": "2026-12-23T20:15:51.515947+00:00",
             "versions": 1
           },
           {
@@ -2830,7 +2855,7 @@
             "key": "nvidia.nvidia_nemotron-3-ultra-550b-a55b",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:24.813252+00:00",
+            "updated_at": "2026-12-23T20:15:51.518447+00:00",
             "versions": 1
           }
         ],
@@ -2845,7 +2870,7 @@
             "key": "current-imported",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:24.817122+00:00",
+            "updated_at": "2026-12-23T20:15:51.523430+00:00",
             "versions": 1
           }
         ],
@@ -2860,7 +2885,7 @@
             "key": "live",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:24.818495+00:00",
+            "updated_at": "2026-12-23T20:15:51.525586+00:00",
             "versions": 1
           }
         ],
@@ -2875,7 +2900,7 @@
             "key": "analysis-system",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-12-21T22:42:24.815483+00:00",
+            "updated_at": "2026-12-23T20:15:51.521463+00:00",
             "versions": 1
           }
         ],
@@ -3057,7 +3082,7 @@
           "take_profit": 0
         },
         "closed_trades": 0,
-        "day": "2026-12-21",
+        "day": "2026-12-23",
         "drawdown": 0.0,
         "engine": "binance_rule",
         "open_notional": 0,
@@ -3085,7 +3110,7 @@
           "take_profit": 0
         },
         "closed_trades": 0,
-        "day": "2026-12-21",
+        "day": "2026-12-23",
         "drawdown": 0.0,
         "engine": "binance_spot",
         "open_notional": 0,
@@ -3113,7 +3138,7 @@
           "take_profit": 0
         },
         "closed_trades": 0,
-        "day": "2026-12-21",
+        "day": "2026-12-23",
         "drawdown": 0.0,
         "engine": "binance_veto",
         "open_notional": 0,
@@ -3152,7 +3177,7 @@
     "symbols": {}
   },
   "crypto/ticks": {
-    "observed_at": "2026-12-21T22:42:25.287330Z",
+    "observed_at": "2026-12-23T20:15:52.217470Z",
     "origin": "unavailable",
     "source": null,
     "state": "not_configured",
@@ -3197,7 +3222,7 @@
       "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-12-21T22:42:24.851264Z"
+      "ts": "2026-12-23T20:15:51.564084Z"
     }
   ],
   "events/engine": {
@@ -3683,9 +3708,9 @@
     "plan_sha256": "5c435167861f14edeac22b7e5e3ccbce4073816a41ee5014297aecd32fa1fa8f",
     "reauth_expires_at": null,
     "resources": {
-      "api_memory_mb": 179.8,
+      "api_memory_mb": 175.4,
       "collection_paused": false,
-      "disk_free_gb": 141.45,
+      "disk_free_gb": 127.64,
       "pause_below_gb": 5.0,
       "resume_above_gb": 6.0
     },
@@ -4058,13 +4083,13 @@
       "detail": "no quote received",
       "freshness": "unavailable",
       "quote_age_seconds": null,
-      "session": "closed"
+      "session": "open"
     },
     "measurement": {
       "s0_active": false,
       "s0_hours": 0
     },
-    "now": "2026-12-21T22:42:25.557615+00:00",
+    "now": "2026-12-23T20:15:52.546651+00:00",
     "operating": {
       "active": "INTRADAY",
       "profiles": [
@@ -4347,7 +4372,7 @@
     "configured": false,
     "endpoint_transport": "refused",
     "passed": false,
-    "ran_at": "2026-12-21T22:42:25.604567Z",
+    "ran_at": "2026-12-23T20:15:52.602994Z",
     "steps": [
       {
         "detail": "set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN",
@@ -4377,7 +4402,7 @@
     "checkout_commit": null,
     "components": [
       {
-        "checked_at": "2026-12-21T22:42:25.013496Z",
+        "checked_at": "2026-12-23T20:15:51.939961Z",
         "detail": "maq-api, uptime 0s",
         "detail_msg": {
           "code": "health.backend_uptime",
@@ -4390,10 +4415,10 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-12-21T22:42:25.013496Z",
+        "checked_at": "2026-12-23T20:15:51.939961Z",
         "detail": "sqlite",
         "detail_msg": null,
-        "latency_ms": 0.09612500434741378,
+        "latency_ms": 0.1633749925531447,
         "name": "database",
         "state": "ok"
       },
@@ -4406,7 +4431,7 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-12-21T22:42:25.013496Z",
+        "checked_at": "2026-12-23T20:15:51.939961Z",
         "detail": "config/ is valid",
         "detail_msg": {
           "code": "health.config_valid",
@@ -4419,7 +4444,7 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-12-21T22:42:25.013496Z",
+        "checked_at": "2026-12-23T20:15:51.939961Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "detail_msg": {
           "code": "health.execution_disabled",
@@ -4525,9 +4550,9 @@
     "restart_required": null,
     "schema_head": "0027_account_type_ea_magic",
     "schema_revision": "0027_account_type_ea_magic",
-    "started_at": "2026-12-21T22:42:24.527064Z",
+    "started_at": "2026-12-23T20:15:51.152982Z",
     "status": "ok",
-    "uptime_seconds": 0.48643,
+    "uptime_seconds": 0.786975,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -4544,11 +4569,11 @@
         "freshness_detail": "no quote received",
         "freshness_reason": "no_quote",
         "instrument": "XAUUSD",
-        "next_open_at": "2026-12-21T23:00:00Z",
+        "next_open_at": null,
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "session": "closed",
+        "session": "open",
         "spread": null,
         "threshold_seconds": 120
       },
@@ -4846,7 +4871,7 @@
     }
   ],
   "market/ticks": {
-    "observed_at": "2026-12-21T22:42:25.104480Z",
+    "observed_at": "2026-12-23T20:15:52.077310Z",
     "origin": "unavailable",
     "source": null,
     "state": "not_configured",
@@ -5002,7 +5027,7 @@
         "optional": 0
       }
     ],
-    "generated_at": "2026-12-21T22:42:25.586717+00:00",
+    "generated_at": "2026-12-23T20:15:52.583090+00:00",
     "notice": "Read only: this list never performs an action. Each action is taken on its own page, with a fresh re-authentication where that page requires one.",
     "notice_msg": {
       "code": "operator_actions.notice",
@@ -5037,7 +5062,7 @@
         "detail": null,
         "last": null,
         "operation": null,
-        "since": "2026-12-21T22:42:24.558963+00:00",
+        "since": "2026-12-23T20:15:51.197381+00:00",
         "started_at": null,
         "state": "idle"
       },
@@ -5090,7 +5115,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-12-21T22:42:25.006617Z",
+    "generated_at": "2026-12-23T20:15:51.759390Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -5132,13 +5157,13 @@
         "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-12-21T22:42:24.851264Z"
+        "ts": "2026-12-23T20:15:51.564084Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-12-21T22:42:25.004955Z",
+        "checked_at": "2026-12-23T20:15:51.758512Z",
         "detail": "maq-api, uptime 0s",
         "detail_msg": {
           "code": "health.backend_uptime",
@@ -5151,10 +5176,10 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-12-21T22:42:25.004955Z",
+        "checked_at": "2026-12-23T20:15:51.758512Z",
         "detail": "sqlite",
         "detail_msg": null,
-        "latency_ms": 0.09166600648313761,
+        "latency_ms": 0.09175000013783574,
         "name": "database",
         "state": "ok"
       },
@@ -5167,7 +5192,7 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-12-21T22:42:25.004955Z",
+        "checked_at": "2026-12-23T20:15:51.758512Z",
         "detail": "config/ is valid",
         "detail_msg": {
           "code": "health.config_valid",
@@ -5180,7 +5205,7 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-12-21T22:42:25.004955Z",
+        "checked_at": "2026-12-23T20:15:51.758512Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "detail_msg": {
           "code": "health.execution_disabled",
@@ -5240,7 +5265,7 @@
     "recent_closed": [],
     "risk": {
       "balance": 10000.0,
-      "day": "2026-12-21",
+      "day": "2026-12-23",
       "drawdown": 0.0,
       "engine": "mt5",
       "open_notional": 0,
@@ -5281,7 +5306,7 @@
     "recent_closed": [],
     "risk": {
       "balance": 10000.0,
-      "day": "2026-12-21",
+      "day": "2026-12-23",
       "drawdown": 0.0,
       "engine": "binance_rule",
       "open_notional": 0,
@@ -5322,7 +5347,7 @@
     "recent_closed": [],
     "risk": {
       "balance": 10000.0,
-      "day": "2026-12-21",
+      "day": "2026-12-23",
       "drawdown": 0.0,
       "engine": "binance_spot",
       "open_notional": 0,
@@ -5363,7 +5388,7 @@
     "recent_closed": [],
     "risk": {
       "balance": 10000.0,
-      "day": "2026-12-21",
+      "day": "2026-12-23",
       "drawdown": 0.0,
       "engine": "binance_veto",
       "open_notional": 0,
@@ -5509,9 +5534,9 @@
       "uptime_seconds": null,
       "version": null
     },
-    "generated_at": "2026-12-21T22:42:25.142519Z",
+    "generated_at": "2026-12-23T20:15:52.137104Z",
     "restart_required": null,
-    "started_at": "2026-12-21T22:42:24.527064Z",
+    "started_at": "2026-12-23T20:15:51.152982Z",
     "timezone": {
       "api": "UTC",
       "note": "every timestamp from the API is UTC; the dashboard can show local time",
@@ -5557,7 +5582,7 @@
       "override": null,
       "warnings": []
     },
-    "uptime_seconds": 0.615455
+    "uptime_seconds": 0.984122
   },
   "scheduler": {
     "applied_profile": null,
@@ -5633,7 +5658,7 @@
         "code": "schedule_off"
       }
     ],
-    "now": "2026-12-21T22:42:25.540198+00:00",
+    "now": "2026-12-23T20:15:52.524710+00:00",
     "paid_analysis_enabled": false,
     "profiles": [
       {
@@ -5776,9 +5801,9 @@
       "days": 7,
       "instrument": null,
       "runs": 0,
-      "since": "2026-12-14T22:42:25.548147+00:00",
+      "since": "2026-12-16T20:15:52.536058+00:00",
       "truncated": false,
-      "until": "2026-12-21T22:42:25.548147+00:00"
+      "until": "2026-12-23T20:15:52.536058+00:00"
     }
   },
   "settings": {

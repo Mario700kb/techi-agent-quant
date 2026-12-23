@@ -43,7 +43,11 @@ def thesis(run: AnalysisRun | None, side: str) -> dict[str, Any] | None:
     """The stored opening argument: the fused decision, the votes and the plan source. Text as recorded."""
     if run is None:
         return None
-    plan = representative(run, side) or {}
+    source = (run.provenance or {}).get("plan_source") or {}
+    if source.get("instead_of"):  # the leading plan was refused: the position trades the plan of this agent
+        plan = next((o.payload for o in run.outputs if o.agent_id == source.get("agent") and isinstance(o.payload, dict)), {})
+    else:
+        plan = representative(run, side) or {}
     analysis = plan.get("analysis") if isinstance(plan.get("analysis"), dict) else {}
     return {
         "run_id": run.id, "analysed_at": run.completed_at.isoformat() if run.completed_at else None,

@@ -191,6 +191,14 @@ ADR-0010; the three mode constants implement the ADR-0010 Amendment 1 draft.
 - Quorum (`fusion_config.yaml` `quorum`, operator decision 2026-11-18): agents not selected, failed or timed out abstain
   (the score is divided by the weight of all configured models); a BUY/SELL needs `min_agreeing_agents` (2) votes for
   it, else HOLD. The regime ratio 0.66 is never lowered.
+- The request states the live entry limits (snapshot `entry_rules`, `signal_paper.stated_rules` from the same settings as the
+  entry, `analysis._entry_settings`): never write a configured number into `system_prompt.md`. Such runs record
+  `provenance.request_epoch`; `fusion2.results` never pools them with earlier pairs.
+- A HOLD has one of four sources, never mixed: the agent's `hold_reason`, the votes, the regime
+  (`ai_diagnostics.fused_hold_reason`), or a decision refused at entry (`paper_trade.reason_code`).
+- Reserve plan: only when the leading plan is refused as a plan (`signal_paper.PLAN_REFUSALS`) the next agreeing agent's plan
+  goes through the same `sized_entry`; an opposite position is closed only after a plan passed. `plan_fallback` /
+  `plans_refused` name whose plan was used and why the others were refused.
 - Downstream code acts on `fusion.fusion_engine.decision_signal(fused)`, never on `fused["representative_signal"]` (one
   model's raw signal; it can be BUY/SELL when the ensemble decided HOLD).
 
@@ -1099,7 +1107,14 @@ Doc: `docs/architecture/MULTI_TERMINAL_ATTRIBUTION.md`; ADR-0022, ADR-0023, OD-3
   `activation` judges its limits on their answers only; adding a fifth there is a new protocol.
   `results.five_agent_pairs`: five-agent entry pairs are counted and compared apart, never pooled with four-agent pairs.
 - `agents/prompts/output_schema.json` names the four agents and stays as it is; `nvidia` gets its own copy
-  (`analysis.schema_for`, prompt and validation). Test the fifth agent through the real parser, never only with a fake.
+  (`analysis.schema_for`) in its prompt and is validated with `accepted_schema`: a field no vote, price, size, risk or time
+  limit reads (`UNUSED_ANSWER_FIELDS`) never refuses its answer; it is dropped and named in `ignored_fields`, never filled
+  in. A field that starts to be read must leave that list. Test the fifth agent through the real parser, never only with a
+  fake.
+- Pause (`ai_accounts.pause`): three permanent provider errors in a row (401/402/403/404/410) leave `nvidia` out for 6
+  hours. Derived from the recorded calls on every read: a change or a test of the account ends it, no restart. It changes
+  no vote, weight or quorum. Availability and validity are two rates (`agents.rates`); failures and runs made without the
+  agent (`agents_left_out`) stay counted.
 - A scheduled run leaves an unavailable fifth agent out (`agents_left_out`; the run is then a four-agent run) and never
   waits for it; a run chosen by hand is refused with the reason.
 - Enabling the account needs the operator's statement about NVIDIA's terms (`ai_accounts.check_usage`, audited, ended by

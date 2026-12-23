@@ -31,6 +31,7 @@ import {
   StatusPill,
   Timestamp,
 } from "../components/ui";
+import { AGENT_HOLD_REASONS } from "../lib/holdReasons";
 import { DASH, formatLatency, formatPercent, titleCase } from "../lib/format";
 import { readinessStyle, statusStyle, type Tone } from "../lib/status";
 
@@ -120,7 +121,7 @@ export function AgentsPage() {
 }
 
 const STATUS_OF = (agent: AgentView): [string, string] =>
-  !agent.enabled ? ["disabled", "Disabled"] : !agent.configured ? ["warning", "Not configured"] : agent.activity === "error" ? ["error", "Last run failed"] : agent.activity === "running" ? ["running", "Running"] : ["ok", "Ready"];
+  !agent.enabled ? ["disabled", "Disabled"] : agent.paused_until ? ["warning", "Paused"] : !agent.configured ? ["warning", "Not configured"] : agent.activity === "error" ? ["error", "Last run failed"] : agent.activity === "running" ? ["running", "Running"] : ["ok", "Ready"];
 
 const ACTIVITY: Record<AgentView["activity"], [string, Tone]> = {
   running: ["Running", "info"],
@@ -161,7 +162,7 @@ function AgentCard({ agent, selected }: { agent: AgentView; selected: boolean })
         </div>
         <div className="truncate" title={`${agent.provider} · ${agent.transport.toUpperCase()} · ${agent.model}`}><span className="font-mono text-ink-2">{agent.model}</span> · {agent.provider}</div>
         <dl className="flex flex-wrap gap-x-3">
-          {[["Success", formatPercent(agent.stats.success_rate)], ["Latency", formatLatency(agent.stats.avg_latency_ms ?? agent.last_latency_ms)], ["Outputs", String(agent.stats.outputs)], ["Failed", String(agent.stats.failures)]].map(([k, v]) => (
+          {[["Success", formatPercent(agent.stats.success_rate)], ["Answered", formatPercent(agent.stats.availability_rate)], ["Usable answers", formatPercent(agent.stats.validity_rate)], ["Latency", formatLatency(agent.stats.avg_latency_ms ?? agent.last_latency_ms)], ["Outputs", String(agent.stats.outputs)], ["Failed", String(agent.stats.failures)]].map(([k, v]) => (
             <div key={k} className="flex gap-1"><dt>{t(k!)}</dt><dd className="num font-semibold text-ink">{v}</dd></div>
           ))}
         </dl>
@@ -182,7 +183,7 @@ function AgentCard({ agent, selected }: { agent: AgentView; selected: boolean })
           <span><T>Last real success</T> <Timestamp iso={agent.last_success_at} /></span>
           {agent.last_failure_at && <span><T>Last failure</T> <Timestamp iso={agent.last_failure_at} /></span>}
         </div>
-        {agent.role !== "research" && agent.analysis_reason && <p>{st(agent.analysis_reason)}</p>}
+        {(agent.paused_until || agent.role !== "research") && agent.analysis_reason && <p>{st(agent.analysis_reason)}</p>}
       </section>
     </Link>
   );
@@ -218,6 +219,9 @@ function AgentDetailPanel({ agentId, onClose }: { agentId: string; onClose: () =
                 items={[
                   ["Real outputs recorded", agent.stats.outputs],
                   ["Successes / failures", `${agent.stats.successes} / ${agent.stats.failures}`],
+                  ["Answered", formatPercent(agent.stats.availability_rate)],
+                  ["Usable answers", formatPercent(agent.stats.validity_rate)],
+                  ["Runs made without it", agent.stats.left_out],
                   ["Avg latency", formatLatency(agent.stats.avg_latency_ms)],
                   ["Tokens in / out", agent.stats.tokens_in === null ? t("not recorded") : `${agent.stats.tokens_in} / ${agent.stats.tokens_out ?? DASH}`],
                   ["Cost (estimate)", agent.stats.cost_usd === null ? t("not recorded") : usd(agent.stats.cost_usd)],
@@ -261,7 +265,7 @@ export function OutputsTable({ outputs, onOpen, showInstrument }: {
         { key: "tokens", header: "Tokens", align: "right", cell: (o) => <span className="num text-xs">{o.tokens_in === null ? DASH : `${o.tokens_in}/${o.tokens_out ?? DASH}`}</span> },
         { key: "cost", header: "Cost", align: "right", cell: (o) => <span className="num text-xs" title={t("Estimate: tokens x list price")}>{usd(o.cost_usd)}</span> },
         { key: "regime", header: "Regime", cell: (o) => t(titleCase(o.regime)) },
-        { key: "note", header: "Rationale / error", wrap: true, cell: (o) => <span className={o.error ? "text-rose-500" : ""}>{o.error ?? o.rationale ?? DASH}</span> },
+        { key: "note", header: "Rationale / error", wrap: true, cell: (o) => <span className={o.error ? "text-rose-500" : ""}>{o.hold_reason ? `HOLD: ${t(AGENT_HOLD_REASONS[o.hold_reason] ?? o.hold_reason)} · ` : ""}{o.error ?? o.rationale ?? DASH}</span> },
       ]}
     />
   );

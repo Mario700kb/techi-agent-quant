@@ -1,9 +1,10 @@
+import type { ReactNode } from "react";
 import { PaperStatus, RISK_STEP } from "../components/paperExecution";
 import { T, useT } from "../lib/i18n";
 import { ArrowLeft } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { useRun } from "../api/hooks";
-import type { RunDetail, RunProvenance, Vote } from "../api/types";
+import type { RefusedPlan, RunDetail, RunProvenance, Vote } from "../api/types";
 import {
   ActionBadge,
   Badge,
@@ -210,6 +211,8 @@ export function VotesCard({ votes, simulated }: { votes: Vote[]; simulated: bool
   );
 }
 
+const refusedPlans = (plans: RefusedPlan[]) => plans.map((p) => `${p.agent ?? DASH} (${p.code ?? DASH})`).join(", ");
+
 function ProvenanceCard({ provenance }: { provenance: RunProvenance }) {
   const t = useT();
   const market = provenance.market_data;
@@ -225,6 +228,9 @@ function ProvenanceCard({ provenance }: { provenance: RunProvenance }) {
             ["Paper trade", !provenance.paper_trade ? DASH : provenance.paper_trade.opened
               ? <Link key="p" to="/trading" className="text-xs text-ink underline decoration-field underline-offset-2 hover:decoration-ink"><T>opened (PAPER)</T></Link>
               : <span key="p" className="text-xs text-ink-3">{t("not opened: {reason}", { reason: provenance.paper_trade.reason ?? "" })}</span>],
+            ...(provenance.paper_trade?.plan_fallback || provenance.paper_trade?.plans_refused ? [["Plan used", <span key="f" className="text-xs">
+              {provenance.paper_trade.plan_fallback ? t("{agent}'s plan; refused before it: {plans}", { agent: provenance.paper_trade.plan_fallback.agent, plans: refusedPlans(provenance.paper_trade.plan_fallback.refused) })
+                : t("none; refused: {plans}", { plans: refusedPlans(provenance.paper_trade.plans_refused ?? []) })}</span>] as [string, ReactNode]] : []),
             ["Code", provenance.code ? <span key="b" className="font-mono text-xs">{provenance.code.build}{provenance.code.branch ? ` (${provenance.code.branch})` : ""}</span> : t("UNKNOWN")],
           ]}
         />

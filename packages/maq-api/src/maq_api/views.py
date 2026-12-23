@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from datetime import UTC, datetime, time
 from typing import Any
 
@@ -44,8 +45,9 @@ from maq_api.schemas import (
     RunSummary,
     SignalView,
 )
-from maq_api.services import ai_costs
+from maq_api.services import ai_accounts, ai_costs
 from maq_api.services.agents import agent_stats
+from maq_api.services.ai_diagnostics import hold_reason_of
 from maq_api.services.endpoint import endpoint_security
 from maq_api.status import (
     AgentState,
@@ -114,6 +116,7 @@ def agent_view(
     *,
     running: dict[str, str] | None = None,
     selectable: dict[str, str | None] | None = None,
+    missed: Mapping[str, int] | None = None,
 ) -> AgentView:
     state = agent_state(agent)
     if (running or {}).get(agent.id) == "running":
@@ -127,6 +130,7 @@ def agent_view(
     )
     if agent.role != "research":
         reason = "needs MT5 tools on the Windows machine; not part of Phase 2 analysis"
+    paused = ai_accounts.paused(session, agent.id)
     return AgentView(
         readiness=readiness_view(agent, activity),
         readiness_checked_at=_checked_at(agent.readiness),
@@ -140,6 +144,7 @@ def agent_view(
         last_failure=agent.last_failure,
         analysis_selectable=agent.role == "research" and reason is None,
         analysis_reason=reason,
+        paused_until=paused.until if paused is not None else None,
         id=agent.id,
         display_name=agent.display_name,
         role=agent.role,
@@ -154,7 +159,7 @@ def agent_view(
         last_status=agent.last_status,
         last_error=agent.last_error,
         last_latency_ms=agent.last_latency_ms,
-        stats=AgentStats.model_validate(agent_stats(session, agent.id)),
+        stats=AgentStats.model_validate(agent_stats(session, agent.id, missed)),
     )
 
 
@@ -205,6 +210,10 @@ def output_view(output: AgentOutput, instrument: str | None = None) -> AgentOutp
     view.instrument = instrument
     simulated = bool(output.run.simulated) if output.run is not None else False
     view.simulated = simulated
+    if output.status == "ok" and output.action == "HOLD":
+        view.hold_reason = hold_reason_of(
+            output.payload.get("hold_reason") if output.payload else None
+        )
     view.confidence_basis = "simulated_heuristic" if simulated else "model_self_reported"
     return view
 

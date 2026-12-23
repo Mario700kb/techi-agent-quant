@@ -249,6 +249,9 @@ def build(facts: Mapping[str, Any], *, ttl_minutes: int, context_id: str | None 
     regime, regime_source = _regime(fusion, feat)
     # Expiry: the operator's TTL, never longer than the representative agent's own ttl_minutes.
     rep = _representative(outputs, str((fusion or {}).get("action") or "HOLD").upper())
+    traded = ((facts.get("paper") or {}).get("plan_fallback") or {}).get("agent")
+    if traded:  # the leading plan was refused at entry: the position trades this agent's stop and time limit
+        rep = next((o for o in outputs if o.get("agent") == traded and o.get("status") == "ok"), rep)
     agent_ttl = rep.get("ttl_minutes") if rep else None
     ttl = min(int(ttl_minutes), int(agent_ttl)) if isinstance(agent_ttl, int | float) and agent_ttl > 0 \
         else int(ttl_minutes)  # fmt: skip

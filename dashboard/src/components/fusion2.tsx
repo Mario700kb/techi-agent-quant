@@ -481,8 +481,11 @@ function Experiment({ e, onAct, onResume }: { e: ShadowExperimentView; onAct: (a
   if (comparison) items.push(["Comparison with the baseline", comparison.mean_difference_r === null
     ? t("hidden until {m} pairs ({n} so far)", { m: comparison.pairs_needed_to_show, n: comparison.evaluable_pairs })
     : `${r(comparison.mean_difference_r)}${comparison.interval_95 ? ` [${r(comparison.interval_95[0])}, ${r(comparison.interval_95[1])}]` : ""} · ${t("not a conclusion")}`]);
-  const later = e.evidence?.five_agent_epoch;
-  if (later) items.push(["Five-agent entries (separate epoch)", later.comparison.mean_difference_r === null
+  for (const [label, later] of [
+    ["Five-agent entries (separate epoch)", e.evidence?.five_agent_epoch],
+    ["Entries with stated entry rules, four agents (separate epoch)", e.evidence?.entry_rules_epoch],
+    ["Entries with stated entry rules, five agents (separate epoch)", e.evidence?.entry_rules_five_agent_epoch],
+  ] as const) if (later) items.push([label, later.comparison.mean_difference_r === null
     ? t("hidden until {m} pairs ({n} so far)", { m: later.comparison.pairs_needed_to_show, n: later.comparison.evaluable_pairs })
     : `${r(later.comparison.mean_difference_r)} · ${t("not a conclusion")}`]);
   if (e.stop_reason) items.push(["Stop reason", e.stop_reason]);

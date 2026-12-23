@@ -287,9 +287,12 @@ def agent_performance(cases: Sequence[Case]) -> list[dict[str, Any]]:
 def agent_activity(session: Session, *, since: datetime | None = None,
                    limit: int = 20000) -> list[dict[str, Any]]:  # fmt: skip
     """Per agent, over the latest real analysis runs (traded or not): reliability and stance mix."""
+    from maq_api.services.agents import ANSWERED, left_out, rates
+
     query = (
         select(AgentOutput.agent_id, AgentOutput.status, AgentOutput.action, AgentOutput.confidence,
-               AgentOutput.latency_ms, AgentOutput.cost_usd)
+               AgentOutput.latency_ms, AgentOutput.cost_usd, ANSWERED.label("answered"),
+               AgentOutput.payload["hold_reason"].as_string().label("hold_reason"))
         .join(AnalysisRun, AnalysisRun.id == AgentOutput.run_id)
         .where(AnalysisRun.simulated.is_(False))
     )
@@ -300,14 +303,18 @@ def agent_activity(session: Session, *, since: datetime | None = None,
     for out in outputs:
         by_agent[out.agent_id].append(out)
     rows = []
-    for agent_id in sorted(by_agent):
-        outs = by_agent[agent_id]
+    missed = left_out(session, since)
+    for agent_id in sorted({*by_agent, *missed}):
+        outs = by_agent.get(agent_id, [])
         ok = [o for o in outs if o.status == "ok"]
         actions = Counter(o.action for o in ok if o.action)
         rows.append({
             "agent_id": agent_id,
             "outputs": len(outs),
             "ok_rate": round(len(ok) / len(outs), 4) if outs else None,
+            "left_out": missed.get(agent_id, 0),
+            **rates(len(outs), sum(bool(o.answered) for o in outs), len(ok), missed.get(agent_id, 0)),
+            "hold_reasons": dict(Counter(hold_reason_of(o.hold_reason) for o in ok if o.action == "HOLD").most_common()),
             "buy": actions.get("BUY", 0),
             "sell": actions.get("SELL", 0),
             "hold": actions.get("HOLD", 0),
@@ -352,6 +359,19 @@ def pairwise_agreement(session: Session, *, since: datetime | None = None,
     ]  # fmt: skip
 
 
+#: The reasons an agent may give for its HOLD (``agents/prompts/output_schema.json``)
+AGENT_HOLD_REASONS = (
+    "no_setup", "conflicting_signals", "setup_not_triggered", "stop_too_far", "costs_too_high",
+    "low_volatility", "data_quality",
+)  # fmt: skip
+
+
+def hold_reason_of(value: Any) -> str:
+    """An agent's stated reason, as one of the known ones; ``other`` for any other text, ``not_stated`` without one."""
+    text = str(value).strip().lower() if value not in (None, "") else ""
+    return text if text in AGENT_HOLD_REASONS else "other" if text else "not_stated"
+
+
 def fused_hold_reason(fusion: Any) -> str:
     """Why the ensemble said HOLD, from what the fusion recorded (no recomputation). The rule that decided is named, as in
     ``scheduling.context.fusion_reason``: differing regime labels block nothing when the votes asked for no trade."""
@@ -377,7 +397,8 @@ def signal_frequency(session: Session, *, since: datetime | None = None,
     it held, how many directional decisions became a PAPER trade, and each agent's own mix."""
     query = (
         select(AnalysisRun.id, FusionDecision.action, FusionDecision.regime_ok, FusionDecision.directional_score,
-               FusionDecision.details, *_EPOCH)
+               FusionDecision.details, *_EPOCH,
+               AnalysisRun.provenance["paper_trade"]["reason_code"].as_string().label("refused"))
         .join(AnalysisRun, AnalysisRun.id == FusionDecision.run_id)
         .where(AnalysisRun.simulated.is_(False))
     )
@@ -393,17 +414,20 @@ def signal_frequency(session: Session, *, since: datetime | None = None,
     ) if rows else set()  # fmt: skip
     fused: Counter[str] = Counter()
     reasons: Counter[str] = Counter()
+    refused: Counter[str] = Counter()  # a decision to trade that opened no position, by the entry's own code
     by_epoch: dict[str, Counter[str]] = defaultdict(Counter)
     directional = opened = 0
     for run in rows:
         action = run.action if run.action in ("BUY", "SELL") else "HOLD"
         fused[action] += 1
-        by_epoch[_epoch(*run[5:])][action] += 1
+        by_epoch[_epoch(*run[5:-1])][action] += 1
         if action == "HOLD":
             reasons[fused_hold_reason(run)] += 1
         else:
             directional += 1
             opened += int(run.id in traded)
+            if run.id not in traded:
+                refused[run.refused or "not_recorded"] += 1
     total = sum(fused.values())
 
     def mix(counts: Counter[str]) -> dict[str, Any]:
@@ -416,11 +440,14 @@ def signal_frequency(session: Session, *, since: datetime | None = None,
         answered = row["buy"] + row["sell"] + row["hold"]
         agents.append({"agent_id": row["agent_id"], "outputs": row["outputs"],
                        "buy": row["buy"], "sell": row["sell"], "hold": row["hold"],
-                       "failed": row["outputs"] - answered,
+                       "failed": row["outputs"] - answered, "left_out": row["left_out"],
+                       "availability_rate": row["availability_rate"], "validity_rate": row["validity_rate"],
+                       "hold_reasons": row["hold_reasons"],
                        "hold_share": round(row["hold"] / answered, 4) if answered else None})  # fmt: skip
     return {
         "fused": mix(fused),
         "hold_reasons": dict(reasons.most_common()),
+        "refused_entries": dict(refused.most_common()),
         "directional_decisions": directional,
         "opened_paper": opened,
         "conversion_rate": round(opened / directional, 4) if directional else None,

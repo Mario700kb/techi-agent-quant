@@ -121,8 +121,19 @@ def five_agent_pairs(db: Session, key: str) -> frozenset[str]:
         db.scalars(planned.where(epoch, AiTradePlan.experiment_key == key)))  # fmt: skip
 
 
+def entry_rules_pairs(db: Session, key: str) -> frozenset[str]:
+    """The pairs of runs whose request stated the entry rules and defined the regimes (``analysis.ENTRY_RULES_EPOCH``).
+    Another request is another entry decision, so they are compared apart, and by four and five agents."""
+    epoch = AnalysisRun.provenance["request_epoch"].as_string().is_not(None)
+    ids = select(ShadowPosition.pair_id).where(ShadowPosition.experiment_key == key)
+    trades = select(SignalPaperTrade.id).join(AnalysisRun, AnalysisRun.id == SignalPaperTrade.run_id)
+    planned = select(AiTradePlan.id).join(AnalysisRun, AnalysisRun.id == AiTradePlan.run_id)
+    return frozenset(db.scalars(trades.where(epoch, SignalPaperTrade.id.in_(ids)))) | frozenset(
+        db.scalars(planned.where(epoch, AiTradePlan.experiment_key == key)))  # fmt: skip
+
+
 def _apart(differences: Sequence[tuple[datetime, float]], pairs: int) -> dict[str, Any] | None:
-    """The second epoch of an experiment, or None while it has no pair."""
+    """A later epoch of an experiment, or None while it has no pair."""
     return {"pairs": pairs, "comparison": comparison(differences)} if pairs else None
 
 
@@ -134,7 +145,8 @@ def exit_pairs(db: Session, key: str) -> dict[str, Any]:
     good = [p for p in pairs.values() if (p.get("A0") and (p["A0"].details or {}).get("evaluable") is True
                                           and all(a in p for a in arms))]  # fmt: skip
     judged = sum(bool(p.get("A0")) for p in pairs.values())
-    later = five_agent_pairs(db, key)
+    five, rules = five_agent_pairs(db, key), entry_rules_pairs(db, key)
+    later = five | rules
     every, good = good, [p for p in good if p["A0"].pair_id not in later]
     out: dict[str, Any] = {
         "technical": {"judged_pairs": judged, "evaluable_pairs": len(every),
@@ -142,6 +154,7 @@ def exit_pairs(db: Session, key: str) -> dict[str, Any]:
                       "mixed_epochs": bool(later),
                       "held_over_rollover": swap_exposure(db, key), "quality_review": judged >= 20 and 1 - len(every) / judged > 0.05},
         "excursions": excursions([p["A0"] for p in good]), "comparison": None, "arms": None, "five_agent_epoch": None,
+        "entry_rules_epoch": None, "entry_rules_five_agent_epoch": None,
     }  # fmt: skip
     if len(arms) == 1:
         return out
@@ -151,8 +164,10 @@ def exit_pairs(db: Session, key: str) -> dict[str, Any]:
         return [(p["A0"].opened_at, (p[policy].realized_r or 0.0) - (p["A0"].realized_r or 0.0)) for p in chosen]
 
     out["comparison"] = comparison(differences(good))
-    apart = [p for p in every if p["A0"].pair_id in later]
-    out["five_agent_epoch"] = _apart(differences(apart), len(apart))
+    for name, members in (("five_agent_epoch", five - rules), ("entry_rules_epoch", rules - five),
+                          ("entry_rules_five_agent_epoch", rules & five)):  # fmt: skip
+        apart = [p for p in every if p["A0"].pair_id in members]
+        out[name] = _apart(differences(apart), len(apart))
     out["technical"]["changed_exits"] = sum(
         (p[policy].close_reason, p[policy].exit_price)
         != (p["A0"].close_reason, p["A0"].exit_price)
@@ -183,9 +198,12 @@ def entry_pairs(db: Session, key: str) -> dict[str, Any]:
         risk.append(one.initial_risk - zero.initial_risk)
     # a pair is decided when E0 is closed and the plan has ended (filled and closed, or never filled)
     by_plan = {r.id: r for r in rows}
-    later = five_agent_pairs(db, key)
+    five, rules = five_agent_pairs(db, key), entry_rules_pairs(db, key)
+    later = five | rules
     decided: list[tuple[datetime, float]] = []
-    second: list[tuple[datetime, float]] = []
+    second: list[tuple[datetime, float]] = []  # five agents, the earlier request
+    third: list[tuple[datetime, float]] = []  # four agents, the request with the entry rules
+    fourth: list[tuple[datetime, float]] = []  # five agents, the request with the entry rules
     compared: list[ShadowPosition] = []
     missed = uncovered = 0
     for plan_id, pair in entered.items():
@@ -197,7 +215,8 @@ def entry_pairs(db: Session, key: str) -> dict[str, Any]:
         if finished and max(x.max_gap_seconds or 0.0 for x in (market, source, limit) if x) > MAX_PAIR_GAP_SECONDS:
             uncovered += 1  # a fill or an exit may have been missed
             continue
-        into = second if plan_id in later else decided
+        into = ((fourth if plan_id in five else third) if plan_id in rules
+                else second if plan_id in five else decided)  # fmt: skip
         if finished and plan_id not in later:
             compared += [x for x in (market, limit) if x is not None]
         if limit is not None and limit.status == "closed":
@@ -220,6 +239,8 @@ def entry_pairs(db: Session, key: str) -> dict[str, Any]:
         },
         "comparison": comparison(decided), "arms": None, "excursions": None,
         "five_agent_epoch": _apart(second, len(second)),
+        "entry_rules_epoch": _apart(third, len(third)),
+        "entry_rules_five_agent_epoch": _apart(fourth, len(fourth)),
     }  # fmt: skip
     if len(decided) >= MIN_PAIRS:
         out["arms"] = {a: arm_result([r for r in compared if r.arm == a]) for a in ("E0", "E1")}

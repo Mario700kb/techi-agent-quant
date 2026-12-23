@@ -80,7 +80,10 @@ class AgentStats(Model):
     outputs: int
     successes: int
     failures: int
-    success_rate: float | None
+    success_rate: float | None  # usable answers of all calls: every failure counts
+    left_out: int = 0  # scheduled runs made without it because it could not be called
+    availability_rate: float | None = None  # answered, of the runs that wanted it (left_out included)
+    validity_rate: float | None = None  # usable, of the answers
     avg_latency_ms: float | None
     tokens_in: int | None
     tokens_out: int | None
@@ -120,6 +123,7 @@ class AgentView(Model):
     last_failure: str | None = None
     analysis_selectable: bool = False
     analysis_reason: str | None = None
+    paused_until: datetime | None = None  # temporary exclusion after repeated permanent errors
     # Phase 2.5: readiness dimensions, each {"state": yes|no|unverified|not_checked|
     # not_applicable, "detail": ...}: installed, authenticated, reachable, model_accessible,
     # enabled, running, last_real_success.
@@ -150,6 +154,7 @@ class AgentOutputView(Model):
     # simulated_heuristic (offline simulation) | model_self_reported (a real provider's own
     # number; not a calibrated probability either)
     confidence_basis: str = "model_self_reported"
+    hold_reason: str | None = None  # the agent's own reason for a HOLD (``ai_diagnostics.hold_reason_of``)
 
 
 class AgentDetail(Model):

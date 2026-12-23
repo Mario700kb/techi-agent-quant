@@ -10,15 +10,17 @@ never starts an analysis or calls a provider.
 from __future__ import annotations
 
 import shutil
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Select, and_, case, func, select
+from sqlalchemy import Select, and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from maq_api import messages
-from maq_api.db.models import Agent, AgentOutput, AiAccount, AnalysisRun
+from maq_api.db.models import Agent, AgentOutput, AiAccount, AnalysisRequest, AnalysisRun
 from maq_api.messages import MessageRef
 from maq_api.services.agent_probe import ProbeResult, dimension
 from maq_core.config import AppConfig
@@ -270,13 +272,45 @@ def apply_probes(session: Session, results: list[ProbeResult]) -> None:
             }
 
 
-def agent_stats(session: Session, agent_id: str) -> dict[str, float | int | None]:
+#: The provider answered, whether or not the answer was usable. Everything else (HTTP error, timeout, no connection) is
+#: the provider not being available. A failure stays a failure in ``success_rate`` either way.
+ANSWERED = or_(
+    AgentOutput.status == "ok",
+    AgentOutput.tokens_out > 0,
+    AgentOutput.error.like("MalformedResponseError:%"),
+    and_(AgentOutput.error.like("ProviderOutputError:%"),  # Gemini reports its HTTP errors under this name too
+         AgentOutput.error.not_like("ProviderOutputError: the provider answered HTTP %")),
+    AgentOutput.error.like("ValueError: Schema validation failed%"),
+)
+
+
+def left_out(session: Session, since: datetime | None = None) -> dict[str, int]:
+    """Agent -> real runs the schedule made without it because it could not be called (``agents_left_out``). They have no
+    output row, so a rate over the outputs alone would hide them."""
+    names = AnalysisRequest.provenance["agents_left_out"]
+    query = (select(names).join(AnalysisRun, AnalysisRun.id == AnalysisRequest.run_id)
+             .where(_REAL, names.as_string().is_not(None)))  # fmt: skip
+    if since is not None:
+        query = query.where(AnalysisRun.started_at >= since)
+    return dict(Counter(a for found in session.scalars(query) if isinstance(found, dict) for a in found))
+
+
+def rates(outputs: int, answered: int, ok: int, missed: int) -> dict[str, float | None]:
+    """Availability (answered, of the runs that wanted the agent) and validity (usable, of the answers), kept apart."""
+    wanted = outputs + missed
+    return {"availability_rate": round(answered / wanted, 4) if wanted else None,
+            "validity_rate": round(ok / answered, 4) if answered else None}  # fmt: skip
+
+
+def agent_stats(session: Session, agent_id: str,
+                missed: Mapping[str, int] | None = None) -> dict[str, float | int | None]:  # fmt: skip
     """Counts, latency, tokens and cost over real outputs (simulated/fixture runs excluded)."""
     joined = AnalysisRun.id == AgentOutput.run_id
-    total, ok, latency, tokens_in, tokens_out, cost = session.execute(
+    total, ok, answered, latency, tokens_in, tokens_out, cost = session.execute(
         select(
             func.count(AgentOutput.id),
             func.sum(case((AgentOutput.status == "ok", 1), else_=0)),
+            func.sum(case((ANSWERED, 1), else_=0)),
             func.avg(AgentOutput.latency_ms),
             func.sum(AgentOutput.tokens_in),
             func.sum(AgentOutput.tokens_out),
@@ -292,6 +326,8 @@ def agent_stats(session: Session, agent_id: str) -> dict[str, float | int | None
         "successes": ok,
         "failures": total - ok,
         "success_rate": (ok / total) if total else None,
+        "left_out": (missed or {}).get(agent_id, 0),
+        **rates(total, int(answered or 0), ok, (missed or {}).get(agent_id, 0)),
         "avg_latency_ms": float(latency) if latency is not None else None,
         "tokens_in": int(tokens_in) if tokens_in is not None else None,
         "tokens_out": int(tokens_out) if tokens_out is not None else None,

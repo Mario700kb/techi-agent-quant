@@ -10,7 +10,7 @@ import { useServerText } from "../lib/serverText";
 import { AnalysisPreferencesPanel } from "./Settings";
 import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound, ShieldCheck } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useLocation } from "react-router";
 import { aiConfig } from "../api/client";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
@@ -404,6 +404,9 @@ function AccountPanel({ account, ask }: { account: AiAccountView; ask: Ask }) {
           ["Last test", account.last_test
             ? <span key="t" className="text-xs">{account.last_test.detail ? st(account.last_test.detail) : account.last_test.state} · <Timestamp iso={account.last_test.at} /></span>
             : t("never")],
+          ...(account.last_call === undefined ? [] : [["Last real call", account.last_call
+            ? <span key="c" className={account.last_call.status === "ok" ? "text-xs" : "text-xs text-bad [overflow-wrap:anywhere]"}>{account.last_call.status === "ok" ? t("answered") : account.last_call.error ?? t("failed")} · <Timestamp iso={account.last_call.at} /></span>
+            : t("never")] as [string, ReactNode]]), // an older API does not send it: unknown, not "never"
           ["Real calls today (UTC)", <span key="c" className="num">{account.calls_today} / {account.daily_call_limit}</span>],
         ]}
       />

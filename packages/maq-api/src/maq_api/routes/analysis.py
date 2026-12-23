@@ -27,7 +27,7 @@ from maq_api.schemas import (
     Vote,
 )
 from maq_api.services import paper_outcome
-from maq_api.services.agents import listed
+from maq_api.services.agents import left_out, listed
 from maq_api.views import (
     agent_view,
     fusion_view,
@@ -65,7 +65,10 @@ def list_agents(ctx: Ctx, db: Db) -> list[AgentView]:
     db.flush()
     agents = db.scalars(listed().order_by(Agent.id))
     running, selectable = ctx.analysis.running, ctx.analysis.selectable_agents(db)
-    return [agent_view(db, a, running=running, selectable=selectable) for a in agents]
+    missed = left_out(db)
+    return [
+        agent_view(db, a, running=running, selectable=selectable, missed=missed) for a in agents
+    ]
 
 
 @router.get("/agents/{agent_id}", response_model=AgentDetail)
@@ -82,7 +85,11 @@ def get_agent(agent_id: str, ctx: Ctx, db: Db, limit: Limit = 50) -> AgentDetail
     ).all()
     return AgentDetail(
         agent=agent_view(
-            db, agent, running=ctx.analysis.running, selectable=ctx.analysis.selectable_agents(db)
+            db,
+            agent,
+            running=ctx.analysis.running,
+            selectable=ctx.analysis.selectable_agents(db),
+            missed=left_out(db),
         ),
         recent_outputs=[output_view(output, instrument) for output, instrument in outputs],
     )

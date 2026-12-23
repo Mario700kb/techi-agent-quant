@@ -62,6 +62,9 @@ export interface ShadowExperimentView {
     comparison: { evaluable_pairs: number; pairs_needed_to_show: number; sd_difference_r: number | null; mean_difference_r: number | null; interval_95: [number, number] | null; status: string } | null;
     /** Pairs whose entry was decided by five agents: never pooled with the four-agent ones. */
     five_agent_epoch?: { pairs: number; comparison: { evaluable_pairs: number; pairs_needed_to_show: number; mean_difference_r: number | null } } | null;
+    /** Entries of the request that states the live entry rules: compared apart from the earlier ones, by four and five agents. */
+    entry_rules_epoch?: { pairs: number; comparison: { evaluable_pairs: number; pairs_needed_to_show: number; mean_difference_r: number | null } } | null;
+    entry_rules_five_agent_epoch?: { pairs: number; comparison: { evaluable_pairs: number; pairs_needed_to_show: number; mean_difference_r: number | null } } | null;
     excursions: { trades: number; mfe_r_median?: number; mae_r_median?: number; given_back_r_median?: number } | null;
     arms: Record<string, { closed: number; net: number; expectancy_r: number | null; profit_factor: number | null; win_rate: number | null }> | null;
   } | null;

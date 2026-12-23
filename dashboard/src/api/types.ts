@@ -69,7 +69,14 @@ export interface AgentStats {
   outputs: number;
   successes: number;
   failures: number;
+  /** usable answers of all calls: every failure counts */
   success_rate: number | null;
+  /** scheduled runs made without the agent because it could not be called */
+  left_out: number;
+  /** answered, of the runs that wanted the agent (left_out included) */
+  availability_rate: number | null;
+  /** usable, of the answers */
+  validity_rate: number | null;
   avg_latency_ms: number | null;
   tokens_in: number | null;
   tokens_out: number | null;
@@ -102,6 +109,8 @@ export interface AgentView {
   last_failure: string | null;
   analysis_selectable: boolean;
   analysis_reason: string | null;
+  /** temporary exclusion after repeated permanent provider errors; the reason is analysis_reason */
+  paused_until: string | null;
   readiness: Partial<Record<ReadinessKey, ReadinessDimension>>;
   readiness_checked_at: string | null;
 }
@@ -128,6 +137,8 @@ export interface AgentOutputView {
   simulated: boolean;
   /** simulated_heuristic | model_self_reported (neither is a calibrated probability) */
   confidence_basis: string;
+  /** the agent's own reason for its HOLD; "not_stated" without one, null for any other answer */
+  hold_reason: string | null;
 }
 
 export interface AgentDetail {
@@ -288,8 +299,16 @@ export interface RunProvenance {
   code: BuildView | null;
   execution: { authorized: false; broker_writes_locked: boolean; note: string };
   /** PAPER position for this run (plan step 3): opened, or why not. Absent on older runs. */
-  paper_trade?: { opened: boolean; trade_id?: string; reason?: string; reason_code?: string };
+  paper_trade?: {
+    opened: boolean; trade_id?: string; reason?: string; reason_code?: string;
+    /** the leading plan was refused as a plan: whose plan opened instead, and what was refused before it */
+    plan_fallback?: { agent: string; model: string | null; refused: RefusedPlan[] };
+    plans_refused?: RefusedPlan[];
+  };
+  plan_source?: { agent: string | null; model: string | null; instead_of?: string };
 }
+
+export interface RefusedPlan { agent: string | null; code: string | null }
 
 export interface RunDetail {
   run: RunSummary;
@@ -1028,6 +1047,8 @@ export interface AiAccountView {
   last_checked_at: string | null;
   last_success_at: string | null;
   last_test: AiAccountTestView | null;
+  /** the latest real analysis call: what a free test cannot show */
+  last_call: { status: string; error: string | null; at: string } | null;
   version: number;
   updated_at: string | null;
 }
@@ -2349,7 +2370,10 @@ export interface AiDiagnostics {
     directional_decisions: number;
     opened_paper: number;
     conversion_rate: number | null;
-    agents: Array<{ agent_id: string; outputs: number; buy: number; sell: number; hold: number; failed: number; hold_share: number | null }>;
+    agents: Array<{ agent_id: string; outputs: number; buy: number; sell: number; hold: number; failed: number; hold_share: number | null;
+      left_out: number; availability_rate: number | null; validity_rate: number | null; hold_reasons: Record<string, number> }>;
+    /** a decision to trade that opened no position, by the entry's own code */
+    refused_entries: Record<string, number>;
     by_epoch: Array<DiagMix & { epoch: string }>;
     runs_considered: number;
   };

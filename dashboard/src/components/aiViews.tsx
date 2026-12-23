@@ -1,5 +1,6 @@
 // AI & Fusion (Figma V3.1): the chain of one decision, the agents that take part, what they cost. Everything is counted from the signals and usage the
 // API lists. HOLD is a vote, no answer is an abstention, a stated confidence is not a probability, and a risk approval is not an entry.
+import { useServerText } from "../lib/serverText";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
@@ -50,8 +51,17 @@ export function DecisionChain() {
   );
 }
 
+const percent = (rate: number | null | undefined) => (rate === null || rate === undefined ? null : rate * 100);
+
 function AgentState({ a }: { a: AgentView }) {
   const t = useT();
+  const st = useServerText();
+  if (a.enabled && a.paused_until) return (
+    <span className="block max-w-72 whitespace-normal">
+      <span className="inline-flex items-center gap-2 text-amber-400"><StatusDot tone="warn" />{t("Paused")}</span>
+      {a.analysis_reason && <span className="block text-xs text-ink-3">{st(a.analysis_reason)}</span>}
+    </span>
+  );
   const [tone, label, cls] = !a.enabled ? ["neutral", "Disabled", "text-ink-3"] as const : a.availability === "unavailable" || a.activity === "error" ? ["bad", a.activity === "error" ? "Last run failed" : "Unavailable", "text-rose-400"] as const
     : a.activity === "running" ? ["ok", "Running", ""] as const : ["ok", "Available", ""] as const;
   return <span className={cx("inline-flex items-center gap-2", cls)}><StatusDot tone={tone} />{t(label)}</span>;
@@ -90,7 +100,8 @@ export function ConfiguredAgents({ full = false, actions }: { full?: boolean; ac
             { key: "lat", header: "Latency p50 s", align: "right", cell: (a) => { const m = median(answersOf(recent, a.id).flatMap((x) => (x.latency_ms ? [x.latency_ms] : []))); return num(m === null ? null : m / 1000, 1); } },
             ...(full ? [
               { key: "ab", header: "No answer 24 h %", align: "right" as const, cell: (a: AgentView) => { const out = answersOf(recent, a.id); return num(out.length ? (out.filter((x) => x.action === null).length / out.length) * 100 : null, 1); } },
-              { key: "ok", header: "Answers received, all runs %", align: "right" as const, cell: (a: AgentView) => num(a.stats.success_rate === null ? null : a.stats.success_rate * 100, 1) },
+              { key: "ok", header: "Answers received, all runs %", align: "right" as const, cell: (a: AgentView) => num(percent(a.stats.availability_rate), 1) },
+              { key: "valid", header: "Usable, of the answers %", align: "right" as const, cell: (a: AgentView) => num(percent(a.stats.validity_rate), 1) },
               { key: "cost", header: "Cost, all runs USD", align: "right" as const, cell: (a: AgentView) => num(a.stats.cost_usd, 2) },
             ] : [
               { key: "av", header: "Available 24 h %", align: "right" as const, cell: (a: AgentView) => { const out = answersOf(recent, a.id); return num(out.length ? (out.filter((x) => x.action !== null).length / out.length) * 100 : null, 1); } },
