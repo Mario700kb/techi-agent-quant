@@ -412,7 +412,7 @@ def test_ai_usage_telemetry_projection_and_budget_warnings(client: TestClient) -
             votes={"claude": "BUY", "gpt": "BUY", "gemini": "BUY", "deepseek": "BUY"},
         )
         for run in s.query(AnalysisRun).all():
-            run.started_at = now - timedelta(minutes=5)
+            run.started_at = now  # today also in the first minutes after midnight UTC
     body = client.get("/api/v1/ai-usage").json()
     assert body["today"] == {"usd": 0.08, "calls": 4}
     assert body["month"]["usd"] == 0.08 and body["month"]["cost_per_actionable_signal"] == 0.08

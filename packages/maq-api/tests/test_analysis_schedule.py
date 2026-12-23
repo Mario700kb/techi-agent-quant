@@ -119,8 +119,12 @@ def test_the_daily_maximum_and_the_switches_stop_it(paid: TestClient) -> None:
     enable(paid, max_runs_per_day=1)
     assert tick(paid) == "started"
     wait_idle(paid)
-    assert tick(paid, datetime.now(UTC) + timedelta(minutes=16)) == "max_runs"
     context = paid.app.state.context  # type: ignore[attr-defined]
+    later = datetime.now(UTC) + timedelta(minutes=16)
+    with context.database.session() as db:  # the day of the second tick, also around midnight UTC
+        (run,) = db.scalars(select(AnalysisRequest)).all()
+        run.created_at = later
+    assert tick(paid, later) == "max_runs"
     with context.database.session() as db:
         context.analysis.set_paid_switch(db, False, None)
     assert tick(paid, datetime.now(UTC) + timedelta(minutes=40)) == "paid_off"
@@ -337,8 +341,12 @@ def test_a_manual_run_cannot_take_the_calls_the_schedule_still_needs(
 def test_the_reserve_is_also_checked_at_confirmation(
     paid: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from maq_api.services import analysis_schedule
     from maq_api.services.analysis import AnalysisError
 
+    # noon: late in the UTC day only one cycle would be left to reserve
+    noon = datetime.now(UTC).replace(hour=12, minute=0, second=0, microsecond=0)
+    monkeypatch.setattr(analysis_schedule, "_now", lambda: noon)
     used = {"acct-gpt": 0, "acct-deepseek": 0}
     _limits(paid, monkeypatch, used, limit=3)
     service = paid.app.state.context.analysis  # type: ignore[attr-defined]

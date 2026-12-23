@@ -291,7 +291,8 @@ def test_a_live_adaptive_start_uses_the_scheduled_path_and_builds_a_hold_context
     assert trigger["scheduler_mode"]["mode"] == "ADAPTIVE_HYBRID"
     assert request.provenance["context_features"]["basis"].startswith("analysis_snapshot_")
     with paid.app.state.context.database.session() as db:  # type: ignore[attr-defined]
-        planned = analysis_schedule.planned_runs(db, later)
+        # on the UTC day the request was written (the real clock): ``later`` may already be the next one
+        planned = analysis_schedule.planned_runs(db, request.created_at)
         assert 0 < planned <= 2  # max_runs_per_day 3, 1 used: bounded by what is left
     tick(paid, later + timedelta(seconds=20))  # the context pass runs after every tick
     with paid.app.state.context.database.session() as db:  # type: ignore[attr-defined]
@@ -594,10 +595,11 @@ def test_a_used_up_maximum_leaves_a_sign_of_life(paid: TestClient, monkeypatch: 
 def test_fixed_interval_leaves_a_sign_of_life_once_an_interval_and_names_an_error(paid: TestClient) -> None:  # fmt: skip
     enable(paid, max_runs_per_day=1)
     start = datetime.now(UTC)
-    if (start + timedelta(minutes=16)).date() != start.date():
-        pytest.skip("the second tick would fall on the next UTC day, where the count starts again")
     tick(paid, start)
     wait_idle(paid)
+    with paid.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        (run,) = db.scalars(select(AnalysisRequest)).all()
+        run.created_at = start + timedelta(minutes=16)  # the day of the second tick, also around midnight UTC
     before = _state_rows(paid)["analysis_schedule_state"]
     time.sleep(0.01)
     assert tick(paid, start + timedelta(minutes=16)) == "max_runs"
