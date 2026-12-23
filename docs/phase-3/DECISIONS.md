@@ -1163,6 +1163,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-48 | P1 | Risk-based change classes A/B/C (P0) | AQ #15, OD-46 | **DECIDED 2026-12-21** (operator decision, P0): A UI and presentation, B research / analytics / internal API, C trading / risk / execution / database / authentication / locks / gateways / migrations; class C procedures, the locks, the hold-out and independent review of critical changes are unchanged; [details](#od-48) |
 | OD-DATA-4 | P1 | 2010-2017 becomes development data | OD-18, OD-39 | **DECIDED 2026-12-23**, prepared, not active: HistData 2010-01 to 2017-11 without March 2013 is development only, for good; 2018-2021 and 2024-2025 are robustness; 2022-2023 stays validation; gates unchanged; [details](#od-data-4) |
 | OD-49 | P1 | Scalping PAPER: the operator's own risk values (protocol 5) | OD-46, AQ #31 | **DECIDED 2026-12-23** (operator): the limits of 2026-12-19 stay with protocols 1 to 4; protocol 5 takes its risk limits from the operator's configuration only. Virtual account; every lock unchanged; [details](#od-49) |
+| OD-50 | P3 | The dollar/silver intraday hypotheses are closed | AQ #38 | **DECIDED 2026-12-23** (operator): B and A each had one LAB run and failed (NO-GO); no variant is created, no further research cycle starts without the operator's decision; gates unchanged; [details](#od-50) |
 
 Also OPEN, outside OD-xx: the **waiver of incidents I-01, I-03 and I-04** (A0 doc 21 §6, item 1). No waiver has been
 granted (Stage 4 brief §1). Without the waiver, A0 stays CONDITIONAL PASS. *(Superseded: the waiver was granted on
@@ -1848,6 +1849,17 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Activation is one reviewed commit and its own release:** the constant; the engine calendar version that adopts the
   closures (new engine identity); the V protocol frozen again under the new register sha256, no other field changed; then
   the two datasets and the cost profile registered on the host.
+
+<a id="od-50"></a>
+### OD-50 · [P3] The dollar/silver intraday hypotheses are closed (2026-12-23)
+
+- **Status: DECIDED 2026-12-23** (operator). B "unconfirmed gold move" is a final NO-GO. A "unfinished dollar pass-through" was run
+  once under the same plan `9e7a242f…` with the condition set in advance: if it fails, the family is closed. It failed.
+- **Result:** B 224 trades, -0.142 R net; A 211 trades, -0.160 R net. Both lose before costs too. Details and evidence:
+  [SF_USD_SILVER_HYPOTHESES.md](SF_USD_SILVER_HYPOTHESES.md).
+- **Not allowed:** a variant, an inversion or a new threshold of either rule. A control that did better is not a finding.
+- **Counted:** 2 selection trials and 18 executions, `docs/evidence/ledger/LAB_LOOKS.jsonl`; not in the production ledger.
+- **Unchanged:** G1 to G5, the hold-out, 2022-2023 (not read), production, Fusion, Intraday, Scalping.
 
 <a id="od-49"></a>
 ### OD-49 · [P1] Scalping PAPER: the operator's own risk values (2026-12-23)

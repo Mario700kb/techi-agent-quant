@@ -1,0 +1,33 @@
+{
+ "plan_sha256": "9e7a242f36875e0c83eb3d4dec766f3605868187de4c08296f311af9cea4d870",
+ "criterion": "same direction always; same threshold answer on >= 95 % of complete days, each period",
+ "periods": {
+  "2018-2021": {
+   "complete_days": 952,
+   "same_answer": 944,
+   "share": 0.9916,
+   "same_direction": 952,
+   "days_at_or_above_code": 331,
+   "days_at_or_above_text": 323,
+   "ratio_code_to_text": {
+    "min": 0.99,
+    "median": 1.007,
+    "max": 1.243
+   }
+  },
+  "2024-2025": {
+   "complete_days": 409,
+   "same_answer": 405,
+   "share": 0.9902,
+   "same_direction": 409,
+   "days_at_or_above_code": 109,
+   "days_at_or_above_text": 105,
+   "ratio_code_to_text": {
+    "min": 0.982,
+    "median": 1.014,
+    "max": 1.202
+   }
+  }
+ },
+ "material": false
+}
