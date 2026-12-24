@@ -1872,7 +1872,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Acceptance after the installation:** NVIDIA at least 90 % usable answers in its first 80 analyses, else its removal from the schedule is
   proposed; at least 95 % of the HOLDs with a reason; the prompt goes back when usable answers fall below 95 % (Claude, GPT,
   DeepSeek) or 90 % (Gemini).
-- **Amendment 2026-12-24** (operator; development only, installed only after the first 80 analyses of `entry-rules/1`):
+- **Amendment 2026-12-24** (operator; installed the same day with v03.34.0-rc1, after the operator ended the first measurement at 30 of 80
+  analyses: 27 of 29 NVIDIA answers usable, 9 of its 19 HOLD answers with a reason):
   - `entry_rules.min_stop_loss_pips` states, for BUY and SELL, the closest stop the entry keeps at the snapshot's quote, or
     `not_tradeable`. It comes from the entry's own checks (`signal_paper.closest_stops`); the entry computes them again and decides alone.
   - The requests of DeepSeek and NVIDIA end with a reminder of `hold_reason` (15 of their 26 HOLDs had none). An answer without it stays

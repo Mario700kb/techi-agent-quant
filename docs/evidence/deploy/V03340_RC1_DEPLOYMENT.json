@@ -1,0 +1,30 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.34.0-rc1: Scalping protocol 6 offered (OD-52), closest stop per side and a HOLD reminder in the Intraday request (OD-51)",
+  "release_commit": "eddf0bde2e8f (API and dashboard)",
+  "commits": [
+    "c9b0ac5",
+    "eddf0bd"
+  ],
+  "approval": "operator, 2026-12-24 (chat): 'po e miratoj', to the question whether v03.34.0-rc1 may be installed with a restart of the API only; the condition of 80 analyses had been dropped by the operator the same day (30 done)",
+  "images": {
+    "api": "sha256:87c59c9a93c898527f5f822981ca8a51ea351de4d3cbd128807cdf2caedf0eb1 (commit eddf0bde2e8f; grype 0 critical / 63 high)",
+    "others": "unchanged (mt5, mt5-ea, postgres, proxy, research worker)"
+  },
+  "previous_images": {
+    "api": "sha256:8e929d80a2ef3e460ba605bd8c45d6792d57dd1c94d357c3665f0824627a15ef (v03.33.0-rc1)"
+  },
+  "dashboard": "release ebd83d9cc36e (commit eddf0bde2e8f); before: 63051850ff0a (commit 3774730dc354)",
+  "qa": "Full CI (run 51568381599) and Security (run 51568385395) passed on eddf0bd. Independent review of protocol 6: nothing serious, its findings applied; the fixes had no second review. Supply chain attested, identity of the image checked, both dry runs passed",
+  "migration": "none (0027)",
+  "backups": [
+    "techi-backup-20261224T113610Z (verified by techi-deploy)"
+  ],
+  "deploy": "2026-12-24 11:36:10Z (backup) to 11:37:50Z; no open PAPER position and no analysis before or after the restart; only the api container was recreated; dashboard switched by one rename at 11:37:50Z",
+  "observation": "5 minutes (to 11:42:55Z): clean, 0 restarts",
+  "post_checks": "facts identical before and after (trades, scalping account, experiment, positions, accounts, bindings, settings, shadow, execution); locks True/False/False; 13 health checks, 12 ok and the disk check at 'warn' (about 75 % of / used; it was ok on 2026-12-23); no error line in the API log; only the api container has a new id",
+  "rollback": "API: techi-deploy apply --label v033400-rc1-rollback --api-image <previous api image above> --execute; dashboard: techi-deploy dashboard --rollback --execute (back to 63051850ff0a)",
+  "open": [
+    "replaced within minutes by v03.34.1-rc1; the first text of protocol 6 (dd36c170) was never activated"
+  ]
+}

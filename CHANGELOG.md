@@ -21,7 +21,7 @@ the release lines in Git, the deployment reports and the operator session memory
 - **State and release status:** current state is in [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md); release gates are
   in [docs/RELEASE_STATUS.md](docs/RELEASE_STATUS.md).
 
-## v03.6.0-rc1 … v03.33.0-rc1 (2026-12-01 … 2026-12-23): one entry per deployment record
+## v03.6.0-rc1 … v03.34.1-rc1 (2026-12-01 … 2026-12-24): one entry per deployment record
 
 Generated on 2026-12-22 from [`docs/evidence/deploy/*_DEPLOYMENT.json`](docs/evidence/deploy/) and checked by hand on a
 sample; the record is the authority for every detail (images, backups, QA, observation, rollback). Newest first. The
@@ -39,6 +39,8 @@ current production state is the generated block in [docs/PROJECT_STATE.md](docs/
 
 | Release | Date (UTC) | Commit | Migration | Scope | Approval | Record |
 |---|---|---|---|---|---|---|
+| v03.34.1-rc1 | 2026-12-24 | `857735c` | none (0027) | Scalping protocol 6 trades the shortened session of 24 December 2026 until 18:00 UTC (OD-52); dashboard `e2130877b093` | operator, 2026-12-24 | [V03341_RC1](docs/evidence/deploy/V03341_RC1_DEPLOYMENT.json) |
+| v03.34.0-rc1 | 2026-12-24 | `eddf0bd` | none (0027) | Scalping protocol 6 offered: quicker M5 trend, 30-minute context, checked entry price (OD-52); Intraday request states the closest stop per side and reminds two agents of the HOLD reason (OD-51); dashboard `ebd83d9cc36e` | operator, 2026-12-24 | [V03340_RC1](docs/evidence/deploy/V03340_RC1_DEPLOYMENT.json) |
 | v03.33.0-rc1 | 2026-12-23 | `3774730` | none (0027) | Intraday (OD-51): usable NVIDIA answers and a pause after three permanent errors, live entry rules and HOLD reasons in the request, a reserve plan through the same checks; a drawdown throttle of 0 refuses; lesson policy 3 (results without the market's own move); dashboard `63051850ff0a` | operator, 2026-12-23 | [V03330_RC1](docs/evidence/deploy/V03330_RC1_DEPLOYMENT.json) |
 | v03.32.1-rc1 | 2026-12-23 | `3885310` | none (0027) | Scalping PAPER protocol 5 can be activated without a coverage history (OD-49); activated by the operator at 16:02 UTC; dashboard `26105d99a974` | operator, 2026-12-23 | [V03321_RC1](docs/evidence/deploy/V03321_RC1_DEPLOYMENT.json) |
 | v03.32.0-rc1 | 2026-12-23 | `96fcfec` | none (0027) | Scalping PAPER protocol 5: the operator's own risk values (OD-49), offered, not activated; dashboard `082843903eb7` | operator, 2026-12-23 | [V03320_RC1](docs/evidence/deploy/V03320_RC1_DEPLOYMENT.json) |

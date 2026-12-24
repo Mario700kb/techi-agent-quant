@@ -1,0 +1,30 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.34.1-rc1: Scalping protocol 6 trades the shortened session of 24 December 2026 (OD-52)",
+  "release_commit": "857735c59e1e (API and dashboard)",
+  "commits": [
+    "857735c"
+  ],
+  "approval": "operator, 2026-12-24 (chat): 'hape dhe trade per scalping deri ne oren 18:00', then 'hape qe tani dhe te mbyllet ne 19' (open it now, close at 19:00 local time)",
+  "images": {
+    "api": "sha256:c5828abf878a8c62c8bd6fc2d1b3d900cf1fc3bb5a0d08dffe4e71f5dcfb0735 (commit 857735c59e1e; grype 0 critical)",
+    "others": "unchanged (mt5, mt5-ea, postgres, proxy, research worker)"
+  },
+  "previous_images": {
+    "api": "sha256:87c59c9a93c898527f5f822981ca8a51ea351de4d3cbd128807cdf2caedf0eb1 (v03.34.0-rc1)"
+  },
+  "dashboard": "release e2130877b093 (commit 857735c59e1e); before: ebd83d9cc36e (commit eddf0bde2e8f)",
+  "qa": "Focused tests only (scalping protocols 4 to 6, ticks under protocol 6, risk, shadow, frozen texts, API contract, execution lockdown, dashboard scalping page) and the Fast workflow; no Full CI and no independent review of this small change. Supply chain attested, identity of the image checked, both dry runs passed",
+  "migration": "none (0027)",
+  "backups": [
+    "techi-backup-20261224T114310Z (verified by techi-deploy)"
+  ],
+  "deploy": "2026-12-24 11:43:10Z (backup) to 11:44:15Z; no open PAPER position and no analysis before or after the restart; only the api container was recreated; dashboard switched by one rename at 11:44:15Z",
+  "observation": "5 minutes (to 11:49:20Z): clean, 0 restarts",
+  "post_checks": "facts identical before and after (trades, scalping account, experiment, positions, accounts, bindings, settings, shadow, execution); locks True/False/False; 13 health checks, 12 ok and the disk check at 'warn' (about 75 % of / used; it was ok on 2026-12-23); no error line in the API log; only the api container has a new id; the live image offers protocol 6 with sha256 f5f5d38e and its schedule allowed entries at 11:44Z",
+  "rollback": "API: techi-deploy apply --label v033401-rc1-rollback --api-image <previous api image above> --execute; dashboard: techi-deploy dashboard --rollback --execute (back to ebd83d9cc36e); dry-run before the deployment. An earlier release stops an experiment of this protocol",
+  "open": [
+    "protocol 6 starts only with the operator's activation",
+    "new request epoch entry-rules/2: counted apart from the 30 runs before it"
+  ]
+}
