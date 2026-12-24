@@ -36,13 +36,13 @@ def test_the_protocol_and_the_approved_profile_are_frozen() -> None:
     assert protocol.PROTOCOL_V3_SHA256 == "19ddf5edf53dcf288f014bdf1f58b9a512544aaa1ccfb2b3da62c776ee528944"
     assert protocol.PROTOCOL_V4_SHA256 == "06ca8dd90e0aae144b87522919bca59eb36b12caef5250d8f8bdd789071eef98"
     assert protocol.PROTOCOL_V5_SHA256 == "bbf4d9d136130e1a79bcbd63ca6ba8ec44227d98d0cc3dc6291a46f79aaaec6f"
-    assert protocol.PROTOCOL_V6_SHA256 == "dd36c1704d146db2538672d9ca49aa39b5b550ac350ca87df8c6a2db2bf04d1b"
+    assert protocol.PROTOCOL_V6_SHA256 == "f5f5d38e2dc565f91898b35991be62dd83b4df3199221f4da273174a63112c73"
     assert {protocol.PROTOCOL_V3_SHA256, protocol.PROTOCOL_V4_SHA256, protocol.PROTOCOL_V5_SHA256, protocol.PROTOCOL_V6_SHA256} == protocol.TICKED
     assert {protocol.PROTOCOL_V4_SHA256, protocol.PROTOCOL_V5_SHA256, protocol.PROTOCOL_V6_SHA256} == protocol.SESSIONED
     assert {protocol.PROTOCOL_V5_SHA256, protocol.PROTOCOL_V6_SHA256} == protocol.OWN_LIMITS == protocol.UNGATED_COVERAGE
     assert {protocol.PROTOCOL_V6_SHA256} == protocol.CHECKED_ENTRY
     sixth = {k for k, v in protocol.PROTOCOL_V6.items() if protocol.PROTOCOL_V5.get(k) != v}
-    assert sixth == {"format", "key", "question", "signals", "entry_check", "strategy", "reading", "earlier_experiments"}  # signals and entry check only
+    assert sixth == {"format", "key", "question", "signals", "sessions", "entry_check", "strategy", "reading", "earlier_experiments"}
     changed = {k for k, v in protocol.PROTOCOL_V5.items() if protocol.PROTOCOL_V4.get(k) != v}
     assert changed == {"format", "key", "question", "hard_limits", "risk_limits", "coverage_gate", "daily_breaker", "strategy", "reading",
                        "earlier_experiments"}  # version 5 changes whose limits apply; no signal, fill, exit, cost or session

@@ -98,7 +98,7 @@ class TickEngine(Engine):
     def schedule_blockers(self, now: datetime, config: ScalpingConfig) -> list[tuple[str, bool]]:
         if not self.v4:
             return super().schedule_blockers(now, config)
-        reason = schedule.no_entry(now, config.max_holding_seconds)
+        reason = schedule.no_entry(now, config.max_holding_seconds, shortened=self.v6)
         return [(code, reason == code) for code in ("market_closed", "holiday_session", "reopen_guard", "close_guard")]
 
     def live_blockers(self, now: datetime) -> list[tuple[str, bool]]:

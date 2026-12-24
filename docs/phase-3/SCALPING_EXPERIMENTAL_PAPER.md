@@ -84,9 +84,9 @@ holds until the next session.
 
 ## Protocol 6 (operator decision 2026-12-24, OD-52)
 
-`SQ-XAU-SCALP-PAPER-06`, sha256 `dd36c1704d146db2538672d9ca49aa39b5b550ac350ca87df8c6a2db2bf04d1b`, offered instead of protocol 5 by a release that holds it. **Not installed and not
-activated.** A running protocol 5 goes on to its end with its own rules. Limits, sizing, stop and target distances, fills, exits, costs,
-sessions, live conditions and the terminal are those of protocol 5. Two things differ:
+`SQ-XAU-SCALP-PAPER-06`, sha256 `f5f5d38e2dc565f91898b35991be62dd83b4df3199221f4da273174a63112c73`, offered instead of protocol 5. It starts only when the operator
+activates it. A running protocol 5 goes on to its end with its own rules. Limits, sizing, stop and target distances, fills, exits, costs,
+live conditions and the terminal are those of protocol 5. The signals, the entry check and shortened sessions differ:
 
 | Signals | Protocol 5 | Protocol 6 |
 |---|---|---|
@@ -102,6 +102,9 @@ the signal's bar:
   moved against the signal by the whole stop distance.
 - `entry_chased`: from the real entry to the plan's own stop and target, net reward/risk after costs is below 1.
 - `stop_too_tight`: the stop is less than 5 spreads of this tick.
+
+**Shortened sessions** (`schedule.SHORTENED`): a holiday session whose hours the broker published may be traded up to its listed time. Only
+2026-12-24: entries until 18:00 UTC, broker close 18:45 UTC. Every other holiday session stays without entries.
 
 A refusal is recorded (`decision refused`, or `position cancelled` at the fill) and the signal is not tried again. Synthetic comparison and
 limits of the evidence: [DECISIONS.md](DECISIONS.md#od-52).

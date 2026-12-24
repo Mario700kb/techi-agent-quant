@@ -209,6 +209,12 @@ PROTOCOL_V6: Final[dict[str, Any]] = {
     **PROTOCOL_V5, "format": "techi-scalping-paper-protocol/6", "key": EXPERIMENT_V6,
     "question": "Does the engine follow a turn of the market sooner, and refuse an entry whose signal is no longer true at the price of the fill?",
     "signals": SIGNALS_V2,
+    "sessions": {**PROTOCOL_V4["sessions"],
+                 "holidays": "as in version 5, except a shortened session whose hours the broker published: entries until the listed time, and "
+                             "only when the whole holding time plus the close guard ends before the broker's early close. Such a session is not "
+                             "counted as a trading day",
+                 "shortened_sessions": {d.isoformat(): {"no_entry_from": a.isoformat(), "broker_close": b.isoformat()}
+                                        for d, (a, b) in schedule.SHORTENED.items()}},
     "entry_check": {
         "when": "on the pass's own tick (at most 1.5 s old), when the signal is judged and again when its intent would fill; measured from the "
                 "close of the signal's bar. A refusal is recorded with its code and the signal is not tried again",
@@ -219,8 +225,8 @@ PROTOCOL_V6: Final[dict[str, Any]] = {
         "stop_too_tight": "the stop is less than 5 spreads of this tick",
         "unchanged": "the operator's spread limit, the validity of the intent, a move of more than half the stop, spacing, and the day's risk",
     },
-    "strategy": "the sizing rule, stop and target distances, fills, exits, costs, sessions, live conditions and risk limits of version 5, "
-                "unchanged; only the signals and the entry check differ",
+    "strategy": "the sizing rule, stop and target distances, fills, exits, costs, live conditions and risk limits of version 5, unchanged; "
+                "only the signals, the entry check and the listed shortened sessions differ",
     "reading": "a test of operation with virtual money. The rules were chosen on synthetic prices for their logic, not for a result: no edge is "
                "claimed. Never pooled with an earlier version",
     "earlier_experiments": f"{EXPERIMENT_V1}, {EXPERIMENT}, {EXPERIMENT_V3}, {EXPERIMENT_V4} and {EXPERIMENT_V5} keep their own protocols, "

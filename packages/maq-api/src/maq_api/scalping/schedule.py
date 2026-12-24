@@ -20,6 +20,11 @@ REOPEN_GUARD: Final = timedelta(minutes=60)  # after every reopening: late first
 CLOSE_GUARD: Final = timedelta(minutes=15)  # on top of the full holding time, before every close
 CLOSE_HOUR: Final = 17  # New York
 OPEN_HOUR: Final = 18  # New York
+#: Shortened sessions whose hours the broker published: (no entry from, the broker's close). Protocol 6 only; a day not listed stays closed to
+#: entries. IC Markets notice of 2026-12-14: XAUUSD closes at 20:45 platform time (GMT+2); entries until 18:00 UTC (operator, 2026-12-24).
+SHORTENED: Final[dict[date, tuple[datetime, datetime]]] = {
+    date(2026, 12, 24): (datetime(2026, 12, 24, 18, 0, tzinfo=UTC), datetime(2026, 12, 24, 18, 45, tzinfo=UTC)),
+}
 
 
 def _ny(at: datetime) -> datetime:
@@ -72,16 +77,19 @@ def session_start(at: datetime) -> datetime:
     return _utc(datetime.combine(session_date(at) - timedelta(days=1), datetime.min.time()).replace(hour=OPEN_HOUR))
 
 
-def no_entry(at: datetime, holding_seconds: float) -> str | None:
-    """Why the schedule allows no entry at ``at``, or None. A position opened now must be closable before the next close."""
+def no_entry(at: datetime, holding_seconds: float, *, shortened: bool = False) -> str | None:
+    """Why the schedule allows no entry at ``at``, or None. A position opened now must be closable before the next close.
+    ``shortened``: a listed shortened session may be traded up to its own times (protocol 6)."""
     at = at.astimezone(UTC)
     if not is_open(at):
         return "market_closed"
-    if no_entry_date(session_date(at)):
+    early = SHORTENED.get(session_date(at)) if shortened else None
+    if early is None and no_entry_date(session_date(at)):
         return "holiday_session"  # closed or shortened: the broker's exact hours of such a day are not known here
     if at - opened_at(at) < REOPEN_GUARD:
         return "reopen_guard"
-    if closes_at(at) - at < timedelta(seconds=holding_seconds) + CLOSE_GUARD:
+    close = early[1] if early is not None else closes_at(at)
+    if close - at < timedelta(seconds=holding_seconds) + CLOSE_GUARD or (early is not None and at >= early[0]):
         return "close_guard"
     return None
 

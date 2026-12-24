@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import random
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from maq_api.db.models import ScalpEvent
-from maq_api.scalping import ledger, protocol, signals, view
+from maq_api.scalping import ledger, protocol, schedule, signals, view
 from maq_api.scalping.risk import Refused, plan_problem
 
 from .scalping_support import CONFIG, NOW, VALUE, activate, bind_terminal, market
@@ -162,6 +162,20 @@ def test_a_plan_without_its_level_opens_nothing() -> None:
         assert isinstance(plan_problem(CONFIG, "BUY", facts, 2.0, 2.8, VALUE, market(1000, NOW)), Refused)
 
 
+# ---------------------------------------------------------------- a shortened session with published hours
+def test_the_24th_of_december_2026_is_traded_until_its_own_time_only() -> None:
+    def why(day: int, hour: int, minute: int, holding: float = 900, month: int = 12, year: int = 2026) -> str | None:
+        return schedule.no_entry(datetime(year, month, day, hour, minute, tzinfo=UTC), holding, shortened=True)
+
+    assert why(24, 12, 0) is None and why(24, 17, 59) is None
+    assert why(24, 18, 0) == why(24, 18, 50) == "close_guard"
+    assert why(24, 15, 29, holding=3 * 3600) is None and why(24, 15, 31, holding=3 * 3600) == "close_guard"  # flat before the broker's 18:45
+    assert why(23, 23, 30) == "reopen_guard"  # the session's own first hour
+    for day, month, year in ((25, 12, 2026), (31, 12, 2026), (24, 12, 2027)):  # nothing else opens
+        assert why(day, 12, 0, month=month, year=year) in ("holiday_session", "market_closed")
+    assert schedule.no_entry(datetime(2026, 12, 24, 12, tzinfo=UTC), 900) == "holiday_session"  # versions 4 and 5
+
+
 # ---------------------------------------------------------------- in the engine
 def rig_of(make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch, version: str) -> TickRig:
     monkeypatch.setitem(protocol.LIVE_V4, "ticks_in_window_min", 0)
@@ -248,4 +262,6 @@ def test_a_running_version_keeps_its_rules_and_a_good_entry_its_plan(make_client
         row = ledger.account(db)
         assert row is not None and row.status == "running" and rig.engine.reader(db, row) is rig.engine
         body = view.view(db, rig.ctx, rig.now)
+    eve = datetime(2026, 12, 24, 12, tzinfo=UTC)
+    assert ("holiday_session", version == V5) in rig.engine.schedule_blockers(eve, CONFIG)
     assert body["protocol"]["key"] == "SQ-XAU-SCALP-PAPER-06" and body["experiment"]["protocol_sha256"] == version
