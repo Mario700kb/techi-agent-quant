@@ -84,6 +84,7 @@ OVERLAY = re.compile(r"^compose\.[a-z0-9.-]+\.yaml$")
 # The API's own limits of the scheduled runs a day (``analysis_schedule``: DEFAULTS and MT5_RUNS_CAP; a test compares them).
 RUNS_DEFAULT: Final = 40
 RUNS_CAP: Final = 100
+CLOSED_S: Final = 300  # the scheduler repeats "market closed" every 20 s; an older statement counts for nothing
 OPEN_LIMIT_S: Final = 5400  # an analysis open for longer hangs (five agents of at most 900 s) and blocks every later one
 # One read-only query inside the postgres container; of its values only ages and run counts reach the alert text.
 # ``runs_today`` / ``runs_yesterday`` count like ``analysis_schedule.runs_today``: every ``sched-`` request of the UTC day.
@@ -112,6 +113,10 @@ OPS_QUERY = (
     "'schedule_state_age_s', (SELECT extract(epoch from now() - updated_at) FROM dashboard_settings"
     " WHERE key = 'analysis_schedule_state'),"
     "'mode_state_age_s', (SELECT extract(epoch from now() - updated_at) FROM dashboard_settings"
+    " WHERE key = 'analysis_scheduler_mode_state'),"
+    # since when the scheduler last said itself that a run is due and only the closed market stops it (every 20 s while so)
+    "'market_closed_age_s', (SELECT CASE WHEN value->'last_decision'->>'code' = 'start:market_closed' THEN"
+    " extract(epoch from now() - (value->'last_decision'->>'at')::timestamptz) END FROM dashboard_settings"
     " WHERE key = 'analysis_scheduler_mode_state'))"
 )
 # The last stored link state of every MT5 terminal after the first (broker_status keeps changes only).
@@ -449,6 +454,13 @@ class Monitor:
         )
 
     @staticmethod
+    def _market_closed(data: dict[str, Any]) -> bool:
+        try:
+            return -5 <= float(data["market_closed_age_s"]) <= CLOSED_S
+        except (KeyError, TypeError, ValueError):
+            return False
+
+    @staticmethod
     def _used_up(schedule: dict[str, Any], data: dict[str, Any]) -> bool:
         try:
             return int(data["runs_today"]) >= min(RUNS_CAP, int(schedule.get("max_runs_per_day", RUNS_DEFAULT)))
@@ -457,7 +469,8 @@ class Monitor:
 
     def _no_run_expected(self, schedule: dict[str, Any], data: dict[str, Any], age: float, limit: float,
                          mode: str, was_silent: bool) -> str | None:  # fmt: skip
-        """Why the silence is no fault although the last run is older than ``limit`` seconds, or None. The daily maximum
+        """Why the silence is no fault although the last run is older than ``limit`` seconds, or None. The market is closed (the
+        scheduler's own statement, at most ``CLOSED_S`` old: holidays and early closes, not only the weekend), the daily maximum
         (UTC day, set by the operator at any time) is used up, or runs are allowed again only since less than ``limit``:
         since 00:00 UTC, or since the operator changed the schedule. Anything not known keeps the warning."""
         try:
@@ -476,6 +489,8 @@ class Monitor:
             return None
         if fixed and data.get("schedule_error") and alive_age <= 120:  # a tick that keeps failing writes the row every 20 s
             return None
+        if not fixed and self._market_closed(data):  # like the weekend; a fault that lasts is reported again after the opening
+            return "market closed: the scheduler waits for the opening"
         if was_silent and changed_age < age:  # only a real run ends a warning, never a new setting
             return None
         if self._used_up(schedule, data):

@@ -104,6 +104,17 @@ describe("AI Scheduler page", () => {
     for (const button of screen.queryAllByRole("button")) expect(button.textContent ?? "").not.toMatch(FORBIDDEN);
   });
 
+  it("never shows a refused start as started", async () => {
+    const data = busy();
+    data.state.last_decision = { ...data.state.last_decision!, code: "start:market_closed" };
+    data.events = [{ ...data.events[0]!, id: 5, decision: "start:refused" }, { ...data.events[0]!, id: 4, decision: "start" }];
+    mockApi(scenarios.loaded, { scheduler: data, "scheduler/hold-analytics": analytics(), "control-state": controlState });
+    renderApp("/scheduler");
+    expect(await screen.findByText(/^Market closed · /)).toBeInTheDocument();
+    expect(screen.getByText("Start refused")).toBeInTheDocument();
+    expect(screen.getAllByText("Started")).toHaveLength(1);
+  });
+
   it("shows context states as text, the dry run, decisions and quotas", async () => {
     const { calls } = mockApi(scenarios.loaded, {
       scheduler: busy(), "scheduler/hold-analytics": analytics(), "control-state": controlState,

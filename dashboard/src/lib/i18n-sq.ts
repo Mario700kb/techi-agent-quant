@@ -2992,6 +2992,7 @@ export const SQ: Record<string, string> = {
   "Momentum zone change (RSI)": "Ndryshim i zonës së momentit (RSI)",
   "Spread normalized": "Spread-i u normalizua",
   "Session transition": "Kalim seance",
+  "Start refused": "Nuk u nis",
   "Candle closed": "Qiri i mbyllur",
   "Spread widened": "Spread-i u zgjerua",
   "No trigger": "Pa shkas",

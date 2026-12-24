@@ -18,6 +18,7 @@ from maq_api.services.freshness import (
     asset_class,
     bars_current,
     classify,
+    closed,
     market_session,
     new_york_offset,
     threshold_for,
@@ -114,6 +115,34 @@ class TestClassify:
         now = datetime(2026, 12, 25, 15, tzinfo=UTC)
         v = classify("EURUSD", at(now, seconds=5), now=now, threshold_seconds=120)
         assert v.state is Freshness.FRESH
+
+    @pytest.mark.parametrize(("now", "opens"), [
+        ("2026-12-24T18:46", "2026-12-27T23:00"),  # the early close; 25 December is a Friday
+        ("2026-12-24T23:30", "2026-12-27T23:00"),  # the evening before the holiday belongs to it
+        ("2026-12-25T12:00", "2026-12-27T23:00"),
+        ("2026-12-31T23:30", "2027-01-03T23:00"),
+        ("2024-12-24T19:00", "2024-12-25T23:00"),  # as observed in the broker's bars
+        ("2024-12-31T23:30", "2025-01-01T23:00"),
+        ("2019-12-25T10:00", "2019-12-25T23:00"),
+    ])  # fmt: skip
+    def test_the_metals_closure_at_christmas_and_new_year(self, now: str, opens: str) -> None:
+        when = datetime.fromisoformat(now).replace(tzinfo=UTC)
+        v = classify("XAUUSD", at(when, minutes=30), now=when, threshold_seconds=120, server_offset_hours=2)
+        assert v.state is Freshness.MARKET_CLOSED and v.reason == "holiday" and closed(v)
+        assert v.session.opens_at == datetime.fromisoformat(opens).replace(tzinfo=UTC)
+        live = classify("XAUUSD", at(when, seconds=5), now=when, threshold_seconds=120, server_offset_hours=2)
+        assert live.current and not closed(live)  # the broker decides
+
+    @pytest.mark.parametrize("now", ["2026-12-24T18:44", "2026-12-28T10:00", "2026-12-31T15:00", "2027-01-04T10:00"])
+    def test_an_old_quote_on_a_trading_day_stays_stale(self, now: str) -> None:
+        when = datetime.fromisoformat(now).replace(tzinfo=UTC)
+        v = classify("XAUUSD", at(when, minutes=30), now=when, threshold_seconds=120, server_offset_hours=2)
+        assert v.state is Freshness.STALE and not closed(v)
+
+    def test_scalping_and_fx_keep_the_earlier_calendar(self) -> None:
+        eve = datetime(2026, 12, 24, 19, tzinfo=UTC)
+        assert market_session("XAUUSD", eve).state == "open"
+        assert classify("EURUSD", at(eve, minutes=30), now=eve, threshold_seconds=120).state is Freshness.STALE
 
     def test_future_timestamps_mean_a_wrong_server_offset(self) -> None:
         # Gateway started with offset 0 on a UTC+2 server: ticks look two hours ahead.

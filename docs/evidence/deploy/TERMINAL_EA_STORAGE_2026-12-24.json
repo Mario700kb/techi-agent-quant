@@ -1,0 +1,22 @@
+{
+  "format": "techi-host-operation/1",
+  "operation": "partition of the scalping terminal (ea-scalping) enlarged online, 6 to 11 GiB",
+  "approval": "operator, 2026-12-24 (chat): 'po miratoj', to the question whether to enlarge it from 6 to 11 GB",
+  "at": "2026-12-24 22:35:44Z to 22:35:48Z, market closed",
+  "steps": [
+    "the hypervisor disk was enlarged by the operator, 127 to 137 GiB",
+    "growpart, pvresize, lvextend, resize2fs, all online"
+  ],
+  "before": {
+    "size_gib": 6,
+    "used_percent": 90
+  },
+  "after": {
+    "size_gib": 11,
+    "used_percent": 49,
+    "unallocated_in_volume_group_gib": 5
+  },
+  "checks": "no container restarted; the terminal is connected to its DEMO account; Scalping running; disk check ok; no file system error",
+  "rollback": "none online: shrinking needs a stop of the terminal; the partition table and the volume group description of before are kept on the host",
+  "monitoring": "the existing disk check, 70 % warning and 85 % critical (4da895e)"
+}

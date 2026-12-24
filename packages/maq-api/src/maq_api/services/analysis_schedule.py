@@ -467,11 +467,11 @@ class AnalysisScheduler:
         """A closed market stops a mode's start before any gateway read, as FIXED_INTERVAL does (A04-01). A
         periodic run stays due and starts after the reopening; an event trigger keeps its own retry budget and is
         dropped as after any other refusal."""
-        from maq_api.services.freshness import Freshness
+        from maq_api.services.freshness import closed
 
         verdict = self.ctx.analysis.verdict(instrument, now=now)
-        if verdict.state is not Freshness.MARKET_CLOSED and (verdict.current or verdict.session.state != "closed"):
-            return False  # a closed session with a stale quote (link down at the weekend) is closed as well
+        if not closed(verdict):
+            return False
         opens = verdict.session.opens_at
         retry = max(opens or now + timedelta(minutes=5), now + timedelta(minutes=1))
         with self.ctx.database.session() as db:

@@ -35,7 +35,8 @@ current production state is the generated block in [docs/PROJECT_STATE.md](docs/
 - **Approval:** the date of the written operator approval quoted in the record (`approval`, `authorization` or
   `authorized_by`); the full wording is in the record.
 - Operations that are not deployments (activations, host operations, storage cleanup) are recorded in the same folder,
-  e.g. [the Scalping protocol 4 activation of 2026-12-22](docs/evidence/deploy/SCALPING_P4_ACTIVATION_2026-12-22.json).
+  e.g. [the Scalping protocol 4 activation of 2026-12-22](docs/evidence/deploy/SCALPING_P4_ACTIVATION_2026-12-22.json),
+  [the larger partition of the scalping terminal of 2026-12-24](docs/evidence/deploy/TERMINAL_EA_STORAGE_2026-12-24.json).
 
 | Release | Date (UTC) | Commit | Migration | Scope | Approval | Record |
 |---|---|---|---|---|---|---|

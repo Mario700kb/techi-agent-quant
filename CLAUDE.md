@@ -291,7 +291,9 @@ ADR-0010; the three mode constants implement the ADR-0010 Amendment 1 draft.
 
 ### Phase 2.5 additions (freshness, simulated runs, pipeline, readiness, runtime)
 
-- `maq_api.services.freshness.classify` is the only quote classifier (fresh / stale / market_closed / unavailable, UTC).
+- `maq_api.services.freshness.classify` is the only quote classifier (fresh / stale / market_closed / unavailable, UTC). `closed(verdict)`
+  is the one rule for "no analysis and no scanner read". `holiday_closure` belongs to the classifier only: never move it into
+  `market_session`, which Scalping's frozen protocols read.
   Only `fresh` is a price; research runs require it plus current bars. Future-dated quotes mean a wrong gateway
   `--server-offset-hours` (`auto` supported).
 - `AnalysisRun.simulated` (migration 0003) decides "not real AI": provider statistics, last success, daily counts and
@@ -1117,6 +1119,8 @@ Doc: `docs/architecture/MULTI_TERMINAL_ATTRIBUTION.md`; ADR-0022, ADR-0023, OD-3
   hours. Derived from the recorded calls on every read: a change or a test of the account ends it, no restart. It changes
   no vote, weight or quorum. Availability and validity are two rates (`agents.rates`); failures and runs made without the
   agent (`agents_left_out`) stay counted.
+- The host check (`deploy/techi_ops/monitor.py`) reads `last_decision` `start:market_closed` of the mode state: never rename that code.
+  `state_measure` counts a start only after `started` (`basis`).
 - A scheduled run leaves an unavailable fifth agent out (`agents_left_out`; the run is then a four-agent run) and never
   waits for it; a run chosen by hand is refused with the reason.
 - Enabling the account needs the operator's statement about NVIDIA's terms (`ai_accounts.check_usage`, audited, ended by

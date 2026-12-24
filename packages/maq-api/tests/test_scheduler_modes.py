@@ -552,6 +552,73 @@ def test_a_new_episode_records_the_same_refusal_again(
     assert refused() == 2
 
 
+def test_the_scanner_reads_no_bar_while_the_market_is_closed(paid: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """SCH-1: a whole closure without one gateway read; the first tick after the opening reads again."""
+    from maq_api.services.freshness import Freshness, Session, Verdict
+
+    now = _late_periodic(paid, monkeypatch)
+    context = paid.app.state.context  # type: ignore[attr-defined]
+    inner, reads = context.monitor._broker.bars, []
+
+    async def bars(symbol: str, timeframe: Any, count: int) -> list[Any]:
+        reads.append(timeframe.value)
+        return await inner(symbol, timeframe, count)
+
+    monkeypatch.setattr(context.monitor._broker, "bars", bars)
+    with monkeypatch.context() as patch:
+        patch.setattr(context.monitor, "verdict", lambda instrument, now=None: Verdict(
+            Freshness.MARKET_CLOSED, "weekend", "market closed (weekend)", 1400.0, 120,
+            Session("closed", "weekend", None)))  # fmt: skip
+        for hours in (1, 5, 24, 40):
+            assert tick(paid, now + timedelta(hours=hours)) == "mode:market_closed"
+    assert reads == []
+    tick(paid, now + timedelta(hours=41))
+    wait_idle(paid)
+    assert set(reads) >= {"M15", "H1"}
+
+
+def test_a_refused_start_is_neither_shown_nor_counted_as_a_start(paid: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """SCH-2 and SCH-3: the trigger's event names the result; the comparison counts the run that started, once."""
+    from maq_api.db.models import SchedulerScanEvent
+    from maq_api.scheduling import gate, state_aware
+
+    now = _late_periodic(paid, monkeypatch)
+    context = paid.app.state.context  # type: ignore[attr-defined]
+    runner = context.scheduler.modes
+    with context.database.session() as db:
+        db.add(SchedulerScanEvent(dedup_key="k1", symbol="EURUSD", timeframe="M15", kind="breakout", direction="up", at=now, mode="x"))
+        modes.put_state(db, state_measure={"since": "x", "gate_starts": 45, "would_skip": {"a": 2}, "would_ask": {}, "seen": ["s"]})
+    trigger = {"key": "breakout|M15|up|", "kind": "breakout", "timeframe": "M15", "events": ["k1"], "symbol": "EURUSD",
+               "created_at": now.isoformat(), "attempts": 0}  # fmt: skip
+    monkeypatch.setattr(gate, "decide", lambda _inp: gate.Decision("start", "start", dict(trigger)))
+
+    def refine(_db: Any, instrument: Any, decision: Any, _starts: Any, state: dict[str, Any], _cfg: Any, at: datetime) -> Any:
+        trading = state_aware.TradingState(symbol=instrument)
+        state["state_measure"] = state_aware.measure(state.get("state_measure"), decision, decision, None, trading, at)
+        return trading, decision
+
+    monkeypatch.setattr(runner, "_refine", refine)
+
+    def seen() -> tuple[str | None, str, dict[str, Any]]:
+        with context.database.session() as db:
+            row = db.scalars(select(SchedulerScanEvent).where(SchedulerScanEvent.dedup_key == "k1")).one()
+            state = modes.state(db)
+            return row.decision, state["last_decision"]["code"], state["state_measure"]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(context.scheduler, "market_closed", lambda *_a: True)
+        for n in range(1, 4):
+            assert tick(paid, now + timedelta(seconds=20 * n)) == "mode:market_closed"
+        decision, last, measure = seen()
+        assert (decision, last) == ("start:market_closed", "start:market_closed")
+        assert not measure.get("gate_starts") and measure["seen"] == ["s"]
+        assert measure["earlier"]["gate_starts"] == 45 and measure["earlier"]["since"] == "x"  # kept, never mixed
+    assert tick(paid, now + timedelta(minutes=2)) == "mode:started"
+    wait_idle(paid)
+    _, last, measure = seen()
+    assert last == "start:started" and measure["gate_starts"] == 1 and measure["earlier"]["gate_starts"] == 45
+
+
 def test_a_live_price_in_a_closed_session_still_starts(paid: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     from maq_api.services.freshness import Freshness, Session, Verdict
 

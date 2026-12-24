@@ -98,6 +98,7 @@ EXPIRING: Final = timedelta(minutes=30)
 ADVERSE_R: Final = -0.5
 RECENT: Final = timedelta(minutes=30)
 KEEP_SEEN: Final = 60
+BASIS: Final = "started_runs"  # SCH-3: before v03.35.0 every refused start counted as well
 
 
 def wanted(state: TradingState, *, now: datetime, last_start: datetime | None, expires_at: datetime | None,
@@ -112,14 +113,25 @@ def wanted(state: TradingState, *, now: datetime, last_start: datetime | None, e
     return None
 
 
+def renewed(record: Mapping[str, Any] | None, now: datetime) -> dict[str, Any]:
+    """The stored counters. Counters of the earlier basis are kept apart under ``earlier`` and the count begins again."""
+    old = dict(record or {})
+    if not old or old.get("basis") == BASIS:
+        return {**old, "basis": BASIS}
+    kept = {k: old.get(k) for k in ("since", "gate_starts", "would_skip", "would_ask")}
+    return {"basis": BASIS, "since": now.isoformat(), "seen": list(old.get("seen") or []), "earlier": {**kept, "until": now.isoformat()}}
+
+
 def measure(record: Mapping[str, Any] | None, gate: Decision, refined: Decision, extra: str | None,
             state: TradingState, now: datetime) -> dict[str, Any]:  # fmt: skip
-    """The comparison counters after one scheduler tick (a pure function of the stored record)."""
-    old = dict(record or {})
+    """The comparison counters after one scheduler tick (a pure function of the stored record). The caller keeps the count of a
+    start only when the run has started (SCH-3)."""
+    old = renewed(record, now)
     out: dict[str, Any] = {
         "since": old.get("since") or now.isoformat(), "gate_starts": int(old.get("gate_starts") or 0),
         "would_skip": dict(old.get("would_skip") or {}), "would_ask": dict(old.get("would_ask") or {}),
-        "seen": list(old.get("seen") or []), "last": old.get("last"),
+        "seen": list(old.get("seen") or []), "last": old.get("last"), "basis": BASIS,
+        **({"earlier": old["earlier"]} if old.get("earlier") else {}),
     }  # fmt: skip
     if gate.action == "start":
         out["gate_starts"] += 1

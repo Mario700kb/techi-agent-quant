@@ -19,20 +19,21 @@
 > **State 2026-12-19.** Production and releases: [PROJECT_STATE.md](PROJECT_STATE.md). Decisions and what is already implemented:
 > [DECISIONS.md, implementation state](phase-3/DECISIONS.md#state-20261219). Where an older section below differs, those win.
 
-## 000. AI Scheduler: open defects (recorded 2026-12-22, operator; audit package P1-11; not started)
+## 000. AI Scheduler: SCH-1, SCH-2, SCH-3 corrected in development (2026-12-24; not deployed)
 
-Found by the reviews of A04-01 (closed-market retries; deployed with v03.31.1-rc1 on 2026-12-23). All existed before that fix. None
-starts a paid call or changes a trading rule.
+Found by the reviews of A04-01. None started a paid call or changed a trading rule. Corrected, with tests; they reach production with
+the maintenance release (API, dashboard and host check), which needs its own approval.
 
-- **SCH-1. The scanner reads bars while the market is closed.** `scheduling/runtime.py` says it scans only instruments
-  whose market is open, but `_scan` has no such check: 3 bar reads per tick and instrument, measured in a test, the whole
-  weekend. Wanted: no gateway read by the scanner in a closed session with no current price.
-- **SCH-2. The Scheduler page shows "Started" for a refused start.** `dashboard/src/pages/Scheduler.tsx` turns every
-  decision `start:*` into "Started", so also `start:market_closed`, `start:skipped` and `start:refused`. Wanted: the
-  result of the start, with "Market closed" and "Not started" as their own texts.
-- **SCH-3. The state-aware measurement counts refused starts.** `state_aware.measure` adds one to `gate_starts` for each
-  tick with a start decision, also while the market is closed (by reading, not measured). `fusion2/activation.py` shows
-  that number as evidence: do not read it as real starts before this is fixed.
+- **SCH-1.** The scanner read three bar series every 20 s through a whole closure. It now reads none while the session is closed and no
+  price is current (`freshness.closed`, the rule the start uses).
+- **SCH-2.** The Scheduler page showed "Started" for a refused start. The last decision and the event list now name the result.
+- **SCH-3.** The state-aware measurement counted refused starts. Only a run that started counts. The count begins again; the earlier
+  numbers stay apart under `earlier` and are no evidence of real starts.
+- **False alarm on a holiday.** The host check knew the weekend only. It now accepts the scheduler's own, repeated statement that the
+  market is closed; a stopped scheduler, a hanging analysis or runs missing after the opening are reported as before.
+- **Calendar.** Gold is closed for the whole trading day of 25 December and 1 January, from the evening before, and on 24 December from
+  13:45 New York time. `market_session`, which Scalping reads, is unchanged. Other shortened days (e.g. Thanksgiving) are not known to
+  the classifier: an old quote counts as stale there, and the check warns.
 
 ## 000a. OD-DATA-4: activation of 2010-2017 as development data (2026-12-23, prepared, needs approval)
 

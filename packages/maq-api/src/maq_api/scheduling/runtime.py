@@ -7,8 +7,9 @@ kill switch, server ceiling + panel switch), so those gates are shared, never du
 
 ``ModeRunner.tick``:
 
-1. For each schedule instrument whose market is open: read the closed bars of the scanned
-   timeframes from the read-only gateway (only when a new bar can have closed since the last scan),
+1. For each schedule instrument: read the closed bars of the scanned timeframes from the read-only
+   gateway (only when a new bar can have closed since the last scan, and never in a closed session
+   without a current price: ``freshness.closed``, SCH-1),
    take the quote and the symbol spec from the market monitor (no extra read), and ``scanner.scan``.
    An MT5 account switch (``monitor.held()``) or a missing gateway skips the scan.
 2. Store the new events (``scheduler_scan_events``, unique ``dedup_key``).
@@ -32,7 +33,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -118,6 +119,7 @@ class ModeRunner:
         snap = monitor.snapshot
         if broker is None or monitor.held() is not None:
             return []
+        from maq_api.services.freshness import closed
         from maq_api.services.market import resolve_symbol
         from maq_core.domain import Timeframe
 
@@ -131,7 +133,7 @@ class ModeRunner:
                             key=lambda tf: scanner.TIMEFRAME_MINUTES[tf])  # fmt: skip
         sym_state: dict[str, Any] = dict((state.get("scan") or {}).get(instrument) or {})
         bars: dict[str, list[scanner.ScanBar]] = {}
-        for tf in timeframes:
+        for tf in [] if closed(monitor.verdict(instrument, now=now)) else timeframes:
             last = _dt((sym_state.get("last_bar") or {}).get(tf))
             step = timedelta(minutes=scanner.TIMEFRAME_MINUTES[tf])
             if last is not None and now < last + 2 * step:
@@ -244,8 +246,12 @@ class ModeRunner:
                 recent_triggers=dict(state.get("triggers") or {}), pending=state.get("pending"),
                 account_block="; ".join(f"{k}: {v}" for k, v in blocked.items()) or None,
             ))  # fmt: skip
+            before = state.get("state_measure")
             trading, decision = self._refine(
                 db, self._instrument_for(config, decision.trigger or {}, events), decision, starts, state, cfg, now)  # fmt: skip
+            measured = state.get("state_measure")
+            if decision.action == "start" and measured is not None:  # SCH-3: counted below, once the run has really started
+                state["state_measure"] = state_aware.renewed(before, now)
             trigger = decision.trigger or {}
             if decision.action != "idle" and trigger.get("events"):
                 first = db.scalars(select(SchedulerScanEvent).where(
@@ -278,11 +284,17 @@ class ModeRunner:
                 state["pending"] = None
                 if trading is not None:
                     state["state_key"] = trading.key(trigger)
+                if measured is not None:
+                    state["state_measure"] = measured
             else:  # nothing was called; maybe retry (never a provider retry)
                 attempts = int(trigger.get("attempts") or 0)
                 state["pending"] = ({**{k: v for k, v in trigger.items() if k != "retry"},
                                      "attempts": attempts + 1}
                                     if attempts < int(cfg["retry_budget"]) else None)  # fmt: skip
+                if trigger.get("events"):  # SCH-2: the event list never shows a refused start as started
+                    db.execute(update(SchedulerScanEvent).where(
+                        SchedulerScanEvent.dedup_key == trigger["events"][0][:200], SchedulerScanEvent.decision == "start")
+                        .values(decision=f"start:{result}"[:32]))  # fmt: skip
             state["last_decision"] = {**record, "code": f"start:{result}"}
             modes._put(db, modes.STATE_KEY, state)
         return f"mode:{result}"

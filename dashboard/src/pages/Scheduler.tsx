@@ -54,6 +54,10 @@ export const DECISION_LABEL: Record<string, string> = {
   max_cycles_per_hour: "Skipped: hourly maximum",
   account_limit: "Skipped: account limit",
   dry_run: "Dry run: no AI call",
+  "start:started": "Started",
+  "start:market_closed": "Market closed",
+  "start:skipped": "Start refused",
+  "start:refused": "Start refused",
 };
 export const HOLD_REASON_LABEL: Record<string, string> = {
   analysis_failed: "Analysis produced no decision",
@@ -330,7 +334,7 @@ function NextActionsCard({ data }: { data: SchedulerView }) {
       </ul>
       <div className="border-t border-line px-3 py-2">
         <KeyValue items={[
-          ["Last decision", d ? <span key="d" title={d.detail}>{t(DECISION_LABEL[d.code.replace(/^start:.*/, "start")] ?? d.code)}{d.trigger?.kind ? ` · ${t(EVENT_LABEL[d.trigger.kind] ?? (d.trigger.kind === "periodic" ? "Periodic context" : d.trigger.kind))}` : ""}</span> : DASH],
+          ["Last decision", d ? <span key="d" title={d.detail}>{t(DECISION_LABEL[d.code] ?? d.code)}{d.trigger?.kind ? ` · ${t(EVENT_LABEL[d.trigger.kind] ?? (d.trigger.kind === "periodic" ? "Periodic context" : d.trigger.kind))}` : ""}</span> : DASH],
           ["Decided", <Timestamp key="t" iso={d?.at} />],
           ["Fixed-interval last result", data.fixed_state.last_result ? st(data.fixed_state.last_result) : DASH],
         ]} />

@@ -223,7 +223,31 @@ def market_session(instrument: str, now: datetime, server_offset_hours: float | 
     return Session("open")
 
 
+def holiday_closure(instrument: str, now: datetime) -> Session | None:
+    """The broker's metals closure around 25 December and 1 January, or None. ``market_session`` knows the New York calendar day only; the
+    broker is closed for the whole trading day, which starts the evening before (17:00 New York), and on 24 December from 13:45.
+    Observed in its own bars (docs/evidence/b3 and h9: 2019, 2024) and published for 2026 (IC Markets, 2026-12-14). Only the label of an
+    old quote and the next opening depend on it: a fresh quote stays a price. ``market_session`` stays as it is for Scalping."""
+    if asset_class(instrument) is not AssetClass.METAL:
+        return None
+    local = _ny(now)
+    day = local.date() + timedelta(days=1 if local.hour >= 17 else 0)  # the trading day
+    if (day.month, day.day) == (12, 24) and (local.hour, local.minute) >= (13, 45) and local.hour < 17:
+        day += timedelta(days=1)
+    if (day.month, day.day) not in ((12, 25), (1, 1)):
+        return None
+    while day.weekday() in (4, 5):  # no evening opening on Friday and Saturday
+        day += timedelta(days=1)
+    return Session("closed", "holiday", _to_utc(datetime(day.year, day.month, day.day, 18)))
+
+
 # --------------------------------------------------------------------------- classification
+def closed(verdict: Verdict) -> bool:
+    """No analysis and no read for one: the market is closed and there is no current price. A stale quote of a closed session (link down
+    at the weekend) counts as closed as well."""
+    return verdict.state is Freshness.MARKET_CLOSED or (not verdict.current and verdict.session.state == "closed")
+
+
 def classify(
     instrument: str,
     quote_time: datetime | None,
@@ -242,6 +266,8 @@ def classify(
     now = now or datetime.now(UTC)
     session = market_session(instrument, now, server_offset_hours, engine=engine,
                              exchange_status=exchange_status)  # fmt: skip
+    if engine == MT5 and session.reason != "weekend":
+        session = holiday_closure(instrument, now) or session
     if quote_time is None:
         return Verdict(Freshness.UNAVAILABLE, "no_quote", "no quote received", None,
                        threshold_seconds, session)  # fmt: skip

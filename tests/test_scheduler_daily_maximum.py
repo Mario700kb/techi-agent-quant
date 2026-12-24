@@ -112,6 +112,33 @@ def test_fixed_interval_has_its_own_sign_of_life() -> None:
     assert _check(once).status == "ok"
 
 
+def _closed(**changes: Any) -> dict[str, Any]:
+    """A holiday on a weekday: runs are left, the last one is nine hours old, the scheduler says itself that the market is closed."""
+    return _used_up(**{"runs_today": 0, "last_scheduled_run_age_s": 9 * HOUR, "last_scheduled_request_age_s": 9 * HOUR + 1,
+                       "market_closed_age_s": 12, **changes})  # fmt: skip
+
+
+def test_a_closed_market_is_no_fault_and_ends_an_earlier_warning_only_while_it_lasts() -> None:
+    for silent in (False, True):
+        check = _check(_closed(), silent=silent)
+        assert check.status == "ok" and "market closed" in check.detail and check.data["silent"] is False
+        assert _check(_closed(market_closed_age_s=None), silent=silent).status == "warn"  # the opening, and still no run
+    assert _check(_closed(market_closed_age_s=-0.4)).status == "ok"  # the clocks of the API and the database
+
+
+@pytest.mark.parametrize("changes", [
+    {"market_closed_age_s": 301},  # said once, not repeated: the scheduler stands still or something else stops it
+    {"market_closed_age_s": -60}, {"market_closed_age_s": "soon"},
+    {"mode_state_age_s": 2 * HOUR + 1}, {"mode_state_age_s": None},  # the scheduler stopped
+    {"open_request_age_s": 5401},  # an analysis hangs
+    {"last_scheduled_request_age_s": 60},  # requests that never start
+    {"last_scheduled_run_age_s": None},  # nothing ever ran
+    {"mode": {"mode": "FIXED_INTERVAL"}},  # its state does not carry the statement
+])  # fmt: skip
+def test_a_closed_market_never_hides_a_fault(changes: dict[str, Any]) -> None:
+    assert _check(_closed(**changes)).status == "warn"
+
+
 def test_a_changed_schedule_counts_from_the_change_and_never_clears_a_warning() -> None:
     raised = _used_up(schedule=_maximum(60), schedule_changed_age_s=60)
     assert _check(raised).status == "ok"
@@ -154,6 +181,7 @@ def test_the_constants_follow_the_api() -> None:
     assert analysis_schedule.MT5_RUNS_CAP == monitor.RUNS_CAP
     assert analysis_schedule.KEY_PREFIX == "sched-"
     assert monitor.OPS_QUERY.count("LIKE 'sched-%'") == 4
+    assert "'start:market_closed'" in monitor.OPS_QUERY  # scheduling.runtime writes f"start:{result}"
     for key in (analysis_schedule.CONFIG_KEY, analysis_schedule.STATE_KEY, modes.SETTINGS_KEY, modes.STATE_KEY):
         assert f"'{key}'" in monitor.OPS_QUERY
 
