@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03342_RC1_DEPLOYMENT.json`](evidence/deploy/V03342_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03350_RC1_DEPLOYMENT.json`](evidence/deploy/V03350_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.34.2-rc1: the campaign page no longer slows the engines** |
-| Commits | `09fb552` |
-| Image digests (short) | api `2b5d61a9` |
+| Release | **v03.35.0-rc1: a closed market is no alarm, no read and no start (SCH-1, SCH-2, SCH-3)** |
+| Commits | `f443a31` |
+| Image digests (short) | api `9f6de38d`, mt5 `0ce6eab5` |
 | Sandbox / engine identity | not recorded in this deployment record |
-| Backups | techi-backup-20261224T150357Z (verified by techi-deploy) |
-| Rollback target | techi-deploy apply --label v033402-rc1-rollback --api-image <previous api image above> --execute; dry-run before the deployment |
+| Backups | techi-backup-20261224T231800Z (verified by techi-deploy, and again before the two terminal steps) |
+| Rollback target | techi-deploy apply --label v033500-rc1-rollback --api-image <previous api image above> --execute, techi-deploy dashboard --rollback --execute and the kept health check; gateway: the previous mt5 im... |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->

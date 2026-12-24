@@ -19,10 +19,10 @@
 > **State 2026-12-19.** Production and releases: [PROJECT_STATE.md](PROJECT_STATE.md). Decisions and what is already implemented:
 > [DECISIONS.md, implementation state](phase-3/DECISIONS.md#state-20261219). Where an older section below differs, those win.
 
-## 000. AI Scheduler: SCH-1, SCH-2, SCH-3 corrected in development (2026-12-24; not deployed)
+## 000. AI Scheduler: SCH-1, SCH-2, SCH-3 corrected (deployed 2026-12-24, v03.35.0-rc1)
 
-Found by the reviews of A04-01. None started a paid call or changed a trading rule. Corrected, with tests; they reach production with
-the maintenance release (API, dashboard and host check), which needs its own approval.
+Found by the reviews of A04-01. None started a paid call or changed a trading rule. Corrected, with tests, and deployed
+(API, dashboard and host check): `docs/evidence/deploy/V03350_RC1_DEPLOYMENT.json`.
 
 - **SCH-1.** The scanner read three bar series every 20 s through a whole closure. It now reads none while the session is closed and no
   price is current (`freshness.closed`, the rule the start uses).

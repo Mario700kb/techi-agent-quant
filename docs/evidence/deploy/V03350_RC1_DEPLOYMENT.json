@@ -1,0 +1,43 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.35.0-rc1: a closed market is no alarm, no read and no start (SCH-1, SCH-2, SCH-3)",
+  "release_commit": "f443a31fd38f (API, dashboard and the host health check)",
+  "commits": [
+    "f443a31"
+  ],
+  "approval": "operator, 2026-12-25 (chat): 'Miratoj mirëmbajtjen e plotë gjatë mbylljes së tregut'",
+  "images": {
+    "api": "sha256:9f6de38d29337829719cd0285ba0765b3043e8c6cad414d8a983c6aa832c4cf7 (commit f443a31fd38f; grype 0 critical)",
+    "mt5": "sha256:0ce6eab55d52aae4905dd8169ae5997511fb63c69d7b5f4e1a142cff7485253b (gateway, commit 71561b5; the image mt5-ea has run since 2026-12-20)",
+    "others": "unchanged (mt5-ea, postgres, proxy, research worker)"
+  },
+  "previous_images": {
+    "api": "sha256:2b5d61a972be7eb4147e4c800d13a6c4617061e7effb8cc9aa5d3296e5d2bab1 (v03.34.2-rc1)",
+    "mt5": "sha256:217bb7e61c9775efdf16e87910a295ab89d19a56725cbe08ab6257b4ea830145 (gateway, commit 3423d23)"
+  },
+  "dashboard": "release c17840fa353d (commit f443a31fd38f), before: e2130877b093",
+  "host_tools": "techi_ops/monitor.py ce1dcdf1f6ec (before c122233477cf, kept next to it)",
+  "qa": "Full CI 51683354994 and Security 51683358706 success on f443a31. Independent review: the commit GO; the installation scripts corrected after it, checked a second time and rehearsed (46 cases). Supply chain attested, all dry runs passed on the host",
+  "migration": "none (0027)",
+  "backups": [
+    "techi-backup-20261224T231800Z (verified by techi-deploy, and again before the two terminal steps)"
+  ],
+  "deploy": "2026-12-24 23:18Z (backup) to 23:20:10Z, gold market closed; the api container was recreated, then the dashboard switched and the health check replaced. 23:26:07Z terminal *****361 moved to the gateway image of *****870. 23:28:07Z terminal *****870 restarted in the same container with 'Max bars in chart' 1,200,000 instead of 500,000",
+  "observation": "5 minutes (to 23:25:17Z): clean, 0 restarts",
+  "post_checks": "facts identical before and after each step (trades, scalping account, experiment, positions, accounts, bindings, settings, shadow, execution); the open Intraday PAPER position is byte-identical and has one row; locks True/False/False; 13 of 13 health checks ok, the scheduler warning of the closed market is gone; no error line in the API log. *****361: real terminal acceptance PASS (account, build, clock, deal history, right times across both clock changes). *****870: connected, DEMO, execution locked, reports maxbars 1200000; January 2024 is readable. Scalping protocol 6 still running, no entry while the market is closed",
+  "rollback": "techi-deploy apply --label v033500-rc1-rollback --api-image <previous api image above> --execute, techi-deploy dashboard --rollback --execute and the kept health check; gateway: the previous mt5 image; history limit: 500,000. All dry-run or rehearsed before",
+  "open": [
+    "the Intraday PAPER position is past its time limit and closes on the first fresh quote after the opening of 2026-12-27 23:00Z, at the price of that moment",
+    "while an analysis runs during a holiday, the health check can warn for a few minutes",
+    "when 25 December or 1 January is not a Friday, the classifier calls the evening after the reopening closed until midnight in New York"
+  ],
+  "broker_m1_export": {
+    "state": "on the operator's laptop, in quarantine; NOT registered for research, no strategy run",
+    "period_utc": "2024-01-01T23:00Z to 2025-09-25T09:39Z (class D; the exporter refuses anything later)",
+    "bars": 615940,
+    "sha256": "11f5b49494f38edff3b6c31e3e56aa01d0f8c1c65f9b19a4ab93decc08889e76",
+    "clock": "gmt2_gmt3_us_dst",
+    "against_registered_m5": "123,312 M5 bars compared, 0 unequal in OHLC, 0 in tick volume",
+    "missing_minutes": "620 of 616,560 (0.10 %), 605 of them the last one to three minutes before the daily close; no missing M5 bar"
+  }
+}
