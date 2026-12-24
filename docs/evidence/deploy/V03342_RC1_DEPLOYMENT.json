@@ -1,0 +1,29 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.34.2-rc1: the campaign page no longer slows the engines",
+  "release_commit": "09fb552bfb69 (API only)",
+  "commits": [
+    "09fb552"
+  ],
+  "approval": "operator, 2026-12-24 (chat): 'po e miratoj dhe instaloje ne prodhim'",
+  "images": {
+    "api": "sha256:2b5d61a972be7eb4147e4c800d13a6c4617061e7effb8cc9aa5d3296e5d2bab1 (commit 09fb552bfb69; grype 0 critical)",
+    "others": "unchanged (mt5, mt5-ea, postgres, proxy, research worker)"
+  },
+  "previous_images": {
+    "api": "sha256:c5828abf878a8c62c8bd6fc2d1b3d900cf1fc3bb5a0d08dffe4e71f5dcfb0735 (v03.34.1-rc1)"
+  },
+  "dashboard": "unchanged: release e2130877b093 (commit 857735c59e1e)",
+  "qa": "Focused tests, and the new counts compared with the full ledger on the production data before the installation (equal: N_raw 5564, N_sel 4673). No Full CI and no independent review of this small change. The Fast workflow ended after the installation with two failed tests of 302 in one part: both expected the campaign header to compute the full ledger; the tests were corrected in the next commit, the product was not changed. Supply chain attested, identity of the image checked, both dry runs passed",
+  "migration": "none (0027)",
+  "backups": [
+    "techi-backup-20261224T150357Z (verified by techi-deploy)"
+  ],
+  "deploy": "2026-12-24 15:03:57Z (backup) to 15:05:30Z; no open PAPER position and no analysis before or after the restart; only the api container was recreated",
+  "observation": "5 minutes (to 15:10:34Z): clean, 0 restarts",
+  "post_checks": "facts identical before and after (trades, scalping account, experiment, positions, accounts, bindings, settings, shadow, execution); locks True/False/False; 13 health checks, 12 ok and the disk check at 'warn' (partition of terminal 870); no error line in the API log; Scalping protocol 6 went on by itself and refused one signal at 15:10:00Z (stream_unsettled: five minutes after a restart). Campaign list: 18.2 s on the first read after the restart, 0.4 s on the next (before: 35 to 69 s after every new result). During the 18 s read the Scalping page answered in 64 to 404 ms (before, beside a heavy read: 1.0 to 2.3 s) and the engine reported no overload",
+  "rollback": "techi-deploy apply --label v033402-rc1-rollback --api-image <previous api image above> --execute; dry-run before the deployment",
+  "open": [
+    "the research record (/research/learning, about 100 s) was not measured beside the engine after this change"
+  ]
+}

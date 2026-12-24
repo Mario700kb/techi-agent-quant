@@ -374,7 +374,9 @@ def test_the_pages_share_one_ledger_computation_until_an_input_changes(client: T
         with database.session() as db:
             _evidence(db, EID, "0" * 64)
         with database.session() as db:
-            assert campaigns.trial_view_memo(db)["n_raw"] == header["n_raw"] + 1 and len(runs) == before + 1
+            assert campaigns.trial_view_memo(db)["n_raw"] == header["n_raw"] + 1
+            assert len(runs) == before  # v03.34.2: the header counts, it never computes the ledger's statistics
+            assert ledger_cache.shared(db)["n_raw"] == header["n_raw"] + 1 and len(runs) == before + 1
         # a count that cannot be read is never kept
         monkeypatch.setattr(trial_ledger, "_factor_looks", lambda _s: None)
         ledger_cache.clear(force=True)
@@ -505,6 +507,8 @@ def test_one_failed_read_is_never_kept(shared_ledger: Any, monkeypatch: pytest.M
     with shared_ledger.session() as db:
         with monkeypatch.context() as broken:
             broken.setattr(trial_ledger, failing, lambda _s: None)
+            if failing == "_evolution_detail":  # the header's reading of the same tables
+                broken.setattr(trial_ledger, "_evolution_counts", lambda _s: None)
             assert ledger_cache.shared(db)["status"] == "incomplete"
             campaigns.trial_view_memo(db)
             assert ledger_cache._last is None and campaigns._TRIAL_MEMO.entry is None

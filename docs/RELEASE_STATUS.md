@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03341_RC1_DEPLOYMENT.json`](evidence/deploy/V03341_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03342_RC1_DEPLOYMENT.json`](evidence/deploy/V03342_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.34.1-rc1: Scalping protocol 6 trades the shortened session of 24 December 2026 (OD-52)** |
-| Commits | `857735c` |
-| Image digests (short) | api `c5828abf` |
+| Release | **v03.34.2-rc1: the campaign page no longer slows the engines** |
+| Commits | `09fb552` |
+| Image digests (short) | api `2b5d61a9` |
 | Sandbox / engine identity | not recorded in this deployment record |
-| Backups | techi-backup-20261224T114310Z (verified by techi-deploy) |
-| Rollback target | API: techi-deploy apply --label v033401-rc1-rollback --api-image <previous api image above> --execute; dashboard: techi-deploy dashboard --rollback --execute (back to ebd83d9cc36e); dry-run before... |
+| Backups | techi-backup-20261224T150357Z (verified by techi-deploy) |
+| Rollback target | techi-deploy apply --label v033402-rc1-rollback --api-image <previous api image above> --execute; dry-run before the deployment |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
