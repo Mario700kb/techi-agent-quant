@@ -101,7 +101,11 @@ A pass only at N_eff is **CONDITIONAL**, never a pass. The G4 threshold (DSR ≥
 - **Not a gate.** The generator never reads this view itself; since lesson policy 3 (below) the lessons are built on it.
 - **Limits:** one straight line over the whole span; the first and last fill stand for the market price; holidays count as open.
 
-### Lesson policy 3 (`techi-dev-learning-policy/3`, 2026-12-23, not deployed)
+### Lesson policy 3 (`techi-dev-learning-policy/3`, 2026-12-23)
+
+**Deployment:** the api has it since v03.33.0-rc1 (2026-12-23). The research worker, which writes the lessons into a generation
+request, still runs policy 2 (image of `e050e51`): a new campaign must wait until the worker image of `4da895e` is installed
+(prepared 2026-12-24, needs approval).
 
 The generator's lessons no longer turn past net into advice.
 
