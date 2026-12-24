@@ -1213,6 +1213,8 @@ record, outside Git).
   the view's key (checked again by `accept`) or is read again per request. After a successful API write a changed view
   is computed, not served stale (the research record excepted); one `dashboard_settings` row read by key is tracked by
   its row.
+- The campaign list's N_raw / N_sel come from `ledger_cache.counts` (no statistics; equal to `trial_ledger.accounting`, `test_trial_counts.py`);
+  gates keep `accounting`. `cli.SWITCH_INTERVAL_S` lets the engines' threads run beside a heavy read: never remove it.
 - `pollingBudget.test.tsx` limits the reads of every page: slow a read down, never raise the limit. A hidden page never
   reads its session (`SessionWarning`): that read extends it.
 - Research pages: research mode (AI only / Hybrid) in creation and continuation, exploration limits under Advanced,

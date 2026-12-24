@@ -42,6 +42,9 @@ from typing import Any
 from maq_api.secret_files import SettingsError
 from maq_api.settings import ApiSettings, is_loopback_host
 
+#: seconds between the turns of busy threads (``sys.setswitchinterval``; Python's default is 0.005)
+SWITCH_INTERVAL_S = 0.0005
+
 
 def main(argv: Sequence[str] | None = None) -> int:
     # WS-C read-only commands (no settings, no DB)
@@ -410,6 +413,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         # HostOriginGuard accepts carry the port. Without this, `--port 8765` served on 8765
         # but only allowed Origin http://127.0.0.1:8000, so every POST got 403 origin_refused.
         os.environ["MAQ_API_PORT"] = str(port)
+        # the engines share this process with the pages: after each database answer a thread waits up to one interval for
+        # every busy thread, so at Python's 5 ms one heavy page made a Scalping pass "slow" and stopped its entries
+        sys.setswitchinterval(SWITCH_INTERVAL_S)
         uvicorn.run(
             "maq_api.app:create_app",
             factory=True,

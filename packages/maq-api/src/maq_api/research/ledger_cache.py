@@ -58,6 +58,40 @@ def compute(session: Session) -> dict[str, Any]:
                                         exps.stress_scenarios(session), exps.reevaluations(session)))  # fmt: skip
 
 
+#: per database engine: evidence id -> (its number of trades, whether the ledger accepts the record). Records and trades
+#: are append-only, so an unchanged number of trades is an unchanged answer: only a new record is read
+_accepted: weakref.WeakKeyDictionary[Any, dict[str, tuple[int, bool]]] = weakref.WeakKeyDictionary()
+
+
+def counts(session: Session) -> dict[str, Any]:
+    """``trial_ledger.counts`` over the records ``_all_returns`` accepts, reading the trades of new records only."""
+    from sqlalchemy import func, select
+
+    from maq_api.db.models import ResearchEvidence, ResearchEvidenceTrade
+    from maq_api.research import diagnostics, trial_ledger
+    from maq_api.routes.research_learning import _EVIDENCE, _Reads
+    from maq_api.services import research_experiments as exps
+
+    known = _accepted.setdefault(session.get_bind().engine, {})
+    trades = {k: int(n) for k, n in session.execute(
+        select(ResearchEvidenceTrade.evidence_id, func.count()).group_by(ResearchEvidenceTrade.evidence_id))}  # fmt: skip
+    accepted = set()
+    for row in session.execute(select(*_EVIDENCE).where(ResearchEvidence.data_authorization != "synthetic")).all():
+        key, n = str(row.evidence_id), trades.get(row.evidence_id, 0)
+        found = known.get(key)
+        if found is None or found[0] != n:
+            try:
+                _Reads(session).returns(row)
+                found = (n, True)
+            except diagnostics.DiagnosticsError:
+                found = (n, False)
+            known[key] = found
+        if found[1]:
+            accepted.add(key)
+    return trial_ledger.counts(session, accepted, exps.reruns(session), exps.stress_scenarios(session),
+                               exps.reevaluations(session))  # fmt: skip
+
+
 def inputs(session: Session) -> tuple[Any, ...] | None:
     """The state of every ledger input now; a request takes it BEFORE it reads anything it later hands to ``shared``."""
     from maq_api.research import campaigns
@@ -162,6 +196,7 @@ def clear(*, force: bool | None = None) -> None:
     with _lock:
         _state.update(value=None, at=0.0, computed_at=None, refreshing=False, force=force)
         _last = None
+    _accepted.clear()
     for view in list(_VIEWS):
         view.clear()
     with _recent_lock:

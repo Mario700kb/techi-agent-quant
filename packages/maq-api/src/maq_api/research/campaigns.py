@@ -6205,14 +6205,14 @@ def trial_view(session: Session) -> dict[str, Any]:
     """N_raw / N_sel for the dashboard header of the campaign view (techi-trial-accounting/2)."""
     from maq_api.research import ledger_cache
 
-    led = ledger_cache.shared(session)  # AF21-05: the research pages read the same ledger
+    led = ledger_cache.counts(session)  # the counts only: the ledger's statistics cost ~25 s of CPU beside the engines
     view = _View({
         "n_raw": led["n_raw"],
         "n_sel": led["n_sel"],
         "binding": led["binding"],
         "format": led["format"],
     })
-    view.keep = ledger_cache.readable(led)
+    view.keep = bool(led["readable"])
     return view
 
 

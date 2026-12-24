@@ -438,6 +438,51 @@ def _screening_unit(status: str, metrics: Mapping[str, Any] | None,
             "calendar": calendar}, legacy  # fmt: skip
 
 
+def _evolution_counts(session: Session) -> tuple[int, int] | None:
+    """(distinct hypotheses, executions) of ``_evolution_detail`` without reading a daily series; None on a failed read."""
+    from maq_api.db.models import EvolutionGeneration, EvolutionMember
+
+    try:
+        with session.begin_nested():
+            looks = sum(len([x for x in (pop or []) if "selected" in x]) for pop in session.scalars(
+                select(EvolutionGeneration.population).where(EvolutionGeneration.kind == "selection")
+                .execution_options(yield_per=READ_PORTION)))  # fmt: skip
+            distinct, rows = session.execute(select(
+                func.count(EvolutionMember.member_key.distinct()), func.count())
+                .select_from(EvolutionMember)).one()  # fmt: skip
+    except SQLAlchemyError:
+        return None
+    return int(distinct), looks + int(rows)
+
+
+def counts(session: Session, research: set[str], reruns: set[str], stress: set[str] | frozenset[str] = frozenset(),
+           reevaluations: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:  # fmt: skip
+    """``accounting``'s ``n_raw`` / ``n_sel`` for DISPLAY, without its Sharpe statistics (a header needs two numbers, not
+    seconds of CPU in the process that runs the engines). ``research``: the ids of the accepted, non-synthetic records.
+    No gate reads it: they use ``accounting``. ``test_trial_counts.py`` holds the two equal for every kind of input."""
+    factory_sharpes, _, factory_units, _ = _factory_complete(session)
+    counted = research - reruns
+    version_of = {row.evidence_id: row.strategy_version for row in session.execute(
+        select(ResearchEvidence.evidence_id, ResearchEvidence.strategy_version))}  # fmt: skip
+    reeval = (set(reevaluations) & counted) - set(stress)
+    selected = counted - set(stress) - reeval
+    gated = {u["strategy_version"] for u in factory_units} | {version_of.get(k) for k in selected}
+    extra = {version_of.get(k) for k in reeval} - gated  # one unit per version that has none
+    looks, evolution = _holdout_looks(session), _evolution_counts(session)
+    validation, factor = _validation_looks_complete(session), _factor_looks(session)
+    confirmatory = _confirmatory_looks(session)
+    evo_n, evo_runs = evolution or (0, 0)
+    v_looks, v_runs = validation or (0, 0)
+    f_sel, f_raw = factor or (0, 0)
+    return {
+        "format": FORMAT, "binding": "N_sel",
+        "n_raw": len(factory_sharpes) + len(counted) + (looks or 0) + max(evo_runs, evo_n) + v_runs + f_raw
+        + (confirmatory or 0),
+        "n_sel": len(factory_units) + len(selected) + len(extra) + (looks or 0) + evo_n + v_looks + f_sel,
+        "readable": None not in (looks, evolution, validation, factor, confirmatory),
+    }  # fmt: skip
+
+
 def accounting(session: Session, research: Mapping[str, Mapping[date, float]], reruns: set[str],
                stress: set[str] | frozenset[str] = frozenset(),
                reevaluations: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:  # fmt: skip
