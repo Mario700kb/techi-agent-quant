@@ -23,6 +23,7 @@ Side = Literal["BUY", "SELL"]
 EPS: Final = 1e-9
 MIN_STOP_SPREADS: Final = 5.0  # the Intraday rule (services.stops), also 4 spreads of pre_trade.max_spread_to_stop
 MIN_STOP_ATR: Final = 0.5
+MIN_PLAN_REWARD_RISK: Final = 1.0  # protocol 6: the floor of every version, for the plan as seen from the real entry
 
 
 @dataclass(frozen=True)
@@ -192,6 +193,26 @@ def entry_conflict(config: ScalpingConfig, side: str, atr: float, market: Market
                                                 "minimum": round(spacing, 3)})  # fmt: skip
         if _worse(side, price, e.reference_price):  # a grid step, even while the other one is pending
             return Refused("averaging_down", {"entry": round(price, 3), "open_at": round(e.reference_price, 3)})
+    return None
+
+
+def plan_problem(config: ScalpingConfig, side: str, facts: Mapping[str, Any], stop: float, target: float,
+                 value_per_price: float, market: Market) -> Refused | None:  # fmt: skip
+    """Protocol 6: is the signal still true at this price? Asked for the signal and AGAIN at the fill, always from the close of the
+    signal's own bar (a bid, like every bar), so the seconds before the decision count too."""
+    level, close = facts.get("level"), facts.get("close")
+    if level is None or close is None or value_per_price <= 0:
+        return Refused("invalid_stop_or_target")
+    sign = 1.0 if side == "BUY" else -1.0
+    run = sign * (market.bid - close)
+    if sign * (market.bid - level) <= 0 or run <= -stop:
+        return Refused("level_lost", {"level": round(level, 3), "bid": round(market.bid, 3)})
+    if run > 0:
+        left = net_reward_risk(config, stop + run, target - run, value_per_price)  # from here to the plan's own two prices
+        if left < MIN_PLAN_REWARD_RISK - EPS:
+            return Refused("entry_chased", {"distance": round(run, 3), "reward_risk": round(left, 3)})
+    if stop < MIN_STOP_SPREADS * market.spread - EPS:
+        return Refused("stop_too_tight", {"stop": round(stop, 3), "minimum": round(MIN_STOP_SPREADS * market.spread, 3)})
     return None
 
 

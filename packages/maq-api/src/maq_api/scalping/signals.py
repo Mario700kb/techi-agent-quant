@@ -29,6 +29,18 @@ SIGNALS: Final[dict[str, Any]] = {
     "stop": "the larger of 1.5 ATR(14) of M1 and 5 spreads, never above 4 ATR",
     "target": "net reward/risk after costs of 1.2, or the configured minimum when higher",
 }  # fmt: skip
+#: Protocol 6 (OD-52). Chosen before it was tested; another value is another protocol.
+SIGNALS_V2: Final[dict[str, Any]] = {
+    **SIGNALS, "engine": "techi-scalping-signals/2",
+    "trend": "M5 EMA9 against EMA21, at least 0.25 ATR(14) of M5 apart",
+    "context": "breakout and pullback only when the close of the last completed M5 bar has moved to the signal's side since the close six "
+               "bars (30 minutes, two M15 bars) before it; no move refuses both. A reversion has no such condition",
+    "pullback": "the previous M1 bar contained EMA20 (its low at or below it, its high at or above it), this one closes back beyond EMA20 and "
+                "beyond the previous bar, in the direction of the M5 trend",
+    "level": "the price at which the signal is no longer true: the broken extreme (breakout), EMA20 of M1 at the signal's bar (pullback), the "
+             "extreme of the signal's bar and the one before it (reversion)",
+}  # fmt: skip
+CONTEXT_BARS: Final = 6
 MIN_M1: Final = 60
 MIN_M5: Final = 60
 LOOKBACK: Final = 20
@@ -72,8 +84,8 @@ def rsi(closes: Sequence[float], period: int = 14) -> float:
     return 50.0 if up + down == 0 else 100.0 * up / (up + down)
 
 
-def signal_id(strategy: str, side: str, bar_time: datetime) -> str:
-    text = f"{SIGNALS['engine']}|{INSTRUMENT}|{strategy}|{side}|{bar_time.astimezone(UTC).isoformat()}"
+def signal_id(strategy: str, side: str, bar_time: datetime, rules: dict[str, Any] = SIGNALS) -> str:
+    text = f"{rules['engine']}|{INSTRUMENT}|{strategy}|{side}|{bar_time.astimezone(UTC).isoformat()}"
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -81,13 +93,13 @@ def _rows(bars: Sequence[Bar]) -> list[dict[str, Any]]:
     return [{"high": b.high, "low": b.low, "close": b.close} for b in bars]
 
 
-def trend(m5: Sequence[Bar]) -> tuple[int, dict[str, float]] | None:
+def trend(m5: Sequence[Bar], fast: int = 20, slow: int = 50) -> tuple[int, dict[str, float]] | None:
     """+1 / -1 / 0 of the M5 bars with its numbers, or None without enough bars."""
     width = atr(_rows(m5))
     if len(m5) < MIN_M5 or not width:
         return None
     closes = [b.close for b in m5]
-    distance = ema(closes, 20) - ema(closes, 50)
+    distance = ema(closes, fast) - ema(closes, slow)
     direction = 0 if abs(distance) < TREND_ATR * width else 1 if distance > 0 else -1
     return direction, {"m5_ema_distance": round(distance, 4), "m5_atr": round(width, 4),
                        "m15_change": round(closes[-1] - closes[-4], 3),
@@ -95,10 +107,10 @@ def trend(m5: Sequence[Bar]) -> tuple[int, dict[str, float]] | None:
 
 
 def evaluate(m1: Sequence[Bar], m5: Sequence[Bar], spread: float, value_per_price: float,
-             config: ScalpingConfig) -> list[Candidate]:  # fmt: skip
-    """Every signal of the newest completed M1 bar (usually none)."""
+             config: ScalpingConfig, *, v2: bool = False) -> list[Candidate]:  # fmt: skip
+    """Every signal of the newest completed M1 bar (usually none). ``v2``: the rules of ``SIGNALS_V2`` (protocol 6)."""
     width = atr(_rows(m1))
-    context = trend(m5)
+    context = trend(m5, 9, 21) if v2 else trend(m5)
     if len(m1) < MIN_M1 or not width or context is None:
         return []
     direction, facts = context
@@ -116,6 +128,10 @@ def evaluate(m1: Sequence[Bar], m5: Sequence[Bar], spread: float, value_per_pric
             found.append(("pullback", "BUY"))
         if direction < 0 and before.high >= level_before and last.close < min(level, before.low):
             found.append(("pullback", "SELL"))
+        if v2:
+            touched = before.low <= level_before <= before.high
+            moved = direction * (m5[-1].close - m5[-1 - CONTEXT_BARS].close) > 0
+            found = [f for f in found if moved and (touched or f[0] != "pullback")]
     if not direction:
         now, previous = rsi(closes), rsi(closes[:-1])
         if previous < 30 <= now:
@@ -127,6 +143,16 @@ def evaluate(m1: Sequence[Bar], m5: Sequence[Bar], spread: float, value_per_pric
         return []
     cost = costs_in_price(config, value_per_price)
     target = max(TARGET_R, config.min_reward_risk) * (stop + cost) + cost
-    return [Candidate(signal_id=signal_id(name, side, last.time), strategy=name, side=side, stop_distance=stop,
-                      target_distance=target, atr=width, bar_time=last.time, facts=dict(facts))
+    if not v2:
+        return [Candidate(signal_id=signal_id(name, side, last.time), strategy=name, side=side, stop_distance=stop,
+                          target_distance=target, atr=width, bar_time=last.time, facts=dict(facts))
+                for name, side in found]  # fmt: skip
+    window = m1[-LOOKBACK - 1 : -1]
+    levels = {("breakout", "BUY"): max(b.high for b in window), ("breakout", "SELL"): min(b.low for b in window),
+              ("pullback", "BUY"): ema(closes, 20), ("pullback", "SELL"): ema(closes, 20),
+              ("reversion", "BUY"): min(last.low, before.low), ("reversion", "SELL"): max(last.high, before.high)}  # fmt: skip
+    facts["m30_change"] = round(m5[-1].close - m5[-1 - CONTEXT_BARS].close, 3)
+    return [Candidate(signal_id=signal_id(name, side, last.time, SIGNALS_V2), strategy=name, side=side, stop_distance=stop,
+                      target_distance=target, atr=width, bar_time=last.time,
+                      facts={**facts, "level": levels[name, side], "close": last.close})
             for name, side in found]  # fmt: skip

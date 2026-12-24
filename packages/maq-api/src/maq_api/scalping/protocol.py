@@ -22,7 +22,8 @@ from maq_api.db.models import Fusion2Event
 from maq_api.market_source import EA_SCALPING, PRIMARY, RAW_SPREAD, Source, SourceUnavailable
 from maq_api.scalping import config as cfg
 from maq_api.scalping import ledger, schedule, session
-from maq_api.scalping.signals import SIGNALS
+from maq_api.scalping.risk import MIN_PLAN_REWARD_RISK
+from maq_api.scalping.signals import SIGNALS, SIGNALS_V2
 from maq_api.services import config_versions as cv
 
 #: Version 1 read primary's quotes (Standard account). Version 2 reads its own terminal (OD-47, operator 2026-12-19).
@@ -201,17 +202,44 @@ PROTOCOL_V5: Final[dict[str, Any]] = {
                            "results; none is pooled with these",
 }  # fmt: skip
 PROTOCOL_V5_SHA256: Final = cv.sha256(PROTOCOL_V5)
+
+# ---------------------------------------------------------------- version 6: a quicker trend and a checked entry (OD-52, 2026-12-24)
+EXPERIMENT_V6: Final = "SQ-XAU-SCALP-PAPER-06"
+PROTOCOL_V6: Final[dict[str, Any]] = {
+    **PROTOCOL_V5, "format": "techi-scalping-paper-protocol/6", "key": EXPERIMENT_V6,
+    "question": "Does the engine follow a turn of the market sooner, and refuse an entry whose signal is no longer true at the price of the fill?",
+    "signals": SIGNALS_V2,
+    "entry_check": {
+        "when": "on the pass's own tick (at most 1.5 s old), when the signal is judged and again when its intent would fill; measured from the "
+                "close of the signal's bar. A refusal is recorded with its code and the signal is not tried again",
+        "level_lost": "the bid is back at the signal's level or beyond it, or has moved against the signal by the whole stop distance",
+        "entry_chased": f"the price has run so far that from the real entry to the plan's own stop and target the net reward/risk after costs is "
+                        f"below {MIN_PLAN_REWARD_RISK:g}. This only limits the run of the price: a position that opens still gets its stop and target "
+                        "at their distances from its own fill",
+        "stop_too_tight": "the stop is less than 5 spreads of this tick",
+        "unchanged": "the operator's spread limit, the validity of the intent, a move of more than half the stop, spacing, and the day's risk",
+    },
+    "strategy": "the sizing rule, stop and target distances, fills, exits, costs, sessions, live conditions and risk limits of version 5, "
+                "unchanged; only the signals and the entry check differ",
+    "reading": "a test of operation with virtual money. The rules were chosen on synthetic prices for their logic, not for a result: no edge is "
+               "claimed. Never pooled with an earlier version",
+    "earlier_experiments": f"{EXPERIMENT_V1}, {EXPERIMENT}, {EXPERIMENT_V3}, {EXPERIMENT_V4} and {EXPERIMENT_V5} keep their own protocols, "
+                           "limits, positions and results; none is pooled with these",
+}  # fmt: skip
+PROTOCOL_V6_SHA256: Final = cv.sha256(PROTOCOL_V6)
 #: Judged on every tick.
-TICKED: Final = frozenset({PROTOCOL_V3_SHA256, PROTOCOL_V4_SHA256, PROTOCOL_V5_SHA256})
+TICKED: Final = frozenset({PROTOCOL_V3_SHA256, PROTOCOL_V4_SHA256, PROTOCOL_V5_SHA256, PROTOCOL_V6_SHA256})
 #: The broker's sessions, the live conditions and the loss budget per session.
-SESSIONED: Final = frozenset({PROTOCOL_V4_SHA256, PROTOCOL_V5_SHA256})
+SESSIONED: Final = frozenset({PROTOCOL_V4_SHA256, PROTOCOL_V5_SHA256, PROTOCOL_V6_SHA256})
 #: Risk limited by the experiment's own configuration only.
-OWN_LIMITS: Final = frozenset({PROTOCOL_V5_SHA256})
+OWN_LIMITS: Final = frozenset({PROTOCOL_V5_SHA256, PROTOCOL_V6_SHA256})
 #: Activated whatever the hours before it measured; the measurement is recorded.
-UNGATED_COVERAGE: Final = frozenset({PROTOCOL_V5_SHA256})
+UNGATED_COVERAGE: Final = frozenset({PROTOCOL_V5_SHA256, PROTOCOL_V6_SHA256})
+#: The second signals, and the price of every entry checked against its plan.
+CHECKED_ENTRY: Final = frozenset({PROTOCOL_V6_SHA256})
 #: The terminal each known protocol reads. A release that does not know an experiment's protocol ends the experiment.
 TERMINALS: Final[dict[str, str]] = {PROTOCOL_V1_SHA256: PRIMARY, PROTOCOL_SHA256: EA_SCALPING, PROTOCOL_V3_SHA256: EA_SCALPING,
-                                    PROTOCOL_V4_SHA256: EA_SCALPING, PROTOCOL_V5_SHA256: EA_SCALPING}  # fmt: skip
+                                    PROTOCOL_V4_SHA256: EA_SCALPING, PROTOCOL_V5_SHA256: EA_SCALPING, PROTOCOL_V6_SHA256: EA_SCALPING}  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -224,10 +252,10 @@ class Offer:
 
 
 def offered(settings: Any) -> Offer:
-    """Protocol 2, or when the server allows the tick protocol, version 5 (OD-49, operator 2026-12-23). Versions 1, 3 and 4 can no
-    longer be activated; a running experiment of version 3 or 4 goes on to its end."""
+    """Protocol 2, or when the server allows the tick protocol, version 6 (OD-52, operator 2026-12-24). Versions 1 and 3 to 5 can no
+    longer be activated; a running experiment of version 3, 4 or 5 goes on to its end."""
     if getattr(settings, "scalping_tick_protocol", False):
-        return Offer(EXPERIMENT_V5, PROTOCOL_V5_SHA256, PROTOCOL_V5)
+        return Offer(EXPERIMENT_V6, PROTOCOL_V6_SHA256, PROTOCOL_V6)
     return Offer(EXPERIMENT, PROTOCOL_SHA256, PROTOCOL)
 
 

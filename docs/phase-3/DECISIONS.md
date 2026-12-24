@@ -1163,6 +1163,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-48 | P1 | Risk-based change classes A/B/C (P0) | AQ #15, OD-46 | **DECIDED 2026-12-21** (operator decision, P0): A UI and presentation, B research / analytics / internal API, C trading / risk / execution / database / authentication / locks / gateways / migrations; class C procedures, the locks, the hold-out and independent review of critical changes are unchanged; [details](#od-48) |
 | OD-DATA-4 | P1 | 2010-2017 becomes development data | OD-18, OD-39 | **DECIDED 2026-12-23**, prepared, not active: HistData 2010-01 to 2017-11 without March 2013 is development only, for good; 2018-2021 and 2024-2025 are robustness; 2022-2023 stays validation; gates unchanged; [details](#od-data-4) |
 | OD-49 | P1 | Scalping PAPER: the operator's own risk values (protocol 5) | OD-46, AQ #31 | **DECIDED 2026-12-23** (operator): the limits of 2026-12-19 stay with protocols 1 to 4; protocol 5 takes its risk limits from the operator's configuration only. Virtual account; every lock unchanged; [details](#od-49) |
+| OD-52 | P1 | Scalping PAPER: a quicker trend and a checked entry (protocol 6) | OD-49, AQ #31 | **DECIDED 2026-12-24** (operator): developed in LAB only; installation and activation need their own approvals; [details](#od-52) |
 | OD-51 | P1 | Intraday: usable NVIDIA answers, live entry rules in the prompt, a reserve plan | AQ #35, #38 | **DECIDED 2026-12-23** (operator): installed 2026-12-23 with v03.33.0-rc1; votes, quorum, thresholds and risk limits unchanged; [details](#od-51) |
 | OD-50 | P3 | The dollar/silver intraday hypotheses are closed | AQ #38 | **DECIDED 2026-12-23** (operator): B and A each had one LAB run and failed (NO-GO); no variant is created, no further research cycle starts without the operator's decision; gates unchanged; [details](#od-50) |
 
@@ -1889,6 +1890,24 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Not allowed:** a variant, an inversion or a new threshold of either rule. A control that did better is not a finding.
 - **Counted:** 2 selection trials and 18 executions, `docs/evidence/ledger/LAB_LOOKS.jsonl`; not in the production ledger.
 - **Unchanged:** G1 to G5, the hold-out, 2022-2023 (not read), production, Fusion, Intraday, Scalping.
+
+<a id="od-52"></a>
+### OD-52 · [P1] Scalping PAPER: a quicker trend and a checked entry (2026-12-24)
+
+- **Status: DECIDED 2026-12-24** (operator): developed as protocol 6 (`SQ-XAU-SCALP-PAPER-06`) in LAB. Not installed, not activated.
+- **Finding:** BUY and SELL are carried out as decided, but EMA20/50 on M5 follows a turn late (median 137 minutes on synthetic
+  turns), so entries went on against the new move. Nothing checked at the fill whether the signal was still true.
+- **Changed:** M5 trend EMA9/21; breakout and pullback need the last 30 minutes on their side; a pullback needs a real touch; the price of
+  every entry is checked twice (`level_lost`, `entry_chased`, `stop_too_tight`). Parameters were written down before the test.
+- **Evidence (96 synthetic series, no market data):** in the two hours after a turn P5 gave 42 signals, 34 of them on the old side; P6
+  718, 12 on the old side. Signals inside a false move 73 against 43. In a sideways market 1083 against 952, and 750 after the entry check.
+- **Known limits:** more breakouts in a sideways market (423 against 295) and no fewer inside a false move (29 against 28). The check
+  sees the first seconds only; a move taken back after minutes still ends at the stop. It also refuses about a fifth of the
+  signals in a steady trend. This is logic on synthetic prices, never an edge; earlier diagnoses found a gross result near zero.
+- **Unchanged:** protocols 1 to 5 (text, sha256, behaviour), the operator's configuration and limits, holidays, terminal `ea-scalping`,
+  the locks. The AI context (DeepSeek) is not part of it; its benchmark is kept for later.
+- **Rollback:** an earlier release does not know protocol 6: it stops the experiment and protects open positions to their exit. Protocol 5
+  can then be activated again.
 
 <a id="od-49"></a>
 ### OD-49 · [P1] Scalping PAPER: the operator's own risk values (2026-12-23)

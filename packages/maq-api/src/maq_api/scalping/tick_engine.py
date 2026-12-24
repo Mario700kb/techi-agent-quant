@@ -24,10 +24,10 @@ from typing import Any, Final
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import ScalpAccount, ScalpPosition
-from maq_api.scalping import ledger, protocol, schedule
+from maq_api.scalping import ledger, protocol, schedule, signals
 from maq_api.scalping.config import ScalpingConfig
-from maq_api.scalping.engine import Engine
-from maq_api.scalping.risk import Limits, Market
+from maq_api.scalping.engine import Bars, Engine
+from maq_api.scalping.risk import Candidate, Limits, Market, plan_problem
 
 PASS_EVERY: Final = 1.0  # seconds without a deciding tick
 WATCHDOG: Final = 3.0  # then the ordinary loop runs the pass itself
@@ -45,8 +45,9 @@ class TickEngine(Engine):
     def __init__(self, ctx: Any) -> None:
         super().__init__(ctx)
         self.ticking = False  # whether the followed experiment is judged on ticks
-        self.v4 = False  # ... and follows the broker's sessions (versions 4 and 5)
-        self.own_limits = False  # ... and only the experiment's own configuration limits the risk (version 5)
+        self.v4 = False  # ... and follows the broker's sessions (from version 4 on)
+        self.own_limits = False  # ... and only the experiment's own configuration limits the risk (from version 5 on)
+        self.v6 = False  # ... and judges the second signals and the price of every entry (version 6)
         self.place = 0  # the feed's count of the last tick of a stored pass
         self.batch: list[Any] = []
         self.end: Any | None = None  # the last tick of the running pass
@@ -67,19 +68,20 @@ class TickEngine(Engine):
         super().follow(db, row)
         followed = self._followed(db, row)
         self.ticking, self.v4 = followed in protocol.TICKED, followed in protocol.SESSIONED
-        self.own_limits = followed in protocol.OWN_LIMITS
+        self.own_limits, self.v6 = followed in protocol.OWN_LIMITS, followed in protocol.CHECKED_ENTRY
 
     def reader(self, db: Session, row: ScalpAccount | None) -> Engine:
         followed = self._followed(db, row)
         ticking, v4, own = followed in protocol.TICKED, followed in protocol.SESSIONED, followed in protocol.OWN_LIMITS
-        if self._wanted(db, row) == self.terminal and (ticking, v4, own) == (self.ticking, self.v4, self.own_limits):
+        v6 = followed in protocol.CHECKED_ENTRY
+        if self._wanted(db, row) == self.terminal and (ticking, v4, own, v6) == (self.ticking, self.v4, self.own_limits, self.v6):
             return self
         other = type(self)(self.ctx)
-        other.terminal, other.ticking, other.v4, other.own_limits = self._wanted(db, row), ticking, v4, own
+        other.terminal, other.ticking, other.v4, other.own_limits, other.v6 = self._wanted(db, row), ticking, v4, own, v6
         return other
 
     def limits(self) -> Limits | None:
-        """Version 5: the configuration alone limits the risk. Of the global limits only the margin rule stays; unreadable ones still block."""
+        """From version 5 on: the configuration alone limits the risk. Of the global limits only the margin rule stays; unreadable ones still block."""
         found = super().limits()
         return Limits(margin_usage=found.margin_usage) if self.own_limits and found is not None else found
 
@@ -114,6 +116,26 @@ class TickEngine(Engine):
 
     def records_blocked(self) -> bool:
         return self.v4
+
+    # ------------------------------------------------------------ version 6: the second signals, and the price of every entry
+    def _found(self, bars: Bars, market: Market, value: float, config: ScalpingConfig) -> list[Candidate]:
+        if not self.v6:
+            return super()._found(bars, market, value, config)
+        return signals.evaluate(bars.m1, bars.m5, market.spread, value, config, v2=True)
+
+    def _enter(self, db: Session, row: ScalpAccount, c: Candidate, market: Market, config: ScalpingConfig, limits: Limits,
+               spec: dict[str, Any], value: float, now: datetime) -> tuple[str, dict[str, Any]]:  # fmt: skip
+        problem = plan_problem(config, c.side, c.facts, c.stop_distance, c.target_distance, value, market) if self.v6 else None
+        return (problem.code, problem.facts) if problem is not None else super()._enter(db, row, c, market, config, limits, spec, value, now)
+
+    def _fill_problem(self, db: Session, row: ScalpAccount, p: ScalpPosition, market: Market, config: ScalpingConfig, limits: Limits,
+                      now: datetime) -> str | None:  # fmt: skip
+        if self.v6:
+            facts, value = (p.details or {}).get("signal") or {}, p.money_per_price / p.volume
+            problem = plan_problem(config, p.side, facts, p.stop_distance, p.target_distance, value, market)
+            if problem is not None:
+                return problem.code
+        return super()._fill_problem(db, row, p, market, config, limits, now)
 
     # ------------------------------------------------------------ inputs
     def source(self) -> dict[str, str | None]:

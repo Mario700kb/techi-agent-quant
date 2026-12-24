@@ -534,7 +534,7 @@ class Engine:
             ledger.event(db, now, "decision", "refused", code="tick_value_unavailable")
             return True
         value = tick / size
-        found = signals.evaluate(bars.m1, bars.m5, market.spread, value, config)
+        found = self._found(bars, market, value, config)
         conflict = len({c.side for c in found}) > 1
         for c in found:
             code, facts = (blocked[0], {"blockers": blocked}) if blocked else ("conflicting_signals", {}) if conflict else self._enter(
@@ -543,6 +543,10 @@ class Engine:
                          code=None if code == "reserved" else code,
                          details={"strategy": c.strategy, "side": c.side, "bar_time": bar.isoformat(), **facts})  # fmt: skip
         return bool(found)
+
+    def _found(self, bars: Bars, market: Market, value: float, config: ScalpingConfig) -> list[Candidate]:
+        """The signals of the newest bar."""
+        return signals.evaluate(bars.m1, bars.m5, market.spread, value, config)
 
     def _enter(self, db: Session, row: ScalpAccount, c: Candidate, market: Market, config: ScalpingConfig, limits: Limits,
                spec: dict[str, Any], value: float, now: datetime) -> tuple[str, dict[str, Any]]:  # fmt: skip

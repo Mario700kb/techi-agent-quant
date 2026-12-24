@@ -133,8 +133,8 @@ def relaxed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(protocol.LIVE_V4, "settled_s", 0)
 
 
-def test_the_offer_is_version_5_and_version_1_goes_on_untouched(p4: TickRig) -> None:
-    assert protocol.offered(p4.ctx.settings).sha256 == protocol.PROTOCOL_V5_SHA256
+def test_the_offer_is_version_6_and_version_1_goes_on_untouched(p4: TickRig) -> None:
+    assert protocol.offered(p4.ctx.settings).sha256 == protocol.PROTOCOL_V6_SHA256
     with p4.ctx.database.session() as db:
         bind_terminal(db)
         activate(db, CONFIG, p4.now, protocol_sha256=protocol.PROTOCOL_V1_SHA256)

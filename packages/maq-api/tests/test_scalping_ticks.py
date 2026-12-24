@@ -89,22 +89,23 @@ class TickRig(Rig):
 
     def offer(self, name: str, bid: float, side: str = "BUY", **plan: float) -> None:
         """A signal on a bar that closed a second ago, judged at the tick that is already here."""
-        self.found = [candidate(name, side, **{"target": 4.0, **plan})]  # type: ignore[arg-type]
+        away = -1.9 if side == "BUY" else 1.9  # version 6: the signal's level and the close of its bar
+        self.found = [candidate(name, side, **{"target": 4.0, "level": bid + away, "close": bid, **plan})]  # type: ignore[arg-type]
         closed = self.now - timedelta(seconds=1)
         self.engine.bars = Bars((bar(closed - timedelta(minutes=1), bid),), (bar(closed - timedelta(minutes=5), bid),), "Synthetic-Demo")
         self.force()
 
 
-@pytest.fixture(params=["protocol-3", "protocol-4", "protocol-5"])
+@pytest.fixture(params=["protocol-3", "protocol-4", "protocol-5", "protocol-6"])
 def rig(request: pytest.FixtureRequest, make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch) -> TickRig:
-    """Every test of the tick engine runs under version 3 and again under versions 4 and 5, whose entries, exits and fills are the same (as are
-    the limits with the approved configuration used here).
+    """Every test of the tick engine runs under version 3 and again under versions 4 to 6, whose exits and fills are the same (as are
+    the limits with the approved configuration used here). Version 6 also checks the price of an entry: test_scalping_p6.py.
     The live conditions of version 4 (enough ticks, a settled stream) are tested in test_scalping_p4.py and switched off here."""
     if request.param == "protocol-3":
         return TickRig(make_client(scalping_paper=True, scalping_tick_protocol=True, background_tasks=False), monkeypatch)
     monkeypatch.setitem(protocol.LIVE_V4, "ticks_in_window_min", 0)
     monkeypatch.setitem(protocol.LIVE_V4, "settled_s", 0)
-    version = protocol.PROTOCOL_V4_SHA256 if request.param == "protocol-4" else protocol.PROTOCOL_V5_SHA256
+    version = {"protocol-4": protocol.PROTOCOL_V4_SHA256, "protocol-5": protocol.PROTOCOL_V5_SHA256, "protocol-6": protocol.PROTOCOL_V6_SHA256}[request.param]
     return TickRig(make_client(scalping_paper=True, scalping_tick_protocol=True, background_tasks=False), monkeypatch, version)
 
 

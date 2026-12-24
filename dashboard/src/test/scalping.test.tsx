@@ -302,10 +302,12 @@ it("keeps Intraday PAPER separate: its card is in its own section and the scalpi
   expect(screen.queryByRole("region", { name: "Scalping Experimental PAPER" })).toBeNull();
 });
 
-it("knows protocol 5 and names the broker's session for every protocol that follows it", () => {
+it("knows protocols 5 and 6 and names the broker's session for every protocol that follows it", () => {
   const P4 = "06ca8dd90e0aae144b87522919bca59eb36b12caef5250d8f8bdd789071eef98", P5 = "bbf4d9d136130e1a79bcbd63ca6ba8ec44227d98d0cc3dc6291a46f79aaaec6f";
   const of = (running: string | null, offered: string) => followsSessions({ experiment: running ? { protocol_sha256: running } : null, protocol: { key: "k", sha256: offered, body: {} } } as never);
-  expect(protocolNumber(P5)).toBe(5);
+  const P6 = "dd36c1704d146db2538672d9ca49aa39b5b550ac350ca87df8c6a2db2bf04d1b";
+  expect([P5, P6].map(protocolNumber)).toEqual([5, 6]);
+  expect(of(P5, P6)).toBe(true); // version 5 runs on while version 6 is offered
   expect(of(P4, P5)).toBe(true); // version 4 still runs while version 5 is offered
   expect(of(null, P5)).toBe(true);
   expect(of("aebd7f1079d1695481202965b34ca3b22a5a3066a21305eb76a82ef8e2255ac9", P5)).toBe(false);

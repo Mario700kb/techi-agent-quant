@@ -82,6 +82,30 @@ holds until the next session.
 - Holding time: it must end before the daily close, so 4 hours leave about 18 hours for entries, 12 hours about 10.
 - The virtual account has no reset: a balance of 0 or less halts the run.
 
+## Protocol 6 (operator decision 2026-12-24, OD-52)
+
+`SQ-XAU-SCALP-PAPER-06`, sha256 `dd36c1704d146db2538672d9ca49aa39b5b550ac350ca87df8c6a2db2bf04d1b`, offered instead of protocol 5 by a release that holds it. **Not installed and not
+activated.** A running protocol 5 goes on to its end with its own rules. Limits, sizing, stop and target distances, fills, exits, costs,
+sessions, live conditions and the terminal are those of protocol 5. Two things differ:
+
+| Signals | Protocol 5 | Protocol 6 |
+|---|---|---|
+| M5 trend | EMA20 / EMA50, 0.25 ATR apart | EMA9 / EMA21, 0.25 ATR apart |
+| Context (breakout, pullback) | recorded only | the last 6 completed M5 bars (30 minutes) moved to the signal's side |
+| Pullback touch | previous low at or below EMA20 (high at or above it) | the previous bar contains EMA20 |
+| Reversion | RSI14 without an M5 trend | the same; the trend it reads is the quicker one |
+
+**Entry check** (`risk.plan_problem`), on the pass's own tick when the signal is judged and again at the fill, measured from the close of
+the signal's bar:
+
+- `level_lost`: the bid is back at the signal's level (the broken extreme; EMA20; the extreme of the last two bars) or beyond it, or has
+  moved against the signal by the whole stop distance.
+- `entry_chased`: from the real entry to the plan's own stop and target, net reward/risk after costs is below 1.
+- `stop_too_tight`: the stop is less than 5 spreads of this tick.
+
+A refusal is recorded (`decision refused`, or `position cancelled` at the fill) and the signal is not tried again. Synthetic comparison and
+limits of the evidence: [DECISIONS.md](DECISIONS.md#od-52).
+
 ## Limits (operator decision 2026-12-19, #31; protocols 1 to 4)
 
 | Limit | Value | An operator may |

@@ -98,7 +98,8 @@ def test_the_engine_sizes_with_the_configuration_alone(
     with rig.ctx.database.session() as db:
         body = view.view(db, rig.ctx, rig.now)
     assert body["risk"]["day_limit"] == pytest.approx(0.5 * body["risk"]["day_baseline"], abs=0.02)
-    assert body["protocol"]["key"] == "SQ-XAU-SCALP-PAPER-05"
+    assert body["protocol"]["key"] == "SQ-XAU-SCALP-PAPER-06"  # offered; version 5 is the one that runs
+    assert body["experiment"]["protocol_sha256"] == protocol.PROTOCOL_V5_SHA256
     assert body["config"]["bounds"]["daily_drawdown_limit"] == {
         "min": 0,
         "max": 1.0,
@@ -271,7 +272,7 @@ def test_missing_hours_refuse_no_activation_but_are_recorded(
             db,
             rig.ctx,
             actor="op",
-            protocol_sha256=protocol.PROTOCOL_V5_SHA256,
+            protocol_sha256=protocol.PROTOCOL_V6_SHA256,
             config_sha256=cfg.sha256(cfg.stored(db)),
             data_use_reference="synthetic",
             now=rig.now,

@@ -74,7 +74,7 @@ class ShadowEngine(TickEngine):
 
 
 def official_v4_running(ctx: Any) -> bool:
-    """Whether the official account runs or holds an experiment on the same sessions (version 4 or 5): then the shadow stays silent.
+    """Whether the official account runs or holds an experiment on the same sessions (version 4 to 6): then the shadow stays silent.
     Unknown counts as yes."""
     try:
         with ctx.database.session() as db:

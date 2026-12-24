@@ -43,6 +43,7 @@ export const REFUSAL: Record<string, string> = {
   daily_baseline_missing: "No baseline for the day yet", daily_loss_breaker: "Daily loss breaker", max_drawdown: "Maximum drawdown reached", spread_too_wide: "Spread too wide",
   max_positions: "Maximum positions reached", entry_rate: "Too many entries in the last minute", entry_cooldown: "Cooldown after the last entry", strategy_loss_cooldown: "Cooldown after a loss of the strategy",
   opposite_exposure: "An opposite position is open", same_price_entry: "Too close to an open entry", averaging_down: "Would average down", invalid_stop_or_target: "Invalid stop or target",
+  level_lost: "Price is back at the signal's level", entry_chased: "Price has already run too far", price_moved: "Price moved before the entry",
   stop_too_tight: "Stop too tight", reward_risk_below_minimum: "Reward/risk below the minimum after costs", no_eligible_equity: "No eligible equity", daily_risk_exhausted: "The day's risk is used up",
   aggregate_risk_cap: "Aggregate risk cap reached", volume_below_minimum: "Volume below the minimum lot", sizing_check_failed: "Sizing check failed", duplicate_signal: "Duplicate signal",
   conflicting_signals: "Conflicting signals", tick_value_unavailable: "Tick value unavailable", equity_unavailable: "Equity unavailable", margin_insufficient: "Margin insufficient",

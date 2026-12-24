@@ -1172,8 +1172,10 @@ Doc: `docs/phase-3/SCALPING_EXPERIMENTAL_PAPER.md`; live ticks: `docs/architectu
 - Every ledger write of a tick goes through `ledger.observe_ticks`; `TickEngine.place` moves only when every position
   took the batch. A late tick or one behind a hole never wins and never opens. Never fall back to a polled quote or
   another terminal. `Engine` stays the engine of protocols 1 and 2: keep them byte-identical.
-- Protocol 5 is protocol 4 with the operator's own limits and is the one offered; protocol 4 runs to its end but is not
-  activated again. `SESSIONED` = 4 and 5; never compare with version 4's sha alone.
+- Protocol 6 (OD-52) is the one offered: protocol 5 with `SIGNALS_V2` (`signals.evaluate(v2=True)`: M5 EMA9/21, the 30-minute
+  context, a true touch) and `risk.plan_problem` asked for the signal and again at the fill (`CHECKED_ENTRY`, `TickEngine.v6`).
+  Protocol 5 is protocol 4 with the operator's own limits. A running protocol 3, 4 or 5 goes on to its end with its own rules and is not
+  activated again. `SESSIONED` = 4 to 6; never compare with one version's sha alone.
 - Protocol 4 (offered instead of version 3 under `MAQ_API_SCALPING_TICK_PROTOCOL=1`): the broker's session in New York
   time (`scalping/schedule.py`), live conditions (`protocol.LIVE_V4`), every blocked signal recorded, the loss budget
   per session (ScalpDay key `S`+date, `ledger.ensure_day(since=)` carries the session's booked losses). Protocols 1-3

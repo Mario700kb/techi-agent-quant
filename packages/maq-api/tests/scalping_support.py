@@ -33,9 +33,9 @@ def market(bid: float, at: datetime, spread: float = 0.2) -> Market:
 
 
 def candidate(name: str, side: Any = "BUY", strategy: str | None = None, stop: float = 2.0, target: float = 4.0,
-              atr: float = 1.0) -> Candidate:  # fmt: skip
+              atr: float = 1.0, **facts: float) -> Candidate:  # fmt: skip
     return Candidate(signal_id=f"signal-{name}", strategy=strategy or f"s-{name}", side=side, stop_distance=stop,
-                     target_distance=target, atr=atr, bar_time=NOW)  # fmt: skip
+                     target_distance=target, atr=atr, bar_time=NOW, facts=dict(facts))  # fmt: skip
 
 
 SOURCE = {"terminal_id": EA_SCALPING, "broker_server": "Synthetic-Demo", "account_type": "raw_spread", "account_login_masked": "*****870"}
