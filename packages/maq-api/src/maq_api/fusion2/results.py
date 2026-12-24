@@ -121,10 +121,14 @@ def five_agent_pairs(db: Session, key: str) -> frozenset[str]:
         db.scalars(planned.where(epoch, AiTradePlan.experiment_key == key)))  # fmt: skip
 
 
-def entry_rules_pairs(db: Session, key: str) -> frozenset[str]:
+def entry_rules_pairs(db: Session, key: str, *, current: bool = False) -> frozenset[str]:
     """The pairs of runs whose request stated the entry rules and defined the regimes (``analysis.ENTRY_RULES_EPOCH``).
-    Another request is another entry decision, so they are compared apart, and by four and five agents."""
-    epoch = AnalysisRun.provenance["request_epoch"].as_string().is_not(None)
+    Another request is another entry decision, so they are compared apart, and by four and five agents. ``current``: only
+    the request in use now; pairs of an earlier such request are counted (``superseded_request_pairs``), never pooled."""
+    from maq_api.services.analysis import ENTRY_RULES_EPOCH
+
+    recorded = AnalysisRun.provenance["request_epoch"].as_string()
+    epoch = recorded == ENTRY_RULES_EPOCH if current else recorded.is_not(None)
     ids = select(ShadowPosition.pair_id).where(ShadowPosition.experiment_key == key)
     trades = select(SignalPaperTrade.id).join(AnalysisRun, AnalysisRun.id == SignalPaperTrade.run_id)
     planned = select(AiTradePlan.id).join(AnalysisRun, AnalysisRun.id == AiTradePlan.run_id)
@@ -146,12 +150,12 @@ def exit_pairs(db: Session, key: str) -> dict[str, Any]:
                                           and all(a in p for a in arms))]  # fmt: skip
     judged = sum(bool(p.get("A0")) for p in pairs.values())
     five, rules = five_agent_pairs(db, key), entry_rules_pairs(db, key)
-    later = five | rules
+    later, now = five | rules, entry_rules_pairs(db, key, current=True)
     every, good = good, [p for p in good if p["A0"].pair_id not in later]
     out: dict[str, Any] = {
         "technical": {"judged_pairs": judged, "evaluable_pairs": len(every),
                       "not_evaluable_share": round(1 - len(every) / judged, 4) if judged else None,
-                      "mixed_epochs": bool(later),
+                      "mixed_epochs": bool(later), "superseded_request_pairs": len(rules - now),
                       "held_over_rollover": swap_exposure(db, key), "quality_review": judged >= 20 and 1 - len(every) / judged > 0.05},
         "excursions": excursions([p["A0"] for p in good]), "comparison": None, "arms": None, "five_agent_epoch": None,
         "entry_rules_epoch": None, "entry_rules_five_agent_epoch": None,
@@ -164,8 +168,8 @@ def exit_pairs(db: Session, key: str) -> dict[str, Any]:
         return [(p["A0"].opened_at, (p[policy].realized_r or 0.0) - (p["A0"].realized_r or 0.0)) for p in chosen]
 
     out["comparison"] = comparison(differences(good))
-    for name, members in (("five_agent_epoch", five - rules), ("entry_rules_epoch", rules - five),
-                          ("entry_rules_five_agent_epoch", rules & five)):  # fmt: skip
+    for name, members in (("five_agent_epoch", five - rules), ("entry_rules_epoch", now - five),
+                          ("entry_rules_five_agent_epoch", now & five)):  # fmt: skip
         apart = [p for p in every if p["A0"].pair_id in members]
         out[name] = _apart(differences(apart), len(apart))
     out["technical"]["changed_exits"] = sum(
@@ -199,11 +203,12 @@ def entry_pairs(db: Session, key: str) -> dict[str, Any]:
     # a pair is decided when E0 is closed and the plan has ended (filled and closed, or never filled)
     by_plan = {r.id: r for r in rows}
     five, rules = five_agent_pairs(db, key), entry_rules_pairs(db, key)
-    later = five | rules
+    later, now = five | rules, entry_rules_pairs(db, key, current=True)
     decided: list[tuple[datetime, float]] = []
     second: list[tuple[datetime, float]] = []  # five agents, the earlier request
     third: list[tuple[datetime, float]] = []  # four agents, the request with the entry rules
     fourth: list[tuple[datetime, float]] = []  # five agents, the request with the entry rules
+    superseded: list[tuple[datetime, float]] = []  # an earlier request with entry rules: only counted
     compared: list[ShadowPosition] = []
     missed = uncovered = 0
     for plan_id, pair in entered.items():
@@ -215,7 +220,7 @@ def entry_pairs(db: Session, key: str) -> dict[str, Any]:
         if finished and max(x.max_gap_seconds or 0.0 for x in (market, source, limit) if x) > MAX_PAIR_GAP_SECONDS:
             uncovered += 1  # a fill or an exit may have been missed
             continue
-        into = ((fourth if plan_id in five else third) if plan_id in rules
+        into = (superseded if plan_id in rules - now else (fourth if plan_id in five else third) if plan_id in now
                 else second if plan_id in five else decided)  # fmt: skip
         if finished and plan_id not in later:
             compared += [x for x in (market, limit) if x is not None]
@@ -233,6 +238,7 @@ def entry_pairs(db: Session, key: str) -> dict[str, Any]:
             "seconds_to_fill_median": round(statistics.median(waited), 1) if waited else None,
             "entry_improvement_r_median": round(statistics.median(better), 4) if better else None,
             "initial_risk_difference_median": round(statistics.median(risk), 2) if risk else None,
+            "superseded_request_pairs": len(superseded),
             "mixed_epochs": bool(later),  # counts and medians of this block cover both epochs; comparisons never do
             "entered_only_at_market": missed, "held_over_rollover": swap_exposure(db, key),
             "reasons": dict(Counter(r.reason for r in rows if r.reason)),

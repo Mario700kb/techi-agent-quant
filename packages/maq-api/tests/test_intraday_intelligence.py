@@ -4,11 +4,15 @@ reasons and the separate epochs. No provider is contacted; every row is syntheti
 
 from __future__ import annotations
 
+import contextlib
 import json
+import random
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -32,14 +36,19 @@ from maq_api.fusion2 import results, shadow
 from maq_api.scheduling import context as scheduler_context
 from maq_api.services import ai_accounts, ai_diagnostics, api_agents, signal_paper
 from maq_api.services.agents import agent_stats, left_out
+from maq_api.services.ai_context import RequestFormat
 from maq_api.services.analysis import (
     CORE_AGENTS,
+    ENTRY_RULES_EPOCH,
+    HOLD_REMINDED,
     RESEARCH_AGENTS,
     AnalysisError,
     accepted_schema,
     build_provider_agents,
+    hold_reminder,
     schema_for,
 )
+from maq_api.services.stops import stop_units
 from maq_core.config import load_config
 from tests.factories import research_signal
 
@@ -414,13 +423,121 @@ def test_the_snapshot_states_the_configuration_in_use(
     )
     assert (
         client.get(f"/api/v1/analysis-runs/{done['run_id']}").json()["provenance"]["request_epoch"]
-        == "entry-rules/1"
+        == ENTRY_RULES_EPOCH
     )
     settings = service._entry_settings("mt5")
     changed = ({**settings[1], "max_stop_atr": 2.0}, {**settings[2], "min_reward_risk": 1.5})
     monkeypatch.setattr(service, "_entry_settings", lambda _e: (settings[0], *changed, settings[3]))
-    again = service._entry_rules("EURUSD", seen[0]["stop_units"], 1.1)
+    tick = SimpleNamespace(**seen[0]["tick"])
+    again = service._entry_rules("EURUSD", seen[0], tick, 0, seen[0]["symbol_info"]["point"])
     assert (again["max_stop_atr"], again["min_reward_risk"]) == (2.0, 1.5)
+
+
+def walk(seed: int, count: int = 40, size: float = 4.0) -> list[dict[str, Any]]:
+    """Synthetic bars around 5000."""
+    g, price, out = random.Random(seed), 5000.0, []
+    for i in range(count):
+        steps = [price]
+        for _ in range(6):
+            steps.append(steps[-1] + g.gauss(0, size / 2))
+        price = steps[-1]
+        out.append(
+            {
+                "time": f"b{i}",
+                "open": steps[0],
+                "high": max(steps),
+                "low": min(steps),
+                "close": price,
+            }
+        )
+    return out
+
+
+def final_distance(
+    side: str, entry: float, spread: float, width: float, floor: float, bars: Any, cfg: Any, stop: float
+) -> float | None:
+    """The stop distance the entry would use for this proposal, or None when it refuses the plan."""
+    if stop < floor - 1e-9:
+        return None
+    out = signal_paper.structure_stop(side, entry, stop, spread, width, bars, cfg)
+    return None if isinstance(out, str) else float(out["used_distance"]) if out else stop
+
+
+def test_a_stop_at_the_stated_distance_is_kept_and_a_closer_one_is_not() -> None:
+    """The number the agents read is the number the entry's own checks use, on both sides."""
+    cfg = {"enabled": True, "lookback_bars": 20, "buffer_atr": 0.1, "buffer_spread": 2.0, "max_stop_atr": 3.0}  # fmt: skip
+    kept = closed = swings = 0
+    for seed in range(300):
+        bars, spread, level = walk(seed), (0.05, 0.3, 2.0)[seed % 3], (0, 250)[seed % 2]
+        bid = round(bars[-1]["close"], 2)
+        ask = round(bid + spread, 2)
+        units = stop_units(2, 0.01, bid, ask, bars)
+        width, pip = units["atr14_price"], units["pip_size"]
+        closest = signal_paper.closest_stops(
+            bid, ask, width, bars, cfg, stops_level=level, point=0.01
+        )
+        stated = signal_paper.stated_rules(cfg, None, units, closest=closest)
+        floor = signal_paper.closest_stop(ask - bid, width, level, 0.01)
+        for side, entry in (("BUY", ask), ("SELL", bid)):
+
+            final = partial(final_distance, side, entry, ask - bid, width, floor, bars, cfg)
+            number = stated["min_stop_loss_pips"][side]
+            if number == signal_paper.NOT_TRADEABLE:
+                closed += 1
+                assert all(
+                    final(p * pip) is None for p in range(1, stated["max_stop_loss_pips"] + 500, 7)
+                )
+                continue
+            kept += 1
+            assert number <= stated["max_stop_loss_pips"]
+            assert final(number * pip) == pytest.approx(number * pip, abs=pip)  # at most rounding
+            nearer = final((number - 2) * pip)
+            assert nearer is None or nearer > (number - 2) * pip  # refused or widened, never kept
+            swings += nearer is not None
+    assert kept > 300 and closed > 20 and swings > 100  # every branch was met
+
+
+def test_the_stated_closest_stop_covers_the_cases_without_a_swing_rule() -> None:
+    bars = walk(1)
+    of = signal_paper.closest_stops
+    assert of(5000, 5000.2, 6.0, bars, None) == {"BUY": 3.0, "SELL": 3.0}  # the general minimum
+    assert of(5000, 5002.0, 6.0, None, {"enabled": True}) == {
+        "BUY": pytest.approx(10.0),
+        "SELL": pytest.approx(10.0),
+    }
+    assert set(of(5000, 5000.2, 6.0, bars, None, engine=signal_paper.BINANCE_SPOT)) == {"BUY"}
+    assert of(5000, 5000.2, None, bars, None) == {}
+    assert signal_paper.stated_rules(None, None, {}, closest={})["min_stop_loss_pips"] is None
+
+
+def test_only_the_two_agents_that_left_it_out_are_reminded_of_the_hold_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: dict[str, tuple[str, str]] = {}
+    call = api_agents.ApiCall(json.dumps(signal("x", "HOLD")), MODEL, None)
+
+    def completion(account: Any, *_a: Any, **_k: Any) -> Any:
+        return lambda system, prompt: sent.update({account.provider: (system, prompt)}) or call
+
+    monkeypatch.setattr(api_agents, "completion_for", completion)
+    accounts = {
+        n: api_agents.ResolvedAccount("a", n, MODEL, 30, "synthetic") for n in RESEARCH_AGENTS
+    }
+    for compact in (False, True):
+        for agent in build_provider_agents(
+            load_config(ROOT / "config"),
+            list(RESEARCH_AGENTS),
+            str(ROOT),
+            accounts=accounts,
+            request_format=RequestFormat(compact_context=compact),
+        ):
+            with contextlib.suppress(api_agents.MalformedResponseError):
+                agent.generate_signal({"symbol": "XAUUSD"})
+        for name in RESEARCH_AGENTS:
+            assert sent[name][1].endswith(hold_reminder()) is (name in HOLD_REMINDED), name
+            assert (hold_reminder().strip() in "".join(sent[name])) is (name in HOLD_REMINDED)
+        assert len({sent[n][1] for n in ("gpt", "claude", "gemini")}) == 1
+    assert all(reason in hold_reminder() for reason in ai_diagnostics.AGENT_HOLD_REASONS)
 
 
 @pytest.mark.parametrize("structure", [None, {"enabled": False, "max_stop_atr": 3.0}])
@@ -609,7 +726,7 @@ def test_pairs_of_the_new_request_are_never_pooled_with_the_earlier_ones(
     at, key = datetime(2026, 12, 1, tzinfo=UTC), shadow.TRAIL_EXPERIMENT
     five, rules = (
         {"config": {"decision_epoch": "five-agent-entry/1"}},
-        {"request_epoch": "entry-rules/1"},
+        {"request_epoch": ENTRY_RULES_EPOCH},
     )
     with db(client).session() as session:
         session.add(ShadowExperiment(key=key, kind="exit_pair", protocol={}, protocol_sha256="x", status="running",
@@ -642,14 +759,15 @@ def test_entry_pairs_of_the_new_request_are_compared_apart_too(client: TestClien
     at, key = datetime(2026, 12, 1, tzinfo=UTC), shadow.ENTRY_EXPERIMENT
     five, rules = (
         {"config": {"decision_epoch": "five-agent-entry/1"}},
-        {"request_epoch": "entry-rules/1"},
+        {"request_epoch": ENTRY_RULES_EPOCH},
     )
+    old = {"request_epoch": "entry-rules/1"}
     with db(client).session() as session:
         session.add(ShadowExperiment(key=key, kind="entry_plan", protocol={}, protocol_sha256="x", status="running",
                                      observation_start=at, data_use_reference="synthetic"))  # fmt: skip
         session.flush()
         for i, facts in enumerate(
-            [{}, {}, {}, {}, five, five, five, rules, rules, {**five, **rules}]
+            [{}, {}, {}, {}, five, five, five, rules, rules, {**five, **rules}, {**five, **old}, old]
         ):
             run = AnalysisRun(source_key=f"n{i}", source="operator", data_origin="demo", instrument="XAUUSD", timeframe="M15",
                               started_at=at, status="completed", simulated=False, provenance=facts)  # fmt: skip
@@ -671,3 +789,6 @@ def test_entry_pairs_of_the_new_request_are_compared_apart_too(client: TestClien
         seen[k]["pairs"]
         for k in ("five_agent_epoch", "entry_rules_epoch", "entry_rules_five_agent_epoch")
     ] == [3, 2, 1]
+    assert (
+        seen["technical"]["superseded_request_pairs"] == 2
+    )  # an earlier request: counted, never pooled

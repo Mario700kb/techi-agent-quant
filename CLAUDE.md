@@ -193,7 +193,9 @@ ADR-0010; the three mode constants implement the ADR-0010 Amendment 1 draft.
   it, else HOLD. The regime ratio 0.66 is never lowered.
 - The request states the live entry limits (snapshot `entry_rules`, `signal_paper.stated_rules` from the same settings as the
   entry, `analysis._entry_settings`): never write a configured number into `system_prompt.md`. Such runs record
-  `provenance.request_epoch`; `fusion2.results` never pools them with earlier pairs.
+  `provenance.request_epoch`; `fusion2.results` never pools them with earlier pairs, nor two such epochs (a changed request is a
+  new `ENTRY_RULES_EPOCH`). `min_stop_loss_pips` comes from `signal_paper.closest_stops` (the entry's own two checks): never a second
+  rule. `hold_reminder` goes to `HOLD_REMINDED` only; an answer without `hold_reason` is never refused.
 - A HOLD has one of four sources, never mixed: the agent's `hold_reason`, the votes, the regime
   (`ai_diagnostics.fused_hold_reason`), or a decision refused at entry (`paper_trade.reason_code`).
 - Reserve plan: only when the leading plan is refused as a plan (`signal_paper.PLAN_REFUSALS`) the next agreeing agent's plan

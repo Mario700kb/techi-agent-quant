@@ -1854,7 +1854,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 <a id="od-51"></a>
 ### OD-51 · [P1] Intraday: usable NVIDIA answers, live entry rules in the prompt, a reserve plan (2026-12-23)
 
-- **Status: DECIDED 2026-12-23** (operator). Development is approved; the installation needs its own approval.
+- **Status: DECIDED 2026-12-23** (operator); installed 2026-12-23 with v03.33.0-rc1. Its amendment of 2026-12-24 is below.
 - **Finding:** NVIDIA: 35 of 96 answers refused between 2026-12-21 and 2026-12-23, mostly for a missing field the system does not use
   (`volume`) or needs only for a trade (`ttl_minutes`). 12 of 92 decisions to trade were refused for the plan of one agent
   although another agent had voted the same side. The prompt named neither the entry limits nor the meaning of the regimes.
@@ -1871,6 +1871,13 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Acceptance after the installation:** NVIDIA at least 90 % usable answers in its first 80 analyses, else its removal from the schedule is
   proposed; at least 95 % of the HOLDs with a reason; the prompt goes back when usable answers fall below 95 % (Claude, GPT,
   DeepSeek) or 90 % (Gemini).
+- **Amendment 2026-12-24** (operator; development only, installed only after the first 80 analyses of `entry-rules/1`):
+  - `entry_rules.min_stop_loss_pips` states, for BUY and SELL, the closest stop the entry keeps at the snapshot's quote, or
+    `not_tradeable`. It comes from the entry's own checks (`signal_paper.closest_stops`); the entry computes them again and decides alone.
+  - The requests of DeepSeek and NVIDIA end with a reminder of `hold_reason` (15 of their 26 HOLDs had none). An answer without it stays
+    valid.
+  - Such runs carry `entry-rules/2`. Experiment pairs of `entry-rules/1` are counted (`superseded_request_pairs`), never pooled.
+  - Unchanged: votes, weights, quorum, thresholds, regime rule, risk limits, every server check.
 
 <a id="od-50"></a>
 ### OD-50 · [P3] The dollar/silver intraday hypotheses are closed (2026-12-23)

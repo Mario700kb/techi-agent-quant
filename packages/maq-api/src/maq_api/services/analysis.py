@@ -100,7 +100,10 @@ EXTRA_AGENTS = ("nvidia",)  # v03.25.0: in the fusion of a run only when that ru
 FIVE_AGENT_EPOCH = "five-agent-entry/1"
 #: runs whose request states the live entry rules, defines the regimes and asks for a HOLD reason: results before and
 #: after are never pooled (``fusion2.results``)
-ENTRY_RULES_EPOCH = "entry-rules/1"
+#: /2 (2026-12-24): also the closest stop of each side, and DeepSeek and NVIDIA are asked for the reason once more
+ENTRY_RULES_EPOCH = "entry-rules/2"
+#: agents that often left ``hold_reason`` out (2026-12-24: 15 of 26 HOLDs): their request ends with ``hold_reminder``
+HOLD_REMINDED = ("deepseek", "nvidia")
 #: operator decision 2026-12-17: with five valid answers three agents must agree on the regime. Four or fewer keep the
 #: 0.66 ratio of fusion_config.yaml (3 of 4, 2 of 3, 2 of 2), which is never lowered.
 FIVE_AGENT_REGIME = {5: 3}
@@ -173,6 +176,14 @@ def accepted_schema(name: str, schema: dict[str, Any]) -> dict[str, Any]:
     own["if"] = {"properties": {"action": {"enum": ["BUY", "SELL"]}}, "required": ["action"]}
     own["then"] = {"required": ["ttl_minutes"]}
     return own
+
+
+def hold_reminder() -> str:
+    """The last lines of the request of a ``HOLD_REMINDED`` agent. An answer without the reason stays valid."""
+    from maq_api.services.ai_diagnostics import AGENT_HOLD_REASONS
+
+    return ("\nCheck before you answer: when `action` is \"HOLD\", the JSON object also has the top-level field "
+            f"`hold_reason`, with exactly one of: {', '.join(AGENT_HOLD_REASONS)}. Leave it out for BUY and SELL.\n")  # fmt: skip
 
 
 def drop_unused(signal: dict[str, Any], schema: dict[str, Any]) -> None:
@@ -1126,8 +1137,10 @@ class AnalysisService:
         snapshot["stop_units"] = stop_units(spec["digits"], spec["point"], tick.bid, tick.ask,
                                             [{"high": b.high, "low": b.low, "close": b.close}
                                              for b in bars])  # fmt: skip
-        snapshot["entry_rules"] = self._entry_rules(instrument, snapshot["stop_units"], tick.ask)
         snapshot.update(_fresh_context(instrument, timeframe, rates, last_bar, tick, extra, now))
+        snapshot["entry_rules"] = self._entry_rules(
+            instrument, snapshot, tick, spec["stops_level"], spec["point"]
+        )
         current = verdict.current and bars_ok
         provenance = {
             "kind": "live_market" if current else "historical_market",
@@ -1207,9 +1220,11 @@ class AnalysisService:
         # The unit of stop_loss_pips / take_profit_pips, the spread and the ATR (2026-11-18).
         rates = [{"high": b.high, "low": b.low, "close": b.close} for b in bars]
         units = stop_units(spec.digits, spec.point, tick.bid, tick.ask, rates)
-        snapshot.update(stop_units=units, entry_rules=self._entry_rules(instrument, units, tick.ask))
-        snapshot.update(_fresh_context(instrument, timeframe, snapshot_rates, last_bar, tick,
-                                       extra or {}, now))  # fmt: skip
+        snapshot.update(stop_units=units, **_fresh_context(instrument, timeframe, snapshot_rates, last_bar, tick,
+                                                           extra or {}, now))  # fmt: skip
+        snapshot["entry_rules"] = self._entry_rules(
+            instrument, snapshot, tick, spec.stops_level, spec.point
+        )
         current = verdict.current and bars_ok
         provenance = {
             "kind": "live_demo" if current else "historical_demo",
@@ -1483,7 +1498,8 @@ class AnalysisService:
         return (risk_model.trade_level.per_trade_risk, risk_model.structure_stop.model_dump(mode="json"),
                 entry_cfg, paper_cfg)  # fmt: skip
 
-    def _entry_rules(self, instrument: str, units: dict[str, Any], price: float) -> dict[str, Any]:
+    def _entry_rules(self, instrument: str, snapshot: dict[str, Any], tick: Any, stops_level: Any,
+                     point: Any) -> dict[str, Any]:  # fmt: skip
         """The entry limits of this instrument's ledger as the agents read them (snapshot ``entry_rules``); empty when they
         cannot be read: the request then states none, as before."""
         from maq_api.services import signal_paper
@@ -1491,10 +1507,15 @@ class AnalysisService:
         engine = self.market_for(instrument)[0]
         try:
             _, structure_cfg, entry_cfg, _ = self._entry_settings(engine)
+            units = snapshot["stop_units"]
+            closest = signal_paper.closest_stops(tick.bid, tick.ask, units.get("atr14_price"), _structure_bars(snapshot),
+                                                 structure_cfg, stops_level=stops_level, point=point, engine=engine)  # fmt: skip
+            return signal_paper.stated_rules(
+                structure_cfg, entry_cfg, units, engine=engine, price=tick.ask, closest=closest
+            )
         except Exception:  # an invalid engine profile: the entry itself refuses it
             log.exception("the entry rules could not be read")
             return {}
-        return signal_paper.stated_rules(structure_cfg, entry_cfg, units, engine=engine, price=price)
 
     def _open_paper(self, session: Session, run_id: str, request_id: str, instrument: str,
                     payload: dict[str, Any],
@@ -1514,9 +1535,7 @@ class AnalysisService:
             engine, market = self.market_for(instrument)
             per_trade, structure_cfg, entry_cfg, paper_cfg = self._entry_settings(engine)
             # F17-B3: the swing levels come from the completed bars and the forming bar.
-            bars = list((snapshot or {}).get("rates") or [])
-            if (snapshot or {}).get("forming_bar"):
-                bars.append(snapshot["forming_bar"])  # type: ignore[index]
+            bars = _structure_bars(snapshot)
             # MT5 only: the plans of the other agents that voted this side, for a leading plan refused as a plan
             leading = ((payload.get("fusion") or {}).get("representative_signal") or {}).get("model")
             others = (signal_paper.agreeing_plans(payload.get("signals") or [], str(final["action"]).upper(), leading)
@@ -1939,6 +1958,13 @@ def _fresh_context(instrument: str, timeframe: str, rates: list[dict[str, Any]],
     }  # fmt: skip
 
 
+def _structure_bars(snapshot: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """The bars the swing rule reads: the completed ones and the forming one."""
+    bars = list((snapshot or {}).get("rates") or [])
+    forming = (snapshot or {}).get("forming_bar")
+    return [*bars, forming] if forming else bars
+
+
 def _last_bar_time(snapshot: dict[str, Any] | None) -> datetime | None:
     """Open time of the last completed bar the analysis saw (for the paper re-check)."""
     from maq_api.services.ingest import parse_time
@@ -2004,6 +2030,11 @@ def build_provider_agents(
         def prompter(own: dict[str, Any]) -> Callable[[dict[str, Any]], str]:
             return lambda snapshot: build_prompt(snapshot, own)
 
+        def with_hold_reminder(
+            build: Callable[[dict[str, Any]], str],
+        ) -> Callable[[dict[str, Any]], str]:
+            return lambda snapshot: build(snapshot) + hold_reminder()
+
         api, defaults = config.deepseek.api, config.deepseek.request_defaults
         deepseek = api_agents.DeepSeekParams(api.base_url, defaults.temperature, defaults.top_p,
                                              defaults.max_tokens, bool(defaults.thinking))  # fmt: skip
@@ -2016,6 +2047,8 @@ def build_provider_agents(
             effective = request_format.for_agent(name)  # per-provider compact context (2026-12-01)
             if effective.compact_context:  # A7 experimental, off by default
                 system_prompt, prompt_for = ai_context.build(system_prompt, own, effective)
+            if name in HOLD_REMINDED:
+                prompt_for = with_hold_reminder(prompt_for)
             agents.append(api_agents.ApiSignalAgent(
                 name=name, account=account,
                 provider_label=f"{ai_providers.PROVIDERS[name].label} API",

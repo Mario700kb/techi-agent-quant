@@ -397,20 +397,69 @@ DEFAULT_ENTRY_CHECKS: dict[str, Any] = {"require_take_profit": True, "min_reward
                                         "commission_per_lot": 0.0}  # fmt: skip
 
 
+#: ``entry_rules.min_stop_loss_pips`` of a side on which every stop would be refused at the snapshot's quote
+NOT_TRADEABLE: Final = "not_tradeable"
+
+
+def closest_stop(spread: float, atr_value: float, stops_level: Any, point: Any) -> float:
+    """The closest a stop may sit to the entry before the swing rule, in price: a closer one is refused."""
+    from maq_api.services.stops import minimum_distance
+
+    return max(minimum_distance(spread, atr_value), float(stops_level or 0) * float(point or 0))
+
+
+def closest_stops(bid: float, ask: float, atr_value: float | None, bars: list[dict[str, Any]] | None,
+                  structure_cfg: dict[str, Any] | None, *, stops_level: Any = 0, point: Any = 0,
+                  engine: str = MT5) -> dict[str, float | None]:  # fmt: skip
+    """The closest stop distance of each side that the entry would keep as it is at this quote, from the entry's own two
+    checks (``closest_stop``, ``structure_stop``); None when that side has no valid stop now. For the agents only: the
+    entry computes both again at its own price. Spot is long only, so it states BUY."""
+    if not atr_value or atr_value <= 0:
+        return {}
+    spread = max(ask - bid, 0.0)
+    minimum = closest_stop(spread, atr_value, stops_level, point)
+    out: dict[str, float | None] = {}
+    for side, entry in (("BUY", ask), ("SELL", bid))[: 1 if engine == BINANCE_SPOT else 2]:
+        kept = structure_stop(side, entry, minimum, spread, atr_value, bars, structure_cfg)
+        if kept is None:  # no swing rule or no bars: the general minimum
+            out[side] = minimum
+        else:
+            out[side] = None if isinstance(kept, str) else float(kept["used_distance"])
+    return out
+
+
 def stated_rules(structure_cfg: dict[str, Any] | None, entry_cfg: dict[str, Any] | None,
-                 units: dict[str, Any], *, engine: str = MT5, price: float = 0.0) -> dict[str, Any]:  # fmt: skip
+                 units: dict[str, Any], *, engine: str = MT5, price: float = 0.0,
+                 closest: dict[str, float | None] | None = None) -> dict[str, Any]:  # fmt: skip
     """The limits ``open_from_signal`` applies with these settings, for the agents' snapshot. Read from the same values and
-    defaults as the checks, so the request never states a limit the entry does not have. ``units``: the snapshot's ``stop_units``."""
+    defaults as the checks, so the request never states a limit the entry does not have. ``units``: the snapshot's
+    ``stop_units``; ``closest``: ``closest_stops`` at the snapshot's quote."""
     checks = {**DEFAULT_ENTRY_CHECKS, **(entry_cfg or {})}
     farthest = float(structure_cfg.get("max_stop_atr", 3.0)) if structure_cfg and structure_cfg.get("enabled") else None
     commission = max(float(checks.get("commission_per_lot") or 0.0), 0.0)
     if engine == BINANCE_SPOT:  # as in ``sized_entry``: the taker fee on both sides, at this price
         commission = max(commission, 2 * SPOT_FEE_RATE * price)
     atr_value, pip = units.get("atr14_price"), units.get("pip_size")
+    limit = (
+        math.floor(farthest * atr_value / pip + RISK_EPSILON)
+        if farthest and atr_value and pip
+        else None
+    )
+
+    def pips(distance: float | None) -> int | str:
+        """Whole pips, rounded away from the entry; never above the farthest stop (a stop there is widened by less than a pip)."""
+        if distance is None:
+            return NOT_TRADEABLE
+        needed = math.ceil(round(distance / float(pip or 1.0), 6))
+        return needed if limit is None else min(needed, limit)
+
     return {
         "min_reward_risk": max(float(checks.get("min_reward_risk") or 1.0), 1.0),
         "max_stop_atr": farthest,
-        "max_stop_loss_pips": math.floor(farthest * atr_value / pip + RISK_EPSILON) if farthest and atr_value and pip else None,
+        "max_stop_loss_pips": limit,
+        "min_stop_loss_pips": {side: pips(d) for side, d in closest.items()}
+        if closest and pip
+        else None,
         "commission_per_lot": round(commission, 10),
         "take_profit_required": bool(checks.get("require_take_profit", True)),
         "max_ttl_minutes": MAX_TTL_MINUTES,
@@ -703,10 +752,7 @@ def sized_entry(session: Session, monitor: Any, *, side: str, instrument: str,
     # distance is checked now, with the current spread and the broker's minimum stop level.
     distance = sl_pips * pip
     spread = max(ask - bid, 0.0)
-    from maq_api.services.stops import minimum_distance
-
-    minimum = max(minimum_distance(spread, atr_value),
-                  float(spec.get("stops_level") or 0) * float(spec.get("point") or 0))  # fmt: skip
+    minimum = closest_stop(spread, atr_value, spec.get("stops_level"), spec.get("point"))
     if distance < minimum:
         return Refusal(f"stop too tight: {distance:g} from the entry, minimum {minimum:g} "
                        f"(5 x spread {spread:g}, 0.5 x ATR {atr_value:g}, broker stop level)", "stop_too_tight",
