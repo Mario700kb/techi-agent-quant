@@ -1,0 +1,35 @@
+{
+  "schema": "techi-ops-record/1",
+  "what": "Research worker with lesson policy 3 (techi-dev-learning-policy/3)",
+  "installed_at": "2026-12-24T14:21:46Z",
+  "commit": "4da895e4de2eb48c8dfddbbc3c6a601d4ec66a1e",
+  "approval": "operator, 2026-12-24 (chat): 'e miratoj' (I approve it), in answer to the question about installing the research worker with Learning v2, recreating only the worker",
+  "worker_image": "sha256:f47e6be8e92b31e7d62e74c9ffbe85a12c8608981a19ceaa9ca636fe0ac5342c",
+  "rollback_image": "sha256:f161e38ae1d044e7be6e153700daef9479c9945c524872c1d2f27655237c6086 (commit e050e51, lesson policy 2; kept on the host)",
+  "policy_sha256": "a3708ef0ca948d7cf68b85bd2ad1a6ec77155c648eb9dcfd8d11fba105a32586",
+  "changed": [
+    "one line of the research worker's env file (its image)",
+    "one container recreated: the research worker"
+  ],
+  "unchanged": [
+    "sandbox image 0aa524da1fa1",
+    "launcher",
+    "compose file",
+    "api",
+    "database and schema",
+    "both terminals",
+    "every engine",
+    "G1-G5"
+  ],
+  "before": "queue idle: no open job, no open campaign; checks and both dry runs passed, one line differs",
+  "after": {
+    "worker": "healthy, 0 restarts, policy read in the running container",
+    "other_containers": "same container ids",
+    "queue": "no open job; campaigns 48 completed, 7 cancelled, the same as before",
+    "last_check": "2026-12-24T14:22:53Z"
+  },
+  "not_done": [
+    "no campaign was run, so no effect on strategies is claimed",
+    "the rollback was only rehearsed as a dry run"
+  ]
+}

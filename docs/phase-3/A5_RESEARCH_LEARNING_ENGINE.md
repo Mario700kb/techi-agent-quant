@@ -104,8 +104,8 @@ A pass only at N_eff is **CONDITIONAL**, never a pass. The G4 threshold (DSR ≥
 ### Lesson policy 3 (`techi-dev-learning-policy/3`, 2026-12-23)
 
 **Deployment:** the api has it since v03.33.0-rc1 (2026-12-23). The research worker, which writes the lessons into a generation
-request, still runs policy 2 (image of `e050e51`): a new campaign must wait until the worker image of `4da895e` is installed
-(prepared 2026-12-24, needs approval).
+request, has it since 2026-12-24 14:21 UTC (image of `4da895e`, [record](../evidence/ops/RESEARCH_WORKER_20261224.json)). No
+campaign has run under policy 3 yet.
 
 The generator's lessons no longer turn past net into advice.
 
