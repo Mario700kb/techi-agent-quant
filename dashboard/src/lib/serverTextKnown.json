@@ -256,6 +256,7 @@
   "Technical failure: the run produced no evidence.",
   "Inconclusive: {failed} of {runs} evaluation runs did not complete for technical reasons; no financial conclusion for {open} strategy version(s). {rejected} version(s) were fully evaluated and rejected; {done} runs produced evidence.",
   "Inconclusive: {failed} AI generation request(s) failed and produced no strategy version; no evaluation run was planned, so there is no financial conclusion.",
+  "Inconclusive: no idea reached a backtest (none was proposed, or every one was refused or stopped before it), so there is no financial conclusion.",
   "No qualified candidate after a complete evaluation ({done} runs, {rejected} version(s) rejected).",
   "No qualified candidate after a complete evaluation ({done} runs, {rejected} version(s) rejected). AI improvement incomplete: {failed} failed AI request(s) ({cost} USD) produced no version; the backtests are unaffected.",
   "{count} candidate(s); evaluation {evaluation}.",

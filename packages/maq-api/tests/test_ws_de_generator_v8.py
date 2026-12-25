@@ -47,7 +47,7 @@ MANAGEMENT = {"trailing_atr": 1.0, "trailing_activation_atr": 0.0, "breakeven_tr
 
 
 def _new(w: dict[str, Any]) -> dict[str, Any]:
-    """A new campaign's generation block as the route sends it (no ``generator``: the techi-generator/8 default)."""
+    """A new campaign's generation block as the route sends it (no ``generator``: the server's default)."""
     return {"model": MODEL, "templates": [w["m15"]]}
 
 
@@ -63,15 +63,19 @@ def v3_proposal(**over: Any) -> dict[str, Any]:
     return body
 
 
-def test_new_campaigns_record_generator_8_and_an_explicit_null_keeps_the_earlier_generator(
+def test_new_campaigns_record_generator_9_and_an_explicit_null_keeps_the_earlier_generator(
     world: dict[str, Any],
 ) -> None:
     w = world
     with _db(w["client"]).session() as db:
         new = campaigns.create(db, w["actor"], _body(w, generation=_new(w)))
+        pinned = campaigns.create(db, w["actor"], _body(w, name="pinned", generation={
+            "model": MODEL, "templates": [w["m15"]], "generator": "techi-generator/8"}))  # fmt: skip
         legacy = campaigns.create(db, w["actor"], _body(w, name="legacy", generation={
             "model": MODEL, "templates": [w["m15"]], "generator": None}))  # fmt: skip
-        assert new["content"]["generation"]["generator"] == "techi-generator/8"
+        assert new["content"]["generation"]["generator"] == "techi-generator/9"
+        assert pinned["content"]["generation"]["generator"] == "techi-generator/8"
+        assert not campaigns.is_v9(pinned["content"]) and campaigns.classifier_of(pinned["content"]) == 1
         assert (
             "generator" not in legacy["content"]["generation"]
         )  # the earlier body: no field at all
@@ -85,7 +89,7 @@ def test_a_v8_initial_generation_carries_the_blocks_and_a_3_candidate_registers_
     world: dict[str, Any],
 ) -> None:
     w = world
-    key = _start(w, generation=_new(w))
+    key = _start(w, generation={**_new(w), "generator": "techi-generator/8"})
     _tick(w, key)
     [req] = _state(w, key)["ai"]
     intel = req["intelligence"]
@@ -144,7 +148,7 @@ def test_a_v8_initial_generation_carries_the_blocks_and_a_3_candidate_registers_
 def _existing(w: dict[str, Any], **generation: Any) -> str:
     lead = _m15_strategy(w)
     return _start(w, mode="existing", strategies=[lead], roles={lead: {"kind": "independent_hypothesis"}},
-                  generation={"model": MODEL, "templates": [w["m15"]], **generation},
+                  generation={"model": MODEL, "templates": [w["m15"]], "generator": "techi-generator/8", **generation},
                   limits={"max_generated": 2, "max_iterations": 1, "max_backtests": 40, "max_duration_hours": 24,
                           "max_ai_usd": 1.0})  # fmt: skip
 

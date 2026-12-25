@@ -33,7 +33,7 @@ from maq_api.db.models import (
 )
 from maq_api.factory import campaign as campaigns
 from maq_api.factory import candidates as cands
-from maq_api.factory import evidence, generator, research, wire_v8
+from maq_api.factory import evidence, generator, generator_v9, research, wire_v8
 from maq_api.factory.spec import load
 from maq_api.services.api_agents import ApiCall
 
@@ -108,10 +108,11 @@ class FakeModel:
 
 
 def _as_wire(text: str, prompt: str) -> str:
-    """v03.14.1: a techi-wire-v8/1 request gets the fixture's canonical candidates in the wire form (translated by
+    """v03.14.1: a techi-wire-v8/1 (or -v9/1: the same candidate form) request gets the fixture's canonical candidates in the wire form (translated by
     ``wire_v8.to_wire``, the inverse of the production translation); anything that is not a canonical answer (a
     wire answer, a cut-off or malformed text) is returned unchanged."""
-    if f"RESPONSE_FORMAT = {wire_v8.WIRE_FORMAT}" not in prompt:
+    if (f"RESPONSE_FORMAT = {wire_v8.WIRE_FORMAT}" not in prompt
+            and f"answer format {generator_v9.WIRE_FORMAT}" not in prompt):  # fmt: skip
         return text
     try:
         data = json.loads(text)

@@ -55,6 +55,13 @@
   "lifecycle.reason_required": "a reason of at least 3 characters is required",
   "lifecycle.unknown_action": "unknown lifecycle action {action}",
   "lifecycle.unknown_version": "unknown strategy version or draft {id}",
+  "objective.cost_heavy": "over {minutes} minutes the round trip costs {share}% of the typical move ({stress}% under stress)",
+  "objective.hold_above_bounds": "the objective asks to hold at least {asked} minutes; this style and timeframe allow at most {allowed}",
+  "objective.hold_below_bounds": "the objective asks to close within {asked} minutes; the shortest time limit of this style and timeframe is {allowed}",
+  "objective.hold_contradiction": "the objective asks to hold at least {low} and at most {high} minutes",
+  "objective.more_ideas_than_slots": "the objective asks for {asked} ideas; the campaign has room for {allowed}",
+  "objective.move_rarely_reaches_cost_multiple": "the objective asks for a move of {asked} times the cost; the typical move over {minutes} minutes is {typical} times the cost, so more than half of the periods stay below it",
+  "objective.stop_above_bounds": "the objective asks for a stop of {asked} ATR or wider; at most {allowed} is allowed",
   "operator_actions.approval_pending": "Decide approval request #{request}: {action} of {strategy} {version}",
   "operator_actions.blocked_exploratory_unreleased": "exploratory PAPER is not released (EXPLORATORY_PAPER_RELEASED)",
   "operator_actions.blocked_promotion_disabled": "promotion is disabled on this server (MAQ_API_ENABLE_PROMOTION)",
@@ -134,5 +141,11 @@
   "router.no_pass_trial": "no PASS backtest trial is recorded",
   "router.symbol_not_served": "{instrument} is not among the gateway's instruments",
   "router.symbol_unconfirmed": "{instrument} is monitored; {reason}, so its broker symbol is not confirmed",
-  "router.symbol_unresolved": "{instrument} is monitored; its broker symbol is not resolved yet"
+  "router.symbol_unresolved": "{instrument} is monitored; its broker symbol is not resolved yet",
+  "screen.cost_heavy": "over {minutes} minutes the round trip costs {share}% of the typical move",
+  "screen.few_trades_likely": "{signals} signals, but only {without_overlap} if every trade lasts its whole time limit; {needed} trades are needed",
+  "screen.not_checked": "the rule screen could not read it: {reason}",
+  "screen.repeats_signals": "{share}% of its signals are those of {version} (by chance: {chance}%)",
+  "screen.same_trades": "the same signals and rules as {version}, tested on this dataset under the same conditions",
+  "screen.too_few_signals": "its entry rule is true on {signals} bars of the development window; {needed} trades are needed"
 }

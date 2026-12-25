@@ -3335,13 +3335,18 @@ export interface CampaignAiRequest { id: string; kind: "generate" | "improve"; t
   /** candidates the registry refused at registration (the recorded count; generator refusals are in ``refusals``) */
   refused_candidates?: number; error?: string;
   /** P1-02 (techi-allocation-policy/1 campaigns only): every refusal by reason, and the structural-diversity ones */
-  refusals?: { registration: number; structural_diversity: number; other_validation: number };
+  refusals?: { registration: number; structural_diversity: number; other_validation: number; /** techi-generator/9 */ feasibility?: number };
   diversity_refusals?: Array<{ candidate: number; position: number; mechanism: string | null; variant: string | null; reason: string }>;
   /** v03.9.8: the bounded recovery of a cut-off answer */
   retry_of?: string; effort?: string; retry?: { queued: boolean; request?: string; mode?: string; reason?: string };
   recovery?: { format: string; of: string; reason: string; effort: [string, string]; candidates: [number, number]; max_output_tokens: number };
   /** v03.9.9 (H5): provider-reported tokens of the call and the context compaction of the request */
-  usage?: CampaignAiUsage; context?: { format: string; lessons: [number, number]; lesson_bytes: [number, number] } }
+  usage?: CampaignAiUsage; context?: { format: string; lessons: [number, number]; lesson_bytes: [number, number] };
+  /** techi-generator/9: the objective before the call, every accepted idea before its backtest, and the slots left open */
+  objective_check?: { refusals: IdeaNote[]; warnings: IdeaNote[] };
+  screen?: { status: string; reason?: string; candidates: Array<{ candidate: number; strategy_id: string; signals?: number; refused: IdeaNote[]; warnings: IdeaNote[] }> };
+  open_slots?: { asked: number; proposed: number; unexplained: number; open: Array<{ mechanism: string; reason: string; detail: string }> } }
+export interface IdeaNote { code: string; text: string; text_msg?: MessageRef; version?: string }
 export interface CampaignAiUsage { input_tokens: number | null; output_tokens: number | null; thinking_tokens: number | null;
   cache_creation_input_tokens: number | null; cache_creation_5m_input_tokens: number | null; cache_creation_1h_input_tokens: number | null;
   cache_read_input_tokens: number | null; cost_usd: number | null; prompt_layout: string | null; prompt_cache: boolean }
@@ -3637,7 +3642,7 @@ export interface CampaignValidation {
   /** exactly what POST /research/campaigns reports for the same body (the first refusal), or a request-model problem */
   problems: Array<{ error: string; field: string | null; message: string }>;
   /** further independent checks of the same rules (round capacity, protected span, dataset capability, style) */
-  checks: Array<{ check: string; field: string; message: string }>;
+  checks: Array<{ check: string; field: string; message: string; message_msg?: MessageRef }>;
   capacity: { total: number; initial: number; reserved_for_improvement: number; rounds: number; per_round: number;
     rounds_guaranteed: number; rounds_possible: number; python_exploration?: number;
     /** SF2.1: evolution bodies only */ finalists?: number; finalists_requested?: number; unallocated?: number } | null;

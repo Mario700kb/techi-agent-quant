@@ -288,7 +288,7 @@ def build_market(session: Session, camp: FactoryCampaign) -> dict[str, Any]:
     gen = pre.get("generator")
     # v03.4.10: techi-generator/5 reads exactly the techi-generator/4 research (the same builder, D-1); v03.9.5: /6 too
     if isinstance(gen, dict) and gen.get("version") in ("techi-generator/4", "techi-generator/5", "techi-generator/6",
-                                                        "techi-generator/7", "techi-generator/8"):  # fmt: skip
+                                                        "techi-generator/7", "techi-generator/8", "techi-generator/9"):  # fmt: skip
         return _build_mtf(session, camp, snap, gen)
     holdout = (_ts(ctx["holdout_from_utc"]), _ts(ctx["holdout_to_utc"]))
     assert holdout[0] is not None and holdout[1] is not None
@@ -312,6 +312,13 @@ def build_market(session: Session, camp: FactoryCampaign) -> dict[str, Any]:
     if "trial_lessons" in sections:
         refs += [t["ref"] for t in sections["trial_lessons"]["trials"]]
     return {"context": body, "refs": sorted(refs), "omitted_sections": omitted}
+
+
+def rendered_size(value: Any) -> int:
+    """Bytes of ``value`` as the research prompt layout sends it (``ai_context.columnar_deep``)."""
+    from maq_api.services.ai_context import columnar_deep
+
+    return len(json.dumps(columnar_deep(value), sort_keys=True, separators=(",", ":")).encode())
 
 
 def _build_mtf(
@@ -356,7 +363,11 @@ def _build_mtf(
     }  # fmt: skip
     frame = len(json.dumps(body, sort_keys=True, separators=(",", ":")).encode())
     budget = int(pre["budget"]["max_context_bytes"]) - frame - CONTEXT_MARGIN_BYTES
-    block, omitted = mr.generator_view(snap, budget)
+    # techi-generator/9 measures what is sent (lossless tables): sections the raw JSON has no room for still fit
+    rendered = gen.get("version") == "techi-generator/9"
+    if rendered:
+        budget = int(pre["budget"]["max_context_bytes"]) - rendered_size(body) - CONTEXT_MARGIN_BYTES
+    block, omitted = mr.generator_view(snap, budget, rendered_size if rendered else None)
     body["market_research"] = block
     sections = block["sections"]
     refs = [*stats, *(f"mr:{k}" for k in sections if k != "trial_lessons")]

@@ -356,8 +356,19 @@ class History(_Model):
     shared: dict[str, Any] | None = None  # v03.9.9 (H5)
 
 
+class HistoryV2(History):
+    """techi-generator/9: the tested mechanisms with their rules and results, what was tested on the other timeframes
+    (each entry names its timeframe), the trigger kinds nobody tested and the ideas stopped before a test."""
+
+    format: Literal["techi-history/2"]  # type: ignore[assignment]
+    other_timeframes: Annotated[list[dict[str, Any]], Field(max_length=40)] = []
+    untried_triggers: Annotated[list[dict[str, Any]], Field(max_length=30)] = []
+    not_tested: Annotated[list[dict[str, Any]], Field(max_length=20)] = []
+
+
 #: the research-catalog generator versions (``factory.generator.V6_FAMILY``; WS-DE adds techi-generator/8)
-V6_FAMILY = ("techi-generator/6", "techi-generator/7", "techi-generator/8")
+V6_FAMILY = ("techi-generator/6", "techi-generator/7", "techi-generator/8", "techi-generator/9")
+INTELLIGENCE_VERSIONS = ("techi-generator/8", "techi-generator/9")
 INTELLIGENCE_FORMAT = "techi-improvement-intelligence/1"  # ``factory.generator.INTELLIGENCE_FORMAT``
 
 
@@ -393,7 +404,8 @@ class Preregistration(_Model):
     # v03.4.10: or techi-generator/5 (v4 + the validator's bounds in the contract and the prompt, and the
     # earlier calls' validation feedback); also only when named here.
     generator: Literal["techi-generator/4", "techi-generator/5", "techi-generator/6", "techi-generator/7",
-                       "techi-generator/8"] | None = None  # WS-DE: /8 (improvement intelligence, /3 catalog)
+                       "techi-generator/8",  # WS-DE: /8 (improvement intelligence, /3 catalog)
+                       "techi-generator/9"] | None = None  # /9: one contract, open slots (generator_v9)
     # v03.5 (research laboratory): both dropped from the stored body when unset (the earlier body, byte for byte)
     objective: Annotated[str, Field(min_length=OBJECTIVE_MIN, max_length=OBJECTIVE_MAX)] | None = (
         None
@@ -403,7 +415,7 @@ class Preregistration(_Model):
     # reservation) and, for an improvement round, the improvement block; both dropped from the stored body when unset
     parent_campaign: Annotated[str, Field(pattern=r"^rc-[0-9]{4,6}$")] | None = None
     improvement: Improvement | None = None
-    history: History | None = None
+    history: History | HistoryV2 | None = None
     # v03.9.9 (H5): the research prompt layout (techi-generator/6) and an explicit prompt-cache breakpoint (priced
     # Claude profiles only, ``generator.prompt_cache_enabled``). Absent: the earlier body and prompt, byte for byte.
     prompt_layout: Literal["techi-prompt-layout/2"] | None = None
@@ -500,6 +512,8 @@ class Preregistration(_Model):
         if self.history is not None:
             if self.generator not in V6_FAMILY:
                 raise ValueError("a history block is rendered by techi-generator/6 or /7 only")
+            if isinstance(self.history, HistoryV2) != (self.generator == "techi-generator/9"):
+                raise ValueError("techi-generator/9 reads techi-history/2, every earlier one techi-history/1")
             if self.parent_campaign is None:
                 raise ValueError("a history block belongs to a research campaign (parent_campaign)")
             from maq_api.research import firewall
@@ -514,7 +528,7 @@ class Preregistration(_Model):
     def _intelligence(self) -> Preregistration:
         """WS-DE: the improvement-intelligence blocks belong to a techi-generator/8 research campaign (fail closed)."""
         if self.intelligence is not None:
-            if self.generator != "techi-generator/8" or self.parent_campaign is None or self.prompt_layout is None:
+            if self.generator not in INTELLIGENCE_VERSIONS or self.parent_campaign is None or self.prompt_layout is None:
                 raise ValueError("an intelligence block belongs to a techi-generator/8 research campaign with the "
                                  "research prompt layout (parent_campaign)")  # fmt: skip
             if self.intelligence.get("format") != INTELLIGENCE_FORMAT:
@@ -779,7 +793,8 @@ def _check_generator(
 
     bounds = timeframe_exit_bounds(pre, tf) or pre.exit_bounds
     v6 = pre.generator in gen.V6_FAMILY
-    builder = (cands.allowed_values_v8 if pre.generator == gen.GENERATOR_VERSION_V8  # WS-DE
+    builder = (cands.allowed_values_v9 if pre.generator == gen.GENERATOR_VERSION_V9
+               else cands.allowed_values_v8 if pre.generator == gen.GENERATOR_VERSION_V8  # WS-DE
                else cands.allowed_values_v6 if v6 else cands.allowed_values)
     allowed = builder(template.spec or {}, PARITY_INDICATORS, bounds.model_dump(mode="json"), pre.budget.max_candidates)
     body = {"version": pre.generator, "timeframe": tf, "bar_minutes": gen.BAR_MINUTES[tf],
@@ -792,6 +807,10 @@ def _check_generator(
         from maq_api.factory import wire_v8
 
         body["response_contract"] = wire_v8.WIRE_FORMAT
+    elif pre.generator == gen.GENERATOR_VERSION_V9:
+        from maq_api.factory import generator_v9
+
+        body["response_contract"] = generator_v9.WIRE_FORMAT
     body["schema_sha256"] = gen.schema_sha256(pre.generator, {"generator": body})
     return body
 

@@ -29,6 +29,28 @@ class MessageRef(TypedDict):
 Param = Union[str, int, float, MessageRef]  # noqa: UP007 - a recursive alias needs Union here
 
 _TEMPLATES: dict[str, str] = {
+    # ----------------------------------------------------------------- research: objective check and rule screen
+    "objective.hold_contradiction": "the objective asks to hold at least {low} and at most {high} minutes",
+    "objective.hold_above_bounds": "the objective asks to hold at least {asked} minutes; this style and timeframe allow at "
+                                   "most {allowed}",
+    "objective.hold_below_bounds": "the objective asks to close within {asked} minutes; the shortest time limit of this "
+                                   "style and timeframe is {allowed}",
+    "objective.stop_above_bounds": "the objective asks for a stop of {asked} ATR or wider; at most {allowed} is allowed",
+    "objective.more_ideas_than_slots": "the objective asks for {asked} ideas; the campaign has room for {allowed}",
+    "objective.move_rarely_reaches_cost_multiple": "the objective asks for a move of {asked} times the cost; the typical "
+                                                   "move over {minutes} minutes is {typical} times the cost, so more "
+                                                   "than half of the periods stay below it",
+    "objective.cost_heavy": "over {minutes} minutes the round trip costs {share}% of the typical move ({stress}% under "
+                            "stress)",
+    "screen.too_few_signals": "its entry rule is true on {signals} bars of the development window; {needed} trades are "
+                              "needed",
+    "screen.same_trades": "the same signals and rules as {version}, tested on this dataset under the same "
+                          "conditions",
+    "screen.few_trades_likely": "{signals} signals, but only {without_overlap} if every trade lasts its whole time limit; "
+                                "{needed} trades are needed",
+    "screen.repeats_signals": "{share}% of its signals are those of {version} (by chance: {chance}%)",
+    "screen.cost_heavy": "over {minutes} minutes the round trip costs {share}% of the typical move",
+    "screen.not_checked": "the rule screen could not read it: {reason}",
     # ----------------------------------------------------------------- live gateway identity (R-1)
     "gateway.not_configured": "the gateway is not configured",
     "gateway.not_connected": "the gateway is not connected ({connection})",

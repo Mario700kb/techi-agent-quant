@@ -26,7 +26,8 @@ Corrective release v03.9.3-rc2 (rc-0002 root causes, 2026-12-04):
   EMA on an M5 strategy); absent = 1, the v03.9.3-rc1 rule, so existing campaigns re-plan to their recorded jobs.
 * Outcome semantics: ``NO_QUALIFIED_CANDIDATE`` only after a COMPLETE evaluation. With technical failures or work
   that never ran, the outcome is ``INCONCLUSIVE`` and ``evaluation`` says why (``completed_with_technical_errors`` /
-  ``incomplete``); technical failures carry readable reasons and are never financial reasons or lessons. Outcomes
+  ``incomplete``), and so it is for a techi-generator/9 campaign none of whose ideas reached a backtest; technical
+  failures carry readable reasons and are never financial reasons or lessons. Outcomes
   recorded before this rule are never rewritten: ``outcome_view`` derives the same distinction at read time.
 * Recovery (``recovery_body``): a linked campaign for the technically failed jobs of a finished campaign only. The
   same evaluation (strategy, dataset, costs, window, seed) is submitted again as job ``attempt`` N (a new spec hash;
@@ -40,6 +41,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import logging
 import math
 import re
 import threading
@@ -47,6 +49,7 @@ import weakref
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, Final, Protocol
 
 from sqlalchemy import select, update
@@ -64,6 +67,7 @@ from maq_api.research import (
     directional,
     evidence,
     firewall,
+    history_v2,
     jobs,
     lessons,
     qualification,
@@ -72,6 +76,8 @@ from maq_api.research import (
     trial_ledger,
 )
 from maq_api.services import config_versions as cv
+
+log = logging.getLogger(__name__)
 
 KIND: Final = "research_campaign"
 FORMAT: Final = "techi-research-campaign/1"
@@ -997,14 +1003,17 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
             if problem:
                 raise _bad(problem, "generation")
     if not linked and isinstance(spec.get("generation"), Mapping) and spec["generation"].get("templates"):
-        # WS-DE: a NEW campaign generates with techi-generator/8 (an explicit null, code callers only, records the
+        # WS-DE: a NEW campaign generates with techi-generator/9 (an explicit null, code callers only, records the
         # earlier generator); a linked body keeps what the server built (a continuation: its parent's generator)
         generation = dict(spec["generation"])
         if "generator" not in generation:
-            generation["generator"] = GENERATOR_V8
+            generation["generator"] = GENERATOR_V9
         elif generation["generator"] is None:
             generation.pop("generator")
         spec["generation"] = generation
+        problem = objective_problem(session, generation) if generation.get("generator") == GENERATOR_V9 else None
+        if problem:
+            raise _bad(problem, "generation")
     from maq_api.research import lifecycle_policy
 
     # Workstream 3: the automatic lifecycle opt-in (default for new campaigns; a linked campaign inherits its parent's)
@@ -2155,6 +2164,9 @@ def outcome_view(
     if result == INCONCLUSIVE and not runs and ai_techs and not run_techs:  # v03.14.1 (rc-0035): never "1 of 0 runs"
         text = (f"Inconclusive: {len(ai_techs)} AI generation request(s) failed and produced no strategy version; no "
                 "evaluation run was planned, so there is no financial conclusion.")  # fmt: skip
+    elif result == INCONCLUSIVE and evaluation == "complete" and not runs and not techs:
+        text = ("Inconclusive: no idea reached a backtest (none was proposed, or every one was refused or stopped before "
+                "it), so there is no financial conclusion.")  # fmt: skip
     elif result == INCONCLUSIVE:
         text = (f"Inconclusive: {len(techs)} of {len(runs)} evaluation runs did not complete for technical reasons; "
                 f"no financial conclusion for {open_} strategy version(s). {rejected} version(s) were fully "
@@ -2942,7 +2954,7 @@ def learning_context(session: Session, content: Mapping[str, Any], evaluations: 
 
     def core(v: str) -> str | None:
         found = _spec_of(session, v)
-        return str(cands.mechanism_signature(found)["signature"]) if found else None
+        return str(cands.mechanism_signature(found, classifier_of(content))["signature"]) if found else None
 
     mine = core(version)
     siblings = sorted(siblings, key=lambda v: core(v) != mine) if mine else list(siblings)
@@ -3083,7 +3095,8 @@ def improvement_order(session: Session, content: Mapping[str, Any], evaluations:
             continue
         spec = _spec_of(session, version)
         rows.append({"version": version, "sufficient": _parent_eligible(m),
-                     "mechanism": str(cands.mechanism_signature(spec)["signature"]) if spec else None,
+                     "mechanism": str(cands.mechanism_signature(spec, classifier_of(content))["signature"])
+                     if spec else None,
                      "trades_min": m["trades_min"], "parent_sample": sample,
                      "random_median_excess": m["random_median_excess"], "stress_net": m["stress_net"],
                      "max_drawdown": m["max_drawdown"]})  # fmt: skip
@@ -3121,12 +3134,12 @@ def lineage(content: Mapping[str, Any], evaluations: Mapping[str, Any],
         if g.get("style"):  # v03.10.2 (C): absent for every earlier campaign
             row["style"] = g["style"]
         if session is not None:  # v03.9.7 (D3): read from the rules (recorded labels before v03.9.7 are not rewritten)
-            row.update(_variation(session, str(g["version"]), str(parent) if parent else None))
+            row.update(_variation(session, str(g["version"]), str(parent) if parent else None, classifier_of(content)))
         out.append(row)
     return out
 
 
-def _variation(session: Session, version: str, parent: str | None) -> dict[str, Any]:
+def _variation(session: Session, version: str, parent: str | None, classifier: int = 1) -> dict[str, Any]:
     """v03.9.7 (D3): the version's mechanism (entry trigger + exit) and how it differs from its parent: a new mechanism,
     a filter variant (only contextual filters or sides changed) or a parameter variant (the same rules, other values)."""
     from maq_api.factory import candidates as cands
@@ -3134,13 +3147,13 @@ def _variation(session: Session, version: str, parent: str | None) -> dict[str, 
     spec = _spec_of(session, version)
     if spec is None:
         return {}
-    mine = cands.mechanism_signature(spec)
+    mine = cands.mechanism_signature(spec, classifier)
     out: dict[str, Any] = {"mechanism": mine["key"], "context": mine["context"], "sides": mine["sides"]}
     pspec = _spec_of(session, parent) if parent else None
     if pspec is None:
         out["variation"] = "root"
         return out
-    theirs = cands.mechanism_signature(pspec)
+    theirs = cands.mechanism_signature(pspec, classifier)
     out["variation"] = ("new_mechanism" if mine["signature"] != theirs["signature"] else
                         "filter_variant" if mine["variant_signature"] != theirs["variant_signature"] else
                         "parameter_variant")  # fmt: skip
@@ -3340,7 +3353,7 @@ def parent_candidates(session: Session, content: Mapping[str, Any], evaluations:
 
     def core(v: str | None) -> str | None:
         spec = _spec_of(session, v) if v else None
-        return str(cands.mechanism_signature(spec)["signature"]) if spec else None
+        return str(cands.mechanism_signature(spec, classifier_of(content))["signature"]) if spec else None
 
     def descendants(v: str) -> list[str]:
         return [x for x in anc if v in _ancestors(anc, x)]
@@ -3552,8 +3565,8 @@ def research_memory(session: Session, content: Mapping[str, Any], evaluations: M
         parent = str(found) if found in anc else None
         f = facts.get(v) or {}
         own, other = spec(v), spec(parent)
-        mine = cands.mechanism_signature(own) if own else None
-        theirs = cands.mechanism_signature(other) if other else None
+        mine = cands.mechanism_signature(own, classifier_of(content)) if own else None
+        theirs = cands.mechanism_signature(other, classifier_of(content)) if other else None
         relation = "root" if theirs is None or mine is None else (
             "new_mechanism" if mine["signature"] != theirs["signature"] else
             "filter_variant" if mine["variant_signature"] != theirs["variant_signature"] else "parameter_variant")  # fmt: skip
@@ -3584,7 +3597,7 @@ def research_memory(session: Session, content: Mapping[str, Any], evaluations: M
         s = spec(v)
         if not s:
             continue
-        m = cands.mechanism_signature(s)
+        m = cands.mechanism_signature(s, classifier_of(content))
         agg = mechanisms.setdefault(m["signature"], {"mechanism": m["key"], "versions": 0, "variants": set(),
                                                      "beat_parent": 0, "best_net_above_random_median": None})  # fmt: skip
         agg["versions"] += 1
@@ -3784,7 +3797,7 @@ def mechanism_exhaustion(session: Session, content: Mapping[str, Any], evaluatio
             spec = _spec_of(session, str(c["parent"]))
             if c["progress"] is None or spec is None:
                 continue
-            mech = cands.mechanism_signature(spec)
+            mech = cands.mechanism_signature(spec, classifier_of(content))
             keys[mech["signature"]] = mech["key"]
             at = min((order.get(str(v), 10**9) for v in c.get("versions") or []), default=10**9)
             seq.setdefault(mech["signature"], []).append((bool(c["progress"]), str(c["parent"]), at))
@@ -3797,7 +3810,7 @@ def mechanism_exhaustion(session: Session, content: Mapping[str, Any], evaluatio
             spec = _spec_of(session, v)
             if spec is None or not promise(everything, v)["promising"]:
                 continue
-            sig = cands.mechanism_signature(spec)["signature"]
+            sig = cands.mechanism_signature(spec, classifier_of(content))["signature"]
             if order[v] >= fresh.get(sig, (-1, ""))[0]:
                 fresh[sig] = (order[v], v)
     out: dict[str, dict[str, Any]] = {}
@@ -4094,7 +4107,7 @@ def optimization_plan(session: Session, content: Mapping[str, Any], evaluations:
                 continue
             from maq_api.factory import candidates as cands
 
-            sig = cands.mechanism_signature(_spec_of(session, v) or {})["signature"]
+            sig = cands.mechanism_signature(_spec_of(session, v) or {}, classifier_of(content))["signature"]
             if sig in exhausted:
                 excluded.append({"version": v, "rule": "mechanism_exhaustion",
                                  "reason": f"mechanism {exhausted[sig]['mechanism']}: {exhausted[sig]['reason']}"})  # fmt: skip
@@ -4152,7 +4165,7 @@ def optimization_cycle(session: Session, key: str, content: dict[str, Any], plan
     pspec = _spec_of(session, parent)
     assert pspec is not None
     base_id = re.sub(r"-O[0-9A-F]{6}$", "", str(pspec["strategy_id"]))
-    pmech = cands.mechanism_signature(pspec)
+    pmech = cands.mechanism_signature(pspec, classifier_of(content))
     known = dynamic_registry._registered_fingerprints(session, None)
     already = {g["version"] for g in content.get("generated") or []} | set(content.get("strategies") or [])
     versions, points, skipped = [], [], []
@@ -4169,7 +4182,7 @@ def optimization_cycle(session: Session, key: str, content: dict[str, Any], plan
             continue
         fp = cands.rule_fingerprint(spec)
         data["strategy_id"] = f"{base_id}-O{fp[:6].upper()}"
-        if cands.mechanism_signature(data)["signature"] != pmech["signature"]:
+        if cands.mechanism_signature(data, classifier_of(content))["signature"] != pmech["signature"]:
             skipped.append({"point": point, "reason": "the values would change the mechanism"})
             continue
         source = f"optimizer:{key}:{parent[:12]}"
@@ -4434,7 +4447,11 @@ def technical_attempts(content: Mapping[str, Any]) -> int:
 #: code callers only, records the earlier behaviour); a continuation keeps its parent's value. ABSENT (every campaign
 #: recorded before) = techi-generator/6 / /7 exactly as before: no intelligence block, no anti-waste rule, no change.
 GENERATOR_V8: Final = "techi-generator/8"
-GENERATORS: Final = (GENERATOR_V8,)
+#: the default of NEW campaigns since techi-generator/9: mechanisms read from the rules (classifier 3), learning across
+#: timeframes (techi-history/2), the objective check before a paid call, the rule screen before a backtest, open slots with
+#: a reason. A recorded campaign and its continuations keep their generator and everything that follows from it.
+GENERATOR_V9: Final = "techi-generator/9"
+GENERATORS: Final = (GENERATOR_V8, GENERATOR_V9)
 INTELLIGENCE_FORMAT: Final = "techi-improvement-intelligence/1"  # ``factory.generator.INTELLIGENCE_FORMAT``
 LEARNING_FORMAT: Final = "techi-learning-record/1"
 #: the anti-waste rule of an improvement round (inside the existing limits: no new paid call, no budget extension, no gate)
@@ -4464,7 +4481,17 @@ def generator_of(content: Mapping[str, Any]) -> str | None:
 
 
 def is_v8(content: Mapping[str, Any]) -> bool:
-    return generator_of(content) == GENERATOR_V8
+    """The learning integration of techi-generator/8 and its successors (intelligence, anti-waste, diagnostics)."""
+    return generator_of(content) in GENERATORS
+
+
+def is_v9(content: Mapping[str, Any]) -> bool:
+    return generator_of(content) == GENERATOR_V9
+
+
+def classifier_of(content: Mapping[str, Any]) -> int:
+    """The mechanism classifier of a campaign (``candidates.mechanism_signature``): one per campaign, never mixed."""
+    return 3 if is_v9(content) else 1
 
 
 def _dev_runs(evaluation: Mapping[str, Any] | None) -> list[dict[str, Any]]:
@@ -4491,7 +4518,7 @@ def _gating(evaluation: Mapping[str, Any] | None) -> dict[str, Any] | None:
 
 def version_diagnostics(session: Session, evaluations: Mapping[str, Any], version: str,
                         anc: Mapping[str, Mapping[str, Any]], *, campaign: str | None = None,
-                        style: str | None = None) -> list[dict[str, Any]]:  # fmt: skip
+                        style: str | None = None, classifier: int = 1) -> list[dict[str, Any]]:  # fmt: skip
     """WS-DE: the diagnostic lessons (``dev_lessons.build_diagnostic``, techi-dev-diagnostic/1, any sample size) of one
     evaluated version: its gating development run, the parent's trade count on the same stage (from the lineage), the
     improvement outcome (``_dominates`` of the recorded merits) and the stress runs of the evaluation. [] when nothing
@@ -4525,7 +4552,7 @@ def version_diagnostics(session: Session, evaluations: Mapping[str, Any], versio
         parent_trades=int(parent_run["trades"]) if parent_run and parent_run.get("trades") is not None else None,
         random_median_net=run.get("benchmark_median"), random_p95_net=run.get("benchmark_p95"),
         improvement=improvement, stress=stress or None,
-        scope=dev_lessons.diagnostic_scope(record, spec, **extra))  # fmt: skip
+        scope=dev_lessons.diagnostic_scope(record, spec, classifier=classifier, **extra))  # fmt: skip
 
 
 def _lineage_evals(anc: Mapping[str, Mapping[str, Any]], evaluations: Mapping[str, Any]) -> dict[str, Any]:
@@ -4538,7 +4565,8 @@ def lineage_diagnostics(session: Session, content: Mapping[str, Any], evaluation
     continues), computed after evaluation from the recorded evidence (deterministic, never stored as a verdict)."""
     merged = _lineage_evals(anc, evaluations)
     style = (content.get("generation") or {}).get("style")
-    return {v: version_diagnostics(session, merged, v, anc, style=style) for v in sorted(merged)
+    return {v: version_diagnostics(session, merged, v, anc, style=style, classifier=classifier_of(content))
+            for v in sorted(merged)
             if run_merit(merged, v) is not None}  # fmt: skip
 
 
@@ -4599,8 +4627,10 @@ def _side_mix(diag: Mapping[str, Any] | None, sides_rule: str | None) -> dict[st
 
 def _observations(session: Session, merged: Mapping[str, Any], anc: Mapping[str, Mapping[str, Any]],
                   diagnostics_by_version: Mapping[str, Sequence[Mapping[str, Any]]], campaign: str | None,
-                  context: Mapping[str, Any]) -> list[dict[str, Any]]:  # fmt: skip
+                  context: Mapping[str, Any], classifier: int = 1) -> list[dict[str, Any]]:  # fmt: skip
     """``mechanism_memory`` observations: one per evaluated version with generator-visible D facts (``_facts``)."""
+    from maq_api.research import mechanism_memory
+
     out = []
     for v in sorted(merged):
         facts = _facts(session, merged.get(v))
@@ -4611,6 +4641,7 @@ def _observations(session: Session, merged: Mapping[str, Any], anc: Mapping[str,
         view = _evidence_view(session, run.get("evidence"))
         gross = (((view[1] if view else {}) or {}).get("summary") or {}).get("gross")
         out.append({"version": v, "campaign": campaign, "span_class": "D", "spec": spec,
+                    **({"identity": mechanism_memory.identity(spec, classifier)} if classifier != 1 else {}),
                     **{k: val for k, val in context.items() if val is not None},
                     "trades": facts["trades_min"], "gross": gross, "net": facts["net"]["base"],
                     "stress_net": facts["net"]["stress"], "random_median_net": facts["random_median_net"],
@@ -4619,7 +4650,8 @@ def _observations(session: Session, merged: Mapping[str, Any], anc: Mapping[str,
 
 
 def parent_evidence(session: Session, evaluations: Mapping[str, Any], version: str,
-                    anc: Mapping[str, Mapping[str, Any]], memory: Mapping[str, Any]) -> dict[str, Any] | None:  # fmt: skip
+                    anc: Mapping[str, Mapping[str, Any]], memory: Mapping[str, Any],
+                    classifier: int = 1) -> dict[str, Any] | None:  # fmt: skip
     """WS-DE: the PARENT_EVIDENCE block: per development scenario the trades, execution-adjusted gross and net; the
     stress sensitivity; the random-entry median as a NEUTRAL reference (the net above it; the p95 stays operator-only,
     it is the G2 threshold); the side mix; the earlier attempts on this lineage with their outcomes; the failed
@@ -4642,15 +4674,15 @@ def parent_evidence(session: Session, evaluations: Mapping[str, Any], version: s
                           "gross": summary.get("gross"), "net": r.get("net"),
                           "max_drawdown": r.get("max_drawdown")})  # fmt: skip
     base, stress = facts["net"]["base"], facts["net"]["stress"]
-    mech = cands.mechanism_signature(spec)
+    mech = cands.mechanism_signature(spec, classifier)
     lineage_set = {version, *_ancestors(anc, version)}
     attempts = []
     for v in sorted((x for x, i in anc.items() if i.get("parent") in lineage_set), key=lambda x: anc[x]["order"]):
         parent = str(anc[v]["parent"])
         f, pf = _facts(session, merged.get(v)), _facts(session, merged.get(parent))
         child_spec, parent_spec = _spec_of(session, v), _spec_of(session, parent)
-        m = cands.mechanism_signature(child_spec) if child_spec else None
-        pm = cands.mechanism_signature(parent_spec) if parent_spec else None
+        m = cands.mechanism_signature(child_spec, classifier) if child_spec else None
+        pm = cands.mechanism_signature(parent_spec, classifier) if parent_spec else None
         relation = None if m is None or pm is None else (
             "new_mechanism" if m["signature"] != pm["signature"] else
             "filter_variant" if m["variant_signature"] != pm["variant_signature"] else "parameter_variant")  # fmt: skip
@@ -4761,9 +4793,9 @@ def improvement_intelligence(session: Session, content: Mapping[str, Any], evalu
     style = (content.get("generation") or {}).get("style")
     dataset = (content.get("development") or {}).get("dataset")
     ctx = {"timeframe": tf, "style": style, "dataset": dataset}
-    memory = mechanism_memory.build(_observations(session, merged, anc, built, str(content.get("name") or ""), ctx),
-                                    ctx)  # fmt: skip
-    ident = mechanism_memory.identity(spec) if spec else None
+    memory = mechanism_memory.build(_observations(session, merged, anc, built, str(content.get("name") or ""), ctx,
+                                                  classifier_of(content)), ctx)  # fmt: skip
+    ident = mechanism_memory.identity(spec, classifier_of(content)) if spec else None
     order = {v: int(i["order"]) for v, i in anc.items()}
     # the parent's lineage = its ancestors AND its descendants (the children of earlier rounds are what it produced)
     family = [*_ancestors(anc, version), *sorted((v for v in anc if version in _ancestors(anc, v)),
@@ -4771,7 +4803,7 @@ def improvement_intelligence(session: Session, content: Mapping[str, Any], evalu
     query = {"instrument": spec.get("instrument"), "timeframe": tf, "style": style, "dataset": dataset,
              "version": version, "lineage": family, **({"identity": ident} if ident else {})}  # fmt: skip
     selected, stats = _selected_diagnostics(built, {k: v for k, v in query.items() if v is not None}, order)
-    evidence = parent_evidence(session, evaluations, version, anc, memory)
+    evidence = parent_evidence(session, evaluations, version, anc, memory, classifier_of(content))
     view = mechanism_memory.generator_view(memory, max_mechanisms=MAX_GUIDANCE_MECHANISMS)
     guidance = {**view, **({"parent": mechanism_memory.candidate_guidance(memory, ident)} if ident else {})}
     block: dict[str, Any] | None = {
@@ -4803,11 +4835,13 @@ def initial_intelligence(session: Session, key: str, template_id: str, content: 
     versions) and the sample guidance. Firewall-checked; [] / none when nothing relevant exists."""
     from maq_api.research import mechanism_memory
 
-    built, order, memory, query = earlier_memory(session, key, template_id, content)
+    built, order, memory, query = earlier_memory(session, key, template_id, content, classifier_of(content))
     selected, stats = _selected_diagnostics(built, query, order)
     block: dict[str, Any] | None = {
         "format": INTELLIGENCE_FORMAT, "diagnostic_lessons": _compact_diagnostics(selected),
-        "mechanism_guidance": mechanism_memory.generator_view(memory, max_mechanisms=MAX_GUIDANCE_MECHANISMS),
+        # techi-generator/9: HISTORY gives the same mechanisms with their rules and results
+        **({} if is_v9(content) else {"mechanism_guidance": mechanism_memory.generator_view(
+            memory, max_mechanisms=MAX_GUIDANCE_MECHANISMS)}),
         "sample_guidance": sample_guidance(session, {}, {}, None, built),
     }  # fmt: skip
     refused = None
@@ -4818,7 +4852,7 @@ def initial_intelligence(session: Session, key: str, template_id: str, content: 
     return block, _learning_record([], built, selected, stats, memory, block, refused, {})
 
 
-def earlier_memory(session: Session, key: str, template_id: str, content: Mapping[str, Any]
+def earlier_memory(session: Session, key: str, template_id: str, content: Mapping[str, Any], classifier: int = 1
                    ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, int], dict[str, Any], dict[str, Any]]:  # fmt: skip
     """The diagnostics (per version), their order, the ``techi-mechanism-memory/1`` and the query of the EARLIER
     campaigns of the template's instrument and timeframe (development observations only; shared by the initial
@@ -4848,12 +4882,13 @@ def earlier_memory(session: Session, key: str, template_id: str, content: Mappin
             if len(order) >= MAX_INITIAL_VERSIONS:
                 break
             order[v] = len(docs) - rank_
-            mine[v] = version_diagnostics(session, _lineage_evals(anc, evals), v, anc, campaign=str(d["key"]))
+            mine[v] = version_diagnostics(session, _lineage_evals(anc, evals), v, anc, campaign=str(d["key"]),
+                                          classifier=classifier)
         built.update(mine)
         ctx = {"timeframe": tf, "dataset": (doc.get("development") or {}).get("dataset"),
                "style": (doc.get("generation") or {}).get("style")}
         observations += _observations(session, {v: _lineage_evals(anc, evals)[v] for v in mine}, anc, mine,
-                                      str(d["key"]), ctx)  # fmt: skip
+                                      str(d["key"]), ctx, classifier)  # fmt: skip
     query_ctx = {"timeframe": tf, "style": style, "dataset": (content.get("development") or {}).get("dataset")}
     memory = mechanism_memory.build(observations, query_ctx)
     query = {k: v for k, v in {"instrument": instrument, **query_ctx}.items() if v is not None}
@@ -5054,7 +5089,8 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
             if share > 0:
                 request = _ai_request(key, "generate", tpl, share, now)
                 try:  # v03.9.5: lessons of earlier campaigns of this instrument and timeframe (fail closed: none)
-                    history = history_block(session, key, tpl, diversity=allocation_policy(content))
+                    make = history_v2.build if is_v9(content) else history_block
+                    history = make(session, key, tpl, diversity=allocation_policy(content))
                 except firewall.FirewallRefused:
                     history = None
                 if history is not None:
@@ -5307,6 +5343,8 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
             outcome["result"] = (
                 INCONCLUSIVE  # never a financial conclusion from an incomplete evaluation
             )
+        if outcome["result"] == NO_CANDIDATE and is_v9(content) and not evaluations:
+            outcome["result"] = INCONCLUSIVE  # an answer without an idea is valid, and nothing was evaluated
         outcome["technical_failures"] = technical_failures(evaluations) + ai_failures(session, content)
         outcome["problems"] = problems
         # v03.9.6: why the improvement loop stopped, the version allocation and the parent-versus-child lineage
@@ -5434,7 +5472,8 @@ def _floor_cents(value: float) -> float:
 
 
 def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[[str], Any], *,
-            actor: str | None = None, now: datetime | None = None) -> dict[str, Any]:  # fmt: skip
+            actor: str | None = None, now: datetime | None = None,
+            store: Path | None = None) -> dict[str, Any]:  # fmt: skip
     """Answer the campaign's oldest open AI request through the EXISTING factory pipeline: a child factory campaign
     (``research_lab.compose`` + ``factory.campaign.create``, techi-generator/5, the template's genuine evidence and
     snapshot, the parent's budget left as its cap, the improvement block for an improvement round), ONE paid call
@@ -5443,7 +5482,9 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
     immutable version that the campaign then backtests, stresses, ranks and learns from like any other.
 
     Restart safe: a request found ``running`` is never called again once its child holds a reservation (a reservation
-    without an outcome is ``interrupted`` and counts its reserved estimate)."""
+    without an outcome is ``interrupted`` and counts its reserved estimate). techi-generator/9: the objective is checked
+    before anything is paid, the accepted candidates are screened before registration (``store``: the read-only research
+    input store with the dataset)."""
     from maq_api.factory import campaign as fc
     from maq_api.factory import generator as fgen
     from maq_api.factory import research_lab
@@ -5453,6 +5494,7 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
     ok, why = generation_status()
     if not ok:
         return {"key": key, "blocked": why}
+    answered = False
     with open_session() as s:
         version, content = latest(s, key)
         req = next((r for r in content.get("ai") or [] if r["status"] in AI_OPEN), None)
@@ -5463,7 +5505,7 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
             if fc.budget_state(s, fc.get(s, name))[
                 "calls_used"
             ]:  # the call happened (or may have): never again
-                return _ai_finish(s, key, req["id"], name, None, actor, now)
+                answered = True
         else:
             name = f"{key}-ai{sum(1 for r in content['ai'] if r.get('child')) + 1:02d}"
             try:
@@ -5476,9 +5518,16 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
                 span_problem = protected_dataset_problem(s, content)
                 if span_problem:
                     raise fc.CampaignError(span_problem)
+                gen = content["generation"]
+                if is_v9(content):  # before anything is paid: a contradiction refuses, a doubt is recorded
+                    checked = objective_view(s, gen, str(req["template"]), int(req["candidates"]))
+                    if checked is not None:
+                        req["objective_check"] = checked
+                        if checked["refusals"]:
+                            raise fc.CampaignError("the objective cannot be met: "
+                                                   + "; ".join(x["text"] for x in checked["refusals"]))  # fmt: skip
                 fc.lock_parent(s, key)
                 left = fc.parent_budget(s, key)["remaining_usd"]
-                gen = content["generation"]
                 entry = rm.require_verified(str(gen["model"]))
                 # v03.9.8: a recovery request carries its own (lower) effort; otherwise the campaign's
                 effort = req.get("effort") or gen.get("effort") or entry.capabilities.default_effort
@@ -5510,7 +5559,7 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
                 # v03.9.9 (H4): a hybrid campaign asks techi-generator/7 (structure + an optional parameter space)
                 pre["generator"] = fgen.GENERATOR_VERSION_V7 if hybrid(content) else fgen.GENERATOR_VERSION_V6
                 if is_v8(content):  # WS-DE: techi-generator/8 (the v7 contract + improvement intelligence + /3)
-                    pre["generator"] = fgen.GENERATOR_VERSION_V8
+                    pre["generator"] = generator_of(content)
                 # v03.9.9 (H5): the research prompt layout (stable first, compact, single-encoded); an explicit 1-hour
                 # cache breakpoint only for improvement rounds of a campaign that can run two or more of them (same
                 # effort and stable prefix, so a later round can read what the first one wrote). Recoveries and
@@ -5569,6 +5618,8 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
                 }
             req.update(status="running", child=name, started_at=_iso(now))
             _write(s, _owner(s, key), key, content, f"AI request {req['id']} started", version)
+    if answered:
+        return _ai_close(open_session, key, content, req, name, None, actor, now, store)
     try:  # the paid-call gates (server ceiling, panel switch, account, price): closed gates leave the request open
         complete = completion_for(name)
     except fgen.GenerationError as error:
@@ -5580,12 +5631,72 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
             error_text = str(recorded.get("error") or "the generation call failed")[:300]
     except fgen.GenerationError as error:
         error_text = str(error)[:300]
+    return _ai_close(open_session, key, content, req, name, error_text, actor, now, store)
+
+
+def _ai_close(open_session: Callable[[], Any], key: str, content: Mapping[str, Any], req: Mapping[str, Any], child: str,
+              error: str | None, actor: str | None, now: datetime, store: Path | None) -> dict[str, Any]:  # fmt: skip
+    """The end of an answered request: techi-generator/9 candidates go through the rule screen (outside any transaction)
+    before ``_ai_finish`` registers them; evolution seeds and earlier generators do not."""
+    screened = None
+    if is_v9(content) and error is None and req["kind"] != DIRECTOR_KIND:
+        from maq_api.research import screening
+
+        try:
+            screened = screening.run(open_session, key, child, store)
+        except Exception as fault:  # the answer is paid for: a fault of the screen never holds it back
+            log.exception("campaign %s: the rule screen failed", key)
+            screened = {"format": screening.FORMAT, "status": "not_checked", "reason": type(fault).__name__, "candidates": []}
     with open_session() as s:
-        return _ai_finish(s, key, req["id"], name, error_text, actor, now)
+        return _ai_finish(s, key, str(req["id"]), child, error, actor, now, screened)
+
+
+def _open_slots(session: Session, child: str) -> dict[str, Any] | None:
+    """What a techi-generator/9 answer said about the slots it left open (None: an earlier generator, no answer)."""
+    from maq_api.db.models import FactoryCampaign, FactoryGenerationRun
+
+    details = session.scalars(select(FactoryGenerationRun.details).join(
+        FactoryCampaign, FactoryCampaign.id == FactoryGenerationRun.campaign_id).where(
+        FactoryCampaign.name == child, FactoryGenerationRun.kind == "completed")
+        .order_by(FactoryGenerationRun.id.desc())).first()  # fmt: skip
+    return (details or {}).get("open_slots")
+
+
+def objective_view(session: Session, generation: Mapping[str, Any], template: str,
+                   candidates: int | None = None) -> dict[str, Any] | None:  # fmt: skip
+    """``objective_check`` of a campaign's objective on one template: its style's exit bounds and the costs of its recorded
+    market research (None: no objective, or not a generator-ready template)."""
+    from maq_api.factory import campaign as fc
+    from maq_api.research import objective_check, screening, styles
+
+    objective, tpl = generation.get("objective"), ai_template(session, template)
+    if not isinstance(objective, str) or tpl is None:
+        return None
+    tf = str(tpl["timeframe"])
+    bounds = fc.day_exit_bounds(tf).model_dump(mode="json")
+    if generation.get("style"):
+        bounds.update(styles.exit_bounds(str(generation["style"]), tf) or {})
+    return {"template": template, "timeframe": tf, **objective_check.check(
+        objective, timeframe=tf, exit_bounds=bounds, candidates=candidates,
+        time_limit_required=bool(generation.get("style"))
+        and styles.profile(str(generation["style"]))["time_exit"] == "max_bars",
+        costs=screening.costs_of(session, tpl["snapshot"]))}  # fmt: skip
+
+
+def objective_problem(session: Session, generation: Mapping[str, Any]) -> str | None:
+    """Why no strategy can meet the objective on ANY of the campaign's templates, else None (one that fits is enough:
+    the request of a template that cannot is refused before it is paid)."""
+    reason = None
+    for template in generation.get("templates") or []:
+        found = objective_view(session, generation, str(template))
+        if not found or not found["refusals"]:
+            return None
+        reason = reason or "the objective cannot be met: " + "; ".join(x["text"] for x in found["refusals"])
+    return reason
 
 
 def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | None, actor: str | None,
-               now: datetime) -> dict[str, Any]:  # fmt: skip
+               now: datetime, screened: Mapping[str, Any] | None = None) -> dict[str, Any]:  # fmt: skip
     """Record a request's outcome: the accepted candidates registered as immutable versions of the campaign, the
     child's USD (the factory reservation ledger) and, for an improvement round, a documented hypothesis linked to the
     lessons' evidence."""
@@ -5618,7 +5729,12 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
 
         req.update(status="done", versions=[], accepted_candidates=len(evolution.child_proposals(s, child)))
     else:
-        reg = dynamic_registry.register_campaign(s, child, actor)
+        stopped: list[int] = []
+        if screened is not None:  # a candidate the screen stopped stays an unregistered proposal: no version, no trial
+            stopped = [int(x["candidate"]) for x in screened["candidates"] if x["refused"]]
+            req["screen"] = dict(screened)
+        keep = [int(x["candidate"]) for x in (screened or {}).get("candidates") or [] if int(x["candidate"]) not in stopped]
+        reg = dynamic_registry.register_campaign(s, child, actor, **({"only": keep} if stopped else {}))
         versions = [str(e["version_id"]) for e in reg["candidates"] if e.get("version_id")]
         from maq_api.db.models import FactoryCandidate
 
@@ -5663,7 +5779,7 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
                 entry.update(spaces.get(v, {}))
                 if (content.get("generation") or {}).get("style"):  # v03.10.2 (C): the style the version was made for
                     entry["style"] = content["generation"]["style"]
-                lineage = _mechanism_lineage(s, v, seen)
+                lineage = _mechanism_lineage(s, v, seen, classifier_of(content))
                 if lineage is not None:  # v03.9.5: new mechanism or parameter variant; MQL5 parity or research only
                     entry.update(lineage)
                     seen.add(str(lineage["mechanism"]["signature"]))
@@ -5671,7 +5787,7 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
                     if sp is not None:
                         from maq_api.factory import candidates as cands
 
-                        seen.add("variant:" + str(cands.mechanism_signature(sp)["variant_signature"]))
+                        seen.add("variant:" + str(cands.mechanism_signature(sp, classifier_of(content))["variant_signature"]))
                 content.setdefault("generated", []).append(entry)
         if refused_capacity:
             versions = [v for v in versions if v not in refused_capacity]
@@ -5683,7 +5799,17 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
             if req.get("history"):
                 req["diversity_refusals"] = diverse
             req["refusals"] = {"registration": len(refused), "structural_diversity": len(diverse),
-                               "other_validation": _generator_refusals(s, child) - len(diverse)}  # fmt: skip
+                               "other_validation": _generator_refusals(s, child) - len(diverse),
+                               **({"feasibility": len(stopped)} if screened is not None else {})}  # fmt: skip
+        if is_v9(content):
+            slots = _open_slots(s, child)
+            if slots is not None:
+                req["open_slots"] = slots
+            noted = {int(x["candidate"]): x["warnings"] for x in (screened or {}).get("candidates") or [] if x["warnings"]}
+            by_version = {str(e["version_id"]): noted.get(int(e["candidate"])) for e in reg["candidates"] if e.get("version_id")}
+            for g in content.get("generated") or []:
+                if by_version.get(str(g["version"])):
+                    g["warnings"] = by_version[str(g["version"])]
         for it in content.get("iterations") or []:
             if it.get("request") in (request_id, req.get("retry_of")):  # v03.9.8: or the recovery of its request
                 it.update(version=versions[0] if versions else None, versions=versions, hypothesis=hyp_key,
@@ -5838,14 +5964,14 @@ def _known_mechanisms(session: Session, content: Mapping[str, Any]) -> set[str]:
     for v in versions:
         spec = _spec_of(session, str(v))
         if spec:
-            m = cands.mechanism_signature(spec)
+            m = cands.mechanism_signature(spec, classifier_of(content))
             out |= {str(m["signature"]), "variant:" + str(m["variant_signature"])}
     for r in content.get("ai") or []:
         out |= {str(m["signature"]) for m in (r.get("history") or {}).get("tested_mechanisms") or []}
     return out
 
 
-def _mechanism_lineage(session: Session, version: str, seen: set[str]) -> dict[str, Any] | None:
+def _mechanism_lineage(session: Session, version: str, seen: set[str], classifier: int = 1) -> dict[str, Any] | None:
     """A registered version's executable mechanism (read from its rules), whether it is new for the campaign or a
     parameter variant of one it already holds, and its execution capability (MQL5-verified or research only)."""
     from maq_api.factory import campaign as fc
@@ -5854,7 +5980,7 @@ def _mechanism_lineage(session: Session, version: str, seen: set[str]) -> dict[s
     spec = _spec_of(session, version)
     if not spec:
         return None
-    mech = cands.mechanism_signature(spec)
+    mech = cands.mechanism_signature(spec, classifier)
     label = ("new_mechanism" if mech["signature"] not in seen else  # v03.9.7 (D3): trigger + exit, filters are context
              "filter_variant" if "variant:" + mech["variant_signature"] not in seen else "parameter_variant")  # fmt: skip
     return {"mechanism": {"signature": mech["signature"], "key": mech["key"], "context": mech["context"]},
@@ -5916,7 +6042,8 @@ def ai_loop(database: Any, settings: Any) -> list[dict[str, Any]]:
     with database.session() as s:
         keys = ai_pending(s)
     return [
-        ai_step(database.session, key, lambda name: paid_completion(database, settings, name))
+        ai_step(database.session, key, lambda name: paid_completion(database, settings, name),
+                store=getattr(settings, "research_store_dir", None))
         for key in keys
     ]
 

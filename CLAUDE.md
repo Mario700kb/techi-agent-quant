@@ -805,6 +805,17 @@ Docs: `docs/phase-3/B3_RC0002_ROOT_CAUSE.md` and the A5/A6 documents.
   `candidates.mechanism_signature` `signature`/`key` = entry-trigger kinds (`TRIGGER_TAGS`) + exit style; trend,
   price-location, higher-timeframe, volatility and session conditions and the sides are `context` (`variant_key` = the
   earlier key).
+- `techi-generator/9` (`docs/phase-3/SF_GENERATOR_9.md`) is the default of NEW campaigns; a recorded one and its
+  continuations keep theirs. One campaign has one mechanism classifier (`campaigns.classifier_of`: 3 for /9, else 1): pass it
+  to every `mechanism_signature` / `identity` call, never compare signatures of two.
+- `/9` feasibility: `objective_check` (creation and before a paid call) and `screening` / `rule_screen` (after the answer,
+  before registration, in a child process, outside any transaction) refuse ONLY what is proven: limits stated for EVERY trade
+  that no candidate can keep, fewer signal bars than the sample, the very same trades of a version completely tested under the
+  same conditions (`screening._conditions`). Everything else is a warning; a fault of the screen never stops a candidate. A
+  stopped candidate is never registered, never a trial and never a reason to refuse the same rule later. The screen reads rules
+  and development bars, never a result. No idea backtested = `INCONCLUSIVE`.
+- `/9` answers hold 0..N candidates plus `open_slots` (a malformed one is counted, never a refusal). Its prompt shows
+  `#`+8 ids; the full ids stay in the pre-registration and `prompt_refs`. `techi-history/2` labels every other timeframe.
 - Prompt layout: research campaigns render `techi-generator/6` with `prompt_layout: "techi-prompt-layout/2"`
   (`generator._layout_v2`): stable sections first (allowed values, catalog, objective, the research snapshot as lossless
   tables via `ai_context.columnar_deep` / `expand_deep`), then `DYNAMIC_MARKER` and the per-call context (campaign name,

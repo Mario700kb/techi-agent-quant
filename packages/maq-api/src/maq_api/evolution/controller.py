@@ -776,7 +776,7 @@ def child_proposals(session: Session, child: str) -> list[dict[str, Any]]:
         if not isinstance(proposal, dict):
             continue
         try:
-            if generator.response_contract_of(camp.preregistration) == wire_v8.WIRE_FORMAT:
+            if generator.response_contract_of(camp.preregistration) is not None:  # techi-wire-v8 / -v9: one candidate form
                 proposal = wire_v8.to_canonical(proposal, wire_v8.operands_of(generator.allowed_of(
                     camp.preregistration)))  # fmt: skip
         except (wire_v8.WireError, generator.GenerationError):
@@ -1029,7 +1029,7 @@ def _direct(session: Session, key: str, content: dict[str, Any], now: datetime, 
             rnd["ai"] = "round_limit"
         elif not ai_available:
             rnd["ai"] = "unavailable"
-        elif not campaigns.is_v8(content):  # the direction block travels only in a techi-generator/8 request
+        elif not campaigns.is_v8(content):  # the direction block travels only in a techi-generator/8 or /9 request
             rnd["ai"] = "generator_not_v8"
         else:
             intel = {"format": campaigns.INTELLIGENCE_FORMAT,
@@ -1576,7 +1576,7 @@ def _finish_selection(session: Session, key: str, content: dict[str, Any], store
         if version.id in already:
             continue
         already.add(version.id)
-        mech = cands.mechanism_signature(data)
+        mech = cands.mechanism_signature(data, research_campaigns.classifier_of(content))
         content.setdefault("generated", []).append({
             "version": version.id, "parent": None, "origin": ORIGIN, "hypothesis": None, "cost_usd": 0.0,
             "mechanism": {"signature": mech["signature"], "key": mech["key"], "context": mech["context"]},

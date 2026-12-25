@@ -47,7 +47,7 @@ from maq_api.db.models import (
 )
 from maq_api.factory import campaign as campaigns
 from maq_api.factory import candidates as cands
-from maq_api.factory import lifecycle, research, wire_v8
+from maq_api.factory import generator_v9, lifecycle, research, wire_v8
 from maq_api.factory import research_models as rm
 from maq_api.factory.spec import load
 from maq_api.services.api_agents import ApiCall
@@ -260,8 +260,11 @@ GENERATOR_VERSION_V7 = "techi-generator/7"  # v03.9.9 (H4): v6 + an optional bou
 #: directional guidance), the required structural explanation of improvement candidates and the techi-strategy/3
 #: research catalog. Only through the explicit pre-registration field ``generator`` (v2-v7 bodies and bytes unchanged).
 GENERATOR_VERSION_V8 = "techi-generator/8"
-V6_FAMILY = (GENERATOR_VERSION_V6, GENERATOR_VERSION_V7, GENERATOR_VERSION_V8)  # research catalog, layout, history
-PARAMETER_SPACE_VERSIONS = (GENERATOR_VERSION_V7, GENERATOR_VERSION_V8)  # the optional bounded parameter space
+#: one consistent contract, learning blocks as rules, open slots with a reason (``generator_v9``; v2-v8 bytes unchanged)
+GENERATOR_VERSION_V9 = generator_v9.VERSION
+V3_CATALOG_VERSIONS = (GENERATOR_VERSION_V8, GENERATOR_VERSION_V9)  # techi-strategy/3 catalog, intelligence, wire answer
+V6_FAMILY = (GENERATOR_VERSION_V6, GENERATOR_VERSION_V7, *V3_CATALOG_VERSIONS)  # research catalog, layout, history
+PARAMETER_SPACE_VERSIONS = (GENERATOR_VERSION_V7, *V3_CATALOG_VERSIONS)  # the optional bounded parameter space
 BOUNDED_VERSIONS = (GENERATOR_VERSION_V5, *V6_FAMILY)  # versions with frozen allowed_values
 MTF_GENERATOR_VERSIONS = (GENERATOR_VERSION_MTF, GENERATOR_VERSION_V5, *V6_FAMILY)
 HISTORY_LINE = (
@@ -449,6 +452,8 @@ def version_of(pre: Mapping[str, Any]) -> str:
 
 def system_for(version: str, timeframe: str) -> str:
     """The system prompt of a multi-timeframe generator version (v4 or v5) for a timeframe."""
+    if version == GENERATOR_VERSION_V9:
+        return generator_v9.system(timeframe)
     if version == GENERATOR_VERSION_V8:
         return system_v8(timeframe)
     if version == GENERATOR_VERSION_V7:
@@ -524,7 +529,8 @@ def allowed_of(pre: Mapping[str, Any] | None) -> dict[str, Any]:
     gen = (pre or {}).get("generator")
     allowed = gen.get("allowed_values") if isinstance(gen, Mapping) else None
     version = gen.get("version") if isinstance(gen, Mapping) else None
-    expected = (cands.ALLOWED_VALUES_FORMAT_V8 if version == GENERATOR_VERSION_V8
+    expected = (cands.ALLOWED_VALUES_FORMAT_V9 if version == GENERATOR_VERSION_V9
+                else cands.ALLOWED_VALUES_FORMAT_V8 if version == GENERATOR_VERSION_V8
                 else cands.ALLOWED_VALUES_FORMAT_V6 if version in V6_FAMILY
                 else cands.ALLOWED_VALUES_FORMAT)  # fmt: skip
     if not isinstance(allowed, Mapping) or allowed.get("format") != expected:
@@ -543,7 +549,10 @@ def response_contract_of(pre: Mapping[str, Any] | None) -> str | None:
     canonical v8 contract it was registered with). An unknown value fails closed."""
     gen = (pre or {}).get("generator")
     value = gen.get("response_contract") if isinstance(gen, Mapping) else None
-    if value is not None and value != wire_v8.WIRE_FORMAT:
+    if isinstance(gen, Mapping) and gen.get("version") == GENERATOR_VERSION_V9:
+        if value != generator_v9.WIRE_FORMAT:
+            raise GenerationError(f"{GENERATOR_VERSION_V9} answers in {generator_v9.WIRE_FORMAT}, not {value!r}")
+    elif value is not None and value != wire_v8.WIRE_FORMAT:
         raise GenerationError(f"unknown response contract {value!r}")
     return value
 
@@ -554,6 +563,8 @@ def answer_schema(
     """The response contract: generated from the parser's models, never maintained by hand. v03.4.7:
     techi-generator/4 sends ``AiAnswerContractTf`` (time limit in bars of the template timeframe). v03.4.10:
     techi-generator/5 sends that contract with the campaign's allowed values (``pre`` is read for /5 only)."""
+    if version == GENERATOR_VERSION_V9:
+        return generator_v9.contract(allowed_of(pre))
     if version == GENERATOR_VERSION_V8:
         if response_contract_of(pre) == wire_v8.WIRE_FORMAT:  # v03.14.1: the provider wire contract (new children)
             return wire_v8.contract(allowed_of(pre))
@@ -588,9 +599,10 @@ def campaign_allowed_values(
 ) -> dict[str, Any]:
     """What the validator enforces on this campaign's candidates, computed now from the same inputs the
     validator reads (the template, ``parity_indicators``, ``exit_bounds``, the candidate budget)."""
-    if version_of(pre) == GENERATOR_VERSION_V8:
-        return cands.allowed_values_v8(template_spec, pre["parity_indicators"], pre["exit_bounds"],
-                                       int(pre["budget"]["max_candidates"]))  # fmt: skip
+    if version_of(pre) in V3_CATALOG_VERSIONS:
+        build = cands.allowed_values_v9 if version_of(pre) == GENERATOR_VERSION_V9 else cands.allowed_values_v8
+        return build(template_spec, pre["parity_indicators"], pre["exit_bounds"],
+                     int(pre["budget"]["max_candidates"]))  # fmt: skip
     if version_of(pre) in V6_FAMILY:
         return cands.allowed_values_v6(template_spec, pre["parity_indicators"], pre["exit_bounds"],
                                        int(pre["budget"]["max_candidates"]))  # fmt: skip
@@ -961,8 +973,9 @@ def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str
         raise GenerationError(f"the research context holds validation-span (V) data ({leak}): never shown to the "
                               "generator (OD-18, H1-D1)")  # fmt: skip
     raw = json.dumps(context, sort_keys=True, separators=(",", ":"))
-    if len(raw.encode()) > pre["budget"]["max_context_bytes"]:
-        raise GenerationError(f"the research context is {len(raw.encode())} bytes; the limit is "
+    size = research.rendered_size(context) if version_of(pre) == GENERATOR_VERSION_V9 else len(raw.encode())
+    if size > pre["budget"]["max_context_bytes"]:
+        raise GenerationError(f"the research context is {size} bytes; the limit is "
                               f"{pre['budget']['max_context_bytes']}")  # fmt: skip
     tf = mtf_timeframe(pre)
     head = ([f"TIMEFRAME = {json.dumps(tf)}", f"BAR_MINUTES = {BAR_MINUTES[tf]}",
@@ -970,7 +983,8 @@ def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str
     version = version_of(pre)
     # v03.4.10: techi-generator/5 only (every other version keeps exactly its earlier lines)
     allowed = (
-        [allowed_values_section(allowed_of(pre), refs)] if version == GENERATOR_VERSION_V5
+        [generator_v9.section(allowed_of(pre), refs)] if version == GENERATOR_VERSION_V9
+        else [allowed_values_section(allowed_of(pre), refs)] if version == GENERATOR_VERSION_V5
         else [allowed_values_section_v8(allowed_of(pre), refs)
               + ("\n" + wire_v8.section(allowed_of(pre)) if response_contract_of(pre) == wire_v8.WIRE_FORMAT
                  else "")] if version == GENERATOR_VERSION_V8
@@ -1015,7 +1029,7 @@ def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str
         except firewall.FirewallRefused as error:
             raise GenerationError(f"the history block is refused by the firewall: {error}") from None
         tail = [*tail, HISTORY_LINE + json.dumps(json.dumps(history, sort_keys=True, separators=(",", ":")))]
-    intelligence = intelligence_lines(pre) if version == GENERATOR_VERSION_V8 else []  # WS-DE, firewall-checked
+    intelligence = intelligence_lines(pre) if version in V3_CATALOG_VERSIONS else []  # WS-DE, firewall-checked
     tail = [*tail, *intelligence]
     indicators_line = catalog_of(pre) or pre["parity_indicators"]
     if pre.get("prompt_layout") == PROMPT_LAYOUT_V2 and version in V6_FAMILY:
@@ -1027,8 +1041,11 @@ def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str
                     firewall.check({block: pre[block]}, "generator")
                 except firewall.FirewallRefused as error:
                     raise GenerationError(f"the {block} block is refused by the firewall: {error}") from None
-        return _layout_v2(pre, version, head, indicators_line, allowed, context, refs, fb, objective, improvement,
-                          history, candidates_this_call(session, camp), intelligence), context, refs  # fmt: skip
+        if version == GENERATOR_VERSION_V9 and history is not None:
+            history = generator_v9.history_view(history)
+        text = _layout_v2(pre, version, head, indicators_line, allowed, context, refs, fb, objective, improvement,
+                          history, candidates_this_call(session, camp), intelligence)  # fmt: skip
+        return (generator_v9.shorten(text) if version == GENERATOR_VERSION_V9 else text), context, refs
     prompt = "\n".join([
         *head,
         "ALLOWED_INDICATORS = " + json.dumps(indicators_line, sort_keys=True),
@@ -1058,6 +1075,8 @@ def intelligence_lines(pre: Mapping[str, Any]) -> list[str]:
         firewall.check({"intelligence": dict(block)}, "generator")
     except firewall.FirewallRefused as error:
         raise GenerationError(f"the intelligence block is refused by the firewall: {error}") from None
+    if version_of(pre) == GENERATOR_VERSION_V9:
+        block = generator_v9.intelligence_view(block)
     return [line + json.dumps(block[key], sort_keys=True, separators=(",", ":"))
             for key, line in INTELLIGENCE_LINES if block.get(key) is not None]  # fmt: skip
 
@@ -1159,6 +1178,8 @@ def reserve(
                "system_prompt_sha256": hashlib.sha256(system.encode()).hexdigest(),
                "generator_version": version, "schema_sha256": schema_sha256(version, pre),
                "structured_output": STRUCTURED_OUTPUT, "candidates_this_call": candidates_this_call(session, camp)}  # fmt: skip
+    if version == GENERATOR_VERSION_V9:  # the record ids the prompt shows in short form (their mapping, by its sha256)
+        details["prompt_refs"] = generator_v9.refs_record(prompt, [pre, context])
     if (
         mtf is not None
     ):  # v03.4.7: the request's bindings (v2/v3 reservations keep exactly their keys)
@@ -1253,12 +1274,18 @@ def catalog_of(pre: Mapping[str, Any]) -> dict[str, Any] | None:
     return dict(allowed_of(pre)["indicator_definitions"]) if version_of(pre) in V6_FAMILY else None
 
 
-def parse(text: str) -> list[dict[str, Any]]:
+def parse(text: str, version: str | None = None) -> list[dict[str, Any]]:
     if len(text.encode()) > MAX_RESPONSE_BYTES:
         raise GenerationError(f"the answer is larger than {MAX_RESPONSE_BYTES} bytes")
     stripped = text.strip()
     if not (stripped.startswith("{") and stripped.endswith("}")):
         raise GenerationError("the answer is not one JSON object")
+    if version == GENERATOR_VERSION_V9:  # the open slots are read apart: a malformed one never refuses a candidate
+        answer_v9 = _answer(stripped)
+        if answer_v9.get("candidates") == []:
+            return []  # a valid answer: the open slots say why
+        answer_v9.pop("open_slots", None)
+        stripped = json.dumps(answer_v9)
     try:
         answer = cands.AiAnswer.model_validate_json(stripped)
     except ValidationError as error:
@@ -1268,10 +1295,21 @@ def parse(text: str) -> list[dict[str, Any]]:
     return answer.candidates
 
 
+def _answer(text: str) -> dict[str, Any]:
+    try:
+        found = json.loads(text)
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
 def _known_fingerprints(session: Session, camp: FactoryCampaign) -> dict[str, str]:
+    from maq_api.research import screening
+
     known: dict[str, str] = {}
+    stopped = screening.stopped_candidates(session)  # accepted answers the rule screen kept from any test
     for c in session.scalars(select(FactoryCandidate).where(FactoryCandidate.status == "accepted")):
-        if c.rule_fingerprint:
+        if c.rule_fingerprint and c.id not in stopped:
             known[c.rule_fingerprint] = f"candidate {c.id}"
     for v in session.scalars(select(FactoryStrategyVersion)):
         try:
@@ -1296,16 +1334,17 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
         error = "the model declined the request (stop_reason: refusal)"
     elif error is None and finish == "max_tokens":
         error = f"the answer was cut off at {pre['budget']['max_output_tokens']} tokens (stop_reason: max_tokens)"
+    rd = reservation.details or {}
+    v9 = rd.get("generator_version") == GENERATOR_VERSION_V9
     proposals: list[dict[str, Any]] = []
     if error is None:
         try:
-            proposals = parse(raw_text)
+            proposals = parse(raw_text, rd.get("generator_version"))
         except GenerationError as exc:
             error = str(exc)
         except Exception as exc:  # an unexpected parser failure never loses the response
             error = f"parser failure ({type(exc).__name__})"
     raw_bytes = raw_text.encode()
-    rd = reservation.details or {}
     outcome = FactoryGenerationRun(
         campaign_id=camp.id, kind="failed" if error else "completed", reservation_id=reservation.id,
         provider=pre["provider"], model=(call.model if call else pre["model"]), cost_usd=cost,
@@ -1322,6 +1361,10 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
                  "schema_sha256": rd.get("schema_sha256"), "prompt_sha256": rd.get("prompt_sha256"),
                  "parse_outcome": (f"failed: {error}" if error else f"parsed {len(proposals)} proposal(s)")},
     )  # fmt: skip
+    if v9 and error is None:  # the slots the answer left open, with their reasons (never a trial, never a refusal)
+        outcome.details = {**outcome.details, "open_slots": generator_v9.open_slots(
+            _answer(raw_text.strip()), rd.get("refs") or [], int(rd.get("candidates_this_call") or 0),
+            len(proposals))}  # fmt: skip
     if "model_profile" in pre:  # v03.4.9: legacy outcomes keep exactly their keys
         served = call.model if call else None
         outcome.details = {**outcome.details, "model_check": {
@@ -1349,9 +1392,9 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
         cand: cands.AiCandidate | None = None
         v6 = rd.get("generator_version") in V6_FAMILY
         v7 = rd.get("generator_version") in PARAMETER_SPACE_VERSIONS
-        v8 = rd.get("generator_version") == GENERATOR_VERSION_V8
+        v8 = rd.get("generator_version") in V3_CATALOG_VERSIONS
         canonical: Any = proposal
-        wire = v8 and response_contract_of(pre) == wire_v8.WIRE_FORMAT
+        wire = v8 and response_contract_of(pre) is not None
         if wire:  # v03.14.1: translated, never repaired
             try:
                 canonical = wire_v8.to_canonical(proposal, wire_v8.operands_of(allowed_of(pre)))
@@ -1397,7 +1440,7 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
                 problems += assembly
             if v6 and spec is not None:  # v03.9.5: mechanism and execution capability (read from the rules)
                 spec_json = spec.model_dump(mode="json", exclude_none=True)
-                research_meta["mechanism"] = cands.mechanism_signature(spec_json)
+                research_meta["mechanism"] = cands.mechanism_signature(spec_json, 3 if v9 else 1)
                 research_meta["execution"] = cands.mql5_parity(spec_json, pre["parity_indicators"])
                 # v03.10.2 (B3, C): the planned datasets' capabilities and the trading style, when pre-registered
                 problems += cands.dataset_problems(spec.bar_spread_readers(), pre.get("dataset_capabilities"))
@@ -1408,7 +1451,11 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
                     research_meta["style"] = pre["style"]["id"]
                 # P1-02: a repeated, repeatedly failed tested variant of the HISTORY block (only when the block carries
                 # the structural-diversity rule: techi-allocation-policy/1 campaigns; every earlier body is unchanged)
-                problems += cands.diversity_problems(research_meta["mechanism"], pre.get("history"))
+                repeated = cands.diversity_problems(research_meta["mechanism"], pre.get("history"))
+                if v9:  # not proven to fail: reported, and decided by the test
+                    research_meta["warnings"] = repeated
+                else:
+                    problems += repeated
             if v7 and spec is not None and isinstance(cand, cands.AiCandidateV7) and cand.parameter_space:
                 # v03.9.9 (H4): a valid space is kept on the specification's paths; an invalid one is refused WHOLE
                 # (the structural candidate stays: a numeric space never decides whether a hypothesis is tested)
@@ -1437,7 +1484,7 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
                                          "prompt_sha256": reservation.details["prompt_sha256"],
                                          "generator_version": rd.get("generator_version", LEGACY_GENERATOR_VERSION),
                                          "proposal": _bounded(proposal),
-                                         **({"response_contract": wire_v8.WIRE_FORMAT} if wire else {}),
+                                         **({"response_contract": response_contract_of(pre)} if wire else {}),
                                          **({"binding": {**rd["binding"], "indicator_definitions":
                                              {k: (catalog_of(pre) or pre["parity_indicators"])[k] for k in cand.indicators
                                               if k in (catalog_of(pre) or pre["parity_indicators"])} if cand else None}}

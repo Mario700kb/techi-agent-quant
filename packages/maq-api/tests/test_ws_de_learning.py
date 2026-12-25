@@ -419,5 +419,5 @@ def test_the_v8_system_prompt_extends_v7_and_v2_to_v7_stay_pinned() -> None:
         assert "PARENT_EVIDENCE" in v8 and "PARENT_EVIDENCE" not in v7
         assert generator.system_for(generator.GENERATOR_VERSION_V7, tf) == v7
     assert generator.GENERATOR_VERSION_V8 in generator.V6_FAMILY
-    assert generator.PARAMETER_SPACE_VERSIONS == ("techi-generator/7", "techi-generator/8")
+    assert generator.PARAMETER_SPACE_VERSIONS == ("techi-generator/7", "techi-generator/8", "techi-generator/9")
     assert dev_lessons.DIAGNOSTIC_POLICY["development_sample_trades"] == qualification.G5_MIN_TRADES

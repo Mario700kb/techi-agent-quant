@@ -9,7 +9,7 @@ directions of the next generations:
 
 * deterministic guidance (local and hybrid evolution, never an AI call): immigrants and random members are drawn
   from the directed families with a bounded preference (``FAMILY_BOOST``); every family stays possible;
-* an optional AI round (hybrid evolution with techi-generator/8 only; ``ai_rounds`` > 0): a ``direct`` request in the
+* an optional AI round (hybrid evolution with techi-generator/8 or /9 only; ``ai_rounds`` > 0): a ``direct`` request in the
   campaign's AI queue, answered by the api through the EXISTING paid pipeline (campaign budget, reservation, one
   call, no retry beyond the existing truncation recovery) with the firewall-checked ``evolution_direction`` block;
   its accepted candidates seed the next generation (screened like any member, counted in the trial ledger) and are
@@ -44,6 +44,7 @@ STAGNATION_GENERATIONS: Final = 2
 DOMINANT_SHARE: Final = 0.5
 MAX_NICHES: Final = 12
 GENERATOR: Final = "techi-generator/8"
+GENERATORS: Final = (GENERATOR, "techi-generator/9")
 
 
 class DirectorRefused(ValueError):
@@ -70,12 +71,9 @@ def validate(raw: Any, mode: str, generator: str | None) -> dict[str, int] | Non
     if out["ai_rounds"] and mode != "hybrid_evolution":
         raise DirectorRefused("generation.evolution.director.ai_rounds: only hybrid evolution may ask an AI "
                               "(local algorithmic research makes no AI call)")  # fmt: skip
-    if out["ai_rounds"] and generator not in (
-        None,
-        GENERATOR,
-    ):  # absent: the new-campaign default (/8)
+    if out["ai_rounds"] and generator not in (None, *GENERATORS):
         raise DirectorRefused(
-            f"generation.evolution.director.ai_rounds: needs generation.generator {GENERATOR}"
+            f"generation.evolution.director.ai_rounds: needs generation.generator {' or '.join(GENERATORS)}"
         )
     return out
 

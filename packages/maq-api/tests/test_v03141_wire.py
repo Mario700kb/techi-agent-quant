@@ -221,7 +221,7 @@ def test_a_new_v8_campaign_pre_registers_the_wire_contract_and_registers_the_tra
     world: dict[str, Any],
 ) -> None:
     w = world
-    key = _start(w, generation=_new(w))
+    key = _start(w, generation={**_new(w), "generator": "techi-generator/8"})
     _tick(w, key)
     proposals = [wire_v8.to_wire(cands.AiCandidateV8.model_validate(v3_proposal()).model_dump(mode="json")),
                  {**wire_v8.to_wire(cands.AiCandidateV8.model_validate(v3_proposal()).model_dump(mode="json")),

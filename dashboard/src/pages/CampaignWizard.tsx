@@ -651,7 +651,7 @@ function Wizard({ config }: { config: CampaignConfigView }) {
         <Link className="text-xs underline" to="/research"><T>Advanced form</T></Link>
       </div>
       {result && result.checks.length > 0 && (
-        <ul className="list-disc pl-4 text-xs text-ink-3">{result.checks.map((c) => <li key={c.check}>{st(c.message)}</li>)}</ul>
+        <ul className="list-disc pl-4 text-xs text-ink-3">{result.checks.map((c) => <li key={c.check}>{st(c.message, c.message_msg)}</li>)}</ul>
       )}
     </div>
   );

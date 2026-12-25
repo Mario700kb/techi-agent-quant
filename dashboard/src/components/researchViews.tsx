@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { api } from "../api/client";
 import { campaignRecord, useManagerList, useRefresh } from "../api/hooks";
-import type { CampaignRow, CampaignSummary, ManagerRow, ResearchLearning } from "../api/types";
+import type { CampaignAiRequest, CampaignRow, CampaignSummary, ManagerRow, ResearchLearning } from "../api/types";
 import { DASH, formatNumber, formatPercent, formatSigned } from "../lib/format";
 import { T, useLanguage, useT } from "../lib/i18n";
 import { LearningGate, useLearning } from "../lib/learning";
@@ -324,5 +324,35 @@ export function HistoryView() {
         </div>
       );
     }}</QueryView>
+  );
+}
+
+/** The reason codes of an open slot (factory.generator_v9.OPEN_SLOT_REASONS). */
+const SLOT_REASON: Record<string, string> = {
+  no_evidence: "no evidence for it", cost: "the move does not pay the costs", already_tested: "already tested",
+  not_expressible: "not expressible with the rules", too_few_trades: "too few trades", conflicts_with_objective: "conflicts with the objective",
+  other: "other reason",
+};
+
+/** techi-generator/9: what was checked before the call and before a backtest, and why a slot stayed empty. */
+export function IdeaChecks({ requests }: { requests: CampaignAiRequest[] }) {
+  const t = useT();
+  const st = useServerText();
+  const rows = requests.flatMap((r) => [
+    ...[...(r.objective_check?.refusals ?? []), ...(r.objective_check?.warnings ?? [])].map((n) => ({ what: t("Objective"), result: t("warning"), tone: "warn" as const, why: st(n.text, n.text_msg) })),
+    ...(r.screen?.candidates ?? []).flatMap((c) => [
+      ...c.refused.map((n) => ({ what: c.strategy_id, result: t("stopped before the backtest"), tone: "bad" as const, why: st(n.text, n.text_msg) })),
+      ...c.warnings.map((n) => ({ what: c.strategy_id, result: t("warning"), tone: "warn" as const, why: st(n.text, n.text_msg) })),
+    ]),
+    ...(r.open_slots?.open ?? []).map((s) => ({ what: s.mechanism, result: t("not proposed"), tone: "neutral" as const, why: `${t(SLOT_REASON[s.reason] ?? s.reason)} · ${s.detail}` })),
+    ...(r.open_slots?.unexplained ? [{ what: `${r.open_slots.unexplained} ${t("ideas")}`, result: t("not proposed"), tone: "neutral" as const, why: t("the model gave no reason") }] : []),
+  ].map((x, i) => ({ ...x, id: `${r.id}-${i}` })));
+  if (rows.length === 0) return null;
+  return (
+    <DataTable rows={rows} rowKey={(x) => x.id} dense columns={[
+      { key: "what", header: "Idea", wrap: true, cell: (x) => x.what },
+      { key: "result", header: "Check", cell: (x) => <Badge tone={x.tone}>{x.result}</Badge> },
+      { key: "why", header: "Reason", wrap: true, cell: (x) => x.why },
+    ]} />
   );
 }

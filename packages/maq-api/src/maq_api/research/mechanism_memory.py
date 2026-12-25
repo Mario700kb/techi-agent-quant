@@ -103,12 +103,12 @@ def policy(overrides: Mapping[str, Any] | None = None) -> dict[str, Any]:
     return out
 
 
-def identity(spec: Mapping[str, Any]) -> dict[str, Any]:
+def identity(spec: Mapping[str, Any], classifier: int = 1) -> dict[str, Any]:
     """The deterministic identity of a specification: ``candidates.mechanism_signature`` (signature, key, core
     trigger tags, context tags, exit style, sides, variant) and its indicator set."""
     from maq_api.factory import candidates
 
-    m = candidates.mechanism_signature(spec)
+    m = candidates.mechanism_signature(spec, classifier)
     return {"signature": m["signature"], "key": m["key"], "core": list(m["core"]), "context": list(m["context"]),
             "exit": m["exit"], "sides": m["sides"], "variant_signature": m["variant_signature"],
             "variant_key": m["variant_key"], "indicators": sorted(str(k) for k in spec.get("indicators") or {})}  # fmt: skip

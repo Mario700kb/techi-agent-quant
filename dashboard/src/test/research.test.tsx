@@ -1,7 +1,8 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ContinuationParents } from "../api/types";
 import { mockApi, renderApp, scenarios } from "./render";
+import { IdeaChecks } from "../components/researchViews";
 import { allocationOf, hybridCapacity, resolveGeneration, selectedRoles } from "../pages/ResearchCampaigns";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -580,6 +581,18 @@ it("v03.9.8: a cut-off AI request is shown apart from the backtests, with its bo
   expect(screen.getByText(/compact retry · effort xhigh → high · versions 3 → 1/)).toBeInTheDocument();
   fireEvent.click(screen.getByText(/Technical failures \(no evidence, not a strategy result\) · 1 AI requests · 0 backtests/));
   expect(screen.getAllByText(/cut off at 64000 tokens/).length).toBeGreaterThan(1); // the request and its failure
+});
+
+it("generator 9: ideas stopped before a backtest, warnings and open slots are shown with their reasons", () => {
+  render(<IdeaChecks requests={[{ id: "r1", kind: "generate", template: "t", source: null, candidates: 3, status: "done",
+    screen: { status: "checked", candidates: [{ candidate: 1, strategy_id: "SF-A", refused: [{ code: "too_few_signals", text: "its entry rule is true on 12 bars" }], warnings: [] },
+      { candidate: 2, strategy_id: "SF-B", refused: [], warnings: [{ code: "repeats_signals", text: "95% of its signals are those of abc" }] }] },
+    open_slots: { asked: 3, proposed: 2, unexplained: 0, open: [{ mechanism: "gap fade", reason: "not_expressible", detail: "No gap operand." }] } }]} />);
+  expect(screen.getByText("stopped before the backtest")).toBeInTheDocument();
+  expect(screen.getByText(/true on 12 bars/)).toBeInTheDocument();
+  expect(screen.getByText(/95% of its signals/)).toBeInTheDocument();
+  expect(screen.getByText(/not expressible with the rules · No gap operand\./)).toBeInTheDocument();
+  expect(render(<IdeaChecks requests={[]} />).container).toBeEmptyDOMElement();
 });
 
 it("v03.9.9 H2: effective round limits are shown and the continuation refuses rounds beyond the version reserve", async () => {

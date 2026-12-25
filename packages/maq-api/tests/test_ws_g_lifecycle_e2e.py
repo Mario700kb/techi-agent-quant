@@ -18,7 +18,7 @@ The steps and the campaigns that prove them:
 
 1. ``test_step1_*``: a swing campaign is validated and created through the wizard's validate path and ``create``; the
    style resolves the default profile's financing derivative (D-1) and the backend reports the effective allocation
-   (D-2); the first tick queues a techi-generator/8 request.
+   (D-2); the first tick queues a techi-generator/9 request.
 2. ``test_steps_2_3_6_*`` (campaign A, hybrid, generator 8): the mocked provider returns three valid candidates with
    parameter spaces; the Python optimizer runs one cycle on the eligible elite (160 trades, positive gross) and its
    variants' jobs execute; the development pass proceeds to robustness on the second D dataset; the exploratory PAPER
@@ -277,7 +277,7 @@ def _drive(w: dict[str, Any], key: str, model: Any, rounds: int = 40) -> dict[st
 
 def _body(w: dict[str, Any], name: str, *, robustness: bool = False, hybrid: bool = True, **limits: Any
           ) -> dict[str, Any]:  # fmt: skip
-    """A NEW campaign as the create route sends it: no ``generator`` (the techi-generator/8 default) and no
+    """A NEW campaign as the create route sends it: no ``generator`` (the techi-generator/9 default) and no
     ``allocation_policy`` (techi-allocation-policy/1 recorded by default)."""
     return {"name": name, "mode": "generate", "strategies": [], "roles": {},
             "generation": {"model": MODEL, "templates": [w["m15"]], **({"hybrid": True} if hybrid else {})},
@@ -396,7 +396,7 @@ def test_step1_a_swing_campaign_is_validated_and_created_with_the_resolved_finan
     record = made["content"]["style_resolution"]
     assert record["format"] == campaigns.STYLE_RESOLUTION_FORMAT and record["matches"] is True
     assert record["resolved"] == resolved and "financing derivative" in record["reason"]
-    assert made["content"]["generation"]["generator"] == campaigns.GENERATOR_V8
+    assert made["content"]["generation"]["generator"] == campaigns.GENERATOR_V9
     assert (
         view["effective_allocation"]
         == ok["effective_allocation"]
@@ -406,7 +406,7 @@ def test_step1_a_swing_campaign_is_validated_and_created_with_the_resolved_finan
         campaigns.tick(db, key, store=w["store"])
     [request] = _state(w, key)[
         "ai"
-    ]  # the lifecycle starts: one queued generator-8 request, nothing answered
+    ]  # the lifecycle starts: one queued generator-9 request, nothing answered
     assert request["kind"] == "generate" and request["status"] == "pending"
     assert request["intelligence"]["format"] == generator.INTELLIGENCE_FORMAT
     with _db(w["client"]).session() as db:
@@ -426,16 +426,16 @@ def test_steps_2_3_6_v8_generation_python_optimization_robustness_and_explorator
     assert made["checked"]["effective_allocation"] == made["summary"]["effective_allocation"]
     assert made["summary"]["effective_allocation"]["python_variants_first_opportunity"] >= 1
     assert state["allocation_policy"] == campaigns.ALLOCATION_POLICY
-    # 2. one generator-8 call (the mock), three valid candidates with their parameter spaces
+    # 2. one generator-9 call (the mock), three valid candidates with their parameter spaces
     assert model.calls == 1 and model.answers == []
     [request] = [r for r in state["ai"] if r["kind"] == "generate"]
     assert request["status"] == "done" and len(request["versions"]) == 3
     assert request["intelligence"]["format"] == generator.INTELLIGENCE_FORMAT
     firewall.check({"intelligence": request["intelligence"]}, "generator")
     system, _prompt = model.prompts[0]
-    assert system == generator.system_v8("M15")
+    assert system == generator.system_for("techi-generator/9", "M15")
     pre = _child_pre(w, key)
-    assert pre["generator"]["version"] == "techi-generator/8" and pre["parent_campaign"] == key
+    assert pre["generator"]["version"] == "techi-generator/9" and pre["parent_campaign"] == key
     spaces = {g["version"]: g.get("parameter_space") for g in state["generated"]}
     assert spaces[e]["format"] == cands.PARAMETER_SPACE_FORMAT and spaces[m]["parameters"]
     # 3. the Python optimizer ran on the eligible elite: >= G5 sample, positive gross in base AND stress
@@ -544,12 +544,13 @@ def test_step4_a_second_campaign_learns_from_the_first_and_python_never_starts_w
         sample["facts"]["below_learning_minimum"] is True
         and sample["direction"] == "increase_trade_count"
     )
-    guidance = intel["mechanism_guidance"]
-    assert guidance["format"] == "techi-mechanism-memory/1"
-    breakout = [x for x in guidance["mechanisms"] if "breakout_level" in x["key"]]
-    assert (
-        breakout and breakout[0]["tries"] >= 3
-    )  # E, L and M of the first campaign (+ the Python variants)
+    # techi-generator/9: the mechanisms travel once, in HISTORY, with their rules (a version below the learning minimum of
+    # 30 trades has no lesson there: it is only a diagnostic)
+    assert "mechanism_guidance" not in intel
+    history = request["history"]
+    assert history["format"] == "techi-history/2"
+    breakout = [x for x in history["tested_mechanisms"] if "breakout_level" in x["mechanism"]]
+    assert breakout and breakout[0]["versions"] >= 2 and breakout[0]["rules"][0]["entries"]
     assert request["learning"]["diagnostic"]["by_kind"].get("insufficient_sample", 0) >= 1
     firewall.check({"intelligence": intel}, "generator")
     assert "p95" not in json.dumps(intel) and "G5" not in json.dumps(
@@ -558,7 +559,8 @@ def test_step4_a_second_campaign_learns_from_the_first_and_python_never_starts_w
     model = FakeModel(answer(_window("13:00", "15:00"), _window("16:00", "18:00")))
     state = _drive(w, key, model)
     _system, prompt = model.prompts[0]
-    assert "DIAGNOSTIC_LESSONS (" in prompt and "MECHANISM_GUIDANCE (" in prompt and low in prompt
+    assert "DIAGNOSTIC_LESSONS (" in prompt and "HISTORY (" in prompt and f"#{low[:8]}" in prompt
+    assert low not in prompt  # the full id stays in the record
     assert model.calls == 1 and state["status"] == "completed"
     versions = [g["version"] for g in state["generated"]]
     assert len(versions) == 2 and all(
@@ -673,7 +675,7 @@ def test_step5_continuation_refuses_an_ineligible_parent_inherits_the_space_and_
     content = _state(w, key)
     assert (
         content["continuation"]["parent"] == m
-        and content["generation"]["generator"] == campaigns.GENERATOR_V8
+        and content["generation"]["generator"] == campaigns.GENERATOR_V9
     )
     assert content["strategies"] == [m]  # M is its lineage's elite: nothing else is carried
     inherited = content["inherited_spaces"][
@@ -700,7 +702,7 @@ def test_step5_continuation_refuses_an_ineligible_parent_inherits_the_space_and_
     [cycle] = state["optimization"]["cycles"]
     assert cycle["parent"] == m and cycle["space_root"] == m and len(cycle["versions"]) == 1
     assert _run(state, m)["evidence"] == _run(a, m)["evidence"]
-    # then the structural AI round (techi-generator/8 with the improvement intelligence)
+    # then the structural AI round (techi-generator/9 with the improvement intelligence)
     [improve] = [r for r in state["ai"] if r["kind"] == "improve"]
     assert improve["status"] == "done" and len(improve["versions"]) == 1 and model.calls == 1
     [escalation] = state["optimization"]["escalations"]
@@ -722,7 +724,7 @@ def test_step5_continuation_refuses_an_ineligible_parent_inherits_the_space_and_
             for c in db.scalars(select(FactoryCampaign))
             if c.preregistration.get("parent_campaign") == key
         ]
-        assert child.preregistration["generator"]["version"] == "techi-generator/8"
+        assert child.preregistration["generator"]["version"] == "techi-generator/9"
         rows_c = {
             c.position: c
             for c in db.scalars(

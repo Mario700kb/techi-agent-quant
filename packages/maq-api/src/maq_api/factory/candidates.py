@@ -1023,7 +1023,12 @@ def mechanism_signature(spec: Mapping[str, Any], version: int = 1) -> dict[str, 
     v03.9.7 (D3): ``signature`` / ``key`` name the MECHANISM: the entry-trigger kinds (``TRIGGER_TAGS``) and the exit
     style. The contextual filters (``CONTEXT_TAGS``) and the traded sides are ``context``; together with the mechanism
     they make the ``variant_key`` (the v03.9.5 key). Two versions with the same signature are variants of one
-    mechanism: adding a session, trend or volatility filter never makes a new mechanism."""
+    mechanism: adding a session, trend or volatility filter never makes a new mechanism. ``version`` 3 (techi-generator/9
+    campaigns) reads direction and side as well and adds the canonical rule (``factory.mechanisms``)."""
+    if version >= 3:
+        from maq_api.factory import mechanisms
+
+        return mechanisms.classify(spec)
     tags = _condition_tags(spec, version)
     sides = sorted({e.get("side") for e in spec.get("entries") or []})
     exits = spec.get("exits") or {}
@@ -1102,6 +1107,7 @@ def diversity_problems(
 # ``mql5_parity`` refuses every format but /1). Chosen ONLY by the explicit pre-registration field ``generator``; the
 # v2-v7 models, schemas and prompts above are unchanged.
 ALLOWED_VALUES_FORMAT_V8: Final = "techi-allowed-values/3"
+ALLOWED_VALUES_FORMAT_V9: Final = "techi-allowed-values/4"
 FORMAT_V3_SPEC: Final = "techi-strategy/3"
 FORMAT_V4_SPEC: Final = "techi-strategy/4"
 EXPLANATION_FORMAT: Final = "techi-improvement-explanation/1"
@@ -1289,6 +1295,14 @@ def allowed_values_v8(template: Mapping[str, Any], parity: Mapping[str, Any], ex
         v3_capabilities=dict(V3_CAPABILITIES),
         explanation={k: _counts(expl[k]) for k in sorted(expl)},
     )  # fmt: skip
+    return out
+
+
+def allowed_values_v9(template: Mapping[str, Any], parity: Mapping[str, Any], exit_bounds: Mapping[str, Any],
+                      max_candidates: int) -> dict[str, Any]:  # fmt: skip
+    """techi-generator/9: the v8 record; an answer may hold no candidate (its open slots say why)."""
+    out = allowed_values_v8(template, parity, exit_bounds, max_candidates)
+    out.update(format=ALLOWED_VALUES_FORMAT_V9, candidates_per_answer=[0, out["candidates_per_answer"][1]])
     return out
 
 

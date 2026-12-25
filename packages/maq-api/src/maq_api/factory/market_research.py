@@ -28,7 +28,7 @@ import json
 import math
 import statistics
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
@@ -1343,10 +1343,12 @@ def derived(snapshot: dict[str, Any]) -> bool:
     return snapshot["source"].get("aggregation") is not None
 
 
-def generator_view(snapshot: dict[str, Any], budget_bytes: int) -> tuple[dict[str, Any], list[str]]:
+def generator_view(snapshot: dict[str, Any], budget_bytes: int, size: Callable[[Any], int] | None = None
+                   ) -> tuple[dict[str, Any], list[str]]:  # fmt: skip
     """The market-research block for the generator: provenance, conventions and limitations always; the
     sections in ``SECTION_PRIORITY`` order, each whole or not at all (never a cut JSON or a partial
-    table) while the block fits ``budget_bytes``. Returns (block, omitted section names)."""
+    table) while the block fits ``budget_bytes`` (raw JSON, or as ``size`` measures it). Returns (block, omitted
+    section names)."""
     s = snapshot["source"]
     block: dict[str, Any] = {
         "snapshot_format": snapshot["format"], "window": snapshot["window"],
@@ -1369,7 +1371,8 @@ def generator_view(snapshot: dict[str, Any], budget_bytes: int) -> tuple[dict[st
         # measured with every not-yet-decided section listed as omitted: the final block is never larger
         trial = {**block, "sections": {**block["sections"], name: snapshot["sections"][name]},
                  "omitted_sections": [*omitted, *priority[i + 1:]]}  # fmt: skip
-        if len(json.dumps(trial, sort_keys=True, separators=(",", ":")).encode()) <= budget_bytes:
+        found = size(trial) if size else len(json.dumps(trial, sort_keys=True, separators=(",", ":")).encode())
+        if found <= budget_bytes:
             block = {**trial, "omitted_sections": []}
         else:
             omitted.append(name)

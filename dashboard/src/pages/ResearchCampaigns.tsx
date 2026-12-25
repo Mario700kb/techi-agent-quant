@@ -21,7 +21,7 @@ import { Badge, Button, Card, DataTable, EmptyState, KeyValue, Notice, QueryView
 import { DASH, formatNumber } from "../lib/format";
 import { T, translate, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
-import { CampaignUsage, CampaignWhy, isActive } from "../components/researchViews";
+import { CampaignUsage, CampaignWhy, IdeaChecks, isActive } from "../components/researchViews";
 import { ToolTable } from "../components/ToolTable";
 
 const short = (sha: string) => `${sha.slice(0, 10)}…`;
@@ -1997,7 +1997,7 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
               { key: "source", header: "Improves", cell: (r) => (r.source ? name(r.source) : DASH) },
               { key: "status", header: "Status", cell: (r) => <Badge tone={r.status === "done" ? "ok" : ["refused", "failed", "interrupted"].includes(r.status) ? "warn" : "info"}>{t(r.status)}</Badge> },
               { key: "versions", header: "New versions", align: "right", cell: (r) => (r.versions ?? []).length },
-              { key: "refused", header: "Refused proposals", align: "right", cell: (r) => r.refused_candidates ?? 0 },
+              { key: "refused", header: "Refused proposals", align: "right", cell: (r) => (r.refused_candidates ?? 0) + (r.refusals?.feasibility ?? 0) },
               { key: "cost", header: "Cost (USD)", align: "right", cell: (r) => formatNumber(r.cost_usd ?? 0, 4) },
               { key: "tokens", header: "Tokens in / out / thinking", align: "right", cell: (r) => (r.usage ? `${tok(r.usage.input_tokens)} / ${tok(r.usage.output_tokens)} / ${tok(r.usage.thinking_tokens)}` : DASH) },
               { key: "cache", header: "Cache written / read", align: "right", cell: (r) => (r.usage ? `${tok(r.usage.cache_creation_input_tokens)} / ${tok(r.usage.cache_read_input_tokens)}${r.usage.prompt_cache ? "" : ` (${t("no cache")})`}` : DASH) },
@@ -2007,6 +2007,7 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
               { key: "error", header: "Reason", wrap: true, cell: (r) => (r.error ? st(r.error) : DASH) },
             ]} />
           )}
+          <IdeaChecks requests={ai} />
           {c.effective_allocation && (
             <TechDetails summary={`${t("Effective allocation (server)")} · ${c.effective_allocation.backtests_per_version} ${t("backtests per version")}`}>
               <EffectiveAllocationPanel ea={c.effective_allocation} local={c.generation?.research_mode === "local"}

@@ -986,7 +986,7 @@ def sample_confidence(trades: int) -> dict[str, Any]:
     return {"basis": "trades", "trades": n, "score": round(min(n / need, 1.0), 4), "level": level}
 
 
-def diagnostic_scope(record: Mapping[str, Any], spec: Mapping[str, Any] | None = None,
+def diagnostic_scope(record: Mapping[str, Any], spec: Mapping[str, Any] | None = None, *, classifier: int = 1,
                      **extra: Any) -> dict[str, Any]:  # fmt: skip
     """The scope keys of one record (``SCOPE_KEYS``): instrument, timeframe and dataset from the record, the mechanism
     (key, signature, variant, exit style, sides) from ``spec`` (``candidates.mechanism_signature``), anything else
@@ -996,7 +996,7 @@ def diagnostic_scope(record: Mapping[str, Any], spec: Mapping[str, Any] | None =
     if spec:
         from maq_api.factory import candidates
 
-        m = candidates.mechanism_signature(spec)
+        m = candidates.mechanism_signature(spec, classifier)
         scope.update({"mechanism": m["key"], "signature": m["signature"],
                       "variant_signature": m["variant_signature"], "exit": m["exit"], "sides": m["sides"]})  # fmt: skip
     scope.update({k: v for k, v in extra.items() if k in SCOPE_KEYS})

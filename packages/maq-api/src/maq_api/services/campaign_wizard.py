@@ -195,6 +195,17 @@ def _checks(session: Session, fields: Mapping[str, Any]) -> list[dict[str, Any]]
             continue
         if found:
             out.append({"check": check, "field": field, "message": str(found)})
+    raw = fields.get("generation")
+    asked: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
+    try:  # what the objective asks against the bounds and the recorded costs (a refusal on every template is create's)
+        views = [campaigns.objective_view(session, asked, str(t)) or {} for t in asked.get("templates") or []]
+        some = any(not v.get("refusals") for v in views)
+        for view in views:
+            for x in [*((view.get("refusals") or []) if some else []), *(view.get("warnings") or [])]:
+                out.append({"check": f"objective_{x['code']}_{view['timeframe']}", "field": "generation",
+                            "message": x["text"], "message_msg": x["text_msg"]})  # fmt: skip
+    except Exception as error:
+        log.debug("campaign validation: objective check unreadable (%s)", type(error).__name__)
     return out
 
 
