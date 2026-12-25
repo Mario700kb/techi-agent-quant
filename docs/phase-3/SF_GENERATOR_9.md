@@ -1,6 +1,6 @@
 # techi-generator/9: learning by mechanism, feasibility before cost, explained empty slots
 
-Status: implemented on `techi/development`, 2026-12-25; not deployed, no campaign was run with it. Research only: gates
+Status: implemented on `techi/development`, 2026-12-25; deployed 2026-12-25 (v03.36.0-rc1), no campaign was run with it yet. Research only: gates
 G1-G5, trial accounting, the lesson policy (3), budgets, stop rules and the evolution policy are unchanged.
 
 New campaigns use it by default. A recorded campaign and its continuations keep their generator, prompt, mechanism

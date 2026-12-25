@@ -1,0 +1,33 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.36.0-rc1: techi-generator/9 (learning by mechanism, feasibility before cost, explained empty slots)",
+  "release_commit": "50f6c3e1fd2c (API, dashboard and research worker)",
+  "commits": [
+    "50f6c3e"
+  ],
+  "approval": "operator, 2026-12-25 (chat): 'po.e miratoj', to the question whether to prepare and install generator 9 (API, dashboard, research worker) with one API restart and no campaign",
+  "images": {
+    "api": "sha256:0c798e35fa626a0a999b294410813f6e4189ddd54e6fe5e7f9ab89642618695e (commit 50f6c3e1fd2c; grype 0 critical)",
+    "research_worker": "sha256:3403286c3aa721fcdca8a645a52d00a708f3acd0da682c371e4dc86cd8c3bd8c (commit 50f6c3e1fd2c; grype 2 critical, both perl-base of the base image without a published fix, the same two as in the worker before it)",
+    "others": "unchanged (research sandbox engine 0aa524da1fa1, mt5, mt5-ea, postgres, proxy)"
+  },
+  "previous_images": {
+    "api": "sha256:9f6de38d29337829719cd0285ba0765b3043e8c6cad414d8a983c6aa832c4cf7 (v03.35.0-rc1)",
+    "research_worker": "sha256:f47e6be8e92b31e7d62e74c9ffbe85a12c8608981a19ceaa9ca636fe0ac5342c (commit 4da895e4de2e)"
+  },
+  "dashboard": "release 7c3ee1da68e3 (commit 50f6c3e1fd2c), before: c17840fa353d",
+  "qa": "Full CI 51804053883, Security 51804057257 and Fast 51804054899 success on 50f6c3e. Independent review of the code: 9 findings, 8 fixed, 1 low documented. Supply chain attested; all checks and dry runs passed on the host. The installation scripts are those of the two releases before, with new digests",
+  "migration": "none (0027)",
+  "backups": [
+    "techi-backup-20261225T180546Z (verified by techi-deploy)"
+  ],
+  "deploy": "2026-12-25, gold market closed: 18:05:29Z worker recreated, 18:07:13Z api container recreated, 18:07:20Z dashboard switched",
+  "observation": "5 minutes (to 18:12:26Z): clean, 0 restarts",
+  "post_checks": "facts and open positions identical before and after; only the api and the research worker changed; locks True/False/False; 13 of 13 health checks ok; no error line in either log. The api and the worker carry the same maq_api code (same tree hash). Read-only proof on the production records, no AI call: the history of generator 9 is built and passes the firewall for M5, M15 and H1 (182 versions of all timeframes, 13 to 36 tested rules with results). Scalping protocol 6 still running. No campaign was started",
+  "rollback": "no open generator 9 campaign first; software.sh rollback (api image above, techi-deploy dashboard --rollback), then worker_deploy.sh rollback. Dry runs passed",
+  "open": [
+    "building the history of a new campaign takes 25 to 50 s once per initial generation in the worker (generator 8: about 6 s); it holds no lock and the heartbeat limit is 900 s",
+    "the memory of the rule screen is measured on the development machine only",
+    "whether generator 9 gives better ideas is unknown until a campaign runs"
+  ]
+}

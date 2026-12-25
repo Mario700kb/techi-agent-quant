@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03350_RC1_DEPLOYMENT.json`](evidence/deploy/V03350_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03360_RC1_DEPLOYMENT.json`](evidence/deploy/V03360_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.35.0-rc1: a closed market is no alarm, no read and no start (SCH-1, SCH-2, SCH-3)** |
-| Commits | `f443a31` |
-| Image digests (short) | api `9f6de38d`, mt5 `0ce6eab5` |
-| Sandbox / engine identity | not recorded in this deployment record |
-| Backups | techi-backup-20261224T231800Z (verified by techi-deploy, and again before the two terminal steps) |
-| Rollback target | techi-deploy apply --label v033500-rc1-rollback --api-image <previous api image above> --execute, techi-deploy dashboard --rollback --execute and the kept health check; gateway: the previous mt5 im... |
+| Release | **v03.36.0-rc1: techi-generator/9 (learning by mechanism, feasibility before cost, explained empty slots)** |
+| Commits | `50f6c3e` |
+| Image digests (short) | api `0c798e35`, research_worker `3403286c` |
+| Sandbox / engine identity | not recorded in this deployment record, engine `0aa524da` |
+| Backups | techi-backup-20261225T180546Z (verified by techi-deploy) |
+| Rollback target | no open generator 9 campaign first; software.sh rollback (api image above, techi-deploy dashboard --rollback), then worker_deploy.sh rollback. Dry runs passed |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
