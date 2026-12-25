@@ -1,0 +1,113 @@
+# Scalping: is there an edge before stops and targets?
+
+Status 2026-12-25: the replay of protocol 6 and the study module are built and tested on synthetic prices. **No historical run was made.** The single
+run needs the operator's approval of one sha256 (below). Issue AQ #38. Protocol 6, G1 to G5, the hold-out and production are unchanged.
+
+## 1. The replay of protocol 6
+
+`research_engine/scalp_replay.py` replays the study of 2026-12-21 with the signals of protocols 1 to 5 (`signals.evaluate` without `v2`). That is its frozen
+baseline B0: it stays byte for byte, and its results say nothing about protocol 6. `research_engine/scalp_replay_p6.py` runs the same bar loop with what
+protocol 6 changed, through the production functions: signals v2, `risk.plan_problem` at the entry, the configuration of the activation, no global limit.
+
+| | Tick engine (production) | Replay on M1 bars |
+|---|---|---|
+| Decision | about 1.3 s after the bar's close | at the close |
+| Fill | first eligible tick, about 0.3 s later; a move above half the stop refuses it | open of the next bar |
+| Entry check (`level_lost`, `entry_chased`, `stop_too_tight`) | at the signal and at the fill | once, at the fill |
+| Spread | the quote of the moment | the cost file's session spread |
+| Stop | first tick beyond the level | the level, or the bar's open when it is worse |
+| Stop and target in one bar | the order of the ticks | the stop |
+| Time limit, breaker | every tick / pass | bar open / bar close |
+| M5 bars | the broker's own | complete buckets of the M1 data: one missing minute drops the bar |
+| Stream conditions, margin rule | yes | no |
+| Slippage 0.10 a fill, 7 USD a lot, 900 s, 0.25 % / 5 / 1.25 % | same | same |
+
+Measured on synthetic ticks against the real `TickEngine` (5 series of 150 minutes): 144 signals on ticks and 145 on bars; 63 and 64 trades, 48 of them the same
+minute, strategy and side; exits equal in 45 of 47 closed ones; bars 0.04 R more optimistic on average (median 0). When the price stands still for the first
+four seconds of a minute, 24 of 24 trades have the same entry, stop and target. So the replay is right about the signals and approximate about single trades.
+There are no eligible historical ticks (terminal 870 had none for 2018-2025; live ticks are in the protected period): the tick engine is compared on synthetic prices only.
+
+## 2. "+0.056 R" and "-0.051 to +0.005 R": the same trades, one wrong formula
+
+The first figure is wrong; the correction F-1 of 2026-12-23 stands (`STRATEGY_RESEARCH_RESULTS_2026_12_21.md`). The script that made the published column was not found, so its formula is
+inferred: it reproduces the figure when two shares with different denominators are added:
+
+    published  = net / planned loss + cost / stop            planned loss = stop + exit slippage 0.10 + commission 0.07
+    right      = (net + cost) / planned loss
+    difference = cost x (1 / stop - 1 / planned loss)        always above zero
+
+With the study's stops (1.0 to 1.25 USD) and cost shares (0.41 to 0.47 of the stop) the difference is +0.049 to +0.068 R, which is all of the +0.056 R: the rules made
+**about zero before costs**, not a profit. On synthetic prices without any edge the published formula gave +0.064 R and the right one +0.014 R (standard error 0.011).
+The correction is a range and not a number because it was derived from the recorded stress runs, which bound the spread paid by sells. The new replay records
+`before_costs` per trade and divides by one denominator (`test_the_result_before_costs_has_one_denominator`).
+
+## 3. The study (`research_engine/scalp_edge_study.py`, `techi-scalp-edge-study/1`)
+
+Question: does a completed-bar condition predict the next 5 or 15 minutes by more than the same hour of other days, and by more than the costs? No stop, no target.
+
+| Part | Conditions | Data | Rows |
+|---|---|---|---|
+| Protocol 6 | its breakout, pullback and reversion signals, unchanged | HistData M1, 2018-2019 and 2020-2021 (to 2021-12-01) | 12 |
+| Mechanisms | S01 momentum, S02 failed breakout, S03 shock reversion, S04 compression breakout, S05 regime pullback, S06 EMA cross (negative control) | the broker's M5, 2024-01-08 to 2025-09-25 and 2019-01-14 to 2020-12-01 | 24 |
+
+Reused unchanged from FS-1 (`factors.py`): outcomes, London-hour control, session-block bootstrap, session-clustered p, effective sample size, Benjamini-Hochberg, classes, and
+the conditions S03, S04 and S06. New: S01, S02, S05, the mask of usable bars and the checks. `factors.py` and `scalp_replay.py` are not edited.
+
+**Costs.** cp-0004: session spread 0.20 to 0.25 USD in London and New York, 0.10 slippage a fill, 7 USD a lot. Every row shows the move before costs, net, net of combined stress (spread and
+slippage twice) and net of doubled costs (the commission twice as well): 0.47, 0.87 and 0.94 USD at the London/New York overlap.
+
+**Decision.** PROMISING needs, for one horizon in both windows of its part: a discovery after the correction for all rows, a lower 95 % bound above zero, a mean net of combined stress above zero, 3 of 4 folds
+positive and 100 effective sessions. Then five checks, which can only take the class away:
+
+| Check | What it rules out |
+|---|---|
+| direction | the market's own trend: control of the same hour on the other sessions of the same month; buys and sells must both be above zero |
+| volatility | a quiet or wild market: control of the same hour in the same third of ATR14 / its 100-bar mean |
+| hour | one lucky hour: the edge without the best London hour |
+| overlap | one move counted many times: only events whose windows do not touch |
+| doubled | costs twice as high |
+
+**Signals in a row are not independent.** Intervals and p-values resample blocks of five sessions or cluster by session (the larger p counts), and the sample size counts sessions, not signals. Twenty
+signals on one move give the same interval as one (`test_repeated_signals_are_not_more_evidence`).
+
+**Budget.** 38 selection units and 40 executions, never raised. They are added to `docs/evidence/ledger/LAB_LOOKS.jsonl` after the run; the programme's count is not reset.
+
+**Void.** If S06 is PROMISING before the checks, the method is wrong and nothing of the study counts.
+
+### Changes against the draft `22101805b6c3...`, all before any result
+
+The conditions, horizons, costs, statistics, decision rule and budget are the draft's. Settled since: the second M1 window ends with its data on 2021-12-01; which bars count
+as usable; the ATR of an M1 decision; the replay's account of 4,000,000 USD (losses ended B0's sample in November 2018; at B0's loss a trade this
+account stays above the smallest lot for about 9,000 trades, more than two years; an early end is reported as `ended_early`); the doubled-cost column; the five checks.
+They are listed in `PLAN["clarifications"]`.
+
+### The method on prices without an edge
+
+Synthetic prices only (volatility clusters and follows the hour; the scripts and outputs are kept outside Git):
+
+| Series | What was found |
+|---|---|
+| Part 2, 48 series of 2 × 430 days with no edge | 1152 rows: 4.6 % have p < 0.05 (5 % expected); 5 of 48 series have at least one BH discovery (q = 0.10 allows about 10 %); mean edge of every mechanism within 1 standard error of zero; PROMISING: 0 |
+| Part 1, 12 series of 2 × 300 days with no edge | 144 rows: 2.1 % have p < 0.05; 1 of 12 series has a BH discovery; mean edge within 2 standard errors of zero; PROMISING: 0 |
+| Part 2, 18 series whose direction changes every month | the hour control alone calls it an edge (S05: +0.149 ATR, every row p < 0.01); the direction check takes it back to +0.003 ATR; PROMISING: 0 |
+
+So the method does not invent an edge, and a trending market alone does not pass. The smallest edge it can see in these
+series is 0.16-0.28 ATR, below the base cost of 0.42-0.64 ATR: an edge large enough to pay the costs would be seen. A smaller
+one may be missed, and it could not be traded.
+
+## 4. How the one run works
+
+    python -m research_engine.scalp_edge_study plan                         # the plan and its sha256
+    python -m research_engine.scalp_edge_study readiness --store DIR        # files, spans, usable bars; no event, no price
+    MAQ_SCALP_EDGE_STUDY_AUTHORIZED=<sha256> python -m research_engine.scalp_edge_study run --store DIR --out result.json
+
+The sha256 covers the plan and every source that decides a value: one changed byte is another plan. `run` refuses without it. Before it measures it
+writes `docs/evidence/ledger/scalp_edge_<sha256>.started.jsonl`: a fixed place, so another output name or another copy of the data is no second run. The mark names every window
+measured, and an error by its type; a run that breaks is used up, and starting again is the operator's decision. What the run derives (M5 and H1 bars) is checked by `readiness`.
+Files are verified by sha256 and pass the span register: 2022-2023, everything from 2025-09-25 and the protected period are refused. The broker's quarantined M1 file is not in the plan.
+
+## 5. What it cannot show
+
+- Spreads are modelled, not observed; HistData is another source than the broker.
+- 2018-2020 was a much quieter market, so costs weigh more there. A condition that works only in 2024-2025 is WEAK by rule and is recorded, not traded.
+- Nothing here is validation: a PROMISING row is one written strategy hypothesis for the operator, through G1 to G5 unchanged.
