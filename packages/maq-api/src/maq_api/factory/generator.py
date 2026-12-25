@@ -557,6 +557,13 @@ def response_contract_of(pre: Mapping[str, Any] | None) -> str | None:
     return value
 
 
+def canonical_proposal(proposal: Any, pre: Mapping[str, Any]) -> dict[str, Any]:
+    """A candidate of the pre-registered wire contract in the canonical form (``wire_v8.WireError`` when it is not one)."""
+    if version_of(pre) == GENERATOR_VERSION_V9:
+        proposal = generator_v9.to_wire_v8(proposal)
+    return wire_v8.to_canonical(proposal, wire_v8.operands_of(allowed_of(pre)))
+
+
 def answer_schema(
     version: str | None = None, pre: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -1397,7 +1404,7 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
         wire = v8 and response_contract_of(pre) is not None
         if wire:  # v03.14.1: translated, never repaired
             try:
-                canonical = wire_v8.to_canonical(proposal, wire_v8.operands_of(allowed_of(pre)))
+                canonical = canonical_proposal(proposal, pre)
             except wire_v8.WireError as exc:
                 canonical, problems = None, [f"wire: {exc}"[:500]]
         try:

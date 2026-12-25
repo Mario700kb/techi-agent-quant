@@ -108,11 +108,11 @@ class FakeModel:
 
 
 def _as_wire(text: str, prompt: str) -> str:
-    """v03.14.1: a techi-wire-v8/1 (or -v9/1: the same candidate form) request gets the fixture's canonical candidates in the wire form (translated by
+    """v03.14.1: a techi-wire-v8/1 (or -v9/2: the explanation as named texts) request gets the fixture's canonical candidates in the wire form (translated by
     ``wire_v8.to_wire``, the inverse of the production translation); anything that is not a canonical answer (a
     wire answer, a cut-off or malformed text) is returned unchanged."""
-    if (f"RESPONSE_FORMAT = {wire_v8.WIRE_FORMAT}" not in prompt
-            and f"answer format {generator_v9.WIRE_FORMAT}" not in prompt):  # fmt: skip
+    v9 = f"answer format {generator_v9.WIRE_FORMAT}" in prompt
+    if not v9 and f"RESPONSE_FORMAT = {wire_v8.WIRE_FORMAT}" not in prompt:
         return text
     try:
         data = json.loads(text)
@@ -120,7 +120,10 @@ def _as_wire(text: str, prompt: str) -> str:
         if not all(isinstance(c, dict) and isinstance(c.get("entries"), list) and c["entries"]
                    and isinstance(c["entries"][0].get("all", [None])[0], dict) for c in cands):  # fmt: skip
             return text
-        return json.dumps({**data, "candidates": [wire_v8.to_wire(c) for c in cands]})
+        wire = [wire_v8.to_wire(c) for c in cands]
+        for c in wire if v9 else []:
+            c["explanation"] = [f"{k}: {x}" for k, x in c["explanation"].items() if k != "provided" and x]
+        return json.dumps({**data, "candidates": wire})
     except (ValueError, KeyError, TypeError, AttributeError, IndexError):
         return text
 

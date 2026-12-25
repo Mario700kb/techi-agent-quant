@@ -814,6 +814,9 @@ Docs: `docs/phase-3/B3_RC0002_ROOT_CAUSE.md` and the A5/A6 documents.
   same conditions (`screening._conditions`). Everything else is a warning; a fault of the screen never stops a candidate. A
   stopped candidate is never registered, never a trial and never a reason to refuse the same rule later. The screen reads rules
   and development bars, never a result. No idea backtested = `INCONCLUSIVE`.
+- The provider limits the compiled size of an answer schema and no free check shows it (rc-0035, rc-0060). `/9` sends the open
+  slots and the explanation as closed texts read by our code (`techi-wire-v9/2`). Change `generator_v9.PROVEN_SHAPE` only after
+  one real, approved call with the new schema.
 - `/9` answers hold 0..N candidates plus `open_slots` (a malformed one is counted, never a refusal). Its prompt shows
   `#`+8 ids; the full ids stay in the pre-registration and `prompt_refs`. `techi-history/2` labels every other timeframe.
 - Prompt layout: research campaigns render `techi-generator/6` with `prompt_layout: "techi-prompt-layout/2"`

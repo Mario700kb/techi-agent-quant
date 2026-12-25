@@ -10,12 +10,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import anthropic
 import pytest
 from sqlalchemy import select
 
-from maq_api.db.models import FactoryCandidate, FactoryGenerationRun
+from maq_api.db.models import FactoryCandidate, FactoryGenerationRun, ResearchJob
+from maq_api.factory import campaign as fc
 from maq_api.factory import candidates as cands
-from maq_api.factory import generator, generator_v9, mechanisms, mt5_export, timeframes
+from maq_api.factory import generator, generator_v9, mechanisms, mt5_export, timeframes, wire_v8
 from maq_api.factory.spec import load
 from maq_api.research import (
     campaigns,
@@ -51,9 +53,9 @@ WIDE = {"indicators": ["atr14", "adx14", "ema20"],
         "exits": {"stop_loss_atr": 1.5, "take_profit_atr": 2.0, "max_bars": 1}}  # fmt: skip
 
 
-def _slots(*items: dict[str, Any]) -> list[dict[str, Any]]:
-    return [{"mechanism": "session breakout", "reason": "already_tested", "detail": "Tested four times, no edge before costs.",
-             "evidence_ref": "", **x} for x in items]  # fmt: skip
+def _slots(*items: dict[str, Any]) -> list[str]:
+    base = {"mechanism": "session breakout", "reason": "already_tested", "detail": "Tested four times, no edge before costs."}
+    return ["{reason} | {mechanism} | - | {detail}".format(**{**base, **x}) for x in items]
 
 
 def _with_slots(text: str, *items: dict[str, Any]) -> str:
@@ -302,10 +304,82 @@ def test_the_system_prompt_states_one_rule_per_question() -> None:
         assert len(new) < len(old) / 2 and "open_slots" in new
 
 
-@pytest.mark.parametrize("rows", [None, "text", [1, {}], [{"mechanism": "x", "reason": "because", "detail": "d", "evidence_ref": ""}]])
+@pytest.mark.parametrize("rows", [None, "text", [1, {}], ["because | x | - | d"], ["cost | x | -"], ["cost | x | - | "]])
 def test_a_malformed_open_slot_is_counted_never_a_refusal(rows: Any) -> None:
     out = generator_v9.open_slots({"open_slots": rows}, ["mr:x"], 3, 1)
     assert out["open"] == [] and out["unexplained"] == 2
+
+
+def test_an_open_slot_text_keeps_every_field() -> None:
+    rows = ["cost | gap fade | mr:x | Pays 2 | 3 times the spread.", "no_evidence|drift| #12345678 |Nothing.", "other | x | - | y"]
+    out = generator_v9.open_slots({"open_slots": rows}, ["mr:x"], 3, 0)
+    assert out["unreadable"] == out["unexplained"] == 0
+    assert out["open"][0] == {"mechanism": "gap fade", "reason": "cost", "detail": "Pays 2 | 3 times the spread.",
+                              "evidence_ref": "mr:x", "evidence_known": True}  # fmt: skip
+    assert [(x["evidence_ref"], x["evidence_known"]) for x in out["open"][1:]] == [("#12345678", False), (None, None)]
+
+
+EXPLAINED = [f"{k}: The parent rule loses because of this, as text {i}: see the record." for i, k in enumerate(wire_v8.EXPLANATION_FIELDS)]
+
+
+def test_the_explanation_texts_are_read_by_name_and_never_repaired() -> None:
+    assert generator_v9.to_wire_v8({"explanation": []})["explanation"] == {"provided": False, **dict.fromkeys(wire_v8.EXPLANATION_FIELDS, "")}
+    got = generator_v9.to_wire_v8({"family": "x", "explanation": EXPLAINED[::-1]})
+    assert got["family"] == "x" and got["explanation"]["provided"] is True
+    assert got["explanation"]["observed_problem"].endswith("as text 0: see the record.")
+    for bad in (None, "text", [1], EXPLAINED[:4], [*EXPLAINED, EXPLAINED[0]], ["because: x", *EXPLAINED[1:]], ["no name", *EXPLAINED[1:]]):
+        with pytest.raises(wire_v8.WireError, match="explanation"):
+            generator_v9.to_wire_v8({"explanation": bad})
+
+
+def test_a_candidate_in_the_new_form_means_exactly_what_it_meant_in_the_earlier_one() -> None:
+    canonical = cands.AiCandidateV8.model_validate(v3_proposal(explanation={
+        k: f"Point {i} of the structural change." for i, k in enumerate(wire_v8.EXPLANATION_FIELDS)})).model_dump()  # fmt: skip
+    old = wire_v8.to_wire(canonical)
+    new = {**old, "explanation": [f"{k}: {v}" for k, v in old["explanation"].items() if k != "provided"]}
+    operands = {"close", *canonical["indicators"], *cands.PRICE_V6, *cands.VOLATILITY_V3, *cands.OSCILLATORS_V8, *cands.UNITLESS_V8}
+    assert generator_v9.to_wire_v8(new) == old
+    assert wire_v8.to_canonical(generator_v9.to_wire_v8(new), operands) == wire_v8.to_canonical(old, operands)
+
+
+GRAMMAR_400 = ("Error code: 400 - {'type': 'error', 'error': {'type': 'invalid_request_error', 'message': 'The compiled grammar is "
+               "too large, which would cause performance issues. Simplify your tool schemas or reduce the number of strict tools.'}}")  # fmt: skip
+
+
+@pytest.mark.parametrize("name", ["SF-XAU-M5-MOM-001.v0.5.yaml", "SF-XAU-M15-MOM-001.v0.4.yaml", "SF-XAU-H1-MOM-001.v0.4.yaml"])
+def test_the_answer_schema_stays_below_the_one_the_provider_accepted(name: str) -> None:
+    """rc-0035 and rc-0060: "The compiled grammar is too large". The limit is not published, no free check compiles a schema,
+    so the /8 schema (accepted for M5, M15 and H1: rc-0059, rc-0058, rc-0057) is the measure, and a changed shape needs
+    one real call before a release."""
+    allowed = cands.allowed_values_v9(_template(name), fc.PARITY_INDICATORS, {
+        "stop_loss_atr": [0.5, 5.0], "take_profit_atr": [0.5, 10.0], "max_bars": [1, 96]}, 3)  # fmt: skip
+    new, accepted = (generator_v9.shape(anthropic.transform_schema(x.contract(allowed))) for x in (generator_v9, wire_v8))
+    assert all(new[k] <= accepted[k] for k in accepted) and new["nodes"] < accepted["nodes"], (new, accepted)
+    assert new["optional"] == new["unions"] == 0
+    assert {k: v for k, v in new.items() if k != "enum_values"} == generator_v9.PROVEN_SHAPE, (
+        "the answer schema changed: prove it with one real call, then record the new shape")
+
+
+def test_a_refused_schema_is_a_technical_failure_and_teaches_nothing(world: dict[str, Any]) -> None:  # noqa: F811
+    w = world
+    key = _start(w, generation=_new(w), limits=_limits())
+    _tick(w, key)
+    model = FakeModel(RuntimeError(GRAMMAR_400))
+    assert _store(w, key, model)["status"] == "failed"
+    for _ in range(3):
+        _tick(w, key)
+    state = _state(w, key)
+    out = state["outcome"]
+    assert model.calls == 1 and state["status"] == "completed"  # never asked again on its own
+    assert out["result"] == "INCONCLUSIVE" and out["evaluation"] == "completed_with_technical_errors"
+    assert out["rejected"] == out["candidates"] == [] and out["evaluations"] == {} and state["generated"] == []
+    [failure] = out["technical_failures"]
+    assert failure["kind"] == "technical" and failure["code"] == "generation_failed" and "grammar is too large" in failure["detail"]
+    view = campaigns.outcome_view(out, "completed", [], state["ai"])
+    assert view is not None and view["result"] == "INCONCLUSIVE"
+    with _db(w["client"]).session() as db:  # nothing a later campaign could read as a lesson, a tested or a stopped idea
+        assert db.scalars(select(FactoryCandidate)).all() == [] and db.scalars(select(ResearchJob)).all() == []
+        assert history_v2.collect(db, "rc-9999", "XAUUSD") == [] and history_v2.not_tested(db, "rc-9999", "M15") == []
 
 
 def _new(w: dict[str, Any], **over: Any) -> dict[str, Any]:

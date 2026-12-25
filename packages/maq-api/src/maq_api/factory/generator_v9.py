@@ -15,23 +15,21 @@ What changed against /8 (which stays byte for byte):
   pre-registration and the reservation's context, where ``resolve`` finds them again; the reservation records the
   sha256 of that mapping.
 
-The candidate itself is ``wire_v8.WireCandidate``, translated and validated exactly as in /8."""
+The candidate itself is ``wire_v8.WireCandidate`` (its explanation as named texts, ``to_wire_v8``), translated and
+validated exactly as in /8."""
 
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
-from typing import Annotated, Any, Final, Literal
-
-from pydantic import Field, ValidationError
+from typing import Any, Final
 
 from maq_api.factory import wire_v8
 
 VERSION: Final = "techi-generator/9"
-WIRE_FORMAT: Final = "techi-wire-v9/1"
+WIRE_FORMAT: Final = "techi-wire-v9/2"  # /1 was refused by the provider (rc-0060) and never answered
 REFS_FORMAT: Final = "techi-prompt-refs/1"
 OPEN_SLOT_REASONS: Final = {
     "no_evidence": "RESEARCH and HISTORY hold nothing that supports another mechanism",
@@ -45,19 +43,11 @@ OPEN_SLOT_REASONS: Final = {
 MAX_TEXT: Final = 400
 
 
-class OpenSlot(wire_v8._Wire):
-    """One slot left open: the mechanism considered and why it is not proposed."""
-
-    mechanism: str
-    reason: Literal["no_evidence", "cost", "already_tested", "not_expressible", "too_few_trades",
-                    "conflicts_with_objective", "other"]  # fmt: skip
-    detail: str
-    evidence_ref: str
-
-
-class WireAnswerV9(wire_v8._Wire):
-    candidates: Annotated[list[wire_v8.WireCandidate], Field(min_length=0)]
-    open_slots: list[OpenSlot]
+#: one empty slot and one text of the structural explanation, as closed strings (read by ``open_slots`` / ``to_wire_v8``)
+OPEN_SLOT: Final = "<reason code> | <mechanism considered> | <evidence id or -> | <detail>"
+EXPLANATION_ITEM: Final = "<name>: <text>"
+#: ``shape`` of the schema a real call proved (enum lengths follow the template). Change it only after another real call.
+PROVEN_SHAPE: Final = {"nodes": 72, "properties": 56, "optional": 0, "unions": 0, "depth": 8}
 
 
 # --------------------------------------------------------------------------- the system prompt
@@ -68,8 +58,8 @@ You never write code.
 ANSWER
 - One JSON object {{"candidates": [...], "open_slots": [...]}} that follows the response schema. No other text.
 - candidates: 0 to MAX_CANDIDATES_THIS_CALL strategies worth testing.
-- open_slots: one entry for every slot you leave empty: the mechanism you considered, a reason code, one or two
-  sentences of detail and one id from evidence_refs ("" if none applies). An explained empty slot is a good answer; a
+- open_slots: one text for every slot you leave empty, in the format of ALLOWED_VALUES: a reason code, the mechanism you
+  considered, one id from evidence_refs (- if none applies) and one or two sentences of detail. An explained empty slot is a good answer; a
   weak or repeated strategy written to fill a slot is not. If the objective asks for more ideas than you can support,
   explain the missing ones here.
 - ALLOWED_VALUES is the complete list of operands, bounds and formats. A candidate outside it is refused as a whole.
@@ -109,7 +99,7 @@ WHAT IS ALREADY KNOWN (all of it from development data)
 - A tested mechanism may return only with a stated structural reason why it should now work, never with other numbers. An
   untried trigger is an invitation to think, not evidence that it works.
 - IMPROVEMENT and the blocks after it (when present) describe one parent version. Then every candidate fills explanation
-  with a structural change of that parent; otherwise explanation is {{provided false, every text ""}}.
+  with a structural change of that parent; otherwise explanation is [].
 - FEEDBACK (when present) lists what the validator refused earlier in this campaign.
 - A text like #1a2b3c4d is the short form of a record id.
 
@@ -129,20 +119,62 @@ def system(timeframe: str) -> str:
 
 # --------------------------------------------------------------------------- the contract
 def contract(allowed: Mapping[str, Any]) -> dict[str, Any]:
-    """The response schema: ``wire_v8.contract`` of the candidate, plus ``open_slots``."""
-    base = wire_v8.contract({**allowed, "candidates_per_answer": [0, allowed["candidates_per_answer"][1]]})
-    own = copy.deepcopy(WireAnswerV9.model_json_schema())
-    own["$defs"] = {**base["$defs"], "OpenSlot": own["$defs"]["OpenSlot"]}
-    own["properties"]["candidates"]["description"] = (
-        f"0 to {allowed['candidates_per_answer'][1]} candidates, at most MAX_CANDIDATES_THIS_CALL")
-    own["properties"]["open_slots"]["description"] = (
-        "one entry per slot of MAX_CANDIDATES_THIS_CALL without a candidate; [] when every slot is used")
-    slot = own["$defs"]["OpenSlot"]["properties"]
-    slot["reason"]["description"] = "; ".join(f"{k}: {v}" for k, v in OPEN_SLOT_REASONS.items())
-    slot["mechanism"]["description"] = "the trigger and the exit considered, in a few words"
-    slot["detail"]["description"] = f"why it is not proposed, at most {MAX_TEXT} characters"
-    slot["evidence_ref"]["description"] = 'one id of evidence_refs, or ""'
-    return own
+    """The response schema: ``wire_v8.contract`` of the candidate, plus ``open_slots``. The provider compiles it to a
+    grammar of limited, unpublished size and refused techi-wire-v9/1 (rc-0060: a list of objects on top of the v8
+    schema). So the open slots and the explanation are plain strings here and our code enforces their form, which keeps
+    the schema below the accepted v8 one. Only a real call proves a changed shape (``PROVEN_SHAPE``)."""
+    schema = wire_v8.contract({**allowed, "candidates_per_answer": [0, allowed["candidates_per_answer"][1]]})
+    schema["properties"]["candidates"].pop("minItems")  # an answer may hold no candidate
+    schema["properties"]["open_slots"] = {"type": "array", "items": {"type": "string"}, "description": (
+        f"one text per slot of MAX_CANDIDATES_THIS_CALL without a candidate: {OPEN_SLOT}; [] when every slot is used")}
+    schema["required"] = ["candidates", "open_slots"]
+    del schema["$defs"]["WireExplanation"]
+    schema["$defs"]["WireCandidate"]["properties"]["explanation"] = {
+        "type": "array", "items": {"type": "string"}, "description": (
+            f"improvement round: five texts {EXPLANATION_ITEM}, one per name of {', '.join(wire_v8.EXPLANATION_FIELDS)}; "
+            "initial generation: []")}  # fmt: skip
+    return schema
+
+
+def shape(schema: Mapping[str, Any]) -> dict[str, int]:
+    """What the provider's grammar is built from, with every ``$ref`` expanded (descriptions and titles do not count)."""
+    defs = schema.get("$defs", {})
+    out = dict.fromkeys(("nodes", "properties", "optional", "unions", "enum_values", "depth"), 0)
+
+    def walk(node: Mapping[str, Any], depth: int) -> None:
+        if "$ref" in node:
+            return walk(defs[str(node["$ref"]).rsplit("/", 1)[-1]], depth)
+        out["nodes"] += 1
+        out["depth"] = max(out["depth"], depth)
+        out["enum_values"] += len(node.get("enum", ()))
+        props = node.get("properties", {})
+        out["properties"] += len(props)
+        out["optional"] += len(set(props) - set(node.get("required", ())))
+        out["unions"] += "anyOf" in node or "oneOf" in node or isinstance(node.get("type"), list)
+        for child in (*props.values(), *node.get("anyOf", ()), *node.get("oneOf", ()), *([node["items"]] if "items" in node else ())):
+            walk(child, depth + 1)
+
+    walk(schema, 0)
+    return out
+
+
+def to_wire_v8(proposal: Any) -> Any:
+    """A techi-wire-v9/2 candidate in the techi-wire-v8/1 form. Never repaired: an explanation that is not empty and not
+    exactly the five named texts refuses the candidate."""
+    if not isinstance(proposal, Mapping):
+        return proposal
+    items, names = proposal.get("explanation"), wire_v8.EXPLANATION_FIELDS
+    if not isinstance(items, list) or not all(isinstance(x, str) for x in items):
+        raise wire_v8.WireError("explanation: not a list of texts")
+    texts: dict[str, str] = {}
+    for item in items:
+        name, colon, text = item.partition(":")
+        if not colon or name.strip() not in names or name.strip() in texts:
+            raise wire_v8.WireError(f"explanation: {item[:60]!r} is not one {EXPLANATION_ITEM} of {', '.join(names)}")
+        texts[name.strip()] = text.strip()
+    if texts and len(texts) < len(names):
+        raise wire_v8.WireError(f"explanation: missing {', '.join(n for n in names if n not in texts)}")
+    return {**proposal, "explanation": {"provided": bool(texts), **{n: texts.get(n, "") for n in names}}}
 
 
 def section(allowed: Mapping[str, Any], refs: Sequence[str]) -> str:
@@ -193,6 +225,9 @@ def section(allowed: Mapping[str, Any], refs: Sequence[str]) -> str:
         "from 0)",
         '- a disabled object carries 0, "" or [] in every other field; a value the bounds do not allow refuses the candidate',
         "- texts: " + "; ".join(texts),
+        f"- explanation (improvement round, otherwise []): five texts, each {EXPLANATION_ITEM}, one per name above",
+        f"- an open slot is one text: {OPEN_SLOT}; the detail has at most {MAX_TEXT} characters; reason codes: "
+        + "; ".join(f"{k} = {v}" for k, v in OPEN_SLOT_REASONS.items()),
         "- evidence_refs: " + ", ".join(refs),
     ])  # fmt: skip
 
@@ -204,17 +239,14 @@ def open_slots(answer: Any, refs: Sequence[str], asked: int, proposed: int) -> d
     out: list[dict[str, Any]] = []
     unreadable = 0
     for item in rows if isinstance(rows, list) else []:
-        try:
-            slot = OpenSlot.model_validate(item)
-        except ValidationError:
+        parts = [x.strip() for x in item.split("|", 3)] if isinstance(item, str) else []
+        if len(parts) != 4 or parts[0] not in OPEN_SLOT_REASONS or not parts[3]:
             unreadable += 1
             continue
-        if not slot.detail.strip():
-            unreadable += 1
-            continue
-        out.append({"mechanism": slot.mechanism[:MAX_TEXT], "reason": slot.reason, "detail": slot.detail[:MAX_TEXT],
-                    "evidence_ref": slot.evidence_ref[:40] or None,
-                    "evidence_known": slot.evidence_ref in set(refs) if slot.evidence_ref else None})  # fmt: skip
+        reason, mechanism, ref, detail = parts
+        ref = "" if ref == "-" else ref
+        out.append({"mechanism": mechanism[:MAX_TEXT], "reason": reason, "detail": detail[:MAX_TEXT],
+                    "evidence_ref": ref[:40] or None, "evidence_known": ref in set(refs) if ref else None})  # fmt: skip
     empty = max(int(asked) - int(proposed), 0)
     return {"asked": int(asked), "proposed": int(proposed), "open": out[:empty], "unreadable": unreadable,
             "unexplained": max(empty - len(out), 0)}  # fmt: skip

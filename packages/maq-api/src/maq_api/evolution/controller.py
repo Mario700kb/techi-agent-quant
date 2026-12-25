@@ -777,8 +777,7 @@ def child_proposals(session: Session, child: str) -> list[dict[str, Any]]:
             continue
         try:
             if generator.response_contract_of(camp.preregistration) is not None:  # techi-wire-v8 / -v9: one candidate form
-                proposal = wire_v8.to_canonical(proposal, wire_v8.operands_of(generator.allowed_of(
-                    camp.preregistration)))  # fmt: skip
+                proposal = generator.canonical_proposal(proposal, camp.preregistration)
         except (wire_v8.WireError, generator.GenerationError):
             continue
         out.append(proposal)

@@ -1,6 +1,7 @@
 # techi-generator/9: learning by mechanism, feasibility before cost, explained empty slots
 
-Status: implemented on `techi/development`, 2026-12-25; deployed 2026-12-25 (v03.36.0-rc1), no campaign was run with it yet. Research only: gates
+Status: implemented on `techi/development`, 2026-12-25; deployed 2026-12-25 (v03.36.0-rc1). Its first campaign (rc-0060) was refused by
+the provider; the corrected answer schema (section 5) is not deployed yet. Research only: gates
 G1-G5, trial accounting, the lesson policy (3), budgets, stop rules and the evolution policy are unchanged.
 
 New campaigns use it by default. A recorded campaign and its continuations keep their generator, prompt, mechanism
@@ -90,3 +91,29 @@ campaign with `/9` can show that.
 - The screen needs the research input store of the api container, where the development dataset lies.
 - In an evolution campaign the names of the niches still come from classifier 1 (names only, nothing is compared).
 - Rollback: an earlier release does not know `/9`. Finish or stop `/9` campaigns first.
+
+## 5. The answer schema and the provider's limit
+
+The provider compiles the answer schema to a grammar of limited, unpublished size. rc-0060 was refused before the model ran
+(HTTP 400, "The compiled grammar is too large"), like rc-0035 before it. It ended `INCONCLUSIVE` with a technical failure: no
+version, no trial, no lesson. `techi-wire-v9/1` had added a list of objects to the `/8` schema.
+
+`techi-wire-v9/2` carries the same information as plain texts that our code reads and checks:
+
+- an open slot: `<reason code> | <mechanism considered> | <evidence id or -> | <detail>`; a malformed one is counted;
+- the structural explanation: `[]`, or five texts `<name>: <text>`; anything else refuses the candidate, never repaired.
+
+| Schema, every reference expanded | Nodes | Properties | Provider |
+|---|---|---|---|
+| `/8` (rc-0057 H1, rc-0058 M15, rc-0059 M5) | 75 | 61 | accepted |
+| `techi-wire-v9/1` (rc-0060 M15) | 81 | 66 | refused |
+| `techi-wire-v9/2` (M5, M15 and H1 alike) | 72 | 56 | accepted (M15) |
+
+Proof, 2026-12-25: one real call from the production container with the production account, `claude-opus-5-5` and the complete
+schema, but a short request and effort `low`. It was accepted (`end_turn`), 8,812 input and 827 output tokens, 0.052 USD. The
+answer went through `generator.record` with the production template and bounds in a throw-away database: the candidate was
+accepted without a problem, and the open slot and the explanation were read in full. It is not registered anywhere. Not
+proven by it: a full request at effort `high`, and M5 / H1, whose schemas have the same shape and at most as many enum values.
+
+A free token count does not compile the schema. `generator_v9.PROVEN_SHAPE` records the proven shape and a test refuses any
+other one: **a changed answer schema needs one real call before a release.**
