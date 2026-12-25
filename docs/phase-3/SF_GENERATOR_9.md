@@ -1,7 +1,7 @@
 # techi-generator/9: learning by mechanism, feasibility before cost, explained empty slots
 
 Status: implemented on `techi/development`, 2026-12-25; deployed 2026-12-25 (v03.36.0-rc1). Its first campaign (rc-0060) was refused by
-the provider; the corrected answer schema (section 5) is not deployed yet. Research only: gates
+the provider; the corrected answer schema (section 6) is deployed since 2026-12-25 (v03.36.1-rc1), no campaign was run with it yet. Research only: gates
 G1-G5, trial accounting, the lesson policy (3), budgets, stop rules and the evolution policy are unchanged.
 
 New campaigns use it by default. A recorded campaign and its continuations keep their generator, prompt, mechanism
@@ -92,7 +92,7 @@ campaign with `/9` can show that.
 - In an evolution campaign the names of the niches still come from classifier 1 (names only, nothing is compared).
 - Rollback: an earlier release does not know `/9`. Finish or stop `/9` campaigns first.
 
-## 5. The answer schema and the provider's limit
+## 6. The answer schema and the provider's limit
 
 The provider compiles the answer schema to a grammar of limited, unpublished size. rc-0060 was refused before the model ran
 (HTTP 400, "The compiled grammar is too large"), like rc-0035 before it. It ended `INCONCLUSIVE` with a technical failure: no

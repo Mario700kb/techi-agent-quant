@@ -1,0 +1,32 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.36.1-rc1: techi-generator/9 answers in a schema the provider accepts (techi-wire-v9/2)",
+  "release_commit": "6997d9927129 (API and research worker; the dashboard stays on 50f6c3e1fd2c)",
+  "commits": [
+    "6997d99"
+  ],
+  "approval": "operator, 2026-12-25 (chat): preparation and installation of the generator 9 correction from commit 6997d99 after a passed Fast CI; API and research worker together; dashboard, database, MT5, Intraday and Scalping protocol 6 untouched; no campaign started",
+  "images": {
+    "api": "sha256:3acd2f0cf8ab3fa40c7328841f2b7a2b0940abfef8dadd383b837f5a08712051 (commit 6997d9927129; grype 0 critical)",
+    "research_worker": "sha256:4f883e8529b631b6c3d3caa8c0712e528467e134349fe9d1f2e1d81fc7206794 (commit 6997d9927129; grype 2 critical, both perl-base of the base image without a published fix, the same two as in the worker before it)",
+    "others": "unchanged (research sandbox engine 0aa524da1fa1, mt5, mt5-ea, postgres, proxy)"
+  },
+  "previous_images": {
+    "api": "sha256:0c798e35fa626a0a999b294410813f6e4189ddd54e6fe5e7f9ab89642618695e (v03.36.0-rc1)",
+    "research_worker": "sha256:3403286c3aa721fcdca8a645a52d00a708f3acd0da682c371e4dc86cd8c3bd8c (commit 50f6c3e1fd2c)"
+  },
+  "dashboard": "unchanged: release 7c3ee1da68e3 (commit 50f6c3e1fd2c)",
+  "qa": "Fast 51844350420 success on 6997d99; no Full CI or Security run on this commit (the last ones passed on 50f6c3e). Focused tests passed before the commit. One real approved call with the complete schema was accepted before the commit (0.052 USD). Supply chain attested; all checks and dry runs passed on the host. The installation scripts are those of v03.36.0-rc1 with new digests and without the dashboard",
+  "migration": "none (0027)",
+  "backups": [
+    "techi-backup-20261225T204240Z (verified by techi-deploy)"
+  ],
+  "deploy": "2026-12-25, gold market closed, no research queued: 20:42:23Z worker recreated, 20:44:13Z api container recreated",
+  "observation": "5 minutes (to 20:49:23Z): clean, 0 restarts",
+  "post_checks": "facts and open positions identical before and after; only the api and the research worker changed; locks True/False/False; no error line in either log; Scalping protocol 6 still running. The api and the worker carry the same maq_api code (same tree hash) and build the same answer schema for M5, M15 and H1 (72 nodes, the proven shape); the M15 schema has the sha256 of the one the provider accepted. No AI call was made and no campaign was created or started",
+  "rollback": "no open campaign first; software.sh rollback (api image above), then worker_deploy.sh rollback. Dry runs passed. The previous images send the refused schema: new AI campaigns would fail again",
+  "open": [
+    "a full request at effort high is not proven until the first campaign runs",
+    "whether generator 9 gives better ideas is unknown until a campaign runs"
+  ]
+}

@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03360_RC1_DEPLOYMENT.json`](evidence/deploy/V03360_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03361_RC1_DEPLOYMENT.json`](evidence/deploy/V03361_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.36.0-rc1: techi-generator/9 (learning by mechanism, feasibility before cost, explained empty slots)** |
-| Commits | `50f6c3e` |
-| Image digests (short) | api `0c798e35`, research_worker `3403286c` |
+| Release | **v03.36.1-rc1: techi-generator/9 answers in a schema the provider accepts (techi-wire-v9/2)** |
+| Commits | `6997d99` |
+| Image digests (short) | api `3acd2f0c`, research_worker `4f883e85` |
 | Sandbox / engine identity | not recorded in this deployment record, engine `0aa524da` |
-| Backups | techi-backup-20261225T180546Z (verified by techi-deploy) |
-| Rollback target | no open generator 9 campaign first; software.sh rollback (api image above, techi-deploy dashboard --rollback), then worker_deploy.sh rollback. Dry runs passed |
+| Backups | techi-backup-20261225T204240Z (verified by techi-deploy) |
+| Rollback target | no open campaign first; software.sh rollback (api image above), then worker_deploy.sh rollback. Dry runs passed. The previous images send the refused schema: new AI campaigns would fail again |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
