@@ -1,0 +1,6057 @@
+{
+ "decisions": {
+  "mechanisms": {
+   "bh_q": 0.1,
+   "factors": {
+    "S01_momentum": {
+     "bh_discoveries": 0,
+     "class": "REJECTED",
+     "confirmed_minutes": [],
+     "registered_class": "REJECTED",
+     "rows": 4
+    },
+    "S02_failed_breakout": {
+     "bh_discoveries": 0,
+     "class": "REJECTED",
+     "confirmed_minutes": [],
+     "registered_class": "REJECTED",
+     "rows": 4
+    },
+    "S03_shock_reversion": {
+     "bh_discoveries": 0,
+     "class": "REJECTED",
+     "confirmed_minutes": [],
+     "registered_class": "REJECTED",
+     "rows": 4
+    },
+    "S04_compression_breakout": {
+     "bh_discoveries": 0,
+     "class": "REJECTED",
+     "confirmed_minutes": [],
+     "registered_class": "REJECTED",
+     "rows": 4
+    },
+    "S05_regime_pullback": {
+     "bh_discoveries": 0,
+     "class": "REJECTED",
+     "confirmed_minutes": [],
+     "registered_class": "REJECTED",
+     "rows": 4
+    },
+    "S06_control": {
+     "bh_discoveries": 1,
+     "class": "REJECTED",
+     "confirmed_minutes": [],
+     "registered_class": "REJECTED",
+     "rows": 4
+    }
+   },
+   "notice": "exploratory development-data screening: never a qualification, a gate or a strategy",
+   "rows_tested": 24
+  },
+  "protocol_6": {
+   "bh_q": 0.1,
+   "factors": {
+    "P01_breakout": {
+     "bh_discoveries": 0,
+     "class": "REJECTED",
+     "confirmed_minutes": [],
+     "registered_class": "REJECTED",
+     "rows": 4
+    },
+    "P02_pullback": {
+     "bh_discoveries": 0,
+     "class": "REJECTED",
+     "confirmed_minutes": [],
+     "registered_class": "REJECTED",
+     "rows": 4
+    },
+    "P03_reversion": {
+     "bh_discoveries": 0,
+     "class": "REJECTED",
+     "confirmed_minutes": [],
+     "registered_class": "REJECTED",
+     "rows": 4
+    }
+   },
+   "notice": "exploratory development-data screening: never a qualification, a gate or a strategy",
+   "rows_tested": 12
+  }
+ },
+ "format": "techi-scalp-edge-study/1",
+ "plan_sha256": "65ea8424b93848bfa0f28391ddc86dbcf0270d7b21148460745bb77f6189111f",
+ "replay_protocol_6": {
+  "2018-2019": {
+   "balance": 4000000.0,
+   "bars": 706408,
+   "config_sha256": "5f1f594c45100baca3f20c0205ddf5ed57c57dff5a4e279c787722b1cfa006b2",
+   "decisions": 15552,
+   "digest": "bb25d488033b9318ba7354e4e18ab6fea715f467f29a3c9f9da8de8b14c08a54",
+   "ended_early": false,
+   "format": "techi-scalp-replay-p6/1",
+   "groups": {
+    "all": {
+     "before_costs_r": {
+      "ci_low": -0.022822,
+      "edge": -0.003482,
+      "n": 7777,
+      "p": 0.639067
+     },
+     "inconclusive": 2,
+     "net_doubled_r": -0.751747,
+     "net_r": -0.377614,
+     "net_stress_r": -0.650446,
+     "trades": 7777,
+     "win_rate": 0.266812
+    },
+    "breakout_BUY": {
+     "before_costs_r": {
+      "ci_low": -0.049553,
+      "edge": -0.006492,
+      "n": 1829,
+      "p": 0.627923
+     },
+     "inconclusive": 1,
+     "net_doubled_r": -0.751825,
+     "net_r": -0.379158,
+     "net_stress_r": -0.698728,
+     "trades": 1829,
+     "win_rate": 0.267359
+    },
+    "breakout_SELL": {
+     "before_costs_r": {
+      "ci_low": -0.079049,
+      "edge": -0.035907,
+      "n": 1780,
+      "p": 0.960794
+     },
+     "inconclusive": 1,
+     "net_doubled_r": -0.775574,
+     "net_r": -0.405741,
+     "net_stress_r": -0.613329,
+     "trades": 1780,
+     "win_rate": 0.249438
+    },
+    "pullback_BUY": {
+     "before_costs_r": {
+      "ci_low": -0.058754,
+      "edge": -0.018834,
+      "n": 1569,
+      "p": 0.843664
+     },
+     "inconclusive": 0,
+     "net_doubled_r": -0.77622,
+     "net_r": -0.397527,
+     "net_stress_r": -0.722007,
+     "trades": 1569,
+     "win_rate": 0.254302
+    },
+    "pullback_SELL": {
+     "before_costs_r": {
+      "ci_low": -0.003434,
+      "edge": 0.039669,
+      "n": 1567,
+      "p": 0.028024
+     },
+     "inconclusive": 0,
+     "net_doubled_r": -0.712925,
+     "net_r": -0.336628,
+     "net_stress_r": -0.572217,
+     "trades": 1567,
+     "win_rate": 0.285897
+    },
+    "reversion_BUY": {
+     "before_costs_r": {
+      "ci_low": -0.029651,
+      "edge": 0.032681,
+      "n": 535,
+      "p": 0.178411
+     },
+     "inconclusive": 0,
+     "net_doubled_r": -0.711,
+     "net_r": -0.339159,
+     "net_stress_r": -0.65818,
+     "trades": 535,
+     "win_rate": 0.28972
+    },
+    "reversion_SELL": {
+     "before_costs_r": {
+      "ci_low": -0.066283,
+      "edge": -0.002783,
+      "n": 497,
+      "p": 0.535413
+     },
+     "inconclusive": 0,
+     "net_doubled_r": -0.755126,
+     "net_r": -0.378955,
+     "net_stress_r": -0.618112,
+     "trades": 497,
+     "win_rate": 0.28169
+    }
+   },
+   "identity": "18f699a4518370d56a85297457bcef789e1e8172115790ff638d2dacea07832d",
+   "last_fill": "2019-12-30T15:26:00+00:00",
+   "limitations": [
+    "the signal and the fill are judged on one price, the next bar's open: the live engine decides about 1.3 s after the close and fills about 0.3 s later, so level_lost and entry_chased are asked once here and twice there",
+    "a stop inside a bar fills at its level less slippage; the live engine fills at the first tick beyond it",
+    "the order inside a bar is unknown: a bar that touches both levels is a stop",
+    "the live conditions of the stream (ticks per minute, settled stream, tick age, overload) and the margin rule are not modelled",
+    "the spread is the cost file's session spread, not the quote of the moment",
+    "cooldowns count from the end of the exit's bar, the breaker is judged on bar closes",
+    "M5 and H1 bars are complete buckets of the M1 data: one missing minute drops the bar; the live engine reads the broker's own M5 bars"
+   ],
+   "protocol_sha256": "f5f5d38e2dc565f91898b35991be62dd83b4df3199221f4da273174a63112c73",
+   "skipped": {
+    "m5_stale": 1466,
+    "refused:averaging_down": 4,
+    "refused:daily_risk_exhausted": 7,
+    "refused:entry_chased": 45,
+    "refused:entry_cooldown": 212,
+    "refused:level_lost": 344,
+    "refused:opposite_exposure": 176,
+    "refused:same_price_entry": 6304,
+    "refused:spread_too_wide": 4,
+    "refused:strategy_loss_cooldown": 679,
+    "signals_p6": 15552
+   },
+   "too_small": 0,
+   "window": [
+    "2018-01-02T00:00:00+00:00",
+    "2020-01-01T00:00:00+00:00"
+   ]
+  },
+  "2020-2021": {
+   "balance": 4000000.0,
+   "bars": 677385,
+   "config_sha256": "5f1f594c45100baca3f20c0205ddf5ed57c57dff5a4e279c787722b1cfa006b2",
+   "decisions": 34793,
+   "digest": "4962d6c410da4987ac3cd99542da470571909e3e034c78d3fe26729857790254",
+   "ended_early": true,
+   "format": "techi-scalp-replay-p6/1",
+   "groups": {
+    "all": {
+     "before_costs_r": {
+      "ci_low": -0.060317,
+      "edge": -0.038362,
+      "n": 10976,
+      "p": 1.0
+     },
+     "inconclusive": 6,
+     "net_doubled_r": -0.663127,
+     "net_r": -0.350744,
+     "net_stress_r": -0.570676,
+     "trades": 10976,
+     "win_rate": 0.292912
+    },
+    "breakout_BUY": {
+     "before_costs_r": {
+      "ci_low": -0.087848,
+      "edge": -0.056131,
+      "n": 2755,
+      "p": 1.0
+     },
+     "inconclusive": 1,
+     "net_doubled_r": -0.685924,
+     "net_r": -0.371027,
+     "net_stress_r": -0.643096,
+     "trades": 2755,
+     "win_rate": 0.286025
+    },
+    "breakout_SELL": {
+     "before_costs_r": {
+      "ci_low": -0.115163,
+      "edge": -0.065275,
+      "n": 2278,
+      "p": 0.99587
+     },
+     "inconclusive": 3,
+     "net_doubled_r": -0.654913,
+     "net_r": -0.360094,
+     "net_stress_r": -0.499045,
+     "trades": 2278,
+     "win_rate": 0.285338
+    },
+    "pullback_BUY": {
+     "before_costs_r": {
+      "ci_low": -0.080855,
+      "edge": -0.042392,
+      "n": 2394,
+      "p": 0.991062
+     },
+     "inconclusive": 0,
+     "net_doubled_r": -0.692729,
+     "net_r": -0.367561,
+     "net_stress_r": -0.648747,
+     "trades": 2394,
+     "win_rate": 0.281537
+    },
+    "pullback_SELL": {
+     "before_costs_r": {
+      "ci_low": -0.057604,
+      "edge": -0.023124,
+      "n": 2113,
+      "p": 0.904048
+     },
+     "inconclusive": 1,
+     "net_doubled_r": -0.638232,
+     "net_r": -0.330678,
+     "net_stress_r": -0.49159,
+     "trades": 2113,
+     "win_rate": 0.297681
+    },
+    "reversion_BUY": {
+     "before_costs_r": {
+      "ci_low": -0.036442,
+      "edge": 0.02466,
+      "n": 768,
+      "p": 0.212659
+     },
+     "inconclusive": 0,
+     "net_doubled_r": -0.611672,
+     "net_r": -0.293506,
+     "net_stress_r": -0.569092,
+     "trades": 768,
+     "win_rate": 0.341146
+    },
+    "reversion_SELL": {
+     "before_costs_r": {
+      "ci_low": -0.047258,
+      "edge": 0.020489,
+      "n": 668,
+      "p": 0.281359
+     },
+     "inconclusive": 1,
+     "net_doubled_r": -0.628934,
+     "net_r": -0.304222,
+     "net_stress_r": -0.488471,
+     "trades": 668,
+     "win_rate": 0.317365
+    }
+   },
+   "identity": "18f699a4518370d56a85297457bcef789e1e8172115790ff638d2dacea07832d",
+   "last_fill": "2021-04-06T15:28:00+00:00",
+   "limitations": [
+    "the signal and the fill are judged on one price, the next bar's open: the live engine decides about 1.3 s after the close and fills about 0.3 s later, so level_lost and entry_chased are asked once here and twice there",
+    "a stop inside a bar fills at its level less slippage; the live engine fills at the first tick beyond it",
+    "the order inside a bar is unknown: a bar that touches both levels is a stop",
+    "the live conditions of the stream (ticks per minute, settled stream, tick age, overload) and the margin rule are not modelled",
+    "the spread is the cost file's session spread, not the quote of the moment",
+    "cooldowns count from the end of the exit's bar, the breaker is judged on bar closes",
+    "M5 and H1 bars are complete buckets of the M1 data: one missing minute drops the bar; the live engine reads the broker's own M5 bars"
+   ],
+   "protocol_sha256": "f5f5d38e2dc565f91898b35991be62dd83b4df3199221f4da273174a63112c73",
+   "skipped": {
+    "m5_stale": 231,
+    "no_quote_after_signal": 1,
+    "refused:averaging_down": 3,
+    "refused:daily_risk_exhausted": 404,
+    "refused:entry_chased": 147,
+    "refused:entry_cooldown": 380,
+    "refused:level_lost": 610,
+    "refused:opposite_exposure": 203,
+    "refused:same_price_entry": 7172,
+    "refused:spread_too_wide": 118,
+    "refused:strategy_loss_cooldown": 1367,
+    "refused:volume_below_minimum": 13412,
+    "signals_p6": 34793
+   },
+   "too_small": 13412,
+   "window": [
+    "2020-01-02T00:00:00+00:00",
+    "2021-12-01T00:00:00+00:00"
+   ]
+  }
+ },
+ "rows": {
+  "mechanisms": {
+   "2019-2020": [
+    {
+     "bh_discovery": false,
+     "blocks": 98,
+     "concentration_top5pct_days": 0.303635,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.54575,
+     "cost_combined_stress": 1.016614,
+     "cost_doubled": 1.0915,
+     "direction": {
+      "buy": -0.039488,
+      "ci_low": -0.054655,
+      "edge": -0.0369,
+      "n": 6847,
+      "p": 1.0,
+      "sell": -0.034165
+     },
+     "edge": -0.03805,
+     "edge_ci_high": -0.019998,
+     "edge_ci_low": -0.055977,
+     "effect_size": -0.045054,
+     "excursions": {
+      "best": 0.4162,
+      "control_best": 0.3869,
+      "control_worst": 0.3868,
+      "worst": 0.4811
+     },
+     "factor": "S01_momentum",
+     "folds": [
+      {
+       "edge": -0.038621,
+       "n": 1790
+      },
+      {
+       "edge": -0.041955,
+       "n": 1746
+      },
+      {
+       "edge": -0.042145,
+       "n": 1580
+      },
+      {
+       "edge": -0.029782,
+       "n": 1731
+      }
+     ],
+     "folds_positive": 0,
+     "gross": -0.037796,
+     "h": 1,
+     "hours": {
+      "10": {
+       "edge": -0.081364,
+       "n": 464
+      },
+      "11": {
+       "edge": -0.101252,
+       "n": 514
+      },
+      "12": {
+       "edge": -0.048801,
+       "n": 641
+      },
+      "13": {
+       "edge": -0.046327,
+       "n": 755
+      },
+      "14": {
+       "edge": -0.024419,
+       "n": 550
+      },
+      "15": {
+       "edge": -0.04097,
+       "n": 507
+      },
+      "16": {
+       "edge": -0.058179,
+       "n": 361
+      },
+      "17": {
+       "edge": -0.050662,
+       "n": 410
+      },
+      "18": {
+       "edge": -0.027196,
+       "n": 479
+      },
+      "19": {
+       "edge": -0.071847,
+       "n": 481
+      },
+      "7": {
+       "edge": 0.056248,
+       "n": 678
+      },
+      "8": {
+       "edge": -0.01474,
+       "n": 562
+      },
+      "9": {
+       "edge": -0.024187,
+       "n": 445
+      }
+     },
+     "long": {
+      "n": 3518,
+      "net_combined_stress": -1.053849
+     },
+     "market_part": 0.000254,
+     "mde": 0.096017,
+     "minutes": 5,
+     "n_days": 487,
+     "n_eff": 479.7,
+     "n_events": 6847,
+     "net_base": -0.583546,
+     "net_combined_stress": -1.05441,
+     "net_doubled": -1.129296,
+     "overlap": {
+      "ci_low": -0.055977,
+      "edge": -0.03805,
+      "n": 6847,
+      "p": 1.0,
+      "share_overlapping": 0.0
+     },
+     "p": 1.0,
+     "p_bootstrap": 1.0,
+     "p_cluster": 0.999932,
+     "regime": {
+      "high_vol": -0.035609,
+      "low_vol": -0.040489
+     },
+     "rho1": 0.007593,
+     "sessions": {
+      "asia": null,
+      "london": -0.030868,
+      "new_york": -0.044747
+     },
+     "short": {
+      "n": 3329,
+      "net_combined_stress": -1.055003
+     },
+     "thirds": {
+      "0": -0.021021,
+      "1": -0.051418,
+      "2": -0.040152
+     },
+     "volatility": {
+      "ci_low": -0.056243,
+      "edge": -0.038165,
+      "n": 6847,
+      "p": 1.0
+     },
+     "without_best_hour": -0.048413
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 98,
+     "concentration_top5pct_days": 0.249976,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": true,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.523333,
+     "cost_combined_stress": 0.974762,
+     "cost_doubled": 1.046666,
+     "direction": {
+      "buy": 0.012593,
+      "ci_low": -0.007926,
+      "edge": 0.011631,
+      "n": 8217,
+      "p": 0.101207,
+      "sell": 0.010878
+     },
+     "edge": 0.013591,
+     "edge_ci_high": 0.030889,
+     "edge_ci_low": -0.006053,
+     "effect_size": 0.017031,
+     "excursions": {
+      "best": 0.44,
+      "control_best": 0.3878,
+      "control_worst": 0.3885,
+      "worst": 0.4154
+     },
+     "factor": "S02_failed_breakout",
+     "folds": [
+      {
+       "edge": 0.003434,
+       "n": 1936
+      },
+      {
+       "edge": 0.030366,
+       "n": 1897
+      },
+      {
+       "edge": 0.019292,
+       "n": 2175
+      },
+      {
+       "edge": 0.002475,
+       "n": 2209
+      }
+     ],
+     "folds_positive": 4,
+     "gross": 0.012771,
+     "h": 1,
+     "hours": {
+      "10": {
+       "edge": 0.036211,
+       "n": 537
+      },
+      "11": {
+       "edge": 0.013961,
+       "n": 552
+      },
+      "12": {
+       "edge": 0.001416,
+       "n": 684
+      },
+      "13": {
+       "edge": 0.033026,
+       "n": 924
+      },
+      "14": {
+       "edge": 0.015264,
+       "n": 699
+      },
+      "15": {
+       "edge": 0.000144,
+       "n": 636
+      },
+      "16": {
+       "edge": 0.001141,
+       "n": 500
+      },
+      "17": {
+       "edge": -0.02869,
+       "n": 502
+      },
+      "18": {
+       "edge": -0.012821,
+       "n": 608
+      },
+      "19": {
+       "edge": 0.057875,
+       "n": 538
+      },
+      "7": {
+       "edge": 0.019009,
+       "n": 780
+      },
+      "8": {
+       "edge": 0.0402,
+       "n": 652
+      },
+      "9": {
+       "edge": -0.013657,
+       "n": 605
+      }
+     },
+     "long": {
+      "n": 3608,
+      "net_combined_stress": -0.969136
+     },
+     "market_part": -0.00082,
+     "mde": 0.093829,
+     "minutes": 5,
+     "n_days": 487,
+     "n_eff": 448.5,
+     "n_events": 8217,
+     "net_base": -0.510562,
+     "net_combined_stress": -0.961991,
+     "net_doubled": -1.033895,
+     "overlap": {
+      "ci_low": -0.006053,
+      "edge": 0.013591,
+      "n": 8217,
+      "p": 0.067644,
+      "share_overlapping": 0.0
+     },
+     "p": 0.067644,
+     "p_bootstrap": 0.05947,
+     "p_cluster": 0.067644,
+     "regime": {
+      "high_vol": 0.011026,
+      "low_vol": 0.016157
+     },
+     "rho1": 0.041129,
+     "sessions": {
+      "asia": null,
+      "london": 0.015983,
+      "new_york": 0.011524
+     },
+     "short": {
+      "n": 4609,
+      "net_combined_stress": -0.956398
+     },
+     "thirds": {
+      "0": 0.024862,
+      "1": 0.029927,
+      "2": -0.010073
+     },
+     "volatility": {
+      "ci_low": -0.005771,
+      "edge": 0.013533,
+      "n": 8217,
+      "p": 0.068879
+     },
+     "without_best_hour": 0.010489
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 65,
+     "concentration_top5pct_days": 0.258034,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.521385,
+     "cost_combined_stress": 0.971148,
+     "cost_doubled": 1.042771,
+     "direction": {
+      "buy": 0.0443,
+      "ci_low": -0.088886,
+      "edge": 0.005926,
+      "n": 560,
+      "p": 0.469765,
+      "sell": -0.04793
+     },
+     "edge": 0.009966,
+     "edge_ci_high": 0.101203,
+     "edge_ci_low": -0.084856,
+     "effect_size": 0.008741,
+     "excursions": {
+      "best": 0.702,
+      "control_best": 0.3915,
+      "control_worst": 0.3906,
+      "worst": 0.661
+     },
+     "factor": "S03_shock_reversion",
+     "folds": [
+      {
+       "edge": -0.040654,
+       "n": 162
+      },
+      {
+       "edge": 0.000924,
+       "n": 189
+      },
+      {
+       "edge": 0.016513,
+       "n": 107
+      },
+      {
+       "edge": 0.100248,
+       "n": 102
+      }
+     ],
+     "folds_positive": 3,
+     "gross": 0.010604,
+     "h": 1,
+     "hours": {
+      "10": {
+       "edge": 0.08578,
+       "n": 27
+      },
+      "11": {
+       "edge": -0.074842,
+       "n": 39
+      },
+      "12": {
+       "edge": 0.191192,
+       "n": 66
+      },
+      "13": {
+       "edge": 0.00734,
+       "n": 127
+      },
+      "14": {
+       "edge": 0.007901,
+       "n": 32
+      },
+      "15": {
+       "edge": 0.109977,
+       "n": 38
+      },
+      "16": {
+       "edge": 0.145538,
+       "n": 22
+      },
+      "17": {
+       "edge": 0.490209,
+       "n": 15
+      },
+      "18": {
+       "edge": -0.226175,
+       "n": 30
+      },
+      "19": {
+       "edge": -0.085002,
+       "n": 47
+      },
+      "7": {
+       "edge": -0.183153,
+       "n": 67
+      },
+      "8": {
+       "edge": 0.065564,
+       "n": 35
+      },
+      "9": {
+       "edge": -0.106485,
+       "n": 15
+      }
+     },
+     "long": {
+      "n": 327,
+      "net_combined_stress": -0.872936
+     },
+     "market_part": 0.000638,
+     "mde": 0.15797,
+     "minutes": 5,
+     "n_days": 323,
+     "n_eff": 323,
+     "n_events": 560,
+     "net_base": -0.510781,
+     "net_combined_stress": -0.960543,
+     "net_doubled": -1.032167,
+     "overlap": {
+      "ci_low": -0.084856,
+      "edge": 0.009966,
+      "n": 560,
+      "p": 0.426287,
+      "share_overlapping": 0.0
+     },
+     "p": 0.426287,
+     "p_bootstrap": 0.426287,
+     "p_cluster": 0.419002,
+     "regime": {
+      "high_vol": 0.037094,
+      "low_vol": -0.017162
+     },
+     "rho1": -0.010127,
+     "sessions": {
+      "asia": null,
+      "london": 0.001776,
+      "new_york": 0.016523
+     },
+     "short": {
+      "n": 233,
+      "net_combined_stress": -1.083495
+     },
+     "thirds": {
+      "0": -0.200857,
+      "1": 5.8e-05,
+      "2": 0.08812
+     },
+     "volatility": {
+      "ci_low": -0.084905,
+      "edge": 0.009961,
+      "n": 560,
+      "p": 0.426787
+     },
+     "without_best_hour": -0.014246
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 70,
+     "concentration_top5pct_days": 0.459329,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.687712,
+     "cost_combined_stress": 1.2825,
+     "cost_doubled": 1.375424,
+     "direction": {
+      "buy": -0.053951,
+      "ci_low": -0.104721,
+      "edge": -0.048437,
+      "n": 958,
+      "p": 0.957521,
+      "sell": -0.040747
+     },
+     "edge": -0.049872,
+     "edge_ci_high": 0.00835,
+     "edge_ci_low": -0.105812,
+     "effect_size": -0.053343,
+     "excursions": {
+      "best": 0.3852,
+      "control_best": 0.3925,
+      "control_worst": 0.3914,
+      "worst": 0.497
+     },
+     "factor": "S04_compression_breakout",
+     "folds": [
+      {
+       "edge": -0.040077,
+       "n": 233
+      },
+      {
+       "edge": -0.051541,
+       "n": 217
+      },
+      {
+       "edge": -0.003129,
+       "n": 210
+      },
+      {
+       "edge": -0.089254,
+       "n": 298
+      }
+     ],
+     "folds_positive": 0,
+     "gross": -0.049132,
+     "h": 1,
+     "hours": {
+      "10": {
+       "edge": 0.064836,
+       "n": 32
+      },
+      "11": {
+       "edge": 0.085816,
+       "n": 67
+      },
+      "12": {
+       "edge": -0.250153,
+       "n": 42
+      },
+      "13": {
+       "edge": -0.81435,
+       "n": 4
+      },
+      "14": {
+       "edge": -0.161194,
+       "n": 2
+      },
+      "16": {
+       "edge": -0.313452,
+       "n": 10
+      },
+      "17": {
+       "edge": -0.129132,
+       "n": 137
+      },
+      "18": {
+       "edge": 0.009506,
+       "n": 271
+      },
+      "19": {
+       "edge": -0.07743,
+       "n": 333
+      },
+      "7": {
+       "edge": -0.038113,
+       "n": 46
+      },
+      "8": {
+       "edge": 1.910317,
+       "n": 3
+      },
+      "9": {
+       "edge": -0.132661,
+       "n": 11
+      }
+     },
+     "long": {
+      "n": 558,
+      "net_combined_stress": -1.307923
+     },
+     "market_part": 0.00074,
+     "mde": 0.133271,
+     "minutes": 5,
+     "n_days": 350,
+     "n_eff": 305.1,
+     "n_events": 958,
+     "net_base": -0.736844,
+     "net_combined_stress": -1.331632,
+     "net_doubled": -1.424555,
+     "overlap": {
+      "ci_low": -0.105812,
+      "edge": -0.049872,
+      "n": 958,
+      "p": 0.963018,
+      "share_overlapping": 0.0
+     },
+     "p": 0.963018,
+     "p_bootstrap": 0.963018,
+     "p_cluster": 0.94516,
+     "regime": {
+      "high_vol": -0.053683,
+      "low_vol": -0.046061
+     },
+     "rho1": 0.0685,
+     "sessions": {
+      "asia": null,
+      "london": -0.000813,
+      "new_york": -0.062898
+     },
+     "short": {
+      "n": 400,
+      "net_combined_stress": -1.364706
+     },
+     "thirds": {
+      "0": -0.049872,
+      "1": null,
+      "2": null
+     },
+     "volatility": {
+      "ci_low": -0.105648,
+      "edge": -0.049511,
+      "n": 958,
+      "p": 0.961519
+     },
+     "without_best_hour": -0.060075
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 94,
+     "concentration_top5pct_days": 0.314136,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.536561,
+     "cost_combined_stress": 0.999009,
+     "cost_doubled": 1.073122,
+     "direction": {
+      "buy": -0.029807,
+      "ci_low": -0.053714,
+      "edge": -0.034233,
+      "n": 4686,
+      "p": 1.0,
+      "sell": -0.040593
+     },
+     "edge": -0.031589,
+     "edge_ci_high": -0.012091,
+     "edge_ci_low": -0.051149,
+     "effect_size": -0.043935,
+     "excursions": {
+      "best": 0.3643,
+      "control_best": 0.3934,
+      "control_worst": 0.3925,
+      "worst": 0.4018
+     },
+     "factor": "S05_regime_pullback",
+     "folds": [
+      {
+       "edge": -0.027192,
+       "n": 1108
+      },
+      {
+       "edge": -0.057032,
+       "n": 1088
+      },
+      {
+       "edge": -0.02075,
+       "n": 1244
+      },
+      {
+       "edge": -0.024104,
+       "n": 1246
+      }
+     ],
+     "folds_positive": 0,
+     "gross": -0.030825,
+     "h": 1,
+     "hours": {
+      "10": {
+       "edge": -0.132704,
+       "n": 345
+      },
+      "11": {
+       "edge": -0.105452,
+       "n": 399
+      },
+      "12": {
+       "edge": 0.004031,
+       "n": 404
+      },
+      "13": {
+       "edge": -0.028151,
+       "n": 399
+      },
+      "14": {
+       "edge": -0.01089,
+       "n": 388
+      },
+      "15": {
+       "edge": 0.020249,
+       "n": 327
+      },
+      "16": {
+       "edge": -0.02674,
+       "n": 305
+      },
+      "17": {
+       "edge": -0.003875,
+       "n": 336
+      },
+      "18": {
+       "edge": -0.047766,
+       "n": 338
+      },
+      "19": {
+       "edge": -0.021983,
+       "n": 359
+      },
+      "7": {
+       "edge": -0.036487,
+       "n": 358
+      },
+      "8": {
+       "edge": -0.012079,
+       "n": 351
+      },
+      "9": {
+       "edge": -0.005738,
+       "n": 377
+      }
+     },
+     "long": {
+      "n": 2763,
+      "net_combined_stress": -1.017814
+     },
+     "market_part": 0.000764,
+     "mde": 0.082844,
+     "minutes": 5,
+     "n_days": 467,
+     "n_eff": 467,
+     "n_events": 4686,
+     "net_base": -0.567386,
+     "net_combined_stress": -1.029834,
+     "net_doubled": -1.103947,
+     "overlap": {
+      "ci_low": -0.051149,
+      "edge": -0.031589,
+      "n": 4686,
+      "p": 0.999,
+      "share_overlapping": 0.0
+     },
+     "p": 0.999,
+     "p_bootstrap": 0.999,
+     "p_cluster": 0.998639,
+     "regime": {
+      "high_vol": -0.023426,
+      "low_vol": -0.039752
+     },
+     "rho1": -0.083665,
+     "sessions": {
+      "asia": null,
+      "london": -0.047312,
+      "new_york": -0.017264
+     },
+     "short": {
+      "n": 1923,
+      "net_combined_stress": -1.047106
+     },
+     "thirds": {
+      "0": -0.042469,
+      "1": -0.035144,
+      "2": -0.013107
+     },
+     "volatility": {
+      "ci_low": -0.051129,
+      "edge": -0.031426,
+      "n": 4686,
+      "p": 0.999
+     },
+     "without_best_hour": -0.035478
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 95,
+     "concentration_top5pct_days": 0.325862,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.529713,
+     "cost_combined_stress": 0.986559,
+     "cost_doubled": 1.059425,
+     "direction": {
+      "buy": -0.062478,
+      "ci_low": -0.050511,
+      "edge": -0.02126,
+      "n": 1970,
+      "p": 0.923538,
+      "sell": 0.020633
+     },
+     "edge": -0.023423,
+     "edge_ci_high": 0.010161,
+     "edge_ci_low": -0.05261,
+     "effect_size": -0.030858,
+     "excursions": {
+      "best": 0.382,
+      "control_best": 0.3917,
+      "control_worst": 0.3917,
+      "worst": 0.4501
+     },
+     "factor": "S06_control",
+     "folds": [
+      {
+       "edge": -0.001639,
+       "n": 463
+      },
+      {
+       "edge": 0.030071,
+       "n": 458
+      },
+      {
+       "edge": -0.068584,
+       "n": 547
+      },
+      {
+       "edge": -0.043112,
+       "n": 502
+      }
+     ],
+     "folds_positive": 1,
+     "gross": -0.023364,
+     "h": 1,
+     "hours": {
+      "10": {
+       "edge": 0.045985,
+       "n": 110
+      },
+      "11": {
+       "edge": -0.058543,
+       "n": 144
+      },
+      "12": {
+       "edge": -0.106155,
+       "n": 147
+      },
+      "13": {
+       "edge": -0.026882,
+       "n": 234
+      },
+      "14": {
+       "edge": 0.020439,
+       "n": 181
+      },
+      "15": {
+       "edge": -0.04248,
+       "n": 179
+      },
+      "16": {
+       "edge": -0.078102,
+       "n": 116
+      },
+      "17": {
+       "edge": -0.029991,
+       "n": 119
+      },
+      "18": {
+       "edge": -0.023834,
+       "n": 118
+      },
+      "19": {
+       "edge": -0.074739,
+       "n": 136
+      },
+      "7": {
+       "edge": 0.103402,
+       "n": 201
+      },
+      "8": {
+       "edge": 0.005022,
+       "n": 159
+      },
+      "9": {
+       "edge": -0.102771,
+       "n": 126
+      }
+     },
+     "long": {
+      "n": 993,
+      "net_combined_stress": -1.034425
+     },
+     "market_part": 5.9e-05,
+     "mde": 0.086999,
+     "minutes": 5,
+     "n_days": 472,
+     "n_eff": 472,
+     "n_events": 1970,
+     "net_base": -0.553077,
+     "net_combined_stress": -1.009923,
+     "net_doubled": -1.082789,
+     "overlap": {
+      "ci_low": -0.05261,
+      "edge": -0.023423,
+      "n": 1970,
+      "p": 0.94003,
+      "share_overlapping": 0.0
+     },
+     "p": 0.94003,
+     "p_bootstrap": 0.94003,
+     "p_cluster": 0.92675,
+     "regime": {
+      "high_vol": -0.047558,
+      "low_vol": 0.000711
+     },
+     "rho1": -0.027179,
+     "sessions": {
+      "asia": null,
+      "london": -0.011661,
+      "new_york": -0.033057
+     },
+     "short": {
+      "n": 977,
+      "net_combined_stress": -0.985019
+     },
+     "thirds": {
+      "0": -0.050326,
+      "1": -0.004859,
+      "2": -0.016079
+     },
+     "volatility": {
+      "ci_low": -0.052303,
+      "edge": -0.023297,
+      "n": 1970,
+      "p": 0.93903
+     },
+     "without_best_hour": -0.037834
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 98,
+     "concentration_top5pct_days": 0.323993,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.5441,
+     "cost_combined_stress": 1.013369,
+     "cost_doubled": 1.0882,
+     "direction": {
+      "buy": -0.039707,
+      "ci_low": -0.0778,
+      "edge": -0.04358,
+      "n": 6844,
+      "p": 0.995002,
+      "sell": -0.047674
+     },
+     "edge": -0.047139,
+     "edge_ci_high": -0.012366,
+     "edge_ci_low": -0.081438,
+     "effect_size": -0.034916,
+     "excursions": {
+      "best": 0.7355,
+      "control_best": 0.6918,
+      "control_worst": 0.6916,
+      "worst": 0.8143
+     },
+     "factor": "S01_momentum",
+     "folds": [
+      {
+       "edge": -0.018264,
+       "n": 1788
+      },
+      {
+       "edge": -0.032303,
+       "n": 1746
+      },
+      {
+       "edge": -0.074916,
+       "n": 1579
+      },
+      {
+       "edge": -0.06659,
+       "n": 1731
+      }
+     ],
+     "folds_positive": 0,
+     "gross": -0.046443,
+     "h": 3,
+     "hours": {
+      "10": {
+       "edge": 0.00057,
+       "n": 464
+      },
+      "11": {
+       "edge": -0.145329,
+       "n": 514
+      },
+      "12": {
+       "edge": -0.075119,
+       "n": 641
+      },
+      "13": {
+       "edge": -0.125482,
+       "n": 755
+      },
+      "14": {
+       "edge": 0.000108,
+       "n": 549
+      },
+      "15": {
+       "edge": 0.019964,
+       "n": 507
+      },
+      "16": {
+       "edge": 0.011855,
+       "n": 361
+      },
+      "17": {
+       "edge": -0.057329,
+       "n": 408
+      },
+      "18": {
+       "edge": -0.044064,
+       "n": 479
+      },
+      "19": {
+       "edge": -0.104101,
+       "n": 481
+      },
+      "7": {
+       "edge": 0.063862,
+       "n": 678
+      },
+      "8": {
+       "edge": -0.07245,
+       "n": 562
+      },
+      "9": {
+       "edge": -0.062391,
+       "n": 445
+      }
+     },
+     "long": {
+      "n": 3517,
+      "net_combined_stress": -1.045115
+     },
+     "market_part": 0.000696,
+     "mde": 0.167493,
+     "minutes": 15,
+     "n_days": 487,
+     "n_eff": 402.8,
+     "n_events": 6844,
+     "net_base": -0.590543,
+     "net_combined_stress": -1.059812,
+     "net_doubled": -1.134643,
+     "overlap": {
+      "ci_low": -0.083569,
+      "edge": -0.047371,
+      "n": 6395,
+      "p": 0.995402,
+      "share_overlapping": 0.065605
+     },
+     "p": 0.997001,
+     "p_bootstrap": 0.997001,
+     "p_cluster": 0.996472,
+     "regime": {
+      "high_vol": -0.04007,
+      "low_vol": -0.054207
+     },
+     "rho1": 0.094597,
+     "sessions": {
+      "asia": null,
+      "london": -0.044724,
+      "new_york": -0.049392
+     },
+     "short": {
+      "n": 3327,
+      "net_combined_stress": -1.075348
+     },
+     "thirds": {
+      "0": -0.073915,
+      "1": -0.046376,
+      "2": -0.024444
+     },
+     "volatility": {
+      "ci_low": -0.081708,
+      "edge": -0.046857,
+      "n": 6844,
+      "p": 0.996114
+     },
+     "without_best_hour": -0.059344
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 98,
+     "concentration_top5pct_days": 0.25343,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": true,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.521704,
+     "cost_combined_stress": 0.971565,
+     "cost_doubled": 1.043409,
+     "direction": {
+      "buy": 0.003891,
+      "ci_low": -0.011571,
+      "edge": 0.020663,
+      "n": 8212,
+      "p": 0.115246,
+      "sell": 0.0338
+     },
+     "edge": 0.025089,
+     "edge_ci_high": 0.058396,
+     "edge_ci_low": -0.007543,
+     "effect_size": 0.018731,
+     "excursions": {
+      "best": 0.7568,
+      "control_best": 0.6931,
+      "control_worst": 0.6946,
+      "worst": 0.7348
+     },
+     "factor": "S02_failed_breakout",
+     "folds": [
+      {
+       "edge": -0.004295,
+       "n": 1934
+      },
+      {
+       "edge": 0.03982,
+       "n": 1895
+      },
+      {
+       "edge": 0.05775,
+       "n": 2174
+      },
+      {
+       "edge": 0.006035,
+       "n": 2209
+      }
+     ],
+     "folds_positive": 3,
+     "gross": 0.022533,
+     "h": 3,
+     "hours": {
+      "10": {
+       "edge": -0.008972,
+       "n": 537
+      },
+      "11": {
+       "edge": 0.064024,
+       "n": 552
+      },
+      "12": {
+       "edge": -0.05683,
+       "n": 684
+      },
+      "13": {
+       "edge": 0.081058,
+       "n": 924
+      },
+      "14": {
+       "edge": 0.105215,
+       "n": 699
+      },
+      "15": {
+       "edge": -0.049873,
+       "n": 636
+      },
+      "16": {
+       "edge": 0.008272,
+       "n": 500
+      },
+      "17": {
+       "edge": -0.043427,
+       "n": 499
+      },
+      "18": {
+       "edge": -0.026215,
+       "n": 606
+      },
+      "19": {
+       "edge": 0.095693,
+       "n": 538
+      },
+      "7": {
+       "edge": 0.092462,
+       "n": 780
+      },
+      "8": {
+       "edge": 0.02472,
+       "n": 652
+      },
+      "9": {
+       "edge": -0.014285,
+       "n": 605
+      }
+     },
+     "long": {
+      "n": 3607,
+      "net_combined_stress": -0.960448
+     },
+     "market_part": -0.002557,
+     "mde": 0.158496,
+     "minutes": 15,
+     "n_days": 487,
+     "n_eff": 442.8,
+     "n_events": 8212,
+     "net_base": -0.499172,
+     "net_combined_stress": -0.949032,
+     "net_doubled": -1.020876,
+     "overlap": {
+      "ci_low": -0.015839,
+      "edge": 0.017858,
+      "n": 6173,
+      "p": 0.155618,
+      "share_overlapping": 0.248295
+     },
+     "p": 0.071665,
+     "p_bootstrap": 0.05947,
+     "p_cluster": 0.071665,
+     "regime": {
+      "high_vol": 0.037892,
+      "low_vol": 0.012287
+     },
+     "rho1": 0.047507,
+     "sessions": {
+      "asia": null,
+      "london": 0.0187,
+      "new_york": 0.030619
+     },
+     "short": {
+      "n": 4605,
+      "net_combined_stress": -0.940091
+     },
+     "thirds": {
+      "0": 0.038328,
+      "1": 0.048264,
+      "2": -0.006291
+     },
+     "volatility": {
+      "ci_low": -0.007406,
+      "edge": 0.024814,
+      "n": 8212,
+      "p": 0.074803
+     },
+     "without_best_hour": 0.017993
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 65,
+     "concentration_top5pct_days": 0.270518,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.520876,
+     "cost_combined_stress": 0.970128,
+     "cost_doubled": 1.041751,
+     "direction": {
+      "buy": -0.057789,
+      "ci_low": -0.290178,
+      "edge": -0.107891,
+      "n": 560,
+      "p": 0.891148,
+      "sell": -0.178206
+     },
+     "edge": -0.098089,
+     "edge_ci_high": 0.086928,
+     "edge_ci_low": -0.279382,
+     "effect_size": -0.050406,
+     "excursions": {
+      "best": 1.0603,
+      "control_best": 0.6986,
+      "control_worst": 0.6968,
+      "worst": 1.046
+     },
+     "factor": "S03_shock_reversion",
+     "folds": [
+      {
+       "edge": 0.156075,
+       "n": 162
+      },
+      {
+       "edge": -0.194434,
+       "n": 189
+      },
+      {
+       "edge": -0.135327,
+       "n": 107
+      },
+      {
+       "edge": -0.284175,
+       "n": 102
+      }
+     ],
+     "folds_positive": 1,
+     "gross": -0.09589,
+     "h": 3,
+     "hours": {
+      "10": {
+       "edge": -0.302641,
+       "n": 27
+      },
+      "11": {
+       "edge": -0.719439,
+       "n": 39
+      },
+      "12": {
+       "edge": 0.172501,
+       "n": 66
+      },
+      "13": {
+       "edge": 0.169185,
+       "n": 127
+      },
+      "14": {
+       "edge": -0.200173,
+       "n": 32
+      },
+      "15": {
+       "edge": -0.029149,
+       "n": 38
+      },
+      "16": {
+       "edge": -0.088172,
+       "n": 22
+      },
+      "17": {
+       "edge": 0.05216,
+       "n": 15
+      },
+      "18": {
+       "edge": -0.264056,
+       "n": 30
+      },
+      "19": {
+       "edge": -0.290638,
+       "n": 47
+      },
+      "7": {
+       "edge": -0.615067,
+       "n": 67
+      },
+      "8": {
+       "edge": 0.486081,
+       "n": 35
+      },
+      "9": {
+       "edge": 0.191805,
+       "n": 15
+      }
+     },
+     "long": {
+      "n": 327,
+      "net_combined_stress": -0.967513
+     },
+     "market_part": 0.002198,
+     "mde": 0.269609,
+     "minutes": 15,
+     "n_days": 323,
+     "n_eff": 323,
+     "n_events": 560,
+     "net_base": -0.616766,
+     "net_combined_stress": -1.066018,
+     "net_doubled": -1.137641,
+     "overlap": {
+      "ci_low": -0.270936,
+      "edge": -0.093848,
+      "n": 525,
+      "p": 0.865787,
+      "share_overlapping": 0.0625
+     },
+     "p": 0.869247,
+     "p_bootstrap": 0.85957,
+     "p_cluster": 0.869247,
+     "regime": {
+      "high_vol": -0.136281,
+      "low_vol": -0.059896
+     },
+     "rho1": -0.017179,
+     "sessions": {
+      "asia": null,
+      "london": -0.185397,
+      "new_york": -0.028186
+     },
+     "short": {
+      "n": 233,
+      "net_combined_stress": -1.204263
+     },
+     "thirds": {
+      "0": -0.268931,
+      "1": -0.150041,
+      "2": -0.01132
+     },
+     "volatility": {
+      "ci_low": -0.280154,
+      "edge": -0.099321,
+      "n": 560,
+      "p": 0.872321
+     },
+     "without_best_hour": -0.176481
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 70,
+     "concentration_top5pct_days": 0.510261,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.684993,
+     "cost_combined_stress": 1.277405,
+     "cost_doubled": 1.369986,
+     "direction": {
+      "buy": -0.174317,
+      "ci_low": -0.279797,
+      "edge": -0.147232,
+      "n": 956,
+      "p": 0.991887,
+      "sell": -0.109422
+     },
+     "edge": -0.155192,
+     "edge_ci_high": -0.024074,
+     "edge_ci_low": -0.28612,
+     "effect_size": -0.108419,
+     "excursions": {
+      "best": 0.6984,
+      "control_best": 0.6994,
+      "control_worst": 0.6972,
+      "worst": 0.8878
+     },
+     "factor": "S04_compression_breakout",
+     "folds": [
+      {
+       "edge": 0.004879,
+       "n": 232
+      },
+      {
+       "edge": -0.186309,
+       "n": 217
+      },
+      {
+       "edge": -0.275803,
+       "n": 209
+      },
+      {
+       "edge": -0.172561,
+       "n": 298
+      }
+     ],
+     "folds_positive": 1,
+     "gross": -0.152889,
+     "h": 3,
+     "hours": {
+      "10": {
+       "edge": -0.028883,
+       "n": 32
+      },
+      "11": {
+       "edge": -0.138853,
+       "n": 67
+      },
+      "12": {
+       "edge": -0.499293,
+       "n": 42
+      },
+      "13": {
+       "edge": -1.354845,
+       "n": 4
+      },
+      "14": {
+       "edge": -0.736204,
+       "n": 2
+      },
+      "16": {
+       "edge": -0.439977,
+       "n": 10
+      },
+      "17": {
+       "edge": -0.217379,
+       "n": 135
+      },
+      "18": {
+       "edge": -0.064794,
+       "n": 271
+      },
+      "19": {
+       "edge": -0.181212,
+       "n": 333
+      },
+      "7": {
+       "edge": -0.112568,
+       "n": 46
+      },
+      "8": {
+       "edge": 0.895244,
+       "n": 3
+      },
+      "9": {
+       "edge": 0.351585,
+       "n": 11
+      }
+     },
+     "long": {
+      "n": 557,
+      "net_combined_stress": -1.423508
+     },
+     "market_part": 0.002303,
+     "mde": 0.198425,
+     "minutes": 15,
+     "n_days": 349,
+     "n_eff": 322.7,
+     "n_events": 956,
+     "net_base": -0.837882,
+     "net_combined_stress": -1.430293,
+     "net_doubled": -1.522875,
+     "overlap": {
+      "ci_low": -0.280226,
+      "edge": -0.170387,
+      "n": 684,
+      "p": 0.9995,
+      "share_overlapping": 0.284519
+     },
+     "p": 0.994286,
+     "p_bootstrap": 0.990505,
+     "p_cluster": 0.994286,
+     "regime": {
+      "high_vol": -0.150959,
+      "low_vol": -0.159424
+     },
+     "rho1": 0.039231,
+     "sessions": {
+      "asia": null,
+      "london": -0.148372,
+      "new_york": -0.157007
+     },
+     "short": {
+      "n": 399,
+      "net_combined_stress": -1.439766
+     },
+     "thirds": {
+      "0": -0.155192,
+      "1": null,
+      "2": null
+     },
+     "volatility": {
+      "ci_low": -0.286195,
+      "edge": -0.15456,
+      "n": 956,
+      "p": 0.99412
+     },
+     "without_best_hour": -0.161091
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 94,
+     "concentration_top5pct_days": 0.265807,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.53436,
+     "cost_combined_stress": 0.994744,
+     "cost_doubled": 1.06872,
+     "direction": {
+      "buy": -0.048474,
+      "ci_low": -0.068026,
+      "edge": -0.031318,
+      "n": 4681,
+      "p": 0.956957,
+      "sell": -0.006647
+     },
+     "edge": -0.022252,
+     "edge_ci_high": 0.011406,
+     "edge_ci_low": -0.060148,
+     "effect_size": -0.017915,
+     "excursions": {
+      "best": 0.67,
+      "control_best": 0.7012,
+      "control_worst": 0.6994,
+      "worst": 0.7057
+     },
+     "factor": "S05_regime_pullback",
+     "folds": [
+      {
+       "edge": -0.006733,
+       "n": 1106
+      },
+      {
+       "edge": -0.079011,
+       "n": 1087
+      },
+      {
+       "edge": 0.009062,
+       "n": 1243
+      },
+      {
+       "edge": -0.017747,
+       "n": 1245
+      }
+     ],
+     "folds_positive": 1,
+     "gross": -0.019664,
+     "h": 3,
+     "hours": {
+      "10": {
+       "edge": -0.215492,
+       "n": 345
+      },
+      "11": {
+       "edge": -0.06415,
+       "n": 399
+      },
+      "12": {
+       "edge": -0.039849,
+       "n": 404
+      },
+      "13": {
+       "edge": 0.027635,
+       "n": 399
+      },
+      "14": {
+       "edge": 0.042128,
+       "n": 388
+      },
+      "15": {
+       "edge": 0.063864,
+       "n": 327
+      },
+      "16": {
+       "edge": -0.055849,
+       "n": 305
+      },
+      "17": {
+       "edge": 0.050403,
+       "n": 331
+      },
+      "18": {
+       "edge": -0.142505,
+       "n": 338
+      },
+      "19": {
+       "edge": 0.017902,
+       "n": 359
+      },
+      "7": {
+       "edge": -0.072665,
+       "n": 358
+      },
+      "8": {
+       "edge": 0.073115,
+       "n": 351
+      },
+      "9": {
+       "edge": 0.016082,
+       "n": 377
+      }
+     },
+     "long": {
+      "n": 2761,
+      "net_combined_stress": -1.016193
+     },
+     "market_part": 0.002589,
+     "mde": 0.143635,
+     "minutes": 15,
+     "n_days": 467,
+     "n_eff": 463.7,
+     "n_events": 4681,
+     "net_base": -0.554023,
+     "net_combined_stress": -1.014407,
+     "net_doubled": -1.088383,
+     "overlap": {
+      "ci_low": -0.056771,
+      "edge": -0.017534,
+      "n": 4279,
+      "p": 0.834491,
+      "share_overlapping": 0.085879
+     },
+     "p": 0.890151,
+     "p_bootstrap": 0.877561,
+     "p_cluster": 0.890151,
+     "regime": {
+      "high_vol": -0.011814,
+      "low_vol": -0.032686
+     },
+     "rho1": 0.003574,
+     "sessions": {
+      "asia": null,
+      "london": -0.049385,
+      "new_york": 0.002519
+     },
+     "short": {
+      "n": 1920,
+      "net_combined_stress": -1.01184
+     },
+     "thirds": {
+      "0": -0.054413,
+      "1": -0.012551,
+      "2": 0.007696
+     },
+     "volatility": {
+      "ci_low": -0.05805,
+      "edge": -0.020839,
+      "n": 4681,
+      "p": 0.876314
+     },
+     "without_best_hour": -0.029983
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 95,
+     "concentration_top5pct_days": 0.312878,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.528122,
+     "cost_combined_stress": 0.983477,
+     "cost_doubled": 1.056245,
+     "direction": {
+      "buy": -0.08292,
+      "ci_low": -0.082464,
+      "edge": -0.029688,
+      "n": 1967,
+      "p": 0.862569,
+      "sell": 0.024471
+     },
+     "edge": -0.034083,
+     "edge_ci_high": 0.021883,
+     "edge_ci_low": -0.086078,
+     "effect_size": -0.025413,
+     "excursions": {
+      "best": 0.7477,
+      "control_best": 0.6983,
+      "control_worst": 0.6982,
+      "worst": 0.7529
+     },
+     "factor": "S06_control",
+     "folds": [
+      {
+       "edge": -0.049705,
+       "n": 462
+      },
+      {
+       "edge": 0.057584,
+       "n": 458
+      },
+      {
+       "edge": -0.079735,
+       "n": 546
+      },
+      {
+       "edge": -0.053724,
+       "n": 501
+      }
+     ],
+     "folds_positive": 1,
+     "gross": -0.034011,
+     "h": 3,
+     "hours": {
+      "10": {
+       "edge": 0.026434,
+       "n": 110
+      },
+      "11": {
+       "edge": 0.029073,
+       "n": 144
+      },
+      "12": {
+       "edge": -0.06423,
+       "n": 147
+      },
+      "13": {
+       "edge": -0.214036,
+       "n": 234
+      },
+      "14": {
+       "edge": -0.055015,
+       "n": 180
+      },
+      "15": {
+       "edge": 0.05036,
+       "n": 179
+      },
+      "16": {
+       "edge": -0.198739,
+       "n": 116
+      },
+      "17": {
+       "edge": -0.034356,
+       "n": 118
+      },
+      "18": {
+       "edge": 0.005075,
+       "n": 117
+      },
+      "19": {
+       "edge": -0.230634,
+       "n": 136
+      },
+      "7": {
+       "edge": 0.205235,
+       "n": 201
+      },
+      "8": {
+       "edge": -0.006805,
+       "n": 159
+      },
+      "9": {
+       "edge": 0.03166,
+       "n": 126
+      }
+     },
+     "long": {
+      "n": 992,
+      "net_combined_stress": -1.049137
+     },
+     "market_part": 7.2e-05,
+     "mde": 0.153712,
+     "minutes": 15,
+     "n_days": 472,
+     "n_eff": 472,
+     "n_events": 1967,
+     "net_base": -0.562134,
+     "net_combined_stress": -1.017489,
+     "net_doubled": -1.090256,
+     "overlap": {
+      "ci_low": -0.088017,
+      "edge": -0.027796,
+      "n": 1825,
+      "p": 0.818091,
+      "share_overlapping": 0.072191
+     },
+     "p": 0.897551,
+     "p_bootstrap": 0.897551,
+     "p_cluster": 0.8762,
+     "regime": {
+      "high_vol": -0.050929,
+      "low_vol": -0.017254
+     },
+     "rho1": -0.058576,
+     "sessions": {
+      "asia": null,
+      "london": 0.047139,
+      "new_york": -0.10079
+     },
+     "short": {
+      "n": 975,
+      "net_combined_stress": -0.985289
+     },
+     "thirds": {
+      "0": -0.071206,
+      "1": -0.029224,
+      "2": -0.003035
+     },
+     "volatility": {
+      "ci_low": -0.086435,
+      "edge": -0.034154,
+      "n": 1967,
+      "p": 0.896552
+     },
+     "without_best_hour": -0.061321
+    }
+   ],
+   "2024-2025": [
+    {
+     "bh_discovery": false,
+     "blocks": 89,
+     "concentration_top5pct_days": 0.27529,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": true,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.27956,
+     "cost_combined_stress": 0.520714,
+     "cost_doubled": 0.55912,
+     "direction": {
+      "buy": 0.016567,
+      "ci_low": -0.011842,
+      "edge": 0.006442,
+      "n": 6408,
+      "p": 0.265295,
+      "sell": -0.004295
+     },
+     "edge": 0.00615,
+     "edge_ci_high": 0.024535,
+     "edge_ci_low": -0.011971,
+     "effect_size": 0.007865,
+     "excursions": {
+      "best": 0.4481,
+      "control_best": 0.3931,
+      "control_worst": 0.3932,
+      "worst": 0.4466
+     },
+     "factor": "S01_momentum",
+     "folds": [
+      {
+       "edge": -0.016175,
+       "n": 1622
+      },
+      {
+       "edge": 0.029534,
+       "n": 1689
+      },
+      {
+       "edge": -0.014714,
+       "n": 1580
+      },
+      {
+       "edge": 0.025717,
+       "n": 1517
+      }
+     ],
+     "folds_positive": 2,
+     "gross": 0.006506,
+     "h": 1,
+     "hours": {
+      "10": {
+       "edge": 0.030325,
+       "n": 501
+      },
+      "11": {
+       "edge": 0.062187,
+       "n": 479
+      },
+      "12": {
+       "edge": -0.013557,
+       "n": 558
+      },
+      "13": {
+       "edge": 0.050408,
+       "n": 679
+      },
+      "14": {
+       "edge": 0.000785,
+       "n": 543
+      },
+      "15": {
+       "edge": 0.017287,
+       "n": 407
+      },
+      "16": {
+       "edge": -0.049873,
+       "n": 379
+      },
+      "17": {
+       "edge": -0.033204,
+       "n": 435
+      },
+      "18": {
+       "edge": -0.044256,
+       "n": 452
+      },
+      "19": {
+       "edge": 0.012397,
+       "n": 399
+      },
+      "7": {
+       "edge": -0.0033,
+       "n": 595
+      },
+      "8": {
+       "edge": 0.039057,
+       "n": 572
+      },
+      "9": {
+       "edge": -0.028527,
+       "n": 409
+      }
+     },
+     "long": {
+      "n": 3298,
+      "net_combined_stress": -0.502002
+     },
+     "market_part": 0.000356,
+     "mde": 0.09488,
+     "minutes": 5,
+     "n_days": 444,
+     "n_eff": 421.2,
+     "n_events": 6408,
+     "net_base": -0.273054,
+     "net_combined_stress": -0.514208,
+     "net_doubled": -0.552614,
+     "overlap": {
+      "ci_low": -0.011971,
+      "edge": 0.00615,
+      "n": 6408,
+      "p": 0.273104,
+      "share_overlapping": 0.0
+     },
+     "p": 0.273104,
+     "p_bootstrap": 0.232384,
+     "p_cluster": 0.273104,
+     "regime": {
+      "high_vol": 0.011155,
+      "low_vol": 0.001146
+     },
+     "rho1": 0.026385,
+     "sessions": {
+      "asia": null,
+      "london": 0.014812,
+      "new_york": -0.002038
+     },
+     "short": {
+      "n": 3110,
+      "net_combined_stress": -0.527151
+     },
+     "thirds": {
+      "0": -0.008598,
+      "1": -0.009816,
+      "2": 0.034978
+     },
+     "volatility": {
+      "ci_low": -0.011808,
+      "edge": 0.006357,
+      "n": 6408,
+      "p": 0.266951
+     },
+     "without_best_hour": 0.000905
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 89,
+     "concentration_top5pct_days": 0.296811,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.274515,
+     "cost_combined_stress": 0.511137,
+     "cost_doubled": 0.54903,
+     "direction": {
+      "buy": 0.00382,
+      "ci_low": -0.016404,
+      "edge": 0.000454,
+      "n": 8409,
+      "p": 0.479755,
+      "sell": -0.002203
+     },
+     "edge": 0.000395,
+     "edge_ci_high": 0.017107,
+     "edge_ci_low": -0.016659,
+     "effect_size": 0.000509,
+     "excursions": {
+      "best": 0.4237,
+      "control_best": 0.3947,
+      "control_worst": 0.3944,
+      "worst": 0.4199
+     },
+     "factor": "S02_failed_breakout",
+     "folds": [
+      {
+       "edge": 0.00882,
+       "n": 1997
+      },
+      {
+       "edge": -0.005353,
+       "n": 2096
+      },
+      {
+       "edge": -0.003099,
+       "n": 2162
+      },
+      {
+       "edge": 0.001683,
+       "n": 2154
+      }
+     ],
+     "folds_positive": 2,
+     "gross": -0.00029,
+     "h": 1,
+     "hours": {
+      "10": {
+       "edge": 0.034922,
+       "n": 600
+      },
+      "11": {
+       "edge": -0.005348,
+       "n": 623
+      },
+      "12": {
+       "edge": 0.047028,
+       "n": 777
+      },
+      "13": {
+       "edge": -0.016461,
+       "n": 890
+      },
+      "14": {
+       "edge": -0.005607,
+       "n": 744
+      },
+      "15": {
+       "edge": -0.006305,
+       "n": 616
+      },
+      "16": {
+       "edge": -0.011341,
+       "n": 530
+      },
+      "17": {
+       "edge": -0.026107,
+       "n": 556
+      },
+      "18": {
+       "edge": 0.049313,
+       "n": 545
+      },
+      "19": {
+       "edge": -0.028683,
+       "n": 519
+      },
+      "7": {
+       "edge": -0.030366,
+       "n": 735
+      },
+      "8": {
+       "edge": -0.005338,
+       "n": 666
+      },
+      "9": {
+       "edge": 0.010318,
+       "n": 608
+      }
+     },
+     "long": {
+      "n": 3709,
+      "net_combined_stress": -0.489976
+     },
+     "market_part": -0.000685,
+     "mde": 0.095439,
+     "minutes": 5,
+     "n_days": 444,
+     "n_eff": 409.3,
+     "n_events": 8409,
+     "net_base": -0.274805,
+     "net_combined_stress": -0.511427,
+     "net_doubled": -0.54932,
+     "overlap": {
+      "ci_low": -0.016659,
+      "edge": 0.000395,
+      "n": 8409,
+      "p": 0.482569,
+      "share_overlapping": 0.0
+     },
+     "p": 0.482569,
+     "p_bootstrap": 0.477261,
+     "p_cluster": 0.482569,
+     "regime": {
+      "high_vol": -0.001493,
+      "low_vol": 0.002281
+     },
+     "rho1": 0.040615,
+     "sessions": {
+      "asia": null,
+      "london": 0.008621,
+      "new_york": -0.007101
+     },
+     "short": {
+      "n": 4700,
+      "net_combined_stress": -0.528355
+     },
+     "thirds": {
+      "0": 0.026101,
+      "1": -0.003337,
+      "2": -0.017883
+     },
+     "volatility": {
+      "ci_low": -0.017167,
+      "edge": -3e-05,
+      "n": 8409,
+      "p": 0.501339
+     },
+     "without_best_hour": -0.004353
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 45,
+     "concentration_top5pct_days": 0.281314,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.225239,
+     "cost_combined_stress": 0.418725,
+     "cost_doubled": 0.450477,
+     "direction": {
+      "buy": -0.091217,
+      "ci_low": -0.19351,
+      "edge": -0.06499,
+      "n": 313,
+      "p": 0.822589,
+      "sell": -0.039261
+     },
+     "edge": -0.067978,
+     "edge_ci_high": 0.052661,
+     "edge_ci_low": -0.195215,
+     "effect_size": -0.054678,
+     "excursions": {
+      "best": 0.7087,
+      "control_best": 0.3969,
+      "control_worst": 0.3969,
+      "worst": 0.7695
+     },
+     "factor": "S03_shock_reversion",
+     "folds": [
+      {
+       "edge": 0.011831,
+       "n": 104
+      },
+      {
+       "edge": -0.005204,
+       "n": 72
+      },
+      {
+       "edge": -0.069441,
+       "n": 68
+      },
+      {
+       "edge": -0.25233,
+       "n": 69
+      }
+     ],
+     "folds_positive": 1,
+     "gross": -0.067526,
+     "h": 1,
+     "hours": {
+      "10": {
+       "edge": 0.491999,
+       "n": 9
+      },
+      "11": {
+       "edge": 0.25216,
+       "n": 18
+      },
+      "12": {
+       "edge": -0.201204,
+       "n": 20
+      },
+      "13": {
+       "edge": -0.116189,
+       "n": 112
+      },
+      "14": {
+       "edge": -0.003517,
+       "n": 23
+      },
+      "15": {
+       "edge": -0.345622,
+       "n": 19
+      },
+      "16": {
+       "edge": -0.578205,
+       "n": 12
+      },
+      "17": {
+       "edge": 0.450027,
+       "n": 8
+      },
+      "18": {
+       "edge": 0.267118,
+       "n": 15
+      },
+      "19": {
+       "edge": -0.417693,
+       "n": 23
+      },
+      "7": {
+       "edge": 0.133055,
+       "n": 21
+      },
+      "8": {
+       "edge": -0.289318,
+       "n": 13
+      },
+      "9": {
+       "edge": 0.167322,
+       "n": 20
+      }
+     },
+     "long": {
+      "n": 155,
+      "net_combined_stress": -0.468371
+     },
+     "market_part": 0.000452,
+     "mde": 0.21917,
+     "minutes": 5,
+     "n_days": 224,
+     "n_eff": 199.5,
+     "n_events": 313,
+     "net_base": -0.292764,
+     "net_combined_stress": -0.486251,
+     "net_doubled": -0.518003,
+     "overlap": {
+      "ci_low": -0.195215,
+      "edge": -0.067978,
+      "n": 313,
+      "p": 0.84008,
+      "share_overlapping": 0.0
+     },
+     "p": 0.84008,
+     "p_bootstrap": 0.84008,
+     "p_cluster": 0.832358,
+     "regime": {
+      "high_vol": -0.070375,
+      "low_vol": -0.065595
+     },
+     "rho1": 0.057842,
+     "sessions": {
+      "asia": null,
+      "london": 0.072497,
+      "new_york": -0.134902
+     },
+     "short": {
+      "n": 158,
+      "net_combined_stress": -0.503792
+     },
+     "thirds": {
+      "0": -0.101339,
+      "1": -0.077558,
+      "2": -0.056394
+     },
+     "volatility": {
+      "ci_low": -0.196574,
+      "edge": -0.069176,
+      "n": 313,
+      "p": 0.843078
+     },
+     "without_best_hour": -0.087511
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 74,
+     "concentration_top5pct_days": 0.405808,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.346953,
+     "cost_combined_stress": 0.646783,
+     "cost_doubled": 0.693906,
+     "direction": {
+      "buy": -0.02071,
+      "ci_low": -0.067175,
+      "edge": -0.01946,
+      "n": 1249,
+      "p": 0.815422,
+      "sell": -0.017359
+     },
+     "edge": -0.017597,
+     "edge_ci_high": 0.029445,
+     "edge_ci_low": -0.065057,
+     "effect_size": -0.025413,
+     "excursions": {
+      "best": 0.3987,
+      "control_best": 0.3977,
+      "control_worst": 0.3976,
+      "worst": 0.4244
+     },
+     "factor": "S04_compression_breakout",
+     "folds": [
+      {
+       "edge": 0.04136,
+       "n": 271
+      },
+      {
+       "edge": -0.065494,
+       "n": 246
+      },
+      {
+       "edge": -0.00658,
+       "n": 333
+      },
+      {
+       "edge": -0.037306,
+       "n": 399
+      }
+     ],
+     "folds_positive": 1,
+     "gross": -0.015912,
+     "h": 1,
+     "hours": {
+      "10": {
+       "edge": 0.097083,
+       "n": 72
+      },
+      "11": {
+       "edge": 0.198541,
+       "n": 88
+      },
+      "12": {
+       "edge": -0.095926,
+       "n": 55
+      },
+      "13": {
+       "edge": -0.000699,
+       "n": 16
+      },
+      "14": {
+       "edge": -0.230843,
+       "n": 1
+      },
+      "16": {
+       "edge": 0.257967,
+       "n": 24
+      },
+      "17": {
+       "edge": -0.045217,
+       "n": 194
+      },
+      "18": {
+       "edge": -0.067961,
+       "n": 322
+      },
+      "19": {
+       "edge": -0.037572,
+       "n": 402
+      },
+      "7": {
+       "edge": -0.070061,
+       "n": 28
+      },
+      "8": {
+       "edge": 0.051584,
+       "n": 22
+      },
+      "9": {
+       "edge": -0.021101,
+       "n": 25
+      }
+     },
+     "long": {
+      "n": 783,
+      "net_combined_stress": -0.646061
+     },
+     "market_part": 0.001685,
+     "mde": 0.097351,
+     "minutes": 5,
+     "n_days": 369,
+     "n_eff": 313.7,
+     "n_events": 1249,
+     "net_base": -0.362865,
+     "net_combined_stress": -0.662696,
+     "net_doubled": -0.709819,
+     "overlap": {
+      "ci_low": -0.065057,
+      "edge": -0.017597,
+      "n": 1249,
+      "p": 0.790126,
+      "share_overlapping": 0.0
+     },
+     "p": 0.790126,
+     "p_bootstrap": 0.776112,
+     "p_cluster": 0.790126,
+     "regime": {
+      "high_vol": -0.018065,
+      "low_vol": -0.017131
+     },
+     "rho1": 0.081028,
+     "sessions": {
+      "asia": null,
+      "london": 0.061487,
+      "new_york": -0.041512
+     },
+     "short": {
+      "n": 466,
+      "net_combined_stress": -0.690646
+     },
+     "thirds": {
+      "0": -0.017597,
+      "1": null,
+      "2": null
+     },
+     "volatility": {
+      "ci_low": -0.065251,
+      "edge": -0.017694,
+      "n": 1249,
+      "p": 0.791427
+     },
+     "without_best_hour": -0.03398
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 87,
+     "concentration_top5pct_days": 0.253662,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.276797,
+     "cost_combined_stress": 0.515429,
+     "cost_doubled": 0.553595,
+     "direction": {
+      "buy": 0.017352,
+      "ci_low": -0.019535,
+      "edge": 0.002743,
+      "n": 3993,
+      "p": 0.407796,
+      "sell": -0.021102
+     },
+     "edge": 0.003889,
+     "edge_ci_high": 0.025528,
+     "edge_ci_low": -0.018549,
+     "effect_size": 0.005766,
+     "excursions": {
+      "best": 0.394,
+      "control_best": 0.3985,
+      "control_worst": 0.3985,
+      "worst": 0.3848
+     },
+     "factor": "S05_regime_pullback",
+     "folds": [
+      {
+       "edge": -0.00436,
+       "n": 972
+      },
+      {
+       "edge": -0.012626,
+       "n": 1011
+      },
+      {
+       "edge": 0.004478,
+       "n": 1004
+      },
+      {
+       "edge": 0.027868,
+       "n": 1006
+      }
+     ],
+     "folds_positive": 2,
+     "gross": 0.005234,
+     "h": 1,
+     "hours": {
+      "10": {
+       "edge": -0.002617,
+       "n": 309
+      },
+      "11": {
+       "edge": 0.007789,
+       "n": 322
+      },
+      "12": {
+       "edge": -8.6e-05,
+       "n": 361
+      },
+      "13": {
+       "edge": 0.069003,
+       "n": 338
+      },
+      "14": {
+       "edge": 0.006704,
+       "n": 312
+      },
+      "15": {
+       "edge": 0.032567,
+       "n": 273
+      },
+      "16": {
+       "edge": -0.032849,
+       "n": 255
+      },
+      "17": {
+       "edge": -0.034297,
+       "n": 298
+      },
+      "18": {
+       "edge": -0.030137,
+       "n": 311
+      },
+      "19": {
+       "edge": -0.064096,
+       "n": 303
+      },
+      "7": {
+       "edge": 0.015802,
+       "n": 323
+      },
+      "8": {
+       "edge": 0.084302,
+       "n": 297
+      },
+      "9": {
+       "edge": -0.010987,
+       "n": 291
+      }
+     },
+     "long": {
+      "n": 2476,
+      "net_combined_stress": -0.499198
+     },
+     "market_part": 0.001346,
+     "mde": 0.081829,
+     "minutes": 5,
+     "n_days": 431,
+     "n_eff": 421.2,
+     "n_events": 3993,
+     "net_base": -0.271563,
+     "net_combined_stress": -0.510195,
+     "net_doubled": -0.548361,
+     "overlap": {
+      "ci_low": -0.018549,
+      "edge": 0.003889,
+      "n": 3993,
+      "p": 0.371314,
+      "share_overlapping": 0.0
+     },
+     "p": 0.371314,
+     "p_bootstrap": 0.371314,
+     "p_cluster": 0.361086,
+     "regime": {
+      "high_vol": 0.002377,
+      "low_vol": 0.005399
+     },
+     "rho1": 0.011559,
+     "sessions": {
+      "asia": null,
+      "london": 0.015036,
+      "new_york": -0.006261
+     },
+     "short": {
+      "n": 1517,
+      "net_combined_stress": -0.528142
+     },
+     "thirds": {
+      "0": 0.006462,
+      "1": 0.010031,
+      "2": -0.006143
+     },
+     "volatility": {
+      "ci_low": -0.019005,
+      "edge": 0.00348,
+      "n": 3993,
+      "p": 0.381309
+     },
+     "without_best_hour": -0.002573
+    },
+    {
+     "bh_discovery": true,
+     "blocks": 87,
+     "concentration_top5pct_days": 0.30566,
+     "confirm": {
+      "direction": true,
+      "doubled": false,
+      "hour": true,
+      "overlap": true,
+      "volatility": true
+     },
+     "cost_base": 0.27752,
+     "cost_combined_stress": 0.516766,
+     "cost_doubled": 0.55504,
+     "direction": {
+      "buy": 0.045965,
+      "ci_low": 0.024325,
+      "edge": 0.05697,
+      "n": 1834,
+      "p": 0.001999,
+      "sell": 0.068046
+     },
+     "edge": 0.057764,
+     "edge_ci_high": 0.09137,
+     "edge_ci_low": 0.024978,
+     "effect_size": 0.072295,
+     "excursions": {
+      "best": 0.4538,
+      "control_best": 0.3972,
+      "control_worst": 0.3972,
+      "worst": 0.3965
+     },
+     "factor": "S06_control",
+     "folds": [
+      {
+       "edge": 0.035999,
+       "n": 416
+      },
+      {
+       "edge": 0.055778,
+       "n": 468
+      },
+      {
+       "edge": 0.083207,
+       "n": 476
+      },
+      {
+       "edge": 0.053278,
+       "n": 474
+      }
+     ],
+     "folds_positive": 4,
+     "gross": 0.058071,
+     "h": 1,
+     "hours": {
+      "10": {
+       "edge": 0.017957,
+       "n": 133
+      },
+      "11": {
+       "edge": 0.08881,
+       "n": 148
+      },
+      "12": {
+       "edge": 0.126099,
+       "n": 146
+      },
+      "13": {
+       "edge": 0.168462,
+       "n": 208
+      },
+      "14": {
+       "edge": -0.04373,
+       "n": 182
+      },
+      "15": {
+       "edge": 0.080215,
+       "n": 126
+      },
+      "16": {
+       "edge": 0.000397,
+       "n": 111
+      },
+      "17": {
+       "edge": -0.055532,
+       "n": 92
+      },
+      "18": {
+       "edge": -0.010017,
+       "n": 114
+      },
+      "19": {
+       "edge": -0.008713,
+       "n": 114
+      },
+      "7": {
+       "edge": 0.154292,
+       "n": 168
+      },
+      "8": {
+       "edge": 0.083584,
+       "n": 163
+      },
+      "9": {
+       "edge": 0.0191,
+       "n": 129
+      }
+     },
+     "long": {
+      "n": 920,
+      "net_combined_stress": -0.465423
+     },
+     "market_part": 0.000307,
+     "mde": 0.095896,
+     "minutes": 5,
+     "n_days": 432,
+     "n_eff": 430.4,
+     "n_events": 1834,
+     "net_base": -0.219449,
+     "net_combined_stress": -0.458695,
+     "net_doubled": -0.496969,
+     "overlap": {
+      "ci_low": 0.024978,
+      "edge": 0.057764,
+      "n": 1834,
+      "p": 0.001499,
+      "share_overlapping": 0.0
+     },
+     "p": 0.001499,
+     "p_bootstrap": 0.001499,
+     "p_cluster": 0.000911,
+     "regime": {
+      "high_vol": 0.032404,
+      "low_vol": 0.083125
+     },
+     "rho1": 0.00182,
+     "sessions": {
+      "asia": null,
+      "london": 0.085628,
+      "new_york": 0.031667
+     },
+     "short": {
+      "n": 914,
+      "net_combined_stress": -0.451922
+     },
+     "thirds": {
+      "0": 0.01127,
+      "1": 0.065445,
+      "2": 0.092829
+     },
+     "volatility": {
+      "ci_low": 0.025433,
+      "edge": 0.058189,
+      "n": 1834,
+      "p": 0.001
+     },
+     "without_best_hour": 0.043604
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 89,
+     "concentration_top5pct_days": 0.246558,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": true,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.278597,
+     "cost_combined_stress": 0.518828,
+     "cost_doubled": 0.557193,
+     "direction": {
+      "buy": 0.025515,
+      "ci_low": -0.00732,
+      "edge": 0.029618,
+      "n": 6403,
+      "p": 0.054473,
+      "sell": 0.033972
+     },
+     "edge": 0.029724,
+     "edge_ci_high": 0.065548,
+     "edge_ci_low": -0.006258,
+     "effect_size": 0.021697,
+     "excursions": {
+      "best": 0.7768,
+      "control_best": 0.6979,
+      "control_worst": 0.6979,
+      "worst": 0.7659
+     },
+     "factor": "S01_momentum",
+     "folds": [
+      {
+       "edge": -0.010343,
+       "n": 1621
+      },
+      {
+       "edge": 0.040257,
+       "n": 1688
+      },
+      {
+       "edge": 0.009456,
+       "n": 1579
+      },
+      {
+       "edge": 0.081982,
+       "n": 1515
+      }
+     ],
+     "folds_positive": 3,
+     "gross": 0.030909,
+     "h": 3,
+     "hours": {
+      "10": {
+       "edge": 0.005075,
+       "n": 501
+      },
+      "11": {
+       "edge": 0.102686,
+       "n": 479
+      },
+      "12": {
+       "edge": 0.021347,
+       "n": 558
+      },
+      "13": {
+       "edge": 0.157739,
+       "n": 679
+      },
+      "14": {
+       "edge": 0.009772,
+       "n": 543
+      },
+      "15": {
+       "edge": 0.041772,
+       "n": 407
+      },
+      "16": {
+       "edge": 0.013612,
+       "n": 379
+      },
+      "17": {
+       "edge": -0.066603,
+       "n": 434
+      },
+      "18": {
+       "edge": -0.088596,
+       "n": 452
+      },
+      "19": {
+       "edge": -0.000835,
+       "n": 395
+      },
+      "7": {
+       "edge": 0.04055,
+       "n": 595
+      },
+      "8": {
+       "edge": 0.045888,
+       "n": 572
+      },
+      "9": {
+       "edge": 0.026934,
+       "n": 409
+      }
+     },
+     "long": {
+      "n": 3297,
+      "net_combined_stress": -0.47644
+     },
+     "market_part": 0.001185,
+     "mde": 0.168264,
+     "minutes": 15,
+     "n_days": 444,
+     "n_eff": 411.0,
+     "n_events": 6403,
+     "net_base": -0.247688,
+     "net_combined_stress": -0.487919,
+     "net_doubled": -0.526284,
+     "overlap": {
+      "ci_low": -0.000963,
+      "edge": 0.035921,
+      "n": 6030,
+      "p": 0.028986,
+      "share_overlapping": 0.058254
+     },
+     "p": 0.051474,
+     "p_bootstrap": 0.051474,
+     "p_cluster": 0.046217,
+     "regime": {
+      "high_vol": 0.019187,
+      "low_vol": 0.040258
+     },
+     "rho1": 0.038611,
+     "sessions": {
+      "asia": null,
+      "london": 0.040152,
+      "new_york": 0.019851
+     },
+     "short": {
+      "n": 3106,
+      "net_combined_stress": -0.500105
+     },
+     "thirds": {
+      "0": -0.016774,
+      "1": 0.029561,
+      "2": 0.070543
+     },
+     "volatility": {
+      "ci_low": -0.005668,
+      "edge": 0.03042,
+      "n": 6403,
+      "p": 0.049475
+     },
+     "without_best_hour": 0.014538
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 89,
+     "concentration_top5pct_days": 0.258367,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": true,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.273839,
+     "cost_combined_stress": 0.509798,
+     "cost_doubled": 0.547679,
+     "direction": {
+      "buy": 0.038226,
+      "ci_low": -0.013575,
+      "edge": 0.019646,
+      "n": 8406,
+      "p": 0.128796,
+      "sell": 0.004988
+     },
+     "edge": 0.02022,
+     "edge_ci_high": 0.049934,
+     "edge_ci_low": -0.011817,
+     "effect_size": 0.015042,
+     "excursions": {
+      "best": 0.7562,
+      "control_best": 0.6987,
+      "control_worst": 0.6989,
+      "worst": 0.7302
+     },
+     "factor": "S02_failed_breakout",
+     "folds": [
+      {
+       "edge": 0.021578,
+       "n": 1997
+      },
+      {
+       "edge": 0.04319,
+       "n": 2096
+      },
+      {
+       "edge": -0.003304,
+       "n": 2160
+      },
+      {
+       "edge": 0.020199,
+       "n": 2153
+      }
+     ],
+     "folds_positive": 3,
+     "gross": 0.018306,
+     "h": 3,
+     "hours": {
+      "10": {
+       "edge": 0.075557,
+       "n": 600
+      },
+      "11": {
+       "edge": 0.014793,
+       "n": 623
+      },
+      "12": {
+       "edge": 0.082945,
+       "n": 777
+      },
+      "13": {
+       "edge": -0.012999,
+       "n": 890
+      },
+      "14": {
+       "edge": 0.036954,
+       "n": 744
+      },
+      "15": {
+       "edge": -0.041588,
+       "n": 616
+      },
+      "16": {
+       "edge": 0.004481,
+       "n": 530
+      },
+      "17": {
+       "edge": -0.02458,
+       "n": 555
+      },
+      "18": {
+       "edge": 0.122874,
+       "n": 544
+      },
+      "19": {
+       "edge": -0.007369,
+       "n": 518
+      },
+      "7": {
+       "edge": -0.019019,
+       "n": 735
+      },
+      "8": {
+       "edge": 0.039582,
+       "n": 666
+      },
+      "9": {
+       "edge": -0.00572,
+       "n": 608
+      }
+     },
+     "long": {
+      "n": 3707,
+      "net_combined_stress": -0.441381
+     },
+     "market_part": -0.001914,
+     "mde": 0.163129,
+     "minutes": 15,
+     "n_days": 444,
+     "n_eff": 421.0,
+     "n_events": 8406,
+     "net_base": -0.255533,
+     "net_combined_stress": -0.491492,
+     "net_doubled": -0.529372,
+     "overlap": {
+      "ci_low": -0.025967,
+      "edge": 0.004961,
+      "n": 6191,
+      "p": 0.387573,
+      "share_overlapping": 0.263502
+     },
+     "p": 0.119692,
+     "p_bootstrap": 0.10045,
+     "p_cluster": 0.119692,
+     "regime": {
+      "high_vol": 0.013792,
+      "low_vol": 0.026648
+     },
+     "rho1": 0.026591,
+     "sessions": {
+      "asia": null,
+      "london": 0.031904,
+      "new_york": 0.009567
+     },
+     "short": {
+      "n": 4699,
+      "net_combined_stress": -0.531024
+     },
+     "thirds": {
+      "0": 0.074379,
+      "1": 0.006172,
+      "2": -0.01222
+     },
+     "volatility": {
+      "ci_low": -0.012889,
+      "edge": 0.019228,
+      "n": 8406,
+      "p": 0.131241
+     },
+     "without_best_hour": 0.013117
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 45,
+     "concentration_top5pct_days": 0.368132,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.225232,
+     "cost_combined_stress": 0.418711,
+     "cost_doubled": 0.450463,
+     "direction": {
+      "buy": -0.23835,
+      "ci_low": -0.351987,
+      "edge": -0.108525,
+      "n": 313,
+      "p": 0.819465,
+      "sell": 0.018835
+     },
+     "edge": -0.117959,
+     "edge_ci_high": 0.10338,
+     "edge_ci_low": -0.357506,
+     "effect_size": -0.059795,
+     "excursions": {
+      "best": 1.1357,
+      "control_best": 0.7031,
+      "control_worst": 0.7032,
+      "worst": 1.2261
+     },
+     "factor": "S03_shock_reversion",
+     "folds": [
+      {
+       "edge": 0.173095,
+       "n": 104
+      },
+      {
+       "edge": -0.327756,
+       "n": 72
+      },
+      {
+       "edge": -0.174358,
+       "n": 68
+      },
+      {
+       "edge": -0.282149,
+       "n": 69
+      }
+     ],
+     "folds_positive": 1,
+     "gross": -0.117299,
+     "h": 3,
+     "hours": {
+      "10": {
+       "edge": 0.515481,
+       "n": 9
+      },
+      "11": {
+       "edge": -0.201755,
+       "n": 18
+      },
+      "12": {
+       "edge": -0.348623,
+       "n": 20
+      },
+      "13": {
+       "edge": -0.01673,
+       "n": 112
+      },
+      "14": {
+       "edge": -0.036148,
+       "n": 23
+      },
+      "15": {
+       "edge": -0.598346,
+       "n": 19
+      },
+      "16": {
+       "edge": -0.95691,
+       "n": 12
+      },
+      "17": {
+       "edge": 0.374972,
+       "n": 8
+      },
+      "18": {
+       "edge": 0.449236,
+       "n": 15
+      },
+      "19": {
+       "edge": -0.29721,
+       "n": 23
+      },
+      "7": {
+       "edge": 0.074809,
+       "n": 21
+      },
+      "8": {
+       "edge": -0.484377,
+       "n": 13
+      },
+      "9": {
+       "edge": -0.178821,
+       "n": 20
+      }
+     },
+     "long": {
+      "n": 155,
+      "net_combined_stress": -0.60401
+     },
+     "market_part": 0.00066,
+     "mde": 0.344153,
+     "minutes": 15,
+     "n_days": 224,
+     "n_eff": 203.7,
+     "n_events": 313,
+     "net_base": -0.342531,
+     "net_combined_stress": -0.536011,
+     "net_doubled": -0.567763,
+     "overlap": {
+      "ci_low": -0.397007,
+      "edge": -0.149999,
+      "n": 293,
+      "p": 0.892317,
+      "share_overlapping": 0.063898
+     },
+     "p": 0.840589,
+     "p_bootstrap": 0.827086,
+     "p_cluster": 0.840589,
+     "regime": {
+      "high_vol": -0.16915,
+      "low_vol": -0.067094
+     },
+     "rho1": 0.047425,
+     "sessions": {
+      "asia": null,
+      "london": -0.141258,
+      "new_york": -0.106859
+     },
+     "short": {
+      "n": 158,
+      "net_combined_stress": -0.469303
+     },
+     "thirds": {
+      "0": -0.36795,
+      "1": -0.020652,
+      "2": -0.102353
+     },
+     "volatility": {
+      "ci_low": -0.361391,
+      "edge": -0.121775,
+      "n": 313,
+      "p": 0.849049
+     },
+     "without_best_hour": -0.146509
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 74,
+     "concentration_top5pct_days": 0.404046,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.344185,
+     "cost_combined_stress": 0.641616,
+     "cost_doubled": 0.688371,
+     "direction": {
+      "buy": -0.010012,
+      "ci_low": -0.102971,
+      "edge": -0.006564,
+      "n": 1242,
+      "p": 0.554147,
+      "sell": -0.000703
+     },
+     "edge": -0.000313,
+     "edge_ci_high": 0.098039,
+     "edge_ci_low": -0.101973,
+     "effect_size": -0.000235,
+     "excursions": {
+      "best": 0.7026,
+      "control_best": 0.7046,
+      "control_worst": 0.7033,
+      "worst": 0.774
+     },
+     "factor": "S04_compression_breakout",
+     "folds": [
+      {
+       "edge": 0.199733,
+       "n": 269
+      },
+      {
+       "edge": -0.08136,
+       "n": 244
+      },
+      {
+       "edge": -0.034548,
+       "n": 331
+      },
+      {
+       "edge": -0.057362,
+       "n": 398
+      }
+     ],
+     "folds_positive": 1,
+     "gross": 0.005524,
+     "h": 3,
+     "hours": {
+      "10": {
+       "edge": 0.325761,
+       "n": 72
+      },
+      "11": {
+       "edge": 0.588385,
+       "n": 88
+      },
+      "12": {
+       "edge": -0.067798,
+       "n": 55
+      },
+      "13": {
+       "edge": -1.018887,
+       "n": 16
+      },
+      "14": {
+       "edge": -0.557509,
+       "n": 1
+      },
+      "16": {
+       "edge": 0.532883,
+       "n": 24
+      },
+      "17": {
+       "edge": 0.014367,
+       "n": 193
+      },
+      "18": {
+       "edge": -0.088203,
+       "n": 322
+      },
+      "19": {
+       "edge": -0.083448,
+       "n": 396
+      },
+      "7": {
+       "edge": -0.265742,
+       "n": 28
+      },
+      "8": {
+       "edge": 0.153387,
+       "n": 22
+      },
+      "9": {
+       "edge": -0.203306,
+       "n": 25
+      }
+     },
+     "long": {
+      "n": 782,
+      "net_combined_stress": -0.620416
+     },
+     "market_part": 0.005838,
+     "mde": 0.181043,
+     "minutes": 15,
+     "n_days": 368,
+     "n_eff": 336.5,
+     "n_events": 1242,
+     "net_base": -0.338661,
+     "net_combined_stress": -0.636092,
+     "net_doubled": -0.682847,
+     "overlap": {
+      "ci_low": -0.08375,
+      "edge": 0.007356,
+      "n": 848,
+      "p": 0.441779,
+      "share_overlapping": 0.31723
+     },
+     "p": 0.502527,
+     "p_bootstrap": 0.494753,
+     "p_cluster": 0.502527,
+     "regime": {
+      "high_vol": 0.00464,
+      "low_vol": -0.005251
+     },
+     "rho1": 0.044709,
+     "sessions": {
+      "asia": null,
+      "london": 0.215017,
+      "new_york": -0.065908
+     },
+     "short": {
+      "n": 460,
+      "net_combined_stress": -0.66274
+     },
+     "thirds": {
+      "0": -0.000313,
+      "1": null,
+      "2": null
+     },
+     "volatility": {
+      "ci_low": -0.100745,
+      "edge": 0.000797,
+      "n": 1242,
+      "p": 0.493583
+     },
+     "without_best_hour": -0.045206
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 87,
+     "concentration_top5pct_days": 0.286948,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.276444,
+     "cost_combined_stress": 0.514732,
+     "cost_doubled": 0.552887,
+     "direction": {
+      "buy": -0.008039,
+      "ci_low": -0.063157,
+      "edge": -0.023714,
+      "n": 3991,
+      "p": 0.876899,
+      "sell": -0.049278
+     },
+     "edge": -0.019674,
+     "edge_ci_high": 0.019863,
+     "edge_ci_low": -0.059331,
+     "effect_size": -0.015824,
+     "excursions": {
+      "best": 0.6805,
+      "control_best": 0.7056,
+      "control_worst": 0.705,
+      "worst": 0.7016
+     },
+     "factor": "S05_regime_pullback",
+     "folds": [
+      {
+       "edge": -0.102046,
+       "n": 972
+      },
+      {
+       "edge": 0.002623,
+       "n": 1011
+      },
+      {
+       "edge": -0.043441,
+       "n": 1003
+      },
+      {
+       "edge": 0.061284,
+       "n": 1005
+      }
+     ],
+     "folds_positive": 2,
+     "gross": -0.014816,
+     "h": 3,
+     "hours": {
+      "10": {
+       "edge": -0.074703,
+       "n": 309
+      },
+      "11": {
+       "edge": -0.01557,
+       "n": 322
+      },
+      "12": {
+       "edge": -0.001054,
+       "n": 361
+      },
+      "13": {
+       "edge": 0.091555,
+       "n": 338
+      },
+      "14": {
+       "edge": 0.028127,
+       "n": 312
+      },
+      "15": {
+       "edge": -0.002863,
+       "n": 273
+      },
+      "16": {
+       "edge": -0.088929,
+       "n": 255
+      },
+      "17": {
+       "edge": -0.044872,
+       "n": 298
+      },
+      "18": {
+       "edge": -0.047556,
+       "n": 311
+      },
+      "19": {
+       "edge": -0.085281,
+       "n": 301
+      },
+      "7": {
+       "edge": 0.096915,
+       "n": 323
+      },
+      "8": {
+       "edge": -0.086502,
+       "n": 297
+      },
+      "9": {
+       "edge": -0.062151,
+       "n": 291
+      }
+     },
+     "long": {
+      "n": 2474,
+      "net_combined_stress": -0.506221
+     },
+     "market_part": 0.004858,
+     "mde": 0.154111,
+     "minutes": 15,
+     "n_days": 431,
+     "n_eff": 403.5,
+     "n_events": 3991,
+     "net_base": -0.291259,
+     "net_combined_stress": -0.529548,
+     "net_doubled": -0.567703,
+     "overlap": {
+      "ci_low": -0.058498,
+      "edge": -0.019575,
+      "n": 3688,
+      "p": 0.832302,
+      "share_overlapping": 0.075921
+     },
+     "p": 0.832958,
+     "p_bootstrap": 0.824588,
+     "p_cluster": 0.832958,
+     "regime": {
+      "high_vol": -0.008489,
+      "low_vol": -0.030854
+     },
+     "rho1": 0.032915,
+     "sessions": {
+      "asia": null,
+      "london": -0.021519,
+      "new_york": -0.017993
+     },
+     "short": {
+      "n": 1517,
+      "net_combined_stress": -0.567592
+     },
+     "thirds": {
+      "0": -0.046975,
+      "1": -0.01492,
+      "2": 0.007566
+     },
+     "volatility": {
+      "ci_low": -0.06037,
+      "edge": -0.020434,
+      "n": 3991,
+      "p": 0.841431
+     },
+     "without_best_hour": -0.029941
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 87,
+     "concentration_top5pct_days": 0.314875,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": true,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.276683,
+     "cost_combined_stress": 0.515112,
+     "cost_doubled": 0.553366,
+     "direction": {
+      "buy": 0.035177,
+      "ci_low": -0.021159,
+      "edge": 0.036816,
+      "n": 1833,
+      "p": 0.121525,
+      "sell": 0.038463
+     },
+     "edge": 0.037438,
+     "edge_ci_high": 0.097388,
+     "edge_ci_low": -0.019988,
+     "effect_size": 0.027411,
+     "excursions": {
+      "best": 0.7698,
+      "control_best": 0.7038,
+      "control_worst": 0.7037,
+      "worst": 0.7067
+     },
+     "factor": "S06_control",
+     "folds": [
+      {
+       "edge": 0.019079,
+       "n": 416
+      },
+      {
+       "edge": 0.052189,
+       "n": 468
+      },
+      {
+       "edge": 0.045848,
+       "n": 476
+      },
+      {
+       "edge": 0.030527,
+       "n": 473
+      }
+     ],
+     "folds_positive": 4,
+     "gross": 0.038446,
+     "h": 3,
+     "hours": {
+      "10": {
+       "edge": 0.02708,
+       "n": 133
+      },
+      "11": {
+       "edge": 0.144258,
+       "n": 148
+      },
+      "12": {
+       "edge": 0.071333,
+       "n": 146
+      },
+      "13": {
+       "edge": 0.063235,
+       "n": 208
+      },
+      "14": {
+       "edge": -0.0124,
+       "n": 182
+      },
+      "15": {
+       "edge": 0.100788,
+       "n": 126
+      },
+      "16": {
+       "edge": 0.03985,
+       "n": 111
+      },
+      "17": {
+       "edge": -0.125368,
+       "n": 91
+      },
+      "18": {
+       "edge": 0.018763,
+       "n": 114
+      },
+      "19": {
+       "edge": -0.00397,
+       "n": 114
+      },
+      "7": {
+       "edge": 0.082622,
+       "n": 168
+      },
+      "8": {
+       "edge": -0.086576,
+       "n": 163
+      },
+      "9": {
+       "edge": 0.117766,
+       "n": 129
+      }
+     },
+     "long": {
+      "n": 919,
+      "net_combined_stress": -0.463589
+     },
+     "market_part": 0.001008,
+     "mde": 0.163623,
+     "minutes": 15,
+     "n_days": 432,
+     "n_eff": 432,
+     "n_events": 1833,
+     "net_base": -0.238237,
+     "net_combined_stress": -0.476665,
+     "net_doubled": -0.51492,
+     "overlap": {
+      "ci_low": -0.022414,
+      "edge": 0.042098,
+      "n": 1704,
+      "p": 0.110582,
+      "share_overlapping": 0.070376
+     },
+     "p": 0.119906,
+     "p_bootstrap": 0.110945,
+     "p_cluster": 0.119906,
+     "regime": {
+      "high_vol": 0.007052,
+      "low_vol": 0.067791
+     },
+     "rho1": -0.054822,
+     "sessions": {
+      "asia": null,
+      "london": 0.056738,
+      "new_york": 0.019341
+     },
+     "short": {
+      "n": 914,
+      "net_combined_stress": -0.489813
+     },
+     "thirds": {
+      "0": 0.00198,
+      "1": -0.016274,
+      "2": 0.121636
+     },
+     "volatility": {
+      "ci_low": -0.019007,
+      "edge": 0.038415,
+      "n": 1833,
+      "p": 0.113974
+     },
+     "without_best_hour": 0.028056
+    }
+   ]
+  },
+  "protocol_6": {
+   "2018-2019": [
+    {
+     "bh_discovery": false,
+     "blocks": 98,
+     "concentration_top5pct_days": 0.390796,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.530839,
+     "cost_combined_stress": 0.985773,
+     "cost_doubled": 1.061679,
+     "direction": {
+      "buy": 0.004242,
+      "ci_low": -0.042442,
+      "edge": -0.011692,
+      "n": 7595,
+      "p": 0.771979,
+      "sell": -0.028986
+     },
+     "edge": -0.014127,
+     "edge_ci_high": 0.018911,
+     "edge_ci_low": -0.045323,
+     "effect_size": -0.014593,
+     "excursions": {
+      "best": 0.4446,
+      "control_best": 0.3839,
+      "control_worst": 0.3839,
+      "worst": 0.5111
+     },
+     "factor": "P01_breakout",
+     "folds": [
+      {
+       "edge": -0.038287,
+       "n": 1710
+      },
+      {
+       "edge": 0.026214,
+       "n": 1727
+      },
+      {
+       "edge": -0.018251,
+       "n": 1622
+      },
+      {
+       "edge": -0.022672,
+       "n": 2536
+      }
+     ],
+     "folds_positive": 1,
+     "gross": -0.013912,
+     "h": 5,
+     "hours": {
+      "10": {
+       "edge": 0.052029,
+       "n": 322
+      },
+      "11": {
+       "edge": -0.149516,
+       "n": 223
+      },
+      "12": {
+       "edge": -0.03242,
+       "n": 470
+      },
+      "13": {
+       "edge": 0.019478,
+       "n": 1207
+      },
+      "14": {
+       "edge": -0.039654,
+       "n": 1021
+      },
+      "15": {
+       "edge": 0.024304,
+       "n": 1046
+      },
+      "16": {
+       "edge": 0.002401,
+       "n": 1016
+      },
+      "17": {
+       "edge": 0.007052,
+       "n": 409
+      },
+      "18": {
+       "edge": -0.075857,
+       "n": 473
+      },
+      "19": {
+       "edge": -0.013941,
+       "n": 370
+      },
+      "7": {
+       "edge": 0.028178,
+       "n": 189
+      },
+      "8": {
+       "edge": -0.048781,
+       "n": 487
+      },
+      "9": {
+       "edge": -0.08224,
+       "n": 362
+      }
+     },
+     "long": {
+      "n": 3953,
+      "net_combined_stress": -0.984044
+     },
+     "market_part": 0.000216,
+     "mde": 0.108899,
+     "minutes": 5,
+     "n_days": 490,
+     "n_eff": 490,
+     "n_events": 7595,
+     "net_base": -0.544751,
+     "net_combined_stress": -0.999685,
+     "net_doubled": -1.075591,
+     "overlap": {
+      "ci_low": -0.043243,
+      "edge": -0.01613,
+      "n": 4499,
+      "p": 0.883696,
+      "share_overlapping": 0.407637
+     },
+     "p": 0.82009,
+     "p_bootstrap": 0.82009,
+     "p_cluster": 0.816556,
+     "regime": {
+      "high_vol": -0.035453,
+      "low_vol": 0.007193
+     },
+     "rho1": -0.004352,
+     "sessions": {
+      "asia": null,
+      "london": -0.038981,
+      "new_york": -0.004921
+     },
+     "short": {
+      "n": 3642,
+      "net_combined_stress": -1.016662
+     },
+     "thirds": {
+      "0": -0.010822,
+      "1": -0.010618,
+      "2": -0.017352
+     },
+     "volatility": {
+      "ci_low": -0.044329,
+      "edge": -0.013273,
+      "n": 7595,
+      "p": 0.806097
+     },
+     "without_best_hour": -0.020266
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 98,
+     "concentration_top5pct_days": 0.330817,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.512769,
+     "cost_combined_stress": 0.951942,
+     "cost_doubled": 1.025538,
+     "direction": {
+      "buy": -0.040744,
+      "ci_low": -0.023327,
+      "edge": 0.001929,
+      "n": 5641,
+      "p": 0.438639,
+      "sell": 0.04489
+     },
+     "edge": 0.001363,
+     "edge_ci_high": 0.024679,
+     "edge_ci_low": -0.023795,
+     "effect_size": 0.001742,
+     "excursions": {
+      "best": 0.3849,
+      "control_best": 0.3855,
+      "control_worst": 0.3855,
+      "worst": 0.3966
+     },
+     "factor": "P02_pullback",
+     "folds": [
+      {
+       "edge": 0.012418,
+       "n": 1387
+      },
+      {
+       "edge": 0.014563,
+       "n": 1076
+      },
+      {
+       "edge": -0.03414,
+       "n": 1156
+      },
+      {
+       "edge": 0.007054,
+       "n": 2022
+      }
+     ],
+     "folds_positive": 3,
+     "gross": 0.001332,
+     "h": 5,
+     "hours": {
+      "10": {
+       "edge": -0.001916,
+       "n": 267
+      },
+      "11": {
+       "edge": -0.024209,
+       "n": 200
+      },
+      "12": {
+       "edge": 0.034563,
+       "n": 340
+      },
+      "13": {
+       "edge": 0.015271,
+       "n": 815
+      },
+      "14": {
+       "edge": -0.048293,
+       "n": 861
+      },
+      "15": {
+       "edge": 0.017409,
+       "n": 837
+      },
+      "16": {
+       "edge": 0.026334,
+       "n": 726
+      },
+      "17": {
+       "edge": 0.005756,
+       "n": 346
+      },
+      "18": {
+       "edge": -0.021622,
+       "n": 343
+      },
+      "19": {
+       "edge": 0.006893,
+       "n": 249
+      },
+      "7": {
+       "edge": -0.046163,
+       "n": 75
+      },
+      "8": {
+       "edge": 0.013884,
+       "n": 340
+      },
+      "9": {
+       "edge": -0.003362,
+       "n": 242
+      }
+     },
+     "long": {
+      "n": 2830,
+      "net_combined_stress": -0.998786
+     },
+     "market_part": -3.1e-05,
+     "mde": 0.094391,
+     "minutes": 5,
+     "n_days": 490,
+     "n_eff": 426.2,
+     "n_events": 5641,
+     "net_base": -0.511437,
+     "net_combined_stress": -0.95061,
+     "net_doubled": -1.024206,
+     "overlap": {
+      "ci_low": -0.03095,
+      "edge": -0.002508,
+      "n": 4169,
+      "p": 0.593203,
+      "share_overlapping": 0.260947
+     },
+     "p": 0.456095,
+     "p_bootstrap": 0.444278,
+     "p_cluster": 0.456095,
+     "regime": {
+      "high_vol": 0.004285,
+      "low_vol": -0.001557
+     },
+     "rho1": 0.069656,
+     "sessions": {
+      "asia": null,
+      "london": 0.004674,
+      "new_york": 0.000203
+     },
+     "short": {
+      "n": 2811,
+      "net_combined_stress": -0.902109
+     },
+     "thirds": {
+      "0": -0.015197,
+      "1": 0.014645,
+      "2": -0.001485
+     },
+     "volatility": {
+      "ci_low": -0.023475,
+      "edge": 0.001818,
+      "n": 5641,
+      "p": 0.4417
+     },
+     "without_best_hour": -0.002325
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 80,
+     "concentration_top5pct_days": 0.313991,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.546422,
+     "cost_combined_stress": 1.014579,
+     "cost_doubled": 1.092845,
+     "direction": {
+      "buy": 0.036126,
+      "ci_low": -0.054278,
+      "edge": -0.004697,
+      "n": 1165,
+      "p": 0.578211,
+      "sell": -0.046873
+     },
+     "edge": -0.002061,
+     "edge_ci_high": 0.047982,
+     "edge_ci_low": -0.052052,
+     "effect_size": -0.002428,
+     "excursions": {
+      "best": 0.4305,
+      "control_best": 0.3854,
+      "control_worst": 0.3854,
+      "worst": 0.3995
+     },
+     "factor": "P03_reversion",
+     "folds": [
+      {
+       "edge": -0.063334,
+       "n": 288
+      },
+      {
+       "edge": 0.017014,
+       "n": 205
+      },
+      {
+       "edge": -0.025076,
+       "n": 256
+      },
+      {
+       "edge": 0.045123,
+       "n": 416
+      }
+     ],
+     "folds_positive": 2,
+     "gross": -0.002208,
+     "h": 5,
+     "hours": {
+      "10": {
+       "edge": 0.00383,
+       "n": 38
+      },
+      "11": {
+       "edge": 0.072624,
+       "n": 47
+      },
+      "12": {
+       "edge": -0.105111,
+       "n": 87
+      },
+      "13": {
+       "edge": -0.099242,
+       "n": 210
+      },
+      "14": {
+       "edge": 0.107038,
+       "n": 178
+      },
+      "15": {
+       "edge": 0.086449,
+       "n": 177
+      },
+      "16": {
+       "edge": 0.040002,
+       "n": 104
+      },
+      "17": {
+       "edge": 0.156378,
+       "n": 41
+      },
+      "18": {
+       "edge": 0.054752,
+       "n": 57
+      },
+      "19": {
+       "edge": -0.137056,
+       "n": 59
+      },
+      "7": {
+       "edge": 0.033794,
+       "n": 28
+      },
+      "8": {
+       "edge": -0.028667,
+       "n": 92
+      },
+      "9": {
+       "edge": -0.303051,
+       "n": 47
+      }
+     },
+     "long": {
+      "n": 592,
+      "net_combined_stress": -0.976359
+     },
+     "market_part": -0.000147,
+     "mde": 0.11064,
+     "minutes": 5,
+     "n_days": 400,
+     "n_eff": 365.0,
+     "n_events": 1165,
+     "net_base": -0.54863,
+     "net_combined_stress": -1.016786,
+     "net_doubled": -1.095052,
+     "overlap": {
+      "ci_low": -0.054554,
+      "edge": -0.0015,
+      "n": 1039,
+      "p": 0.531234,
+      "share_overlapping": 0.108155
+     },
+     "p": 0.538231,
+     "p_bootstrap": 0.538231,
+     "p_cluster": 0.529916,
+     "regime": {
+      "high_vol": 0.073847,
+      "low_vol": -0.077838
+     },
+     "rho1": 0.045814,
+     "sessions": {
+      "asia": null,
+      "london": -0.063482,
+      "new_york": 0.023147
+     },
+     "short": {
+      "n": 573,
+      "net_combined_stress": -1.058555
+     },
+     "thirds": {
+      "0": -0.027586,
+      "1": -0.060394,
+      "2": 0.043352
+     },
+     "volatility": {
+      "ci_low": -0.051085,
+      "edge": -0.001473,
+      "n": 1165,
+      "p": 0.523238
+     },
+     "without_best_hour": -0.021736
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 98,
+     "concentration_top5pct_days": 0.422054,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.530873,
+     "cost_combined_stress": 0.985846,
+     "cost_doubled": 1.061747,
+     "direction": {
+      "buy": 0.027378,
+      "ci_low": -0.066438,
+      "edge": -0.000233,
+      "n": 7590,
+      "p": 0.502873,
+      "sell": -0.030226
+     },
+     "edge": -0.005977,
+     "edge_ci_high": 0.057699,
+     "edge_ci_low": -0.072226,
+     "effect_size": -0.00373,
+     "excursions": {
+      "best": 0.7811,
+      "control_best": 0.6992,
+      "control_worst": 0.6993,
+      "worst": 0.8388
+     },
+     "factor": "P01_breakout",
+     "folds": [
+      {
+       "edge": -0.072508,
+       "n": 1710
+      },
+      {
+       "edge": 0.077562,
+       "n": 1727
+      },
+      {
+       "edge": -0.020972,
+       "n": 1619
+      },
+      {
+       "edge": -0.008434,
+       "n": 2534
+      }
+     ],
+     "folds_positive": 1,
+     "gross": -0.005603,
+     "h": 15,
+     "hours": {
+      "10": {
+       "edge": 0.078715,
+       "n": 322
+      },
+      "11": {
+       "edge": -0.161977,
+       "n": 223
+      },
+      "12": {
+       "edge": 0.024011,
+       "n": 470
+      },
+      "13": {
+       "edge": -0.00531,
+       "n": 1207
+      },
+      "14": {
+       "edge": -0.030898,
+       "n": 1020
+      },
+      "15": {
+       "edge": 0.113859,
+       "n": 1046
+      },
+      "16": {
+       "edge": 0.003302,
+       "n": 1016
+      },
+      "17": {
+       "edge": -0.193894,
+       "n": 409
+      },
+      "18": {
+       "edge": -0.01703,
+       "n": 473
+      },
+      "19": {
+       "edge": 0.029348,
+       "n": 370
+      },
+      "7": {
+       "edge": 0.138487,
+       "n": 189
+      },
+      "8": {
+       "edge": -0.116726,
+       "n": 485
+      },
+      "9": {
+       "edge": -0.065181,
+       "n": 360
+      }
+     },
+     "long": {
+      "n": 3952,
+      "net_combined_stress": -0.963483
+     },
+     "market_part": 0.000374,
+     "mde": 0.180261,
+     "minutes": 15,
+     "n_days": 490,
+     "n_eff": 490,
+     "n_events": 7590,
+     "net_base": -0.536476,
+     "net_combined_stress": -0.991449,
+     "net_doubled": -1.06735,
+     "overlap": {
+      "ci_low": -0.067336,
+      "edge": -0.016134,
+      "n": 3271,
+      "p": 0.731509,
+      "share_overlapping": 0.569038
+     },
+     "p": 0.574236,
+     "p_bootstrap": 0.553723,
+     "p_cluster": 0.574236,
+     "regime": {
+      "high_vol": -0.028177,
+      "low_vol": 0.016211
+     },
+     "rho1": -0.02097,
+     "sessions": {
+      "asia": null,
+      "london": -0.026058,
+      "new_york": 0.001449
+     },
+     "short": {
+      "n": 3638,
+      "net_combined_stress": -1.021829
+     },
+     "thirds": {
+      "0": -0.122639,
+      "1": 0.051722,
+      "2": -0.004424
+     },
+     "volatility": {
+      "ci_low": -0.070275,
+      "edge": -0.003694,
+      "n": 7590,
+      "p": 0.545991
+     },
+     "without_best_hour": -0.025132
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 98,
+     "concentration_top5pct_days": 0.330579,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.513011,
+     "cost_combined_stress": 0.952424,
+     "cost_doubled": 1.026023,
+     "direction": {
+      "buy": -0.046014,
+      "ci_low": -0.045443,
+      "edge": 0.00502,
+      "n": 5639,
+      "p": 0.419968,
+      "sell": 0.056362
+     },
+     "edge": 0.003336,
+     "edge_ci_high": 0.051064,
+     "edge_ci_low": -0.046426,
+     "effect_size": 0.002538,
+     "excursions": {
+      "best": 0.6708,
+      "control_best": 0.7013,
+      "control_worst": 0.7013,
+      "worst": 0.7155
+     },
+     "factor": "P02_pullback",
+     "folds": [
+      {
+       "edge": -0.024882,
+       "n": 1387
+      },
+      {
+       "edge": 0.039814,
+       "n": 1076
+      },
+      {
+       "edge": -0.071614,
+       "n": 1154
+      },
+      {
+       "edge": 0.046057,
+       "n": 2022
+      }
+     ],
+     "folds_positive": 2,
+     "gross": 0.003216,
+     "h": 15,
+     "hours": {
+      "10": {
+       "edge": 0.107929,
+       "n": 267
+      },
+      "11": {
+       "edge": -0.204294,
+       "n": 200
+      },
+      "12": {
+       "edge": -0.043492,
+       "n": 340
+      },
+      "13": {
+       "edge": 0.057665,
+       "n": 815
+      },
+      "14": {
+       "edge": -0.090779,
+       "n": 861
+      },
+      "15": {
+       "edge": 0.053616,
+       "n": 837
+      },
+      "16": {
+       "edge": 0.051817,
+       "n": 724
+      },
+      "17": {
+       "edge": -0.004673,
+       "n": 346
+      },
+      "18": {
+       "edge": -0.095842,
+       "n": 343
+      },
+      "19": {
+       "edge": 0.036078,
+       "n": 249
+      },
+      "7": {
+       "edge": 0.086775,
+       "n": 75
+      },
+      "8": {
+       "edge": 0.035439,
+       "n": 340
+      },
+      "9": {
+       "edge": 0.005634,
+       "n": 242
+      }
+     },
+     "long": {
+      "n": 2828,
+      "net_combined_stress": -1.00127
+     },
+     "market_part": -0.000121,
+     "mde": 0.158978,
+     "minutes": 15,
+     "n_days": 490,
+     "n_eff": 423.9,
+     "n_events": 5639,
+     "net_base": -0.509796,
+     "net_combined_stress": -0.949208,
+     "net_doubled": -1.022807,
+     "overlap": {
+      "ci_low": -0.062366,
+      "edge": -0.012112,
+      "n": 3194,
+      "p": 0.693147,
+      "share_overlapping": 0.433588
+     },
+     "p": 0.444991,
+     "p_bootstrap": 0.437781,
+     "p_cluster": 0.444991,
+     "regime": {
+      "high_vol": -0.010651,
+      "low_vol": 0.017319
+     },
+     "rho1": 0.0723,
+     "sessions": {
+      "asia": null,
+      "london": -0.004719,
+      "new_york": 0.006161
+     },
+     "short": {
+      "n": 2811,
+      "net_combined_stress": -0.896832
+     },
+     "thirds": {
+      "0": -0.059326,
+      "1": 0.051595,
+      "2": -0.006184
+     },
+     "volatility": {
+      "ci_low": -0.044876,
+      "edge": 0.004753,
+      "n": 5639,
+      "p": 0.42218
+     },
+     "without_best_hour": -0.005842
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 80,
+     "concentration_top5pct_days": 0.308701,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": true,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.54643,
+     "cost_combined_stress": 1.014608,
+     "cost_doubled": 1.09286,
+     "direction": {
+      "buy": 0.085852,
+      "ci_low": -0.046462,
+      "edge": 0.03994,
+      "n": 1164,
+      "p": 0.200857,
+      "sell": -0.007414
+     },
+     "edge": 0.047791,
+     "edge_ci_high": 0.130192,
+     "edge_ci_low": -0.035763,
+     "effect_size": 0.035396,
+     "excursions": {
+      "best": 0.7358,
+      "control_best": 0.701,
+      "control_worst": 0.701,
+      "worst": 0.729
+     },
+     "factor": "P03_reversion",
+     "folds": [
+      {
+       "edge": -0.058897,
+       "n": 288
+      },
+      {
+       "edge": 0.092562,
+       "n": 205
+      },
+      {
+       "edge": 0.046609,
+       "n": 256
+      },
+      {
+       "edge": 0.100443,
+       "n": 415
+      }
+     ],
+     "folds_positive": 3,
+     "gross": 0.047464,
+     "h": 15,
+     "hours": {
+      "10": {
+       "edge": -0.097413,
+       "n": 38
+      },
+      "11": {
+       "edge": 0.237746,
+       "n": 47
+      },
+      "12": {
+       "edge": 0.089645,
+       "n": 87
+      },
+      "13": {
+       "edge": 0.061541,
+       "n": 210
+      },
+      "14": {
+       "edge": 0.222191,
+       "n": 178
+      },
+      "15": {
+       "edge": 0.141764,
+       "n": 177
+      },
+      "16": {
+       "edge": -0.027336,
+       "n": 104
+      },
+      "17": {
+       "edge": 0.020826,
+       "n": 41
+      },
+      "18": {
+       "edge": 0.256128,
+       "n": 57
+      },
+      "19": {
+       "edge": -0.085821,
+       "n": 59
+      },
+      "7": {
+       "edge": -0.517384,
+       "n": 28
+      },
+      "8": {
+       "edge": -0.175173,
+       "n": 92
+      },
+      "9": {
+       "edge": -0.307673,
+       "n": 46
+      }
+     },
+     "long": {
+      "n": 591,
+      "net_combined_stress": -0.913188
+     },
+     "market_part": -0.000326,
+     "mde": 0.181962,
+     "minutes": 15,
+     "n_days": 400,
+     "n_eff": 341.4,
+     "n_events": 1164,
+     "net_base": -0.498966,
+     "net_combined_stress": -0.967144,
+     "net_doubled": -1.045396,
+     "overlap": {
+      "ci_low": -0.047611,
+      "edge": 0.049125,
+      "n": 940,
+      "p": 0.168703,
+      "share_overlapping": 0.19244
+     },
+     "p": 0.155428,
+     "p_bootstrap": 0.123438,
+     "p_cluster": 0.155428,
+     "regime": {
+      "high_vol": 0.104855,
+      "low_vol": -0.009273
+     },
+     "rho1": 0.079106,
+     "sessions": {
+      "asia": null,
+      "london": -0.087231,
+      "new_york": 0.103042
+     },
+     "short": {
+      "n": 573,
+      "net_combined_stress": -1.022795
+     },
+     "thirds": {
+      "0": 0.035562,
+      "1": -0.069844,
+      "2": 0.123922
+     },
+     "volatility": {
+      "ci_low": -0.034574,
+      "edge": 0.048555,
+      "n": 1164,
+      "p": 0.151125
+     },
+     "without_best_hour": 0.016307
+    }
+   ],
+   "2020-2021": [
+    {
+     "bh_discovery": false,
+     "blocks": 96,
+     "concentration_top5pct_days": 0.408085,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.338835,
+     "cost_combined_stress": 0.630804,
+     "cost_doubled": 0.677669,
+     "direction": {
+      "buy": -0.05616,
+      "ci_low": -0.08569,
+      "edge": -0.065529,
+      "n": 13417,
+      "p": 1.0,
+      "sell": -0.077358
+     },
+     "edge": -0.065951,
+     "edge_ci_high": -0.046341,
+     "edge_ci_low": -0.086552,
+     "effect_size": -0.079361,
+     "excursions": {
+      "best": 0.41,
+      "control_best": 0.3859,
+      "control_worst": 0.3855,
+      "worst": 0.512
+     },
+     "factor": "P01_breakout",
+     "folds": [
+      {
+       "edge": -0.094785,
+       "n": 2933
+      },
+      {
+       "edge": -0.056028,
+       "n": 3546
+      },
+      {
+       "edge": -0.07267,
+       "n": 3505
+      },
+      {
+       "edge": -0.044707,
+       "n": 3433
+      }
+     ],
+     "folds_positive": 0,
+     "gross": -0.065573,
+     "h": 5,
+     "hours": {
+      "10": {
+       "edge": -0.118324,
+       "n": 914
+      },
+      "11": {
+       "edge": -0.053489,
+       "n": 983
+      },
+      "12": {
+       "edge": -0.089495,
+       "n": 1057
+      },
+      "13": {
+       "edge": -0.037959,
+       "n": 1366
+      },
+      "14": {
+       "edge": -0.027008,
+       "n": 1086
+      },
+      "15": {
+       "edge": -0.016624,
+       "n": 1195
+      },
+      "16": {
+       "edge": -0.030085,
+       "n": 1077
+      },
+      "17": {
+       "edge": -0.101544,
+       "n": 975
+      },
+      "18": {
+       "edge": -0.088345,
+       "n": 906
+      },
+      "19": {
+       "edge": -0.097339,
+       "n": 781
+      },
+      "7": {
+       "edge": -0.082563,
+       "n": 1020
+      },
+      "8": {
+       "edge": -0.12094,
+       "n": 1016
+      },
+      "9": {
+       "edge": -0.032603,
+       "n": 1041
+      }
+     },
+     "long": {
+      "n": 7487,
+      "net_combined_stress": -0.704388
+     },
+     "market_part": 0.000379,
+     "mde": 0.094845,
+     "minutes": 5,
+     "n_days": 476,
+     "n_eff": 476,
+     "n_events": 13417,
+     "net_base": -0.404408,
+     "net_combined_stress": -0.696377,
+     "net_doubled": -0.743242,
+     "overlap": {
+      "ci_low": -0.07441,
+      "edge": -0.054617,
+      "n": 7680,
+      "p": 1.0,
+      "share_overlapping": 0.427592
+     },
+     "p": 1.0,
+     "p_bootstrap": 1.0,
+     "p_cluster": 1.0,
+     "regime": {
+      "high_vol": -0.051087,
+      "low_vol": -0.080805
+     },
+     "rho1": -0.046124,
+     "sessions": {
+      "asia": null,
+      "london": -0.0823,
+      "new_york": -0.052602
+     },
+     "short": {
+      "n": 5930,
+      "net_combined_stress": -0.686262
+     },
+     "thirds": {
+      "0": -0.060928,
+      "1": -0.070456,
+      "2": -0.065809
+     },
+     "volatility": {
+      "ci_low": -0.086118,
+      "edge": -0.065572,
+      "n": 13417,
+      "p": 1.0
+     },
+     "without_best_hour": -0.070774
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 96,
+     "concentration_top5pct_days": 0.338853,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.332887,
+     "cost_combined_stress": 0.619703,
+     "cost_doubled": 0.665773,
+     "direction": {
+      "buy": -0.022696,
+      "ci_low": -0.043224,
+      "edge": -0.027762,
+      "n": 10946,
+      "p": 0.999668,
+      "sell": -0.033643
+     },
+     "edge": -0.028562,
+     "edge_ci_high": -0.013794,
+     "edge_ci_low": -0.043792,
+     "effect_size": -0.039235,
+     "excursions": {
+      "best": 0.3735,
+      "control_best": 0.388,
+      "control_worst": 0.3877,
+      "worst": 0.4154
+     },
+     "factor": "P02_pullback",
+     "folds": [
+      {
+       "edge": -0.029972,
+       "n": 2832
+      },
+      {
+       "edge": -0.030925,
+       "n": 2718
+      },
+      {
+       "edge": -0.045511,
+       "n": 2756
+      },
+      {
+       "edge": -0.006921,
+       "n": 2640
+      }
+     ],
+     "folds_positive": 0,
+     "gross": -0.028357,
+     "h": 5,
+     "hours": {
+      "10": {
+       "edge": -0.069084,
+       "n": 848
+      },
+      "11": {
+       "edge": -0.009779,
+       "n": 808
+      },
+      "12": {
+       "edge": -0.001592,
+       "n": 860
+      },
+      "13": {
+       "edge": 0.003422,
+       "n": 875
+      },
+      "14": {
+       "edge": -0.018731,
+       "n": 863
+      },
+      "15": {
+       "edge": 0.006604,
+       "n": 961
+      },
+      "16": {
+       "edge": -0.002238,
+       "n": 944
+      },
+      "17": {
+       "edge": -0.04327,
+       "n": 913
+      },
+      "18": {
+       "edge": -0.02766,
+       "n": 814
+      },
+      "19": {
+       "edge": -0.069561,
+       "n": 623
+      },
+      "7": {
+       "edge": -0.085118,
+       "n": 770
+      },
+      "8": {
+       "edge": -0.051072,
+       "n": 844
+      },
+      "9": {
+       "edge": -0.026541,
+       "n": 823
+      }
+     },
+     "long": {
+      "n": 5881,
+      "net_combined_stress": -0.662366
+     },
+     "market_part": 0.000205,
+     "mde": 0.083083,
+     "minutes": 5,
+     "n_days": 476,
+     "n_eff": 476,
+     "n_events": 10946,
+     "net_base": -0.361243,
+     "net_combined_stress": -0.64806,
+     "net_doubled": -0.69413,
+     "overlap": {
+      "ci_low": -0.043847,
+      "edge": -0.031219,
+      "n": 7951,
+      "p": 1.0,
+      "share_overlapping": 0.273616
+     },
+     "p": 1.0,
+     "p_bootstrap": 1.0,
+     "p_cluster": 0.999782,
+     "regime": {
+      "high_vol": -0.009733,
+      "low_vol": -0.047384
+     },
+     "rho1": -0.074955,
+     "sessions": {
+      "asia": null,
+      "london": -0.040045,
+      "new_york": -0.019071
+     },
+     "short": {
+      "n": 5065,
+      "net_combined_stress": -0.631449
+     },
+     "thirds": {
+      "0": -0.030711,
+      "1": -0.048704,
+      "2": -0.008313
+     },
+     "volatility": {
+      "ci_low": -0.043653,
+      "edge": -0.02833,
+      "n": 10946,
+      "p": 1.0
+     },
+     "without_best_hour": -0.031946
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 92,
+     "concentration_top5pct_days": 0.255394,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": true,
+      "overlap": true,
+      "volatility": true
+     },
+     "cost_base": 0.347192,
+     "cost_combined_stress": 0.646292,
+     "cost_doubled": 0.694384,
+     "direction": {
+      "buy": 0.074871,
+      "ci_low": 0.003076,
+      "edge": 0.03811,
+      "n": 2057,
+      "p": 0.020535,
+      "sell": -0.003327
+     },
+     "edge": 0.039893,
+     "edge_ci_high": 0.074609,
+     "edge_ci_low": 0.005339,
+     "effect_size": 0.050684,
+     "excursions": {
+      "best": 0.4401,
+      "control_best": 0.388,
+      "control_worst": 0.3878,
+      "worst": 0.4124
+     },
+     "factor": "P03_reversion",
+     "folds": [
+      {
+       "edge": 0.035542,
+       "n": 523
+      },
+      {
+       "edge": 0.063577,
+       "n": 568
+      },
+      {
+       "edge": 0.058947,
+       "n": 541
+      },
+      {
+       "edge": -0.010659,
+       "n": 425
+      }
+     ],
+     "folds_positive": 3,
+     "gross": 0.039522,
+     "h": 5,
+     "hours": {
+      "10": {
+       "edge": 0.035167,
+       "n": 171
+      },
+      "11": {
+       "edge": 0.038871,
+       "n": 166
+      },
+      "12": {
+       "edge": 0.034699,
+       "n": 175
+      },
+      "13": {
+       "edge": 0.076992,
+       "n": 226
+      },
+      "14": {
+       "edge": 0.035689,
+       "n": 173
+      },
+      "15": {
+       "edge": 0.109061,
+       "n": 157
+      },
+      "16": {
+       "edge": 0.020004,
+       "n": 126
+      },
+      "17": {
+       "edge": 0.036554,
+       "n": 131
+      },
+      "18": {
+       "edge": 0.019599,
+       "n": 119
+      },
+      "19": {
+       "edge": 0.103819,
+       "n": 126
+      },
+      "7": {
+       "edge": 0.003452,
+       "n": 152
+      },
+      "8": {
+       "edge": 0.053766,
+       "n": 168
+      },
+      "9": {
+       "edge": -0.056618,
+       "n": 167
+      }
+     },
+     "long": {
+      "n": 1090,
+      "net_combined_stress": -0.570594
+     },
+     "market_part": -0.000371,
+     "mde": 0.091779,
+     "minutes": 5,
+     "n_days": 456,
+     "n_eff": 456,
+     "n_events": 2057,
+     "net_base": -0.30767,
+     "net_combined_stress": -0.606771,
+     "net_doubled": -0.654862,
+     "overlap": {
+      "ci_low": 0.009216,
+      "edge": 0.044856,
+      "n": 1836,
+      "p": 0.00862,
+      "share_overlapping": 0.107438
+     },
+     "p": 0.016026,
+     "p_bootstrap": 0.015492,
+     "p_cluster": 0.016026,
+     "regime": {
+      "high_vol": 0.070786,
+      "low_vol": 0.00903
+     },
+     "rho1": -0.059507,
+     "sessions": {
+      "asia": null,
+      "london": 0.01866,
+      "new_york": 0.059943
+     },
+     "short": {
+      "n": 967,
+      "net_combined_stress": -0.647549
+     },
+     "thirds": {
+      "0": 0.074024,
+      "1": 0.039896,
+      "2": 0.004091
+     },
+     "volatility": {
+      "ci_low": 0.004701,
+      "edge": 0.039394,
+      "n": 2057,
+      "p": 0.01716
+     },
+     "without_best_hour": 0.035314
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 96,
+     "concentration_top5pct_days": 0.446555,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.33845,
+     "cost_combined_stress": 0.630036,
+     "cost_doubled": 0.6769,
+     "direction": {
+      "buy": -0.081098,
+      "ci_low": -0.143465,
+      "edge": -0.105283,
+      "n": 13415,
+      "p": 1.0,
+      "sell": -0.13581
+     },
+     "edge": -0.106566,
+     "edge_ci_high": -0.068816,
+     "edge_ci_low": -0.144577,
+     "effect_size": -0.080648,
+     "excursions": {
+      "best": 0.719,
+      "control_best": 0.6906,
+      "control_worst": 0.6908,
+      "worst": 0.8658
+     },
+     "factor": "P01_breakout",
+     "folds": [
+      {
+       "edge": -0.130541,
+       "n": 2933
+      },
+      {
+       "edge": -0.082318,
+       "n": 3545
+      },
+      {
+       "edge": -0.12989,
+       "n": 3504
+      },
+      {
+       "edge": -0.087316,
+       "n": 3433
+      }
+     ],
+     "folds_positive": 0,
+     "gross": -0.105559,
+     "h": 15,
+     "hours": {
+      "10": {
+       "edge": -0.165524,
+       "n": 914
+      },
+      "11": {
+       "edge": 0.007057,
+       "n": 983
+      },
+      "12": {
+       "edge": -0.140852,
+       "n": 1057
+      },
+      "13": {
+       "edge": -0.129126,
+       "n": 1366
+      },
+      "14": {
+       "edge": -0.004327,
+       "n": 1086
+      },
+      "15": {
+       "edge": -0.020237,
+       "n": 1195
+      },
+      "16": {
+       "edge": -0.054179,
+       "n": 1077
+      },
+      "17": {
+       "edge": -0.100015,
+       "n": 975
+      },
+      "18": {
+       "edge": -0.191551,
+       "n": 906
+      },
+      "19": {
+       "edge": -0.227926,
+       "n": 781
+      },
+      "7": {
+       "edge": -0.162803,
+       "n": 1020
+      },
+      "8": {
+       "edge": -0.160175,
+       "n": 1016
+      },
+      "9": {
+       "edge": -0.091303,
+       "n": 1039
+      }
+     },
+     "long": {
+      "n": 7485,
+      "net_combined_stress": -0.726697
+     },
+     "market_part": 0.001006,
+     "mde": 0.150806,
+     "minutes": 15,
+     "n_days": 476,
+     "n_eff": 476,
+     "n_events": 13415,
+     "net_base": -0.44401,
+     "net_combined_stress": -0.735595,
+     "net_doubled": -0.78246,
+     "overlap": {
+      "ci_low": -0.097461,
+      "edge": -0.06073,
+      "n": 5465,
+      "p": 0.9995,
+      "share_overlapping": 0.59262
+     },
+     "p": 1.0,
+     "p_bootstrap": 1.0,
+     "p_cluster": 1.0,
+     "regime": {
+      "high_vol": -0.082907,
+      "low_vol": -0.130207
+     },
+     "rho1": -0.044736,
+     "sessions": {
+      "asia": null,
+      "london": -0.118907,
+      "new_york": -0.096492
+     },
+     "short": {
+      "n": 5930,
+      "net_combined_stress": -0.746826
+     },
+     "thirds": {
+      "0": -0.101612,
+      "1": -0.134579,
+      "2": -0.084655
+     },
+     "volatility": {
+      "ci_low": -0.144727,
+      "edge": -0.106541,
+      "n": 13415,
+      "p": 1.0
+     },
+     "without_best_hour": -0.11555
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 96,
+     "concentration_top5pct_days": 0.308266,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": false,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.332319,
+     "cost_combined_stress": 0.618571,
+     "cost_doubled": 0.664638,
+     "direction": {
+      "buy": -0.017497,
+      "ci_low": -0.053823,
+      "edge": -0.016957,
+      "n": 10944,
+      "p": 0.827664,
+      "sell": -0.01633
+     },
+     "edge": -0.019112,
+     "edge_ci_high": 0.015352,
+     "edge_ci_low": -0.055605,
+     "effect_size": -0.014884,
+     "excursions": {
+      "best": 0.6667,
+      "control_best": 0.694,
+      "control_worst": 0.6941,
+      "worst": 0.7277
+     },
+     "factor": "P02_pullback",
+     "folds": [
+      {
+       "edge": -0.008247,
+       "n": 2831
+      },
+      {
+       "edge": -0.035026,
+       "n": 2718
+      },
+      {
+       "edge": -0.058477,
+       "n": 2755
+      },
+      {
+       "edge": 0.0267,
+       "n": 2640
+      }
+     ],
+     "folds_positive": 1,
+     "gross": -0.018419,
+     "h": 15,
+     "hours": {
+      "10": {
+       "edge": 0.002805,
+       "n": 848
+      },
+      "11": {
+       "edge": 0.00905,
+       "n": 808
+      },
+      "12": {
+       "edge": 0.014344,
+       "n": 860
+      },
+      "13": {
+       "edge": 0.071903,
+       "n": 875
+      },
+      "14": {
+       "edge": 0.059421,
+       "n": 863
+      },
+      "15": {
+       "edge": 0.057649,
+       "n": 961
+      },
+      "16": {
+       "edge": -0.017211,
+       "n": 944
+      },
+      "17": {
+       "edge": -0.039723,
+       "n": 913
+      },
+      "18": {
+       "edge": -0.150891,
+       "n": 813
+      },
+      "19": {
+       "edge": -0.094075,
+       "n": 623
+      },
+      "7": {
+       "edge": -0.124343,
+       "n": 770
+      },
+      "8": {
+       "edge": -0.069754,
+       "n": 844
+      },
+      "9": {
+       "edge": -0.015051,
+       "n": 822
+      }
+     },
+     "long": {
+      "n": 5879,
+      "net_combined_stress": -0.655543
+     },
+     "market_part": 0.000694,
+     "mde": 0.146555,
+     "minutes": 15,
+     "n_days": 476,
+     "n_eff": 476,
+     "n_events": 10944,
+     "net_base": -0.350738,
+     "net_combined_stress": -0.63699,
+     "net_doubled": -0.683057,
+     "overlap": {
+      "ci_low": -0.057328,
+      "edge": -0.027059,
+      "n": 5822,
+      "p": 0.96002,
+      "share_overlapping": 0.468019
+     },
+     "p": 0.859035,
+     "p_bootstrap": 0.854573,
+     "p_cluster": 0.859035,
+     "regime": {
+      "high_vol": 0.016496,
+      "low_vol": -0.05472
+     },
+     "rho1": -0.031549,
+     "sessions": {
+      "asia": null,
+      "london": -0.029273,
+      "new_york": -0.010715
+     },
+     "short": {
+      "n": 5065,
+      "net_combined_stress": -0.615456
+     },
+     "thirds": {
+      "0": -0.049979,
+      "1": -0.057441,
+      "2": 0.042021
+     },
+     "volatility": {
+      "ci_low": -0.056042,
+      "edge": -0.019385,
+      "n": 10944,
+      "p": 0.862152
+     },
+     "without_best_hour": -0.027021
+    },
+    {
+     "bh_discovery": false,
+     "blocks": 92,
+     "concentration_top5pct_days": 0.267434,
+     "confirm": {
+      "direction": false,
+      "doubled": false,
+      "hour": true,
+      "overlap": false,
+      "volatility": false
+     },
+     "cost_base": 0.346856,
+     "cost_combined_stress": 0.645605,
+     "cost_doubled": 0.693712,
+     "direction": {
+      "buy": 0.077014,
+      "ci_low": -0.016033,
+      "edge": 0.042353,
+      "n": 2056,
+      "p": 0.089411,
+      "sell": 0.00332
+     },
+     "edge": 0.047707,
+     "edge_ci_high": 0.10907,
+     "edge_ci_low": -0.011242,
+     "effect_size": 0.036006,
+     "excursions": {
+      "best": 0.754,
+      "control_best": 0.6938,
+      "control_worst": 0.6939,
+      "worst": 0.7303
+     },
+     "factor": "P03_reversion",
+     "folds": [
+      {
+       "edge": 0.037903,
+       "n": 523
+      },
+      {
+       "edge": 0.068289,
+       "n": 567
+      },
+      {
+       "edge": 0.063951,
+       "n": 541
+      },
+      {
+       "edge": 0.011635,
+       "n": 425
+      }
+     ],
+     "folds_positive": 4,
+     "gross": 0.046724,
+     "h": 15,
+     "hours": {
+      "10": {
+       "edge": -0.037447,
+       "n": 171
+      },
+      "11": {
+       "edge": 0.145784,
+       "n": 166
+      },
+      "12": {
+       "edge": 0.06938,
+       "n": 174
+      },
+      "13": {
+       "edge": -0.037424,
+       "n": 226
+      },
+      "14": {
+       "edge": 0.0121,
+       "n": 173
+      },
+      "15": {
+       "edge": 0.057006,
+       "n": 157
+      },
+      "16": {
+       "edge": 0.005455,
+       "n": 126
+      },
+      "17": {
+       "edge": 0.007917,
+       "n": 131
+      },
+      "18": {
+       "edge": -0.008907,
+       "n": 119
+      },
+      "19": {
+       "edge": 0.206573,
+       "n": 126
+      },
+      "7": {
+       "edge": 0.104296,
+       "n": 152
+      },
+      "8": {
+       "edge": 0.205505,
+       "n": 168
+      },
+      "9": {
+       "edge": -0.068499,
+       "n": 167
+      }
+     },
+     "long": {
+      "n": 1089,
+      "net_combined_stress": -0.564747
+     },
+     "market_part": -0.000983,
+     "mde": 0.154499,
+     "minutes": 15,
+     "n_days": 456,
+     "n_eff": 456,
+     "n_events": 2056,
+     "net_base": -0.300132,
+     "net_combined_stress": -0.598881,
+     "net_doubled": -0.646989,
+     "overlap": {
+      "ci_low": -0.019579,
+      "edge": 0.041561,
+      "n": 1632,
+      "p": 0.094688,
+      "share_overlapping": 0.206226
+     },
+     "p": 0.063786,
+     "p_bootstrap": 0.061969,
+     "p_cluster": 0.063786,
+     "regime": {
+      "high_vol": 0.084746,
+      "low_vol": 0.01074
+     },
+     "rho1": -0.048551,
+     "sessions": {
+      "asia": null,
+      "london": 0.068945,
+      "new_york": 0.027673
+     },
+     "short": {
+      "n": 967,
+      "net_combined_stress": -0.637321
+     },
+     "thirds": {
+      "0": 0.060648,
+      "1": 0.066101,
+      "2": 0.01217
+     },
+     "volatility": {
+      "ci_low": -0.013606,
+      "edge": 0.045217,
+      "n": 2056,
+      "p": 0.074385
+     },
+     "without_best_hour": 0.033666
+    }
+   ]
+  }
+ },
+ "sha256": "960614e49290cdd6b7374b88aa001fe65ba7339cb955c2e438c0d07a2ec74851",
+ "trials": {
+  "executions": 40,
+  "selection_units": 38
+ },
+ "void": false
+}

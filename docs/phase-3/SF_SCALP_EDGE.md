@@ -1,7 +1,7 @@
 # Scalping: is there an edge before stops and targets?
 
-Status 2026-12-25: the replay of protocol 6 and the study module are built and tested on synthetic prices. **No historical run was made.** The single
-run needs the operator's approval of one sha256 (below). Issue AQ #38. Protocol 6, G1 to G5, the hold-out and production are unchanged.
+Status 2026-12-25: the single historical run was approved and made (plan `65ea8424b938...`, commit 58392cc). **All eight conditions are REJECTED** (section 6): none has
+a measurable edge that comes near its costs. The run is used up. Issue AQ #38. Protocol 6, G1 to G5, the hold-out and production are unchanged.
 
 ## 1. The replay of protocol 6
 
@@ -78,7 +78,7 @@ signals on one move give the same interval as one (`test_repeated_signals_are_no
 
 The conditions, horizons, costs, statistics, decision rule and budget are the draft's. Settled since: the second M1 window ends with its data on 2021-12-01; which bars count
 as usable; the ATR of an M1 decision; the replay's account of 4,000,000 USD (losses ended B0's sample in November 2018; at B0's loss a trade this
-account stays above the smallest lot for about 9,000 trades, more than two years; an early end is reported as `ended_early`); the doubled-cost column; the five checks.
+account stays above the smallest lot for about 9,000 trades, more than two years; an early end is reported as `ended_early`). That estimate was wrong for the second window, see section 6; the doubled-cost column; the five checks.
 They are listed in `PLAN["clarifications"]`.
 
 ### The method on prices without an edge
@@ -111,3 +111,55 @@ Files are verified by sha256 and pass the span register: 2022-2023, everything f
 - Spreads are modelled, not observed; HistData is another source than the broker.
 - 2018-2020 was a much quieter market, so costs weigh more there. A condition that works only in 2024-2025 is WEAK by rule and is recorded, not traded.
 - Nothing here is validation: a PROMISING row is one written strategy hypothesis for the operator, through G1 to G5 unchanged.
+
+## 6. Result of the single run (2026-12-25)
+
+Evidence: `docs/evidence/scalp-edge-study/RESULT_20261225.json` (seal `960614e49290...`), start mark and 38 units / 40 executions in `docs/evidence/ledger/`. The programme's count goes from
+4681 to 4719 selection units and from 5581 to 5621 executions. The study is not void: S06 is REJECTED by the registered rule.
+
+All values are the mean move after the event in ATR(14) of M5. The edge against the control of the same hour differs from the gross move by at most 0.006.
+
+**The signals of protocol 6 (HistData M1)**
+
+| Condition | Minutes | 2018-2019: gross | cost | net | net, costs doubled | 2020-2021: gross | cost | net | net, costs doubled |
+|---|---|---|---|---|---|---|---|---|---|
+| P01_breakout | 5 | -0.014 | 0.531 | -0.545 | -1.076 | -0.066 | 0.339 | -0.404 | -0.743 |
+| P01_breakout | 15 | -0.006 | 0.531 | -0.536 | -1.067 | -0.106 | 0.338 | -0.444 | -0.782 |
+| P02_pullback | 5 | +0.001 | 0.513 | -0.511 | -1.024 | -0.028 | 0.333 | -0.361 | -0.694 |
+| P02_pullback | 15 | +0.003 | 0.513 | -0.510 | -1.023 | -0.018 | 0.332 | -0.351 | -0.683 |
+| P03_reversion | 5 | -0.002 | 0.546 | -0.549 | -1.095 | +0.040 | 0.347 | -0.308 | -0.655 |
+| P03_reversion | 15 | +0.047 | 0.546 | -0.499 | -1.045 | +0.047 | 0.347 | -0.300 | -0.647 |
+
+**The mechanisms and the negative control S06 (the broker's M5)**
+
+| Condition | Minutes | 2019-2020: gross | cost | net | net, costs doubled | 2024-2025: gross | cost | net | net, costs doubled |
+|---|---|---|---|---|---|---|---|---|---|
+| S01_momentum | 5 | -0.038 | 0.546 | -0.584 | -1.129 | +0.007 | 0.280 | -0.273 | -0.553 |
+| S01_momentum | 15 | -0.046 | 0.544 | -0.591 | -1.135 | +0.031 | 0.279 | -0.248 | -0.526 |
+| S02_failed_breakout | 5 | +0.013 | 0.523 | -0.511 | -1.034 | -0.000 | 0.275 | -0.275 | -0.549 |
+| S02_failed_breakout | 15 | +0.023 | 0.522 | -0.499 | -1.021 | +0.018 | 0.274 | -0.256 | -0.529 |
+| S03_shock_reversion | 5 | +0.011 | 0.521 | -0.511 | -1.032 | -0.068 | 0.225 | -0.293 | -0.518 |
+| S03_shock_reversion | 15 | -0.096 | 0.521 | -0.617 | -1.138 | -0.117 | 0.225 | -0.343 | -0.568 |
+| S04_compression_breakout | 5 | -0.049 | 0.688 | -0.737 | -1.425 | -0.016 | 0.347 | -0.363 | -0.710 |
+| S04_compression_breakout | 15 | -0.153 | 0.685 | -0.838 | -1.523 | +0.006 | 0.344 | -0.339 | -0.683 |
+| S05_regime_pullback | 5 | -0.031 | 0.537 | -0.567 | -1.104 | +0.005 | 0.277 | -0.272 | -0.548 |
+| S05_regime_pullback | 15 | -0.020 | 0.534 | -0.554 | -1.088 | -0.015 | 0.276 | -0.291 | -0.568 |
+| S06_control | 5 | -0.023 | 0.530 | -0.553 | -1.083 | +0.058 | 0.278 | -0.219 | -0.497 |
+| S06_control | 15 | -0.034 | 0.528 | -0.562 | -1.090 | +0.038 | 0.277 | -0.238 | -0.515 |
+
+- No row pays the base costs. In all 36 rows even the upper 95 % bound of the edge is below half of the base cost, so this is not a lack of data.
+- The best gross move of a mechanism or signal is 14 % of its cost (P03, 15 minutes, 2020-2021). Two rows are positive in both periods (P03 and S02, 15 minutes); neither passes the correction.
+- One row of 36 passes the correction for many tests: the negative control S06, 5 minutes, 2024-2025 (+0.058, p = 0.0015). It is -0.023 in 2019-2020. A rule that was chosen because it should
+  have no edge gave the largest positive value of the study: values of this size are no evidence of an edge.
+- P01 breakout is clearly negative in 2020-2021 (-0.066 and -0.107) and about zero in 2018-2019; S01 momentum is negative in 2019-2020 and about zero in 2024-2025. The opposite side
+  would not pay its costs either (0.107 against 0.338), and turning a rule round after its result would be a new hypothesis.
+
+**The replay of protocol 6 with its stops and targets** (a diagnosis in R of the planned loss, not part of the decision)
+
+| Window | Last fill | Trades | Before costs | Net | Spread and slippage doubled | All costs doubled | Won |
+|---|---|---|---|---|---|---|---|
+| 2018-2019 | 2019-12-30 | 7777 | -0.003 | -0.378 | -0.650 | -0.752 | 26.7% |
+| 2020-2021 | 2021-04-06 | 10976 | -0.038 | -0.351 | -0.571 | -0.663 | 29.3% |
+
+The second replay ended early, on 2021-04-06: protocol 6 trades about twice as often there as the estimate assumed, and the losses brought the account below the smallest lot. The rows above do not
+depend on the account and cover the whole window. The replay is not repeated with another balance.
