@@ -1367,6 +1367,10 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   time) whose restrictions forbid independent validation, prompt tuning and learning; the gate refuses any span outside
   it. Protected-window spans (on or after 2026-08-10, OD-06 A) stay refused until approval sets
   `counterfactual.FORWARD_DATA_POLICY`; every report then carries the three restrictions.
+- **Second proposal (2026-12-26; NOT an approval):** quotes of 2027-01-04 to 2027-04-05 for the A7 decision scorecard, one
+  look: [OD_07_SCORECARD_PROPOSAL.md](OD_07_SCORECARD_PROPOSAL.md). It is closed in code (`scorecard_live.OD07_DECISION`).
+  On 2026-12-26 the operator approved the commit of the tool and rejected a 13-week freeze of development, so protocol 1
+  will not be started as written.
 - **Status: OPEN.** No written operator decision recorded; the custody options A/B above are also undecided.
 
 <a id="od-08"></a>

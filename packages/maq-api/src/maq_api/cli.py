@@ -103,7 +103,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     a7.add_argument(
         "action",
-        choices=["counterfactual", "shadow", "prompts", "experiment-plan", "record-experiment"],
+        choices=["counterfactual", "shadow", "prompts", "experiment-plan", "record-experiment", "scorecard",
+                 "scorecard-protocol", "scorecard-status", "scorecard-freeze", "scorecard-look"],
     )
     a7.add_argument("--input", type=Path, help="counterfactual/shadow: the dataset JSON file")
     a7.add_argument(
@@ -362,7 +363,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="holdout-evaluate --execute: repeat the exact version id (the one-time evaluation is irreversible)",
     )
     args = parser.parse_args(argv)
-    if args.command == "a7" and args.action != "record-experiment":  # offline: no settings, no DB
+    if args.command == "a7" and args.action not in _A7_DB:  # offline: no settings, no DB
         return _a7(args)
     if args.command == "research-data" and args.action in (
         "acquire",
@@ -461,6 +462,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.command == "factory":
         return _factory(args, settings)
+    if args.command == "a7" and args.action != "record-experiment":
+        return _a7_scorecard(args, settings)
     if args.command == "a7":
         return _a7_record(args, settings)
     if args.command == "research-data" and args.action == "feature-register":
@@ -1287,8 +1290,13 @@ def _a7(args: argparse.Namespace) -> int:
     from maq_api.intelligence import prompts_v2, shadow
     from maq_api.intelligence.counterfactual import DataGateClosed
 
-    if args.action == "prompts":
-        report: dict[str, Any] = {
+    if args.action == "scorecard-protocol":
+        from maq_api.intelligence import scorecard, scorecard_live
+
+        report: dict[str, Any] = {"protocol": scorecard.PROTOCOL, "protocol_sha256": scorecard.protocol_sha256(),
+                                  "od07_decision": scorecard_live.OD07_DECISION, "od07_scope": scorecard_live.SCOPE}  # fmt: skip
+    elif args.action == "prompts":
+        report = {
             "prompt_set": prompts_v2.PROMPT_SET, "fingerprint": prompts_v2.fingerprint(),
             "live": False, "roles": {r: {"system_prompt": prompts_v2.system_prompt(r),
                                          "schema": prompts_v2.output_schema(r)}
@@ -1302,6 +1310,11 @@ def _a7(args: argparse.Namespace) -> int:
         try:
             if args.action == "counterfactual":
                 report = shadow.counterfactual_batch(dataset)
+            elif args.action == "scorecard":
+                from maq_api.intelligence import scorecard
+
+                report = {**scorecard.evaluate(scorecard.from_dataset(dataset), fuse=_scorecard_fusion(args)), "data": {
+                    k: dataset.get(k) for k in ("source", "authorization_ref", "instrument")}}  # fmt: skip
             elif args.action == "experiment-plan":
                 from maq_api.intelligence import experiment
 
@@ -1321,6 +1334,61 @@ def _a7(args: argparse.Namespace) -> int:
             print(f"maq-api a7: BLOCKED: {error}", file=sys.stderr)
             return 3
     text = _json.dumps(report, indent=2, sort_keys=True, default=str)
+    if args.out:
+        args.out.write_text(text + "\n", encoding="utf-8")
+    else:
+        print(text)
+    return 0
+
+
+_A7_DB = frozenset({"record-experiment", "scorecard-status", "scorecard-freeze", "scorecard-look"})
+
+
+def _scorecard_fusion(args: argparse.Namespace) -> Any:
+    """The live fusion rules for five asked agents: the scorecard replays only runs that asked all five."""
+    from maq_api.services.analysis import legacy, with_extra_agents
+    from maq_core.paths import project_root
+
+    root = str(project_root(dict(os.environ)))
+    path = args.fusion_config or Path(root) / "config" / "fusion_config.yaml"
+    config = with_extra_agents(legacy("tools.config_loader", root).load_yaml(Path(path)), ["nvidia"])
+    engine = legacy("fusion.fusion_engine", root)
+
+    def fuse(signals: list[dict[str, Any]]) -> str:
+        action = engine.fuse_signals(signals, config).get("action")
+        return action if action in ("BUY", "SELL") else "HOLD"
+
+    return fuse
+
+
+def _a7_scorecard(args: argparse.Namespace, settings: ApiSettings) -> int:
+    """Host only. ``status`` is blind; ``freeze`` and ``look`` exit 3 (BLOCKED) while OD-07 is open."""
+    from datetime import UTC, datetime
+
+    from maq_api.db.session import Database
+    from maq_api.intelligence import scorecard_live as live
+    from maq_api.services.config_versions import VersionError
+
+    if args.action != "scorecard-status" and not args.operator:
+        print(f"maq-api a7 {args.action}: --operator is required", file=sys.stderr)
+        return 2
+    now = datetime.now(UTC)
+    try:
+        with Database(settings.database_url).session() as session:
+            if args.action == "scorecard-status":
+                report = live.status(session, now, settings.snapshot_retention)
+            elif args.action == "scorecard-freeze":
+                report = live.freeze(session, args.operator, now, settings.snapshot_retention)
+            else:
+                fuse = None if live.OD07_DECISION is None else _scorecard_fusion(args)  # a bad file fails here
+                report = live.look(session, args.operator, now, fuse)
+    except live.ScorecardClosed as error:
+        print(f"maq-api a7: BLOCKED: {error}", file=sys.stderr)
+        return 3
+    except VersionError as error:
+        print(f"maq-api a7: REFUSED: {error.message}", file=sys.stderr)
+        return 2
+    text = live.as_text(report)
     if args.out:
         args.out.write_text(text + "\n", encoding="utf-8")
     else:
