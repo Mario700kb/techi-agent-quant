@@ -35,7 +35,7 @@ import argparse
 import json
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -104,11 +104,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     a7.add_argument(
         "action",
         choices=["counterfactual", "shadow", "prompts", "experiment-plan", "record-experiment", "scorecard",
-                 "scorecard-protocol", "scorecard-status", "scorecard-freeze", "scorecard-look"],
+                 "scorecard-protocol", "scorecard-status", "scorecard-register", "scorecard-look"],
     )
     a7.add_argument("--input", type=Path, help="counterfactual/shadow: the dataset JSON file")
     a7.add_argument(
-        "--fusion-config", type=Path, help="shadow: fusion_config.yaml (default: config/)"
+        "--fusion-config", type=Path, help="shadow: fusion_config.yaml (default: config/); scorecard: also a directory with "
+        "the files of earlier fusion rules"
     )
     a7.add_argument("--per-call", type=Path,
                     help="experiment-plan: recorded cost per call {agent: {avg, p90, model}}")  # fmt: skip
@@ -1313,7 +1314,7 @@ def _a7(args: argparse.Namespace) -> int:
             elif args.action == "scorecard":
                 from maq_api.intelligence import scorecard
 
-                report = {**scorecard.evaluate(scorecard.from_dataset(dataset), fuse=_scorecard_fusion(args)), "data": {
+                report = {**scorecard.evaluate(scorecard.from_dataset(dataset), replay=_scorecard_replay(args)), "data": {
                     k: dataset.get(k) for k in ("source", "authorization_ref", "instrument")}}  # fmt: skip
             elif args.action == "experiment-plan":
                 from maq_api.intelligence import experiment
@@ -1341,28 +1342,58 @@ def _a7(args: argparse.Namespace) -> int:
     return 0
 
 
-_A7_DB = frozenset({"record-experiment", "scorecard-status", "scorecard-freeze", "scorecard-look"})
+_A7_DB = frozenset({"record-experiment", "scorecard-status", "scorecard-register", "scorecard-look"})
 
 
-def _scorecard_fusion(args: argparse.Namespace) -> Any:
-    """The live fusion rules for five asked agents: the scorecard replays only runs that asked all five."""
-    from maq_api.services.analysis import legacy, with_extra_agents
+def _scorecard_replay(args: argparse.Namespace) -> Any:
+    """The fusion rules a run recorded, from the files at hand: ``--fusion-config`` is one file or a directory of them.
+    None for rules whose file is not there. A dataset without recorded rules gets the first file with five agents."""
+    import hashlib
+
+    from maq_api.intelligence.scorecard import AGENTS
+    from maq_api.services.ai_profiles import merged_fusion
+    from maq_api.services.analysis import FIVE_AGENT_EPOCH, legacy, with_extra_agents
     from maq_core.paths import project_root
 
     root = str(project_root(dict(os.environ)))
-    path = args.fusion_config or Path(root) / "config" / "fusion_config.yaml"
-    config = with_extra_agents(legacy("tools.config_loader", root).load_yaml(Path(path)), ["nvidia"])
+    path = Path(args.fusion_config or Path(root) / "config" / "fusion_config.yaml")
+    files = sorted(path.glob("*.yaml")) if path.is_dir() else [path]
+    if not files:
+        raise OSError(f"no fusion configuration in {path}")
+    load = legacy("tools.config_loader", root).load_yaml
+    known = {hashlib.sha256(f.read_bytes()).hexdigest(): load(f) for f in files}
     engine = legacy("fusion.fusion_engine", root)
+    made: dict[str, Any] = {}
 
-    def fuse(signals: list[dict[str, Any]]) -> str:
-        action = engine.fuse_signals(signals, config).get("action")
-        return action if action in ("BUY", "SELL") else "HOLD"
+    def build(rules: Mapping[str, Any]) -> Any:
+        extra = list(rules.get("extra_agents") or []) if rules else ["nvidia"]
+        epoch = rules.get("decision_epoch") or FIVE_AGENT_EPOCH
+        for sha, config in known.items():  # analysis: the sha of a run with extra agents covers them and their epoch
+            own = hashlib.sha256(f"{sha}+{','.join(extra)}+{epoch}".encode()).hexdigest() if extra else sha
+            if not rules or rules.get("fusion_config_sha256") == own:
+                patch = rules.get("fusion_patch")
+                full = with_extra_agents(merged_fusion(config, patch) if patch else config, extra)
+                if not set(full.get("models") or []) <= set(AGENTS):  # a voter this scorecard does not know
+                    return None
 
-    return fuse
+                def fuse(signals: list[dict[str, Any]], full: dict[str, Any] = full) -> str:
+                    action = engine.fuse_signals(signals, full).get("action")
+                    return action if action in ("BUY", "SELL") else "HOLD"
+
+                return fuse
+        return None
+
+    def replay(rules: Mapping[str, Any]) -> Any:
+        key = json.dumps(rules, sort_keys=True, default=str)
+        if key not in made:
+            made[key] = build(rules)
+        return made[key]
+
+    return replay
 
 
 def _a7_scorecard(args: argparse.Namespace, settings: ApiSettings) -> int:
-    """Host only. ``status`` is blind; ``freeze`` and ``look`` exit 3 (BLOCKED) while OD-07 is open."""
+    """Host only. ``status`` is blind; ``register`` and ``look`` exit 3 (BLOCKED) while OD-07 is open."""
     from datetime import UTC, datetime
 
     from maq_api.db.session import Database
@@ -1372,16 +1403,23 @@ def _a7_scorecard(args: argparse.Namespace, settings: ApiSettings) -> int:
     if args.action != "scorecard-status" and not args.operator:
         print(f"maq-api a7 {args.action}: --operator is required", file=sys.stderr)
         return 2
+    replay = None
+    if args.action == "scorecard-status" or live.OD07_DECISION is not None:
+        try:
+            replay = _scorecard_replay(args)
+        except OSError as error:
+            if args.action != "scorecard-status":  # refused here, before a look is used
+                print(f"maq-api a7: the fusion rules cannot be read: {error}", file=sys.stderr)
+                return 2
     now = datetime.now(UTC)
     try:
         with Database(settings.database_url).session() as session:
             if args.action == "scorecard-status":
-                report = live.status(session, now, settings.snapshot_retention)
-            elif args.action == "scorecard-freeze":
-                report = live.freeze(session, args.operator, now, settings.snapshot_retention)
+                report = live.status(session, now, settings.snapshot_retention, replay)
+            elif args.action == "scorecard-register":
+                report = live.register(session, args.operator, now, settings.snapshot_retention, replay)
             else:
-                fuse = None if live.OD07_DECISION is None else _scorecard_fusion(args)  # a bad file fails here
-                report = live.look(session, args.operator, now, fuse)
+                report = live.look(session, args.operator, now, replay)
     except live.ScorecardClosed as error:
         print(f"maq-api a7: BLOCKED: {error}", file=sys.stderr)
         return 3

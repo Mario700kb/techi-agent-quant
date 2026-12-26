@@ -1,4 +1,4 @@
-"""A7 decision scorecard (``techi-decision-scorecard/1``): does an AI agent's vote carry information? Offline, pure.
+"""A7 decision scorecard (``techi-decision-scorecard/2``): does an AI agent's vote carry information? Offline, pure.
 
 Every recorded vote is measured, traded or not. Three things are kept apart and never added up:
 
@@ -8,7 +8,7 @@ Every recorded vote is measured, traded or not. Three things are kept apart and 
   It is not a trade either: the live entry widens stops, picks one plan and may refuse it.
 * PAPER results  are not here at all: ``services.ai_diagnostics`` reads them from the ledger.
 
-Direction, for a vote with side s at decision t0 and horizon h (all in units of the snapshot's ATR14 of M15):
+Direction, for a vote with side s at decision t0 and horizon h (all in units of ATR14 of M15, computed here):
   gross      = s x (bid[t0 + h] - bid[t0])
   control    = s x (mean move at the same London hour over ALL decisions of OTHER sessions): the drift anybody had
   edge_gross = gross - control
@@ -16,7 +16,9 @@ Direction, for a vote with side s at decision t0 and horizon h (all in units of 
 Primary endpoint: mean ``edge_net`` at 60 minutes. Whole sessions are resampled (``scalp_stats.block_bootstrap``: votes
 of one session overlap), Holm over the six subjects (five agents and the fused decision), one-sided 0.025.
 
-``PROTOCOL`` is frozen by ``protocol_sha256``. A change is a new protocol. The live reader and its data gate are in
+Development goes on while it measures: an agent is judged AS OPERATED, all its versions together, and every vote names
+its version. Only the rules of the measurement are fixed (``PROTOCOL``, ``protocol_sha256``): a change of them is a new
+protocol. Protocol 1 needed fixed versions; the operator refused that (2026-12-26) and it was never started. The live reader and its data gate are in
 ``scorecard_live``. Nothing here is imported by the live path, and no result may change a prompt, a weight or a strategy.
 """
 
@@ -28,7 +30,7 @@ import statistics
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from itertools import combinations
 from typing import Any, Final
 from zoneinfo import ZoneInfo
@@ -37,7 +39,7 @@ from maq_api.intelligence import counterfactual as cf
 from maq_api.research.scalp_stats import Rows, block_bootstrap, holm
 from maq_api.scalping.schedule import session_date
 
-SCHEMA: Final = "techi-decision-scorecard/1"
+SCHEMA: Final = "techi-decision-scorecard/2"
 AGENTS: Final = ("claude", "deepseek", "gemini", "gpt", "nvidia")
 FUSION: Final = "fusion"
 SUBJECTS: Final = (*AGENTS, FUSION)
@@ -54,22 +56,32 @@ PROTOCOL: Final[dict[str, Any]] = {
     "exit": {"max_wait_seconds": 120, "missing": "the decision has no outcome at that horizon; counted, never filled"},
     "costs": {"spread": "observed, on the paying side", "slippage_per_side": 0.05, "commission": 0.0,
               "note": "price units per ounce; the Intraday account has no commission"},
-    "unit": "ATR14 of M15 as shown to the agents",
+    "unit": "ATR14 of M15: the mean of the last 14 true ranges of the completed bars recorded with the run; never the "
+            "number shown to the agents, whose definition may change",
     "control": "same London hour, all decisions of other sessions; fewer than 20 of them: every hour of other sessions",
     "statistics": {"resampling": "whole sessions", "resamples": 10000, "ci": 0.95, "correction": "Holm over 6 subjects",
-                   "alpha_one_sided": 0.025, "min_votes": 200, "min_sessions": 40},
+                   "alpha_one_sided": 0.025, "min_votes": 200, "min_sessions": 40, "min_share_per_third": 0.15,
+                   "version_min_votes": 100, "version_min_sessions": 20},
     "verdicts": {
-        "carries_information": "adjusted p of edge_net <= 0 is at most alpha: may be PROPOSED for a shadow experiment",
+        "carries_information": "adjusted p of edge_net <= 0 is at most alpha: may be PROPOSED for a shadow experiment. It "
+                               "is about the agent as operated in the period, not about its latest version",
         "does_not_pay": "adjusted p of edge_net >= 0 is at most alpha: its calls, taken alone, do not pay their costs; "
                         "leaving the agent out of the fusion needs its own test",
         "inconclusive": "neither; reported as such, never as 'almost'",
         "not_enough_votes": "fewer votes or sessions than the minimum: no test",
+        "votes_not_spread": "a third of the period, by date, holds less than min_share_per_third of the votes: no test (an agent "
+                            "silenced or added because of how it did would create false verdicts)",
     },
-    "secondary": "15 and 240 minutes, hit rate, confidence, HOLD quality, fusion contribution, pairs, plans and "
-                 "baselines describe; they carry no verdict and no p-value",
-    "versions": "an agent's votes count only under its frozen model, prompt, schema, request format, request epoch and "
-                "snapshot fields; the fused decision only when every answer it used and the fusion configuration are the "
-                "frozen ones (an agent that failed gave it no answer)",
+    "secondary": "15 and 240 minutes, hit rate, confidence, HOLD quality, fusion contribution, pairs, plans, "
+                 "versions and baselines describe; they carry no verdict and no p-value",
+    "fusion_contribution": "only decisions whose recorded rules can be replayed, count these five agents alone and give "
+                           "the recorded decision again",
+    "changes": "models, prompts, schemas, snapshot fields, fusion rules and settings may change at any time. Every valid "
+               "answer counts for its agent and names its version; no change may follow from this measurement, which is "
+               "blind until its one look",
+    "versions": "one version = model, prompt, schema, request format, request epoch and snapshot fields of an answer; of a "
+                "fused decision its fusion configuration. A version with version_min_votes calls in version_min_sessions "
+                "sessions is described on its own. Two versions lived in different markets: their difference is no test",
     "forbidden_use": ["prompt changes or tuning", "fusion weights, thresholds or quorum", "strategy research",
                       "Learning", "risk settings", "hold-out evaluation"],
 }  # fmt: skip
@@ -81,6 +93,8 @@ MIN_PAIR: Final = 30
 CONFIDENCE_BINS: Final = ((0.0, 0.5), (0.5, 0.6), (0.6, 0.7), (0.7, 0.8), (0.8, 1.0001))
 
 Fuse = Callable[[list[dict[str, Any]]], str]
+#: the fusion rules a run recorded -> their replay, or None when they cannot be replayed
+Replay = Callable[[Mapping[str, Any]], Fuse | None]
 
 
 def protocol_sha256() -> str:
@@ -89,7 +103,7 @@ def protocol_sha256() -> str:
 
 @dataclass(frozen=True)
 class Vote:
-    """One agent in one run. ``status``: ok | invalid | not_asked | other_version (never measured)."""
+    """One agent in one run. ``status``: ok | invalid | not_asked."""
 
     status: str
     action: str | None = None
@@ -98,6 +112,7 @@ class Vote:
     target: float | None = None
     ttl_minutes: float | None = None
     payload: Mapping[str, Any] | None = None  # the recorded answer, for the fusion replay only
+    version: str = ""
 
 
 @dataclass(frozen=True)
@@ -112,6 +127,7 @@ class Decision:
     trend: int = 0  # +1 / -1: the sign of the last hour of completed bars; the naive baseline
     bars: Sequence[cf.Bar] = field(default_factory=tuple)  # minute bid bars after t0, for the plans
     session: str = ""
+    rules: Mapping[str, Any] = field(default_factory=dict)  # the fusion rules of this run, for the replay only
 
     def __post_init__(self) -> None:
         if self.t0.tzinfo is None:
@@ -223,33 +239,69 @@ def direction(rows: Sequence[Row], seed: str, resamples: int) -> dict[str, Any]:
     }  # fmt: skip
 
 
-def verdicts(primary: Mapping[str, Sequence[Row]], resamples: int) -> dict[str, dict[str, Any]]:
-    """The only tests of the scorecard. A subject without enough votes still counts in the correction (p = 1)."""
+def _shares(rows: Sequence[Row], period: tuple[date, date]) -> list[float]:
+    """The share of the votes in each third of the period BY DATE: days without any run count, or an outage (or a
+    schedule stopped because of the results) would shrink the period and pass. ``period``: first day, day after the last."""
+    start, days = period[0], max(1, (period[1] - period[0]).days)
+    seen = Counter(min(2, max(0, (date.fromisoformat(r.decision.session) - start).days * 3 // days)) for r in rows)
+    return [round(seen[k] / len(rows), 4) if rows else 0.0 for k in range(3)]
+
+
+def verdicts(primary: Mapping[str, Sequence[Row]], resamples: int,
+             period: tuple[date, date]) -> dict[str, dict[str, Any]]:  # fmt: skip
+    """The only tests of the scorecard. A subject that is not tested still counts in the correction (p = 1)."""
     rule = PROTOCOL["statistics"]
     p_up: dict[str, float] = {}
     p_down: dict[str, float] = {}
-    enough: dict[str, bool] = {}
+    refused: dict[str, str | None] = {}
+    shares: dict[str, list[float]] = {}
     for s in SUBJECTS:
         rows = primary.get(s) or []
-        enough[s] = (len(rows) >= rule["min_votes"]
-                     and len({r.decision.session for r in rows}) >= rule["min_sessions"])  # fmt: skip
+        shares[s] = _shares(rows, period)
+        few = len(rows) < rule["min_votes"] or len({r.decision.session for r in rows}) < rule["min_sessions"]
+        uneven = min(shares[s]) < rule["min_share_per_third"]
+        refused[s] = "not_enough_votes" if few else "votes_not_spread" if uneven else None
         p_up[s] = p_down[s] = 1.0
-        if enough[s]:
+        if refused[s] is None:
             p_up[s] = _boot(_series(rows, lambda r: r.edge_net), f"{s}:up", resamples)["p_le_zero"]
             p_down[s] = _boot(_series(rows, lambda r: -r.edge_net), f"{s}:down", resamples)["p_le_zero"]
     up, down = holm(p_up), holm(p_down)
     out = {}
     for s in SUBJECTS:
-        if not enough[s]:
-            verdict = "not_enough_votes"
+        if (reason := refused[s]) is not None:
+            verdict = reason
         elif up[s] <= rule["alpha_one_sided"]:
             verdict = "carries_information"
         elif down[s] <= rule["alpha_one_sided"]:
             verdict = "does_not_pay"
         else:
             verdict = "inconclusive"
-        out[s] = {"verdict": verdict, "p_adjusted_positive": up[s], "p_adjusted_negative": down[s]}
+        out[s] = {"verdict": verdict, "p_adjusted_positive": up[s], "p_adjusted_negative": down[s],
+                  "votes_by_third": shares[s]}  # fmt: skip
     return out
+
+
+def versions(market: Market, subject: str, rows: Sequence[Row], resamples: int) -> dict[str, Any]:
+    """What each version of an agent did. Description only: a later version met another market."""
+    rule = PROTOCOL["statistics"]
+    answers: dict[str, list[Decision]] = {}
+    for d in market.decisions:
+        vote = d.votes.get(subject)
+        if vote is not None and vote.status == "ok":
+            answers.setdefault(vote.version, []).append(d)
+    out = []
+    for version, seen in answers.items():  # in the order of their first answer
+        own = [r for r in rows if r.decision.votes[subject].version == version]
+        days = len({r.decision.session for r in own})
+        row: dict[str, Any] = {"version": version, "first": seen[0].t0.isoformat(), "last": seen[-1].t0.isoformat(),
+                               "answers": len(seen), "votes": len(own), "sessions": days}  # fmt: skip
+        if len(own) >= rule["version_min_votes"] and days >= rule["version_min_sessions"]:
+            for name, value in (("hit_rate", lambda r: float(r.gross > 0)), ("edge_net_atr", lambda r: r.edge_net)):
+                row[name] = _shown(_boot(_series(own, value), f"{subject}:{version}:{name}", resamples))
+        out.append(row)
+    latest = max(out, key=lambda x: str(x["last"]), default=None)
+    return {"count": len(out), "latest": latest and latest["version"],
+            "latest_share_of_votes": round(latest["votes"] / len(rows), 4) if latest and rows else None, "each": out}  # fmt: skip
 
 
 # --------------------------------------------------------------------------- confidence, HOLD, plans
@@ -381,31 +433,57 @@ def plans(market: Market, agent: str, resamples: int) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- fusion and pairs
-def fusion_contribution(market: Market, fuse: Fuse | None, resamples: int) -> dict[str, Any]:
-    """Each decision fused again without one agent (the live rules). ``only_with``: signals this agent made possible;
-    ``only_without``: signals it prevented. Decisions the replay does not reproduce are counted and left out."""
-    if fuse is None:
+def rules_replay(replay: Replay | None, rules: Mapping[str, Any]) -> Fuse | None:
+    """None also when building it fails: a secondary figure must never cost the one look."""
+    if replay is None:
+        return None
+    try:
+        return replay(rules)
+    except Exception:
+        return None
+
+
+def _fused_again(fuse: Fuse, answers: Sequence[dict[str, Any]]) -> str | None:
+    try:
+        return fuse(list(answers))
+    except Exception:
+        return None
+
+
+def fusion_contribution(market: Market, replay: Replay | None, resamples: int) -> dict[str, Any]:
+    """Each decision fused again without one agent, under the rules its run recorded. ``only_with``: signals this agent
+    made possible; ``only_without``: signals it prevented. Decisions whose rules are gone or which the replay does not
+    reproduce are counted and left out."""
+    if replay is None:
         return {"available": False, "reason": "no fusion replay handed in"}
-    usable: list[tuple[Decision, dict[str, dict[str, Any]], str]] = []
-    not_reproduced = 0
+    usable: list[tuple[Decision, dict[str, dict[str, Any]], str, Fuse]] = []
+    not_reproduced = no_rules = 0
     for d in market.decisions:
         recorded = d.votes.get(FUSION)
         answers = {a: dict(v.payload) for a in AGENTS if (v := d.votes.get(a)) and v.status == "ok" and v.payload}
         if recorded is None or recorded.status != "ok" or not answers:
             continue
-        if fuse(list(answers.values())) != recorded.action:
+        fuse = rules_replay(replay, d.rules)
+        if fuse is None:
+            no_rules += 1
+            continue
+        if _fused_again(fuse, list(answers.values())) != recorded.action:
             not_reproduced += 1
             continue
-        usable.append((d, answers, str(recorded.action)))
-    out: dict[str, Any] = {"available": True, "decisions": len(usable), "not_reproduced": not_reproduced, "agents": {}}
+        usable.append((d, answers, str(recorded.action), fuse))
+    out: dict[str, Any] = {"available": True, "decisions": len(usable), "not_reproduced": not_reproduced,
+                           "rules_not_available": no_rules, "agents": {}}  # fmt: skip
     for agent in AGENTS:
         groups: dict[str, Rows] = defaultdict(list)
         counts: Counter[str] = Counter()
-        for d, answers, action in usable:
+        for d, answers, action, fuse in usable:
             if agent not in answers:
                 continue
             rest = [a for k, a in answers.items() if k != agent]
-            without = fuse(rest) if rest else "HOLD"
+            without = _fused_again(fuse, rest) if rest else "HOLD"
+            if without is None:
+                counts["not_replayable"] += 1
+                continue
             if without == action:
                 counts["unchanged"] += 1
                 continue
@@ -462,19 +540,23 @@ def frequency(decisions: Sequence[Decision], subject: str) -> dict[str, Any]:
             "share": {k: round(action[k] / n, 4) if n else None for k in ("BUY", "SELL", "HOLD")}}  # fmt: skip
 
 
-def evaluate(decisions: Sequence[Decision], *, fuse: Fuse | None = None,
+def evaluate(decisions: Sequence[Decision], *, replay: Replay | None = None, period: tuple[date, date] | None = None,
              resamples: int = PROTOCOL["statistics"]["resamples"]) -> dict[str, Any]:  # fmt: skip
+    """``period``: first day and day after the last; an offline dataset without one is judged over its own days."""
     if len({d.run_id for d in decisions}) != len(decisions):
         raise ValueError("a decision is listed twice")
     decisions = sorted(decisions, key=lambda d: (d.t0, d.run_id))
     market = Market(decisions)
     primary = {s: market.rows(lambda d, s=s: _side(d, s), PRIMARY) for s in SUBJECTS}  # type: ignore[misc]
-    verdict = verdicts(primary, resamples)
+    if period is None:
+        days = sorted(date.fromisoformat(d.session) for d in decisions) or [date.min]
+        period = (days[0], days[-1] + timedelta(days=1))
+    verdict = verdicts(primary, resamples, period)
     subjects: dict[str, Any] = {}
     for s in SUBJECTS:
         block: dict[str, Any] = {"frequency": frequency(decisions, s), **verdict[s], "direction": {
             str(h): direction(primary[s] if h == PRIMARY else market.rows(lambda d, s=s: _side(d, s), h), f"{s}:{h}", resamples)  # type: ignore[misc]
-            for h in HORIZONS}}  # fmt: skip
+            for h in HORIZONS}, "versions": versions(market, s, primary[s], resamples)}  # fmt: skip
         if s != FUSION:
             block |= {"confidence": confidence(primary[s], s), "hold": hold_quality(market, s, resamples),
                       "plan": plans(market, s, resamples)}  # fmt: skip
@@ -494,7 +576,7 @@ def evaluate(decisions: Sequence[Decision], *, fuse: Fuse | None = None,
                 s: _shown(_boot(_series(primary[s], lambda r: r.edge_net), f"{s}:vs", resamples,
                                 _series(same[s], lambda r: r.edge_net))) if primary[s] and same[s] else None
                 for s in SUBJECTS}},
-        "fusion_contribution": fusion_contribution(market, fuse, resamples),
+        "fusion_contribution": fusion_contribution(market, replay, resamples),
         "pairs": pairs(market),
         "restrictions": {"prompt_tuning": False, "learning": False, "strategy_research": False, "fusion_change": False},
     }  # fmt: skip
@@ -516,6 +598,7 @@ def from_dataset(dataset: Mapping[str, Any]) -> list[Decision]:
             trend=int(raw.get("trend") or 0),
             votes={k: Vote(**v) for k, v in raw["votes"].items()},
             exits={int(h): None if e is None else (float(e[0]), float(e[1])) for h, e in raw["exits"].items()},
+            rules=dict(raw.get("rules") or {}),
             bars=tuple(cf.Bar(t0 + timedelta(minutes=i), *map(float, b)) for i, b in enumerate(raw.get("bars") or [])),
         ))  # fmt: skip
     return out
