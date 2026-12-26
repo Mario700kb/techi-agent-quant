@@ -245,6 +245,9 @@ def agent_performance(cases: Sequence[Case]) -> list[dict[str, Any]]:
 
     ``directional_hit_rate`` counts the agent as right when it voted with a winning trade or against
     a losing one; HOLD and failures are abstentions, never counted as right or wrong.
+
+    A record of shared trades, never evidence of one agent's skill: the fused decision opened them, so at least two agents wanted
+    each, all of them share its one result, and the calls that opened nothing are missing. The dashboard shows the stance only.
     """
     by_agent: dict[str, dict[str, list[Case]]] = defaultdict(lambda: defaultdict(list))
     models: dict[str, Counter[str]] = defaultdict(Counter)

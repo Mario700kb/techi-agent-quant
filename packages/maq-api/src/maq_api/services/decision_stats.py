@@ -1,4 +1,4 @@
-"""Continuous statistics of the gold analyses, by agent, model, prompt and fusion version (``techi-decision-statistics/1``).
+"""Continuous statistics of the gold analyses, by agent, model, prompt and fusion version (``techi-decision-statistics/2``).
 
 Read only, computed on read from what every run recorded: the answers of the agents, the fused decision and the closed PAPER trades
 in R. Nothing waits for a date and nothing is frozen: a changed model, prompt, request or fusion rule starts a new version by itself.
@@ -6,7 +6,8 @@ Day, week and month are those of the trading session (17:00 New York).
 
 What it does not show: where the price went after a call. That reads protected quotes and needs OD-07 (the offline decision
 scorecard, closed). PAPER results are the operational monitoring that ``ai_diagnostics`` already shows; they depend on the entry rules, one position
-at a time and the plan used, so they are not the accuracy of an agent. No figure here changes a weight, a prompt or a limit.
+at a time and the plan used, and one trade has one result however many agents voted for it. So R belongs to the fused decision only; an
+agent shows how many of the trades it voted for, never a result: that would read as its skill. No figure here changes a weight, a prompt or a limit.
 
 Every share and mean carries its sample and a 95 % interval in which one session counts as one observation
 (``scalp_stats.session_interval``): the analyses of one day are not independent.
@@ -30,7 +31,7 @@ from maq_api.research.scalp_stats import session_interval
 from maq_api.scalping.schedule import session_date
 from maq_api.services import ai_diagnostics
 
-SCHEMA: Final = "techi-decision-statistics/1"
+SCHEMA: Final = "techi-decision-statistics/2"
 INSTRUMENT: Final = "XAUUSD"
 FUSION: Final = "fusion"
 PERIODS: Final = ("day", "week", "month", "all")
@@ -112,7 +113,7 @@ def _asked_model(rows: list[Answer]) -> list[Answer]:
     return out
 
 
-def _figures(answers: Sequence[Answer], trades: Sequence[Trade]) -> dict[str, Any]:
+def _figures(answers: Sequence[Answer], trades: Sequence[Trade], *, fused: bool) -> dict[str, Any]:
     ok = [a for a in answers if a.ok]
     actions = Counter(a.action for a in ok)
     confidence = [a.confidence for a in ok if a.confidence is not None]
@@ -123,7 +124,7 @@ def _figures(answers: Sequence[Answer], trades: Sequence[Trade]) -> dict[str, An
         "call_share": _share([(a.session, float(a.action in DIRECTIONS)) for a in ok]),
         "avg_confidence": round(sum(confidence) / len(confidence), 4) if confidence else None,
         "cost_usd": round(sum(a.cost for a in answers), 4),
-        "paper_r": session_interval([(t.session, t.r) for t in trades]),
+        "paper_trades": len(trades), "paper_r": session_interval([(t.session, t.r) for t in trades]) if fused else None,
     }  # fmt: skip
 
 
@@ -200,9 +201,9 @@ def _period(period: str, bucket: str, answers: dict[str, list[Answer]], trades: 
             by[a.version].append(a)
         latest = sorted(by, key=lambda v: by[v][-1].at, reverse=True)
         rows.append({
-            "subject": subject, **_figures(own, [t for t, _ in results]), "versions_seen": len(by),
+            "subject": subject, **_figures(own, [t for t, _ in results], fused=subject == FUSION), "versions_seen": len(by),
             "versions": [{**_named(subject, v), "first": by[v][0].at.isoformat(), "last": by[v][-1].at.isoformat(),
-                          **_figures(by[v], [t for t, x in results if x == v])} for v in latest[:MAX_VERSIONS]],
+                          **_figures(by[v], [t for t, x in results if x == v], fused=subject == FUSION)} for v in latest[:MAX_VERSIONS]],
         })  # fmt: skip
     return {"from": bucket, "subjects": rows}
 
@@ -219,5 +220,5 @@ def _history(period: str, answers: dict[str, list[Answer]], trades: Trades) -> l
     for key in sorted(cells, reverse=True)[: KEPT[period]]:
         out.append({"from": key, "subjects": [
             {"subject": s, "answers": sum(a.ok for a in cells[key][s][0]), "calls": sum(a.ok and a.action in DIRECTIONS for a in cells[key][s][0]),
-             "trades": len(cells[key][s][1]), "total_r": round(sum(t.r for t in cells[key][s][1]), 4)} for s in _order(cells[key])]})  # fmt: skip
+             "trades": len(cells[key][s][1]), "total_r": round(sum(t.r for t in cells[key][s][1]), 4) if s == FUSION else None} for s in _order(cells[key])]})  # fmt: skip
     return out

@@ -47,9 +47,9 @@ const view = {
 it("shows real diagnostics: agents, consensus, plan and epochs (A7)", async () => {
   mockApi(scenarios.loaded, { "ai-diagnostics": view });
   renderApp("/diagnostics");
-  const agents = await screen.findByRole("region", { name: "Agent performance" });
+  const agents = await screen.findByRole("region", { name: "Agents and the PAPER trades" });
   expect(await within(agents).findByText("gemini")).toBeInTheDocument();
-  expect(within(agents).getByText("75.0%")).toBeInTheDocument();
+  expect(within(agents).queryByText(/%/)).not.toBeInTheDocument(); // a shared result is no agent's win rate
   expect(within(agents).getByText("1 / 3 / 0")).toBeInTheDocument();
   const summary = screen.getByRole("region", { name: "Outcome summary" });
   expect(within(summary).getByText("+0.23 R")).toBeInTheDocument();

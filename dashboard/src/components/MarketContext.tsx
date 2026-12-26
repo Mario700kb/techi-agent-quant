@@ -49,7 +49,7 @@ export function MarketContext() {
               </Card>
               <Card title="Scheduled US releases" subtitle={<>{t("Dates checked on {d}", { d: e.collected_at ?? DASH })}</>}>
                 {e.status !== "ok" ? <p className="text-sm text-ink-3">{t("The calendar does not cover this date.")}</p>
-                  : (e.upcoming ?? []).length === 0 ? <p className="text-sm text-ink-3">{t("None in the next 7 days.")}</p>
+                  : (e.upcoming ?? []).length === 0 ? <p className="text-sm text-ink-3">{t("None of the seven US releases followed here in the next 7 days. Other events are not covered.")}</p>
                     : <KeyValue items={(e.upcoming ?? []).map((x) => [t(EVENT[x.kind] ?? x.kind), <Timestamp key={x.at + x.kind} iso={x.at} />])} />}
                 {(e.recent ?? []).map((x) => <p key={x.at + x.kind} className="mt-2 text-xs text-ink-3">{t(EVENT[x.kind] ?? x.kind)}: <Timestamp iso={x.at} /></p>)}
               </Card>

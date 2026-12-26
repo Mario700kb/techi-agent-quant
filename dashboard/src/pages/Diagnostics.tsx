@@ -186,8 +186,8 @@ function DiagnosticsBody({ view }: { view: AiDiagnostics }) {
         </Card>
       </section>
 
-      <section aria-label={t("Agent performance")}>
-        <Card title="Agent performance" subtitle="On the trades each agent's run opened. Right = voted with a winning trade or against a losing one; HOLD and failures abstain." padded={false}>
+      <section aria-label={t("Agents and the PAPER trades")}>
+        <Card title="Agents and the PAPER trades" subtitle="How each agent voted on the trades the fused decision opened. A trade has one shared result, so no win rate is shown for one agent." padded={false}>
           <DataTable
             rows={view.agents}
             rowKey={(a) => a.agent_id}
@@ -195,10 +195,6 @@ function DiagnosticsBody({ view }: { view: AiDiagnostics }) {
             columns={[
               { key: "agent", header: "Agent", cell: (a) => <span className="font-medium text-ink">{a.agent_id}</span> },
               { key: "aligned", header: "With / against / abstained", align: "right", cell: (a) => `${a.aligned} / ${a.opposed} / ${a.hold + a.failed}` },
-              { key: "hit", header: "Directional hit rate", align: "right", cell: (a) => <>{pct(a.directional_hit_rate)} <SampleBadge ok={a.sample_ok} /></> },
-              { key: "aligned_win", header: "Win rate when with", align: "right", cell: (a) => pct(a.aligned_win_rate) },
-              { key: "aligned_r", header: "R when with", align: "right", cell: (a) => r(a.aligned_total_r) },
-              { key: "conf", header: "Confidence on wins / losses", align: "right", cell: (a) => `${formatNumber(a.confidence_on_wins, 2)} / ${formatNumber(a.confidence_on_losses, 2)}` },
               { key: "models", header: "Models", wrap: true, cell: (a) => <span className="text-xs text-ink-3">{a.models.join(", ") || DASH}</span> },
             ]}
           />

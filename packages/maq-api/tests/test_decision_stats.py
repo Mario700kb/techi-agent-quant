@@ -113,7 +113,7 @@ def test_periods_are_those_of_the_trading_session(db: Database) -> None:
     assert [h["from"] for h in view["history"]["day"]][:2] == ["2026-12-17", "2026-12-16"]
 
 
-def test_paper_results_belong_to_the_agents_and_versions_that_wanted_the_trade(db: Database) -> None:
+def test_a_paper_result_belongs_to_the_fused_decision_and_never_to_one_agent(db: Database) -> None:
     with db.session() as s:
         for k in range(6):
             at = NOW - timedelta(days=k)
@@ -121,11 +121,12 @@ def test_paper_results_belong_to_the_agents_and_versions_that_wanted_the_trade(d
             trade(s, k, rid, at, 50.0 if k % 2 else -100.0)
         view = ds.statistics(s, NOW)
     gpt = subject(view, "all", "gpt")
-    assert gpt["paper_r"]["n"] == 6 and gpt["paper_r"]["estimate"] == pytest.approx(-0.25)
-    assert gpt["paper_r"]["ci_low"] < -0.25 < gpt["paper_r"]["ci_high"]
-    assert [v["paper_r"]["n"] for v in gpt["versions"]] == [2, 4]
-    assert subject(view, "all", "claude")["paper_r"]["n"] == 0 == subject(view, "all", "gemini")["paper_r"]["n"]
-    assert subject(view, "all", "fusion")["paper_r"]["n"] == 6
+    assert gpt["paper_trades"] == 6 and [v["paper_trades"] for v in gpt["versions"]] == [2, 4]
+    assert subject(view, "all", "claude")["paper_trades"] == 0 == subject(view, "all", "gemini")["paper_trades"]
+    assert all(x["paper_r"] is None for a in ("gpt", "claude", "gemini") for x in (subject(view, "all", a), *subject(view, "all", a)["versions"]))
+    fused = subject(view, "all", "fusion")["paper_r"]
+    assert fused["n"] == 6 and fused["estimate"] == pytest.approx(-0.25) and fused["ci_low"] < -0.25 < fused["ci_high"]
+    assert view["history"]["day"][0]["subjects"][-2]["total_r"] is None
     assert view["history"]["day"][0]["subjects"][-1] == {"subject": "fusion", "answers": 1, "calls": 1, "trades": 1, "total_r": -1.0}
 
 

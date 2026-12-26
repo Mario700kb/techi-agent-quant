@@ -1369,7 +1369,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   it. Protected-window spans (on or after 2026-08-10, OD-06 A) stay refused until approval sets
   `counterfactual.FORWARD_DATA_POLICY`; every report then carries the three restrictions.
 - **Second proposal (2026-12-26; NOT an approval):** quotes after the decisions made from the registration on, for the
-  continuous A7 decision scorecard (protocol 3): [OD_07_SCORECARD_PROPOSAL.md](OD_07_SCORECARD_PROPOSAL.md). It is closed in code
+  continuous A7 decision scorecard (protocol 4): [OD_07_SCORECARD_PROPOSAL.md](OD_07_SCORECARD_PROPOSAL.md). It is closed in code
   (`scorecard_live.OD07_DECISION`). The operator refused a 13-week freeze (protocol 1) and a fixed waiting date (protocol 2) on
   2026-12-26, asked for a measurement that runs beside development, and kept OD-07 for a separate approval.
 - **Status: OPEN.** No written operator decision recorded; the custody options A/B above are also undecided.

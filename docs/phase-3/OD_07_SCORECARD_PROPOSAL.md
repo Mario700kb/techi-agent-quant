@@ -1,8 +1,8 @@
 # OD-07 proposal: quotes for the A7 decision scorecard
 
 **Status: PROPOSAL, 2026-12-26. Not approved.** OD-07 stays OPEN in [DECISIONS](DECISIONS.md#od-07). The machine-readable
-scope is `scorecard_live.SCOPE`; `maq-api a7 scorecard-protocol` prints it. This text is about protocol 3: continuous, without an
-end date and without any freeze. It replaces the proposals for protocols 1 and 2 of the same day.
+scope is `scorecard_live.SCOPE`; `maq-api a7 scorecard-protocol` prints it. This text is about protocol 4: continuous, without an
+end date and without any freeze. It replaces the proposals for protocols 1 to 3 of the same day.
 
 | Point | Proposal |
 |---|---|
@@ -27,4 +27,4 @@ were right on average. Because it has no end, this holds for every session from 
 scope of AI Fusion 2.1 is unchanged; custody and budget of the hold-out stay open.
 
 **To approve,** the operator states in writing: scope and protocol sha256
-`a1dfdce1d4f2125d41073d7b816a835a805f3f246f5bc0c5a09e708bf1d9478a`.
+`e7c7ea6435df08df97df86f937e573423c4949c0804b1a0b8f09dca6cdb816af`.

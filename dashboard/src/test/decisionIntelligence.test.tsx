@@ -8,14 +8,15 @@ const range = (estimate: number | null, n: number, sessions: number, ci: [number
   ({ estimate, n, sessions, ci_low: ci?.[0] ?? null, ci_high: ci?.[1] ?? null });
 const figures = (asked: number, answers: number) => ({
   asked, answers, sessions: 6, buy: 3, sell: 1, hold: answers - 4, valid_share: range(answers / asked, asked, 6),
-  call_share: range(0.4, answers, 6, [0.22, 0.58]), paper_r: range(-0.25, 6, 6, [-0.9, 0.4]), avg_confidence: 0.61, cost_usd: 0.12,
+  call_share: range(0.4, answers, 6, [0.22, 0.58]), paper_trades: 6, paper_r: null as ReturnType<typeof range> | null, avg_confidence: 0.61, cost_usd: 0.12,
 });
 const version = (prompt: string, first: string) => ({ ...figures(6, 5), model: "m1", prompt, request: "entry-rules/2", first, last: first });
 const gpt = { subject: "gpt", ...figures(12, 10), versions_seen: 2, versions: [version("p2aaaaaa", "2026-12-16T10:00:00+00:00"), version("p1aaaaaa", "2026-12-14T10:00:00+00:00")] };
+const fused = { ...gpt, subject: "fusion", paper_r: range(-0.25, 6, 6, [-0.9, 0.4]), versions: [], versions_seen: 0 };
 const stats = {
   ...(scenarios.loaded["ai-diagnostics/decision-statistics"] as object),
-  periods: { day: { from: "2026-12-17", subjects: [] }, week: { from: "2026-12-14", subjects: [gpt] }, month: { from: "2026-12", subjects: [gpt] }, all: { from: "all", subjects: [gpt] } },
-  history: { day: [{ from: "2026-12-16", subjects: [{ subject: "gpt", answers: 9, calls: 7, trades: 0, total_r: 0 }] }], month: [], week: [{ from: "2026-12-14", subjects: [{ subject: "gpt", answers: 10, calls: 4, trades: 2, total_r: -0.5 }] }] },
+  periods: { day: { from: "2026-12-17", subjects: [] }, week: { from: "2026-12-14", subjects: [gpt, fused] }, month: { from: "2026-12", subjects: [gpt] }, all: { from: "all", subjects: [gpt] } },
+  history: { day: [{ from: "2026-12-16", subjects: [{ subject: "gpt", answers: 9, calls: 7, trades: 0, total_r: null }] }], month: [], week: [{ from: "2026-12-14", subjects: [{ subject: "gpt", answers: 10, calls: 4, trades: 2, total_r: null }, { subject: "fusion", answers: 10, calls: 2, trades: 2, total_r: -0.5 }] }] },
 };
 
 it("shows every agent and version with its sample and its range, and says what is not known", async () => {
@@ -23,9 +24,12 @@ it("shows every agent and version with its sample and its range, and says what i
   renderApp("/diagnostics");
   fireEvent.click(await screen.findByText(/Decision statistics by day, week and month/));
   const agents = await screen.findByRole("region", { name: "Decisions by agent" });
-  expect(within(agents).getByText("10 / 12")).toBeInTheDocument();
-  expect(within(agents).getByText("22% … 58%")).toBeInTheDocument();
-  expect(within(agents).getByTitle("10 cases in 6 sessions")).toBeInTheDocument();
+  const row = within(within(agents).getByText("gpt").closest("tr")!);
+  expect(row.getByText("10 / 12")).toBeInTheDocument();
+  expect(row.getByText("22% … 58%")).toBeInTheDocument();
+  expect(row.getByTitle("10 cases in 6 sessions")).toBeInTheDocument();
+  expect(row.queryByText(/ R$/)).not.toBeInTheDocument(); // the result of a trade is not an agent's
+  expect(within(within(agents).getByText("Fused decision").closest("tr")!).getByTitle("6 cases in 6 sessions")).toBeInTheDocument();
   const versions = screen.getByRole("region", { name: "Decisions by version" });
   expect(within(versions).getByText(/p2aaaaaa/)).toBeInTheDocument();
   expect(within(versions).getByText(/p1aaaaaa/)).toBeInTheDocument();

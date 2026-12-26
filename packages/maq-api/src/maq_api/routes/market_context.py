@@ -25,7 +25,7 @@ def get_market_context(ctx: Ctx, db: Db, response: Response) -> dict[str, Any]:
         select(AnalysisRun.id, AnalysisRun.started_at, AnalysisRun.provenance["decision_snapshot"]["body"]["market_context"])
         .where(AnalysisRun.simulated.is_(False), AnalysisRun.instrument == market_context.INSTRUMENT, AnalysisRun.completed_at.is_not(None))
         .order_by(AnalysisRun.started_at.desc()).limit(1)).first()  # fmt: skip
-    section = row[2] if row is not None and isinstance(row[2], dict) and row[2].get("schema") == market_context.SCHEMA else None
+    section = row[2] if row is not None and isinstance(row[2], dict) and row[2].get("schema") in market_context.READABLE else None
     closed = comex.status()
     return {
         "schema": "techi-market-context-view/1", "as_of": now.isoformat(), "sent_to_agents": ctx.analysis.with_market_context,

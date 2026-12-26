@@ -1,12 +1,12 @@
 # A7 decision scorecard
 
-`techi-decision-scorecard/3`. Question: does the vote of each AI agent carry information about the next price move?
+`techi-decision-scorecard/4`. Question: does the vote of each AI agent carry information about the next price move?
 
 - **State:** built and tested on synthetic data. **Closed for live data:** OD-07 is open
   ([proposal](OD_07_SCORECARD_PROPOSAL.md)). Not installed.
 - **It never ends and nothing waits for a date.** Every finished session is recorded once; the report may be read every day.
   Models, prompts, the snapshot, the fusion and the schedule may change at any time. Protocol 1 needed fixed versions, protocol
-  2 one look on a fixed date; the operator refused both (2026-12-26) and neither was started.
+  2 one look on a fixed date; the operator refused both (2026-12-26). Protocol 3 had two sums; a check found a false verdict. None was started.
 - **Code:** `maq_api/intelligence/scorecard.py` (the measurement, no database), `scorecard_live.py` (gate, registration, daily
   record, report). Reused: `counterfactual.py`, `research/scalp_stats.py`, `services/decision_snapshot.py`, the live fusion.
 - **Never:** no result changes a prompt, a model, a weight, a threshold, a strategy or a risk setting by itself.
@@ -39,8 +39,10 @@ Baselines: the direction of the last completed hour, and always BUY.
 
 ## The verdict, valid at every look
 
-- **Two sums at 60 minutes, both must cross the boundary:** `edge_net`, and the plain result (move minus costs). `edge_net` alone would reward
-  an agent that only calls against the past mean; the plain result alone would reward a rising market.
+- **Three sums at 60 minutes, all must cross the boundary:** `edge_net`; the same against the past mean of **every** hour (`edge_every`); and the
+  plain result (move minus costs).
+  - `edge_net` alone would reward an agent that only calls against the past mean, the plain result alone a rising market.
+  - Both together would still reward buying only at the hours that look weaker than the others while the market rises. `edge_every` closes that.
 - **Unit:** the total of one session. The calls of one day count as one observation.
 - **Boundary:** a normal mixture (`scorecard.boundary`), one-sided 2.5 % shared by six subjects. It holds for all looks together,
   so reading it daily does not make a chance result likelier. At least 20 sessions with calls.
@@ -49,8 +51,8 @@ Baselines: the direction of the last completed hour, and always BUY.
 
 | Verdict | Meaning | What may follow |
 |---|---|---|
-| `carries_information` | both sums crossed the upper boundary | a proposal for a shadow experiment |
-| `does_not_pay` | both sums crossed the lower boundary | a test of the fusion without the agent |
+| `carries_information` | all three sums crossed the upper boundary | a proposal for a shadow experiment |
+| `does_not_pay` | all three sums crossed the lower boundary | a test of the fusion without the agent |
 | `not_known_yet` | neither | nothing; the measurement goes on |
 | `too_few_sessions` | fewer than 20 sessions with calls | nothing |
 
@@ -62,16 +64,19 @@ Synthetic study, one year, read after every session, 25 calls a session. `edge` 
 
 | True edge | Found by session 65 | by 130 | by 260 |
 |---|---|---|---|
-| 0.16 | 74 % | 100 % | 100 % |
-| 0.08 | 9 % | 55 % | 98 % |
-| 0.04 | 0 % | 6 % | 25 % |
+| 0.16 | 68 % | 99 % | 100 % |
+| 0.08 | 4 % | 31 % | 86 % |
+| 0.04 | 0 % | 2 % | 8 % |
 
-- **An agent that knows nothing** was called informed in at most 0.27 % of 1,500 years a case (0.42 % is meant): random calls, always BUY in a
-  rising market, calls with or against the past mean. With `edge_net` alone the last one was called informed in nearly every year; the
-  independent review found this before the start.
-- **One case is above that** (check of 2026-12-26): an agent that buys only at hours weaker than the average hour, in a steadily rising market, was
-  called informed in 0.2 % of the years at a drift of 0.07 ATR an hour, 1.4 % at 0.10, 5.6 % at 0.15 and 8.5 % at 0.20. To be closed before the start.
-- **Silencing, cutting or encouraging an agent after its results** did not raise the false verdicts (an earlier run with one sum: at most 0.25 %).
+300 years a line; sessions count from the first one, warm-up included. On the same years the two sums of protocol 3 find as much, so the third costs
+nothing here.
+
+- **An agent that knows nothing** was never called informed: 0 of 400 years in each of seven cases, 0 of 100 in 20 smaller ones (0.42 % is meant).
+  They hold random calls, always BUY with crashes or with a rise that starts in the middle, calls against the past mean, and calls at hours that
+  look weak or strong while the market rises or falls. 0 of 400 still allows up to 0.9 %.
+- **What was wrong before:** with two sums, buying only at hours weaker than the average hour, in a market rising 0.20 ATR an hour, was called informed in
+  8.5 % of the years. Now 0 of 400.
+- **Silencing, cutting or encouraging an agent after its results** did not raise the false verdicts (an earlier protocol with one sum: at most 0.25 %).
 - **An edge that starts after 22 sessions** is found later: 0.08 in about 23 % of the cases by session 130 and in 88 % by 260 (the same earlier run).
 - A small advantage stays `not_known_yet` for a long time. That is a limit of the data, not a verdict on the agent.
 

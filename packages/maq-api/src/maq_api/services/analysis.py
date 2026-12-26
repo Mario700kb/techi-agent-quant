@@ -40,6 +40,7 @@ logins are never put into the snapshot.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import hmac
@@ -1019,8 +1020,11 @@ class AnalysisService:
     async def _after_context(self, broker: Any, symbol: str, tick: Any, around: dict[str, Any], observed: Any) -> tuple[Any, dict[str, Any]]:
         """The quote again, because it aged meanwhile, and the account again. If either fails the first quote stays; bars whose
         account is not confirmed are left out."""
+        from maq_api.services.market_context import CONFIRM_SECONDS
+
         try:
-            newer, account = await broker.tick(symbol), await self.monitor.read_identity()
+            async with asyncio.timeout(CONFIRM_SECONDS):
+                newer, account = await broker.tick(symbol), await self.monitor.read_identity()
         except Exception:
             newer, account = None, None
         if newer is None or account is None or not account.same_account(observed):
@@ -1227,7 +1231,9 @@ class AnalysisService:
                 f"not current ({bars_why}); nothing was sent to a provider",
             )
         account = snap.account
-        assert account is not None
+        if account is None:  # the monitor saw an account switch while the market context was read
+            raise AnalysisError("no_data", "market data unavailable: the MT5 account changed while the data were read; "
+                                "nothing was sent to a provider")  # fmt: skip
         snapshot_rates: list[dict[str, Any]] = [
             {"time": _iso(b.time), "open": b.open, "high": b.high, "low": b.low,
              "close": b.close, "tick_volume": b.tick_volume}

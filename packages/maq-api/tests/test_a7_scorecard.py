@@ -35,7 +35,7 @@ from maq_api.services import stops
 from maq_api.services.config_versions import VersionError
 
 T0 = datetime(2025, 11, 3, 10, tzinfo=UTC)  # synthetic; no clock change in the following 100 days
-PINNED = "a1dfdce1d4f2125d41073d7b816a835a805f3f246f5bc0c5a09e708bf1d9478a"
+PINNED = "e7c7ea6435df08df97df86f937e573423c4949c0804b1a0b8f09dca6cdb816af"
 
 
 def votes(**actions: str | sc.Vote) -> dict[str, sc.Vote]:
@@ -168,9 +168,9 @@ def test_daily_looks_do_not_turn_luck_into_a_verdict() -> None:
     assert false / 300 < 0.05
 
 
-def rows_with(gross: float, control: float, cost: float, sessions: int = 64, per: int = 10) -> list[sc.Row]:
+def rows_with(gross: float, control: float, cost: float, sessions: int = 64, per: int = 10, every: float | None = None) -> list[sc.Row]:
     r = random.Random(5)
-    return [sc.Row(decision(1000 * k + j, 0.0, session=k), 1, gross + r.gauss(0, 0.05), control, cost)
+    return [sc.Row(decision(1000 * k + j, 0.0, session=k), 1, gross + r.gauss(0, 0.05), control, cost, control if every is None else every)
             for k in range(sessions) for j in range(per)]  # fmt: skip
 
 
@@ -183,6 +183,7 @@ def test_the_verdict_is_about_the_advantage_after_control_and_costs() -> None:
     assert verdict(rows_with(0.3, 0.3, 0.1)) == "not_known_yet"  # only the drift of that hour: no knowledge, and no loss
     assert verdict(rows_with(0.0, -0.3, 0.1)) == "not_known_yet"  # against the past mean, which did not come back
     assert verdict(rows_with(0.1, 0.0, 0.1)) == "not_known_yet"
+    assert verdict(rows_with(0.3, 0.0, 0.1, every=0.3)) == "not_known_yet"  # better than that hour looked, not than the rising market
     assert verdict(rows_with(0.3, 0.0, 0.1, sessions=19)) == "too_few_sessions"
 
 
@@ -200,6 +201,20 @@ def test_a_call_against_the_past_mean_is_not_knowledge() -> None:
             days[x.decision.session] = days.get(x.decision.session, 0.0) + x.edge_net
         fooled += sum(days.values()) >= sc.boundary(sum(v * v for v in days.values()), len(days), 0.025 / 6)
     assert fooled >= 6 and informed == 0
+
+
+def test_buying_at_the_hours_that_look_weak_in_a_rising_market_is_not_knowledge() -> None:
+    """The price rises steadily and every hour is alike. The agent buys only where the past mean of the hour is below that of every hour:
+    weak by chance. The first control and the plain result alone call it informed; the control over every hour does not."""
+    fooled = informed = 0
+    for seed in range(16):
+        r = random.Random(seed)
+        plain = [decision(1000 * k + j, r.gauss(2.0, 4.0), spread=0.0, session=k, hour=j) for k in range(200) for j in range(10)]
+        market = sc.Market(plain, costs={"slippage_per_side": 0.0, "commission": 0.0})
+        rows = market.rows(lambda d, m=market: int((m.control(d, 60) or 0.0) < (m.every_hour(d, 60) or 0.0)), 60)
+        informed += sc.verdict(rows)["verdict"] == "carries_information"
+        fooled += sc.verdict([replace(x, every_hour=x.control) for x in rows])["verdict"] == "carries_information"
+    assert fooled >= 2 and informed == 0
 
 
 def test_a_move_that_had_not_ended_is_not_part_of_the_control() -> None:

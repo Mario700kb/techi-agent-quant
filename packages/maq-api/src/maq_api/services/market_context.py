@@ -1,5 +1,5 @@
 """Market context for the Intraday analysis of gold: sessions, the trend on M15 / H1 / H4, the dollar, silver and the
-scheduled US releases (``techi-market-context/1``, 2026-12-26).
+scheduled US releases (``techi-market-context/2``, 2026-12-26; /1 did not name what the calendar leaves out).
 
 Context only. It becomes the snapshot section ``market_context`` of XAUUSD runs while ``MAQ_API_MARKET_CONTEXT=1`` and changes
 no entry rule, size, vote or limit. Without the setting nothing is read and the request stays byte for byte.
@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Final
 from zoneinfo import ZoneInfo
@@ -24,14 +25,17 @@ from zoneinfo import ZoneInfo
 from maq_api.features import crossasset
 from maq_api.features.multiseries import Series, align
 from maq_api.research import econ_calendar, regimes
+from maq_api.research.econ_calendar import NEW_YORK
 from maq_api.services.freshness import holiday_closure, market_session
 from maq_api.services.market import resolve_symbol
 from maq_core.domain import Timeframe
 
-SCHEMA: Final = "techi-market-context/1"
+SCHEMA: Final = "techi-market-context/2"
+#: sections of earlier requests that hold the same trend, dollar and silver items
+READABLE: Final = frozenset({"techi-market-context/1", SCHEMA})
 INSTRUMENT: Final = "XAUUSD"
 #: appended to ``analysis.ENTRY_RULES_EPOCH``: a request with this section is another request
-EPOCH: Final = "market-context/1"
+EPOCH: Final = "market-context/2"
 MINUTES: Final[Mapping[str, int]] = {"M15": 15, "H1": 60, "H4": 240}
 TREND_BARS: Final = 200  # the EMA50 has settled and the ADX is defined
 CROSS_BARS: Final = crossasset.WARMUP_DECISIONS + 6
@@ -39,6 +43,8 @@ CROSS_BARS: Final = crossasset.WARMUP_DECISIONS + 6
 #: ``SLOW_SECONDS`` that failed, nothing more is asked, so the context never queues in front of the analysis
 READ_SECONDS: Final = 12.0
 SLOW_SECONDS: Final = 2.0
+#: the quote and the account again after the context; without an answer the first quote stays and the bars are left out
+CONFIRM_SECONDS: Final = 5.0
 #: local trading hours: they follow the clocks of each city
 SESSIONS: Final = (("asia", ZoneInfo("Asia/Tokyo"), time(9), time(18)),
                    ("london", ZoneInfo("Europe/London"), time(8), time(16, 30)),
@@ -46,11 +52,16 @@ SESSIONS: Final = (("asia", ZoneInfo("Asia/Tokyo"), time(9), time(18)),
 EVENT_NAMES: Final[Mapping[str, str]] = {
     "CPI": "US consumer prices", "NFP": "US employment report", "FOMC": "Federal Reserve decision", "PPI": "US producer prices",
     "PCE": "US personal income and PCE prices", "GDP": "US gross domestic product", "RETAIL": "US retail sales"}  # fmt: skip
+COVERS: Final = {
+    "releases": list(EVENT_NAMES.values()),
+    "not_covered": "every other release, speeches, unscheduled news, other countries, and US holidays with a shorter session",
+    "reading": "an empty list means none of these releases, never that nothing is scheduled",
+}
 UPCOMING, HORIZON, RECENT = 4, timedelta(days=7), timedelta(hours=6)
 NOTE: Final = (
     "Context only: it changes no entry rule. Read an item only when its status is ok; stale or unavailable means it is not known. "
     "trend describes completed bars. dollar is a proxy made of four currency pairs, not the DXY; changes cover the last 24 H1 bars. "
-    "events is a schedule: the system knows no result, forecast or reaction. The minutes count from the snapshot's timestamp."
+    "events is a schedule of seven US releases only (see covers): the system knows no result, forecast or reaction. The minutes count from the snapshot's timestamp."
 )
 
 Reads = dict[str, Any]
@@ -103,6 +114,11 @@ async def read(broker: Any, available: Sequence[str], symbol_map: Mapping[str, s
 
 # --------------------------------------------------------------------------- clock
 def _closure(now: datetime) -> Any:
+    """Gold opens on Sunday at 18:00 New York; ``market_session`` ends every weekend at 17:00, the hour of the currencies."""
+    local = now.astimezone(NEW_YORK)
+    if local.weekday() == 6 and local.hour == 17:
+        now -= timedelta(hours=1)
+        return replace(market_session(INSTRUMENT, now), opens_at=local.replace(hour=18, minute=0, second=0, microsecond=0).astimezone(UTC))
     session = market_session(INSTRUMENT, now)
     return session if session.reason == "weekend" else holiday_closure(INSTRUMENT, now) or session
 
@@ -237,25 +253,28 @@ def cross(bars: Mapping[str, Sequence[Any]], errors: Mapping[str, str], now: dat
 
 # --------------------------------------------------------------------------- events
 def events(now: datetime) -> dict[str, Any]:
-    """The scheduled US releases around ``now``. Outside the covered dates: unavailable, never "none"."""
+    """The seven scheduled US releases around ``now``. Outside the covered dates: unavailable, never "none". The day is the trading
+    day, which starts in the evening before (17:00 New York). ``covers`` says in every state what the list can hold."""
     try:
         calendar = econ_calendar.live()
     except (OSError, ValueError) as error:
-        return _missing(f"the calendar cannot be read ({type(error).__name__})")
-    day = now.astimezone(econ_calendar.NEW_YORK).date()
-    about = {"source": "official release dates", "collected_at": calendar["collected_at"]}
+        return _missing(f"the calendar cannot be read ({type(error).__name__})", covers=COVERS)
+    day = (now.astimezone(NEW_YORK) + timedelta(hours=7)).date()
+    about = {"source": "official release dates", "collected_at": calendar["collected_at"], "covers": COVERS}
     if not date.fromisoformat(calendar["covers_from"]) <= day < date.fromisoformat(calendar["covers_until"]):
         return _missing("the calendar does not cover this date", **about)
     checked = (day - date.fromisoformat(calendar["collected_at"])).days
     upcoming, recent = [], []
     for e in calendar["events"]:
         at = datetime.fromisoformat(e["utc"])
-        row = {"kind": e["kind"], "name": EVENT_NAMES[e["kind"]], "at": _iso(at)}
+        row: dict[str, Any] = {"kind": e["kind"], "name": EVENT_NAMES[e["kind"]], "at": _iso(at)}
+        if e["kind"] == "FOMC":  # the Fed confirms a date at the meeting before it
+            row["tentative"] = True
         if now < at <= now + HORIZON:
             upcoming.append({**row, "in_minutes": _minutes(at - now)})
         elif now - RECENT <= at <= now:
             recent.append({**row, "minutes_ago": _minutes(now - at)})
-    until = min(now + HORIZON, datetime.combine(date.fromisoformat(calendar["covers_until"]), time(), econ_calendar.NEW_YORK))
+    until = min(now + HORIZON, datetime.combine(date.fromisoformat(calendar["covers_until"]), time(), NEW_YORK))
     out = {"status": "ok", "as_of": _iso(now), **about, "covers_until": _iso(until), "upcoming": upcoming[:UPCOMING],
            "recent": recent}  # fmt: skip
     if checked > econ_calendar.LIVE_REVIEW_DAYS:
@@ -274,7 +293,13 @@ def _guard(make: Any, *args: Any) -> Any:
 
 def build(reads: Reads, now: datetime) -> dict[str, Any]:
     bars, errors = reads["bars"], reads["errors"]
-    rows = {(name, tf): _rows(b, MINUTES[tf], now) for (name, tf), b in bars.items()}
+    rows: dict[tuple[str, str], list[Any]] = {}
+    errors = dict(errors)
+    for (name, tf), b in bars.items():
+        try:
+            rows[(name, tf)] = _rows(b, MINUTES[tf], now)
+        except Exception as error:
+            rows[(name, tf)], errors[(name, tf)] = [], f"not readable ({type(error).__name__})"
     hourly = {name: b for (name, tf), b in rows.items() if tf == "H1"}
     both = _guard(cross, hourly, {name: why for (name, tf), why in errors.items() if tf == "H1"}, now)
     if "dollar" not in both:

@@ -2347,13 +2347,15 @@ export type DecisionPeriod = "day" | "week" | "month" | "all";
 export interface DecisionInterval { estimate: number | null; ci_low: number | null; ci_high: number | null; n: number; sessions: number }
 export interface DecisionFigures {
   asked: number; answers: number; sessions: number; buy: number; sell: number; hold: number;
-  valid_share: DecisionInterval; call_share: DecisionInterval; paper_r: DecisionInterval;
+  valid_share: DecisionInterval; call_share: DecisionInterval;
+  /** ``paper_r``: of the fused decision only. One trade has one result, whoever voted for it */
+  paper_trades: number; paper_r: DecisionInterval | null;
   avg_confidence: number | null; cost_usd: number;
 }
 /** model, prompt and request of an agent, or fusion and epoch of the fused decision */
 export interface DecisionVersion extends DecisionFigures { first: string; last: string; model?: string; prompt?: string; request?: string; fusion?: string; epoch?: string }
 export interface DecisionSubject extends DecisionFigures { subject: string; versions_seen: number; versions: DecisionVersion[] }
-export interface DecisionHistoryRow { from: string; subjects: Array<{ subject: string; answers: number; calls: number; trades: number; total_r: number }> }
+export interface DecisionHistoryRow { from: string; subjects: Array<{ subject: string; answers: number; calls: number; trades: number; total_r: number | null }> }
 export interface DecisionStatisticsView {
   schema: string; instrument: string; as_of: string; session: string; runs: number; changes_anything: boolean;
   price_after_a_call: { available: boolean; code: string };
@@ -2364,7 +2366,7 @@ export interface DecisionStatisticsView {
 export interface ContextItem {
   status: string; reason?: string; as_of?: string; state?: string; change_24_bars_pct?: number | null; correlation_120_bars?: number | null;
 }
-export interface MarketEvent { kind: string; name: string; at: string; in_minutes?: number; minutes_ago?: number }
+export interface MarketEvent { kind: string; name: string; at: string; in_minutes?: number; minutes_ago?: number; tentative?: boolean }
 export interface MarketContextView {
   schema: string; as_of: string; sent_to_agents: boolean;
   sessions: ContextItem & {

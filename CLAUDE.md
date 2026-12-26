@@ -647,9 +647,10 @@ Doc: `docs/phase-3/MARKET_AND_DECISION_INTELLIGENCE.md`; scorecard: `docs/phase-
   missing one shows no value and never stops a run. A changed section is a new `EPOCH`.
 - `econ_calendar.live()` serves the live context only; the frozen studies keep their own calendar and hash. New dates come from official
   sources with their URL, never estimated.
-- `services/decision_stats.py` is computed on read: no weight, prompt or schedule may read it. Price-based direction stays
+- `services/decision_stats.py` is computed on read: no weight, prompt or schedule may read it. The R of a PAPER trade belongs to the fused decision:
+  never show it, a hit rate or a win rate for one agent. Price-based direction stays
   `od07_open`; an interval counts sessions, never single analyses.
-- `intelligence/scorecard*` (protocol 3) has no end date and no freeze; a session is recorded once and its figure never changes (the control
+- `intelligence/scorecard*` (protocol 4) has no end date and no freeze; a session is recorded once and its figure never changes (the control
   reads EARLIER sessions only). `scorecard_live.OD07_DECISION` stays None until the operator decides OD-07.
 - `research/comex.GRANTS`: a use opens only with the reference of a written licence confirmation (a reviewed commit). `features/orderflow.py`
   is point in time: leading contract from the previous session, a figure only after its interval, arrival and delay. No live module reads it.

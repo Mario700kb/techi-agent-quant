@@ -139,6 +139,13 @@ def test_the_last_bar_before_a_weekend_is_not_old_on_monday() -> None:
     assert mc.trend(friday, "H4", monday + timedelta(hours=9), None)["status"] == "stale"
 
 
+def test_a_series_that_cannot_be_read_leaves_the_others(full: dict[str, Any]) -> None:
+    got = reads(XAUUSD=0.002)
+    got["bars"][("XAGUSD", "H1")] = [SimpleNamespace(time=None)]
+    out = mc.build(got, NOW)
+    assert out["silver"]["status"] == "unavailable" and out["dollar"] == full["dollar"] and out["trend"] == full["trend"]
+
+
 def test_a_fault_of_one_item_never_stops_the_run(monkeypatch: pytest.MonkeyPatch, full: dict[str, Any]) -> None:
     monkeypatch.setattr(mc.crossasset, "compute", lambda *a: 1 / 0)
     monkeypatch.setattr(mc, "sessions", lambda *a: 1 / 0)
@@ -168,7 +175,32 @@ def test_the_next_break_of_the_market_is_named() -> None:
     assert (closed["market"], closed["closed_for"], closed["active"]) == ("closed", "weekend", {}) and "market_closes" not in closed
 
 
+def test_the_first_hour_after_a_weekend_reads_the_last_bar_before_it() -> None:
+    """Gold opens on Sunday at 18:00 New York, the currencies at 17:00: that hour has no gold bar and makes nothing old."""
+    opened = datetime(2026, 12, 27, 23, 20, tzinfo=UTC)
+    friday = bars(60, 200, until=datetime(2026, 12, 24, 18, tzinfo=UTC))
+    assert mc.trend(friday, "H1", opened, None)["status"] == "ok"
+    assert mc.trend(friday, "H1", opened + timedelta(hours=2), None)["status"] == "stale"
+    before = mc.sessions(datetime(2026, 12, 27, 22, 30, tzinfo=UTC))
+    assert (before["market"], before["closed_for"]) == ("closed", "weekend") and mc.sessions(opened)["market"] == "open"
+    assert mc._closure(datetime(2026, 12, 27, 22, 30, tzinfo=UTC)).opens_at == datetime(2026, 12, 27, 23, tzinfo=UTC)
+
+
 # --------------------------------------------------------------------------- the calendar
+def test_the_list_says_what_it_can_hold_in_every_state() -> None:
+    for when in (NOW, datetime(2027, 1, 2, tzinfo=UTC), datetime(2028, 1, 2, tzinfo=UTC)):
+        covers = mc.events(when)["covers"]
+        assert len(covers["releases"]) == 7 == len(econ_calendar.LIVE_KINDS) and "never that nothing" in covers["reading"]
+    decision = mc.events(datetime(2027, 1, 26, 12, tzinfo=UTC))
+    assert {e["kind"] for e in decision["upcoming"] if e.get("tentative")} == {"FOMC"}
+    assert "seven US releases" in mc.NOTE
+
+
+def test_the_calendar_starts_with_the_trading_day() -> None:
+    assert mc.events(datetime(2026, 12, 27, 21, 59, tzinfo=UTC))["status"] == "unavailable"
+    assert mc.events(datetime(2026, 12, 27, 23, 0, tzinfo=UTC))["status"] == "ok"  # Monday's session opens
+
+
 def test_the_2027_calendar_is_complete_and_holds_no_value() -> None:
     live = econ_calendar.live()
     count = {k: sum(e["kind"] == k for e in live["events"]) for k in econ_calendar.LIVE_KINDS}
@@ -249,7 +281,7 @@ async def test_after_one_slow_failure_nothing_more_is_asked(monkeypatch: pytest.
     assert asked == ["XAUUSD.r"] and len(got["errors"]) == 8 and not got["bars"]
 
 
-async def test_the_context_is_read_last_and_its_faults_leave_the_analysis_its_data() -> None:
+async def test_the_context_is_read_last_and_its_faults_leave_the_analysis_its_data(monkeypatch: pytest.MonkeyPatch) -> None:
     from maq_api.services.analysis import AnalysisService
 
     here = SimpleNamespace(same_account=lambda other: other is here)
@@ -271,6 +303,11 @@ async def test_the_context_is_read_last_and_its_faults_leave_the_analysis_its_da
     for tick, account in ((None, here), ("newer", None), ("newer", SimpleNamespace(same_account=lambda other: False))):
         kept, left = await after(tick, account)
         assert kept == "first" and not left["bars"] and "confirmed" in left["errors"][("XAUUSD", "H1")]
+    monkeypatch.setattr(mc, "CONFIRM_SECONDS", 0.02)
+    hang = SimpleNamespace(tick=lambda _: asyncio.sleep(5))
+    service = SimpleNamespace(monitor=SimpleNamespace(read_identity=None))
+    kept, left = await AnalysisService._after_context(service, hang, "X", "first", around, here)  # type: ignore[arg-type]
+    assert kept == "first" and not left["bars"]  # a terminal that does not answer holds the analysis for seconds only
     source = inspect.getsource(AnalysisService)
     assert source.index("await broker.symbol_spec(") < source.index("await self._fresh_extras(") < source.index("await self._context_reads(")
 
@@ -302,7 +339,7 @@ def test_the_run_carries_the_context_and_its_own_epoch(build: Any, monkeypatch: 
     assert after["market_context"]["schema"] == mc.SCHEMA and after["entry_rules"] == before["entry_rules"]
     epoch = {r["run_id"]: client.get(f"/api/v1/analysis-runs/{r['run_id']}").json()["provenance"] for r in (plain, done)}
     assert epoch[plain["run_id"]]["request_epoch"] == ENTRY_RULES_EPOCH == request_epoch({})
-    assert epoch[done["run_id"]]["request_epoch"] == f"{ENTRY_RULES_EPOCH}+market-context/1"
+    assert epoch[done["run_id"]]["request_epoch"] == f"{ENTRY_RULES_EPOCH}+market-context/2"
 
 
 def test_the_pairs_in_use_are_those_of_the_latest_gold_request(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:

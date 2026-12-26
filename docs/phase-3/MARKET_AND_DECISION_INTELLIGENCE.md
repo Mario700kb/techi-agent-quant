@@ -14,7 +14,7 @@ The measurement of the agents' forecasts has its own document: [A7 decision scor
 
 ## Market context
 
-A section `market_context` in the snapshot of XAUUSD analyses (`techi-market-context/1`).
+A section `market_context` in the snapshot of XAUUSD analyses. Production sends `techi-market-context/1`; `/2` is developed and not installed.
 
 | Item | Content | Source |
 |---|---|---|
@@ -22,21 +22,26 @@ A section `market_context` in the snapshot of XAUUSD analyses (`techi-market-con
 | `trend` | M15, H1, H4: state, slope of the EMA50, ADX | Completed bars of the same terminal; rules of `research.regimes` |
 | `dollar` | Change over the last 24 H1 bars | A proxy made of four currency pairs, not the DXY |
 | `silver` | Change over 24 H1 bars, gold against silver, correlation over 120 bars | XAGUSD of the same broker |
-| `events` | CPI, employment, Fed, PPI, PCE, GDP, retail sales: time and minutes left | Official release dates for 2027 (`econ_events_2027.json`), checked 2026-12-26 |
+| `events` | CPI, employment, Fed, PPI, PCE, GDP, retail sales: time and minutes left | Official release dates for 2027 (`econ_events_2027.json`), checked 2026-12-26. From `/2` on `covers` names what the list leaves out |
 
 - **Every item has a status.** `ok`, `stale` (values left out) or `unavailable` (with the reason). Nothing is filled in.
 - **It never stops an analysis.** It is read last, when the analysis already has its data. All reads together have 12 seconds, and one slow failure
   ends them. Afterwards the quote is read again; if that fails the first one stays.
 - **It is context, not a rule.** Entries, sizes, votes, quorum and limits are unchanged.
-- **A changed request is a new version:** `request_epoch` gets `+market-context/1`, so results before and after are not pooled.
+- **A changed request is a new version:** `request_epoch` gets `+market-context/1` (or `/2`), so results before and after are not pooled.
 - **Off means off:** without the setting nothing is read and the request is the same byte for byte.
 - **The calendar has times only,** no result, forecast or reaction. The Fed dates are tentative by the Fed's own statement. Three
   releases rest on the government's annual schedule, because the agency's own page refuses automated reading. The dates must be
   compared again from time to time; after 120 days the section says so itself.
 - **Side effect:** the first read adds XAGUSD to the terminal's symbol list.
-- **Known limits** (check before the installation): the calendar covers from 2026-12-28 on and only the seven releases above, and an empty list does
-  not say so to the agents; US holidays on which the broker closes early are not known. An account switch during the read ends the attempt with an
-  unnamed error: nothing is sent and the schedule tries again. The 12 seconds do not cover the quote read afterwards.
+- **What `/2` changes** (2026-12-26, not installed):
+  - `covers` tells the agents that the list holds seven US releases only, and that an empty list never means that nothing is scheduled. This
+    matters at once: none of the seven falls in the week of 28 December. Fed dates are marked `tentative`.
+  - The calendar starts with the trading day (17:00 New York), so it is there from Sunday's opening.
+  - Gold opens on Sunday at 18:00 New York, an hour after the currencies. `/1` counts that hour as open and calls the H1 trend, the dollar and
+    silver stale during the first hour of the week; the values are left out, never wrong.
+  - The quote read after the context has its own limit of 5 seconds, and an account switch during the read is a named refusal.
+- **Known limit:** US holidays on which the broker closes early are not known. `covers` says so.
 - **View:** Trading > Intraday > Performance > "Market context" (`GET /market-context`). It reads the clock, the calendar and the latest
   recorded analysis, never a terminal.
 
@@ -46,9 +51,11 @@ A section `market_context` in the snapshot of XAUUSD analyses (`techi-market-con
 
 - **By** agent, model, prompt and request version; the fused decision by fusion configuration and epoch.
 - **For** the trading session, the week, the month and all time, with 14 days, 8 weeks and 12 months of history.
-- **Figures:** valid answers, BUY / SELL / HOLD, share of calls, confidence, cost, and the R of the PAPER trades an agent wanted.
+- **Figures:** valid answers, BUY / SELL / HOLD, share of calls, confidence, cost, the number of PAPER trades voted for, and the R of the fused decision.
+- **No R for one agent** (`techi-decision-statistics/2`): a trade has one result, whoever voted for it. At least two agents wanted it, and the calls that
+  opened nothing are missing. For the same reason the page no longer shows a hit rate or win rate per agent.
 - **Uncertainty:** the number of cases and a 95 % interval that counts one session as one observation. No interval below 5 sessions.
-- **Not shown:** where the price went after a call. That needs OD-07. PAPER results depend on the entry rules and are not an agent's accuracy.
+- **Not shown:** where the price went after a call. That needs OD-07. PAPER results depend on the entry rules.
 - Computed on read. A change of a model or prompt starts a version by itself; nothing is frozen and no weight changes.
 
 ## COMEX order flow
@@ -87,8 +94,13 @@ recorded AI decisions in the open periods, so this first works for strategies re
 | Strategy Factory | The source `comex_gc_trades` in `features/external.py`, status `disabled` |
 | Learning | Only through strategies tested with it, by the rules in force |
 
-**Costs.** `tools/research/databento_cost.py` asks Databento's free metadata service for a day, a week, a month and the periods. It can call
-three metadata functions and nothing else, and sends the key to one address only. It needs a Databento API key in a file (mode 600); without one it prints its plan.
+**Costs.** `tools/research/databento_cost.py` asks Databento's free metadata service for a day, a week, a month and the periods, in `trades`,
+`tbbo`, `mbp-1` and `mbo`. It can call six metadata functions and nothing else, and sends the key to one address only. It needs a Databento API key in a file (mode 600); without one it prints its plan.
+
+**CME and AI (found 2026-12-26, not confirmed for this purchase).** CME's licence notice of June 2026 forbids the use of its information for machine
+learning, AI or language models, including training and automated signals, for most customers from 17 September 2026. A notice of 1 December 2026 is
+reported to allow more to non-professional users from March 2027, with AI models that run locally only. Whether either binds a buyer of history
+through Databento is open. Until a written answer: no COMEX figure goes to a hosted agent, no model is trained on it, and nothing is downloaded.
 
 ## Agents by function
 

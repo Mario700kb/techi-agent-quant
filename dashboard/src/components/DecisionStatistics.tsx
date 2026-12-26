@@ -29,8 +29,8 @@ function columns<T extends DecisionFigures>() {
     { key: "answers", header: "Valid answers", align: "right" as const, cell: (x: T) => `${x.answers} / ${x.asked}` },
     { key: "mix", header: "BUY / SELL / HOLD", align: "right" as const, cell: (x: T) => `${x.buy} / ${x.sell} / ${x.hold}` },
     { key: "calls", header: "Share of BUY or SELL", align: "right" as const, cell: (x: T) => <Range value={x.call_share} unit="share" /> },
-    { key: "trades", header: "PAPER trades it wanted", align: "right" as const, cell: (x: T) => x.paper_r.n },
-    { key: "r", header: "Average R of these trades", align: "right" as const, cell: (x: T) => <Range value={x.paper_r} unit="r" /> },
+    { key: "trades", header: "PAPER trades it voted for", align: "right" as const, cell: (x: T) => x.paper_trades },
+    { key: "r", header: "Average R (fused decision only)", align: "right" as const, cell: (x: T) => (x.paper_r ? <Range value={x.paper_r} unit="r" /> : DASH) },
     { key: "conf", header: "Average confidence", align: "right" as const, cell: (x: T) => formatNumber(x.avg_confidence, 2) },
     { key: "cost", header: "Estimated cost", align: "right" as const, cell: (x: T) => formatMoney(x.cost_usd) },
   ];
@@ -53,7 +53,7 @@ export function DecisionStatistics() {
         return (
           <div className="space-y-4">
             <Notice tone="info" title="Measured all the time: a changed model, prompt or fusion rule starts a new version by itself">
-              {t("Ranges are 95 % and count one session as one observation. PAPER results depend on the entry rules and are not the accuracy of an agent. Where the price went after a call is not shown: it needs the decision OD-07.")}
+              {t("Ranges are 95 % and count one session as one observation. A PAPER trade has one result, whoever voted for it: it says nothing about how good one agent is, so only the fused decision shows R. Where the price went after a call is not shown: it needs the decision OD-07.")}
             </Notice>
             <div role="group" aria-label={t("Statistics period")} className="flex flex-wrap gap-2">
               {PERIODS.map((p) => (
@@ -82,12 +82,12 @@ export function DecisionStatistics() {
             )}
             {history.length > 0 && (
               <section aria-label={t("Earlier periods")}>
-                <Card title="Earlier periods" subtitle="Calls (BUY or SELL) of all valid answers, and the total R of the PAPER trades." padded={false}>
+                <Card title="Earlier periods" subtitle="Calls (BUY or SELL) of all valid answers. The total R of the PAPER trades belongs to the fused decision." padded={false}>
                   <DataTable rows={history} rowKey={(h) => h.from}
                     columns={[{ key: "from", header: "From", cell: (h) => h.from },
                       ...seen.map((s) => ({ key: s, header: s === "fusion" ? "Fused decision" : s, align: "right" as const, cell: (h: (typeof history)[number]) => {
                         const x = h.subjects.find((y) => y.subject === s);
-                        return x ? <>{x.calls} / {x.answers}{x.trades > 0 && <span className="block text-xs text-ink-3">{formatSigned(x.total_r, 2)} R</span>}</> : DASH;
+                        return x ? <>{x.calls} / {x.answers}{x.total_r !== null && x.trades > 0 && <span className="block text-xs text-ink-3">{formatSigned(x.total_r, 2)} R</span>}</> : DASH;
                       } }))]} />
                 </Card>
               </section>

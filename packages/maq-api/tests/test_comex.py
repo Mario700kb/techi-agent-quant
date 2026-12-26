@@ -340,17 +340,25 @@ def test_the_cost_command_can_only_ask(tmp_path: Path, capsys: pytest.CaptureFix
     with pytest.raises(ValueError):
         t.send("timeseries.get_range", {}, "db-x")
     assert t.main([]) == 0 and '"sent": false' in capsys.readouterr().out
-    asked = []
+    asked: list[tuple[str, str]] = []
 
-    def sender(call: str, fields: dict[str, str], key: str) -> float:
-        asked.append((call, fields["schema"]))
-        if fields["start"] == "2024-06-03":
+    def sender(call: str, fields: dict[str, str], key: str) -> object:
+        asked.append((call, fields.get("schema", "")))
+        if call == "metadata.get_dataset_condition":
+            return [{"date": fields["start_date"], "condition": "available"}, {"date": fields["end_date"], "condition": "degraded"}]
+        if fields.get("start") == "2024-06-03":
             raise urllib.error.HTTPError("u", 422, "no", None, None)  # type: ignore[arg-type]
         return 2.5
 
-    rows = t.ask(t.plan(("trades",)), "db-secret", sender, pause=0)
-    assert len(rows) == 6 and rows[0]["usd"] == 2.5 and rows[1]["error"] == "HTTP 422" and "db-secret" not in str(rows)
-    assert {s for _, s in asked} == {"trades"}
+    rows = t.ask(t.plan(("trades",)), "db-secret", sender)
+    week = [r for r in rows if r["start"] == "2024-06-03"]
+    assert len(rows) == 14 and rows[0]["usd"] == 2.5 and {r["error"] for r in week} == {"HTTP 422"} and "db-secret" not in str(rows)
+    assert [(r["period"], r["symbols"]) for r in rows] == [(r["period"], r["symbols"]) for r in t.plan(("trades",))]  # the order of the plan
+    exists = t.available("db-secret", sender)
+    assert exists["days 2019-01-01 to 2020-12-31"] == {"days": 2, "not_available": [{"date": "2020-12-31", "condition": "degraded"}]}
+    assert {c for c, _ in asked} <= set(t.CALLS) and {s for _, s in asked} == {"trades", ""}
+    for _, start, end in t.PERIODS:  # nothing outside the operator's periods is even priced
+        comex.check_window(*(datetime.fromisoformat(d).replace(tzinfo=UTC) for d in (start, end)), source="synthetic")
     assert t._NoRedirect().redirect_request(None, None, 302, "", {}, "https://elsewhere") is None
     key = tmp_path / "key"
     key.write_text("db-secret")

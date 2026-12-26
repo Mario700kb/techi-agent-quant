@@ -1,4 +1,4 @@
-"""A7 decision scorecard (``techi-decision-scorecard/3``): does an AI agent's vote carry information? Offline, pure.
+"""A7 decision scorecard (``techi-decision-scorecard/4``): does an AI agent's vote carry information? Offline, pure.
 
 Every recorded vote is measured, traded or not. Three things are kept apart and never added up:
 
@@ -13,18 +13,22 @@ Direction, for a vote with side s at decision t0 and horizon h (all in units of 
   control    = s x (mean move at the same London hour over ALL decisions of EARLIER sessions whose move had ended): the drift
                anybody had
   edge_gross = gross - control
+  edge_every = gross - s x (the same mean over EVERY hour) - cost
   edge_net   = edge_gross - cost; cost = the spread on the paying side (BUY at the entry, SELL at the exit) + slippage
 The figure of a session is therefore final once the session is over: nothing later changes it.
 
-It never ends and may be read every day. The verdict is about two sums over the sessions, ``edge_net`` and the plain result
+It never ends and may be read every day. The verdict is about three sums over the sessions, ``edge_net``, ``edge_every`` and the plain result
 gross - cost, against a boundary (``boundary``) that holds at EVERY look together: looking often does not make a chance result
-likelier. BOTH must cross it: the first alone would reward a call against the past mean (the error of the control is known
-before the call), the second alone a rising market. The votes of one
+likelier. ALL must cross it. ``edge_net`` alone would reward a call against the past mean (the error of the control is known
+before the call); the plain result alone a rising market; these two together a BUY only at the hours that LOOK weaker than the
+others while the market rises: those hours are mostly weak by chance, and ``edge_every`` takes the rise away. What the past says
+about an hour lies between its own mean and the mean of every hour, so somebody who knows only the past beats one of them, not both. The votes of one
 session count as one observation. An agent is judged AS OPERATED, all its versions together, and every vote names its
 version. Models, prompts, context and fusion may change at any time, also after somebody read this: what a session adds is
 compared with nothing but the past, so a change cannot turn luck into a verdict. Only the rules of the measurement are fixed
 (``PROTOCOL``, ``protocol_sha256``): a change of them is a new protocol. Protocols 1 (fixed versions) and 2 (one look on a
-fixed date) were never started: the operator refused a freeze and a waiting date (2026-12-26).
+fixed date) were never started: the operator refused a freeze and a waiting date (2026-12-26). Nor was 3 (two sums): a check
+found that it could call an agent informed that knew nothing, in a steadily rising market.
 
 The live reader and its data gate are in ``scorecard_live``. Nothing here is imported by the live path, and no result changes
 a prompt, a weight or a strategy by itself.
@@ -49,7 +53,7 @@ from maq_api.intelligence import counterfactual as cf
 from maq_api.research.scalp_stats import Rows, block_bootstrap, session_interval
 from maq_api.scalping.schedule import session_date
 
-SCHEMA: Final = "techi-decision-scorecard/3"
+SCHEMA: Final = "techi-decision-scorecard/4"
 AGENTS: Final = ("claude", "deepseek", "gemini", "gpt", "nvidia")
 FUSION: Final = "fusion"
 SUBJECTS: Final = (*AGENTS, FUSION)
@@ -69,14 +73,14 @@ PROTOCOL: Final[dict[str, Any]] = {
     "unit": "ATR14 of M15: the mean of the last 14 true ranges of the completed bars recorded with the run; never the "
             "number shown to the agents, whose definition may change",
     "control": "same London hour, all decisions of EARLIER sessions whose move had ended before this decision; fewer than 20 of them: every hour of earlier sessions; still "
-               "fewer: the decision only warms the control up and is not measured",
-    "statistics": {"unit": "the sum over one session of edge_net, and that of gross - cost: both must cross", "boundary": "normal mixture, valid at every look together",
+               "fewer: the decision only warms the control up and is not measured. The mean of every hour is the second control",
+    "statistics": {"unit": "the sum over one session of edge_net, of edge_every and of gross - cost: all three must cross", "boundary": "normal mixture, valid at every look together",
                    "mixture_sessions": 10, "alpha_one_sided": 0.025, "correction": "alpha / 6 subjects", "min_sessions": 20,
                    "resamples": 2000, "ci": 0.95, "version_min_votes": 100, "version_min_sessions": 20},
     "verdicts": {
-        "carries_information": "both sums crossed the upper boundary: may be PROPOSED for a shadow experiment. It is about the "
+        "carries_information": "all three sums crossed the upper boundary: may be PROPOSED for a shadow experiment. It is about the "
                                "agent as operated so far, not about its latest version",
-        "does_not_pay": "both sums crossed the lower boundary: its calls, taken alone, do not pay their costs; leaving the agent out "
+        "does_not_pay": "all three sums crossed the lower boundary: its calls, taken alone, do not pay their costs; leaving the agent out "
                         "of the fusion needs its own test",
         "not_known_yet": "neither; reported as such, never as 'almost'",
         "too_few_sessions": "calls in fewer sessions than the minimum",
@@ -162,6 +166,7 @@ class Row:
     gross: float
     control: float
     cost: float
+    every_hour: float  # the control over every hour
 
     @property
     def edge_gross(self) -> float:
@@ -170,6 +175,10 @@ class Row:
     @property
     def edge_net(self) -> float:
         return self.edge_gross - self.cost
+
+    @property
+    def edge_every(self) -> float:
+        return self.gross - self.every_hour - self.cost
 
     @property
     def result(self) -> float:
@@ -212,16 +221,20 @@ class Market:
 
     def control(self, d: Decision, h: int) -> float | None:
         """The mean move at this hour in EARLIER sessions, ended before this decision (every hour when there are too few); None = still warming up."""
-        for hour in (d.hour, None):
-            days, sums = self._past.get((h, hour), ([], [(0.0, 0)]))
-            k = bisect_left(days, d.session)
-            total, n = sums[k]
-            for ended, move in self._ends.get((h, hour, days[k - 1]), ()) if k else ():
-                if ended > d.t0:
-                    total, n = total - move, n - 1
-            if n >= MIN_CONTROL:
-                return total / n
-        return None
+        own = self._mean_before(d, h, d.hour)
+        return self.every_hour(d, h) if own is None else own
+
+    def every_hour(self, d: Decision, h: int) -> float | None:
+        return self._mean_before(d, h, None)
+
+    def _mean_before(self, d: Decision, h: int, hour: int | None) -> float | None:
+        days, sums = self._past.get((h, hour), ([], [(0.0, 0)]))
+        k = bisect_left(days, d.session)
+        total, n = sums[k]
+        for ended, move in self._ends.get((h, hour, days[k - 1]), ()) if k else ():
+            if ended > d.t0:
+                total, n = total - move, n - 1
+        return total / n if n >= MIN_CONTROL else None
 
     def outcome(self, d: Decision, side: int, h: int) -> tuple[float, float] | None:
         """(gross move, cost) of a call, in ATR."""
@@ -232,8 +245,8 @@ class Market:
         return side * (after[0] - d.bid) / d.atr, (spread + self.fee) / d.atr
 
     def row(self, d: Decision, side: int, h: int) -> Row | None:
-        found, control = self.outcome(d, side, h), self.control(d, h)
-        return None if found is None or control is None else Row(d, side, found[0], side * control, found[1])
+        found, control, every = self.outcome(d, side, h), self.control(d, h), self.every_hour(d, h)
+        return None if found is None or control is None or every is None else Row(d, side, found[0], side * control, found[1], side * every)
 
     def rows(self, side_of: Callable[[Decision], int], h: int) -> list[Row]:
         return [r for d in self.decisions if (r := self.row(d, side_of(d), h)) is not None]
@@ -279,31 +292,32 @@ def boundary(squares: float, sessions: int, alpha: float) -> float:
 
 def verdict(rows: Sequence[Row]) -> dict[str, Any]:
     """The only test of the scorecard, for one subject: its session totals in order, against the boundary at each of them. ``strength``
-    is that of the weaker of the two sums, 0 while they disagree."""
+    is that of the weakest of the three sums, 0 while they disagree."""
     rule = PROTOCOL["statistics"]
     alpha = rule["alpha_one_sided"] / len(SUBJECTS)
-    totals: dict[str, tuple[float, float]] = {}
+    totals: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
     for r in rows:
-        edge, result = totals.get(r.decision.session, (0.0, 0.0))
-        totals[r.decision.session] = (edge + r.edge_net, result + r.result)
+        for i, value in enumerate((r.edge_net, r.edge_every, r.result)):
+            totals[r.decision.session][i] += value
     found, since = "not_known_yet", None
-    total = squares = limit = plain = plain_squares = strength = 0.0
+    sums, squares, limits, strength = [0.0] * 3, [0.0] * 3, [0.0] * 3, 0.0
     for k, day in enumerate(sorted(totals), 1):
-        total, squares = total + totals[day][0], squares + totals[day][0] ** 2
-        plain, plain_squares = plain + totals[day][1], plain_squares + totals[day][1] ** 2
-        limit, other = boundary(squares, k, alpha), boundary(plain_squares, k, alpha)
-        a, b = total / limit if limit > 0 else 0.0, plain / other if other > 0 else 0.0
-        strength = min(a, b) if a > 0 and b > 0 else max(a, b) if a < 0 and b < 0 else 0.0
+        sums = [s + x for s, x in zip(sums, totals[day], strict=True)]
+        squares = [s + x * x for s, x in zip(squares, totals[day], strict=True)]
+        limits = [boundary(s, k, alpha) for s in squares]
+        each = [s / limit if limit > 0 else 0.0 for s, limit in zip(sums, limits, strict=True)]
+        strength = min(each) if min(each) > 0 else max(each) if max(each) < 0 else 0.0
         if k >= rule["min_sessions"] and abs(strength) >= 1:
             now = "carries_information" if strength > 0 else "does_not_pay"
             if now != found:
                 found, since = now, day
     if len(totals) < rule["min_sessions"]:
         found = "too_few_sessions"
-    n = len(rows)
+    n, (total, every, plain), limit = len(rows), sums, limits[0]
     return {"verdict": found, "since": since, "calls": n, "sessions": len(totals),
             "strength": round(strength, 4) if limit > 0 else None,  # 1 or -1 = at the boundary
             "edge_net_atr": round(total / n, 6) if n else None, "result_atr": round(plain / n, 6) if n else None,
+            "edge_every_hour_atr": round(every / n, 6) if n else None,
             "range_at_every_look": [round((total - limit) / n, 6), round((total + limit) / n, 6)] if n and limit > 0 else None}  # fmt: skip
 
 
