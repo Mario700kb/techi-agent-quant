@@ -655,6 +655,9 @@ Doc: `docs/phase-3/MARKET_AND_DECISION_INTELLIGENCE.md`; scorecard: `docs/phase-
 - `research/comex.GRANTS`: a use opens only with the reference of a written licence confirmation (a reviewed commit). `features/orderflow.py`
   is point in time: leading contract from the previous session, a figure only after its interval, arrival and delay. No live module reads it.
 - `tools/research/databento_cost.py` calls the metadata functions in `CALLS` only: never add a download or an order.
+  `databento_buy.py` buys only its approved lists, each under its own limit; another purchase needs the operator's approval and a reviewed change.
+- COMEX files stay on the operator's computer. A script that reads them prints PASS or FAIL, never a price or a derived figure: its output may reach
+  a hosted model. `intelligence/comex_replay.py` is a LAB link to the factory's rules; a run on real data is a counted trial and needs approval.
 - `intelligence/specialists.py` is a LAB comparison; it is imported by no live module.
 
 ## Research jobs and engine (IRE)

@@ -925,7 +925,7 @@ def test_only_the_host_command_imports_the_scorecard() -> None:
         modules = {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         if any(x.split(".")[-1] in ("scorecard", "scorecard_live") for x in names | modules):
             users.add(path.relative_to(source).as_posix())
-    assert users == {"cli.py", "intelligence/comex_value.py", "intelligence/scorecard_live.py"}
+    assert users == {"cli.py", "intelligence/comex_replay.py", "intelligence/comex_value.py", "intelligence/scorecard_live.py"}
 
 
 def test_correlation_equals_the_standard_library() -> None:

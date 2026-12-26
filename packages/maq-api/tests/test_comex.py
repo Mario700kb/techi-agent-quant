@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import math
 import random
 import urllib.error
@@ -11,11 +12,15 @@ from pathlib import Path
 
 import pytest
 
+from maq_api.factory.spec import load
 from maq_api.features import orderflow as of
 from maq_api.features.multiseries import Series
+from maq_api.intelligence import comex_replay as cr
 from maq_api.intelligence import comex_value as cv
 from maq_api.intelligence.scorecard import Decision, Vote
-from maq_api.research import comex
+from maq_api.research import comex, rule_screen
+
+from .test_generator_v9 import BOTH, HOURS, _rules
 
 ROOT = Path(__file__).resolve().parents[3]
 T0 = datetime(2024, 6, 4, 13, 0, tzinfo=UTC)
@@ -163,6 +168,8 @@ def test_quality_names_what_is_wrong() -> None:
     good = [trade(i, 1 if i % 2 else -1, n=i) for i in range(200)]
     assert of.quality(good)["usable"] is True and of.quality(good)["delay_ms"]["median"] == pytest.approx(1.0, abs=0.01)
     assert of.quality([])["usable"] is False
+    twice = of.quality([*good[:9], good[8], *good[9:]])  # one order that traded twice at one price: two trades, no duplicate
+    assert twice["usable"] is True and (twice["repeated_prints"], twice["duplicates"]) == (1, 0)
     for rows, name in (([*good, good[0]], "duplicates"), ([*good, trade(300, 1, late=-1, n=999)], "received_before_event"),
                        ([*good, trade(300, 1, 2350.03, n=999)], "off_the_price_step"), ([*good, trade(300, 1, size=0, n=999)], "not_positive"),
                        ([trade(i, 0, n=i) for i in range(50)], "unnamed_side"), ([trade(i, 1, late=5, n=i) for i in range(50)], "late")):  # fmt: skip
@@ -216,6 +223,12 @@ def test_the_window_is_that_of_the_capture_and_a_continuous_name_is_no_contract(
     edge = f"{ns + 100_000},{ns - 100_000},0,1,42,T,B,0,2350100000000,2,0,100,7,GCQ4"  # matched before midnight, captured after it
     kept = list(comex.parse([HEAD, edge, line(), line(symbol="GC.v.0")], source="synthetic", skipped=left, **WINDOW))
     assert len(kept) == 1 and left == {"before_the_window": 1, "not_a_contract": 1}
+    named = list(comex.parse([HEAD, line(symbol="GC.v.0")], source="synthetic", names={"42": "GCQ4"}, **WINDOW))
+    assert [t.contract for t in named] == ["GCQ4"] and list(comex.parse([HEAD, line()], source="synthetic", names={}, **WINDOW)) == []
+    # such a file holds one contract at a time: no choice is needed, and two in one interval are refused
+    assert [c.contract for c in of.cells([trade(1, 1), trade(61, 1, contract="GCZ4")], 1, None)] == ["GCQ4", "GCZ4"]
+    with pytest.raises(ValueError, match="two contracts"):
+        of.cells([trade(1, 1), trade(2, 1, contract="GCZ4")], 1, None)
 
 
 def test_synthetic_is_a_word_and_opens_no_protected_or_used_date() -> None:
@@ -232,7 +245,9 @@ def test_a_row_outside_the_declared_window_refuses_the_file() -> None:
 
 
 def test_real_data_are_closed_and_stay_inside_the_periods(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert set(comex.GRANTS.values()) == {None}
+    open_uses = {k for k, v in comex.GRANTS.items() if v is not None}
+    assert open_uses == {"internal_backtest", "local_storage"} and "internal business purposes" in comex.LICENCE
+    monkeypatch.setitem(comex.GRANTS, "internal_backtest", None)
     ask = {"source": "authorized_dev", "authorization_ref": "x"}
     day = timedelta(days=1)
     with pytest.raises(comex.ComexClosed, match="written confirmation"):
@@ -263,10 +278,11 @@ def test_nothing_goes_to_a_hosted_model_without_its_own_permission(monkeypatch: 
 
 
 def test_no_live_module_reads_comex() -> None:
-    allowed = {"features/orderflow.py", "research/comex.py", "intelligence/comex_value.py", "routes/market_context.py", "features/external.py"}
+    allowed = {"features/orderflow.py", "research/comex.py", "intelligence/comex_value.py", "routes/market_context.py", "features/external.py",
+               "intelligence/comex_replay.py"}  # fmt: skip
     source = ROOT / "packages/maq-api/src/maq_api"
     users = {str(p.relative_to(source)) for p in source.rglob("*.py")
-             if any(w in p.read_text() for w in ("features.orderflow", "import orderflow", "research.comex", "import comex", "comex_value"))}
+             if any(w in p.read_text() for w in ("features.orderflow", "import orderflow", "research.comex", "import comex", "comex_value", "comex_replay"))}
     assert users <= allowed
 
 
@@ -323,6 +339,53 @@ def test_few_changes_give_no_verdict_and_rules_never_open_a_trade() -> None:
     assert [cv.keeps("confirm", 1, f) for f in (1, 0, -1)] == [True, False, False]
     silent = [cv.with_flow([d], {})[0] for d in system(0.5, sessions=50)]
     assert cv.evaluate(silent, "intraday", resamples=200)["tests"]["veto:15"]["changed"] == 0
+
+
+# --------------------------------------------------------------------------- a factory rule replayed beside the flow
+def market(knowledge: float, days: int = 124, seed: int = 4) -> tuple[rule_screen.Frame, list[of.Cell]]:
+    """Five-minute gold bars of a random walk, and one-minute flow that knows the share ``knowledge`` of the next hour's moves."""
+    rng, price, start = random.Random(seed), 2000.0, datetime(2024, 2, 5, tzinfo=UTC)
+    times = [t for n in range(days * 288) if (t := start + timedelta(minutes=5 * n)).weekday() < 5]
+    rows = []
+    for _ in times:
+        path = [price, *(price + rng.gauss(0, 1) for _ in range(3))]
+        rows.append({"open": price, "high": max(path), "low": min(path), "close": path[-1]})
+        price = path[-1]
+    frame = rule_screen.Frame("M5", 5, "fixed_utc", times, {k: [r[k] for r in rows] for k in rule_screen.PRICES})
+    made = []
+    for i in range(1, len(times) - 12):  # the flow of the five minutes BEFORE a bar knows the hour after its open
+        up = (rows[i + 12]["open"] > rows[i]["open"]) if rng.random() < knowledge else rng.random() < 0.5
+        for m in range(5):
+            made.append(of.Cell(times[i - 1] + timedelta(minutes=m), 1, "GCJ4", 2000, 2000, 2000, 2000, *((9, 1) if up else (1, 9)), trades=2))
+    return frame, made
+
+
+def replay(knowledge: float, cut: float = 1.0, days: int = 124) -> dict:  # type: ignore[type-arg]
+    bars, flow = market(knowledge, days)
+    start, end = bars.times[0], bars.times[-1]
+    found = cr.decisions(load(_rules(BOTH, filters=HOURS)), bars, bars, start, end, lambda _: 0.2, "intraday")
+    assert found == sorted(found, key=lambda d: d.t0) and all(b.t0 - a.t0 >= timedelta(hours=1) for a, b in itertools.pairwise(found))
+    first = found[0]
+    i = bars.times.index(first.t0)
+    assert first.bid == bars.prices["open"][i] and first.exits[15] == (bars.prices["open"][i + 3], bars.prices["open"][i + 3] + 0.2)
+    return cr.evaluate(found, [c for c in flow if (c.start.day * 7 + c.start.hour) % 100 < 100 * cut], "intraday", source="synthetic",
+                       start=start, end=end, resamples=300)  # fmt: skip
+
+
+def test_a_factory_rule_is_judged_beside_the_flow() -> None:
+    knows, noise = replay(0.7), replay(0.0)
+    assert knows["verdicts"]["veto:60"] == "adds_value" and min(knows["coverage"]) >= cr.MIN_COVERAGE
+    assert set(noise["verdicts"].values()) == {"no_added_value_shown"}
+    assert not any(knows["restrictions"].values()) and knows["delays_seconds"] == [2.0, 4.0]
+
+
+def test_missing_flow_gives_no_verdict_and_real_data_need_the_operators_reference() -> None:
+    assert set(replay(0.7, cut=0.5)["verdicts"].values()) == {"not_enough_coverage"}
+    ask = {"start": WINDOW["start"], "end": WINDOW["end"], "source": "authorized_dev"}
+    with pytest.raises(comex.DataGateClosed):
+        cr.evaluate([], [], "intraday", **ask)
+    with pytest.raises(comex.ComexClosed, match="outside the declared window"):
+        cr.evaluate([], [cell(3000, 1, 1)], "intraday", authorization_ref="x", **ask)
 
 
 # --------------------------------------------------------------------------- cost command

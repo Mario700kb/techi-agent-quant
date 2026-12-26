@@ -1,7 +1,6 @@
 """Order flow of COMEX gold futures from trade prints (``techi-features-orderflow/1``): pure, causal, standard library only.
 
-LAB. Nothing here reads a file, a database or a feed, and no live module imports it. It runs on synthetic trades until the data
-and the licence exist (``research.comex``).
+LAB. Nothing here reads a file, a database or a feed, and no live module imports it. Which data may be used is ``research.comex``.
 
 A trade carries the side of its AGGRESSOR (buy +1, sell -1, 0 = the exchange named none: implied and spread trades). Trades become
 ``Cell``s (one contract, one interval). A cell is known from ``known_at`` on: the later of its end and the arrival of its last trade,
@@ -17,6 +16,7 @@ in the prints.
 from __future__ import annotations
 
 import bisect
+import functools
 import itertools
 import math
 import re
@@ -150,19 +150,22 @@ def session_volume(trades: Iterable[Trade]) -> dict[date, dict[str, int]]:
 
 
 # --------------------------------------------------------------------------- cells
-def cells(trades: Iterable[Trade], minutes: int, front: Mapping[date, str]) -> list[Cell]:
-    """The cells of the front contract of each session, in time order. An interval without a trade has no cell."""
+def cells(trades: Iterable[Trade], minutes: int, front: Mapping[date, str] | None) -> list[Cell]:
+    """The cells of the front contract of each session, in time order. An interval without a trade has no cell. ``front`` None: the
+    file holds one contract at a time, chosen by the vendor from the volume of the day before; two in one interval are refused."""
     if minutes <= 0 or 60 % minutes:  # a longer one would join two sessions, and with them two contracts
         raise ValueError("the interval must divide an hour")
     made: dict[datetime, Cell] = {}
     for t in sorted(trades, key=lambda t: (t.at, t.sequence)):
-        if front.get(session_date(t.at)) != t.contract:
+        if front is not None and front.get(session_date(t.at)) != t.contract:
             continue
         minute = t.at.hour * 60 + t.at.minute
         start = t.at.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(minutes=minute // minutes * minutes)
         c = made.get(start)
         if c is None:
             c = made[start] = Cell(start, minutes, t.contract, t.price, t.price, t.price, t.price)
+        elif c.contract != t.contract:
+            raise ValueError(f"two contracts in one interval: {c.contract}, {t.contract}")
         c.high, c.low, c.close = max(c.high, t.price), min(c.low, t.price), t.price
         c.buy += t.size * (t.side > 0)
         c.sell += t.size * (t.side < 0)
@@ -178,13 +181,19 @@ def known(all_cells: Sequence[Cell], at: datetime, delay: timedelta) -> list[Cel
     return [c for c in all_cells if c.known_at(delay) <= at]
 
 
+@functools.lru_cache(maxsize=1 << 18)
+def _session(at: datetime) -> date:
+    """``session_date`` of a cell: every view asks it again for the same cells."""
+    return session_date(at)
+
+
 def _run(seen: Sequence[Cell]) -> list[Cell]:
     """The newest cells of one contract and one session: no window reaches further back."""
     if not seen:
         return []
-    last = (seen[-1].contract, session_date(seen[-1].start))
+    last = (seen[-1].contract, _session(seen[-1].start))
     k = len(seen)
-    while k and (seen[k - 1].contract, session_date(seen[k - 1].start)) == last:
+    while k and (seen[k - 1].contract, _session(seen[k - 1].start)) == last:
         k -= 1
     return list(seen[k:])
 
@@ -324,14 +333,18 @@ def side(found: Mapping[str, Any]) -> int:
 
 # --------------------------------------------------------------------------- quality and clocks
 def quality(trades: Sequence[Trade], *, late: timedelta = timedelta(seconds=1)) -> dict[str, Any]:
-    """What is wrong with a file of trades. Nothing is repaired; a duplicate is counted and named."""
+    """What is wrong with a file of trades, in the order of the file. Nothing is repaired.
+
+    One order can trade several times at one price and size within one message: such repeated prints are trades and are only counted
+    (checked against the order-book file of 2024-06-04, 2026-12-27). A duplicate is a message that comes back after another one."""
     if not trades:
         return {"trades": 0, "usable": False, "problems": ["no trades"]}
     delay = sorted((t.received - t.at).total_seconds() for t in trades)
     volume = sum(t.size for t in trades)
     keys = [(t.contract, t.sequence, t.at, t.price, t.size, t.side) for t in trades]
+    messages = [k for k, _ in itertools.groupby((t.sequence, t.at) for t in trades)]  # one message can hold several contracts
     found = {
-        "duplicates": len(keys) - len(set(keys)),
+        "duplicates": len(messages) - len(set(messages)), "repeated_prints": len(keys) - len(set(keys)),
         "out_of_order": sum(b.received < a.received for a, b in itertools.pairwise(trades)),
         "received_before_event": sum(d < 0 for d in delay), "not_positive": sum(t.price <= 0 or t.size <= 0 for t in trades),
         "off_the_price_step": sum(abs(t.price / TICK - round(t.price / TICK)) > 1e-6 for t in trades),

@@ -7,7 +7,7 @@ path. **Installed 2026-12-26** (v03.37.0-rc1, then v03.37.1-rc1).
 |---|---|---|
 | Market context | `services/market_context.py` | On in production (`TECHI_MARKET_CONTEXT=1`); off by default |
 | Decision statistics | `services/decision_stats.py` | Active; read only |
-| COMEX order flow | `features/orderflow.py`, `research/comex.py`, `intelligence/comex_value.py` | Works on synthetic trades; closed for real data |
+| COMEX order flow | `features/orderflow.py`, `research/comex.py`, `intelligence/comex_value.py` | Checked on one real week (2024-06-03 to 07); local research only |
 | Agents by function | `intelligence/specialists.py` | LAB comparison only |
 
 The measurement of the agents' forecasts has its own document: [A7 decision scorecard](A7_DECISION_SCORECARD.md).
@@ -60,7 +60,19 @@ A section `market_context` in the snapshot of XAUUSD analyses. Production sends 
 
 ## COMEX order flow
 
-Closed for real data: no file was bought and no written licence exists (`comex.GRANTS`, every use `None`).
+**Open since 2026-12-27 for local research with fixed rules; closed for machine learning, hosted models and live use** (`comex.GRANTS`). Databento's
+licensing FAQ: "You do NOT need a license to access historical (T+1) data"; its User Agreement 1.1 allows use "solely for its internal business
+purposes" and 1.5(e) forbids "any purpose prohibited by the relevant Third-Party Provider". The rights end with the account (9.3).
+
+**The sample** (bought 2026-12-27 for 2.28 USD of the credit, limit 3 USD; `tools/research/databento_buy.py`): one week of `tbbo` and `mbp-1`, one day of
+`mbo`. The files stay on the operator's computer. `tools/research/comex_sample_check.py` prints PASS or FAIL only, because its reader may be a hosted
+model; the figures stay in a local file.
+
+- `mbp-1` holds every trade of `tbbo` with the same quote before it, so the cheaper schema is enough.
+- The order-book file holds the same trades one by one. Clocks of GC and XAUUSD agree (five-minute bars: a shift below that is not visible).
+- Our choice of the leading contract is the vendor's. No figure read the future, no volume was lost.
+- Two checks failed first. Repeated prints of one message were taken for duplicates: they are trades, and the rule was corrected. A file asked for as
+  `GC.v.0` does not name its contract: `comex.parse(names=)` takes it from the vendor's free table.
 
 | Figure | Data needed |
 |---|---|
@@ -85,13 +97,17 @@ keeps only those it supports (`confirm`). It counts only if the result improves 
 halves of the period, and still so at twice the delay. The second condition matters: a system that loses its costs improves by leaving out any trade. Scalping: 1, 5, 15 minutes. Intraday: 15, 60 minutes. There are no
 recorded AI decisions in the open periods, so this first works for strategies replayed on those years, not for the agents.
 
+**Backtest link** (`intelligence/comex_replay.py`, `techi-comex-replay/1`): takes a Strategy Factory rule and its registered bars, prices each signal at the
+next open, and asks `techi-comex-value/1` whether the signals the flow opposes are worse, at 2 and at 4 seconds of delay. No verdict below 90 % flow
+coverage. Tested on synthetic data only: no strategy was run on the sample. The strategy's own stop, target and position rules are not replayed.
+
 **Where it would connect, after licence and proof**
 
 | User | Interface that exists |
 |---|---|
 | Intraday agents and Fusion | One item `comex` of the market context (`comex.context_item`); refused until derived figures and hosted AI are confirmed |
 | Scalping | A veto before an entry, as a new protocol; never a change of a running one |
-| Strategy Factory | The source `comex_gc_trades` in `features/external.py`, status `disabled` |
+| Strategy Factory | LAB: `comex_replay`. Campaigns: the source `comex_gc_trades` in `features/external.py`, status `disabled` |
 | Learning | Only through strategies tested with it, by the rules in force |
 
 **Costs.** `tools/research/databento_cost.py` asks Databento's free metadata service for a day, a week, a month and the periods, in `trades`,
@@ -100,7 +116,7 @@ recorded AI decisions in the open periods, so this first works for strategies re
 **CME and AI (found 2026-12-26, not confirmed for this purchase).** CME's licence notice of June 2026 forbids the use of its information for machine
 learning, AI or language models, including training and automated signals, for most customers from 17 September 2026. A notice of 1 December 2026 is
 reported to allow more to non-professional users from March 2027, with AI models that run locally only. Whether either binds a buyer of history
-through Databento is open. Until a written answer: no COMEX figure goes to a hosted agent, no model is trained on it, and nothing is downloaded.
+through Databento is open. Until a written answer: no COMEX figure goes to a hosted agent and no model is trained on it.
 
 **The local way (preferred).** The order flow figures are arithmetic and need no AI. Our own code can compute them on our own computer and a fixed rule can
 oppose or support a decision after the agents voted, without showing them anything. Two consequences: strategies tested with COMEX stay out of Learning,
