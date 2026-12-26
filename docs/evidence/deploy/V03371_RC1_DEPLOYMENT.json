@@ -1,0 +1,33 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.37.1-rc1: market context 2 for the Intraday agents; no PAPER result for one agent; scorecard protocol 4 (closed)",
+  "release_commit": "820577b45b7c (API and dashboard; the research worker stays on 6997d9927129)",
+  "commits": [
+    "820577b"
+  ],
+  "approval": "operator, 2026-12-26 (chat): commit and push of the package, Full CI and Security once and, if they pass, the installation of part B with one API restart. Not approved: a data download before the cost and the rights are confirmed, any change of Scalping protocol 6, Fusion, risk or the models",
+  "images": {
+    "api": "sha256:55a5fd8da183e14731b142d32e4d81426f1d5fa6da688bae8f8be9ff58fef96e (commit 820577b45b7c; grype 0 critical)",
+    "others": "unchanged (research worker 4f883e8529b6, research sandbox engine 0aa524da1fa1, mt5, mt5-ea, postgres, proxy)"
+  },
+  "previous_images": {
+    "api": "sha256:d64541b0622a681f6ec7e0987e5601e48f3d08922e83ffadf1cd3f15f079f0fd (v03.37.0-rc1)"
+  },
+  "dashboard": "release 6589dc54b84d (commit 820577b45b7c; npm audit 0 high, 0 critical); before: e57c78876c64 (commit 3b26a5e5b370)",
+  "settings": "unchanged (TECHI_MARKET_CONTEXT=1); no Compose file and no host tool changed",
+  "qa": "Full CI (52016251908) and Security (52016255074) success on 820577b at the second attempt. At the first one test failed in both and in Fast: test_loaded_contract, whose 15 minute old analysis belonged to the session before because the run fell into the first minutes after 17:00 New York. Reproduced by moving the session change, corrected in the test only (2247731, Fast success), and the failed parts repeated on the unchanged release commit. API image: supply chain attested. The new context was read before the installation with the live terminal, read-only and without an AI call. All checks and dry runs passed on the host",
+  "migration": "none (0027)",
+  "backups": [
+    "techi-backup-20261226T223724Z (verified by techi-deploy)"
+  ],
+  "deploy": "2026-12-26, gold market closed, nothing queued: 22:38:45Z api container recreated, once; 22:38:55Z dashboard switched",
+  "observation": "5 minutes (to 22:44:01Z): clean, 0 restarts",
+  "post_checks": "facts and open positions identical before and after; only the api container changed; locks True/False/False; no error line in the log; Scalping protocol 6 still running (f5f5d38e). Context techi-market-context/2 on: all series read in 0.28 s, sessions, dollar, silver and the trend on M15, H1 and H4 ok, events unavailable until the calendar starts. Decision statistics /2 in 0.67 s, R only for the fused decision. Scorecard protocol e7c7ea6435df, OD-07 decision None. COMEX: every grant None. No AI call was made",
+  "rollback": "software.sh rollback (api image above, dashboard back to e57c78876c64, the context stays on in its version 1). Dry run passed",
+  "open": [
+    "no analysis has run with the context yet: the first ones come after the market opens on 2026-12-27 23:00 UTC (tasks/market-intelligence-check-20261227/check.sh)",
+    "none of the seven US releases falls in the week of 28 December",
+    "shortened US holiday sessions of the broker are not known; the agents are told so",
+    "OD-07 stays open: the scorecard measures nothing"
+  ]
+}

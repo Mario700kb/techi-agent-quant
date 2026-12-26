@@ -1,7 +1,7 @@
 # Market, COMEX and decision intelligence
 
 One package, 2026-12-26 ([OD-53](DECISIONS.md#od-53)). Four parts on the existing architecture: no new engine, table, scheduler or order
-path. **Installed 2026-12-26** (v03.37.0-rc1).
+path. **Installed 2026-12-26** (v03.37.0-rc1, then v03.37.1-rc1).
 
 | Part | Code | State |
 |---|---|---|
@@ -14,7 +14,7 @@ The measurement of the agents' forecasts has its own document: [A7 decision scor
 
 ## Market context
 
-A section `market_context` in the snapshot of XAUUSD analyses. Production sends `techi-market-context/1`; `/2` is developed and not installed.
+A section `market_context` in the snapshot of XAUUSD analyses. Production sends `techi-market-context/2` since v03.37.1-rc1.
 
 | Item | Content | Source |
 |---|---|---|
@@ -34,7 +34,7 @@ A section `market_context` in the snapshot of XAUUSD analyses. Production sends 
   releases rest on the government's annual schedule, because the agency's own page refuses automated reading. The dates must be
   compared again from time to time; after 120 days the section says so itself.
 - **Side effect:** the first read adds XAGUSD to the terminal's symbol list.
-- **What `/2` changes** (2026-12-26, not installed):
+- **What `/2` changed** (2026-12-26; no analysis ran with `/1`):
   - `covers` tells the agents that the list holds seven US releases only, and that an empty list never means that nothing is scheduled. This
     matters at once: none of the seven falls in the week of 28 December. Fed dates are marked `tentative`.
   - The calendar starts with the trading day (17:00 New York), so it is there from Sunday's opening.
@@ -101,6 +101,10 @@ recorded AI decisions in the open periods, so this first works for strategies re
 learning, AI or language models, including training and automated signals, for most customers from 17 September 2026. A notice of 1 December 2026 is
 reported to allow more to non-professional users from March 2027, with AI models that run locally only. Whether either binds a buyer of history
 through Databento is open. Until a written answer: no COMEX figure goes to a hosted agent, no model is trained on it, and nothing is downloaded.
+
+**The local way (preferred).** The order flow figures are arithmetic and need no AI. Our own code can compute them on our own computer and a fixed rule can
+oppose or support a decision after the agents voted, without showing them anything. Two consequences: strategies tested with COMEX stay out of Learning,
+because its lessons go to a hosted model; and history is enough for research only, a live rule needs a licensed live feed.
 
 ## Agents by function
 

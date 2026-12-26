@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03370_RC1_DEPLOYMENT.json`](evidence/deploy/V03370_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03371_RC1_DEPLOYMENT.json`](evidence/deploy/V03371_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.37.0-rc1: Market, COMEX and decision intelligence (OD-53); the Intraday agents get the market context** |
-| Commits | `3b26a5e` |
-| Image digests (short) | api `d64541b0` |
+| Release | **v03.37.1-rc1: market context 2 for the Intraday agents; no PAPER result for one agent; scorecard protocol 4 (closed)** |
+| Commits | `820577b` |
+| Image digests (short) | api `55a5fd8d` |
 | Sandbox / engine identity | not recorded in this deployment record, engine `0aa524da` |
-| Backups | techi-backup-20261226T210108Z (verified by techi-deploy) |
-| Rollback target | software.sh context-off (context off, same release, one restart) or software.sh rollback (api image above, context off, dashboard back to 7c3ee1da68e3). Rollback dry run passed. The two host files... |
+| Backups | techi-backup-20261226T223724Z (verified by techi-deploy) |
+| Rollback target | software.sh rollback (api image above, dashboard back to e57c78876c64, the context stays on in its version 1). Dry run passed |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->

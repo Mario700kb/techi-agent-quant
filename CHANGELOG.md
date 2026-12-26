@@ -21,7 +21,7 @@ the release lines in Git, the deployment reports and the operator session memory
 - **State and release status:** current state is in [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md); release gates are
   in [docs/RELEASE_STATUS.md](docs/RELEASE_STATUS.md).
 
-## v03.6.0-rc1 … v03.37.0-rc1 (2026-12-01 … 2026-12-26): one entry per deployment record
+## v03.6.0-rc1 … v03.37.1-rc1 (2026-12-01 … 2026-12-26): one entry per deployment record
 
 Generated on 2026-12-22 from [`docs/evidence/deploy/*_DEPLOYMENT.json`](docs/evidence/deploy/) and checked by hand on a
 sample; the record is the authority for every detail (images, backups, QA, observation, rollback). Newest first. The
@@ -40,6 +40,7 @@ current production state is the generated block in [docs/PROJECT_STATE.md](docs/
 
 | Release | Date (UTC) | Commit | Migration | Scope | Approval | Record |
 |---|---|---|---|---|---|---|
+| v03.37.1-rc1 | 2026-12-26 | `820577b` | none (0027) | Market context 2: the agents read what the release calendar leaves out, and the first hour of the week is no longer called stale; the R of a PAPER trade belongs to the fused decision, no win rate for one agent; scorecard protocol 4 (closed, OD-07); API, dashboard `6589dc54b84d` | operator, 2026-12-26 | [V03371_RC1](docs/evidence/deploy/V03371_RC1_DEPLOYMENT.json) |
 | v03.37.0-rc1 | 2026-12-26 | `3b26a5e` | none (0027) | Market, COMEX and decision intelligence (OD-53): the Intraday agents get sessions, M15/H1/H4 trend, dollar, silver and the release calendar (`TECHI_MARKET_CONTEXT=1`); statistics of the agents by version; COMEX stays closed for real data; API, dashboard `e57c78876c64` | operator, 2026-12-26 | [V03370_RC1](docs/evidence/deploy/V03370_RC1_DEPLOYMENT.json) |
 | v03.36.1-rc1 | 2026-12-25 | `6997d99` | none (0027) | techi-generator/9 answers in a schema the provider accepts (`techi-wire-v9/2`; rc-0060 was refused); API and research worker | operator, 2026-12-25 | [V03361_RC1](docs/evidence/deploy/V03361_RC1_DEPLOYMENT.json) |
 | v03.36.0-rc1 | 2026-12-25 | `50f6c3e` | none (0027) | techi-generator/9: learning by mechanism across timeframes, feasibility checks before cost, explained empty slots; API, dashboard `7c3ee1da68e3` and research worker | operator, 2026-12-25 | [V03360_RC1](docs/evidence/deploy/V03360_RC1_DEPLOYMENT.json) |
