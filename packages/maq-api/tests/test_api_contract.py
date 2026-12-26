@@ -183,6 +183,12 @@ def test_loaded_contract(
     monkeypatch.setattr(
         analysis, "_synthetic_snapshot", lambda *a: {**synthetic(*a), "timestamp": sim_stamp}
     )
+    # The gold cycle below is 15 minutes old. In the quarter of an hour after 17:00 New York it belongs to yesterday's session and
+    # "today" of the decision statistics is empty (CI run 52016251908, 22:12 UTC). Everything here is one session.
+    from maq_api.services import decision_stats
+
+    today = decision_stats.session_date(now)
+    monkeypatch.setattr(decision_stats, "session_date", lambda at: today)
     samples.write_cycle(
         f"{now:%Y%m%dT%H%M%SZ}_EURUSD.json", samples.run_loop_cycle("EURUSD", now.isoformat())
     )
