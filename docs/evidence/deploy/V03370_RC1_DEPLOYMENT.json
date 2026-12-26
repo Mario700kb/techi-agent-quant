@@ -1,0 +1,35 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.37.0-rc1: Market, COMEX and decision intelligence (OD-53); the Intraday agents get the market context",
+  "release_commit": "3b26a5e5b370 (API and dashboard; the research worker stays on 6997d9927129)",
+  "commits": [
+    "3b26a5e"
+  ],
+  "approval": "operator, 2026-12-26 (chat): preparation and installation of the joint package from commit 3b26a5e with one API restart while the market is closed; the market context on if the checks pass, else off. Not approved: OD-07, a data purchase, real COMEX data, any change of quorum, weights, Fusion rules, Scalping protocol 6 or risk limits",
+  "images": {
+    "api": "sha256:d64541b0622a681f6ec7e0987e5601e48f3d08922e83ffadf1cd3f15f079f0fd (commit 3b26a5e5b370; grype 0 critical)",
+    "others": "unchanged (research worker 4f883e8529b6, research sandbox engine 0aa524da1fa1, mt5, mt5-ea, postgres, proxy)"
+  },
+  "previous_images": {
+    "api": "sha256:3acd2f0cf8ab3fa40c7328841f2b7a2b0940abfef8dadd383b837f5a08712051 (v03.36.1-rc1)"
+  },
+  "dashboard": "release e57c78876c64 (commit 3b26a5e5b370; npm audit 0 high, 0 critical); before: 7c3ee1da68e3 (commit 50f6c3e1fd2c)",
+  "settings": "TECHI_MARKET_CONTEXT=1 (new; default 0). Compose file compose.onprem.yaml b92fd8f061f6 and host tool techi_ops/deploy.py d397c67e70b0 installed first; the earlier files kept as *.pre-v03.37.0-rc1",
+  "qa": "Full CI, Security and Fast success on 3b26a5e. Before the installation, read-only with the live terminal and without an AI call: the request of each of the five agents with the context; bars of M15, H1 and H4 against each other; trend, dollar and silver against an independent calculation; missing and late data. Independent check of the two main review findings after their correction: the first holds with one remaining case, the second in part (see open). API image: supply chain attested. All checks and dry runs passed on the host",
+  "migration": "none (0027)",
+  "backups": [
+    "techi-backup-20261226T210108Z (verified by techi-deploy)"
+  ],
+  "deploy": "2026-12-26, gold market closed, nothing queued: 21:02:35Z api container recreated, once; 21:02:45Z dashboard switched",
+  "observation": "5 minutes (to 21:07:51Z): clean, 0 restarts",
+  "post_checks": "facts and open positions identical before and after; only the api container changed; locks True/False/False; no error line in the log; Scalping protocol 6 still running (f5f5d38e). Context on: all series read in 0.22 s; sessions, dollar, silver and the trend on M15, H1 and H4 ok, events unavailable until the calendar starts. Decision statistics computed in 0.8 s. COMEX: every grant None. OD-07 decision None. No AI call was made",
+  "rollback": "software.sh context-off (context off, same release, one restart) or software.sh rollback (api image above, context off, dashboard back to 7c3ee1da68e3). Rollback dry run passed. The two host files may stay: the earlier image ignores the setting",
+  "open": [
+    "no analysis has run with the context yet: tokens, cost and response time are estimates until the first one after the market opens",
+    "about 660 to 975 more input tokens an agent and 0.0033 USD an analysis are expected without events in the calendar",
+    "the calendar starts on 2026-12-28 New York date: events are unavailable for the first hours after the opening. It covers seven US releases only, and an empty list does not say so",
+    "an account switch seen by the monitor during the context read ends the attempt with AssertionError instead of a named refusal; nothing is sent, nothing is stored, the schedule tries again",
+    "the 12 second limit does not cover the quote and account read after it; a quote close to its age limit can pass it meanwhile, then the run is refused",
+    "scorecard (not started, OD-07 open): an agent that buys only at hours weaker than average in a steadily rising market can be called informed in up to 8.5 % of synthetic years"
+  ]
+}

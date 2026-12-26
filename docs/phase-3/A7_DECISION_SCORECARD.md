@@ -69,6 +69,8 @@ Synthetic study, one year, read after every session, 25 calls a session. `edge` 
 - **An agent that knows nothing** was called informed in at most 0.27 % of 1,500 years a case (0.42 % is meant): random calls, always BUY in a
   rising market, calls with or against the past mean. With `edge_net` alone the last one was called informed in nearly every year; the
   independent review found this before the start.
+- **One case is above that** (check of 2026-12-26): an agent that buys only at hours weaker than the average hour, in a steadily rising market, was
+  called informed in 0.2 % of the years at a drift of 0.07 ATR an hour, 1.4 % at 0.10, 5.6 % at 0.15 and 8.5 % at 0.20. To be closed before the start.
 - **Silencing, cutting or encouraging an agent after its results** did not raise the false verdicts (an earlier run with one sum: at most 0.25 %).
 - **An edge that starts after 22 sessions** is found later: 0.08 in about 23 % of the cases by session 130 and in 88 % by 260 (the same earlier run).
 - A small advantage stays `not_known_yet` for a long time. That is a limit of the data, not a verdict on the agent.

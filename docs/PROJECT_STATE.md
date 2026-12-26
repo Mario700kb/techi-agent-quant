@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03361_RC1_DEPLOYMENT.json`](evidence/deploy/V03361_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03370_RC1_DEPLOYMENT.json`](evidence/deploy/V03370_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.36.1-rc1: techi-generator/9 answers in a schema the provider accepts (techi-wire-v9/2)** |
-| Commits | `6997d99` |
-| Image digests (short) | api `3acd2f0c`, research_worker `4f883e85` |
+| Release | **v03.37.0-rc1: Market, COMEX and decision intelligence (OD-53); the Intraday agents get the market context** |
+| Commits | `3b26a5e` |
+| Image digests (short) | api `d64541b0` |
 | Sandbox / engine identity | not recorded in this deployment record, engine `0aa524da` |
-| Backups | techi-backup-20261225T204240Z (verified by techi-deploy) |
-| Rollback target | no open campaign first; software.sh rollback (api image above), then worker_deploy.sh rollback. Dry runs passed. The previous images send the refused schema: new AI campaigns would fail again |
+| Backups | techi-backup-20261226T210108Z (verified by techi-deploy) |
+| Rollback target | software.sh context-off (context off, same release, one restart) or software.sh rollback (api image above, context off, dashboard back to 7c3ee1da68e3). Rollback dry run passed. The two host files... |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->

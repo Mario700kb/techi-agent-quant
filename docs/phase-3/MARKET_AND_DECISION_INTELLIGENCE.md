@@ -1,12 +1,12 @@
 # Market, COMEX and decision intelligence
 
 One package, 2026-12-26 ([OD-53](DECISIONS.md#od-53)). Four parts on the existing architecture: no new engine, table, scheduler or order
-path. **Not installed.**
+path. **Installed 2026-12-26** (v03.37.0-rc1).
 
 | Part | Code | State |
 |---|---|---|
-| Market context | `services/market_context.py` | Ready; off until `TECHI_MARKET_CONTEXT=1` at an installation |
-| Decision statistics | `services/decision_stats.py` | Ready; read only, active once installed |
+| Market context | `services/market_context.py` | On in production (`TECHI_MARKET_CONTEXT=1`); off by default |
+| Decision statistics | `services/decision_stats.py` | Active; read only |
 | COMEX order flow | `features/orderflow.py`, `research/comex.py`, `intelligence/comex_value.py` | Works on synthetic trades; closed for real data |
 | Agents by function | `intelligence/specialists.py` | LAB comparison only |
 
@@ -34,6 +34,9 @@ A section `market_context` in the snapshot of XAUUSD analyses (`techi-market-con
   releases rest on the government's annual schedule, because the agency's own page refuses automated reading. The dates must be
   compared again from time to time; after 120 days the section says so itself.
 - **Side effect:** the first read adds XAGUSD to the terminal's symbol list.
+- **Known limits** (check before the installation): the calendar covers from 2026-12-28 on and only the seven releases above, and an empty list does
+  not say so to the agents; US holidays on which the broker closes early are not known. An account switch during the read ends the attempt with an
+  unnamed error: nothing is sent and the schedule tries again. The 12 seconds do not cover the quote read afterwards.
 - **View:** Trading > Intraday > Performance > "Market context" (`GET /market-context`). It reads the clock, the calendar and the latest
   recorded analysis, never a terminal.
 
