@@ -4,8 +4,8 @@ Read only, computed on read from what every run recorded: the answers of the age
 in R. Nothing waits for a date and nothing is frozen: a changed model, prompt, request or fusion rule starts a new version by itself.
 Day, week and month are those of the trading session (17:00 New York).
 
-What it does not show: where the price went after a call. That reads protected quotes and needs OD-07 (``intelligence.scorecard_live``,
-closed). PAPER results are the operational monitoring that ``ai_diagnostics`` already shows; they depend on the entry rules, one position
+What it does not show: where the price went after a call. That reads protected quotes and needs OD-07 (the offline decision
+scorecard, closed). PAPER results are the operational monitoring that ``ai_diagnostics`` already shows; they depend on the entry rules, one position
 at a time and the plan used, so they are not the accuracy of an agent. No figure here changes a weight, a prompt or a limit.
 
 Every share and mean carries its sample and a 95 % interval in which one session counts as one observation
