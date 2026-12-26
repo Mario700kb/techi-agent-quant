@@ -14,13 +14,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import select
 
 from maq_api import cli
 from maq_api.db.models import (
     AgentOutput,
     AnalysisRequest,
     AnalysisRun,
+    ConfigAuditEvent,
     FusionDecision,
     MarketSnapshot,
     Operator,
@@ -29,11 +30,12 @@ from maq_api.db.session import Database
 from maq_api.intelligence import counterfactual as cf
 from maq_api.intelligence import scorecard as sc
 from maq_api.intelligence import scorecard_live as live
+from maq_api.research.scalp_stats import session_interval
 from maq_api.services import stops
 from maq_api.services.config_versions import VersionError
 
 T0 = datetime(2025, 11, 3, 10, tzinfo=UTC)  # synthetic; no clock change in the following 100 days
-PINNED = "099303bb04653d30612194a3e14e81065c0ac7c1ff2df8f7560792c7b4fef067"
+PINNED = "a1dfdce1d4f2125d41073d7b816a835a805f3f246f5bc0c5a09e708bf1d9478a"
 
 
 def votes(**actions: str | sc.Vote) -> dict[str, sc.Vote]:
@@ -53,15 +55,18 @@ def decision(i: int, move: float, *, session: int | None = None, spread: float =
 # --------------------------------------------------------------------------- the protocol
 def test_the_rules_are_fixed_and_consistent() -> None:
     assert sc.protocol_sha256() == PINNED  # a change is a new protocol with its own approval
-    start, end = live.START, live.END
-    assert end - start == timedelta(weeks=sc.PROTOCOL["period"]["weeks"]) and start.weekday() == 0
-    assert end + live.TAIL <= live.LOOK_FROM
+    assert sc.PROTOCOL["period"]["end"] is None and "2027" not in json.dumps([sc.PROTOCOL, live.SCOPE])  # it waits for no date
+
+
+def warmed(*rows: sc.Decision, drift: float = 0.0) -> list[sc.Decision]:
+    """Behind 20 earlier sessions in which the price moved by ``drift``: the control is known."""
+    return [*(decision(-1000 - k, drift, session=-1 - k) for k in range(20)), *rows]
 
 
 # --------------------------------------------------------------------------- direction
 def test_costs_are_paid_on_the_side_that_pays_them() -> None:
     d = decision(0, 2.0, spread=0.2, exit_spread=0.6)
-    market = sc.Market([d])
+    market = sc.Market(warmed(d))
     buy, sell = market.row(d, 1, 60), market.row(d, -1, 60)
     assert buy is not None and sell is not None
     assert buy.gross == pytest.approx(0.5) and sell.gross == pytest.approx(-0.5)
@@ -69,9 +74,9 @@ def test_costs_are_paid_on_the_side_that_pays_them() -> None:
 
 
 def test_a_sell_in_a_rising_market_is_compared_with_the_rise() -> None:
-    """Every other session rose 0.5 ATR. A SELL before a fall of 0.25 ATR beat that drift by 0.75 before its cost."""
-    rows = [decision(i, -1.0 if i == 0 else 2.0) for i in range(30)]
-    row = sc.Market(rows).row(rows[0], -1, 60)
+    """Every earlier session rose 0.5 ATR. A SELL before a fall of 0.25 ATR beat that drift by 0.75 before its cost."""
+    d = decision(0, -1.0)
+    row = sc.Market(warmed(d, drift=2.0)).row(d, -1, 60)
     assert row is not None and row.control == pytest.approx(-0.5)
     assert row.edge_gross == pytest.approx(0.75) and row.edge_net == pytest.approx(0.75 - 0.3 / 4)
 
@@ -83,22 +88,26 @@ def test_the_hour_is_london_time_and_the_session_the_brokers() -> None:
     assert [d.session for d in made] == ["2025-07-02", "2025-12-02"]  # 17:00 New York starts the next session
 
 
-def test_the_control_takes_the_drift_away_and_never_uses_the_own_session() -> None:
-    rising = [decision(i, 2.0 if i else 50.0, claude="BUY") for i in range(30)]
+def test_the_control_takes_the_drift_away_and_reads_only_earlier_sessions() -> None:
+    rising = [decision(i, 2.0 if i != 25 else 50.0, claude="BUY") for i in range(40)]
     market = sc.Market(rising)
-    first, other = market.row(rising[0], 1, 60), market.row(rising[1], 1, 60)
-    assert first is not None and other is not None
-    assert first.control == pytest.approx(0.5)  # the 29 others only, not its own 12.5
-    assert other.control == pytest.approx((28 * 0.5 + 12.5) / 29)
-    always = sc.direction(market.rows(lambda d: 1, 60), "x", 200)
-    assert always["gross_atr"] > 0.5 and always["edge_gross_atr"]["estimate"] == pytest.approx(0.0, abs=1e-6)
+    assert market.control(rising[19], 60) is None and market.row(rising[19], 1, 60) is None  # 19 earlier ones: still warming up
+    before, own, after = (market.row(rising[i], 1, 60) for i in (20, 25, 26))
+    assert before is not None and own is not None and after is not None
+    assert before.control == own.control == pytest.approx(0.5)  # neither the later nor its own 12.5
+    assert after.control == pytest.approx((25 * 0.5 + 12.5) / 26)
+    report = sc.evaluate(rising, resamples=50)
+    assert report["warming_up"] == 20 and report["subjects"]["claude"]["direction"]["60"]["votes"] == 20
+    longer = sc.Market([*rising, *(decision(i, -9.0) for i in range(40, 60))])
+    assert [longer.row(d, 1, 60) for d in rising] == [market.row(d, 1, 60) for d in rising]  # a recorded session never changes
 
 
 def test_the_control_falls_back_to_every_hour_when_the_hour_is_thin() -> None:
     many = [decision(i, 1.0) for i in range(30)]
-    late = [decision(100 + k, 9.0, session=k, hour=5) for k in range(2)]
+    late = [decision(100 + k, 9.0, session=30 + k, hour=5) for k in range(2)]
     market = sc.Market([*many, *late])
-    assert market.control(late[0], 60) == pytest.approx((29 * 0.25 + 2.25) / 30)
+    assert market.control(late[0], 60) == pytest.approx(0.25)
+    assert market.control(late[1], 60) == pytest.approx((30 * 0.25 + 2.25) / 31)
 
 
 def test_a_missing_exit_is_counted_and_never_filled() -> None:
@@ -125,27 +134,38 @@ def study(seed: int, edge: float) -> list[sc.Decision]:
 
 
 def test_verdicts_of_an_informed_a_wrong_and_a_silent_agent() -> None:
-    report = sc.evaluate(study(1, 0.5), resamples=400)
+    report = sc.evaluate(study(1, 0.5), resamples=100)
     found = {s: b["verdict"] for s, b in report["subjects"].items()}
     assert found["deepseek"] == "carries_information" and found["gemini"] == "does_not_pay"
-    assert found["claude"] == found["gpt"] == found["nvidia"] == found["fusion"] == "not_enough_votes"
-    assert report["subjects"]["claude"]["p_adjusted_positive"] == 1.0
+    assert found["claude"] == found["nvidia"] == found["fusion"] == "too_few_sessions" and found["gpt"] == "not_known_yet"
+    assert report["subjects"]["claude"]["strength"] is None and report["subjects"]["claude"]["range_at_every_look"] is None
 
 
 def test_an_agent_that_knows_nothing_is_never_called_informed() -> None:
     for seed in range(12):
         rows = sc.Market(study(seed, 0.0)).rows(lambda d: sc._side(d, "deepseek"), 60)
-        assert judge(rows, "deepseek")["verdict"] in ("inconclusive", "does_not_pay")
+        assert sc.verdict(rows)["verdict"] in ("not_known_yet", "does_not_pay")
 
 
-def test_the_correction_counts_all_six_subjects_even_the_silent_ones() -> None:
-    out = judge(sc.Market(study(1, 0.5)).rows(lambda d: sc._side(d, "deepseek"), 60), "deepseek")
-    assert out["p_adjusted_positive"] == pytest.approx(6 / 401, abs=1e-5)
+def test_the_boundary_is_the_registered_one_and_grows_with_the_correction() -> None:
+    alpha = 0.025 / 6
+    by_hand = math.sqrt(50.0 * (1 + 10 / 40) * (math.log(5) + 2 * math.log(1 / (2 * alpha))))
+    assert sc.boundary(50.0, 40, alpha) == pytest.approx(by_hand)
+    assert sc.boundary(50.0, 40, 0.025) < by_hand and sc.boundary(0.0, 40, alpha) == 0.0 == sc.boundary(5.0, 0, alpha)
 
 
-def judge(rows: list[sc.Row], subject: str = "gpt") -> dict[str, Any]:
-    days = sorted(date.fromisoformat(r.decision.session) for r in rows)
-    return sc.verdicts({subject: rows}, 400, (days[0], days[-1] + timedelta(days=1)))[subject]
+def test_daily_looks_do_not_turn_luck_into_a_verdict() -> None:
+    """Two years of looking every day at agents that know nothing and pay nothing: fewer false verdicts than one look allows."""
+    false = 0
+    for seed in range(300):
+        r, total, squares = random.Random(seed), 0.0, 0.0
+        for k in range(1, 521):
+            x = r.gauss(0.0, 1.0)
+            total, squares = total + x, squares + x * x
+            if k >= 20 and abs(total) >= sc.boundary(squares, k, 0.025):
+                false += 1
+                break
+    assert false / 300 < 0.05
 
 
 def rows_with(gross: float, control: float, cost: float, sessions: int = 64, per: int = 10) -> list[sc.Row]:
@@ -156,45 +176,87 @@ def rows_with(gross: float, control: float, cost: float, sessions: int = 64, per
 
 def test_the_verdict_is_about_the_advantage_after_control_and_costs() -> None:
     def verdict(rows: list[sc.Row]) -> str:
-        return str(judge(rows)["verdict"])
+        return str(sc.verdict(rows)["verdict"])
 
     assert verdict(rows_with(0.3, 0.0, 0.1)) == "carries_information"
     assert verdict(rows_with(0.3, 0.0, 0.4)) == "does_not_pay"  # right on average, not after its costs
-    assert verdict(rows_with(0.3, 0.3, 0.1)) == "does_not_pay"  # only the drift of that hour
-    assert verdict(rows_with(0.1, 0.0, 0.1)) == "inconclusive"
-    assert verdict(rows_with(0.3, 0.0, 0.1, sessions=39)) == "not_enough_votes"
-    assert verdict(rows_with(0.3, 0.0, 0.1, per=3)) == "not_enough_votes"
+    assert verdict(rows_with(0.3, 0.3, 0.1)) == "not_known_yet"  # only the drift of that hour: no knowledge, and no loss
+    assert verdict(rows_with(0.0, -0.3, 0.1)) == "not_known_yet"  # against the past mean, which did not come back
+    assert verdict(rows_with(0.1, 0.0, 0.1)) == "not_known_yet"
+    assert verdict(rows_with(0.3, 0.0, 0.1, sessions=19)) == "too_few_sessions"
 
 
-def test_votes_that_miss_a_third_of_the_period_are_not_tested() -> None:
-    """Silencing an agent because it was winning (or losing) would turn luck into a verdict."""
-    rows = rows_with(0.3, 0.0, 0.1, sessions=63)
-    whole = sorted({r.decision.session for r in rows})
-    period = (date.fromisoformat(whole[0]), date.fromisoformat(whole[-1]) + timedelta(days=1))
+def test_a_call_against_the_past_mean_is_not_knowledge() -> None:
+    """Prices are random. The agent knows only the control, whose error is therefore no surprise: one sum alone calls it informed."""
+    fooled = informed = 0
+    for seed in range(12):
+        r = random.Random(seed)
+        plain = [decision(1000 * k + j, r.gauss(0.0, 4.0), spread=-0.1, session=k, hour=j) for k in range(150) for j in range(10)]
+        market = sc.Market(plain)
+        rows = [replace(x, cost=0.0) for x in market.rows(lambda d, m=market: -1 if (m.control(d, 60) or 0.0) > 0 else 1, 60)]
+        informed += sc.verdict(rows)["verdict"] == "carries_information"
+        days: dict[str, float] = {}
+        for x in rows:
+            days[x.decision.session] = days.get(x.decision.session, 0.0) + x.edge_net
+        fooled += sum(days.values()) >= sc.boundary(sum(v * v for v in days.values()), len(days), 0.025 / 6)
+    assert fooled >= 6 and informed == 0
 
-    def cut(last_third: int) -> dict[str, Any]:
-        kept = [r for r in rows if r.decision.session < whole[42]]
-        kept += [r for r in rows if r.decision.session >= whole[42]][:last_third]
-        return sc.verdicts({"gpt": kept}, 400, period)["gpt"]
 
-    assert cut(210)["verdict"] == "carries_information" and cut(210)["votes_by_third"] == [0.3333, 0.3333, 0.3333]
-    assert cut(74)["votes_by_third"][2] < 0.15 and cut(74)["verdict"] == "votes_not_spread"
-    assert cut(75)["votes_by_third"][2] >= 0.15 and cut(75)["verdict"] == "carries_information"
-    assert cut(0)["p_adjusted_positive"] == 1.0
+def test_a_move_that_had_not_ended_is_not_part_of_the_control() -> None:
+    early = [decision(i, 1.0, session=i // 4, hour=i % 4) for i in range(80)]
+    late = decision(500, 90.0, session=20, hour=11)  # 21:00 UTC; its 240 minutes end at 01:00, in the next session
+    soon, after = decision(501, 1.0, session=20, hour=13), decision(502, 1.0, session=20, hour=16)  # 23:00 and 02:00
+    assert late.session != soon.session == after.session
+    market = sc.Market([*early, late, soon, after])
+    assert market.control(soon, 240) == pytest.approx(0.25) and market.control(after, 240) == pytest.approx((80 * 0.25 + 22.5) / 81)
+    assert market.control(soon, 60) == pytest.approx((80 * 0.25 + 22.5) / 81)
 
 
-def test_a_schedule_that_stopped_does_not_shrink_the_period() -> None:
-    """45 good sessions and then nothing at all: the days without a run count as days of the period."""
-    rows = [decision(100 * i + j, 4.0, session=i, hour=j, gpt="BUY", claude="SELL") for i in range(45) for j in range(5)]
-    rows += [decision(9000 + i, -4.0, session=i, hour=9) for i in range(45)]  # another hour: a control that moves
-    own = sc.evaluate(rows, resamples=100)["subjects"]["gpt"]
-    start = date.fromisoformat(rows[0].session)
-    full = sc.evaluate(rows, resamples=100, period=(start, start + timedelta(days=68)))["subjects"]["gpt"]
-    assert own["votes_by_third"] == [0.3333] * 3 and own["verdict"] != "votes_not_spread"
-    assert full["votes_by_third"][2] == 0.0 and full["verdict"] == "votes_not_spread"
-    assert sc._shares([], (start, start)) == [0.0] * 3  # and a vote outside the period stays in its first or last third
-    edge = sc.Market(rows).rows(lambda d: sc._side(d, "gpt"), 60)
-    assert sum(sc._shares(edge, (start + timedelta(days=5), start + timedelta(days=9)))) == pytest.approx(1, abs=1e-3)
+def test_a_verdict_names_its_session_and_stands_until_the_other_side_is_reached() -> None:
+    good = rows_with(0.3, 0.0, 0.1, sessions=30)
+    first = sc.verdict(good)
+    assert first["since"] == sorted({r.decision.session for r in good})[first_look(first)] and first["strength"] > 1
+    fading = good + [replace(r, decision=replace(r.decision, t0=r.decision.t0 + timedelta(days=30), session=""), gross=-0.05)
+                     for r in rows_with(0.3, 0.0, 0.1, sessions=30)]  # fmt: skip
+    later = sc.verdict(fading)
+    assert (later["verdict"], later["since"]) == (first["verdict"], first["since"]) and later["strength"] < 1
+    low, high = later["range_at_every_look"]
+    assert low < later["edge_net_atr"] < high
+    lost = good + [replace(r, decision=replace(r.decision, t0=r.decision.t0 + timedelta(days=30), session=""), gross=-1.0)
+                   for r in rows_with(0.3, 0.0, 0.1, sessions=60)]  # fmt: skip
+    assert sc.verdict(lost)["verdict"] == "does_not_pay" and sc.verdict(lost)["since"] > first["since"]
+
+
+def first_look(found: dict[str, Any]) -> int:
+    assert found["sessions"] >= 20
+    return 19  # an advantage this clear is seen at the first look that may judge
+
+
+def test_day_week_and_month_describe_and_add_up() -> None:
+    rows = {"gpt": rows_with(0.3, 0.0, 0.1, sessions=64)}
+    seen = sc.views(rows)
+    assert {k: len(v) for k, v in seen.items()} == {"day": 10, "week": 8, "month": 3}
+    assert sum(b["subjects"]["gpt"]["calls"] for b in seen["month"]) == 640
+    assert [b["from"] for b in seen["month"]] == ["2025-11", "2025-12", "2026-01"]
+    assert all(date.fromisoformat(b["from"]).weekday() == 0 for b in seen["week"])
+    day, month = seen["day"][-1]["subjects"]["gpt"], seen["month"][1]["subjects"]["gpt"]
+    assert day["edge_net_atr"]["ci_low"] is None and day["edge_net_atr"]["n"] == 10  # one session has no interval
+    assert month["edge_net_atr"]["ci_low"] < 0.2 < month["edge_net_atr"]["ci_high"] and "verdict" not in json.dumps(seen)
+
+
+def test_the_interval_of_sessions_covers_what_it_claims() -> None:
+    hits = 0
+    for seed in range(400):
+        r = random.Random(seed)
+        rows = [(str(k), day + r.gauss(0, 1)) for k in range(12) for day in [r.gauss(0, 1)] for _ in range(5)]
+        found = session_interval(rows)
+        hits += found["ci_low"] <= 0 <= found["ci_high"]
+    assert 0.92 <= hits / 400 <= 0.98
+    always = session_interval([(str(k), 1.0) for k in range(10)])
+    assert always["ci_high"] == 1.0 and 0.6 < always["ci_low"] < 0.8
+    never = session_interval([(str(k), 0.0) for k in range(10)])
+    assert never["ci_low"] == 0.0 and never["ci_high"] == pytest.approx(1 - always["ci_low"])
+    assert session_interval([])["estimate"] is None and session_interval([("a", 1.0)] * 9)["ci_low"] is None
 
 
 def test_an_agent_is_judged_over_all_its_versions_and_each_is_described() -> None:
@@ -209,32 +271,24 @@ def test_an_agent_is_judged_over_all_its_versions_and_each_is_described() -> Non
                                  claude=vote(i, "HOLD")))  # fmt: skip
     block = sc.evaluate(rows, resamples=200)["subjects"]
     found = block["gpt"]["versions"]
-    assert block["gpt"]["direction"]["60"]["votes"] == 256  # nothing is left out
-    assert (found["count"], found["latest"], found["latest_share_of_votes"]) == (3, "last", round(16 / 256, 4))
+    assert block["gpt"]["direction"]["60"]["votes"] == 256 - 20  # only the first five sessions, which warm the control up
+    assert (found["count"], found["latest"], found["latest_share_of_votes"]) == (3, "last", round(16 / 236, 4))
     old, new, last = found["each"]
-    assert [v["version"] for v in found["each"]] == ["old", "new", "last"] and (old["votes"], old["sessions"]) == (120, 30)
+    assert [v["version"] for v in found["each"]] == ["old", "new", "last"] and (old["votes"], old["sessions"]) == (100, 25)
     assert old["hit_rate"]["estimate"] == 0.5 and new["hit_rate"]["estimate"] == 1.0
     assert last["votes"] == 16 and "hit_rate" not in last and "edge_net_atr" not in last  # too few to describe
     assert "p_le_zero" not in json.dumps(found)
     back = [*rows, *(decision(7000 + j, 4.0, session=64, hour=j, gpt=vote(0, "BUY")) for j in range(2))]
     again = sc.evaluate(back, resamples=20)["subjects"]["gpt"]["versions"]
     assert again["latest"] == "old" and again["count"] == 3  # the one in use at the end, not the last new one
-    few = [decision(100 * i + j, 4.0, session=i, hour=j, gpt="BUY") for i in range(19) for j in range(6)]
-    assert "hit_rate" not in sc.evaluate(few, resamples=20)["subjects"]["gpt"]["versions"]["each"][0]  # 114 calls, 19 days
+    few = [decision(100 * i + j, 4.0, session=i, hour=j, gpt="BUY") for i in range(23) for j in range(6)]
+    assert "hit_rate" not in sc.evaluate(few, resamples=20)["subjects"]["gpt"]["versions"]["each"][0]  # 114 calls, 19 sessions
     held = block["claude"]["versions"]
     assert [v["answers"] for v in held["each"]] == [120, 120, 16] and held["latest_share_of_votes"] is None
 
 
-def test_both_directions_of_the_test_are_corrected() -> None:
-    out = judge(rows_with(-0.3, 0.0, 0.1))
-    assert out["p_adjusted_negative"] == pytest.approx(6 / 401, abs=1e-5) and out["p_adjusted_positive"] == 1.0
-
-
-def test_secondary_figures_carry_no_p_value() -> None:
-    report = sc.evaluate(study(2, 0.3), resamples=60)
-    text = json.dumps({k: v for k, v in report.items() if k != "subjects"}) + json.dumps(
-        [{k: v for k, v in b.items() if not k.startswith("p_adjusted")} for b in report["subjects"].values()])  # fmt: skip
-    assert "p_le_zero" not in text and "p_adjusted" not in text
+def test_no_figure_carries_a_p_value() -> None:
+    assert "p_le_zero" not in json.dumps(sc.evaluate(study(2, 0.3), resamples=60))
 
 
 # --------------------------------------------------------------------------- confidence, HOLD, plan
@@ -252,7 +306,7 @@ def test_a_good_hold_is_seen_by_calm_after_it_and_by_the_losses_it_avoided() -> 
     for i in range(60):
         calm = i % 2 == 0
         rows.append(decision(i, -0.4 if calm else 8.0, claude="HOLD" if calm else "BUY", gemini="BUY", gpt="HOLD"))
-    out = sc.hold_quality(sc.Market(rows), "claude", 200)
+    out = sc.hold_quality(sc.Market(warmed(*rows)), "claude", 200)
     assert out["holds"] == 30 and out["difference_atr"]["ci_high"] < 0
     assert out["calls_of_others_not_joined"]["votes"] == 30
     assert out["calls_of_others_not_joined"]["edge_net_atr"]["estimate"] < 0
@@ -263,7 +317,7 @@ def test_a_plan_is_a_simulation_of_its_own_and_can_disagree_with_the_direction()
     bars = tuple(cf.Bar(T0 + timedelta(minutes=m), p, p, p, p) for m in range(60) for p in [98.0 if m < 5 else 103.0])
     vote = sc.Vote("ok", "BUY", 0.7, stop=1.0, target=5.0, ttl_minutes=60)
     d = sc.Decision("p", T0, 100.0, 100.2, 4.0, votes(gpt=vote), {15: None, 60: (103.0, 103.2), 240: None}, 0, bars)
-    report = sc.evaluate([d], resamples=50)["subjects"]["gpt"]
+    report = sc.evaluate(warmed(d), resamples=50)["subjects"]["gpt"]
     assert report["direction"]["60"]["hit_rate"]["estimate"] == 1.0
     assert report["plan"]["exits"] == {"stop": 1} and report["plan"]["net_r"]["estimate"] < -1.0
     assert "not a PAPER or real trade" in report["plan"]["kind"]
@@ -345,12 +399,12 @@ def test_a_signal_an_agent_prevented_is_measured_as_the_signal_it_would_have_bee
     own = {"claude": "BUY", "gemini": "BUY"}
     d = decision(0, -4.0, fusion="HOLD", gpt=sc.Vote("ok", "HOLD", payload={"action": "HOLD", "veto": True}),
                  **{k: sc.Vote("ok", a, payload={"action": a}) for k, a in own.items()})  # fmt: skip
-    out = sc.fusion_contribution(sc.Market([d]), lambda _: veto, 50)["agents"]["gpt"]
+    out = sc.fusion_contribution(sc.Market(warmed(d)), lambda _: veto, 50)["agents"]["gpt"]
     assert out["counts"] == {"only_without": 1} and out["edge_net_atr"]["only_without"]["estimate"] < 0
     own = {"claude": "SELL", "gemini": "SELL"}
     d = decision(0, -4.0, fusion="HOLD", gpt=sc.Vote("ok", "HOLD", payload={"action": "HOLD", "veto": True}),
                  **{k: sc.Vote("ok", a, payload={"action": a}) for k, a in own.items()})  # fmt: skip
-    out = sc.fusion_contribution(sc.Market([d]), lambda _: veto, 50)["agents"]["gpt"]
+    out = sc.fusion_contribution(sc.Market(warmed(d)), lambda _: veto, 50)["agents"]["gpt"]
     assert out["edge_net_atr"]["only_without"]["estimate"] == pytest.approx(1.0 - 0.3 / 4)
 
 
@@ -360,7 +414,7 @@ def test_a_turned_signal_is_its_own_group() -> None:
 
     d = decision(0, 4.0, fusion="BUY", **{k: sc.Vote("ok", a, payload={"action": a})
                                           for k, a in {"claude": "BUY", "deepseek": "SELL"}.items()})  # fmt: skip
-    out = sc.fusion_contribution(sc.Market([d]), lambda _: leader, 50)["agents"]
+    out = sc.fusion_contribution(sc.Market(warmed(d)), lambda _: leader, 50)["agents"]
     assert out["claude"]["counts"] == {"flipped": 1} and out["deepseek"]["counts"] == {"unchanged": 1}
     assert out["claude"]["edge_net_atr"]["flipped"]["estimate"] == pytest.approx(1.0 - 0.3 / 4)
 
@@ -401,7 +455,7 @@ def test_the_offline_command_takes_synthetic_data_and_refuses_the_protected_wind
     path.write_text(json.dumps(dataset(T0)))
     assert cli.main(["a7", "scorecard", "--input", str(path)]) == 0
     shown = json.loads(capsys.readouterr().out)
-    assert shown["subjects"]["gpt"]["direction"]["60"]["votes"] == 1 and shown["data"]["source"] == "synthetic"
+    assert shown["warming_up"] == 1 and shown["subjects"]["gpt"]["frequency"]["actions"]["BUY"] == 1 and shown["data"]["source"] == "synthetic"
     protected = dataset(datetime(2026, 12, 1, tzinfo=UTC), "authorized_dev", authorization_ref="X")
     path.write_text(json.dumps(protected))
     assert cli.main(["a7", "scorecard", "--input", str(path)]) == 3
@@ -486,220 +540,203 @@ def decided(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 KEEP = live.MIN_RETENTION
-BEFORE = live.START - timedelta(days=1)
+NOW = datetime(2027, 1, 4, 12, tzinfo=UTC)  # a Monday; the first measured session is Tuesday's
+FROM = datetime(2027, 1, 4, 22, tzinfo=UTC)
+DAY = timedelta(days=1)
 
 
 def test_the_live_side_is_closed_in_the_shipped_code(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     assert live.OD07_DECISION is None and cf.FORWARD_DATA_POLICY is None
     monkeypatch.setattr(live, "_decision", lambda *a: pytest.fail("a quote was read"))
     with db.session() as s:
-        add_run(s, 1, live.START + timedelta(days=1))
-        with pytest.raises(live.ScorecardClosed, match="OD-07 is open"):
-            live.register(s, "op", BEFORE, KEEP, None)
-        with pytest.raises(live.ScorecardClosed, match="OD-07 is open"):
-            live.look(s, "op", live.LOOK_FROM, None)
-        assert live.status(s, live.LOOK_FROM, KEEP)["votes"] is None
+        add_run(s, 1, NOW + DAY)
+        for call in (lambda: live.register(s, "op", NOW, KEEP, None), lambda: live.update(s, "op", NOW + 9 * DAY, None),
+                     lambda: live.report(s, None)):  # fmt: skip
+            with pytest.raises(live.ScorecardClosed, match="OD-07 is open"):
+                call()
+        shown = live.status(s, NOW + 2 * DAY, KEEP)
+        assert shown["registered"] is False and shown["last_7_days"]["decisions"] == 1 and "from" not in shown
 
 
-def test_the_registration_happens_once_before_the_start_and_fixes_no_version(db: Database, decided: None) -> None:
-    def register(at: datetime = BEFORE, keep: int = KEEP) -> dict[str, Any]:
+def test_the_registration_happens_once_and_needs_no_date_and_no_version(db: Database, decided: None) -> None:
+    def register(at: datetime = NOW, keep: int = KEEP) -> dict[str, Any]:
         return live.register(s, "op", at, keep, RULES)
 
     with db.session() as s:
-        with pytest.raises(live.ScorecardClosed, match="keeps 3000000 rows"):
-            register(keep=3_000_000)
+        with pytest.raises(live.ScorecardClosed, match="keeps 900000 rows"):
+            register(keep=900_000)
         with pytest.raises(live.ScorecardClosed, match="no scheduled run"):
             register()
-        add_run(s, 1, BEFORE - timedelta(hours=3), trigger="manual")
+        add_run(s, 1, NOW - timedelta(hours=3), trigger="manual")
         with pytest.raises(live.ScorecardClosed, match="no scheduled run"):
             register()
-        add_run(s, 2, BEFORE - timedelta(hours=2), failed=("nvidia",))  # an agent may be missing
-        with pytest.raises(live.ScorecardClosed, match="has started"):
-            register(live.START)
+        add_run(s, 2, NOW - timedelta(hours=2), failed=("nvidia",))  # an agent may be missing
         done = register()
-        assert done["checked_run"] == "run2" and "agents" not in done and "run" not in done
+        assert done["checked_run"] == "run2" and "agents" not in done and done["from"] == FROM.isoformat()
         with pytest.raises(live.ScorecardClosed, match="already registered"):
             register()
         with pytest.raises(VersionError, match="version"):  # a second writer that passed the check above
-            live._write(s, "op", "register", {"other": 1})
+            live._write(s, "op", "register", "register", {"other": 1})
 
 
 @pytest.mark.parametrize(("change", "code"), [
     ({"body": {"stop_units": {}}}, "no_pip_size"), ({"body": {"rates": []}}, "no_usable_bars"), ({"server": None}, "no_broker_server"),
     ({"config": {"fusion_config_sha256": "lost"}}, "fusion_rules_not_replayable")])  # fmt: skip
-def test_a_change_that_would_break_the_reading_is_refused_before_and_shown_during_the_period(
+def test_a_change_that_would_break_the_reading_is_refused_at_the_start_and_shown_afterwards(
     db: Database, decided: None, change: dict[str, Any], code: str
 ) -> None:
     with db.session() as s:
-        add_run(s, 0, BEFORE - timedelta(hours=2), **change)
+        add_run(s, 0, NOW - timedelta(hours=2), **change)
         with pytest.raises(live.ScorecardClosed, match=code):
-            live.register(s, "op", BEFORE, KEEP, RULES)
-        add_run(s, 1, BEFORE - timedelta(hours=1))
-        live.register(s, "op", BEFORE, KEEP, RULES)
-        add_run(s, 2, live.START + timedelta(hours=1))
-        add_run(s, 3, live.START + timedelta(hours=2), **change)
-        shown = live.status(s, live.START + timedelta(days=1), KEEP, RULES)["unreadable_runs"]
+            live.register(s, "op", NOW, KEEP, RULES)
+        add_run(s, 1, NOW - timedelta(hours=1))
+        live.register(s, "op", NOW, KEEP, RULES)
+        shown = live.status(s, NOW, KEEP, RULES)["last_7_days"]["unreadable_runs"]
         assert {k for k, n in shown.items() if n} == {code} and shown[code] == 1
 
 
-def prepared(s: Any, *, quotes_from: datetime | None = None) -> None:
-    add_run(s, 0, BEFORE - timedelta(hours=1))
-    live.register(s, "op", BEFORE, KEEP, RULES)
-    add_quotes(s, quotes_from or live.START - timedelta(minutes=5), 1)
-    at = live.START + timedelta(hours=10)
+def prepared(s: Any) -> None:
+    """Tuesday's session: four measured runs (one without a quote), three that are not. Wednesday's: one run."""
+    add_run(s, 0, NOW - timedelta(hours=1))
+    live.register(s, "op", NOW, KEEP, RULES)
+    add_quotes(s, NOW, 1)
+    add_run(s, 9, NOW + timedelta(hours=1))  # still Monday's session: before the measurement
+    at = FROM + timedelta(hours=10)
     add_run(s, 1, at)
     add_run(s, 2, at + timedelta(minutes=20), models={"nvidia": "other"})
     add_run(s, 3, at + timedelta(minutes=40), trigger="manual")
     add_run(s, 4, at + timedelta(minutes=50), fields=("events",))
-    add_run(s, 5, live.END + timedelta(hours=1))
     add_run(s, 6, at + timedelta(minutes=55), simulated=True)
     add_quotes(s, at, 330)
-    add_run(s, 7, live.START + timedelta(days=9))  # no quote after it
+    add_run(s, 7, at + timedelta(hours=9))  # no quote after it
+    add_run(s, 5, at + DAY)
+    add_quotes(s, at + DAY, 260)
 
 
-def test_the_look_reads_once_and_counts_every_version(db: Database, decided: None) -> None:
+def test_every_session_is_recorded_once_when_it_is_over_and_the_report_can_be_read_any_time(db: Database, decided: None) -> None:
     with db.session() as s:
         prepared(s)
-        with pytest.raises(live.ScorecardClosed, match="opens at"):
-            live.look(s, "op", live.LOOK_FROM - timedelta(seconds=1), None)
-        blind = live.status(s, live.LOOK_FROM, KEEP, RULES)
-        assert blind["decisions"] == 4 and all(v == {"BUY": 4} for v in blind["votes"].values()) and len(blind["votes"]) == 6
-        assert blind["history_reaches_the_start"] and blind["protocol_unchanged"] and blind["retention_is_enough"]
-        assert blind["context_seen"] == {"code_commit": {"c1": 4}, "risk_config_sha256": {"k": 4}}
-        assert not any(blind["unreadable_runs"].values())
-        assert blind["runs_left_out"] == {"trigger manual": 1, "simulated": 1} and blind["shown_atr_differs"] == 0
-        nvidia = blind["versions_seen"]["nvidia"]
-        assert [(v["answers"], v["came_back"], v["changed"]) for v in nvidia] == [
-            (2, 1, []), (1, 0, ["model"]), (1, 0, ["model", "snapshot_fields"])]  # fmt: skip
-        assert nvidia[0]["last"] == (live.START + timedelta(days=9)).isoformat() > nvidia[2]["last"]
-        assert "bid" not in json.dumps(blind) and "edge" not in json.dumps(blind)
-        report = live.look(s, "op", live.LOOK_FROM, RULES)
-    assert report["scheduled_runs"] == 4 and report["runs_without_entry_quote_or_atr"] == 1
-    assert report["votes_in_all_scheduled_runs"] == blind["votes"] and report["versions_seen"] == blind["versions_seen"]
-    for agent, count in (("claude", 2), ("nvidia", 3)):
-        block = report["subjects"][agent]
-        assert block["direction"]["60"]["votes"] == 3 == block["plan"]["plans"] and block["versions"]["count"] == count
-        assert {v["version"] for v in block["versions"]["each"]} <= {v["version"] for v in blind["versions_seen"][agent]}
-    assert report["subjects"]["claude"]["direction"]["60"]["gross_atr"] == pytest.approx(120 * 0.01 / 4)
-    assert report["fusion_contribution"]["agents"]["gpt"]["counts"] == {"only_with": 3}
+        over = FROM + DAY + live.TAIL
+        assert live.update(s, "op", over + timedelta(minutes=4), RULES)["recorded"] == []  # its last exit is not over
+        shown = live.status(s, over + timedelta(minutes=5), KEEP, RULES)
+        assert shown["sessions_waiting"] == ["2027-01-05"] and shown["waiting_beyond_the_quote_history"] == []
+        assert "bid" not in json.dumps(shown) and "edge" not in json.dumps(shown)
+        first = live.update(s, "op", over + timedelta(minutes=5), RULES)
+        assert first["recorded"] == [{"session": "2027-01-05", "runs": 4, "without_result": 1}]
+        early = live.report(s, RULES)
+        assert live.update(s, "op", over + DAY + timedelta(hours=1), RULES)["recorded"][0]["session"] == "2027-01-06"
+        assert live.update(s, "op", over + DAY + timedelta(hours=1), RULES) == {"recorded": [], "failed": [], "sessions_recorded": 2}
+        report = live.report(s, RULES)
+        kept = live._record(s, "session-2027-01-05")
+    assert early["sessions_recorded"] == ["2027-01-05"] and report["sessions_recorded"] == ["2027-01-05", "2027-01-06"]
+    assert (report["scheduled_runs"], report["runs_without_result"], report["decisions"]) == (5, 1, 4)
+    assert report["runs_left_out"] == {"trigger manual": 1, "simulated": 1} and not any(report["unreadable_runs"].values())
+    assert report["context_seen"] == {"code_commit": {"c1": 5}, "risk_config_sha256": {"k": 5}}
+    nvidia = report["versions_seen"]["nvidia"]
+    assert [(v["answers"], v["came_back"], v["changed"]) for v in nvidia] == [
+        (3, 1, []), (1, 0, ["model"]), (1, 0, ["model", "snapshot_fields"])]  # fmt: skip
+    assert report["subjects"]["claude"]["plan"]["plans"] == 4 and report["subjects"]["claude"]["versions"]["count"] == 2
+    assert report["fusion_contribution"]["agents"]["gpt"]["counts"] == {"only_with": 4}
+    assert kept is not None and kept["runs"][0]["exits"]["60"][0] == pytest.approx(120 * 0.01 / 4)
+    text = json.dumps(kept["runs"])
+    assert "100." not in text and "101." not in text  # no price is kept
+
+
+def test_the_audit_log_names_a_session_without_its_results(db: Database, decided: None) -> None:
+    with db.session() as s:
+        prepared(s)
+        live.update(s, "op", FROM + 2 * DAY + timedelta(hours=9), RULES)
+        entries = [e.details for e in s.scalars(select(ConfigAuditEvent).where(ConfigAuditEvent.target_type == live.KIND))]
+    assert len(entries) == 3 and "exits" not in json.dumps(entries)
+    assert all(set(d) == {"path", "op"} for e in entries for d in e["diff"]) and all(e["sha256"] for e in entries)
+
+
+def test_a_recorded_decision_gives_the_same_figures_as_the_quotes(db: Database, decided: None) -> None:
+    """The report must not depend on what is still in the quote history."""
+    with db.session() as s:
+        prepared(s)
+        run = s.get(AnalysisRun, "run1")
+        own = live._votes(run, live._outputs(s, ["run1"])["run1"], "BUY")
+        direct = live._decision(s, run, own)
+        assert direct is not None
+        row = json.loads(json.dumps(live._kept(run, own, direct)))
+        again = live._again(row, {row["rules"]: live.run_version(run)}, {})
+    assert again is not None and (again.t0, again.hour, again.session, again.trend) == (direct.t0, direct.hour, direct.session, 1)
+    a, b = sc.Market([direct]), sc.Market([again])
+    for side in (1, -1):
+        for h in sc.HORIZONS:
+            assert a.outcome(direct, side, h) == pytest.approx(b.outcome(again, side, h), abs=1e-4)
+    assert {k: sc.plan_result(direct, k) for k in sc.AGENTS} == dict(again.planned or {})
+
+
+def test_a_session_is_never_read_twice_and_a_failure_loses_only_its_own(
+    db: Database, decided: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real, late = live._decision, FROM + 2 * DAY + timedelta(hours=9)
+    with db.session() as s:
+        prepared(s)
+    monkeypatch.setattr(live, "_decision", lambda s, run, v: 1 / 0 if run.id == "run5" else real(s, run, v))
+    with db.session() as s:
+        broken = live.update(s, "op", late, RULES)
+    assert broken["failed"] == [{"session": "2027-01-06", "error": "ZeroDivisionError"}] and "2027-01-06" not in [r["session"] for r in broken["recorded"]]
+    read: list[str] = []
+    monkeypatch.setattr(live, "_decision", lambda s, run, v: read.append(run.id) or real(s, run, v))
+    with db.session() as s:
+        assert [r["session"] for r in live.update(s, "op", late, RULES)["recorded"]] == ["2027-01-06"] and read == ["run5"]
+        monkeypatch.setattr(live, "_decision", lambda *a: pytest.fail("a quote was read"))
+        assert live.as_text(live.report(s, RULES)) == live.as_text(live.report(s, RULES))
+
+
+@pytest.mark.parametrize("part", ["PROTOCOL", "SCOPE", "OD07_DECISION"])
+def test_changed_rules_stop_the_measurement(db: Database, decided: None, monkeypatch: pytest.MonkeyPatch, part: str) -> None:
+    with db.session() as s:
+        prepared(s)
+        if part == "PROTOCOL":
+            monkeypatch.setattr(sc, "PROTOCOL", {**sc.PROTOCOL, "subjects": ["x"]})
+        else:
+            monkeypatch.setattr(live, part, {**live.SCOPE, "end": "never"} if part == "SCOPE" else "another decision")
+        assert live.status(s, NOW, KEEP)["protocol_unchanged"] is False
+        for call in (lambda: live.update(s, "op", NOW + 9 * DAY, None), lambda: live.report(s, None)):
+            with pytest.raises(live.ScorecardClosed, match="changed after the registration"):
+                call()
+
+
+def test_a_session_whose_quotes_are_gone_is_named(db: Database, decided: None) -> None:
+    with db.session() as s:
+        add_run(s, 0, NOW - timedelta(hours=1))
+        live.register(s, "op", NOW, KEEP, RULES)
+        add_run(s, 1, FROM + timedelta(hours=10))
+        add_quotes(s, FROM + 3 * DAY, 5)
+        shown = live.status(s, FROM + 4 * DAY, KEEP)
+        assert shown["waiting_beyond_the_quote_history"] == shown["sessions_waiting"] == ["2027-01-05"]
+        live.update(s, "op", FROM + 4 * DAY, RULES)
+        report = live.report(s, RULES)
+        assert report["sessions_with_pruned_quotes"] == ["2027-01-05"] and report["runs_without_result"] == 1
 
 
 def test_runs_that_leave_the_measurement_are_named(db: Database, decided: None) -> None:
-    at = live.START + timedelta(hours=2)
     with db.session() as s:
-        add_run(s, 0, BEFORE - timedelta(hours=1))
-        live.register(s, "op", BEFORE, KEEP, RULES)
-        add_run(s, 1, at, failed=("gpt",))
-        add_run(s, 2, at, timeframe="M5")
-        add_run(s, 3, at, completed=False)
-        shown = live.status(s, live.START + timedelta(days=1), KEEP, RULES)
+        add_run(s, 1, NOW, failed=("gpt",))
+        add_run(s, 2, NOW, timeframe="M5")
+        add_run(s, 3, NOW, completed=False)
+        shown = live.status(s, NOW + DAY, KEEP, RULES)["last_7_days"]
         assert shown["decisions"] == 1 and shown["runs_left_out"] == {"timeframe M5": 1, "not finished": 1}
         assert shown["versions_seen"]["gpt"] == [] and shown["votes"]["gpt"] == {"invalid": 1}
 
 
 def test_the_versions_name_what_changed_against_the_one_in_force(db: Database) -> None:
-    at = live.START
+    at = NOW
     with db.session() as s:
         runs = [s.get(AnalysisRun, add_run(s, k, at + timedelta(hours=k), models={"gpt": m}, fields=f))
                 for k, (m, f) in enumerate([("a", ()), ("b", ()), ("a", ()), ("a", ("events",))])]  # fmt: skip
-        seen = live._versions_seen(runs, live._outputs(s, [r.id for r in runs]))["gpt"]
+        out = live._outputs(s, [r.id for r in runs])
+        seen = live._versions_seen((r.started_at.isoformat(), live._versions_of(r, out[r.id])) for r in runs)["gpt"]
     assert [(v["changed"], v["answers"], v["came_back"]) for v in seen] == [
         ([], 2, 1), (["model"], 1, 0), (["snapshot_fields"], 1, 0)]  # fmt: skip
 
 
-def test_a_fault_of_the_evaluation_shows_before_the_look_is_used(
-    db: Database, decided: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(sc, "pairs", lambda _: 1 / 0)
-    monkeypatch.setattr(live, "_decision", lambda *a: pytest.fail("a quote was read"))
-    with db.session() as s:
-        prepared(s)
-        with pytest.raises(ZeroDivisionError):
-            live.look(s, "op", live.LOOK_FROM, RULES)
-        assert live.status(s, live.LOOK_FROM, KEEP)["look_used"] is False
-
-
-def test_the_look_judges_the_spread_over_the_registered_period(
-    db: Database, decided: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    given: list[Any] = []
-    real = sc.evaluate
-    monkeypatch.setattr(sc, "evaluate", lambda d, **k: given.append(k["period"]) or real(d, **k))
-    with db.session() as s:
-        prepared(s)
-        live.look(s, "op", live.LOOK_FROM, None)
-    assert given == [(date(2027, 1, 4), date(2027, 4, 5))] * 2
-
-
-def test_the_report_is_stored_before_it_is_shown_and_never_computed_twice(
-    db: Database, decided: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    with db.session() as s:
-        prepared(s)
-        first = live.look(s, "op", live.LOOK_FROM, None)
-    monkeypatch.setattr(live, "_decision", lambda *a: pytest.fail("a quote was read again"))
-    with db.session() as s:
-        again = live.look(s, "op", live.LOOK_FROM + timedelta(days=9), None)
-        assert again == json.loads(live.as_text(first))
-        assert live.status(s, live.LOOK_FROM, KEEP)["result_stored"] is True
-
-
-def test_the_claim_is_committed_before_the_first_quote_and_a_failed_look_is_used_up(
-    db: Database, decided: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    steps: list[str] = []
-    with db.session() as s:
-        prepared(s)
-
-    def broken(*_: Any) -> None:
-        steps.append("quote")
-        raise ZeroDivisionError
-
-    monkeypatch.setattr(live, "_decision", broken)
-    with pytest.raises(ZeroDivisionError), db.session() as s:
-        event.listen(db.engine, "commit", lambda _: steps.append("commit"))  # a real one, not a savepoint
-        live.look(s, "op", live.LOOK_FROM, None)
-    assert steps[:2] == ["commit", "quote"]
-    with db.session() as s:
-        assert live.status(s, live.LOOK_FROM, KEEP)["look_used"] is True
-        with pytest.raises(live.ScorecardClosed, match="used and failed"):
-            live.look(s, "op", live.LOOK_FROM, None)
-
-
-def test_a_protocol_changed_after_the_registration_does_not_use_the_look(
-    db: Database, decided: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    with db.session() as s:
-        prepared(s)
-        monkeypatch.setattr(sc, "PROTOCOL", {**sc.PROTOCOL, "subjects": ["x"]})
-        assert live.status(s, live.LOOK_FROM, KEEP)["protocol_unchanged"] is False
-        with pytest.raises(live.ScorecardClosed, match="changed after the registration"):
-            live.look(s, "op", live.LOOK_FROM, None)
-        assert live.status(s, live.LOOK_FROM, KEEP)["look_used"] is False
-
-
-@pytest.mark.parametrize("part", ["SCOPE", "OD07_DECISION"])
-def test_a_changed_scope_or_decision_does_not_use_the_look(
-    db: Database, decided: None, monkeypatch: pytest.MonkeyPatch, part: str
-) -> None:
-    with db.session() as s:
-        prepared(s)
-        monkeypatch.setattr(live, part, {**live.SCOPE, "looks": 2} if part == "SCOPE" else "another decision")
-        with pytest.raises(live.ScorecardClosed, match="changed after the registration"):
-            live.look(s, "op", live.LOOK_FROM, None)
-
-
-def test_a_quote_history_that_was_pruned_is_seen_early_and_does_not_use_the_look(db: Database, decided: None) -> None:
-    with db.session() as s:
-        prepared(s, quotes_from=live.START + timedelta(hours=1))
-        assert live.status(s, live.START + timedelta(days=10), 3_000_000)["history_reaches_the_start"] is False
-        with pytest.raises(live.ScorecardClosed, match="no longer reaches the start"):
-            live.look(s, "op", live.LOOK_FROM, None)
-        assert live.status(s, live.LOOK_FROM, KEEP)["look_used"] is False
-
-
 def test_every_recorded_field_makes_a_version_and_a_failure_does_not(db: Database) -> None:
-    at = live.START + timedelta(hours=1)
+    at = NOW + timedelta(hours=1)
     with db.session() as s:
 
         def seen(i: int, **change: Any) -> tuple[str, str]:
@@ -721,7 +758,7 @@ def test_every_recorded_field_makes_a_version_and_a_failure_does_not(db: Databas
 
 def test_the_unit_is_computed_from_the_bars_whatever_the_agents_are_shown(db: Database, decided: None) -> None:
     with db.session() as s:
-        at = live.START + timedelta(hours=3)
+        at = NOW + timedelta(hours=3)
         add_quotes(s, at - timedelta(minutes=5), 300, step=0.0)
         shown = {"levels": {"atr14": 400.0}}  # the same bars; the number was changed to pips
         run = s.get(AnalysisRun, add_run(s, 1, at, body=shown))
@@ -736,7 +773,7 @@ def test_the_unit_is_computed_from_the_bars_whatever_the_agents_are_shown(db: Da
 
 
 def test_only_quarter_hour_bars_in_order_are_a_unit(db: Database) -> None:
-    at = live.START + timedelta(hours=3)
+    at = NOW + timedelta(hours=3)
     good = bars_before(at, [100.0] * 15)
     night = [{**b, "time": (datetime.fromisoformat(b["time"]) - timedelta(hours=1)).isoformat()} for b in good[:7]] + good[7:]
 
@@ -758,21 +795,21 @@ def one_decision(s: Any, i: int, at: datetime, **change: Any) -> sc.Decision | N
 
 def test_the_entry_waits_for_the_answers_and_not_longer_than_a_minute(db: Database, decided: None) -> None:
     with db.session() as s:
-        at = live.START + timedelta(hours=3)
+        at = NOW + timedelta(hours=3)
         add_quotes(s, at - timedelta(minutes=5), 300, step=0.0)
         found = one_decision(s, 1, at)
         assert found is not None and found.t0 == at + timedelta(seconds=30) and found.trend == 1
         assert found.bars[0].time == at + timedelta(minutes=1) and found.bars[0].close == 100.0  # the bid
         down = one_decision(s, 2, at, closes=[100.0] * 10 + [104.0 - k for k in range(5)])
         assert down is not None and down.trend == -1
-        late = live.START + timedelta(days=2)
+        late = NOW + timedelta(days=2)
         add_quotes(s, late + timedelta(minutes=2), 5)
         assert one_decision(s, 3, late) is None
 
 
 def test_only_new_quotes_of_the_same_known_broker_are_read(db: Database, decided: None) -> None:
     with db.session() as s:
-        at = live.START + timedelta(days=3)
+        at = NOW + timedelta(days=3)
         done = at + timedelta(seconds=30)
         ask = {"instrument": "XAUUSD", "data_origin": "live"}
         good = {"source": "mt5-gateway", "broker_server": "Demo"}
@@ -791,7 +828,7 @@ def test_only_new_quotes_of_the_same_known_broker_are_read(db: Database, decided
 
 def test_a_plan_is_converted_from_pips_with_the_recorded_pip(db: Database, decided: None) -> None:
     with db.session() as s:
-        run = s.get(AnalysisRun, add_run(s, 1, live.START))
+        run = s.get(AnalysisRun, add_run(s, 1, NOW))
         vote = live._votes(run, live._outputs(s, [run.id])[run.id], None)["claude"]
         assert (vote.stop, vote.target, vote.ttl_minutes) == (3.0, 6.0, 60.0) and vote.payload is not None
 
@@ -801,19 +838,19 @@ def test_the_host_commands_are_blocked_while_od07_is_open(db: Database, monkeypa
     monkeypatch.setenv("MAQ_HOME", str(tmp_path))
     monkeypatch.setenv("MAQ_API_DATABASE_URL", str(db.url))
     assert cli.main(["a7", "scorecard-register", "--operator", "op"]) == 3
-    assert cli.main(["a7", "scorecard-look", "--operator", "op"]) == 3
+    assert cli.main(["a7", "scorecard-update", "--operator", "op"]) == 3 == cli.main(["a7", "scorecard-report"])
     assert "Nothing was read" in capsys.readouterr().err
-    assert cli.main(["a7", "scorecard-look"]) == 2
+    assert cli.main(["a7", "scorecard-update"]) == 2
     assert cli.main(["a7", "scorecard-status"]) == 0
     assert json.loads(capsys.readouterr().out)["registered"] is False
 
 
-def test_lost_fusion_files_are_refused_before_a_look_is_used(db: Database, decided: None, tmp_path: Path,
+def test_lost_fusion_files_are_refused_before_anything_is_recorded(db: Database, decided: None, tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # fmt: skip
     monkeypatch.setenv("MAQ_HOME", str(tmp_path))
     monkeypatch.setenv("MAQ_API_DATABASE_URL", str(db.url))
-    monkeypatch.setattr(live, "look", lambda *a: pytest.fail("the look was reached"))
-    assert cli.main(["a7", "scorecard-look", "--operator", "op"]) == 2
+    monkeypatch.setattr(live, "update", lambda *a: pytest.fail("a session was read"))
+    assert cli.main(["a7", "scorecard-update", "--operator", "op"]) == 2
     assert "cannot be read" in capsys.readouterr().err
     assert cli.main(["a7", "scorecard-status"]) == 0
 
@@ -873,7 +910,7 @@ def test_only_the_host_command_imports_the_scorecard() -> None:
         modules = {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         if any(x.split(".")[-1] in ("scorecard", "scorecard_live") for x in names | modules):
             users.add(path.relative_to(source).as_posix())
-    assert users == {"cli.py", "intelligence/scorecard_live.py"}
+    assert users == {"cli.py", "intelligence/comex_value.py", "intelligence/scorecard_live.py"}
 
 
 def test_correlation_equals_the_standard_library() -> None:

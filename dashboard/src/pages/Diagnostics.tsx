@@ -9,6 +9,7 @@ import { Badge, Card, DataTable, Grid, KeyValue, Notice, PageHeader, QueryView, 
 import { DASH, formatLatency, formatMoney, formatNumber, formatPercent, formatSigned } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import { ShadowExperiments } from "../components/ShadowExperiments";
+import { DecisionStatistics } from "../components/DecisionStatistics";
 import { CostAndReplay } from "../components/CostAndReplay";
 import { TechDetails } from "../components/kit";
 import { AgentOperationsSection, ExperimentalFunctions, ShadowAndProfiles } from "../components/fusion2";
@@ -80,6 +81,7 @@ export function DiagnosticsPage() {
       <PageHeader title="Controls" description="How each AI agent, the consensus and the PAPER trade plans performed, measured in R on recorded AI-signal PAPER outcomes." />
       <div className="space-y-4">
         <div className="grid items-start gap-4 xl:grid-cols-2"><ActivationSection /><ExperimentalFunctions /></div>
+        <TechDetails lazy summary="Decision statistics by day, week and month: agents, models, prompts and fusion versions"><DecisionStatistics /></TechDetails>
         <TechDetails lazy summary="Shadow experiments, functions and operating profiles"><div className="space-y-4"><ShadowAndProfiles /><ShadowExperiments /></div></TechDetails>
         <TechDetails lazy summary="AI diagnostics: outcomes, agents, consensus and trade plans"><Performance /></TechDetails>
       </div>

@@ -81,6 +81,7 @@ API_STACK_KEYS = {
     "TECHI_AI_PROMPT_CACHE": "MAQ_API_AI_PROMPT_CACHE",
     "TECHI_AI_COMPACT_CONTEXT": "MAQ_API_AI_COMPACT_CONTEXT",
     "TECHI_AI_COMPACT_PROVIDERS": "MAQ_API_AI_COMPACT_PROVIDERS",
+    "TECHI_MARKET_CONTEXT": "MAQ_API_MARKET_CONTEXT",  # 2026-12-26: context in the gold request; changes no entry rule
     "TECHI_FUSION2_CAPABILITIES": "MAQ_API_FUSION2_CAPABILITIES",  # v03.23.0: the ceiling; switches nothing on by itself
     "TECHI_SCALPING_PAPER": "MAQ_API_SCALPING_PAPER",  # v03.26.0: permission only; the activation is the operator's
     "TECHI_TERMINAL_MARKET_DATA": "MAQ_API_TERMINAL_MARKET_DATA",  # v03.27.0: prices of the scalping terminal; reads only

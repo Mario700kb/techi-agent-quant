@@ -1,0 +1,134 @@
+# Market, COMEX and decision intelligence
+
+One package, 2026-12-26 ([OD-53](DECISIONS.md#od-53)). Four parts on the existing architecture: no new engine, table, scheduler or order
+path. **Not installed.**
+
+| Part | Code | State |
+|---|---|---|
+| Market context | `services/market_context.py` | Ready; off until `TECHI_MARKET_CONTEXT=1` at an installation |
+| Decision statistics | `services/decision_stats.py` | Ready; read only, active once installed |
+| COMEX order flow | `features/orderflow.py`, `research/comex.py`, `intelligence/comex_value.py` | Works on synthetic trades; closed for real data |
+| Agents by function | `intelligence/specialists.py` | LAB comparison only |
+
+The measurement of the agents' forecasts has its own document: [A7 decision scorecard](A7_DECISION_SCORECARD.md).
+
+## Market context
+
+A section `market_context` in the snapshot of XAUUSD analyses (`techi-market-context/1`).
+
+| Item | Content | Source |
+|---|---|---|
+| `sessions` | Asia, London and New York: open since, closing in, next opening, next break | Clock of each city, so summer time is right |
+| `trend` | M15, H1, H4: state, slope of the EMA50, ADX | Completed bars of the same terminal; rules of `research.regimes` |
+| `dollar` | Change over the last 24 H1 bars | A proxy made of four currency pairs, not the DXY |
+| `silver` | Change over 24 H1 bars, gold against silver, correlation over 120 bars | XAGUSD of the same broker |
+| `events` | CPI, employment, Fed, PPI, PCE, GDP, retail sales: time and minutes left | Official release dates for 2027 (`econ_events_2027.json`), checked 2026-12-26 |
+
+- **Every item has a status.** `ok`, `stale` (values left out) or `unavailable` (with the reason). Nothing is filled in.
+- **It never stops an analysis.** It is read last, when the analysis already has its data. All reads together have 12 seconds, and one slow failure
+  ends them. Afterwards the quote is read again; if that fails the first one stays.
+- **It is context, not a rule.** Entries, sizes, votes, quorum and limits are unchanged.
+- **A changed request is a new version:** `request_epoch` gets `+market-context/1`, so results before and after are not pooled.
+- **Off means off:** without the setting nothing is read and the request is the same byte for byte.
+- **The calendar has times only,** no result, forecast or reaction. The Fed dates are tentative by the Fed's own statement. Three
+  releases rest on the government's annual schedule, because the agency's own page refuses automated reading. The dates must be
+  compared again from time to time; after 120 days the section says so itself.
+- **Side effect:** the first read adds XAGUSD to the terminal's symbol list.
+- **View:** Trading > Intraday > Performance > "Market context" (`GET /market-context`). It reads the clock, the calendar and the latest
+  recorded analysis, never a terminal.
+
+## Decision statistics
+
+`GET /ai-diagnostics/decision-statistics`; Diagnostics > "Decision statistics".
+
+- **By** agent, model, prompt and request version; the fused decision by fusion configuration and epoch.
+- **For** the trading session, the week, the month and all time, with 14 days, 8 weeks and 12 months of history.
+- **Figures:** valid answers, BUY / SELL / HOLD, share of calls, confidence, cost, and the R of the PAPER trades an agent wanted.
+- **Uncertainty:** the number of cases and a 95 % interval that counts one session as one observation. No interval below 5 sessions.
+- **Not shown:** where the price went after a call. That needs OD-07. PAPER results depend on the entry rules and are not an agent's accuracy.
+- Computed on read. A change of a model or prompt starts a version by itself; nothing is frozen and no weight changes.
+
+## COMEX order flow
+
+Closed for real data: no file was bought and no written licence exists (`comex.GRANTS`, every use `None`).
+
+| Figure | Data needed |
+|---|---|
+| Aggressor buy and sell volume, imbalance of trades, CVD, volume profile | `trades` |
+| Absorption and exhaustion as proxies, divergence of GC and XAUUSD | `trades` (and the broker's M1 bars) |
+| Effective spread | `tbbo` |
+| Imbalance of the best quotes | `mbp-1` |
+| Depth on ten levels | `mbp-10` |
+| Real absorption, icebergs, queue | `mbo` |
+
+- **Contract change:** the leading contract comes from the volume of the **previous** session and never goes back. Cumulative figures start
+  again with each session.
+- **Time:** a figure is known only after its interval ended, its last trade arrived and a delay passed. 2 seconds are assumed until measured.
+  `clock_shift` checks COMEX against MT5.
+- **A window is time.** An interval without a trade is no flow; one that has not arrived yet makes the figure unknown.
+- **Quality:** late, unordered or badly stamped trades, trades without a side and gaps are counted; a poor interval gives no figure.
+- **Periods:** 2019-2020 and 2024 to 2025-09-25. The rest of 2025 is refused although the operator named 2024-2025: the factory has already
+  used it, so it can only veto (`research.spans`, class C).
+
+**Does it add anything after costs?** `techi-comex-value/1` takes the system's own decisions and leaves out those the flow opposes (`veto`), or
+keeps only those it supports (`confirm`). It counts only if the result improves after costs, the kept trades are better than those left out, in both
+halves of the period, and still so at twice the delay. The second condition matters: a system that loses its costs improves by leaving out any trade. Scalping: 1, 5, 15 minutes. Intraday: 15, 60 minutes. There are no
+recorded AI decisions in the open periods, so this first works for strategies replayed on those years, not for the agents.
+
+**Where it would connect, after licence and proof**
+
+| User | Interface that exists |
+|---|---|
+| Intraday agents and Fusion | One item `comex` of the market context (`comex.context_item`); refused until derived figures and hosted AI are confirmed |
+| Scalping | A veto before an entry, as a new protocol; never a change of a running one |
+| Strategy Factory | The source `comex_gc_trades` in `features/external.py`, status `disabled` |
+| Learning | Only through strategies tested with it, by the rules in force |
+
+**Costs.** `tools/research/databento_cost.py` asks Databento's free metadata service for a day, a week, a month and the periods. It can call
+three metadata functions and nothing else, and sends the key to one address only. It needs a Databento API key in a file (mode 600); without one it prints its plan.
+
+## Agents by function
+
+**How alike the agents are today** (897 gold analyses, votes only; the versions are pooled):
+
+| Agent | Valid answers | Share of BUY or SELL |
+|---|---|---|
+| deepseek | 868 | 59 % |
+| gemini | 825 | 19 % |
+| nvidia | 155 of 241 | 15 % |
+| claude | 882 | 11 % |
+| gpt | 866 | 3 % |
+
+- **They are not copies.** Agreement beyond chance (kappa) is at most 0.32, the correlation of their directions at most 0.41 (claude and
+  gemini). High plain agreement comes from everybody saying HOLD.
+- **They take part very unequally.** Two or more agents called the same side in 157 analyses. DeepSeek was one of them in 142; without it
+  103 would have had one voice left. GPT was one of them in 17.
+- This says nothing about who is right.
+
+**The alternative.** Four functions instead of five equal analysts:
+
+| Function | Decided by | Reads |
+|---|---|---|
+| Structure and trend | agent | bars, levels, forming bar, trend, sessions |
+| Dollar and silver | agent | dollar, silver, trend, levels |
+| Scheduled events | code | calendar, sessions |
+| Costs and limits | code | quote, stop distances, entry rules |
+
+Events and costs are known facts. An agent would be paid to repeat them.
+
+**Simulation** (`specialists.compare`, synthetic, every panel decides on 10 % of the cases; net result of a decision in ATR, standard
+error 0.003; both sources informative):
+
+| Errors in common | Extra error of reading everything | Five equal (today) | Two by function | Five by function |
+|---|---|---|---|---|
+| 0.1 | none | **+0.105** | +0.055 | +0.081 |
+| 0.1 | half | +0.082 | +0.058 | +0.086 |
+| 0.1 | double | +0.057 | +0.054 | **+0.086** |
+| 0.4 | none | **+0.091** | +0.050 | +0.072 |
+| 0.4 | half | +0.064 | +0.051 | +0.068 |
+| 0.4 | double | +0.046 | +0.054 | **+0.071** |
+
+- **Specialisation pays only if an agent reads its own part clearly better than it reads everything.** Otherwise five equal agents win.
+- That is not known for the real agents, and a simulation cannot show it.
+- **So nothing changes now.** The question can be answered by asking the same agents twice, once with everything and once with their part, on the
+  same moments. That is a paid shadow and needs its own approval, and OD-07 to judge the direction.

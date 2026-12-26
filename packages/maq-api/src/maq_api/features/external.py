@@ -89,6 +89,15 @@ SOURCES: Final[dict[str, dict[str, Any]]] = {
         "reason": "implemented (techi-usd-proxy/2, four legs; features.crossasset) and broker H1 history acquired "
                   "read-only for the D spans; not enabled: the research sandbox does not yet receive the registered "
                   "multi-series dataset (job transport pending), so a campaign cannot use it end to end"},
+    "comex_gc_trades": {
+        "description": "COMEX gold futures trades with the side of the aggressor (Databento GLBX.MDP3): the figures of "
+                       "techi-features-orderflow/1", "frequency": "trade", "unit": "contracts",
+        "publication": "the exchange's matching time; captured by the vendor within milliseconds",
+        "availability_rule": "end of the interval or arrival of its last trade, whichever is later, plus the delivery delay",
+        "revisions": "unrevised", "licence": "UNVERIFIED: no written confirmation of Databento / CME (research.comex.GRANTS)",
+        "staleness_business_days": None, "status": "disabled",
+        "reason": "no data and no licence: developed on synthetic trades only; its value is measured by "
+                  "techi-comex-value/1 before any use"},
 }  # fmt: skip
 #: the accepted (enabled) external feature sets; empty in this release (fail closed)
 ACCEPTED: Final[tuple[str, ...]] = ("broker_crossasset",)

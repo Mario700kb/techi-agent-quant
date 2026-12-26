@@ -85,6 +85,8 @@ class KindSpec:
     # called after a version became active (same transaction), e.g. to refresh a cache
     on_activate: Callable[[Session, ConfigVersion], None] | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+    #: False: the audit entry names the changed paths without their values (the document itself keeps them)
+    audit_values: bool = True
 
 
 _KINDS: dict[str, KindSpec] = {}
@@ -295,13 +297,15 @@ def diff_versions(session: Session, kind: str, key: str, a: int, b: int) -> dict
             "to": view(new, with_content=False), "changes": diff(old.content, new.content)}  # fmt: skip
 
 
-def _audit_diff(changes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _audit_diff(changes: list[dict[str, Any]], values: bool = True) -> list[dict[str, Any]]:
     """The diff as it goes into the audit entry: paths and short values only."""
 
     def short(value: Any) -> Any:
         text = canonical(value) if not isinstance(value, str) else value
         return value if len(text) <= 120 else f"{text[:117]}..."
 
+    if not values:
+        return [{"path": c["path"], "op": c["op"]} for c in changes[:40]]
     return [{"path": c["path"], "op": c["op"], "old": short(c["old"]), "new": short(c["new"])}
             for c in changes[:40]]  # fmt: skip
 
@@ -367,7 +371,7 @@ def propose(session: Session, actor: str | None, kind: str, key: str, content: d
                  + (" (pending)" if kind_spec.mode == "single" else ""),
                  details={"version": row.version, "sha256": row.content_sha256,
                           "parent_version": row.parent_version, "note": row.note,
-                          "diff": _audit_diff(changes)})  # fmt: skip
+                          "diff": _audit_diff(changes, kind_spec.audit_values)})  # fmt: skip
     return row
 
 
@@ -408,7 +412,7 @@ def activate(session: Session, actor: str | None, kind: str, key: str, version: 
                  summary=f"{kind}/{key} v{version} applied"
                  + (f" (was v{current.version})" if current else ""),
                  details={"version": version, "previous_version": current.version if current else None,
-                          "sha256": row.content_sha256, "diff": _audit_diff(changes)})  # fmt: skip
+                          "sha256": row.content_sha256, "diff": _audit_diff(changes, kind_spec.audit_values)})  # fmt: skip
     return row
 
 

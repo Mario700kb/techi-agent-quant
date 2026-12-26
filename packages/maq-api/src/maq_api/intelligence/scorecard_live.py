@@ -1,20 +1,21 @@
-"""The scorecard's live side: the data gate, the registration, a blind status and the one look. Host commands only.
+"""The scorecard's live side: the data gate, the registration, the daily record and the report. Host commands only.
 
 CLOSED. Live quotes lie in the protected window (OD-06 A); reading what happened after a decision needs a written
 operator decision on OD-07 for exactly ``SCOPE``. ``OD07_DECISION`` is one reviewed constant, never a setting. While it is
-None, ``register`` and ``look`` refuse before they read a quote. ``status`` never reads one: votes and versions only.
+None, ``register``, ``update`` and ``report`` refuse before they read a quote. ``status`` never reads one: votes and versions only.
 
 It is separate from ``counterfactual.FORWARD_DATA_POLICY`` (still None) and from the narrow OD-07 scope of AI Fusion 2.1:
 approving one opens none of the others.
 
-Models, prompts, the snapshot and the fusion may change during the period: every answer is counted under the version its
-run recorded, and nothing here stops a change. The unit (ATR14) is computed here from the recorded bars, never read from
-the snapshot. What a change can break is the reading: ``status`` counts the runs without usable bars, a broker server, a
-pip size or replayable fusion rules, and those left out, so that it is seen while it can still be repaired.
+There is no end date and nothing waits for one. ``update`` records every session that is over, once: what each run answered, under which
+version, and how far the price moved afterwards, in ATR (never a price). The quotes may then be pruned. ``report`` reads only these
+records, any number of times, and the verdict allows for that (``scorecard.boundary``).
 
-Records (``config_versions`` kind ``a7_scorecard``, audited, immutable): ``register`` (protocol, scope and decision, before
-the start), ``look`` (the claim, committed BEFORE the first quote is read: a failed look is used up, never repeated) and ``result``
-(the whole report, stored before it is shown).
+Models, prompts, the snapshot and the fusion may change at any time: every answer is counted under the version its run recorded. What a
+change can break is the reading: ``status`` counts the runs of the last days without usable bars, a broker server, a pip size or
+replayable fusion rules, and those left out, so that it is seen while it can still be repaired.
+
+Records (``config_versions`` kind ``a7_scorecard``, audited, immutable): ``register`` and one ``session-<date>`` for every session.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from typing import Any, Final
@@ -34,6 +35,7 @@ from maq_api.db.models import (
     AgentOutput,
     AnalysisRequest,
     AnalysisRun,
+    ConfigVersion,
     FusionDecision,
     MarketSnapshot,
     Operator,
@@ -42,36 +44,34 @@ from maq_api.intelligence import counterfactual as cf
 from maq_api.intelligence import scorecard as sc
 from maq_api.market_provenance import GATEWAY_SOURCE
 from maq_api.permissions import Permission
+from maq_api.scalping.schedule import closes_at, session_date, session_start
 from maq_api.services import config_versions as cv
 
 KIND: Final = "a7_scorecard"
 #: the operator's written OD-07 decision for SCOPE (its reference and date), or None = closed
 OD07_DECISION: Final[str | None] = None
 
-START: Final = datetime.fromisoformat(sc.PROTOCOL["period"]["start"])
-END: Final = datetime.fromisoformat(sc.PROTOCOL["period"]["end"])
-PERIOD: Final = (START.date(), END.date())
-LOOK_FROM: Final = datetime.fromisoformat(sc.PROTOCOL["period"]["look_not_before"])
-#: rows of every instrument in 13 weeks and the days to the look: about 81,000 a day (2026-12-25)
-MIN_RETENTION: Final = 9_000_000
 TAIL: Final = timedelta(minutes=max(sc.HORIZONS), seconds=sc.PROTOCOL["exit"]["max_wait_seconds"])
+#: rows of every instrument, about 81,000 a day (2026-12-25): twelve days in which a session can still be recorded
+MIN_RETENTION: Final = 1_000_000
+STATUS_DAYS: Final = timedelta(days=7)
 
 SCOPE: Final[dict[str, Any]] = {
     "decision": "OD-07, scope of the A7 decision scorecard only (a PROPOSAL until OD07_DECISION names the decision)",
     "instrument": "XAUUSD", "protocol": sc.SCHEMA,
-    "quotes": {"table": "market_snapshots", "from": START.isoformat(), "to": (END + TAIL).isoformat(),
+    "quotes": {"table": "market_snapshots", "from": "the first session after the registration", "to": "open: until the operator ends it",
                "terminal": "primary (Intraday); never ea-scalping", "fields": ["bid", "ask", "quote_time"]},
-    "votes": {"tables": ["analysis_runs", "agent_outputs", "fusion_decisions"], "from": START.isoformat(), "to": END.isoformat()},
-    "purpose": "measure once whether each agent's vote carries information",
-    "looks": 1, "look_not_before": LOOK_FROM.isoformat(),
-    "excluded": ["every quote and decision before the start, the 897 earlier gold analyses included",
+    "votes": {"tables": ["analysis_runs", "agent_outputs", "fusion_decisions"], "from": "the first session after the registration"},
+    "purpose": "measure continuously whether each agent's vote carries information, while development goes on",
+    "kept": "for each decision: the moves after it at 15, 60 and 240 minutes and the spread, in ATR, and the result of each agent's own "
+            "simulated plan in R. No price and no quote",
+    "excluded": ["every quote and decision before the registration, the 897 earlier gold analyses included",
                  "ticks, Scalping data, other instruments", *sc.PROTOCOL["forbidden_use"]],
-    "isolation": ["host command only; no route, no scheduler, no dashboard before the look",
-                  "the status shows votes and versions, never a price or a result",
-                  "the report holds aggregates: no price, no quote, no single decision",
+    "isolation": ["host command only; no route, no scheduler, no dashboard", "the report holds aggregates: no price, no single decision",
                   "imported by no live, research or Learning module (tested)"],
-    "after_the_look": "the period counts as seen: it can never serve again as untouched data for an agent, a prompt or "
-                      "a fusion rule, and it is no evidence for a strategy",
+    "after": "every recorded session counts as seen: it can never serve again as untouched data for an agent, a prompt or a fusion rule, "
+             "and it is no evidence for a strategy",
+    "end": "the operator can end it at any time; the records stay",
 }  # fmt: skip
 
 
@@ -80,13 +80,13 @@ class ScorecardClosed(Exception):
 
 
 def _validate(content: dict[str, Any], _session: Session) -> dict[str, Any]:
-    if content.get("protocol_sha256") != sc.protocol_sha256() or content.get("kind") not in ("register", "look", "result"):
+    if content.get("protocol_sha256") != sc.protocol_sha256() or content.get("kind") not in ("register", "session"):
         raise cv.VersionError(422, "invalid", "not a record of the current scorecard protocol", "protocol_sha256")
     return content
 
 
 SPEC = cv.register(cv.KindSpec(KIND, mode="library", validate=_validate, label="A7 decision scorecard",
-                               permission=Permission.CONFIGURE))  # fmt: skip
+                               permission=Permission.CONFIGURE, audit_values=False))  # fmt: skip
 
 
 def _require_decision() -> str:
@@ -103,9 +103,9 @@ def _record(session: Session, key: str) -> dict[str, Any] | None:
     return None if row is None else dict(row.content)
 
 
-def _write(session: Session, username: str, key: str, body: dict[str, Any]) -> None:
+def _write(session: Session, username: str, key: str, kind: str, body: dict[str, Any]) -> None:
     actor = session.scalar(select(Operator.id).where(Operator.username == username))
-    cv.propose(session, actor, KIND, key, {"kind": key, "protocol_sha256": sc.protocol_sha256(), **body},
+    cv.propose(session, actor, KIND, key, {"kind": kind, "protocol_sha256": sc.protocol_sha256(), **body},
                base_version=0, note="A7 scorecard")  # once: a second writer gets 409
 
 
@@ -137,15 +137,20 @@ def version_id(version: Mapping[str, Any]) -> str:
     return hashlib.sha256(json.dumps(version, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
-def _versions_seen(runs: Sequence[AnalysisRun], outputs: Mapping[str, Sequence[AgentOutput]]) -> dict[str, list[dict[str, Any]]]:
+#: when, and each subject's version of one run
+Seen = tuple[str, Mapping[str, dict[str, Any]]]
+
+
+def _versions_of(run: AnalysisRun, outputs: Sequence[AgentOutput]) -> dict[str, dict[str, Any]]:
+    return {o.agent_id: agent_version(run, o) for o in outputs if o.agent_id in sc.AGENTS and _answered(o)} | {sc.FUSION: run_version(run)}
+
+
+def _versions_seen(rows: Iterable[Seen]) -> dict[str, list[dict[str, Any]]]:
     """Every version of every subject in the order of its first answer, what changed against the one in force before it,
     and how often it came back."""
     seen: dict[str, dict[str, dict[str, Any]]] = {s: {} for s in sc.SUBJECTS}
     now: dict[str, dict[str, Any]] = {}
-    for run in runs:
-        found = {o.agent_id: agent_version(run, o) for o in outputs.get(run.id, [])
-                 if o.agent_id in sc.AGENTS and _answered(o)} | {sc.FUSION: run_version(run)}  # fmt: skip
-        at = _utc(run.started_at).isoformat()
+    for at, found in rows:
         for subject, detail in found.items():
             before = now.get(subject)
             row = seen[subject].get(key := version_id(detail))
@@ -160,7 +165,7 @@ def _versions_seen(runs: Sequence[AnalysisRun], outputs: Mapping[str, Sequence[A
 
 
 def _unreadable(runs: Sequence[AnalysisRun], replay: sc.Replay | None) -> dict[str, int | None]:
-    """Runs the look could not use, or only in part: a changed snapshot or lost fusion rules, seen before the look."""
+    """Runs that cannot be measured, or only in part: a changed snapshot or lost fusion rules."""
     return {
         "no_usable_bars": sum(_bars(run) is None for run in runs),
         "no_broker_server": sum(not _server(run) for run in runs),
@@ -191,16 +196,20 @@ def _context_seen(runs: Sequence[AnalysisRun]) -> dict[str, dict[str, int]]:
     return {"code_commit": dict(build), "risk_config_sha256": dict(risk)}
 
 
+#: real, finished XAUUSD M15 runs; ``_scheduled`` says which the schedule started
+_MEASURED: Final = (AnalysisRun.simulated.is_(False), AnalysisRun.instrument == sc.PROTOCOL["instrument"],
+                    AnalysisRun.timeframe == sc.PROTOCOL["timeframe"], AnalysisRun.completed_at.is_not(None))  # fmt: skip
+
+
+def _scheduled(provenance: Any) -> bool:
+    return ((provenance or {}).get("trigger") or {}).get("kind") == "schedule"
+
+
 def _runs(session: Session, start: datetime, end: datetime) -> list[AnalysisRun]:
-    """Real, scheduled XAUUSD M15 runs that finished."""
     rows = session.execute(
-        select(AnalysisRun, AnalysisRequest.provenance)
-        .join(AnalysisRequest, AnalysisRequest.id == AnalysisRun.request_id)
-        .where(AnalysisRun.simulated.is_(False), AnalysisRun.instrument == sc.PROTOCOL["instrument"],
-               AnalysisRun.timeframe == sc.PROTOCOL["timeframe"], AnalysisRun.completed_at.is_not(None),
-               AnalysisRun.started_at >= start, AnalysisRun.started_at < end)
-        .order_by(AnalysisRun.started_at)).all()  # fmt: skip
-    return [run for run, prov in rows if ((prov or {}).get("trigger") or {}).get("kind") == "schedule"]
+        select(AnalysisRun, AnalysisRequest.provenance).join(AnalysisRequest, AnalysisRequest.id == AnalysisRun.request_id)
+        .where(*_MEASURED, AnalysisRun.started_at >= start, AnalysisRun.started_at < end).order_by(AnalysisRun.started_at)).all()  # fmt: skip
+    return [run for run, prov in rows if _scheduled(prov)]
 
 
 def _left_out(session: Session, start: datetime, end: datetime) -> dict[str, int]:
@@ -232,22 +241,21 @@ def _outputs(session: Session, run_ids: Sequence[str]) -> dict[str, list[AgentOu
 
 
 def register(session: Session, username: str, now: datetime, retention: int, replay: sc.Replay | None) -> dict[str, Any]:
-    """Fix the rules of the measurement before the start, once. It fixes no model, prompt, context or fusion rule."""
+    """Fix the rules of the measurement, once. It fixes no model, prompt, context or fusion rule, and needs no date."""
     decision = _require_decision()
     if _record(session, "register") is not None:
         raise ScorecardClosed("the protocol is already registered")
-    if now >= START:
-        raise ScorecardClosed("the period has started: a registration after the start would choose what it measures")
     if retention < MIN_RETENTION:
-        raise ScorecardClosed(f"the quote history keeps {retention} rows; the look needs {MIN_RETENTION}")
+        raise ScorecardClosed(f"the quote history keeps {retention} rows; the measurement needs {MIN_RETENTION}")
     runs = _runs(session, now - timedelta(days=7), now)[-1:]
     if not runs:
         raise ScorecardClosed("no scheduled run in the last 7 days: nothing shows that the runs can be read")
     broken = sorted(k for k, n in _unreadable(runs, replay).items() if n)
     if broken:
         raise ScorecardClosed(f"the latest scheduled run cannot be read in full: {', '.join(broken)}")
-    body = {"od07_decision": decision, "scope": SCOPE, "registered_at": now.isoformat(), "checked_run": runs[0].id}
-    _write(session, username, "register", body)
+    body = {"od07_decision": decision, "scope": SCOPE, "registered_at": now.isoformat(), "checked_run": runs[0].id,
+            "from": closes_at(now).isoformat()}  # fmt: skip
+    _write(session, username, "register", "register", body)
     return body
 
 
@@ -306,26 +314,45 @@ def _oldest_quote(session: Session) -> datetime | None:
     return None if kept is None else _utc(kept)
 
 
+def _recorded(session: Session) -> list[str]:
+    """The recorded sessions, in order."""
+    keys = session.scalars(select(ConfigVersion.doc_key).where(ConfigVersion.kind == KIND, ConfigVersion.doc_key.like("session-%")))
+    return sorted({k.removeprefix("session-") for k in keys})
+
+
+def _waiting(session: Session, start: datetime, now: datetime, done: Sequence[str]) -> list[str]:
+    """Sessions with a finished scheduled run that are over (their last exit included) and not recorded yet. Reads times only."""
+    over = now - TAIL - timedelta(minutes=5)
+    days: dict[str, datetime] = {}
+    for at, prov in session.execute(
+        select(AnalysisRun.started_at, AnalysisRequest.provenance).join(AnalysisRequest, AnalysisRequest.id == AnalysisRun.request_id)
+        .where(*_MEASURED, AnalysisRun.started_at >= start, AnalysisRun.started_at < now)):  # fmt: skip
+        if _scheduled(prov) and closes_at(_utc(at)) <= over:
+            days.setdefault(str(session_date(_utc(at))), _utc(at))
+    return sorted(set(days) - set(done))
+
+
 def status(session: Session, now: datetime, retention: int, replay: sc.Replay | None = None) -> dict[str, Any]:
-    """Blind: how many votes there are, under which versions, whether the runs can be read and whether the quote history
-    will last. Shows no price and no result."""
+    """What is recorded, what waits, and whether the runs of the last days can be read. Shows no price and no result."""
     registered = _record(session, "register")
-    out: dict[str, Any] = {"schema": sc.SCHEMA, "protocol_sha256": sc.protocol_sha256(), "period": sc.PROTOCOL["period"],
-                           "od07_decision": OD07_DECISION, "registered": registered is not None,
-                           "look_used": _record(session, "look") is not None,
-                           "result_stored": _record(session, "result") is not None,
-                           "retention_is_enough": retention >= MIN_RETENTION}  # fmt: skip
-    if registered is None or now < START:
-        return {**out, "votes": None}
-    runs = _runs(session, START, min(now, END))
+    out: dict[str, Any] = {"schema": sc.SCHEMA, "protocol_sha256": sc.protocol_sha256(), "od07_decision": OD07_DECISION,
+                           "registered": registered is not None, "retention_is_enough": retention >= MIN_RETENTION}  # fmt: skip
+    since = now - STATUS_DAYS
+    runs = _runs(session, since, now)
     outputs = _outputs(session, [r.id for r in runs])
     fused = _fused(session, [r.id for r in runs])
-    oldest = _oldest_quote(session)
-    return {**out, "decisions": len(runs), "history_reaches_the_start": oldest is not None and oldest <= START,
-            "protocol_unchanged": _same_protocol(registered), "context_seen": _context_seen(runs),
-            "unreadable_runs": _unreadable(runs, replay), "runs_left_out": _left_out(session, START, min(now, END)),
-            "shown_atr_differs": _shown_atr_differs(runs), "versions_seen": _versions_seen(runs, outputs),
-            "votes": _counts([_votes(r, outputs.get(r.id, []), fused.get(r.id)) for r in runs])}  # fmt: skip
+    out["last_7_days"] = {
+        "decisions": len(runs), "context_seen": _context_seen(runs), "unreadable_runs": _unreadable(runs, replay),
+        "runs_left_out": _left_out(session, since, now), "shown_atr_differs": _shown_atr_differs(runs),
+        "versions_seen": _versions_seen((_utc(r.started_at).isoformat(), _versions_of(r, outputs.get(r.id, []))) for r in runs),
+        "votes": _counts([_votes(r, outputs.get(r.id, []), fused.get(r.id)) for r in runs])}  # fmt: skip
+    if registered is None:
+        return out
+    done, oldest = _recorded(session), _oldest_quote(session)
+    waiting = _waiting(session, datetime.fromisoformat(registered["from"]), now, done)
+    return {**out, "from": registered["from"], "protocol_unchanged": _same_protocol(registered), "sessions_recorded": len(done),
+            "last_session": done[-1] if done else None, "sessions_waiting": waiting,
+            "waiting_beyond_the_quote_history": [d for d in waiting if oldest is None or str(session_date(oldest)) >= d]}  # fmt: skip
 
 
 def _same_protocol(registered: Mapping[str, Any]) -> bool:
@@ -341,7 +368,7 @@ def _fused(session: Session, run_ids: Sequence[str]) -> dict[str, str]:
     return out
 
 
-# --------------------------------------------------------------------------- the one look
+# --------------------------------------------------------------------------- the daily record
 Quote = tuple[datetime, float, float]
 
 
@@ -413,7 +440,7 @@ def _decision(session: Session, run: AnalysisRun, votes: Mapping[str, sc.Vote]) 
         .where(MarketSnapshot.instrument == sc.PROTOCOL["instrument"], MarketSnapshot.broker_server == server,
                MarketSnapshot.source == GATEWAY_SOURCE,
                MarketSnapshot.observed_at >= done, MarketSnapshot.observed_at <= done + TAIL + timedelta(minutes=2),
-               MarketSnapshot.quote_time >= done, MarketSnapshot.quote_time <= END + TAIL,
+               MarketSnapshot.quote_time >= done,
                MarketSnapshot.bid > 0, MarketSnapshot.ask >= MarketSnapshot.bid)
         .order_by(MarketSnapshot.quote_time))]  # fmt: skip
     entry = _first(quotes, done, sc.PROTOCOL["entry"]["max_wait_seconds"])
@@ -425,53 +452,109 @@ def _decision(session: Session, run: AnalysisRun, votes: Mapping[str, sc.Vote]) 
                        rules=run_version(run))  # fmt: skip
 
 
-def _rehearse(runs: Sequence[AnalysisRun], votes: Sequence[Mapping[str, sc.Vote]], replay: sc.Replay | None) -> None:
-    """The whole evaluation once with the real votes and invented prices, before the claim: a fault shows here, where it
-    costs nothing. No quote is read and the result is thrown away."""
-    made = []
-    for k, (run, own) in enumerate(zip(runs, votes, strict=True)):
-        t0, price = _utc(run.completed_at), 100.0 + k % 3  # type: ignore[arg-type]
-        bars = [cf.Bar(t0.replace(second=0, microsecond=0) + timedelta(minutes=m), price, price, price, price) for m in (1, 2, 3)]
-        made.append(sc.Decision(run.id, t0, 101.0, 101.2, _atr(run) or 1.0, own,
-                                dict.fromkeys(sc.HORIZONS, (price, price + 0.2)), _trend(run), bars,
-                                rules=run_version(run)))  # fmt: skip
-    as_text(sc.evaluate(made, replay=replay, period=PERIOD, resamples=20))
-    _versions_seen(runs, {})
+def _kept(run: AnalysisRun, votes: Mapping[str, sc.Vote], d: sc.Decision | None) -> dict[str, Any]:
+    """One run as it is recorded: the answers under their versions, and what followed in ATR. Never a price."""
+    row: dict[str, Any] = {"run": run.id, "at": _utc(run.started_at).isoformat(), "rules": version_id(run_version(run)),
+                           "votes": {a: [v.status, v.action, v.confidence, v.version] for a, v in sorted(votes.items())}}  # fmt: skip
+    if d is None:
+        return {**row, "t0": None}
+    scaled = {str(h): None if e is None else [round((x - d.bid) / d.atr, 6) for x in e] for h, e in d.exits.items()}
+    return {**row, "t0": d.t0.isoformat(), "spread": round((d.ask - d.bid) / d.atr, 6), "fee_unit": round(1 / d.atr, 6), "exits": scaled,
+            "trend": d.trend, "plans": {a: p for a in sc.AGENTS if (p := sc.plan_result(d, a)) is not None}}  # fmt: skip
 
 
-def look(session: Session, username: str, now: datetime, replay: sc.Replay | None) -> dict[str, Any]:
-    """The one look. The claim is committed before the first quote is read. Afterwards: the stored report, unchanged."""
-    decision = _require_decision()
-    if (stored := _record(session, "result")) is not None:
-        return dict(stored["report"])
-    registered = _record(session, "register")
-    if registered is None:
-        raise ScorecardClosed("the protocol was not registered before the start")
+def _again(row: Mapping[str, Any], versions: Mapping[str, Any], answers: Mapping[str, Mapping[str, Any]]) -> sc.Decision | None:
+    """The recorded decision, in a scale where the price moves in ATR of the decision times its ATR in price units."""
+    if row["t0"] is None:
+        return None
+    atr = 1 / row["fee_unit"]
+    exits = {int(h): None if e is None else (e[0] * atr, e[1] * atr) for h, e in row["exits"].items()}
+    votes = {a: sc.Vote(status, action, confidence, payload=answers.get(a), version=version)
+             for a, (status, action, confidence, version) in row["votes"].items()}  # fmt: skip
+    return sc.Decision(row["run"], datetime.fromisoformat(row["t0"]), 0.0, row["spread"] * atr, atr, votes, exits, row["trend"],
+                       rules=versions[row["rules"]], planned=row["plans"])  # fmt: skip
+
+
+def _registered(session: Session) -> dict[str, Any]:
+    _require_decision()
+    if (registered := _record(session, "register")) is None:
+        raise ScorecardClosed("the protocol is not registered")
     if not _same_protocol(registered):
-        raise ScorecardClosed("the protocol, its scope or the decision changed after the registration; the look was not used")
-    if now < LOOK_FROM:
-        raise ScorecardClosed(f"the one look opens at {LOOK_FROM.isoformat()}")
-    if _record(session, "look") is not None:
-        raise ScorecardClosed("the one look was used and failed: no report exists")
+        raise ScorecardClosed("the protocol, its scope or the decision changed after the registration")
+    return registered
+
+
+def update(session: Session, username: str, now: datetime, replay: sc.Replay | None) -> dict[str, Any]:
+    """Record every session that is over and not recorded, each once and in its own transaction. A quote that is gone or missing leaves
+    its decision without a result, counted; a recorded session is never read again. A session that fails is named and does not stop the
+    later ones; it is tried again the next time."""
+    registered = _registered(session)
+    start = datetime.fromisoformat(registered["from"])
     oldest = _oldest_quote(session)
-    if oldest is None or oldest > START:
-        raise ScorecardClosed("the quote history no longer reaches the start (snapshot retention); the look was not used")
-    runs = _runs(session, START, END)
-    outputs = _outputs(session, [r.id for r in runs])
-    fused = _fused(session, [r.id for r in runs])
-    votes = [_votes(run, outputs.get(run.id, []), fused.get(run.id)) for run in runs]
-    _rehearse(runs, votes, replay)
-    _write(session, username, "look", {"claimed_at": now.isoformat(), "od07_decision": decision})
+    made, failed = [], []
+    for day in _waiting(session, start, now, _recorded(session)):
+        try:
+            made.append(_record_session(session, username, day, start, now, oldest, replay))
+        except Exception as error:
+            session.rollback()
+            failed.append({"session": day, "error": type(error).__name__})
+    return {"recorded": made, "failed": failed, "sessions_recorded": len(_recorded(session))}
+
+
+def _record_session(session: Session, username: str, day: str, start: datetime, now: datetime, oldest: datetime | None,
+                    replay: sc.Replay | None) -> dict[str, Any]:  # fmt: skip
+    noon = datetime.fromisoformat(day).replace(hour=12, tzinfo=UTC)
+    first, last = max(start, session_start(noon) - timedelta(hours=1)), closes_at(noon)
+    runs = [r for r in _runs(session, first, last) if str(session_date(_utc(r.started_at))) == day]
+    outputs, fused = _outputs(session, [r.id for r in runs]), _fused(session, [r.id for r in runs])
+    versions: dict[str, Any] = {}
+    rows = []
+    for run in runs:
+        versions |= {version_id(v): v for v in _versions_of(run, outputs.get(run.id, [])).values()}
+        votes = _votes(run, outputs.get(run.id, []), fused.get(run.id))
+        rows.append(_kept(run, votes, _decision(session, run, votes)))
+    body = {"session": day, "recorded_at": now.isoformat(), "versions": versions, "runs": rows,
+            "quotes_reach_the_session": oldest is not None and oldest <= first, "unreadable_runs": _unreadable(runs, replay),
+            "runs_left_out": _left_out(session, first, last), "shown_atr_differs": _shown_atr_differs(runs),
+            "context_seen": _context_seen(runs)}  # fmt: skip
+    _write(session, username, f"session-{day}", "session", json.loads(json.dumps(body)))
     session.commit()
-    decisions = [d for run, v in zip(runs, votes, strict=True) if (d := _decision(session, run, v)) is not None]
-    report = {**sc.evaluate(decisions, replay=replay, period=PERIOD), "od07_decision": decision, "period": sc.PROTOCOL["period"],
-        "versions_seen": _versions_seen(runs, outputs), "scheduled_runs": len(runs), "unreadable_runs": _unreadable(runs, replay),
-        "runs_left_out": _left_out(session, START, END), "shown_atr_differs": _shown_atr_differs(runs),
-        "runs_without_entry_quote_or_atr": len(runs) - len(decisions), "votes_in_all_scheduled_runs": _counts(votes),
-        "context_seen": _context_seen(runs)}  # fmt: skip
-    _write(session, username, "result", {"report": json.loads(as_text(report))})
-    session.commit()  # stored before it is shown: a lost terminal or a full disk loses nothing
-    return report
+    return {"session": day, "runs": len(rows), "without_result": sum(r["t0"] is None for r in rows)}
+
+
+def _payloads(session: Session, run_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for k in range(0, len(run_ids), 500):
+        for run_id, agent, payload in session.execute(
+            select(AgentOutput.run_id, AgentOutput.agent_id, AgentOutput.payload).where(AgentOutput.run_id.in_(run_ids[k : k + 500]))):
+            if isinstance(payload, dict):
+                out.setdefault(run_id, {})[agent] = payload
+    return out
+
+
+def _added(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for row in rows:
+        for k, v in row.items():
+            out[k] = _added([out.get(k) or {}, v]) if isinstance(v, dict) else (out.get(k) or 0) + (v or 0)
+    return out
+
+
+def report(session: Session, replay: sc.Replay | None) -> dict[str, Any]:
+    """The measurement over every recorded session. Reads the records and the answers, never a quote; the same records always give the
+    same figures."""
+    registered = _registered(session)
+    records = [r for day in _recorded(session) if (r := _record(session, f"session-{day}")) is not None]
+    rows = [(row, rec["versions"]) for rec in records for row in rec["runs"]]
+    answers = _payloads(session, [row["run"] for row, _ in rows]) if replay is not None else {}
+    decisions = [d for row, versions in rows if (d := _again(row, versions, answers.get(row["run"], {}))) is not None]
+    seen = _versions_seen((row["at"], {a: versions[v[3]] for a, v in row["votes"].items() if v[0] == "ok"}) for row, versions in rows)
+    return {**sc.evaluate(decisions, replay=replay), "od07_decision": OD07_DECISION, "from": registered["from"],
+            "sessions_recorded": [r["session"] for r in records], "scheduled_runs": len(rows),
+            "runs_without_result": len(rows) - len(decisions), "versions_seen": seen,
+            "sessions_with_pruned_quotes": [r["session"] for r in records if not r["quotes_reach_the_session"]],
+            "unreadable_runs": _added(r["unreadable_runs"] for r in records), "runs_left_out": _added(r["runs_left_out"] for r in records),
+            "shown_atr_differs": sum(r["shown_atr_differs"] for r in records), "context_seen": _added(r["context_seen"] for r in records)}  # fmt: skip
 
 
 def as_text(report: Mapping[str, Any]) -> str:

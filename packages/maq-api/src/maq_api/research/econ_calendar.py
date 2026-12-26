@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
+from collections.abc import Collection
 from datetime import UTC, date, datetime, time
 from functools import lru_cache
 from pathlib import Path
@@ -60,10 +61,10 @@ def _raw() -> dict[str, Any]:
     return dict(body)
 
 
-def _event(e: dict[str, Any]) -> dict[str, Any]:
+def _event(e: dict[str, Any], kinds: Collection[str] = KINDS) -> dict[str, Any]:
     if VALUE_FIELDS & set(e):
         raise CalendarError(f"schedule metadata only: value fields {sorted(VALUE_FIELDS & set(e))} refused")
-    if e["kind"] not in KINDS or e["tz"] != "America/New_York":
+    if e["kind"] not in kinds or e["tz"] != "America/New_York":
         raise CalendarError(f"unknown kind or time zone: {e['kind']} {e['tz']}")
     day = date.fromisoformat(e["release_date"])
     hh, mm = (int(x) for x in e["local_time"].split(":"))
@@ -121,3 +122,31 @@ def completeness() -> dict[str, Any]:
             "time_basis": {f"{k}/{b}": n for (k, b), n in sorted(basis.items())},
             "gaps": list(_raw().get("gaps") or []),
             "scope": "schedule metadata only; no released values, consensus or revisions"}  # fmt: skip
+
+
+# --------------------------------------------------------------------------- the published schedule (live context)
+#: ``techi-econ-calendar-live/1`` (2026-12-26): the official 2027 release dates (OMB schedule for BLS, the Federal Reserve,
+#: BEA, Census). Dates the agencies published, so they can still move: a new file is a reviewed change of LIVE_SHA256.
+LIVE_FORMAT: Final = "techi-econ-calendar-live/1"
+LIVE_DATA: Final = Path(__file__).with_name("econ_events_2027.json")
+LIVE_SHA256: Final = "3541edeffd457822928a574495732ec20ad8acce17f66ff0899eb651a62ced89"
+LIVE_KINDS: Final = ("CPI", "NFP", "FOMC", "PPI", "PCE", "GDP", "RETAIL")
+#: after this many days the dates must be compared with the agencies again
+LIVE_REVIEW_DAYS: Final = 120
+
+
+@lru_cache(maxsize=1)
+def live() -> dict[str, Any]:
+    """``events`` with their coverage. A changed or unreadable file raises: never "no events"."""
+    data = LIVE_DATA.read_bytes()
+    if hashlib.sha256(data).hexdigest() != LIVE_SHA256:
+        raise CalendarError("the reviewed 2027 calendar changed: a new file is a reviewed change of LIVE_SHA256")
+    body = json.loads(data)
+    if body.get("format") != "techi-econ-calendar-source/2":
+        raise CalendarError("format techi-econ-calendar-source/2 expected")
+    rows = sorted((_event(e, LIVE_KINDS) for e in body["events"]), key=lambda r: (r["utc"], r["kind"]))
+    if len({r["id"] for r in rows}) != len(rows):
+        raise CalendarError("duplicate events in the 2027 calendar")
+    return {"format": LIVE_FORMAT, "data_sha256": LIVE_SHA256, "collected_at": body["collected_at"],
+            "covers_from": body["covers_from"], "covers_until": body["covers_until"], "events": tuple(rows),
+            "gaps": list(body["gaps"])}  # fmt: skip

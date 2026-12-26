@@ -247,6 +247,7 @@ class AppContext:
             secret_store=lambda: context.auth.store(), binance=context.binance,
             request_format=RequestFormat(settings.ai_compact_context, settings.ai_prompt_cache,
                                          settings.ai_compact_providers),
+            market_context=settings.market_context,
         )  # fmt: skip
         return context
 

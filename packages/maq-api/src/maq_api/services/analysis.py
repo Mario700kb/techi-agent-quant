@@ -51,7 +51,7 @@ import secrets
 import sys
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
@@ -102,6 +102,7 @@ FIVE_AGENT_EPOCH = "five-agent-entry/1"
 #: after are never pooled (``fusion2.results``)
 #: /2 (2026-12-24): also the closest stop of each side, and DeepSeek and NVIDIA are asked for the reason once more
 ENTRY_RULES_EPOCH = "entry-rules/2"
+#: a request with the section ``market_context`` is another request again (``request_epoch``)
 #: agents that often left ``hold_reason`` out (2026-12-24: 15 of 26 HOLDs): their request ends with ``hold_reminder``
 HOLD_REMINDED = ("deepseek", "nvidia")
 #: operator decision 2026-12-17: with five valid answers three agents must agree on the regime. Four or fewer keep the
@@ -332,6 +333,13 @@ def _claim_start(session: Session) -> bool:
     return bool(session.scalar(select(func.pg_try_advisory_xact_lock(START_LOCK))))
 
 
+def request_epoch(snapshot: Mapping[str, Any]) -> str:
+    """The epoch of a request that states the entry rules: ``ENTRY_RULES_EPOCH``, and whether it carried market context."""
+    from maq_api.services import market_context
+
+    return f"{ENTRY_RULES_EPOCH}+{market_context.EPOCH}" if "market_context" in snapshot else ENTRY_RULES_EPOCH
+
+
 class AnalysisService:
     def __init__(
         self,
@@ -349,8 +357,10 @@ class AnalysisService:
         secret_store: Callable[[], SecretStore | None] | None = None,
         binance: Any = None,
         request_format: ai_context.RequestFormat = ai_context.STANDARD,
+        market_context: bool = False,
     ) -> None:
         self.database = database
+        self.with_market_context = market_context  # 2026-12-26: off = nothing read, the request byte for byte
         self.request_format = request_format  # A7: standard unless the operator enabled an option
         # Phase 3.5: BTCUSDT / ETHUSDT ... are analysed on Binance public data and traded on the
         # separate crypto PAPER ledger (long only); every other instrument stays on MT5.
@@ -968,6 +978,11 @@ class AnalysisService:
                         and confirmed is not None
                         and confirmed.same_account(observed)
                     ):
+                        # last: whatever happens here, the analysis already has its data
+                        around = await self._context_reads(broker, instrument, symbol, snap.available_symbols)
+                        if around is not None:
+                            tick, around = await self._after_context(broker, symbol, tick, around, confirmed)
+                        extra["around"] = around
                         return self._demo_context(instrument, timeframe, paid, symbol, spec, tick,
                                                   bars, extra, identity=confirmed)  # fmt: skip
                     if paid:
@@ -992,6 +1007,26 @@ class AnalysisService:
                 "freshness": "not_applicable", "snapshot_taken_at": snapshot["timestamp"],
             },
         )  # fmt: skip
+
+    async def _context_reads(self, broker: Any, instrument: str, symbol: str, available: Any) -> dict[str, Any] | None:
+        """The bars of ``services.market_context``, or None while it is off or the run is not about gold."""
+        from maq_api.services import market_context
+
+        if not self.with_market_context or instrument != market_context.INSTRUMENT:
+            return None
+        return await market_context.read(broker, available, self.monitor.settings.symbol_map, symbol)
+
+    async def _after_context(self, broker: Any, symbol: str, tick: Any, around: dict[str, Any], observed: Any) -> tuple[Any, dict[str, Any]]:
+        """The quote again, because it aged meanwhile, and the account again. If either fails the first quote stays; bars whose
+        account is not confirmed are left out."""
+        try:
+            newer, account = await broker.tick(symbol), await self.monitor.read_identity()
+        except Exception:
+            newer, account = None, None
+        if newer is None or account is None or not account.same_account(observed):
+            wanted = {*around["bars"], *around["errors"]}
+            return tick, {"bars": {}, "errors": {**dict.fromkeys(wanted, "the account could not be confirmed afterwards"), **around["errors"]}}
+        return newer, around
 
     @staticmethod
     async def _fresh_extras(broker: Any, symbol: str, timeframe: str) -> dict[str, Any]:
@@ -1225,6 +1260,11 @@ class AnalysisService:
         snapshot["entry_rules"] = self._entry_rules(
             instrument, snapshot, tick, spec.stops_level, spec.point
         )
+        around = (extra or {}).get("around")
+        if around is not None:
+            from maq_api.services import market_context
+
+            snapshot["market_context"] = market_context.build(around, now)
         current = verdict.current and bars_ok
         provenance = {
             "kind": "live_demo" if current else "historical_demo",
@@ -1390,7 +1430,7 @@ class AnalysisService:
             config["fusion_config_sha256"] = hashlib.sha256(
                 f"{config['fusion_config_sha256']}+{','.join(extra)}+{FIVE_AGENT_EPOCH}".encode()).hexdigest()  # fmt: skip
         if market.snapshot.get("entry_rules"):  # the request states the entry rules and defines the regimes
-            provenance["request_epoch"] = ENTRY_RULES_EPOCH
+            provenance["request_epoch"] = request_epoch(market.snapshot)
         # v03.23.0, record only: where the time of this cycle went, and whose plan the decision uses
         provenance["timing"] = timing = {
             "schema": "techi-analysis-timing/1", "providers_mode": "parallel" if parallel else "sequential",

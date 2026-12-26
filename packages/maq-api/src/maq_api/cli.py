@@ -104,7 +104,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     a7.add_argument(
         "action",
         choices=["counterfactual", "shadow", "prompts", "experiment-plan", "record-experiment", "scorecard",
-                 "scorecard-protocol", "scorecard-status", "scorecard-register", "scorecard-look"],
+                 "scorecard-protocol", "scorecard-status", "scorecard-register", "scorecard-update", "scorecard-report"],
     )
     a7.add_argument("--input", type=Path, help="counterfactual/shadow: the dataset JSON file")
     a7.add_argument(
@@ -1342,7 +1342,7 @@ def _a7(args: argparse.Namespace) -> int:
     return 0
 
 
-_A7_DB = frozenset({"record-experiment", "scorecard-status", "scorecard-register", "scorecard-look"})
+_A7_DB = frozenset({"record-experiment", "scorecard-status", "scorecard-register", "scorecard-update", "scorecard-report"})
 
 
 def _scorecard_replay(args: argparse.Namespace) -> Any:
@@ -1393,14 +1393,14 @@ def _scorecard_replay(args: argparse.Namespace) -> Any:
 
 
 def _a7_scorecard(args: argparse.Namespace, settings: ApiSettings) -> int:
-    """Host only. ``status`` is blind; ``register`` and ``look`` exit 3 (BLOCKED) while OD-07 is open."""
+    """Host only. ``status`` shows no result; ``register``, ``update`` and ``report`` exit 3 (BLOCKED) while OD-07 is open."""
     from datetime import UTC, datetime
 
     from maq_api.db.session import Database
     from maq_api.intelligence import scorecard_live as live
     from maq_api.services.config_versions import VersionError
 
-    if args.action != "scorecard-status" and not args.operator:
+    if args.action in ("scorecard-register", "scorecard-update") and not args.operator:
         print(f"maq-api a7 {args.action}: --operator is required", file=sys.stderr)
         return 2
     replay = None
@@ -1408,7 +1408,7 @@ def _a7_scorecard(args: argparse.Namespace, settings: ApiSettings) -> int:
         try:
             replay = _scorecard_replay(args)
         except OSError as error:
-            if args.action != "scorecard-status":  # refused here, before a look is used
+            if args.action != "scorecard-status":  # never a report without them by accident
                 print(f"maq-api a7: the fusion rules cannot be read: {error}", file=sys.stderr)
                 return 2
     now = datetime.now(UTC)
@@ -1418,8 +1418,10 @@ def _a7_scorecard(args: argparse.Namespace, settings: ApiSettings) -> int:
                 report = live.status(session, now, settings.snapshot_retention, replay)
             elif args.action == "scorecard-register":
                 report = live.register(session, args.operator, now, settings.snapshot_retention, replay)
+            elif args.action == "scorecard-update":
+                report = live.update(session, args.operator, now, replay)
             else:
-                report = live.look(session, args.operator, now, replay)
+                report = live.report(session, replay)
     except live.ScorecardClosed as error:
         print(f"maq-api a7: BLOCKED: {error}", file=sys.stderr)
         return 3
@@ -1431,6 +1433,9 @@ def _a7_scorecard(args: argparse.Namespace, settings: ApiSettings) -> int:
         args.out.write_text(text + "\n", encoding="utf-8")
     else:
         print(text)
+    if args.action == "scorecard-update" and report["failed"]:
+        print(f"maq-api a7: {len(report['failed'])} session(s) could not be recorded; the others are", file=sys.stderr)
+        return 1
     return 0
 
 

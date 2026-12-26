@@ -770,7 +770,7 @@ def test_entry_pairs_of_the_new_request_are_compared_apart_too(client: TestClien
             [{}, {}, {}, {}, five, five, five, rules, rules, {**five, **rules}, {**five, **old}, old]
         ):
             run = AnalysisRun(source_key=f"n{i}", source="operator", data_origin="demo", instrument="XAUUSD", timeframe="M15",
-                              started_at=at, status="completed", simulated=False, provenance=facts)  # fmt: skip
+                              started_at=at - timedelta(days=facts.get("request_epoch") == "entry-rules/1"), status="completed", simulated=False, provenance=facts)  # fmt: skip
             session.add(run)
             session.flush()
             session.add(AiTradePlan(id=f"p{i}", experiment_key=key, analysis_id=f"a{i}", run_id=run.id, instrument="XAUUSD",

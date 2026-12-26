@@ -1,0 +1,807 @@
+{
+ "format": "techi-econ-calendar-source/2",
+ "collected_at": "2026-12-26",
+ "events": [
+  {
+   "kind": "NFP",
+   "reference_period": "2026-12",
+   "release_date": "2027-01-08",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "CPI",
+   "reference_period": "2026-12",
+   "release_date": "2027-01-13",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "PPI",
+   "reference_period": "2026-12",
+   "release_date": "2027-01-14",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "RETAIL",
+   "reference_period": "2026-12",
+   "release_date": "2027-01-15",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.census.gov/economic-indicators/calendar-listview.html"
+  },
+  {
+   "kind": "FOMC",
+   "reference_period": "2027-01",
+   "release_date": "2027-01-27",
+   "local_time": "14:00",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": true,
+   "source_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm"
+  },
+  {
+   "kind": "GDP",
+   "reference_period": "2026-Q4 (advance)",
+   "release_date": "2027-01-28",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "PCE",
+   "reference_period": "2026-12",
+   "release_date": "2027-01-28",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "NFP",
+   "reference_period": "2027-01",
+   "release_date": "2027-02-05",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "CPI",
+   "reference_period": "2027-01",
+   "release_date": "2027-02-11",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "PPI",
+   "reference_period": "2027-01",
+   "release_date": "2027-02-12",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "RETAIL",
+   "reference_period": "2027-01",
+   "release_date": "2027-02-17",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.census.gov/economic-indicators/calendar-listview.html"
+  },
+  {
+   "kind": "GDP",
+   "reference_period": "2026-Q4 (second)",
+   "release_date": "2027-02-25",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "PCE",
+   "reference_period": "2027-01",
+   "release_date": "2027-02-25",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "NFP",
+   "reference_period": "2027-02",
+   "release_date": "2027-03-05",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "CPI",
+   "reference_period": "2027-02",
+   "release_date": "2027-03-10",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "PPI",
+   "reference_period": "2027-02",
+   "release_date": "2027-03-12",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "RETAIL",
+   "reference_period": "2027-02",
+   "release_date": "2027-03-16",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.census.gov/economic-indicators/calendar-listview.html"
+  },
+  {
+   "kind": "FOMC",
+   "reference_period": "2027-03",
+   "release_date": "2027-03-17",
+   "local_time": "14:00",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": true,
+   "source_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm"
+  },
+  {
+   "kind": "GDP",
+   "reference_period": "2026-Q4 (third)",
+   "release_date": "2027-03-31",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "PCE",
+   "reference_period": "2027-02",
+   "release_date": "2027-03-31",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "NFP",
+   "reference_period": "2027-03",
+   "release_date": "2027-04-02",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "CPI",
+   "reference_period": "2027-03",
+   "release_date": "2027-04-13",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "PPI",
+   "reference_period": "2027-03",
+   "release_date": "2027-04-14",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "RETAIL",
+   "reference_period": "2027-03",
+   "release_date": "2027-04-16",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.census.gov/economic-indicators/calendar-listview.html"
+  },
+  {
+   "kind": "FOMC",
+   "reference_period": "2027-04",
+   "release_date": "2027-04-28",
+   "local_time": "14:00",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": true,
+   "source_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm"
+  },
+  {
+   "kind": "GDP",
+   "reference_period": "2027-Q1 (advance)",
+   "release_date": "2027-04-29",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "PCE",
+   "reference_period": "2027-03",
+   "release_date": "2027-04-29",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "NFP",
+   "reference_period": "2027-04",
+   "release_date": "2027-05-07",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "CPI",
+   "reference_period": "2027-04",
+   "release_date": "2027-05-12",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "PPI",
+   "reference_period": "2027-04",
+   "release_date": "2027-05-13",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "RETAIL",
+   "reference_period": "2027-04",
+   "release_date": "2027-05-14",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.census.gov/economic-indicators/calendar-listview.html"
+  },
+  {
+   "kind": "GDP",
+   "reference_period": "2027-Q1 (second)",
+   "release_date": "2027-05-27",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "PCE",
+   "reference_period": "2027-04",
+   "release_date": "2027-05-27",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "NFP",
+   "reference_period": "2027-05",
+   "release_date": "2027-06-04",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "FOMC",
+   "reference_period": "2027-06",
+   "release_date": "2027-06-09",
+   "local_time": "14:00",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": true,
+   "source_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm"
+  },
+  {
+   "kind": "CPI",
+   "reference_period": "2027-05",
+   "release_date": "2027-06-10",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "PPI",
+   "reference_period": "2027-05",
+   "release_date": "2027-06-11",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "RETAIL",
+   "reference_period": "2027-05",
+   "release_date": "2027-06-16",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.census.gov/economic-indicators/calendar-listview.html"
+  },
+  {
+   "kind": "GDP",
+   "reference_period": "2027-Q1 (third)",
+   "release_date": "2027-06-25",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "PCE",
+   "reference_period": "2027-05",
+   "release_date": "2027-06-25",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "NFP",
+   "reference_period": "2027-06",
+   "release_date": "2027-07-02",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "CPI",
+   "reference_period": "2027-06",
+   "release_date": "2027-07-14",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "PPI",
+   "reference_period": "2027-06",
+   "release_date": "2027-07-15",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "RETAIL",
+   "reference_period": "2027-06",
+   "release_date": "2027-07-16",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.census.gov/economic-indicators/calendar-listview.html"
+  },
+  {
+   "kind": "FOMC",
+   "reference_period": "2027-07",
+   "release_date": "2027-07-28",
+   "local_time": "14:00",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": true,
+   "source_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm"
+  },
+  {
+   "kind": "GDP",
+   "reference_period": "2027-Q2 (advance)",
+   "release_date": "2027-07-29",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "PCE",
+   "reference_period": "2027-06",
+   "release_date": "2027-07-29",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "NFP",
+   "reference_period": "2027-07",
+   "release_date": "2027-08-06",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "PPI",
+   "reference_period": "2027-07",
+   "release_date": "2027-08-10",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "CPI",
+   "reference_period": "2027-07",
+   "release_date": "2027-08-11",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "RETAIL",
+   "reference_period": "2027-07",
+   "release_date": "2027-08-16",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.census.gov/economic-indicators/calendar-listview.html"
+  },
+  {
+   "kind": "GDP",
+   "reference_period": "2027-Q2 (second)",
+   "release_date": "2027-08-25",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "PCE",
+   "reference_period": "2027-07",
+   "release_date": "2027-08-25",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "NFP",
+   "reference_period": "2027-08",
+   "release_date": "2027-09-03",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "PPI",
+   "reference_period": "2027-08",
+   "release_date": "2027-09-10",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "CPI",
+   "reference_period": "2027-08",
+   "release_date": "2027-09-14",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "FOMC",
+   "reference_period": "2027-09",
+   "release_date": "2027-09-15",
+   "local_time": "14:00",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": true,
+   "source_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm"
+  },
+  {
+   "kind": "RETAIL",
+   "reference_period": "2027-08",
+   "release_date": "2027-09-16",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.census.gov/economic-indicators/calendar-listview.html"
+  },
+  {
+   "kind": "GDP",
+   "reference_period": "2027-Q2 (third)",
+   "release_date": "2027-09-30",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "PCE",
+   "reference_period": "2027-08",
+   "release_date": "2027-09-30",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "NFP",
+   "reference_period": "2027-09",
+   "release_date": "2027-10-08",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "CPI",
+   "reference_period": "2027-09",
+   "release_date": "2027-10-14",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "PPI",
+   "reference_period": "2027-09",
+   "release_date": "2027-10-15",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "RETAIL",
+   "reference_period": "2027-09",
+   "release_date": "2027-10-15",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.census.gov/economic-indicators/calendar-listview.html"
+  },
+  {
+   "kind": "GDP",
+   "reference_period": "2027-Q3 (advance)",
+   "release_date": "2027-10-28",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "PCE",
+   "reference_period": "2027-09",
+   "release_date": "2027-10-28",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "NFP",
+   "reference_period": "2027-10",
+   "release_date": "2027-11-05",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "CPI",
+   "reference_period": "2027-10",
+   "release_date": "2027-11-10",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "PPI",
+   "reference_period": "2027-10",
+   "release_date": "2027-11-12",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "RETAIL",
+   "reference_period": "2027-10",
+   "release_date": "2027-11-16",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.census.gov/economic-indicators/calendar-listview.html"
+  },
+  {
+   "kind": "FOMC",
+   "reference_period": "2027-11",
+   "release_date": "2027-11-17",
+   "local_time": "14:00",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm"
+  },
+  {
+   "kind": "GDP",
+   "reference_period": "2027-Q3 (second)",
+   "release_date": "2027-11-24",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "PCE",
+   "reference_period": "2027-10",
+   "release_date": "2027-11-24",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "NFP",
+   "reference_period": "2027-11",
+   "release_date": "2027-12-03",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "CPI",
+   "reference_period": "2027-11",
+   "release_date": "2027-12-10",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "PPI",
+   "reference_period": "2027-11",
+   "release_date": "2027-12-15",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "standard",
+   "press_conference": null,
+   "source_url": "https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf"
+  },
+  {
+   "kind": "RETAIL",
+   "reference_period": "2027-11",
+   "release_date": "2027-12-15",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.census.gov/economic-indicators/calendar-listview.html"
+  },
+  {
+   "kind": "GDP",
+   "reference_period": "2027-Q3 (third)",
+   "release_date": "2027-12-22",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  },
+  {
+   "kind": "PCE",
+   "reference_period": "2027-11",
+   "release_date": "2027-12-22",
+   "local_time": "08:30",
+   "tz": "America/New_York",
+   "time_basis": "official",
+   "press_conference": null,
+   "source_url": "https://www.bea.gov/news/schedule/next-year"
+  }
+ ],
+ "gaps": [
+  "FOMC 2027-10-26/27 is deliberately NOT an event: the Fed release of 2026-11-12 states that no policy decision will be announced at that meeting (monetary policy strategy meeting). Whether a press conference or any other communication follows it is not stated.",
+  "FOMC: the 2026-11-12 release supersedes the tentative calendar of 2025-09-05 (https://www.federalreserve.gov/newsevents/pressreleases/monetary20250905a.htm): the meeting of 2027-12-07/08 no longer appears and 2027-11-16/17 is new. 2027 has seven scheduled policy decisions. All dates are tentative until confirmed at the immediately preceding meeting.",
+  "FOMC times: source_url states the dates only. The 14:00 statement and 14:30 news conference come from the 2025-09-05 release, which states them for each regularly scheduled meeting and lists the January to September 2027 dates. The 2027-11-17 meeting was not in that release, so its time is marked standard and its press_conference is null.",
+  "CPI, NFP and PPI: bls.gov refused automated access (403), so dates come from the OMB schedule (published October 2026), which gives no release time; 08:30 is the BLS standard time. Any BLS change after that schedule would not be visible in it.",
+  "CPI, NFP and PPI second sources are third-party calendars that say they follow the BLS schedule, so they are not independent of BLS: usinflationcalculator.com (CPI), premarketdaily.com (NFP, PPI), flowtopia.co (NFP).",
+  "No release of the covered kinds was found from 2026-12-28 to 2026-12-31. For CPI, NFP and PPI this rests on their December 2026 reference period being scheduled for January 2027; the BLS December 2026 calendar itself was not readable.",
+  "Unscheduled FOMC meetings and agency rescheduling (for example after a lapse in appropriations) cannot be known in advance; the schedules must be re-checked periodically."
+ ],
+ "covers_from": "2026-12-28",
+ "covers_until": "2028-01-01"
+}

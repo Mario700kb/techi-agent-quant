@@ -139,6 +139,30 @@ def block_bootstrap(rows: Rows, baseline: Rows | None = None, *, resamples: int 
             "ci": ci}  # fmt: skip
 
 
+def session_interval(rows: Rows, *, min_sessions: int = 5) -> dict[str, Any]:
+    """The mean and its 95 % interval without resampling, for pages: whole sessions are the independent units (cluster-robust,
+    Student's t of the sessions). ``ci_low`` is None below ``min_sessions``: a mean of so few sessions has no honest interval. Equal
+    values in every session (a share of 0 or 1) get the Wilson interval of the sessions, never an interval of width 0."""
+    days = _days(rows)
+    n, k = len(rows), len(days)
+    if not n:
+        return {"estimate": None, "ci_low": None, "ci_high": None, "n": 0, "sessions": 0}
+    mean = sum(v for _, v in rows) / n
+    out = {"estimate": round(mean, 6), "ci_low": None, "ci_high": None, "n": n, "sessions": k}
+    if k < min_sessions:
+        return out
+    spread = sum((total - mean * m) ** 2 for total, m in _per_day(rows, days))
+    free, z = k - 1, 1.959964
+    t = z + (z**3 + z) / (4 * free) + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * free**2)  # Cornish-Fisher, enough from 4 on
+    if spread > 1e-18:
+        half = t * (spread * k / free) ** 0.5 / n
+        return {**out, "ci_low": round(mean - half, 6), "ci_high": round(mean + half, 6)}
+    if mean in (0.0, 1.0):
+        edge = z * z / (k + z * z)
+        return {**out, "ci_low": round(mean * (1 - edge), 6), "ci_high": round(mean + (1 - mean) * edge, 6)}
+    return out
+
+
 def holm(pvalues: Mapping[str, float]) -> dict[str, float]:
     """Holm-Bonferroni adjusted p-values (step-down, monotone, capped at 1)."""
     ordered = sorted(pvalues.items(), key=lambda kv: (kv[1], kv[0]))

@@ -19,6 +19,7 @@ import { EquityChart } from "./EquityChart";
 import { TradeIntelligence } from "./fusion2";
 import { IntradayStops, useIntradayHalt } from "./intradayStop";
 import { KpiTile, Meter, TechDetails } from "./kit";
+import { MarketContext } from "./MarketContext";
 import { Facts, Pairs, Seg, sourceState, StateWord, SumRow, TabCard } from "./kitV31";
 import { RISK_STEP } from "./paperExecution";
 import { REASON, useCode } from "./scalping";
@@ -277,6 +278,7 @@ function Performance() {
         <div className="2xl:col-span-8">{bars.length > 0 && <ColumnChart signed label={t("P&L by instrument, USD")} bars={bars.map(([label, v]) => ({ label, parts: [{ value: v, fill: v >= 0 ? "ok" : "bad" }] }))} />}<p className="text-xs text-ink-3">{t("P&L by instrument, USD")}</p></div>
       </div>
       <TechDetails lazy summary="Every position of the ledger with its sizing, spread and slippage"><SignalPaperCard /></TechDetails>
+      <TechDetails lazy summary="Market context: sessions, scheduled releases, trend, dollar and silver"><MarketContext /></TechDetails>
       <TechDetails lazy summary="Results of the earlier paper loop"><PaperCard /></TechDetails>
     </div>
   );

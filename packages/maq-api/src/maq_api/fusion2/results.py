@@ -124,11 +124,14 @@ def five_agent_pairs(db: Session, key: str) -> frozenset[str]:
 def entry_rules_pairs(db: Session, key: str, *, current: bool = False) -> frozenset[str]:
     """The pairs of runs whose request stated the entry rules and defined the regimes (``analysis.ENTRY_RULES_EPOCH``).
     Another request is another entry decision, so they are compared apart, and by four and five agents. ``current``: only
-    the request in use now; pairs of an earlier such request are counted (``superseded_request_pairs``), never pooled."""
+    the request in use now (the one of the latest real gold run, else of this build); pairs of an earlier such request are
+    counted (``superseded_request_pairs``), never pooled."""
     from maq_api.services.analysis import ENTRY_RULES_EPOCH
 
     recorded = AnalysisRun.provenance["request_epoch"].as_string()
-    epoch = recorded == ENTRY_RULES_EPOCH if current else recorded.is_not(None)
+    latest = db.scalar(select(recorded).where(recorded.is_not(None), AnalysisRun.simulated.is_(False), AnalysisRun.instrument == "XAUUSD")
+                       .order_by(AnalysisRun.started_at.desc()).limit(1)) if current else None  # fmt: skip
+    epoch = recorded == (latest or ENTRY_RULES_EPOCH) if current else recorded.is_not(None)
     ids = select(ShadowPosition.pair_id).where(ShadowPosition.experiment_key == key)
     trades = select(SignalPaperTrade.id).join(AnalysisRun, AnalysisRun.id == SignalPaperTrade.run_id)
     planned = select(AiTradePlan.id).join(AnalysisRun, AnalysisRun.id == AiTradePlan.run_id)

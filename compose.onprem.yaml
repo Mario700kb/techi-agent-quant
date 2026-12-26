@@ -52,6 +52,8 @@ services:
       MAQ_API_AI_COMPACT_CONTEXT: ${TECHI_AI_COMPACT_CONTEXT:-0}
       # Per-agent compact context (overrides the switch above), e.g. claude,gemini,deepseek; empty = the switch above.
       MAQ_API_AI_COMPACT_PROVIDERS: ${TECHI_AI_COMPACT_PROVIDERS:-}
+      # 2026-12-26: 1 = gold analyses also carry the market context (sessions, trend, dollar, silver, releases); reads only
+      MAQ_API_MARKET_CONTEXT: ${TECHI_MARKET_CONTEXT:-0}
       # Recorded broker quotes kept (rows, all instruments; ~4 000 rows/h). Operator decision
       # 2026-11-23 (SF-2A): 3 000 000 (about 30 days) for the Strategy Factory spread profile.
       MAQ_API_SNAPSHOT_RETENTION: ${TECHI_SNAPSHOT_RETENTION:-50000}

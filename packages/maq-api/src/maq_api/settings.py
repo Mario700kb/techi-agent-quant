@@ -48,6 +48,8 @@
                                    on (default empty: everything new stays off)
 ``MAQ_API_SCALPING_PAPER``         ``1`` lets the operator activate Scalping Experimental PAPER (a virtual
                                    account; default off, and the setting alone starts nothing)
+``MAQ_API_MARKET_CONTEXT``         ``1`` adds ``market_context`` (sessions, M15 / H1 / H4 trend, dollar, silver, the
+                                   release calendar) to every gold analysis (default off: nothing is read)
 ``MAQ_API_ENABLE_PROMOTION``       ``1`` enables v03.5.1 strategy promotion approvals and the
                                    promotion transitions (OD-10: off; the routes answer 403
                                    ``promotion_disabled``).
@@ -352,6 +354,8 @@ class ApiSettings:
     host_health_file: Path | None = None
     # A7 experimental request formats (off: requests byte-identical to the shipped builder)
     ai_compact_context: bool = False
+    # 2026-12-26 MAQ_API_MARKET_CONTEXT=1: gold analyses also carry ``market_context`` (services/market_context.py)
+    market_context: bool = False
     ai_prompt_cache: bool = False
     # MAQ_API_AI_COMPACT_PROVIDERS="claude,gemini,deepseek": compact context per agent (overrides the global switch);
     # unset or empty keeps the global MAQ_API_AI_COMPACT_CONTEXT behaviour.
@@ -572,6 +576,7 @@ class ApiSettings:
                 Path(health_file) if (health_file := env.get("MAQ_HOST_HEALTH_FILE")) else None
             ),
             ai_compact_context=env.get("MAQ_API_AI_COMPACT_CONTEXT") == "1",
+            market_context=env.get("MAQ_API_MARKET_CONTEXT") == "1",
             ai_prompt_cache=env.get("MAQ_API_AI_PROMPT_CACHE") == "1",
             ai_compact_providers=parse_compact_providers(env.get("MAQ_API_AI_COMPACT_PROVIDERS")),
             database_url_configured=database.value is not None,

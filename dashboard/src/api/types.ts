@@ -2342,6 +2342,41 @@ export interface DiagPair {
   same_side: number;
   agreement_rate: number | null;
 }
+export type DecisionPeriod = "day" | "week" | "month" | "all";
+/** 95 % interval in which one session is one observation; null limits = too few sessions. */
+export interface DecisionInterval { estimate: number | null; ci_low: number | null; ci_high: number | null; n: number; sessions: number }
+export interface DecisionFigures {
+  asked: number; answers: number; sessions: number; buy: number; sell: number; hold: number;
+  valid_share: DecisionInterval; call_share: DecisionInterval; paper_r: DecisionInterval;
+  avg_confidence: number | null; cost_usd: number;
+}
+/** model, prompt and request of an agent, or fusion and epoch of the fused decision */
+export interface DecisionVersion extends DecisionFigures { first: string; last: string; model?: string; prompt?: string; request?: string; fusion?: string; epoch?: string }
+export interface DecisionSubject extends DecisionFigures { subject: string; versions_seen: number; versions: DecisionVersion[] }
+export interface DecisionHistoryRow { from: string; subjects: Array<{ subject: string; answers: number; calls: number; trades: number; total_r: number }> }
+export interface DecisionStatisticsView {
+  schema: string; instrument: string; as_of: string; session: string; runs: number; changes_anything: boolean;
+  price_after_a_call: { available: boolean; code: string };
+  periods: Record<DecisionPeriod, { from: string; subjects: DecisionSubject[] }>;
+  history: Record<Exclude<DecisionPeriod, "all">, DecisionHistoryRow[]>;
+}
+/** One item of the market context: read its values only when ``status`` is ok. */
+export interface ContextItem {
+  status: string; reason?: string; as_of?: string; state?: string; change_24_bars_pct?: number | null; correlation_120_bars?: number | null;
+}
+export interface MarketEvent { kind: string; name: string; at: string; in_minutes?: number; minutes_ago?: number }
+export interface MarketContextView {
+  schema: string; as_of: string; sent_to_agents: boolean;
+  sessions: ContextItem & {
+    active: Record<string, { minutes_since_open: number; minutes_to_close: number }>; market: string; closed_for?: string;
+    next?: { session: string; opens_in_minutes: number }; market_closes?: { in_minutes: number; for: string } | null;
+  };
+  events: ContextItem & { collected_at?: string; covers_until?: string; upcoming?: MarketEvent[]; recent?: MarketEvent[]; warning?: string };
+  latest_analysis: null | {
+    run_id: string; started_at: string; with_context: boolean; trend: Record<string, ContextItem> | null; dollar: ContextItem | null; silver: ContextItem | null;
+  };
+  comex: { available: boolean; dataset: string; real_data: string; confirmed_uses: string[]; open_uses: string[] };
+}
 export interface AiDiagnostics {
   schema: string;
   generated_at: string;

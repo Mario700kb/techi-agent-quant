@@ -11,7 +11,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from maq_api.routes.deps import Ctx, Db
-from maq_api.services import a7_experiments, ai_diagnostics, ai_usage
+from maq_api.services import a7_experiments, ai_diagnostics, ai_usage, decision_stats
 
 router = APIRouter(tags=["analysis"])
 
@@ -46,6 +46,13 @@ def get_evidence(
 ) -> dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
     return ai_diagnostics.evidence(db, engine=engine, since=_since(since), limit=limit)
+
+
+@router.get("/ai-diagnostics/decision-statistics")
+def get_decision_statistics(db: Db, response: Response) -> dict[str, Any]:
+    """Continuous figures by agent, model, prompt and fusion version, for the day, week, month and all time."""
+    response.headers["Cache-Control"] = "no-store"
+    return decision_stats.statistics(db, datetime.now(UTC))
 
 
 @router.get("/ai-diagnostics/experiments")

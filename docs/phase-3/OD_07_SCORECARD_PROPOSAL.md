@@ -1,37 +1,30 @@
 # OD-07 proposal: quotes for the A7 decision scorecard
 
 **Status: PROPOSAL, 2026-12-26. Not approved.** OD-07 stays OPEN in [DECISIONS](DECISIONS.md#od-07). The machine-readable
-scope is `scorecard_live.SCOPE`; `maq-api a7 scorecard-protocol` prints it. This text is about
-protocol 2: models, prompts, context and fusion may change during the period. It replaces the proposal of the same day for
-protocol 1, which the operator did not accept.
+scope is `scorecard_live.SCOPE`; `maq-api a7 scorecard-protocol` prints it. This text is about protocol 3: continuous, without an
+end date and without any freeze. It replaces the proposals for protocols 1 and 2 of the same day.
 
 | Point | Proposal |
 |---|---|
-| Start | 2027-01-04T00:00Z. Nothing earlier is read: not the 897 gold analyses made so far, not their quotes |
-| End | 2027-04-05T00:00Z for decisions; quotes up to 4 hours and 2 minutes later |
+| Start | The first session after the registration. Nothing earlier is read: not the 897 gold analyses made before, not their quotes |
+| End | None. The operator can end it at any time; the records stay |
 | Data | XAUUSD bid, ask and quote time in `market_snapshots`, Intraday terminal only. Votes and fused decisions of scheduled runs |
+| Kept | The moves after each decision and the spread, in ATR, and the result of each agent's own simulated plan in R. No price |
 | Not included | ticks, Scalping, other instruments, bars from another source |
-| Purpose | One measurement: did each agent's votes, as operated in the period, carry information? |
+| Purpose | Measure all the time whether each agent's vote, as operated, carries information |
 | Development | Goes on. Nothing is frozen but the rules of the measurement; every vote names its version |
-| Looks | One, not before 2027-04-06. It is recorded before the first quote is read; a failed look is used up |
-| Isolation | Host command only. No route, dashboard, scheduler, Learning or research module reads it; a test proves it. The report holds aggregates only and is stored with the audit records |
-| Before the look | `scorecard-status` shows votes and versions, never a price or a result |
+| Looks | Any number. The verdict's boundary holds for all of them together |
+| Isolation | Host command only. No route, dashboard, scheduler, Learning or research module reads it; a test proves it |
 
-**Forbidden with the data and with the result:** using it to change or tune a prompt, fusion weights, thresholds, quorum, strategy
-research, Learning, risk settings, evaluation of the protected hold-out.
+**Forbidden with the data and with the result:** an automatic change of a prompt, a weight, a threshold or the quorum; strategy
+research; Learning; risk settings; evaluation of the protected hold-out.
 
-**After the look** the period counts as seen. It can never again serve as untouched data for an agent, a prompt or a
-fusion rule, and it is no evidence for a strategy.
+**The price of the decision.** Every recorded session counts as seen. It can never again serve as untouched data for an agent, a prompt
+or a fusion rule, and it is no evidence for a strategy. The report gives no price level and no trading rule, but it does say whether calls
+were right on average. Because it has no end, this holds for every session from the registration on, until the operator ends it.
 
 **What approval does not change:** the historical protected data stay closed; `FORWARD_DATA_POLICY` stays `None`; the narrow
 scope of AI Fusion 2.1 is unchanged; custody and budget of the hold-out stay open.
 
-**Cost to the hold-out.** Strategies must still be judged on data from 2026-08-10 on. This look reads the moves after AI
-votes and publishes only averages per agent. It gives no price level and no trading rule, but it does say whether calls
-made in these 13 weeks were right on average. That is the price of the decision.
-
-**If the approval or the preparation comes after 2027-01-04**, the period is moved to a later Monday before anything is
-read. That is a new protocol sha256 and a new approval.
-
 **To approve,** the operator states in writing: scope and protocol sha256
-`099303bb04653d30612194a3e14e81065c0ac7c1ff2df8f7560792c7b4fef067`.
+`a1dfdce1d4f2125d41073d7b816a835a805f3f246f5bc0c5a09e708bf1d9478a`.

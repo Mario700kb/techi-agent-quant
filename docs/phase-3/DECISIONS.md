@@ -1164,6 +1164,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-DATA-4 | P1 | 2010-2017 becomes development data | OD-18, OD-39 | **DECIDED 2026-12-23**, prepared, not active: HistData 2010-01 to 2017-11 without March 2013 is development only, for good; 2018-2021 and 2024-2025 are robustness; 2022-2023 stays validation; gates unchanged; [details](#od-data-4) |
 | OD-49 | P1 | Scalping PAPER: the operator's own risk values (protocol 5) | OD-46, AQ #31 | **DECIDED 2026-12-23** (operator): the limits of 2026-12-19 stay with protocols 1 to 4; protocol 5 takes its risk limits from the operator's configuration only. Virtual account; every lock unchanged; [details](#od-49) |
 | OD-52 | P1 | Scalping PAPER: a quicker trend and a checked entry (protocol 6) | OD-49, AQ #31 | **DECIDED 2026-12-24** (operator): PAPER only; it starts with the operator's activation; [details](#od-52) |
+| OD-53 | P1 | Market, COMEX and decision intelligence: development | OD-07 (stays open), OD-51 | **DECIDED 2026-12-26** (operator): development only, no installation, no data purchase; [details](#od-53) |
 | OD-51 | P1 | Intraday: usable NVIDIA answers, live entry rules in the prompt, a reserve plan | AQ #35, #38 | **DECIDED 2026-12-23** (operator): installed 2026-12-23 with v03.33.0-rc1; votes, quorum, thresholds and risk limits unchanged; [details](#od-51) |
 | OD-50 | P3 | The dollar/silver intraday hypotheses are closed | AQ #38 | **DECIDED 2026-12-23** (operator): B and A each had one LAB run and failed (NO-GO); no variant is created, no further research cycle starts without the operator's decision; gates unchanged; [details](#od-50) |
 
@@ -1367,10 +1368,10 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   time) whose restrictions forbid independent validation, prompt tuning and learning; the gate refuses any span outside
   it. Protected-window spans (on or after 2026-08-10, OD-06 A) stay refused until approval sets
   `counterfactual.FORWARD_DATA_POLICY`; every report then carries the three restrictions.
-- **Second proposal (2026-12-26; NOT an approval):** quotes of 2027-01-04 to 2027-04-05 for the A7 decision scorecard, one
-  look: [OD_07_SCORECARD_PROPOSAL.md](OD_07_SCORECARD_PROPOSAL.md). It is closed in code (`scorecard_live.OD07_DECISION`).
-  On 2026-12-26 the operator approved the commit of the tool, rejected a 13-week freeze of development and approved the
-  preparation of protocol 2 in the LAB. The proposal is now about protocol 2: agents may change, every vote names its version.
+- **Second proposal (2026-12-26; NOT an approval):** quotes after the decisions made from the registration on, for the
+  continuous A7 decision scorecard (protocol 3): [OD_07_SCORECARD_PROPOSAL.md](OD_07_SCORECARD_PROPOSAL.md). It is closed in code
+  (`scorecard_live.OD07_DECISION`). The operator refused a 13-week freeze (protocol 1) and a fixed waiting date (protocol 2) on
+  2026-12-26, asked for a measurement that runs beside development, and kept OD-07 for a separate approval.
 - **Status: OPEN.** No written operator decision recorded; the custody options A/B above are also undecided.
 
 <a id="od-08"></a>
@@ -1895,6 +1896,17 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Not allowed:** a variant, an inversion or a new threshold of either rule. A control that did better is not a finding.
 - **Counted:** 2 selection trials and 18 executions, `docs/evidence/ledger/LAB_LOOKS.jsonl`; not in the production ledger.
 - **Unchanged:** G1 to G5, the hold-out, 2022-2023 (not read), production, Fusion, Intraday, Scalping.
+
+<a id="od-53"></a>
+### OD-53 · [P1] Market, COMEX and decision intelligence: development (2026-12-26)
+
+- **Operator decision (2026-12-26, written):** develop, without a freeze and without a waiting date: continuous statistics by agent, model,
+  prompt and fusion version; the economic calendar; session and M15/H1/H4 context; dollar and silver; freshness of every item; COMEX order
+  flow on synthetic data; a LAB comparison of agents by function. One joint package, one Full CI and Security.
+- **Not approved by it:** installation, a data purchase, OD-07, paid AI calls, a change of weights, risk limits or `main`.
+- **Result:** [MARKET_AND_DECISION_INTELLIGENCE.md](MARKET_AND_DECISION_INTELLIGENCE.md). The context is behind `TECHI_MARKET_CONTEXT`, off by default.
+- **Open for the operator:** the installation; whether the agents get the context; OD-07 for the scorecard; the licence and a Databento key; a paid
+  shadow for agents by function.
 
 <a id="od-52"></a>
 ### OD-52 · [P1] Scalping PAPER: a quicker trend and a checked entry (2026-12-24)

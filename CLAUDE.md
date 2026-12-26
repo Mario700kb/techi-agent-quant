@@ -639,6 +639,23 @@ Migration `0014_ea_portfolios`; the protocol spec is kept outside Git (`work/spe
   (`GET /ai-diagnostics/cost-optimization`; `live_user_message` is pinned to the live builder by a test). Diagnostics
   `costs` use tokens as reported; evidence records link `snapshot.sha256` (no body). Live requests never change here.
 
+### Market, COMEX and decision intelligence (OD-53)
+
+Doc: `docs/phase-3/MARKET_AND_DECISION_INTELLIGENCE.md`; scorecard: `docs/phase-3/A7_DECISION_SCORECARD.md`.
+- `services/market_context.py` (snapshot section `market_context`, XAUUSD only) is context: never read it in an entry rule, a size, a vote
+  or a limit. Off (`MAQ_API_MARKET_CONTEXT`) = nothing read, the request byte for byte. Every item keeps `source` and `status`; a stale or
+  missing one shows no value and never stops a run. A changed section is a new `EPOCH`.
+- `econ_calendar.live()` serves the live context only; the frozen studies keep their own calendar and hash. New dates come from official
+  sources with their URL, never estimated.
+- `services/decision_stats.py` is computed on read: no weight, prompt or schedule may read it. Price-based direction stays
+  `od07_open`; an interval counts sessions, never single analyses.
+- `intelligence/scorecard*` (protocol 3) has no end date and no freeze; a session is recorded once and its figure never changes (the control
+  reads EARLIER sessions only). `scorecard_live.OD07_DECISION` stays None until the operator decides OD-07.
+- `research/comex.GRANTS`: a use opens only with the reference of a written licence confirmation (a reviewed commit). `features/orderflow.py`
+  is point in time: leading contract from the previous session, a figure only after its interval, arrival and delay. No live module reads it.
+- `tools/research/databento_cost.py` calls the metadata functions in `CALLS` only: never add a download or an order.
+- `intelligence/specialists.py` is a LAB comparison; it is imported by no live module.
+
 ## Research jobs and engine (IRE)
 
 - `maq_api.research.jobs`: job specs are closed typed DATA (no command / shell / path field), every reference a sha256;
