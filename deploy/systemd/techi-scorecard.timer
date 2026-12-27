@@ -1,12 +1,11 @@
-# TEMPLATE (OD-07, AQ #38). NOT INSTALLED, NOT ENABLED. A session ends at 17:00 New York time and can be recorded 4 h 07 min later (its
-# last outcome lies 4 hours after the close). 21:30 New York is 03:30 in Tirana (02:30 in the weeks when only one side has changed its
-# clock). The second run repeats a failed one and otherwise records nothing. Every run records all sessions still missing.
+# TEMPLATE (OD-07, AQ #38). NOT INSTALLED, NOT ENABLED. Every hour, at a minute when no analysis, backup or health check starts. The command
+# itself knows the New York session and its clock change: a session is recorded in the first start 4 h 07 min after its end (03:42 in
+# Tirana for most of the year), once; every other start records nothing and only renews what the dashboard shows.
 [Unit]
-Description=TECHI A7 decision scorecard after the end of each session
+Description=TECHI A7 decision scorecard: record finished sessions and renew the dashboard file
 
 [Timer]
-OnCalendar=Mon..Fri *-*-* 21:30:00 America/New_York
-OnCalendar=Mon..Fri *-*-* 23:30:00 America/New_York
+OnCalendar=*-*-* *:42:00 UTC
 Persistent=true
 
 [Install]

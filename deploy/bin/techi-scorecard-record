@@ -2,8 +2,9 @@
 """Host entry point: record the finished sessions of the A7 decision scorecard with its own command (OD-07, AQ #38).
 
 It runs ``maq-api a7 scorecard-update`` inside the running api container and decides nothing itself: that command takes only sessions
-that are over and records each once. No provider call, no restart, no price in the output. When a run fails, one ``warn`` line goes to
-the health-check outbox and ``techi-alert`` delivers it; the first good run after it writes one ``ok`` line.
+that are over and records each once, then writes the file the dashboard shows (``--display``). No provider call, no restart, no price in
+the output. It starts every hour at the lowest priority, beside the engines. When a run fails, one ``warn`` line goes to the health-check
+outbox and ``techi-alert`` delivers it: again only after a day while the fault lasts; the first good run after it writes one ``ok`` line.
 Dry run by default: ``scorecard-status`` only, nothing is written.
 """
 
@@ -12,7 +13,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -20,6 +21,8 @@ from deploy.techi_ops.common import append_line
 
 CHECK = "scorecard_od07"
 LIMIT = 600  # seconds, inside the container: a client that is killed would leave the command running there
+DISPLAY = "/var/lib/techi/state/scorecard-display.json"  # the api's own state volume, seen from inside the container
+REMIND = timedelta(hours=23, minutes=30)
 SHOWN = ("registered", "protocol_unchanged", "sessions_recorded", "last_session", "sessions_waiting",
          "waiting_beyond_the_quote_history")  # fmt: skip
 
@@ -27,7 +30,7 @@ SHOWN = ("registered", "protocol_unchanged", "sessions_recorded", "last_session"
 def call(container: str, *command: str) -> tuple[int, dict]:
     """The exit code and the JSON answer. Other output of the command is not passed on."""
     try:
-        done = subprocess.run(["docker", "exec", container, "timeout", "-k", "10", str(LIMIT), "maq-api", "a7", *command],  # noqa: S603, S607
+        done = subprocess.run(["docker", "exec", "-e", "OMP_NUM_THREADS=1", container, "nice", "-n", "19", "timeout", "-k", "10", str(LIMIT), "maq-api", "a7", *command],  # noqa: S603, S607
                               capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL, timeout=LIMIT + 60)  # fmt: skip
         answer = json.loads(done.stdout) if done.stdout.strip() else {}
         return done.returncode, answer if isinstance(answer, dict) else {}
@@ -37,8 +40,8 @@ def call(container: str, *command: str) -> tuple[int, dict]:
         return 125, {}
 
 
-def last_level(outbox: Path) -> str | None:
-    level = None
+def last_event(outbox: Path) -> dict:
+    found = {}
     if outbox.exists():
         for line in outbox.read_text(encoding="utf-8", errors="replace").splitlines():
             if CHECK in line:
@@ -47,8 +50,17 @@ def last_level(outbox: Path) -> str | None:
                 except ValueError:
                     continue
                 if isinstance(event, dict) and event.get("check") == CHECK:
-                    level = event.get("to")
-    return level
+                    found = event
+    return found
+
+
+def due(event: dict, now: datetime) -> bool:
+    """A fault that lasts is said once a day, not every hour."""
+    try:
+        said = datetime.strptime(str(event.get("ts")), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    except ValueError:
+        return True
+    return event.get("to") != "warn" or now - said >= REMIND
 
 
 def problem(code: int, answer: dict) -> str | None:
@@ -57,10 +69,21 @@ def problem(code: int, answer: dict) -> str | None:
         return f"Seanca të paregjistruara: {', '.join(failed)}."
     if code or "sessions_recorded" not in answer:
         return f"Komanda e regjistrimit dështoi (kodi {code})."
+    return None
+
+
+def lost(answer: dict) -> str | None:
+    """A session recorded without one usable quote. It is final: never a fault that a later start could repair."""
     empty = [
-        r["session"] for r in answer["recorded"] if r["runs"] and r["without_result"] == r["runs"]
+        r["session"]
+        for r in answer.get("recorded", [])
+        if r["runs"] and r["without_result"] == r["runs"]
     ]
-    return f"Seanca pa asnjë kuotë të përdorshme: {', '.join(empty)}." if empty else None
+    return (
+        f"Seanca pa asnjë kuotë të përdorshme: {', '.join(empty)}. U regjistruan pa rezultat dhe nuk provohen përsëri; seancat e tjera vazhdojnë."
+        if empty
+        else None
+    )
 
 
 def main() -> int:
@@ -85,18 +108,24 @@ def main() -> int:
         )
         code, answer = 2, {}
     else:
-        code, answer = call(args.container, "scorecard-update", "--operator", operator)
+        code, answer = call(
+            args.container, "scorecard-update", "--operator", operator, "--display", DISPLAY
+        )
     wrong = problem(code, answer)
     recorded = [r["session"] for r in answer.get("recorded", [])]
     print(
         f"techi-scorecard-record: exit {code}; recorded now: {', '.join(recorded) or 'none'}; {wrong or 'ok'}"
     )
-    before = "warn" if last_level(args.outbox) == "warn" else "ok"
-    if wrong or before == "warn":
-        detail = (f"{wrong} Provohet përsëri në nisjen tjetër; kuotat ruhen disa javë. Shiko: journalctl -u techi-scorecard" if wrong
+    now, last = datetime.now(UTC), last_event(args.outbox)
+    before = "warn" if last.get("to") == "warn" else "ok"
+    if due(last, now) if wrong else before == "warn":
+        detail = (f"{wrong} Provohet përsëri çdo orë; kuotat ruhen disa javë. Shiko: journalctl -u techi-scorecard" if wrong
                   else f"Regjistrimi OD-07 punon përsëri. Seanca të regjistruara gjithsej: {answer['sessions_recorded']}.")  # fmt: skip
-        append_line(args.outbox, json.dumps({"ts": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "check": CHECK, "from": before,
+        append_line(args.outbox, json.dumps({"ts": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "check": CHECK, "from": before,
                                              "to": "warn" if wrong else "ok", "detail": detail}, sort_keys=True))  # fmt: skip
+    if gone := lost(answer):
+        append_line(args.outbox, json.dumps({"ts": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "check": f"{CHECK}_session", "from": "ok", "to": "warn",
+                                             "detail": gone}, sort_keys=True))  # fmt: skip
     return 1 if wrong else 0
 
 

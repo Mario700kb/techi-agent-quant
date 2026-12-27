@@ -200,6 +200,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("GET", f"{API}/ai-diagnostics/evidence"): _R,
     ("GET", f"{API}/ai-diagnostics/experiments"): _R,
     ("GET", f"{API}/ai-diagnostics/decision-statistics"): _R,
+    ("GET", f"{API}/ai-diagnostics/scorecard"): _R,
     ("GET", f"{API}/market-context"): _R,
     ("GET", f"{API}/ai-diagnostics/replay"): _R,
     ("GET", f"{API}/ai-diagnostics/cost-optimization"): _R,

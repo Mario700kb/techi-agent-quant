@@ -48,7 +48,10 @@ def test_a_good_run_uses_the_existing_command_and_sends_nothing(tmp_path: Path) 
     done, events = run(tmp_path, GOOD, 0, "--execute")
     assert (done.returncode, events) == (0, []) and "2026-12-28" in done.stdout
     calls = (tmp_path / "calls").read_text().splitlines()
-    assert calls == ["exec techi-api-1 timeout -k 10 600 maq-api a7 scorecard-update --operator op"]
+    assert calls == [
+        "exec -e OMP_NUM_THREADS=1 techi-api-1 nice -n 19 timeout -k 10 600 maq-api a7 scorecard-update --operator op "
+        "--display /var/lib/techi/state/scorecard-display.json"
+    ]
 
 
 @pytest.mark.parametrize(("answer", "code", "said"), [
@@ -57,7 +60,6 @@ def test_a_good_run_uses_the_existing_command_and_sends_nothing(tmp_path: Path) 
     ("", 3, "kodi 3"),                      # the measurement is closed
     ("", 124, "kodi 124"),                  # it did not end
     ("not json", 0, "kodi 125"),
-    ({**GOOD, "recorded": [{"session": "2026-12-28", "runs": 40, "without_result": 40}]}, 0, "pa asnjë kuotë"),
 ])  # fmt: skip
 def test_every_failure_is_one_alert_that_telegram_can_show(
     tmp_path: Path, answer: object, code: int, said: str
@@ -72,6 +74,16 @@ def test_every_failure_is_one_alert_that_telegram_can_show(
     assert said in events[0]["detail"]
     alerts = alerting.read_outbox(tmp_path / "alerts.jsonl")
     assert len(alerts) == 1 and alerts[0].event is not None
+
+
+def test_a_session_without_a_quote_is_said_once_and_never_as_repaired(tmp_path: Path) -> None:
+    empty = {**GOOD, "recorded": [{"session": "2026-12-28", "runs": 40, "without_result": 40}]}
+    done, events = run(tmp_path, empty, 0, "--execute")
+    assert done.returncode == 0 and [e["check"] for e in events] == ["scorecard_od07_session"]
+    assert "pa asnjë kuotë" in events[0]["detail"] and "nuk provohen përsëri" in events[0]["detail"]
+    _, events = run(tmp_path, {**GOOD, "recorded": []}, 0, "--execute")
+    assert len(events) == 1  # no "works again"
+    assert all(a.event for a in alerting.read_outbox(tmp_path / "alerts.jsonl"))
 
 
 def test_a_missing_operator_is_a_failure_and_starts_nothing(tmp_path: Path) -> None:
@@ -100,26 +112,32 @@ def test_the_dry_run_reads_the_status_only(tmp_path: Path) -> None:
     assert (tmp_path / "calls").read_text().split()[-1] == "scorecard-status"
 
 
-def test_every_start_lies_after_the_session_can_be_recorded_in_all_clock_weeks() -> None:
+def test_a_lasting_fault_is_said_once_a_day(tmp_path: Path) -> None:
+    for _ in range(3):
+        _, events = run(tmp_path, "", 1, "--execute")
+    assert len(events) == 1
+    old = {
+        **events[0],
+        "ts": (datetime.now(UTC) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    (tmp_path / "alerts.jsonl").write_text(json.dumps(old) + "\n")
+    _, events = run(tmp_path, "", 1, "--execute")
+    assert [(e["from"], e["to"]) for e in events] == [("ok", "warn"), ("warn", "warn")]
+
+
+def test_an_hourly_start_records_a_session_within_the_hour_in_all_clock_weeks() -> None:
     timer = (UNITS / "techi-scorecard.timer").read_text()
-    starts = re.findall(
-        r"^OnCalendar=Mon\.\.Fri \*-\*-\* (\d\d):(\d\d):00 America/New_York$", timer, re.M
-    )
-    assert (
-        starts == [("21", "30"), ("23", "30")]
-        and timer.count("OnCalendar=") == 2
-        and "Persistent=true" in timer
-    )
-    ny, tirana, seen = ZoneInfo("America/New_York"), ZoneInfo("Europe/Tirane"), set()
+    assert re.findall(r"^OnCalendar=(.*)$", timer, re.M) == ["*-*-* *:42:00 UTC"]
+    assert "Persistent=true" in timer
+    tirana, seen = ZoneInfo("Europe/Tirane"), set()
     for n in range(366):
         day = datetime(2027, 1, 1, 12, tzinfo=UTC) + timedelta(days=n)
-        if day.weekday() > 4:
-            continue
-        ready = closes_at(day) + TAIL + timedelta(minutes=5)
-        first = datetime(day.year, day.month, day.day, 21, 30, tzinfo=ny).astimezone(UTC)
-        assert timedelta(0) < first - ready < timedelta(hours=1)
-        seen.add(first.astimezone(tirana).strftime("%H:%M"))
-    assert seen == {"02:30", "03:30"}  # as the runbook says
+        if day.weekday() < 5:
+            ready = closes_at(day) + TAIL + timedelta(minutes=5)
+            first = ready.replace(minute=42, second=0) + timedelta(hours=ready.minute >= 42)
+            assert timedelta(0) < first - ready < timedelta(hours=1)
+            seen.add(first.astimezone(tirana).strftime("%H:%M"))
+    assert seen == {"02:42", "03:42"}  # as the runbook says
 
 
 def test_the_unit_names_no_operator_and_restarts_nothing() -> None:

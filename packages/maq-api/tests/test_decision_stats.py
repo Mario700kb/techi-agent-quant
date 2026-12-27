@@ -10,7 +10,13 @@ from typing import Any
 
 import pytest
 
-from maq_api.db.models import AgentOutput, AnalysisRun, FusionDecision, SignalPaperTrade
+from maq_api.db.models import (
+    AgentOutput,
+    AnalysisRequest,
+    AnalysisRun,
+    FusionDecision,
+    SignalPaperTrade,
+)
 from maq_api.db.session import Database
 from maq_api.services import decision_stats as ds
 
@@ -167,3 +173,33 @@ def test_an_unknown_cost_and_an_unknown_result_are_not_zero(db: Database) -> Non
     assert subject(view, "day", "nvidia")["cost_usd"] is None and subject(view, "day", "gpt")["cost_usd"] == 0.02
     fused = subject(view, "day", "fusion")
     assert (fused["paper_trades"], fused["paper_r"]["n"], fused["paper_r"]["estimate"]) == (1, 1, 1.0)
+
+
+def test_latency_failures_and_absences_are_counted_apart_and_never_invented(db: Database) -> None:
+    with db.session() as s:
+        for i in range(20):
+            rid = run(s, i, NOW - timedelta(minutes=30 * i), gpt=None if i == 0 else "BUY")
+            out = s.query(AgentOutput).filter_by(run_id=rid, agent_id="gpt").one()
+            out.latency_ms = None if i == 1 else 1000.0 * (i + 1)
+        left = run(s, 50, NOW - timedelta(minutes=10), claude="BUY")
+        s.add(AnalysisRequest(id="q", instrument="XAUUSD", timeframe="M15", mode="research", state="completed", agents={}, run_id=left,
+                              provenance={"agents_left_out": {"gpt": "unavailable"}}))  # fmt: skip
+        s.flush()
+        view = ds.statistics(s, NOW)
+    gpt, claude, fusion = (subject(view, "all", x) for x in ("gpt", "claude", "fusion"))
+    assert (gpt["failed"], gpt["left_out"], gpt["validity_rate"]) == (1, 1, 1.0)
+    assert gpt["availability_rate"] == round(19 / 21, 4)  # 19 answered of the 21 runs that wanted it
+    assert (gpt["latency_p50_ms"], gpt["latency_p95_ms"]) == (11000.0, 20000.0)  # measured times, the failed call's own included
+    assert claude["left_out"] == 0 and claude["latency_p50_ms"] is None
+    assert gpt["versions"][0]["left_out"] is None and gpt["versions"][0]["availability_rate"] is None
+    assert {fusion[k] for k in ds._OPERATION} == {None}
+
+
+def test_an_agent_missing_from_every_run_of_the_day_is_shown_with_availability_zero(db: Database) -> None:
+    with db.session() as s:
+        rid = run(s, 1, NOW, claude="BUY")
+        s.add(AnalysisRequest(id="q", instrument="XAUUSD", timeframe="M15", mode="research", state="completed", agents={}, run_id=rid,
+                              provenance={"agents_left_out": {"gpt": "unavailable"}}))  # fmt: skip
+        s.flush()
+        gpt = subject(ds.statistics(s, NOW), "day", "gpt")
+    assert (gpt["asked"], gpt["left_out"], gpt["availability_rate"], gpt["validity_rate"], gpt["versions"]) == (0, 1, 0.0, None, [])

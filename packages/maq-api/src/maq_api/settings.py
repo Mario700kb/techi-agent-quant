@@ -352,6 +352,7 @@ class ApiSettings:
     research_acquisition_dir: Path | None = None  # A6 acquisition store (read only by the API)
     research_ex5_allowlist: Path | None = None
     host_health_file: Path | None = None
+    scorecard_view_file: Path | None = None  # written by the host command only (services/scorecard_view.py)
     # A7 experimental request formats (off: requests byte-identical to the shipped builder)
     ai_compact_context: bool = False
     # 2026-12-26 MAQ_API_MARKET_CONTEXT=1: gold analyses also carry ``market_context`` (services/market_context.py)
@@ -575,6 +576,7 @@ class ApiSettings:
             host_health_file=(
                 Path(health_file) if (health_file := env.get("MAQ_HOST_HEALTH_FILE")) else None
             ),
+            scorecard_view_file=Path(v) / "scorecard-display.json" if (v := env.get("MAQ_STATE_DIR")) else None,
             ai_compact_context=env.get("MAQ_API_AI_COMPACT_CONTEXT") == "1",
             market_context=env.get("MAQ_API_MARKET_CONTEXT") == "1",
             ai_prompt_cache=env.get("MAQ_API_AI_PROMPT_CACHE") == "1",

@@ -142,13 +142,18 @@ nothing here.
 
 - `register` fixes the protocol, the scope and the decision. It fixes no model, prompt, context or fusion rule.
 - `update` stores for every decision the moves in ATR, never a price. The quotes may be pruned afterwards. The present retention
-  (3,000,000 rows, about 37 days) is enough; it needs no change. Run it at least every two weeks; a
-  host timer for it is prepared ([alerting.md](../../deploy/runbooks/alerting.md) section 1c). A session that fails is named, the others are
+  (3,000,000 rows, about 37 days) is enough; it needs no change. A host
+  timer runs it every hour ([alerting.md](../../deploy/runbooks/alerting.md) section 1c); without the timer run it at least every two weeks. A session that fails is named, the others are
   recorded, and the command ends with exit 1.
 - `status` names sessions that wait and quotes that are gone, and counts runs that cannot be read (`unreadable_runs`) or are left out
   (`runs_left_out`: another timeframe, another trigger, simulated, unfinished). Look at it after each installation.
 - `--fusion-config` takes a directory with every `fusion_config.yaml` used; without the file of a run the agents' contribution to that
   decision is not measured.
+
+- `update --display FILE` also writes what the dashboard shows (operator's addition of 2026-12-27, [OD-07](DECISIONS.md#od-07)): the figures of `status` and `report`, copied, without a price, a
+  single decision or a snapshot. The report is made again only when a session was recorded (about 1 s of CPU after a month, 11 s after a year). The page is AI & Fusion, Controls. A file older than
+  2 h 15 min is shown as overdue. By period the method gives calls and hit rates only: no Brier score, no verdict.
+  A figure of fewer than 10 decisions is left out (it would tell single results) and so are the ends of an interval of fewer than 20 sessions; the counts stay. The host report shows both.
 
 The protocol sha256 is pinned in `test_a7_scorecard.py`. A change is a new protocol with its own approval.
 

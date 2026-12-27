@@ -143,20 +143,20 @@ the old `telegram.py` (alerts would stay pending). An agent never displays the f
 dry run, and a `techi-alert drain` dry run while a summary is pending, with `>/dev/null` and reads the exit status. Off again:
 `sudo systemctl disable --now techi-daily-summary.timer`.
 
-## 1c. The nightly record of the A7 decision scorecard (OD-07, operator request 2026-12-27)
+## 1c. The automatic record of the A7 decision scorecard (OD-07, operator request 2026-12-27)
 
-`techi-scorecard.timer` starts the existing command `maq-api a7 scorecard-update` inside the running api container. The command
-decides everything: it takes only sessions that are over, records each once and changes no rule of the measurement. No provider call,
-no restart of the api or of MT5.
+`techi-scorecard.timer` starts the existing command `maq-api a7 scorecard-update` inside the running api container, every hour, at the
+lowest priority. The command decides everything: it takes only sessions that are over, records each once and changes no rule of the
+measurement. Then it writes the file that the dashboard shows (AI & Fusion, Controls). No provider call, no restart of the api or of MT5.
 
-- **Times:** a session ends at 17:00 New York time and can be recorded 4 h 07 min later. The timer starts at 21:30 New York, Monday to
-  Friday: 03:30 in Tirana (02:30 UTC in winter, 01:30 UTC in summer), and 02:30 in Tirana in the weeks when only one side has changed its
-  clock. The start at 23:30 repeats a failed one. A start missed while the server was off is made up.
+- **Times:** a session ends at 17:00 New York time and can be recorded 4 h 07 min later. The first start after that records it: 03:42 in
+  Tirana (02:42 UTC in winter, 01:42 UTC in summer), and 02:42 in Tirana in the weeks when only one side has changed its clock. A start
+  missed while the server was off is made up, and every start records all sessions still missing.
 - **No duplicates:** three separate guards: a recorded session is no longer listed, its record can only be version 1, and the database holds
   (kind, session, version) once.
-- **Failure:** one message per failed start (`scorecard_od07`), one when it works again. It covers a session that failed, a command
-  that ended with an error or did not end, a missing container or database, and a session without one usable quote. It cannot
-  report that the server itself is down (section 7) or that the timer was switched off.
+- **Failure:** a message (`scorecard_od07`) at the first failed start, once a day while it lasts, and one when it works again. It covers a
+  session that failed, a command that ended with an error or did not end, and a missing container or database. A session recorded without one
+  usable quote gives one message of its own (`scorecard_od07_session`): it is final and is not tried again. The message cannot report that the server itself is down (section 7) or that the timer was switched off: the page then says "overdue".
 - The quotes stay for weeks (`A7_DECISION_SCORECARD.md`), so a failure of some days loses nothing.
 
 ```bash
@@ -165,13 +165,11 @@ sudo install -o root -g root -m 0600 /dev/null /etc/techi/scorecard.env    # TEC
 sudo install -o root -g root -m 0755 techi-scorecard-record /opt/techi/deploy/bin/
 sudo install -o root -g root -m 0644 techi-scorecard.{service,timer} /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo /opt/techi/deploy/bin/techi-scorecard-record                                        # dry run: the status only
-sudo /opt/techi/deploy/bin/techi-scorecard-record --execute --container techi-none       # a real failure message
-sudo systemctl start techi-scorecard.service                                             # the real run and "works again"
-sudo systemctl enable --now techi-scorecard.timer
+sudo /opt/techi/deploy/bin/techi-scorecard-record                          # dry run: the status only
+sudo systemctl start techi-scorecard.service && sudo systemctl enable --now techi-scorecard.timer
 ```
 
-Off again: `sudo systemctl disable --now techi-scorecard.timer`. The records stay.
+The api image must know `--display` (v03.39.0 or later). Off again: `sudo systemctl disable --now techi-scorecard.timer`. The records stay.
 
 ## 1. What the operator provides for e-mail (nothing is invented by an agent)
 

@@ -29,9 +29,10 @@ from maq_api.db.models import (
 from maq_api.db.session import Database
 from maq_api.intelligence import counterfactual as cf
 from maq_api.intelligence import scorecard as sc
+from maq_api.intelligence import scorecard_display as display
 from maq_api.intelligence import scorecard_live as live
 from maq_api.research.scalp_stats import session_interval
-from maq_api.services import stops
+from maq_api.services import scorecard_view, stops
 from maq_api.services.analysis import PROBABILITY_EPOCH, PROBABILITY_KEY
 from maq_api.services.config_versions import VersionError
 
@@ -1055,10 +1056,186 @@ def test_only_the_host_command_imports_the_scorecard() -> None:
             users.add(path.relative_to(source).as_posix())
     # comex_* and flow_filter are LAB and imported by no module of the system (test_comex, test_flow_filter)
     assert users == {"cli.py", "intelligence/comex_replay.py", "intelligence/comex_value.py", "intelligence/flow_filter.py",
-                     "intelligence/scorecard_live.py"}  # fmt: skip
+                     "intelligence/scorecard_display.py", "intelligence/scorecard_live.py"}  # fmt: skip
 
 
 def test_correlation_equals_the_standard_library() -> None:
     a, b = [1.0, 2.0, 4.0, 3.0], [2.0, 1.0, 5.0, 4.0]
     assert sc.correlation(a, b) == round(statistics.correlation(a, b), 4)
     assert sc.correlation([1.0, 1.0, 1.0], b[:3]) is None and math.isclose(sc._ranks([5, 1, 5])[0], 2.5)
+
+
+# --------------------------------------------------------------------------- the dashboard display (operator 2026-12-27)
+DISPLAYED = FROM + 2 * DAY + timedelta(hours=9)
+NO_RUN: dict[str, Any] = {"recorded": [], "failed": []}
+
+
+def displayed(s: Any, run: dict[str, Any] = NO_RUN, kept: dict[str, Any] | None = None, now: datetime = DISPLAYED) -> dict[str, Any]:
+    return json.loads(json.dumps(display.build(s, now, KEEP, RULES, run, kept), default=str))
+
+
+def test_the_addition_changes_nothing_that_was_registered() -> None:
+    """The stored scope is compared word for word on every read: an edit here would close the running measurement."""
+    assert sc.protocol_sha256() == "621034c36f4491315a74ef4ca25c19256b49d74bb844832225e5fc0037de2cc4"
+    assert live.SCOPE["isolation"][0] == "host command only; no route, no scheduler, no dashboard"
+    assert "operator 2026-12-27" in display.DISPLAY_DECISION
+
+
+def filled(s: Any, monkeypatch: pytest.MonkeyPatch, sessions: int = 3) -> datetime:
+    """Sessions of 40 analyses with made-up exits: calls, probabilities and calibration cells are really there. Returns a time after them."""
+    price = random.Random(5)
+
+    def decision(_s: Any, run: Any, votes: Any) -> sc.Decision:
+        moves = {h: 100.0 + price.gauss(0, 3) for h in sc.HORIZONS}
+        t0 = run.completed_at.replace(tzinfo=UTC) + timedelta(seconds=5)
+        return sc.Decision(run.id, t0, 100.0, 100.2, 4.0, votes, {h: (m, m + 0.2) for h, m in moves.items()}, 1, [], rules=live.run_version(run))
+
+    monkeypatch.setattr(live, "_decision", decision)
+    add_run(s, 0, NOW - timedelta(hours=1))
+    live.register(s, "op", NOW, KEEP, RULES)
+    for n in range(sessions):
+        for k in range(40):
+            p_up = {a: round(price.random(), 2) for a in sc.AGENTS} | {"nvidia": 0.5}
+            actions = {a: price.choice(["BUY", "SELL", "HOLD"]) for a in sc.AGENTS} | {"nvidia": "BUY" if (n, k) == (sessions - 1, 39) else "HOLD"}
+            add_run(s, 1 + 40 * n + k, FROM + n * DAY + timedelta(minutes=30 * k + 5), actions=actions, p_up=p_up)
+    return FROM + sessions * DAY + timedelta(hours=9)
+
+
+def same(shown: Any, source: Any) -> None:
+    """Every number shown is the report's own; what is left out is only left out."""
+    if isinstance(shown, dict):
+        for k, v in shown.items():
+            same(v, source[k])
+    elif isinstance(shown, list) and shown and isinstance(shown[0], dict):
+        assert len(shown) == len(source)
+        for a, b in zip(shown, source, strict=True):
+            same(a, b)
+    else:
+        assert shown == source
+
+
+def test_every_figure_is_the_one_of_the_host_report(db: Database, decided: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    with db.session() as s:
+        now = filled(s, monkeypatch)
+        run = live.update(s, "op", now, RULES)
+        shown, full = displayed(s, run, now=now), json.loads(live.as_text(live.report(s, RULES)))
+    assert shown["run"]["recorded"] == full["sessions_recorded"] == shown["report"]["sessions_recorded"] and len(full["sessions_recorded"]) == 3
+    assert shown["min_sessions"] == 20 and set(shown["report"]["subjects"]) == set(sc.SUBJECTS)
+    for name, block in shown["report"]["subjects"].items():
+        source = full["subjects"][name]
+        same(block["calls"], source)
+        same(block["direction_60"], source["direction"]["60"])
+        same(block["skill"], source.get("skill"))
+        same(block["versions"], source["versions"]["each"])
+    same(shown["report"]["views"], full["views"])
+    gpt = shown["report"]["subjects"]["gpt"]
+    assert gpt["skill"]["brier"] > 0 and gpt["direction_60"]["hit_rate"]["estimate"] > 0 and shown["report"]["views"]["day"]
+
+
+def test_no_price_no_single_decision_and_no_snapshot_leave_the_command(
+    db: Database, decided: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with db.session() as s:
+        now = filled(s, monkeypatch)
+        shown = displayed(s, live.update(s, "op", now, RULES), now=now)
+    text = json.dumps(shown)
+    for word in ('"bid"', '"ask"', '"exits"', '"t0"', '"snapshot_fields":', '"run1"', '"payload"', '"rates"', '"spread"'):
+        assert word not in text
+    nvidia = shown["report"]["subjects"]["nvidia"]  # one single call in the whole measurement
+    assert nvidia["direction_60"]["votes"] == 1 and "hit_rate" not in nvidia["direction_60"] and "edge_net_atr" not in nvidia["calls"]
+    cells = [x for rows in shown["report"]["views"].values() for row in rows for x in row["subjects"].values()]
+    assert any(x["calls"] < display.MIN_CELL for x in cells) and all("hit_rate" not in x for x in cells if x["calls"] < display.MIN_CELL)
+    bins = [c for b in shown["report"]["subjects"].values() if b["skill"] for c in b["skill"]["calibration"]]
+    assert all(("rose" in c) == (c["answers"] >= display.MIN_CELL) for c in bins) and {"rose" in c for c in bins} == {True, False}
+
+
+def test_an_interval_needs_the_sessions_of_the_method() -> None:
+    row = {"votes": 50, "hit_rate": {"available": True, "estimate": 1.0, "ci_low": 1.0, "ci_high": 1.0, "sessions": 1}}
+    assert display._shown(row, ("votes", "hit_rate"), "votes", ("votes",))["hit_rate"] == {"available": True, "estimate": 1.0, "sessions": 1}
+    row["hit_rate"]["sessions"] = 20  # type: ignore[index]
+    assert "ci_low" in display._shown(row, ("votes", "hit_rate"), "votes", ("votes",))["hit_rate"]
+
+
+def test_a_session_that_another_start_recorded_is_not_missing(db: Database, decided: None) -> None:
+    with db.session() as s:
+        prepared(s)
+        first = live.update(s, "op", DISPLAYED, RULES)["recorded"][0]["session"]
+        failed = [{"session": first, "error": "VersionError"}, {"session": "2027-02-01", "error": "DataError"}]
+        assert display.still_missing(s, {"recorded": [], "failed": failed})["failed"] == failed[1:]
+
+
+def test_the_report_is_made_again_only_for_another_session(db: Database, decided: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    with db.session() as s:
+        prepared(s)
+        first = displayed(s, live.update(s, "op", DISPLAYED, RULES))
+        monkeypatch.setattr(live, "report", lambda *a: pytest.fail("made again"))
+        again = displayed(s, kept=first, now=DISPLAYED + timedelta(hours=1))
+        assert again["report"] == first["report"] and again["written_at"] != first["written_at"]
+        monkeypatch.setenv("MAQ_BUILD_COMMIT", "another")  # a corrected release never shows the earlier release's figures
+        with pytest.raises(pytest.fail.Exception, match="made again"):
+            displayed(s, kept=first)
+        monkeypatch.delenv("MAQ_BUILD_COMMIT")
+        for other in ({**first, "report_key": [0]}, {**first, "schema": "x"}, None):
+            with pytest.raises(pytest.fail.Exception, match="made again"):
+                displayed(s, kept=other)
+
+
+def test_before_the_first_session_nothing_is_invented(db: Database, decided: None) -> None:
+    with db.session() as s:
+        assert displayed(s)["report"] is None  # not registered
+        prepared(s)
+        shown = displayed(s, now=FROM + timedelta(hours=1))
+    assert shown["report"]["sessions_recorded"] == [] and shown["report"]["decisions"] == 0
+    skill = shown["report"]["subjects"]["gpt"]["skill"]
+    assert skill["verdict"] == "too_few_sessions" and "brier" not in skill and shown["report"]["subjects"]["gpt"]["direction_60"] == {"votes": 0}
+
+
+def test_the_command_writes_the_file_after_the_records_and_says_when_it_is_closed(
+    db: Database, decided: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = tmp_path / "scorecard-display.json"
+    monkeypatch.setenv("MAQ_API_DATABASE_URL", str(db.url))
+    monkeypatch.setattr(cli, "_scorecard_replay", lambda args: RULES)
+    with db.session() as s:
+        prepared(s)
+        s.commit()
+    real = datetime
+
+    class Later(real):
+        @classmethod
+        def now(cls, tz: Any = None) -> datetime:  # type: ignore[override]
+            return DISPLAYED
+
+    monkeypatch.setattr("datetime.datetime", Later)
+    assert cli.main(["a7", "scorecard-update", "--operator", "op", "--display", str(out)]) == 0
+    found = json.loads(out.read_text())
+    assert found["run"]["recorded"] and found["status"]["sessions_waiting"] == [] and [p.name for p in tmp_path.glob(".scorecard-*")] == []
+    monkeypatch.setattr(live, "SCOPE", {**live.SCOPE, "end": "never"})
+    assert cli.main(["a7", "scorecard-update", "--operator", "op", "--display", str(out)]) == 3
+    closed = json.loads(out.read_text())
+    assert closed["report"] is None and closed["status"]["protocol_unchanged"] is False and closed["run"]["failed"][0]["error"] == "ScorecardClosed"
+
+
+def test_the_view_says_missing_damaged_foreign_and_old(tmp_path: Path) -> None:
+    now = datetime(2027, 1, 7, 12, tzinfo=UTC)
+    path = tmp_path / "scorecard-display.json"
+    assert scorecard_view.view(None, now)["reason"] == scorecard_view.view(path, now)["reason"] == "not_written"
+    good = {"schema": display.SCHEMA, "authorization": "a", "written_at": (now - timedelta(hours=2)).isoformat(), "min_sessions": 20,
+            "run": {}, "status": {}, "report": None, "report_key": None}  # fmt: skip
+    for bad in ("", "[]", "{", json.dumps({**good, "schema": "x"}), json.dumps({**good, "written_at": "soon"}), json.dumps({"schema": display.SCHEMA})):
+        path.write_text(bad)
+        found = scorecard_view.view(path, now)
+        assert (found["available"], found["reason"], found["report"]) == (False, "unreadable", None)
+    path.write_text(json.dumps(good))
+    found = scorecard_view.view(path, now)
+    assert found["available"] and not found["overdue"] and "report_key" not in found
+    assert scorecard_view.view(path, now + timedelta(hours=1))["overdue"]
+    (link := tmp_path / "link.json").symlink_to(path)
+    assert scorecard_view.view(link, now)["reason"] == "unreadable"
+
+
+def test_the_api_reads_the_file_and_never_the_measurement() -> None:
+    tree = ast.parse((Path(cli.__file__).parent / "services/scorecard_view.py").read_text(encoding="utf-8"))
+    names = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    names |= {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+    assert "maq_api" not in names and "sqlalchemy" not in names

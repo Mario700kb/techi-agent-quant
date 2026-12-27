@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
@@ -26,10 +27,11 @@ from typing import Any, Final
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from maq_api.db.models import AgentOutput, AnalysisRun, FusionDecision
+from maq_api.db.models import AgentOutput, AnalysisRequest, AnalysisRun, FusionDecision
 from maq_api.research.scalp_stats import session_interval
 from maq_api.scalping.schedule import session_date
 from maq_api.services import ai_diagnostics
+from maq_api.services.agents import ANSWERED, rates
 
 SCHEMA: Final = "techi-decision-statistics/3"
 INSTRUMENT: Final = "XAUUSD"
@@ -39,6 +41,7 @@ KEPT: Final = {"day": 14, "week": 8, "month": 12}
 MAX_VERSIONS: Final = 12
 DIRECTIONS: Final = ("BUY", "SELL")
 UNKNOWN: Final = "not recorded"
+_OPERATION: Final = ("failed", "left_out", "availability_rate", "validity_rate", "latency_p50_ms", "latency_p95_ms")
 #: run id -> what its record says about versions. A finished run never changes, and its record is large: it is read once
 _SEEN: dict[str, dict[str, Any]] = {}
 _MAX_SEEN: Final = 50_000
@@ -54,6 +57,8 @@ class Answer:
     confidence: float | None
     cost: float | None
     version: tuple[str, ...]
+    answered: bool = True
+    latency: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,7 +118,14 @@ def _asked_model(rows: list[Answer]) -> list[Answer]:
     return out
 
 
-def _figures(answers: Sequence[Answer], trades: Sequence[Trade], *, fused: bool) -> dict[str, Any]:
+def _latency(answers: Sequence[Answer], share: float) -> float | None:
+    """Nearest rank: a time that was really measured, never one between two."""
+    times = sorted(a.latency for a in answers if a.latency is not None)
+    return times[max(0, math.ceil(share * len(times)) - 1)] if times else None
+
+
+def _figures(answers: Sequence[Answer], trades: Sequence[Trade], *, fused: bool, left_out: int | None = None) -> dict[str, Any]:
+    """``left_out``: runs made without the agent because it could not be called; unknown (None) for one version of it."""
     ok = [a for a in answers if a.ok]
     actions = Counter(a.action for a in ok)
     confidence = [a.confidence for a in ok if a.confidence is not None]
@@ -124,8 +136,18 @@ def _figures(answers: Sequence[Answer], trades: Sequence[Trade], *, fused: bool)
         "call_share": _share([(a.session, float(a.action in DIRECTIONS)) for a in ok]),
         "avg_confidence": round(sum(confidence) / len(confidence), 4) if confidence else None,
         "cost_usd": ai_diagnostics.known_cost(a.cost for a in answers),  # None: no call has a known cost
+        **(dict.fromkeys(_OPERATION) if fused else _operation(answers, len(ok), left_out)),
         "paper_trades": len(trades), "paper_r": session_interval([(t.session, t.r) for t in trades]) if fused else None,
     }  # fmt: skip
+
+
+def _operation(answers: Sequence[Answer], ok: int, left_out: int | None) -> dict[str, Any]:
+    """Of the calls themselves. Without ``left_out`` the availability is not known."""
+    answered = sum(a.answered for a in answers)
+    found = rates(len(answers), answered, ok, left_out or 0)
+    return {"failed": len(answers) - answered, "left_out": left_out, "validity_rate": found["validity_rate"],
+            "availability_rate": None if left_out is None else found["availability_rate"],
+            "latency_p50_ms": _latency(answers, 0.5), "latency_p95_ms": _latency(answers, 0.95)}  # fmt: skip
 
 
 def _named(subject: str, version: tuple[str, ...]) -> dict[str, str]:
@@ -143,18 +165,18 @@ def statistics(session: Session, now: datetime) -> dict[str, Any]:
     answers: dict[str, list[Answer]] = defaultdict(list)
 
     def add(subject: str, run_id: str, ok: bool, action: str | None, confidence: float | None, cost: float | None,
-            version: tuple[str, ...]) -> None:  # fmt: skip
-        answers[subject].append(Answer(run_id, began[run_id], days[run_id], ok, action, confidence, cost, version))
+            version: tuple[str, ...], answered: bool = True, latency: float | None = None) -> None:  # fmt: skip
+        answers[subject].append(Answer(run_id, began[run_id], days[run_id], ok, action, confidence, cost, version, answered, latency))
 
     real = (AnalysisRun.simulated.is_(False), AnalysisRun.instrument == INSTRUMENT, AnalysisRun.completed_at.is_not(None))
     for o in session.execute(
         select(AgentOutput.run_id, AgentOutput.agent_id, AgentOutput.model, AgentOutput.status, AgentOutput.action,
-               AgentOutput.confidence, AgentOutput.cost_usd)
+               AgentOutput.confidence, AgentOutput.cost_usd, AgentOutput.latency_ms, ANSWERED.label("answered"))
         .join(AnalysisRun, AnalysisRun.id == AgentOutput.run_id).where(*real).order_by(AnalysisRun.started_at)):  # fmt: skip
         if o.run_id in known:
             seen = known[o.run_id]
             version = (o.model or UNKNOWN, _short(seen["prompts"].get(o.agent_id)), str(seen["request"] or UNKNOWN))
-            add(o.agent_id, o.run_id, o.status == "ok" and o.action is not None, o.action, o.confidence, o.cost_usd, version)
+            add(o.agent_id, o.run_id, o.status == "ok" and o.action is not None, o.action, o.confidence, o.cost_usd, version, bool(o.answered), o.latency_ms)
     for f in session.execute(
         select(FusionDecision.run_id, FusionDecision.action, FusionDecision.average_confidence)
         .join(AnalysisRun, AnalysisRun.id == FusionDecision.run_id).where(*real).order_by(AnalysisRun.started_at)):  # fmt: skip
@@ -173,11 +195,18 @@ def statistics(session: Session, now: datetime) -> dict[str, Any]:
         for subject in with_it:
             if (version_named := version_of.get((subject, case.run_id))) is not None:
                 trades[subject].append((Trade(days[case.run_id], case.r), version_named))
+    names = AnalysisRequest.provenance["agents_left_out"]
+    left: dict[str, list[str]] = defaultdict(list)  # agent -> the session of every run made without it
+    for run_id, found in session.execute(select(AnalysisRun.id, names).join(AnalysisRequest, AnalysisRequest.run_id == AnalysisRun.id)
+                                         .where(*real, names.as_string().is_not(None))):  # fmt: skip
+        for agent in found if isinstance(found, dict) else ():
+            if run_id in days:
+                left[agent].append(days[run_id])
     today = str(session_date(now))
     return {
         "schema": SCHEMA, "instrument": INSTRUMENT, "as_of": now.isoformat(), "session": today,
         "runs": len(began), "price_after_a_call": {"available": False, "code": "od07_open"}, "changes_anything": False,
-        "periods": {p: _period(p, _bucket(today, p), answers, trades) for p in PERIODS},
+        "periods": {p: _period(p, _bucket(today, p), answers, trades, left) for p in PERIODS},
         "history": {p: _history(p, answers, trades) for p in KEPT},
     }  # fmt: skip
 
@@ -189,12 +218,12 @@ def _order(subjects: Iterable[str]) -> list[str]:
     return sorted(subjects, key=lambda s: (s == FUSION, s))
 
 
-def _period(period: str, bucket: str, answers: dict[str, list[Answer]], trades: Trades) -> dict[str, Any]:
+def _period(period: str, bucket: str, answers: dict[str, list[Answer]], trades: Trades, left: dict[str, list[str]]) -> dict[str, Any]:
     inside: Callable[[str], bool] = lambda day: _bucket(day, period) == bucket  # noqa: E731
     rows = []
-    for subject in _order(answers):
-        own = [a for a in answers[subject] if inside(a.session)]
-        if not own:
+    for subject in _order({*answers, *left}):
+        own, without = [a for a in answers.get(subject, []) if inside(a.session)], sum(map(inside, left.get(subject, [])))
+        if not own and not without:  # an agent missing from every run is shown, with availability 0
             continue
         results = [(t, v) for t, v in trades.get(subject, []) if inside(t.session)]
         by: dict[tuple[str, ...], list[Answer]] = defaultdict(list)
@@ -202,7 +231,8 @@ def _period(period: str, bucket: str, answers: dict[str, list[Answer]], trades: 
             by[a.version].append(a)
         latest = sorted(by, key=lambda v: by[v][-1].at, reverse=True)
         rows.append({
-            "subject": subject, **_figures(own, [t for t, _ in results], fused=subject == FUSION), "versions_seen": len(by),
+            "subject": subject, **_figures(own, [t for t, _ in results], fused=subject == FUSION, left_out=without),
+            "versions_seen": len(by),
             "versions": [{**_named(subject, v), "first": by[v][0].at.isoformat(), "last": by[v][-1].at.isoformat(),
                           **_figures(by[v], [t for t, x in results if x == v], fused=subject == FUSION)} for v in latest[:MAX_VERSIONS]],
         })  # fmt: skip

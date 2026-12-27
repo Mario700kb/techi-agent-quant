@@ -111,6 +111,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--fusion-config", type=Path, help="shadow: fusion_config.yaml (default: config/); scorecard: also a directory with "
         "the files of earlier fusion rules"
     )
+    a7.add_argument("--display", type=Path, help="scorecard-update: also write what the dashboard shows to this file")
     a7.add_argument("--per-call", type=Path,
                     help="experiment-plan: recorded cost per call {agent: {avg, p90, model}}")  # fmt: skip
     rdata = sub.add_parser(
@@ -1397,6 +1398,7 @@ def _a7_scorecard(args: argparse.Namespace, settings: ApiSettings) -> int:
     from datetime import UTC, datetime
 
     from maq_api.db.session import Database
+    from maq_api.intelligence import scorecard_display as display
     from maq_api.intelligence import scorecard_live as live
     from maq_api.services.config_versions import VersionError
 
@@ -1419,7 +1421,16 @@ def _a7_scorecard(args: argparse.Namespace, settings: ApiSettings) -> int:
             elif args.action == "scorecard-register":
                 report = live.register(session, args.operator, now, settings.snapshot_retention, replay)
             elif args.action == "scorecard-update":
-                report = live.update(session, args.operator, now, replay)
+                try:
+                    report = display.still_missing(session, live.update(session, args.operator, now, replay))
+                except live.ScorecardClosed:
+                    if args.display:  # the page must say so, never show the earlier file as if all were well
+                        closed = {"recorded": [], "failed": [{"session": "all", "error": "ScorecardClosed"}]}
+                        display.write(args.display, display.build(session, now, settings.snapshot_retention, replay, closed, None))
+                    raise
+                if args.display:
+                    display.write(args.display, display.build(session, now, settings.snapshot_retention, replay, report,
+                                                              display.read(args.display)))  # fmt: skip
             else:
                 report = live.report(session, replay)
     except live.ScorecardClosed as error:

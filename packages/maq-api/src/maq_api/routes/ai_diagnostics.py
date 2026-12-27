@@ -11,7 +11,13 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from maq_api.routes.deps import Ctx, Db
-from maq_api.services import a7_experiments, ai_diagnostics, ai_usage, decision_stats
+from maq_api.services import (
+    a7_experiments,
+    ai_diagnostics,
+    ai_usage,
+    decision_stats,
+    scorecard_view,
+)
 
 router = APIRouter(tags=["analysis"])
 
@@ -53,6 +59,13 @@ def get_decision_statistics(db: Db, response: Response) -> dict[str, Any]:
     """Continuous figures by agent, model, prompt and fusion version, for the day, week, month and all time."""
     response.headers["Cache-Control"] = "no-store"
     return decision_stats.statistics(db, datetime.now(UTC))
+
+
+@router.get("/ai-diagnostics/scorecard")
+def get_scorecard(ctx: Ctx, response: Response) -> dict[str, Any]:
+    """The recorded OD-07 measurement as the host command last wrote it. No database, no quote, no calculation."""
+    response.headers["Cache-Control"] = "no-store"
+    return scorecard_view.view(ctx.settings.scorecard_view_file, datetime.now(UTC))
 
 
 @router.get("/ai-diagnostics/experiments")
