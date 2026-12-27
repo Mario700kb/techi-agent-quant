@@ -4,7 +4,7 @@ import { api } from "../api/client";
 import type { A7Experiment } from "../api/types";
 import { useT } from "../lib/i18n";
 import { DASH, formatMoney, formatPercent, formatSigned } from "../lib/format";
-import { Badge, Card, DataTable, Timestamp } from "./ui";
+import { Badge, Card, DataTable, QueryView, Timestamp } from "./ui";
 
 // A7: recorded V1 / V2 / V3 shadow experiments (offline; metrics only). Never validation, tuning or learning.
 const HORIZONS = ["5", "15", "30", "60", "120", "240"];
@@ -21,11 +21,12 @@ export function ShadowExperiments() {
   const experiments = query.data?.experiments ?? [];
   const [selected, setSelected] = useState<string | null>(null);
   const exp: A7Experiment | undefined = experiments.find((e) => e.key === selected) ?? experiments[0];
+  if (query.data === undefined) return <QueryView query={query}>{() => null}</QueryView>;
   return (
-    <section aria-label={t("Shadow experiments")}>
+    <section aria-label={t("Recorded V1 / V2 / V3 comparisons")}>
       <Card
-        title="Shadow experiments"
-        subtitle={exp ? <>{t("Recorded")} <Timestamp iso={exp.created_at} /> · {exp.content.calls ?? DASH} {t("calls")} · {formatMoney(exp.content.spent_usd)}</> : "Offline V1 / V2 / V3 comparisons on identical snapshots."}
+        title="Recorded V1 / V2 / V3 comparisons"
+        subtitle={exp ? <>{t("Recorded")} <Timestamp iso={exp.created_at} /> · {exp.content.calls ?? DASH} {t("calls")} · {formatMoney(exp.content.spent_usd)}</> : "Offline, on identical snapshots."}
         actions={
           <>
             <Badge tone="warn">{t("Engineering diagnostic: not validation, not for tuning")}</Badge>

@@ -124,6 +124,18 @@ def check(name: str, data: dict[str, Any]) -> None:
         )
 
 
+@pytest.fixture(autouse=True)
+def _an_open_market(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The sessions of /market-context have other keys while gold is closed (nightly, at weekends): the recorded shape is that of an
+    open Tuesday, whatever the hour of the run."""
+    from maq_api.services import market_context
+
+    tuesday = datetime(2026, 12, 8, 14, tzinfo=UTC)
+    for name in ("sessions", "events"):
+        real = getattr(market_context, name)
+        monkeypatch.setattr(market_context, name, lambda _now, real=real: real(tuesday))
+
+
 def test_empty_install_contract(client: TestClient) -> None:
     check("empty", capture(client))
 

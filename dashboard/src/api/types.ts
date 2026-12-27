@@ -2352,6 +2352,9 @@ export interface DecisionFigures {
   /** ``paper_r``: of the fused decision only. One trade has one result, whoever voted for it */
   paper_trades: number; paper_r: DecisionInterval | null;
   avg_confidence: number | null; cost_usd: number | null;
+  /** of the calls themselves; null for the fused decision. ``left_out`` and the availability are not known for one version of an agent */
+  failed: number | null; left_out: number | null; availability_rate: number | null; validity_rate: number | null;
+  latency_p50_ms: number | null; latency_p95_ms: number | null;
 }
 /** model, prompt and request of an agent, or fusion, epoch and request of the fused decision */
 export interface DecisionVersion extends DecisionFigures { first: string; last: string; model?: string; prompt?: string; request?: string; fusion?: string; epoch?: string }
@@ -2362,6 +2365,58 @@ export interface DecisionStatisticsView {
   price_after_a_call: { available: boolean; code: string };
   periods: Record<DecisionPeriod, { from: string; subjects: DecisionSubject[] }>;
   history: Record<Exclude<DecisionPeriod, "all">, DecisionHistoryRow[]>;
+}
+// The recorded OD-07 measurement (GET /ai-diagnostics/scorecard): the file the scheduled host run wrote. The page shows these figures and computes none.
+export type ScorecardAgent = "claude" | "deepseek" | "gemini" | "gpt" | "nvidia";
+export type ScorecardSubject = ScorecardAgent | "fusion";
+export type ScorecardPeriodName = "day" | "week" | "month";
+/** An interval of the scorecard counts sessions, not cases. Not ``available``: too little to say anything, its numbers may be absent. Under 20 sessions there is no range. */
+export interface ScorecardInterval { available: boolean; estimate?: number | null; ci_low?: number | null; ci_high?: number | null; sessions?: number; reason?: string }
+/** One version as the runs recorded it. ``context``: the request epoch; ``fusion`` / ``epoch`` only for the fused decision. */
+export interface ScorecardVersion {
+  version: string; first: string; last: string; answers: number; came_back: number; changed: string[];
+  model?: string | null; prompt?: string | null; context?: string | null; context_fields?: string | null; fusion?: string | null; epoch?: string | null;
+}
+export interface ScorecardSkill {
+  verdict: string; since?: string | null; sessions?: number; /** 1 or -1: at the boundary of a conclusion */ strength?: number | null;
+  answers?: number; with_probability?: number; measured?: number; /** [on the side of the stated probability, all calls] */ calls_on_the_stated_side?: [number, number];
+  distinct_values?: number; rose?: number; brier?: number; brier_of_the_base_probability?: number; brier_of_one_half?: number; brier_skill?: number | null;
+  better_than_the_base_by?: ScorecardInterval; calibration_gap?: number; calibration?: ScorecardBin[];
+}
+/** ``stated`` and ``rose`` are absent under 10 answers */
+export interface ScorecardBin { from: number; to: number; answers: number; stated?: number; rose?: number }
+export interface ScorecardFigures {
+  calls: { verdict: string; since?: string | null; sessions?: number; strength?: number | null; calls?: number; edge_net_atr?: number | null };
+  direction_60: { votes: number; sessions?: number; hit_rate?: ScorecardInterval; hit_rate_to_pay_costs?: number | null };
+  /** null: the fused decision states no probability. A key that is absent is not known yet, never 0 */
+  skill: ScorecardSkill | null;
+  versions: Array<{ version: string; first: string; last: string; answers: number; votes: number; sessions: number; hit_rate?: ScorecardInterval }>;
+}
+/** ``hit_rate`` is absent under 10 calls */
+export interface ScorecardPeriodFigures { calls: number; sessions: number; hit_rate?: number | null }
+export interface ScorecardPeriod { from: string; subjects: Partial<Record<ScorecardSubject, ScorecardPeriodFigures>> }
+export interface ScorecardView {
+  schema: string; available: boolean; reason: null | "not_written" | "unreadable"; overdue: boolean; written_at: string | null; min_sessions: number; authorization: string | null;
+  run: null | { at: string; recorded: string[]; failed: Array<{ session: string; error: string }> };
+  status: null | {
+    registered: boolean; from: string | null; protocol_sha256: string; protocol_unchanged: boolean; sessions_recorded: number; last_session: string | null;
+    sessions_waiting: string[]; waiting_beyond_the_quote_history: string[]; retention_is_enough: boolean; last_decision_at: string | null;
+    last_7_days: {
+      decisions: number; unreadable_runs: Record<string, number | null>; runs_left_out: Record<string, number>;
+      probability: Partial<Record<ScorecardAgent, { answers: number; given: number; distinct: number }>>; versions: Partial<Record<ScorecardSubject, ScorecardVersion[]>>;
+    };
+  };
+  report: null | {
+    decisions: number; sessions: number; sessions_recorded: string[]; scheduled_runs: number; runs_without_result: number; warming_up: number;
+    without_outcome: Record<string, number>; sessions_with_pruned_quotes: string[]; runs_left_out: Record<string, number>; unreadable_runs: Record<string, number | null>;
+    subjects: Partial<Record<ScorecardSubject, ScorecardFigures>>; views: Record<ScorecardPeriodName, ScorecardPeriod[]>; versions_seen: Partial<Record<ScorecardSubject, ScorecardVersion[]>>;
+  };
+}
+/** Answers that could not be read (GET /ai-diagnostics/malformed): their shape, never their text. */
+export interface MalformedAnswers {
+  max_entries: number; max_age_days: number;
+  entries: Array<{ at: string; provider: string; model: string | null; error_type: string; parser_error: string; response_chars: number; finish_reason: string | null; tokens_out: number | null;
+    json_error?: { message: string; position: number } }>;
 }
 /** One item of the market context: read its values only when ``status`` is ok. */
 export interface ContextItem {

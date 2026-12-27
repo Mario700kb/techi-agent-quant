@@ -28,6 +28,9 @@ export const ROUTER_MS = 5 * 60_000;
 /** The list of EA portfolios (~0.9 s); an opened portfolio keeps its own faster read. */
 export const EA_LIST_MS = 30_000;
 
+/** The evidence of the Controls page changes with an analysis (a few an hour) or a scheduled host run: read again after five minutes, never on a tick. */
+export const EVIDENCE_MS = 5 * 60_000;
+
 type Interval = number | false | undefined;
 type IntervalOption = Interval | ((query: Query) => Interval);
 
@@ -48,11 +51,21 @@ function campaignStatuses(data: unknown): string[] {
   return Array.isArray(rows) ? rows.map((r) => String(r?.status ?? "")) : [];
 }
 
+const EVIDENCE: Rule = { interval: (base) => atLeast(base, EVIDENCE_MS), minStaleTime: EVIDENCE_MS, live: false };
+
 export const POLICY: Readonly<Record<string, Rule>> = {
   "research-learning": { interval: () => false, minStaleTime: LEARNING_STALE_MS, live: false },
   "factory-manager": { interval: (base) => atLeast(base, REGISTRY_MS), minStaleTime: REGISTRY_MS },
   router: { interval: (base) => atLeast(base, ROUTER_MS), minStaleTime: ROUTER_MS },
   ea: { interval: (base, query) => (query.queryKey.length === 1 ? atLeast(base, EA_LIST_MS) : base) },
+  scorecard: EVIDENCE,
+  "ai-diagnostics": EVIDENCE,
+  "decision-statistics": EVIDENCE,
+  "fusion2-agents": EVIDENCE,
+  "ai-replay": EVIDENCE,
+  "ai-cost-optimization": EVIDENCE,
+  "ai-malformed": EVIDENCE,
+  "ai-experiments": EVIDENCE,
   "research-inputs": { minStaleTime: REGISTRY_MS },
   // F14: the strategy page's dossier runs the same trial accounting over all returns: never polled, fresh for 5 minutes.
   "research-dossier": { interval: () => false, minStaleTime: LEARNING_STALE_MS, live: false },

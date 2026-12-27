@@ -177,6 +177,43 @@ describe("polling budget per page (reads per minute)", () => {
     expect(counts.hidden).toEqual({});
   }, 30_000);
 
+  it("reads nothing for a folded section of Controls", async () => {
+    const { calls } = mockApi(scenarios.loaded, RESEARCH);
+    const client = createQueryClient({ retry: false });
+    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={["/diagnostics"]}><App /></MemoryRouter></QueryClientProvider>);
+    await advance(MINUTE);
+    client.clear();
+    const read = Object.keys(tally(calls, 0));
+    expect(read).toContain("ai-diagnostics/scorecard");
+    for (const path of ["ai-diagnostics", "ai-diagnostics/decision-statistics", "ai-diagnostics/replay", "ai-diagnostics/cost-optimization", "ai-diagnostics/malformed", "ai-diagnostics/experiments", "fusion2/agents"]) expect(read).not.toContain(path);
+    expect(calls.filter((c) => c.url.startsWith("/api/v1/ai-diagnostics/scorecard"))).toHaveLength(1); // renewed every hour on the server, read every 5 minutes at most
+  }, 30_000);
+
+  it("does not read an opened section of Controls again on a data tick, nor anything of it once it is folded", async () => {
+    const { calls } = mockApi(scenarios.loaded, RESEARCH);
+    const client = createQueryClient({ retry: false });
+    const { container } = render(<QueryClientProvider client={client}><MemoryRouter initialEntries={["/diagnostics"]}><App /></MemoryRouter></QueryClientProvider>);
+    await advance(5_000);
+    const sections = [...container.querySelectorAll<HTMLDetailsElement>("details[data-fold=lazy]")].slice(-4); // C to F, before any of them shows folds of its own
+    const turn = (open: boolean) => act(async () => { for (const fold of sections) { fold.open = open; fold.dispatchEvent(new Event("toggle")); } });
+    await turn(true);
+    await advance(10_000);
+    const EVIDENCE = ["ai-diagnostics", "ai-diagnostics/decision-statistics", "ai-diagnostics/replay", "ai-diagnostics/cost-optimization", "ai-diagnostics/malformed", "ai-diagnostics/experiments", "fusion2/agents"];
+    const first = tally(calls, 0);
+    for (const path of EVIDENCE) expect(first[path], path).toBe(1);
+    const from = calls.length;
+    await advance(2 * MINUTE); // two ticks that say "data changed"
+    const again = tally(calls, from);
+    expect(Object.keys(again)).not.toHaveLength(0); // the ticks did reach the page
+    for (const path of EVIDENCE) expect(again[path] ?? 0, path).toBe(0);
+    await turn(false);
+    const folded = calls.length;
+    await advance(6 * MINUTE); // longer than the five minutes after which an open section reads again
+    const later = tally(calls, folded);
+    for (const path of EVIDENCE) expect(later[path] ?? 0, path).toBe(0);
+    client.clear();
+  }, 60_000);
+
   it("writes the report", () => {
     const target = process.env.POLL_REPORT;
     if (target) writeFileSync(target, JSON.stringify(report, null, 2));

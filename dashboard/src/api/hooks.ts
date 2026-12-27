@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { usePreferences } from "../lib/preferences";
-import { affectedByDomains, followsLiveUpdates, REGISTRY_MS } from "../lib/queryPolicy";
+import { affectedByDomains, EVIDENCE_MS, followsLiveUpdates, REGISTRY_MS } from "../lib/queryPolicy";
 import { API_BASE, aiConfig, aiRegistry, api, eaApi, managerApi, mt5Config, routerApi, schedulerApi } from "./client";
 import type { LiveTicksView, LiveTickView, ManagerFilters, RunFilters, SignalFilters } from "./types";
 
@@ -292,3 +292,22 @@ export const useEaTrades = (id: string | null) =>
   useQuery({ queryKey: ["ea", "trades", id], queryFn: () => eaApi.trades(id!), enabled: Boolean(id), refetchInterval: useRefresh() });
 export const useEaEquity = (id: string | null) =>
   useQuery({ queryKey: ["ea", "equity", id], queryFn: () => eaApi.equity(id!), enabled: Boolean(id), refetchInterval: useRefresh() });
+
+/** The recorded OD-07 measurement, a small file the api hands on. ``enabled``: while its section is on the screen; back on it, an old answer is read again. */
+export const useScorecard = (enabled: boolean) => useQuery({ queryKey: ["scorecard"], queryFn: api.scorecard, refetchInterval: EVIDENCE_MS, enabled });
+/** ``since``: a UTC date, or undefined for everything. Sections that ask for the same date share one read. */
+export const useAiDiagnostics = (since: string | undefined) =>
+  useQuery({ queryKey: ["ai-diagnostics", since ?? "all"], queryFn: ({ signal }) => oneByOne(() => api.aiDiagnostics(since), signal), refetchInterval: EVIDENCE_MS });
+
+/** Is the element on the screen? Without the browser's observer it counts as seen. */
+export function useOnScreen<T extends HTMLElement>(): [(el: T | null) => void, boolean] {
+  const [el, ref] = useState<T | null>(null);
+  const [seen, setSeen] = useState(typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => setSeen(entries.at(-1)!.isIntersecting));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [el]);
+  return [ref, seen];
+}

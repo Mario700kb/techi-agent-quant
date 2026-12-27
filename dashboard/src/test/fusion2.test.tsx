@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { ActivationView, FusionOverviewView, PositionManagement } from "../api/fusion2";
+import type { ActivationView, AgentOperations, FusionOverviewView, PositionManagement } from "../api/fusion2";
 import { mockApi, renderApp, scenarios } from "./render";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -73,7 +73,8 @@ it("shows a waiting and a refused plan with their reasons", async () => {
 it("labels everything new as off and offers no switch the server does not allow", async () => {
   mockApi(scenarios.loaded, { "fusion2/overview": view() });
   renderApp("/diagnostics");
-  const section = await screen.findByRole("region", { name: "Shadow and operating profiles" });
+  fireEvent.click(await screen.findByRole("button", { name: "Function settings" }));
+  const section = await screen.findByRole("region", { name: "Functions and operating profiles" });
   expect(await within(section).findAllByText("Off, locked by the server")).toHaveLength(8);
   expect(within(section).queryByRole("button", { name: "Switch on" })).toBeNull();
   expect(screen.getByText("Nothing is running")).toBeInTheDocument();
@@ -117,13 +118,15 @@ it("shows what each agent advised and that only a virtual copy follows it", asyn
 it("offers one approval only when the server allows the whole plan", async () => {
   mockApi(scenarios.loaded, { "fusion2/activation": { ...activation, server_ready: false } });
   renderApp("/diagnostics");
-  const section = await screen.findByRole("region", { name: "Controlled activation" });
+  fireEvent.click(await screen.findByRole("button", { name: "Activation settings" }));
+  const section = await screen.findByRole("region", { name: "AI Fusion 2.1 activation" });
   expect(await within(section).findByRole("button", { name: "Review and approve…" })).toBeDisabled();
 });
 
 it("approves the exact plan with password and code", async () => {
   const { calls } = mockApi(scenarios.loaded, { "fusion2/activation": { ...activation, server_ready: true }, "fusion2/activation/start": { ...activation, status: "running" } });
   renderApp("/diagnostics");
+  fireEvent.click(await screen.findByRole("button", { name: "Activation settings" }));
   fireEvent.click(await screen.findByRole("button", { name: "Review and approve…" }));
   const dialog = await screen.findByRole("dialog");
   expect(dialog).toHaveTextContent("at most $0.15 a day");
@@ -137,11 +140,60 @@ it("shows a stage that returned to sequential calls and the open S1 conditions",
   const stages = activation.stages.map((s) => (s.key === "parallel_ai" ? { ...s, state: "reverted", code: "low_valid_answer_rate" } : s));
   mockApi(scenarios.loaded, { "fusion2/activation": { ...activation, status: "running", server_ready: true, stages } });
   renderApp("/diagnostics");
-  const section = await screen.findByRole("region", { name: "Controlled activation" });
+  fireEvent.click(await screen.findByRole("button", { name: "Activation settings" }));
+  const section = await screen.findByRole("region", { name: "AI Fusion 2.1 activation" });
   expect(await within(section).findByText("Returned to the earlier behaviour")).toBeInTheDocument();
   expect(within(section).getAllByText("Too many unusable answers").length).toBeGreaterThan(0);
   expect(within(section).getByText("A structured scalping plan source")).toBeInTheDocument();
-  expect(within(section).getByRole("button", { name: "Pause new stages" })).toBeInTheDocument();
+  expect(within(section).getAllByRole("button", { name: "Pause new stages" })).toHaveLength(1);
+});
+
+it("pauses new stages from the folded card, without a password, and says when that failed", async () => {
+  const { calls } = mockApi(scenarios.loaded, { "fusion2/activation": { ...activation, status: "running", server_ready: true } }); // the pause itself answers 404
+  renderApp("/diagnostics");
+  fireEvent.click(await screen.findByRole("button", { name: "Pause new stages" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/fusion2/activation/pause")).toBe(true));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByText("Stages, conditions and reports")).toBeNull(); // still folded
+  expect(await within(screen.getByRole("region", { name: "AI Fusion 2.1 activation" })).findByRole("alert")).toBeInTheDocument();
+});
+
+it("counts the functions that work, names the locked ones and keeps the stop for them", async () => {
+  const capabilities = base.capabilities.map((c, i) => ({ ...c, server_allowed: i === 0, switched_on: i < 3, active: i === 0 }));
+  mockApi(scenarios.loaded, { "fusion2/overview": view({ capabilities }) });
+  renderApp("/diagnostics");
+  expect(await screen.findByText(`1 of ${capabilities.length} functions on`)).toBeInTheDocument();
+  expect(screen.getByText("Switched on but locked by the server: 2")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Stop all experimental functions" })).toBeInTheDocument();
+  expect(screen.getByText("These functions never touch Intraday, Scalping or Crypto.")).toBeInTheDocument();
+});
+
+it("offers the stop also when every switched-on function is locked, and says that nothing runs", async () => {
+  mockApi(scenarios.loaded, { "fusion2/overview": view({ capabilities: base.capabilities.map((c, i) => ({ ...c, server_allowed: false, switched_on: i === 0, active: false })) }) });
+  renderApp("/diagnostics");
+  expect(await screen.findByText("Nothing is running")).toBeInTheDocument();
+  expect(screen.getByText("Switched on but locked by the server: 1")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Stop all experimental functions" })).toBeInTheDocument();
+});
+
+it("says how many analyses the agent operations read, and of how many a plan is known", async () => {
+  const operations = scenarios.loaded["fusion2/agents"] as AgentOperations;
+  const agents = operations.agents.map((a) => ({ ...a, contribution: { ...a.contribution, plan_source: 3, plan_source_known_runs: 41 } }));
+  mockApi(scenarios.loaded, { "fusion2/agents": { ...operations, limit: 2000, agents } });
+  renderApp("/diagnostics");
+  const card = await screen.findByRole("region", { name: "Agent operations" });
+  expect(await within(card).findByText(/The latest 2000 analyses at most/)).toBeInTheDocument();
+  expect(within(card).getAllByText("3 / 41")).toHaveLength(agents.length);
+  expect(card).not.toHaveTextContent("All recorded");
+});
+
+it("says what waits for the operator while the settings are folded", async () => {
+  const shadow = base.shadow.map((e) => (e.key === "SQ-XAU-EXIT-01" ? { ...e, status: "paused" } : e));
+  mockApi(scenarios.loaded, { "fusion2/overview": view({ shadow }), "fusion2/activation": { ...activation, status: "paused", server_ready: true } });
+  renderApp("/diagnostics");
+  expect(await screen.findByText("Paused: it waits for you to continue")).toBeInTheDocument();
+  expect(await screen.findByText("Experiments paused, waiting for you: 1")).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Functions and operating profiles" })).toBeNull();
 });
 
 it("keeps a comparison hidden before enough pairs and pauses one experiment alone", async () => {

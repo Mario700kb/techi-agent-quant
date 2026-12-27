@@ -4,12 +4,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { api } from "../api/client";
-import { useRefresh } from "../api/hooks";
+import { oneByOne, useRefresh } from "../api/hooks";
 import type { FunnelCohort, FusionOverviewView, FusionPlan, ManagementAnswer, PositionContext, PositionManagement, ShadowExperimentView } from "../api/fusion2";
 import { DASH, formatDuration, formatLatency, formatMoney, formatNumber, formatPercent, formatPrice, formatSigned, titleCase } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import type { Action } from "../api/types";
 import type { Tone } from "../lib/status";
+import { ControlCard } from "./controlSections";
 import { Icon } from "./icons";
 import { KpiRow, KpiTile, TechDetails } from "./kit";
 import { PaperPath, RISK_STEP } from "./paperExecution";
@@ -349,28 +350,26 @@ function PerformanceCard({ view }: { view: FusionOverviewView }) {
   );
 }
 
+/** What the statistics of the agents do not hold: the kinds of unusable answers and the part in the decisions. */
 export function AgentOperationsSection() {
   const t = useT();
-  const query = useQuery({ queryKey: ["fusion2-agents"], queryFn: api.fusionAgents, refetchInterval: 60_000 });
+  const query = useQuery({ queryKey: ["fusion2-agents"], queryFn: ({ signal }) => oneByOne(api.fusionAgents, signal), refetchInterval: 300_000 });
   const count = (o: Record<string, number>) => Object.entries(o).map(([k, v]) => `${t(INVALID[k] ?? k)} ${v}`).join(", ") || DASH;
   return (
     <section aria-label={t("Agent operations")}>
-      <Card title="Agent operations" subtitle="Reliability, speed, cost and part in the decisions. Agreement with Fusion is not accuracy." padded={false}>
+      <Card title="Agent operations" subtitle={query.data?.limit ? t("The latest {limit} analyses at most. Agreement with Fusion is not accuracy.", { limit: query.data.limit }) : t("Agreement with Fusion is not accuracy.")} padded={false}>
         <QueryView query={query}>{(view) => (
           <>
             <DataTable rows={view.agents} rowKey={(a) => a.agent} empty={<EmptyState title="No real AI analysis yet" compact />}
               columns={[
                 { key: "agent", header: "Agent", cell: (a) => <span className="font-medium text-ink">{a.agent}<span className="block text-[11px] font-normal text-ink-3">{Object.keys(a.models).join(", ")}</span></span> },
-                { key: "valid", header: "Valid answers", align: "right", cell: (a) => `${a.operational.valid} / ${a.operational.answers}` },
                 { key: "invalid", header: "Unusable answers", wrap: true, cell: (a) => count(a.operational.invalid) },
-                { key: "stance", header: "BUY / SELL / HOLD", align: "right", cell: (a) => `${a.stance.buy} / ${a.stance.sell} / ${a.stance.hold}` },
-                { key: "lat", header: "Latency P50 / P95", align: "right", cell: (a) => `${formatLatency(a.operational.latency_ms_p50)} / ${formatLatency(a.operational.latency_ms_p95)}` },
-                { key: "cost", header: "Cost (estimate)", align: "right", cell: (a) => <>{formatMoney(a.operational.cost_usd_estimate)}<span className="block text-[11px] text-ink-3">{t("{p} of calls priced", { p: formatPercent(a.operational.cost_coverage, 0) })}</span></> },
                 { key: "agree", header: "Same side as Fusion", align: "right", cell: (a) => `${a.agreement.with_fusion} / ${a.agreement.compared}` },
                 { key: "advice", header: "Position advice: usable / asked", align: "right", cell: (a) => (a.contribution.position_management ? `${a.contribution.position_management.usable} / ${a.contribution.position_management.asked}` : DASH) },
                 { key: "part", header: "Supported: decided / pre-approved / opened", align: "right", cell: (a) => `${a.contribution.supported_decisions} / ${a.contribution.supported_and_risk_approved} / ${a.contribution.supported_and_opened}` },
+                { key: "plan", header: "Its plan was used / plan recorded", align: "right", cell: (a) => (a.contribution.plan_source_known_runs ? `${a.contribution.plan_source} / ${a.contribution.plan_source_known_runs}` : DASH) },
               ]} />
-            <p className="border-t border-line px-3 py-2 text-xs text-ink-3 sm:px-4"><T>Predictive and financial results per agent are not available: there is no approved outcome data for every decision, and executed trades were chosen by Fusion itself. An agent score is not a probability.</T></p>
+            <p className="border-t border-line px-4 py-3 text-xs text-ink-3"><T>An executed trade was chosen by Fusion itself, so no financial result is shown for one agent. An agent score is not a probability.</T></p>
           </>
         )}</QueryView>
       </Card>
@@ -380,28 +379,47 @@ export function AgentOperationsSection() {
 const INVALID: Record<string, string> = { timeout: "timeout", cut_off: "cut off", schema: "wrong structure", content: "unreadable", rate_limit: "rate limit", transport: "connection", other: "other" };
 
 const PROFILE_REQUIREMENT_NONE = "Running baseline";
-/** The one stop of everything experimental; it never touches Intraday, Scalping or Crypto. */
+/** The state and the one stop of everything experimental stay in sight; the switches and the profiles are behind "Function settings".
+ * The stop never touches Intraday, Scalping or Crypto. */
 export function ExperimentalFunctions() {
   const t = useT();
   const query = useFusionOverview();
   const [stopping, setStopping] = useState(false);
+  const [failed, setFailed] = useState(false);
   const stop = async () => {
-    setStopping(true);
-    try { await api.fusionEmergencyStop("operator stop from the dashboard"); await query.refetch(); } finally { setStopping(false); }
+    setStopping(true); setFailed(false);
+    try { await api.fusionEmergencyStop("operator stop from the dashboard"); await query.refetch(); } catch { setFailed(true); } finally { setStopping(false); }
   };
+  const view = query.data;
+  const on = view?.capabilities.filter((c) => c.switched_on).length ?? 0; // the stop clears every switch, also one that has no effect now
+  const works = view?.capabilities.filter((c) => c.active).length ?? 0;
+  const locked = view?.capabilities.filter((c) => c.switched_on && !c.active && !c.server_allowed).length ?? 0;
+  const idle = on - locked - (view?.capabilities.filter((c) => c.switched_on && c.active).length ?? 0);
+  const running = view?.shadow.filter((e) => e.status === "running").length ?? 0;
+  const paused = view?.shadow.filter((e) => e.status === "paused").length ?? 0;
+  const active = view?.operating.profiles.find((p) => p.availability === "active");
   return (
-    <QueryView query={query}>{(view) => {
-      const n = view.shadow.filter((e) => e.status === "running").length + view.capabilities.filter((c) => c.switched_on).length;
-      return (
-        <Card title="Experimental AI functions" subtitle={t("{n} running · never touch Intraday, Scalping or Crypto", { n })}>
-          {n > 0 ? <Button disabled={stopping} onClick={() => void stop()}><span className="text-rose-400"><Icon name="stop" size={16} /></span><T>Stop all experimental functions</T></Button> : <StateTag tone="neutral" label="Nothing is running" />}
-        </Card>
-      );
-    }}</QueryView>
+    <ControlCard title="Experimental AI functions" description="Experimental function switches and operating profiles · separate from live trading permission." settings="Function settings"
+      state={<QueryView query={query}>{(v) => <>
+        {works + running > 0 ? <>
+          <StateTag tone={works ? "warn" : "neutral"} label={t("{n} of {m} functions on", { n: works, m: v.capabilities.length })} />
+          <StateTag tone={running ? "warn" : "neutral"} label={t("{n} experiments running", { n: running })} /></> : <StateTag tone="neutral" label="Nothing is running" />}
+        {locked > 0 && <StateTag tone="warn" label={t("Switched on but locked by the server: {n}", { n: locked })} />}
+        {idle > 0 && <StateTag tone="warn" label={t("Switched on, but something they need is off: {n}", { n: idle })} />}
+        {paused > 0 && <StateTag tone="warn" label={t("Experiments paused, waiting for you: {n}", { n: paused })} />}
+        {active && <StateTag tone="neutral" label={t("Profile: {name}", { name: active.name })} />}
+      </>}</QueryView>}
+      actions={<>
+        {on + running > 0 && <Button disabled={stopping} onClick={() => void stop()}><span className="text-rose-400"><Icon name="stop" size={16} /></span><T>Stop all experimental functions</T></Button>}
+        <span className="text-xs text-ink-3"><T>These functions never touch Intraday, Scalping or Crypto.</T></span>
+        {failed && <span role="alert" className="text-xs text-bad"><T>The request failed. Check the connection to the API.</T></span>}
+      </>}>
+      <FunctionsAndProfiles />
+    </ControlCard>
   );
 }
 
-export function ShadowAndProfiles() {
+function FunctionsAndProfiles() {
   const t = useT();
   const query = useFusionOverview();
   const windowOpen = useWindowOpen(query.data?.reauth_expires_at ?? null);
@@ -413,46 +431,58 @@ export function ShadowAndProfiles() {
     try { await api.fusionFlags({}, { [name]: false }); await query.refetch(); } finally { setStopping(false); }
   };
   return (
-    <section aria-label={t("Shadow and operating profiles")}>
-      <QueryView query={query}>{(view) => {
-        return (
-          <div className="space-y-4">
-            <Card title="Shadow experiments (virtual ledger)" subtitle="Prospective only. Separate from the PAPER account; a result never changes a live rule by itself.">
-              <Grid className="lg:grid-cols-2">
-                {view.shadow.map((e) => <Experiment key={e.key} e={e} onAct={async (act) => { await act(); await query.refetch(); }} onResume={() => reauth.ask({
-                  title: "Resume this experiment?", detail: e.key, confirmLabel: "Resume", run: (credentials) => api.fusionExperimentResume(credentials, e.key) })} />)}
-              </Grid>
-            </Card>
-            <Card title="Functions" subtitle="A function runs only when the server configuration allows it and the operator switches it on" padded={false}>
-              <DataTable rows={view.capabilities} rowKey={(c) => c.name}
-                columns={[
-                  { key: "name", header: "Function", wrap: true, cell: (c) => <span className="font-medium text-ink">{t(c.label)}<span className="block text-xs font-normal text-ink-3">{t(c.note)}</span></span> },
-                  { key: "state", header: "Status", cell: (c) => <StateTag tone={c.active ? "warn" : "neutral"} label={c.active ? "Experimental, on" : !c.wired ? "Not connected" : c.server_allowed ? "Off" : "Off, locked by the server"} /> },
-                  { key: "act", header: "", align: "right", cell: (c) => (c.wired && c.server_allowed ? (
-                    <Button tone={c.switched_on ? "neutral" : "danger"} disabled={stopping} onClick={() => (c.switched_on ? void switchOff(c.name) : reauth.ask({
-                      title: "Switch this experimental function on?", detail: t(c.label), danger: true,
-                      confirmLabel: "Switch on", run: (credentials) => api.fusionFlags(credentials, { [c.name]: true }) }))}>
-                      {t(c.switched_on ? "Switch off" : "Switch on")}
-                    </Button>) : null) },
-                ]} />
-            </Card>
-            <Card title="Operating profiles" subtitle="All profiles trade XAUUSD only" padded={false}>
-              <DataTable rows={view.operating.profiles} rowKey={(p) => p.name}
-                columns={[
-                  { key: "name", header: "Profile", cell: (p) => <span className="font-medium text-ink">{p.name}</span> },
-                  { key: "status", header: "Status", cell: (p) => <StateTag tone={(AVAILABILITY[p.availability] ?? ["neutral", ""])[0]} label={(AVAILABILITY[p.availability] ?? ["neutral", p.availability])[1]} /> },
-                  { key: "tf", header: "Analysis", cell: (p) => p.analysis_timeframes.join(" + ") },
-                  { key: "req", header: "Needed before activation", wrap: true, cell: (p) => (p.requirements.length ? <ul className="list-disc space-y-0.5 pl-4 text-xs">{p.requirements.map((x) => <li key={x}>{t(x)}</li>)}</ul> : t(PROFILE_REQUIREMENT_NONE)) },
-                ]} />
-              <div className="grid gap-4 border-t border-line p-3 sm:grid-cols-3 sm:p-4">
-                <Stat label="Direct AI scalping" value={<StateTag tone="bad" label="NO-GO" />} />
-                <Stat label="S0 quote measurement" value={<StateTag tone={view.measurement.s0_active ? "warn" : "neutral"} label={view.measurement.s0_active ? "Measuring" : "Ready, not started"} />} hint={t("{n} hours recorded", { n: view.measurement.s0_hours })} />
-                <Stat label="S1 virtual scalping" value={<StateTag tone="bad" label={view.operating.scalping.s1 === "off_no_go" ? "Off, NO-GO" : "Released"} />} />
-              </div>
-            </Card>
-          </div>
-        );
-      }}</QueryView>
+    <section aria-label={t("Functions and operating profiles")}>
+      <QueryView query={query}>{(view) => (
+        <div className="space-y-4">
+          <Card title="Functions" subtitle="A function runs only when the server configuration allows it and the operator switches it on" padded={false}>
+            <DataTable rows={view.capabilities} rowKey={(c) => c.name}
+              columns={[
+                { key: "name", header: "Function", wrap: true, cell: (c) => <span className="font-medium text-ink">{t(c.label)}<span className="block text-xs font-normal text-ink-3">{t(c.note)}</span></span> },
+                { key: "state", header: "Status", cell: (c) => <StateTag tone={c.active ? "warn" : "neutral"} label={c.active ? "Experimental, on" : !c.wired ? "Not connected" : c.server_allowed ? "Off" : "Off, locked by the server"} /> },
+                { key: "act", header: "", align: "right", cell: (c) => (c.wired && c.server_allowed ? (
+                  <Button tone={c.switched_on ? "neutral" : "danger"} disabled={stopping} onClick={() => (c.switched_on ? void switchOff(c.name) : reauth.ask({
+                    title: "Switch this experimental function on?", detail: t(c.label), danger: true,
+                    confirmLabel: "Switch on", run: (credentials) => api.fusionFlags(credentials, { [c.name]: true }) }))}>
+                    {t(c.switched_on ? "Switch off" : "Switch on")}
+                  </Button>) : null) },
+              ]} />
+          </Card>
+          <Card title="Operating profiles" subtitle="All profiles trade XAUUSD only" padded={false}>
+            <DataTable rows={view.operating.profiles} rowKey={(p) => p.name}
+              columns={[
+                { key: "name", header: "Profile", cell: (p) => <span className="font-medium text-ink">{p.name}</span> },
+                { key: "status", header: "Status", cell: (p) => <StateTag tone={(AVAILABILITY[p.availability] ?? ["neutral", ""])[0]} label={(AVAILABILITY[p.availability] ?? ["neutral", p.availability])[1]} /> },
+                { key: "tf", header: "Analysis", cell: (p) => p.analysis_timeframes.join(" + ") },
+                { key: "req", header: "Needed before activation", wrap: true, cell: (p) => (p.requirements.length ? <ul className="list-disc space-y-0.5 pl-4 text-xs">{p.requirements.map((x) => <li key={x}>{t(x)}</li>)}</ul> : t(PROFILE_REQUIREMENT_NONE)) },
+              ]} />
+            <div className="grid gap-4 border-t border-line p-3 sm:grid-cols-3 sm:p-4">
+              <Stat label="Direct AI scalping" value={<StateTag tone="bad" label="NO-GO" />} />
+              <Stat label="S0 quote measurement" value={<StateTag tone={view.measurement.s0_active ? "warn" : "neutral"} label={view.measurement.s0_active ? "Measuring" : "Ready, not started"} />} hint={t("{n} hours recorded", { n: view.measurement.s0_hours })} />
+              <Stat label="S1 virtual scalping" value={<StateTag tone="bad" label={view.operating.scalping.s1 === "off_no_go" ? "Off, NO-GO" : "Released"} />} />
+            </div>
+          </Card>
+        </div>
+      )}</QueryView>
+      {reauth.dialog}
+    </section>
+  );
+}
+
+/** The experiments of the virtual ledger, each with its evidence, pause, resume and stop. */
+export function LedgerExperiments() {
+  const t = useT();
+  const query = useFusionOverview();
+  const reauth = useReauth(useWindowOpen(query.data?.reauth_expires_at ?? null), [["fusion2-overview"]]);
+  return (
+    <section aria-label={t("Virtual ledger experiments")}>
+      <QueryView query={query}>{(view) => (
+        <Card title="Shadow experiments (virtual ledger)" subtitle="Prospective only. Separate from the PAPER account; a result never changes a live rule by itself.">
+          <Grid className="2xl:grid-cols-2">
+            {view.shadow.map((e) => <Experiment key={e.key} e={e} onAct={async (act) => { await act(); await query.refetch(); }} onResume={() => reauth.ask({
+              title: "Resume this experiment?", detail: e.key, confirmLabel: "Resume", run: (credentials) => api.fusionExperimentResume(credentials, e.key) })} />)}
+          </Grid>
+        </Card>
+      )}</QueryView>
       {reauth.dialog}
     </section>
   );

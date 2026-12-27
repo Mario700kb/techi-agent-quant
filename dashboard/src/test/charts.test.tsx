@@ -1,5 +1,5 @@
 // The workspaces of the Trading Terminal (V3.1; the former Trading charts, CH-2): two independent views, each on its own terminal and portfolio. Synthetic prices near 1000; the API is mocked.
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
@@ -109,7 +109,7 @@ describe("two independent views", () => {
     expect(own.some((u) => /\/market\/XAUUSD\/bars\?.*terminal=primary/.test(u))).toBe(true);
     expect(own.some((u) => u.startsWith("/api/v1/market/ticks?terminal=primary"))).toBe(true);
     expect(own.some((u) => u.startsWith("/api/v1/signals"))).toBe(true); // the AI signals draw the Intraday markers
-    document.body.innerHTML = "";
+    cleanup(); // the first page must stop reading: its next poll would count as the second page's
     vi.unstubAllGlobals();
 
     const scalping = setup();

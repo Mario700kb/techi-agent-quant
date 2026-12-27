@@ -70,8 +70,20 @@ it("says there is nothing yet instead of inventing numbers, and filters by perio
   const { calls } = mockApi(scenarios.empty);
   renderApp("/diagnostics");
   expect((await screen.findAllByText("No closed AI-signal PAPER trade in this period.")).length).toBeGreaterThan(0);
-  fireEvent.change(screen.getByLabelText("Period"), { target: { value: "30" } });
+  const [first, second] = screen.getAllByLabelText("Period"); // Fusion performance and Advanced diagnostics share one period
+  fireEvent.change(first!, { target: { value: "30" } });
   await waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/v1/ai-diagnostics?since="))).toBe(true));
+  expect(second).toHaveValue("30");
+});
+
+it("never shows a 60-minute probability figure under the name of the PAPER win rate, and lists unreadable answers by shape", async () => {
+  mockApi(scenarios.loaded, { "ai-diagnostics": view, "ai-diagnostics/malformed": { max_entries: 50, max_age_days: 14, entries: [
+    { at: "2026-12-20T10:00:00+00:00", provider: "nvidia", model: "m", error_type: "MalformedResponseError", parser_error: "no JSON object", response_chars: 812, finish_reason: "stop", tokens_out: 300 }] } });
+  renderApp("/diagnostics");
+  expect(await screen.findByRole("region", { name: "Confidence and PAPER wins" })).toBeInTheDocument();
+  const list = screen.getByRole("region", { name: "Answers that could not be read" });
+  expect(await within(list).findByText("no JSON object")).toBeInTheDocument();
+  expect(within(list).getByText("812")).toBeInTheDocument();
 });
 
 it("shows recorded shadow experiments with arms, horizons and agents (A7 V3)", async () => {
@@ -90,7 +102,7 @@ it("shows recorded shadow experiments with arms, horizons and agents (A7 V3)", a
     }] },
   });
   renderApp("/diagnostics");
-  const section = await screen.findByRole("region", { name: "Shadow experiments" });
+  const section = await screen.findByRole("region", { name: "Recorded V1 / V2 / V3 comparisons" });
   expect(await within(section).findByText("V1: current prompts + live fusion")).toBeInTheDocument();
   expect(within(section).getByText("Engineering diagnostic: not validation, not for tuning")).toBeInTheDocument();
   expect(within(section).getByText("V1:gpt")).toBeInTheDocument();
@@ -98,7 +110,7 @@ it("shows recorded shadow experiments with arms, horizons and agents (A7 V3)", a
   expect(within(section).getAllByText("−0.35 R").length).toBeGreaterThan(0);
 });
 
-it("shows AI cost per provider, snapshot coverage, zero-call replay and the estimated saving (A7)", async () => {
+it("shows the tokens of each provider with the way to the costs, snapshot coverage, zero-call replay and the estimated saving (A7)", async () => {
   mockApi(scenarios.loaded, {
     "ai-diagnostics": {
       ...view,
@@ -118,7 +130,9 @@ it("shows AI cost per provider, snapshot coverage, zero-call replay and the esti
     "ai-diagnostics/cost-optimization": { runs: 1, input_reduction: 0.44, analysis_cost_now: 0.065, analysis_cost_compact_cached: 0.044, saving_per_analysis: 0.021, saving_share: 0.32, live_requests_changed: false },
   });
   renderApp("/diagnostics");
-  const cost = await screen.findByRole("region", { name: "AI cost" });
+  const cost = await screen.findByRole("region", { name: "Tokens per call" });
+  expect(within(cost).getByRole("link", { name: "Costs are in Usage and cost" })).toHaveAttribute("href", "/signals?view=usage");
+  expect(within(cost).getByText("2,400")).toBeInTheDocument();
   expect(await within(cost).findByText("gemini-4-hydrogen")).toBeInTheDocument();
   expect(within(cost).getByText("not reported")).toBeInTheDocument();
   const replay = screen.getByRole("region", { name: "Decision snapshots and replay" });

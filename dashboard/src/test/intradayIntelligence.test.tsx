@@ -38,10 +38,11 @@ const frequency = {
 it("keeps the agents' reasons, the ensemble's reasons and the refused entries apart", async () => {
   mockApi(scenarios.loaded, { "ai-diagnostics": { ...(scenarios.loaded["ai-diagnostics"] as object), frequency } });
   renderApp("/diagnostics");
+  const own = await screen.findByRole("region", { name: "Agents' own reasons for HOLD" });
+  expect(await within(own).findByText("No setup 1 · No reason stated 1")).toBeInTheDocument();
+  expect(within(own).queryByText("Quorum not met")).toBeNull();
   const card = await screen.findByRole("region", { name: "Signal frequency" });
-  expect(await within(card).findByText("No setup 1 · No reason stated 1")).toBeInTheDocument();
+  expect(within(card).queryByText(/No reason stated/)).toBeNull();
   expect(within(card).getByText("Quorum not met")).toBeInTheDocument();
   expect(within(card).getByText("Reward/risk below the minimum")).toBeInTheDocument();
-  expect(within(card).getByText("83.3%")).toBeInTheDocument();
-  expect(within(card).getByText("90.0%")).toBeInTheDocument();
 });

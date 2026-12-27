@@ -91,7 +91,7 @@ export interface FusionOverviewView {
   capabilities: FusionCapability[]; shadow: ShadowExperimentView[]; measurement: { s0_active: boolean; s0_hours: number };
 }
 export interface AgentOperations {
-  runs: number; notes?: string[]; management: { enabled: boolean; rounds: number; distribution: Record<string, number> | null; reason: string | null };
+  runs: number; /** the most analyses the server reads; absent while there is none */ limit?: number; notes?: string[]; management: { enabled: boolean; rounds: number; distribution: Record<string, number> | null; reason: string | null };
   predictive?: { available: boolean; reason: string }; financial?: { available: boolean; reason: string };
   agents: Array<{
     agent: string; models: Record<string, number>;
