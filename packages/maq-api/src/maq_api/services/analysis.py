@@ -1448,8 +1448,9 @@ class AnalysisService:
         if asked is not None:  # v03.24.0: this request also carried (or had to leave out) the management question
             provenance["position_management"] = asked
         source = (payload.get("fusion") or {}).get("representative_signal") or {}
+        asked_model = {r.agent.name: r.model for r in results}  # an API answer does not name its model
         if source:
-            provenance["plan_source"] = {"agent": source.get("model"), "model": source.get("model_name"),
+            provenance["plan_source"] = {"agent": source.get("model"), "model": source.get("model_name") or asked_model.get(str(source.get("model"))),
                                          "action": source.get("action"),
                                          **baseline_semantics(source)}  # fmt: skip
         with self.database.session() as session:
@@ -1503,7 +1504,7 @@ class AnalysisService:
                 if fallback:  # the leading plan was refused: the record names and describes the plan that opened
                     used = next(s for s in signals if s.get("model") == fallback["agent"])
                     run.provenance = {**run.provenance, "plan_source": {
-                        "agent": fallback["agent"], "model": fallback["model"], "action": used.get("action"),
+                        "agent": fallback["agent"], "model": fallback["model"] or asked_model.get(fallback["agent"]), "action": used.get("action"),
                         **baseline_semantics(used), "instead_of": source.get("model")}}  # fmt: skip
                 request.provenance = {**request.provenance, "paper_trade": paper}
                 run.provenance = {**(run.provenance or {}), "paper_trade": paper}

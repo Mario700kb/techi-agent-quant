@@ -467,3 +467,25 @@ def test_snapshot_status_and_strict_learning_gate(client: TestClient) -> None:
          "closed_at": "2026-11-20T11:00:00+00:00", "learning_eligible": True},
         {**gate["records"][0], "trade_id": "y", "entry_price": 2400.0}]}  # fmt: skip
     assert learning.ingest(forged)["excluded"] == {"protected_window": 1, "price_level_present": 1}
+
+
+def test_a_close_without_a_known_result_and_a_call_without_a_known_cost_are_not_zero(client: TestClient) -> None:
+    """The ledger stores 0.0 with ``profit_unknown`` when it had no tick value: no loss, no 0 R, and it is counted."""
+    seed(client)
+    before = client.get(URL).json()
+    db = client.app.state.context.database  # type: ignore[attr-defined]
+    with db.session() as s:
+        add_trade(s, 8, opened=POST, side="BUY", votes={"nvidia": "BUY"}, profit=0.0, reason="expired")
+        s.flush()
+        lost = s.get(SignalPaperTrade, "trade-8")
+        lost.details = {**lost.details, "profit_unknown": "no tick value"}
+        s.get(AnalysisRun, "run-8")
+        for out in s.query(AgentOutput).filter_by(agent_id="nvidia"):
+            out.cost_usd = None
+    after = client.get(URL).json()
+    assert after["summary"] == before["summary"] and after["window"]["trades"] == 4
+    assert (before["window"]["result_unknown"], after["window"]["result_unknown"]) == (0, 1)
+    assert "trade-8" not in {r["trade_id"] for r in client.get(f"{URL}/evidence").json()["records"]}
+    cost = {a["agent_id"]: a["cost_usd"] for a in after["activity"]}
+    assert cost["nvidia"] is None and cost["gpt"] > 0
+    assert next(p for p in after["costs"]["providers"] if p["agent_id"] == "nvidia")["cost_usd"] is None

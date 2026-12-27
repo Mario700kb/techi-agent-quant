@@ -120,13 +120,14 @@ def compute(db: Session, *, days: int = 7, now: datetime | None = None,
             lags.append((taken - (last + timedelta(minutes=step))).total_seconds())
 
     total = len(runs)
-    holds = sum(v for k, v in decisions.items() if not k.startswith("directional_"))
+    decided = total - decisions["no_decision"]  # a run whose agents all failed decided nothing: it is no HOLD
+    holds = sum(v for k, v in decisions.items() if k != "no_decision" and not k.startswith("directional_"))
     return {
         "window": {"days": days, "since": since.isoformat(), "until": now.isoformat(),
                    "instrument": instrument, "runs": total, "truncated": total >= MAX_RUNS},
-        "fused": {"total": total, "hold": holds,
-                  "hold_pct": round(100 * holds / total, 1) if total else None,
-                  "by_reason": dict(decisions.most_common())},
+        "fused": {"total": total, "decided": decided, "hold": holds,
+                  "hold_pct": round(100 * holds / decided, 1) if decided else None,
+                  "by_reason": {k: v for k, v in decisions.most_common() if v}},
         "agents": [{"agent": name, "ok": r["ok"], "failed": r["failed"], "buy": r["BUY"],
                     "sell": r["SELL"], "hold": r["HOLD"],
                     "hold_pct": round(100 * r["HOLD"] / r["ok"], 1) if r["ok"] else None,

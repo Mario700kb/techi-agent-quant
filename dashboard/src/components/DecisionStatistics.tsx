@@ -74,7 +74,7 @@ export function DecisionStatistics() {
                   <DataTable rows={versions} rowKey={(v) => v.id}
                     columns={[{ key: "agent", header: "Agent", cell: (v) => <span className="font-medium text-ink">{v.name}</span> },
                       { key: "version", header: "Version", wrap: true, cell: (v) => (
-                        <span className="font-mono text-xs">{(v.fusion ? [v.fusion, v.epoch] : [v.model, v.prompt, v.request]).filter(Boolean).map((x, i) => <Fragment key={i}>{i > 0 && " · "}{x}</Fragment>)}</span>) },
+                        <span className="font-mono text-xs">{(v.fusion ? [v.fusion, v.epoch, v.request] : [v.model, v.prompt, v.request]).filter(Boolean).map((x, i) => <Fragment key={i}>{i > 0 && " · "}{x}</Fragment>)}</span>) },
                       { key: "from", header: "From", cell: (v) => <Timestamp iso={v.first} relative={false} /> },
                       ...columns<(typeof versions)[number]>()]} />
                 </Card>

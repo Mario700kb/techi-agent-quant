@@ -369,6 +369,23 @@ def test_hold_analytics_counts_the_real_runs(paid: TestClient) -> None:
     assert paid.get("/api/v1/scheduler/hold-analytics", params={"days": 99}).status_code == 422
 
 
+def test_a_run_without_a_decision_is_not_a_hold(client: TestClient) -> None:
+    """Every agent failed: nothing was decided, so it is no vote to stay out and not in the share of HOLD."""
+    from maq_api.db.models import AnalysisRun, FusionDecision
+
+    now = datetime.now(UTC)
+    with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        for i, action in enumerate(("BUY", "HOLD", None)):
+            db.add(AnalysisRun(id=f"r{i}", source_key=f"r{i}", source="operator", data_origin="live", instrument="XAUUSD", timeframe="M15",
+                               started_at=now, status="completed", simulated=False, mode="research"))  # fmt: skip
+            db.flush()
+            if action:
+                db.add(FusionDecision(run_id=f"r{i}", instrument="XAUUSD", action=action, details={"counts": {action: 4}}))
+    fused = client.get("/api/v1/scheduler/hold-analytics").json()["fused"]
+    assert (fused["total"], fused["decided"], fused["hold"], fused["hold_pct"]) == (3, 2, 1, 50.0)
+    assert fused["by_reason"]["no_decision"] == 1
+
+
 def test_a_mode_switch_does_not_forget_the_starts_of_the_last_hour(
     paid: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

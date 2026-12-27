@@ -3309,6 +3309,7 @@ export const SQ: Record<string, string> = {
   "Evidence (JSON)": "Evidenca (JSON)",
   "Read only: nothing here changes a decision, a parameter or a lock": "Vetëm lexim: asgjë këtu nuk ndryshon një vendim, një parametër apo një bllokim",
   "Computed from recorded AI-signal PAPER trades and the real analysis runs that opened them. Shadow, EA and factory records are excluded.": "Llogaritet nga tregtimet PAPER të regjistruara nga sinjalet AI dhe nga analizat reale që i hapën. Regjistrimet shadow, EA dhe të fabrikës përjashtohen.",
+  "{n} closed trades have no known result and are not counted.": "{n} tregti të mbyllura nuk kanë rezultat të njohur dhe nuk numërohen.",
   "{n} of these trades lie in the protected hold-out window: shown for monitoring, never used for learning or tuning until OD-07 is decided.": "{n} nga këto tregtime janë në dritaren e mbrojtur hold-out: shfaqen për monitorim, por nuk përdoren kurrë për mësim apo rregullim derisa të vendoset OD-07.",
   "Outcome summary": "Përmbledhja e rezultateve",
   "Latest close": "Mbyllja e fundit",

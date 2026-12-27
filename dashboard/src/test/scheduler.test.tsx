@@ -70,7 +70,7 @@ const controlState: ControlState = {
 function analytics(): HoldAnalytics {
   return {
     window: { days: 7, since: "2026-11-19T00:00:00Z", until: "2026-11-26T00:00:00Z", instrument: null, runs: 160, truncated: false },
-    fused: { total: 160, hold: 127, hold_pct: 79.4, by_reason: { fusion_unanimous_hold: 60, fusion_single_vote: 52, directional_sell: 31, fusion_regime_disagreement: 12 } },
+    fused: { total: 160, decided: 160, hold: 127, hold_pct: 79.4, by_reason: { fusion_unanimous_hold: 60, fusion_single_vote: 52, directional_sell: 31, fusion_regime_disagreement: 12 } },
     agents: [{ agent: "gpt", ok: 158, failed: 1, buy: 0, sell: 4, hold: 154, hold_pct: 97.5, confidence_hold: 0.41, confidence_directional: 0.59, latency_p50_s: 8.8, latency_p90_s: 12.1 }],
     risk: { risk_not_evaluated: 127, risk_passed: 33, risk_rejected: 0 },
     paper: { opened: 22, "a PAPER SELL XAUUSD position is already open": 11 },

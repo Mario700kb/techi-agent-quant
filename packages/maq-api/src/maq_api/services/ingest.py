@@ -234,7 +234,8 @@ class CycleIngestor:
                     rationale=(
                         redact(str(analysis["setup"]))[:2000] if analysis.get("setup") else None
                     ),
-                    latency_ms=_float(signal.get("latency_ms") or timing.get("latency_ms")),
+                    # the measured time first: ``latency_ms`` inside an answer is what a model wrote
+                    latency_ms=_float(signal.get("latency_ms") if timing.get("latency_ms") is None else timing["latency_ms"]),
                     tokens_in=_int(usage.get("prompt_tokens")),
                     tokens_out=_int(usage.get("completion_tokens")),
                     cost_usd=_float(usage.get("cost_usd")),

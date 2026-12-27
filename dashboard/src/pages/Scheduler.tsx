@@ -466,7 +466,7 @@ function HoldBody({ data }: { data: HoldAnalytics }) {
   return (
     <div className="divide-y divide-line">
       <div className="grid grid-cols-2 gap-3 px-3 py-2 text-sm sm:grid-cols-4">
-        <div><div className="text-[11px] text-ink-3">{t("Fusion decisions")}</div><div className="num font-semibold text-ink">{data.fused.total}</div></div>
+        <div><div className="text-[11px] text-ink-3">{t("Fusion decisions")}</div><div className="num font-semibold text-ink">{data.fused.decided}</div></div>
         <div><div className="text-[11px] text-ink-3">{t("HOLD")}</div><div className="num font-semibold text-ink">{data.fused.hold} ({data.fused.hold_pct ?? DASH}%)</div></div>
         <div><div className="text-[11px] text-ink-3">{t("Risk passed / rejected / not evaluated")}</div><div className="num font-semibold text-ink">{data.risk.risk_passed} / {data.risk.risk_rejected} / {data.risk.risk_not_evaluated}</div></div>
         <div><div className="text-[11px] text-ink-3">{t("Snapshot after the candle close (median)")}</div><div className="num font-semibold text-ink">{data.timing.after_close_p50_s === null ? DASH : t("{n} min", { n: (data.timing.after_close_p50_s / 60).toFixed(1) })}</div></div>

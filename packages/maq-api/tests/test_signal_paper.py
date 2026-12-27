@@ -354,6 +354,20 @@ def test_the_totals_count_every_close_not_only_the_listed_window(
     assert marks and marks[-1]["balance_after"] == 10_050.0  # the curve ends on the full balance
 
 
+def test_a_close_without_a_known_result_is_no_lost_trade(env: Any, client: TestClient) -> None:
+    """Stored as 0.0 with ``profit_unknown``: the close counts, the win rate does not and its result is not shown as 0."""
+    with env[0].session() as session:
+        for k, (profit, facts) in enumerate([(50.0, {}), (0.0, {"profit_unknown": "no tick value"})]):
+            at = NOW - timedelta(hours=10 - k)
+            session.add(SignalPaperTrade(instrument="EURUSD", side="BUY", volume=0.1, entry_price=1.1, stop_loss=1.09,
+                                         take_profit=1.12, opened_at=at, expires_at=at + timedelta(hours=1), status="closed",
+                                         closed_at=at + timedelta(minutes=30), exit_price=1.1, close_reason="expired",
+                                         profit=profit, details=facts, data_origin="paper"))  # fmt: skip
+    body = client.get("/api/v1/paper/signals").json()
+    assert (body["closed_trades"], body["win_rate"], body["realized_pnl"]) == (2, 1.0, 50.0)
+    assert [t["profit"] for t in body["recent_closed"]] == [None, 50.0]
+
+
 def test_the_curve_window_is_chosen_by_close_time_and_never_books_a_close_early(
     env: Any, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

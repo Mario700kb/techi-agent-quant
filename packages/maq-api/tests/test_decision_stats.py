@@ -28,7 +28,7 @@ def db(tmp_path: Path) -> Iterator[Database]:
 
 
 def run(s: Any, i: int, at: datetime, *, prompt: str = "p1aaaaaaaa", model: str = "m1", request: str | None = "entry-rules/2",
-        fusion: str = "f1", patch: dict[str, Any] | None = None, simulated: bool = False, instrument: str = "XAUUSD", **answers: str | None) -> str:  # fmt: skip
+        fusion: str = "f1", patch: dict[str, Any] | None = None, simulated: bool = False, instrument: str = "XAUUSD", cost: float | None = 0.01, **answers: str | None) -> str:  # fmt: skip
     rid = f"run{i}"
     prov = {"decision_snapshot": {"prompt_sha256": dict.fromkeys(answers, prompt)}, "request_epoch": request,
             "config": {"fusion_config_sha256": fusion, "decision_epoch": "five"}, "ai_profile": {"fusion_patch": patch}}  # fmt: skip
@@ -37,16 +37,16 @@ def run(s: Any, i: int, at: datetime, *, prompt: str = "p1aaaaaaaa", model: str 
     s.flush()
     for agent, action in answers.items():
         s.add(AgentOutput(run_id=rid, agent_id=agent, model=model if action else None, status="ok" if action else "timeout", action=action, confidence=0.6,
-                          cost_usd=0.01))  # fmt: skip
+                          cost_usd=cost))  # fmt: skip
     s.add(FusionDecision(run_id=rid, instrument=instrument, action="BUY", average_confidence=0.6))
     s.flush()
     return rid
 
 
-def trade(s: Any, i: int, rid: str, at: datetime, profit: float, side: str = "BUY") -> None:
+def trade(s: Any, i: int, rid: str, at: datetime, profit: float, side: str = "BUY", details: dict[str, Any] | None = None) -> None:
     s.add(SignalPaperTrade(id=f"t{i}", run_id=rid, engine="mt5", instrument="XAUUSD", side=side, status="closed", opened_at=at,
                            closed_at=at + timedelta(hours=1), expires_at=at + timedelta(hours=2), close_reason="take_profit", profit=profit,
-                           risk_money=100.0, volume=0.1, entry_price=1.0, stop_loss=0.5, take_profit=2.0, confidence=0.6))  # fmt: skip
+                           risk_money=100.0, volume=0.1, entry_price=1.0, stop_loss=0.5, take_profit=2.0, confidence=0.6, details=details))  # fmt: skip
     s.flush()
 
 
@@ -67,7 +67,7 @@ def test_every_change_starts_a_version_by_itself_and_nothing_is_frozen(db: Datab
     assert gpt["call_share"]["ci_low"] is None and gpt["call_share"]["sessions"] == 1  # one day has no interval
     assert gpt["versions"][0]["request"] == "entry-rules/2+market-context/1"  # the newest first
     assert {(v["model"], v["prompt"]) for v in gpt["versions"]} == {("m1", "p1aaaaaa"), ("m1", "p2aaaaaa"), ("m2", "p1aaaaaa")}
-    assert fusion["versions_seen"] == 2 and fusion["versions"][0]["fusion"] == "f2" and fusion["cost_usd"] == 0
+    assert fusion["versions_seen"] == 2 and fusion["versions"][0]["fusion"] == "f2" and fusion["cost_usd"] is None  # its cost is not known here, never 0
     assert [r["subject"] for r in view["periods"]["day"]["subjects"]] == ["claude", "gpt", "fusion"]
 
 
@@ -144,3 +144,26 @@ def test_it_names_what_it_does_not_know_and_changes_nothing(db: Database) -> Non
     with db.session() as s:
         ds._SEEN.clear()
         assert ds.statistics(s, NOW + timedelta(days=60))["periods"]["day"]["subjects"] == []
+
+
+def test_a_changed_request_is_another_version_of_the_fused_decision(db: Database) -> None:
+    """The agents answered another question: the decisions made from the answers are not pooled."""
+    with db.session() as s:
+        for i, request in enumerate(("entry-rules/2", "entry-rules/2+market-context/2")):
+            at = NOW - timedelta(hours=3 - i)
+            trade(s, i, run(s, i, at, gpt="BUY", request=request), at, 100.0 if i else -100.0)
+        fused = subject(ds.statistics(s, NOW), "day", "fusion")
+    assert [(v["fusion"], v["request"], v["paper_r"]["estimate"]) for v in fused["versions"]] == [
+        ("f1", "entry-rules/2+market-context/2", 1.0), ("f1", "entry-rules/2", -1.0)]  # fmt: skip
+
+
+def test_an_unknown_cost_and_an_unknown_result_are_not_zero(db: Database) -> None:
+    with db.session() as s:
+        for i, details in enumerate((None, {"profit_unknown": "no tick value"})):
+            at = NOW - timedelta(hours=3 - i)
+            trade(s, i, run(s, i, at, gpt="BUY", cost=None if i else 0.02), at, 0.0 if details else 100.0, details=details)
+        run(s, 8, NOW, nvidia="BUY", cost=None)
+        view = ds.statistics(s, NOW)
+    assert subject(view, "day", "nvidia")["cost_usd"] is None and subject(view, "day", "gpt")["cost_usd"] == 0.02
+    fused = subject(view, "day", "fusion")
+    assert (fused["paper_trades"], fused["paper_r"]["n"], fused["paper_r"]["estimate"]) == (1, 1, 1.0)

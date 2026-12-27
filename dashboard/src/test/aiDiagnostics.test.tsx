@@ -11,7 +11,7 @@ const outcome = (trades: number, wins: number, avg: number | null) => ({
 const base = scenarios.loaded["ai-diagnostics"] as Record<string, unknown>;
 const view = {
   ...base,
-  window: { trades: 4, limit: 2000, min_sample: 30, first_opened_at: "2026-11-20T10:00:00+00:00", last_closed_at: "2026-11-20T14:00:00+00:00" },
+  window: { trades: 4, limit: 2000, min_sample: 30, result_unknown: 2, first_opened_at: "2026-11-20T10:00:00+00:00", last_closed_at: "2026-11-20T14:00:00+00:00" },
   summary: { ...outcome(4, 2, 0.225), profit: 90, profit_factor: 1.6 },
   agents: [{
     agent_id: "gemini", models: ["gemini-model"], trades_seen: 4, aligned: 1, opposed: 3, hold: 0, failed: 0,
@@ -55,6 +55,7 @@ it("shows real diagnostics: agents, consensus, plan and epochs (A7)", async () =
   expect(within(summary).getByText("+0.23 R")).toBeInTheDocument();
   expect(within(summary).getByText("Small sample")).toBeInTheDocument();
   expect(screen.getByText(/3 of these trades lie in the protected hold-out window/)).toBeInTheDocument();
+  expect(screen.getByText(/2 closed trades have no known result/)).toBeInTheDocument();
   const plan = screen.getByRole("region", { name: "Trade plan effectiveness" });
   expect(within(plan).getByText("Time limit")).toBeInTheDocument();
   expect(screen.getByText("v03.5.0 · fusion abcdef01 · profile current@1")).toBeInTheDocument();

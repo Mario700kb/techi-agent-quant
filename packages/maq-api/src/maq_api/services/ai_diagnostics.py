@@ -29,7 +29,7 @@ from datetime import UTC, datetime
 from itertools import combinations
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, not_, select
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import AgentOutput, AnalysisRun, FusionDecision, SignalPaperTrade
@@ -142,6 +142,34 @@ def _epoch(code: Any, fusion_sha256: Any, profile: Any) -> str:
     return epoch_of({"code": code, "config": {"fusion_config_sha256": fusion_sha256}, "ai_profile": profile})
 
 
+#: a close whose result could not be computed: stored as 0.0 with ``profit_unknown`` ("no tick value"), as the
+#: paper / demo ledger reads it. It is no result: not a zero, not a loss.
+UNKNOWN_RESULT = SignalPaperTrade.details["profit_unknown"].as_string().is_not(None)
+
+
+def _closed(engine: str, since: datetime | None, until: datetime | None = None) -> list[Any]:
+    where: list[Any] = [
+        SignalPaperTrade.engine == engine,
+        SignalPaperTrade.status == "closed",
+        SignalPaperTrade.closed_at.is_not(None),
+        SignalPaperTrade.profit.is_not(None),
+        SignalPaperTrade.close_reason.not_in(EXCLUDED_REASONS),
+        AnalysisRun.simulated.is_(False),
+    ]
+    if since is not None:
+        where.append(SignalPaperTrade.opened_at >= since)
+    if until is not None:
+        where.append(SignalPaperTrade.opened_at < until)
+    return where
+
+
+def results_unknown(session: Session, *, engine: str = MT5, since: datetime | None = None) -> int:
+    """The closed trades ``load_cases`` leaves out because their result is unknown."""
+    return int(session.scalar(
+        select(func.count()).select_from(SignalPaperTrade).join(AnalysisRun, AnalysisRun.id == SignalPaperTrade.run_id)
+        .where(*_closed(engine, since), UNKNOWN_RESULT)) or 0)  # fmt: skip
+
+
 def load_cases(
     session: Session,
     *,
@@ -150,25 +178,14 @@ def load_cases(
     until: datetime | None = None,
     limit: int = MAX_TRADES,
 ) -> list[Case]:
-    """The latest closed trades of one ledger opened by a real (never simulated) analysis run."""
+    """The latest closed trades of one ledger with a known result, opened by a real (never simulated) analysis run."""
     query = (
         select(SignalPaperTrade, AnalysisRun.id, *_EPOCH, FusionDecision.agreement_ratio,
                FusionDecision.average_confidence, FusionDecision.directional_score)
         .join(AnalysisRun, AnalysisRun.id == SignalPaperTrade.run_id)
         .outerjoin(FusionDecision, FusionDecision.run_id == AnalysisRun.id)
-        .where(
-            SignalPaperTrade.engine == engine,
-            SignalPaperTrade.status == "closed",
-            SignalPaperTrade.closed_at.is_not(None),
-            SignalPaperTrade.profit.is_not(None),
-            SignalPaperTrade.close_reason.not_in(EXCLUDED_REASONS),
-            AnalysisRun.simulated.is_(False),
-        )
+        .where(*_closed(engine, since, until), not_(UNKNOWN_RESULT))
     )
-    if since is not None:
-        query = query.where(SignalPaperTrade.opened_at >= since)
-    if until is not None:
-        query = query.where(SignalPaperTrade.opened_at < until)
     rows = session.execute(
         query.order_by(SignalPaperTrade.closed_at.desc(), SignalPaperTrade.id.desc()).limit(limit)
     ).all()
@@ -215,6 +232,12 @@ def load_cases(
 def _mean(values: Iterable[float | None]) -> float | None:
     kept = [v for v in values if v is not None]
     return round(statistics.fmean(kept), 4) if kept else None
+
+
+def known_cost(values: Iterable[float | None]) -> float | None:
+    """The sum of the known costs, None when no call has one (a model without a price): unknown is never 0 USD."""
+    kept = [v for v in values if v is not None]
+    return round(sum(kept), 4) if kept else None
 
 
 def _median(values: Iterable[float | None]) -> float | None:
@@ -323,7 +346,7 @@ def agent_activity(session: Session, *, since: datetime | None = None,
             "hold": actions.get("HOLD", 0),
             "avg_confidence": _mean(o.confidence for o in ok),
             "median_latency_ms": _median(o.latency_ms for o in outs),
-            "cost_usd": round(sum(o.cost_usd or 0.0 for o in outs), 4),
+            "cost_usd": known_cost(o.cost_usd for o in outs),
         })  # fmt: skip
     return rows
 
@@ -504,7 +527,7 @@ def cost_diagnostics(session: Session, *, since: datetime | None = None,
             "reasoning_reported": sum(1 for v in reasoning if v is not None),
             "avg_cached_tokens": _mean(cached),
             "cached_reported": sum(1 for v in cached if v is not None),
-            "cost_usd": round(sum(o.cost_usd or 0.0 for o in outs), 4),
+            "cost_usd": known_cost(o.cost_usd for o in outs),
             "cost_per_call": _mean(o.cost_usd for o in outs),
         })  # fmt: skip
     run_ids = list(per_run)
@@ -718,6 +741,7 @@ def diagnostics(
         "engine": engine,
         "since": since.isoformat() if since else None,
         "window": {"trades": len(cases), "limit": MAX_TRADES, "min_sample": MIN_SAMPLE,
+                   "result_unknown": results_unknown(session, engine=engine, since=since),
                    "first_opened_at": min(c.opened_at for c in cases).isoformat() if cases else None,
                    "last_closed_at": max(c.closed_at for c in cases).isoformat() if cases else None},
         "summary": outcome(cases),

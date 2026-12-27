@@ -137,6 +137,7 @@ function DiagnosticsBody({ view }: { view: AiDiagnostics }) {
         {view.policy.trades_in_protected_window > 0 && (
           <> {t("{n} of these trades lie in the protected hold-out window: shown for monitoring, never used for learning or tuning until OD-07 is decided.", { n: view.policy.trades_in_protected_window })}</>
         )}
+        {view.window.result_unknown > 0 && <> {t("{n} closed trades have no known result and are not counted.", { n: view.window.result_unknown })}</>}
       </Notice>
 
       <section aria-label={t("Outcome summary")}>

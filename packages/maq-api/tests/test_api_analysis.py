@@ -19,7 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 
-from maq_api.db.models import AgentOutput, AnalysisRequest
+from maq_api.db.models import AgentOutput, AnalysisRequest, AnalysisRun
 from maq_api.services import ai_costs
 from maq_api.services.agent_probe import AgentProber
 from maq_api.services.analysis import SimulatedAgent, build_provider_agents
@@ -590,6 +590,26 @@ def test_a_failed_call_without_usage_is_an_unknown_cost_not_zero(
     today = client.get("/api/v1/ai-costs").json()["totals"]["today"]
     assert today["unknown_cost_calls"] == 1 and today["unpriced_calls"] == 0
     assert today["complete"] is False and today["usd"] == pytest.approx(0.0027)
+
+
+def test_the_measured_time_and_the_model_asked_are_recorded_not_what_an_answer_claims(
+    paid: Callable[..., TestClient],
+) -> None:
+    """An API answer has no ``model_name`` and nothing stops a model from writing a ``latency_ms`` of its own."""
+
+    class Claims(FakeAgent):
+        def generate_signal(self, snapshot: dict[str, Any]) -> dict[str, Any]:
+            signal = super().generate_signal(snapshot)
+            signal.pop("model_name", None)
+            return {**signal, "latency_ms": 987654.0}
+
+    client = paid(Factory(gpt=Claims("gpt", confidence=0.9), claude=Claims("claude")))
+    run = run_once(client, ["gpt", "claude"])
+    measured = {o["agent_id"]: o["latency_ms"] for o in run["outputs"]}
+    assert all(v is not None and v < 60_000 for v in measured.values()), measured
+    with client.app.state.context.database.session() as session:  # type: ignore[attr-defined]
+        source = session.get(AnalysisRun, run["run"]["id"]).provenance["plan_source"]
+    assert (source["agent"], source["model"]) == ("gpt", "fake-gpt")
 
 
 def test_gemini_4_hydrogen_is_priced_from_the_official_list(

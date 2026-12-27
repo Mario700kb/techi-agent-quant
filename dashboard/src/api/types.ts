@@ -2237,7 +2237,7 @@ export interface SchedulerView {
 
 export interface HoldAnalytics {
   window: { days: number; since: string; until: string; instrument: string | null; runs: number; truncated: boolean };
-  fused: { total: number; hold: number; hold_pct: number | null; by_reason: Record<string, number> };
+  fused: { total: number; /** runs with a fused decision: the base of hold_pct */ decided: number; hold: number; hold_pct: number | null; by_reason: Record<string, number> };
   agents: Array<{ agent: string; ok: number; failed: number; buy: number; sell: number; hold: number; hold_pct: number | null;
     confidence_hold: number | null; confidence_directional: number | null; latency_p50_s: number | null; latency_p90_s: number | null }>;
   risk: Record<RiskStatus, number>;
@@ -2332,7 +2332,8 @@ export interface DiagActivity {
   hold: number;
   avg_confidence: number | null;
   median_latency_ms: number | null;
-  cost_usd: number;
+  /** null: no call has a known cost */
+  cost_usd: number | null;
 }
 export interface DiagMix { runs: number; buy: number; sell: number; hold: number; hold_share: number | null }
 export interface DiagPair {
@@ -2350,9 +2351,9 @@ export interface DecisionFigures {
   valid_share: DecisionInterval; call_share: DecisionInterval;
   /** ``paper_r``: of the fused decision only. One trade has one result, whoever voted for it */
   paper_trades: number; paper_r: DecisionInterval | null;
-  avg_confidence: number | null; cost_usd: number;
+  avg_confidence: number | null; cost_usd: number | null;
 }
-/** model, prompt and request of an agent, or fusion and epoch of the fused decision */
+/** model, prompt and request of an agent, or fusion, epoch and request of the fused decision */
 export interface DecisionVersion extends DecisionFigures { first: string; last: string; model?: string; prompt?: string; request?: string; fusion?: string; epoch?: string }
 export interface DecisionSubject extends DecisionFigures { subject: string; versions_seen: number; versions: DecisionVersion[] }
 export interface DecisionHistoryRow { from: string; subjects: Array<{ subject: string; answers: number; calls: number; trades: number; total_r: number | null }> }
@@ -2384,14 +2385,14 @@ export interface AiDiagnostics {
   generated_at: string;
   engine: string;
   since: string | null;
-  window: { trades: number; limit: number; min_sample: number; first_opened_at: string | null; last_closed_at: string | null };
+  window: { trades: number; limit: number; min_sample: number; result_unknown: number; first_opened_at: string | null; last_closed_at: string | null };
   summary: DiagOutcome;
   agents: DiagAgent[];
   activity: DiagActivity[];
   costs: {
     providers: Array<{ agent_id: string; model: string; calls: number; avg_input_tokens: number | null; avg_output_tokens: number | null;
       avg_reasoning_tokens: number | null; reasoning_reported: number; avg_cached_tokens: number | null; cached_reported: number;
-      cost_usd: number; cost_per_call: number | null }>;
+      cost_usd: number | null; cost_per_call: number | null }>;
     analyses: number;
     total_cost_usd: number;
     cost_per_analysis: number | null;

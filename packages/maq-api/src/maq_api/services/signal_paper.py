@@ -1225,9 +1225,12 @@ def view(session: Session, monitor: Any, recent: int = 30, engine: str = MT5) ->
     counted = (ledger, SignalPaperTrade.status == "closed",
                or_(SignalPaperTrade.close_reason.is_(None),
                    SignalPaperTrade.close_reason.not_in(EXCLUDED_REASONS)))  # fmt: skip
-    n_closed, realized, n_wins = session.execute(
+    # a close stored as 0.0 with ``profit_unknown`` is a close without a result: not part of the win rate
+    unknown = SignalPaperTrade.details["profit_unknown"].as_string().is_not(None)
+    n_closed, realized, n_wins, n_unknown = session.execute(
         select(func.count(), func.coalesce(func.sum(SignalPaperTrade.profit), 0.0),
-               func.count().filter(SignalPaperTrade.profit > 0)).where(*counted)).one()  # fmt: skip
+               func.count().filter(SignalPaperTrade.profit > 0), func.count().filter(unknown)).where(*counted)).one()  # fmt: skip
+    n_known = int(n_closed) - int(n_unknown)
     reasons = dict(session.execute(select(SignalPaperTrade.close_reason, func.count())
                                    .where(*counted).group_by(SignalPaperTrade.close_reason)).all())  # fmt: skip
     open_ = list(session.scalars(select(SignalPaperTrade)
@@ -1268,7 +1271,7 @@ def view(session: Session, monitor: Any, recent: int = 30, engine: str = MT5) ->
                 "exit_price": t.exit_price,
                 "closed_at": t.closed_at.isoformat() if t.closed_at else None,
                 "close_reason": t.close_reason,
-                "profit": t.profit if t.status == "closed" else unrealized(t),
+                "profit": unrealized(t) if t.status != "closed" else None if (t.details or {}).get("profit_unknown") else t.profit,
                 "last_price": t.last_price,
                 "sizing": {k: (t.details or {}).get(k) for k in (
                     "contract_size", "tick_size", "tick_value_reported", "tick_value_used",
@@ -1293,7 +1296,7 @@ def view(session: Session, monitor: Any, recent: int = 30, engine: str = MT5) ->
         "balance": round(INITIAL_BALANCE + realized, 2),
         "realized_pnl": round(realized, 2),
         "closed_trades": int(n_closed),
-        "win_rate": (int(n_wins) / int(n_closed)) if n_closed else None,
+        "win_rate": (int(n_wins) / n_known) if n_known else None,
         "by_reason": {r: int(reasons.get(r, 0))
                       for r in ("take_profit", "stop_loss", "expired", "opposite_signal",
                                 "kill_switch", "signal")},

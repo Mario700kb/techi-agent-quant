@@ -1,4 +1,4 @@
-"""Continuous statistics of the gold analyses, by agent, model, prompt and fusion version (``techi-decision-statistics/2``).
+"""Continuous statistics of the gold analyses, by agent, model, prompt and fusion version (``techi-decision-statistics/3``).
 
 Read only, computed on read from what every run recorded: the answers of the agents, the fused decision and the closed PAPER trades
 in R. Nothing waits for a date and nothing is frozen: a changed model, prompt, request or fusion rule starts a new version by itself.
@@ -31,7 +31,7 @@ from maq_api.research.scalp_stats import session_interval
 from maq_api.scalping.schedule import session_date
 from maq_api.services import ai_diagnostics
 
-SCHEMA: Final = "techi-decision-statistics/2"
+SCHEMA: Final = "techi-decision-statistics/3"
 INSTRUMENT: Final = "XAUUSD"
 FUSION: Final = "fusion"
 PERIODS: Final = ("day", "week", "month", "all")
@@ -52,7 +52,7 @@ class Answer:
     ok: bool
     action: str | None
     confidence: float | None
-    cost: float
+    cost: float | None
     version: tuple[str, ...]
 
 
@@ -123,13 +123,13 @@ def _figures(answers: Sequence[Answer], trades: Sequence[Trade], *, fused: bool)
         "valid_share": _share([(a.session, float(a.ok)) for a in answers]),
         "call_share": _share([(a.session, float(a.action in DIRECTIONS)) for a in ok]),
         "avg_confidence": round(sum(confidence) / len(confidence), 4) if confidence else None,
-        "cost_usd": round(sum(a.cost for a in answers), 4),
+        "cost_usd": ai_diagnostics.known_cost(a.cost for a in answers),  # None: no call has a known cost
         "paper_trades": len(trades), "paper_r": session_interval([(t.session, t.r) for t in trades]) if fused else None,
     }  # fmt: skip
 
 
 def _named(subject: str, version: tuple[str, ...]) -> dict[str, str]:
-    return dict(zip(("fusion", "epoch") if subject == FUSION else ("model", "prompt", "request"), version, strict=True))
+    return dict(zip(("fusion", "epoch", "request") if subject == FUSION else ("model", "prompt", "request"), version, strict=True))
 
 
 def statistics(session: Session, now: datetime) -> dict[str, Any]:
@@ -144,7 +144,7 @@ def statistics(session: Session, now: datetime) -> dict[str, Any]:
 
     def add(subject: str, run_id: str, ok: bool, action: str | None, confidence: float | None, cost: float | None,
             version: tuple[str, ...]) -> None:  # fmt: skip
-        answers[subject].append(Answer(run_id, began[run_id], days[run_id], ok, action, confidence, cost or 0.0, version))
+        answers[subject].append(Answer(run_id, began[run_id], days[run_id], ok, action, confidence, cost, version))
 
     real = (AnalysisRun.simulated.is_(False), AnalysisRun.instrument == INSTRUMENT, AnalysisRun.completed_at.is_not(None))
     for o in session.execute(
@@ -161,7 +161,8 @@ def statistics(session: Session, now: datetime) -> dict[str, Any]:
         if f.run_id in known:
             seen = known[f.run_id]
             action = f.action if f.action in DIRECTIONS else "HOLD"
-            add(FUSION, f.run_id, True, action, f.average_confidence, None, (seen["fusion"], str(seen["epoch"] or UNKNOWN)))
+            version = (seen["fusion"], str(seen["epoch"] or UNKNOWN), str(seen["request"] or UNKNOWN))
+            add(FUSION, f.run_id, True, action, f.average_confidence, None, version)
     answers = {s: rows if s == FUSION else _asked_model(rows) for s, rows in answers.items()}
     version_of = {(s, a.run_id): a.version for s, rows in answers.items() for a in rows}
     trades: dict[str, list[tuple[Trade, tuple[str, ...]]]] = defaultdict(list)
