@@ -238,7 +238,8 @@ def test_a_real_crypto_analysis_opens_a_position_on_the_crypto_ledger(
     snap = snapshots[0]
     assert snap["market"]["venue"] == "Binance Spot" and snap["trading_rules"]["long_only"] is True
     assert snap["account"]["currency"] == "USDT" and snap["account"]["balance"] == 10_000.0
-    assert len(snap["rates"]) == 50 and snap["stop_units"]["pip_size"] == pytest.approx(0.01)
+    # for some seconds after a quarter hour the newest candle is not settled yet (binance.models.SETTLE_MS): 49 closed ones
+    assert len(snap["rates"]) in (49, 50) and snap["stop_units"]["pip_size"] == pytest.approx(0.01)
     assert state["provenance"]["market_data"]["source"] == "binance"
     paper = state["provenance"]["paper_trade"]
     assert paper["opened"] is True, paper
