@@ -1,8 +1,30 @@
 # Multi-asset study 1: the first hour of the home session (LAB)
 
-**Status: written, NOT run.** It starts once, when the operator approves its plan sha256 
+**Status: run once on 2026-12-27 as approved. Result: NO-GO** ([below](#result-2026-12-27)). Plan sha256 
 `444138f8c3162c1b6fa83b86769426d50ddafedbfba390646601b29857a45f99` ([PLAN.json](../evidence/multi-asset-study-1/PLAN.json), hashes only). Decision [OD-55](DECISIONS.md#od-55); platform
 [SF_MULTI_ASSET.md](SF_MULTI_ASSET.md); code `research_engine/multi_asset_study.py`. A changed rule, window, file, cost or line of the engine, the calendars or the judging code is another plan.
+
+## Result (2026-12-27)
+
+58 of 58 planned executions, one start, no fault. **NO-GO: `not_shown` together on M15 and on H1, and on each of the six markets.** The rule is closed for these markets and timeframes; no variant follows.
+
+| All six markets, R per trade | M15 | H1 |
+|---|---:|---:|
+| Trades / days | 2 389 / 448 | 7 629 / 1 983 |
+| Gross (before spread and slippage) | +0.049 | +0.025 |
+| Net, base costs | +0.013 | -0.017 |
+| Net, doubled costs | -0.022 | -0.057 |
+| Without the market's own move (corrected p) | +0.010 (0.59) | -0.018 (0.98) |
+| Above the average random double (corrected p) | +0.050 (0.006) | +0.025 (0.003) |
+| Positive in every period / without each group | yes / yes | no / no |
+| Net profit factor / Sharpe (yearly) | 1.04 / 0.52 | 0.94 / -0.69 |
+
+* Leaving the first hour's range says a little more than chance, and less than it costs. "Above random" means a smaller loss than random entries, not a profit.
+* M15 looks better only because it covers 2024 and 2025: H1 on the same days gives +0.011. 2016 to 2021 are negative.
+* The best unit, DE40 on M15 (+0.104 R net, profit factor 1.31), is the best of twelve: corrected p 0.34, not above random in 2025, negative on H1 from 2016 to 2021. It is not a finding.
+* The six markets are three groups by their daily moves (DE40 and US500; EURUSD, USDJPY and gold; oil).
+* M15 alone would not exclude an edge of up to about 0.05 R (95 % interval -0.025 to +0.052). The plan called everything but GO a NO-GO before the run.
+* 2022 and 2023 were not read. No confirmation was prepared. The programme stands at 4 799 units and 5 835 executions. The full result stays on the operator's computer (sha256 `4dca824c`).
 
 ## The question
 
@@ -93,7 +115,7 @@ whatever the result.
 | Euro weak in European hours, strong in American hours (Breedon and Ranaldo 2011) | The effect of one pair, not a shared one; our random control compares the same hour on other days and cannot judge an hour effect. It needs its own control and its own plan |
 | Daily trend, carry | They hold nights; no history of swap rates exists |
 
-## How it is run after approval
+## How it was run
 
 ```bash
 python -m research_engine.multi_asset_study run --data <export> --data <gold> --costs <costs> --marks <the one folder of started plans> --out <result> --approve-sha256 <plan sha256>

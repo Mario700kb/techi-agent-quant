@@ -1,8 +1,8 @@
 # Multi-asset research (LAB)
 
 Six instruments: XAUUSD, EURUSD, USDJPY, US500, DE40, XTIUSD. Operator decision [OD-54](DECISIONS.md#od-54), 2026-12-27. Development only: nothing here is
-installed, nothing live imports it, gold's trading, risk, Fusion and Scalping are unchanged, and **no historical run has taken place**. The history is exported and the first
-study is written ([OD-55](DECISIONS.md#od-55), [study 1](SF_MULTI_ASSET_STUDY_1.md)).
+installed, nothing live imports it, gold's trading, risk, Fusion and Scalping are unchanged. The history is exported; the first study ran
+once on 2026-12-27: **NO-GO** ([OD-55](DECISIONS.md#od-55), [study 1](SF_MULTI_ASSET_STUDY_1.md)).
 
 It is not a second engine. `research_engine/engine.py` got one optional argument, `market`. Without it every gold result is the same byte for byte; with it the
 engine asks the instrument for the three things it holds as constants for gold: what the profit currency is worth now, what a night costs, when the market is closed.
@@ -78,9 +78,9 @@ The gold factory (`runner.py`), the campaigns and their datasets refuse another 
 
 The broker's own minimum spread per bar was larger before 2022 on DE40 and US500 (up to twice): the doubled scenario is needed, not caution.
 
-## What the first run still needs
+## What the next run needs
 
-The approval of the study plan by its sha256 ([study 1](SF_MULTI_ASSET_STUDY_1.md)). Everything else is ready.
+A new mechanism, its own plan and its own approval. The marks of [study 1](SF_MULTI_ASSET_STUDY_1.md) stay: its 12 units count in every later correction.
 
 ## Known limits
 
