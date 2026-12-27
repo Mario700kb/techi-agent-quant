@@ -511,10 +511,9 @@ def cost_diagnostics(session: Session, *, since: datetime | None = None,
         query = query.where(AnalysisRun.started_at >= since)
     rows = session.execute(query.order_by(AgentOutput.created_at.desc()).limit(limit)).all()
     groups: dict[tuple[str, str], list[Any]] = defaultdict(list)
-    per_run: dict[str, float] = defaultdict(float)
+    run_ids = list(dict.fromkeys(o.run_id for o in rows))
     for out in rows:
         groups[(out.agent_id, out.model or "unknown")].append(out)
-        per_run[out.run_id] += out.cost_usd or 0.0
     providers = []
     for (agent, model), outs in sorted(groups.items()):
         reasoning = [_meta_int(o.meta, "reasoning_tokens", "thinking_tokens") for o in outs]
@@ -530,22 +529,25 @@ def cost_diagnostics(session: Session, *, since: datetime | None = None,
             "cost_usd": known_cost(o.cost_usd for o in outs),
             "cost_per_call": _mean(o.cost_usd for o in outs),
         })  # fmt: skip
-    run_ids = list(per_run)
     fused = dict(session.execute(select(FusionDecision.run_id, FusionDecision.action)
                                  .where(FusionDecision.run_id.in_(run_ids))).all()) if run_ids else {}  # fmt: skip
     traded = set(session.scalars(select(SignalPaperTrade.run_id)
                                  .where(SignalPaperTrade.run_id.in_(run_ids)))) if run_ids else set()  # fmt: skip
-    total = sum(per_run.values())
+    total = known_cost(o.cost_usd for o in rows)  # None: no call has a known cost
+
+    def per(n: int, digits: int = 4) -> float | None:
+        return round(total / n, digits) if total is not None and n else None
+
     actionable = sum(1 for r in run_ids if fused.get(r) in DIRECTIONAL)
     return {
         "providers": providers,
         "analyses": len(run_ids),
-        "total_cost_usd": round(total, 4),
-        "cost_per_analysis": round(total / len(run_ids), 5) if run_ids else None,
+        "total_cost_usd": total,
+        "cost_per_analysis": per(len(run_ids), 5),
         "actionable_signals": actionable,
-        "cost_per_actionable_signal": round(total / actionable, 4) if actionable else None,
+        "cost_per_actionable_signal": per(actionable),
         "paper_trades": len(traded),
-        "cost_per_paper_trade": round(total / len(traded), 4) if traded else None,
+        "cost_per_paper_trade": per(len(traded)),
     }
 
 

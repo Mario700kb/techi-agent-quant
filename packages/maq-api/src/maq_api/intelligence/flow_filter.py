@@ -8,6 +8,9 @@ What ``comex_replay`` does not have is the moment of one decision: a signal that
 record of each case. Only ``veto`` would ever leave a trade out. ``no_opinion`` leaves the decision of Fusion as it is, and is never
 counted as a flow that agreed.
 
+The side of the flow is ``orderflow.side``, the one ``comex_value`` was written for: early in a session (fewer than 30 cells) it cannot
+see an absorption or an exhaustion and goes by the net flow alone.
+
 It judges a trade that is about to be taken, so real data need the grant ``automated_trading`` (``research.comex.GRANTS``), which is
 closed: today every real datum is refused. A study of past decisions is ``comex_replay``, not this module.
 """

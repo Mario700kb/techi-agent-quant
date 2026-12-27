@@ -122,14 +122,16 @@ def load(data: Mapping[str, Any]) -> FlowRule:
 
 
 # --------------------------------------------------------------------------- point in time
-def figures(seen: Mapping[str, Any]) -> dict[Name, float | None]:
-    """The figures of one ``orderflow.view``; all None unless the view is complete."""
+def figures(seen: Mapping[str, Any], cells: int) -> dict[Name, float | None]:
+    """The figures of one ``orderflow.view``; all None unless the view is complete. ``cells``: how many of its session and contract
+    are known; ``orderflow`` says 0 for an absorption or exhaustion also when these are too few, which is not "nothing seen"."""
     if seen["status"] != "ok":
         return dict.fromkeys(FIGURES)
-    lead = seen["divergence"]
+    lead, before = seen["divergence"], cells - 1
     return {"gc_imbalance": seen["imbalance"], "gc_net_volume": seen["buy"] - seen["sell"],
-            "gc_session_net_volume": seen["session_net_volume"], "gc_absorption": seen["absorption"],
-            "gc_exhaustion": seen["exhaustion"], "gc_lead": None if lead is None else lead["in_usual_moves"]}  # fmt: skip
+            "gc_session_net_volume": seen["session_net_volume"],
+            "gc_absorption": seen["absorption"] if before >= of.PARAMS["min_history"] else None,
+            "gc_exhaustion": seen["exhaustion"] if before >= of.PARAMS["extreme"] else None, "gc_lead": None if lead is None else lead["in_usual_moves"]}  # fmt: skip
 
 
 def _judge(rule: FlowRule, now: Mapping[Name, float | None], wanted: str | None) -> str | None:
@@ -166,7 +168,8 @@ def evaluate(rule: FlowRule, decisions: Sequence[datetime], cells: Sequence[of.C
     signals: dict[datetime, str] = {}
     for t in decisions:
         near = cells[bisect.bisect_left(starts, t - _SESSION) : bisect.bisect_left(starts, t)]
-        now = figures(of.view(near, t, delay=delay, window=rule.window_minutes, gold=gold))
+        run = of._run(of.known(near, t, delay))
+        now = figures(of.view(near, t, delay=delay, window=rule.window_minutes, gold=gold), len(run))
         for name, x in now.items():
             columns[name].append(x)
         if base is None or t in base:

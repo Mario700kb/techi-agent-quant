@@ -57,8 +57,8 @@ _EPOCH_MS: Final = (946_684_800_000, 4_102_444_800_000)
 
 
 #: the marks of COMEX data and of anything made from them (``intelligence.flow_rules``, ``techi-comex-*``)
-LICENSED: Final = re.compile(r"techi-(?:comex|flow-|features-orderflow)|comex_gc_trades|GLBX\.MDP3|session_net_volume"
-                             r"|\bgc_[a-z]|\bGC\.[a-z]\.\d|\bGC[FGHJKMNQUVXZ]\d{1,2}\b")  # fmt: skip
+LICENSED: Final = re.compile(r"(?i:techi-(?:comex|flow-|features-orderflow)|comex_gc_trades|GLBX\.MDP3|session_net_volume)"
+                             r"|\bgc_[a-z]|\bGC\.(?:[a-z]\.\d|FUT|OPT)|\bGC[FGHJKMNQUVXZ]\d{1,4}\b")  # fmt: skip
 
 
 class FirewallRefused(ValueError):

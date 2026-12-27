@@ -327,6 +327,8 @@ def test_what_a_run_cannot_mean_is_refused() -> None:
         run([xau(0, 2000), xau(9 * 3600, 2000)], nothing)
     with pytest.raises(ValueError, match="order of time"):
         run(bars(flat)[::-1], nothing, spread_model=model())
+    with pytest.raises(ValueError, match="max_quote_age"):
+        config(max_quote_age=timedelta(seconds=60), max_gap=timedelta(seconds=10))
     with pytest.raises(ValueError, match="a stop"):
         run([xau(0, 2000), trade(1)], once(is_trade, want(stop=0.0)))
 

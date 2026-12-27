@@ -125,6 +125,8 @@ class Config:
         times = (*self.delivery.values(), self.decide, self.order, self.max_quote_age, self.max_gap)
         if set(self.delivery) != {"GC", "XAUUSD"} or any(t < timedelta(0) for t in times):
             raise ValueError("a delivery delay for GC and for XAUUSD, and no negative time")
+        if self.max_quote_age > self.max_gap:
+            raise ValueError("an order filled at a quote older than a hole would be called reliable: max_quote_age <= max_gap")
         if not (self.slippage >= 0 and self.commission_per_lot >= 0 and 0 < self.risk <= self.max_open_risk <= 1 and self.max_positions >= 1):
             raise ValueError("costs of at least 0, 0 < risk <= max_open_risk <= 1 and at least one position")
 

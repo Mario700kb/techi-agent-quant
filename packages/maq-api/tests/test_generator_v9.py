@@ -624,6 +624,8 @@ def test_a_contradictory_objective_is_refused_at_creation_and_before_a_paid_call
     with _db(w["client"]).session() as db:
         with pytest.raises(Exception, match="cannot be met"):
             campaigns.create(db, w["actor"], _body(w, generation=_new(w, objective=bad)))
+        with pytest.raises(Exception, match="COMEX data never reach a hosted model"):
+            campaigns.create(db, w["actor"], _body(w, generation=_new(w, objective="Follow the flow of GCZ6 in the London session.")))
         # an earlier generator keeps its earlier behaviour
         campaigns.create(db, w["actor"], _body(w, name="v8", generation=_new(w, objective=bad, generator="techi-generator/8")))
     key = _start(w, name="late", generation=_new(w, objective="Trade the London session."), limits=_limits())

@@ -110,6 +110,18 @@ def test_confirm_and_veto_only_take_signals_away_and_unknown_flow_takes_them_too
         fr.evaluate(fr.load(body(role="veto", **act)), at, cells, **MADE)
 
 
+@pytest.mark.parametrize(("before", "absorbed", "exhausted", "kept"), [(9, None, None, False), (24, None, 0.0, False), (39, -1.0, 0.0, False)])
+def test_too_little_history_is_unknown_and_never_no_objection(before: int, absorbed: float | None, exhausted: float | None, kept: bool) -> None:
+    """The review of 2026-12-27: early in a session the veto read "not enough cells" as "nothing was absorbed" and kept the trade."""
+    cells = [cell(i, 52 + i % 3, 50 - i % 3) for i in range(before)] + [cell(before, 900, 10, 2350.5)]
+    at = T0 + timedelta(minutes=before + 1)
+    rule = fr.load(body(role="veto", base="a" * 64, delay_seconds=2, timeframe="M1", entries=[{"side": "buy", "all": [when("gc_absorption", "le", -0.5)]}]))
+    late = at + timedelta(minutes=1)  # the last cell has arrived
+    found = fr.evaluate(rule, [late], cells, source="synthetic", start=T0, end=T0 + timedelta(hours=2), base={late: "buy"})
+    assert (found["columns"]["gc_absorption"], found["columns"]["gc_exhaustion"]) == ([absorbed], [exhausted])
+    assert (late in found["signals"]) is kept
+
+
 def test_both_sides_at_once_is_no_signal_and_the_lead_needs_the_other_price() -> None:
     both = [{"side": s, "all": [when("gc_net_volume", "gt", 0)]} for s in ("buy", "sell")]
     cells = [cell(i - 1, 9, 1) for i in range(6)]
@@ -171,6 +183,8 @@ def test_the_generator_can_neither_see_nor_write_a_flow_figure() -> None:
     allowed = cands.allowed_values_v9(template, {}, {"stop_loss_atr": [0.5, 5.0], "take_profit_atr": [0.5, 10.0], "max_bars": [1, 96]}, 3)
     shown = [cands.research_catalog_v8(template), allowed, wire_v8.contract(allowed), dev_lessons.POLICY]
     assert firewall.licensed(shown) is None and firewall.licensed({"x": list(fr.FIGURES)}) == "gc_i"
+    assert all(firewall.licensed(x) for x in ("GC.FUT", "GCZ2026", "glbx.mdp3", "roll of GCZ6"))
+    assert not any(firewall.licensed(x) for x in ("GC leads gold", "COMEX hours", "gold futures", "GCD cross", "ema20 / atr14"))
 
 
 # --------------------------------------------------------------------------- LAB looks

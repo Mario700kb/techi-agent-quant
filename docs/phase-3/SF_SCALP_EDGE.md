@@ -115,7 +115,8 @@ Files are verified by sha256 and pass the span register: 2022-2023, everything f
 ## 6. Result of the single run (2026-12-25)
 
 Evidence: `docs/evidence/scalp-edge-study/RESULT_20261225.json` (seal `960614e49290...`), start mark and 38 units / 40 executions in `docs/evidence/ledger/`. The programme's count goes from
-4681 to 4719 selection units and from 5581 to 5621 executions. The study is not void: S06 is REJECTED by the registered rule.
+4681 to 4719 selection units and from 5581 to 5621 executions. (Correction of 2026-12-27: these totals leave out the two
+LAB runs of the cross-asset study, 2 units and 18 executions. With them the programme stands at 4721 and 5639; `maq_api.research.lab_looks` reads both records.) The study is not void: S06 is REJECTED by the registered rule.
 
 All values are the mean move after the event in ATR(14) of M5. The edge against the control of the same hour differs from the gross move by at most 0.006.
 

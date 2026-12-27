@@ -489,3 +489,8 @@ def test_a_close_without_a_known_result_and_a_call_without_a_known_cost_are_not_
     cost = {a["agent_id"]: a["cost_usd"] for a in after["activity"]}
     assert cost["nvidia"] is None and cost["gpt"] > 0
     assert next(p for p in after["costs"]["providers"] if p["agent_id"] == "nvidia")["cost_usd"] is None
+    assert after["costs"]["total_cost_usd"] > 0
+    with db.session() as s:
+        s.query(AgentOutput).update({"cost_usd": None})
+    costs = client.get(URL).json()["costs"]
+    assert costs["analyses"] > 0 and {costs[k] for k in costs if "cost" in k} == {None}

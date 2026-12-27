@@ -86,7 +86,7 @@ export interface FusionOverviewView {
     trades: number; net: number; gross: number; profit_factor_money: number | null; profit_factor_r: number | null; expectancy_r: number | null;
     max_realized_drawdown: number | null; exits: Record<string, number>; holding_minutes_median: number | null; sample_ok: boolean; conclusion: string;
     costs: { trades: number; recorded: Record<string, number>; stop_overrun_causes: Record<string, number>; stop_overrun_money: number; note: string; basis: Record<string, Record<string, number>>; decision_to_entry: { trades: number; money: number } };
-    ai_cost: { per_analysis_usd: number | null; per_paper_trade_usd: number | null; total_usd: number; basis: string };
+    ai_cost: { per_analysis_usd: number | null; per_paper_trade_usd: number | null; total_usd: number | null; basis: string };
   };
   capabilities: FusionCapability[]; shadow: ShadowExperimentView[]; measurement: { s0_active: boolean; s0_hours: number };
 }

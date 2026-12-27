@@ -2394,7 +2394,7 @@ export interface AiDiagnostics {
       avg_reasoning_tokens: number | null; reasoning_reported: number; avg_cached_tokens: number | null; cached_reported: number;
       cost_usd: number | null; cost_per_call: number | null }>;
     analyses: number;
-    total_cost_usd: number;
+    total_cost_usd: number | null; // null: no call has a known cost
     cost_per_analysis: number | null;
     actionable_signals: number;
     cost_per_actionable_signal: number | null;

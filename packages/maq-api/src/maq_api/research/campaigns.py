@@ -1021,6 +1021,8 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
         problem = objective_problem(session, generation) if generation.get("generator") == GENERATOR_V9 else None
         if problem:
             raise _bad(problem, "generation")
+        if (mark := firewall.licensed(generation.get("objective"))) is not None:  # else refused only at the request
+            raise _bad(f"the objective holds {mark}: COMEX data never reach a hosted model", "generation")
     from maq_api.research import lifecycle_policy
 
     # Workstream 3: the automatic lifecycle opt-in (default for new campaigns; a linked campaign inherits its parent's)
