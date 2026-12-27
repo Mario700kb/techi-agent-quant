@@ -1,0 +1,13 @@
+# TEMPLATE (OD-07, AQ #38). NOT INSTALLED, NOT ENABLED. A session ends at 17:00 New York time and can be recorded 4 h 07 min later (its
+# last outcome lies 4 hours after the close). 21:30 New York is 03:30 in Tirana (02:30 in the weeks when only one side has changed its
+# clock). The second run repeats a failed one and otherwise records nothing. Every run records all sessions still missing.
+[Unit]
+Description=TECHI A7 decision scorecard after the end of each session
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 21:30:00 America/New_York
+OnCalendar=Mon..Fri *-*-* 23:30:00 America/New_York
+Persistent=true
+
+[Install]
+WantedBy=timers.target

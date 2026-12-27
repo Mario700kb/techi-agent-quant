@@ -1,0 +1,20 @@
+# TEMPLATE (OD-07, AQ #38). NOT INSTALLED, NOT ENABLED. Install only after deploy/runbooks/alerting.md section 1c.
+# Records the finished sessions of the A7 decision scorecard with the existing command, inside the running api container. It calls no
+# provider and restarts nothing. A failed run writes one line to the health-check outbox; the alert units deliver it.
+[Unit]
+Description=TECHI A7 decision scorecard: record the finished sessions (OD-07)
+After=docker.service
+
+[Service]
+Type=oneshot
+# TECHI_SCORECARD_OPERATOR=<an enrolled operator>; root only, not in Git. Missing: the run fails and says so.
+EnvironmentFile=-/etc/techi/scorecard.env
+ExecStart=/opt/techi/deploy/bin/techi-scorecard-record --execute
+TimeoutStartSec=15min
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+Environment=DOCKER_CONFIG=/etc/techi/docker
+ProtectSystem=strict
+ReadWritePaths=/var/lib/techi-ops

@@ -142,7 +142,8 @@ nothing here.
 
 - `register` fixes the protocol, the scope and the decision. It fixes no model, prompt, context or fusion rule.
 - `update` stores for every decision the moves in ATR, never a price. The quotes may be pruned afterwards. The present retention
-  (3,000,000 rows, about 37 days) is enough; it needs no change. Run it at least every two weeks. A session that fails is named, the others are
+  (3,000,000 rows, about 37 days) is enough; it needs no change. Run it at least every two weeks; a
+  host timer for it is prepared ([alerting.md](../../deploy/runbooks/alerting.md) section 1c). A session that fails is named, the others are
   recorded, and the command ends with exit 1.
 - `status` names sessions that wait and quotes that are gone, and counts runs that cannot be read (`unreadable_runs`) or are left out
   (`runs_left_out`: another timeframe, another trigger, simulated, unfinished). Look at it after each installation.
