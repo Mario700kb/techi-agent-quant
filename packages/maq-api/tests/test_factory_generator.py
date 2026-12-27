@@ -446,6 +446,9 @@ def test_a_research_context_with_validation_dates_never_reaches_the_prompt(
                 "context": {**real(s, c)["context"], "ds:x": leak}, "refs": []})  # fmt: skip
             with pytest.raises(generator.GenerationError, match="validation-span"):
                 generator.build_prompt(db, camp)
+        monkeypatch.setattr(research, "build", lambda s, c: {"context": {**real(s, c)["context"], "ds:x": {"gc_lead": 1}}, "refs": []})
+        with pytest.raises(generator.GenerationError, match="COMEX"):  # licensed data never reach a hosted model
+            generator.build_prompt(db, camp)
         monkeypatch.setattr(research, "build", real)
         assert generator.build_prompt(db, camp) == (prompt, context, refs)
 

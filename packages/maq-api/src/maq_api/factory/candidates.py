@@ -1023,12 +1023,12 @@ def mechanism_signature(spec: Mapping[str, Any], version: int = 1) -> dict[str, 
     v03.9.7 (D3): ``signature`` / ``key`` name the MECHANISM: the entry-trigger kinds (``TRIGGER_TAGS``) and the exit
     style. The contextual filters (``CONTEXT_TAGS``) and the traded sides are ``context``; together with the mechanism
     they make the ``variant_key`` (the v03.9.5 key). Two versions with the same signature are variants of one
-    mechanism: adding a session, trend or volatility filter never makes a new mechanism. ``version`` 3 (techi-generator/9
-    campaigns) reads direction and side as well and adds the canonical rule (``factory.mechanisms``)."""
+    mechanism: adding a session, trend or volatility filter never makes a new mechanism. ``version`` 3 and 4 (techi-generator/9
+    campaigns) read direction and side as well and add the canonical rule (``factory.mechanisms``)."""
     if version >= 3:
         from maq_api.factory import mechanisms
 
-        return mechanisms.classify(spec)
+        return mechanisms.classify(spec, version)
     tags = _condition_tags(spec, version)
     sides = sorted({e.get("side") for e in spec.get("entries") or []})
     exits = spec.get("exits") or {}

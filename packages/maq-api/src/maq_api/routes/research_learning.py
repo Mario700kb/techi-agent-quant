@@ -30,7 +30,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
-from maq_api.db.models import ResearchEvidence, ResearchEvidenceTrade
+from maq_api.db.models import FactoryStrategyVersion, ResearchEvidence, ResearchEvidenceTrade
 from maq_api.research import (
     agents,
     diagnostics,
@@ -514,37 +514,29 @@ def _breakdown(
 
 def _version_facts(db: Any, contents: Any, found: dict[str, dict[str, Any]], metrics: dict[str, Any],
                    costs: dict[str, Any]) -> dict[str, dict[str, Any]]:  # fmt: skip
-    """Per evaluated version: timeframe (its gating evidence), mechanism (recorded at generation, else from its
-    specification), outcome, gating evidence id and its consistent cost breakdown totals."""
-    from maq_api.factory import candidates as cands
-    from maq_api.research import campaigns
+    """Per evaluated version: timeframe (its gating evidence), mechanism (read from its rules by ONE classifier: the names
+    recorded at generation come from several, and a tally over them would split one mechanism or join two), outcome, gating
+    evidence id and its consistent cost breakdown totals."""
+    from maq_api.factory import mechanisms
 
-    mechanism: dict[str, str] = {}
     gating: dict[str, str] = {}
+    specs = dict(db.execute(select(FactoryStrategyVersion.id, FactoryStrategyVersion.spec)
+                            .where(FactoryStrategyVersion.id.in_(sorted(found)))).tuples().all())  # fmt: skip
     for _key, c in contents:
-        for g in c.get("generated") or []:
-            if (
-                g.get("version")
-                and isinstance(g.get("mechanism"), Mapping)
-                and g["mechanism"].get("key")
-            ):
-                mechanism.setdefault(str(g["version"]), str(g["mechanism"]["key"]))
         for v, e in ((c.get("outcome") or {}).get("evaluations") or {}).items():
             for r in ((e.get("stages") or {}).get("development") or {}).get("runs") or []:
                 if r.get("role") == "gating" and r.get("evidence"):
                     gating.setdefault(str(v), str(r["evidence"]))
     out: dict[str, dict[str, Any]] = {}
     for v, outcome in found.items():
-        if v not in mechanism:
-            try:
-                spec = campaigns._spec_of(db, v)
-                mechanism[v] = str(cands.mechanism_signature(spec)["key"]) if spec else "unknown"
-            except Exception:  # an unreadable specification is never guessed
-                mechanism[v] = "unknown"
+        try:
+            mechanism = str(mechanisms.classify(specs[v], mechanisms.LATEST)["key"]) if specs.get(v) else "unknown"
+        except (AttributeError, KeyError, TypeError, ValueError):  # an unreadable specification is never guessed
+            mechanism = "unknown"
         ev = gating.get(v)
         out[v] = {
             "timeframe": (metrics.get(ev or "") or {}).get("timeframe"),
-            "mechanism": mechanism[v],
+            "mechanism": mechanism,
             "outcome": outcome,
             "gating_evidence": ev,
             "costs": costs.get(ev or ""),

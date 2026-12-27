@@ -658,6 +658,7 @@ Doc: `docs/phase-3/MARKET_AND_DECISION_INTELLIGENCE.md`; scorecard: `docs/phase-
   `databento_buy.py` buys only its approved lists, each under its own limit; another purchase needs the operator's approval and a reviewed change.
 - COMEX files stay on the operator's computer. A script that reads them prints PASS or FAIL, never a price or a derived figure: its output may reach
   a hosted model. `intelligence/comex_replay.py` is a LAB link to the factory's rules; a run on real data is a counted trial and needs approval.
+  `intelligence/flow_filter.py` (LAB, imported by nothing) judges one decided trade: keep / veto / no_opinion; it needs `automated_trading`, closed; usefulness not measured.
 - `research_engine/comex_edge_study.py` / `comex_m1_study.py` (`docs/phase-3/SF_COMEX_EDGE.md`): each plan runs once, by its approved sha256; a changed plan is a
   new plan, and none is changed after a result. The broker's M1 history stays closed until the operator releases it (`PLAN["data"]["release"]`).
 - `research_engine/event_replay.py` is the LAB replay for two markets (arrival times, displayed size, stale quotes). It prints nothing; a run on real
@@ -831,7 +832,7 @@ Docs: `docs/phase-3/B3_RC0002_ROOT_CAUSE.md` and the A5/A6 documents.
   price-location, higher-timeframe, volatility and session conditions and the sides are `context` (`variant_key` = the
   earlier key).
 - `techi-generator/9` (`docs/phase-3/SF_GENERATOR_9.md`) is the default of NEW campaigns; a recorded one and its
-  continuations keep theirs. One campaign has one mechanism classifier (`campaigns.classifier_of`: 3 for /9, else 1): pass it
+  continuations keep theirs. One campaign has one mechanism classifier (`campaigns.classifier_of`: the recorded one, 4 for new /9 campaigns; else 3 for /9, 1 before): pass it
   to every `mechanism_signature` / `identity` call, never compare signatures of two.
 - `/9` feasibility: `objective_check` (creation and before a paid call) and `screening` / `rule_screen` (after the answer,
   before registration, in a child process, outside any transaction) refuse ONLY what is proven: limits stated for EVERY trade

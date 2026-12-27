@@ -61,6 +61,7 @@ from maq_api.db.models import (
     ResearchEvidenceTrade,
     ResearchJob,
 )
+from maq_api.factory import mechanisms as mechanism_classes
 from maq_api.permissions import Permission
 from maq_api.research import (
     diagnostics,
@@ -771,6 +772,7 @@ def recorded_evaluation(spec: Mapping[str, Any], linked: bool) -> dict[str, Any]
 GENERATION_KEYS: Final = frozenset({"model", "effort", "objective", "templates", "retry_on_truncation", "hybrid",
                                     "style",  # v03.10.2 (C): the optional trading style profile
                                     "generator",  # WS-DE: the recorded generator (absent = techi-generator/6 / /7)
+                                    "classifier",  # the mechanism classifier of /9 (absent = 3, ``classifier_of``)
                                     "research_mode", "evolution"})  # SF2: AI | local | hybrid_evolution research
 #: v03.9.5-rc2: the error text a cut-off answer is recorded with (factory.generator.record)
 TRUNCATED: Final = "stop_reason: max_tokens"
@@ -814,6 +816,9 @@ def _validate_generation(generation: Mapping[str, Any], session: Session) -> Non
         raise _bad("generation.hybrid: true or false", "generation")
     if "generator" in generation and generation["generator"] not in GENERATORS:  # WS-DE (absent = v6 / v7)
         raise _bad(f"generation.generator: {' | '.join(GENERATORS)}", "generation")
+    if "classifier" in generation and (generation["classifier"] not in mechanism_classes.CLASSIFIERS
+                                       or generation.get("generator") != GENERATOR_V9):  # fmt: skip
+        raise _bad(f"generation.classifier: one of {mechanism_classes.CLASSIFIERS} with {GENERATOR_V9}", "generation")
     if "style" in generation:  # v03.10.2 (C): an optional trading style profile (research.styles)
         from maq_api.research import styles
 
@@ -1010,6 +1015,8 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
             generation["generator"] = GENERATOR_V9
         elif generation["generator"] is None:
             generation.pop("generator")
+        if generation.get("generator") == GENERATOR_V9:
+            generation.setdefault("classifier", mechanism_classes.LATEST)
         spec["generation"] = generation
         problem = objective_problem(session, generation) if generation.get("generator") == GENERATOR_V9 else None
         if problem:
@@ -2753,6 +2760,8 @@ def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, m
         gen["style"] = prev["generation"]["style"]
     if generator_of(prev) is not None:  # WS-DE: a continuation keeps its parent's generator (absent stays absent)
         gen["generator"] = generator_of(prev)
+    if (prev.get("generation") or {}).get("classifier") is not None:  # and its mechanism classifier
+        gen["classifier"] = prev["generation"]["classifier"]
     optimization: dict[str, int] = {}
     if hybrid:  # v03.9.9 (H6): a hybrid continuation (legacy versions without a space are improved by AI first)
         gen["hybrid"] = True
@@ -4490,8 +4499,11 @@ def is_v9(content: Mapping[str, Any]) -> bool:
 
 
 def classifier_of(content: Mapping[str, Any]) -> int:
-    """The mechanism classifier of a campaign (``candidates.mechanism_signature``): one per campaign, never mixed."""
-    return 3 if is_v9(content) else 1
+    """The mechanism classifier of a campaign (``candidates.mechanism_signature``): one per campaign, never mixed. A /9
+    campaign recorded before classifier 4 names none and keeps 3."""
+    if not is_v9(content):
+        return 1
+    return int((content.get("generation") or {}).get("classifier") or mechanism_classes.CLASSIFIER)
 
 
 def _dev_runs(evaluation: Mapping[str, Any] | None) -> list[dict[str, Any]]:
@@ -5089,8 +5101,9 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
             if share > 0:
                 request = _ai_request(key, "generate", tpl, share, now)
                 try:  # v03.9.5: lessons of earlier campaigns of this instrument and timeframe (fail closed: none)
-                    make = history_v2.build if is_v9(content) else history_block
-                    history = make(session, key, tpl, diversity=allocation_policy(content))
+                    diverse = allocation_policy(content)
+                    history = (history_v2.build(session, key, tpl, diversity=diverse, classifier=classifier_of(content))
+                               if is_v9(content) else history_block(session, key, tpl, diversity=diverse))  # fmt: skip
                 except firewall.FirewallRefused:
                     history = None
                 if history is not None:
@@ -5560,6 +5573,8 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
                 pre["generator"] = fgen.GENERATOR_VERSION_V7 if hybrid(content) else fgen.GENERATOR_VERSION_V6
                 if is_v8(content):  # WS-DE: techi-generator/8 (the v7 contract + improvement intelligence + /3)
                     pre["generator"] = generator_of(content)
+                if classifier_of(content) > mechanism_classes.CLASSIFIER:
+                    pre["classifier"] = classifier_of(content)
                 # v03.9.9 (H5): the research prompt layout (stable first, compact, single-encoded); an explicit 1-hour
                 # cache breakpoint only for improvement rounds of a campaign that can run two or more of them (same
                 # effort and stable prefix, so a later round can read what the first one wrote). Recoveries and

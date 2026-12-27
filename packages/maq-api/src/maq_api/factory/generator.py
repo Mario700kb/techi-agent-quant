@@ -979,6 +979,9 @@ def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str
     if leak is not None:
         raise GenerationError(f"the research context holds validation-span (V) data ({leak}): never shown to the "
                               "generator (OD-18, H1-D1)")  # fmt: skip
+    mark = _firewall.licensed([context, pre.get("objective")])
+    if mark is not None:
+        raise GenerationError(f"the request holds {mark}: COMEX data never reach a hosted model")
     raw = json.dumps(context, sort_keys=True, separators=(",", ":"))
     size = research.rendered_size(context) if version_of(pre) == GENERATOR_VERSION_V9 else len(raw.encode())
     if size > pre["budget"]["max_context_bytes"]:
@@ -1447,7 +1450,7 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
                 problems += assembly
             if v6 and spec is not None:  # v03.9.5: mechanism and execution capability (read from the rules)
                 spec_json = spec.model_dump(mode="json", exclude_none=True)
-                research_meta["mechanism"] = cands.mechanism_signature(spec_json, 3 if v9 else 1)
+                research_meta["mechanism"] = cands.mechanism_signature(spec_json, int(pre.get("classifier") or 3) if v9 else 1)
                 research_meta["execution"] = cands.mql5_parity(spec_json, pre["parity_indicators"])
                 # v03.10.2 (B3, C): the planned datasets' capabilities and the trading style, when pre-registered
                 problems += cands.dataset_problems(spec.bar_spread_readers(), pre.get("dataset_capabilities"))

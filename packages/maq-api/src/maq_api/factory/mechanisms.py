@@ -1,10 +1,18 @@
-"""Mechanism classifier 3 (``techi-mechanism-classifier/3``) and the canonical executable rule of a specification.
+"""Mechanism classifiers 3 and 4 (``techi-mechanism-classifier/N``) and the canonical executable rule of a specification.
 
 ``candidates.mechanism_signature`` versions 1 and 2 name a mechanism from the operands a condition reads. That puts a
 different mechanism under one name (a return inside a band read as a band break, a "not yet at the high" limit read as a
 breakout) and the same rule under two (z-score 20 crossing -2 is the close crossing the lower 20-bar band). Version 3 reads
 operand kind, comparison direction and side together, and keeps the rule itself next to the name. Versions 1 and 2 stay as
 they are: recorded campaigns keep their keys; only techi-generator/9 campaigns use version 3.
+
+Version 4 (2026-12-27, AQ #38) corrects names version 3 got wrong; version 3 stays for the campaigns recorded with it:
+
+* a volatility reading that CROSSES a level or its own average is a trigger (``volatility_cross``), not the state "volatile";
+* a price crossing a line a fixed share away from an average on the stretched side is a fade of the average, not a
+  crossing of it; the middle band is the average it is; a price written on the right with a factor reads as on the left;
+* ``failed_break`` needs a price that went beyond the level and a close that did not. Open below and close above a level is a
+  break of it, and "above 0.998 x the high, below the high" never touched it.
 
 Pure functions over a specification's rules: no result, no data, nothing stored.
 """
@@ -17,7 +25,9 @@ from collections.abc import Iterable, Mapping
 from typing import Any, Final
 
 CLASSIFIER: Final = 3
-CLASSIFIER_FORMAT: Final = "techi-mechanism-classifier/3"
+#: the classifier of NEW campaigns (``research.campaigns.classifier_of``); one campaign has one, two are never compared
+LATEST: Final = 4
+CLASSIFIERS: Final = (CLASSIFIER, LATEST)
 
 OHLC: Final = ("open", "high", "low", "close")
 CROSS: Final = ("cross_above", "cross_below")
@@ -39,6 +49,8 @@ TRIGGERS: Final = frozenset({"breakout_level", "session_range_break", "band_brea
 #: triggers read from indicator kinds the generators' catalog does not offer (``retest``, ``regime``): recognised in a
 #: recorded version, never suggested to a model that could not write them
 NOT_IN_CATALOG: Final = frozenset({"range_retest", "regime_change"})
+#: triggers only version 4 names
+SINCE_4: Final = frozenset({"volatility_cross"})
 #: a confirmation next to a trigger; the trigger only of a rule that has no other one
 WEAK_TRIGGERS: Final = frozenset({"candle_structure", "oscillator_state"})
 #: one line per trigger for the generator (what the name means; never a result)
@@ -58,9 +70,14 @@ MEANING: Final[dict[str, str]] = {
     "range_expansion_bar": "a wide bar",
     "regime_change": "the market state has just changed",
     "strength_cross": "adx crossing a level",
+    "volatility_cross": "atr or standard deviation crossing a level or its own average",
     "candle_structure": "the shape of the bar alone",
     "oscillator_state": "an rsi range alone",
 }
+
+
+def triggers(version: int = CLASSIFIER) -> frozenset[str]:
+    return TRIGGERS | SINCE_4 if version >= 4 else TRIGGERS
 
 
 def _kinds(spec: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
@@ -233,8 +250,18 @@ def _price_and_level(cond: Mapping[str, Any], side: str, tag: str, upper: bool) 
     return ("band_fade" if band else "extreme_fade") if above != buy else "level_room"
 
 
-def _tags(cond: Mapping[str, Any], side: str, kinds: Mapping[str, Mapping[str, Any]]) -> str:
+def _oriented(cond: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Version 4: ``level op f x price`` as ``price flipped-op (1/f) x level``, so a price is always on the left."""
+    price, factor = _operand(cond.get("right"))
+    if not isinstance(cond.get("right"), Mapping) or price not in OHLC or cond["left"] in OHLC or factor <= 0:
+        return cond
+    return {"op": _FLIP[str(cond["op"])], "left": price, "right": {"factor": 1 / factor, "of": cond["left"]}}
+
+
+def _tags(cond: Mapping[str, Any], side: str, kinds: Mapping[str, Mapping[str, Any]], version: int = CLASSIFIER) -> str:
     """The one tag of a canonical condition."""
+    if version >= 4:
+        cond = _oriented(cond)
     op, left = str(cond["op"]), str(cond["left"])
     other, factor = _operand(cond.get("right"))
     k, o = dict(kinds.get(left) or {}), dict(kinds.get(str(other)) or {})
@@ -262,6 +289,8 @@ def _tags(cond: Mapping[str, Any], side: str, kinds: Mapping[str, Mapping[str, A
     volatile = [x for x, d in ((kind, k), (okind, o))
                 if x in _VOLATILITY or (x == "sma" and str(d.get("source")) not in OHLC)]  # fmt: skip
     if volatile:
+        if cross and version >= 4:
+            return "volatility_cross"
         if factor > 1 and not above:
             return "volatility_cap"
         if (factor < 1 and above) or (other is None and above):
@@ -280,8 +309,8 @@ def _tags(cond: Mapping[str, Any], side: str, kinds: Mapping[str, Mapping[str, A
     if averages == 2:
         return "ma_cross" if cross else "trend_filter"
     if averages == 1 and (left in OHLC or other in OHLC):
-        if cross:
-            return "ma_cross"
+        if cross:  # a line below the average for a buy, above it for a sell: stretched away from it, or coming back
+            return "average_fade" if version >= 4 and factor != 1.0 and (factor < 1.0) == buy else "ma_cross"
         if factor != 1.0 and above != buy:  # beyond the average against the side; the other way only limits a chase
             return "average_fade" if (factor < 1.0) == buy else "price_vs_average"
         if factor == 1.0 and left == ("low" if buy else "high") and above != buy:
@@ -294,29 +323,34 @@ def _tags(cond: Mapping[str, Any], side: str, kinds: Mapping[str, Mapping[str, A
     return "price_vs_average" if left in OHLC or other in OHLC else "custom_condition"
 
 
-def _entry(entry: Mapping[str, Any], kinds: Mapping[str, Mapping[str, Any]]) -> dict[str, set[str]]:
+def _entry(entry: Mapping[str, Any], kinds: Mapping[str, Mapping[str, Any]], version: int = CLASSIFIER) -> dict[str, set[str]]:
     """tag -> the canonical condition texts that carry it, for one side."""
     side = str(entry.get("side"))
+    if version >= 4:  # the middle band is the average of its window
+        kinds = {n: {**d, "kind": "sma"} if (d.get("kind"), d.get("band")) == ("bollinger", "mid") else d for n, d in kinds.items()}
     out: dict[str, set[str]] = {}
     through: dict[str, set[bool]] = {}  # level -> on which side of it prices of this bar are
     texts: dict[str, set[str]] = {}
+    beyond: dict[str, dict[str, bool]] = {}  # version 4: level -> price field -> is it above
     crossed: dict[str, dict[str, bool]] = {}
     for raw in entry.get("all") or []:
         cond, used = canonical_condition(raw, kinds)
         known = {**kinds, **used}
         text = _text(cond)
-        out.setdefault(_tags(cond, side, known), set()).add(text)
-        level = _operand(cond.get("right"))[0]
+        out.setdefault(_tags(cond, side, known, version), set()).add(text)
+        level, factor = _operand(cond.get("right"))
         if cond["left"] in OHLC and level in known and _level(known[level]) and cond["op"] not in CROSS:
             through.setdefault(level, set()).add(cond["op"] in _UP)
-            texts.setdefault(level, set()).add(text)
+            if factor == 1.0 or version < 4:
+                texts.setdefault(level, set()).add(text)
+                beyond.setdefault(level, {})[str(cond["left"])] = cond["op"] in _UP
         if isinstance(cond.get("right"), str) and str((known.get(str(level)) or {}).get("kind")) in _AVERAGES:
             crossed.setdefault(str(level), {})[str(cond["left"])] = cond["op"] in _UP
     for average, fields in crossed.items():  # opened on one side of an average and closed on the other
         if fields.get("open") is not None and fields.get("close") == (side == "buy") != fields["open"]:
             out.setdefault("ma_cross", set()).update(t for t in out.get("price_vs_average", ()) if average in t.split())
     for level, sides in through.items():  # high above a level and close below it (or the mirror): crossed and lost
-        if len(sides) == 2:
+        if (len(sides) == 2) if version < 4 else _lost(beyond.get(level, {})):
             for tag in list(out):
                 out[tag] -= texts[level]
                 if not out[tag]:
@@ -325,19 +359,28 @@ def _entry(entry: Mapping[str, Any], kinds: Mapping[str, Mapping[str, Any]]) -> 
     return out
 
 
-def classify(spec: Mapping[str, Any]) -> dict[str, Any]:
-    """The mechanism of a specification under classifier 3, in the shape of ``candidates.mechanism_signature`` plus the
+def _lost(above: Mapping[str, bool]) -> bool:
+    """The bar went beyond a level and closed back: its high above and its close below, or the mirror."""
+    close = above.get("close")
+    return close is not None and above.get("low" if close else "high") is (not close)
+
+
+def classify(spec: Mapping[str, Any], version: int = CLASSIFIER) -> dict[str, Any]:
+    """The mechanism of a specification under classifier ``version``, in the shape of ``candidates.mechanism_signature`` plus the
     rule itself (``rules``) and the conditions that trigger it (``trigger``)."""
     from maq_api.factory.candidates import _exit_style
 
+    if version not in CLASSIFIERS:
+        raise ValueError(f"unknown mechanism classifier {version}")
     kinds = _kinds(spec)
-    found = {str(e.get("side")): _entry(e, kinds) for e in spec.get("entries") or []}
+    found = {str(e.get("side")): _entry(e, kinds, version) for e in spec.get("entries") or []}
     core: set[str] = set()
     context: set[str] = set()
     trigger: dict[str, list[str]] = {}
-    strong = any(set(tags) & TRIGGERS for tags in found.values())
+    known = triggers(version)
+    strong = any(set(tags) & known for tags in found.values())
     for side, tags in found.items():
-        mine = set(tags) & (TRIGGERS if strong else WEAK_TRIGGERS)
+        mine = set(tags) & (known if strong else WEAK_TRIGGERS)
         core |= mine
         context |= set(tags) - mine
         trigger[side] = sorted({t for tag in mine for t in tags[tag]})
@@ -350,12 +393,12 @@ def classify(spec: Mapping[str, Any]) -> dict[str, Any]:
     key = ("+".join(sorted(core)) or "no_trigger") + f"|{style}"
     variant_key = "+".join(sorted(core | context)) + f"|{sides}|{style}"
     return {"tags": sorted(core | context), "core": sorted(core), "context": sorted(context), "sides": sides,
-            "exit": style, "signature": _sha(["v3", key])[:16], "key": key,
-            "variant_signature": _sha(["v3", variant_key])[:16], "variant_key": variant_key,
-            "classifier": CLASSIFIER, "rules": canonical_rules(spec), "trigger": dict(sorted(trigger.items()))}  # fmt: skip
+            "exit": style, "signature": _sha([f"v{version}", key])[:16], "key": key,
+            "variant_signature": _sha([f"v{version}", variant_key])[:16], "variant_key": variant_key,
+            "classifier": version, "rules": canonical_rules(spec), "trigger": dict(sorted(trigger.items()))}  # fmt: skip
 
 
-def untried(tested: Iterable[str]) -> list[str]:
+def untried(tested: Iterable[str], version: int = CLASSIFIER) -> list[str]:
     """The trigger kinds a generated answer can express and no tested mechanism used (``tested`` = their core tags)."""
     seen = set(tested)
-    return sorted(t for t in TRIGGERS if t not in seen and t not in NOT_IN_CATALOG)
+    return sorted(t for t in triggers(version) if t not in seen and t not in NOT_IN_CATALOG)

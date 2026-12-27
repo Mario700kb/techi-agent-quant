@@ -416,6 +416,9 @@ class Preregistration(_Model):
     parent_campaign: Annotated[str, Field(pattern=r"^rc-[0-9]{4,6}$")] | None = None
     improvement: Improvement | None = None
     history: History | HistoryV2 | None = None
+    # the mechanism classifier of a techi-generator/9 research campaign recorded with one (``research.campaigns.classifier_of``).
+    # Absent: classifier 3, the earlier body, byte for byte (never serialized as null).
+    classifier: Literal[4] | None = None
     # v03.9.9 (H5): the research prompt layout (techi-generator/6) and an explicit prompt-cache breakpoint (priced
     # Claude profiles only, ``generator.prompt_cache_enabled``). Absent: the earlier body and prompt, byte for byte.
     prompt_layout: Literal["techi-prompt-layout/2"] | None = None
@@ -484,6 +487,12 @@ class Preregistration(_Model):
                              "campaign with the research prompt layout (parent_campaign)")
         if self.style is not None and not isinstance(self.style.get("id"), str):
             raise ValueError("style: a trading style block carries its id")
+        return self
+
+    @model_validator(mode="after")
+    def _classifier(self) -> Preregistration:
+        if self.classifier is not None and (self.generator != "techi-generator/9" or self.parent_campaign is None):
+            raise ValueError("a mechanism classifier belongs to a techi-generator/9 research campaign (parent_campaign)")
         return self
 
     @model_validator(mode="after")
@@ -684,7 +693,7 @@ def create(session: Session, raw: bytes, operator: str | None, *, approved_budge
     ):
         raise CampaignError("the improvement's parent version is not registered")
     body = pre.model_dump(mode="json")
-    for optional in ("parent_campaign", "improvement", "history"):
+    for optional in ("parent_campaign", "improvement", "history", "classifier"):
         if body.get(optional) is None:
             body.pop(optional)  # v03.9.4: unset = the earlier body, byte for byte
     if body.get("improvement") is not None and body["improvement"].get("memory") is None:

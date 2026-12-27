@@ -3,7 +3,7 @@
 ``techi-history/1`` names tested mechanisms by labels, lists ten lesson ids for each and covers one timeframe. This block
 gives, from the same eligible development evidence and the same lesson policy:
 
-* ``tested_mechanisms`` of the template's timeframe: the mechanism read from the rules (classifier 3), counts, and up to
+* ``tested_mechanisms`` of the template's timeframe: the mechanism read from the rules (the campaign's classifier), counts, and up to
   ``RULES_PER_MECHANISM`` tested rules with trades, net, stress net and the net without the market's own move;
 * ``other_timeframes``: the same mechanisms on the other timeframes, one line each, always with their timeframe: a hint,
   never a result for this one;
@@ -27,7 +27,6 @@ from maq_api.research import firewall
 from maq_api.services import config_versions as cv
 
 FORMAT: Final = "techi-history/2"
-CLASSIFIER: Final = 3
 RULES_PER_MECHANISM: Final = 3
 MAX_MECHANISMS: Final = 30
 MAX_OTHER: Final = 40
@@ -44,7 +43,7 @@ def _size(value: Any) -> int:
     return len(json.dumps(value, sort_keys=True, separators=(",", ":")).encode())
 
 
-def collect(session: Session, key: str, instrument: str | None) -> list[dict[str, Any]]:
+def collect(session: Session, key: str, instrument: str | None, classifier: int = mechanisms.CLASSIFIER) -> list[dict[str, Any]]:
     """Every evaluated version of the instrument in earlier campaigns with eligible development lessons, newest campaign
     first: its rules, its projected lessons and its development facts."""
     from maq_api.research import campaigns as rc
@@ -66,7 +65,7 @@ def collect(session: Session, key: str, instrument: str | None) -> list[dict[str
             if items:
                 out[version] = {"version": version, "campaign": str(d["key"]), "spec": spec, "lessons": items,
                                 "facts": rc._facts(session, evals[version]) or {},
-                                "mechanism": mechanisms.classify(spec)}  # fmt: skip
+                                "mechanism": mechanisms.classify(spec, classifier)}  # fmt: skip
     return list(out.values())
 
 
@@ -149,7 +148,7 @@ def elsewhere(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out[:MAX_OTHER]
 
 
-def untried(rows: list[dict[str, Any]], timeframe: str | None) -> list[dict[str, Any]]:
+def untried(rows: list[dict[str, Any]], timeframe: str | None, classifier: int = mechanisms.CLASSIFIER) -> list[dict[str, Any]]:
     """Trigger kinds without an evaluated version on ``timeframe`` (with the timeframes that did test them)."""
     where: dict[str, set[str]] = {}
     for r in rows:
@@ -157,7 +156,7 @@ def untried(rows: list[dict[str, Any]], timeframe: str | None) -> list[dict[str,
             where.setdefault(tag, set()).add(str(r["spec"].get("timeframe")))
     here = {t for t, found in where.items() if timeframe in found}
     return [{"trigger": t, "means": mechanisms.MEANING[t], "tested_on": sorted(where.get(t, set()))}
-            for t in mechanisms.untried(here)]  # fmt: skip
+            for t in mechanisms.untried(here, classifier)]  # fmt: skip
 
 
 def not_tested(session: Session, key: str, timeframe: str | None) -> list[dict[str, Any]]:
@@ -184,15 +183,16 @@ def not_tested(session: Session, key: str, timeframe: str | None) -> list[dict[s
     return out[:MAX_NOT_TESTED]
 
 
-def build(session: Session, key: str, template_id: str, *, diversity: bool = False) -> dict[str, Any] | None:
-    """The block of one initial generation (None: nothing tested before)."""
+def build(session: Session, key: str, template_id: str, *, diversity: bool = False,
+          classifier: int = mechanisms.CLASSIFIER) -> dict[str, Any] | None:  # fmt: skip
+    """The block of one initial generation (None: nothing tested before), named by the campaign's ``classifier``."""
     from maq_api.factory import candidates as cands
     from maq_api.research import campaigns as rc
     from maq_api.research import dev_lessons
 
     template = rc._spec_of(session, template_id) or {}
     instrument, timeframe = template.get("instrument"), template.get("timeframe")
-    every = collect(session, key, instrument)
+    every = collect(session, key, instrument, classifier)
     if not every:
         return None
     rows = [r for r in every if r["spec"].get("timeframe") == timeframe]
@@ -209,10 +209,10 @@ def build(session: Session, key: str, template_id: str, *, diversity: bool = Fal
         "format": FORMAT, "lessons": picked, "lesson_ids": [str(x["lesson_id"]) for x in picked],
         **({"shared": shared} if shared else {}),
         "tested_mechanisms": mine, "other_timeframes": other,
-        "untried_triggers": untried(every, timeframe), "not_tested": not_tested(session, key, timeframe),
+        "untried_triggers": untried(every, timeframe, classifier), "not_tested": not_tested(session, key, timeframe),
         "policy_sha256": dev_lessons.POLICY_SHA256,
         "retrieval": {"instrument": instrument, "timeframe": timeframe, "versions": len(rows),
-                      "versions_other_timeframes": len(every) - len(rows), "classifier": mechanisms.CLASSIFIER,
+                      "versions_other_timeframes": len(every) - len(rows), "classifier": classifier,
                       "campaigns": sorted({r["campaign"] for r in every}),
                       "rule": "every evaluated version of the instrument with eligible development evidence "
                               "(techi-dev-lesson/1 policy); mechanisms read from the rules"},

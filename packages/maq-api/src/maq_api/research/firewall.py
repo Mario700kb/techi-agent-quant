@@ -19,10 +19,16 @@ A generator-facing payload (``generator`` / ``hypothesis_generation``) is refuse
   sizes pass) (H1-D1 G4, 2026-12-08);
 * a key names a validation verdict, a gate, a benchmark percentile, a DSR or a trial count.
 Post-mortem outputs are stored with ``generator_visible: false`` and never re-enter a generator payload.
+
+EVERY consumer here is a hosted model, so for all of them (post-mortem too) a payload is refused when it carries anything
+made from COMEX data (``licensed``): the exchange forbids it whatever the span (the ``GRANTS`` of the COMEX module). The rule reads
+marks: formats, dataset, contract names, and the ``gc_`` prefix every figure of a flow rule has. A sentence without a mark is
+not recognised, so nothing made from COMEX data may be stored where lessons are built from.
 """
 
 from __future__ import annotations
 
+import itertools
 import re
 from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
@@ -48,6 +54,11 @@ _MONTH = re.compile(r"(?<![\d./-])((?:19|20)\d{2})-(0[1-9]|1[0-2])(?!\d|[./-]\d)
 _EPOCH_REFUSED: Final = frozenset({"V", "H"})
 _EPOCH_S: Final = (946_684_800, 4_102_444_800)
 _EPOCH_MS: Final = (946_684_800_000, 4_102_444_800_000)
+
+
+#: the marks of COMEX data and of anything made from them (``intelligence.flow_rules``, ``techi-comex-*``)
+LICENSED: Final = re.compile(r"techi-(?:comex|flow-|features-orderflow)|comex_gc_trades|GLBX\.MDP3|session_net_volume"
+                             r"|\bgc_[a-z]|\bGC\.[a-z]\.\d|\bGC[FGHJKMNQUVXZ]\d{1,2}\b")  # fmt: skip
 
 
 class FirewallRefused(ValueError):
@@ -146,8 +157,23 @@ def _date_class(text: str) -> str | None:
     return worst
 
 
+def licensed(payload: Any) -> str | None:
+    """The first mark of COMEX data anywhere in ``payload`` (keys and values); None when there is none."""
+    if isinstance(payload, dict):
+        parts: Iterable[Any] = itertools.chain.from_iterable(payload.items())
+    elif isinstance(payload, list | tuple | set | frozenset):
+        parts = payload
+    else:
+        found = LICENSED.search(str(payload))
+        return found.group(0) if found else None
+    return next((mark for part in parts if (mark := licensed(part)) is not None), None)
+
+
 def check(payload: dict[str, Any], consumer: str) -> dict[str, Any]:
-    """Refuse a generator-facing payload that leaks anything but D; return a summary of what was checked."""
+    """Refuse a generator-facing payload that leaks anything but D, and for every consumer one made from COMEX data;
+    return a summary of what was checked."""
+    if (mark := licensed(payload)) is not None:
+        raise FirewallRefused("licensed_data", f"{mark}: COMEX data and what is made from them never reach a hosted model")
     if consumer not in GENERATOR_FACING:
         return {"consumer": consumer, "generator_facing": False, "checked": 0}
     checked = 0

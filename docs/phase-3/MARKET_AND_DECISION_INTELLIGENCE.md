@@ -49,10 +49,12 @@ A section `market_context` in the snapshot of XAUUSD analyses. Production sends 
 
 `GET /ai-diagnostics/decision-statistics`; Diagnostics > "Decision statistics".
 
-- **By** agent, model, prompt and request version; the fused decision by fusion configuration and epoch.
+- **By** agent, model, prompt and request version; the fused decision by fusion configuration, epoch and request version.
 - **For** the trading session, the week, the month and all time, with 14 days, 8 weeks and 12 months of history.
 - **Figures:** valid answers, BUY / SELL / HOLD, share of calls, confidence, cost, the number of PAPER trades voted for, and the R of the fused decision.
-- **No R for one agent** (`techi-decision-statistics/2`): a trade has one result, whoever voted for it. At least two agents wanted it, and the calls that
+- **Unknown is not zero** (`techi-decision-statistics/3`): a cost is empty when no call has a known one (a model without a price), and a PAPER close without a
+  tick value (`profit_unknown`) is no result. `/ai-diagnostics` counts such closes in `window.result_unknown`.
+- **No R for one agent**: a trade has one result, whoever voted for it. At least two agents wanted it, and the calls that
   opened nothing are missing. For the same reason the page no longer shows a hit rate or win rate per agent.
 - **Uncertainty:** the number of cases and a 95 % interval that counts one session as one observation. No interval below 5 sessions.
 - **Not shown:** where the price went after a call. That needs OD-07. PAPER results depend on the entry rules.
@@ -100,6 +102,19 @@ recorded AI decisions in the open periods, so this first works for strategies re
 **Backtest link** (`intelligence/comex_replay.py`, `techi-comex-replay/1`): takes a Strategy Factory rule and its registered bars, prices each signal at the
 next open, and asks `techi-comex-value/1` whether the signals the flow opposes are worse, at 2 and at 4 seconds of delay. No verdict below 90 % flow
 coverage. Tested on synthetic data only: no strategy was run on the sample. The strategy's own stop, target and position rules are not replayed.
+
+**One decision after Fusion** (`intelligence/flow_filter.py`, `techi-flow-filter/1`, LAB): a decided BUY or SELL and its time against the flow known at that
+moment gives `keep`, `veto` or `no_opinion` with one reason, by the rules of `techi-comex-value/1` and the window of `techi-comex-replay/1`. Stale or missing
+flow and an expired signal (its own end, or older than the flow window) give no opinion, which leaves the decision as it is. It opens nothing, turns no
+side, has no size, stores nothing and no module imports it. It judges a trade about to be taken, so it needs the grant `automated_trading`, which is closed:
+every real datum is refused. Whether it is useful has not been measured.
+
+**A flow rule** (`intelligence/flow_rules.py`, `techi-flow-rule/1`, LAB, synthetic cells only) declares when and on which side: conditions on six
+figures (`gc_imbalance`, `gc_net_volume`, `gc_session_net_volume`, `gc_absorption`, `gc_exhaustion`, `gc_lead`), a window and a delivery delay, as a signal of
+its own or to confirm or veto a strategy's signals. It has no exit, size or cost. `evaluate` gives each decision only the flow known by then and returns the
+signals plus the columns `engine.run(external=)` reads. Real data need `internal_backtest`, `local_storage` and `derived_figures`; the last is closed. It is
+no factory strategy: `factory/spec.py` has no such operand. Every hosted agent's payload (generator, post-mortem) is refused by `research/firewall.py`
+(`licensed_data`) when it carries a mark of COMEX data: a `gc_` figure, a format, the dataset or a contract name. A sentence without a mark is not recognised.
 
 **The study** (`docs/phase-3/SF_COMEX_EDGE.md`): eight conditions of the flow and the filter of existing signals on 2024 to September 2025, one run, not started. A second
 plan does the same on one-minute bars and for protocol 6; it stays closed while the broker's M1 history is in quarantine.

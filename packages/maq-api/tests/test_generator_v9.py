@@ -28,6 +28,7 @@ from maq_api.research import (
     rule_screen,
     screening,
 )
+from maq_api.services import config_versions as cv
 
 from .test_factory_generator import FakeModel, answer
 from .test_factory_mtf_campaign import _db
@@ -98,6 +99,84 @@ def test_the_earlier_classifier_is_unchanged_and_never_mixed() -> None:
 def test_every_untried_trigger_has_a_meaning() -> None:
     left = mechanisms.untried(["band_fade"])
     assert left and "band_fade" not in left and all(mechanisms.MEANING[t] for t in left)
+    assert set(mechanisms.untried(["band_fade"], 4)) - set(left) == {"volatility_cross"} and mechanisms.MEANING["volatility_cross"]
+
+
+BREAK = {"hh20": {"kind": "highest", "source": "high", "period": 20, "exclude_current": True},
+         "atr14_sma50": {"kind": "sma", "source": "atr14", "period": 50},
+         "bb20_mid": {"kind": "bollinger", "source": "close", "period": 20, "band": "mid"}}  # fmt: skip
+
+
+@pytest.mark.parametrize(("rules", "three", "four"), [
+    # AQ #38, ce157f10: the crossing of the average volatility opens the trade, the bar's shape only gives the side
+    ([("atr14", "cross_above", (1.2, "atr14_sma50")), ("close", "gt", "open")], ["candle_structure"], ["volatility_cross"]),
+    ([("atr14", "gt", (1.2, "atr14_sma50")), ("close", "gt", "open")], ["candle_structure"], ["candle_structure"]),  # a state
+    # AQ #38, 9a1277fe: bought 0.4 % below the average
+    ([("close", "cross_below", (0.996, "ema20"))], ["ma_cross"], ["average_fade"]),
+    ([("ema20", "cross_above", (1 / 0.996, "close"))], ["ma_cross"], ["average_fade"]),  # the same rule, written the other way
+    ([("close", "cross_above", (1.004, "ema20"))], ["ma_cross"], ["ma_cross"]),
+    ([("close", "cross_above", "ema20")], ["ma_cross"], ["ma_cross"]),
+    ([("low", "lt", "bb20_mid"), ("close", "gt", "open")], ["candle_structure"], ["pullback_touch"]),  # as with sma20
+    # a level is lost only by a price that went beyond it
+    ([("open", "lt", "hh20"), ("close", "gt", "hh20")], ["failed_break"], ["breakout_level"]),
+    ([("close", "gt", (0.998, "hh20")), ("close", "lt", "hh20"), ("rsi14", "cross_above", 50)], ["failed_break", "oscillator"], ["oscillator"]),
+    ([("high", "gt", "hh20"), ("close", "lt", "hh20")], ["failed_break"], ["failed_break"]),
+])  # fmt: skip
+def test_classifier_4_names_the_trigger_and_3_keeps_its_names(rules: list[tuple[Any, ...]], three: list[str], four: list[str]) -> None:
+    conds = [{"op": op, "left": a, "right": {"factor": b[0], "of": b[1]} if isinstance(b, tuple) else b} for a, op, b in rules]
+    spec = _spec([{"side": "buy", "all": conds}])
+    spec["indicators"].update(BREAK)
+    old, new = cands.mechanism_signature(spec, 3), cands.mechanism_signature(spec, 4)
+    assert (old["core"], new["core"]) == (three, four)
+    assert (old["classifier"], new["classifier"]) == (3, 4) and old["signature"] != new["signature"] and old["rules"] == new["rules"]
+
+
+def test_the_signatures_of_classifier_3_are_pinned() -> None:
+    spec = _spec([{"side": "buy", "all": [{"op": "cross_below", "left": "close", "right": {"factor": 0.996, "of": "ema20"}}]}])
+    found = mechanisms.classify(spec)
+    assert (found["key"], found["signature"], found["variant_signature"]) == ("ma_cross|time", "977a13b3bc8b3d56", "0fb7d2b4d48a0bfb")
+    with pytest.raises(ValueError):
+        mechanisms.classify(spec, 5)
+
+
+def test_the_learning_page_names_every_version_with_one_classifier() -> None:
+    from types import SimpleNamespace
+
+    from maq_api.routes.research_learning import _version_facts
+
+    spec = _spec([{"side": "buy", "all": [{"op": "cross_below", "left": "close", "right": {"factor": 0.996, "of": "ema20"}}]}])
+    rows = SimpleNamespace(tuples=lambda: SimpleNamespace(all=lambda: [("a", spec), ("b", {"indicators": 1})]))
+    # the campaign recorded the name of classifier 3; an unreadable or missing specification is never guessed
+    contents = [("rc-1", {"generated": [{"version": "a", "mechanism": {"key": "ma_cross|time", "classifier": 3}}]})]
+    found = _version_facts(SimpleNamespace(execute=lambda _q: rows), contents, {"a": {}, "b": {}, "c": {}}, {}, {})
+    assert {v: f["mechanism"] for v, f in found.items()} == {"a": "average_fade|time", "b": "unknown", "c": "unknown"}
+
+
+def test_a_campaign_keeps_the_classifier_it_was_recorded_with() -> None:
+    nine = {"generator": "techi-generator/9"}
+    assert campaigns.classifier_of({"generation": {**nine, "classifier": 4}}) == 4
+    assert campaigns.classifier_of({"generation": {"generator": "techi-generator/8", "classifier": 4}}) == 1  # and refused at creation
+
+
+@pytest.mark.parametrize("classifier", [None, 3])
+def test_a_new_campaign_and_its_requests_use_classifier_4(world: dict[str, Any], classifier: int | None) -> None:  # noqa: F811
+    from .test_research_factory_integration import _child_pre
+
+    w = world
+    key = _start(w, generation=_new(w, **({"classifier": classifier} if classifier else {})), limits=_limits())
+    _tick(w, key)
+    assert _store(w, key, FakeModel(answer(v3_proposal(**WIDE))))["status"] == "done"
+    state, pre, used = _state(w, key), _child_pre(w, key), classifier or 4
+    assert state["generation"]["classifier"] == campaigns.classifier_of(state) == used
+    assert pre.get("classifier") == (4 if used == 4 else None) and ("classifier" in pre) == (used == 4)
+    with _db(w["client"]).session() as db:
+        spec = campaigns._spec_of(db, state["generated"][0]["version"])
+        assert spec is not None and state["generated"][0]["mechanism"]["signature"] == mechanisms.classify(spec, used)["signature"]
+        row = db.scalars(select(FactoryCandidate).order_by(FactoryCandidate.id.desc())).first()
+        assert row is not None and row.research["mechanism"]["classifier"] == used
+        for bad in ({"classifier": 5}, {"classifier": 4, "generator": "techi-generator/8"}):
+            with pytest.raises(cv.VersionError, match="classifier"):
+                campaigns._validate_generation(_new(w, **{"generator": "techi-generator/9", **bad}), db)
 
 
 # --------------------------------------------------------------------------- 2. the objective

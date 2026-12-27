@@ -279,7 +279,7 @@ def test_nothing_goes_to_a_hosted_model_without_its_own_permission(monkeypatch: 
 
 def test_no_live_module_reads_comex() -> None:
     allowed = {"features/orderflow.py", "research/comex.py", "intelligence/comex_value.py", "routes/market_context.py", "features/external.py",
-               "intelligence/comex_replay.py"}  # fmt: skip
+               "intelligence/comex_replay.py", "intelligence/flow_filter.py", "intelligence/flow_rules.py"}  # fmt: skip
     source = ROOT / "packages/maq-api/src/maq_api"
     users = {str(p.relative_to(source)) for p in source.rglob("*.py")
              if any(w in p.read_text() for w in ("features.orderflow", "import orderflow", "research.comex", "import comex", "comex_value", "comex_replay"))}

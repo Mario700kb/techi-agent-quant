@@ -15,7 +15,21 @@ classifier and refusals; generators 2 to 8 are byte-pinned by tests.
 | History | one timeframe, labels only | `techi-history/2` (`research/history_v2.py`): tested rules with trades, net, stress net and net without the market's move; the other timeframes, each entry labelled; trigger kinds nobody tested; ideas stopped before a test |
 | Ids | 64-character hashes | `#` + 8 characters in the prompt. The full ids stay in the pre-registration, and the reservation records what each short id stands for (`prompt_refs`) |
 
-One campaign uses one classifier (`campaigns.classifier_of`). Signatures of the two classifiers are never compared.
+One campaign uses one classifier (`campaigns.classifier_of`). Signatures of two classifiers are never compared.
+
+**Classifier 4** (2026-12-27, `mechanisms.classify(spec, 4)`) corrects names that 3 gives wrongly. A new `/9` campaign records
+`generation.classifier: 4`; a campaign without the key keeps 3, and so do its continuations. The output of 3 is pinned by tests.
+
+| Rule | 3 | 4 |
+|---|---|---|
+| ATR or band width crosses its average or a level (`ce157f10`) | `candle_structure` | `volatility_cross` |
+| Price crosses a scaled average on its far side, for example buy below `0.996 * ema20` (`9a1277fe`) | `ma_cross` | `average_fade` |
+| Middle Bollinger band against price | a band | the 20-bar average it is |
+| Scaled price on the right side of a comparison | not turned round | same as the other notation |
+| Open below and close above a level, or "near the high but below it" | `failed_break` | only a high beyond the level with a close back inside (or the mirror) is one |
+
+Still coarse: a buy when the price crosses below `1.004 * ema20` stays `ma_cross`. The Learning page names all versions with classifier 4,
+whatever was recorded with them.
 
 ## 2. Feasibility
 
@@ -90,7 +104,8 @@ campaign with `/9` can show that.
 - A rule that reads another instrument is not screened.
 - The screen needs the research input store of the api container, where the development dataset lies.
 - In an evolution campaign the names of the niches still come from classifier 1 (names only, nothing is compared).
-- Rollback: an earlier release does not know `/9`. Finish or stop `/9` campaigns first.
+- Rollback: an earlier release does not know `/9`. Finish or stop `/9` campaigns first. The same holds for a campaign with
+  `generation.classifier`: a release before classifier 4 refuses it, so api and research worker are deployed together.
 
 ## 6. The answer schema and the provider's limit
 
