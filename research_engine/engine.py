@@ -124,7 +124,7 @@ from collections import Counter, deque
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, time, timedelta
-from typing import Any, Final
+from typing import Any, Final, Protocol
 from zoneinfo import ZoneInfo
 
 from maq_api.factory import indicators as ind
@@ -377,24 +377,35 @@ def _closed_intervals(lo: datetime, hi: datetime,
     return merged
 
 
+class Market(Protocol):
+    """Another instrument than gold (``research_engine.market.Market``): the three things the engine holds as constants
+    for gold. None everywhere = gold, byte for byte."""
+
+    def rate(self, when: datetime) -> float: ...  # account currency per unit of the profit currency
+
+    def swap(self, side: str, volume: float, opened: datetime, closed: datetime) -> float: ...
+
+    def closed(self, lo: datetime, hi: datetime) -> list[tuple[datetime, datetime]]: ...
+
+
 def missing_open_minutes(previous_open: datetime, current_open: datetime, step: timedelta,
-                         holidays: Sequence[tuple[datetime, datetime]] = ()) -> float:  # fmt: skip
+                         holidays: Sequence[tuple[datetime, datetime]] = (), market: Market | None = None) -> float:  # fmt: skip
     """Open-market minutes without a bar between two consecutive bars (closed market time excluded)."""
     lo, hi = previous_open + step, current_open
     if hi <= lo:
         return 0.0
-    closed = sum(((min(hi, b) - max(lo, a)) for a, b in _closed_intervals(lo, hi, holidays) if a < hi and lo < b),
-                 timedelta())  # fmt: skip
+    shut = _closed_intervals(lo, hi, holidays) if market is None else market.closed(lo, hi)
+    closed = sum(((min(hi, b) - max(lo, a)) for a, b in shut if a < hi and lo < b), timedelta())
     return (hi - lo - closed).total_seconds() / 60
 
 
-def unsupported_gaps(bars: Sequence[Bar], step: timedelta,
-                     holidays: Sequence[tuple[datetime, datetime]] = ()) -> dict[int, float]:  # fmt: skip
+def unsupported_gaps(bars: Sequence[Bar], step: timedelta, holidays: Sequence[tuple[datetime, datetime]] = (),
+                     market: Market | None = None) -> dict[int, float]:  # fmt: skip
     """``{i: open minutes}`` for every bar i that follows an unsupported gap (bars[i - 1] -> bars[i])."""
     out: dict[int, float] = {}
     for i in range(1, len(bars)):
         if bars[i].time - bars[i - 1].time > step:
-            minutes = missing_open_minutes(bars[i - 1].time, bars[i].time, step, holidays)
+            minutes = missing_open_minutes(bars[i - 1].time, bars[i].time, step, holidays, market)
             if minutes >= UNSUPPORTED_GAP_MINUTES:
                 out[i] = minutes
     return out
@@ -741,7 +752,8 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
         reject_unsupported_gaps: bool = False, clock_rule: str | None = None,
         holiday_closures: Sequence[tuple[datetime, datetime]] = (), benchmark_context: bool = False,
         gap_policy: str | None = None, source_minutes: int | None = None,
-        external: Mapping[str, Sequence[float | None]] | None = None) -> Result:  # fmt: skip
+        external: Mapping[str, Sequence[float | None]] | None = None,
+        market: Market | None = None) -> Result:  # fmt: skip
     """Trade ``bars[start:end]`` (indicators read from bar 0); a position open at ``end`` is
     closed at the last bar's close at the exit-side price (reason ``boundary``).
 
@@ -750,12 +762,16 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
     ``holiday_closures``: documented closed time for the gap policy (``research_engine.holidays``);
     ``gap_policy`` ``source_minutes/1`` (WA-1 design R): partial buckets and the source-timeline gap rule, with
     ``source_minutes`` the source bar length (default: the template's bar length). None = the legacy semantics, byte
-    for byte; a partial bar is refused without the policy."""
+    for byte; a partial bar is refused without the policy.
+    ``market``: another instrument than gold. ``contract`` is then in the PROFIT currency; each result is converted at its
+    exit, the size at the entry, an open position at the mark; the commission is in the account currency already."""
     end = len(bars) if end is None else end
     check_supported(spec)
     if gap_policy not in (None, GAP_POLICY_SOURCE):
         raise ValueError(f"unknown gap policy {gap_policy!r}")
     source_policy = gap_policy is not None
+    if market is not None and (source_policy or holiday_closures or costs.timezone_rule or costs.rollover_utc):
+        raise ValueError("a market brings its own calendar and financing: complete bars only, no swap in the costs")
     partial_any = any(b.partial for b in bars)
     if partial_any and not source_policy:
         raise ValueError(f"partial bars need the gap policy {GAP_POLICY_SOURCE}")
@@ -810,6 +826,11 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
     stats_days = spec.costs.spread_statistics.trailing_days if spec.costs.spread_statistics else 28
     trailing = TrailingSpreads(stats_days)
     vpp = contract.value_per_price
+
+    def money(when: datetime) -> float:
+        """The value per price and lot in the account currency at ``when`` (gold: the constant itself)."""
+        return vpp if market is None else vpp * market.rate(when)
+
     skipped: Counter[str] = Counter()
     trades: list[Trade] = []
     equity: list[tuple[str, float]] = []
@@ -826,7 +847,7 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
         gaps = source_gaps(bars[:end], bar_step_minutes(spec), src_minutes, holiday_closures) if (
             reject_unsupported_gaps) else {}  # fmt: skip
     elif reject_unsupported_gaps:
-        gaps = unsupported_gaps(bars[:end], step, holiday_closures)
+        gaps = unsupported_gaps(bars[:end], step, holiday_closures, market)
     else:
         gaps = {}
     at_time = getattr(exits, "at_time", None)
@@ -913,7 +934,7 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
             price,
             reason,
         )
-        trade.gross = sign * (price - trade.entry_price) * vpp * trade.volume
+        trade.gross = sign * (price - trade.entry_price) * money(exit_at) * trade.volume
         trade.commission = costs.commission_per_lot * trade.volume
         trade.swap = _swap(trade, bars[trade.entry_index].time, exit_at)
         trade.net = trade.gross - trade.commission + trade.swap
@@ -928,6 +949,8 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
             cooldown_until = i + risk.cooldown_bars
 
     def _swap(trade: Trade, opened: datetime, closed: datetime) -> float:
+        if market is not None:
+            return market.swap(trade.side, trade.volume, opened, closed)
         return swap_charge(trade.side, trade.volume, opened, closed, costs, contract)
 
     # source_minutes/1: the open position's last known close (on its trigger side)
@@ -1031,14 +1054,14 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
                 skipped[levels] += 1
             else:
                 stop_dist, stop, target = levels
-                per_lot = stop_dist * vpp + costs.commission_per_lot
+                per_lot = stop_dist * money(bar.time) + costs.commission_per_lot
                 volume = (
                     _floor(risk.risk_per_trade * balance / per_lot, contract.volume_step)
                     if per_lot > 0
                     else 0.0
                 )
                 margin = (
-                    volume * contract.contract_size * fill / costs.margin_leverage
+                    volume * contract.contract_size * fill * (1.0 if market is None else market.rate(bar.time)) / costs.margin_leverage
                     if costs.margin_leverage and contract.contract_size
                     else 0.0
                 )
@@ -1122,7 +1145,7 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
             p = position
             mark = bar.close if p.side == "buy" else bar.close + spread_at(i)
             unrealised = (
-                (1.0 if p.side == "buy" else -1.0) * (mark - p.entry_price) * vpp * p.volume
+                (1.0 if p.side == "buy" else -1.0) * (mark - p.entry_price) * money(bar.time) * p.volume
             )
         equity.append((bar.time.isoformat(), round(balance + unrealised, 8)))
         # the next complete bar (i + 1 without a partial bar): the fill bar of a decision at i

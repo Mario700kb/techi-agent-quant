@@ -36,7 +36,7 @@ from typing import Any, Final
 
 from maq_api.factory import mt5_export
 from maq_api.factory import timezone as tz
-from maq_api.research import spans
+from maq_api.research import instrument_spans, instruments, spans
 from maq_api.research.jobs import PROTECTED_FROM
 
 FORMAT: Final = "techi-dataset/1"
@@ -158,12 +158,14 @@ def _utc_window(export: mt5_export.Export, rule: str | None) -> dict[str, Any]:
 
 
 def classify_proposal(
-    first: datetime | None, last: datetime | None, exposure: Iterable[Mapping[str, Any]]
+    first: datetime | None, last: datetime | None, exposure: Iterable[Mapping[str, Any]], instrument: str = instruments.GOLD
 ) -> dict[str, Any]:
     """OD-18 proposal (never an assignment). ``exposure``: recorded uses ``{kind, ref, start, end}`` (UTC)."""
     if first is None or last is None:
         return {"proposed_class": "U", "reason": "no verified UTC window: exposure cannot be checked", "exposed_by": [],
                 "operator_decision_required": True}  # fmt: skip
+    if instrument != instruments.GOLD:
+        return _classify_other(first, last, instrument)
     from . import (
         confirmatory_spans,  # MCI: the reserved confirmatory span E wins over every proposal but H
     )
@@ -210,6 +212,20 @@ def classify_proposal(
             "registered": registered, "llm_exposure": "pretraining_possible" if last < datetime(2026, 1, 1, tzinfo=UTC)
             else "unknown", "operator_decision_required": True,
             "note": "older data are not independent by default: V needs an operator decision and a span-register commit"}  # fmt: skip
+
+
+def _classify_other(first: datetime, last: datetime, instrument: str) -> dict[str, Any]:
+    """Another research instrument has periods of its own (``instrument_spans``). Gold's exposure record says nothing about it
+    and is not applied; a symbol outside the register gets no class at all."""
+    if instrument not in instruments.SYMBOLS:
+        return {"proposed_class": "U", "reason": f"{instrument}: not a registered research instrument", "exposed_by": [],
+                "operator_decision_required": True}  # fmt: skip
+    registered = instrument_spans.classify(first, last + timedelta(minutes=1), instrument)
+    whole = len(registered["spans"]) == 1 and not registered["unclassified_part"]
+    proposed = registered["span_class"] if whole or registered["span_class"] == "H" else "U"
+    return {"proposed_class": proposed, "exposed_by": [], "registered": registered, "operator_decision_required": True,
+            "reason": f"spans {registered['spans']} of {instrument}" + ("" if whole else ": trim the file to one span"),
+            "note": "LAB instrument: never a dataset of a factory campaign"}  # fmt: skip
 
 
 def build(data: bytes, *, source: str, provenance: str, timezone_rule: str | None = None,
@@ -273,7 +289,7 @@ def build(data: bytes, *, source: str, provenance: str, timezone_rule: str | Non
                                       "largest_intraday_gap_minutes", "ok")},
         "missing_intervals": _gaps(export), "coverage": _coverage(export.time), "time": {**q["timezone"], **utc},
         "prices": prices,
-        "classification": classify_proposal(first, last, exposure),
+        "classification": classify_proposal(first, last, exposure, str(export.meta.get("symbol") or instruments.GOLD)),
     }  # fmt: skip
     body["manifest_sha256"] = hashlib.sha256(
         json.dumps(body, sort_keys=True, default=str).encode()

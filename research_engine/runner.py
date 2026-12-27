@@ -96,7 +96,7 @@ from maq_api.factory import mt5_export
 from maq_api.factory.evidence import TIMEZONE_RULES
 from maq_api.factory.spec import StrategySpec
 from maq_api.factory.spec import load as load_strategy
-from maq_api.research import jobs, resolution, spans
+from maq_api.research import instruments, jobs, resolution, spans
 from maq_api.research.acquisition import clock as acquisition_clock
 from research_engine import backtest, engine, holidays
 
@@ -610,6 +610,8 @@ def check_strategy_source(
     strategy: StrategySpec, third_party: bool, provenance: dict[str, Any]
 ) -> None:
     """The strategy against the dataset's capabilities (H9 bar spread rule) and its clock."""
+    if strategy.instrument != instruments.GOLD:
+        raise RunError("instrument_not_gold", f"the strategy trades {strategy.instrument}")
     # H9: the planner's rule
     if third_party and resolution.compatibility("third_party", strategy) is not None:
         raise RunError(
@@ -643,6 +645,10 @@ def parse_source(dataset_raw: bytes, costing: Costing, third_party: bool, proven
     export = mt5_export.parse(
         dataset_raw, formats=(mt5_export.FORMAT, mt5_export.FORMAT_THIRD_PARTY)
     )
+    # this path holds gold's periods, sessions and money rules: another market is a LAB run (``research_engine.market_run``)
+    symbol = export.meta.get("symbol")
+    if symbol != instruments.GOLD:
+        raise RunError("instrument_not_gold", f"{symbol}: gold's periods and costs are never applied to another instrument")
     bars = third_party_bars(export) if third_party else backtest.load_bars(export, costing.rule)
     # 2. dataset selection: a research dataset ends before the protected boundary, or nothing runs
     if not bars:

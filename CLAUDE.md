@@ -665,6 +665,17 @@ Doc: `docs/phase-3/MARKET_AND_DECISION_INTELLIGENCE.md`; scorecard: `docs/phase-
   data is a counted trial and needs approval; `reliable` and `inconclusive` are never added up.
 - `intelligence/specialists.py` is a LAB comparison; it is imported by no live module.
 
+### Multi-asset research (LAB, OD-54)
+
+Doc: `docs/phase-3/SF_MULTI_ASSET.md`.
+- `research/instruments.py` is the ONE register of the six instruments. Never give an instrument a default, never use a gold value for another one, never apply
+  `SwapSnapshot` to another day; a changed contract is a new register. `instrument_spans` holds the periods of the five others; gold's register is never extended.
+- `engine.run(market=None)` is gold, byte for byte: never add an instrument's rule to the engine, it belongs in `research_engine/market.py`. The gold runner and the campaigns
+  refuse another symbol.
+- A real run goes only through `multi_asset.open_run` + `market_run.run`: approved plan sha256, one start, measured spread, checked sessions; a night without a dated financing row
+  stops it. Every unit adds to the programme's total. `CARRY_RELEASED`, `cross_market.GENERATOR_RELEASED` and `history_export.HISTORY_RELEASE` open only by the operator's decision.
+- `portfolio.Limits` are LAB values: never read or change a live limit there. No live module imports these modules.
+
 ## Research jobs and engine (IRE)
 
 - `maq_api.research.jobs`: job specs are closed typed DATA (no command / shell / path field), every reference a sha256;

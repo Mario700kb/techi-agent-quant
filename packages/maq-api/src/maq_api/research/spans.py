@@ -258,10 +258,17 @@ def classify(
     start: datetime | str, end: datetime | str, instrument: str = "XAUUSD"
 ) -> dict[str, Any]:
     """The class of the window ``[start, end)``: the most restrictive class it touches; uncovered parts are ``U``."""
+    body_spans, _, register_sha = _active()
+    return classify_in(body_spans, register_sha, start, end, instrument)
+
+
+def classify_in(
+    body_spans: tuple[Span, ...], register_sha: str, start: datetime | str, end: datetime | str, instrument: str
+) -> dict[str, Any]:
+    """The one classification rule, on a given register body (gold's, or ``instrument_spans`` for the other markets)."""
     lo, hi = _aware(start), _aware(end)
     if hi <= lo:
         raise ValueError("the window must end after it starts")
-    body_spans, _, register_sha = _active()
     touched: list[Span] = []
     covered: list[tuple[datetime, datetime]] = []
     for span in body_spans:

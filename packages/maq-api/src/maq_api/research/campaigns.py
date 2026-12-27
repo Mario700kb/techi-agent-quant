@@ -69,6 +69,7 @@ from maq_api.research import (
     evidence,
     firewall,
     history_v2,
+    instruments,
     jobs,
     lessons,
     qualification,
@@ -1234,6 +1235,10 @@ def _span_problem(stage: str, sha: str, rng: tuple[datetime, datetime] | None,
     """H1-D1 G3: why a registered dataset may not be a development or robustness dataset (its WHOLE range, as the
     research engine reads it, touches validation, hold-out or unclassified data), or None. An unregistered dataset is
     refused elsewhere (planner: ``dataset not registered``; runner: the dataset's own bars)."""
+    symbol = (manifest or {}).get("symbol")
+    if symbol is not None and symbol != instruments.GOLD:
+        return (f"{stage} dataset {sha[:12]} is {symbol}: campaigns, their templates and their costs are XAUUSD only "
+                "(another instrument is a LAB study: docs/phase-3/SF_MULTI_ASSET.md)")  # fmt: skip
     if rng is None:
         return None
     timeframe = str((manifest or {}).get("timeframe") or "").removeprefix("PERIOD_")

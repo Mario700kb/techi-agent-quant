@@ -1164,6 +1164,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-DATA-4 | P1 | 2010-2017 becomes development data | OD-18, OD-39 | **DECIDED 2026-12-23**, prepared, not active: HistData 2010-01 to 2017-11 without March 2013 is development only, for good; 2018-2021 and 2024-2025 are robustness; 2022-2023 stays validation; gates unchanged; [details](#od-data-4) |
 | OD-49 | P1 | Scalping PAPER: the operator's own risk values (protocol 5) | OD-46, AQ #31 | **DECIDED 2026-12-23** (operator): the limits of 2026-12-19 stay with protocols 1 to 4; protocol 5 takes its risk limits from the operator's configuration only. Virtual account; every lock unchanged; [details](#od-49) |
 | OD-52 | P1 | Scalping PAPER: a quicker trend and a checked entry (protocol 6) | OD-49, AQ #31 | **DECIDED 2026-12-24** (operator): PAPER only; it starts with the operator's activation; [details](#od-52) |
+| OD-54 | P2 | Research on six instruments (multi-asset), LAB | OD-50, OD-53 | **DECIDED 2026-12-27** (operator): developed in LAB; no historical run, export, installation or carry strategy; [details](#od-54) |
 | OD-53 | P1 | Market, COMEX and decision intelligence: development | OD-07 (stays open), OD-51 | **DECIDED 2026-12-26** (operator): developed, then installed the same day with v03.37.0-rc1 and v03.37.1-rc1, market context on; no data purchase; [details](#od-53) |
 | OD-51 | P1 | Intraday: usable NVIDIA answers, live entry rules in the prompt, a reserve plan | AQ #35, #38 | **DECIDED 2026-12-23** (operator): installed 2026-12-23 with v03.33.0-rc1; votes, quorum, thresholds and risk limits unchanged; [details](#od-51) |
 | OD-50 | P3 | The dollar/silver intraday hypotheses are closed | AQ #38 | **DECIDED 2026-12-23** (operator): B and A each had one LAB run and failed (NO-GO); no variant is created, no further research cycle starts without the operator's decision; gates unchanged; [details](#od-50) |
@@ -1896,6 +1897,17 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Not allowed:** a variant, an inversion or a new threshold of either rule. A control that did better is not a finding.
 - **Counted:** 2 selection trials and 18 executions, `docs/evidence/ledger/LAB_LOOKS.jsonl`; not in the production ledger.
 - **Unchanged:** G1 to G5, the hold-out, 2022-2023 (not read), production, Fusion, Intraday, Scalping.
+
+<a id="od-54"></a>
+### OD-54 · [P2] Research on six instruments (2026-12-27)
+
+- **Operator decision (2026-12-27, written):** develop multi-asset research in LAB for XAUUSD, EURUSD, USDJPY, US500, DE40 and XTIUSD: an instrument register, the
+  existing engine and factory rules per instrument, learning across markets, an export plan. M15 and H1 first; H4 and D1 supported.
+- **Not approved by it:** a historical run, the export of history, a data purchase, a third terminal, carry strategies without dated financing, an installation, any
+  change of Scalping, the active Fusion, risk limits, P1-2 or `main`. Gold stays the main focus.
+- **Result:** [SF_MULTI_ASSET.md](SF_MULTI_ASSET.md). No figure about any strategy exists.
+- **Open for the operator:** the right to use the broker's history for this research, the export plan by its sha256, and the correction of gold's weekend swap (9 nights a
+  week charged instead of 7, positions held over a weekend only).
 
 <a id="od-53"></a>
 ### OD-53 · [P1] Market, COMEX and decision intelligence: development (2026-12-26)
