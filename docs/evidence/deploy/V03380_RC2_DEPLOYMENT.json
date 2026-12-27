@@ -1,0 +1,36 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.38.0-rc2: a probability in every gold answer (measurement only); corrected Intraday statistics; mechanism classifier 4; 7 swap nights; research images without Perl",
+ "release_commit": "1fb7916ca82a (API, dashboard, research worker, research engine)",
+ "commits": [
+  "1fb7916"
+ ],
+ "approval": "operator, 2026-12-27 (chat): \"Miratoj instalimin e v03.38.0-rc2 nga commit-i 1fb7916\", with conditions; one was not met (an Intraday PAPER gold position was open), so the installation waited; second approval the same evening (\"po e lejoj instalimin\") with that position left open and untouched. Not to touch: MT5, Fusion, Scalping protocol 6, risk limits, DEMO/REAL locks",
+ "images": {
+  "api": "sha256:c065285c9abed74011d88c34e112b1f302d9627c55f909e2303f8b4222c087d6 (commit 1fb7916ca82a; grype 0 critical)",
+  "research_worker": "sha256:da802348e6b34f964763285a77e8a38f6d442ebb33c3db5817d49cbbb9c025bb (grype 0 critical)",
+  "research_engine": "sha256:0fa75b8537e4dbaf1699567ab8968f9ecdd7d96caf18611373d66232a3011d60 (sandbox; grype 0 critical)",
+  "others": "unchanged (mt5, mt5-ea, postgres, proxy)"
+ },
+ "previous_images": {
+  "api": "sha256:55a5fd8da183e14731b142d32e4d81426f1d5fa6da688bae8f8be9ff58fef96e (v03.37.1-rc1)",
+  "research_worker": "sha256:4f883e8529b631b6c3d3caa8c0712e528467e134349fe9d1f2e1d81fc7206794",
+  "research_engine": "sha256:0aa524da1fa15fec7b36c766536bd58a468d235af1c87590957042b1172a4b8f"
+ },
+ "dashboard": "release 04d3cf5d3dfe (commit 1fb7916ca82a; npm audit 0 high, 0 critical); before: 6589dc54b84d (commit 820577b45b7c)",
+ "settings": "two image lines of the research worker's environment file and the image of the research launcher; no Compose file, no host tool changed",
+ "qa": "Full CI (52145708818), Security (52145712220) and Fast (52145710007) success on 1fb7916. The first package, 47f7c53, was refused by the release scan: two Critical findings in Perl (CVE-2026-151128, CVE-2026-151129) in the research images; Perl was removed (b1c8ea2). Old and new engine gave identical results on four synthetic jobs. API, worker and engine: supply chain attested and verified. On the host: identity, dry runs of installation and rollback; the first dry run found the dashboard manifest missing from the package, it was added",
+ "migration": "none (0027)",
+ "backups": [
+  "techi-backup-20261227T185942Z (verified by techi-deploy)"
+ ],
+ "deploy": "2026-12-27, gold market closed (last quote 2026-12-24 18:44Z, opening about 23:02Z), no analysis, no campaign, one Intraday PAPER position open by approval: 18:59:20Z research worker recreated, once, after one restart of the research launcher; 19:01:32Z api container recreated, once; 19:01:42Z dashboard switched",
+ "observation": "5 minutes (to 19:06:49Z): clean, 0 restarts",
+ "post_checks": "facts and the open position identical before and after; only the api and the research worker changed; locks True/False/False; no error line in either log; classifier 4 in both, 7 swap nights a week in the worker, learning policy unchanged. Five agents with made-up answers in the installed image: a missing number, .55, 55 %, 0,55, a word, null and 7 all keep the answer and the fused BUY. Scorecard protocol 621034c36f44, OD-07 decision None. No AI call was made",
+ "rollback": "software.sh rollback (api image above, dashboard back to 6589dc54b84d), then worker_deploy.sh rollback (worker, engine and launcher). Dry runs passed",
+ "open": [
+  "no analysis has run with the probability yet: the first ones come after the market opens on 2026-12-27 about 23:02 UTC",
+  "OD-07 stays open: the scorecard measures nothing",
+  "market_session expects the Sunday opening an hour before the broker's (22:00 against 23:02 UTC); known, without effect: an old quote is never fresh"
+ ]
+}

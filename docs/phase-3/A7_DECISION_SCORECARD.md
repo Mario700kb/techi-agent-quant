@@ -3,7 +3,7 @@
 `techi-decision-scorecard/5`. Two questions, never added up: does each AI agent **know the direction**, and do its BUY and SELL **calls pay their costs**?
 
 - **State:** built and tested on synthetic data. **Closed for live data:** OD-07 is open
-  ([proposal](OD_07_SCORECARD_PROPOSAL.md)). Not installed.
+  ([proposal](OD_07_SCORECARD_PROPOSAL.md)). Installed with v03.38.0-rc2, where it measures nothing.
 - **It never ends and nothing waits for a date.** Every finished session is recorded once; the report may be read every day.
   Models, prompts, the snapshot, the fusion and the schedule may change at any time. Protocol 1 needed fixed versions, protocol
   2 one look on a fixed date; the operator refused both (2026-12-26). Protocol 3 had two sums; a check found a false verdict. Protocol 4 had only the
@@ -17,7 +17,7 @@ What needs no price is already visible without OD-07: [decision statistics](MARK
 ## The probability in every answer
 
 Every gold request ends with one more question: **the probability that the bid is higher 60 minutes from now** (`p_up_60m`, 0 to 1), for BUY, SELL and
-HOLD alike. In development since 2026-12-27, **not installed**.
+HOLD alike. In production since v03.38.0-rc2 (2026-12-27).
 
 - **Nothing reads it but this scorecard:** no vote, regime, stop, size, risk limit or schedule. A test compares the fused decision with and without it.
 - **A missing or impossible number never refuses an answer.** It is dropped and counted, never filled in.

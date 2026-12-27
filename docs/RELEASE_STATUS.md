@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03371_RC1_DEPLOYMENT.json`](evidence/deploy/V03371_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03380_RC2_DEPLOYMENT.json`](evidence/deploy/V03380_RC2_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.37.1-rc1: market context 2 for the Intraday agents; no PAPER result for one agent; scorecard protocol 4 (closed)** |
-| Commits | `820577b` |
-| Image digests (short) | api `55a5fd8d` |
-| Sandbox / engine identity | not recorded in this deployment record, engine `0aa524da` |
-| Backups | techi-backup-20261226T223724Z (verified by techi-deploy) |
-| Rollback target | software.sh rollback (api image above, dashboard back to e57c78876c64, the context stays on in its version 1). Dry run passed |
+| Release | **v03.38.0-rc2: a probability in every gold answer (measurement only); corrected Intraday statistics; mechanism classifier 4; 7 swap nights; research images without Perl** |
+| Commits | `1fb7916` |
+| Image digests (short) | api `c065285c`, research_engine `0fa75b85`, research_worker `da802348` |
+| Sandbox / engine identity | not recorded in this deployment record |
+| Backups | techi-backup-20261227T185942Z (verified by techi-deploy) |
+| Rollback target | software.sh rollback (api image above, dashboard back to 6589dc54b84d), then worker_deploy.sh rollback (worker, engine and launcher). Dry runs passed |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->

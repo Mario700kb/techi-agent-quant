@@ -24,7 +24,7 @@ research; Learning; risk settings; evaluation of the protected hold-out.
 or a fusion rule, and it is no evidence for a strategy. The report gives no price level and no trading rule, but it does say whether calls
 were right on average. Because it has no end, this holds for every session from the registration on, until the operator ends it.
 
-**What it needs first:** the probability is asked only after an installation. Without it, protocol 5 answers the question about the calls alone.
+**What it needs first:** the installation, done on 2026-12-27 (v03.38.0-rc2). The probability is asked in every gold analysis from the next opening on.
 
 **The smallest decision (2026-12-27).** One written sentence with the protocol's sha256. No new code beyond the reviewed constant that records the decision, no
 new page, service or schedule, no paid call.
@@ -38,7 +38,7 @@ new page, service or schedule, no paid call.
 | Known limit | An agent's usual lean is taken over all its versions. Only a rise far stronger than a normal year, starting together with a changed request, can turn that into a false verdict ([method](A7_DECISION_SCORECARD.md)) |
 | When it is stopped | The operator says so; the records stay |
 
-Order: install, ten sessions to see that the five agents give usable numbers (no price needed), then this decision. The ten sessions are a recommendation, not a condition: the
+Order: ten sessions to see that the five agents give usable numbers (no price needed), then this decision. The ten sessions are a recommendation, not a condition: the
 decision may be taken earlier, and the measurement starts with the first session after it.
 
 **What approval does not change:** the historical protected data stay closed; `FORWARD_DATA_POLICY` stays `None`; the narrow
