@@ -116,7 +116,7 @@ signals plus the columns `engine.run(external=)` reads. Real data need `internal
 no factory strategy: `factory/spec.py` has no such operand. Every hosted agent's payload (generator, post-mortem) is refused by `research/firewall.py`
 (`licensed_data`) when it carries a mark of COMEX data: a `gc_` figure, a format, the dataset or a contract name. A sentence without a mark is not recognised.
 
-**The study** (`docs/phase-3/SF_COMEX_EDGE.md`): eight conditions of the flow and the filter of existing signals on 2024 to September 2025, one run, not started. A second
+**The study** (`docs/phase-3/SF_COMEX_EDGE.md`): eight conditions of the flow and the filter of existing signals on 2024 to September 2025, one exploratory run on 2026-12-27: NO-GO for all eight conditions. A second
 plan does the same on one-minute bars and for protocol 6; it stays closed while the broker's M1 history is in quarantine.
 
 **Where it would connect, after licence and proof**

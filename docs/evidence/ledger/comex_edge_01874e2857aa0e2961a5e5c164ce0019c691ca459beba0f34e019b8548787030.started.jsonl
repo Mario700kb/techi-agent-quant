@@ -1,0 +1,5 @@
+{"at": "2026-12-27T09:05:38+00:00", "event": "started", "out": "result.json", "plan_sha256": "01874e2857aa0e2961a5e5c164ce0019c691ca459beba0f34e019b8548787030"}
+{"at": "2026-12-27T09:05:54+00:00", "event": "measured", "part": "flow", "rows": 27, "window": "2024"}
+{"at": "2026-12-27T09:06:10+00:00", "event": "measured", "part": "flow", "rows": 27, "window": "2025"}
+{"at": "2026-12-27T09:08:15+00:00", "event": "measured", "part": "filter", "templates": 3}
+{"at": "2026-12-27T09:08:15+00:00", "event": "finished", "result_sha256": "2e41f6128694540176a9350a2a1a648e6bd899ef71bd0406bf2517d1d74842d8"}

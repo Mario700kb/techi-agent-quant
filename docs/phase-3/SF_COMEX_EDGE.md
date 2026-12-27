@@ -4,6 +4,28 @@
 `research_engine/comex_cells.py`, `tools/research/comex_dataset.py`; the one-minute protocol is `research_engine/comex_m1_study.py`. Written before any result was seen. The plan's sha256 binds the
 hypotheses, the code and the data file; a run needs the operator's approval of that sha256 and happens once.
 
+## Result: NO-GO (2026-12-27, one exploratory run)
+
+Plan `01874e28…7030`, commit `cea2bf6`, 66 selection units, 138 executions, result `2e41f612…42d8` (local). Not void: the placebo does not pass.
+
+| Question | Scalping (5, 15 minutes) | Intraday (15, 60 minutes) |
+|---|---|---|
+| C01 to C08, original signals | NO-GO, all eight | NO-GO, all eight |
+| Edge before costs shown in both years | none | none |
+| Edge after the stressed costs | none | none |
+| Filter of existing signals | M5 template: NO-GO | M15 and H1 templates: INCONCLUSIVE, the flow changes too few of their signals to judge |
+
+* No row survives the correction for 54 tests. All eight conditions are REJECTED by the registered rule.
+* C08 (GC ahead) at 60 minutes shows an edge in 2025 only. It does not survive the correction and does not pay the stressed costs; with this many rows one such case is
+  expected by chance. It is no lead to follow.
+* It is not for lack of data: each of the 48 rows had at least 100 independent sessions, and each was precise enough to show an edge as large as its stressed costs.
+
+What it says: these eight conditions, read from the best quote and the trades and traded at the next bar of five minutes, are not tradable on XAUUSD at these costs. What it does not
+say: anything about seconds, about deeper levels of the book, or about a use other than these.
+
+**Consequences, as registered:** the conditions are closed, with no variant and no inverted signal; 2020 is not bought; no live subscription. The two open filter tests stay open and are not repeated
+on these data. The one-minute study was not run and stays closed.
+
 ## The data
 
 | | |
@@ -135,6 +157,9 @@ Gross (`gross`), net (`net_base`, `net_combined_stress`, `net_doubled`) and the 
 
 66 selection units (54 rows, 12 filter tests) and 138 executions (every one also one minute later, and 6 rows of the price alone), fixed before the run and recorded whatever comes out. They are added to the count of trials;
 nothing is reset. After the first result no condition, horizon, hour or threshold is added.
+
+After the run the LAB record holds 106 units and 196 executions; with the production ledger of 2026-12-25 (4681 and 5581) the programme stands at 4787 and 5777
+(`maq_api.research.lab_looks`). The LAB looks are reported and do not bind.
 
 ## Contract changes, gaps, clocks, costs
 

@@ -1908,7 +1908,9 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Third decision (same day, written):** install market context 2, scorecard protocol 4 and the statistics without an agent's R from `820577b`
   ([record](../evidence/deploy/V03371_RC1_DEPLOYMENT.json)). COMEX: internal research of TECHI SHPK, `tbbo` first; no download before the cost and
   the rights are confirmed; processing on own computers is to be preferred.
-- **Not approved by any of them:** a data purchase, real COMEX data, OD-07, paid AI calls, a change of weights, risk limits or `main`.
+- **COMEX decisions (2026-12-27, written):** GC history 2024-01 to 2025-09-24 bought (`mbp-1`, 71.19 USD) for local research with fixed rules; one run of the 66-trial study although one
+  required data check failed, therefore exploratory. Result: **NO-GO for all eight conditions**, 2020 not bought ([SF_COMEX_EDGE.md](SF_COMEX_EDGE.md)).
+- **Not approved by any of them:** another data purchase, COMEX data for AI or live use, OD-07, paid AI calls, a change of weights, risk limits or `main`.
 - **Result:** [MARKET_AND_DECISION_INTELLIGENCE.md](MARKET_AND_DECISION_INTELLIGENCE.md). The context is behind `TECHI_MARKET_CONTEXT`: off by default, on in production.
 - **Open for the operator:** OD-07 for the scorecard; the licence and a Databento key; a paid
   shadow for agents by function.
