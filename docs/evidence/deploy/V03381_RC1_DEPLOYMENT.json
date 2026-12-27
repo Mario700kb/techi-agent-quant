@@ -1,0 +1,34 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.38.1-rc1: OD-07 for the A7 decision scorecard only (one reviewed constant); nothing else changes",
+ "release_commit": "c56bf7ead16b (API); dashboard, research worker and engine stay at 1fb7916ca82a",
+ "commits": [
+  "c56bf7e"
+ ],
+ "approval": "operator, 2026-12-27 (chat): \"po e miratoj instalimin dhe regjistrimin e matjes OD-07\", in answer to: v03.38.1-rc1 from c56bf7e, API only, one restart, the Intraday PAPER gold position left open and untouched, then the registration of protocol 5. The decision itself (OD-07) was given in writing before it",
+ "images": {
+  "api": "sha256:8167c03752819d6bfb19a6ea0a0f62e04740ac1bf83145675e0b1a9742153793 (commit c56bf7ead16b; grype 0 critical)",
+  "research_worker": "sha256:da802348e6b34f964763285a77e8a38f6d442ebb33c3db5817d49cbbb9c025bb (unchanged)",
+  "research_engine": "sha256:0fa75b8537e4dbaf1699567ab8968f9ecdd7d96caf18611373d66232a3011d60 (unchanged)",
+  "others": "unchanged (mt5, mt5-ea, postgres, proxy)"
+ },
+ "previous_images": {
+  "api": "sha256:c065285c9abed74011d88c34e112b1f302d9627c55f909e2303f8b4222c087d6 (v03.38.0-rc2)"
+ },
+ "dashboard": "release 04d3cf5d3dfe (unchanged)",
+ "settings": "none changed",
+ "qa": "Full CI (52158651912), Security (52158654876) and Fast success on c56bf7e. Supply chain attested and verified. On the host: identity, dry runs of installation and rollback, the package proof in the new image",
+ "migration": "none (0027)",
+ "backups": [
+  "techi-backup-20261227T202412Z (verified by techi-deploy)"
+ ],
+ "deploy": "2026-12-27, gold market closed, no analysis, no campaign, one Intraday PAPER position open by approval: 20:25:38Z api container recreated, once",
+ "observation": "5 minutes (to 20:30:54Z): clean, 0 restarts",
+ "post_checks": "facts and the open position identical before and after; only the api changed; locks True/False/False; no error line. Registered at 20:31:10Z: protocol 621034c36f44, measured from the session that begins 2026-12-27 22:00Z; no session recorded yet, no quote read",
+ "rollback": "software.sh rollback (api image above). The scorecard is then closed again; its records stay",
+ "open": [
+  "the first probabilities of the five agents, both terminals and scalping are checked after the market opens (about 23:02Z)",
+  "maq-api a7 scorecard-update is a host command: it must run at least every two weeks",
+  "the dashboard still says that the price after a call needs OD-07: the figure stays off the dashboard by the scope; the sentence is corrected with the next dashboard release"
+ ]
+}

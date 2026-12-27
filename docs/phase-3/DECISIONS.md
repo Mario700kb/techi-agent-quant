@@ -1385,7 +1385,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   - No automatic change of a weight, the quorum, a prompt or a strategy from early results. No advantage is claimed without enough samples and evidence.
   - No freeze of development and no fixed end date.
 - **How it is applied:** the conditions are those of protocol 5, sha256 `621034c36f4491315a74ef4ca25c19256b49d74bb844832225e5fc0037de2cc4`, unchanged. `scorecard_live.OD07_DECISION` names the decision and this sha256; a changed protocol or scope needs a new one.
-  Reading starts with the first session after the registration, which needs an API image with this constant. If that is later than the first session after the approval, the sessions between are left out, not read afterwards.
+  Reading starts with the first session after the registration, which needs an API image with this constant. Done the same evening with v03.38.1-rc1 ([record](../evidence/deploy/V03381_RC1_DEPLOYMENT.json)): the first measured session is the first one after the approval, from 2026-12-27 22:00 UTC.
 - **Status: DECIDED for the scorecard; OPEN for the rest.** `counterfactual.FORWARD_DATA_POLICY` stays `None`. The custody options A/B above, the budget and the historical protected data are undecided.
 
 <a id="od-08"></a>

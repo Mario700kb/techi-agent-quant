@@ -14,16 +14,16 @@ The **current production state** is the generated section below (from the latest
 
 ### Current production state (generated)
 
-Generated from [`V03380_RC2_DEPLOYMENT.json`](evidence/deploy/V03380_RC2_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03381_RC1_DEPLOYMENT.json`](evidence/deploy/V03381_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.38.0-rc2: a probability in every gold answer (measurement only); corrected Intraday statistics; mechanism classifier 4; 7 swap nights; research images without Perl** |
-| Commits | `1fb7916` |
-| Image digests (short) | api `c065285c`, research_engine `0fa75b85`, research_worker `da802348` |
+| Release | **v03.38.1-rc1: OD-07 for the A7 decision scorecard only (one reviewed constant); nothing else changes** |
+| Commits | `c56bf7e` |
+| Image digests (short) | api `8167c037`, research_engine `0fa75b85`, research_worker `da802348` |
 | Sandbox / engine identity | not recorded in this deployment record |
-| Backups | techi-backup-20261227T185942Z (verified by techi-deploy) |
-| Rollback target | software.sh rollback (api image above, dashboard back to 6589dc54b84d), then worker_deploy.sh rollback (worker, engine and launcher). Dry runs passed |
+| Backups | techi-backup-20261227T202412Z (verified by techi-deploy) |
+| Rollback target | software.sh rollback (api image above). The scorecard is then closed again; its records stay |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->

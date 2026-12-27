@@ -2,8 +2,8 @@
 
 `techi-decision-scorecard/5`. Two questions, never added up: does each AI agent **know the direction**, and do its BUY and SELL **calls pay their costs**?
 
-- **State:** tested on synthetic data. **OD-07 is decided for it** (2026-12-27, [decision](DECISIONS.md#od-07), [scope](OD_07_SCORECARD_PROPOSAL.md)). It measures from the first session after
-  its registration, which needs an API image with the decision; v03.38.0-rc2 does not have it.
+- **State:** tested on synthetic data. **OD-07 is decided for it** (2026-12-27, [decision](DECISIONS.md#od-07), [scope](OD_07_SCORECARD_PROPOSAL.md)). Installed with v03.38.1-rc1 and
+  registered on 2026-12-27: it measures from the session that begins at 22:00 UTC that day.
 - **It never ends and nothing waits for a date.** Every finished session is recorded once; the report may be read every day.
   Models, prompts, the snapshot, the fusion and the schedule may change at any time. Protocol 1 needed fixed versions, protocol
   2 one look on a fixed date; the operator refused both (2026-12-26). Protocol 3 had two sums; a check found a false verdict. Protocol 4 had only the
