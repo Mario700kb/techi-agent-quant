@@ -48,6 +48,9 @@ FORMAT: Final = "techi-comex-edge-study/1"
 ENV: Final = "MAQ_COMEX_EDGE_STUDY_AUTHORIZED"
 XAU_M5: Final = "1a6e3a55e5c10bfa7a275162d5a04dbdb30cd35e234da793def0b76ae6f17ead"
 FIVE: Final = timedelta(minutes=5)
+FLAGGED: Final = ("2024-01-07", "2024-01-14", "2024-01-21", "2024-01-28", "2024-02-04", "2024-02-11", "2024-02-18", "2024-02-25", "2024-03-03", "2024-03-10",
+                  "2024-03-17", "2024-03-24", "2024-03-29", "2024-03-31", "2024-04-07", "2024-04-14", "2024-04-21", "2024-04-28", "2024-05-05", "2024-05-12",
+                  "2024-05-19", "2024-05-26", "2024-06-09", "2024-06-16", "2024-06-23", "2025-04-18")  # fmt: skip
 
 PLAN: Final[dict[str, Any]] = {
     "format": FORMAT,
@@ -56,9 +59,25 @@ PLAN: Final[dict[str, Any]] = {
     "data": {
         "xauusd": XAU_M5, "xauusd_note": "registered M5 export of the broker, development span",
         "comex": "Databento GLBX.MDP3 mbp-1, GC.v.0 (leading contract by the volume of the day before)",
-        "cells_sha256": None,  # the file of one-minute cells made by comex_cells; without it nothing can be approved
-        "dataset_checks": None,  # what comex_dataset said of that file: only a history that passed every check may be named here
-        "left_out_days": ["2024-09-18", "2025-09-17", "2025-09-24"],  # the vendor calls their quality degraded
+        "cells_sha256": "fc7c00049b646a361d636726a1c3af16a32744dd2f10350e21c30cde5c2ddf19",  # the one-minute cells made by comex_cells
+        "dataset_checks": "2026-12-27: 18 of 19 PASS on the days that are left; the one that fails is named in failed_check",
+        # A check that fails and cannot be mended without hindsight. ``decision`` is the operator's, in words and with its date; without it nothing runs
+        "failed_check": {
+            "name": "gc_and_xauusd_move_together_every_month", "months": ["2025-01", "2025-08"], "decision": None,
+            "why_kept": "both months pass every check of the clocks: futures and spot really came apart. The correlation of a month is known at its end "
+                        "and holds the moves after each event, so leaving the months out would favour the study (independent review, 2026-12-27)",
+        },
+        # days that failed a check of comex_dataset, or that the vendor calls degraded. Named by the checks alone, before any event was looked for
+        "left_out_days": ["2024-01-12", "2024-02-06", "2024-03-27", "2024-07-16", "2024-07-30", "2024-08-14", "2024-09-18", "2024-11-28", "2025-01-30",
+                          "2025-02-18", "2025-03-28", "2025-05-29", "2025-07-30", "2025-08-11", "2025-09-17", "2025-09-24", *FLAGGED],
+        "left_out_why": {
+            "degraded, says the vendor": ["2024-09-18", "2025-09-17", "2025-09-24"],
+            "rows that arrive before their event (a wrong clock)": ["2024-01-12", "2024-02-06", "2024-07-16", "2024-08-14", "2025-02-18", "2025-08-11",
+                                                                    "2025-09-17", "2025-09-24"],
+            "the last day of a contract, too thin for a figure every minute": ["2024-03-27", "2024-07-30", "2024-11-28", "2025-01-30", "2025-03-28",
+                                                                               "2025-05-29", "2025-07-30"],
+            "Sundays and holidays whose rows the vendor flags as unreliable (no study hours; the filter's signals come at all hours)": [*FLAGGED],
+        },
     },
     "windows": {"2024": ["2024-01-29", "2025-01-01"], "2025": ["2025-01-01", "2025-09-25"]},
     "bar_minutes": 5,
@@ -170,6 +189,12 @@ class Flow:
     low: float
     close: float  # middle of the best quote
     at: float | None = None  # the same at the close of the bar itself (C08 only)
+
+
+def left_out(plan: Mapping[str, Any]) -> Callable[[date], bool]:
+    """Days without a decision, an event, a control or a part in what is usual."""
+    days = {date.fromisoformat(d) for d in plan["data"]["left_out_days"]}
+    return lambda d: d in days
 
 
 def flows(bars: Sequence[engine.Bar], minutes: Mapping[int, comex_cells.Minute], late: int = 0, size: int = 5) -> list[Flow | None]:
@@ -325,13 +350,17 @@ def market(bars: Sequence[engine.Bar], minutes: Mapping[int, comex_cells.Minute]
     size, step = plan["bar_minutes"], timedelta(minutes=plan["bar_minutes"])
     kept = [b for b in bars if b.time + step <= window.end]
     v = factors.view(kept)
-    found = flows(kept, minutes, late, size)
+    out = left_out(plan)
+
+    def seen(later: int) -> list[Flow | None]:
+        return [None if out(t.date()) else f for f, t in zip(flows(kept, minutes, later, size), v.london, strict=True)]
+
+    found = seen(late)
     events, ready = conditions(v, found, step)
     if late:  # C08 has no earlier flow to read: the same events, entered one bar later
-        on_time, _ = conditions(v, flows(kept, minutes, 0, size), step)
+        on_time, _ = conditions(v, seen(0), step)
         events["C08_gc_ahead"] = [(i + 1, s) for i, s in on_time["C08_gc_ahead"] if i + 1 < len(v) and kept[i + 1].time - kept[i].time == step]
-    out = {date.fromisoformat(d) for d in plan["data"]["left_out_days"]}
-    known = [a if ok and t.date() not in out else None for a, ok, t in zip(v.atr, ready, v.london, strict=True)]
+    known = [a if ok and not out(t.date()) else None for a, ok, t in zip(v.atr, ready, v.london, strict=True)]
     return Market(replace(v, atr=known), base._ratio(v.atr), *base._bounds(kept, window), size, 20, events, real, _near_roll(v, found))
 
 
@@ -502,8 +531,8 @@ def spread_of() -> comex_replay.SpreadOf:
 
 
 def cells_of(minutes: Iterable[comex_cells.Minute], window: jobs.Window, plan: Mapping[str, Any] = PLAN) -> list[of.Cell]:
-    left_out = {date.fromisoformat(d) for d in plan["data"]["left_out_days"]}
-    return [c for m in minutes if m.trades and window.start <= (c := m.cell).start < window.end and c.start.date() not in left_out]
+    out = left_out(plan)
+    return [c for m in minutes if m.trades and window.start <= (c := m.cell).start < window.end and not out(c.start.date())]
 
 
 def judged(found: Sequence[Decision], cells: Sequence[of.Cell], opens: Mapping[datetime, float], engine_name: str, *, window: jobs.Window, source: str,
@@ -566,7 +595,7 @@ def filters(raw: bytes, minutes: Sequence[comex_cells.Minute], *, source: str = 
     for name, (timeframe, engine_name) in PLAN["filter"]["templates"].items():
         bars = prices if timeframe == "M5" else rule_screen.frame(raw, sha256=sha, rule=base.CLOCK, timeframe=timeframe)
         spec = strategy_spec.load(yaml.safe_load(_template(name).read_text()))
-        found = comex_replay.decisions(spec, bars, prices, window.start, window.end, spread_of(), engine_name)
+        found = [d for d in comex_replay.decisions(spec, bars, prices, window.start, window.end, spread_of(), engine_name) if not left_out(PLAN)(d.t0.date())]
         out[name] = judged(found, cells, opens, engine_name, window=window, source=source, reference=reference, resamples=resamples,
                            templates=len(PLAN["filter"]["templates"]))  # fmt: skip
     return out
@@ -614,8 +643,9 @@ def readiness(store: Path, cells: Path, plan: Mapping[str, Any] = PLAN) -> dict[
         kept = [b for b in bars if window.start <= b.time < window.end]
         v = factors.view(kept)
         first, last = plan["hours_london"]
-        inside = [f is not None for f, t in zip(flows(kept, by, 0, plan["bar_minutes"]), v.london, strict=True) if first <= t.hour < last]
-        out[name] = {"sessions": len(set(v.session)), "bars_in_hours": len(inside), "with_flow": sum(inside)}
+        away = left_out(plan)
+        inside = [f is not None for f, t in zip(flows(kept, by, 0, plan["bar_minutes"]), v.london, strict=True) if first <= t.hour < last and not away(t.date())]
+        out[name] = {"sessions": len({s for s in v.session if not away(s)}), "bars_in_hours": len(inside), "with_flow": sum(inside)}
     return out
 
 
@@ -623,6 +653,8 @@ def _require_authorization() -> str:
     plan = plan_sha256()
     if None in (PLAN["data"]["cells_sha256"], PLAN["data"]["dataset_checks"]) or os.environ.get(ENV) != plan:
         raise StudyRefused("not_authorized", f"{ENV} must name the approved plan {plan}")
+    if PLAN["data"]["failed_check"]["decision"] is None:
+        raise StudyRefused("failed_check", "a check of the dataset fails and the operator has not decided about it")
     return plan
 
 

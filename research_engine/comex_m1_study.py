@@ -48,7 +48,7 @@ PLAN: Final[dict[str, Any]] = {
         "release": None,  # the operator's decision that takes the file out of quarantine
         "comex": first.PLAN["data"]["comex"], "cells_sha256": first.PLAN["data"]["cells_sha256"],
         "dataset_checks": first.PLAN["data"]["dataset_checks"],
-        "left_out_days": first.PLAN["data"]["left_out_days"],
+        **{k: first.PLAN["data"][k] for k in ("left_out_days", "left_out_why", "failed_check")},
     },
     "bar_minutes": 1,
     "outcome": "signed move from that open to the open h minutes later, in ATR(14) of M1; no stop and no target",
@@ -93,6 +93,8 @@ def _require_authorization() -> str:
         raise StudyRefused("quarantined", "the broker's M1 history has not been released by the operator")
     if None in (PLAN["data"]["cells_sha256"], PLAN["data"]["dataset_checks"]) or os.environ.get(ENV) != plan:
         raise StudyRefused("not_authorized", f"{ENV} must name the approved plan {plan}")
+    if PLAN["data"]["failed_check"]["decision"] is None:
+        raise StudyRefused("failed_check", "a check of the dataset fails and the operator has not decided about it")
     return plan
 
 
@@ -149,7 +151,8 @@ def protocol_6(bars: Sequence[engine.Bar], minutes: Sequence[comex_cells.Minute]
         _require_authorization()
     window = window or first._window(PLAN["protocol_6"]["window"])
     m, replay = base.protocol_6(bars, window, market=False)  # authorized above, by this plan
-    found = signals_of(m, first.spread_of())
+    away = first.left_out(PLAN)
+    found = [d for d in signals_of(m, first.spread_of()) if not away(d.t0.date())]
     result = first.judged(found, first.cells_of(minutes, window, PLAN), {b.time: b.open for b in m.view.bars}, PLAN["protocol_6"]["engine"],
                           window=window, source=source, reference=reference, resamples=resamples, templates=1)  # fmt: skip
     return {**result, "replay": base.summary(replay)}

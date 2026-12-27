@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import random
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -247,6 +248,21 @@ def test_two_contracts_or_a_missing_minute_give_no_figure() -> None:
     assert study.flows(bars, minutes)[50] is None
 
 
+def test_what_is_left_out_touches_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    bars, minutes = world(60, 5, knows=3.0)
+    day = min(b.time.date() for b in bars if b.time - bars[0].time > timedelta(days=35))
+    plan = {**study.PLAN, "data": {**study.PLAN["data"], "left_out_days": [str(day)]}}
+    wild = {k: replace(m, buy=m.buy * 90, ofi=m.ofi * 90) if datetime.fromtimestamp(k, UTC).date() == day else m for k, m in minutes.items()}
+    a, b = (study.market(bars, x, window(bars), real=False, plan=plan) for x in (minutes, wild))
+    assert a.events == b.events and a.view.atr == b.view.atr  # not even as a part of what is usual on the days after it
+    assert all(x is None for x, t in zip(a.view.atr, a.view.london, strict=True) if t.date() == day) and any(a.view.atr)
+    assert a.events != study.market(bars, wild, window(bars), real=False, plan={**plan, "data": {**plan["data"], "left_out_days": []}}).events
+    out = study.left_out({"data": {"left_out_days": ["2024-02-06"]}})
+    assert [out(date.fromisoformat(d)) for d in ("2024-02-06", "2024-02-07")] == [True, False]
+    why = study.PLAN["data"]["left_out_why"].values()
+    assert {x for xs in why for x in xs} == set(study.PLAN["data"]["left_out_days"])  # each with its reason
+
+
 def test_the_plan_is_complete_and_bound() -> None:
     p = study.PLAN
     assert p["budget"]["selection_units"] == len(p["groups"]) * 3 * 2 + 12 == 66 and p["budget"]["executions"] == 2 * 66 + 3 * 2
@@ -267,6 +283,12 @@ def test_real_data_need_the_approved_plan(monkeypatch: pytest.MonkeyPatch, tmp_p
         study.market(bars, minutes, window(bars, 0))
     with pytest.raises(StudyRefused, match="not_authorized"):
         study.filters(b"", [])
+    failed = study.PLAN["data"]["failed_check"]
+    monkeypatch.setitem(study.PLAN["data"], "failed_check", {**failed, "decision": None})
+    monkeypatch.setenv(study.ENV, study.plan_sha256())
+    with pytest.raises(StudyRefused, match="failed_check"):  # the right plan, but nobody decided about the check that fails
+        study.run(tmp_path, tmp_path / "cells", tmp_path / "out.json")
+    monkeypatch.setitem(study.PLAN["data"], "failed_check", {**failed, "decision": "synthetic"})
     monkeypatch.setitem(study.PLAN["data"], "cells_sha256", None)  # a plan without its data cannot be approved
     monkeypatch.setenv(study.ENV, study.plan_sha256())
     with pytest.raises(StudyRefused, match="not_authorized"):
@@ -411,6 +433,22 @@ def test_a_change_of_contract_is_no_flow_and_no_move() -> None:
     assert both == [] and r.mixed_minutes == 1
 
 
+@pytest.mark.parametrize(("step", "lag", "shift"), [(0.0, 0, 0), (45.0, 0, 0), (45.0, 2, 600)])
+def test_the_step_between_two_contracts_is_no_move_of_the_price(step: float, lag: int, shift: int) -> None:
+    from tools.research import comex_dataset as tool
+
+    g, price, path = random.Random(4), 2000.0, []
+    for _ in range(3000):
+        price += g.gauss(0, 1.0)
+        path.append(price)
+    t0 = int(datetime(2024, 7, 2, tzinfo=UTC).timestamp())
+    cells = [cc.Minute(t0 + 300 * k - 65, "GCQ4" if k < 2000 else "GCZ4", x, x, x, x + (step if k >= 2000 else 0)) for k, x in enumerate(path)]
+    gold = SimpleNamespace(times=[datetime.fromtimestamp(t0 + 300 * (k - 1), UTC) for k in range(lag, 3000)], prices={"close": path[: 3000 - lag]})
+    (month,) = tool.months(cells, gold).values()  # type: ignore[arg-type]
+    assert month["available"] and month["shift_seconds"] == shift and month["correlation"] > 0.99
+    assert (month["correlation_unshifted"] > 0.99) == (lag == 0)
+
+
 def test_faults_are_counted_and_nothing_is_repaired() -> None:
     rows = [line(1), line(2, act="T", side="B", price=2000.1, size=1, seq=5), line(3, act="T", side="B", price=2000.1, size=1, seq=6),
             line(2, act="T", side="B", price=2000.1, size=1, seq=5), line(4, flags=4), line(5, bid=2000.2, ask=2000.1), line(6, instrument=9)]  # fmt: skip
@@ -418,6 +456,10 @@ def test_faults_are_counted_and_nothing_is_repaired() -> None:
     assert (r.backwards, r.duplicates, r.unreliable, r.crossed, r.wrong_contract, r.rows) == (1, 1, 1, 1, 1, 7)
     _, r = cc.add([HEAD + "\n", line(3), line(2, flags=8), line(4)], NAMES_)
     assert (r.backwards, r.unreliable) == (0, 1)  # one fault, counted once
+    early = line(2).split(",")
+    early[1] = str(int(early[0]) + 5)
+    _, r = cc.add([HEAD + "\n", line(1), ",".join(early), line(3, flags=4), line(86400)], NAMES_)
+    assert r.before_event == 1 and r.days == {"2024-06-04": [3, 1, 1], "2024-06-05": [1, 0, 0]}
     with pytest.raises(ValueError, match="missing"):
         cc.add(["a,b\n"], {})
 
@@ -479,7 +521,8 @@ def test_the_one_run_from_the_files_to_the_local_report(monkeypatch: pytest.Monk
     sha = hashlib.sha256(raw).hexdigest()
     (tmp_path / sha).write_bytes(raw)
     cc.write(tmp_path / "cells.csv", cells)
-    data = {"xauusd": sha, "cells_sha256": hashlib.sha256((tmp_path / "cells.csv").read_bytes()).hexdigest(), "dataset_checks": "synthetic"}
+    data = {"xauusd": sha, "cells_sha256": hashlib.sha256((tmp_path / "cells.csv").read_bytes()).hexdigest(), "dataset_checks": "synthetic",
+            "failed_check": {**study.PLAN["data"]["failed_check"], "decision": "synthetic"}}
     monkeypatch.setitem(study.PLAN, "data", {**study.PLAN["data"], **data})
     monkeypatch.setitem(study.PLAN, "windows", {"2024": ["2024-02-12", "2024-03-10"], "2025": ["2024-03-10", "2024-04-20"]})
     monkeypatch.setattr(base, "MARKS", tmp_path / "marks")

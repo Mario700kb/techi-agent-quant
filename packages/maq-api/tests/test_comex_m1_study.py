@@ -56,6 +56,11 @@ def test_the_quarantine_closes_every_path_to_a_price(monkeypatch: pytest.MonkeyP
         with pytest.raises(StudyRefused, match="quarantined"):
             closed()
     monkeypatch.setitem(study.PLAN["data"], "release", "synthetic")
+    monkeypatch.setitem(study.PLAN["data"], "failed_check", {"decision": None})
+    monkeypatch.setenv(study.ENV, study.plan_sha256())
+    with pytest.raises(StudyRefused, match="failed_check"):
+        study.run(*paths)
+    monkeypatch.setitem(study.PLAN["data"], "failed_check", {"decision": "synthetic"})
     with pytest.raises(StudyRefused, match="not_authorized"):  # a released file still needs the approval of the changed plan
         study.run(*paths)
 
@@ -117,7 +122,8 @@ def test_a_released_history_runs_from_the_files_to_the_report(monkeypatch: pytes
     sha = hashlib.sha256(raw).hexdigest()
     (tmp_path / sha).write_bytes(raw)
     cc.write(tmp_path / "cells.csv", cells)
-    data = {"xauusd": sha, "cells_sha256": hashlib.sha256((tmp_path / "cells.csv").read_bytes()).hexdigest(), "dataset_checks": "synthetic", "release": "synthetic"}
+    data = {"xauusd": sha, "cells_sha256": hashlib.sha256((tmp_path / "cells.csv").read_bytes()).hexdigest(), "dataset_checks": "synthetic", "release": "synthetic",
+            "failed_check": {"decision": "synthetic"}}
     monkeypatch.setitem(study.PLAN, "data", {**study.PLAN["data"], **data})
     monkeypatch.setitem(study.PLAN, "windows", {"2024": ["2024-02-13", "2024-02-24"], "2025": ["2024-02-24", "2024-03-08"]})
     monkeypatch.setitem(study.PLAN, "protocol_6", {**study.PLAN["protocol_6"], "window": ["2024-02-13", "2024-03-08"]})

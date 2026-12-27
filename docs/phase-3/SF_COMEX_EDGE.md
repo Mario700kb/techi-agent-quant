@@ -19,6 +19,23 @@ hypotheses, the code and the data file; a run needs the operator's approval of t
 Also checked before the plan can name the file: every month the second at which GC agrees best with the broker's five-minute closes must lie between 0 and +10. Below 0
 the broker's bar would open before the time it names, and the study could read flow that came after its own entry.
 
+### What was left out, and why (2026-12-27, before any event was looked for)
+
+The first run of the checks: 15 of 19 PASS. No limit was changed. A day that fails a check is left out by name (`PLAN["data"]["left_out_why"]`): as a decision, as an
+event, as a control, from the filter's signals and from what is "usual" on the days after it.
+
+| Check | What was found | What was done |
+|---|---|---|
+| Every session has its flow | 7 last days of an expiring contract are too thin for a figure every minute; the days before them are not | the 7 days are left out |
+| No row arrives before its event | 8 days hold rows with a wrong clock (less than one second) | the 8 days are left out |
+| Few unreliable rows | the vendor flags most rows of 24 Sundays of early 2024 and of two Good Fridays | the 26 days are left out; the limit now holds for every single day, not for the average of the file |
+| GC and XAUUSD move together every month | the tool counted the step between two contracts as a price move (defect, corrected with a test). January and August 2025 still fail: futures and spot really came apart | **the months stay in and the check stays FAIL** |
+
+Leaving the two months out would have made the check pass, and was tried first. The independent review refused it: the correlation of a month is known only at its end and
+holds the moves after each event, so the choice would favour the study. The clocks of both months pass every check.
+
+Now 18 of 19 PASS on 432 of 448 sessions. **The run waits for the operator's decision about this one check** (`failed_check.decision`); without it both studies refuse.
+
 ## What COMEX can add to the price
 
 XAUUSD at the broker is a quoted price without real volume (its tick volume counts price changes). GC adds four things:

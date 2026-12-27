@@ -86,6 +86,7 @@ class Report:
     wrong_contract: int = 0  # not the vendor's contract of that day
     mixed_minutes: int = 0
     contracts: list[tuple[str, int]] = field(default_factory=list)  # every change of contract with its first arrival, also a change back
+    days: dict[str, list[int]] = field(default_factory=dict)  # UTC day of arrival -> rows, unreliable rows, rows that arrive before their event
     clock: dict[int, tuple[str, list[float]]] = field(default_factory=dict)  # fifth minute -> contract, the middle at -REACH .. +REACH seconds
 
 
@@ -121,6 +122,7 @@ def add(lines: Iterable[str], names: Mapping[tuple[str, str], str]) -> tuple[lis
     mid_now, mid_time, grid = 0.0, 0, 0  # the last middle, when it arrived, and the next look at it
     at: dict[int, float] = {}
     grid_ns, oldest_ns = GRID * NS, OLDEST * NS
+    today, today_ends = [0, 0, 0], 0
 
     def look(second: int) -> None:
         if second % 60 == 0:
@@ -145,8 +147,13 @@ def add(lines: Iterable[str], names: Mapping[tuple[str, str], str]) -> tuple[lis
         r.rows += 1
         if not r.first:
             r.first = t
+        if t >= today_ends:  # a row that comes back from the day before stays with this day
+            today = r.days.setdefault(datetime.fromtimestamp(t // NS, UTC).date().isoformat(), [0, 0, 0])
+            today_ends = (t // (86400 * NS) + 1) * 86400 * NS
+        today[0] += 1
         if int(c[i_flag]) & UNRELIABLE:
             r.unreliable += 1
+            today[1] += 1
             bp = 0
             continue
         if t < arrived:
@@ -155,6 +162,7 @@ def add(lines: Iterable[str], names: Mapping[tuple[str, str], str]) -> tuple[lis
             arrived = t
         if t < int(c[i_event]):
             r.before_event += 1
+            today[2] += 1
         if t >= grid:
             while grid <= t and mid_time and grid - mid_time <= oldest_ns:
                 look(grid // NS)
