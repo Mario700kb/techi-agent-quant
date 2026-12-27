@@ -1,0 +1,126 @@
+# COMEX edge study: does the flow of GC know something the gold price does not?
+
+`techi-comex-edge-study/1`. LAB only. Code: `research_engine/comex_edge_study.py` (`PLAN` holds every number),
+`research_engine/comex_cells.py`, `tools/research/comex_dataset.py`; the one-minute protocol is `research_engine/comex_m1_study.py`. Written before any result was seen. The plan's sha256 binds the
+hypotheses, the code and the data file; a run needs the operator's approval of that sha256 and happens once.
+
+## The data
+
+| | |
+|---|---|
+| GC | Databento `GLBX.MDP3`, `mbp-1` (every trade and every change of the best quote), `GC.v.0`, 2024-01-01 to 2025-09-24, bought 2026-12-27 |
+| XAUUSD | the registered M5 export of the broker, `1a6e3a55…` (development span) |
+| Where | the operator's computer, outside Git. No server, no hosted model, no Learning, no generator |
+| 2020 | not bought: kept for the control of a result |
+
+`comex_dataset.py` checks the whole history with limits written beforehand and prints PASS or FAIL. It also makes the one-minute cells. A cell ends
+5 seconds before the full minute, by the time of ARRIVAL, so a decision at the close of a five-minute bar reads only what was there.
+
+Also checked before the plan can name the file: every month the second at which GC agrees best with the broker's five-minute closes must lie between 0 and +10. Below 0
+the broker's bar would open before the time it names, and the study could read flow that came after its own entry.
+
+## What COMEX can add to the price
+
+XAUUSD at the broker is a quoted price without real volume (its tick volume counts price changes). GC adds four things:
+
+| New | What it is | Where it is used |
+|---|---|---|
+| Who was in a hurry | the side of the aggressor of each trade | net volume, cumulative delta, exhaustion |
+| How much | contracts really traded | backed and unbacked moves |
+| What waited | size at the best bid and ask, and its changes | quote imbalance, absorption |
+| A second price | the futures market, where much of gold's price is made | GC ahead of XAUUSD |
+
+What is NOT new: that flow and price move together in the same minutes. This is strong and worthless, because it is known only when the move is
+over. So every hypothesis must beat bars on which the price moved the same way (check `price`). Without that check the study would sell price momentum as
+order flow. The same signal with the PRICE in the place of the flow (`price_only`) is measured on the same bars, hours, entry, horizons and costs and shown
+beside it: what one gets without buying COMEX data.
+
+`mbp-1` shows only the best level. Refilled (iceberg) orders and depth stay unseen: absorption is a proxy.
+
+## Hypotheses
+
+Decision: close of an M5 bar. Entry: next open. Horizons: 5 and 15 minutes (Scalping), 15 and 60 minutes (Intraday). z = the figure against its usual size in the
+same London hour of the 20 sessions before.
+
+| Id | Condition | Direction | Asked by |
+|---|---|---|---|
+| C01 | quote imbalance of 5 minutes, \|z\| >= 2 | with it | Order Flow Imbalance |
+| C02 | net volume of 15 minutes, \|z\| >= 2 | with it | Cumulative Volume Delta |
+| C03 | cumulative delta leaves its 60-minute range, the price does not | with the delta | CVD ahead of price |
+| C04 | strong net volume that does not move the price | against it | Absorption |
+| C05 | new 60-minute extreme without net volume | against the move | Exhaustion |
+| C06 | move of 1.5 ATR in 15 minutes, net volume agrees | the move goes on | Continuation |
+| C07 | the same move, net volume does not agree | the move comes back | Reversal |
+| C08 | GC moved further than XAUUSD between the same two full minutes, \|z\| >= 2 | XAUUSD follows | Divergence GC-XAUUSD |
+| C09 | C02 with yesterday's flow | - | negative control |
+| Filter | signals of the shipped M5, M15 and H1 templates with and without the flow | veto / confirm | Filter of existing signals |
+
+C01 to C08 are original signals of the flow, not filters. The templates of the filter part are test signals, not candidates: a strategy that was closed as NO-GO
+stays closed, and signals of protocol 6 need M1 bars.
+
+## GO / NO-GO
+
+A row (condition x horizon) passes only when, in 2024 AND in 2025: it survives Benjamini-Hochberg over all 54 rows; the lower 95 % bound of its edge is above
+0; it earns more than doubled spread and slippage; 3 of 4 folds are positive; at least 100 independent sessions; and every check holds:
+
+| Check | What it takes away |
+|---|---|
+| direction | the market only rose or fell that month |
+| volatility | the hour was only wilder |
+| hour | one single hour carries it |
+| overlap | one move counted many times |
+| doubled | gone when all costs double |
+| price | the flow only repeats the price: compared with bars of other sessions with the same move of 5 and 15 minutes, the same new extreme of 60 minutes and the same part of the day; what is left must also cover the stressed costs |
+| late | gone when the flow is read one minute later (C08: when the entry comes one bar later, with a lower bound above 0) |
+| roll | carried by the days around a change of contract |
+
+A filter test passes only when the kept signals beat the left out ones with the flow on time, with the flow one minute later, and after what the price moves
+of 5 and 15 minutes explain is taken away.
+
+* **GO**: a proposal to buy 2020 and repeat the passing rows there unchanged. Never a strategy, never PAPER.
+* **NO-GO**: these conditions are closed. 2020 is not bought, no live subscription, no second look with other numbers.
+* **INCONCLUSIVE**: only the amount of data is missing (sessions, or bars to compare with); said, not tuned.
+* **VOID**: the placebo passes. The method is wrong and no verdict of the study counts.
+
+Gross (`gross`), net (`net_base`, `net_combined_stress`, `net_doubled`) and the edge over the control are recorded for every row. Costs are profile `cp-0004`, as in
+`techi-scalp-edge-study/1`.
+
+## Trials
+
+66 selection units (54 rows, 12 filter tests) and 138 executions (every one also one minute later, and 6 rows of the price alone), fixed before the run and recorded whatever comes out. They are added to the count of trials;
+nothing is reset. After the first result no condition, horizon, hour or threshold is added.
+
+## Contract changes, gaps, clocks, costs
+
+| Risk | How it is handled |
+|---|---|
+| Change of contract | a bar with two contracts, or a window across the change, has no figure; the quote of the old contract is forgotten; check `roll` |
+| Clocks | cells close 5 seconds before the minute by arrival; the broker's clock is measured every month; a lead of GC shorter than one bar is a delay between two feeds and is not claimed |
+| Gaps | a missing minute gives no figure, never a guess; 98 % of the bars in the hours and 90 % of each session must have their flow |
+| Costs | `cp-0004` asks for a spread of 0.20 to 0.35 USD in these hours, more than the broker reports (the report is the lowest spread of a bar, not a price one gets), and slippage and commission on top. The stressed costs decide |
+
+## Splits
+
+Buy / sell, part of the day, volatility, trend of 4 hours, quarter and distance from a contract change are recorded for every row, after the decision. They describe. No split
+makes, saves or changes a verdict, and none becomes a rule or a hypothesis on these data.
+
+## The one-minute protocol (`techi-comex-m1-study/1`)
+
+Written at the same time, before any result of the first, and separate from it: the 66 trials do not change. It holds the same eight conditions and the placebo on a clock of
+one minute (horizons 1 and 5 minutes; 36 rows) and the signals of Scalping protocol 6, unchanged, with and without the flow (6 tests and one replay): 43 selection units, 90 executions.
+
+It is closed. The broker's M1 history of terminal 870 is in quarantine, and `PLAN["data"]["release"]` stays None until the operator releases the file for internal research by a reviewed
+change. A GO for protocol 6 is a proposal for a shadow test in PAPER, never a change of the protocol. Protocol 6 lost its costs on HistData M1 2018-2021, and at one minute the costs are
+a large part of the usual move: a GO is unlikely, and it is said here before the run.
+
+## The review
+
+An independent review on synthetic worlds (2026-12-27, before any result) found that the first version could print GO for flow that knows nothing beyond the price (C05, C01 and the
+filter), measured C08 across two clocks, and closed thin data as NO-GO. All were corrected before the plan was frozen, and the worlds are tests that must not give GO.
+The second look confirmed it, and that a true effect still reaches GO: beyond the price it must be about 1.1 to 1.2 times the stressed costs in both years. A NO-GO therefore says
+"not tradable at these costs", not "no information".
+
+## What leaves the computer
+
+The run prints GO / NO-GO / INCONCLUSIVE per hypothesis, the trial count and a hash. The figures stay in the local result file and its report (`*.RESULTS_LOCAL.md`): the exchange's rules on hosted
+AI are not settled (`research.comex.GRANTS`). Fixed rules and resampling only; no machine learning.

@@ -101,6 +101,9 @@ recorded AI decisions in the open periods, so this first works for strategies re
 next open, and asks `techi-comex-value/1` whether the signals the flow opposes are worse, at 2 and at 4 seconds of delay. No verdict below 90 % flow
 coverage. Tested on synthetic data only: no strategy was run on the sample. The strategy's own stop, target and position rules are not replayed.
 
+**The study** (`docs/phase-3/SF_COMEX_EDGE.md`): eight conditions of the flow and the filter of existing signals on 2024 to September 2025, one run, not started. A second
+plan does the same on one-minute bars and for protocol 6; it stays closed while the broker's M1 history is in quarantine.
+
 **Where it would connect, after licence and proof**
 
 | User | Interface that exists |

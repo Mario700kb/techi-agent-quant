@@ -658,6 +658,8 @@ Doc: `docs/phase-3/MARKET_AND_DECISION_INTELLIGENCE.md`; scorecard: `docs/phase-
   `databento_buy.py` buys only its approved lists, each under its own limit; another purchase needs the operator's approval and a reviewed change.
 - COMEX files stay on the operator's computer. A script that reads them prints PASS or FAIL, never a price or a derived figure: its output may reach
   a hosted model. `intelligence/comex_replay.py` is a LAB link to the factory's rules; a run on real data is a counted trial and needs approval.
+- `research_engine/comex_edge_study.py` / `comex_m1_study.py` (`docs/phase-3/SF_COMEX_EDGE.md`): each plan runs once, by its approved sha256; a changed plan is a
+  new plan, and none is changed after a result. The broker's M1 history stays closed until the operator releases it (`PLAN["data"]["release"]`).
 - `intelligence/specialists.py` is a LAB comparison; it is imported by no live module.
 
 ## Research jobs and engine (IRE)

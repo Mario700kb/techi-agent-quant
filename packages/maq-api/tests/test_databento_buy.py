@@ -35,7 +35,8 @@ class Vendor:
             return self.price
         if call == "batch.submit_job":
             day = "T00:00:00.000000000Z"
-            self.jobs.append({**fields, "id": f"J{len(self.jobs)}", "state": "done", "start": fields["start"] + day, "end": fields["end"] + day,
+            split = None if fields["split_duration"] == "none" else fields["split_duration"]  # as the vendor answers
+            self.jobs.append({**fields, "split_duration": split, "id": f"J{len(self.jobs)}", "state": "done", "start": fields["start"] + day, "end": fields["end"] + day,
                               "cost_usd": self.price, "record_count": 7, "billed_size": 9})  # fmt: skip
             if self.lose:
                 raise TimeoutError

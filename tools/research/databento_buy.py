@@ -115,7 +115,8 @@ def same(job: dict[str, Any], order: dict[str, str]) -> bool:
     symbols = job.get("symbols")
     named = ",".join(symbols) if isinstance(symbols, list) else str(symbols)
     return (job.get("dataset") == DATASET and named == order["symbols"] and job.get("encoding") == FORM["encoding"]
-            and all(str(job.get(k)) == order[k] for k in ("schema", "stype_in", "split_duration"))
+            and all(str(job.get(k)) == order[k] for k in ("schema", "stype_in"))
+            and str(job.get("split_duration")).lower() == order["split_duration"]  # the vendor answers "none" with null
             and all(str(job.get(k))[:19] in (order[k], order[k] + "T00:00:00") for k in ("start", "end")))  # fmt: skip
 
 
