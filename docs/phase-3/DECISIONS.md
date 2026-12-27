@@ -1910,9 +1910,11 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Volatility: NO-GO**, closed without a variant or a module ([SF_VOLATILITY_CHECK.md](SF_VOLATILITY_CHECK.md)).
 - **Installation: not done.** The final check refused the research images of `47f7c53`: two Critical findings in Perl (CVE-2026-151128, CVE-2026-151129). They were removed, not waived (`b1c8ea2`), and a badly written
   probability no longer costs an agent's vote (`1fb7916`). The approval names another commit, so the package of `1fb7916` waits for its own.
-- **Cycle 1: no candidate** ([SF_EDGE_DISCOVERY_1.md](SF_EDGE_DISCOVERY_1.md)). Five mechanisms compared, all refused before a run. No new scalping study on completed M1 and M5 candles, no protocol 7.
+- **Cycle 1: no candidate** ([SF_EDGE_DISCOVERY_1.md](SF_EDGE_DISCOVERY_1.md)). Five mechanisms compared, none run: **not measured**, not failed. No new scalping study on completed M1 and M5 candles, no protocol 7.
 - **Not approved by it:** the hold-out, M1's release from quarantine, COMEX with AI models, purchases, risk changes, DEMO or REAL, automatic installation of anything else.
-- **Open for the operator:** the installation of `1fb7916`; OD-07 for protocol 5.
+- **Second decision (same day, written):** install v03.38.0-rc2 from `1fb7916` if no Intraday or Scalping position is open, nothing is running and the images, dry runs, backup and broker hours are in order. No module, campaign, audit or
+  development cycle after it; every later piece of work needs a measurable research objective. The five refused hypotheses are recorded as not measured, the LAB defects that block a later experiment are listed apart.
+- **Open for the operator:** OD-07 for protocol 5 ([proposal](OD_07_SCORECARD_PROPOSAL.md)).
 
 <a id="od-56"></a>
 ### OD-56 · [P2] From general development to measuring value (2026-12-27)

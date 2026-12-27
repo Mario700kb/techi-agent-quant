@@ -1,20 +1,20 @@
 # Edge discovery, cycle 1 (2026-12-27)
 
 **Result: no candidate strategy, and no hypothesis is put forward for a counted run.** Five documented mechanisms were compared with our cost and history; all five are refused, the best one after an
-independent review of a finished plan. No trial was used beyond the approved volatility check. Decision [OD-57](DECISIONS.md#od-57).
+independent review of a finished plan. **All five are recorded as NOT MEASURED:** no price of ours was used for or against them, so none is a failed strategy and none counts as a trial. No trial was used beyond the approved volatility check. Decision [OD-57](DECISIONS.md#od-57).
 Order of work: mechanism, falsifiable hypothesis, information, size of the effect, cost, power, and only then a strategy. No direction was measured on a real price in this cycle.
 
 ## The threshold, set before the literature was read
 
 A published effect is compared with what our history can show: 80 % power plus the cost of our account. Below that it is refused, however good the paper is.
 
-| Hypothesis | Market | Published before cost | Needed here | Decision |
+| Hypothesis | Market | Published before cost | Needed here | Status |
 |---|---|---:|---:|---|
-| Balanced funds return to their weights at the end of the month | US500 | about 12 to 13 bp a day (derived; 16.9 bp for one standard deviation of the signal) | about 16 bp | Planned, reviewed, **refused** |
-| Japanese importers buy dollars at the 09:55 Tokyo rate on days divisible by five | USDJPY | about 1.8 bp of 2.7 on H1 bars | about 3 bp | Refused: 0.7 bp would be left after cost |
-| Premium in the night before payrolls, ISM and GDP | US500 | 7 bp, none measured after May 2018 | about 11 bp | Refused |
-| Hedging in the last half hour before the New York close | US500 | 2.7 bp a day; about 6 on large days | about 9 bp on large days | Refused |
-| Currency hedges of equity funds before the month-end London fixing | EURUSD, USDJPY | about 3.5 bp | 5.6 to 8.7 bp | Refused |
+| Balanced funds return to their weights at the end of the month | US500 | about 12 to 13 bp a day (derived; 16.9 bp for one standard deviation of the signal) | about 16 bp | **Not measured.** Planned, reviewed, not run |
+| Japanese importers buy dollars at the 09:55 Tokyo rate on days divisible by five | USDJPY | about 1.8 bp of 2.7 on H1 bars | about 3 bp | **Not measured.** 0.7 bp would be left after cost |
+| Premium in the night before payrolls, ISM and GDP | US500 | 7 bp, none measured after May 2018 | about 11 bp | **Not measured** |
+| Hedging in the last half hour before the New York close | US500 | 2.7 bp a day; about 6 on large days | about 9 bp on large days | **Not measured** |
+| Currency hedges of equity funds before the month-end London fixing | EURUSD, USDJPY | about 3.5 bp | 5.6 to 8.7 bp | **Not measured** |
 
 Read and dropped earlier: overnight drift (about zero in 2021 to 2025 by its own authors), the drift before FOMC (gone after 2015), currency fixings on all days, reversal after the London fixing (gone
 since the reform of 2015), oil inventories (our cost is 5.6 to 7.5 bp), gold auctions and gold's Asian hours (no usable evidence after 2015), Treasury auctions (no bond instrument).
@@ -62,14 +62,19 @@ The general finding of the cycle, more useful than any single idea:
 Found by the audit on synthetic worlds. The engine itself (entries, sides, costs, nights, gaps, clocks) passed 41 checks. **No recorded verdict changes:** the second to fourth make a test too easy, and every study that used
 them ended NO-GO; the first concerns a kind of rule that was never run. They must be corrected before the function is used again.
 
-| Where | What it does | Before which use |
-|---|---|---|
-| `cross_market` "above the random doubles" | An effect that is the same hour of every day can never pass: its doubles hold the effect | a rule that is an hour of the day |
-| `factors.hour_means` | With an event on nearly every day the control is a few bars: 46 % false at a nominal 5 % | events on more than about 20 % of the days |
-| `factors.outcomes`, `hour_means` | One control for a whole hour on M15: up to 80 % false | an M15 study that starts inside the hour |
-| `factors.evaluate` | The control's own error is left out: 9 % false with events on 20 % of the days | the same |
-| `portfolio` cap | After a booked loss the last permitted place is refused | the shared-risk replay |
-| `multi_asset.started` | Counts its own marks only: the volatility check's 7 units are missing | the next multi-asset plan; `LAB_LOOKS.jsonl` holds the right total |
+**Must be corrected before the next experiment that uses the function.** Such a plan is not approved without it, with a test on synthetic worlds:
+
+| # | Where | What it does | Blocks |
+|---|---|---|---|
+| L1 | `cross_market` "above the random doubles" | An effect that is the same hour of every day can never pass: its doubles hold the effect | a rule that is an hour of the day |
+| L2 | `factors.hour_means` | With an event on nearly every day the control is a few bars: 46 % false at a nominal 5 % | events on more than about 20 % of the days |
+| L3 | `factors.outcomes`, `hour_means` | One control for a whole hour on M15: up to 80 % false | an M15 study that starts inside the hour |
+| L4 | `factors.evaluate` | The control's own error is left out: 9 % false with events on 20 % of the days, 12 % on 50 % | the same as L2 |
+| L5 | `multi_asset.started` | Counts its own marks only: the volatility check's 7 units are missing | the next multi-asset plan; `LAB_LOOKS.jsonl` holds the right total |
+
+**Can wait:** L6, the `portfolio` cap: after a booked loss the last permitted place is refused. It concerns the shared-risk replay only and errs on the strict side.
+
+Nothing is corrected in advance: a correction belongs to the plan that needs it. A tested proposal for L1 is kept with the audit, outside Git.
 
 Bars are bids. Where the spread changes over the day, bid to bid shows a move that never happened (EURUSD from 17:00 to 20:00 New York: 1.8 bp). A raw effect is measured on the middle.
 
