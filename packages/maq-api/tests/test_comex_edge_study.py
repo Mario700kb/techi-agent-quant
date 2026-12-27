@@ -367,6 +367,8 @@ def test_a_filter_that_only_repeats_the_price_is_no_go(monkeypatch: pytest.Monke
     """The review's world: a bar's move goes on, and the aggressors traded with that move. ``confirm`` then keeps better signals, for free."""
     name = "SF-XAU-M5-MOM-001.v0.5.yaml"
     monkeypatch.setitem(study.PLAN["filter"], "templates", {name: study.PLAN["filter"]["templates"][name]})
+    # the rule reads one hour of cells; with the whole session before each decision the result is the same and takes five times as long
+    monkeypatch.setattr(study.comex_replay, "_SESSION", timedelta(minutes=90))
     bars, minutes = path_world(420, 5, "linear", 0.13)
     g = random.Random(1)
     for b in bars:
