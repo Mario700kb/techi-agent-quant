@@ -289,6 +289,29 @@ def test_an_unreadable_second_block_never_costs_the_entry_answer(monkeypatch: py
         agent.generate_signal({"symbol": "XAUUSD"})
 
 
+@pytest.mark.parametrize("written", [".55", "+0.55", "55%", "0,55", "1/2", "unknown", "0.5 // no view", "0.5, // no view\n", "\n .55", ""])
+@pytest.mark.parametrize("after", ["", ', "note": "p, {x}"'])
+def test_a_badly_written_probability_never_costs_the_vote(monkeypatch: pytest.MonkeyPatch, written: str, after: str) -> None:
+    from maq_core.config import load_config
+
+    from .conftest import REPO_ROOT
+
+    entry = json.dumps(research_signal(symbol="XAUUSD", action="BUY"))[:-1]
+    if written.endswith("\n"):
+        after = after.removeprefix(",")  # the comma stands before the comment
+    said = {"text": f'{entry}, "{analysis.PROBABILITY_KEY}": {written}{after}}}'}
+    monkeypatch.setattr(api_agents, "completion_for", lambda *a, **k: lambda *_: api_agents.ApiCall(said["text"], "m", None, {}))
+    account = {"claude": api_agents.ResolvedAccount("c", "claude", "m", 30, "not-a-key")}
+    (agent,) = analysis.build_provider_agents(load_config(REPO_ROOT / "config", {}), ["claude"], str(REPO_ROOT),
+                                              accounts=account)  # fmt: skip
+    answer = agent.generate_signal({"symbol": "XAUUSD"})
+    assert answer["action"] == "BUY" and analysis.PROBABILITY_KEY not in answer
+    assert answer["ignored_fields"] == [analysis.PROBABILITY_KEY] and answer.get("note") == ("p, {x}" if after else None)
+    said["text"] = said["text"].replace('"BUY"', "BUY", 1)  # nothing else is ever repaired
+    with pytest.raises(api_agents.MalformedResponseError):
+        agent.generate_signal({"symbol": "XAUUSD"})
+
+
 def test_the_cut_finds_only_the_top_level_key() -> None:
     cut = api_agents.without_top_level_key
     assert cut('{"a": {"k": 1}, "s": "\\"k\\": 2", "k": ?}', "k") == '{"a": {"k": 1}, "s": "\\"k\\": 2"}'

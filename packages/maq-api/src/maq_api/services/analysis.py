@@ -212,6 +212,20 @@ def drop_bad_probability(signal: dict[str, Any]) -> None:
         signal["ignored_fields"] = [*(signal.get("ignored_fields") or []), PROBABILITY_KEY]
 
 
+def without_written_probability(text: str) -> str | None:
+    """``text`` with the value of its top-level ``PROBABILITY_KEY`` replaced by null; None when the key is not there.
+
+    Used only after the answer could not be read (``.55``, ``55%``, ``0,55`` are no JSON): the measurement must not cost the
+    vote. The value ends at its line, at the closing brace or before the next key; ``drop_bad_probability`` then names it."""
+    at = api_agents.top_level_key(text, PROBABILITY_KEY)
+    if at is None:
+        return None
+    value = text.index(":", at + len(PROBABILITY_KEY) + 2) + 1
+    written = re.compile(r'\s*[^\s,}][^\n}]*?(?=\s*(?:,\s*"|\n|\}|$))').match(text, value)
+    rest = text[written.end() if written else value :]
+    return text[:value] + " null" + ("," if rest.lstrip().startswith('"') else "") + rest
+
+
 def drop_unused(signal: dict[str, Any], schema: dict[str, Any]) -> None:
     """Remove the unused fields of an answer that do not fit their own description, and name the ones that are missing or
     were removed in ``ignored_fields``. Nothing is repaired or filled in."""
@@ -2097,7 +2111,12 @@ def build_provider_agents(
 
         def parser(name: str, own: dict[str, Any]) -> Callable[[str], dict[str, Any]]:
             def parse(text: str) -> dict[str, Any]:
-                signal: dict[str, Any] = extract(text)
+                try:
+                    signal: dict[str, Any] = extract(text)
+                except ValueError:
+                    if (readable := without_written_probability(text)) is None:
+                        raise
+                    signal = extract(readable)
                 if name in EXTRA_AGENTS and isinstance(signal, dict):
                     signal["model"] = name  # the server knows who answered; a model's own name is never trusted
                     drop_unused(signal, own)

@@ -429,11 +429,8 @@ def completion_for(account: ResolvedAccount, deepseek: DeepSeekParams | None, *,
     raise ValueError(f"unknown provider {account.provider!r}")
 
 
-def without_top_level_key(text: str, key: str) -> str | None:
-    """``text`` cut before its top-level ``"key"`` and closed again; None when that key is not there.
-
-    Used only after the whole answer could not be parsed: what stands before the second question's block is the complete
-    entry answer (the block was asked for last). Nothing is repaired or guessed; the normal validation follows."""
+def top_level_key(text: str, key: str) -> int | None:
+    """Where the top-level ``"key":`` of the first object in ``text`` begins; None when it is not there."""
     start = text.find("{")
     if start < 0:
         return None
@@ -448,7 +445,7 @@ def without_top_level_key(text: str, key: str) -> str | None:
                 quoted = False
         elif char == '"':
             if depth == 1 and text.startswith(token, i) and text[i + len(token) :].lstrip().startswith(":"):
-                return text[start:i].rstrip().rstrip(",") + "}"
+                return i
             quoted = True
         elif char in "{[":
             depth += 1
@@ -456,6 +453,15 @@ def without_top_level_key(text: str, key: str) -> str | None:
             depth -= 1
         i += 1
     return None
+
+
+def without_top_level_key(text: str, key: str) -> str | None:
+    """``text`` cut before its top-level ``"key"`` and closed again; None when that key is not there.
+
+    Used only after the whole answer could not be parsed: what stands before the second question's block is the complete
+    entry answer (the block was asked for last). Nothing is repaired or guessed; the normal validation follows."""
+    at = top_level_key(text, key)
+    return None if at is None else text[text.index("{") : at].rstrip().rstrip(",") + "}"
 
 
 class ApiSignalAgent:
