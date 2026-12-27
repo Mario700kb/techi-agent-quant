@@ -1,4 +1,4 @@
-"""The A7 decision scorecard for the dashboard: reads the file of the host command (``intelligence.scorecard_display``), nothing else.
+"""The A7 decision scorecard for the dashboard: reads the file that the host command writes (``scorecard-update --display``), nothing else.
 
 No database, no quote, no calculation, and no import of the measurement: the page can never start one. A missing, damaged or foreign
 file is said; an old one is ``overdue``, which is also how a timer that stopped becomes visible.
