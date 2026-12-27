@@ -651,7 +651,7 @@ Doc: `docs/phase-3/MARKET_AND_DECISION_INTELLIGENCE.md`; scorecard: `docs/phase-
   never show it, a hit rate or a win rate for one agent. Price-based direction stays
   `od07_open`; an interval counts sessions, never single analyses.
 - `intelligence/scorecard*` (protocol 5) has no end date and no freeze; a session is recorded once and its figure never changes (the control
-  reads EARLIER sessions only). `scorecard_live.OD07_DECISION` stays None until the operator decides OD-07.
+  reads EARLIER sessions only). `scorecard_live.OD07_DECISION` names the operator's decision and the one protocol it covers: a changed protocol or scope needs a new decision.
 - `p_up_60m` (OD-56, `analysis.probability_question`, XAUUSD requests only) is measurement: never read it in a vote, regime, stop, size, limit, schedule or
   prompt. A bad one is dropped (`drop_bad_probability`), never repaired, never a reason to refuse an answer. Another wording is a new `PROBABILITY_EPOCH`.
 - `research/comex.GRANTS`: a use opens only with the reference of a written licence confirmation (a reviewed commit). `features/orderflow.py`

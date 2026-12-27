@@ -1119,7 +1119,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-04 | P0 | Host remote management on the production VM (M-05) | B (full RMM kept) | DECIDED 2026-12-09: residual risk accepted; token removed from the unit; platform token actions pending |
 | OD-05 | P0 | AI-agent privileges on production | — | Existing access retained; privilege acceptance pending |
 | OD-06 | P0 | Canonical hold-out boundary | — | **APPROVED A 2026-11-30** (implementation pending) |
-| OD-07 | P0 | Hold-out custody and budget | OD-06 | OPEN; **narrow scope directed 2026-12-15** (AI Fusion 2.1): new XAUUSD quotes after the operator's approval of the activation plan, for the listed shadow experiments and S0 only. Effective only from that approval (`config_versions` `data_use_authorization`). Historical protected data, custody and budget stay OPEN |
+| OD-07 | P0 | Hold-out custody and budget | OD-06 | OPEN; **narrow scope directed 2026-12-15** (AI Fusion 2.1): new XAUUSD quotes after the operator's approval of the activation plan, for the listed shadow experiments and S0 only. Effective only from that approval (`config_versions` `data_use_authorization`). **DECIDED 2026-12-27 for the A7 decision scorecard only** (protocol 5, new quotes from the first session after its registration). Historical protected data, custody and budget stay OPEN |
 | OD-08 | P1 | Role of the hold-out | OD-06 | **DECIDED 2026-12-03** (B: pre-registered confirmation + forward PAPER; qualification gates G1–G5 are not bypassed) |
 | OD-09 | P1 | Host of the research engine and hold-out evaluator | OD-07 | **DECIDED 2026-12-02**; **production Research Worker AUTHORIZED and INSTALLED 2026-12-04** on techi-bot (Docker; capacity checked); hold-out evaluator NOT covered |
 | OD-10 | P1 | How v03.5.1 ships (split Part A / Part B) | — | OPEN |
@@ -1376,7 +1376,17 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   continuous A7 decision scorecard (protocol 5): [OD_07_SCORECARD_PROPOSAL.md](OD_07_SCORECARD_PROPOSAL.md). It is closed in code
   (`scorecard_live.OD07_DECISION`). The operator refused a 13-week freeze (protocol 1) and a fixed waiting date (protocol 2) on
   2026-12-26, asked for a measurement that runs beside development, and kept OD-07 for a separate approval.
-- **Status: OPEN.** No written operator decision recorded; the custody options A/B above are also undecided.
+- **Operator decision (2026-12-27, written), for the scorecard only:** the continuous, prospective measurement of the AI agents is approved, from the first session after the approval. The operator's conditions:
+  - Only new quotes authorized for this evaluation. The existing protected history is not used.
+  - A period used for the evaluation no longer counts as untouched hold-out.
+  - The version of the model, the prompt and the context is kept for every decision.
+  - Measured: probability, direction, calibration, Brier score and the comparison with the baseline.
+  - The check of ten sessions runs beside the collection of evidence, not before it.
+  - No automatic change of a weight, the quorum, a prompt or a strategy from early results. No advantage is claimed without enough samples and evidence.
+  - No freeze of development and no fixed end date.
+- **How it is applied:** the conditions are those of protocol 5, sha256 `621034c36f4491315a74ef4ca25c19256b49d74bb844832225e5fc0037de2cc4`, unchanged. `scorecard_live.OD07_DECISION` names the decision and this sha256; a changed protocol or scope needs a new one.
+  Reading starts with the first session after the registration, which needs an API image with this constant. If that is later than the first session after the approval, the sessions between are left out, not read afterwards.
+- **Status: DECIDED for the scorecard; OPEN for the rest.** `counterfactual.FORWARD_DATA_POLICY` stays `None`. The custody options A/B above, the budget and the historical protected data are undecided.
 
 <a id="od-08"></a>
 ### OD-08 · [P1] What role does the hold-out play?
@@ -1915,7 +1925,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Not approved by it:** the hold-out, M1's release from quarantine, COMEX with AI models, purchases, risk changes, DEMO or REAL, automatic installation of anything else.
 - **Second decision (same day, written):** install v03.38.0-rc2 from `1fb7916` if no Intraday or Scalping position is open, nothing is running and the images, dry runs, backup and broker hours are in order. No module, campaign, audit or
   development cycle after it; every later piece of work needs a measurable research objective. The five refused hypotheses are recorded as not measured, the LAB defects that block a later experiment are listed apart.
-- **Open for the operator:** OD-07 for protocol 5 ([proposal](OD_07_SCORECARD_PROPOSAL.md)).
+- **OD-07 for protocol 5:** approved the same evening ([OD-07](#od-07)).
 
 <a id="od-56"></a>
 ### OD-56 · [P2] From general development to measuring value (2026-12-27)

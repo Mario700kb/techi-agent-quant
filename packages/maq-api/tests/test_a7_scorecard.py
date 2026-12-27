@@ -1,4 +1,4 @@
-"""A7 decision scorecard: the measurement on synthetic decisions, and the closed door to live data."""
+"""A7 decision scorecard: the measurement on synthetic decisions, and the narrow door to live data."""
 
 from __future__ import annotations
 
@@ -568,7 +568,7 @@ def test_the_offline_command_takes_synthetic_data_and_refuses_the_protected_wind
     assert cli.main(["a7", "scorecard", "--input", str(path)]) == 3
     assert cli.main(["a7", "scorecard-protocol"]) == 0
     shown = json.loads(capsys.readouterr().out)
-    assert shown["od07_decision"] is None and shown["protocol_sha256"] == sc.protocol_sha256()
+    assert shown["od07_decision"] == live.OD07_DECISION and shown["protocol_sha256"] == sc.protocol_sha256()
 
 
 # --------------------------------------------------------------------------- the live reader (synthetic rows only)
@@ -652,8 +652,23 @@ FROM = datetime(2027, 1, 4, 22, tzinfo=UTC)
 DAY = timedelta(days=1)
 
 
-def test_the_live_side_is_closed_in_the_shipped_code(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert live.OD07_DECISION is None and cf.FORWARD_DATA_POLICY is None
+def test_the_decision_covers_this_protocol_only_and_opens_nothing_else() -> None:
+    """Another protocol needs another decision of the operator: never edit the sha here to make a change pass."""
+    assert live.OD07_DECISION is not None and live.OD07_DECISION.endswith(f"protocol {sc.protocol_sha256()}")
+    assert cf.FORWARD_DATA_POLICY is None
+
+
+def test_nothing_is_read_before_the_registration(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(live, "_decision", lambda *a: pytest.fail("a quote was read"))
+    with db.session() as s:
+        add_run(s, 1, NOW + DAY)
+        for call in (lambda: live.update(s, "op", NOW + 9 * DAY, None), lambda: live.report(s, None)):
+            with pytest.raises(live.ScorecardClosed, match="not registered"):
+                call()
+
+
+def test_without_a_decision_the_live_side_is_closed(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(live, "OD07_DECISION", None)
     monkeypatch.setattr(live, "_decision", lambda *a: pytest.fail("a quote was read"))
     with db.session() as s:
         add_run(s, 1, NOW + DAY)
@@ -960,8 +975,9 @@ def test_a_plan_is_converted_from_pips_with_the_recorded_pip(db: Database, decid
         assert (vote.stop, vote.target, vote.ttl_minutes) == (3.0, 6.0, 60.0) and vote.payload is not None
 
 
-def test_the_host_commands_are_blocked_while_od07_is_open(db: Database, monkeypatch: pytest.MonkeyPatch,
-                                                          tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:  # fmt: skip
+def test_the_host_commands_are_blocked_without_a_decision(db: Database, monkeypatch: pytest.MonkeyPatch,
+                                                         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:  # fmt: skip
+    monkeypatch.setattr(live, "OD07_DECISION", None)
     monkeypatch.setenv("MAQ_HOME", str(tmp_path))
     monkeypatch.setenv("MAQ_API_DATABASE_URL", str(db.url))
     assert cli.main(["a7", "scorecard-register", "--operator", "op"]) == 3

@@ -1,6 +1,6 @@
 # OD-07 proposal: quotes for the A7 decision scorecard
 
-**Status: PROPOSAL, 2026-12-27. Not approved.** OD-07 stays OPEN in [DECISIONS](DECISIONS.md#od-07). The machine-readable
+**Status: APPROVED by the operator on 2026-12-27**, with the conditions in [DECISIONS](DECISIONS.md#od-07). For this scorecard only; the rest of OD-07 stays open. The machine-readable
 scope is `scorecard_live.SCOPE`; `maq-api a7 scorecard-protocol` prints it. This text is about protocol 5: continuous, without an
 end date and without any freeze. It replaces the proposals for protocols 1 to 4. New in it: each
 agent's stated probability of a rise, in every answer, HOLD included.
@@ -38,11 +38,10 @@ new page, service or schedule, no paid call.
 | Known limit | An agent's usual lean is taken over all its versions. Only a rise far stronger than a normal year, starting together with a changed request, can turn that into a false verdict ([method](A7_DECISION_SCORECARD.md)) |
 | When it is stopped | The operator says so; the records stay |
 
-Order: ten sessions to see that the five agents give usable numbers (no price needed), then this decision. The ten sessions are a recommendation, not a condition: the
-decision may be taken earlier, and the measurement starts with the first session after it.
+Order: the operator approved the measurement at once. The check of ten sessions, that the five agents give usable numbers, runs beside it.
 
 **What approval does not change:** the historical protected data stay closed; `FORWARD_DATA_POLICY` stays `None`; the narrow
 scope of AI Fusion 2.1 is unchanged; custody and budget of the hold-out stay open.
 
-**To approve,** the operator states in writing: scope and protocol sha256
+**What was approved:** the scope above and the protocol sha256
 `621034c36f4491315a74ef4ca25c19256b49d74bb844832225e5fc0037de2cc4`.

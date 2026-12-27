@@ -1,8 +1,9 @@
 """The scorecard's live side: the data gate, the registration, the daily record and the report. Host commands only.
 
-CLOSED. Live quotes lie in the protected window (OD-06 A); reading what happened after a decision needs a written
-operator decision on OD-07 for exactly ``SCOPE``. ``OD07_DECISION`` is one reviewed constant, never a setting. While it is
-None, ``register``, ``update`` and ``report`` refuse before they read a quote. ``status`` never reads one: votes and versions only.
+Live quotes lie in the protected window (OD-06 A); reading what happened after a decision needs a written operator decision
+on OD-07 for exactly ``SCOPE``. ``OD07_DECISION`` is one reviewed constant, never a setting: it names the decision of 2026-12-27
+and the one protocol it covers. Nothing before the first session after the registration is read. Were it None, ``register``,
+``update`` and ``report`` would refuse before they read a quote. ``status`` never reads one: votes and versions only.
 
 It is separate from ``counterfactual.FORWARD_DATA_POLICY`` (still None) and from the narrow OD-07 scope of AI Fusion 2.1:
 approving one opens none of the others.
@@ -50,7 +51,10 @@ from maq_api.services.analysis import PROBABILITY_EPOCH, PROBABILITY_KEY
 
 KIND: Final = "a7_scorecard"
 #: the operator's written OD-07 decision for SCOPE (its reference and date), or None = closed
-OD07_DECISION: Final[str | None] = None
+OD07_DECISION: Final[str | None] = (
+    "OD-07 for the A7 decision scorecard, operator 2026-12-27, protocol "
+    "621034c36f4491315a74ef4ca25c19256b49d74bb844832225e5fc0037de2cc4"
+)
 
 TAIL: Final = timedelta(minutes=max(sc.HORIZONS), seconds=sc.PROTOCOL["exit"]["max_wait_seconds"])
 #: rows of every instrument, about 81,000 a day (2026-12-25): twelve days in which a session can still be recorded
@@ -92,9 +96,10 @@ SPEC = cv.register(cv.KindSpec(KIND, mode="library", validate=_validate, label="
 
 
 def _require_decision() -> str:
-    if OD07_DECISION is None:
+    decision = OD07_DECISION
+    if decision is None:
         raise ScorecardClosed("OD-07 is open: no operator decision covers these quotes. Nothing was read")
-    return OD07_DECISION
+    return decision
 
 
 def _record(session: Session, key: str) -> dict[str, Any] | None:

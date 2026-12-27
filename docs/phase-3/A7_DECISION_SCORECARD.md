@@ -2,8 +2,8 @@
 
 `techi-decision-scorecard/5`. Two questions, never added up: does each AI agent **know the direction**, and do its BUY and SELL **calls pay their costs**?
 
-- **State:** built and tested on synthetic data. **Closed for live data:** OD-07 is open
-  ([proposal](OD_07_SCORECARD_PROPOSAL.md)). Installed with v03.38.0-rc2, where it measures nothing.
+- **State:** tested on synthetic data. **OD-07 is decided for it** (2026-12-27, [decision](DECISIONS.md#od-07), [scope](OD_07_SCORECARD_PROPOSAL.md)). It measures from the first session after
+  its registration, which needs an API image with the decision; v03.38.0-rc2 does not have it.
 - **It never ends and nothing waits for a date.** Every finished session is recorded once; the report may be read every day.
   Models, prompts, the snapshot, the fusion and the schedule may change at any time. Protocol 1 needed fixed versions, protocol
   2 one look on a fixed date; the operator refused both (2026-12-26). Protocol 3 had two sums; a check found a false verdict. Protocol 4 had only the
@@ -131,7 +131,7 @@ nothing here.
 
 ## Commands (host only)
 
-| Command | Reads | While OD-07 is open |
+| Command | Reads | Without a decision in the image |
 |---|---|---|
 | `maq-api a7 scorecard --input FILE` | a synthetic or authorized dataset, never from 2026-08-10 on | works |
 | `maq-api a7 scorecard-protocol` | nothing | works |
