@@ -1,4 +1,4 @@
-# TEMPLATE (OD-07, AQ #38). NOT INSTALLED, NOT ENABLED. Every hour, at a minute when no analysis, backup or health check starts. The command
+# TEMPLATE (OD-07, AQ #38). Every hour, at a minute when no analysis, backup or health check starts. The command
 # itself knows the New York session and its clock change: a session is recorded in the first start 4 h 07 min after its end (03:42 in
 # Tirana for most of the year), once; every other start records nothing and only renews what the dashboard shows.
 [Unit]

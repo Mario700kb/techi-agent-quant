@@ -1,0 +1,16 @@
+{
+ "format": "techi-host-operation/1",
+ "operation": "automatic record of the OD-07 scorecard: techi-scorecard.timer and its host script installed",
+ "source_commit": "07f9599 (files byte for byte)",
+ "approval": "operator, 2026-12-27 (written): \"Miratoj instalimin e timer-it për OD-07 nga commit-i 07f9599, pasi të kalojnë kontrollet pas hapjes së tregut\"; no restart of the api or of MT5, two TEST messages",
+ "condition": "checks after the market opened (23:02Z), all passed at 23:15-23:16Z: both terminals verified with a fresh gold quote; the Intraday PAPER gold position of 2026-12-24 expired by its own time limit at 23:02:03Z; Scalping P6 running with a new session baseline; the first analysis gave a valid vote and a probability of all five agents",
+ "installed": "2026-12-27T23:16Z; enabled, Persistent=yes; next start 2026-12-29 02:30Z",
+ "proofs": [
+  "dry run: registered, protocol unchanged, 0 sessions recorded or waiting",
+  "a failure on purpose and the recovery after it, in a separate outbox under the unit's own limits, marked TEST for Telegram",
+  "a missed start (stamp set 5 days back) was made up at once",
+  "the command records every missing session, each once (test_a_session_is_never_read_twice_and_a_failure_loses_only_its_own)"
+ ],
+ "unchanged": "every container (same ids), protocol 621034c36f44, its scope and its records",
+ "rollback": "release-scorecard-timer/install.sh remove; the records stay"
+}

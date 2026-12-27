@@ -1387,7 +1387,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **How it is applied:** the conditions are those of protocol 5, sha256 `621034c36f4491315a74ef4ca25c19256b49d74bb844832225e5fc0037de2cc4`, unchanged. `scorecard_live.OD07_DECISION` names the decision and this sha256; a changed protocol or scope needs a new one.
   Reading starts with the first session after the registration, which needs an API image with this constant. Done the same evening with v03.38.1-rc1 ([record](../evidence/deploy/V03381_RC1_DEPLOYMENT.json)): the first measured session is the first one after the approval, from 2026-12-27 22:00 UTC.
 - **Automatic record (operator, 2026-12-27, written):** a timer of the server starts the existing host command and sends a Telegram message when it fails; no extra AI call, no new module, no changed
-  criterion, no restart ([alerting.md](../../deploy/runbooks/alerting.md) section 1c).
+  criterion, no restart ([alerting.md](../../deploy/runbooks/alerting.md) section 1c). Installed on 2026-12-27 at 23:16Z after the checks of the market opening passed
+  ([record](../evidence/deploy/SCORECARD_TIMER_2026-12-27.json)): first two starts a night, hourly from v03.39.0 on so that the page stays current.
 - **Display in the dashboard (operator, 2026-12-27, written), an addition:** the progress and the recorded results may be SEEN, read-only, on AI & Fusion, Controls. The method, the data use and the forbidden
   uses do not change: no figure may change a weight, the quorum, a prompt, Learning, a strategy or a risk limit.
 - **How both additions leave the measurement whole:** the registered scope says "host command only; no route, no scheduler, no dashboard". It stays word for word, with its sha256 and every record, because a changed
