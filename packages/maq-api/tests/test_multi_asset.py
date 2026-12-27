@@ -9,12 +9,14 @@ import hashlib
 import itertools
 import json
 import random
+import subprocess
 import sys
 import tempfile
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -33,7 +35,7 @@ from maq_api.research import (
     portfolio,
     spans,
 )
-from research_engine import engine, market, market_run, runner
+from research_engine import engine, market, market_run, multi_asset_study, runner
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "tools" / "research"))
@@ -89,8 +91,9 @@ def test_the_register_agrees_with_the_terminals_tick_value() -> None:
 
 def test_a_published_average_never_starts_a_run() -> None:
     for row in instruments.REGISTRY:
-        assert "spread_not_measured" in instruments.run_blockers(row)
-    assert all("sessions_of_the_past_not_checked" in instruments.run_blockers(instruments.get(s)) for s in OTHERS)
+        assert row.spread.basis == "measured" and "June 2026" in row.spread.source
+        published = replace(row, spread=replace(row.spread, basis="indicative"), sessions=replace(row.sessions, history="unverified"))
+        assert instruments.run_blockers(published) == ["spread_not_measured", "sessions_of_the_past_not_checked"]
     assert instruments.CARRY_RELEASED is False
 
 
@@ -242,7 +245,7 @@ def simple(symbol: str, timeframe: str = "H1", max_bars: int = 3) -> StrategySpe
 def cost_file(symbol: str, **changes: Any) -> bytes:
     row = instruments.get(symbol)
     body = {"format": market_run.COSTS_FORMAT, "instrument": symbol, "registry_sha256": instruments.REGISTRY_SHA256,
-            "spread": {"basis": "measured", "source_sha256": "b" * 64, "hours": {str(h): [row.spread.value, row.spread.value * 2] for h in range(24)}},
+            "spread": {"basis": "measured", "measured": ["2026-06-01", "2026-06-30"], "source_sha256": "b" * 64, "hours": {str(h): [row.spread.value, row.spread.value * 2] for h in range(24)}},
             "slippage": {"value": row.slippage.value, "basis": "assumption", "source": "test"},
             "commission": {"value": 0.0, "basis": "documented", "source": "test"},
             "scenarios": {"base": {"spread_multiplier": 1, "slippage_multiplier": 1, "commission_add": 0},
@@ -346,13 +349,14 @@ WINDOW = ("2019-03-04T00:00:00+00:00", "2019-06-29T00:00:00+00:00")
 
 
 SHA = "c" * 64
+SMALL = {"dataset": SHA, "costs": SHA, "rates": {}}
 
 
 def a_plan(specs: list[StrategySpec], inputs: dict[str, Any] | None = None, **changes: Any) -> dict[str, Any]:
-    units = [{"mechanism": "m1", "instrument": s.instrument, "timeframe": s.timeframe, "strategy_version": s.version_id()} for s in specs]
+    units = [{"mechanism": "m1", "instrument": s.instrument, "timeframe": s.timeframe, "strategy_version": s.version_id(), "windows": ["first"]} for s in specs]
     body = multi_asset.template("lab-test", [{"id": "m1", "kind": "trend", "why": "a test"}], units, {"first": WINDOW}, ["base", "stress"],
                                 {"go": "x", "no_go": "y"}, market_run.engine_sha256(),
-                                inputs or {s.instrument: {"dataset": SHA, "costs": SHA, "rates": {}} for s in specs}, ["trend_up", "range"])  # fmt: skip
+                                {k: {"first": v} for k, v in (inputs or {s.instrument: {"dataset": SHA, "costs": SHA, "rates": {}} for s in specs}).items()}, ["trend_up", "range"])  # fmt: skip
     return {**body, **changes}
 
 
@@ -364,8 +368,11 @@ def test_a_plan_counts_every_unit_and_the_total_only_grows() -> None:
                          ({"mechanisms": [{"id": "m1", "kind": "carry", "why": "a test"}]}, "carry_locked"),
                          ({"registry_sha256": "0" * 64}, "register_changed"), ({"criteria": {}}, "no_criteria"),
                          ({"units": plan["units"] * 2}, "unit_twice"), ({"scenarios": ["stress"]}, "invalid_scenarios"), ({"scenarios": ["base"]}, "invalid_scenarios"),
-                         ({"windows": {"first": WINDOW, "again": WINDOW}}, "windows_overlap"), ({"regimes": ["warmup"]}, "invalid_regimes"),
-                         ({"inputs": {}}, "invalid_inputs"), ({"inputs": {**plan["inputs"], "EURUSD": {"dataset": "x", "costs": SHA, "rates": {}}}}, "invalid_inputs")):  # fmt: skip
+                         ({"windows": {"first": WINDOW, "again": WINDOW}}, "invalid_window"), ({"days": "some"}, "invalid_days"),
+                         ({"units": [{**u, "windows": ["first", "again"]} for u in plan["units"]], "windows": {"first": WINDOW, "again": WINDOW},
+                           "inputs": {s: dict.fromkeys(("first", "again"), SMALL) for s in plan["inputs"]}}, "windows_overlap"),
+                         ({"units": [{**u, "windows": []} for u in plan["units"]]}, "invalid_unit"), ({"regimes": ["warmup"]}, "invalid_regimes"),
+                         ({"inputs": {}}, "invalid_inputs"), ({"inputs": {**plan["inputs"], "EURUSD": {"first": {**SMALL, "dataset": "x"}}}}, "invalid_inputs")):  # fmt: skip
         with pytest.raises(ValueError, match=code):
             multi_asset.validate({**plan, **change})
 
@@ -404,10 +411,6 @@ def export_file(m: market.Market, bars: list[engine.Bar], timeframe: str, **chan
 
 @pytest.fixture
 def ready(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The reviewed commit that records the check of past sessions, as a test sees it: another register, another sha256."""
-    rows = tuple(replace(r, sessions=replace(r.sessions, history="documented")) for r in instruments.REGISTRY)
-    monkeypatch.setattr(instruments, "REGISTRY", rows)
-    monkeypatch.setattr(instruments, "REGISTRY_SHA256", instruments.sha256_of(rows))
     monkeypatch.setattr(market_run, "CONTROL_SEEDS", 20)
 
 
@@ -486,8 +489,8 @@ def test_nothing_runs_unplanned_unmeasured_or_with_another_instruments_data(tmp_
         ("validation_span_refused", {"raw": held}),
         ("validation_span_refused", {"raw": unread}),
         ("costs_of_another_instrument", {"costs": cost_file("XAUUSD")}),
-        ("spread_not_measured", {"costs": cost_file("EURUSD", spread={"basis": "indicative", "source_sha256": "b" * 64, "hours": {"1": [1, 1]}})}),
-        ("no spread for the server hours", {"costs": cost_file("EURUSD", spread={"basis": "measured", "source_sha256": "b" * 64, "hours": {"1": [1, 1]}})}),
+        ("spread_not_measured", {"costs": cost_file("EURUSD", spread={"basis": "indicative", "measured": ["2026-06-01", "2026-06-30"], "source_sha256": "b" * 64, "hours": {"1": [1, 1]}})}),
+        ("no spread for the server hours", {"costs": cost_file("EURUSD", spread={"basis": "measured", "measured": ["2026-06-01", "2026-06-30"], "source_sha256": "b" * 64, "hours": {"1": [1, 1]}})}),
         ("a stress never lowers", {"costs": cost_file("EURUSD", scenarios={"base": base, "stress": {**base, "spread_multiplier": 0.5}})}),
         ("is no stress", {"costs": cost_file("EURUSD", scenarios={"base": base, "stress": base})}),
         ("financing_not_recorded", {"costs": cost_file("EURUSD", financing=night("2019-03-04", "2019-03-29", -5.0, 1.0, "recorded"))}),
@@ -504,7 +507,11 @@ def test_nothing_runs_unplanned_unmeasured_or_with_another_instruments_data(tmp_
         multi_asset.check_unit(a_plan([simple("EURUSD")]), simple("DE40"), window=(utc(2019, 3, 4), utc(2019, 6, 29)), scenario="base")
 
 
-def test_todays_register_starts_no_run(tmp_path: Path) -> None:
+def test_an_instrument_whose_past_sessions_nobody_checked_starts_no_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert not [instruments.run_blockers(r) for r in instruments.REGISTRY if instruments.run_blockers(r)]
+    rows = tuple(replace(r, sessions=replace(r.sessions, history="unverified")) for r in instruments.REGISTRY)
+    monkeypatch.setattr(instruments, "REGISTRY", rows)
+    monkeypatch.setattr(instruments, "REGISTRY_SHA256", instruments.sha256_of(rows))
     with pytest.raises(ValueError, match="instrument_not_ready"):
         one_run("EURUSD", tmp_path)
 
@@ -554,6 +561,164 @@ def test_trading_on_wild_days_is_no_edge_and_a_short_day_or_an_empty_pool_no_ans
     assert market_run.control(coin(week, {date(2019, 1, 9)}, 30.0, 1), week, 0, m, engine.Costs(), 20)["p"] is None
 
 
+def test_a_trade_is_measured_against_the_average_double_of_its_own_hour() -> None:
+    m = of("US500")
+    bars = session_bars(m, date(2019, 3, 4), 40, 60)
+    rows = coin(bars, {date(2019, 3, 20), date(2019, 3, 21), date(2019, 4, 2)}, 30.0, 1)
+    made = market_run.doubles(rows, bars, 0, m, engine.Costs())
+    assert set(made) == {0, 1, 2} and [len(gross) for gross, _ in made.values()] == [5, 5, 5]
+    assert market_run.control(rows, bars, 0, m, engine.Costs(), 20, made=made) == market_run.control(rows, bars, 0, m, engine.Costs(), 20)
+
+
+def test_a_day_is_used_only_when_the_home_market_is_open_all_day_and_no_bar_is_missing() -> None:
+    m = of("US500")
+    bars = session_bars(m, date(2019, 4, 15), 12, 15)
+    cut = [b for b in bars if not datetime(2019, 4, 24, 12) <= tz.to_server(RULE, b.time) < datetime(2019, 4, 24, 12, 30)]
+    one = [b for b in cut if tz.to_server(RULE, b.time) != datetime(2019, 4, 25, 12)]  # one bar alone
+    keep, out = market_run.usable_days(one, 15, m)
+    assert out == {"home_market_closed_or_short": ["2019-04-19"], "bars_missing": ["2019-04-24", "2019-04-25"]} and date(2019, 4, 26) in keep
+    held = market_run.Read(bars, 15, SHA, {})
+    with pytest.raises(market_run.RunRefused, match="gap_open_position"):  # a strategy that stays overnight cannot use the rule
+        market_run.simulate(simple("US500", "M15", 200), held, of("US500", (year(-1.0, -1.0),)), engine.Costs(), (utc(2019, 4, 15), utc(2019, 4, 27)), "home_market_full_days")
+
+
+@pytest.mark.parametrize("timeframe", ["M15", "H1"])
+def test_one_missing_source_bar_leaves_its_day_out_and_never_stops_the_run(timeframe: str) -> None:
+    m, spec = of("XAUUSD"), multi_asset_study.opening_range("XAUUSD", timeframe)
+    window = (utc(2019, 3, 4), utc(2019, 4, 12))
+    bars = session_bars(m, date(2019, 3, 4), 40, 5)
+    whole = market_run.simulate(spec, market_run.Read(bars, 5, SHA, {}), m, engine.Costs(), window, "home_market_full_days")
+    held = next(t for t in whole["trade_list"] if datetime.fromisoformat(t["exit_time"]) - datetime.fromisoformat(t["entry_time"]) >= timedelta(hours=2))
+    hole = datetime.fromisoformat(held["entry_time"]) + timedelta(minutes=70)
+    cut = market_run.simulate(spec, market_run.Read([b for b in bars if b.time != hole], 5, SHA, {}), m, engine.Costs(), window, "home_market_full_days")
+    assert cut["days_left_out"]["bars_missing"] == [held["day"]] and held["day"] not in {t["day"] for t in cut["trade_list"]}
+
+
+def test_no_stop_is_too_wide_for_the_smallest_lot() -> None:
+    m, spec = of("XAUUSD"), multi_asset_study.opening_range("XAUUSD", "H1")
+    wild = [engine.Bar(b.time, *(1300 + (x - 1300) * 12 for x in (b.open, b.high, b.low, b.close)), b.spread) for b in session_bars(m, date(2019, 3, 4), 40, 60)]
+    out = market_run.simulate(spec, market_run.Read(wild, 60, SHA, {}), m, engine.Costs(), (utc(2019, 3, 4), utc(2019, 4, 12)), "home_market_full_days")
+    assert out["trades"] > 10 and not out["skipped"].get("below_min_volume")
+
+
+def test_a_double_of_the_german_market_starts_at_the_same_german_hour() -> None:
+    m = of("DE40", EUR=1.1)
+    bars = session_bars(m, date(2019, 2, 18), 50, 60)
+    berlin = ZoneInfo("Europe/Berlin")
+    rows = list(coin(bars, {date(2019, 3, 19)}, 30.0, 1))  # America has changed its clock, Germany has not
+    entry = bars[rows[0].trade.entry_index].time.astimezone(berlin)
+    same = [b for b in bars if (b.time.astimezone(berlin).weekday(), b.time.astimezone(berlin).hour) == (entry.weekday(), entry.hour)]
+    (gross, _), = market_run.doubles(rows, bars, 0, m, engine.Costs()).values()
+    assert len(same) - 3 <= len(gross) <= len(same) - 1
+
+
+def test_a_spread_measured_later_is_a_model_of_the_past() -> None:
+    costs = json.loads(cost_file("EURUSD"))
+    assert market_run.spread_basis(costs, (utc(2026, 6, 1), utc(2026, 7, 1))) == "measured"
+    assert market_run.spread_basis(costs, (utc(2019, 3, 4), utc(2019, 6, 29))).startswith("modelled: measured 2026-06-01")
+
+
+# ------------------------------------------------------------------------------------------------ the first study
+def test_the_first_study_is_one_rule_for_every_market() -> None:
+    made = multi_asset_study.units()
+    assert len(made) == 12 and sum(len(w) for *_, w in made) * len(multi_asset_study.SCENARIOS) == 58
+    clock_free = set()
+    for _, spec, windows in made:
+        body = spec.model_dump(mode="json", exclude_none=True)
+        assert not multi_asset.market_bound(spec) and body["risk"]["max_trades_per_day"] == 1 and spec.exits.at_time is not None
+        assert all(a <= b for a, b in itertools.pairwise(windows))
+        # the same rule everywhere: only the published hours differ
+        for name in ("range_high", "range_low"):
+            for k in ("clock", "start", "end"):
+                body["indicators"][name].pop(k)
+        body["exits"].pop("at_time"), body["filters"].pop("time_window")
+        clock_free.add(json.dumps({k: body[k] for k in ("indicators", "entries", "exits", "risk", "filters")}, sort_keys=True))
+    assert len(clock_free) == 1
+
+
+@pytest.mark.parametrize("symbol", instruments.SYMBOLS)
+def test_the_opening_range_trades_once_a_day_after_the_range_and_is_flat_at_the_home_close(symbol: str) -> None:
+    clock, hours = multi_asset_study.OPENING[symbol]
+    zone = ZoneInfo({"new_york": "America/New_York", "london": "Europe/London"}[clock])
+    m = of(symbol, JPY=1 / 110, EUR=1.1)
+    # over the weeks when only America has changed its clock
+    read = market_run.Read(session_bars(m, date(2019, 3, 4), 40, 15), 15, SHA, {})
+    out = market_run.simulate(multi_asset_study.opening_range(symbol, "M15"), read, m, engine.Costs(), (utc(2019, 3, 4), utc(2019, 4, 12)), "home_market_full_days")
+    start, end, last, close = hours["M15"]
+    days = [t["day"] for t in out["trade_list"]]
+    assert len(days) > 15 and len(set(days)) == len(days) and out["swap"] == 0
+    for t in out["trade_list"]:
+        a, b = (datetime.fromisoformat(t[k]).astimezone(zone) for k in ("entry_time", "exit_time"))
+        assert end <= a.strftime("%H:%M") < last and a.date() == b.date() and b.strftime("%H:%M") <= close
+        assert t["reason"] != "at_time" or b.strftime("%H:%M") == close
+        assert start < end
+
+
+def measurement(symbol: str) -> bytes:
+    point = instruments.get(symbol).point
+    hours = {str(h): [[10, 900], [30, 100]] for h in range(24)}
+    return json.dumps({"symbol": symbol, "point": point, "days": {"2026-06-02": {"ticks": 9, "hours": hours}, "2026-06-03": {"ticks": 0, "hours": {}}}}).encode()
+
+
+def test_a_cost_file_comes_from_the_measurement_of_its_own_market() -> None:
+    d = json.loads(multi_asset_study.cost_file(measurement("EURUSD"), "EURUSD"))
+    assert d["spread"]["hours"]["9"] == pytest.approx([18e-5, 38e-5]) and d["spread"]["measured"] == ["2026-06-02", "2026-06-02"]
+    assert json.loads(multi_asset_study.cost_file(measurement("US500"), "US500"))["spread"]["hours"]["9"] == pytest.approx([0.1, 0.3])
+    with pytest.raises(ValueError, match="a measurement of"):
+        multi_asset_study.cost_file(measurement("US500"), "DE40")
+
+
+@pytest.mark.usefixtures("ready")
+def test_the_whole_study_runs_once_as_approved_on_synthetic_bars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    short = {"m15_2024": ("2024-03-04", "2024-03-23"), "m15_2025": ("2025-03-03", "2025-03-22"), "h1_2016_2018": ("2016-08-01", "2016-08-27"),
+             "h1_2019_2021": ("2019-08-05", "2019-08-31"), "h1_2019_2020": ("2019-08-05", "2019-08-31"), "h1_2024_2025": ("2024-03-04", "2024-03-23")}  # fmt: skip
+    monkeypatch.setattr(multi_asset_study, "WINDOWS", short)
+    data, costs, marks = tmp_path / "data", tmp_path / "costs", tmp_path / "marks"
+    for folder in (data, costs, marks):
+        folder.mkdir()
+    for symbol in instruments.SYMBOLS:
+        m = of(symbol, JPY=1 / 110, EUR=1.1)
+        (costs / f"{symbol}.json").write_bytes(multi_asset_study.cost_file(measurement(symbol), symbol))
+        for name, (first, _) in short.items():
+            if name not in (("m15_2024", "m15_2025", "h1_2019_2020") if symbol == "XAUUSD" else set(short) - {"h1_2019_2020"}):
+                continue
+            frame = "M5" if symbol == "XAUUSD" else name.split("_")[0].upper()
+            minutes = {"M5": 5, "M15": 15, "H1": 60}[frame]
+            (data / f"{symbol}_{name}.csv").write_bytes(export_file(m, session_bars(m, date.fromisoformat(first), 24, minutes), frame))
+    (data / "euro_rates_2025.csv").write_bytes(export_file(of("EURUSD"), session_bars(of("EURUSD"), date(2025, 3, 3), 24, 60), "H1"))
+    files = multi_asset_study.catalogue([data])
+    plan = multi_asset_study.build_plan(files, costs, multi_asset_study.earlier_units(marks))
+    assert multi_asset.plan_sha256(multi_asset_study.build_plan(files, costs, 7)) != multi_asset.plan_sha256(plan)  # another count, another plan
+    assert multi_asset.validate(plan)["executions"] == 58 and plan["criteria"]["study_sha256"] == multi_asset_study.study_sha256()
+    with pytest.raises(multi_asset.PlanRefused, match="not_authorized"):
+        multi_asset_study.run(files, costs, marks, "0" * 64)
+    assert not list(marks.iterdir())
+    done = multi_asset_study.run(files, costs, marks, multi_asset.plan_sha256(plan))
+    assert len(done["results"]) == 58 and done["study"]["mechanisms"][0]["class"] in ("not_shown", "insufficient")
+    assert {p["timeframe"] for p in done["study"]["together"]} <= {"M15", "H1"} and all(r["swap"] == 0 for r in done["results"])
+    assert all(r["spread_basis"].startswith("modelled") for r in done["results"]) and len(done["study"]["spread_basis"]) == 1
+    again = multi_asset_study.run(files, costs, marks, multi_asset.plan_sha256(plan))  # after an interruption: the same plan, the same results
+    assert again["study"] == done["study"]
+
+
+def test_the_plan_binds_every_module_that_can_move_a_result() -> None:
+    """A module the run loads is in the engine's identity, in the study's, or named here with the reason it decides nothing."""
+    idle = {"maq_api.factory.evidence", "maq_api.factory.reads", "maq_api.research.evidence", "maq_api.research.jobs", "maq_api.research.qualification",
+            "maq_api.research.resolution", "maq_api.research.scalp_study"}  # what the gold runner imports for its own jobs  # fmt: skip
+    code = ("import sys; from research_engine import multi_asset_study as s; s.units(); "
+            "print(*[k for k in sys.modules if k.startswith(('maq_api.factory.', 'maq_api.research.')) and k.count('.') == 2])")  # fmt: skip
+    loaded = set(subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.split())
+    bound = {m.__name__ for m in multi_asset_study.JUDGES} | {"maq_api.factory.timeframes", "maq_api.factory.indicators_ext"}
+    assert loaded - bound - idle - {"maq_api.research.acquisition"} == set()
+
+
+def test_a_file_must_cover_its_window(tmp_path: Path) -> None:
+    files = {("EURUSD", "M15"): [("2024-01-02", "2024-11-01", tmp_path)], ("XTIUSD", "H1"): [("2016-07-01", "2018-12-31", tmp_path)]}
+    with pytest.raises(ValueError, match="0 files cover"):
+        multi_asset_study.find(files, "EURUSD", "m15_2024")
+    assert multi_asset_study.find(files, "XTIUSD", "h1_2016_2018") == tmp_path
+
+
 # ------------------------------------------------------------------------------------------------ shared risk
 def moves(seed: int, base: list[float] | None = None, sign: int = 1) -> dict[date, float]:
     rng = random.Random(seed)
@@ -601,11 +766,20 @@ def test_a_loss_is_booked_before_the_next_size() -> None:
 
 
 # ------------------------------------------------------------------------------------------------ across markets
+SAME = ""  # a test that sets it gives every market the same good and bad days
+
+
 def cell(plan: dict[str, Any], unit: dict[str, str], scenario: str, own: float, net: float, n: int = 200, regimes: dict[str, float] | None = None) -> dict[str, Any]:
     stat = lambda mean, k=n: {"n": k, "mean": mean, "se": 0.05, "days": k // 2}  # noqa: E731
     out = {**unit, "plan_sha256": multi_asset.plan_sha256(plan), "scenario": scenario, "window": list(WINDOW), "without_market_r": stat(own),
            "net_r": stat(net if scenario == "base" else net - 0.02), "control": {"p": 0.005 if own > 0.1 else 0.5, "trades": n},
-           "by_regime": {k: stat(v, 60) for k, v in (regimes or {}).items()}}  # fmt: skip
+           "by_regime": {k: stat(v, 60) for k, v in (regimes or {}).items()}, "trade_list": []}  # fmt: skip
+    # two trades a day, both 0.5 R above or below the mean: a standard error of 0.05 with 200 trades, its own days for every market
+    signs = [1, -1] * (n // 4)
+    random.Random(SAME or unit["instrument"]).shuffle(signs)
+    for k, sign in enumerate(signs):
+        day, net_r = (date(2019, 3, 4) + timedelta(days=k)).isoformat(), out["net_r"]["mean"]
+        out["trade_list"] += [{"day": day, "own_r": own + 0.5 * sign, "net_r": net_r + 0.5 * sign, "above_random_r": own + 0.5 * sign}] * 2
     return {**out, "sha256": multi_asset.result_sha256(out)}
 
 
@@ -640,6 +814,26 @@ def test_the_five_answers_are_kept_apart() -> None:
     assert answer({"US500": (0.3, 0.3, 12)})["class"] == "insufficient"
 
 
+def test_many_small_edges_are_read_together_and_a_day_counts_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    small = dict.fromkeys(("EURUSD", "USDJPY", "US500", "DE40", "XTIUSD"), (0.08, 0.08))
+    found = answer(small)
+    assert found["class"] == "works_together" and found["together"] == {"H1": "shown"} and not found["markets"]["shown"]
+    # one market carries it: without that market nothing is left
+    assert answer({"US500": (0.4, 0.4), "XTIUSD": (0.0, 0.0), "EURUSD": (0.0, 0.0)})["together"] == {"H1": "not_shown"}
+    # it does not survive its costs
+    assert answer(dict.fromkeys(small, (0.08, 0.01)))["class"] == "not_shown"
+    # markets that are one bet have no "together"
+    assert answer({"EURUSD": (0.08, 0.08), "USDJPY": (0.08, 0.08)})["together"] == {}
+    # five markets with the same good and bad days are one proof, not five
+    monkeypatch.setitem(globals(), "SAME", "all")
+    assert answer(small)["class"] == "not_shown"
+
+
+def test_windows_that_overlap_are_one_period() -> None:
+    spells = [(utc(2019, 1, 1), utc(2021, 12, 31)), (utc(2016, 1, 4), utc(2019, 1, 1)), (utc(2019, 1, 10), utc(2020, 12, 1))]
+    assert cross_market._periods(spells) == [("2016-01-04", "2019-01-01"), ("2019-01-01", "2021-12-31")]
+
+
 def test_a_study_is_read_whole_and_as_recorded_or_not_at_all(tmp_path: Path) -> None:
     given = {"US500": (0.0, 0.0), "XTIUSD": (0.0, 0.0)}
     plan = a_plan([simple(s) for s in given])
@@ -655,7 +849,7 @@ def test_a_study_is_read_whole_and_as_recorded_or_not_at_all(tmp_path: Path) -> 
 
 
 def test_a_chance_result_among_many_is_corrected_also_over_earlier_plans(tmp_path: Path) -> None:
-    lucky = (0.12, 0.12)  # p = 0.008 alone
+    lucky = (0.14, 0.14)  # p = 0.003 alone
     assert answer({"US500": lucky})["class"] == "works_in_one"
     assert answer({s: (lucky if s == "US500" else (0.0, -0.1)) for s in instruments.SYMBOLS}, {})["class"] == "works_in_one"
     for s in (*OTHERS, "XAUUSD"):  # seven small plans before it: the same luck is worth less
@@ -681,7 +875,9 @@ def test_the_export_plan_leaves_validation_and_everything_later_out() -> None:
     assert {f["symbol"] for f in plan["files"]} == set(OTHERS) and len(plan["files"]) == 15
     for f in plan["files"]:
         assert f["end_server_day"] <= "2021-12-31" or (f["first_server_day"] >= "2024-01-02" and f["end_server_day"] <= "2025-09-25")
-    assert plan["terminal_disk"]["first_download"] == ["USDJPY", "DE40"] and history_export.HISTORY_RELEASE is None
+    assert plan["terminal_disk"]["first_download"] == ["USDJPY", "DE40"]
+    # the decision opened plan 8daa50ff and nothing else: the register changed since, so the export is closed again
+    assert "8daa50ff" in str(history_export.HISTORY_RELEASE) and history_export.sha256(plan)[:8] not in str(history_export.HISTORY_RELEASE)
 
 
 @functools.lru_cache(maxsize=4)
@@ -705,7 +901,7 @@ def sent(m: market.Market, f: dict[str, Any], days: int | None = None, **changes
     return f"{body}\nEND {hashlib.sha256(body.encode()).hexdigest()}\n"
 
 
-def test_the_export_is_closed_and_when_open_keeps_only_whole_planned_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_export_needs_a_release_and_keeps_only_whole_planned_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     short = [{**f, "first_server_day": "2025-08-04", "bars_at_most": f["bars_at_most"] // 12} for f in history_export.plan()["files"] if f["first_server_day"] == "2024-01-02"]
     monkeypatch.setattr(history_export, "plan", lambda: {"files": short})  # seven weeks instead of years
     sha, asked = history_export.sha256(history_export.plan()), []
@@ -715,19 +911,21 @@ def test_the_export_is_closed_and_when_open_keeps_only_whole_planned_files(tmp_p
         f = next(f for f in history_export.plan()["files"] if [f["symbol"], f["timeframe"], f["first_server_day"], f["end_server_day"]] == args[:4])
         return sent(of(f["symbol"], JPY=1 / 110, EUR=1.1), f).replace("\n", "\r\n")
 
-    with pytest.raises(history_export.ExportRefused, match="closed"):
-        history_export.export(sha, tmp_path / "x", fake)
+    release = f"test {sha[:8]}"
+    for closed in (None, "a decision about plan 12345678"):
+        with pytest.raises(history_export.ExportRefused, match="closed"):
+            history_export.export(sha, tmp_path / "x", fake, closed)
     with pytest.raises(history_export.ExportRefused, match="another plan"):
-        history_export.export("0" * 64, tmp_path / "x", fake, "test")
+        history_export.export("0" * 64, tmp_path / "x", fake, release)
     with pytest.raises(history_export.ExportRefused, match="outside the repository"):
-        history_export.export(sha, REPO / "data", fake, "test")
+        history_export.export(sha, REPO / "data", fake, release)
     assert not asked and not (tmp_path / "x").exists()
-    done = history_export.export(sha, tmp_path / "x", fake, "test")
+    done = history_export.export(sha, tmp_path / "x", fake, release)
     assert done["complete"] and len(asked) == 10 and {a[4] for a in asked} == {"3500"}
     one = done["files"][0]
     data = (tmp_path / "x" / one["file"]).read_bytes()
     assert hashlib.sha256(data).hexdigest() == one["sha256"] and market_run.read_bars(data, one["symbol"]).minutes == 60
-    history_export.export(sha, tmp_path / "x", fake, "test")
+    history_export.export(sha, tmp_path / "x", fake, release)
     assert len(asked) == 10  # a kept file is never asked again
 
 

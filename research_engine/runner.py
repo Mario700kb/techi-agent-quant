@@ -194,6 +194,12 @@ V2_KEYS: Final = frozenset({"format", "timezone_rule", "cost_profile", "spread_m
 #: a constant current-specification assumption) adds these to the swap block; absent = the earlier bytes
 FINANCING_APPLICATION: Final = "constant_current_specification"
 FINANCING_KEYS: Final = ("application", "spec_sha256", "cost_multiplier")
+#: OD-55: ``techi-financing-model/2`` adds these: 7 nights a week, three of them on the broker's own day (Monday = 0).
+#: Absent = the rule of the recorded results (every server midnight, Wednesday x3)
+FINANCING_MODEL_V2: Final = "techi-financing-model/2"
+SWAP_NIGHTS: Final = "techi-swap-nights/2"
+NIGHTS_KEYS: Final = ("nights", "triple_weekday")
+WEEKDAYS: Final = ("monday", "tuesday", "wednesday", "thursday", "friday")
 CONTRACT_KEYS: Final = (
     "point",
     "tick_size",
@@ -243,7 +249,9 @@ class CostsV2:
         return engine.Costs(slippage=slippage, commission_per_lot=commission, spread_model=model,
                             swap_long_points=float(swap["long_points"]) if modelled else 0.0,
                             swap_short_points=float(swap["short_points"]) if modelled else 0.0,
-                            timezone_rule=self.timezone_rule if modelled else None)  # fmt: skip
+                            timezone_rule=self.timezone_rule if modelled else None,
+                            triple_swap_weekday=int(swap.get("triple_weekday", 2)),
+                            swap_weekend_nights="nights" not in swap)  # fmt: skip
 
     def summary(self) -> dict[str, Any]:
         d = self.doc
@@ -255,6 +263,7 @@ class CostsV2:
                 "swap_modelled": d["swap"]["basis"] != "unavailable", "timezone_rule": self.timezone_rule,
                 **({"swap_application": d["swap"]["application"], "swap_spec_sha256": d["swap"]["spec_sha256"],
                     "swap_cost_multiplier": d["swap"]["cost_multiplier"]} if "application" in d["swap"] else {}),
+                **({"swap_nights": d["swap"]["nights"]} if "nights" in d["swap"] else {}),
                 **({"commission_zero_reason": d["execution"]["commission_per_lot_round_turn"]["zero_reason"]}
                    if "zero_reason" in d["execution"]["commission_per_lot_round_turn"] else {})}  # fmt: skip
 
@@ -346,6 +355,8 @@ def validate_costs_v2(doc: Any) -> dict[str, Any]:
     swap_keys = {"long_points", "short_points", "basis"}
     if isinstance(d["swap"], dict) and "application" in d["swap"]:
         swap_keys |= set(FINANCING_KEYS)  # H7: only a profile's documented financing model carries them (below)
+        if "nights" in d["swap"]:
+            swap_keys |= set(NIGHTS_KEYS)
     swap = _closed(d["swap"], swap_keys, "swap")
     if "application" in swap and (
         swap["application"] != FINANCING_APPLICATION or swap["basis"] != "modeled"
@@ -354,6 +365,9 @@ def validate_costs_v2(doc: Any) -> dict[str, Any]:
     ):  # fmt: skip
         raise RunError("invalid_costs", f"swap: a modeled {FINANCING_APPLICATION} with its specification sha256 and "
                                         "a cost multiplier >= 1")  # fmt: skip
+    if "nights" in swap and (swap["nights"] != SWAP_NIGHTS or type(swap["triple_weekday"]) is not int
+                             or swap["triple_weekday"] not in range(5)):  # fmt: skip
+        raise RunError("invalid_costs", f"swap: {SWAP_NIGHTS} with the triple day Monday (0) to Friday (4)")
     if swap["basis"] == "unavailable":
         if swap["long_points"] is not None or swap["short_points"] is not None:
             raise RunError("invalid_costs", "swap: unavailable values are null (never estimated)")
@@ -439,6 +453,8 @@ def build_costs_v2(profile: dict[str, Any], *, key: str, version: int, profile_s
         swap = {"long_points": _stressed(float(longs["value"]), m), "short_points": _stressed(float(shorts["value"]), m),
                 "basis": "modeled", "application": financing.get("application"),
                 "spec_sha256": financing.get("spec_sha256"), "cost_multiplier": m}  # fmt: skip
+        if financing.get("format") == FINANCING_MODEL_V2:
+            swap |= {"nights": SWAP_NIGHTS, "triple_weekday": WEEKDAYS.index(str(financing.get("triple_swap_day")))}
     doc = {
         "format": COSTS_FORMAT_V2, "timezone_rule": timezone_rule,
         "cost_profile": {"format": COST_PROFILE_FORMAT, "key": key, "version": version, "sha256": profile_sha256},

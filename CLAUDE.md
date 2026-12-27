@@ -665,15 +665,18 @@ Doc: `docs/phase-3/MARKET_AND_DECISION_INTELLIGENCE.md`; scorecard: `docs/phase-
   data is a counted trial and needs approval; `reliable` and `inconclusive` are never added up.
 - `intelligence/specialists.py` is a LAB comparison; it is imported by no live module.
 
-### Multi-asset research (LAB, OD-54)
+### Multi-asset research (LAB, OD-54, OD-55)
 
-Doc: `docs/phase-3/SF_MULTI_ASSET.md`.
+Doc: `docs/phase-3/SF_MULTI_ASSET.md`, study 1: `docs/phase-3/SF_MULTI_ASSET_STUDY_1.md`.
 - `research/instruments.py` is the ONE register of the six instruments. Never give an instrument a default, never use a gold value for another one, never apply
   `SwapSnapshot` to another day; a changed contract is a new register. `instrument_spans` holds the periods of the five others; gold's register is never extended.
 - `engine.run(market=None)` is gold, byte for byte: never add an instrument's rule to the engine, it belongs in `research_engine/market.py`. The gold runner and the campaigns
   refuse another symbol.
 - A real run goes only through `multi_asset.open_run` + `market_run.run`: approved plan sha256, one start, measured spread, checked sessions; a night without a dated financing row
   stops it. Every unit adds to the programme's total. `CARRY_RELEASED`, `cross_market.GENERATOR_RELEASED` and `history_export.HISTORY_RELEASE` open only by the operator's decision.
+- A spread measured in 2026 is a model of every earlier year (`market_run.spread_basis`): never write it as measured there. The tick history of currencies and gold is the raw price.
+- `multi_asset_study.py` runs once by its approved plan sha256, which also binds the judging code (`study_sha256`): change nothing in it after the approval, and add no variant after a result.
+  The exported history stays on the operator's computer (never Git, cloud or a hosted model); print counts and times, never prices.
 - `portfolio.Limits` are LAB values: never read or change a live limit there. No live module imports these modules.
 
 ## Research jobs and engine (IRE)
@@ -1002,7 +1005,7 @@ Docs: `docs/phase-3/B3_RC0002_ROOT_CAUSE.md` and the A5/A6 documents.
 - Swap: `services/research_financing` (`techi-symbol-spec/1` from an export `#` header or a registered dataset's
   `symbol_spec_at_export`, MT5 field names; `techi-financing-model/1` = the profile's `financing`: constant
   current-specification assumption, historical rates unavailable, swap modes points/disabled only, Wednesday triple
-  swap, same server). A modeled swap without it is refused by the cost register; `swap_cost_multiplier` (scenario
+  swap, same server; `/2` charges 7 nights a week (`engine.swap_nights`), `/1` keeps 9 and only repeats recorded results: a new campaign refuses it). A modeled swap without it is refused by the cost register; `swap_cost_multiplier` (scenario
   `swap_stress`) stresses it in staged costs/2 (profiles without financing keep their bytes). Host command
   `maq-api research-financing inspect|build-profile` (dry run; `--execute --approve-sha256`; a NEW profile key; stdin
   read unbuffered, never past the first byte after the `#` header).

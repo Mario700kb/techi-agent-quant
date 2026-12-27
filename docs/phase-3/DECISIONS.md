@@ -1164,6 +1164,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-DATA-4 | P1 | 2010-2017 becomes development data | OD-18, OD-39 | **DECIDED 2026-12-23**, prepared, not active: HistData 2010-01 to 2017-11 without March 2013 is development only, for good; 2018-2021 and 2024-2025 are robustness; 2022-2023 stays validation; gates unchanged; [details](#od-data-4) |
 | OD-49 | P1 | Scalping PAPER: the operator's own risk values (protocol 5) | OD-46, AQ #31 | **DECIDED 2026-12-23** (operator): the limits of 2026-12-19 stay with protocols 1 to 4; protocol 5 takes its risk limits from the operator's configuration only. Virtual account; every lock unchanged; [details](#od-49) |
 | OD-52 | P1 | Scalping PAPER: a quicker trend and a checked entry (protocol 6) | OD-49, AQ #31 | **DECIDED 2026-12-24** (operator): PAPER only; it starts with the operator's activation; [details](#od-52) |
+| OD-55 | P2 | Multi-asset: history export, 7 swap nights, first study written | OD-54 | **DECIDED 2026-12-27** (operator): export for internal research and the swap correction; the study is not approved and not run; [details](#od-55) |
 | OD-54 | P2 | Research on six instruments (multi-asset), LAB | OD-50, OD-53 | **DECIDED 2026-12-27** (operator): developed in LAB; no historical run, export, installation or carry strategy; [details](#od-54) |
 | OD-53 | P1 | Market, COMEX and decision intelligence: development | OD-07 (stays open), OD-51 | **DECIDED 2026-12-26** (operator): developed, then installed the same day with v03.37.0-rc1 and v03.37.1-rc1, market context on; no data purchase; [details](#od-53) |
 | OD-51 | P1 | Intraday: usable NVIDIA answers, live entry rules in the prompt, a reserve plan | AQ #35, #38 | **DECIDED 2026-12-23** (operator): installed 2026-12-23 with v03.33.0-rc1; votes, quorum, thresholds and risk limits unchanged; [details](#od-51) |
@@ -1898,6 +1899,17 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Counted:** 2 selection trials and 18 executions, `docs/evidence/ledger/LAB_LOOKS.jsonl`; not in the production ledger.
 - **Unchanged:** G1 to G5, the hold-out, 2022-2023 (not read), production, Fusion, Intraday, Scalping.
 
+<a id="od-55"></a>
+### OD-55 · [P2] Multi-asset: history, swap nights, first study (2026-12-27)
+
+- **Operator decision (2026-12-27, written):** export the 15 planned files from terminal 361 to the operator's computer for internal research if the broker's terms allow it, never below
+  3.5 GB free on the terminal; correct the 9 swap nights a week to 7 with a new version of the cost model, keep every recorded result, name the ones it touches and repeat none;
+  prepare the first study across the six markets (M15 and H1, one shared mechanism, doubled costs, correlation, stability, chance) with its criteria and trials fixed before any run.
+- **Not approved by it:** the historical run itself, an installation, any change of Intraday, Scalping protocol 6, Fusion or risk.
+- **Result:** export complete, terms and files checked; `techi-swap-nights/2` and `techi-financing-model/2`; spreads measured from June 2026 ticks
+  ([SF_MULTI_ASSET.md](SF_MULTI_ASSET.md)); the study [SF_MULTI_ASSET_STUDY_1.md](SF_MULTI_ASSET_STUDY_1.md).
+- **Open for the operator:** approval of the study plan by its sha256. After an installation of this code a new swing campaign needs a new cost profile (`/2`).
+
 <a id="od-54"></a>
 ### OD-54 · [P2] Research on six instruments (2026-12-27)
 
@@ -1907,7 +1919,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   change of Scalping, the active Fusion, risk limits, P1-2 or `main`. Gold stays the main focus.
 - **Result:** [SF_MULTI_ASSET.md](SF_MULTI_ASSET.md). No figure about any strategy exists.
 - **Open for the operator:** the right to use the broker's history for this research, the export plan by its sha256, and the correction of gold's weekend swap (9 nights a
-  week charged instead of 7, positions held over a weekend only).
+  week charged instead of 7, positions held over a weekend only). All three were decided the same day: [OD-55](#od-55).
 
 <a id="od-53"></a>
 ### OD-53 · [P1] Market, COMEX and decision intelligence: development (2026-12-26)

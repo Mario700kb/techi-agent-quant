@@ -15,9 +15,10 @@ import statistics
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
+from zoneinfo import ZoneInfo
 
 from maq_api.factory import mt5_export
 from maq_api.factory import timezone as tz
@@ -34,6 +35,8 @@ CONTROL: Final = ("200 seeded sets of doubles: each trade's side, holding time, 
                   "its own costs, its stop in units of the market's range at that moment")  # fmt: skip
 COST_KEYS: Final = frozenset({"format", "instrument", "registry_sha256", "spread", "slippage", "commission", "scenarios", "financing"})
 SCENARIO_KEYS: Final = frozenset({"spread_multiplier", "slippage_multiplier", "commission_add"})
+#: results are in R: large enough that no stop is too wide for the smallest lot (10 000 skipped gold's wild days)
+BALANCE: Final = 1_000_000.0
 MAX_FINANCING_DAYS: Final = 92  # policy rates move; a quarter is the longest honest step
 PAIR_OF: Final = {"EUR": "EURUSD", "JPY": "USDJPY"}
 
@@ -56,8 +59,8 @@ def _number(value: Any, low: float) -> bool:
 
 
 def load_costs(raw: bytes, row: instruments.Instrument) -> dict[str, Any]:
-    """The closed cost file of ONE instrument: a spread measured per server hour (p50 and p95), never a published average, never
-    another instrument's; a stress never lowers a cost; financing rows are dated."""
+    """The closed cost file of ONE instrument: a spread measured per server hour (p50 and p95) with the days it was measured on, never a
+    published average, never another instrument's; a stress never lowers a cost; financing rows are dated."""
     try:
         d = json.loads(raw)
     except ValueError as error:
@@ -67,8 +70,14 @@ def load_costs(raw: bytes, row: instruments.Instrument) -> dict[str, Any]:
     if d["instrument"] != row.symbol or d["registry_sha256"] != instruments.REGISTRY_SHA256:
         raise RunRefused("costs_of_another_instrument", f"{d['instrument']} for {row.symbol}")
     s = d["spread"]
-    if not isinstance(s, dict) or set(s) != {"basis", "source_sha256", "hours"} or s["basis"] != "measured":
-        raise RunRefused("spread_not_measured", "the spread comes from ticks of the same account type")
+    if not isinstance(s, dict) or set(s) != {"basis", "measured", "source_sha256", "hours"} or s["basis"] != "measured":
+        raise RunRefused("spread_not_measured", "the spread comes from ticks, with the first and last day they were taken")
+    try:
+        first, last = (date.fromisoformat(x) for x in s["measured"])
+    except (TypeError, ValueError) as error:
+        raise RunRefused("invalid_costs", "spread measured: [first day, last day]") from error
+    if last < first:
+        raise RunRefused("invalid_costs", "spread measured: [first day, last day]")
     hours = s["hours"]
     if not isinstance(hours, dict) or not hours or any(
             not k.isdigit() or int(k) > 23 or not isinstance(v, list) or len(v) != 2 or not all(_number(x, 1e-12) for x in v) or v[1] < v[0]
@@ -112,6 +121,13 @@ def financing_of(costs: Mapping[str, Any]) -> market.Financing:
                                                           float(r["short"]), r["basis"], r["source"]) for r in costs["financing"]))  # fmt: skip
     except (KeyError, TypeError, ValueError) as error:
         raise RunRefused("invalid_costs", f"financing: {error}") from error
+
+
+def spread_basis(costs: Mapping[str, Any], window: tuple[datetime, datetime]) -> str:
+    """``measured`` only for days the ticks were taken on; before or after them the same figures are a model of that time."""
+    first, last = (date.fromisoformat(x) for x in costs["spread"]["measured"])
+    inside = first <= window[0].date() and window[1] <= datetime(last.year, last.month, last.day, tzinfo=UTC) + timedelta(days=1)
+    return "measured" if inside else f"modelled: measured {first} to {last}, applied to other days"
 
 
 def engine_costs(costs: Mapping[str, Any], scenario: str, row: instruments.Instrument, m: market.Market) -> engine.Costs:
@@ -230,25 +246,28 @@ def ranges(bars: Sequence[engine.Bar], period: int = 14) -> list[float | None]:
     return out
 
 
-def control(rows: Sequence[Row], bars: Sequence[engine.Bar], start: int, m: market.Market, costs: engine.Costs, seeds: int | None = None
-            ) -> dict[str, Any]:  # fmt: skip
-    """Does the entry say more than its hour of the week? The double of a trade starts on another day at the same server time and
+def doubles(rows: Sequence[Row], bars: Sequence[engine.Bar], start: int, m: market.Market, costs: engine.Costs
+            ) -> dict[int, tuple[list[float], float]]:  # fmt: skip
+    """``{index of a row: (the gross of every possible double in R, the trade's own costs in R)}``. Does the entry say more than its hour of the week? The double of a trade starts on another day at the same time of the market's clock and
     runs the same time over the same clock hours, so it has the same nights and no hole. It pays the trade's OWN costs, in the
     trade's own units, and its stop is as far away in units of the market's range at that moment: a strategy that trades on wild
     days is compared with a double that is neither calmer nor cheaper. A trade without a double is left out on both sides."""
     atr = ranges(bars)
 
+    # the market's own clock where it has one: Frankfurt and the server (which follows New York) change time on different days
+    zones = {h.timezone for h in m.instrument.home}
+    zone = ZoneInfo(zones.pop()) if len(zones) == 1 else None
+
     def clock(i: int) -> tuple[int, int]:
-        s = tz.to_server(m.rule, bars[i].time)
+        s = tz.to_server(m.rule, bars[i].time) if zone is None else bars[i].time.astimezone(zone)
         return s.weekday(), s.hour * 60 + s.minute
 
     slots: dict[tuple[int, int], list[int]] = defaultdict(list)
     for i in range(max(start, 1), len(bars)):
         if atr[i - 1] is not None:
             slots[clock(i)].append(i)
-    pairs: list[tuple[list[float], float]] = []  # the gross of every possible double in R, and the trade's own costs in R
-    used = []
-    for r in rows:
+    pairs: dict[int, tuple[list[float], float]] = {}
+    for k, r in enumerate(rows):
         t, hold = r.trade, max(1, (r.trade.exit_index or r.trade.entry_index) - r.trade.entry_index)
         now, own = t.entry_index, atr[t.entry_index - 1] if t.entry_index else None
         if own is None or now + hold >= len(bars):
@@ -262,15 +281,22 @@ def control(rows: Sequence[Row], bars: Sequence[engine.Bar], start: int, m: mark
         # a target is a limit: the trade paid no slippage there, so its double pays none either
         paid = engine.fill_spread(bars, now if sign > 0 else now + hold, costs) + (1 if t.reason == "target" else 2) * costs.slippage
         cost = (paid * unit + costs.commission_per_lot * t.volume - t.swap) / r.risk
-        pairs.append(([sign * (bars[i + hold].open - bars[i].open) * own / (atr[i - 1] or own) * unit / r.risk for i in pool], cost))
-        used.append(r)
+        pairs[k] = ([sign * (bars[i + hold].open - bars[i].open) * own / (atr[i - 1] or own) * unit / r.risk for i in pool], cost)
+    return pairs
+
+
+def control(rows: Sequence[Row], bars: Sequence[engine.Bar], start: int, m: market.Market, costs: engine.Costs, seeds: int | None = None,
+            made: Mapping[int, tuple[list[float], float]] | None = None) -> dict[str, Any]:  # fmt: skip
+    """The mean of the trades beside the means of seeded sets of doubles."""
+    pairs = doubles(rows, bars, start, m, costs) if made is None else made
+    used = [rows[k] for k in pairs]
     seeds = CONTROL_SEEDS if seeds is None else seeds
     if not used:
         return {"method": CONTROL, "seeds": 0, "trades": 0, "median": None, "p": None}
     means = []
     for seed in range(seeds):
         rng = random.Random(seed)  # noqa: S311 - a seeded, reproducible control, not a secret
-        means.append(statistics.fmean(gross[rng.randrange(len(gross))] - cost for gross, cost in pairs))
+        means.append(statistics.fmean(gross[rng.randrange(len(gross))] - cost for gross, cost in pairs.values()))
     mean = statistics.fmean(r.net_r for r in used)
     return {"method": CONTROL, "seeds": seeds, "trades": len(used), "median": round(statistics.median(means), 6),
             "p": round((1 + sum(1 for x in means if x >= mean)) / (1 + len(means)), 6)}  # fmt: skip
@@ -300,11 +326,11 @@ def run(strategy_raw: bytes, dataset_raw: bytes, costs_raw: bytes, *, plan: Mapp
     if authorization != sha or not multi_asset.marked(sha, marks):
         raise RunRefused("not_authorized", "the plan is approved by its sha256 and started once (multi_asset.open_run)")
     multi_asset.validate(plan, engine_sha256=engine_sha256())
-    mechanism = multi_asset.check_unit(plan, strategy, window=window, scenario=scenario)
-    planned = plan["inputs"][row.symbol]
+    mechanism, name = multi_asset.check_unit(plan, strategy, window=window, scenario=scenario)
+    planned = plan["inputs"][row.symbol][name]
     given = {"dataset": runner.sha256(dataset_raw), "costs": runner.sha256(costs_raw), "rates": {k: runner.sha256(v) for k, v in (rate_files or {}).items()}}
     if given != planned:
-        raise RunRefused("another_file", "the plan names the dataset, the costs and the rates of every instrument")
+        raise RunRefused("another_file", "the plan names the dataset, the costs and the rates of every instrument and window")
     blockers = [b for b in instruments.run_blockers(row) if b != "spread_not_measured"]
     if blockers:
         raise RunRefused("instrument_not_ready", f"{row.symbol}: {', '.join(blockers)}")
@@ -312,11 +338,11 @@ def run(strategy_raw: bytes, dataset_raw: bytes, costs_raw: bytes, *, plan: Mapp
     costs = load_costs(costs_raw, row)
     read = read_bars(dataset_raw, row.symbol)
     m = market.Market(row, rates_for(row, rate_files or {}, read), financing_of(costs))
-    body = simulate(strategy, read, m, engine_costs(costs, scenario, row, m), window)
+    body = simulate(strategy, read, m, engine_costs(costs, scenario, row, m), window, plan["days"])
     out = {"format": RESULT_FORMAT, "standing": "LAB: exploratory development data, never evidence of the factory, never a gate",
            "plan_sha256": sha, "mechanism": mechanism, "instrument": row.symbol, "timeframe": strategy.timeframe,
            "strategy_version": strategy.version_id(), "scenario": scenario, "window": [w.isoformat() for w in window],
-           "dataset": read.sha256, "costs": runner.sha256(costs_raw), "rates": {c: s.source_sha256 for c, s in m.rates.items()},
+           "dataset": read.sha256, "costs": runner.sha256(costs_raw), "spread_basis": spread_basis(costs, window), "rates": {c: s.source_sha256 for c, s in m.rates.items()},
            "financing": m.financing.view(), "registry_sha256": instruments.REGISTRY_SHA256, "span": {k: read.span[k] for k in ("span_class", "spans", "register_sha256")},
            "engine_sha256": engine_sha256(), "currency": instruments.ACCOUNT_CURRENCY, **body}  # fmt: skip
     out["sha256"] = multi_asset.result_sha256(out)
@@ -324,34 +350,65 @@ def run(strategy_raw: bytes, dataset_raw: bytes, costs_raw: bytes, *, plan: Mapp
     return out
 
 
-def simulate(strategy: StrategySpec, read: Read, m: market.Market, costs: engine.Costs, window: tuple[datetime, datetime]
+def usable_days(bars: Sequence[engine.Bar], step: int, m: market.Market) -> tuple[set[date], dict[str, list[str]]]:
+    """``home_market_full_days``: the server days on which every home market of the instrument is open all day and no bar of the
+    strategy's OWN timeframe (``step`` minutes) is missing. Read from the calendar and the TIMES of the bars, never from a price; a day
+    left out is left out for the trades and for their doubles alike, and it is named."""
+    present: dict[date, set[int]] = defaultdict(set)
+    for b in bars:
+        s = tz.to_server(m.rule, b.time)
+        present[s.date()].add(s.hour * 60 + s.minute)
+    closed, missing = [], []
+    for day, minutes in sorted(present.items()):
+        week = m.instrument.sessions.of(day.weekday())
+        wanted = {k for a, b in week for k in range(a // step * step, b, step)}
+        if not all(instruments.home_market_open(h, day) for h in m.instrument.home):
+            closed.append(day)
+        elif wanted - minutes:
+            missing.append(day)
+    left_out = {"home_market_closed_or_short": [d.isoformat() for d in closed], "bars_missing": [d.isoformat() for d in missing]}
+    return set(present) - set(closed) - set(missing), left_out
+
+
+def simulate(strategy: StrategySpec, read: Read, m: market.Market, costs: engine.Costs, window: tuple[datetime, datetime], days_rule: str = "all"
              ) -> dict[str, Any]:  # fmt: skip
-    """The factory's engine on the instrument's bars inside ``window``; the bars before it only warm the indicators."""
+    """The factory's engine on the instrument's bars inside ``window``; the bars before it only warm the indicators. A position held into a
+    day that is left out rejects the run: the day rule is for strategies that end every day flat."""
     minutes = engine.bar_step_minutes(strategy)
     step, bars, made = timedelta(minutes=minutes), read.bars, None
+    left_out: dict[str, list[str]] = {}
     if minutes != read.minutes:
-        bars, made = market.aggregate(read.bars, read.minutes, minutes, m)
+        bars, made = market.aggregate(bars, read.minutes, minutes, m)
+    if days_rule != "all":  # after the aggregation: a bucket dropped for one missing source bar is a missing bar
+        keep, left_out = usable_days(bars, minutes, m)
+        bars = [b for b in bars if tz.to_server(m.rule, b.time).date() in keep]
     used = [b for b in bars if b.time + step <= window[1]]
     start = next((i for i, b in enumerate(used) if b.time >= window[0]), None)
     if start is None:
         raise RunRefused("empty_window", "no bar inside the window")
     try:
-        result = engine.run(strategy, used, m.contract(), costs, start=start, reject_unsupported_gaps=True, clock_rule=m.rule, market=m)
+        result = engine.run(strategy, used, m.contract(), costs, balance=BALANCE, start=start, reject_unsupported_gaps=True, clock_rule=m.rule, market=m)
     except engine.GapRejected as error:
         raise RunRefused("gap_open_position", str(error)) from error
     rows = rows_of(result, used, start, m, costs)
     days = [r.day for r in rows]
+    made_doubles = doubles(rows, used, start, m, costs)
+    # what a trade earned above the average double of its own hour, side and holding time
+    above = {k: rows[k].net_r - (statistics.fmean(gross) - cost) for k, (gross, cost) in made_doubles.items()}
+    inside = {k: sum(window[0].date().isoformat() <= d < window[1].date().isoformat() for d in v) for k, v in left_out.items()}
     gaps = engine.unsupported_gaps(used, step, market=m)
     return {
         "bars": {"count": len(used), "warmup": start, "first": used[0].time.isoformat(), "last": used[-1].time.isoformat(), "aggregation": made},
         "data_gaps": {"read": len(gaps), "in_window": sum(1 for i in gaps if i >= start), "entries_blocked": int(result.skipped.get("gap_blocked_entries", 0))},
+        "days_left_out": {"rule": days_rule, "in_window": inside, **left_out},
         "trades": len(rows), "net": round(sum(r.trade.net for r in rows), 2), "swap": round(sum(r.trade.swap for r in rows), 2),
         "skipped": result.skipped, "result_digest": result.digest(),
         "net_r": stat([r.net_r for r in rows], days), "without_market_r": stat([r.own_r for r in rows], days),
         "by_side": {s: stat([r.own_r for r in rows if r.trade.side == s], [r.day for r in rows if r.trade.side == s]) for s in ("buy", "sell")},
-        "by_regime": by_regime(rows, used), "control": control(rows, used, start, m, costs),
+        "by_regime": by_regime(rows, used), "control": control(rows, used, start, m, costs, made=made_doubles),
         "trade_list": [{"side": r.trade.side, "entry_time": r.trade.entry_time, "exit_time": r.trade.exit_time, "entry_price": r.trade.entry_price,
                         "exit_price": r.trade.exit_price, "volume": r.trade.volume, "reason": r.trade.reason, "net": round(r.trade.net, 2),
-                        "net_r": round(r.net_r, 6), "risk": round(r.risk, 2)} for r in rows],
+                        "net_r": round(r.net_r, 6), "own_r": round(r.own_r, 6), "above_random_r": None if k not in above else round(above[k], 6),
+                        "day": r.day.isoformat(), "risk": round(r.risk, 2)} for k, r in enumerate(rows)],
     }  # fmt: skip
 

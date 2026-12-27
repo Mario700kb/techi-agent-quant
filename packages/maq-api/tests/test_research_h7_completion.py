@@ -5,7 +5,7 @@ mocked provider, no paid call.
   evidence, a techi-market-research/2 snapshot of the export's own M5 bars), a registered dataset that provides AND can
   run M5 (the one compatibility rule), a cost profile with a session spread model and the combined_stress scenario.
 * Swing's financing comes only from a DOCUMENTED broker symbol specification (techi-symbol-spec/1 -> the
-  techi-financing-model/1 of a cost profile): a constant current-specification assumption, historical rates
+  techi-financing-model/2 of a cost profile): a constant current-specification assumption, historical rates
   unavailable, labelled in the cost facts, the style record and the staged costs (evidence); a bare assumption is
   refused. Every specification below is invented for the test (server Test-Demo)."""
 
@@ -14,7 +14,7 @@ from __future__ import annotations
 import io
 import json
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +27,7 @@ from maq_api.research import campaigns, datasets, importer, styles
 from maq_api.services import config_versions as cv
 from maq_api.services import research_costs, research_datasets
 from maq_api.services import research_financing as fin
-from research_engine import runner
+from research_engine import engine, runner
 
 from . import test_research_campaigns as _rc
 from .test_factory_generator import FakeModel, answer
@@ -100,7 +100,9 @@ def test_a_missing_or_unsupported_field_is_refused_never_estimated() -> None:
     money = _spec(HEADER.replace(b"# swap_mode=1", b"# swap_mode=4"))
     assert "SYMBOL_SWAP_MODE_CURRENCY_DEPOSIT" in fin.spec_problems(money)[0]
     friday = _spec(HEADER.replace(b"# swap_rollover3days=3", b"# swap_rollover3days=5"))
-    assert "friday" in fin.spec_problems(friday)[0] and "wednesday" in fin.spec_problems(friday)[0]
+    assert "friday" in fin.spec_problems(friday, fin.MODEL_V1)[0] and fin.spec_problems(friday) == []  # /2 knows every weekday
+    sunday = _spec(HEADER.replace(b"# swap_rollover3days=3", b"# swap_rollover3days=0"))
+    assert "sunday" in fin.spec_problems(sunday)[0]
     with pytest.raises(fin.FinancingError) as unsupported:
         fin.model(money)
     assert unsupported.value.code == "spec_unsupported"
@@ -188,7 +190,8 @@ def test_the_financing_is_staged_labelled_and_stressed_for_the_existing_engine()
     base, stress = staged("base"), staged("swap_stress")
     assert base.doc["swap"] == {"long_points": -40.0, "short_points": 12.5, "basis": "modeled",
                                 "application": "constant_current_specification",
-                                "spec_sha256": content["financing"]["spec_sha256"], "cost_multiplier": 1.0}  # fmt: skip
+                                "spec_sha256": content["financing"]["spec_sha256"], "cost_multiplier": 1.0,
+                                "nights": "techi-swap-nights/2", "triple_weekday": 2}  # fmt: skip
     assert (stress.doc["swap"]["long_points"], stress.doc["swap"]["short_points"]) == (-80.0, 6.25)  # never cheaper
     costs = stress.engine_costs()
     assert (costs.swap_long_points, costs.swap_short_points) == (-80.0, 6.25)
@@ -509,3 +512,79 @@ def test_a_swing_campaign_needs_the_financing_stress_and_generates_inside_the_bo
     assert entry["style"] == "swing" and spec["timeframe"] == "H1" and spec["exits"]["max_bars"] == 48
     assert view["style"]["unmet"] == [] and view["style"]["limitations"][0]["cost_profile"] == "cp-0001"
     assert view["capability_view"]["cost_model"]["swap_application"] == "constant_current_specification"
+
+
+# ---------------------------------------------------------------------------- OD-55: 7 swap nights a week, not 9
+RULE = "gmt2_gmt3_us_dst"
+
+
+def _costs(**change: Any) -> engine.Costs:
+    return engine.Costs(**{"swap_long_points": -40.0, "swap_short_points": 12.5, "timezone_rule": RULE, **change})
+
+
+def _nights(first: datetime, last: datetime, side: str = "buy", **change: Any) -> float:
+    points = -40.0 if side == "buy" else 12.5
+    gold = engine.Contract(tick_size=0.01, tick_value=1.0, volume_min=0.01, volume_step=0.01, point=0.01, contract_size=100.0)
+    return round(engine.swap_charge(side, 1.0, first, last, _costs(**change), gold) / points, 9)
+
+
+@pytest.mark.parametrize("start", [datetime(2024, 1, 8, 12, tzinfo=UTC), datetime(2024, 3, 6, 12, tzinfo=UTC),
+                                   datetime(2024, 10, 30, 12, tzinfo=UTC), datetime(2024, 12, 23, 12, tzinfo=UTC)])  # fmt: skip
+@pytest.mark.parametrize("side", ["buy", "sell"])
+def test_a_week_has_seven_nights_and_the_recorded_rule_still_gives_nine(start: datetime, side: str) -> None:
+    """Also across both clock changes and the Christmas week (the broker's holiday shifts have no history: not modelled)."""
+    week = start + timedelta(days=7)
+    assert _nights(start, week, side, swap_weekend_nights=False) == 7
+    assert _nights(start, week, side) == 9  # what the recorded results paid
+
+
+def test_only_a_weekend_makes_a_difference() -> None:
+    monday, friday = datetime(2024, 1, 8, 12, tzinfo=UTC), datetime(2024, 1, 12, 12, tzinfo=UTC)
+    assert _nights(monday, friday, swap_weekend_nights=False) == _nights(monday, friday) == 6  # Mon 1, Tue 1, Wed 3, Thu 1
+    over = friday + timedelta(days=3)
+    assert (_nights(friday, over, swap_weekend_nights=False), _nights(friday, over)) == (1, 3)
+    assert _nights(friday, over, swap_weekend_nights=False, triple_swap_weekday=4) == 3  # a contract with its triple on Friday
+
+
+def test_the_new_model_takes_the_triple_day_of_the_contract_and_the_old_one_keeps_its_bytes() -> None:
+    old = fin.model(_spec(), fin.MODEL_V1)
+    assert old["format"] == "techi-financing-model/1" and set(fin.model(_spec())) - set(old) == {"nights", "nights_per_week", "holidays"}
+    assert fin.sha256(old) == "f55e6e48e6eccac3ee113c5163798e6fee66c43f38196bf53d909784ddc211e4"
+    friday = _spec(HEADER.replace(b"# swap_rollover3days=3", b"# swap_rollover3days=5"))
+    assert fin.model(friday)["triple_swap_day"] == "friday"
+    with pytest.raises(fin.FinancingError, match="wednesday"):
+        fin.model(friday, fin.MODEL_V1)
+
+    def staged(block: dict[str, Any]) -> runner.CostsV2:
+        content = {**fin.with_financing(PROFILE, block, name="n"), "format": research_costs.FORMAT}
+        return runner.load_costs_v2(runner.build_costs_v2(
+            content, key="cp-0002", version=1, profile_sha256=runner.sha256(runner.canonical(content)), scenario="base",
+            timezone_rule=RULE, contract=CONTRACT))  # fmt: skip
+
+    before, now = staged(old), staged(fin.model(friday))
+    assert "nights" not in before.doc["swap"] and before.engine_costs().swap_weekend_nights is True
+    assert (now.doc["swap"]["nights"], now.doc["swap"]["triple_weekday"]) == ("techi-swap-nights/2", 4)
+    costs = now.engine_costs()
+    assert (costs.swap_weekend_nights, costs.triple_swap_weekday) == (False, 4) and now.summary()["swap_nights"] == "techi-swap-nights/2"
+    for wrong in ({"nights": "techi-swap-nights/1"}, {"triple_weekday": 5}, {"triple_weekday": True}):
+        with pytest.raises(runner.RunError, match="techi-swap-nights/2"):
+            runner.validate_costs_v2({**now.doc, "swap": {**now.doc["swap"], **wrong}})
+
+
+def test_a_superseded_profile_starts_no_new_campaign_and_keeps_its_recorded_ones(world_db: tuple[Callable[[], Any], str], monkeypatch: pytest.MonkeyPatch) -> None:
+    session, actor = world_db
+    with session() as db:
+        research_costs.create(db, actor, fin.with_financing(PROFILE, fin.model(_spec(), fin.MODEL_V1), name="earlier"))
+        research_costs.create(db, actor, financed_profile())
+        old, new = campaigns.cost_facts(db, "cp-0001"), campaigns.cost_facts(db, "cp-0002")
+        assert old["swap_superseded"] is True and new["swap_superseded"] is False
+        stress = ["combined_stress", "swap_stress"]
+        assert "9 nights" in str(styles.cost_problems("swing", old, stress)) and styles.cost_problems("swing", new, stress) == []
+        assert styles.cost_problems("swing", old, stress, recorded=True) == []
+        for stage in ("development", "robustness"):
+            assert "9 swap nights" in str(campaigns.superseded_costs_problem(db, {stage: {"cost_profile": "cp-0001"}}))
+        assert campaigns.superseded_costs_problem(db, {"development": {"cost_profile": "cp-0002"}}) is None
+        # an observed swap without a financing block runs under the old rule: nothing new starts with it
+        for facts, refused in (({"swap_modelled": True, "swap_basis": "observed"}, True), ({"swap_modelled": False}, False)):
+            monkeypatch.setattr(campaigns, "cost_facts", lambda *_, answer=facts: answer)
+            assert (campaigns.superseded_costs_problem(db, {"development": {"cost_profile": "cp-0003"}}) is not None) is refused

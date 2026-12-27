@@ -82,7 +82,7 @@ PROFILES: Final[dict[str, dict[str, Any]]] = {
 _CAPABILITY_TEXT: Final = {
     "session_spread_model": "a registered cost profile with a modeled or observed spread for every session bucket",
     "swap_financing": "a registered cost profile whose swap (financing) long and short are observed or modeled from a "
-                      "documented broker symbol specification (techi-financing-model/1); never estimated",
+                      "documented broker symbol specification (techi-financing-model/2); never estimated",
     "gap_fills_at_open": "the engine fills a stop that a gap jumps over at the reopening bar's open",
 }  # fmt: skip
 
@@ -164,9 +164,11 @@ def _missing(capability: str, detail: str) -> dict[str, Any]:
     return {"code": f"missing_{capability}", "capability": capability, "detail": detail}
 
 
-def cost_problems(style_id: str, facts: Mapping[str, Any] | None, stress: Sequence[str] | None = None) -> list[dict[str, Any]]:
+def cost_problems(style_id: str, facts: Mapping[str, Any] | None, stress: Sequence[str] | None = None, *, recorded: bool = False
+                  ) -> list[dict[str, Any]]:  # fmt: skip
     """What the style needs from ONE cost profile (``campaigns.cost_facts``) and does not find. ``stress`` = the
-    campaign's stress scenarios (None: only the profile's registered scenarios are checked)."""
+    campaign's stress scenarios (None: only the profile's registered scenarios are checked). ``recorded``: a campaign that
+    exists keeps the financing model it was created with."""
     p = profile(style_id)
     out: list[dict[str, Any]] = []
     if facts is None or not facts.get("registered"):
@@ -178,6 +180,9 @@ def cost_problems(style_id: str, facts: Mapping[str, Any] | None, stress: Sequen
         out.append(_missing("swap_financing", f"{facts['profile']}: swap is {facts.get('swap_basis')} (long and short "
                             "are neither observed nor modeled from a documented broker symbol specification): financing "
                             "would be invented"))
+    elif "swap_financing" in need and facts.get("swap_superseded") and not recorded:
+        out.append(_missing("swap_financing", f"{facts['profile']}: its financing model charges 9 nights a week, not 7; a new "
+                            "campaign needs a profile of the current model"))
     for scenario in p["requires"]["stress_scenarios"]:
         have = list(stress) if stress is not None else list(facts.get("scenarios") or [])
         if scenario not in have:
@@ -342,7 +347,7 @@ def campaign_view(session: Session, content: Mapping[str, Any]) -> dict[str, Any
     p = PROFILES[style_id]
     dev = content["development"]
     facts = campaigns.cost_facts(session, dev["cost_profile"])
-    unmet = cost_problems(style_id, facts, [dev["gating_scenario"], *dev["stress_scenarios"]]) + engine_problems(style_id)
+    unmet = cost_problems(style_id, facts, [dev["gating_scenario"], *dev["stress_scenarios"]], recorded=True) + engine_problems(style_id)
     versions = {}
     for g in content.get("generated") or []:
         spec = campaigns._spec_of(session, g["version"])

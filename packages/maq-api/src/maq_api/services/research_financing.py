@@ -1,4 +1,4 @@
-"""H7 swap / financing model of the cost-profile layer: ``techi-symbol-spec/1`` and ``techi-financing-model/1``.
+"""H7 swap / financing model of the cost-profile layer: ``techi-symbol-spec/1`` and ``techi-financing-model/2``.
 
 A swing position pays (or earns) the broker's swap at every rollover it is held across. The research engine already
 charges it (``research_engine.engine``: at server midnight by the recorded time-zone rule, Wednesday x3) when the staged
@@ -17,8 +17,13 @@ specification, never an estimate:
   application is ``constant_current_specification`` (the captured rates applied to the whole history), labelled as such
   in the profile, the cost facts, the style availability record and every staged costs file (evidence).
 
+OD-55 (2026-12-27): ``techi-financing-model/2`` charges 7 nights a week (``techi-swap-nights/2``: one at each server
+midnight that ends a weekday, three on the broker's triple day) and takes the triple day from the specification.
+``/1`` charged the Saturday and Sunday midnights too, on top of the triple day: 9 nights for a position held over a
+weekend. ``/1`` stays valid so that recorded results reproduce; no new campaign may use it (``superseded``).
+
 Refused (exact reason, never converted by assumption): a swap mode other than DISABLED / POINTS (money, interest and
-reopen modes need data the specification does not carry), a triple-swap day other than Wednesday (the engine's rule), a
+reopen modes need data the specification does not carry), a triple-swap day on a weekend (``/1``: other than Wednesday), a
 specification of another server than the profile's account (one broker's swap is never used for another).
 """
 
@@ -31,7 +36,9 @@ from collections.abc import Iterable, Iterator, Mapping
 from typing import Any, Final
 
 SPEC_FORMAT: Final = "techi-symbol-spec/1"
-MODEL_FORMAT: Final = "techi-financing-model/1"
+MODEL_FORMAT: Final = "techi-financing-model/2"
+MODEL_V1: Final = "techi-financing-model/1"
+SWAP_NIGHTS: Final = "techi-swap-nights/2"
 APPLICATION: Final = "constant_current_specification"
 HISTORICAL_RATES: Final = "unavailable"
 SWAP_KEYS: Final = ("swap_long_points", "swap_short_points")
@@ -248,20 +255,23 @@ def validate_spec(spec: Any) -> dict[str, Any]:
     return s
 
 
-def spec_problems(spec: Mapping[str, Any]) -> list[str]:
+def spec_problems(spec: Mapping[str, Any], fmt: str = MODEL_FORMAT) -> list[str]:
     """Why a valid specification cannot be applied by the research engine (empty = applicable)."""
     sw, out = spec["swap"], []
     if sw["swap_mode"] not in SUPPORTED_SWAP_MODES:
         out.append(f"swap_mode {sw['swap_mode']} ({SWAP_MODES[sw['swap_mode']]}) is not modeled: only points or a "
                    "disabled swap are applied as captured (a money, interest or reopen swap would need a conversion "
                    "the specification does not document)")  # fmt: skip
-    if sw["swap_mode"] != 0 and sw["swap_rollover3days"] != ENGINE_TRIPLE_SWAP_DAY:
+    if fmt == MODEL_FORMAT:
+        if sw["swap_mode"] != 0 and sw["swap_rollover3days"] not in range(1, 6):
+            out.append(f"the triple swap is on {DAYS[sw['swap_rollover3days']]}: no night ends a trading day there")
+    elif sw["swap_mode"] != 0 and sw["swap_rollover3days"] != ENGINE_TRIPLE_SWAP_DAY:
         out.append(f"the triple swap is on {DAYS[sw['swap_rollover3days']]}; the research engine charges it on "
                    f"{DAYS[ENGINE_TRIPLE_SWAP_DAY]} (techi-research-costs/2 carries no other day)")  # fmt: skip
     return out
 
 
-# ---------------------------------------------------------------------------- techi-financing-model/1
+# ---------------------------------------------------------------------------- techi-financing-model/2 (and /1)
 def _captured(spec: Mapping[str, Any]) -> str:
     at = spec["captured_at"]
     return f"{at['gmt']} GMT" if at.get("gmt") else f"{at['server_time']} server time"
@@ -275,18 +285,22 @@ def points(spec: Mapping[str, Any]) -> tuple[float, float]:
     return float(sw["swap_long"]), float(sw["swap_short"])
 
 
-def model(spec: Mapping[str, Any]) -> dict[str, Any]:
+def model(spec: Mapping[str, Any], fmt: str = MODEL_FORMAT) -> dict[str, Any]:
     """The ``financing`` block of a cost profile, deterministic from the specification (validation recomputes it)."""
     validate_spec(spec)
-    problems = spec_problems(spec)
+    problems = spec_problems(spec, fmt)
     if problems:
         raise FinancingError("spec_unsupported", "; ".join(problems))
-    b, sym = spec["broker"], spec["symbol"]
+    b, sym, day = spec["broker"], spec["symbol"], spec["swap"]["swap_rollover3days"]
+    if fmt == MODEL_V1 or day not in range(1, 6):  # /1 knows Wednesday only; a disabled swap has no triple day
+        day = ENGINE_TRIPLE_SWAP_DAY
     return {
-        "format": MODEL_FORMAT, "application": APPLICATION, "historical_rates": HISTORICAL_RATES,
+        "format": fmt, "application": APPLICATION, "historical_rates": HISTORICAL_RATES,
         "spec_sha256": sha256(spec), "spec": dict(spec),
         "swap_mode": SWAP_MODES[spec["swap"]["swap_mode"]], "unit": "points per lot per night",
-        "rollover": "server_midnight_by_timezone_rule", "triple_swap_day": DAYS[ENGINE_TRIPLE_SWAP_DAY],
+        "rollover": "server_midnight_by_timezone_rule", "triple_swap_day": DAYS[day],
+        **({"nights": SWAP_NIGHTS, "nights_per_week": 7, "holidays": "not modelled: the broker's shifted nights have no history"}
+           if fmt == MODEL_FORMAT else {}),
         "limitation": f"constant current-specification assumption: the {sym} swap of {b['company']} {b['server']} "
                       f"captured {_captured(spec)} is applied to the whole history; historical swap rates are "
                       "unavailable and never estimated",
@@ -304,10 +318,10 @@ def components(block: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
 def validate(block: Any, *, server: Any, comps: Mapping[str, Any]) -> None:
     """A profile's ``financing``: exactly the model of its specification, of the profile's own server, with the swap
     components it implies. Raises ``FinancingError``."""
-    if not isinstance(block, dict) or block.get("format") != MODEL_FORMAT:
+    if not isinstance(block, dict) or block.get("format") not in (MODEL_FORMAT, MODEL_V1):
         raise FinancingError("financing_invalid", f"financing: a {MODEL_FORMAT} block")
     spec = validate_spec(block.get("spec"))
-    if model(spec) != block:
+    if model(spec, block["format"]) != block:
         raise FinancingError("financing_invalid", "financing: exactly the model of its specification (application "
                                                   f"{APPLICATION}, historical rates {HISTORICAL_RATES})")  # fmt: skip
     if spec["broker"]["server"] != server:
@@ -340,13 +354,19 @@ def with_financing(
     return out
 
 
+def superseded(doc: Mapping[str, Any]) -> bool:
+    """A financed profile of ``/1``: its results are kept, a NEW campaign needs a ``/2`` profile."""
+    block = doc.get("financing")
+    return isinstance(block, Mapping) and block.get("format") == MODEL_V1
+
+
 def facts(doc: Mapping[str, Any]) -> dict[str, Any]:
     """The financing part of ``campaigns.cost_facts`` ({} without a financing block: the earlier facts unchanged)."""
     block = doc.get("financing")
     if not isinstance(block, Mapping):
         return {}
     spec = block.get("spec") or {}
-    return {"swap_application": block.get("application"), "swap_historical_rates": block.get("historical_rates"),
+    return {"swap_model": block.get("format"), "swap_superseded": superseded(doc), "swap_application": block.get("application"), "swap_historical_rates": block.get("historical_rates"),
             "swap_limitation": block.get("limitation"),
             "swap_spec": {"sha256": block.get("spec_sha256"), "broker": (spec.get("broker") or {}).get("company"),
                           "server": (spec.get("broker") or {}).get("server"), "symbol": spec.get("symbol"),

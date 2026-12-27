@@ -121,9 +121,9 @@ import json
 import math
 import statistics
 from collections import Counter, deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Final, Protocol
 from zoneinfo import ZoneInfo
 
@@ -287,6 +287,8 @@ class Costs:
     spread_model: SpreadModel | None = None  # the fill spread (v0.3); None = the legacy bar spread
     timezone_rule: str | None = None  # swap at server midnight by this rule (replaces rollover_utc)
     margin_leverage: float | None = None  # conservative margin check (e.g. the HMR 1:200)
+    # OD-55: True = the recorded results' rule (every server midnight, 9 nights a week); False = 7 nights a week
+    swap_weekend_nights: bool = True
 
 
 # --------------------------------------------------------------------------- data gaps
@@ -514,6 +516,18 @@ class Trade:
     net: float = 0.0
 
 
+def swap_nights(rule: str, opened: datetime, closed: datetime, triple_weekday: int, *, weekend: bool = False
+                ) -> Iterator[tuple[datetime, date, int]]:  # fmt: skip
+    """``techi-swap-nights/2``: (server midnight in UTC, the server day it ends, nights charged) in ``(opened, closed]``.
+    A night belongs to the weekday that ends; the triple day carries Saturday and Sunday, so their own midnights are
+    free: 7 nights a week. ``weekend=True`` charges them too (rule 1, 9 a week): kept only to reproduce the results
+    recorded before 2026-12-27. The broker moves nights around value-date holidays; no history of that exists."""
+    for instant in tz.server_midnights(rule, opened, closed):
+        ended = tz.to_server(rule, instant).date() - timedelta(days=1)
+        if weekend or ended.weekday() <= 4:
+            yield instant, ended, 3 if ended.weekday() == triple_weekday else 1
+
+
 def swap_charge(side: str, volume: float, opened: datetime, closed: datetime, costs: Costs,
                 contract: Contract) -> float:  # fmt: skip
     """The financing (swap) of a position of ``volume`` lots on ``side`` held from ``opened`` to ``closed``: the
@@ -525,9 +539,9 @@ def swap_charge(side: str, volume: float, opened: datetime, closed: datetime, co
     vpp = contract.value_per_price
     if costs.timezone_rule is not None:  # SF-2C: server midnight; the day that ends decides x3
         total = 0.0
-        for instant in tz.server_midnights(costs.timezone_rule, opened, closed):
-            ended = tz.to_server(costs.timezone_rule, instant).date() - timedelta(days=1)
-            total += points * (3 if ended.weekday() == costs.triple_swap_weekday else 1)
+        for _, _, nights in swap_nights(costs.timezone_rule, opened, closed, costs.triple_swap_weekday,
+                                        weekend=costs.swap_weekend_nights):  # fmt: skip
+            total += points * nights
         return total * contract.point * vpp * volume
     if costs.rollover_utc is None:
         return 0.0

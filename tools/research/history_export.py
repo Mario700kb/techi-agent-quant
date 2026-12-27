@@ -1,10 +1,10 @@
-"""History of the five new research instruments, terminal 361 -> this computer. ``plan`` works offline; ``export`` is closed.
+"""History of the five new research instruments, terminal 361 -> this computer. ``plan`` works offline; ``export`` reads.
 
     python tools/research/history_export.py plan
     python tools/research/history_export.py export --approve-sha256 <plan sha> --out ~/techi-data/multi-asset
 
-Closed until ``HISTORY_RELEASE`` names the operator's decision about the right to use the broker's history (a reviewed change),
-and then only for the exact plan. The reader is read-only: it opens the running terminal, asks for bars of one range, prints
+Open only while ``HISTORY_RELEASE`` names the operator's decision about the right to use the broker's history (a reviewed change),
+and only for the exact plan. The reader is read-only: it opens the running terminal, asks for bars of one range, prints
 them and restores the symbol list. It writes no file on the server and deletes nothing.
 
 Disk: MT5 itself downloads an instrument's history the first time it is asked (about 200 MB each, measured on 2026-12-27) and
@@ -34,7 +34,11 @@ from maq_api.research import datasets, instrument_spans, instruments
 
 FORMAT: Final = "techi-history-export-plan/1"
 #: the operator's written decision about usage rights; None = closed
-HISTORY_RELEASE: Final[str | None] = None
+HISTORY_RELEASE: Final[str | None] = (
+    "operator 2026-12-27 (OD-55): 15 files of plan 8daa50ff for internal research on this computer. Client terms read the same day "
+    "(sha256 981d72c7): 10.2(c) and 10.10 cover market data and automated software, 10.19 personal use only, 10.20 nothing to a third "
+    "party, 28.7 the quotes stay the broker's; no clause names keeping or analysing a price history"
+)
 MIN_FREE_MB: Final = 3_500
 MB_PER_NEW_INSTRUMENT: Final = 200
 #: their history is already on the terminal (read on 2026-12-27)
@@ -184,6 +188,8 @@ def export(approved: str, out: Path, transport: Transport = over_ssh, release: s
     body = plan()
     if approved != sha256(body):
         raise ExportRefused("the approval names another plan")
+    if approved[:8] not in release:  # a changed register is another plan: the decision does not stretch to it
+        raise ExportRefused("closed: the operator's decision names another plan")
     if (Path(__file__).resolve().parents[2]) in (out.resolve(), *out.resolve().parents):
         raise ExportRefused("the files stay outside the repository")
     out.mkdir(parents=True, exist_ok=True)

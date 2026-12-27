@@ -1,4 +1,4 @@
-"""The plan of a multi-asset study and the count of its trials (``techi-multi-asset-plan/1``, LAB).
+"""The plan of a multi-asset study and the count of its trials (``techi-multi-asset-plan/2``, LAB).
 
 A plan says before any price is read: which mechanism, on which instruments and timeframe, in which windows and cost
 scenarios, and how the result will be judged. One plan runs once, by its sha256 (``open_run``); a changed plan is a new
@@ -23,16 +23,19 @@ from maq_api.factory.spec import PRICE_FIELDS, Scaled, StrategySpec
 from maq_api.research import instrument_spans, instruments, spans
 from maq_api.research.regimes import TREND_STATES
 
-FORMAT: Final = "techi-multi-asset-plan/1"
+#: /1 named one file per instrument; no /1 plan was ever started
+FORMAT: Final = "techi-multi-asset-plan/2"
 #: the programme's trials before the first multi-asset plan (docs/phase-3/SF_COMEX_EDGE.md): only ever added to
 PRIOR_AS_OF: Final = "2026-12-27"
 PRIOR: Final[Mapping[str, int]] = {"units": 4787, "executions": 5777}
 KINDS: Final = ("session_momentum", "currency_hours", "trend", "pullback", "reversal", "breakout", "volatility", "carry")
-KEYS: Final = frozenset({"format", "name", "mechanisms", "units", "windows", "scenarios", "regimes", "inputs", "criteria",
+KEYS: Final = frozenset({"format", "name", "mechanisms", "units", "windows", "days", "scenarios", "regimes", "inputs", "criteria",
                          "registry_sha256", "span_register_sha256", "engine_sha256"})  # fmt: skip
-#: per instrument: the exact files of its runs. A cheaper cost file or another history is another plan
+#: per instrument and window: the exact files of its runs. A cheaper cost file or another history is another plan
 INPUT_KEYS: Final = frozenset({"dataset", "costs", "rates"})
-UNIT_KEYS: Final = frozenset({"mechanism", "instrument", "timeframe", "strategy_version"})
+UNIT_KEYS: Final = frozenset({"mechanism", "instrument", "timeframe", "strategy_version", "windows"})
+#: every day, or only those on which the home market is open all day and no bar is missing (``market_run.usable_days``)
+DAYS: Final = ("all", "home_market_full_days")
 _NAME = re.compile(r"^[a-z][a-z0-9_-]{2,47}$")
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 #: indicators on the scale of the instrument's price or of its move: comparing one with a plain number ties a rule to one market
@@ -73,7 +76,9 @@ def validate(plan: Mapping[str, Any], *, engine_sha256: str | None = None, marks
     seen: set[tuple[str, str]] = set()
     for u in plan["units"]:
         if set(u) != UNIT_KEYS or u["mechanism"] not in kinds or not _SHA.match(str(u["strategy_version"])):
-            raise PlanRefused("invalid_unit", "mechanism, instrument, timeframe and the strategy version")
+            raise PlanRefused("invalid_unit", "mechanism, instrument, timeframe, the strategy version and its windows")
+        if not u["windows"] or not set(u["windows"]) <= set(plan["windows"]) or len(set(u["windows"])) != len(u["windows"]):
+            raise PlanRefused("invalid_unit", "a unit names its windows, each once")
         instruments.symbol_of(u["instrument"])
         if u["timeframe"] not in instruments.SUPPORTED_TIMEFRAMES:
             raise PlanRefused("timeframe_not_supported", str(u["timeframe"]))
@@ -83,14 +88,20 @@ def validate(plan: Mapping[str, Any], *, engine_sha256: str | None = None, marks
         seen.add(key)
     if not seen or not plan["windows"] or not plan["scenarios"]:
         raise PlanRefused("invalid_plan", "a plan has units, windows and cost scenarios")
-    _check_inputs(plan["inputs"], {u["instrument"] for u in plan["units"]})
-    spells = sorted((instant(a), instant(b)) for a, b in plan["windows"].values())
-    if any(a >= b for a, b in spells) or any(later[0] < earlier[1] for earlier, later in itertools.pairwise(spells)):
-        raise PlanRefused("windows_overlap", "the same days never count twice")
+    if plan["days"] not in DAYS:
+        raise PlanRefused("invalid_days", " or ".join(DAYS))
+    pairs = {(u["instrument"], w) for u in plan["units"] for w in u["windows"]}
+    _check_inputs(plan["inputs"], pairs)
+    if set(plan["windows"]) != {w for _, w in pairs}:
+        raise PlanRefused("invalid_window", "a window no unit uses")
+    for u in plan["units"]:
+        spells = sorted((instant(a), instant(b)) for a, b in (plan["windows"][w] for w in u["windows"]))
+        if any(a >= b for a, b in spells) or any(later[0] < earlier[1] for earlier, later in itertools.pairwise(spells)):
+            raise PlanRefused("windows_overlap", "the same days never count twice for one unit")
     if not set(plan["regimes"]) <= set(TREND_STATES) - {"warmup"} or len(set(plan["regimes"])) != len(plan["regimes"]):
         raise PlanRefused("invalid_regimes", "the trend states to look at are named before the run")
     for name, (start, end) in plan["windows"].items():
-        for symbol in {u["instrument"] for u in plan["units"]}:
+        for symbol in sorted(s for s, w in pairs if w == name):
             instrument_spans.assert_window(start, end, instrument=symbol)
         if not _NAME.match(name):
             raise PlanRefused("invalid_window", name)
@@ -98,17 +109,17 @@ def validate(plan: Mapping[str, Any], *, engine_sha256: str | None = None, marks
         raise PlanRefused("invalid_scenarios", "base and at least the stress, each once")
     if not isinstance(plan["criteria"], Mapping) or not {"go", "no_go"} <= set(plan["criteria"]):
         raise PlanRefused("no_criteria", "GO and NO-GO are written before the run")
-    units, runs = len(seen), len(seen) * len(plan["windows"]) * len(plan["scenarios"])
+    units, runs = len(seen), sum(len(u["windows"]) for u in plan["units"]) * len(plan["scenarios"])
     before = [m["trials"] for m in started(marks) if m["plan_sha256"] != plan_sha256(plan)] if marks is not None else []
     return {"units": units, "executions": runs, "earlier_multi_asset_units": sum(m["units"] for m in before),
             "programme_units": PRIOR["units"] + units + sum(m["units"] for m in before),
             "programme_executions": PRIOR["executions"] + runs + sum(m["executions"] for m in before)}  # fmt: skip
 
 
-def _check_inputs(inputs: Any, symbols: set[str]) -> None:
-    if not isinstance(inputs, Mapping) or set(inputs) != symbols:
-        raise PlanRefused("invalid_inputs", "the files of every instrument of the plan, and of no other")
-    for given in inputs.values():
+def _check_inputs(inputs: Any, pairs: set[tuple[str, str]]) -> None:
+    if not isinstance(inputs, Mapping) or {(s, w) for s, given in inputs.items() for w in given} != pairs:
+        raise PlanRefused("invalid_inputs", "the files of every instrument and window of the plan, and of no other")
+    for given in (files for windows in inputs.values() for files in windows.values()):
         if set(given) != INPUT_KEYS or not all(_SHA.match(str(x)) for x in (given["dataset"], given["costs"], *given["rates"].values())):
             raise PlanRefused("invalid_inputs", "dataset, costs and rates by sha256")
 
@@ -166,18 +177,18 @@ def recorded(result: Mapping[str, Any], marks: Path) -> bool:
     return result.get("sha256") == sha and path.is_file() and json.loads(path.read_text())["result_sha256"] == sha
 
 
-def check_unit(plan: Mapping[str, Any], spec: StrategySpec, *, window: tuple[datetime, datetime], scenario: str) -> str:
-    """The mechanism id of a planned run; anything the plan does not name is refused."""
+def check_unit(plan: Mapping[str, Any], spec: StrategySpec, *, window: tuple[datetime, datetime], scenario: str) -> tuple[str, str]:
+    """The mechanism and the window's name of a planned run; anything the plan does not name is refused."""
     version = spec.version_id()
     for u in plan["units"]:
         if (u["strategy_version"], u["instrument"], u["timeframe"]) == (version, spec.instrument, spec.timeframe):
             break
     else:
         raise PlanRefused("unit_not_planned", f"{spec.instrument} {spec.timeframe} {version[:12]}")
-    stated = [tuple(instant(x) for x in w) for w in plan["windows"].values()]
-    if window not in stated or scenario not in plan["scenarios"]:
+    name = next((w for w in u["windows"] if tuple(instant(x) for x in plan["windows"][w]) == window), None)
+    if name is None or scenario not in plan["scenarios"]:
         raise PlanRefused("run_not_planned", "the window or the cost scenario is not in the plan")
-    return str(u["mechanism"])
+    return str(u["mechanism"]), name
 
 
 # ---------------------------------------------------------------------------- one mechanism, several instruments
@@ -220,11 +231,11 @@ def on_instrument(spec: StrategySpec, symbol: str) -> StrategySpec:
                                         "description": f"{spec.strategy_id} {spec.version} on {symbol} (LAB)"})  # fmt: skip
 
 
-def template(name: str, mechanisms: Sequence[Mapping[str, str]], units: Sequence[Mapping[str, str]], windows: Mapping[str, tuple[str, str]],
+def template(name: str, mechanisms: Sequence[Mapping[str, str]], units: Sequence[Mapping[str, Any]], windows: Mapping[str, tuple[str, str]],
              scenarios: Sequence[str], criteria: Mapping[str, str], engine_sha256: str, inputs: Mapping[str, Mapping[str, Any]],
-             regimes: Sequence[str] = ()) -> dict[str, Any]:  # fmt: skip
+             regimes: Sequence[str] = (), days: str = "all") -> dict[str, Any]:  # fmt: skip
     return {"format": FORMAT, "name": name, "mechanisms": [dict(m) for m in mechanisms], "units": [dict(u) for u in units],
-            "windows": {k: list(v) for k, v in windows.items()}, "scenarios": list(scenarios), "criteria": dict(criteria),
-            "inputs": {k: dict(v) for k, v in inputs.items()}, "regimes": list(regimes),
+            "days": days, "windows": {k: list(v) for k, v in windows.items()}, "scenarios": list(scenarios), "criteria": dict(criteria),
+            "inputs": {k: {w: dict(f) for w, f in v.items()} for k, v in inputs.items()}, "regimes": list(regimes),
             "registry_sha256": instruments.REGISTRY_SHA256, "span_register_sha256": instrument_spans.REGISTER_SHA256,
             "engine_sha256": engine_sha256}  # fmt: skip

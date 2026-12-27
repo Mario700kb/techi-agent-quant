@@ -1594,7 +1594,7 @@ def _research_features(args: argparse.Namespace, settings: ApiSettings | None) -
 
 
 def _research_financing(args: argparse.Namespace, settings: ApiSettings | None) -> int:
-    """H7 host command: the techi-symbol-spec/1 of a captured specification and its techi-financing-model/1 (inspect,
+    """H7 host command: the techi-symbol-spec/1 of a captured specification and its techi-financing-model/2 (inspect,
     no DB), or a NEW techi-cost-profile/3 = a registered profile + the financing model + its swap components + the
     swap_stress scenario (build-profile: dry run; --execute registers it under a new key only with the operator's
     approval of the exact content sha256). The source profile is never changed; exit 3 = refused."""

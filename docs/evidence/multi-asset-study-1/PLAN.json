@@ -1,0 +1,349 @@
+{
+ "criteria": {
+  "earlier_multi_asset_units": "0",
+  "go": "a mechanism is works_together or works_in_several (cross_market): the ONLY next step is one unchanged confirmation on data nobody has read, which needs its own approval",
+  "no_go": "everything else, works_in_one included: the mechanism is closed for these markets and timeframes, without variants",
+  "study_sha256": "680bb3b6101c16be9392513f85cac07f3aaf87156dfde4aad8ef592f7911c9a6",
+  "thresholds": "together: at least 30 trades on 20 days; the mean without the market's own move and the mean above the average random double both at p <= 0.025 after Holm over the pools, a day counted once; positive in every period, without each group of markets that move together, and at doubled costs. One market: p <= 0.025 after Holm over every unit, positive in every window and at doubled costs, above 95 of 100 random sets in every window"
+ },
+ "days": "home_market_full_days",
+ "engine_sha256": "994d6d82f0ac9961db2c70825b313b43523c787fa10d3e4478af84e3d8ef0db0",
+ "format": "techi-multi-asset-plan/2",
+ "inputs": {
+  "DE40": {
+   "h1_2016_2018": {
+    "costs": "fc17e2b0c00954530d2b4dabb3adaf5c543cc8cce8aec988facd792c425269e7",
+    "dataset": "a946b5929b6a5ad3cd59fabdc672d7d9712fa087dce2c4ddbe2228bcd486b736",
+    "rates": {
+     "EURUSD": "36f733cb87fe9d87ffef43fe1c4dc905ee253d3ed94f0eddc7bb8512b0e038e3"
+    }
+   },
+   "h1_2019_2021": {
+    "costs": "fc17e2b0c00954530d2b4dabb3adaf5c543cc8cce8aec988facd792c425269e7",
+    "dataset": "a946b5929b6a5ad3cd59fabdc672d7d9712fa087dce2c4ddbe2228bcd486b736",
+    "rates": {
+     "EURUSD": "36f733cb87fe9d87ffef43fe1c4dc905ee253d3ed94f0eddc7bb8512b0e038e3"
+    }
+   },
+   "h1_2024_2025": {
+    "costs": "fc17e2b0c00954530d2b4dabb3adaf5c543cc8cce8aec988facd792c425269e7",
+    "dataset": "c03e57766b073dc982f7801428820c035bf5d741e9043c87e51f28b3697e263a",
+    "rates": {
+     "EURUSD": "df110f408619dd5cd43ff57d0d470a3e76ab91744f30bc7dd628d657da51f209"
+    }
+   },
+   "m15_2024": {
+    "costs": "fc17e2b0c00954530d2b4dabb3adaf5c543cc8cce8aec988facd792c425269e7",
+    "dataset": "d3e995bb75a4dc3e60cf906ae264e27f59cf64c7382a1b9f33ae219d00e83dfb",
+    "rates": {
+     "EURUSD": "df110f408619dd5cd43ff57d0d470a3e76ab91744f30bc7dd628d657da51f209"
+    }
+   },
+   "m15_2025": {
+    "costs": "fc17e2b0c00954530d2b4dabb3adaf5c543cc8cce8aec988facd792c425269e7",
+    "dataset": "d3e995bb75a4dc3e60cf906ae264e27f59cf64c7382a1b9f33ae219d00e83dfb",
+    "rates": {
+     "EURUSD": "df110f408619dd5cd43ff57d0d470a3e76ab91744f30bc7dd628d657da51f209"
+    }
+   }
+  },
+  "EURUSD": {
+   "h1_2016_2018": {
+    "costs": "02909268ae4928910fe4f328e37fffab4730869e9f2dac5d2a636b48d5c3ecc5",
+    "dataset": "36f733cb87fe9d87ffef43fe1c4dc905ee253d3ed94f0eddc7bb8512b0e038e3",
+    "rates": {}
+   },
+   "h1_2019_2021": {
+    "costs": "02909268ae4928910fe4f328e37fffab4730869e9f2dac5d2a636b48d5c3ecc5",
+    "dataset": "36f733cb87fe9d87ffef43fe1c4dc905ee253d3ed94f0eddc7bb8512b0e038e3",
+    "rates": {}
+   },
+   "h1_2024_2025": {
+    "costs": "02909268ae4928910fe4f328e37fffab4730869e9f2dac5d2a636b48d5c3ecc5",
+    "dataset": "df110f408619dd5cd43ff57d0d470a3e76ab91744f30bc7dd628d657da51f209",
+    "rates": {}
+   },
+   "m15_2024": {
+    "costs": "02909268ae4928910fe4f328e37fffab4730869e9f2dac5d2a636b48d5c3ecc5",
+    "dataset": "a1e1c982e7b5e47315dcc9c004d6f4cb60a4af5d91c3ac851eae34a40196d5ba",
+    "rates": {}
+   },
+   "m15_2025": {
+    "costs": "02909268ae4928910fe4f328e37fffab4730869e9f2dac5d2a636b48d5c3ecc5",
+    "dataset": "a1e1c982e7b5e47315dcc9c004d6f4cb60a4af5d91c3ac851eae34a40196d5ba",
+    "rates": {}
+   }
+  },
+  "US500": {
+   "h1_2016_2018": {
+    "costs": "122590147923369cbf3ed8b40d0e09a262538110ed2f7370f77d9e89340711fa",
+    "dataset": "6eecaa69c5325c8e2509374b0c82385bf307451520669a3994bc6d59cd617da1",
+    "rates": {}
+   },
+   "h1_2019_2021": {
+    "costs": "122590147923369cbf3ed8b40d0e09a262538110ed2f7370f77d9e89340711fa",
+    "dataset": "6eecaa69c5325c8e2509374b0c82385bf307451520669a3994bc6d59cd617da1",
+    "rates": {}
+   },
+   "h1_2024_2025": {
+    "costs": "122590147923369cbf3ed8b40d0e09a262538110ed2f7370f77d9e89340711fa",
+    "dataset": "98a885f8c58612247daf0359827b353c0cc1a370291109226ab3c7895517e692",
+    "rates": {}
+   },
+   "m15_2024": {
+    "costs": "122590147923369cbf3ed8b40d0e09a262538110ed2f7370f77d9e89340711fa",
+    "dataset": "7aa1993f681d59c2038e5ea9e15a01b7b82a2b541eb9264ce886219249b39c36",
+    "rates": {}
+   },
+   "m15_2025": {
+    "costs": "122590147923369cbf3ed8b40d0e09a262538110ed2f7370f77d9e89340711fa",
+    "dataset": "7aa1993f681d59c2038e5ea9e15a01b7b82a2b541eb9264ce886219249b39c36",
+    "rates": {}
+   }
+  },
+  "USDJPY": {
+   "h1_2016_2018": {
+    "costs": "c2d1ecd05eb46f29e48da42d6768b3ecc1b28766f937a0b2edc14f56dad69213",
+    "dataset": "9cf0da86228bde9f8c6bc2c91fc16d421ab67a6acc7a225eaa365276264937b1",
+    "rates": {}
+   },
+   "h1_2019_2021": {
+    "costs": "c2d1ecd05eb46f29e48da42d6768b3ecc1b28766f937a0b2edc14f56dad69213",
+    "dataset": "9cf0da86228bde9f8c6bc2c91fc16d421ab67a6acc7a225eaa365276264937b1",
+    "rates": {}
+   },
+   "h1_2024_2025": {
+    "costs": "c2d1ecd05eb46f29e48da42d6768b3ecc1b28766f937a0b2edc14f56dad69213",
+    "dataset": "d588ccbd4b99890ef1146d33cfbdd2917b255027c6d227779dead39db7615dba",
+    "rates": {}
+   },
+   "m15_2024": {
+    "costs": "c2d1ecd05eb46f29e48da42d6768b3ecc1b28766f937a0b2edc14f56dad69213",
+    "dataset": "a0ad11ecb2c9e27a78b5ece86464c96c1e40c410418b8c1a4190adb56ff91183",
+    "rates": {}
+   },
+   "m15_2025": {
+    "costs": "c2d1ecd05eb46f29e48da42d6768b3ecc1b28766f937a0b2edc14f56dad69213",
+    "dataset": "a0ad11ecb2c9e27a78b5ece86464c96c1e40c410418b8c1a4190adb56ff91183",
+    "rates": {}
+   }
+  },
+  "XAUUSD": {
+   "h1_2019_2020": {
+    "costs": "48241d67098c2cd1878fcc25df414ba9be2c3d0d511bfdc025c0064d61cdb235",
+    "dataset": "0722d296b781cbefa9012dacefb2dd3c2c0096e29bfd2c4eacc996045b07bdd3",
+    "rates": {}
+   },
+   "h1_2024_2025": {
+    "costs": "48241d67098c2cd1878fcc25df414ba9be2c3d0d511bfdc025c0064d61cdb235",
+    "dataset": "1a6e3a55e5c10bfa7a275162d5a04dbdb30cd35e234da793def0b76ae6f17ead",
+    "rates": {}
+   },
+   "m15_2024": {
+    "costs": "48241d67098c2cd1878fcc25df414ba9be2c3d0d511bfdc025c0064d61cdb235",
+    "dataset": "1a6e3a55e5c10bfa7a275162d5a04dbdb30cd35e234da793def0b76ae6f17ead",
+    "rates": {}
+   },
+   "m15_2025": {
+    "costs": "48241d67098c2cd1878fcc25df414ba9be2c3d0d511bfdc025c0064d61cdb235",
+    "dataset": "1a6e3a55e5c10bfa7a275162d5a04dbdb30cd35e234da793def0b76ae6f17ead",
+    "rates": {}
+   }
+  },
+  "XTIUSD": {
+   "h1_2016_2018": {
+    "costs": "69f81b2f8ca3e00159846f32b8661cd6d702eed9b63b936c73d8c0cf95b8ec1b",
+    "dataset": "66586d2bb9095402be9fa01ffdfb3cf4de860d7e0f6218ab390b996412ddc8f7",
+    "rates": {}
+   },
+   "h1_2019_2021": {
+    "costs": "69f81b2f8ca3e00159846f32b8661cd6d702eed9b63b936c73d8c0cf95b8ec1b",
+    "dataset": "66586d2bb9095402be9fa01ffdfb3cf4de860d7e0f6218ab390b996412ddc8f7",
+    "rates": {}
+   },
+   "h1_2024_2025": {
+    "costs": "69f81b2f8ca3e00159846f32b8661cd6d702eed9b63b936c73d8c0cf95b8ec1b",
+    "dataset": "be9b6729b3ec13fab699e00bba2dfa724091dec84ce691ed88308425fa3ff6ba",
+    "rates": {}
+   },
+   "m15_2024": {
+    "costs": "69f81b2f8ca3e00159846f32b8661cd6d702eed9b63b936c73d8c0cf95b8ec1b",
+    "dataset": "1a8f15723d4a32ec08c486cbf5bbeca1e93901d3e170a226aa626425535ddbe3",
+    "rates": {}
+   },
+   "m15_2025": {
+    "costs": "69f81b2f8ca3e00159846f32b8661cd6d702eed9b63b936c73d8c0cf95b8ec1b",
+    "dataset": "1a8f15723d4a32ec08c486cbf5bbeca1e93901d3e170a226aa626425535ddbe3",
+    "rates": {}
+   }
+  }
+ },
+ "mechanisms": [
+  {
+   "id": "opening_range",
+   "kind": "breakout",
+   "why": "Traders who must hedge or rebalance before the close trade in the direction of the day; the first hour of the home session shows it. Published for index, commodity and currency futures (Baltussen, Da, Lammers, Martens 2021) and as an opening range breakout in crude oil (Holmberg, Lonnbark, Lundstrom 2013)."
+  }
+ ],
+ "name": "multi-asset-1",
+ "regimes": [],
+ "registry_sha256": "d21de1de484cf5f90a633652957e8f85d08e974b362a81c94aab374a019a9c9d",
+ "scenarios": [
+  "base",
+  "doubled"
+ ],
+ "span_register_sha256": "d21f6f50412e92ca956baee6b082f5932d44572bfd20fb8c0d1c87fc7f6a496c",
+ "units": [
+  {
+   "instrument": "XAUUSD",
+   "mechanism": "opening_range",
+   "strategy_version": "20cd2632643cab1254d3df553875afd0492f0bb24fa56ab04d823e45e1e6a3fd",
+   "timeframe": "M15",
+   "windows": [
+    "m15_2024",
+    "m15_2025"
+   ]
+  },
+  {
+   "instrument": "XAUUSD",
+   "mechanism": "opening_range",
+   "strategy_version": "e2a9868ed58c5dd510a0ef79930cd6eb198b8924251654d8a10b011b89720225",
+   "timeframe": "H1",
+   "windows": [
+    "h1_2019_2020",
+    "h1_2024_2025"
+   ]
+  },
+  {
+   "instrument": "EURUSD",
+   "mechanism": "opening_range",
+   "strategy_version": "47a98641a439d7394751f5a87ddadf5304aaeed66de7d56657622abe54c9c9ad",
+   "timeframe": "M15",
+   "windows": [
+    "m15_2024",
+    "m15_2025"
+   ]
+  },
+  {
+   "instrument": "EURUSD",
+   "mechanism": "opening_range",
+   "strategy_version": "6aafe981539b888e7d10e4c244d67ba7c76b5c473799a5043104acb06568fc53",
+   "timeframe": "H1",
+   "windows": [
+    "h1_2016_2018",
+    "h1_2019_2021",
+    "h1_2024_2025"
+   ]
+  },
+  {
+   "instrument": "USDJPY",
+   "mechanism": "opening_range",
+   "strategy_version": "9509cab6b8404fb05016908acc40cccfcdec619a7ff81be707e9de08df34205b",
+   "timeframe": "M15",
+   "windows": [
+    "m15_2024",
+    "m15_2025"
+   ]
+  },
+  {
+   "instrument": "USDJPY",
+   "mechanism": "opening_range",
+   "strategy_version": "f1874bed013eb74bdf4edce87ed5ea8f67e700ee86fda0f15d362a1198a393cb",
+   "timeframe": "H1",
+   "windows": [
+    "h1_2016_2018",
+    "h1_2019_2021",
+    "h1_2024_2025"
+   ]
+  },
+  {
+   "instrument": "US500",
+   "mechanism": "opening_range",
+   "strategy_version": "8fca680b10c861a79f111ae143b8faa12f478a594973fd8209f5269f0231a11e",
+   "timeframe": "M15",
+   "windows": [
+    "m15_2024",
+    "m15_2025"
+   ]
+  },
+  {
+   "instrument": "US500",
+   "mechanism": "opening_range",
+   "strategy_version": "93cbcef0192a31f1fe389890d29d5c88183da5c9bf276e3227bfcfad62cdaf79",
+   "timeframe": "H1",
+   "windows": [
+    "h1_2016_2018",
+    "h1_2019_2021",
+    "h1_2024_2025"
+   ]
+  },
+  {
+   "instrument": "DE40",
+   "mechanism": "opening_range",
+   "strategy_version": "3209a5e1ca947078e0d69885b7a44671742f6cbd3b588fcdffde44d9f1460624",
+   "timeframe": "M15",
+   "windows": [
+    "m15_2024",
+    "m15_2025"
+   ]
+  },
+  {
+   "instrument": "DE40",
+   "mechanism": "opening_range",
+   "strategy_version": "dd4315baaf42f9381f9a83629647478ee33b75a125334bf85314e28e7405ef91",
+   "timeframe": "H1",
+   "windows": [
+    "h1_2016_2018",
+    "h1_2019_2021",
+    "h1_2024_2025"
+   ]
+  },
+  {
+   "instrument": "XTIUSD",
+   "mechanism": "opening_range",
+   "strategy_version": "8a38447fd74608857489a01ebcc96a937f1d68ebd5d6d56f6a38de5fa79fb860",
+   "timeframe": "M15",
+   "windows": [
+    "m15_2024",
+    "m15_2025"
+   ]
+  },
+  {
+   "instrument": "XTIUSD",
+   "mechanism": "opening_range",
+   "strategy_version": "cf6d94bd591e6c37c9d11aaf4f2e8f459f63e81ff2c4660a950d4999d9935a5b",
+   "timeframe": "H1",
+   "windows": [
+    "h1_2016_2018",
+    "h1_2019_2021",
+    "h1_2024_2025"
+   ]
+  }
+ ],
+ "windows": {
+  "h1_2016_2018": [
+   "2016-01-04T00:00:00+00:00",
+   "2019-01-01T00:00:00+00:00"
+  ],
+  "h1_2019_2020": [
+   "2019-01-10T00:00:00+00:00",
+   "2020-12-01T00:00:00+00:00"
+  ],
+  "h1_2019_2021": [
+   "2019-01-01T00:00:00+00:00",
+   "2021-12-31T00:00:00+00:00"
+  ],
+  "h1_2024_2025": [
+   "2024-01-02T00:00:00+00:00",
+   "2025-09-25T00:00:00+00:00"
+  ],
+  "m15_2024": [
+   "2024-01-02T00:00:00+00:00",
+   "2025-01-01T00:00:00+00:00"
+  ],
+  "m15_2025": [
+   "2025-01-01T00:00:00+00:00",
+   "2025-09-25T00:00:00+00:00"
+  ]
+ }
+}

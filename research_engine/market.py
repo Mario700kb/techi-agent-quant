@@ -142,12 +142,8 @@ class Market:
     def swap(self, side: str, volume: float, opened: datetime, closed: datetime) -> float:
         """Account currency; negative = paid. One charge at each server midnight that ends a weekday."""
         i, total = self.instrument, 0.0
-        for instant in tz.server_midnights(self.rule, opened, closed):
-            ended = tz.to_server(self.rule, instant).date() - timedelta(days=1)
-            if ended.weekday() > 4:
-                continue
+        for instant, ended, nights in engine.swap_nights(self.rule, opened, closed, i.swap.triple_weekday):
             row = self.financing.on(ended)
-            nights = 3 if ended.weekday() == i.swap.triple_weekday else 1
             amount = (row.long if side == "buy" else row.short) * nights * volume
             if i.swap.unit == "points":
                 total += amount * i.point * i.contract_size * self._usd(i.profit_currency, instant)

@@ -997,6 +997,9 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
         problem = capability_problem(session, spec)  # v03.10.2 (B): a fresh campaign must be able to run its stages
         if problem:
             raise _bad(problem, "robustness")
+        problem = superseded_costs_problem(session, spec)
+        if problem:
+            raise _bad(problem, "development")
         if isinstance(spec.get("generation"), Mapping) and spec["generation"].get("style") is not None:
             from maq_api.research import styles
 
@@ -1617,6 +1620,20 @@ def cost_facts(session: Session, profile: str, index: Mapping[str, Any] | None =
             "commission_basis": (comps.get("commission_per_lot_round_turn") or {}).get("basis"),
             "scenarios": ["base", *sorted(doc.get("scenarios") or {})], "staged_scenarios": staged,
             "latency_simulated": False, **research_financing.facts(doc)}  # fmt: skip
+
+
+def superseded_costs_problem(session: Session, spec: Mapping[str, Any]) -> str | None:
+    """OD-55, NEW campaigns only: a cost profile whose financing model charges 9 swap nights a week is kept for the results
+    recorded with it and starts nothing new. A linked campaign repeats its parent's evaluation and keeps it."""
+    for stage in ("development", "robustness"):
+        block = spec.get(stage)
+        profile = block.get("cost_profile") if isinstance(block, Mapping) else None
+        facts = cost_facts(session, str(profile)) if profile else {}
+        # an observed swap without a financing block runs under the old rule as well
+        if facts.get("swap_superseded") or (facts.get("swap_modelled") and not facts.get("swap_model")):
+            return (f"cost profile {profile} charges 9 swap nights a week instead of 7 (the rule before techi-financing-model/2): it is kept for "
+                    "its recorded results; choose a profile of the current financing model")  # fmt: skip
+    return None
 
 
 def capability_problem(session: Session, spec: Mapping[str, Any]) -> str | None:
