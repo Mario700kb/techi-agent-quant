@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import os
+import statistics
 import sys
 from collections.abc import Sequence
 from datetime import timedelta
@@ -25,7 +26,7 @@ from maq_api.intelligence import comex_replay, comex_value
 from maq_api.intelligence.scorecard import Decision, Vote
 from maq_api.research import jobs
 
-from . import comex_cells, engine, runner, scalp_replay_p6
+from . import comex_cells, engine, factors, runner, scalp_replay_p6
 from . import comex_edge_study as first
 from . import scalp_edge_study as base
 from .cross_asset_study import StudyRefused
@@ -64,9 +65,15 @@ PLAN: Final[dict[str, Any]] = {
               "protocol 6",
         "also_recorded": "the replay's trades in R per strategy and side: a description, not a test",
     },
-    "budget": {"selection_units": 43, "executions": 90,
+    "decay": {
+        "what": "the edge of the same events when the entry comes 1, 2 or 3 minutes later than the next open, and the modelled cost as a share of the "
+                "usual move of the horizon",
+        "delays_minutes": [1, 2, 3],
+        "use": "described after the decision: how fast a signal loses its worth before it could be executed. It decides nothing and chooses no delay",
+    },
+    "budget": {"selection_units": 43, "executions": 198,
                "count": "36 rows (9 x 2 x 2), 6 tests of protocol 6 and its one replay; every row and every test also one minute "
-                        "later, the replay under two cost scenarios, and 4 rows of the price alone",
+                        "later, the replay under two cost scenarios, 4 rows of the price alone, and the 36 rows at 3 delays",
                "raise": "never: no added group, horizon, hour or threshold after the first result"},
     "excluded": [*first.PLAN["excluded"][:2], "machine learning and any hosted model"],
     "known_before": "protocol 6 lost its costs on HistData M1 2018-2021 (techi-scalp-edge-study/1). At one minute the modelled cost is a large part "
@@ -114,6 +121,28 @@ def signals_of(m: base.Market, spread_of: comex_replay.SpreadOf) -> list[Decisio
     return out
 
 
+def decay(m: base.Market) -> list[dict[str, Any]]:
+    """Per group and horizon: the edge by the minutes lost before the entry, and what part of a usual move the cost takes. A description."""
+    if m.market:
+        _require_authorization()
+    cost, out = base.cost_models(), []
+    for minutes in PLAN["horizons_minutes"]:
+        v = m.usable(minutes)
+        moves = [abs(v.bars[i + 1 + minutes].open - v.bars[i + 1].open) / a for i in range(m.lo, m.hi - minutes - 1) if (a := v.atr[i])]
+        for name, events in m.events.items():
+            hourly = factors.hour_means(v, minutes, m.lo, m.hi, {i for i, _ in events})
+            row: dict[str, Any] = {"factor": name, "minutes": minutes, "edge": {}}
+            for late in (0, *PLAN["decay"]["delays_minutes"]):
+                moved = [(i + late, s) for i, s in events if i + late < len(v) and v.bars[i + late].time - v.bars[i].time == late * timedelta(minutes=1)]
+                found = factors.outcomes(v, moved, minutes, m.lo, m.hi, cost)
+                row["edge"][str(late)] = base._mean([r["gross"] - r["side"] * hourly.get(r["hour"], 0.0) for r in found])
+                if not late:
+                    row["n"], paid = len(found), base._mean([r["cost_base"] for r in found])
+                    row["cost_share"] = round(paid / statistics.fmean(moves), 6) if paid is not None and any(moves) else None
+            out.append(row)
+    return out
+
+
 def protocol_6(bars: Sequence[engine.Bar], minutes: Sequence[comex_cells.Minute], *, source: str = "authorized_dev", reference: str | None = None,
                window: jobs.Window | None = None, resamples: int = comex_value.PROTOCOL["statistics"]["resamples"]) -> dict[str, Any]:  # fmt: skip
     if source != "synthetic":
@@ -132,9 +161,12 @@ def run(store: Path, cells: Path, out: Path) -> dict[str, Any]:
     def work(read: first.Files, note: first.Note) -> dict[str, Any]:
         _, bars, minutes = read
         rows, alone = first.windows_measured(bars, minutes, PLAN, _require_authorization, note)
+        by = {m.start: m for m in minutes}
+        lost = {name: decay(first.market(bars, by, first._window(days), plan=PLAN, authorize=_require_authorization)) for name, days in PLAN["windows"].items()}
+        note(event="measured", part="decay")
         kept = protocol_6(bars, minutes, reference=f"plan {plan}")
         note(event="measured", part="protocol_6")
-        return {"format": FORMAT, "decisions": first.decide(rows, PLAN), "rows": rows, "price_only": alone, "filter": {"protocol_6": kept}}
+        return {"format": FORMAT, "decisions": first.decide(rows, PLAN), "rows": rows, "price_only": alone, "decay": lost, "filter": {"protocol_6": kept}}
 
     return first.once("comex_m1", plan, cells, out, lambda: first.load(store, cells, PLAN), work, PLAN["budget"])
 

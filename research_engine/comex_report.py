@@ -41,6 +41,11 @@ def text(body: Mapping[str, Any]) -> str:
     out += _table(["Sinjalet", "Testi", "Të ndryshuara", "Të mbajtura minus të lëna", "p e korrigjuar", "1 min më vonë: p", "Përtej çmimit: p"],
                   [(k, t, x["changed"], x["kept_minus_dropped_atr"]["estimate"], x["p_adjusted"], v["one_minute_later"]["runs"][0]["tests"][t]["p_adjusted"],
                     v["price"][t]["p"]) for k, v in body["filter"].items() for t, x in v["on_time"]["runs"][0]["tests"].items()])  # fmt: skip
+    if body.get("decay"):
+        out += ["## Sa shpejt humb vlera e sinjalit", "", "Avantazhi kur hyrja vonohet 0, 1, 2 ose 3 minuta, dhe kostoja bazë si pjesë e lëvizjes së zakonshme.", ""]
+        out += _table(["Hipoteza", "Min", "Periudha", "Ngjarje", "0", "1", "2", "3", "Kosto / lëvizje"],
+                      [(r["factor"], r["minutes"], w, r["n"], *(r["edge"][str(k)] for k in range(4)), r["cost_share"])
+                       for w, rows in body["decay"].items() for r in rows])  # fmt: skip
     out += ["## Ndarjet", "", "Vetëm përshkrim. Asnjë ndarje nuk e ndryshon verdiktin dhe nuk bëhet rregull mbi këto të dhëna. `*` = më pak se 30 ngjarje.", ""]
     out += _table(["Hipoteza", "Min", "Periudha", "Ndarja", "Pjesa", "Ngjarje", "Avantazhi", "Neto e rënduar"],
                   [(r["factor"], r["minutes"], w, kind, part, f"{x['n']}{'*' if x['few'] else ''}", x["edge"], x["net_combined_stress"])

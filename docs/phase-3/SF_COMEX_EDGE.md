@@ -35,7 +35,17 @@ over. So every hypothesis must beat bars on which the price moved the same way (
 order flow. The same signal with the PRICE in the place of the flow (`price_only`) is measured on the same bars, hours, entry, horizons and costs and shown
 beside it: what one gets without buying COMEX data.
 
-`mbp-1` shows only the best level. Refilled (iceberg) orders and depth stay unseen: absorption is a proxy.
+`mbp-1` shows only the best level:
+
+| Mechanism | With `mbp-1` | What stays unseen |
+|---|---|---|
+| Order flow imbalance of the best quote | measured | deeper levels (`mbp-10`) |
+| Net volume, cumulative delta, aggressor pressure | measured | trades without a named side are counted apart |
+| GC against XAUUSD | measured, to the minute | a lead of seconds: XAUUSD exists as bars only |
+| Momentum with or without volume behind it | measured | - |
+| Absorption, exhaustion | proxy: much one-sided volume without a move, a new extreme without volume | who absorbs, and whether orders were refilled (`mbo`) |
+| Quote replenishment | proxy: the displayed size returns at the same price after trades. Not in the plans: no hypothesis uses it | hidden and iceberg orders, the queue (`mbo`) |
+| Depth, pulled liquidity, stop runs | not possible | `mbp-10` or `mbo` |
 
 ## Hypotheses
 
@@ -107,7 +117,8 @@ makes, saves or changes a verdict, and none becomes a rule or a hypothesis on th
 ## The one-minute protocol (`techi-comex-m1-study/1`)
 
 Written at the same time, before any result of the first, and separate from it: the 66 trials do not change. It holds the same eight conditions and the placebo on a clock of
-one minute (horizons 1 and 5 minutes; 36 rows) and the signals of Scalping protocol 6, unchanged, with and without the flow (6 tests and one replay): 43 selection units, 90 executions.
+one minute (horizons 1 and 5 minutes; 36 rows) and the signals of Scalping protocol 6, unchanged, with and without the flow (6 tests and one replay): 43 selection units, 198 executions. It also describes how fast a signal loses its worth (entry 1, 2 and 3 minutes later) and what share of a usual
+move the cost takes; neither decides anything.
 
 It is closed. The broker's M1 history of terminal 870 is in quarantine, and `PLAN["data"]["release"]` stays None until the operator releases the file for internal research by a reviewed
 change. A GO for protocol 6 is a proposal for a shadow test in PAPER, never a change of the protocol. Protocol 6 lost its costs on HistData M1 2018-2021, and at one minute the costs are

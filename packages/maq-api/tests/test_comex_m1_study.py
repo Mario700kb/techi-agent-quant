@@ -62,7 +62,7 @@ def test_the_quarantine_closes_every_path_to_a_price(monkeypatch: pytest.MonkeyP
 
 def test_it_is_a_plan_of_its_own_and_leaves_the_66_alone() -> None:
     p = study.PLAN
-    assert p["budget"]["selection_units"] == len(p["groups"]) * 2 * 2 + 6 + 1 == 43 and p["budget"]["executions"] == 2 * 43 + 2 * 2
+    assert p["budget"]["selection_units"] == len(p["groups"]) * 2 * 2 + 6 + 1 == 43 and p["budget"]["executions"] == 2 * 43 + 2 * 2 + 36 * 3
     assert set(p["groups"]) == set(first.PLAN["groups"]) and first.PLAN["budget"]["selection_units"] == 66
     assert study.plan_sha256() != first.plan_sha256() and first.PLAN["horizons_minutes"] == [5, 15, 60] and first.PLAN["bar_minutes"] == 5
 
@@ -76,6 +76,9 @@ def test_the_same_method_finds_knowledge_on_the_one_minute_clock() -> None:
             del m.events[name]
     rows = {r["minutes"]: r for r in first.measure(now, late, study.PLAN)}
     assert set(rows) == {1, 5} and rows[5]["edge_ci_low"] > 0 and rows[5]["price"]["ci_low"] > 0
+    (short, long) = study.decay(now)
+    assert long["edge"]["0"] == pytest.approx(rows[5]["edge"], abs=1e-6) and long["n"] == rows[5]["n_events"]
+    assert short["edge"]["0"] > 4 * abs(short["edge"]["3"]) and short["cost_share"] > long["cost_share"] > 0  # the push fades, the cost does not
     with pytest.raises(StudyRefused, match="quarantined"):
         first.market(bars, minutes, window, plan=study.PLAN, authorize=study._require_authorization)
 
@@ -127,5 +130,6 @@ def test_a_released_history_runs_from_the_files_to_the_report(monkeypatch: pytes
     capsys.readouterr()
     assert study.main(["run", *files, "--out", str(tmp_path / "result.json")]) == 0
     assert set(json.loads(capsys.readouterr().out)["filter"]) == {"protocol_6"}
-    assert "protocol_6" in (tmp_path / "result.RESULTS_LOCAL.md").read_text()
+    report = (tmp_path / "result.RESULTS_LOCAL.md").read_text()
+    assert "protocol_6" in report and "Sa shpejt humb" in report
     assert study.main(["run", *files, "--out", str(tmp_path / "again.json")]) == 3
