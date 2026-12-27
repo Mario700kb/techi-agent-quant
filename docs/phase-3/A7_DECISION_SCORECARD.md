@@ -49,6 +49,9 @@ whose hour runs at the same time. The same holds for the calls: "call until ahea
 
 The first draft also had three sums and called "always up" informed in 198 of 200 years when an extreme rise began in the middle; the fourth closes that.
 
+**Known limit (audit of 2026-12-27):** an agent's usual lean is taken over all its versions. If a changed request moves an ignorant agent from 0.50 to 0.65 just when a rise begins, it is called informed in 0 of 200 years at up to 0.05 ATR an hour,
+9 at 0.10 and 172 at 0.20. Rises that strong are not realistic for a year; a verdict reached soon after a change of model or prompt is read with that in mind.
+
 | Right side of the move, all answers | Found by session 65 | by 130 | by 260 |
 |---|---:|---:|---:|
 | 52.2 % | 1 % | 7 % | 27 % |

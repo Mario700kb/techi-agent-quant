@@ -1164,6 +1164,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-DATA-4 | P1 | 2010-2017 becomes development data | OD-18, OD-39 | **DECIDED 2026-12-23**, prepared, not active: HistData 2010-01 to 2017-11 without March 2013 is development only, for good; 2018-2021 and 2024-2025 are robustness; 2022-2023 stays validation; gates unchanged; [details](#od-data-4) |
 | OD-49 | P1 | Scalping PAPER: the operator's own risk values (protocol 5) | OD-46, AQ #31 | **DECIDED 2026-12-23** (operator): the limits of 2026-12-19 stay with protocols 1 to 4; protocol 5 takes its risk limits from the operator's configuration only. Virtual account; every lock unchanged; [details](#od-49) |
 | OD-52 | P1 | Scalping PAPER: a quicker trend and a checked entry (protocol 6) | OD-49, AQ #31 | **DECIDED 2026-12-24** (operator): PAPER only; it starts with the operator's activation; [details](#od-52) |
+| OD-57 | P2 | Closing general development; edge discovery, cycle 1 | OD-56, OD-07 (stays open) | **DECIDED 2026-12-27** (operator): one volatility run (**NO-GO**), research by mechanism first; no candidate; the package waits for an approval of its final commit; [details](#od-57) |
 | OD-56 | P2 | From general development to measuring value: a probability in every AI answer, one volatility check, no new modules | OD-07 (stays open), OD-55 | **DECIDED 2026-12-27** (operator): developed in LAB; no installation and no historical run; [details](#od-56) |
 | OD-55 | P2 | Multi-asset: history export, 7 swap nights, first study written | OD-54 | **DECIDED 2026-12-27** (operator): export for internal research and the swap correction; the study was approved and run once the same day: **NO-GO**; [details](#od-55) |
 | OD-54 | P2 | Research on six instruments (multi-asset), LAB | OD-50, OD-53 | **DECIDED 2026-12-27** (operator): developed in LAB; no historical run, export, installation or carry strategy; [details](#od-54) |
@@ -1900,6 +1901,19 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Counted:** 2 selection trials and 18 executions, `docs/evidence/ledger/LAB_LOOKS.jsonl`; not in the production ledger.
 - **Unchanged:** G1 to G5, the hold-out, 2022-2023 (not read), production, Fusion, Intraday, Scalping.
 
+<a id="od-57"></a>
+### OD-57 · [P2] Closing general development; edge discovery, cycle 1 (2026-12-27)
+
+- **Operator decision (2026-12-27, written):** general development ends, the search for an advantage begins: mechanism, falsifiable hypothesis, size of the effect, cost and power before any strategy. At most three families in the
+  first cycle, each with its trials fixed beforehand and approved before a run. One run of the volatility check by its sha256 `948acd91`. Preparation and installation of the package from `47f7c53`
+  if its final checks pass, with one restart of the API and one of the worker.
+- **Volatility: NO-GO**, closed without a variant or a module ([SF_VOLATILITY_CHECK.md](SF_VOLATILITY_CHECK.md)).
+- **Installation: not done.** The final check refused the research images of `47f7c53`: two Critical findings in Perl (CVE-2026-151128, CVE-2026-151129). They were removed, not waived (`b1c8ea2`), and a badly written
+  probability no longer costs an agent's vote (`1fb7916`). The approval names another commit, so the package of `1fb7916` waits for its own.
+- **Cycle 1: no candidate** ([SF_EDGE_DISCOVERY_1.md](SF_EDGE_DISCOVERY_1.md)). Five mechanisms compared, all refused before a run. No new scalping study on completed M1 and M5 candles, no protocol 7.
+- **Not approved by it:** the hold-out, M1's release from quarantine, COMEX with AI models, purchases, risk changes, DEMO or REAL, automatic installation of anything else.
+- **Open for the operator:** the installation of `1fb7916`; OD-07 for protocol 5.
+
 <a id="od-56"></a>
 ### OD-56 · [P2] From general development to measuring value (2026-12-27)
 
@@ -1912,7 +1926,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   ([SF_VOLATILITY_CHECK.md](SF_VOLATILITY_CHECK.md)).
 - **Trend on H4 and D1, parked:** with 7.7 usable years a true yearly Sharpe ratio of 0.4 would be seen in 21 to 24 % of the cases; 38 to 45 years are needed for 80 %. No dated
   swap history exists, and holding index CFDs costs about 0.3 of Sharpe a year. It is reopened only with longer history and dated financing.
-- **Open for the operator:** the installation, the one volatility run by its plan sha256, OD-07 for protocol 5.
+- **Open for the operator:** the installation, the one volatility run by its plan sha256, OD-07 for protocol 5. The run was approved and done the same day: [OD-57](#od-57).
 
 <a id="od-55"></a>
 ### OD-55 · [P2] Multi-asset: history, swap nights, first study (2026-12-27)

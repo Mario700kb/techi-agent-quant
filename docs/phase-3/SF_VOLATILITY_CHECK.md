@@ -1,10 +1,30 @@
 # Volatility check: the size of the next bar against ATR14 (LAB)
 
-**Status: written and tested on synthetic bars on 2026-12-27. Registered, NOT run.** The plan's sha256 is in
-[PLAN.json](../evidence/volatility-check/PLAN.json) (rules and hashes only) and below. A run needs the operator's approval of that sha256.
-Code: `tools/research/volatility_check.py`, one script on existing readers, no module. Decision [OD-56](DECISIONS.md#od-56).
+**Status: run once on 2026-12-27 as approved. Result: NO-GO** ([below](#result-2026-12-27)). Closed: ATR14 stays, no variant, no module. The plan (rules and hashes only) is
+[PLAN.json](../evidence/volatility-check/PLAN.json). Code: `tools/research/volatility_check.py`, one script on existing readers. Decisions [OD-56](DECISIONS.md#od-56), [OD-57](DECISIONS.md#od-57).
 
 Plan sha256: `948acd91d36596a60d736d818d02f4178c6f29d784681346d4823bbf0a860fe2`
+
+## Result (2026-12-27)
+
+19 of 19 planned executions, one start, no fault. **NO-GO by point 1:** the forecast had to beat the best reference by 5 % in every year on gold and on at least 4 of the 5 others; it did on gold
+(H1 and M15) and on 3 of 5.
+
+| Unit | Error below the best reference, worst year | Years below 5 % | Error below ATR14 | Saving: this / ATR14 / perfect | Point 1 | Points 2 and 3 |
+|---|---:|---:|---:|---:|---|---|
+| XAUUSD H1 | 8.5 % | 0 of 4 | 20 to 31 % | 15 to 18 / 8 to 12 / 19 to 21 % | yes | yes |
+| XAUUSD M15 | 14.2 % | 0 of 4 | 16 to 21 % | 16 to 18 / 14 to 16 / 20 to 21 % | yes | yes |
+| USDJPY H1 | 7.3 % | 0 of 8 | 12 to 28 % | 24 to 27 / 21 to 25 / 29 to 31 % | yes | yes |
+| US500 H1 | 11.4 % | 0 of 8 | 25 to 46 % | 21 to 23 / 15 to 17 / 24 to 25 % | yes | yes |
+| DE40 H1 | 5.2 % | 0 of 8 | 21 to 43 % | 37 to 42 / 37 to 39 / 38 to 43 % | yes | yes |
+| EURUSD H1 | 2.9 % | 4 of 8 | 28 to 42 % | 23 to 25 / 13 to 15 / 27 % | **no** | yes |
+| XTIUSD H1 | 0.9 % | 2 of 8 | 34 to 52 % | 18 to 19 / 0 to 7 / 21 to 22 % | **no** | yes |
+
+* On EURUSD and XTIUSD the usual size of the hour alone is nearly as good; the last 14 bars add too little there.
+* The forecast was better than ATR14 in every unit and every year. That is a description, not a GO: the criterion was the best reference, fixed before the run, and it is not changed afterwards.
+* It says how far a market moves, never where to. Lower costs help only a rule that already has an advantage, and none is known.
+* The programme goes from 4 799 to **4 806 units** and from 5 835 to **5 854 executions** ([LAB_LOOKS.jsonl](../evidence/ledger/LAB_LOOKS.jsonl); the missing line of multi-asset study 1 was added there on the same day).
+* The full result (shares and counts, no price) stays on the operator's computer, sha256 `aae92d72`.
 
 ## The question
 
