@@ -46,6 +46,7 @@ from maq_api.market_provenance import GATEWAY_SOURCE
 from maq_api.permissions import Permission
 from maq_api.scalping.schedule import closes_at, session_date, session_start
 from maq_api.services import config_versions as cv
+from maq_api.services.analysis import PROBABILITY_EPOCH, PROBABILITY_KEY
 
 KIND: Final = "a7_scorecard"
 #: the operator's written OD-07 decision for SCOPE (its reference and date), or None = closed
@@ -62,7 +63,8 @@ SCOPE: Final[dict[str, Any]] = {
     "quotes": {"table": "market_snapshots", "from": "the first session after the registration", "to": "open: until the operator ends it",
                "terminal": "primary (Intraday); never ea-scalping", "fields": ["bid", "ask", "quote_time"]},
     "votes": {"tables": ["analysis_runs", "agent_outputs", "fusion_decisions"], "from": "the first session after the registration"},
-    "purpose": "measure continuously whether each agent's vote carries information, while development goes on",
+    "purpose": "measure continuously whether each agent knows the direction (its probability in every answer) and whether its calls pay "
+               "their costs, while development goes on",
     "kept": "for each decision: the moves after it at 15, 60 and 240 minutes and the spread, in ATR, and the result of each agent's own "
             "simulated plan in R. No price and no quote",
     "excluded": ["every quote and decision before the registration, the 897 earlier gold analyses included",
@@ -279,6 +281,24 @@ def _server(run: AnalysisRun) -> str | None:
     return ((run.provenance or {}).get("market_data") or {}).get("broker_server") or None
 
 
+def _probability(payload: Mapping[str, Any]) -> float | None:
+    value = payload.get(PROBABILITY_KEY)
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1 else None
+
+
+def _asked(run: AnalysisRun) -> bool:
+    return str((run.provenance or {}).get("request_epoch")).endswith(PROBABILITY_EPOCH)  # every agent of the run was asked
+
+
+def _stated(votes: Sequence[Mapping[str, sc.Vote]]) -> dict[str, dict[str, int]]:
+    """How many answers gave the probability, and how many different numbers: says nothing about being right."""
+    out = {}
+    for a in sc.AGENTS:
+        said = [v.p_up for run in votes if (v := run.get(a)) is not None and v.status == "ok"]
+        out[a] = {"answers": len(said), "given": sum(p is not None for p in said), "distinct": len({p for p in said if p is not None})}
+    return out
+
+
 def _votes(run: AnalysisRun, outputs: Sequence[AgentOutput], fused: str | None) -> dict[str, sc.Vote]:
     pip = _pip(run)
     votes: dict[str, sc.Vote] = {}
@@ -293,7 +313,7 @@ def _votes(run: AnalysisRun, outputs: Sequence[AgentOutput], fused: str | None) 
         votes[o.agent_id] = sc.Vote(
             "ok", o.action, _number(o.confidence), stop * pip if stop and pip else None,
             target * pip if target and pip else None,
-            _number(payload.get("ttl_minutes")), payload or None, version_id(agent_version(run, o)))  # fmt: skip
+            _number(payload.get("ttl_minutes")), payload or None, version_id(agent_version(run, o)), _probability(payload))  # fmt: skip
     if fused is not None:
         action = fused if fused in sc.SIDES else "HOLD"
         votes[sc.FUSION] = sc.Vote("ok", action, version=version_id(run_version(run)))
@@ -341,11 +361,12 @@ def status(session: Session, now: datetime, retention: int, replay: sc.Replay | 
     runs = _runs(session, since, now)
     outputs = _outputs(session, [r.id for r in runs])
     fused = _fused(session, [r.id for r in runs])
+    votes = [_votes(r, outputs.get(r.id, []), fused.get(r.id)) for r in runs]
     out["last_7_days"] = {
         "decisions": len(runs), "context_seen": _context_seen(runs), "unreadable_runs": _unreadable(runs, replay),
         "runs_left_out": _left_out(session, since, now), "shown_atr_differs": _shown_atr_differs(runs),
         "versions_seen": _versions_seen((_utc(r.started_at).isoformat(), _versions_of(r, outputs.get(r.id, []))) for r in runs),
-        "votes": _counts([_votes(r, outputs.get(r.id, []), fused.get(r.id)) for r in runs])}  # fmt: skip
+        "votes": _counts(votes), "probability": _stated([v for r, v in zip(runs, votes, strict=True) if _asked(r)])}  # fmt: skip
     if registered is None:
         return out
     done, oldest = _recorded(session), _oldest_quote(session)
@@ -455,7 +476,7 @@ def _decision(session: Session, run: AnalysisRun, votes: Mapping[str, sc.Vote]) 
 def _kept(run: AnalysisRun, votes: Mapping[str, sc.Vote], d: sc.Decision | None) -> dict[str, Any]:
     """One run as it is recorded: the answers under their versions, and what followed in ATR. Never a price."""
     row: dict[str, Any] = {"run": run.id, "at": _utc(run.started_at).isoformat(), "rules": version_id(run_version(run)),
-                           "votes": {a: [v.status, v.action, v.confidence, v.version] for a, v in sorted(votes.items())}}  # fmt: skip
+                           "votes": {a: [v.status, v.action, v.confidence, v.version, v.p_up] for a, v in sorted(votes.items())}}  # fmt: skip
     if d is None:
         return {**row, "t0": None}
     scaled = {str(h): None if e is None else [round((x - d.bid) / d.atr, 6) for x in e] for h, e in d.exits.items()}
@@ -469,8 +490,8 @@ def _again(row: Mapping[str, Any], versions: Mapping[str, Any], answers: Mapping
         return None
     atr = 1 / row["fee_unit"]
     exits = {int(h): None if e is None else (e[0] * atr, e[1] * atr) for h, e in row["exits"].items()}
-    votes = {a: sc.Vote(status, action, confidence, payload=answers.get(a), version=version)
-             for a, (status, action, confidence, version) in row["votes"].items()}  # fmt: skip
+    votes = {a: sc.Vote(status, action, confidence, payload=answers.get(a), version=version, p_up=p_up)
+             for a, (status, action, confidence, version, p_up) in row["votes"].items()}  # fmt: skip
     return sc.Decision(row["run"], datetime.fromisoformat(row["t0"]), 0.0, row["spread"] * atr, atr, votes, exits, row["trend"],
                        rules=versions[row["rules"]], planned=row["plans"])  # fmt: skip
 

@@ -32,10 +32,11 @@ from maq_api.intelligence import scorecard as sc
 from maq_api.intelligence import scorecard_live as live
 from maq_api.research.scalp_stats import session_interval
 from maq_api.services import stops
+from maq_api.services.analysis import PROBABILITY_EPOCH, PROBABILITY_KEY
 from maq_api.services.config_versions import VersionError
 
 T0 = datetime(2025, 11, 3, 10, tzinfo=UTC)  # synthetic; no clock change in the following 100 days
-PINNED = "e7c7ea6435df08df97df86f937e573423c4949c0804b1a0b8f09dca6cdb816af"
+PINNED = "621034c36f4491315a74ef4ca25c19256b49d74bb844832225e5fc0037de2cc4"
 
 
 def votes(**actions: str | sc.Vote) -> dict[str, sc.Vote]:
@@ -187,6 +188,36 @@ def test_the_verdict_is_about_the_advantage_after_control_and_costs() -> None:
     assert verdict(rows_with(0.3, 0.0, 0.1, sessions=19)) == "too_few_sessions"
 
 
+def test_an_agent_that_sizes_its_answers_by_its_own_day_is_not_informed() -> None:
+    """Prices are random. The agent takes a side by the date, bets just enough to end the day a little ahead and then says 0.50: many small
+    winning sessions, a few large losing ones. Session totals alone call it informed; its single answers do not."""
+    fooled = informed = 0
+    for seed in range(30):
+        r = random.Random(seed)
+        rows: list[tuple[sc.Decision, tuple[float, ...]]] = []
+        for k in range(150):
+            ahead = 0.0
+            for j in range(20):
+                stake = max(0.0, min(1.0, (0.2 - ahead) / 0.8))
+                won = stake * r.gauss(0.0, 0.5)
+                ahead += won
+                rows.append((decision(1000 * k + j, 0.0, session=k, hour=j), (won,)))
+        informed += sc._anytime(rows, "up", "down", tracks=1)["verdict"] == "up"
+        total = squares = 0.0
+        crossed = False
+        for k in range(150):
+            day = sum(v[0] for d, v in rows[20 * k : 20 * k + 20])
+            total, squares = total + day, squares + day * day
+            crossed |= k >= 19 and total >= sc.boundary(squares, k + 1, 0.025 / sc.TESTS)
+        fooled += crossed
+    assert fooled >= 3 and informed == 0
+
+
+def test_overlapping_answers_are_counted_together() -> None:
+    at = [T0 + timedelta(minutes=m) for m in (0, 20, 40, 60, 80, 300)]
+    assert sc._at_once(at) == 3 and sc._at_once(at[::3]) == 1 and sc._at_once([]) == 0
+
+
 def test_a_call_against_the_past_mean_is_not_knowledge() -> None:
     """Prices are random. The agent knows only the control, whose error is therefore no surprise: one sum alone calls it informed."""
     fooled = informed = 0
@@ -300,6 +331,67 @@ def test_an_agent_is_judged_over_all_its_versions_and_each_is_described() -> Non
     assert "hit_rate" not in sc.evaluate(few, resamples=20)["subjects"]["gpt"]["versions"]["each"][0]  # 114 calls, 19 sessions
     held = block["claude"]["versions"]
     assert [v["answers"] for v in held["each"]] == [120, 120, 16] and held["latest_share_of_votes"] is None
+
+
+def stated(seed: int, know: float, sessions: int = 90) -> list[sc.Decision]:
+    """Ten answers a session, all HOLD, each with a probability; ``know``: how often its side is the right one."""
+    rng = random.Random(seed)
+    out = []
+    for k in range(sessions * 10):
+        move = rng.gauss(0, 2)
+        up = (move > 0) == (rng.random() < know)
+        out.append(decision(k, move, session=k // 10, hour=k % 10, gpt=sc.Vote("ok", "HOLD", 0.3, p_up=0.65 if up else 0.35)))
+    return out
+
+
+def test_the_probability_shows_a_skill_without_a_single_call() -> None:
+    good, luck, bad = (sc.skill(sc.Market(stated(3, know)), "gpt", 200) for know in (0.65, 0.5, 0.35))
+    assert good["verdict"] == "knows_direction" and good["since"] and good["skill_atr"] > 0
+    assert luck["verdict"] == "not_known_yet" and bad["verdict"] == "wrong_direction"
+    assert good["brier"] < good["brier_of_the_base_probability"] and good["better_than_the_base_by"]["ci_low"] > 0
+    assert good["brier_skill"] > 0 > bad["brier_skill"] and good["calibration_gap"] < 0.05 < bad["calibration_gap"]
+    assert good["distinct_values"] == 2 and [b["stated"] for b in good["calibration"]] == [0.35, 0.65]
+    assert good["answers"] == good["with_probability"] == 900 and good["measured"] == 880  # the first two sessions warm up
+    assert good["calls_on_the_stated_side"] == [0, 0]
+
+
+def test_the_base_probability_is_what_earlier_sessions_did() -> None:
+    said = sc.Vote("ok", "SELL", 0.6, p_up=0.9)
+    d = decision(0, 1.0, gpt=said)
+    market = sc.Market([replace(x, votes={"gpt": said}) for x in warmed(d, drift=2.0)])
+    assert market.rises(d, 60) == 1.0 and market.rises(market.decisions[0], 60) is None
+    got = sc.skill(market, "gpt", 50)
+    assert got["brier"] == pytest.approx(0.01) and got["brier_of_the_base_probability"] == 0.0 and got["brier_skill"] is None
+    assert got["calls_on_the_stated_side"] == [0, 21]  # it sold and said "up"
+
+
+def test_always_up_in_a_rising_market_is_no_skill() -> None:
+    rng = random.Random(5)
+    rows = [decision(k, rng.gauss(1.0, 2), session=k // 10, hour=k % 10, gpt=sc.Vote("ok", "HOLD", 0.3, p_up=0.8)) for k in range(1500)]
+    got = sc.skill(sc.Market(rows), "gpt", 50)
+    assert got["skill_plain_atr"] > 0.1 and got["verdict"] == "not_known_yet"
+
+
+def test_always_up_when_a_rise_begins_is_luck_and_not_skill() -> None:
+    rng = random.Random(6)
+    rows = [decision(k, rng.gauss(0.0 if k < 700 else 1.0, 2), session=k // 10, hour=k % 10, gpt=sc.Vote("ok", "HOLD", 0.3, p_up=0.8)) for k in range(1500)]
+    got = sc.skill(sc.Market(rows), "gpt", 50)
+    assert min(got["skill_atr"], got["skill_every_hour_atr"], got["skill_plain_atr"]) > 0.05  # the first three sums would believe it
+    assert got["skill_without_its_lean_atr"] == pytest.approx(0) and got["verdict"] == "not_known_yet"
+
+
+def test_an_answer_without_a_probability_is_counted_and_never_filled() -> None:
+    said = sc.Vote("ok", "HOLD", p_up=0.6)
+    before = [replace(x, votes={"gpt": said}) for x in warmed()]
+    rows = [*before, decision(0, 1.0, gpt="HOLD"), decision(1, 1.0, gpt=sc.Vote("invalid")), decision(2, 1.0, gpt=said)]
+    got = sc.skill(sc.Market(rows), "gpt", 50)
+    assert (got["answers"], got["with_probability"], got["measured"]) == (22, 21, 1) and got["verdict"] == "too_few_sessions"
+    none = sc.skill(sc.Market(warmed(decision(0, 1.0, gpt="BUY"))), "gpt", 50)
+    assert none["measured"] == 0 and "brier" not in none
+
+
+def test_eleven_tests_share_the_error() -> None:
+    assert sc.TESTS == 11 and "11 tests" in sc.PROTOCOL["statistics"]["correction"]
 
 
 def test_no_figure_carries_a_p_value() -> None:
@@ -513,7 +605,7 @@ def add_run(s: Any, i: int, at: datetime, *, trigger: str = "schedule", models: 
             snap: dict[str, Any] | None = None, config: dict[str, Any] | None = None, epoch: str = "e/1",
             patch: dict[str, Any] | None = None, simulated: bool = False, server: str | None = "Demo",
             closes: list[float] | None = None, body: dict[str, Any] | None = None,
-            timeframe: str = "M15", completed: bool = True) -> str:  # fmt: skip
+            timeframe: str = "M15", completed: bool = True, p_up: dict[str, Any] | None = None) -> str:  # fmt: skip
     """``snap``, ``config``: changed parts of the record. A failed agent is stored as ``ingest`` stores it."""
     rates = bars_before(at, closes or [100.0] * 10 + [100.0 + k / 2 for k in range(5)])
     seen = {"levels": {"atr14": 4.0}, "stop_units": {"pip_size": 0.01}, "rates": rates, **dict.fromkeys(fields, 1)}
@@ -536,7 +628,7 @@ def add_run(s: Any, i: int, at: datetime, *, trigger: str = "schedule", models: 
         act = (actions or {}).get(a, "BUY")
         s.add(AgentOutput(run_id=rid, agent_id=a, model=(models or {}).get(a, "m1"), status="ok", action=act,
                           confidence=0.6, stop_loss_pips=300, take_profit_pips=600,
-                          payload={"action": act, "ttl_minutes": 60}))  # fmt: skip
+                          payload={"action": act, "ttl_minutes": 60} | ({PROBABILITY_KEY: p_up[a]} if a in (p_up or {}) else {})))  # fmt: skip
     s.add(FusionDecision(run_id=rid, instrument="XAUUSD", action="BUY"))
     s.flush()
     return rid
@@ -655,6 +747,26 @@ def test_every_session_is_recorded_once_when_it_is_over_and_the_report_can_be_re
     assert kept is not None and kept["runs"][0]["exits"]["60"][0] == pytest.approx(120 * 0.01 / 4)
     text = json.dumps(kept["runs"])
     assert "100." not in text and "101." not in text  # no price is kept
+
+
+def test_the_probability_is_recorded_with_the_answer_and_counted_without_a_price(db: Database, decided: None) -> None:
+    said = {"claude": 0.62, "gpt": 0.5, "gemini": "0.7", "deepseek": 7}  # two are no probability, one agent gave none
+    asked = f"e/1+{PROBABILITY_EPOCH}"
+    with db.session() as s:
+        add_run(s, 0, NOW - timedelta(hours=1), epoch=asked, p_up=said)
+        add_run(s, 1, NOW - timedelta(hours=2))  # an earlier request: not asked, so not counted as missing
+        add_run(s, 2, NOW - timedelta(hours=3), epoch=f"{asked} without gpt", p_up=said)  # not every agent was asked
+        shown = live.status(s, NOW, KEEP, RULES)["last_7_days"]["probability"]
+        assert shown["claude"] == {"answers": 1, "given": 1, "distinct": 1}
+        assert all(shown[a] == {"answers": 1, "given": 0, "distinct": 0} for a in ("gemini", "deepseek", "nvidia"))
+        run = s.get(AnalysisRun, "run0")
+        own = live._votes(run, live._outputs(s, ["run0"])["run0"], "BUY")
+        add_quotes(s, NOW - timedelta(hours=1), 330)
+        d = live._decision(s, run, own)
+        row = json.loads(json.dumps(live._kept(run, own, d)))
+        again = live._again(row, {row["rules"]: live.run_version(run)}, {})
+    assert again is not None and {a: v.p_up for a, v in again.votes.items()} == {
+        "claude": 0.62, "gpt": 0.5, "gemini": None, "deepseek": None, "nvidia": None, "fusion": None}  # fmt: skip
 
 
 def test_the_audit_log_names_a_session_without_its_results(db: Database, decided: None) -> None:

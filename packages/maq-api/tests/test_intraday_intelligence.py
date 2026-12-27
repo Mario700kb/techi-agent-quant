@@ -41,11 +41,15 @@ from maq_api.services.analysis import (
     CORE_AGENTS,
     ENTRY_RULES_EPOCH,
     HOLD_REMINDED,
+    PROBABILITY_EPOCH,
+    PROBABILITY_KEY,
     RESEARCH_AGENTS,
     AnalysisError,
     accepted_schema,
     build_provider_agents,
     hold_reminder,
+    probability_question,
+    request_epoch,
     schema_for,
 )
 from maq_api.services.stops import stop_units
@@ -538,6 +542,81 @@ def test_only_the_two_agents_that_left_it_out_are_reminded_of_the_hold_reason(
             assert (hold_reminder().strip() in "".join(sent[name])) is (name in HOLD_REMINDED)
         assert len({sent[n][1] for n in ("gpt", "claude", "gemini")}) == 1
     assert all(reason in hold_reminder() for reason in ai_diagnostics.AGENT_HOLD_REASONS)
+
+
+def test_every_agent_is_asked_for_the_probability_on_gold_and_no_other_request_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: dict[str, str] = {}
+    call = api_agents.ApiCall(json.dumps(signal("x", "HOLD")), MODEL, None)
+    monkeypatch.setattr(
+        api_agents,
+        "completion_for",
+        lambda account, *_a, **_k: (
+            lambda _system, prompt: sent.update({account.provider: prompt}) or call
+        ),
+    )
+    accounts = {
+        n: api_agents.ResolvedAccount("a", n, MODEL, 30, "synthetic") for n in RESEARCH_AGENTS
+    }
+    gold = {"symbol": "XAUUSD", "entry_rules": {"min_reward_risk": 1.0}}
+    question = probability_question(gold)
+    assert f"`{PROBABILITY_KEY}`" in question and "must not change your decision" in question
+    mixed = request_epoch(gold, ["gpt", "claude"])  # two agents on the old transport: a kind of its own
+    assert mixed == request_epoch(gold) + " without claude,gpt"
+    assert request_epoch({}, ["gpt"]) == request_epoch({})
+    for snapshot in (gold, {"symbol": "XAUUSD"}, {**gold, "symbol": "BTCUSD"}):
+        assert (probability_question(snapshot) == question) is (snapshot is gold)
+        assert (PROBABILITY_EPOCH in request_epoch(snapshot)) is (snapshot is gold)
+        for compact in (False, True):
+            for agent in build_provider_agents(
+                load_config(ROOT / "config"),
+                list(RESEARCH_AGENTS),
+                str(ROOT),
+                accounts=accounts,
+                request_format=RequestFormat(compact_context=compact),
+            ):
+                with contextlib.suppress(api_agents.MalformedResponseError):
+                    agent.generate_signal(snapshot)
+            for name in RESEARCH_AGENTS:  # at the end, before the reminder of the two agents that get one
+                body = sent[name].removesuffix(hold_reminder() if name in HOLD_REMINDED else "")
+                assert body.endswith(question) is (snapshot is gold), name
+                assert (PROBABILITY_KEY in body) is (snapshot is gold)
+
+
+@pytest.mark.parametrize("name", RESEARCH_AGENTS)
+def test_a_probability_is_kept_as_given_and_a_bad_one_never_refuses_the_answer(
+    answer: Any, name: str
+) -> None:
+    plain = answer(name, signal(name, "HOLD"))
+    assert PROBABILITY_KEY not in plain and PROBABILITY_KEY not in plain.get("ignored_fields", [])
+    for good in (0, 0.47, 1):
+        got = answer(name, signal(name, "HOLD") | {PROBABILITY_KEY: good})
+        assert got == plain | {PROBABILITY_KEY: good}
+    for bad in (None, "0.6", 55, -0.1, True, [0.5], float("nan")):
+        got = answer(name, signal(name, "BUY") | {PROBABILITY_KEY: bad})
+        assert got["action"] == "BUY" and PROBABILITY_KEY not in got
+        assert got["ignored_fields"] == [PROBABILITY_KEY]
+
+
+def test_the_probability_moves_no_vote() -> None:
+    from fusion.fusion_engine import decision_signal, fuse_signals
+    from maq_api.services.analysis import legacy
+
+    config = legacy("tools.config_loader", str(ROOT)).load_yaml(ROOT / "config/fusion_config.yaml")
+    rng = random.Random(4)
+    for _ in range(40):
+        votes = [
+            signal(n, rng.choice(["BUY", "SELL", "HOLD"]), confidence=round(rng.random(), 2))
+            for n in ("gpt", "claude", "gemini", "deepseek")
+        ]
+        plain = fuse_signals([dict(v) for v in votes], config)
+        told = fuse_signals([{**v, PROBABILITY_KEY: rng.random()} for v in votes], config)
+        strip = lambda x: json.loads(  # noqa: E731
+            re.sub(rf', "{PROBABILITY_KEY}": [0-9.e-]+', "", json.dumps(x, default=str))
+        )
+        assert strip(told) == strip(plain)
+        assert strip(decision_signal(told)) == strip(decision_signal(plain))
 
 
 @pytest.mark.parametrize("structure", [None, {"enabled": False, "max_stop_atr": 3.0}])

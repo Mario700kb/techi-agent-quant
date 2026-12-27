@@ -1,4 +1,4 @@
-"""A7 decision scorecard (``techi-decision-scorecard/4``): does an AI agent's vote carry information? Offline, pure.
+"""A7 decision scorecard (``techi-decision-scorecard/5``): does an AI agent's vote carry information? Offline, pure.
 
 Every recorded vote is measured, traded or not. Three things are kept apart and never added up:
 
@@ -30,6 +30,15 @@ compared with nothing but the past, so a change cannot turn luck into a verdict.
 fixed date) were never started: the operator refused a freeze and a waiting date (2026-12-26). Nor was 3 (two sums): a check
 found that it could call an agent informed that knew nothing, in a steadily rising market.
 
+Two questions, never added up (protocol 5, 2026-12-27; protocol 4 had only the second and was never started):
+
+* ``skill``   does the agent know the direction? Every answer, HOLD included, states the probability p of a higher bid after 60 minutes
+  (``p_up_60m``). Weight w = 2p - 1; four sums over the sessions, without costs: w x (move - control), w x (move - every hour),
+  w x move, and (w - its own mean w of earlier sessions) x move. The last takes a standing lean away: "always up" is lucky, not
+  knowing, when a market begins to rise (a synthetic check found this before anything was registered). A few calls a day cannot answer this in a year, a number in every answer can. Beside it the calibration, the Brier score and
+  the Brier score of the base probability (the share of rises in EARLIER sessions).
+* the verdict on the calls (above): do BUY and SELL pay their costs?
+
 The live reader and its data gate are in ``scorecard_live``. Nothing here is imported by the live path, and no result changes
 a prompt, a weight or a strategy by itself.
 """
@@ -41,7 +50,7 @@ import json
 import math
 import statistics
 from bisect import bisect_left
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -53,7 +62,7 @@ from maq_api.intelligence import counterfactual as cf
 from maq_api.research.scalp_stats import Rows, block_bootstrap, session_interval
 from maq_api.scalping.schedule import session_date
 
-SCHEMA: Final = "techi-decision-scorecard/4"
+SCHEMA: Final = "techi-decision-scorecard/5"
 AGENTS: Final = ("claude", "deepseek", "gemini", "gpt", "nvidia")
 FUSION: Final = "fusion"
 SUBJECTS: Final = (*AGENTS, FUSION)
@@ -74,8 +83,18 @@ PROTOCOL: Final[dict[str, Any]] = {
             "number shown to the agents, whose definition may change",
     "control": "same London hour, all decisions of EARLIER sessions whose move had ended before this decision; fewer than 20 of them: every hour of earlier sessions; still "
                "fewer: the decision only warms the control up and is not measured. The mean of every hour is the second control",
+    "probability": {
+        "field": "p_up_60m", "means": "probability that the bid is higher 60 minutes after the entry quote", "answers": "every valid answer that "
+        "gives it, HOLD included; a missing one is counted, never filled",
+        "sums": "(2p - 1) x (move - control), (2p - 1) x (move - mean of every hour), (2p - 1) x move, (2p - 1 - its own mean "
+                "over the answers of EARLIER sessions, at least 20) x move; no costs; all four must cross",
+        "brier": "mean of (p - rise)^2; rise = 1 when the bid is higher, else 0",
+        "base": "the share of rises in EARLIER sessions, ended before the answer; the fixed 0.5 is shown beside it",
+        "describes_only": ["brier", "calibration", "agreement with the call"],
+    },
     "statistics": {"unit": "the sum over one session of edge_net, of edge_every and of gross - cost: all three must cross", "boundary": "normal mixture, valid at every look together",
-                   "mixture_sessions": 10, "alpha_one_sided": 0.025, "correction": "alpha / 6 subjects", "min_sessions": 20,
+                   "spread": "the larger of: the squared session sums; the squared single answers times the most answers whose 60 minutes run at the same time in that session (an agent may size an answer by how its earlier ones went, so session sums alone are not enough)",
+                   "mixture_sessions": 10, "alpha_one_sided": 0.025, "correction": "alpha / 11 tests: the calls of 6 subjects, the probability of 5 agents", "min_sessions": 20,
                    "resamples": 2000, "ci": 0.95, "version_min_votes": 100, "version_min_sessions": 20},
     "verdicts": {
         "carries_information": "all three sums crossed the upper boundary: may be PROPOSED for a shadow experiment. It is about the "
@@ -83,13 +102,15 @@ PROTOCOL: Final[dict[str, Any]] = {
         "does_not_pay": "all three sums crossed the lower boundary: its calls, taken alone, do not pay their costs; leaving the agent out "
                         "of the fusion needs its own test",
         "not_known_yet": "neither; reported as such, never as 'almost'",
-        "too_few_sessions": "calls in fewer sessions than the minimum",
+        "too_few_sessions": "calls (or probabilities) in fewer sessions than the minimum",
+        "knows_direction": "skill only: all four sums crossed the upper boundary. It says nothing about costs",
+        "wrong_direction": "skill only: all four sums crossed the lower boundary. The numbers are never turned round for use",
     },
     "verdict_stands": "a verdict carries the session it was reached in and stays until the other boundary is crossed; the present "
                       "strength is shown beside it",
     "views": ["day", "week", "month", "cumulative"],
     "views_note": "only the cumulative view has a verdict; day, week and month describe",
-    "secondary": "15 and 240 minutes, hit rate, confidence, HOLD quality, fusion contribution, pairs, plans, "
+    "secondary": "15 and 240 minutes, hit rate, confidence, Brier score, calibration, HOLD quality, fusion contribution, pairs, plans, "
                  "versions, views and baselines describe; they carry no verdict and no p-value",
     "fusion_contribution": "only decisions whose recorded rules can be replayed, count these five agents alone and give "
                            "the recorded decision again",
@@ -107,6 +128,8 @@ MAX_PLAN_MINUTES: Final = 240
 MIN_CONTROL: Final = 20
 MIN_PAIR: Final = 30
 KEPT: Final = {"day": 10, "week": 8, "month": 12}
+TESTS: Final = len(SUBJECTS) + len(AGENTS)
+PROBABILITY_BINS: Final = ((0.0, 0.35), (0.35, 0.45), (0.45, 0.55), (0.55, 0.65), (0.65, 1.0001))
 CONFIDENCE_BINS: Final = ((0.0, 0.5), (0.5, 0.6), (0.6, 0.7), (0.7, 0.8), (0.8, 1.0001))
 
 Fuse = Callable[[list[dict[str, Any]]], str]
@@ -130,6 +153,7 @@ class Vote:
     ttl_minutes: float | None = None
     payload: Mapping[str, Any] | None = None  # the recorded answer, for the fusion replay only
     version: str = ""
+    p_up: float | None = None  # the stated probability of a higher bid after 60 minutes
 
 
 @dataclass(frozen=True)
@@ -195,19 +219,19 @@ class Market:
         self.decisions = [d for d in decisions if d.atr > 0]
         used = PROTOCOL["costs"] if costs is None else costs
         self.fee = 2 * float(used["slippage_per_side"]) + float(used["commission"])
-        cells: dict[tuple[int, int | None], dict[str, tuple[float, int]]] = {}
+        cells: dict[tuple[int, int | str | None], dict[str, tuple[float, int]]] = {}
         #: moves of a session by the time they ended: the long ones can end in the next session
-        self._ends: dict[tuple[int, int | None, str], list[tuple[datetime, float]]] = defaultdict(list)
+        self._ends: dict[tuple[int, int | str | None, str], list[tuple[datetime, float]]] = defaultdict(list)
         for h in horizons:
             for d in self.decisions:
                 if (move := self.move(d, h)) is None:
                     continue
-                for hour in (d.hour, None):
+                for hour, value in ((d.hour, move), (None, move), ("rises", float(move > 0))):
                     cell = cells.setdefault((h, hour), {})
                     total, n = cell.get(d.session, (0.0, 0))
-                    cell[d.session] = (total + move, n + 1)
-                    self._ends[(h, hour, d.session)].append((d.t0 + timedelta(minutes=h), move))
-        self._past: dict[tuple[int, int | None], tuple[list[str], list[tuple[float, int]]]] = {}
+                    cell[d.session] = (total + value, n + 1)
+                    self._ends[(h, hour, d.session)].append((d.t0 + timedelta(minutes=h), value))
+        self._past: dict[tuple[int, int | str | None], tuple[list[str], list[tuple[float, int]]]] = {}
         for key, cell in cells.items():
             days, sums = sorted(cell), [(0.0, 0)]
             for day in days:
@@ -227,7 +251,11 @@ class Market:
     def every_hour(self, d: Decision, h: int) -> float | None:
         return self._mean_before(d, h, None)
 
-    def _mean_before(self, d: Decision, h: int, hour: int | None) -> float | None:
+    def rises(self, d: Decision, h: int) -> float | None:
+        """The base probability: the share of moves that went up in EARLIER sessions, ended before this decision."""
+        return self._mean_before(d, h, "rises")
+
+    def _mean_before(self, d: Decision, h: int, hour: int | str | None) -> float | None:
         days, sums = self._past.get((h, hour), ([], [(0.0, 0)]))
         k = bisect_left(days, d.session)
         total, n = sums[k]
@@ -290,35 +318,119 @@ def boundary(squares: float, sessions: int, alpha: float) -> float:
     return math.sqrt(squares * (1 + mix / sessions) * (math.log((sessions + mix) / mix) + 2 * math.log(1 / (2 * alpha))))
 
 
-def verdict(rows: Sequence[Row]) -> dict[str, Any]:
-    """The only test of the scorecard, for one subject: its session totals in order, against the boundary at each of them. ``strength``
-    is that of the weakest of the three sums, 0 while they disagree."""
+def _at_once(times: Sequence[datetime]) -> int:
+    """The most answers whose primary horizon runs at the same time."""
+    seen, most = deque[datetime](), 0
+    for t in sorted(times):
+        while seen and t - seen[0] >= timedelta(minutes=PRIMARY):
+            seen.popleft()
+        seen.append(t)
+        most = max(most, len(seen))
+    return most
+
+
+def _anytime(rows: Sequence[tuple[Decision, tuple[float, ...]]], upper: str, lower: str, *, tracks: int = 3) -> dict[str, Any]:
+    """The only test of the scorecard: the session totals of the ``tracks`` sums in order, against the boundary at each of them.
+    Session totals alone would do only for an agent that ignores its own day: many small winning days and a few large losing ones have
+    too small squares. Single answers cannot be sized by their own outcome, so their squares count too (``_at_once``: moves overlap).
+    ``strength`` is that of the weakest sum, 0 while they disagree."""
     rule = PROTOCOL["statistics"]
-    alpha = rule["alpha_one_sided"] / len(SUBJECTS)
-    totals: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
-    for r in rows:
-        for i, value in enumerate((r.edge_net, r.edge_every, r.result)):
-            totals[r.decision.session][i] += value
+    alpha = rule["alpha_one_sided"] / TESTS
+    totals: dict[str, list[float]] = defaultdict(lambda: [0.0] * tracks)
+    single: dict[str, list[float]] = defaultdict(lambda: [0.0] * tracks)
+    times: dict[str, list[datetime]] = defaultdict(list)
+    for d, values in rows:
+        times[d.session].append(d.t0)
+        for i, value in enumerate(values):
+            totals[d.session][i] += value
+            single[d.session][i] += value * value
     found, since = "not_known_yet", None
-    sums, squares, limits, strength = [0.0] * 3, [0.0] * 3, [0.0] * 3, 0.0
+    sums, squares, answers, limits, strength = [0.0] * tracks, [0.0] * tracks, [0.0] * tracks, [0.0] * tracks, 0.0
     for k, day in enumerate(sorted(totals), 1):
         sums = [s + x for s, x in zip(sums, totals[day], strict=True)]
         squares = [s + x * x for s, x in zip(squares, totals[day], strict=True)]
-        limits = [boundary(s, k, alpha) for s in squares]
+        together = _at_once(times[day])
+        answers = [s + together * x for s, x in zip(answers, single[day], strict=True)]
+        limits = [boundary(max(s, a), k, alpha) for s, a in zip(squares, answers, strict=True)]
         each = [s / limit if limit > 0 else 0.0 for s, limit in zip(sums, limits, strict=True)]
         strength = min(each) if min(each) > 0 else max(each) if max(each) < 0 else 0.0
         if k >= rule["min_sessions"] and abs(strength) >= 1:
-            now = "carries_information" if strength > 0 else "does_not_pay"
+            now = upper if strength > 0 else lower
             if now != found:
                 found, since = now, day
     if len(totals) < rule["min_sessions"]:
         found = "too_few_sessions"
-    n, (total, every, plain), limit = len(rows), sums, limits[0]
-    return {"verdict": found, "since": since, "calls": n, "sessions": len(totals),
+    n, limit = len(rows), limits[0]
+    return {"verdict": found, "since": since, "sessions": len(totals),
             "strength": round(strength, 4) if limit > 0 else None,  # 1 or -1 = at the boundary
-            "edge_net_atr": round(total / n, 6) if n else None, "result_atr": round(plain / n, 6) if n else None,
-            "edge_every_hour_atr": round(every / n, 6) if n else None,
-            "range_at_every_look": [round((total - limit) / n, 6), round((total + limit) / n, 6)] if n and limit > 0 else None}  # fmt: skip
+            "means": [round(s / n, 6) if n else None for s in sums],
+            "range_at_every_look": [round((sums[0] - limit) / n, 6), round((sums[0] + limit) / n, 6)] if n and limit > 0 else None}  # fmt: skip
+
+
+def verdict(rows: Sequence[Row]) -> dict[str, Any]:
+    """Do the calls of one subject pay their costs?"""
+    out = _anytime([(r.decision, (r.edge_net, r.edge_every, r.result)) for r in rows], "carries_information", "does_not_pay")
+    net, every, plain = out.pop("means")
+    return {**out, "calls": len(rows), "edge_net_atr": net, "edge_every_hour_atr": every, "result_atr": plain}
+
+
+# --------------------------------------------------------------------------- the stated probability
+def skill(market: Market, agent: str, resamples: int) -> dict[str, Any]:
+    """Does the probability in every answer know the direction? The verdict is about the four sums; the rest describes."""
+    answered = 0
+    sums: list[tuple[Decision, tuple[float, ...]]] = []
+    lean, today, day = [0.0, 0.0], [0.0, 0.0], ""  # total and count of its own weights: earlier sessions, this session
+    brier, against_base, against_half = list[tuple[str, float]](), list[tuple[str, float]](), list[tuple[str, float]]()
+    said: list[tuple[float, float, float]] = []  # p, rise, move
+    agree = called = 0
+    for d in market.decisions:
+        vote = d.votes.get(agent)
+        if vote is None or vote.status != "ok":
+            continue
+        answered += 1
+        if (p := vote.p_up) is None or not 0 <= p <= 1:
+            continue
+        w = 2 * p - 1
+        if d.session != day:
+            lean, today, day = [lean[0] + today[0], lean[1] + today[1]], [0.0, 0.0], d.session
+        today = [today[0] + w, today[1] + 1]
+        if side := _side(d, agent):
+            called += 1
+            agree += side * (p - 0.5) > 0
+        move, control, every, base = market.move(d, PRIMARY), market.control(d, PRIMARY), market.every_hour(d, PRIMARY), market.rises(d, PRIMARY)
+        if move is None or control is None or every is None or base is None or lean[1] < MIN_CONTROL:
+            continue
+        rise = float(move > 0)
+        own = round(w - lean[0] / lean[1], 9)  # rounded: a constant weight leaves exactly 0, or its rounding noise would be judged
+        sums.append((d, (w * (move - control), w * (move - every), w * move, own * move)))
+        said.append((p, rise, move))
+        brier.append((d.session, (p - rise) ** 2))
+        against_base.append((d.session, (base - rise) ** 2 - (p - rise) ** 2))
+        against_half.append((d.session, 0.25 - (p - rise) ** 2))
+    given = sum((v := d.votes.get(agent)) is not None and v.status == "ok" and v.p_up is not None for d in market.decisions)
+    out: dict[str, Any] = {"answers": answered, "with_probability": given, "measured": len(sums), "calls_on_the_stated_side": [agree, called]}
+    test = _anytime(sums, "knows_direction", "wrong_direction", tracks=4)
+    out |= {**{k: test[k] for k in ("verdict", "since", "sessions", "strength", "range_at_every_look")},
+            **dict(zip(("skill_atr", "skill_every_hour_atr", "skill_plain_atr", "skill_without_its_lean_atr"), test["means"], strict=True))}  # fmt: skip
+    if not said:
+        return out
+    score = statistics.fmean(v for _, v in brier)
+    base_score = score + statistics.fmean(v for _, v in against_base)
+    bins, gap = [], 0.0
+    for lo, hi in PROBABILITY_BINS:
+        if part := [x for x in said if lo <= x[0] < hi]:
+            stated, rose = statistics.fmean(x[0] for x in part), statistics.fmean(x[1] for x in part)
+            gap += abs(stated - rose) * len(part) / len(said)
+            bins.append({"from": lo, "to": min(hi, 1.0), "answers": len(part), "stated": round(stated, 4), "rose": round(rose, 4)})
+    return out | {
+        "distinct_values": len({round(x[0], 4) for x in said}), "rose": round(statistics.fmean(x[1] for x in said), 4),
+        "brier": round(score, 4), "brier_of_the_base_probability": round(base_score, 4), "brier_of_one_half": 0.25,
+        "brier_skill": round(1 - score / base_score, 4) if base_score > 0 else None,
+        "better_than_the_base_by": _boot(against_base, f"{agent}:brier", resamples),
+        "better_than_one_half_by": _boot(against_half, f"{agent}:half", resamples),
+        "calibration_gap": round(gap, 4), "calibration": bins,
+        "rank_correlation_with_the_move": correlation(_ranks([x[0] for x in said]), _ranks([x[2] for x in said])),
+    }  # fmt: skip
 
 
 def _bucket(session: str, view: str) -> str:
@@ -615,7 +727,7 @@ def evaluate(decisions: Sequence[Decision], *, replay: Replay | None = None,
             str(h): direction(primary[s] if h == PRIMARY else market.rows(lambda d, s=s: _side(d, s), h), f"{s}:{h}", resamples)  # type: ignore[misc]
             for h in HORIZONS}, "versions": versions(market, s, primary[s], resamples)}  # fmt: skip
         if s != FUSION:
-            block |= {"confidence": confidence(primary[s], s), "hold": hold_quality(market, s, resamples),
+            block |= {"skill": skill(market, s, resamples), "confidence": confidence(primary[s], s), "hold": hold_quality(market, s, resamples),
                       "plan": plans(market, s, resamples)}  # fmt: skip
         subjects[s] = block
     same = {s: [r for r in market.rows(lambda d: d.trend, PRIMARY) if _side(r.decision, s)] for s in SUBJECTS}

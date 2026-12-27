@@ -1,0 +1,120 @@
+{
+ "after_go": "nothing by itself. A use (context, schedule, cost check) needs its own approval; it lowers costs and creates no advantage",
+ "code_sha256": "e8931677d88ba4154425e2ad849d9e79df2e79a8f2770f5da020cb8bf63b58c6",
+ "cost": "spread of the coming server hour + slippage on both sides, as a share of the range. The spread was measured in June 2026: a model for every earlier year. 'median' and 'wide' (95th percentile of the hour). A bar in an hour without a measured spread is counted and left out",
+ "costs": {
+  "DE40": "fc17e2b0c00954530d2b4dabb3adaf5c543cc8cce8aec988facd792c425269e7",
+  "EURUSD": "02909268ae4928910fe4f328e37fffab4730869e9f2dac5d2a636b48d5c3ecc5",
+  "US500": "122590147923369cbf3ed8b40d0e09a262538110ed2f7370f77d9e89340711fa",
+  "USDJPY": "c2d1ecd05eb46f29e48da42d6768b3ecc1b28766f937a0b2edc14f56dad69213",
+  "XAUUSD": "48241d67098c2cd1878fcc25df414ba9be2c3d0d511bfdc025c0064d61cdb235",
+  "XTIUSD": "69f81b2f8ca3e00159846f32b8661cd6d702eed9b63b936c73d8c0cf95b8ec1b"
+ },
+ "earlier_multi_asset_units": 12,
+ "error": "mean absolute error of the log range; a year with at least 1000 scored bars is a tested year",
+ "format": "techi-volatility-check/1",
+ "go": {
+  "1_error": "the simple forecast's error is at least 5 % below the BEST reference's in every tested year: gold H1, gold M15 and at least 4 of the 5 others",
+  "2_saving": "its saving is at least 60 % of a perfect forecast's and above ATR14's in every window: gold H1, gold M15 and at least 4 of the 5 others",
+  "3_wide": "point 2 also with the wide spread. A cost larger by the same factor in every hour changes nothing here: only its shape over the day counts"
+ },
+ "inputs": {
+  "DE40 H1": {
+   "h1_2016_2018": "a946b5929b6a5ad3cd59fabdc672d7d9712fa087dce2c4ddbe2228bcd486b736",
+   "h1_2019_2021": "a946b5929b6a5ad3cd59fabdc672d7d9712fa087dce2c4ddbe2228bcd486b736",
+   "h1_2024_2025": "c03e57766b073dc982f7801428820c035bf5d741e9043c87e51f28b3697e263a"
+  },
+  "EURUSD H1": {
+   "h1_2016_2018": "36f733cb87fe9d87ffef43fe1c4dc905ee253d3ed94f0eddc7bb8512b0e038e3",
+   "h1_2019_2021": "36f733cb87fe9d87ffef43fe1c4dc905ee253d3ed94f0eddc7bb8512b0e038e3",
+   "h1_2024_2025": "df110f408619dd5cd43ff57d0d470a3e76ab91744f30bc7dd628d657da51f209"
+  },
+  "US500 H1": {
+   "h1_2016_2018": "6eecaa69c5325c8e2509374b0c82385bf307451520669a3994bc6d59cd617da1",
+   "h1_2019_2021": "6eecaa69c5325c8e2509374b0c82385bf307451520669a3994bc6d59cd617da1",
+   "h1_2024_2025": "98a885f8c58612247daf0359827b353c0cc1a370291109226ab3c7895517e692"
+  },
+  "USDJPY H1": {
+   "h1_2016_2018": "9cf0da86228bde9f8c6bc2c91fc16d421ab67a6acc7a225eaa365276264937b1",
+   "h1_2019_2021": "9cf0da86228bde9f8c6bc2c91fc16d421ab67a6acc7a225eaa365276264937b1",
+   "h1_2024_2025": "d588ccbd4b99890ef1146d33cfbdd2917b255027c6d227779dead39db7615dba"
+  },
+  "XAUUSD H1": {
+   "h1_2019_2020": "0722d296b781cbefa9012dacefb2dd3c2c0096e29bfd2c4eacc996045b07bdd3",
+   "h1_2024_2025": "1a6e3a55e5c10bfa7a275162d5a04dbdb30cd35e234da793def0b76ae6f17ead"
+  },
+  "XAUUSD M15": {
+   "h1_2019_2020": "0722d296b781cbefa9012dacefb2dd3c2c0096e29bfd2c4eacc996045b07bdd3",
+   "h1_2024_2025": "1a6e3a55e5c10bfa7a275162d5a04dbdb30cd35e234da793def0b76ae6f17ead"
+  },
+  "XTIUSD H1": {
+   "h1_2016_2018": "66586d2bb9095402be9fa01ffdfb3cf4de860d7e0f6218ab390b996412ddc8f7",
+   "h1_2019_2021": "66586d2bb9095402be9fa01ffdfb3cf4de860d7e0f6218ab390b996412ddc8f7",
+   "h1_2024_2025": "be9b6729b3ec13fab699e00bba2dfa724091dec84ce691ed88308425fa3ff6ba"
+  }
+ },
+ "level": "each forecast is shifted by its own mean error over the earlier bars of the window: only the shape is compared",
+ "never_read": "2022, 2023, anything from 2025-09-25 on, the quarantined M1 history, COMEX",
+ "no_go": "anything else: ATR14 stays, no variant, no further development",
+ "question": "is the range (high - low) of the next bar forecast better than by ATR14, and are the cheap bars found before they happen",
+ "references": {
+  "atr14": "mean true range of the last 14 bars",
+  "long_mean": "mean log range of the last 40 days",
+  "usual_hour": "the first term alone"
+ },
+ "saving": "each year the 30 % of bars with the highest FORECAST cost share are left out; saving = 1 - (cost / range of the rest) / (cost / range of all). The 30 % is taken over the whole year, the same for every forecast: it compares forecasts and is no saving one could have had live",
+ "simple": "log forecast = usual log range of the coming server hour over the last 40 days + mean over the last 14 bars of (log range - its usual)",
+ "trials": {
+  "n_raw": 19,
+  "n_sel": 7
+ },
+ "units": {
+  "H1": [
+   "XAUUSD",
+   "EURUSD",
+   "USDJPY",
+   "US500",
+   "DE40",
+   "XTIUSD"
+  ],
+  "M15": [
+   "XAUUSD"
+  ]
+ },
+ "warm_up": {
+  "days": 40,
+  "earlier_errors_at_least": 200,
+  "same_hour_at_least": 20
+ },
+ "why": "the size of moves comes in clusters and follows the hour of the day, because activity gathers at openings, closes and releases",
+ "windows": {
+  "gold": [
+   "h1_2019_2020",
+   "h1_2024_2025"
+  ],
+  "others": [
+   "h1_2016_2018",
+   "h1_2019_2021",
+   "h1_2024_2025"
+  ]
+ },
+ "windows_utc": {
+  "h1_2016_2018": [
+   "2016-01-04",
+   "2019-01-01"
+  ],
+  "h1_2019_2020": [
+   "2019-01-10",
+   "2020-12-01"
+  ],
+  "h1_2019_2021": [
+   "2019-01-01",
+   "2021-12-31"
+  ],
+  "h1_2024_2025": [
+   "2024-01-02",
+   "2025-09-25"
+  ]
+ },
+ "written": "2026-12-27"
+}

@@ -106,6 +106,10 @@ ENTRY_RULES_EPOCH = "entry-rules/2"
 #: a request with the section ``market_context`` is another request again (``request_epoch``)
 #: agents that often left ``hold_reason`` out (2026-12-24: 15 of 26 HOLDs): their request ends with ``hold_reminder``
 HOLD_REMINDED = ("deepseek", "nvidia")
+#: 2026-12-27: every agent is also asked for its probability of a higher bid in 60 minutes, for BUY, SELL and HOLD alike.
+#: Only the A7 decision scorecard reads it: no vote, regime, size, stop, risk or schedule does
+PROBABILITY_KEY = "p_up_60m"
+PROBABILITY_EPOCH = "direction-probability/1"
 #: operator decision 2026-12-17: with five valid answers three agents must agree on the regime. Four or fewer keep the
 #: 0.66 ratio of fusion_config.yaml (3 of 4, 2 of 3, 2 of 2), which is never lowered.
 FIVE_AGENT_REGIME = {5: 3}
@@ -186,6 +190,26 @@ def hold_reminder() -> str:
 
     return ("\nCheck before you answer: when `action` is \"HOLD\", the JSON object also has the top-level field "
             f"`hold_reason`, with exactly one of: {', '.join(AGENT_HOLD_REASONS)}. Leave it out for BUY and SELL.\n")  # fmt: skip
+
+
+def probability_question(snapshot: Mapping[str, Any]) -> str:
+    """The lines that ask for ``PROBABILITY_KEY``: gold requests that state the entry rules, so that ``request_epoch`` names
+    them. Any other request stays byte for byte."""
+    if snapshot.get("symbol") != "XAUUSD" or not snapshot.get("entry_rules"):
+        return ""
+    return (f"\nOne separate number, only for measurement. Decide first, exactly as specified above. Then add the top-level field "
+            f"`{PROBABILITY_KEY}` to the same JSON object, for BUY, SELL and HOLD alike: your probability, a decimal from 0.0 to 1.0, that "
+            "the bid 60 minutes from now is higher than the bid now. 0.5 means you have no view; use two decimals. It is not `confidence`, "
+            "nothing is traded on it, and it must not change your decision.\n")  # fmt: skip
+
+
+def drop_bad_probability(signal: dict[str, Any]) -> None:
+    """A ``PROBABILITY_KEY`` that is no number from 0 to 1 is removed and named in ``ignored_fields``, never repaired; the
+    answer stays valid. A missing one is simply missing (counted by ``scorecard_live.status``)."""
+    value = signal.get(PROBABILITY_KEY, 0.5)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
+        del signal[PROBABILITY_KEY]
+        signal["ignored_fields"] = [*(signal.get("ignored_fields") or []), PROBABILITY_KEY]
 
 
 def drop_unused(signal: dict[str, Any], schema: dict[str, Any]) -> None:
@@ -334,11 +358,18 @@ def _claim_start(session: Session) -> bool:
     return bool(session.scalar(select(func.pg_try_advisory_xact_lock(START_LOCK))))
 
 
-def request_epoch(snapshot: Mapping[str, Any]) -> str:
-    """The epoch of a request that states the entry rules: ``ENTRY_RULES_EPOCH``, and whether it carried market context."""
+def request_epoch(snapshot: Mapping[str, Any], not_asked: Sequence[str] = ()) -> str:
+    """The epoch of a request that states the entry rules: ``ENTRY_RULES_EPOCH``, whether it carried market context and
+    whether it asked for the probability. ``not_asked``: agents on the old transport, whose request has no such question;
+    a run with one of them is a kind of its own."""
     from maq_api.services import market_context
 
-    return f"{ENTRY_RULES_EPOCH}+{market_context.EPOCH}" if "market_context" in snapshot else ENTRY_RULES_EPOCH
+    parts = [ENTRY_RULES_EPOCH]
+    if "market_context" in snapshot:
+        parts.append(market_context.EPOCH)
+    if probability_question(snapshot):
+        parts.append(PROBABILITY_EPOCH + (f" without {','.join(sorted(not_asked))}" if not_asked else ""))
+    return "+".join(parts)
 
 
 class AnalysisService:
@@ -1436,7 +1467,8 @@ class AnalysisService:
             config["fusion_config_sha256"] = hashlib.sha256(
                 f"{config['fusion_config_sha256']}+{','.join(extra)}+{FIVE_AGENT_EPOCH}".encode()).hexdigest()  # fmt: skip
         if market.snapshot.get("entry_rules"):  # the request states the entry rules and defines the regimes
-            provenance["request_epoch"] = request_epoch(market.snapshot)
+            provenance["request_epoch"] = request_epoch(market.snapshot, [
+                r.agent.name for r in results if paid and getattr(r.agent, "transport", None) is None])  # fmt: skip
         # v03.23.0, record only: where the time of this cycle went, and whose plan the decision uses
         provenance["timing"] = timing = {
             "schema": "techi-analysis-timing/1", "providers_mode": "parallel" if parallel else "sequential",
@@ -2069,6 +2101,10 @@ def build_provider_agents(
                 if name in EXTRA_AGENTS and isinstance(signal, dict):
                     signal["model"] = name  # the server knows who answered; a model's own name is never trusted
                     drop_unused(signal, own)
+                elif isinstance(signal, dict):
+                    signal.pop("ignored_fields", None)
+                if isinstance(signal, dict):
+                    drop_bad_probability(signal)
                 validate(signal, own)
                 return signal
 
@@ -2076,6 +2112,11 @@ def build_provider_agents(
 
         def prompter(own: dict[str, Any]) -> Callable[[dict[str, Any]], str]:
             return lambda snapshot: build_prompt(snapshot, own)
+
+        def with_probability(
+            build: Callable[[dict[str, Any]], str],
+        ) -> Callable[[dict[str, Any]], str]:
+            return lambda snapshot: build(snapshot) + probability_question(snapshot)
 
         def with_hold_reminder(
             build: Callable[[dict[str, Any]], str],
@@ -2094,6 +2135,7 @@ def build_provider_agents(
             effective = request_format.for_agent(name)  # per-provider compact context (2026-12-01)
             if effective.compact_context:  # A7 experimental, off by default
                 system_prompt, prompt_for = ai_context.build(system_prompt, own, effective)
+            prompt_for = with_probability(prompt_for)
             if name in HOLD_REMINDED:
                 prompt_for = with_hold_reminder(prompt_for)
             agents.append(api_agents.ApiSignalAgent(

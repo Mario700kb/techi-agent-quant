@@ -650,8 +650,10 @@ Doc: `docs/phase-3/MARKET_AND_DECISION_INTELLIGENCE.md`; scorecard: `docs/phase-
 - `services/decision_stats.py` is computed on read: no weight, prompt or schedule may read it. The R of a PAPER trade belongs to the fused decision:
   never show it, a hit rate or a win rate for one agent. Price-based direction stays
   `od07_open`; an interval counts sessions, never single analyses.
-- `intelligence/scorecard*` (protocol 4) has no end date and no freeze; a session is recorded once and its figure never changes (the control
+- `intelligence/scorecard*` (protocol 5) has no end date and no freeze; a session is recorded once and its figure never changes (the control
   reads EARLIER sessions only). `scorecard_live.OD07_DECISION` stays None until the operator decides OD-07.
+- `p_up_60m` (OD-56, `analysis.probability_question`, XAUUSD requests only) is measurement: never read it in a vote, regime, stop, size, limit, schedule or
+  prompt. A bad one is dropped (`drop_bad_probability`), never repaired, never a reason to refuse an answer. Another wording is a new `PROBABILITY_EPOCH`.
 - `research/comex.GRANTS`: a use opens only with the reference of a written licence confirmation (a reviewed commit). `features/orderflow.py`
   is point in time: leading contract from the previous session, a figure only after its interval, arrival and delay. No live module reads it.
 - `tools/research/databento_cost.py` calls the metadata functions in `CALLS` only: never add a download or an order.
@@ -677,6 +679,8 @@ Doc: `docs/phase-3/SF_MULTI_ASSET.md`, study 1: `docs/phase-3/SF_MULTI_ASSET_STU
 - A spread measured in 2026 is a model of every earlier year (`market_run.spread_basis`): never write it as measured there. The tick history of currencies and gold is the raw price.
 - `multi_asset_study.py` runs once by its approved plan sha256, which also binds the judging code (`study_sha256`): change nothing in it after the approval, and add no variant after a result.
   The exported history stays on the operator's computer (never Git, cloud or a hosted model); print counts and times, never prices.
+- `tools/research/volatility_check.py` (OD-56, `docs/phase-3/SF_VOLATILITY_CHECK.md`) runs once by its approved plan sha256, which binds the script and its readers. NO-GO closes it: no
+  variant, no module.
 - `portfolio.Limits` are LAB values: never read or change a live limit there. No live module imports these modules.
 
 ## Research jobs and engine (IRE)

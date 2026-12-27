@@ -1164,6 +1164,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-DATA-4 | P1 | 2010-2017 becomes development data | OD-18, OD-39 | **DECIDED 2026-12-23**, prepared, not active: HistData 2010-01 to 2017-11 without March 2013 is development only, for good; 2018-2021 and 2024-2025 are robustness; 2022-2023 stays validation; gates unchanged; [details](#od-data-4) |
 | OD-49 | P1 | Scalping PAPER: the operator's own risk values (protocol 5) | OD-46, AQ #31 | **DECIDED 2026-12-23** (operator): the limits of 2026-12-19 stay with protocols 1 to 4; protocol 5 takes its risk limits from the operator's configuration only. Virtual account; every lock unchanged; [details](#od-49) |
 | OD-52 | P1 | Scalping PAPER: a quicker trend and a checked entry (protocol 6) | OD-49, AQ #31 | **DECIDED 2026-12-24** (operator): PAPER only; it starts with the operator's activation; [details](#od-52) |
+| OD-56 | P2 | From general development to measuring value: a probability in every AI answer, one volatility check, no new modules | OD-07 (stays open), OD-55 | **DECIDED 2026-12-27** (operator): developed in LAB; no installation and no historical run; [details](#od-56) |
 | OD-55 | P2 | Multi-asset: history export, 7 swap nights, first study written | OD-54 | **DECIDED 2026-12-27** (operator): export for internal research and the swap correction; the study was approved and run once the same day: **NO-GO**; [details](#od-55) |
 | OD-54 | P2 | Research on six instruments (multi-asset), LAB | OD-50, OD-53 | **DECIDED 2026-12-27** (operator): developed in LAB; no historical run, export, installation or carry strategy; [details](#od-54) |
 | OD-53 | P1 | Market, COMEX and decision intelligence: development | OD-07 (stays open), OD-51 | **DECIDED 2026-12-26** (operator): developed, then installed the same day with v03.37.0-rc1 and v03.37.1-rc1, market context on; no data purchase; [details](#od-53) |
@@ -1371,7 +1372,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   it. Protected-window spans (on or after 2026-08-10, OD-06 A) stay refused until approval sets
   `counterfactual.FORWARD_DATA_POLICY`; every report then carries the three restrictions.
 - **Second proposal (2026-12-26; NOT an approval):** quotes after the decisions made from the registration on, for the
-  continuous A7 decision scorecard (protocol 4): [OD_07_SCORECARD_PROPOSAL.md](OD_07_SCORECARD_PROPOSAL.md). It is closed in code
+  continuous A7 decision scorecard (protocol 5): [OD_07_SCORECARD_PROPOSAL.md](OD_07_SCORECARD_PROPOSAL.md). It is closed in code
   (`scorecard_live.OD07_DECISION`). The operator refused a 13-week freeze (protocol 1) and a fixed waiting date (protocol 2) on
   2026-12-26, asked for a measurement that runs beside development, and kept OD-07 for a separate approval.
 - **Status: OPEN.** No written operator decision recorded; the custody options A/B above are also undecided.
@@ -1898,6 +1899,20 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Not allowed:** a variant, an inversion or a new threshold of either rule. A control that did better is not a finding.
 - **Counted:** 2 selection trials and 18 executions, `docs/evidence/ledger/LAB_LOOKS.jsonl`; not in the production ledger.
 - **Unchanged:** G1 to G5, the hold-out, 2022-2023 (not read), production, Fusion, Intraday, Scalping.
+
+<a id="od-56"></a>
+### OD-56 · [P2] From general development to measuring value (2026-12-27)
+
+- **Operator decision (2026-12-27, written):** no further large programming phase. Decision Intelligence: only the smallest extension that puts a probability of the
+  direction in every AI answer, with calibration, Brier score and the base probability; Fusion, risk and the trading decision unchanged. Volatility: no module, one simple
+  reproducible experiment, method and criteria registered before the run; if it does not beat ATR14 after costs it is closed without more development. Trend on H4 and D1:
+  documented only. Finish the present package and name what really needs installing. Then the priority is Edge First research, not new modules.
+- **Not approved by it:** an installation, a historical run, OD-07, any use of the protected period.
+- **Result:** `p_up_60m` and scorecard protocol 5 ([A7_DECISION_SCORECARD.md](A7_DECISION_SCORECARD.md)); the volatility plan, registered and not run
+  ([SF_VOLATILITY_CHECK.md](SF_VOLATILITY_CHECK.md)).
+- **Trend on H4 and D1, parked:** with 7.7 usable years a true yearly Sharpe ratio of 0.4 would be seen in 21 to 24 % of the cases; 38 to 45 years are needed for 80 %. No dated
+  swap history exists, and holding index CFDs costs about 0.3 of Sharpe a year. It is reopened only with longer history and dated financing.
+- **Open for the operator:** the installation, the one volatility run by its plan sha256, OD-07 for protocol 5.
 
 <a id="od-55"></a>
 ### OD-55 · [P2] Multi-asset: history, swap nights, first study (2026-12-27)
