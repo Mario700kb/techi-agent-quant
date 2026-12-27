@@ -16,9 +16,10 @@ from typing import Any
 import pytest
 
 from maq_api.features import orderflow as of
-from maq_api.research import jobs
+from maq_api.research import jobs, lab_looks
 from research_engine import comex_cells as cc
 from research_engine import comex_edge_study as study
+from research_engine import comex_m1_study as m1
 from research_engine import engine, factors
 from research_engine import scalp_edge_study as base
 from research_engine.cross_asset_study import StudyRefused
@@ -324,10 +325,25 @@ def test_only_words_leave_the_computer() -> None:
     row = {"factor": "C01_quote_imbalance", "h": 1, "minutes": 5, "p": 0.9, "edge": 0.123456, "edge_ci_low": -0.1, "net_combined_stress": -0.2,
            "folds_positive": 1, "n_eff": 500, "confirm": {"price": False}}  # fmt: skip
     windows = {w: [dict(row), {**row, "factor": "C09_placebo"}] for w in ("2024", "2025")}
-    body: dict[str, Any] = {"plan_sha256": "a", "sha256": "b", "decisions": study.decide(windows), "trials": {"selection_units": 66},
+    body: dict[str, Any] = {"plan_sha256": "a", "sha256": "b", "standing": "EXPLORATORY", "rows": windows, "decisions": study.decide(windows), "trials": {"selection_units": 66},
             "filter": {"x.yaml": {"verdict": "NO-GO", "runs": [0.123456]}}}  # fmt: skip
     text = json.dumps(study.shown(body))
     assert "123" not in text and study.shown(body)["flow"] == {"C01_quote_imbalance": "NO-GO"}
+    assert study.shown(body)["reached"]["C01_quote_imbalance_5_min"] == "nothing" and study.shown(body)["standing"] == "EXPLORATORY"
+
+
+@pytest.mark.parametrize(("low", "net", "word"), [((0.1, 0.1), (0.2, 0.2), "net_edge"), ((0.1, 0.1), (0.2, -0.2), "gross_edge"),
+                                                  ((0.1, -0.1), (0.2, 0.2), "one_window_only"), ((-0.1, None), (0.2, 0.2), "nothing")])  # fmt: skip
+def test_how_far_a_condition_came_is_one_word(low: tuple[Any, Any], net: tuple[float, float], word: str) -> None:
+    rows = {w: [{"factor": "C02", "minutes": 15, "edge_ci_low": a, "net_combined_stress": b}] for w, a, b in zip(("2024", "2025"), low, net, strict=True)}
+    body = {"rows": rows, "decisions": {"void": False, "factors": {"C02": {"passed_minutes": []}}}}
+    assert study.words(body) == {"C02_15_min": word} and set(study.PLAN["words"]) >= {word, "passed"}
+
+
+def test_the_decision_on_the_failed_check_is_for_the_first_study_only() -> None:
+    known = study.PLAN["data"]["failed_check"]
+    assert known["decision"] and known["standing"] == "EXPLORATORY" and known["months"] == ["2025-01", "2025-08"]
+    assert m1.PLAN["data"]["failed_check"]["decision"] is None and m1.PLAN["data"]["release"] is None
 
 
 def test_a_filter_needs_the_correction_for_three_templates() -> None:
@@ -543,9 +559,12 @@ def test_the_one_run_from_the_files_to_the_local_report(monkeypatch: pytest.Monk
     assert "inside_the_repository" in capsys.readouterr().err
     assert study.main(["run", *files, "--out", str(tmp_path / "result.json")]) == 0
     said = json.loads(capsys.readouterr().out)
-    assert set(said) == {"plan_sha256", "void", "flow", "filter", "trials", "result_sha256"} and len(said["flow"]) == 8
+    assert set(said) == {"plan_sha256", "standing", "void", "flow", "reached", "filter", "trials", "result_sha256"} and len(said["flow"]) == 8
+    assert len(said["reached"]) == 27 and set(said["reached"].values()) <= {*study.PLAN["words"], "VOID"} - {"what"}
+    row = json.loads(lab_looks.line(said, study=study.FORMAT, at="2026-12-27", commit="abc"))
+    assert row["verdict"] in {"EXPLORATORY", "VOID"} and row["n_sel"] == 66 and lab_looks.read([json.dumps(row)])
     body = json.loads((tmp_path / "result.json").read_text())
     assert [len(r) for r in body["rows"].values()] == [27, 27] and [len(r) for r in body["price_only"].values()] == [3, 3]
     report = (tmp_path / "result.RESULTS_LOCAL.md").read_text()
-    assert all(x in report for x in ("## Verdikti", "C08_gc_ahead", "SF-XAU-H1-MOM-001", "near_roll"))
+    assert all(x in report for x in ("Ekzekutim eksplorues", "## Verdikti", "C08_gc_ahead", "SF-XAU-H1-MOM-001", "near_roll"))
     assert study.main(["run", *files, "--out", str(tmp_path / "again.json")]) == 3 and "already_run" in capsys.readouterr().err

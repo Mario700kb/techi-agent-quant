@@ -95,7 +95,7 @@ def line(printed: Mapping[str, Any], *, study: str, at: str, commit: str) -> str
     verdicts = {f"{part}.{k}": v for part, found in sorted(printed.items()) if isinstance(found, Mapping) and part != "trials"
                 for k, v in found.items()}  # fmt: skip
     row = {"format": FORMAT, "at": at, "study": study, "plan_sha256": printed["plan_sha256"], "commit": commit, "hypothesis": "whole_plan",
-           "verdict": "VOID" if printed["void"] else "SEE_VERDICTS", "verdicts": verdicts, "span": "development",
+           "verdict": "VOID" if printed["void"] else printed.get("standing") or "SEE_VERDICTS", "verdicts": verdicts, "span": "development",
            "n_sel": printed["trials"]["selection_units"], "n_raw": printed["trials"]["executions"],
            "result_sha256": printed["result_sha256"], "in_production_ledger": False}  # fmt: skip
     return json.dumps(_check(row))

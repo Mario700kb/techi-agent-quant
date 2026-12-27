@@ -29,12 +29,31 @@ event, as a control, from the filter's signals and from what is "usual" on the d
 | Every session has its flow | 7 last days of an expiring contract are too thin for a figure every minute; the days before them are not | the 7 days are left out |
 | No row arrives before its event | 8 days hold rows with a wrong clock (less than one second) | the 8 days are left out |
 | Few unreliable rows | the vendor flags most rows of 24 Sundays of early 2024 and of two Good Fridays | the 26 days are left out; the limit now holds for every single day, not for the average of the file |
-| GC and XAUUSD move together every month | the tool counted the step between two contracts as a price move (defect, corrected with a test). January and August 2025 still fail: futures and spot really came apart | **the months stay in and the check stays FAIL** |
+| GC and XAUUSD move together every month | the tool counted the step between two contracts as a price move (defect, corrected with a test). January and August 2025 still fail; the causes are below | **the months stay in and the check stays FAIL** |
 
 Leaving the two months out would have made the check pass, and was tried first. The independent review refused it: the correlation of a month is known only at its end and
 holds the moves after each event, so the choice would favour the study. The clocks of both months pass every check.
 
-Now 18 of 19 PASS on 432 of 448 sessions. **The run waits for the operator's decision about this one check** (`failed_check.decision`); without it both studies refuse.
+Now 18 of 19 PASS on 432 of 448 sessions.
+
+### Why the two months fail, and the departure from the protocol (2026-12-27, before the run)
+
+`tools/research/comex_apart.py` repairs one possible defect after the other (clock of every single day, change of contract, missing minutes, quotes without trades, trades in the
+place of quotes, single bad quotes, a frozen broker price, all together) and measures again with the unchanged limit. Its rule was written before its first answer; the question
+"and on the days the study reads?" was added after it.
+
+| Month | Cause | Evidence |
+|---|---|---|
+| January 2025 | technical, one day | only 2025-01-30, the last day of GCG5: too thin, quotes far from the trades. No repair of the other days helps. The study had left the day out before the cause was looked for; on the days it reads the month passes, also in its hours |
+| August 2025 | the market | no repair brings it over the limit, no day has a wrong clock, and the distance did not come back within the hour. The days are 2025-08-07, 08 and 29; on 8 August a US tariff on gold bars was reported ([World Gold Council](https://www.gold.org/goldhub/gold-focus/2025/08/weekly-markets-monitor-gold-crosshairs), [Kitco](https://www.kitco.com/news/article/2025-08-11/president-trump-announces-social-media-gold-wont-be-tariffed)) |
+
+An earlier version of this page said that both months came apart in the market. For January that was wrong.
+
+**Limit of this evidence:** there is no second source of spot gold for 2025 here, so a fault of the broker's price that looks like a premium cannot be excluded by the data alone.
+
+**Departure:** the first protocol allowed the run only with every check passed. One fails, so the operator (2026-12-27) approved one run with all 66 trials and all months as
+**exploratory**: even a GO is no successful validation of the first protocol. No limit, hypothesis, horizon, cost or month was changed. The decision is part of the plan
+(`failed_check`) and holds for this study only; the one-minute study needs its own.
 
 ## What COMEX can add to the price
 
@@ -150,5 +169,5 @@ The second look confirmed it, and that a true effect still reaches GO: beyond th
 
 ## What leaves the computer
 
-The run prints GO / NO-GO / INCONCLUSIVE per hypothesis, the trial count and a hash. The figures stay in the local result file and its report (`*.RESULTS_LOCAL.md`): the exchange's rules on hosted
+The run prints GO / NO-GO / INCONCLUSIVE per hypothesis, one word per horizon for how far it came (`PLAN["words"]`, fixed before the run), the trial count and a hash. The figures stay in the local result file and its report (`*.RESULTS_LOCAL.md`): the exchange's rules on hosted
 AI are not settled (`research.comex.GRANTS`). Fixed rules and resampling only; no machine learning.

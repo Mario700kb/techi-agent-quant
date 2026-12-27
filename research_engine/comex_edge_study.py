@@ -60,12 +60,22 @@ PLAN: Final[dict[str, Any]] = {
         "xauusd": XAU_M5, "xauusd_note": "registered M5 export of the broker, development span",
         "comex": "Databento GLBX.MDP3 mbp-1, GC.v.0 (leading contract by the volume of the day before)",
         "cells_sha256": "fc7c00049b646a361d636726a1c3af16a32744dd2f10350e21c30cde5c2ddf19",  # the one-minute cells made by comex_cells
-        "dataset_checks": "2026-12-27: 18 of 19 PASS on the days that are left; the one that fails is named in failed_check",
+        "dataset_checks": "2026-12-27: 18 of 19 PASS; the one that fails is named in failed_check",
         # A check that fails and cannot be mended without hindsight. ``decision`` is the operator's, in words and with its date; without it nothing runs
         "failed_check": {
-            "name": "gc_and_xauusd_move_together_every_month", "months": ["2025-01", "2025-08"], "decision": None,
-            "why_kept": "both months pass every check of the clocks: futures and spot really came apart. The correlation of a month is known at its end "
-                        "and holds the moves after each event, so leaving the months out would favour the study (independent review, 2026-12-27)",
+            "name": "gc_and_xauusd_move_together_every_month", "months": ["2025-01", "2025-08"],
+            "cause": {  # tools/research/comex_apart.py, whose rule was written before its first answer
+                "2025-01": "technical, and only on 2025-01-30: the last day of a contract, too thin. The study had left this day out before the cause was "
+                           "looked for; on the days it reads the month passes",
+                "2025-08": "the market: no repair of clocks, contracts, gaps or quotes brings it over the limit; the futures premium moved on "
+                           "2025-08-07, 08 and 29 (news of a US tariff on gold bars on 2025-08-08)",
+            },
+            "why_kept": "the correlation of a month is known at its end and holds the moves after each event, so leaving a month out would favour the "
+                        "study (independent review, 2026-12-27). No limit is changed",
+            "deviation": "the first protocol allowed the run only when every check of the data passes. One fails, so this run departs from it",
+            "decision": "operator, 2026-12-27, written: one run with all 66 trials and all months when the cause is the market and not a defect; because a "
+                        "required check failed it is exploratory, not a successful validation of the first protocol",
+            "standing": "EXPLORATORY",
         },
         # days that failed a check of comex_dataset, or that the vendor calls degraded. Named by the checks alone, before any event was looked for
         "left_out_days": ["2024-01-12", "2024-02-06", "2024-03-27", "2024-07-16", "2024-07-30", "2024-08-14", "2024-09-18", "2024-11-28", "2025-01-30",
@@ -125,6 +135,14 @@ PLAN: Final[dict[str, Any]] = {
         "NO-GO": "no row passes: these conditions are closed, 2020 is not bought, no live subscription, no second look with other numbers",
         "INCONCLUSIVE": "a horizon fails ONLY because of fewer than 100 independent sessions or too few matched bars, or no horizon has "
                         "100 sessions in both windows and the class is not REJECTED: said, not tuned",
+    },
+    "words": {
+        "what": "printed per condition and horizon beside the verdict, fixed before the run; no figure and no second way to pass",
+        "passed": "every requirement and every check in both windows",
+        "net_edge": "in both windows the lower 95 % bound of the edge is above 0 and the stressed net is above 0, but another requirement fails",
+        "gross_edge": "in both windows the lower 95 % bound of the edge is above 0, but the stressed costs take it",
+        "one_window_only": "the lower 95 % bound of the edge is above 0 in one window only",
+        "nothing": "in neither",
     },
     "price_cells": {"move_5m_atr": [-3.0, -2.0, -1.0, -0.3, 0.3, 1.0, 2.0, 3.0], "move_15m_atr": [-4.5, -3.0, -1.5, -0.5, 0.5, 1.5, 3.0, 4.5],
                     "parts_of_day_london": [12, 16], "extreme_bars": 12, "min_control": 30, "min_matched": 0.5},
@@ -684,7 +702,7 @@ def once(name: str, plan: str, cells: Path, out: Path, files: Callable[[], Files
 
     note(event="started", plan_sha256=plan, out=out.name)
     try:
-        body = {**work(read, note), "plan_sha256": plan, "trials": {k: budget[k] for k in ("selection_units", "executions")}}
+        body = {**work(read, note), "plan_sha256": plan, "standing": PLAN["data"]["failed_check"]["standing"], "trials": {k: budget[k] for k in ("selection_units", "executions")}}
         body["sha256"] = hashlib.sha256(runner.canonical(body)).hexdigest()
         with out.open("x") as fh:
             json.dump(body, fh, indent=1, sort_keys=True)
@@ -721,11 +739,27 @@ def run(store: Path, cells: Path, out: Path) -> dict[str, Any]:
     return once("comex_edge", plan, cells, out, lambda: load(store, cells), work, PLAN["budget"])
 
 
+def words(body: Mapping[str, Any]) -> dict[str, str]:
+    """``PLAN["words"]``: how far a condition came at one horizon."""
+    at: dict[tuple[str, int], list[Mapping[str, Any]]] = defaultdict(list)
+    for rows in body.get("rows", {}).values():
+        for r in rows:
+            at[r["factor"], r["minutes"]].append(r)
+    out = {}
+    for (name, minutes), rs in at.items():
+        proven = [base._above(r["edge_ci_low"]) for r in rs]
+        paid = all(proven) and all(base._above(r["net_combined_stress"]) for r in rs)
+        word = ("passed" if minutes in body["decisions"]["factors"][name]["passed_minutes"] else "net_edge" if paid else "gross_edge" if all(proven)
+                else "one_window_only" if any(proven) else "nothing")  # fmt: skip
+        out[f"{name}_{minutes}_min"] = "VOID" if body["decisions"]["void"] else word
+    return out
+
+
 def shown(body: Mapping[str, Any]) -> dict[str, Any]:
     """What may leave the computer: one word a question, no figure of the data."""
     d = body["decisions"]
     flow: dict[str, Any] = {k: v["verdict"] for k, v in d["factors"].items() if k != "C09_placebo"}
-    return {"plan_sha256": body["plan_sha256"], "void": d["void"], "flow": flow,
+    return {"plan_sha256": body["plan_sha256"], "standing": body["standing"], "void": d["void"], "flow": flow, "reached": words(body),
             "filter": {k: "VOID" if d["void"] else v["verdict"] for k, v in body["filter"].items()},
             "trials": body["trials"], "result_sha256": body["sha256"]}  # fmt: skip
 

@@ -20,6 +20,8 @@ def text(body: Mapping[str, Any]) -> str:
     out = ["# Rezultatet e provës COMEX", "", "**Vetëm në këtë kompjuter. Përmban shifra të nxjerra nga të dhënat CME: mos ia jep një modeli AI të hostuar.**", "",
            f"Plani `{body['plan_sha256']}`. Të gjitha shifrat janë në ATR. Një GO është propozim për kontroll mbi 2020, jo strategji e validuar.", "",
            "## Verdikti", ""]  # fmt: skip
+    if body.get("standing") == "EXPLORATORY":
+        out[4:4] = ["**Ekzekutim eksplorues: një kontroll i detyrueshëm i të dhënave dështoi (gusht 2025). Nuk është validim i protokollit fillestar.**", ""]
     if d["void"]:
         out += ["**VOID: kontrolli negativ kaloi, metoda është e gabuar dhe asnjë verdikt nuk vlen.**", ""]
     out += _table(["Hipoteza", "Verdikti", "Horizontet që kaluan (min)"],

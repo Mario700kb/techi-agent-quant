@@ -48,7 +48,8 @@ PLAN: Final[dict[str, Any]] = {
         "release": None,  # the operator's decision that takes the file out of quarantine
         "comex": first.PLAN["data"]["comex"], "cells_sha256": first.PLAN["data"]["cells_sha256"],
         "dataset_checks": first.PLAN["data"]["dataset_checks"],
-        **{k: first.PLAN["data"][k] for k in ("left_out_days", "left_out_why", "failed_check")},
+        **{k: first.PLAN["data"][k] for k in ("left_out_days", "left_out_why")},
+        "failed_check": {**first.PLAN["data"]["failed_check"], "decision": None},  # the operator's decision of 2026-12-27 is about the first study only
     },
     "bar_minutes": 1,
     "outcome": "signed move from that open to the open h minutes later, in ATR(14) of M1; no stop and no target",
