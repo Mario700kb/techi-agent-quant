@@ -54,6 +54,10 @@ RUN --mount=type=cache,target=/root/.cache/uv,id=techi-uv \
 FROM ${PYTHON_IMAGE} AS runtime
 RUN groupadd --system --gid 10001 techi \
  && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin techi
+# As in docker/api/Dockerfile: nothing at run time uses Perl, so the package is removed, not waived (CVE-2026-151128 / -151129, no Debian
+# fix). glibc stays as pinned by the base image: another libm could change a result of the engine.
+RUN dpkg --purge --force-remove-essential --force-depends perl-base \
+ && ! command -v perl
 WORKDIR /app
 COPY --from=build /opt/venv /opt/venv
 # the engine, its runner and the broker's shared helpers; no tests, data, secrets or configuration
