@@ -442,6 +442,24 @@ describe("Settings: AI Assistant", () => {
     expect(form.getByText("Existing research limits")).toBeInTheDocument();
   });
 
+  it("shows how to sign in on the server, who is connected and until when", async () => {
+    const connection = { ...SETTINGS.connection, status: "not_connected" as const, released: true, reason: "not_signed_in" };
+    const { form } = await page({ ...SETTINGS, connection });
+    expect(form.getByText("Nobody is signed in to Claude on the server.")).toBeInTheDocument();
+    expect(form.queryByText(/claude auth login/)).toBeNull();
+    fireEvent.click(form.getByRole("button", { name: "Connect via official sign-in" }));
+    const how = within(form.getByRole("region", { name: "Official sign-in on the server" }));
+    expect(how.getByText("docker exec -it techi-assistant claude auth login")).toBeInTheDocument();
+    expect(how.getByText(/Keep usage credits switched off/)).toBeInTheDocument();
+    expect(form.queryByLabelText(/password|token|key/i)).toBeNull(); // the page never takes a credential of the provider
+  });
+  it("names the plan and the end of the sign-in", async () => {
+    const connection = { ...SETTINGS.connection, status: "connected" as const, released: true, reason: null, account: "verified" as const, plan: "max", login_ends_at: "2027-01-20T10:00:00Z" };
+    const { form } = await page({ ...SETTINGS, connection });
+    expect(form.getByText("Verified · Claude Max")).toBeInTheDocument();
+    expect(form.getByText(/The sign-in ends/)).toBeInTheDocument();
+  });
+
   it("follows other choices of the server without a change here", async () => {
     const { form } = await page({ ...SETTINGS, options: { ...SETTINGS.options, permissions: { ...SETTINGS.options.permissions, paper: ["off"] }, job_timeout_minutes: [null, 30] } });
     expect(choices(form.getByLabelText("PAPER activation and configuration"))).toEqual(["approval", "off"]); // the stored value stays visible

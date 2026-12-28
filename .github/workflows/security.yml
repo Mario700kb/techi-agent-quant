@@ -208,6 +208,16 @@ jobs:
         run: |
           "$RUNNER_TEMP/bin/grype" techi-api:ci --config "$RUNNER_TEMP/grype.yaml" \
             --fail-on critical -o table
+      - name: The assistant's Claude Code image (OD-59), built, checked and scanned
+        env:
+          GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
+          GRYPE_DB_VALIDATE_AGE: "true"
+          GRYPE_CHECK_FOR_APP_UPDATE: "false"
+        run: |
+          docker build -f docker/assistant/Dockerfile -t techi-assistant:ci .
+          test "$(docker image inspect techi-assistant:ci --format '{{.Config.User}}')" = "10004:10004"
+          docker run --rm --network none --read-only --tmpfs /tmp --entrypoint claude techi-assistant:ci --version
+          "$RUNNER_TEMP/bin/grype" techi-assistant:ci --config "$RUNNER_TEMP/grype.yaml" --fail-on critical -o table
 
   image-caddy:
     name: Caddy proxy image scan (Grype, fails on critical; R3 A-2)

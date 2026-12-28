@@ -69,6 +69,8 @@ def _validate(content: dict[str, Any], _: Session) -> dict[str, Any]:
         raise cv.VersionError(422, "api_billing_not_released",
                               "paid API use is locked in code: it needs a separate decision of the operator",
                               "api_fallback" if parsed.api_fallback else "connection_method")  # fmt: skip
+    if parsed.connection_method == "mcp_client":
+        raise cv.VersionError(422, "method_not_available", "no client of this kind is installed on the server", "connection_method")
     if parsed.enabled and not connection.CONNECTION_RELEASED:
         raise cv.VersionError(409, "connection_not_verified",
                               "the chat can be switched on only with a released and verified connection", "enabled")  # fmt: skip
@@ -100,7 +102,8 @@ def save(db: Session, actor: str, content: dict[str, Any], base_version: int) ->
 def options() -> dict[str, Any]:
     return {
         "connection_method": list(connection.METHODS),
-        "connection_method_locked": {} if connection.API_BILLING_RELEASED else {"anthropic_api": "api_billing_not_released"},
+        "connection_method_locked": {"mcp_client": "method_not_available",
+                                     **({} if connection.API_BILLING_RELEASED else {"anthropic_api": "api_billing_not_released"})},
         "model": [], "reasoning": list(REASONING), "language": list(LANGUAGES), "context_scope": list(CONTEXT_SCOPES),
         "permissions": {k: list(v) for k, v in CHOICES.items()}, "max_concurrent_jobs": list(CONCURRENT_JOBS),
         "job_timeout_minutes": list(JOB_TIMEOUTS), "retention_days": list(RETENTION_DAYS),

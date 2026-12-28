@@ -4030,7 +4030,7 @@ export interface ScalpStudyView {
 export type AssistantBlock = "server_off" | "connection_not_released" | "connection_not_verified" | "disabled" | "usage_limit";
 export interface AssistantConnection {
   method: string; status: "not_configured" | "not_connected" | "connected" | "limited" | "error"; released: boolean; reason: string | null;
-  runtime_version: string | null; model: string | null; account: "not_verified" | "verified"; last_test_at: string | null; limit_resets_at: string | null;
+  runtime_version: string | null; model: string | null; account: "not_verified" | "verified"; plan: string | null; login_ends_at: string | null; last_test_at: string | null; limit_resets_at: string | null;
 }
 export type AssistantTurnStatus = "queued" | "running" | "complete" | "cancelled" | "failed" | "limited" | "timeout";
 /** GET /assistant/state. ``ready`` is the server's word that a message can be sent now; ``blocked_by`` says why not. */

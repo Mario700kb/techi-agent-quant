@@ -1,7 +1,7 @@
 # The global AI assistant
 
-Operator directive of 2026-12-28 ([OD-58](DECISIONS.md#od-58)). Status: developed, not installed. The chat cannot answer yet: the connection to a
-provider is closed in code until the operator chooses a route (section 2).
+Operator directive of 2026-12-28 ([OD-58](DECISIONS.md#od-58)); connection to Claude: [OD-59](DECISIONS.md#od-59). Status: developed, not
+installed. It answers only after the installation and the operator's own sign-in on the server.
 
 ## 1. What it is
 
@@ -11,11 +11,12 @@ One "AI" button on every page. It opens the chat as a drawer and closes it again
 | Part | Where |
 |---|---|
 | Tools, and the only way in (`tools.invoke`) | `maq_api/assistant/tools.py` |
-| The same tools as an MCP server (JSON-RPC; no transport yet) | `assistant/mcp.py` |
+| The same tools as an MCP server (JSON-RPC), used by the runner | `assistant/mcp.py` |
 | Tasks and approvals | `assistant/tasks.py` |
 | Settings (`config_versions` kind `assistant_settings`) | `assistant/config.py` |
 | Running answer, events, conversations | `assistant/service.py` |
 | What a provider client must implement, and the two constants | `assistant/connection.py` |
+| The client of the Claude Code container | `assistant/claude_code.py` |
 | Routes `/api/v1/assistant/*` | `routes/assistant.py` |
 | Tables (migration `0028_ai_assistant`) | conversations, messages, tasks |
 
@@ -23,32 +24,53 @@ Nothing was rebuilt: a tool calls a handler or service that already existed. Ser
 default. While it is off only `GET /assistant/state` answers and the dashboard shows no button. Installation and rollback:
 [migration-0028.md](../../deploy/runbooks/migration-0028.md).
 
-## 2. The connection to Claude: open decision
+## 2. The connection to Claude (OD-59)
 
-Two constants in `assistant/connection.py`, changed only by a reviewed commit with the operator's written decision:
+The operator decided on 2026-12-28: the official Claude Code program runs on the server, signed in with the operator's own subscription. No API key,
+no paid API use, no dependence on another computer. Two constants in `assistant/connection.py`, changed only by a reviewed commit with a written
+decision: `CONNECTION_RELEASED = True` and `API_BILLING_RELEASED = False`.
 
-- `CONNECTION_RELEASED = False`: no process, request or sign-in for the assistant exists.
-- `API_BILLING_RELEASED = False`: no API key, no paid fallback, whatever the settings say.
+### How it runs
 
-What the provider's own pages said on 2026-12-28 (read that day; not legal advice):
+| Part | What |
+|---|---|
+| `docker/assistant/Dockerfile` | the program as published, one version, checked by SHA-256; never updates itself |
+| `docker/assistant/runner.py` | starts the program for one answer, passes its events on, ends it; standard library only |
+| `compose.assistant.yaml` | a Compose project of its own: user 10004, read-only, 1 CPU, 1 GiB, first to end when memory is short |
+| `assistant/claude_code.py` | the api's side; `MAQ_API_ASSISTANT_URL` (`TECHI_ASSISTANT_URL` on the host), unset = no client |
+
+- The api opens every connection. The container has no database, broker, terminal or gateway network, no Docker socket and no secret of the platform; it
+  reads one shared token from one folder, read only.
+- The program gets no built-in tool (no shell, file or web), no settings, plugins or MCP servers of its own: only the TECHI tools of the chat, by MCP on the
+  container's loopback. Each call goes back over the open answer and runs in the api through `tools.invoke`, where the permissions are checked.
+- The chats are stored by the api. The program continues its own session; if its session is gone, it gets the end of the chat as text.
+- The api checks the sign-in every minute without a prompt, or every five minutes while it is connected. After a restart of either side the state
+  is right again without a click.
+
+### Signing in
+
+On the host, by the operator only: `docker exec -it techi-assistant claude auth login`, then "Test connection" in the settings. Sign out: `claude auth
+logout`. The program keeps the sign-in in its own volume; nothing of TECHI reads, copies, shows or backs it up. A sign-in ends on a date (about a month);
+the settings page shows it. Runbook: [assistant-claude-code.md](../../deploy/runbooks/assistant-claude-code.md).
+
+### What the provider's pages said on 2026-12-28 (read that day; not legal advice)
 
 - [Claude Code, legal and compliance](https://code.claude.com/docs/en/legal-and-compliance): a user may sign in to the unmodified program with their own
-  subscription, also where a platform hosts it. Running it inside a product needs the Commercial Terms. Developers building products should use an API
-  key. Nobody but the provider's client may collect, store or pass on the credentials. Plan limits assume ordinary individual use.
-- [Consumer Terms](https://www.anthropic.com/legal/consumer-terms), section 3: no automated access except with an API key or where explicitly
-  permitted, and no reliance on the service to buy or sell securities, or to give or receive advice about securities, commodities or derivatives.
-  XAUUSD is a commodity.
-- No page states how the non-interactive mode is billed on a subscription.
+  subscription, also where a platform hosts it. Nobody else may collect, store or pass on the credentials. Limits assume ordinary individual use.
+- [Headless mode](https://code.claude.com/docs/en/headless): the non-interactive mode is a documented way to use the program.
+- [Consumer Terms](https://www.anthropic.com/legal/consumer-terms), section 3: no reliance on the service to buy or sell securities, or to give or
+  receive advice about securities, commodities or derivatives. XAUUSD is a commodity.
 
-So the use of a personal subscription for this assistant is **not verified as allowed**.
+Reading: one operator using the program on an own server with an own subscription is covered. It would not be for other users: a second person needs the
+official API and a new decision. The section 3 clause stays a **residual risk the operator carries**: the instructions refuse trading advice, no
+answer can place an order, and an AI answer is never a reason for a trade. Research on XAUUSD strategies touches that clause most closely.
 
-| Route | What it needs | Cost |
-|---|---|---|
-| A. Subscription, official program in its own container | a written answer from Anthropic for this use, or Commercial Terms that cover it | the subscription |
-| B. Claude Code or Desktop as the client of the TECHI tools | the same answer about commodities; a protected transport for `mcp.py` | the subscription |
-| C. Official API | the operator's budget; a review of the usage policy for finance | per use |
+### Cost
 
-Until then the assistant is complete except for its answers. The tests drive it with a fake client.
+The subscription only. The program starts for an answer only when it reports a personal plan and no API key. "Usage credits" are a paid addition in the
+Claude account: an answer that would use them is stopped, but only after the provider says so. The operator keeps them switched off in the account.
+Fable is not offered, because it can use credits without asking; the model is always
+named (Opus unless another is chosen), never left to the account. No other model or paid use ever follows a limit.
 
 ## 3. Two kinds of chat
 
@@ -95,12 +117,13 @@ A PAPER candidate must have passed the gates. Its approval stays on the strategy
 
 One answer at a time; 300 seconds; 25 tool calls; 30 messages an hour; 8000 characters a message; 48 kB a tool answer; 5 drafts a chat; 20
 waiting tasks. When the subscription's limit is reached the answer ends as `limited`; no other model and no paid use follow. An answer runs in its
-own thread and holds no database connection while it waits. A stopped answer stores nothing more, and the next one waits until its client has ended. After a restart a running answer is marked as failed, never resumed.
+own thread and holds no database connection while it waits. A stopped answer stores nothing more; the program is ended at once, and the next answer waits
+for that in its own thread. After a restart a running answer is marked as failed, never resumed.
 
 Conversations are kept for the chosen time (7, 30, 90 or 365 days) and can be deleted; tasks and audit entries stay.
 
 ## 7. Not built
 
-- The provider client (section 2) and a transport for MCP.
+- The tools for a Claude program on another computer (method "MCP client"): it needs a protected transport and its own decision.
 - Adaptive intelligence and the daily research review: they extend Learning v2 and need answers first.
 - Code changes from the chat: a proposal can be written down, nothing more.

@@ -125,6 +125,8 @@ IMAGES: dict[str, dict[str, Any]] = {
     # docker/mt5/Dockerfile: Ubuntu + WineHQ, amd64 only (no other platform exists for it), DEMO accounts only
     "mt5": {"dockerfile": "docker/mt5/Dockerfile", "repository": "techi-mt5", "user": "10003:10003",
             "platforms": ("linux/amd64",)},
+    # docker/assistant/Dockerfile: the official Claude Code binary (checked sum) and the assistant's runner (OD-59)
+    "assistant": {"dockerfile": "docker/assistant/Dockerfile", "repository": "techi-assistant", "user": "10004:10004"},
 }  # fmt: skip
 DASHBOARD = "dashboard"  # a bundle of files, not an image: never in IMAGES or a release set
 DASHBOARD_FORMAT = "techi-dashboard-bundle/1"  # = deploy/techi_ops/deploy.py DASHBOARD_FORMAT
@@ -132,10 +134,10 @@ DASHBOARD_DOCKERFILE = "docker/api/Dockerfile"
 SET_FORMAT = "techi-release-set/1"
 SUPPLY_FORMAT = "techi-supply-chain/1"
 #: the images ``build-set`` builds by default (backup needs --postgres-image, edge a Caddy pin: both are resolved there)
-DEFAULT_SET = ("api", "worker", "sandbox", "backup", "edge", "mt5")
+DEFAULT_SET = ("api", "worker", "sandbox", "backup", "edge", "mt5", "assistant")
 CADDY_PIN = re.compile(r"^\s*CADDY_IMAGE:\s*(\S+@sha256:[0-9a-f]{64})\s*$", re.M)
 #: images whose Dockerfile labels org.opencontainers.image.revision with MAQ_BUILD_COMMIT (checked by verify --load)
-REVISION_LABELLED = frozenset({"api", "worker", "sandbox", "mt5"})
+REVISION_LABELLED = frozenset({"api", "worker", "sandbox", "mt5", "assistant"})
 WORKER_CODE_LABEL = "org.techi.worker-code.sha256"
 
 

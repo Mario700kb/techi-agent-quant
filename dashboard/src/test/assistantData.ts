@@ -9,7 +9,7 @@ const LATER = "2099-01-01T00:00:00Z";
 
 export const CLOSED_STATE: AssistantState = {
   schema: "techi-assistant-state/1", available: true, enabled: false, ready: false, blocked_by: "connection_not_released",
-  connection: { method: "claude_code_subscription", status: "not_configured", released: false, reason: "provider_terms_open", runtime_version: null, model: null, account: "not_verified", last_test_at: null, limit_resets_at: null },
+  connection: { method: "claude_code_subscription", status: "not_configured", released: false, reason: "provider_terms_open", runtime_version: null, model: null, account: "not_verified", plan: null, login_ends_at: null, last_test_at: null, limit_resets_at: null },
   permissions: { monitoring: "allowed", drafts: "allowed", research: "approval", paper: "approval", orders: "blocked" },
   limits: { max_message_chars: 8000, turns_per_hour: 30, turn_timeout_seconds: 300 }, context_scope: "page_and_modules", language: "dashboard",
   active_turn: null, open_tasks: 0, waiting_approval: 0,

@@ -1,0 +1,54 @@
+# The global AI assistant's Claude Code container (OD-59; docs/phase-3/AI_ASSISTANT.md). A Compose project of its own: starting, stopping or
+# removing it never touches the main stack, and the api starts and runs without it (the chat then says "not connected").
+#
+#   docker compose -p techi-assistant --env-file /etc/techi/assistant.env -f /opt/techi/compose.assistant.yaml up -d
+#   docker exec -it techi-assistant claude auth login      # the operator's own sign-in, in the provider's own program
+#
+# What it can reach: the internet (the provider) and, on the same Docker network, the api's port, where it has no sign-in. No database, broker,
+# gateway or terminal network; no Docker socket; no secret of the platform. From the api's state it sees one folder, read only: the token
+# with which the api identifies itself. The program inside gets no built-in tool, only the tools the api sends with a question.
+name: techi-assistant
+
+services:
+  assistant:
+    image: ${TECHI_ASSISTANT_IMAGE:?set TECHI_ASSISTANT_IMAGE (sha256 image id)}
+    container_name: techi-assistant
+    restart: unless-stopped
+    init: true
+    user: "10004:10001"   # the group reads the link token (0640); nothing else of the platform is mounted
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # never at the cost of the engines: a small share, and the first to be ended when the host runs out of memory
+    cpus: 1.0
+    cpu_shares: 256
+    mem_limit: 1024m
+    memswap_limit: 1024m
+    oom_score_adj: 800
+    pids_limit: 128
+    stop_grace_period: 15s
+    tmpfs:
+      - /tmp:size=128m,mode=1777,nosuid,nodev
+    networks: [egress]
+    volumes:
+      - claude_home:/var/lib/claude   # the operator's sign-in and the chats' transcripts; never in a backup, never in the api
+      - type: volume
+        source: api_state
+        target: /run/assistant-link
+        read_only: true
+        volume: {subpath: assistant-link}
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "3"}
+
+networks:
+  egress:
+    name: techi_egress
+    external: true
+
+volumes:
+  claude_home:
+    name: techi_assistant_claude
+  api_state:
+    name: techi_api_state
+    external: true

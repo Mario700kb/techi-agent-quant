@@ -1245,11 +1245,14 @@ Doc: `docs/phase-3/SCALPING_EXPERIMENTAL_PAPER.md`; live ticks: `docs/architectu
   keep their behaviour and hash; `ScalpingConfig` is unchanged by it. The shadow (`scalping/shadow.py`) runs the same
   engine on its own SQLite file only, while no official version 4 runs; never pool its results.
 
-## Global AI assistant (OD-58)
+## Global AI assistant (OD-58, OD-59)
 
 Doc: `docs/phase-3/AI_ASSISTANT.md`.
-- `maq_api.assistant` reads and prepares, never decides. `connection.CONNECTION_RELEASED` and `API_BILLING_RELEASED` are `Final = False`: no provider client, process,
-  key or sign-in before the operator's written decision. Never add a fallback to paid use.
+- `maq_api.assistant` reads and prepares, never decides. `connection.CONNECTION_RELEASED` is `Final = True` for the operator's own subscription only (OD-59);
+  `API_BILLING_RELEASED` stays False. Never add a fallback to paid use or another model, an API key, or a model that can use paid credits without asking (Fable).
+- Claude runs in its own container (`docker/assistant/runner.py`, `compose.assistant.yaml`): the unmodified official program without built-in tools. The api opens every
+  connection. Never read, copy, log or return its sign-in, never add a route that signs in, never give the container a database, broker or Docker access.
+  A new program version is a new pair of reviewed sums plus a run of `tests/test_assistant_runner.py` and one real answer.
 - `tools.invoke` is the only entrance. A tool calls an existing service, returns an allow-list projection (`pick`) without price levels, and reads the permission from the stored
   settings at the call. Never add a tool for an order, an engine, a limit, a permission, a shell, SQL or a file.
 - A `general` chat may read PAPER results and writes nothing into research; a `research` chat passes `research.firewall` as generator-facing in both directions. Never give one tool to both

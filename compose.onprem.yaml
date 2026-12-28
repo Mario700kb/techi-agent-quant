@@ -61,8 +61,9 @@ services:
       MAQ_API_FUSION2_CAPABILITIES: ${TECHI_FUSION2_CAPABILITIES:-}
       # v03.26.0: 1 = the operator may activate Scalping Experimental PAPER (virtual account); it starts nothing
       MAQ_API_SCALPING_PAPER: ${TECHI_SCALPING_PAPER:-0}
-      # the global AI assistant: pages, tools and approvals; the provider connection stays closed in code
+      # the global AI assistant: pages, tools and approvals; its answers come from compose.assistant.yaml (empty address = no answers)
       MAQ_API_ASSISTANT: ${TECHI_ASSISTANT:-0}
+      MAQ_API_ASSISTANT_URL: ${TECHI_ASSISTANT_URL:-}
       # v03.27.0 (OD-47): ea-scalping = read prices from the scalping terminal too (empty = off; only a configured further terminal)
       MAQ_API_TERMINAL_MARKET_DATA: ${TECHI_TERMINAL_MARKET_DATA:-}
       # MT-4: follow the live ticks of that terminal (reads only), and offer the tick protocol for the next activation. Both off by default.

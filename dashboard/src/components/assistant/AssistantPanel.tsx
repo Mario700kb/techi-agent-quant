@@ -161,7 +161,7 @@ function Blocked({ why, state, onLeave }: { why: AssistantBlock; state: Assistan
   return (
     <section role="note" aria-label={t("Messages cannot be sent now")} data-testid="assistant-blocked" className="rounded-lg border border-amber-500 p-3 text-[13px]">
       <h3 className="flex items-center gap-2 text-[15px] font-semibold text-ink"><Icon name="warn" className="shrink-0 text-amber-300" />{t(BLOCKED[why] ?? "Messages cannot be sent now")}</h3>
-      <p className="mt-2 text-ink-2">{t(REASON[why] ?? why)} {t(limit ? "Send the message again after the reset; nothing goes on by itself." : "Until this changes the server refuses every message, and no answer is simulated.")}</p>
+      <p className="mt-2 text-ink-2">{t(REASON[connection.reason && why !== "disabled" && why !== "server_off" ? connection.reason : why] ?? REASON[why] ?? why)} {t(limit ? "Send the message again after the reset; nothing goes on by itself." : "Until this changes the server refuses every message, and no answer is simulated.")}</p>
       <dl className="mt-2">
         {limit ? <>
           <Row label={t("Resets at")}>{connection.limit_resets_at ? <><Timestamp iso={connection.limit_resets_at} relative={false} /> · <Timestamp iso={connection.limit_resets_at} /></> : t("Not known")}</Row>

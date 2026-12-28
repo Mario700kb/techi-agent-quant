@@ -23,9 +23,10 @@
 
 [AI_ASSISTANT.md](phase-3/AI_ASSISTANT.md). What waits:
 
-- **Operator: the provider route** (section 2 there). Until it is decided no message can be answered; tools, tasks, approvals and settings work.
-- **Operator: the installation** (API with migration 0028, dashboard, one Compose line, the deploy tool): [migration-0028.md](../deploy/runbooks/migration-0028.md).
-- **Then, in this order:** the client for the chosen route; the Strategy Factory cycle end to end from a chat; extensions of Learning v2 and the
+- **Operator: the installation** (API with migration 0028, dashboard, two Compose lines, the deploy tool, the Claude Code container):
+  [migration-0028.md](../deploy/runbooks/migration-0028.md), then [assistant-claude-code.md](../deploy/runbooks/assistant-claude-code.md).
+- **Operator: the sign-in** on the server with the own subscription (OD-59), and again before it ends (about monthly).
+- **Then, in this order:** the Strategy Factory cycle end to end from a chat; extensions of Learning v2 and the
   daily research review. None of them starts by itself.
 
 ## 000. AI Scheduler: SCH-1, SCH-2, SCH-3 corrected (deployed 2026-12-24, v03.35.0-rc1)

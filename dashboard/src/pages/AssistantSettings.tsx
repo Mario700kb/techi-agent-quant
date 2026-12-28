@@ -6,7 +6,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { assistantApi } from "../api/client";
 import { useAssistantAudit, useAssistantSettings, useAssistantTools } from "../api/hooks";
 import type { AssistantCheck, AssistantSettings, AssistantSettingsView } from "../api/types";
-import { CHECK, CHECK_CODE, CHOICE, codeOf, CONNECTION, LANGUAGE, METHOD, PERMISSION, REASON, REASONING, refusal, SCOPE, withReason } from "../components/assistant/text";
+import { CHECK, CHECK_CODE, CHOICE, codeOf, CONNECTION, LANGUAGE, METHOD, PERMISSION, PLAN, REASON, REASONING, refusal, SCOPE, SIGN_IN, SIGN_OUT, withReason } from "../components/assistant/text";
 import { Icon } from "../components/icons";
 import { Drawer, TechDetails } from "../components/kit";
 import { errorText, useReauth, useWindowOpen } from "../components/reauth";
@@ -83,6 +83,7 @@ function Settings({ view, checked, reading, onRead }: { view: AssistantSettingsV
   const [base, setBase] = useState(view);
   const [draft, setDraft] = useState<AssistantSettings>(view.settings);
   const [audit, setAudit] = useState(false);
+  const [signIn, setSignIn] = useState(false);
   const [checksOpen, setChecksOpen] = useState(false);
   const dirty = !same(draft, base.settings);
   const moved = view.version !== base.version;
@@ -134,19 +135,32 @@ function Settings({ view, checked, reading, onRead }: { view: AssistantSettingsV
             <SelectField label={t("Connection method")} value={draft.connection_method} onChange={(v) => set({ connection_method: v })}
               choices={options.connection_method.map((m) => ({ value: m, label: `${t(METHOD[m] ?? m)}${options.connection_method_locked[m] ? ` · ${t("locked")}` : ""}`, disabled: Boolean(options.connection_method_locked[m]) }))} />
             <ReadField label={t("Runtime")} value={connection.runtime_version ?? t(connection.status === "connected" ? "Connected" : "Not connected")} />
-            <ReadField label={t("Account / subscription")} value={t(connection.account === "verified" ? "Verified" : "Not verified")} />
+            <ReadField label={t("Account / subscription")} value={connection.account === "verified" ? `${t("Verified")}${connection.plan ? ` · ${PLAN[connection.plan] ?? connection.plan}` : ""}` : t("Not verified")} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {/* no route signs in or out: that happens in the provider's own client only */}
-            <Button size="lg" disabled><T>Connect via official sign-in</T></Button>
+            {/* no route signs in or out: that happens in the provider's own client only, so the button shows how */}
+            <Button size="lg" disabled={!connection.released} aria-expanded={signIn} aria-controls="assistant-sign-in" onClick={() => setSignIn((open) => !open)}><T>Connect via official sign-in</T></Button>
             <Button size="lg" disabled={test.isPending} onClick={() => test.mutate()}>{test.isPending ? "Testing…" : "Test connection"}</Button>
-            <Button size="lg" disabled><T>Disconnect · unavailable</T></Button>
             <span className="text-[13px] font-medium text-amber-300">{t("No automatic switch to API billing")}</span>
           </div>
           <div className="space-y-1 text-[13px] text-ink-3">
             <p>{!connection.released && <span className="text-ink-2">{why("connection_not_released")} </span>}{t("Signing in is possible only in the provider's own client, not from this page.")}</p>
             <p>{t("Authentication stays in the approved Claude client. TECHI stores no password and no subscription token.")}</p>
           </div>
+          {connection.released && connection.reason && connection.reason !== "not_tested" && <p className="text-[13px] font-medium text-amber-300">{why(connection.reason)}</p>}
+          {connection.login_ends_at && <p className="text-[13px] text-ink-2">{t("The sign-in ends")} <Timestamp iso={connection.login_ends_at} relative={false} />. {t("Sign in again before that date.")}</p>}
+          {signIn && (
+            <section id="assistant-sign-in" aria-label={t("Official sign-in on the server")} className="space-y-2 rounded-lg border border-line bg-surface-2/60 p-3 text-[13px] text-ink-2">
+              <h3 className="font-medium text-ink">{t("Official sign-in on the server")}</h3>
+              <ol className="list-decimal space-y-1 pl-5">
+                <li>{t("Open a terminal on the server and run:")} <code className="break-all rounded bg-canvas px-1.5 py-0.5 font-mono text-xs text-ink">{SIGN_IN}</code></li>
+                <li>{t("Open the address it shows, sign in with your Claude subscription and paste the code into the terminal.")}</li>
+                <li>{t("Come back here and press Test connection.")}</li>
+              </ol>
+              <p className="text-ink-3">{t("To sign out:")} <code className="break-all font-mono text-xs">{SIGN_OUT}</code></p>
+              <p className="text-ink-3">{t("Keep usage credits switched off in your Claude account: only then can no message cost more than the subscription.")}</p>
+            </section>
+          )}
           {test.error && <p role="alert" className="text-xs text-rose-500">{refusal(test.error, t) ?? errorText(test.error, t, st)}</p>}
           {test.data && <div role="status" className="rounded-lg border border-line bg-surface-2/60 p-3"><p className="mb-2 text-[13px] font-medium text-ink">{t("Result of the test: {state}", { state: t(status.label) })}</p><Checks checks={test.data.checks} /></div>}
         </div>
@@ -158,7 +172,7 @@ function Settings({ view, checked, reading, onRead }: { view: AssistantSettingsV
             <SelectField label={t("Global chat")} value={draft.enabled ? "on" : "off"} onChange={(v) => set({ enabled: v === "on" })}
               choices={[{ value: "off", label: t(verified ? "Off" : "Off until the connection is verified") }, { value: "on", label: t("On"), disabled: !verified && !base.settings.enabled }]} />
             <SelectField label={t("Model")} value={draft.model ?? ""} onChange={(v) => set({ model: v || null })}
-              choices={[{ value: "", label: t(options.model.length ? "Account default" : "Account default · models are listed after the connection") }, ...options.model.map((m) => ({ value: m, label: m }))]} />
+              choices={[{ value: "", label: t(options.model.length ? "Default (Opus)" : "Default (Opus) · models are listed after the connection") }, ...options.model.map((m) => ({ value: m, label: m }))]} />
             <SelectField label={t("Reasoning")} value={draft.reasoning} onChange={(v) => set({ reasoning: v })} choices={named(options.reasoning, REASONING)} />
             <SelectField label={t("Conversation language")} value={draft.language} onChange={(v) => set({ language: v })} choices={named(options.language, LANGUAGE)} />
             <SelectField label={t("Context scope")} value={draft.context_scope} onChange={(v) => set({ context_scope: v })} choices={named(options.context_scope, SCOPE)} />

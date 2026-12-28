@@ -23,6 +23,16 @@ export const REASON: Record<string, string> = {
   server_off: "The assistant is switched off on the server.",
   connection_not_released: "The connection to Claude is not released yet: the provider's terms are an open operator decision.",
   connection_not_verified: "The connection to Claude is not verified.",
+  not_signed_in: "Nobody is signed in to Claude on the server.",
+  login_lost: "Claude no longer accepts the sign-in of the server. Sign in again.",
+  subscription_ended: "Claude refuses the subscription: it has ended, or the account is on hold.",
+  runtime_unreachable: "The Claude container on the server does not answer.",
+  runtime_busy: "The Claude client is still ending the last answer. Wait a moment and send it again.",
+  runtime_tools: "The Claude client did not start with exactly the tools of TECHI. The answer was stopped.",
+  provider_busy: "Claude is overloaded or not reachable now. Send the message again later.",
+  model_unavailable: "The account cannot use the chosen model. Choose another one in the settings.",
+  usage_credits: "The plan's limit is reached and the account would go on with paid usage credits. The chat stopped instead.",
+  method_not_available: "No client of this kind is installed on the server.",
   disabled: "Global chat is switched off in the settings.",
   usage_limit: "The usage limit of the subscription is reached.",
   no_client: "The approved Claude client is not installed on the server.",
@@ -108,6 +118,11 @@ export const PERMISSION: Record<string, string> = {
 };
 export const CHECK: Record<string, string> = { server_switch: "Server switch", connection: "Connection to Claude", tools: "Tools", paid_api: "Paid API use" };
 export const CHECK_CODE: Record<string, string> = { on: "on", off: "off", ...REASON };
+
+/** The two commands of the official sign-in. They run on the server, never from this page. */
+export const SIGN_IN = "docker exec -it techi-assistant claude auth login";
+export const SIGN_OUT = "docker exec -it techi-assistant claude auth logout";
+export const PLAN: Record<string, string> = { pro: "Claude Pro", max: "Claude Max", ultra: "Claude Ultra", team: "Claude Team", enterprise: "Claude Enterprise" };
 
 /** A place in this dashboard; anything else the server might send is not made a link. */
 export const inside = (to: string | null | undefined): string | null => (to && /^\/(?![/\\])/.test(to) ? to : null);

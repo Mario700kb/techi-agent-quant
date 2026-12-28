@@ -329,8 +329,11 @@ class ApiSettings:
     mt5_candle_recording: bool = False
     # v03.26.0 MAQ_API_SCALPING_PAPER=1: the operator MAY activate Scalping Experimental PAPER. It starts nothing.
     scalping_paper: bool = False
-    #: the global AI assistant (docs/phase-3/AI_ASSISTANT.md): its pages and tools; the provider connection stays closed in code
+    #: the global AI assistant (docs/phase-3/AI_ASSISTANT.md): its pages and tools
     assistant: bool = False
+    #: MAQ_API_ASSISTANT_URL: the container with the official Claude Code program (OD-59). Unset = the chat cannot answer.
+    assistant_url: str | None = None
+    assistant_state: Path | None = None
     # MT-4 MAQ_API_SCALPING_TICK_PROTOCOL=1: the NEXT activation offers the tick protocol (3) instead of protocol 2. It starts nothing.
     scalping_tick_protocol: bool = False
     # v03.23.0 MAQ_API_FUSION2_CAPABILITIES: what the operator MAY switch on (maq_api.fusion2.flags). Empty = nothing.
@@ -554,6 +557,8 @@ class ApiSettings:
             mt5_candle_recording=env.get("MAQ_API_MT5_CANDLE_RECORDING") == "1",
             scalping_paper=env.get("MAQ_API_SCALPING_PAPER") == "1",
             assistant=env.get("MAQ_API_ASSISTANT") == "1",
+            assistant_url=env.get("MAQ_API_ASSISTANT_URL", "").strip() or None,
+            assistant_state=Path(v) if (v := env.get("MAQ_STATE_DIR")) else None,
             tick_stream=env.get("MAQ_API_TICK_STREAM", "").strip() or None,
             scalping_tick_protocol=env.get("MAQ_API_SCALPING_TICK_PROTOCOL") == "1",
             fusion2_capabilities=_fusion2_capabilities(env.get("MAQ_API_FUSION2_CAPABILITIES")),

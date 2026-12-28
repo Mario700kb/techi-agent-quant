@@ -17,7 +17,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
 
-from maq_api.assistant import config, connection, mcp, service, tasks, tools
+from maq_api.assistant import claude_code, config, connection, mcp, service, tasks, tools
 from maq_api.db.models import (
     AnalysisRun,
     AssistantConversation,
@@ -53,8 +53,14 @@ class Fake:
     def __init__(self, script: Callable[[connection.TurnRequest], Iterator[connection.RuntimeEvent]], billing: str = "subscription") -> None:
         self.script, self.billing, self.requests = script, billing, []  # type: ignore[var-annotated]
 
-    def probe(self) -> connection.Probe:
+    def probe(self, fresh: bool = False) -> connection.Probe:
         return connection.Probe(True, "ok", "9.9.9", "model-a", ("model-a", "model-b"), self.billing)
+
+    def keep(self, sessions: list[str]) -> None:
+        self.kept = sessions
+
+    def stop(self, turn_id: str) -> None:
+        self.stopped = turn_id
 
     def run(self, request: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
         self.requests.append(request)
@@ -113,15 +119,15 @@ def _refused(call: tools.Call, name: str, **arguments: Any) -> str:
 
 
 # ------------------------------------------------------------------------------------------------------- closed in code
-def test_no_connection_is_released_and_no_client_is_shipped(client: TestClient) -> None:
-    assert connection.CONNECTION_RELEASED is False and connection.API_BILLING_RELEASED is False
+def test_without_a_client_nothing_answers_and_paid_use_stays_locked(client: TestClient) -> None:
+    assert connection.CONNECTION_RELEASED is True and connection.API_BILLING_RELEASED is False  # OD-59: the subscription, never a key
     state = client.get(f"{URL}/state").json()
-    assert state["ready"] is False and state["blocked_by"] == "connection_not_released" and state["permissions"]["orders"] == "blocked"
+    assert state["ready"] is False and state["blocked_by"] == "connection_not_verified" and state["permissions"]["orders"] == "blocked"
     assert client.post(f"{URL}/connection/test").json()["connection"]["status"] == "not_configured"
     answer = _send(client, _chat(client))
-    assert (answer.status_code, answer.json()["error"]) == (409, "connection_not_released")
+    assert (answer.status_code, answer.json()["error"]) == (409, "connection_not_verified")
     source = "".join(p.read_text() for p in Path(service.__file__).parent.glob("*.py"))
-    assert not re.search(r"subprocess|\bPopen|os\.system|api_key|oauth|anthropic\.|openai|httpx|requests\.", source)
+    assert not re.search(r"subprocess|\bPopen|os\.system|api_key|oauth|anthropic\.|openai|requests\.|https://", source)
 
 
 def test_with_the_server_switch_off_only_the_state_answers(make_client: Callable[..., TestClient]) -> None:
@@ -345,14 +351,37 @@ def test_stop_during_a_tool_call_stores_nothing(client: TestClient, connected: C
         yield connection.RuntimeEvent("text", "x")
 
     monkeypatch.setattr(tasks, "prepare", slow)
-    connected(script)
+    fake = connected(script)
     chat = _chat(client)
     turn_id = _send(client, chat).json()["turn_id"]
     assert inside.wait(5)
     client.post(f"{URL}/turns/{turn_id}/stop")
-    assert _send(client, chat).json()["error"] == "turn_running"  # its client has not ended yet
+    following = _send(client, chat)  # its client has not ended yet: the next answer waits in its own thread, the operator is not refused
+    assert following.status_code == 202 and not done.is_set()
+    assert _ctx(client).assistant.turn(following.json()["turn_id"]).status == "queued" and len(fake.requests) == 1
+    assert fake.stopped == turn_id
+    client.post(f"{URL}/turns/{following.json()['turn_id']}/stop")
     go.set()
     assert done.wait(5) and client.get(f"{URL}/tasks").json()["tasks"] == []
+    _ctx(client).assistant._thread.join(5)
+    assert len(fake.requests) == 1  # stopped while it waited: never asked
+
+
+def test_a_client_that_never_ends_fails_the_next_answer(client: TestClient, connected: Callable[..., Fake], monkeypatch: pytest.MonkeyPatch) -> None:
+    hang = threading.Event()
+
+    def script(_: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
+        yield connection.RuntimeEvent("text", "a")
+        hang.wait(20)
+
+    monkeypatch.setattr(service, "END_SECONDS", 0.2)
+    connected(script)
+    chat = _chat(client)
+    first = _send(client, chat).json()["turn_id"]
+    client.post(f"{URL}/turns/{first}/stop")
+    turn = _end(client, _send(client, chat).json()["turn_id"])
+    assert turn.status == "failed" and [e["code"] for e in turn.events if e["type"] == "error"] == ["runtime_busy"]
+    hang.set()
 
 
 def test_the_terminal_event_is_always_the_last_one(client: TestClient, connected: Callable[..., Fake]) -> None:
@@ -630,3 +659,63 @@ def test_the_audit_log_shows_the_assistants_own_entries(client: TestClient) -> N
     actions = [e["action"] for e in client.get(f"{URL}/audit").json()["entries"]]
     assert "assistant.connection_tested" in actions and any(a.startswith("config.version") for a in actions)
     assert config.KIND == "assistant_settings"
+
+
+# ---------------------------------------------------------------------------------------------- the client on the server (OD-59)
+def test_a_lost_sign_in_shows_until_a_new_one_and_a_model_is_named(client: TestClient, connected: Callable[..., Fake]) -> None:
+    events = iter([connection.RuntimeEvent("session", "s-1", details={"model": "model-b"}), connection.RuntimeEvent("failed", code="login_lost")])
+    fake = connected(lambda _: events)
+    _end(client, _send(client, _chat(client)).json()["turn_id"])
+    me = _ctx(client).assistant
+    me.test(asked=False)  # the program still says "signed in": the failed answer knows better
+    view = client.get(f"{URL}/state").json()
+    assert (view["ready"], view["blocked_by"], view["connection"]["reason"]) == (False, "connection_not_verified", "login_lost")
+    ends = datetime.now(UTC) + timedelta(days=30)
+    old, why = fake.probe, me._lost
+    fake.probe = lambda fresh=False: connection.Probe(True, "ok", "9.9.9", None, ("model-a",), "subscription", "max", ends)  # type: ignore[method-assign]
+    me.test(asked=False)  # a new sign-in ends it without a click
+    assert me.verified()
+    fake.probe, me._lost = old, (why[0], why[1], datetime.now(UTC) - timedelta(hours=2))  # type: ignore[method-assign]
+    me.test(asked=False)  # the same sign-in, for example a renewed subscription: tried again after an hour
+    assert me.verified()
+    fake.probe = lambda fresh=False: connection.Probe(True, "ok", "9.9.9", None, ("model-a",), "subscription", "max", ends)  # type: ignore[method-assign]
+    me.test(asked=False)
+    view = client.get(f"{URL}/state").json()["connection"]
+    assert view["status"] == "connected" and view["plan"] == "max" and view["login_ends_at"] is not None
+
+
+def test_paid_extra_usage_pauses_the_chat(client: TestClient, connected: Callable[..., Fake]) -> None:
+    connected(lambda _: iter([connection.RuntimeEvent("limit", code="usage_credits")]))
+    _end(client, _send(client, _chat(client)).json()["turn_id"])
+    view = client.get(f"{URL}/state").json()
+    assert (view["blocked_by"], view["connection"]["status"], view["connection"]["reason"]) == ("usage_limit", "limited", "usage_credits")
+
+
+def test_a_lost_session_gets_the_end_of_the_chat_back(client: TestClient, connected: Callable[..., Fake]) -> None:
+    fake = connected(_say("the first answer"))
+    chat = _chat(client)
+    _end(client, _send(client, chat, "the first question").json()["turn_id"])
+    _end(client, _send(client, chat, "the second question").json()["turn_id"])
+    assert fake.requests[0].history == ""
+    assert fake.requests[1].history == "Operator: the first question\n\nAssistant: the first answer"
+    client.post(f"{URL}/conversations/{chat}/delete")
+    fake.probe = lambda fresh=False: connection.Probe(False, "not_signed_in")  # type: ignore[method-assign]
+    _ctx(client).assistant.test()
+    _ctx(client).assistant.tidy()  # a deleted chat leaves the container, signed in or not
+    assert fake.kept == []
+
+
+def test_a_wrong_address_or_folder_never_stops_the_api(tmp_path: Path) -> None:
+    assert claude_code.client(None, tmp_path) is None and claude_code.client("http://techi-assistant:8790", None) is None
+    for bad in ("https://api.example.org", "http://10.0.0.1:80", "http://techi-assistant:8790/x", "http://postgres:5432"):
+        assert claude_code.client(bad, tmp_path) is None
+    assert claude_code.client("http://techi-assistant:8790", tmp_path) is not None
+    token = tmp_path / claude_code.LINK / "token"
+    assert len(token.read_text()) == 64 and claude_code.link_token(tmp_path) == token.read_text()
+    token.write_text("short")
+    assert claude_code.client("http://techi-assistant:8790", tmp_path) is None
+
+
+def test_another_client_cannot_be_chosen(client: TestClient) -> None:
+    refused = _save(client, connection_method="mcp_client")
+    assert (refused.status_code, refused.json()["error"]) == (422, "method_not_available")

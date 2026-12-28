@@ -5,14 +5,14 @@ operator approval.
 
 ## Forward
 
-1. Install the two reviewed files of the release: `compose.onprem.yaml` (the line `MAQ_API_ASSISTANT`) and `deploy/techi_ops/deploy.py` (it knows
-   `TECHI_ASSISTANT`). Both are harmless for the running release.
+1. Install the two reviewed files of the release: `compose.onprem.yaml` (the lines `MAQ_API_ASSISTANT` and `MAQ_API_ASSISTANT_URL`) and `deploy/techi_ops/deploy.py` (it knows
+   `TECHI_ASSISTANT` and `TECHI_ASSISTANT_URL`). Both are harmless for the running release.
 2. `techi-deploy apply --label <label> --api-image <digest> --migrate --set TECHI_ASSISTANT=1` (dry run first). It takes a verified backup, runs
    `maq-api db upgrade` as the schema owner and recreates only the api.
 3. Install the dashboard bundle of the same commit.
 
-`TECHI_ASSISTANT=0` hides the assistant again without a rollback: the button, its pages and its routes. The connection to a provider is closed in
-code in both cases.
+`TECHI_ASSISTANT=0` hides the assistant again without a rollback: the button, its pages and its routes. The Claude
+container is separate: [assistant-claude-code.md](assistant-claude-code.md).
 
 ## Back
 
