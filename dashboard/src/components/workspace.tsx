@@ -29,7 +29,7 @@ export function EngineHead({ engine, title, tags, state, words, facts, controls,
 }) {
   const t = useT();
   return (
-    <section aria-label={t(title)} className={cx("rounded-xl border border-line bg-surface", engine === "intraday" && "shadow-[inset_0_3px_0_var(--engine-intraday)]", engine === "scalping" && "shadow-[inset_0_3px_0_var(--engine-scalping)]")}>
+    <section aria-label={t(title)} data-keep="head" className={cx("rounded-xl border border-line bg-surface", engine === "intraday" && "shadow-[inset_0_3px_0_var(--engine-intraday)]", engine === "scalping" && "shadow-[inset_0_3px_0_var(--engine-scalping)]")}>
       <div className="grid items-center gap-4 px-4 py-3 lg:grid-cols-[minmax(0,1fr)_auto]">
         <div className="min-w-0">
           <div className="mb-1 flex flex-wrap items-center gap-2"><h2 className="text-[17px] font-semibold leading-6 text-ink">{t(title)}</h2>{tags}{state}{words && <span className="text-sm text-ink-3">{words}</span>}</div>

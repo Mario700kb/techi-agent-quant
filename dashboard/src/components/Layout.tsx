@@ -16,6 +16,7 @@ import { Icon, type IconName } from "./icons";
 import { SettingsNav } from "./kit";
 import { SessionWarning } from "./SessionWarning";
 import { BrandMark } from "./BrandMark";
+import { useAssistantDock } from "./assistant/dock";
 import { useOperatorActions } from "../pages/Actions";
 
 export interface NavItem {
@@ -74,7 +75,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { group: "Operator Actions", icon: "inbox", items: [{ to: "/actions", label: "Operator actions" }] },
   { group: "Settings", icon: "gear", items: [
     { to: "/settings", label: "Preferences", match: (p) => p === "/settings" }, { to: "/settings/security", label: "Security" }, { to: "/settings/mt5-accounts", label: "MT5 accounts" },
-    { to: "/settings/scalping", label: "Scalping configuration" }, { to: "/settings/ai-providers", label: "AI Providers" }, { to: "/settings/ai-models", label: "AI Models" }, { to: "/settings/ai-profiles", label: "AI Profiles" },
+    { to: "/settings/scalping", label: "Scalping configuration" }, { to: "/settings/assistant", label: "AI Assistant" }, { to: "/settings/ai-providers", label: "AI Providers" }, { to: "/settings/ai-models", label: "AI Models" }, { to: "/settings/ai-profiles", label: "AI Profiles" },
     { to: "/settings/schedule", label: "Analysis and schedule" }, { to: "/settings/config-history", label: "Configuration history" }, { to: "/settings/maintenance", label: "Maintenance" },
   ] },
 ];
@@ -363,6 +364,8 @@ export function Layout({ children }: { children: ReactNode }) {
   const current = currentNavItem(location.pathname, search);
   const area = currentArea(location.pathname, search);
   useEffect(() => setOpen(false), [location.pathname]);
+  const alone = search.get("window") === "1"; // an engine's own window: no navigation and no assistant
+  const { frame, ...assistant } = useAssistantDock({ path: location.pathname, area: area?.group ?? null, view: current?.label ?? null }, !alone);
   const toggle = () => {
     setCollapsed((value) => {
       try {
@@ -373,7 +376,7 @@ export function Layout({ children }: { children: ReactNode }) {
       return !value;
     });
   };
-  if (search.get("window") === "1") {
+  if (alone) {
     return (
       <div className="min-h-full">
         <header className="sticky top-0 z-30 flex min-h-12 flex-wrap items-center gap-2 border-b border-line bg-canvas px-4 py-1.5">
@@ -421,7 +424,7 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className={cx("flex min-w-0 flex-1 flex-col", frame.column)}>
         <header className="sticky top-0 z-30 border-b border-line bg-canvas">
           <div className="flex min-h-14 items-center gap-x-3 gap-y-2 px-4 py-2 max-sm:gap-x-1 max-sm:pl-1.5 sm:flex-wrap md:min-h-[63px] lg:px-6 2xl:px-7">
             <button type="button" aria-label={t("Open navigation")} onClick={() => setOpen(true)} className="grid h-10 w-9 shrink-0 place-items-center rounded-md text-ink-2 hover:bg-surface-2 md:hidden">
@@ -432,6 +435,7 @@ export function Layout({ children }: { children: ReactNode }) {
               {current && current.label.toLowerCase() !== area?.group.toLowerCase() && <span className="sr-only"> {t(current.label)}</span>}
             </div>
             <div className="ml-auto flex max-w-full items-center gap-2 overflow-x-auto max-sm:shrink-0 max-sm:gap-1.5 max-sm:pl-1.5 [scrollbar-width:none]">
+              {assistant.launcher}
               <span className="hidden 2xl:inline-flex"><UtcClock /></span>
               <MarketPill />
               <PrimaryPill />
@@ -444,18 +448,20 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         </header>
         <CredentialStoreBanner />
-        <main className="w-full flex-1 px-4 py-4 pb-24 md:pb-6 lg:px-6 lg:py-6 2xl:p-7">
-          <SessionWarning />
-          <ControlStateBanner />
+        <div className={frame.row}>
+        <main {...frame.main} className={cx("w-full min-w-0 px-4 py-4 pb-24 md:pb-6 lg:px-6 lg:py-6 2xl:p-7", frame.size)}><div ref={frame.content}>
+          <div data-keep="stop" className={frame.banners}><SessionWarning /><ControlStateBanner /></div>
           <AreaTabs />
           <PageTitles.Provider value={[area?.group ?? "", current?.label ?? ""]}>
             {area?.group === "Settings" ? <div className="grid items-start gap-4 2xl:grid-cols-12"><div className="min-w-0 2xl:col-span-3"><SettingsNav foot={<SessionControls />} /></div><div className="min-w-0 2xl:col-span-9">{children}</div></div> : children}
           </PageTitles.Provider>
-        </main>
+        </div></main>
+        {assistant.panel}
+        </div>
       </div>
 
       {/* phone tab bar */}
-      <nav aria-label={t("Quick navigation")} className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-sidebar pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav aria-label={t("Quick navigation")} className={cx("fixed inset-x-0 bottom-0 z-40 grid border-t border-line bg-sidebar pb-[env(safe-area-inset-bottom)] md:hidden", assistant.tab ? "grid-cols-6" : "grid-cols-5")}>
         {MOBILE_TABS.map(({ area: name, label }) => {
           const target = NAV_GROUPS.find((g) => g.group === name)!;
           const active = target === area;
@@ -467,6 +473,7 @@ export function Layout({ children }: { children: ReactNode }) {
             </Link>
           );
         })}
+        {assistant.tab}
       </nav>
     </div>
   );

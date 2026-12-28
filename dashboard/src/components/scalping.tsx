@@ -121,7 +121,7 @@ export function ScalpingStops({ view }: { view: ScalpingView }) {
   const canEmergency = (running || view.active.some((p) => p.status === "open")) && !view.closing_all;
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2 [&>button:last-child]:max-sm:col-span-2">
+      <div data-keep="stop" className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2 [&>button:last-child]:max-sm:col-span-2">
         {/* neutral on purpose: a filled coral button never stands next to the emergency stop */}
         <Button size="lg" disabled={!canActivate} onClick={() => setDialog("activate")}
           title={canActivate ? undefined : t("Activation needs every condition met and the engine not running.")}>{offered ? t("Activate protocol {p}…", { p: offered }) : t("Activate")}</Button>

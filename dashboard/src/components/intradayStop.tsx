@@ -80,7 +80,7 @@ export function IntradayStops({ everyMs = 5000, compact = false }: { everyMs?: n
   const closing = flatten && ((openCount ?? 0) > 0 || (query.data?.positions ?? []).some((p) => p.status === "open"));
   return (
     <>
-      <div className="space-y-3 text-sm">
+      <div data-keep="stop" className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
           {query.isPending && !halt && query.fetchStatus !== "paused" ? !compact && <Badge tone="neutral">{t("Loading")}</Badge>
             : !(compact && known && !halt.halted) && <Badge tone={!known ? "warn" : halt.halted ? "bad" : "ok"}>{t(!known ? "Unknown" : closing ? "Closing all positions" : halt.halted ? "Halted" : "Running")}</Badge>}

@@ -95,6 +95,7 @@ const ROUTES: Array<[string, string, string]> = [
   ["/control", "Strategies", "EA PAPER portfolios"],
   ["/health", "System", ""],
   ["/settings", "Settings", ""],
+  ["/settings/assistant", "Settings", ""],
   ["/settings/ai-providers", "Settings", ""],
   ["/settings/ai-models", "Settings", ""],
   ["/settings/ai-profiles", "Settings", ""],

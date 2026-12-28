@@ -58,6 +58,8 @@ export const POLICY: Readonly<Record<string, Rule>> = {
   "factory-manager": { interval: (base) => atLeast(base, REGISTRY_MS), minStaleTime: REGISTRY_MS },
   router: { interval: (base) => atLeast(base, ROUTER_MS), minStaleTime: ROUTER_MS },
   ea: { interval: (base, query) => (query.queryKey.length === 1 ? atLeast(base, EA_LIST_MS) : base) },
+  // The assistant keeps its own rhythm (its state every 60 s, 15 s while its panel is open) and is renewed after its own writes.
+  assistant: { live: false },
   scorecard: EVIDENCE,
   "ai-diagnostics": EVIDENCE,
   "decision-statistics": EVIDENCE,
@@ -123,6 +125,7 @@ export const DOMAIN_QUERY_PREFIXES: Readonly<Record<string, readonly string[]>> 
   factory: ["factory-", "research-", "exploratory-paper", "router", "ea", "paper-demo-ledger", "config-versions"],
   ea: ["ea", "paper-demo-ledger", "factory-manager", "factory-promotion", "terminal", "router"],
   scheduler: ["scheduler", "analysis-schedule"],
+  assistant: [], // a chat message changes no page: without this entry every message would refetch everything
   router: ["router", "terminal", "factory-manager", "factory-promotion"],
   terminals: ["terminal", "broker", "mt5-accounts", "positions", "deals", "paper-demo-ledger", "ea", "risk", "gateway-diagnostics",
     "symbol-diagnostics", "router"],

@@ -5,6 +5,7 @@
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResearchOverview } from "../api/types";
+import { assistantRoutes, READY_STATE } from "./assistantData";
 import marketResearch from "./fixtures/marketResearch.json";
 import { mockApi, renderApp, scenarios, type Scenario } from "./render";
 
@@ -25,13 +26,13 @@ const RESEARCH = {
 function scenario(language: "en" | "sq"): Scenario {
   const data = JSON.parse(JSON.stringify(scenarios.loaded)) as Scenario;
   (data.settings as { preferences: Record<string, unknown> }).preferences.language = language;
-  return { ...data, "factory/research": RESEARCH };
+  return { ...data, "factory/research": RESEARCH, ...assistantRoutes(READY_STATE) };
 }
 
 const ROUTES = [
   "/", "/agents", "/signals", "/trading", "/risk", "/mt5", "/health", "/router", "/settings",
   "/settings/ai-providers", "/settings/mt5-accounts", "/settings/ai-models", "/settings/ai-profiles",
-  "/settings/config-history",
+  "/settings/config-history", "/settings/assistant",
   ...["overview", "research", "campaigns", "lab", "cost-profiles", "strategies", "backtests", "market-costs", "evidence"].map((t) => `/factory?tab=${t}`),
 ];
 

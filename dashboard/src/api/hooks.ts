@@ -2,7 +2,7 @@ import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-q
 import { useEffect, useState } from "react";
 import { usePreferences } from "../lib/preferences";
 import { affectedByDomains, EVIDENCE_MS, followsLiveUpdates, REGISTRY_MS } from "../lib/queryPolicy";
-import { API_BASE, aiConfig, aiRegistry, api, eaApi, managerApi, mt5Config, routerApi, schedulerApi } from "./client";
+import { API_BASE, aiConfig, aiRegistry, api, assistantApi, eaApi, managerApi, mt5Config, routerApi, schedulerApi } from "./client";
 import type { LiveTicksView, LiveTickView, ManagerFilters, RunFilters, SignalFilters } from "./types";
 
 /** Polling interval from the operator's preferences (ms). */
@@ -311,3 +311,20 @@ export function useOnScreen<T extends HTMLElement>(): [(el: T | null) => void, b
   }, [el]);
   return [ref, seen];
 }
+
+// The global AI Assistant. Every page reads its small state; the rest is read only while the panel or its settings page shows it.
+export const ASSISTANT_CLOSED_MS = 60_000;
+export const ASSISTANT_OPEN_MS = 15_000;
+export const useAssistantState = (open: boolean, enabled = true) =>
+  useQuery({ queryKey: ["assistant", "state"], queryFn: assistantApi.state, enabled, refetchInterval: open ? ASSISTANT_OPEN_MS : ASSISTANT_CLOSED_MS });
+export const useAssistantSettings = () => useQuery({ queryKey: ["assistant", "settings"], queryFn: assistantApi.settings });
+export const useAssistantTools = (enabled: boolean) => useQuery({ queryKey: ["assistant", "tools"], queryFn: assistantApi.tools, staleTime: Infinity, enabled });
+export const useAssistantAudit = () => useQuery({ queryKey: ["assistant", "audit"], queryFn: assistantApi.audit });
+export const useAssistantConversations = () => useQuery({ queryKey: ["assistant", "conversations"], queryFn: assistantApi.conversations });
+export const useAssistantConversation = (id: string | null) =>
+  useQuery({ queryKey: ["assistant", "conversation", id], queryFn: () => assistantApi.conversation(id!), enabled: id !== null });
+/** Prepared and running work: a running job is looked at once a minute, everything else changes with the counts of the state. */
+export const useAssistantTasks = () => useQuery({
+  queryKey: ["assistant", "tasks"], queryFn: assistantApi.tasks,
+  refetchInterval: (query) => (query.state.data?.tasks.some((task) => task.status === "running") ? 60_000 : false),
+});

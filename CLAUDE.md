@@ -1255,6 +1255,8 @@ Doc: `docs/phase-3/AI_ASSISTANT.md`.
 - A `general` chat may read PAPER results and writes nothing into research; a `research` chat passes `research.firewall` as generator-facing in both directions. Never give one tool to both
   worlds when its answer holds a result, verdict or date.
 - An approval is a decision on an `assistant_tasks` row: fresh password + code, `params_sha256`, expiry, compare-and-set, audit. The work runs through `research.campaigns` / `factory.registry`.
+- Dashboard: one "AI" button (`components/assistant/dock.tsx`), closed at every load, never opened by the page itself. The open drawer never covers a stop, a control banner or
+  the page header (a phone excepted: there it is the whole window); a new stop or banner carries `data-keep="stop"`. The assistant's text is shown as text: no HTML, image or link.
 - `POST .../stop` and `.../withdraw`, never "cancel" in a path (`ORDERISH`). The assistant must never stop the api from starting.
 
 ## Dashboard V3.1

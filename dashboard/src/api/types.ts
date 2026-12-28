@@ -4025,3 +4025,57 @@ export interface ScalpStudyView {
   resources: { job_id: string; variant: string; scenario: string | null; memory_current_bytes: number | null; memory_peak_bytes: number | null; memory_limit_bytes: number | null; cpu_usec: number | null; cpus: number | null; sampled_at: string | null; live: boolean; stale: boolean }[] | null;
   resources_note: string; decision: { status: string; note: string }; notice: string;
 }
+
+// ------------------------------------------------------------------------------------------ the global AI Assistant (/assistant)
+export type AssistantBlock = "server_off" | "connection_not_released" | "connection_not_verified" | "disabled" | "usage_limit";
+export interface AssistantConnection {
+  method: string; status: "not_configured" | "not_connected" | "connected" | "limited" | "error"; released: boolean; reason: string | null;
+  runtime_version: string | null; model: string | null; account: "not_verified" | "verified"; last_test_at: string | null; limit_resets_at: string | null;
+}
+export type AssistantTurnStatus = "queued" | "running" | "complete" | "cancelled" | "failed" | "limited" | "timeout";
+/** GET /assistant/state. ``ready`` is the server's word that a message can be sent now; ``blocked_by`` says why not. */
+export interface AssistantState {
+  schema: string; available: boolean; enabled: boolean; ready: boolean; blocked_by: AssistantBlock | null; connection: AssistantConnection;
+  permissions: Record<string, string>; limits: { max_message_chars: number; turns_per_hour: number; turn_timeout_seconds: number };
+  context_scope: string; language: string;
+  active_turn: { id: string; conversation_id: string; status: AssistantTurnStatus; started_at: string | null } | null;
+  open_tasks: number; waiting_approval: number;
+}
+export interface AssistantSettings {
+  enabled: boolean; connection_method: string; model: string | null; reasoning: string; language: string; context_scope: string; api_fallback: boolean;
+  permissions: Record<string, string>; max_concurrent_jobs: number; job_timeout_minutes: number | null; retention_days: number;
+}
+export interface AssistantCheck { name: string; ok: boolean; code: string }
+/** GET and PUT /assistant/settings: the document, what may be chosen, and what is locked and why. */
+export interface AssistantSettingsView {
+  schema: string; version: number; settings: AssistantSettings;
+  options: {
+    connection_method: string[]; connection_method_locked: Record<string, string>; model: string[]; reasoning: string[]; language: string[];
+    context_scope: string[]; permissions: Record<string, string[]>; max_concurrent_jobs: number[]; job_timeout_minutes: Array<number | null>; retention_days: number[];
+  };
+  locked: Record<string, string>; connection: AssistantConnection;
+  diagnostics: { tools: number; last_test_at: string | null; paid_api_usage: string; session_storage: string; conversations: number; checks: AssistantCheck[] };
+  reauth_expires_at: string | null; reauth_window_seconds: number;
+}
+export interface AssistantTest { connection: AssistantConnection; checks: AssistantCheck[] }
+export interface AssistantTool { name: string; title: string; description: string; level: string; scope: string; permission: string }
+export interface AssistantAuditEntry { at: string; action: string; actor: string; summary: string }
+export type AssistantKind = "general" | "research";
+export interface AssistantConversation { id: string; title: string | null; kind: AssistantKind; created_at: string; updated_at: string; messages: number }
+export interface AssistantMessage {
+  id: string; seq: number; role: "operator" | "assistant" | "notice"; text: string; at: string;
+  status: "complete" | "cancelled" | "failed" | "limited" | "streaming"; tools: string[]; tasks: string[];
+}
+export type AssistantConversationDetail = Omit<AssistantConversation, "messages"> & { messages: AssistantMessage[] };
+/** Prepared work that waits for the operator. An approval is a decision on this record, never a chat message. */
+export interface AssistantTask {
+  id: string; kind: "backtest" | "strategy_registration" | "paper_candidate" | "configuration_change" | "job_cancel"; title: string; summary: string | null;
+  status: "awaiting_approval" | "running" | "done" | "failed" | "rejected" | "expired" | "cancelled"; params: Record<string, unknown>; params_sha256: string;
+  created_at: string; expires_at: string | null; conversation_id: string | null; decided_at: string | null;
+  result: { link: string | null; text: string | null } | null; executable: boolean; next_step: string | null;
+}
+/** One event of GET /assistant/turns/{id}/events. ``n`` counts up; a reconnect asks for what comes after it. */
+export interface AssistantTurnEvent {
+  n: number; type: "status" | "delta" | "tool" | "task" | "error"; status?: AssistantTurnStatus; text?: string; name?: string;
+  state?: "started" | "finished" | "refused"; task_id?: string; code?: string;
+}

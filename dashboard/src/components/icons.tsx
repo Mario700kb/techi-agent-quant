@@ -20,6 +20,13 @@ const I16 = {
   back: <path d="M10 3 5 8l5 5" />,
   fs: <path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3" />,
   leave: <path d="M6 3v3H3M10 3v3h3M13 10h-3v3M3 10h3v3" />,
+  chat: <path d="M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8L4.5 14v-2.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1ZM5 6.3h6M5 8.7h4" />,
+  bin: <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5M7 7v3.5M9 7v3.5" />,
+  close: <path d="m4 4 8 8M12 4l-8 8" />,
+  past: <path d="M3 8a5 5 0 1 0 1.5-3.5M3 3v2.5h2.5M8 5.5V8l1.8 1.2" />,
+  plus: <path d="M8 3v10M3 8h10" />,
+  warn: <path d="M8 2.5 14.5 13.5h-13L8 2.5ZM8 6.5v3.2M8 11.6v.1" />,
+  task: <path d="M3.5 2.5h9v11h-9zM6 6h4M6 8.5h4M6 11h2" />,
   retry: <path d="M3 8a5 5 0 1 0 1.5-3.5M3 3v2.5h2.5" />,
 };
 export type IconName = keyof typeof I20 | keyof typeof I16;

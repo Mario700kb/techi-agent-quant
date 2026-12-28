@@ -20,9 +20,9 @@ const STATUS: Record<ConfigVersionStatus, { tone: Tone; label: string }> = {
   discarded: { tone: "neutral", label: "DISCARDED" },
 };
 const KIND_LABEL: Record<string, string> = {
-  ai_model: "AI model", ai_prompt: "Prompt", ai_profile: "AI profile", ai_profile_selection: "Live AI profile",
+  ai_model: "AI model", ai_prompt: "Prompt", ai_profile: "AI profile", ai_profile_selection: "Live AI profile", assistant_settings: "AI Assistant settings",
 };
-const INVALIDATE = [["config-versions"], ["ai-models"], ["ai-profiles"]];
+const INVALIDATE = [["config-versions"], ["ai-models"], ["ai-profiles"], ["assistant"]];
 type Doc = { kind: string; mode: "single" | "library"; key: string; versions: number; active: number | null; pending: number[]; updated: string | null };
 
 export function ConfigHistoryPage() {

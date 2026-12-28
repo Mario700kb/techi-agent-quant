@@ -12,6 +12,7 @@ const ActionsPage = lazy(() => import("./pages/Actions").then((m) => ({ default:
 const AgentsPage = lazy(() => import("./pages/Agents").then((m) => ({ default: m.AgentsPage })));
 const CampaignWizardPage = lazy(() => import("./pages/CampaignWizard").then((m) => ({ default: m.CampaignWizardPage })));
 const DiagnosticsPage = lazy(() => import("./pages/Diagnostics").then((m) => ({ default: m.DiagnosticsPage })));
+const AssistantSettingsPage = lazy(() => import("./pages/AssistantSettings").then((m) => ({ default: m.AssistantSettingsPage })));
 const AiModelsPage = lazy(() => import("./pages/AiModels").then((m) => ({ default: m.AiModelsPage })));
 const AiProfilesPage = lazy(() => import("./pages/AiProfiles").then((m) => ({ default: m.AiProfilesPage })));
 const AiProvidersPage = lazy(() => import("./pages/AiProviders").then((m) => ({ default: m.AiProvidersPage })));
@@ -124,6 +125,7 @@ export function App() {
           <Route path="/settings/scalping" element={<ScalpingSettingsPage />} />
           <Route path="/settings/schedule" element={<AnalysisSchedulePage />} />
           <Route path="/settings/maintenance" element={<MaintenancePage />} />
+          <Route path="/settings/assistant" element={<AssistantSettingsPage />} />
           <Route path="/settings/ai-providers" element={<AiProvidersPage />} />
           <Route path="/settings/ai-models" element={<AiModelsPage />} />
           <Route path="/settings/ai-profiles" element={<AiProfilesPage />} />

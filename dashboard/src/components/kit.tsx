@@ -141,6 +141,7 @@ const SETTINGS: Array<{ group: string; items: Array<{ to: string; label: string 
   { group: "Account", items: [{ to: "/settings/security", label: "Account and security" }, { to: "/settings", label: "Preferences" }] },
   { group: "Trading", items: [{ to: "/settings/mt5-accounts", label: "MT5 accounts" }, { to: "/settings/scalping", label: "Scalping configuration" }] },
   { group: "AI", items: [
+    { to: "/settings/assistant", label: "AI Assistant" },
     { to: "/settings/ai-providers", label: "AI providers" }, { to: "/settings/ai-models", label: "AI models" }, { to: "/settings/ai-profiles", label: "AI profiles" }, { to: "/settings/schedule", label: "Analysis and schedule" },
   ] },
   { group: "Audit", items: [{ to: "/settings/config-history", label: "Configuration history" }, { to: "/settings/maintenance", label: "Maintenance" }] },

@@ -9,13 +9,14 @@
  * counter (`version`) is modelled as changing once a minute (an analysis run, an ingest, a write).
  */
 import { QueryClientProvider, type Query, type QueryClient } from "@tanstack/react-query";
-import { act, render } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { writeFileSync } from "node:fs";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { createQueryClient } from "../lib/queryClient";
 import { LEARNING_STALE_MS, applyQueryPolicy, followsLiveUpdates } from "../lib/queryPolicy";
+import { assistantRoutes, READY_STATE } from "./assistantData";
 import { mockApi, scenarios } from "./render";
 
 (globalThis as { keepFolds?: boolean }).keepFolds = true; // what a page reads by itself: its folds stay closed
@@ -71,6 +72,7 @@ const RESEARCH = {
   "research/campaigns": CAMPAIGNS,
   "research/campaigns/rc-0001": COMPLETED,
   "research/inputs": { configured: false, strategies: [], datasets: [], cost_models: [] },
+  ...assistantRoutes(READY_STATE), // every page carries the assistant's button and its state
 };
 
 export const ROUTES = [
@@ -78,7 +80,7 @@ export const ROUTES = [
   "/advanced", "/mt5", "/router", "/terminals", "/scheduler", "/signals", "/risk", "/trading/intraday", "/trading/scalping", "/trading/crypto", "/control", "/health",
   "/research?view=campaigns", "/research?view=lessons", "/research?view=candidates", "/research?view=backtests", "/research?view=history", "/strategies?tab=manager", "/signals?view=history", "/signals?view=usage", "/actions",
   "/settings", "/settings/ai-providers", "/settings/ai-models", "/settings/ai-profiles", "/settings/config-history",
-  "/settings/mt5-accounts", "/settings/security", "/settings/scalping", "/settings/schedule", "/settings/maintenance",
+  "/settings/mt5-accounts", "/settings/security", "/settings/scalping", "/settings/assistant", "/settings/schedule", "/settings/maintenance",
 ];
 
 /** Pages with live quote charts (market/ticks once a second while visible, by design). */
@@ -158,6 +160,8 @@ describe("polling budget per page (reads per minute)", () => {
     // the minute: the one read left is the stream's one "data changed" tick of the minute.
     expect(counts.visible["research/campaigns/rc-0001"] ?? 0).toBeLessThanOrEqual(1);
     expect(counts.visible["research/campaigns"] ?? 0).toBeLessThanOrEqual(1);
+    // The closed assistant: its state once a minute, nothing else (its settings page reads its document once, before this minute).
+    for (const [path, reads] of Object.entries(counts.visible).filter(([p]) => p.startsWith("assistant/"))) expect(path === "assistant/state" && reads, path).toBe(1);
     // Budget (after the 2026-12-09 change; the live charts read quotes once a second while visible).
     expect(counts.visibleTotal).toBeLessThanOrEqual(LIVE_CHART_PAGES.has(route) ? 254 : 125); // 240 + V3.1: the header's scalping quote, the two ledgers and the stop state beside the chart (every 15 to 60 s)
   }, 30_000);
@@ -176,6 +180,29 @@ describe("polling budget per page (reads per minute)", () => {
     }
     expect(counts.hidden).toEqual({});
   }, 30_000);
+
+  it("the open assistant stays inside the budget of its page: its state every 15 s, its running task once a minute", async () => {
+    for (const [route, limit] of [["/trading/scalping", 254], ["/risk", 125]] as const) {
+      const { calls } = mockApi(scenarios.loaded, RESEARCH);
+      const client = createQueryClient({ retry: false });
+      const { unmount } = render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[route]}><App /></MemoryRouter></QueryClientProvider>);
+      await advance(10_000);
+      await act(async () => screen.getByTestId("assistant-button").click());
+      await advance(5_000);
+      const from = calls.length;
+      await advance(MINUTE);
+      const visible = tally(calls, from);
+      expect(Object.fromEntries(Object.entries(visible).filter(([p]) => p.startsWith("assistant/")))).toEqual({ "assistant/state": 4, "assistant/tasks": 1 });
+      expect(sum(visible)).toBeLessThanOrEqual(limit);
+      await act(async () => setVisibility("hidden"));
+      const hidden = calls.length;
+      await advance(MINUTE);
+      expect(tally(calls, hidden)).toEqual({});
+      await act(async () => setVisibility("visible"));
+      unmount();
+      client.clear();
+    }
+  }, 60_000);
 
   it("reads nothing for a folded section of Controls", async () => {
     const { calls } = mockApi(scenarios.loaded, RESEARCH);

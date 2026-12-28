@@ -2,6 +2,29 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* The widest layout (from 1536 px) needs the room of the whole window. While the AI Assistant stands beside a page (data-beside, components/assistant/dock.tsx)
+   on a screen below 2240 px, the page keeps the layout of the next smaller width: its side-by-side grids would otherwise be squeezed. */
+@custom-variant 2xl {
+  @media (width >= 140rem) {
+    @slot;
+  }
+  @media (width >= 96rem) and (width < 140rem) {
+    &:where(:not([data-beside] *)) {
+      @slot;
+    }
+  }
+}
+@custom-variant max-2xl {
+  @media (width < 96rem) {
+    @slot;
+  }
+  @media (width >= 96rem) and (width < 140rem) {
+    &:where([data-beside] *) {
+      @slot;
+    }
+  }
+}
+
 /* Self-hosted (SIL Open Font License, assets/fonts/*-OFL.txt): the page loads nothing from another origin. */
 @font-face {
   font-family: "Inter";
