@@ -1,0 +1,38 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.41.0-rc1: AI Control Center in the global assistant (OD-60); nothing that trades changes",
+ "release_commit": "2329859d239f (API, dashboard); assistant container stays at 54c1987b09f5, research worker and engine at 1fb7916ca82a",
+ "commits": [
+  "59e42f3f",
+  "906bd923",
+  "dc6eef2c",
+  "3acc47a0",
+  "2329859d"
+ ],
+ "approval": "operator, 2026-12-29 local time (chat): \"po, miratoj instalimin e v03.41.0-rc1 (2329859d) në techi-bot\": one API restart, new dashboard",
+ "images": {
+  "api": "sha256:52dff6570972b71e1076f83d9bd5b2552eaba515a3613afc46db26423029e25e (commit 2329859d239f; grype 0 critical)",
+  "assistant": "sha256:7cedb687dee650e1ecdc39cc8802049802f2e4e741c1aba8be4ca27867369ac3 (unchanged)",
+  "research_worker": "sha256:da802348e6b34f964763285a77e8a38f6d442ebb33c3db5817d49cbbb9c025bb (unchanged)",
+  "research_engine": "sha256:0fa75b8537e4dbaf1699567ab8968f9ecdd7d96caf18611373d66232a3011d60 (unchanged)",
+  "others": "unchanged (mt5, mt5-ea, postgres, proxy)"
+ },
+ "previous_images": {
+  "api": "sha256:773aea1039ff93851d7f139da1f7990d8531622c829dcddd425d6968ff1e9684 (v03.40.0-rc1)"
+ },
+ "dashboard": "release 66b429ce58e7 (previous 3819c5abde8a)",
+ "settings": "no host setting changed",
+ "qa": "Full CI (52402372872), Security (52402377210) and Fast (52402373476) success on 2329859d; the first run on 3acc47a0 failed on two tests, corrected in the tests only. Two independent reviews, all findings fixed. Acceptance in a browser against the real API with a simulated model and synthetic data. Update and way back rehearsed on a throw-away PostgreSQL 18.7. On the host: dry runs of installation and rollback, every installed Python file against its recorded sha256, the package proof",
+ "migration": "none (schema stays 0028_ai_assistant)",
+ "backups": [
+  "techi-backup-20261228T231058Z (verified by techi-deploy)"
+ ],
+ "deploy": "2026-12-28 UTC, gold market open, no position open and no analysis running: 23:12:20Z api container recreated, once; 23:12:31Z dashboard switched",
+ "observation": "5 minutes (to 23:17:36Z): clean, 0 restarts, 0 error lines",
+ "post_checks": "only the api container changed; both terminals give quotes; Scalping P6 recovered at 23:12:26Z and decides; one Intraday analysis since the restart; locks True/False/False; the assistant's container answers with the operator's subscription; its settings, chat and task are kept, quotas 5 and 5. One recorded fact changed during the observation: at 23:16:28Z the AI Fusion 2 activation plan switched parallel_ai off by its own rollback rule (low_valid_answer_rate). Cause: Gemini answers HTTP 429 (the monthly spending cap of its project) since 20:05Z, before this installation. No answer of the new functions by the real model was checked by the installer",
+ "rollback": "release-v034100/software.sh rollback (previous api image and dashboard 3819c5abde8a, no schema change; the assistant is hidden, because v03.40.0-rc1 cannot read the newer settings and tasks)",
+ "open": [
+  "the operator: spending cap of the Gemini project; then parallel_ai can be switched on again on the Controls page",
+  "the operator: first use of the new functions with the real model, and an answer with the operator's computer switched off"
+ ]
+}

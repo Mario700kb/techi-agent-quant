@@ -25,8 +25,10 @@
 
 - **Signed in** on 2026-12-28 with the operator's subscription; the first real answers used the platform's tools. The sign-in ends on 2027-01-25 and is
   repeated by the operator: [assistant-claude-code.md](../deploy/runbooks/assistant-claude-code.md). Not confirmed yet: an answer with the operator's computer switched off.
-- **AI Control Center** ([AI_CONTROL_CENTER.md](phase-3/AI_CONTROL_CENTER.md), [OD-60](phase-3/DECISIONS.md#od-60)): development approved on 2026-12-28, in `techi/development`, not installed.
-  The installation needs the operator's own approval of the finished package.
+- **AI Control Center** ([AI_CONTROL_CENTER.md](phase-3/AI_CONTROL_CENTER.md), [OD-60](phase-3/DECISIONS.md#od-60)): installed on 2026-12-28 (UTC) with v03.41.0-rc1
+  ([record](evidence/deploy/V03410_RC1_DEPLOYMENT.json)). Not confirmed yet: the new functions used by the operator with the real model.
+- **Operator: the spending cap of the Gemini project.** Gemini answers HTTP 429 since 2026-12-28 20:05 UTC; the activation plan of AI Fusion 2 switched `parallel_ai` off
+  by its own rule. After the cap is raised or renewed, the operator can switch it on again on the Controls page.
 
 ## 000. AI Scheduler: SCH-1, SCH-2, SCH-3 corrected (deployed 2026-12-24, v03.35.0-rc1)
 

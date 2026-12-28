@@ -1,8 +1,8 @@
 # The global AI assistant
 
 Operator directive of 2026-12-28 ([OD-58](DECISIONS.md#od-58)); connection to Claude: [OD-59](DECISIONS.md#od-59). Status: installed on
-2026-12-28 with v03.40.0-rc1 ([record](../evidence/deploy/V03400_RC1_DEPLOYMENT.json)). Signed in by the operator the same day. Next release: [AI_CONTROL_CENTER.md](AI_CONTROL_CENTER.md) ([OD-60](DECISIONS.md#od-60)),
-in development. **Sections 3 to 7 describe that release.** In the installed one the operator chooses between two kinds of chat and there are no recommendations and no quotas.
+2026-12-28 with v03.40.0-rc1 ([record](../evidence/deploy/V03400_RC1_DEPLOYMENT.json)). Signed in by the operator the same day. Extended the same day (UTC)
+with v03.41.0-rc1: [AI_CONTROL_CENTER.md](AI_CONTROL_CENTER.md) ([OD-60](DECISIONS.md#od-60), [record](../evidence/deploy/V03410_RC1_DEPLOYMENT.json)).
 
 ## 1. What it is
 

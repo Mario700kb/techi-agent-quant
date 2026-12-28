@@ -1,7 +1,7 @@
 # AI Control Center: audit and integration plan
 
 Operator directive of 2026-12-28 (AQ #39, AQ #38). It extends the installed assistant ([AI_ASSISTANT.md](AI_ASSISTANT.md)). Status: **development
-approved with conditions the same day ([OD-60](DECISIONS.md#od-60)); being built in `techi/development`, not installed.** Sections 1 and 2 describe the installed release. Audit base: `ab979ba3`, five independent read-only audits, code read, no figure measured on the server.
+approved with conditions the same day ([OD-60](DECISIONS.md#od-60)); installed on 2026-12-28 (UTC) with v03.41.0-rc1 ([record](../evidence/deploy/V03410_RC1_DEPLOYMENT.json)).** Sections 1 and 2 describe v03.40.0-rc1, the release before it. Audit base: `ab979ba3`, five independent read-only audits, code read, no figure measured on the server.
 
 ## 1. Result of the audit
 

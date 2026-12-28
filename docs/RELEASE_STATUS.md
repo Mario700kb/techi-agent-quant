@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03400_RC1_DEPLOYMENT.json`](evidence/deploy/V03400_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03410_RC1_DEPLOYMENT.json`](evidence/deploy/V03410_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.40.0-rc1: the global AI assistant with the official Claude Code on the server; nothing that trades changes** |
-| Commits | `87514177`; `fcfb7450`; `c04d54e7`; `d899c322`; `54c1987b` |
-| Image digests (short) | api `773aea10`, assistant `7cedb687`, research_engine `0fa75b85`, research_worker `da802348` |
+| Release | **v03.41.0-rc1: AI Control Center in the global assistant (OD-60); nothing that trades changes** |
+| Commits | `59e42f3f`; `906bd923`; `dc6eef2c`; `3acc47a0`; `2329859d` |
+| Image digests (short) | api `52dff657`, assistant `7cedb687`, research_engine `0fa75b85`, research_worker `da802348` |
 | Sandbox / engine identity | not recorded in this deployment record |
-| Backups | techi-backup-20261228T184911Z (verified by techi-deploy) |
-| Rollback target | release-v034001/software.sh rollback (schema back to 0027, previous api image and dashboard e7ee46c19e7c, assistant container removed; conversations and tasks are lost, audit entries stay) |
+| Backups | techi-backup-20261228T231058Z (verified by techi-deploy) |
+| Rollback target | previous release `v03.40.0-rc1`; procedure in the record |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
