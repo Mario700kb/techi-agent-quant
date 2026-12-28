@@ -1164,6 +1164,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-DATA-4 | P1 | 2010-2017 becomes development data | OD-18, OD-39 | **DECIDED 2026-12-23**, prepared, not active: HistData 2010-01 to 2017-11 without March 2013 is development only, for good; 2018-2021 and 2024-2025 are robustness; 2022-2023 stays validation; gates unchanged; [details](#od-data-4) |
 | OD-49 | P1 | Scalping PAPER: the operator's own risk values (protocol 5) | OD-46, AQ #31 | **DECIDED 2026-12-23** (operator): the limits of 2026-12-19 stay with protocols 1 to 4; protocol 5 takes its risk limits from the operator's configuration only. Virtual account; every lock unchanged; [details](#od-49) |
 | OD-52 | P1 | Scalping PAPER: a quicker trend and a checked entry (protocol 6) | OD-49, AQ #31 | **DECIDED 2026-12-24** (operator): PAPER only; it starts with the operator's activation; [details](#od-52) |
+| OD-58 | P1 | Global AI assistant: tools, approvals, settings; which provider route | D-33, 3.1B OD-1 | **PARTLY DECIDED 2026-12-28** (operator): development approved; **open: the provider route** (subscription after confirmation, own client, or API with a budget) and the installation; [details](#od-58) |
 | OD-57 | P2 | Closing general development; edge discovery, cycle 1 | OD-56, OD-07 (stays open) | **DECIDED 2026-12-27** (operator): one volatility run (**NO-GO**), research by mechanism first; no candidate; v03.38.0-rc2 installed, technical phase closed; [details](#od-57) |
 | OD-56 | P2 | From general development to measuring value: a probability in every AI answer, one volatility check, no new modules | OD-07 (stays open), OD-55 | **DECIDED 2026-12-27** (operator): developed in LAB; no installation and no historical run; [details](#od-56) |
 | OD-55 | P2 | Multi-asset: history export, 7 swap nights, first study written | OD-54 | **DECIDED 2026-12-27** (operator): export for internal research and the swap correction; the study was approved and run once the same day: **NO-GO**; [details](#od-55) |
@@ -1918,6 +1919,17 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Not allowed:** a variant, an inversion or a new threshold of either rule. A control that did better is not a finding.
 - **Counted:** 2 selection trials and 18 executions, `docs/evidence/ledger/LAB_LOOKS.jsonl`; not in the production ledger.
 - **Unchanged:** G1 to G5, the hold-out, 2022-2023 (not read), production, Fusion, Intraday, Scalping.
+
+<a id="od-58"></a>
+### OD-58 · [P1] The global AI assistant (2026-12-28)
+
+- **Operator directive (2026-12-28, written):** a global assistant on every page, a controlled tool layer (MCP) over the existing services, approvals by the existing operator mechanism, and its own settings page
+  that never changes the five Intraday agents. This opens the feature freeze for this package only. No automatic change to paid API use. Not covered: installation, P1-2, NAS, any change of Scalping P6, Intraday,
+  Fusion, risk, OD-07, MT5 or the DEMO and REAL locks.
+- **Built:** [AI_ASSISTANT.md](AI_ASSISTANT.md). Two constants keep the provider closed: `CONNECTION_RELEASED` and `API_BILLING_RELEASED`.
+- **Open, the operator decides:** the provider route. The published consumer terms exclude reliance on the service for advice about commodities and automated access outside the permitted ways, so using the personal
+  subscription is not verified as allowed. Condition 1 of the 3.1B decision OD-1 (the vendor documents the use as permitted) is therefore not met.
+- **Open:** the review of the Figma states, and the installation.
 
 <a id="od-57"></a>
 ### OD-57 · [P2] Closing general development; edge discovery, cycle 1 (2026-12-27)

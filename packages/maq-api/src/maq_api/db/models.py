@@ -2239,3 +2239,65 @@ class ScalpEvent(Base):
 for _scalp_model in (ScalpEvent, ScalpExperiment):
     event.listen(_scalp_model, "before_update", _factory_append_only)
     event.listen(_scalp_model, "before_delete", _factory_append_only)
+
+
+# =========================================================================== 0028 global AI assistant
+class AssistantConversation(Base):
+    """One chat of the operator. ``kind`` never changes: a research chat never reads results of the protected period."""
+
+    __tablename__ = "assistant_conversations"
+    __table_args__ = (
+        CheckConstraint("kind IN ('general', 'research')", name="ck_assistant_conversations_kind"),
+        Index("ix_assistant_conversations_updated", "updated_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    operator_id: Mapped[str | None] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(16))
+    title: Mapped[str] = mapped_column(String(120))
+    #: the runtime's own session id, for a later resume; never a credential
+    runtime_session: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class AssistantMessage(Base):
+    __tablename__ = "assistant_messages"
+    __table_args__ = (
+        CheckConstraint("role IN ('operator', 'assistant', 'notice')", name="ck_assistant_messages_role"),
+        UniqueConstraint("conversation_id", "seq", name="uq_assistant_messages_seq"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("assistant_conversations.id", ondelete="CASCADE")
+    )
+    seq: Mapped[int] = mapped_column(Integer)
+    role: Mapped[str] = mapped_column(String(16))
+    text: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="complete")
+    turn_id: Mapped[str | None] = mapped_column(String(64))
+    details: Mapped[dict[str, Any] | None]  # tools used, tasks prepared, model as reported
+    at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class AssistantTask(Base):
+    """What the assistant prepared for the operator. The text of a chat is never an approval: a decision is made here,
+    on ``params_sha256``, with a fresh password and code. No foreign key to the chat: deleting a chat keeps its tasks."""
+
+    __tablename__ = "assistant_tasks"
+    __table_args__ = (Index("ix_assistant_tasks_status", "status", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    conversation_id: Mapped[str | None] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(32))
+    title: Mapped[str] = mapped_column(String(160))
+    summary: Mapped[str] = mapped_column(Text, default="")
+    params: Mapped[dict[str, Any]]
+    params_sha256: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(24), default="awaiting_approval")
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    expires_at: Mapped[datetime]
+    decided_at: Mapped[datetime | None]
+    decided_by: Mapped[str | None] = mapped_column(String(64))
+    result: Mapped[dict[str, Any] | None]

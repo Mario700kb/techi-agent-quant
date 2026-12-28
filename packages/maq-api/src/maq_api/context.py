@@ -96,6 +96,7 @@ class AppContext:
     # v03.5.0: the EA bridge's techi-ai-context/1 transport (scheduling.context.ContextSender);
     # the default sends nothing. The bridge branch replaces it with the gateway client.
     context_sender: Any = field(init=False, default=None)
+    assistant: Any = field(init=False)  # assistant.service.Assistant (no provider client is shipped)
     scalping: Any = field(init=False)  # scalping.engine.Engine (v03.26.0; idle unless the operator activated it)
     auth: AuthService = field(init=False)
     build: BuildInfo = field(init=False)
@@ -225,12 +226,14 @@ class AppContext:
         from maq_api.services.analysis_schedule import AnalysisScheduler
 
         context.scheduler = AnalysisScheduler(context)
+        from maq_api.assistant.service import Assistant
         from maq_api.scalping.engine import Engine as ScalpingEngine
         from maq_api.scalping.tick_engine import TickEngine
 
         if settings.tick_stream is not None:
             context.add_tick_stream(settings.tick_stream, gateway_configs.get(settings.tick_stream))
         # without the permission nothing of the tick protocol runs, and an experiment of it ends
+        context.assistant = Assistant(context)
         context.scalping = TickEngine(context) if settings.scalping_tick_protocol else ScalpingEngine(context)
         # v03.5.0 integration: the scheduler's techi-ai-context/1 transport is the EA bridge. It sends
         # nothing unless the gateway admin route is configured AND an active HYBRID EA assignment

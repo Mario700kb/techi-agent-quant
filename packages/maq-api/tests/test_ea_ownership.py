@@ -362,7 +362,7 @@ def test_the_migration_gives_up_instead_of_holding_every_reader(tmp_path: Path, 
     reset_postgres(postgres_guard(POSTGRES))
     database = Database(POSTGRES)
     database.upgrade()
-    for target, step in (("0026_scalping_paper", lambda: database.downgrade("0026_scalping_paper")), ("0027_account_type_ea_magic", database.upgrade)):
+    for target, step in (("0026_scalping_paper", lambda: database.downgrade("0026_scalping_paper")), ("0028_ai_assistant", database.upgrade)):
         before = database.current_revision()
         with database.engine.connect() as reader:  # a long read: its transaction keeps the table's lock
             reader.execute(text(f"SELECT count(*) FROM {table}"))  # noqa: S608

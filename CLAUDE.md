@@ -1245,6 +1245,18 @@ Doc: `docs/phase-3/SCALPING_EXPERIMENTAL_PAPER.md`; live ticks: `docs/architectu
   keep their behaviour and hash; `ScalpingConfig` is unchanged by it. The shadow (`scalping/shadow.py`) runs the same
   engine on its own SQLite file only, while no official version 4 runs; never pool its results.
 
+## Global AI assistant (OD-58)
+
+Doc: `docs/phase-3/AI_ASSISTANT.md`.
+- `maq_api.assistant` reads and prepares, never decides. `connection.CONNECTION_RELEASED` and `API_BILLING_RELEASED` are `Final = False`: no provider client, process,
+  key or sign-in before the operator's written decision. Never add a fallback to paid use.
+- `tools.invoke` is the only entrance. A tool calls an existing service, returns an allow-list projection (`pick`) without price levels, and reads the permission from the stored
+  settings at the call. Never add a tool for an order, an engine, a limit, a permission, a shell, SQL or a file.
+- A `general` chat may read PAPER results and writes nothing into research; a `research` chat passes `research.firewall` as generator-facing in both directions. Never give one tool to both
+  worlds when its answer holds a result, verdict or date.
+- An approval is a decision on an `assistant_tasks` row: fresh password + code, `params_sha256`, expiry, compare-and-set, audit. The work runs through `research.campaigns` / `factory.registry`.
+- `POST .../stop` and `.../withdraw`, never "cancel" in a path (`ORDERISH`). The assistant must never stop the api from starting.
+
 ## Dashboard V3.1
 
 `dashboard/`: React + TS + Vite + Tailwind (`npm run dev|build|test|typecheck`). V3.1 is the permanent design baseline:

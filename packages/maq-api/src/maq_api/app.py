@@ -35,6 +35,7 @@ from maq_api.routes import (
     ai_config,
     ai_diagnostics,
     analysis,
+    assistant,
     auth,
     backup_status,
     config_center,
@@ -167,6 +168,15 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/scalping/activate"),
         ("POST", f"{API_PREFIX}/scalping/stop"),
         ("POST", f"{API_PREFIX}/scalping/emergency-stop"),
+        ("PUT", f"{API_PREFIX}/assistant/settings"),
+        ("POST", f"{API_PREFIX}/assistant/connection/test"),
+        ("POST", f"{API_PREFIX}/assistant/conversations"),
+        ("POST", f"{API_PREFIX}/assistant/conversations/{{conversation_id}}/delete"),
+        ("POST", f"{API_PREFIX}/assistant/conversations/{{conversation_id}}/messages"),
+        ("POST", f"{API_PREFIX}/assistant/turns/{{turn_id}}/stop"),
+        ("POST", f"{API_PREFIX}/assistant/tasks/{{task_id}}/approve"),
+        ("POST", f"{API_PREFIX}/assistant/tasks/{{task_id}}/reject"),
+        ("POST", f"{API_PREFIX}/assistant/tasks/{{task_id}}/withdraw"),
         # crypto plan phase 0: stop / resume the crypto engine (stop: no reauth; resume: reauth)
         ("PUT", f"{API_PREFIX}/config/crypto-halt"),
         # OD-47: stop / resume Intraday PAPER only (stop: no reauth; resume: reauth); Scalping has its own stops
@@ -315,6 +325,8 @@ def create_app(
             context.auth.close()
             context.database.dispose()
             raise
+        if app_settings.assistant:
+            await asyncio.to_thread(context.assistant.recover)
         lifecycle.info("api started", extra={"event": "api_started"})
         remove_listener = add_refusal_listener(context.record_refusal)
         tasks: list[asyncio.Task[None]] = []
@@ -430,6 +442,7 @@ def create_app(
                 await further.close()
             await context.terminals.close()
             await context.binance.close()
+            context.assistant.stop()
             context.analysis.shutdown()
             context.auth.close()
             context.database.dispose()
@@ -568,6 +581,7 @@ def create_app(
         scheduler.router,
         fusion2.router,
         scalping.router,
+        assistant.router,
         research_evidence.router,
         research.router,
         research_learning.router,

@@ -329,6 +329,8 @@ class ApiSettings:
     mt5_candle_recording: bool = False
     # v03.26.0 MAQ_API_SCALPING_PAPER=1: the operator MAY activate Scalping Experimental PAPER. It starts nothing.
     scalping_paper: bool = False
+    #: the global AI assistant (docs/phase-3/AI_ASSISTANT.md): its pages and tools; the provider connection stays closed in code
+    assistant: bool = False
     # MT-4 MAQ_API_SCALPING_TICK_PROTOCOL=1: the NEXT activation offers the tick protocol (3) instead of protocol 2. It starts nothing.
     scalping_tick_protocol: bool = False
     # v03.23.0 MAQ_API_FUSION2_CAPABILITIES: what the operator MAY switch on (maq_api.fusion2.flags). Empty = nothing.
@@ -551,6 +553,7 @@ class ApiSettings:
             terminal_market_data=tuple(t for t in env.get("MAQ_API_TERMINAL_MARKET_DATA", "").replace(" ", "").split(",") if t),
             mt5_candle_recording=env.get("MAQ_API_MT5_CANDLE_RECORDING") == "1",
             scalping_paper=env.get("MAQ_API_SCALPING_PAPER") == "1",
+            assistant=env.get("MAQ_API_ASSISTANT") == "1",
             tick_stream=env.get("MAQ_API_TICK_STREAM", "").strip() or None,
             scalping_tick_protocol=env.get("MAQ_API_SCALPING_TICK_PROTOCOL") == "1",
             fusion2_capabilities=_fusion2_capabilities(env.get("MAQ_API_FUSION2_CAPABILITIES")),

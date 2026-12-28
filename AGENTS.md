@@ -174,6 +174,8 @@ Rules:
 - **Opened on 2026-12-22 for development only** (operator, written): phase P1 of the audit roadmap of 2026-12-22, first
   P1-15 (critical alerts), P1-2 (agent access) and the Intraday diagnostics. A package that names its own OD still
   needs that decision; no deployment without its own approval.
+- **Opened on 2026-12-28 for development only** (operator, written, OD-58): the global AI assistant
+  (`docs/phase-3/AI_ASSISTANT.md`). Its provider connection stays closed in code; installation needs its own approval.
 - **FINALIZATION MODE:** work means operating, verifying and recording what exists:
   - research campaigns from the dashboard;
   - registrations through the existing routes;
