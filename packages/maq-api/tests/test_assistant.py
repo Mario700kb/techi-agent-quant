@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import threading
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
 
@@ -198,6 +200,28 @@ def test_a_price_inside_a_recorded_text_never_leaves(client: TestClient) -> None
     assert "the swing at [price]" in json.dumps(tools.invoke(_call(client), "get_signal_rejections", {}))
     kept = {"at": "2026-12-28T12:00:57.123456+00:00", "v": 1234.5, "id": "3.41.0"}
     assert tools._texts(kept) == kept and tools._texts("at 4,123.45 or 4123.5") == "at [price] or [price]"
+
+
+@pytest.mark.parametrize("raised", [
+    lambda m: cv.VersionError(422, "nope", m), lambda m: HTTPException(409, m), lambda m: tools.ToolRefused("nope", m),
+])  # fmt: skip
+def test_the_reason_of_a_refusal_passes_the_data_rules_too(client: TestClient, monkeypatch: pytest.MonkeyPatch, raised: Any) -> None:
+    def said(kind: str, name: str, text: str) -> str:
+        def fail(*_: Any) -> Any:
+            raise raised(text)
+
+        tool = tools.BY_NAME[name]
+        monkeypatch.setitem(tools.BY_NAME, name, dataclasses.replace(tool, run=fail))
+        with pytest.raises(tools.ToolRefused) as error:
+            tools.invoke(_call(client, kind), name, {})
+        return error.value.message
+
+    general = "get_system_status"
+    research = next(t.name for t in tools.TOOLS if "research" in t.kinds and t.args is tools.NoArgs)
+    assert "4123.5" not in said("general", general, "the swing at 4123.5 is too far")
+    assert "gc_volume" not in said("general", general, "gc_volume was high")
+    assert "2026-08-20" not in said("research", research, "it failed on 2026-08-20")
+    assert said("general", general, "try again later") == "try again later"
 
 
 def test_there_is_no_order_or_approval_tool(client: TestClient) -> None:

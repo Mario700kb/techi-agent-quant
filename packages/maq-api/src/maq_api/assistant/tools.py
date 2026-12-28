@@ -545,8 +545,27 @@ def _texts(value: Any) -> Any:
     return LEVEL.sub("[price]", value) if isinstance(value, str) else value
 
 
+def _refusal(call: Call, error: ToolRefused) -> ToolRefused:
+    """The reason of a refusal can quote a stored record: it passes the same rules as an answer, or only its code is told."""
+    message = str(_texts(error.message))
+    try:
+        firewall.check({"message": message}, "generator" if call.kind == RESEARCH else "assistant")
+        held = call.kind == RESEARCH and firewall.first_leak(message) is not None
+    except firewall.FirewallRefused:
+        held = True
+    return ToolRefused(error.code, "the reason is held back by the data rules" if held else message)
+
+
 def invoke(call: Call, name: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    """The only entrance. The permission is read now, from the stored settings: what a caller believes does not matter."""
+    """The only entrance. What leaves it, an answer or a refusal, passed the data rules."""
+    try:
+        return _invoke(call, name, arguments)
+    except ToolRefused as error:
+        raise _refusal(call, error) from None
+
+
+def _invoke(call: Call, name: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """The permission is read now, from the stored settings: what a caller believes does not matter."""
     tool = BY_NAME.get(name)
     if tool is None or call.kind not in tool.kinds:
         raise ToolRefused("unknown_tool", "this chat has no tool of that name")

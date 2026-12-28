@@ -4,8 +4,9 @@ Revision ID: 0028_ai_assistant
 Revises: 0027_account_type_ea_magic
 Create Date: 2026-12-28
 
-Three new tables; no existing table or row changes, so the previous release runs on this schema unchanged. The assistant's
-settings are a versioned document (``config_versions``), and its decisions are entries of the audit chain: neither is here.
+Three new tables; no existing table or row changes. An older api image refuses a newer schema all the same: a rollback runs
+the downgrade to 0027 with THIS image first (deploy/runbooks/migration-0028.md). The assistant's settings are a versioned
+document (``config_versions``), and its decisions are entries of the audit chain: neither is here.
 
 The downgrade drops the tables. With recorded tasks it is refused unless ``MAQ_ALLOW_DROP_ASSISTANT_TASKS=<count>``.
 """

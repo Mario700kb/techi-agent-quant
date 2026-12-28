@@ -20,7 +20,8 @@ One "AI" button on every page. It opens the chat as a drawer and closes it again
 | Tables (migration `0028_ai_assistant`) | conversations, messages, tasks |
 
 Nothing was rebuilt: a tool calls a handler or service that already existed. Server switch: `MAQ_API_ASSISTANT` (`TECHI_ASSISTANT` on the host), off by
-default. While it is off only `GET /assistant/state` answers and the dashboard shows no button.
+default. While it is off only `GET /assistant/state` answers and the dashboard shows no button. Installation and rollback:
+[migration-0028.md](../../deploy/runbooks/migration-0028.md).
 
 ## 2. The connection to Claude: open decision
 
