@@ -158,7 +158,7 @@ def test_every_other_end_has_its_own_code(box: Box, steps: list[dict[str, Any]],
     assert (last.type, last.code) == (kind, code)
     if len(steps) > 1 and "rate_limit_info" in steps[1]:
         assert last.resets_at is not None and last.resets_at.year == 2026
-    assert box.runner.turn is None and box.runner.busy.acquire(timeout=8)
+    assert box.runner.busy.acquire(timeout=8) and box.runner.turn is None  # the last event is read before the program has ended
 
 
 @pytest.mark.parametrize(("status", "code", "billing"), [

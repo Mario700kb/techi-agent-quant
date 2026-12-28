@@ -250,4 +250,5 @@ def test_every_reader_of_primary_is_known() -> None:
 
 
 #: modules of the Intraday side, the dashboard and the host tools: they read primary by design
-INTRADAY = {"app.py", "assistant/tools.py", "context.py", "fusion2/overview.py", "fusion2/shadow.py", "routes/config_center.py", "routes/control_state.py", "routes/crypto.py", "routes/factory.py", "routes/operator.py", "routes/strategy_router.py", "routes/system.py", "routes/terminals.py", "routes/trading.py", "scheduling/runtime.py", "services/mt5_candles.py", "services/trade_views.py", "views.py"}  # fmt: skip
+#: (assistant/reads.py lists both terminals: primary from here, the other one from its own monitor)
+INTRADAY = {"app.py", "assistant/reads.py", "assistant/tools.py", "context.py", "fusion2/overview.py", "fusion2/shadow.py", "routes/config_center.py", "routes/control_state.py", "routes/crypto.py", "routes/factory.py", "routes/operator.py", "routes/strategy_router.py", "routes/system.py", "routes/terminals.py", "routes/trading.py", "scheduling/runtime.py", "services/mt5_candles.py", "services/trade_views.py", "views.py"}  # fmt: skip
