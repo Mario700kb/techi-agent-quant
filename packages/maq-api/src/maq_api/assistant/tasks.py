@@ -280,7 +280,7 @@ def _link(row: AssistantTask) -> str | None:
 
 def _verdict(db: Session, row: AssistantTask, others: list[AssistantTask]) -> dict[str, Any] | None:
     """How a recommendation ended: what the operator recorded, else what its newest conclusive test showed. A development candidate is
-    not a proof that the idea works; a cancelled or technically failed test never hides one that ended."""
+    not a proof that the idea works; a cancelled, limited or technically failed test never hides one that ended."""
     if (row.result or {}).get("recorded"):
         return dict((row.result or {})["recorded"])
     open_end: dict[str, Any] | None = None
@@ -290,7 +290,7 @@ def _verdict(db: Session, row: AssistantTask, others: list[AssistantTask]) -> di
         if end is not None:
             found = {"no_candidate": "did_not_work", None: "not_tested"}.get(end[1], "undetermined")
             said = {"outcome": found, "source": "campaign", "campaign": key, "note": end[1] or "cancelled", "at": t.decided_at}
-            if end[1] not in (None, "inconclusive"):
+            if end[1] not in (None, "inconclusive", "limit_reached"):
                 return said
             open_end = open_end or said
     return open_end
@@ -509,9 +509,13 @@ def _registration(db: Session, ctx: Any, row: AssistantTask, actor: str) -> dict
 
 def _register_and_test(db: Session, ctx: Any, row: AssistantTask, actor: str) -> dict[str, Any]:
     """One transaction: the version, its hypothesis (recorded before any evidence exists) and the started campaign, or nothing."""
+    from maq_api.assistant.drafting import same_rules
+    from maq_api.factory.spec import load
     from maq_api.services import research_hypotheses as hypotheses
 
-    version, created = _register(db, row, actor)
+    draft = db.get(StrategyDraft, row.params["draft_id"])  # another draft with the same rules may have been approved since this one was prepared
+    twin = same_rules(db, load(draft.spec)) if draft is not None else None
+    version, created = _register(db, row, actor) if twin is None else (twin, False)
     if not created:  # it may have been tested: a hypothesis written now would stand after its evidence
         raise TaskRefused(409, "already_registered", "these rules are registered already: propose a backtest of the version instead")
     made = hypotheses.create(db, actor, {**row.params["hypothesis"], "applies_to": [version]})

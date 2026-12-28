@@ -7,6 +7,8 @@ rules, a tested mechanism, earlier studies) goes to the operator's card, never i
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Final, Literal
@@ -108,6 +110,11 @@ def _origin(db: Session, recommendation_id: str | None) -> None:
             raise ToolRefused("unknown_recommendation", "no recommendation has this id")
 
 
+def note_of(session: str | None) -> str:
+    """What a draft says about its origin: how the one draft of a session is found again."""
+    return f"assistant {session or ''}".strip()
+
+
 def session_text(brief: Mapping[str, Any]) -> str:
     """Built from the brief's closed values only."""
     from maq_api.research import styles
@@ -133,11 +140,48 @@ def brief_problem(brief: Mapping[str, Any], spec: Mapping[str, Any], template_id
 
 
 # ------------------------------------------------------------------------------------------- what the platform knows about it
-def same_rules(db: Session, spec: Any) -> str | None:
-    """The registered version with the same rules, whatever its name, text or condition order (the generator's own check)."""
-    from maq_api.factory import candidates, dynamic_registry
+_FLIP: Final = {"gt": "lt", "lt": "gt", "ge": "le", "le": "ge", "cross_above": "cross_below", "cross_below": "cross_above"}
 
-    return dynamic_registry._registered_fingerprints(db, None).get(candidates.rule_fingerprint(spec))
+
+def rules_identity(spec: Any) -> str:
+    """The rules by what they compute. A session names its indicators itself, so a name says nothing: every reference is replaced by the
+    definition (``candidates.rule_fingerprint`` compares names, which is right for the generator's fixed catalog only)."""
+    d = spec.model_dump(mode="json", exclude_none=True)
+    known = d["indicators"]
+
+    def meaning(value: Any, seen: tuple[str, ...] = ()) -> Any:
+        if isinstance(value, str) and value in known and value not in seen:
+            return {k: meaning(v, (*seen, value)) for k, v in known[value].items()}
+        if isinstance(value, dict):
+            return {k: meaning(v, seen) for k, v in value.items()}
+        return value
+
+    def text(value: Any) -> str:
+        return json.dumps(value, sort_keys=True)
+
+    def condition(c: dict[str, Any]) -> str:
+        c = {k: v if k == "op" else meaning(v) for k, v in c.items()}
+        if c["op"] in _FLIP and not isinstance(c["right"], (int, float)) and text(c["left"]) > text(c["right"]):
+            c = {"op": _FLIP[c["op"]], "left": c["right"], "right": c["left"]}
+        return text(c)
+
+    entries = sorted(text([e["side"], sorted({condition(c) for c in e["all"]}), meaning(e.get("once_per"))]) for e in d["entries"])
+    body = [d["instrument"], d["timeframe"], entries, meaning(d["exits"]), d.get("filters"), d.get("entry_conflict")]
+    return hashlib.sha256(text(body).encode()).hexdigest()
+
+
+def same_rules(db: Session, spec: Any) -> str | None:
+    """The registered version with the same rules on the same chart, whatever its names, texts or condition order."""
+    from maq_api.factory.spec import load
+
+    mine, v = rules_identity(spec), FactoryStrategyVersion
+    for row in db.scalars(select(v).where(v.instrument == spec.instrument, v.timeframe == spec.timeframe)):
+        try:
+            if rules_identity(load(row.spec)) == mine:
+                return row.id
+        except (ValueError, KeyError):  # a version of a format this release cannot read
+            continue
+    return None
 
 
 def diversity(db: Session, spec: Mapping[str, Any]) -> dict[str, Any]:

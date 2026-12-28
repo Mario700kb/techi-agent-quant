@@ -348,7 +348,7 @@ def _new_draft(call: Call, args: NewDraft) -> Any:
         same = drafting.same_rules(db, spec)
         if same is not None:
             raise ToolRefused("same_rules", f"these rules are already registered as {same}: a copy is not a new idea")
-        note = f"assistant {call.conversation_id or ''}".strip()
+        note = drafting.note_of(call.conversation_id)
         audit.lock_chain(db)  # after the long read: two calls cannot both count the same drafts or take the same name
         call.still_wanted()
         if call.brief is not None and db.scalar(select(StrategyDraft.id).where(StrategyDraft.note == note).limit(1)) is not None:

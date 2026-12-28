@@ -565,11 +565,11 @@ def test_one_draft_has_one_first_test(client: TestClient, connected: Callable[..
 
 
 def test_a_later_cancelled_test_hides_no_result(monkeypatch: pytest.MonkeyPatch) -> None:
-    ends = {"rc-0001": ("completed", campaigns.NO_CANDIDATE), "rc-0002": ("cancelled", None), "rc-0003": ("completed", "INCONCLUSIVE")}
+    ends = {"rc-0001": ("completed", campaigns.NO_CANDIDATE), "rc-0002": ("cancelled", None), "rc-0003": ("completed", "INCONCLUSIVE"), "rc-0004": ("stopped_limit", None)}
     monkeypatch.setattr(tasks, "_campaign", lambda _, key: ends[key])
-    rows = [AssistantTask(kind="register_and_test", params={}, result={"campaign": k}) for k in ("rc-0003", "rc-0002", "rc-0001")]
+    rows = [AssistantTask(kind="register_and_test", params={}, result={"campaign": k}) for k in ("rc-0004", "rc-0003", "rc-0002", "rc-0001")]
     advice = AssistantTask(kind="recommendation", params={}, result=None)
-    assert [tasks._verdict(None, advice, r)["outcome"] for r in (rows, rows[:2], rows[1:2])] == ["did_not_work", "undetermined", "not_tested"]  # type: ignore[arg-type, index]
+    assert [tasks._verdict(None, advice, r)["outcome"] for r in (rows, rows[:3], rows[2:3])] == ["did_not_work", "undetermined", "not_tested"]  # type: ignore[arg-type, index]
 
 
 def test_a_session_that_cannot_start_ends_and_blocks_nothing(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any],  # noqa: F811
@@ -643,3 +643,77 @@ def test_events_of_a_closed_module_stay_out_of_the_review(client: TestClient) ->
 @pytest.mark.parametrize("text", ["4123.5", "4,123.25", "4123.123456", "104123.50"])
 def test_a_price_in_a_text_is_replaced(text: str) -> None:
     assert tools._texts({"m": f"the swing at {text} held"}) == {"m": "the swing at [price] held"}
+
+
+# ------------------------------------------------------------------------------------------------ findings of the second review
+def _named(ready: dict[str, Any], client: TestClient, **change: Any) -> Any:  # noqa: F811
+    from maq_api.factory.spec import load
+
+    with _ctx(client).database.session() as db:
+        template = campaigns._spec_of(db, ready["versions"][0])
+    return load({**template, "strategy_id": "SF-XAU-M5-CC-009", **{k: IDEA[k] for k in ("indicators", "entries", "exits")}, **change})
+
+
+def test_rules_are_compared_by_what_they_compute(client: TestClient, ready: dict[str, Any]) -> None:  # noqa: F811
+    first = drafting.rules_identity(_named(ready, client))
+    text = json.dumps({k: IDEA[k] for k in ("indicators", "entries", "exits")})
+    renamed = json.loads(text.replace("ema21", "avg").replace("atr2", "vol"))
+    assert drafting.rules_identity(_named(ready, client, **renamed, strategy_id="SF-XAU-M5-CC-010", description="Other words, long enough.")) == first
+    turned = [{"side": "buy", "all": [{"left": "ema21", "op": "lt", "right": "close"}, {"left": "ema21", "op": "ge", "right": "low"}]}]
+    assert drafting.rules_identity(_named(ready, client, entries=turned)) == first  # a > b is b < a, in any order
+    slower = {**IDEA["indicators"], "ema21": {"kind": "ema", "period": 200, "source": "close"}}  # the old name with another meaning
+    assert drafting.rules_identity(_named(ready, client, indicators=slower)) != first
+    assert drafting.rules_identity(_named(ready, client, entries=[{**IDEA["entries"][0], "side": "sell"}])) != first
+
+
+def test_the_same_rules_under_two_names_get_one_first_test(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any]) -> None:  # noqa: F811
+    chat, waiting = _chat(client), []
+    for n, avg in enumerate(("ema21", "avg")):
+        rules = json.loads(json.dumps({k: IDEA[k] for k in ("indicators", "entries", "exits")}).replace("ema21", avg))
+        connected(_writes(strategy_id=f"SF-XAU-M5-CC-02{n}", **rules), enable=n == 0)
+        brief = _brief(client, chat)
+        _confirm(client, brief)
+        draft = _until(client, brief["id"], "draft")["result"]["draft_id"]
+        waiting.append(tools.invoke(_operator(client, ready, chat), "propose_draft_test", {"draft_id": draft, "reason": "A first counted test of the idea."})["data"])
+    first = _approve(client, _task(client, waiting[0]["task_id"]))
+    assert first.status_code == 200
+    _drive(client, ready, first.json()["result"]["campaign"])
+    assert _approve(client, _task(client, waiting[1]["task_id"])).json()["error"] == "already_registered"
+    with _ctx(client).database.session() as db:
+        assert len(campaigns.listing(db)) == 1 and len(research_hypotheses.listing(db)) == 1
+
+
+def test_a_withdrawn_brief_never_starts_again(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any]) -> None:  # noqa: F811
+    connected(_say("x"))
+    brief = _brief(client, _chat(client))
+    keep = _ctx(client).assistant._keep_brief
+    for state, new, end in (("cancelled", tasks.QUEUED, "cancelled"), ("cancelled", tasks.FAILED, "cancelled"), ("cancelled", tasks.DONE, "cancelled"),
+                            ("running", tasks.QUEUED, tasks.QUEUED)):  # fmt: skip
+        with _ctx(client).database.session() as db:
+            db.execute(update(AssistantTask).where(AssistantTask.id == brief["id"]).values(status=state))
+        keep(brief["id"], new, {"reason": "plan_limit"})
+        with _ctx(client).database.session() as db:
+            assert db.get(AssistantTask, brief["id"]).status == end  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize("lost", ["killed", "unchecked"])
+def test_a_stored_draft_is_never_lost(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any], lost: str, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    connected(_writes())
+    if lost == "unchecked":
+        monkeypatch.setattr(drafting, "brief_result", lambda *_, **__: 1 / 0)
+    chat = _chat(client)
+    brief = _brief(client, chat)
+    _confirm(client, brief)
+    seen = _until(client, brief["id"], "draft", "failed")
+    with _ctx(client).database.session() as db:
+        draft = db.scalar(select(StrategyDraft).where(StrategyDraft.note.like("assistant %")))
+        assert draft is not None
+        if lost == "killed":  # the process ended before the brief was written
+            db.execute(update(AssistantTask).where(AssistantTask.id == brief["id"]).values(status=tasks.RUNNING, result={"session": draft.note[10:]}))
+        wanted = draft.id
+    if lost == "killed":
+        _ctx(client).assistant.recover()
+        seen = _task(client, brief["id"])
+    assert (seen["state"], seen["reason"]) == ("failed", "interrupted" if lost == "killed" else "runtime_failed")
+    assert seen["result"]["draft_id"] == wanted and seen["link"] == "/strategies"
+    assert wanted in client.get(f"{URL}/conversations/{chat}").json()["messages"][-1]["text"]

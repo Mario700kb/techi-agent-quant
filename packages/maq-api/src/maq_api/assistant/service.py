@@ -21,7 +21,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from maq_api.assistant import config, connection, drafting, mcp, tasks, tools
-from maq_api.db.models import AssistantConversation, AssistantMessage, AssistantTask, new_id
+from maq_api.db.models import (
+    AssistantConversation,
+    AssistantMessage,
+    AssistantTask,
+    StrategyDraft,
+    new_id,
+)
 from maq_api.research import firewall
 from maq_api.security import audit
 
@@ -324,7 +330,7 @@ class Assistant:
             try:
                 closed = [p for p in ("drafts", "record") if getattr(settings.permissions, p) == config.OFF]
                 tasks.claim(db, row, tasks.FAILED if closed else tasks.RUNNING, row.decided_by, now, tasks.QUEUED)
-                row.result = {"reason": "permission_off"} if closed else None
+                row.result = {"reason": "permission_off"} if closed else {"session": turn.conversation_id}
                 brief = {k: row.params[k] for k in ("instrument", "timeframe", "style", "mechanism", "template_version_id")}
                 db.commit()
             except BaseException:
@@ -363,9 +369,9 @@ class Assistant:
 
     def _keep_brief(self, task_id: str, new: str, result: dict[str, Any]) -> None:
         with self.ctx.database.session() as db:
-            row = tasks.get(db, task_id)
-            if row.status != tasks.RUNNING and not (row.status == "cancelled" and new != tasks.DONE):
-                return  # the operator withdrew it: a draft that was stored meanwhile stays a draft in the Strategy Manager
+            row = db.get(AssistantTask, task_id, with_for_update=True)  # the operator's withdrawal waits for this, or this for it
+            if row is None or not (row.status == tasks.RUNNING or row.status == new == "cancelled"):
+                return  # the operator withdrew it: it never starts again, and a draft stored meanwhile stays in the Strategy Manager
             row.status, row.result = new, result
             if new != tasks.QUEUED and row.conversation_id is not None:
                 notice(db, row.conversation_id, _brief_notice(row, result), [row.id])
@@ -506,7 +512,12 @@ class Assistant:
             with self.ctx.database.session() as db:
                 db.execute(update(AssistantMessage).where(AssistantMessage.status == "streaming").values(status="failed"))
                 for row in db.scalars(select(AssistantTask).where(AssistantTask.kind == tasks.BRIEF, AssistantTask.status == tasks.RUNNING)):
-                    row.status, row.result = tasks.FAILED, {"reason": "interrupted"}  # never repeated without the operator
+                    session = (row.result or {}).get("session")
+                    draft = db.scalar(select(StrategyDraft.id).where(StrategyDraft.note == drafting.note_of(session)).limit(1)) if session else None
+                    row.status = tasks.FAILED  # never repeated without the operator
+                    row.result = {"reason": "interrupted", **({"draft_id": draft} if draft else {})}
+                    if row.conversation_id is not None:
+                        notice(db, row.conversation_id, _brief_notice(row, row.result), [row.id])
                 purge(db)
         except Exception:
             log.exception("assistant start-up clean-up failed")
@@ -558,6 +569,8 @@ def notice(db: Session, conversation_id: str, text: str, about: list[str]) -> No
 def _brief_notice(row: AssistantTask, result: dict[str, Any]) -> str:
     if "draft_id" not in result:
         return f"The research session of '{row.title}' ended without a draft ({result['reason']})."
+    if "card" not in result:
+        return f"The research session of '{row.title}' did not end properly ({result['reason']}). Its draft is stored (draft_id {result['draft_id']}) and was not checked."
     seen = result["card"].get("diversity") or {}
     return (f"The research session stored the draft {result['strategy']} (draft_id {result['draft_id']}). Can the data run it: "
             f"{'yes' if result['card']['feasibility']['possible'] else 'no'}. Seen before: {seen.get('level')}, "
