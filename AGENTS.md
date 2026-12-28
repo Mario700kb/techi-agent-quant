@@ -176,7 +176,8 @@ Rules:
   needs that decision; no deployment without its own approval.
 - **Opened on 2026-12-28 for development only** (operator, written, OD-58): the global AI assistant
   (`docs/phase-3/AI_ASSISTANT.md`). Claude answers through the official
-  program on the server with the operator's subscription (OD-59), never through paid API use; installation needs its own approval.
+  program on the server with the operator's subscription (OD-59), never through paid API use; installed 2026-12-28, every
+  further installation needs its own approval.
 - **FINALIZATION MODE:** work means operating, verifying and recording what exists:
   - research campaigns from the dashboard;
   - registrations through the existing routes;

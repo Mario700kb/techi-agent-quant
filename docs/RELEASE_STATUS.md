@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03390_RC1_DEPLOYMENT.json`](evidence/deploy/V03390_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03400_RC1_DEPLOYMENT.json`](evidence/deploy/V03400_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.39.0-rc1: the Controls page in six sections and the read-only OD-07 results in the dashboard; nothing that trades changes** |
-| Commits | `4c8b811`; `c95d906`; `6370d0d`; `342a393` |
-| Image digests (short) | api `ce377133`, research_engine `0fa75b85`, research_worker `da802348` |
+| Release | **v03.40.0-rc1: the global AI assistant with the official Claude Code on the server; nothing that trades changes** |
+| Commits | `87514177`; `fcfb7450`; `c04d54e7`; `d899c322`; `54c1987b` |
+| Image digests (short) | api `773aea10`, assistant `7cedb687`, research_engine `0fa75b85`, research_worker `da802348` |
 | Sandbox / engine identity | not recorded in this deployment record |
-| Backups | techi-backup-20261228T120908Z (verified by techi-deploy) |
-| Rollback target | release-v033900/timer.sh rollback, then software.sh rollback (previous api image and dashboard 04d3cf5d3dfe) |
+| Backups | techi-backup-20261228T184911Z (verified by techi-deploy) |
+| Rollback target | release-v034001/software.sh rollback (schema back to 0027, previous api image and dashboard e7ee46c19e7c, assistant container removed; conversations and tasks are lost, audit entries stay) |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->

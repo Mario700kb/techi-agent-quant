@@ -1,0 +1,37 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.40.0-rc1: the global AI assistant with the official Claude Code on the server; nothing that trades changes",
+ "release_commit": "54c1987b09f5 (API, dashboard, assistant container); research worker and engine stay at 1fb7916ca82a",
+ "commits": [
+  "87514177",
+  "fcfb7450",
+  "c04d54e7",
+  "d899c322",
+  "54c1987b"
+ ],
+ "approval": "operator, 2026-12-28 (chat): \"po, miratoj instalimin e v03.40.0-rc1 (54c1987b) në techi-bot\": database migration, one API restart, new dashboard, new container techi-assistant",
+ "images": {
+  "api": "sha256:773aea1039ff93851d7f139da1f7990d8531622c829dcddd425d6968ff1e9684 (commit 54c1987b09f5; grype 0 critical)",
+  "assistant": "sha256:7cedb687dee650e1ecdc39cc8802049802f2e4e741c1aba8be4ca27867369ac3 (new; Claude Code 2.1.352, unmodified; grype 0 critical)",
+  "research_worker": "sha256:da802348e6b34f964763285a77e8a38f6d442ebb33c3db5817d49cbbb9c025bb (unchanged)",
+  "research_engine": "sha256:0fa75b8537e4dbaf1699567ab8968f9ecdd7d96caf18611373d66232a3011d60 (unchanged)",
+  "others": "unchanged (mt5, mt5-ea, postgres, proxy)"
+ },
+ "previous_images": {
+  "api": "sha256:ce37713303ad2dcddf8ef5a645d894306037493fbedb4ed6ecc5559fdfb4579e (v03.39.0-rc1)"
+ },
+ "dashboard": "release 3819c5abde8a (previous e7ee46c19e7c)",
+ "settings": "TECHI_ASSISTANT=1, TECHI_ASSISTANT_URL (the container's name); compose.onprem.yaml and deploy.py of the commit, compose.assistant.yaml new",
+ "qa": "Full CI (52357745569), Security (52357749996) and Fast (52357736550) success on 54c1987b. Two independent reviews (12 and 8 findings) and one automatic finding, all fixed. A real conversation with Claude in a browser on synthetic data: tools, memory, stop, a refused trading tip, a file mention that shows nothing. Both images rehearsed together; migration and way back on a throw-away PostgreSQL 18.7. On the host: dry runs of installation and rollback, every installed Python file against its recorded sha256, the package proof",
+ "migration": "0028_ai_assistant (three new tables; no existing row changed)",
+ "backups": [
+  "techi-backup-20261228T184911Z (verified by techi-deploy)"
+ ],
+ "deploy": "2026-12-28, gold market open, installed when no position was open and no analysis ran (it waited for one Scalping position): 18:50:56Z api container recreated, once; 18:51:07Z dashboard switched; 18:51:09Z container techi-assistant started",
+ "observation": "5 minutes (to 18:56:20Z): clean, 0 restarts, 0 error lines, no 5xx answer",
+ "post_checks": "all 209 earlier Scalping positions identical; the one difference is a position Scalping P6 opened itself at 18:56:06Z after the restart. Every other recorded fact identical; only the api changed and techi-assistant is new; locks True/False/False. The assistant's container reaches the provider and cannot resolve the database or a terminal; it says not_signed_in. Sign-in page in a browser: no console message. The pages behind the sign-in were not opened by the installer",
+ "rollback": "release-v034001/software.sh rollback (schema back to 0027, previous api image and dashboard e7ee46c19e7c, assistant container removed; conversations and tasks are lost, audit entries stay)",
+ "open": [
+  "the operator's own sign-in to Claude on the server, then the final test: conversation, authorized reading, the operator's computer switched off, subscription and not API billing"
+ ]
+}

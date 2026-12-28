@@ -1,7 +1,7 @@
 # The global AI assistant
 
-Operator directive of 2026-12-28 ([OD-58](DECISIONS.md#od-58)); connection to Claude: [OD-59](DECISIONS.md#od-59). Status: developed, not
-installed. It answers only after the installation and the operator's own sign-in on the server.
+Operator directive of 2026-12-28 ([OD-58](DECISIONS.md#od-58)); connection to Claude: [OD-59](DECISIONS.md#od-59). Status: installed on
+2026-12-28 with v03.40.0-rc1 ([record](../evidence/deploy/V03400_RC1_DEPLOYMENT.json)). It answers only after the operator's own sign-in on the server.
 
 ## 1. What it is
 

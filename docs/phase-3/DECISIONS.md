@@ -1164,8 +1164,8 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-DATA-4 | P1 | 2010-2017 becomes development data | OD-18, OD-39 | **DECIDED 2026-12-23**, prepared, not active: HistData 2010-01 to 2017-11 without March 2013 is development only, for good; 2018-2021 and 2024-2025 are robustness; 2022-2023 stays validation; gates unchanged; [details](#od-data-4) |
 | OD-49 | P1 | Scalping PAPER: the operator's own risk values (protocol 5) | OD-46, AQ #31 | **DECIDED 2026-12-23** (operator): the limits of 2026-12-19 stay with protocols 1 to 4; protocol 5 takes its risk limits from the operator's configuration only. Virtual account; every lock unchanged; [details](#od-49) |
 | OD-52 | P1 | Scalping PAPER: a quicker trend and a checked entry (protocol 6) | OD-49, AQ #31 | **DECIDED 2026-12-24** (operator): PAPER only; it starts with the operator's activation; [details](#od-52) |
-| OD-58 | P1 | Global AI assistant: tools, approvals, settings; which provider route | D-33, 3.1B OD-1 | **PARTLY DECIDED 2026-12-28** (operator): development approved; the provider route is OD-59; **open:** the installation; [details](#od-58) |
-| OD-59 | P1 | Claude for the assistant: the official program on the server with the operator's subscription | OD-58 | **DECIDED 2026-12-28** (operator): server-side Claude Code, no API key, no paid API use; **open:** the installation and the operator's sign-in; [details](#od-59) |
+| OD-58 | P1 | Global AI assistant: tools, approvals, settings; which provider route | D-33, 3.1B OD-1 | **PARTLY DECIDED 2026-12-28** (operator): development approved; the provider route is OD-59; installed the same day; **open:** the review of the Figma states; [details](#od-58) |
+| OD-59 | P1 | Claude for the assistant: the official program on the server with the operator's subscription | OD-58 | **DECIDED 2026-12-28** (operator): server-side Claude Code, no API key, no paid API use; installed the same day; **open:** the operator's sign-in; [details](#od-59) |
 | OD-57 | P2 | Closing general development; edge discovery, cycle 1 | OD-56, OD-07 (stays open) | **DECIDED 2026-12-27** (operator): one volatility run (**NO-GO**), research by mechanism first; no candidate; v03.38.0-rc2 installed, technical phase closed; [details](#od-57) |
 | OD-56 | P2 | From general development to measuring value: a probability in every AI answer, one volatility check, no new modules | OD-07 (stays open), OD-55 | **DECIDED 2026-12-27** (operator): developed in LAB; no installation and no historical run; [details](#od-56) |
 | OD-55 | P2 | Multi-asset: history export, 7 swap nights, first study written | OD-54 | **DECIDED 2026-12-27** (operator): export for internal research and the swap correction; the study was approved and run once the same day: **NO-GO**; [details](#od-55) |
@@ -1929,7 +1929,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   Fusion, risk, OD-07, MT5 or the DEMO and REAL locks.
 - **Built:** [AI_ASSISTANT.md](AI_ASSISTANT.md).
 - **The provider route** was open here and is decided in [OD-59](#od-59).
-- **Open:** the review of the Figma states, and the installation.
+- **Installed on 2026-12-28** with [v03.40.0-rc1](../evidence/deploy/V03400_RC1_DEPLOYMENT.json). **Open:** the review of the Figma states.
 
 <a id="od-59"></a>
 ### OD-59 · [P1] Claude for the assistant: on the server, with the operator's subscription (2026-12-28)
@@ -1943,7 +1943,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   ([section 2](AI_ASSISTANT.md)).
 - **Built:** a container of its own, the client in the api, sign-in state, limits and recovery. `CONNECTION_RELEASED = True`; `API_BILLING_RELEASED` stays False.
 - **3.1B OD-1, condition 1** (the vendor documents the use) is met for this assistant only. The five Intraday agents keep their API accounts.
-- **Open:** the installation, and then the operator's sign-in.
+- **Installed on 2026-12-28** with [v03.40.0-rc1](../evidence/deploy/V03400_RC1_DEPLOYMENT.json) (operator's written approval). **Open:** the operator's sign-in.
 
 <a id="od-57"></a>
 ### OD-57 · [P2] Closing general development; edge discovery, cycle 1 (2026-12-27)
