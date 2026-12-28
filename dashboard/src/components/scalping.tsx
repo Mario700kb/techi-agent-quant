@@ -111,7 +111,7 @@ export function TickStreamCard({ stream }: { stream: TickStreamView }) {
 type Dialog = "activate" | "stop" | "emergency" | null;
 
 /** Activate, stop new entries, emergency stop: the engine's own controls, wherever they are shown. */
-export function ScalpingStops({ view }: { view: ScalpingView }) {
+export function ScalpingStops({ view, named = false }: { view: ScalpingView; /** On a page with the stops of another engine: say whose they are. */ named?: boolean }) {
   const t = useT();
   const [dialog, setDialog] = useState<Dialog>(null);
   const running = view.status === "running";
@@ -122,12 +122,13 @@ export function ScalpingStops({ view }: { view: ScalpingView }) {
   return (
     <>
       <div data-keep="stop" className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2 [&>button:last-child]:max-sm:col-span-2">
+        {named && <span className="text-sm font-medium text-ink max-sm:col-span-2">{t("Scalping")}</span>}
         {/* neutral on purpose: a filled coral button never stands next to the emergency stop */}
         <Button size="lg" disabled={!canActivate} onClick={() => setDialog("activate")}
           title={canActivate ? undefined : t("Activation needs every condition met and the engine not running.")}>{offered ? t("Activate protocol {p}…", { p: offered }) : t("Activate")}</Button>
-        <Button size="lg" disabled={!running} onClick={() => setDialog("stop")}><Icon name="pause" size={16} /><T>Stop new entries</T></Button>
+        <Button size="lg" disabled={!running} onClick={() => setDialog("stop")} label={named ? t("Stop new entries: {engine}", { engine: "Scalping" }) : undefined}><Icon name="pause" size={16} /><T>Stop new entries</T></Button>
         <i className="mx-2 hidden h-10 w-px bg-line sm:block" aria-hidden />
-        <Button size="lg" tone="danger" disabled={!canEmergency} onClick={() => setDialog("emergency")}><Icon name="stop" size={16} /><T>Emergency stop</T></Button>
+        <Button size="lg" tone="danger" disabled={!canEmergency} onClick={() => setDialog("emergency")} label={named ? t("Emergency stop: {engine}", { engine: "Scalping" }) : undefined}><Icon name="stop" size={16} /><T>Emergency stop</T></Button>
       </div>
       {dialog === "activate" && <ActivateDialog view={view} onClose={() => setDialog(null)} />}
       {dialog === "stop" && <StopDialog view={view} emergency={false} onClose={() => setDialog(null)} />}

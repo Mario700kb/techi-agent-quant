@@ -176,7 +176,7 @@ export function CryptoStops({ health }: { health: CryptoHealth }) {
     run: (r) => aiConfig.setCryptoHalt(r, false),
   });
   return (
-    <div className="space-y-2 text-sm">
+    <div data-keep="stop" className="space-y-2 text-sm">
       <div className="flex flex-wrap items-center gap-2 lg:justify-end">
         {!halt?.crypto && <Button size="lg" onClick={() => setStopping(true)}><span className="text-rose-400"><Icon name="stop" size={16} /></span>{t("Stop crypto")}</Button>}
         {halt?.crypto && <Button size="lg" onClick={resume}>{t("Resume crypto")}</Button>}

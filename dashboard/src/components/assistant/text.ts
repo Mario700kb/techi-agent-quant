@@ -1,6 +1,6 @@
 // The words of the AI Assistant for the codes the server sends. An unknown code is shown as the server wrote it.
 import { ApiError } from "../../api/client";
-import type { AssistantBlock, AssistantConnection, AssistantKind, AssistantMessage, AssistantTask, AssistantTurnStatus } from "../../api/types";
+import type { AssistantBlock, AssistantCard, AssistantConnection, AssistantKind, AssistantMessage, AssistantOutcome, AssistantProfile, AssistantRecommendation, AssistantTask, AssistantTaskKind, AssistantTaskOutcome, AssistantTaskState, AssistantTurnStatus } from "../../api/types";
 import type { Vars } from "../../lib/i18n";
 import type { Tone } from "../../lib/status";
 
@@ -59,6 +59,24 @@ export const REASON: Record<string, string> = {
   campaign_refused: "The research record refuses this backtest as it is prepared.",
   registration_refused: "The strategy registry refuses this draft.",
   permission_off: "This permission is switched off in the assistant's settings.",
+  platform_changed: "The release or the settings changed since this was prepared. Ask the assistant to prepare it again.",
+  test_quota: "The limit of counted tests in 7 days would be passed. You choose it in the settings.",
+  draft_quota: "The limit of drafts in 24 hours is reached. You choose it in the settings.",
+  draft_changed: "The draft changed since this was prepared. Ask the assistant to prepare it again.",
+  confirm_needed: "A stopped campaign cannot be resumed: confirm it once more.",
+  needs_approval: "This needs an approval with password and code.",
+  still_open: "Decide this task first.",
+  not_accepted: "Only an accepted recommendation has an outcome.",
+  already_registered: "These rules are registered already. Ask for a backtest of the registered version instead.",
+  paid_campaign: "This campaign can use the paid API. Resume it on its own page.",
+  chat_closed: "An earlier research chat can only be read. Start a new chat.",
+};
+/** Why a task failed or waits (``reason``). */
+export const TASK_REASON: Record<string, string> = {
+  ...REASON,
+  no_draft: "The research session ended without a draft that passes the checks.", interrupted: "It was interrupted, for example by a restart. Nothing goes on by itself.",
+  timeout: "The time limit was reached.", same_rules: "These rules were tested already, so no draft was kept.", paused: "The campaign is paused. It goes on when you resume it.",
+  cancelled: "It was stopped before it ended.",
 };
 
 export const codeOf = (error: unknown) => (error instanceof ApiError ? (error.detail as { error?: string } | null)?.error : undefined);
@@ -75,26 +93,54 @@ export function withReason<T>(write: Promise<T>, t: (text: string, vars?: Vars) 
   });
 }
 
-export const KIND: Record<AssistantKind, { label: string; hint: string }> = {
-  general: { label: "General", hint: "May read live and PAPER results." },
-  research: { label: "Research", hint: "May create drafts and propose backtests, and never sees results of the protected period." },
+export const KIND: Record<AssistantKind, { label: string }> = {
+  general: { label: "Chat" }, research: { label: "Earlier research chat" },
 };
 
 /** First questions, only as a help to begin: a click writes them into the message field. */
-export const EXAMPLES: Record<AssistantKind, string[]> = {
-  general: ["Why did Scalping lose today?", "What waits for my approval?", "Are both terminals connected?"],
-  research: ["Which ideas were tested already?", "Prepare a draft for a Scalping strategy on M5."],
-};
+export const EXAMPLES = ["Why did Scalping lose today?", "What waits for my approval?", "Which ideas were tested already?", "Propose a new strategy to research."];
 /** The title a conversation has until its first message (the server's word). */
 export const NEW_CHAT = "New chat";
 
-export const TASK_KIND: Record<AssistantTask["kind"], string> = {
-  backtest: "Historical backtest", strategy_registration: "Strategy registration", paper_candidate: "PAPER candidate",
-  configuration_change: "Configuration change", job_cancel: "Withdrawal of a job",
+export const TASK_KIND: Record<AssistantTaskKind, string> = {
+  research_brief: "Research brief", register_and_test: "Registration and test", backtest: "Historical backtest", strategy_registration: "Strategy registration",
+  campaign_action: "Campaign action", job_cancel: "Withdrawal of a job", paper_candidate: "PAPER candidate", configuration_change: "Configuration change",
+  recommendation: "Recommendation", session_review: "Session review",
 };
-export const TASK_STATUS: Record<AssistantTask["status"], { label: string; tone: Tone }> = {
-  awaiting_approval: { label: "Your approval is needed", tone: "warn" }, running: { label: "Running", tone: "info" }, done: { label: "Done", tone: "ok" },
-  failed: { label: "Failed", tone: "bad" }, rejected: { label: "Rejected", tone: "neutral" }, expired: { label: "Expired", tone: "neutral" }, cancelled: { label: "Cancelled", tone: "neutral" },
+export const TASK_STATE: Record<AssistantTaskState, { label: string; tone: Tone }> = {
+  proposal: { label: "Waits for you", tone: "warn" }, draft: { label: "Draft ready", tone: "info" }, awaiting_approval: { label: "Your approval is needed", tone: "warn" },
+  approved: { label: "Waiting to start", tone: "info" }, running: { label: "Running", tone: "info" }, completed: { label: "Finished", tone: "neutral" }, failed: { label: "Failed", tone: "bad" },
+  cancelled: { label: "Cancelled", tone: "neutral" }, blocked: { label: "Blocked", tone: "warn" }, expired: { label: "Expired", tone: "neutral" }, rejected: { label: "Rejected", tone: "neutral" },
+  accepted: { label: "Accepted", tone: "info" }, archived: { label: "Archived", tone: "neutral" },
+};
+/** What "completed" means. Green only for what really succeeded: a search without a candidate, an open answer and a reached limit are none. */
+export const TASK_OUTCOME: Record<AssistantTaskOutcome, { label: string; tone: Tone }> = {
+  candidate_found: { label: "Candidate found", tone: "ok" }, no_candidate: { label: "No candidate", tone: "neutral" }, inconclusive: { label: "Inconclusive", tone: "warn" },
+  limit_reached: { label: "Limit reached", tone: "warn" }, registered: { label: "Registered", tone: "ok" }, done: { label: "Done", tone: "ok" },
+};
+export function taskBadge(task: AssistantTask): { label: string; tone: Tone } {
+  if (task.progress?.paused || (task.state === "blocked" && task.reason === "paused")) return { label: "Paused", tone: "warn" };
+  if (task.state === "completed" && task.outcome) return TASK_OUTCOME[task.outcome] ?? { label: task.outcome, tone: "neutral" };
+  return TASK_STATE[task.state] ?? { label: task.state, tone: "neutral" };
+}
+
+// ------------------------------------------------------------------------------------------ what a card holds
+export const DIVERSITY: Record<NonNullable<AssistantCard["diversity"]>["level"], { label: string; tone: Tone }> = {
+  new: { label: "New mechanism", tone: "info" }, known_mechanism: { label: "This mechanism was tested before", tone: "warn" }, tested_variant: { label: "A variant of rules that were tested already", tone: "warn" },
+  not_checked: { label: "Not checked", tone: "neutral" },
+};
+export const CAMPAIGN_ACTION: Record<string, string> = { pause: "Pause the campaign", resume: "Resume the campaign", cancel: "Stop the campaign for good", recovery: "Repeat the technically failed runs" };
+export const STAGE: Record<string, string> = { development: "Development", robustness: "Robustness" };
+
+// ------------------------------------------------------------------------------------------ recommendations and reviews
+export const CATEGORY: Record<AssistantRecommendation["category"], string> = { system: "System@area", trading: "Trading analysis", strategy: "Strategy", research: "Research" };
+export const PRIORITY: Record<AssistantRecommendation["priority"], { label: string; tone: Tone }> = { high: { label: "High priority", tone: "info" }, medium: { label: "Medium priority", tone: "neutral" }, low: { label: "Low priority", tone: "neutral" } };
+export const CERTAINTY: Record<AssistantRecommendation["cause"]["certainty"], string> = { confirmed: "Confirmed", suspected: "Suspected", unknown: "Unknown" };
+export const UNCERTAINTY: Record<AssistantRecommendation["uncertainty"], string> = { low: "Low@uncertainty", medium: "Medium@uncertainty", high: "High@uncertainty", insufficient_evidence: "Not enough evidence" };
+export const EFFORT: Record<AssistantRecommendation["effort"], string> = { small: "Small", medium: "Medium@effort", large: "Large" };
+export const SOURCE_KIND: Record<AssistantRecommendation["sources"][number]["kind"], string> = { tool: "Platform data", knowledge: "Study or decision", campaign: "Campaign", strategy: "Strategy", task: "Task" };
+export const OUTCOME: Record<AssistantOutcome, { label: string; tone: Tone }> = {
+  worked: { label: "It worked", tone: "ok" }, did_not_work: { label: "It did not work", tone: "neutral" }, undetermined: { label: "Undetermined", tone: "warn" }, not_tested: { label: "Not tested", tone: "neutral" },
 };
 
 export const MESSAGE_STATUS: Partial<Record<AssistantMessage["status"], string>> = {
@@ -114,7 +160,14 @@ export const SCOPE: Record<string, string> = { page_and_modules: "Current page +
 export const SCOPE_SHORT: Record<string, string> = { page_and_modules: "authorized modules" };
 export const CHOICE: Record<string, string> = { off: "Off", allowed: "Allowed", approval: "Operator approval", blocked: "Blocked" };
 export const PERMISSION: Record<string, string> = {
-  monitoring: "System monitoring and read-only reports", drafts: "Strategy drafts and code proposals", research: "Historical backtest and Shadow", paper: "PAPER activation and configuration",
+  system: "System and diagnostics", trading: "Trading analysis (PAPER results)", record: "Research record: studies, strategies, lessons", drafts: "Strategy drafts",
+  recommendations: "Recommendations and change proposals", research: "Registration and historical tests", paper: "PAPER candidates",
+};
+export const PROFILE: Record<AssistantProfile, { label: string; hint: string }> = {
+  observer: { label: "Observer", hint: "Reads and recommends. No draft, no test." },
+  research: { label: "Research & Development", hint: "Also writes drafts. A registration or a test needs your approval." },
+  operator: { label: "System Operator", hint: "Also prepares PAPER candidates for your decision." },
+  custom: { label: "Custom", hint: "Your own choice of the permissions below." },
 };
 export const CHECK: Record<string, string> = { server_switch: "Server switch", connection: "Connection to Claude", tools: "Tools", paid_api: "Paid API use" };
 export const CHECK_CODE: Record<string, string> = { on: "on", off: "off", ...REASON };
@@ -126,3 +179,18 @@ export const PLAN: Record<string, string> = { pro: "Claude Pro", max: "Claude Ma
 
 /** A place in this dashboard; anything else the server might send is not made a link. */
 export const inside = (to: string | null | undefined): string | null => (to && /^\/(?![/\\])/.test(to) ? to : null);
+
+/** The names of the fields of a card and of recorded parameters; a name that is not here is shown as the record writes it. */
+export const FIELD_NAME: Record<string, string> = {
+  instrument: "Instrument", timeframe: "Timeframe", style: "Style", mechanism: "Mechanism", template: "Template", strategy_id: "Strategy", version: "Version", name: "Name", note: "Note", proposal: "Proposal",
+  hypothesis: "Hypothesis", indicators: "Indicators", entries: "Entries", exits: "Exits", filters: "Filters", risk: "Risk", risk_per_trade: "Risk per trade", max_positions: "Max positions",
+  max_trades_per_day: "Trades a day at most", max_daily_loss: "Daily loss at most", cooldown_bars: "Pause after a trade (bars)", stop_loss_atr: "Stop loss (× ATR)", take_profit_atr: "Take profit (× ATR)",
+  max_bars: "Time limit (bars)", trailing: "Trailing stop", atr: "ATR indicator", kind: "Kind", period: "Period", source: "Source", exclude_current: "Without the current bar", side: "Side", limits: "Limits",
+  max_backtests: "Backtests at most", max_duration_hours: "Hours at most", campaign: "Campaign", action: "Action", strategies: "Strategies", scenarios: "Scenarios", cost_profile: "Cost profile",
+  draft_id: "Draft", version_id: "Version id", page: "Page", reason: "Reason", development: "Development", robustness: "Robustness", dataset: "Dataset",
+  subtrahend: "Minus", clock: "Clock", at: "At", band: "Band", k: "Band width (k)", start: "From@clock", end: "Until@clock", level: "Level", direction: "Direction", feature: "Market state", within: "Within (bars)",
+  once_per: "Once per", stop_level: "Stop at the level of", take_profit_r: "Take profit (R)", at_time: "Exit at", time: "Time", min_stop_distance: "Smallest stop distance (price)", max_stop_distance: "Largest stop distance",
+  trailing_atr: "Trailing stop (ATR)", multiple: "Multiple", activation_atr: "Starts after (× ATR)", breakeven: "Stop to the entry price", trigger_atr: "After (× ATR)", offset_atr: "Distance (× ATR)",
+  exit_when: "Exit when", session_exit: "Exit outside the session", rollover: "Daily break", rule: "Rule", before_break_minutes: "Minutes before the break", after_open_minutes: "Minutes after the opening",
+  weekend_close_buffer_minutes: "Minutes before the weekend", spread_gate: "Spread limit", time_window: "Entry hours", daily_loss_basis: "The daily loss counts", on_daily_loss: "At the daily loss limit", same_variant: "Versions with the same variant",
+};

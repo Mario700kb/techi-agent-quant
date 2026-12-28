@@ -4,13 +4,13 @@ import { useT, useTr } from "../lib/i18n";
 import { cx, StatusDot } from "./ui";
 
 /** A segmented choice (32 px). */
-export function Seg<K extends string>({ options, value, onChange, label }: { options: ReadonlyArray<readonly [K, string]>; value: K; onChange: (k: K) => void; label: string }) {
+export function Seg<K extends string>({ options, value, onChange, label }: { options: ReadonlyArray<readonly [K, string, ReactNode?]>; value: K; onChange: (k: K) => void; label: string }) {
   const t = useT();
   return (
     <div className="inline-flex h-8 max-w-full overflow-x-auto rounded-lg border border-line bg-surface-2 p-0.5 [scrollbar-width:none] max-sm:h-11" role="group" aria-label={t(label)}>
-      {options.map(([k, l]) => (
+      {options.map(([k, l, count]) => (
         <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)}
-          className={cx("whitespace-nowrap rounded-md px-3 text-[13px] font-medium", value === k ? "bg-surface text-ink ring-1 ring-inset ring-line" : "text-ink-3 hover:text-ink")}>{t(l)}</button>
+          className={cx("whitespace-nowrap rounded-md px-3 text-[13px] font-medium", value === k ? "bg-surface text-ink ring-1 ring-inset ring-line" : "text-ink-3 hover:text-ink")}>{t(l)}{count ? " " : null}{count}</button>
       ))}
     </div>
   );

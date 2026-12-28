@@ -9,7 +9,7 @@
 // datasets, costs and limits are resolved (server defaults, OD-42) and shown with the cost preview; technical overrides sit
 // under Advanced Configuration. Existing-strategy evaluation is separate and groups versions by their recorded organisation.
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
 import { oneByOne, campaignRecord, useRefresh } from "../api/hooks";
@@ -64,8 +64,25 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
   const [mode, setMode] = useState<"generate" | "existing" | null>(null);
   const [showCancelled, setShowCancelled] = useState(false);
   const [choice, setChoice] = useState<GenerationChoice | null>(null);
-  const [params] = useSearchParams();
-  const [selected, setSelected] = useState(params.get("campaign") ?? "");
+  // the open campaign stands in the address: a link switches it also while this view is open, and the assistant knows which one is meant
+  const [params, setParams] = useSearchParams();
+  const selected = params.get("campaign") ?? "";
+  const own = useRef(false);
+  const detail = useRef<HTMLDivElement>(null);
+  const setSelected = (key: string) => {
+    own.current = true;
+    setParams((now) => {
+      const next = new URLSearchParams(now);
+      next.set("view", "campaigns"); // without it, closing a campaign opened by an earlier link would leave the list
+      if (key) next.set("campaign", key); else next.delete("campaign");
+      return next;
+    }, { replace: true, preventScrollReset: true });
+  };
+  const listed = list.data !== undefined;
+  useEffect(() => { // opened by a link: the campaign stands below the list
+    if (selected && listed && !own.current) detail.current?.scrollIntoView?.({ block: "start" });
+    own.current = false;
+  }, [selected, listed]);
   const [message, setMessage] = useState<string | null>(null);
   const [automatic, setAutomatic] = useState<boolean | null>(null); // Workstream 3: null = the policy default
   const act = (key: string, action: CampaignActionName) => {
@@ -137,7 +154,7 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
               ]} />
           </Card>
           {message && <p role="status" className="text-xs text-rose-500">{message}</p>}
-          {selected && <Card title={data.campaigns.find((c) => c.key === selected)?.name ?? selected} subtitle={selected} actions={<Button onClick={() => setSelected("")}><T>Close</T></Button>}><CampaignDetail key={selected} campaignKey={selected} ask={ask} /></Card>}
+          {selected && <div ref={detail} className="scroll-mt-20"><Card title={data.campaigns.find((c) => c.key === selected)?.name ?? selected} subtitle={selected} actions={<Button onClick={() => setSelected("")}><T>Close</T></Button>}><CampaignDetail key={selected} campaignKey={selected} ask={ask} /></Card></div>}
           <TechDetails summary={t("Trial accounting and validation")}>
             <KpiRow>
               <KpiTile label="Selection trials (N_sel, binding)" value={data.trial_accounting.n_sel} />

@@ -3,7 +3,8 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FactoryCostProfile, FactoryStrategies, FactoryVersionDetail } from "../api/types";
-import { conditionText, exactPercent } from "../pages/Factory";
+import { conditionText } from "../lib/conditions";
+import { exactPercent } from "../pages/Factory";
 import { mockApi, renderApp, scenarios, type Scenario } from "./render";
 
 afterEach(() => {

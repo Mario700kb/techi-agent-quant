@@ -34,7 +34,7 @@ export function useIntradayHalt(query: ReturnType<typeof useTradeChart>): { halt
 }
 
 /** The state of the stops and the two stops, wherever they are shown. */
-export function IntradayStops({ everyMs = 5000, compact = false }: { everyMs?: number; /** Only the controls while it simply runs (the engine's header names its state). */ compact?: boolean }) {
+export function IntradayStops({ everyMs = 5000, compact = false, named = false }: { everyMs?: number; /** Only the controls while it simply runs (the engine's header names its state). */ compact?: boolean; /** On a page with the stops of another engine: say whose they are. */ named?: boolean }) {
   const t = useT();
   const st = useServerText();
   const client = useQueryClient();
@@ -87,10 +87,11 @@ export function IntradayStops({ everyMs = 5000, compact = false }: { everyMs?: n
           {halt?.global && <Badge tone="bad">{t("The global kill switch is engaged")}</Badge>}
           {state && <span className="text-xs text-ink-3">{st(state.reason)} · <Timestamp iso={state.engaged_at} /></span>}
           <div className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2 sm:ml-auto [&>button:last-child]:max-sm:col-span-2">
+            {named && <span className="text-sm font-medium text-ink max-sm:col-span-2">{t("Intraday")}</span>}
             {halt?.own && <Button size="lg" onClick={resume}>{t("Resume")}</Button>}
-            <Button size="lg" disabled={Boolean(halt?.own)} onClick={() => setAsked("halt_new")}><Icon name="pause" size={16} />{t("Stop new entries")}</Button>
+            <Button size="lg" disabled={Boolean(halt?.own)} onClick={() => setAsked("halt_new")} label={named ? t("Stop new entries: {engine}", { engine: "Intraday" }) : undefined}><Icon name="pause" size={16} />{t("Stop new entries")}</Button>
             <i className="mx-2 hidden h-10 w-px bg-line sm:block" aria-hidden />
-            <Button size="lg" tone="danger" disabled={halt?.own?.mode === "flatten"} onClick={() => setAsked("flatten")}><Icon name="stop" size={16} />{t("Emergency stop")}</Button>
+            <Button size="lg" tone="danger" disabled={halt?.own?.mode === "flatten"} onClick={() => setAsked("flatten")} label={named ? t("Emergency stop: {engine}", { engine: "Intraday" }) : undefined}><Icon name="stop" size={16} />{t("Emergency stop")}</Button>
           </div>
         </div>
         {!known && (!query.isPending || stale) && <Notice tone="warn" title="Stop state unknown">{t("It could not be read whether Intraday PAPER is stopped. Both stops still work.")}</Notice>}

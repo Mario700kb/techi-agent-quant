@@ -183,7 +183,7 @@ function IntradayRisk({ data }: { data: RiskOverview }) {
           detail={throttle.length ? t("Throttle: position size {steps}", { steps: throttle.map(([at, m]) => t("×{m} from {at} %", { m: m.toFixed(2), at: Math.round(at * 100) })).join(", ") }) : undefined} />
         {book && book.curve.length >= 2 && <EquityChart points={book.curve} marks={paper!.equity_marks ?? []} baseline={paper!.initial_balance} height={130} first="1M" />}
       </> : <EmptyState compact title="PAPER ledger unavailable" />}
-      <IntradayStops everyMs={15_000} compact />
+      <IntradayStops everyMs={15_000} compact named />
     </EnginePanel>
   );
 }
@@ -211,7 +211,7 @@ function ScalpingRisk() {
           ["Maximum holding time", c?.max_holding_seconds !== undefined ? `${formatNumber(c.max_holding_seconds / 60, 0)} min` : DASH],
           ["Daily trade quota", c?.entry_cooldown_seconds !== undefined && c.max_entries_per_minute !== undefined ? t("none (anti-churn: {s} s between entries, ≤ {n} entries per minute)", { s: c.entry_cooldown_seconds, n: c.max_entries_per_minute }) : DASH],
         ]} />
-        <div className="flex justify-end"><ScalpingStops view={view} /></div>
+        <div className="flex justify-end"><ScalpingStops view={view} named /></div>
       </> : <EmptyState compact title={query.isError ? "The scalping account could not be read." : "Loading the scalping account"} />}
     </EnginePanel>
   );

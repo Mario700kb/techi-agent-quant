@@ -4039,17 +4039,29 @@ export interface AssistantState {
   permissions: Record<string, string>; limits: { max_message_chars: number; turns_per_hour: number; turn_timeout_seconds: number };
   context_scope: string; language: string;
   active_turn: { id: string; conversation_id: string; status: AssistantTurnStatus; started_at: string | null } | null;
-  open_tasks: number; waiting_approval: number;
+  open_tasks: number;
+  /** only tasks that can really be approved with password and code */
+  waiting_approval: number;
+  open_recommendations: number; quotas: AssistantQuotas; profile: AssistantProfile;
+  /** the separate session that writes a draft; while it runs an answer in the chat is refused */
+  background: { task_id: string; kind: "research_brief"; status: "queued" | "running"; started_at: string | null } | null;
 }
+export interface AssistantQuota { used: number; limit: number; window: "24h" | "7d" }
+export interface AssistantQuotas { drafts: AssistantQuota; tests: AssistantQuota }
+export type AssistantProfile = "observer" | "research" | "operator" | "custom";
 export interface AssistantSettings {
   enabled: boolean; connection_method: string; model: string | null; reasoning: string; language: string; context_scope: string; api_fallback: boolean;
   permissions: Record<string, string>; max_concurrent_jobs: number; job_timeout_minutes: number | null; retention_days: number;
+  drafts_per_day: number; tests_per_week: number;
 }
 export interface AssistantCheck { name: string; ok: boolean; code: string }
 /** GET and PUT /assistant/settings: the document, what may be chosen, and what is locked and why. */
 export interface AssistantSettingsView {
   schema: string; version: number; settings: AssistantSettings;
+  /** computed from the permissions; a profile only fills in their values */
+  profile: AssistantProfile; quotas: AssistantQuotas;
   options: {
+    profiles: Record<string, Record<string, string>>; drafts_per_day: { min: number; max: number }; tests_per_week: { min: number; max: number };
     connection_method: string[]; connection_method_locked: Record<string, string>; model: string[]; reasoning: string[]; language: string[];
     context_scope: string[]; permissions: Record<string, string[]>; max_concurrent_jobs: number[]; job_timeout_minutes: Array<number | null>; retention_days: number[];
   };
@@ -4058,21 +4070,76 @@ export interface AssistantSettingsView {
   reauth_expires_at: string | null; reauth_window_seconds: number;
 }
 export interface AssistantTest { connection: AssistantConnection; checks: AssistantCheck[] }
-export interface AssistantTool { name: string; title: string; description: string; level: string; scope: string; permission: string }
+export interface AssistantTool { name: string; title: string; description: string; level: string; scope: string; /** the key of its permission */ module: string }
 export interface AssistantAuditEntry { at: string; action: string; actor: string; summary: string }
 export type AssistantKind = "general" | "research";
 export interface AssistantConversation { id: string; title: string | null; kind: AssistantKind; created_at: string; updated_at: string; messages: number }
 export interface AssistantMessage {
   id: string; seq: number; role: "operator" | "assistant" | "notice"; text: string; at: string;
   status: "complete" | "cancelled" | "failed" | "limited" | "streaming"; tools: string[]; tasks: string[];
+  /** tools the server refused (absent: an answer stored before they were kept) */
+  refused?: string[];
 }
 export type AssistantConversationDetail = Omit<AssistantConversation, "messages"> & { messages: AssistantMessage[] };
-/** Prepared work that waits for the operator. An approval is a decision on this record, never a chat message. */
+export type AssistantIntent = "session_review" | "recommendations";
+/** POST /assistant/conversations/{id}/messages. ``about``: the task or recommendation that is discussed; ``focus``: the campaign open on the page. */
+export interface AssistantSend { text: string; page?: string | null; intent?: AssistantIntent; session?: string; about?: string; focus?: string }
+
+export type AssistantTaskKind = "research_brief" | "register_and_test" | "backtest" | "strategy_registration" | "campaign_action" | "job_cancel" | "paper_candidate"
+  | "configuration_change" | "recommendation" | "session_review";
+export type AssistantTaskState = "proposal" | "draft" | "awaiting_approval" | "approved" | "running" | "completed" | "failed" | "cancelled" | "blocked" | "expired" | "rejected"
+  | "accepted" | "archived";
+export type AssistantTaskOutcome = "candidate_found" | "no_candidate" | "inconclusive" | "limit_reached" | "registered" | "done";
+export type AssistantTaskAction = "approve" | "confirm" | "reject" | "withdraw" | "stop" | "archive" | "record_outcome";
+/** Prepared work that waits for the operator. A decision is made on this record, never by a chat message. */
 export interface AssistantTask {
-  id: string; kind: "backtest" | "strategy_registration" | "paper_candidate" | "configuration_change" | "job_cancel"; title: string; summary: string | null;
-  status: "awaiting_approval" | "running" | "done" | "failed" | "rejected" | "expired" | "cancelled"; params: Record<string, unknown>; params_sha256: string;
-  created_at: string; expires_at: string | null; conversation_id: string | null; decided_at: string | null;
-  result: { link: string | null; text: string | null } | null; executable: boolean; next_step: string | null;
+  id: string; kind: AssistantTaskKind; title: string; summary: string | null; conversation_id: string | null;
+  created_at: string; expires_at: string | null; decided_at: string | null; params: Record<string, unknown>; params_sha256: string;
+  result: Record<string, unknown> | null; state: AssistantTaskState;
+  /** what "completed" really means */
+  outcome: AssistantTaskOutcome | null;
+  /** why it failed or is blocked */
+  reason: string | null;
+  progress: { done: number; total: number; failed: number; paused: boolean } | null;
+  actions: AssistantTaskAction[]; link: string | null;
+  /** the fields the model wrote */
+  ai_text: string[];
+  card: AssistantCard | null; recommendation: AssistantRecommendation | null; review: AssistantReview | null;
+  related: { recommendation_id: string | null; task_ids: string[] };
+}
+export interface AssistantTaskPage { tasks: AssistantTask[]; more: boolean }
+interface AssistantTemplate { strategy_id: string; version: string }
+/** ``tested: false``: only planned, never measured. That is no failure. */
+export interface AssistantStudy { id: string; title: string; status: string; date: string | null; tested: boolean; same_instrument: boolean | null; same_timeframe: boolean | null }
+interface AssistantTrials { n_raw: number; n_sel: number }
+export interface AssistantCard {
+  brief?: { instrument?: string; timeframe?: string; style?: string; mechanism?: string; mechanism_means?: string; template?: AssistantTemplate; source?: string };
+  strategy?: { strategy_id?: string; version?: string; instrument?: string; timeframe?: string; mechanism?: string; hypothesis?: string; template?: AssistantTemplate };
+  rules?: { indicators?: unknown; entries?: unknown; exits?: unknown; filters?: unknown };
+  risk?: Record<string, unknown>;
+  plan?: { runs?: number; trials?: number; scenarios?: string[]; cost_profile?: string; ai_usd?: number; max_duration_hours?: number };
+  trials?: { before: AssistantTrials | null; after: AssistantTrials | null };
+  diversity?: { level: "new" | "known_mechanism" | "tested_variant" | "not_checked"; same_mechanism?: number | null; records?: AssistantStudy[] };
+  feasibility?: { possible: boolean; stages?: Record<string, { can_run: boolean; reason: string | null }> };
+  action?: { campaign: string; action: "pause" | "resume" | "cancel" | "recovery" };
+  base?: { release: string | null; settings_version: number | null };
+}
+export type AssistantOutcome = "worked" | "did_not_work" | "undetermined" | "not_tested";
+export interface AssistantRecommendation {
+  category: "system" | "trading" | "strategy" | "research"; priority: "high" | "medium" | "low"; problem: string; evidence: string;
+  /** checked by the server */
+  sources: Array<{ kind: "tool" | "knowledge" | "campaign" | "strategy" | "task"; ref: string; title: string; status?: string | null }>;
+  cause: { text: string; certainty: "confirmed" | "suspected" | "unknown" }; improvement: string;
+  /** a hypothesis, never a proven result */
+  expected_effect: string;
+  uncertainty: "low" | "medium" | "high" | "insufficient_evidence"; technical_risk: string; effort: "small" | "medium" | "large"; cost: string; test_method: string; operator_action: string;
+  mechanism: string | null; difference: string | null; related_studies: AssistantStudy[];
+  result: { outcome: AssistantOutcome; source: "operator" | "campaign"; campaign: string | null; note: string | null; at: string | null } | null;
+}
+export interface AssistantReview {
+  session: string; facts: Array<{ text: string; source: string }>; hypotheses: Array<{ text: string; basis: string }>; defects: Array<{ text: string; source: string }>;
+  insufficient: Array<{ text: string; n?: number | null }>; learned: string[];
+  improvements: Array<{ priority: "high" | "medium" | "low"; text: string; recommendation_id?: string | null }>; next_step: string | null;
 }
 /** One event of GET /assistant/turns/{id}/events. ``n`` counts up; a reconnect asks for what comes after it. */
 export interface AssistantTurnEvent {

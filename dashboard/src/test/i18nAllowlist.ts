@@ -21,6 +21,7 @@ export const MISSING_KEY_ALLOWED = new Set([
 
 /** Dictionary entries whose Albanian value is deliberately identical to the English key (technical/trading terms). */
 export const SAME_IN_BOTH_ALLOWED = new Set([
+  "Intraday, Scalping", "Crypto", "Stop loss (× ATR)", "Take profit (× ATR)", "Take profit (R)", "Trailing stop (ATR)", "Minus", "Backtest: {names}", // the assistant: engine names and trading terms
   "Intraday", "Broker DEMO", "ask {a} · spread {b} · {terminal}", "profit factor", "P&L USDT", "P&L USD", "EMA 20/50", // V3.1: trading terms as the design writes them
   "1M", "p95 {a} · p99 {b}", "Crypto PAPER", "Commit", // one month; the name of the third engine
   "Scalping S1", "scalping S0", "breakeven", // v03.24.0: names

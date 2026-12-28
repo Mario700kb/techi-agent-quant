@@ -410,7 +410,7 @@ export function ExperimentalFunctions() {
         {active && <StateTag tone="neutral" label={t("Profile: {name}", { name: active.name })} />}
       </>}</QueryView>}
       actions={<>
-        {on + running > 0 && <Button disabled={stopping} onClick={() => void stop()}><span className="text-rose-400"><Icon name="stop" size={16} /></span><T>Stop all experimental functions</T></Button>}
+        {on + running > 0 && <span data-keep="stop" className="inline-flex"><Button disabled={stopping} onClick={() => void stop()}><span className="text-rose-400"><Icon name="stop" size={16} /></span><T>Stop all experimental functions</T></Button></span>}
         <span className="text-xs text-ink-3"><T>These functions never touch Intraday, Scalping or Crypto.</T></span>
         {failed && <span role="alert" className="text-xs text-bad"><T>The request failed. Check the connection to the API.</T></span>}
       </>}>

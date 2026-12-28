@@ -5,10 +5,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { assistantApi } from "../api/client";
 import { useAssistantAudit, useAssistantSettings, useAssistantTools } from "../api/hooks";
-import type { AssistantCheck, AssistantSettings, AssistantSettingsView } from "../api/types";
-import { CHECK, CHECK_CODE, CHOICE, codeOf, CONNECTION, LANGUAGE, METHOD, PERMISSION, PLAN, REASON, REASONING, refusal, SCOPE, SIGN_IN, SIGN_OUT, withReason } from "../components/assistant/text";
+import type { AssistantCheck, AssistantProfile, AssistantQuota, AssistantSettings, AssistantSettingsView } from "../api/types";
+import { CHECK, CHECK_CODE, CHOICE, codeOf, CONNECTION, LANGUAGE, METHOD, PERMISSION, PLAN, PROFILE, REASON, REASONING, refusal, SCOPE, SIGN_IN, SIGN_OUT, withReason } from "../components/assistant/text";
 import { Icon } from "../components/icons";
-import { Drawer, TechDetails } from "../components/kit";
+import { Drawer, Meter, TechDetails } from "../components/kit";
 import { errorText, useReauth, useWindowOpen } from "../components/reauth";
 import { Badge, Button, Card, cx, DataTable, EmptyState, Notice, QueryView, StatusDot, Timestamp, type Column } from "../components/ui";
 import { DASH } from "../lib/format";
@@ -17,6 +17,12 @@ import { useServerText } from "../lib/serverText";
 
 const KEY = ["assistant", "settings"];
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const equal = (a: Record<string, string>, b: Record<string, string>) => Object.keys({ ...a, ...b }).every((k) => a[k] === b[k]);
+/** The names of the settings, for the list of what is not saved yet. */
+export const SETTING: Record<keyof AssistantSettings, string> = {
+  enabled: "Global chat", connection_method: "Connection method", model: "Model", reasoning: "Reasoning", language: "Conversation language", context_scope: "Context scope", api_fallback: "API fallback",
+  permissions: "Permissions", max_concurrent_jobs: "Concurrent research jobs", job_timeout_minutes: "Job timeout", retention_days: "Conversation retention", drafts_per_day: "Drafts in 24 hours", tests_per_week: "Counted tests in 7 days",
+};
 
 export function AssistantSettingsPage() {
   const query = useAssistantSettings();
@@ -63,6 +69,26 @@ function SelectField({ label, value, choices, onChange, hint, row = false }: { l
   );
 }
 
+/** One limit: what is used now, and the value that will hold after saving. */
+function QuotaField({ label, quota, value, range, onChange }: { label: string; quota: AssistantQuota; value: number; range: { min: number; max: number }; onChange: (value: number) => void }) {
+  const t = useT();
+  const id = useId();
+  const [text, setText] = useState(String(value));
+  useEffect(() => { if (!Number.isNaN(value)) setText((now) => (Number(now) === value ? now : String(value))); }, [value]); // discarded or loaded again
+  const n = Number(text);
+  const bad = text.trim() === "" || !Number.isInteger(n) || n < range.min || n > range.max;
+  return (
+    <div className="space-y-2">
+      {quota.limit > 0 ? <Meter label={label} used={quota.used} limit={quota.limit} format={String} note="used" />
+        : <p className="flex justify-between gap-3 text-[13px] text-ink-3"><span>{t(label)}</span><span className="num">{t("{n} used, none allowed", { n: quota.used })}</span></p>}
+      <label htmlFor={id} className="flex items-center justify-between gap-3 text-[13px] text-ink">{t("Limit")}
+        <input id={id} type="number" inputMode="numeric" min={range.min} max={range.max} step={1} value={text} aria-label={`${t(label)}: ${t("Limit")}`} aria-invalid={bad || undefined} aria-describedby={`${id}-range`}
+          onChange={(e) => { setText(e.target.value); onChange(e.target.value.trim() === "" ? Number.NaN : Number(e.target.value)); }} className={cx(BOX, "max-w-24 border-field bg-surface-2 text-right focus:border-action focus:outline-none", bad && "border-rose-500")} /></label>
+      <p id={`${id}-range`} className={cx("text-xs", bad ? "text-rose-500" : "text-ink-3")}>{t("A whole number from {min} to {max}. 0 allows none.", range)}</p>
+    </div>
+  );
+}
+
 function Checks({ checks }: { checks: AssistantCheck[] }) {
   const t = useT();
   return (
@@ -104,6 +130,9 @@ function Settings({ view, checked, reading, onRead }: { view: AssistantSettingsV
   const why = (code: string | undefined | null) => (code ? t(REASON[code] ?? code) : undefined);
   const named = (values: string[], words: Record<string, string>): Choice[] => values.map((v) => ({ value: v, label: t(words[v] ?? v) }));
   const timeout = (n: number | null) => (n === null ? t("Existing research limits") : t("{n} min", { n }));
+  const profile = (Object.entries(options.profiles).find(([, values]) => equal(values, draft.permissions))?.[0] ?? "custom") as AssistantProfile;
+  const valid = (["drafts_per_day", "tests_per_week"] as const).every((k) => Number.isInteger(draft[k]) && draft[k] >= options[k].min && draft[k] <= options[k].max);
+  const changed = (Object.keys(draft) as Array<keyof AssistantSettings>).filter((k) => !same(draft[k], base.settings[k]));
   const save = () => reauth.ask({
     title: "Save the AI Assistant settings?", confirmLabel: "Save",
     detail: t("A new version of the assistant's settings is recorded. Trading, the engines and the Intraday agents are not changed."),
@@ -121,7 +150,7 @@ function Settings({ view, checked, reading, onRead }: { view: AssistantSettingsV
 
   return (
     <>
-    <form className="space-y-4" aria-label={t("Settings of the AI Assistant")} onSubmit={(e) => { e.preventDefault(); if (dirty && !moved) save(); }}>
+    <form className="space-y-4" aria-label={t("Settings of the AI Assistant")} onSubmit={(e) => { e.preventDefault(); if (dirty && valid && !moved) save(); }}>
       {moved && dirty && (
         <Notice tone="warn" title="These settings were changed somewhere else">
           <span className="flex flex-wrap items-center gap-3">{t("Version {n} is saved now. Load it and make your changes again; they cannot be saved over it.", { n: view.version })}
@@ -179,8 +208,19 @@ function Settings({ view, checked, reading, onRead }: { view: AssistantSettingsV
             <ReadField label={t("API fallback")} value={t(draft.api_fallback ? "On" : "Off")} locked={why(locked.api_fallback) ?? ""} />
           </div>
         </Card>
-        <Card title="Permissions and job limits">
+        <Card title="Permissions">
           <div className="space-y-3">
+            <fieldset>
+              <legend className="text-xs leading-5 text-ink-3">{t("Profile: it fills in the permissions below")}</legend>
+              <div className="mt-1 grid gap-2 sm:grid-cols-2">
+                {(Object.keys(PROFILE) as AssistantProfile[]).filter((name) => name === "custom" || name in options.profiles).map((name) => (
+                  <label key={name} className={cx("flex items-start gap-2.5 rounded-lg border p-3", name === profile ? "border-action bg-surface-2" : "border-line bg-surface-2/60", name === "custom" && name !== profile ? "opacity-60" : "cursor-pointer hover:border-field")}>
+                    <input type="radio" name="assistant-profile" value={name} checked={name === profile} disabled={name === "custom" && name !== profile} onChange={() => set({ permissions: { ...draft.permissions, ...options.profiles[name] } })} className="mt-1 accent-(--action) dark:scheme-dark" />
+                    <span><span className="block text-sm font-medium text-ink">{t(PROFILE[name].label)}</span><span className="mt-0.5 block text-xs text-ink-3">{t(PROFILE[name].hint)}</span></span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             {Object.entries(options.permissions).map(([name, choices]) => (
               <SelectField key={name} row label={t(PERMISSION[name] ?? name)} value={draft.permissions[name] ?? ""} choices={named(choices, CHOICE)}
                 onChange={(v) => set({ permissions: { ...draft.permissions, [name]: v } })} />
@@ -189,7 +229,18 @@ function Settings({ view, checked, reading, onRead }: { view: AssistantSettingsV
               <span className="text-ink">{t("DEMO / REAL orders and arbitrary shell")}</span>
               <span className="flex min-h-9 items-center gap-2 font-medium text-amber-300 sm:px-3"><Icon name="lock" />{t("Blocked")}<span className="font-normal text-ink-3">{why(locked.orders)}</span></span>
             </div>
-            <div className="grid gap-4 border-t border-line pt-3 sm:grid-cols-2">
+            <p className="text-[13px] text-ink-3">{t("Every action passes the existing gates. A permission never bypasses risk, data licensing or the hold-out.")}</p>
+          </div>
+        </Card>
+      </div>
+
+      <Card title="Limits" subtitle="Counted by the server from the record: deleting a chat or a draft gives nothing back">
+        <div className="space-y-4">
+          <div className="grid gap-6 sm:grid-cols-2">
+            <QuotaField label="Drafts in 24 hours" quota={view.quotas.drafts} value={draft.drafts_per_day} range={options.drafts_per_day} onChange={(n) => set({ drafts_per_day: n })} />
+            <QuotaField label="Counted tests in 7 days" quota={view.quotas.tests} value={draft.tests_per_week} range={options.tests_per_week} onChange={(n) => set({ tests_per_week: n })} />
+          </div>
+          <div className="grid gap-4 border-t border-line pt-3 sm:grid-cols-2">
               <SelectField label={t("Concurrent research jobs")} value={String(draft.max_concurrent_jobs)} onChange={(v) => set({ max_concurrent_jobs: Number(v) })}
                 choices={options.max_concurrent_jobs.map((n) => ({ value: String(n), label: String(n) }))} />
               {options.job_timeout_minutes.length > 1
@@ -197,10 +248,8 @@ function Settings({ view, checked, reading, onRead }: { view: AssistantSettingsV
                     choices={options.job_timeout_minutes.map((n) => ({ value: String(n), label: timeout(n) }))} />
                 : <ReadField label={t("Job timeout")} value={timeout(draft.job_timeout_minutes)} />}
             </div>
-            <p className="text-[13px] text-ink-3">{t("Every action passes the existing gates. A permission never bypasses risk, data licensing or the hold-out.")}</p>
-          </div>
-        </Card>
-      </div>
+        </div>
+      </Card>
 
       <Card title="Diagnostics and history">
         <div className="space-y-4">
@@ -214,7 +263,7 @@ function Settings({ view, checked, reading, onRead }: { view: AssistantSettingsV
           <div className="flex flex-wrap items-end gap-3">
             <div className="w-full sm:w-56"><SelectField label={t("Conversation retention")} value={String(draft.retention_days)} onChange={(v) => set({ retention_days: Number(v) })}
               choices={options.retention_days.map((n) => ({ value: String(n), label: t("{n} days", { n }) }))} /></div>
-            <Button size="lg" onClick={() => setAudit(true)}><T>View audit log</T></Button>
+            <Button size="lg" onClick={() => setAudit(true)}><T>Action history</T></Button>
             <Button size="lg" disabled={reading} onClick={() => { setChecksOpen(true); onRead(); }}><T>Run diagnostics</T></Button>
           </div>
           {checksOpen && <div role="status" className="rounded-lg border border-line bg-surface-2/60 p-3"><p className="mb-2 text-xs text-ink-3">{t(reading ? "Checking…" : "Checked")} {!reading && <Timestamp iso={new Date(checked).toISOString()} relative={false} />}</p><Checks checks={diagnostics.checks} /></div>}
@@ -222,10 +271,11 @@ function Settings({ view, checked, reading, onRead }: { view: AssistantSettingsV
         </div>
       </Card>
 
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface px-4 py-3">
-        <p className="mr-auto text-[13px] text-ink-3">{base.version === 0 ? t("Never saved: these are the defaults.") : t("version {n}", { n: base.version })} · {t("Every change is recorded. The trading controls stay as they are.")}</p>
+      <div data-testid="assistant-save" className={cx("flex flex-wrap items-center gap-2 rounded-xl border bg-surface px-4 py-3", dirty ? "sticky bottom-3 z-10 border-amber-500 max-md:bottom-20" : "border-line")}>
+        {dirty ? <p role="status" className="mr-auto min-w-0 text-[13px] text-ink-2"><strong className="font-semibold text-amber-300">{t("Not saved yet")}:</strong> {changed.map((k) => t(SETTING[k] ?? k)).join(", ")}</p>
+          : <p className="mr-auto text-[13px] text-ink-3">{base.version === 0 ? t("Never saved: these are the defaults.") : t("version {n}", { n: base.version })} · {t("Every change is recorded. The trading controls stay as they are.")}</p>}
         <Button size="lg" disabled={!dirty} onClick={() => adopt(view)}><T>Discard changes</T></Button>
-        <Button size="lg" type="submit" tone="primary" disabled={!dirty || moved}><T>Save settings</T></Button>
+        <Button size="lg" type="submit" tone="primary" disabled={!dirty || !valid || moved}><T>Save settings</T></Button>
       </div>
     </form>
     {audit && <Audit onClose={() => setAudit(false)} />}
@@ -243,7 +293,7 @@ function Tools() {
     { key: "title", header: "Tool", wrap: true, cell: (x) => <><div className="text-ink">{st(x.title)}</div><div className="text-xs text-ink-3">{st(x.description)}</div></> },
     { key: "name", header: "Name", cell: (x) => <span className="font-mono text-xs">{x.name}</span> },
     { key: "level", header: "Level", cell: (x) => t(LEVEL[x.level] ?? x.level) },
-    { key: "permission", header: "Permission", wrap: true, cell: (x) => t(PERMISSION[x.permission] ?? x.permission) },
+    { key: "permission", header: "Permission", wrap: true, cell: (x) => t(PERMISSION[x.module] ?? x.module) },
   ];
   return <QueryView query={query}>{(data) => <DataTable rows={data.tools} columns={columns} rowKey={(x) => x.name} sticky />}</QueryView>;
 }
@@ -253,7 +303,7 @@ function Audit({ onClose }: { onClose: () => void }) {
   const query = useAssistantAudit();
   const st = useServerText();
   return (
-    <Drawer title="Audit log of the assistant" subtitle="The last 50 entries, newest first" label="Audit log of the assistant" onClose={onClose}>
+    <Drawer title="Action history of the assistant" subtitle="The last 50 entries, newest first" label="Action history of the assistant" onClose={onClose}>
       <QueryView query={query}>{(data) => (data.entries.length === 0 ? <EmptyState compact title="Nothing recorded yet" /> : (
         <ol className="divide-y divide-line">
           {data.entries.map((e, i) => (

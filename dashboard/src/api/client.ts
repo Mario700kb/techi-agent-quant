@@ -88,6 +88,9 @@ import type { ConfirmatoryClaim, ConfirmatoryView, ConfirmatoryFrozen, Confirmat
   AssistantConversation,
   AssistantConversationDetail,
   AssistantTask,
+  AssistantTaskPage,
+  AssistantSend,
+  AssistantOutcome,
 } from "./types";
 import type { CreationOptionsJson, CredentialJson, RequestOptionsJson } from "../lib/webauthn";
 
@@ -631,7 +634,7 @@ export const researchApi = {
 };
 
 const talk = (id: string) => `/assistant/conversations/${encodeURIComponent(id)}`;
-const assistantTask = (id: string, action: "approve" | "reject" | "withdraw", body: unknown) =>
+const assistantTask = (id: string, action: "approve" | "confirm" | "reject" | "withdraw" | "archive" | "outcome", body: unknown) =>
   changed("/assistant/tasks", request<AssistantTask>("POST", `/assistant/tasks/${encodeURIComponent(id)}/${action}`, undefined, body));
 /** The global AI Assistant. A message is the only call that can reach a model; an approval always carries a new password and code. */
 export const assistantApi = {
@@ -649,15 +652,22 @@ export const assistantApi = {
     changed("/assistant/conversations", request<AssistantConversation>("POST", "/assistant/conversations", undefined, { kind, title: null })),
   deleteConversation: (id: string) =>
     changed("/assistant/conversations", request<{ deleted: boolean }>("POST", `${talk(id)}/delete`, undefined, {})),
-  send: (id: string, text: string, page: string | null) =>
-    changed(talk(id), request<{ turn_id: string; message_id: string }>("POST", `${talk(id)}/messages`, undefined, { text, page })),
+  send: (id: string, message: AssistantSend) =>
+    changed(talk(id), request<{ turn_id: string; message_id: string }>("POST", `${talk(id)}/messages`, undefined, message)),
   /** The address of a turn's event stream, from the event after ``after``. */
   eventsUrl: (turnId: string, after: number) => `${API_BASE}/assistant/turns/${encodeURIComponent(turnId)}/events?after=${after}`,
   stopTurn: (turnId: string) => request<{ status: string }>("POST", `/assistant/turns/${encodeURIComponent(turnId)}/stop`, undefined, {}),
-  tasks: () => get<{ tasks: AssistantTask[] }>("/assistant/tasks"),
+  /** ``before``: the created_at of the last task already shown. */
+  tasks: (group: "work" | "recommendations", before?: string) => get<AssistantTaskPage>("/assistant/tasks", { group, limit: 50, ...(before ? { before } : {}) }),
+  task: (id: string) => get<AssistantTask>(`/assistant/tasks/${encodeURIComponent(id)}`),
   approveTask: (id: string, paramsSha256: string, reauth: Reauth) => assistantTask(id, "approve", { params_sha256: paramsSha256, ...reauth }),
-  rejectTask: (id: string) => assistantTask(id, "reject", { reason: null }),
-  withdrawTask: (id: string) => assistantTask(id, "withdraw", {}),
+  /** Without a password: a brief writes one draft, a recommendation is accepted. Nothing is registered, tested or changed. */
+  confirmTask: (id: string, paramsSha256: string) => assistantTask(id, "confirm", { params_sha256: paramsSha256 }),
+  rejectTask: (id: string, reason: string | null) => assistantTask(id, "reject", { reason }),
+  /** ``confirm``: the operator was told that a stopped campaign cannot be resumed. */
+  withdrawTask: (id: string, confirm: boolean) => assistantTask(id, "withdraw", confirm ? { confirm: true } : {}),
+  archiveTask: (id: string) => assistantTask(id, "archive", {}),
+  recordOutcome: (id: string, outcome: AssistantOutcome, note: string | null) => assistantTask(id, "outcome", { outcome, note }),
 };
 
 const terminalPath = (id: string) => `/terminals/${encodeURIComponent(id)}`;

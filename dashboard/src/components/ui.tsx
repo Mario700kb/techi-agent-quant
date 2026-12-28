@@ -503,13 +503,15 @@ function TitleText({ text }: { text: string }) {
   return <>{t(text)}</>;
 }
 
-export function Button({ children, onClick, disabled, tone = "neutral", type = "button", title, size = "sm" }: {
+export function Button({ children, onClick, disabled, tone = "neutral", type = "button", title, label, size = "sm" }: {
   children: ReactNode;
   onClick?: () => void;
   disabled?: boolean;
   tone?: "neutral" | "primary" | "danger";
   type?: "button" | "submit";
   title?: string;
+  /** The accessible name, when the words on the button are not enough. */
+  label?: string;
   /** lg: the 40 px controls of an engine. */
   size?: "sm" | "lg";
 }) {
@@ -520,7 +522,7 @@ export function Button({ children, onClick, disabled, tone = "neutral", type = "
   }[tone];
   const tr = useTr();
   return (
-    <button type={type} onClick={onClick} disabled={disabled} title={title}
+    <button type={type} onClick={onClick} disabled={disabled} title={title} aria-label={label}
       className={cx("inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium disabled:cursor-not-allowed", size === "lg" ? "min-h-10 px-4 text-sm max-sm:min-h-12" : "min-h-8 px-3 py-1 text-[13px] max-sm:min-h-11",
         disabled && tone === "danger" ? "border border-rose-500/55 bg-surface-2 text-ink-3" : cx(styles, "disabled:opacity-45"), tone === "danger" && "font-semibold")}>
       {Children.map(children, (c) => tr(c))}

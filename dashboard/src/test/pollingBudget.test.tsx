@@ -194,6 +194,12 @@ describe("polling budget per page (reads per minute)", () => {
       const visible = tally(calls, from);
       expect(Object.fromEntries(Object.entries(visible).filter(([p]) => p.startsWith("assistant/")))).toEqual({ "assistant/state": 4, "assistant/tasks": 1 });
       expect(sum(visible)).toBeLessThanOrEqual(limit);
+      await act(async () => screen.getByRole("button", { name: /^Recommendations/ }).click()); // read once when its section opens, never again by itself
+      await advance(5_000);
+      const later = calls.length;
+      await advance(MINUTE);
+      expect(calls.slice(later).filter((c) => c.url.includes("group=recommendations"))).toEqual([]);
+      expect(sum(tally(calls, later))).toBeLessThanOrEqual(limit);
       await act(async () => setVisibility("hidden"));
       const hidden = calls.length;
       await advance(MINUTE);

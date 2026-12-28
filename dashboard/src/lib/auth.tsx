@@ -1,3 +1,4 @@
+import { forgetAssistant } from "./assistantMemory";
 import { T, TN, useT } from "./i18n";
 import { LanguageScope } from "./preferences";
 import { BrandMark } from "../components/BrandMark";
@@ -98,6 +99,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     try {
       await auth.logout();
     } finally {
+      forgetAssistant(); // an unsent text and the open chat belong to this session
       setCsrfToken(null);
       queryClient.clear();
       setPhase({ kind: "signed_out" });

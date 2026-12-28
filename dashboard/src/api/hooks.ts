@@ -1,9 +1,9 @@
-import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { usePreferences } from "../lib/preferences";
 import { affectedByDomains, EVIDENCE_MS, followsLiveUpdates, REGISTRY_MS } from "../lib/queryPolicy";
 import { API_BASE, aiConfig, aiRegistry, api, assistantApi, eaApi, managerApi, mt5Config, routerApi, schedulerApi } from "./client";
-import type { LiveTicksView, LiveTickView, ManagerFilters, RunFilters, SignalFilters } from "./types";
+import type { AssistantTaskPage, LiveTicksView, LiveTickView, ManagerFilters, RunFilters, SignalFilters } from "./types";
 
 /** Polling interval from the operator's preferences (ms). */
 export function useRefresh(): number {
@@ -323,8 +323,25 @@ export const useAssistantAudit = () => useQuery({ queryKey: ["assistant", "audit
 export const useAssistantConversations = () => useQuery({ queryKey: ["assistant", "conversations"], queryFn: assistantApi.conversations });
 export const useAssistantConversation = (id: string | null) =>
   useQuery({ queryKey: ["assistant", "conversation", id], queryFn: () => assistantApi.conversation(id!), enabled: id !== null });
-/** Prepared and running work: a running job is looked at once a minute, everything else changes with the counts of the state. */
+/** Prepared and running work: a running job is looked at once a minute (its progress comes with it), everything else changes with the counts of the state. */
 export const useAssistantTasks = () => useQuery({
-  queryKey: ["assistant", "tasks"], queryFn: assistantApi.tasks,
-  refetchInterval: (query) => (query.state.data?.tasks.some((task) => task.status === "running") ? 60_000 : false),
+  queryKey: ["assistant", "tasks", "work"], queryFn: () => assistantApi.tasks("work"),
+  refetchInterval: (query) => (query.state.data?.tasks.some((task) => task.state === "running" || task.state === "approved") ? 60_000 : false),
 });
+/** Recommendations and reviews of a session: read only while their section is open or a chat names one, never on an interval. */
+export const useAssistantRecommendations = (enabled = true) => useQuery({ queryKey: ["assistant", "tasks", "recommendations"], queryFn: () => assistantApi.tasks("recommendations"), enabled });
+/** What comes after the first page, on demand. The key holds where that page ends: when it moves, nothing is left out between the two. */
+export function useOlderAssistantTasks(group: "work" | "recommendations", first: AssistantTaskPage | undefined) {
+  const [asked, setAsked] = useState(false);
+  const before = first?.more ? first.tasks.at(-1)?.created_at : undefined;
+  const query = useInfiniteQuery({
+    queryKey: ["assistant", "tasks", group, "older", before ?? null], enabled: asked && before !== undefined, initialPageParam: before,
+    queryFn: ({ pageParam }) => assistantApi.tasks(group, pageParam), getNextPageParam: (page) => (page.more ? page.tasks.at(-1)?.created_at : undefined),
+  });
+  return {
+    tasks: query.data?.pages.flatMap((page) => page.tasks) ?? [], more: before !== undefined && (!query.data || query.hasNextPage), loading: query.isFetching, error: query.error,
+    load: () => { if (!asked) setAsked(true); else if (query.data) void query.fetchNextPage(); else void query.refetch(); },
+  };
+}
+/** One task that is on no list that was read (an older one). Its key is its own: a change of the lists does not read it again, a decision on it does. */
+export const useAssistantTask = (id: string, enabled: boolean) => useQuery({ queryKey: ["assistant", "task", id], staleTime: 300_000, queryFn: () => assistantApi.task(id), enabled });

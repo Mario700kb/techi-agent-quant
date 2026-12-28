@@ -1,47 +1,95 @@
 // Answers of the assistant's routes for the tests (the shapes of api/types.ts). Two servers: today's, whose connection is not released, and one
 // that can answer. The generated fixtures hold no assistant route.
 import type { ScalpingView } from "../api/scalping";
-import type { AssistantConversation, AssistantSettingsView, AssistantState, AssistantTask } from "../api/types";
+import type { AssistantCard, AssistantConversation, AssistantQuotas, AssistantSettingsView, AssistantState, AssistantTask } from "../api/types";
 
 export const SHA = "ab".repeat(32);
-const AT = "2026-11-14T12:00:00Z";
+export const AT = "2026-11-14T12:00:00Z";
 const LATER = "2099-01-01T00:00:00Z";
+
+const QUOTAS: AssistantQuotas = { drafts: { used: 1, limit: 5, window: "24h" }, tests: { used: 2, limit: 5, window: "7d" } };
+const READS = { system: "allowed", trading: "allowed", record: "allowed", recommendations: "allowed" };
+export const PROFILES = {
+  observer: { ...READS, drafts: "off", research: "off", paper: "off" }, research: { ...READS, drafts: "allowed", research: "approval", paper: "off" }, operator: { ...READS, drafts: "allowed", research: "approval", paper: "approval" },
+};
 
 export const CLOSED_STATE: AssistantState = {
   schema: "techi-assistant-state/1", available: true, enabled: false, ready: false, blocked_by: "connection_not_released",
   connection: { method: "claude_code_subscription", status: "not_configured", released: false, reason: "provider_terms_open", runtime_version: null, model: null, account: "not_verified", plan: null, login_ends_at: null, last_test_at: null, limit_resets_at: null },
-  permissions: { monitoring: "allowed", drafts: "allowed", research: "approval", paper: "approval", orders: "blocked" },
+  permissions: { ...PROFILES.operator, orders: "blocked" }, profile: "operator", quotas: QUOTAS, background: null, open_recommendations: 0,
   limits: { max_message_chars: 8000, turns_per_hour: 30, turn_timeout_seconds: 300 }, context_scope: "page_and_modules", language: "dashboard",
   active_turn: null, open_tasks: 0, waiting_approval: 0,
 };
 export const READY_STATE: AssistantState = {
-  ...CLOSED_STATE, enabled: true, ready: true, blocked_by: null, open_tasks: 3, waiting_approval: 2,
+  ...CLOSED_STATE, enabled: true, ready: true, blocked_by: null, open_tasks: 3, waiting_approval: 2, open_recommendations: 1,
   connection: { ...CLOSED_STATE.connection, status: "connected", released: true, reason: null, runtime_version: "2.1.4", account: "verified", last_test_at: AT },
 };
 
 export const SETTINGS: AssistantSettingsView = {
-  schema: "techi-assistant-settings/1", version: 3,
+  schema: "techi-assistant-settings/1", version: 3, profile: "operator", quotas: QUOTAS,
   settings: { enabled: false, connection_method: "claude_code_subscription", model: null, reasoning: "high", language: "dashboard", context_scope: "page_and_modules", api_fallback: false,
-    permissions: { monitoring: "allowed", drafts: "allowed", research: "approval", paper: "approval" }, max_concurrent_jobs: 1, job_timeout_minutes: null, retention_days: 90 },
+    permissions: PROFILES.operator, max_concurrent_jobs: 1, job_timeout_minutes: null, retention_days: 90, drafts_per_day: 5, tests_per_week: 5 },
   options: { connection_method: ["claude_code_subscription", "mcp_client", "anthropic_api"], connection_method_locked: { anthropic_api: "api_billing_not_released" }, model: [], reasoning: ["low", "medium", "high", "xhigh"],
-    language: ["dashboard", "en", "sq"], context_scope: ["page_and_modules", "none"], permissions: { monitoring: ["off", "allowed"], drafts: ["off", "allowed"], research: ["off", "approval"], paper: ["off", "approval"] },
-    max_concurrent_jobs: [1, 2], job_timeout_minutes: [null], retention_days: [7, 30, 90, 365] },
+    language: ["dashboard", "en", "sq"], context_scope: ["page_and_modules", "none"], profiles: PROFILES,
+    permissions: { system: ["off", "allowed"], trading: ["off", "allowed"], record: ["off", "allowed"], drafts: ["off", "allowed"], recommendations: ["off", "allowed"], research: ["off", "approval"], paper: ["off", "approval"] },
+    max_concurrent_jobs: [1, 2], job_timeout_minutes: [null], retention_days: [7, 30, 90, 365], drafts_per_day: { min: 0, max: 50 }, tests_per_week: { min: 0, max: 50 } },
   locked: { api_fallback: "api_billing_not_released", orders: "locked_in_code" }, connection: CLOSED_STATE.connection,
   diagnostics: { tools: 22, last_test_at: null, paid_api_usage: "off", session_storage: "server", conversations: 0, checks: [{ name: "server_switch", ok: true, code: "on" }, { name: "connection", ok: false, code: "provider_terms_open" }] },
   reauth_expires_at: null, reauth_window_seconds: 300,
 };
 
-const TASK: AssistantTask = {
-  id: "t1", kind: "strategy_registration", title: "Registration of XAU breakout", summary: "One version, nothing is started.", status: "awaiting_approval",
-  params: { name: "XAU breakout", note: "The breakout holds after costs.", rules: { stop: { atr: 1.5 } } }, params_sha256: SHA, created_at: AT, expires_at: LATER,
-  conversation_id: "c1", decided_at: null, result: null, executable: true, next_step: null,
+/** A finished task without a card: each test names what it is about. */
+export const task = (patch: Partial<AssistantTask> & { id: string }): AssistantTask => ({
+  kind: "backtest", title: "Backtest of draft 1", summary: null, conversation_id: "c1", created_at: AT, expires_at: null, decided_at: null, params: {}, params_sha256: SHA, result: null, state: "completed",
+  outcome: null, reason: null, progress: null, actions: [], link: null, ai_text: [], card: null, recommendation: null, review: null, related: { recommendation_id: null, task_ids: [] }, ...patch,
+});
+export const CARD: AssistantCard = {
+  strategy: { strategy_id: "SF-XAU-M5-BRK-001", version: "0.1", instrument: "XAUUSD", timeframe: "M5", mechanism: "range_breakout", hypothesis: "The breakout holds after costs.", template: { strategy_id: "SF-XAU-M5-MOM-001", version: "0.5" } },
+  rules: {
+    indicators: { hh10: { kind: "highest", period: 10, source: "high", exclude_current: true }, atr14: { kind: "atr", period: 14, source: "close", exclude_current: false },
+      bb_up: { kind: "bollinger", period: 20, source: "close", exclude_current: false, band: "upper", k: 2.5 }, asia: { kind: "session_high", period: 1, source: "close", exclude_current: false, clock: "london", start: "01:15", end: "06:45" },
+      slow: { kind: "ema", period: 200, source: "close", exclude_current: false, timeframe: "H1" }, leg: { kind: "lowest_since_highest", period: 40, source: "close", exclude_current: false } },
+    entries: [{ side: "buy", once_per: "leg", all: [{ op: "gt", left: "close", right: "hh10" }, { op: "between", left: "rsi14", low: 55, high: 70, bounds: "inclusive" }] }],
+    exits: { atr: "atr14", stop_loss_atr: 1.5, take_profit_atr: 2, max_bars: 6, max_stop_distance: { factor: 3, of: "atr14" }, at_time: { clock: "new_york", time: "15:55" }, take_profit_r: null }, filters: { time_window: [{ clock: "london", start: "07:00", end: "16:00" }], spread_gate: "above_hour_p95" },
+  },
+  risk: { risk_per_trade: 0.01, max_daily_loss: 0.035, max_positions: 1 }, plan: { runs: 4, trials: 1, scenarios: ["base", "combined_stress"], cost_profile: "IC Markets Standard", ai_usd: 0, max_duration_hours: 24 },
+  trials: { before: { n_raw: 1200, n_sel: 310 }, after: { n_raw: 1204, n_sel: 311 } },
+  diversity: { level: "known_mechanism", same_mechanism: 3, records: [{ id: "SF-XAU-M5-MOM-001-C07", title: "Ten-bar breakout", status: "FAIL", date: "2026-11-20", tested: true, same_instrument: true, same_timeframe: true }, { id: "SF-XAU-M15-BRK-002", title: "Session range", status: "PLANNED", date: null, tested: false, same_instrument: true, same_timeframe: false }] },
+  feasibility: { possible: true, stages: { development: { can_run: true, reason: null }, robustness: { can_run: false, reason: "no registered dataset" } } }, base: { release: "v03.41.0-rc1", settings_version: 3 },
 };
+const REGISTER = task({
+  id: "t1", kind: "register_and_test", title: "Register and test SF-XAU-M5-BRK-001", summary: "Registers SF-XAU-M5-BRK-001 0.1 as an immutable version and runs 4 backtests. One counted trial. No AI cost, no trading.", state: "awaiting_approval", expires_at: LATER, actions: ["approve", "reject", "withdraw"],
+  params: { draft_id: "d1", note: "The breakout holds after costs.", limits: { max_backtests: 4 } }, ai_text: ["hypothesis", "note"], card: CARD,
+});
+export const BRIEF = task({
+  id: "b1", kind: "research_brief", title: "Research brief: range breakout on M5", state: "proposal", expires_at: LATER, actions: ["confirm", "reject", "withdraw"], params: { mechanism: "range_breakout" },
+  card: { brief: { instrument: "XAUUSD", timeframe: "M5", style: "scalping", mechanism: "range_breakout", mechanism_means: "Price leaves the range of the last bars.", template: { strategy_id: "SF-XAU-M5-MOM-001", version: "0.5" }, source: "informed_chat" } },
+});
 export const TASKS: AssistantTask[] = [
-  TASK,
-  { ...TASK, id: "t2", kind: "paper_candidate", title: "PAPER candidate v2", params: { version: "v2" }, executable: false, next_step: "/strategies" },
-  { ...TASK, id: "t3", kind: "backtest", title: "Backtest of draft 1", status: "running", decided_at: AT },
+  REGISTER,
+  task({ id: "t2", kind: "paper_candidate", title: "PAPER candidate v2", params: { version_id: "v2" }, state: "proposal", expires_at: LATER, actions: ["reject", "withdraw"], link: "/strategies/v2" }),
+  task({ id: "t3", state: "running", decided_at: AT, progress: { done: 1, total: 4, failed: 0, paused: false }, actions: ["stop"], link: "/research?campaign=rc-0042" }),
 ];
-export const CONVERSATION: AssistantConversation = { id: "c1", title: "Breakout ideas", kind: "research", created_at: AT, updated_at: AT, messages: 1 };
+export const RECOMMENDATION = task({
+  id: "r1", kind: "recommendation", title: "Measure the slippage of Scalping exits", state: "proposal", expires_at: LATER, actions: ["confirm", "reject", "archive"], ai_text: ["title", "text"],
+  recommendation: {
+    category: "trading", priority: "high", problem: "Exits after a fast move are filled worse than planned.", evidence: "12 of 40 exits were worse than the plan.",
+    sources: [{ kind: "tool", ref: "get_scalping_period", title: "Scalping by session", status: null }, { kind: "knowledge", ref: "K-012", title: "Cost study", status: "DIAGNOSIS" }],
+    cause: { text: "The quote moves between two reads.", certainty: "suspected" }, improvement: "Record the delay of every exit.", expected_effect: "The costs of an exit become visible.", uncertainty: "insufficient_evidence",
+    technical_risk: "None for the engines.", effort: "small", cost: "One day of work.", test_method: "Compare 100 exits with their plan.", operator_action: "Decide whether it is built.", mechanism: null, difference: null,
+    related_studies: [{ id: "K-012", title: "Cost study", status: "DIAGNOSIS", date: "2026-12-01", tested: true, same_instrument: true, same_timeframe: null }], result: null,
+  },
+});
+export const REVIEW = task({
+  id: "v1", kind: "session_review", title: "Review of 2026-12-23", actions: ["archive"], ai_text: ["text"],
+  review: {
+    session: "2026-12-23", facts: [{ text: "Nine trades were closed.", source: "get_scalping_period" }], hypotheses: [{ text: "The first hour is too fast for the entry.", basis: "four of nine losses" }],
+    defects: [{ text: "One quote gap was not explained.", source: "get_terminals" }], insufficient: [{ text: "BUY against SELL cannot be compared.", n: 9 }], learned: ["Exits cost more than entries."],
+    improvements: [{ priority: "low", text: "Show the gap on the page." }, { priority: "high", text: "Measure the exits.", recommendation_id: "r1" }], next_step: "Measure the slippage of the exits.",
+  },
+});
+export const NOTES = [RECOMMENDATION, REVIEW];
+export const CONVERSATION: AssistantConversation = { id: "c1", title: "Breakout ideas", kind: "general", created_at: AT, updated_at: AT, messages: 1 };
 
 /** An engine that does not run: enough for its stops to stand on the page. */
 export const SCALPING = {
@@ -56,8 +104,9 @@ export const SCALPING = {
 
 /** The GET routes, in the form ``mockApi`` takes. */
 export const assistantRoutes = (state: AssistantState = CLOSED_STATE): Record<string, unknown> => ({
-  "assistant/state": state, "assistant/settings": SETTINGS, "assistant/tasks": { tasks: state.ready ? TASKS : [] },
-  "assistant/tools": { tools: [{ name: "get_scalping_status", title: "Scalping status", description: "The state of the Scalping engine.", level: "read", scope: "operational", permission: "monitoring" }] },
+  "assistant/state": state, "assistant/settings": SETTINGS, "assistant/tasks": { tasks: state.ready ? TASKS : [], more: false },
+  "assistant/tasks:recommendations": { tasks: state.ready ? NOTES : [], more: false }, "assistant/tasks/r1": RECOMMENDATION, "assistant/tasks/v1": REVIEW,
+  "assistant/tools": { tools: [{ name: "get_scalping_status", title: "Scalping status", description: "The state of the Scalping engine.", level: "read", scope: "operational", module: "trading" }] },
   "assistant/audit": { entries: [{ at: AT, action: "assistant.settings_saved", actor: "operator", summary: "version 3" }] },
   "assistant/conversations": { conversations: state.ready ? [CONVERSATION] : [] },
   "assistant/conversations/c1": { ...CONVERSATION, messages: [{ id: "m1", seq: 1, role: "assistant", text: "Two ideas were tested.", at: AT, status: "complete", tools: ["get_scalping_status"], tasks: ["t1", "t2"] }] },

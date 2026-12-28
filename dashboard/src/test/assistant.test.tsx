@@ -13,44 +13,10 @@ import { SQ } from "../lib/i18n-sq";
 import { LEVEL } from "../pages/AssistantSettings";
 import { assistantRoutes, CLOSED_STATE, CONVERSATION, READY_STATE, SCALPING, SETTINGS, SHA } from "./assistantData";
 import { SAME_IN_BOTH_ALLOWED } from "./i18nAllowlist";
-import { json, mockApi, renderApp, scenarios, type FetchCall } from "./render";
+import { button, of, open, openChat, panel, refused, section, serve, width, type Handler } from "./assistantServe";
+import { json, renderApp } from "./render";
 
 (globalThis as { keepFolds?: boolean }).keepFolds = true; // what is read without the operator opening anything
-
-type Handler = (body: any) => Response; // eslint-disable-line @typescript-eslint/no-explicit-any
-/** The scenario of the dashboard, the assistant's GET routes, and an answer per ``METHOD path`` for its writes. */
-function serve(routes: Record<string, unknown>, writes: Record<string, Handler> = {}) {
-  const { calls, fetchMock } = mockApi(scenarios.loaded, routes);
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const path = new URL(String(input), "http://localhost").pathname.replace("/api/v1/assistant/", "");
-    const write = writes[`${init?.method ?? "GET"} ${path}`];
-    if (!write) return fetchMock(input, init);
-    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-    calls.push({ method: init?.method ?? "GET", url: `/api/v1/assistant/${path}`, body, headers: {} });
-    return write(body);
-  });
-  return calls;
-}
-const of = (calls: FetchCall[], method: string, path: string) => calls.filter((c) => c.method === method && c.url.split("?")[0] === `/api/v1/assistant/${path}`);
-const refused = (status: number, error: string): Handler => () => json({ error, field: null, message: `server: ${error}` }, status);
-
-const button = () => screen.findByTestId("assistant-button");
-const panel = () => document.getElementById("assistant-panel");
-async function open() {
-  await userEvent.click(await button());
-  await screen.findByRole("textbox", { name: "Message" });
-  return within(panel()!);
-}
-async function openChat() {
-  const p = await open();
-  await userEvent.click(p.getByRole("button", { name: "History" }));
-  await userEvent.click(await p.findByRole("button", { name: /^Breakout ideas/ }));
-  await p.findByText("Two ideas were tested.");
-  return p;
-}
-/** A window of this width: jsdom has none. */
-const width = (px: number) => vi.stubGlobal("matchMedia", (query: string) => ({
-  matches: px <= Number(/max-width: (\d+)px/.exec(query)?.[1] ?? 0), addEventListener: () => undefined, removeEventListener: () => undefined }));
 
 class Stream {
   static all: Stream[] = [];
@@ -230,7 +196,7 @@ describe("messages", () => {
     expect(await p.findByTestId("assistant-blocked")).toHaveTextContent(/Usage limit of the subscription reached.*2099-01-01 09:30:00/);
   });
 
-  it("the first message makes a conversation of the chosen kind and names the page", async () => {
+  it("the first message makes a general conversation, the only kind, and names the page", async () => {
     const calls = serve(assistantRoutes(READY_STATE), {
       "POST conversations": () => json({ ...CONVERSATION, id: "c9", title: null, messages: 0 }, 201),
       "GET conversations/c9": () => json({ ...CONVERSATION, id: "c9", title: null, messages: [] }),
@@ -238,10 +204,10 @@ describe("messages", () => {
     });
     renderApp("/risk");
     const p = await open();
-    await userEvent.click(p.getByRole("radio", { name: /^Research/ }));
+    expect(p.queryByRole("radio", { name: /^Research/ })).toBeNull(); // no choice of a kind
     await userEvent.type(p.getByRole("textbox", { name: "Message" }), "What was tested?{Enter}");
     await waitFor(() => expect(of(calls, "POST", "conversations/c9/messages").map((c) => c.body)).toEqual([{ text: "What was tested?", page: "/risk" }]));
-    expect(of(calls, "POST", "conversations").map((c) => c.body)).toEqual([{ kind: "research", title: null }]);
+    expect(of(calls, "POST", "conversations").map((c) => c.body)).toEqual([{ kind: "general", title: null }]);
     await waitFor(() => expect(p.getByRole("textbox", { name: "Message" })).toHaveValue(""));
   });
 
@@ -335,12 +301,13 @@ describe("tasks and approvals", () => {
     const card = await p.findByTestId("task-t1");
     expect(card).toHaveAttribute("data-decide");
     expect(card).toHaveTextContent("Your approval is needed");
-    expect(within(card).getAllByText("Assistant's text")).toHaveLength(2); // name and note; the title is the server's
-    expect(within(card).getByLabelText("Exact parameters")).toHaveTextContent(/"rules".*"atr": 1.5/);
+    expect(within(card).getAllByText("Written by the assistant")).toHaveLength(2); // hypothesis and note; the title is the server's
+    expect(within(card).getByLabelText("Recorded parameters")).toHaveTextContent(/Limits.*Backtests at most4/);
     await userEvent.click(within(card).getByRole("button", { name: "Approve" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Approve this task?" }));
     expect(dialog.getByText(`sha256 ${SHA}`)).toBeInTheDocument();
-    expect(dialog.getByLabelText("Exact parameters")).toHaveTextContent(/"atr": 1.5/);
+    expect(dialog.getByLabelText("Recorded parameters")).toHaveTextContent(/Backtests at most4/);
+    expect(dialog.getByTestId("task-card")).toHaveTextContent(/SF-XAU-M5-BRK-001 v0.1/); // the whole card stands beside the password
     expect(of(calls, "POST", "tasks/t1/approve")).toEqual([]); // nothing is sent before the credentials
     expect(dialog.getByRole("button", { name: "Approve" })).toBeDisabled();
     const confirm = async (code: string) => {
@@ -370,16 +337,13 @@ describe("tasks and approvals", () => {
     expect(screen.queryByRole("dialog", { name: "Approve this task?" })).toBeNull();
   });
 
-  it("what the assistant may only prepare is a link to its own page; a running task is withdrawn", async () => {
-    const calls = serve(assistantRoutes(READY_STATE), { "POST tasks/t3/withdraw": () => json({}) });
+  it("what the assistant may only prepare is a link to its own page", async () => {
+    serve(assistantRoutes(READY_STATE));
     renderApp("/");
-    const p = await open();
-    await userEvent.click(p.getByRole("button", { name: /^Tasks/ }));
+    const p = await section("Tasks");
     const prepared = within(await p.findByTestId("task-t2"));
     expect(prepared.queryByRole("button", { name: "Approve" })).toBeNull();
-    expect(prepared.getByRole("link", { name: "Open the page of the decision" })).toHaveAttribute("href", "/strategies");
-    await userEvent.click(within(p.getByTestId("task-t3")).getByRole("button", { name: "Stop the task" }));
-    await waitFor(() => expect(of(calls, "POST", "tasks/t3/withdraw")).toHaveLength(1));
+    expect(prepared.getByRole("link", { name: "Open the strategy page" })).toHaveAttribute("href", "/strategies/v2");
   });
 
   it("deletes a conversation only after a second click", async () => {
@@ -410,7 +374,7 @@ describe("the assistant's text", () => {
   });
 
   it("every word for a server code has its Albanian entry", () => {
-    const all = [words.CONNECTION, words.BLOCKED, words.REASON, words.KIND, words.EXAMPLES, words.TASK_KIND, words.TASK_STATUS, words.MESSAGE_STATUS, words.TURN_END, words.TOOL_STATE, words.METHOD, words.REASONING,
+    const all = [words.CONNECTION, words.BLOCKED, words.REASON, words.KIND, words.EXAMPLES, words.TASK_KIND, words.TASK_STATE, words.TASK_OUTCOME, words.TASK_REASON, words.DIVERSITY, words.CAMPAIGN_ACTION, words.STAGE, words.CATEGORY, words.PRIORITY, words.CERTAINTY, words.UNCERTAINTY, words.EFFORT, words.SOURCE_KIND, words.OUTCOME, words.PROFILE, words.FIELD_NAME, words.MESSAGE_STATUS, words.TURN_END, words.TOOL_STATE, words.METHOD, words.REASONING,
       words.LANGUAGE, words.SCOPE, words.SCOPE_SHORT, words.CHOICE, words.PERMISSION, words.CHECK, words.CHECK_CODE, LEVEL].flatMap((map) => Object.values(map as Record<string, unknown>))
       .flatMap((v) => (typeof v === "string" ? [v] : Array.isArray(v) ? v : Object.entries(v as object).filter(([k]) => k !== "tone").map(([, x]) => x))) as string[];
     expect(all.filter((text) => !(text in SQ) && !(SAME_IN_BOTH_ALLOWED as unknown as { has?: (x: string) => boolean; includes?: (x: string) => boolean }).has?.(text))).toEqual([]);
@@ -429,7 +393,7 @@ describe("Settings: AI Assistant", () => {
     const { form } = await page();
     expect(screen.getByText(/Nothing here changes the Intraday agents/)).toBeInTheDocument();
     expect(screen.queryByText(/DESIGN PREVIEW/i)).toBeNull();
-    for (const [label, values] of [["Strategy drafts and code proposals", ["off", "allowed"]], ["Historical backtest and Shadow", ["off", "approval"]], ["Context scope", ["page_and_modules", "none"]], ["Conversation retention", ["7", "30", "90", "365"]]] as const)
+    for (const [label, values] of [["Strategy drafts", ["off", "allowed"]], ["Registration and historical tests", ["off", "approval"]], ["Context scope", ["page_and_modules", "none"]], ["Conversation retention", ["7", "30", "90", "365"]]] as const)
       expect(choices(form.getByLabelText(label))).toEqual(values);
     expect(within(form.getByLabelText("Connection method")).getByRole("option", { name: /Anthropic API \(paid\) · locked/ })).toBeDisabled();
     expect(within(form.getByLabelText("Global chat")).getByRole("option", { name: "On" })).toBeDisabled(); // the connection is not verified
@@ -462,7 +426,7 @@ describe("Settings: AI Assistant", () => {
 
   it("follows other choices of the server without a change here", async () => {
     const { form } = await page({ ...SETTINGS, options: { ...SETTINGS.options, permissions: { ...SETTINGS.options.permissions, paper: ["off"] }, job_timeout_minutes: [null, 30] } });
-    expect(choices(form.getByLabelText("PAPER activation and configuration"))).toEqual(["approval", "off"]); // the stored value stays visible
+    expect(choices(form.getByLabelText("PAPER candidates"))).toEqual(["approval", "off"]); // the stored value stays visible
     expect(choices(form.getByLabelText("Job timeout"))).toEqual(["null", "30"]);
   });
 
@@ -506,9 +470,9 @@ describe("Settings: AI Assistant", () => {
     expect(form.getByLabelText("Reasoning")).toHaveValue("high");
   });
 
-  it("shows the audit log, newest entries only", async () => {
+  it("shows the action history, newest entries only", async () => {
     const { form } = await page();
-    await userEvent.click(form.getByRole("button", { name: "View audit log" }));
+    await userEvent.click(form.getByRole("button", { name: "Action history" }));
     expect(await screen.findByText("assistant.settings_saved")).toBeInTheDocument();
   });
 

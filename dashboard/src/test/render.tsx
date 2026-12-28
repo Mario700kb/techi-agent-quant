@@ -33,6 +33,8 @@ export function mockApi(scenario: Scenario, overrides: Record<string, unknown> =
     const terminal = url.searchParams.get("terminal");
     if (terminal && /^market\/[^/]+\/bars$/.test(path)) key = `market/bars:${terminal}`;
     if (terminal && path === "market/ticks") key = `market/ticks:${terminal}`;
+    if (path === "assistant/tasks" && url.searchParams.get("before")) key = "assistant/tasks:older";
+    else if (path === "assistant/tasks" && url.searchParams.get("group") === "recommendations") key = "assistant/tasks:recommendations";
     // Signed in by default (tests of the sign-in flow override these keys).
     if (path === "auth/status" && !("auth/status" in data)) return json({ auth_configured: true, stage: "full" });
     if (path === "auth/session" && !("auth/session" in data)) return json(SIGNED_IN_SESSION);

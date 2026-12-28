@@ -365,7 +365,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const area = currentArea(location.pathname, search);
   useEffect(() => setOpen(false), [location.pathname]);
   const alone = search.get("window") === "1"; // an engine's own window: no navigation and no assistant
-  const { frame, ...assistant } = useAssistantDock({ path: location.pathname, area: area?.group ?? null, view: current?.label ?? null }, !alone);
+  const { frame, ...assistant } = useAssistantDock({ path: location.pathname, area: area?.group ?? null, view: current?.label ?? null, campaign: search.get("campaign") }, !alone);
   const toggle = () => {
     setCollapsed((value) => {
       try {
@@ -450,7 +450,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <CredentialStoreBanner />
         <div className={frame.row}>
         <main {...frame.main} className={cx("w-full min-w-0 px-4 py-4 pb-24 md:pb-6 lg:px-6 lg:py-6 2xl:p-7", frame.size)}><div ref={frame.content}>
-          <div data-keep="stop" className={frame.banners}><SessionWarning /><ControlStateBanner /></div>
+          <div data-keep="stop" data-banner="" className={frame.banners}><SessionWarning /><ControlStateBanner /></div>
           <AreaTabs />
           <PageTitles.Provider value={[area?.group ?? "", current?.label ?? ""]}>
             {area?.group === "Settings" ? <div className="grid items-start gap-4 2xl:grid-cols-12"><div className="min-w-0 2xl:col-span-3"><SettingsNav foot={<SessionControls />} /></div><div className="min-w-0 2xl:col-span-9">{children}</div></div> : children}

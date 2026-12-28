@@ -12,7 +12,7 @@ beforeAll(async () => {
   await import("../lib/i18n-sq");
 }, 60_000);
 
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); window.sessionStorage.clear(); });
 
 // The folds of a page (kit.TechDetails, ``lazy``) build and read their content once they are opened. A test looks for that content, so every lazy
 // fold is opened here as an operator would; a test about what a page reads by itself keeps them closed.

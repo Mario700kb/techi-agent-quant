@@ -204,7 +204,7 @@ export function ControlPage() {
             <div className="space-y-3">
               {overview.isError && <Notice tone="warn" title="The API did not answer: showing the last loaded state" />}
               <StatusBar data={data} />
-              <div className="grid gap-3 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-3 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
                 <PortfoliosCard data={data} selected={current} onSelect={setSelected} onCreate={() => setCreating(true)} />
                 {current ? <PortfolioPanel key={current} id={current} data={data} ask={reauth.ask} />
                   : <Card title="Portfolio"><EmptyState compact title="No EA portfolio yet" /></Card>}
@@ -414,7 +414,7 @@ function Controls({ p, onAction, inert }: { p: EaPortfolioDetail; onAction: (a: 
   const last = p.control.effects;
   const order: EaAction[] = ["start", "pause", "resume", "stop"];
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
+    <div data-keep="stop" className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("Control actions")}>
         {order.map((a) => {
           const why = allowed(p, a, inert);
@@ -520,7 +520,7 @@ function EquityBlock({ id, currency }: { id: string; currency: string }) {
     <Card title="Equity and drawdown" subtitle="Realized balance after each closed virtual trade (EA ledger); the live equity includes open positions">
       <QueryView query={equity}>
         {(e) => (
-          <div className="grid gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,1fr)]">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,1fr)]">
             <LineChart label="Balance" height={160} series={[{ name: t("Balance ({c})", { c: currency }), className: "stroke-ink",
               points: e.points.map((pt) => ({ t: Date.parse(pt.t), v: pt.balance })) }]} />
             <KeyValue items={[

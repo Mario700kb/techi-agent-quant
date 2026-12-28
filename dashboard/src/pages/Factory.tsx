@@ -8,7 +8,8 @@ import { useState, type ReactNode } from "react";
 import { Navigate, useSearchParams } from "react-router";
 import { aiConfig } from "../api/client";
 import { useFactoryCostProfile, useFactoryCostProfiles, useFactoryResearch, useFactoryStrategies, useFactoryVersion, useOverview } from "../api/hooks";
-import type { FactoryBundled, FactoryCondition, FactoryRegistered, FactoryServerStatus, FactorySpec, ResearchOverview } from "../api/types";
+import { conditionText } from "../lib/conditions";
+import type { FactoryBundled, FactoryRegistered, FactoryServerStatus, FactorySpec, ResearchOverview } from "../api/types";
 import { MarketCostEfficiency } from "../components/factory/MarketResearch";
 import type { Go } from "../components/factory/Panels";
 import { LifecycleCard } from "../components/factory/Manager";
@@ -231,22 +232,6 @@ function BundledRow({ file, busy, onRegister }: { file: FactoryBundled; busy: bo
       <span className="ml-auto"><Button onClick={onRegister} disabled={busy}>{t("Register version")}</Button></span>
     </div>
   );
-}
-
-function operand(right: FactoryCondition["right"]): string {
-  if (right === null || right === undefined) return DASH;
-  if (typeof right === "object") return `${right.factor} × ${right.of}`;
-  return String(right);
-}
-
-const OPS: Record<string, string> = { gt: ">", lt: "<", ge: "≥", le: "≤" };
-
-export function conditionText(c: FactoryCondition): string {
-  if (c.op === "between") {
-    const s = c.bounds === "inclusive" ? "≤" : "<";
-    return `${c.low} ${s} ${c.left} ${s} ${c.high}`;
-  }
-  return `${c.left} ${OPS[c.op] ?? c.op} ${operand(c.right)}`;
 }
 
 function VersionDetail({ id }: { id: string }) {
