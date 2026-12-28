@@ -78,8 +78,10 @@ class TooMuch(ValueError):
 
 def lines(answer: httpx.Response, cancelled: Callable[[], bool], seconds: float, line: int = MAX_LINE, total: int = MAX_STREAM) -> Iterator[bytes]:
     """The lines of an answer, with a limit for one line, for all of them and for the time. Ends without a word once it is cancelled."""
+    if answer.headers.get("Content-Encoding", "identity") != "identity":  # a small compressed body could unfold past every limit
+        raise TooMuch("a compressed answer")
     until, rest, size = time.monotonic() + seconds, bytearray(), 0
-    for chunk in answer.iter_bytes():
+    for chunk in answer.iter_raw():
         if cancelled():
             return
         size += len(chunk)
@@ -99,7 +101,7 @@ class ClaudeCode:
     def __init__(self, url: str, token: str, transport: httpx.BaseTransport | None = None) -> None:
         if not URL.fullmatch(url):
             raise ValueError("the assistant's address must be its container's name and port")
-        self._http = httpx.Client(base_url=url, headers={"Authorization": f"Bearer {token}"}, timeout=httpx.Timeout(40.0, connect=5.0),
+        self._http = httpx.Client(base_url=url, headers={"Authorization": f"Bearer {token}", "Accept-Encoding": "identity"}, timeout=httpx.Timeout(40.0, connect=5.0),
                                   trust_env=False, follow_redirects=False, transport=transport)  # fmt: skip
         self.model: str | None = None
 

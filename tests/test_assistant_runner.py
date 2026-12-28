@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import importlib.util
 import json
 import re
@@ -260,6 +261,19 @@ def test_a_wild_container_cannot_fill_the_api(box: Box, chunk: bytes) -> None:
     client = claude_code.ClaudeCode("http://127.0.0.1:99", TOKEN, httpx.MockTransport(lambda r: httpx.Response(200, stream=body)))
     assert [e.code for e in client.run(box.request())] == ["runtime_failed"]
     assert body.sent <= 2 * claude_code.MAX_STREAM and client.probe().code == "runtime_unreachable"
+
+
+def test_a_compressed_answer_is_not_unfolded(box: Box) -> None:
+    body = gzip.compress(gzip.compress(b"x" * 50_000_000))
+    asked: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request)
+        return httpx.Response(200, headers={"Content-Encoding": "gzip, gzip"}, stream=httpx.ByteStream(body))
+
+    client = claude_code.ClaudeCode("http://127.0.0.1:99", TOKEN, httpx.MockTransport(handler))
+    assert [e.code for e in client.run(box.request())] == ["runtime_failed"] and client.probe().code == "runtime_unreachable"
+    assert {r.headers["Accept-Encoding"] for r in asked} == {"identity"}
 
 
 def test_a_slow_drip_ends_in_time_and_at_a_stop(box: Box, monkeypatch: pytest.MonkeyPatch) -> None:
