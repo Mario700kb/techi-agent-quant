@@ -661,9 +661,34 @@ def test_rules_are_compared_by_what_they_compute(client: TestClient, ready: dict
     assert drafting.rules_identity(_named(ready, client, **renamed, strategy_id="SF-XAU-M5-CC-010", description="Other words, long enough.")) == first
     turned = [{"side": "buy", "all": [{"left": "ema21", "op": "lt", "right": "close"}, {"left": "ema21", "op": "ge", "right": "low"}]}]
     assert drafting.rules_identity(_named(ready, client, entries=turned)) == first  # a > b is b < a, in any order
+    unread = {**IDEA["indicators"], "atr2": {"kind": "atr", "period": 2, "source": "high"}}  # an ATR reads the bar, not its source
+    assert drafting.rules_identity(_named(ready, client, indicators=unread)) == first
     slower = {**IDEA["indicators"], "ema21": {"kind": "ema", "period": 200, "source": "close"}}  # the old name with another meaning
     assert drafting.rules_identity(_named(ready, client, indicators=slower)) != first
     assert drafting.rules_identity(_named(ready, client, entries=[{**IDEA["entries"][0], "side": "sell"}])) != first
+    for odd in ("none", "ema", "above"):  # an indicator called like a word of the grammar changes nothing
+        assert drafting.rules_identity(_named(ready, client, indicators={**IDEA["indicators"], odd: IDEA["indicators"]["ema21"]})) == first
+
+
+def test_rules_of_an_exit_are_compared_too(client: TestClient, ready: dict[str, Any]) -> None:  # noqa: F811
+    def made(name: str, period: int, turned: bool = False) -> str:
+        leave = [{"left": "close", "op": "lt", "right": name}, {"left": "high", "op": "lt", "right": "ema21"}]
+        exits = {**IDEA["exits"], "stop_level": {"buy": name}, "exit_when": {"buy": leave[::-1] if turned else leave},
+                 "max_stop_distance": {"factor": 3.0, "of": name}}  # fmt: skip
+        found = {**IDEA["indicators"], name: {"kind": "lowest", "period": period, "source": "low"}}
+        return drafting.rules_identity(_named(ready, client, format="techi-strategy/3", indicators=found, exits=exits))
+
+    assert made("floor", 20) == made("bottom", 20) == made("floor", 20, turned=True)
+    assert made("floor", 20) != made("floor", 50)
+
+
+def test_shared_indicators_are_hashed_once(client: TestClient, ready: dict[str, Any]) -> None:  # noqa: F811
+    chain = {**IDEA["indicators"], "d0": {"kind": "diff", "period": 1, "source": "ema21", "subtrahend": "close"}}
+    for n in range(1, 28):  # written out in full this would be 2 ** 27 definitions
+        chain[f"d{n}"] = {"kind": "diff", "period": 1, "source": f"d{n - 1}", "subtrahend": f"d{n - 1}"}
+    spec = _named(ready, client, format="techi-strategy/2", indicators=chain, entries=[{"side": "buy", "all": [{"left": "d27", "op": "gt", "right": 0.0}]}])
+    began = time.perf_counter()
+    assert len(drafting.rules_identity(spec)) == 64 and time.perf_counter() - began < 1
 
 
 def test_the_same_rules_under_two_names_get_one_first_test(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any]) -> None:  # noqa: F811

@@ -144,30 +144,47 @@ _FLIP: Final = {"gt": "lt", "lt": "gt", "ge": "le", "le": "ge", "cross_above": "
 
 
 def rules_identity(spec: Any) -> str:
-    """The rules by what they compute. A session names its indicators itself, so a name says nothing: every reference is replaced by the
-    definition (``candidates.rule_fingerprint`` compares names, which is right for the generator's fixed catalog only)."""
+    """The rules by what they compute. A session names its indicators itself, so a name says nothing: every reference is replaced by a digest
+    of the definition (``candidates.rule_fingerprint`` compares names, which is right for the generator's fixed catalog only). Only the
+    fields that ARE references are read as such, and each indicator is hashed once."""
+    from maq_api.factory.spec import PRICE_ONLY_KINDS
+
     d = spec.model_dump(mode="json", exclude_none=True)
-    known = d["indicators"]
+    known, digests = d["indicators"], {}
 
-    def meaning(value: Any, seen: tuple[str, ...] = ()) -> Any:
-        if isinstance(value, str) and value in known and value not in seen:
-            return {k: meaning(v, (*seen, value)) for k, v in known[value].items()}
-        if isinstance(value, dict):
-            return {k: meaning(v, seen) for k, v in value.items()}
-        return value
+    def sha(value: Any) -> str:
+        return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
-    def text(value: Any) -> str:
-        return json.dumps(value, sort_keys=True)
+    def ref(name: Any) -> Any:
+        """A digest for an indicator; a price field or a number as it is. The specification has checked that there is no cycle."""
+        if not isinstance(name, str) or name not in known:
+            return name
+        if name not in digests:
+            of = {k: v for k, v in known[name].items() if k != "source" or known[name]["kind"] not in PRICE_ONLY_KINDS}  # there it is not read
+            digests[name] = "#" + sha({k: ref(v) if k in ("source", "subtrahend", "level") else v for k, v in of.items()})
+        return digests[name]
 
-    def condition(c: dict[str, Any]) -> str:
-        c = {k: v if k == "op" else meaning(v) for k, v in c.items()}
-        if c["op"] in _FLIP and not isinstance(c["right"], (int, float)) and text(c["left"]) > text(c["right"]):
-            c = {"op": _FLIP[c["op"]], "left": c["right"], "right": c["left"]}
-        return text(c)
+    def operand(value: Any) -> Any:
+        return {**value, "of": ref(value["of"])} if isinstance(value, dict) else ref(value)
 
-    entries = sorted(text([e["side"], sorted({condition(c) for c in e["all"]}), meaning(e.get("once_per"))]) for e in d["entries"])
-    body = [d["instrument"], d["timeframe"], entries, meaning(d["exits"]), d.get("filters"), d.get("entry_conflict")]
-    return hashlib.sha256(text(body).encode()).hexdigest()
+    def conditions(found: list[dict[str, Any]] | None) -> list[str]:
+        out = set()
+        for c in found or []:
+            c = {k: operand(v) if k in ("left", "right") else v for k, v in c.items()}
+            if c["op"] in _FLIP and not isinstance(c["right"], (int, float)) and sha(c["left"]) > sha(c["right"]):
+                c = {"op": _FLIP[c["op"]], "left": c["right"], "right": c["left"]}
+            out.add(sha(c))
+        return sorted(out)
+
+    exits = {**d["exits"], "atr": ref(d["exits"]["atr"])}
+    if "stop_level" in exits:
+        exits["stop_level"] = {side: ref(v) for side, v in exits["stop_level"].items()}
+    if "max_stop_distance" in exits:
+        exits["max_stop_distance"] = operand(exits["max_stop_distance"])
+    if "exit_when" in exits:
+        exits["exit_when"] = {side: conditions(v) for side, v in exits["exit_when"].items()}
+    entries = sorted([e["side"], conditions(e["all"]), str(ref(e.get("once_per")))] for e in d["entries"])
+    return sha([d["instrument"], d["timeframe"], entries, exits, d.get("filters"), d.get("entry_conflict")])
 
 
 def same_rules(db: Session, spec: Any) -> str | None:
