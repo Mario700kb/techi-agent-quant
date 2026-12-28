@@ -1,0 +1,37 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.39.0-rc1: the Controls page in six sections and the read-only OD-07 results in the dashboard; nothing that trades changes",
+ "release_commit": "342a393abf99 (API, dashboard); research worker and engine stay at 1fb7916ca82a",
+ "commits": [
+  "4c8b811",
+  "c95d906",
+  "6370d0d",
+  "342a393"
+ ],
+ "approval": "operator, 2026-12-27 (written brief \"Decision Intelligence Dashboard Integration & Production Release\"): installation after the checks pass, one API restart, no open position and no running analysis. 2026-12-28 (chat): \"storage ne server eshte ok . vazhdo me proceset e ngelura pozicione te hapura nuk ka\"",
+ "images": {
+  "api": "sha256:ce37713303ad2dcddf8ef5a645d894306037493fbedb4ed6ecc5559fdfb4579e (commit 342a393abf99; grype 0 critical)",
+  "research_worker": "sha256:da802348e6b34f964763285a77e8a38f6d442ebb33c3db5817d49cbbb9c025bb (unchanged)",
+  "research_engine": "sha256:0fa75b8537e4dbaf1699567ab8968f9ecdd7d96caf18611373d66232a3011d60 (unchanged)",
+  "others": "unchanged (mt5, mt5-ea, postgres, proxy)"
+ },
+ "previous_images": {
+  "api": "sha256:8167c03752819d6bfb19a6ea0a0f62e04740ac1bf83145675e0b1a9742153793 (v03.38.1-rc1)"
+ },
+ "dashboard": "release e7ee46c19e7c (previous 04d3cf5d3dfe)",
+ "settings": "none changed",
+ "qa": "Full CI (52190425329), Security (52190428132) and Fast (52190425852) success on 342a393; Fast skipped the Windows adapter tests and the dependency audits. On the host: identity, dry runs of installation and rollback, every installed Python file of the new image against its own recorded sha256, the package proof",
+ "migration": "none (0027)",
+ "backups": [
+  "techi-backup-20261228T120908Z (verified by techi-deploy)"
+ ],
+ "deploy": "2026-12-28, gold market open, no open position, no analysis, no campaign: 12:10:33Z api container recreated, once; 12:10:48Z dashboard switched; 12:16:27Z hourly OD-07 timer with the page's file",
+ "observation": "5 minutes (to 12:15:55Z): clean, 0 restarts, 0 error lines",
+ "post_checks": "facts and positions identical before and after; only the api changed; locks True/False/False. Real page in a browser: six sections, no console message, slowest read 2.1 s; QHD, FHD and phone width without sideways scrolling. The page's file equals scorecard-status and scorecard-report: 74 values, 0 different. Scalping P6 refused two signals in its own 5 minutes after a new stream (stream_unsettled, 12:11Z and 12:13Z) and opened again at 12:16Z",
+ "found_before": "the first load of the image (2026-12-27 23:50Z) was cut by the host outage and left empty files; both dry runs passed all the same. A second load reused the broken layer, held by the lease of the interrupted proof container. That one lease was removed, the image loaded again and proved whole",
+ "rollback": "release-v033900/timer.sh rollback, then software.sh rollback (previous api image and dashboard 04d3cf5d3dfe)",
+ "open": [
+  "the first OD-07 session is recorded after it is complete (night of 2026-12-29); until then the page shows counts and no figure",
+  "NVIDIA gave a probability in 20 of 29 answers since the opening; the four others in all"
+ ]
+}

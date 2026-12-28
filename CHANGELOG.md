@@ -21,7 +21,7 @@ the release lines in Git, the deployment reports and the operator session memory
 - **State and release status:** current state is in [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md); release gates are
   in [docs/RELEASE_STATUS.md](docs/RELEASE_STATUS.md).
 
-## v03.6.0-rc1 … v03.38.1-rc1 (2026-12-01 … 2026-12-27): one entry per deployment record
+## v03.6.0-rc1 … v03.39.0-rc1 (2026-12-01 … 2026-12-28): one entry per deployment record
 
 Generated on 2026-12-22 from [`docs/evidence/deploy/*_DEPLOYMENT.json`](docs/evidence/deploy/) and checked by hand on a
 sample; the record is the authority for every detail (images, backups, QA, observation, rollback). Newest first. The
@@ -36,10 +36,12 @@ current production state is the generated block in [docs/PROJECT_STATE.md](docs/
   `authorized_by`); the full wording is in the record.
 - Operations that are not deployments (activations, host operations, storage cleanup) are recorded in the same folder,
   e.g. [the Scalping protocol 4 activation of 2026-12-22](docs/evidence/deploy/SCALPING_P4_ACTIVATION_2026-12-22.json),
-  [the larger partition of the scalping terminal of 2026-12-24](docs/evidence/deploy/TERMINAL_EA_STORAGE_2026-12-24.json).
+  [the larger partition of the scalping terminal of 2026-12-24](docs/evidence/deploy/TERMINAL_EA_STORAGE_2026-12-24.json),
+  [the host outage and the terminal repair of 2026-12-28](docs/evidence/deploy/HOST_OUTAGE_2026-12-28.json).
 
 | Release | Date (UTC) | Commit | Migration | Scope | Approval | Record |
 |---|---|---|---|---|---|---|
+| v03.39.0-rc1 | 2026-12-28 | `342a393` | none (0027) | AI & Fusion, Controls in six sections; progress and recorded results of the OD-07 scorecard shown read-only, written every hour by the host command; API and dashboard `e7ee46c19e7c` | operator, 2026-12-27 | [V03390_RC1](docs/evidence/deploy/V03390_RC1_DEPLOYMENT.json) |
 | v03.38.1-rc1 | 2026-12-27 | `c56bf7e` | none (0027) | OD-07 decided for the A7 decision scorecard only: the continuous measurement of the five agents is registered (protocol 5) and starts with the session of 2026-12-27 22:00 UTC; API only | operator, 2026-12-27 | [V03381_RC1](docs/evidence/deploy/V03381_RC1_DEPLOYMENT.json) |
 | v03.38.0-rc2 | 2026-12-27 | `1fb7916` | none (0027) | A probability of a rise in every gold answer, read by the closed scorecard only (OD-56); corrected Intraday statistics; mechanism classifier 4 and 7 swap nights in API, worker and engine; a badly written probability never costs a vote; research images without Perl; API, dashboard `04d3cf5d3dfe`, research worker and engine | operator, 2026-12-27 | [V03380_RC2](docs/evidence/deploy/V03380_RC2_DEPLOYMENT.json) |
 | v03.37.1-rc1 | 2026-12-26 | `820577b` | none (0027) | Market context 2: the agents read what the release calendar leaves out, and the first hour of the week is no longer called stale; the R of a PAPER trade belongs to the fused decision, no win rate for one agent; scorecard protocol 4 (closed, OD-07); API, dashboard `6589dc54b84d` | operator, 2026-12-26 | [V03371_RC1](docs/evidence/deploy/V03371_RC1_DEPLOYMENT.json) |

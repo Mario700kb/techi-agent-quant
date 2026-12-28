@@ -1,0 +1,20 @@
+{
+ "format": "techi-host-operation/1",
+ "operation": "host outage of 2026-12-27/28 and the repair of the Intraday terminal",
+ "outage": "the virtual machine ended at 2026-12-27 23:51:23Z, came back twice for some seconds (00:00Z, 00:05Z) and stays up since 2026-12-28 00:19:40Z. Its own disk was not full (23 GB free). Most probable cause: the full disk of the virtualization host, reported by the operator, who said on 2026-12-28 that the storage is in order; not proved from inside",
+ "approval": "operator, 2026-12-28 (chat): \"mund te fshish backup te vjetra\"; \"sistemo intraday\"",
+ "freed": [
+  "25 old backup sets by techi-backupctl prune (8.2 GB); every set of the last 24 hours kept",
+  "35 installation archives of earlier releases (4.2 GB); images not touched",
+  "unused blocks returned with fstrim"
+ ],
+ "terminal_primary": "MT5's own update was cut by the outage: the program file had 58.7 of 168.4 MB and the container stopped after 5 failed starts. MT5's own saved copy was put back at 00:24:32Z and only this container started; MT5 then finished its update (build 6416). The scalping terminal stays at build 6410",
+ "checks": [
+  "both DEMO accounts connected, fresh gold quotes, first analysis completed at 00:28Z",
+  "PostgreSQL: data checksums on, 0 failures, 0 invalid indexes; configuration audit chain intact (1580 events)",
+  "running api and worker images: every installed Python file equal to its recorded sha256; the other containers without a file of zeros",
+  "all file systems clean"
+ ],
+ "gap": "no quotes and no analyses between 2026-12-27 23:51Z and about 2026-12-28 00:27Z",
+ "unchanged": "accounts, risk limits, locks, protocol 6, protocol 621034c36f44"
+}

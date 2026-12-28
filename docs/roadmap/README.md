@@ -68,7 +68,7 @@ Efforts are A0 engineering estimates (doc 16), not commitments.
 | A4 | Evidence Integration | NOT STARTED | A3 (bundle format), A2 stabilization track (role split) | — | 3–4 d | capability |
 | A5 | Strategy Factory & Learning Loop v2 | NOT STARTED | A4 | OD-16, OD-17, OD-18, OD-19, OD-09, OD-08 | ~10–15 d | capability |
 | A6 | Research Infrastructure & Historical Data | NOT STARTED | A2 P0 track (hold-out boundary) | OD-09, OD-33, OD-34, OD-06 | operator 1–2 h + 3–5 d | capability |
-| A7 | AI Trading & PAPER Improvement | NOT STARTED | A2 P0 track | OD-06, OD-07, OD-12, OD-23, OD-24 | 0.5 d + 1 d + forward time | optional (counterfactual recommended) |
+| A7 | AI Trading & PAPER Improvement | **STARTED (partial)**: the OD-07 scorecard measures since 2026-12-27; its results are read-only in the dashboard since v03.39.0-rc1 (2026-12-28) | A2 P0 track | OD-06, OD-07, OD-12, OD-23, OD-24 | 0.5 d + 1 d + forward time | optional (counterfactual recommended) |
 | A8 | Dashboard & Operational Integration | STARTED (UI-1 integrated in development; deployment pending) | A2 stabilization track (health); A4 (UI-4 only) | OD-26 | UI-1 1–2 d; UI-2..4 ~6–9 d | UI-1 mandatory, rest optional |
 | A9 | Final Integrated Acceptance | NOT STARTED | A1..A8, B1..B3 | operator acceptance | 2–3 d | governance |
 
