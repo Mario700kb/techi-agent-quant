@@ -5,9 +5,9 @@
   address or file name is on a list.
 * No tool places, changes or closes an order, starts or stops an engine, or changes a limit, a setting or a permission. What needs a
   decision becomes a task (``assistant.tasks``) that only the operator decides.
-* The kind of chat separates two worlds. ``general`` reads results of the running engines and changes nothing in research.
-  ``research`` works on development evidence only: its inputs and outputs pass ``research.firewall`` as generator-facing, so a result
-  of the protected period can never shape a strategy.
+* The kind of chat separates two worlds. ``general``, the one chat of the operator, reads results of the running engines and writes no rule
+  of a strategy. ``research`` works on development evidence only: its inputs and outputs pass ``research.firewall`` as generator-facing, so a
+  result of the protected period can never shape a strategy. What the chat hands over is a brief of closed choices (``assistant.drafting``).
 * Every answer passes the licence rule for COMEX data.
 """
 
@@ -17,7 +17,7 @@ import json
 import logging
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from threading import Event
 from typing import Any, Final, Literal
@@ -28,7 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from maq_api.assistant import config, tasks
+from maq_api.assistant import config, drafting, reads, recommend, tasks
 from maq_api.db.models import FactoryStrategyVersion, StrategyDraft
 from maq_api.research import firewall
 from maq_api.services import config_versions as cv
@@ -40,9 +40,8 @@ GENERAL, RESEARCH = "general", "research"
 BOTH: Final = (GENERAL, RESEARCH)
 VERSION_ID: Final = r"^[0-9a-f]{64}$"
 CAMPAIGN: Final = r"^rc-[0-9]{4,6}$"
-MAX_DRAFTS_PER_CHAT: Final = 5
 #: a price written inside a text ("the swing at 4123.5"): no list of fields can know it, so every text is searched
-LEVEL: Final = re.compile(r"(?<![\d.])\d{1,2},?\d{3}\.\d{1,5}\b")
+LEVEL: Final = re.compile(r"(?<![\d.])\d{1,3},?\d{3}\.\d+\b")
 
 
 class ToolRefused(Exception):
@@ -62,6 +61,10 @@ class Call:
     conversation_id: str | None
     actor: str | None
     cancelled: Event | None = None
+    #: set in a session that writes the draft of a confirmed brief: its closed values, and fewer tools
+    brief: Mapping[str, Any] | None = None
+    #: the tools that answered in this answer: a recommendation can only name these and those of earlier answers of the chat
+    used: set[str] = field(default_factory=set)
 
     def still_wanted(self) -> None:
         """Asked again right before something is stored: the operator may have pressed Stop meanwhile."""
@@ -76,7 +79,7 @@ class Tool:
     description: str
     run: Callable[[Call, Any], Any]
     level: Literal["read", "research", "operator"] = "read"
-    permission: Literal["monitoring", "drafts", "research", "paper"] = "monitoring"
+    permission: Literal["system", "trading", "record", "drafts", "recommendations", "research", "paper"] = "system"
     kinds: tuple[str, ...] = (GENERAL,)
     args: type[BaseModel] = NoArgs
 
@@ -86,7 +89,7 @@ class Tool:
 
     def view(self) -> dict[str, Any]:
         return {"name": self.name, "title": self.title, "description": self.description, "level": self.level,
-                "scope": self.scope, "permission": self.permission}  # fmt: skip
+                "scope": self.scope, "permission": self.permission, "module": self.permission}  # fmt: skip
 
 
 def pick(value: Any, shape: Any) -> Any:
@@ -146,27 +149,6 @@ def _intraday(call: Call, _: Any) -> Any:
                                   "providers": [{"agent": True, "action": True, "status": True}]}})  # fmt: skip
 
 
-POSITION: Final = {"strategy": True, "side": True, "status": True, "opened_at": True, "closed_at": True, "close_reason": True, "net": True,
-                   "held_seconds": True, "risk_money": True, "reward_risk": True, "evidence": True}  # fmt: skip
-
-
-def _scalping(call: Call, _: Any) -> Any:
-    from maq_api.scalping.view import view
-
-    with call.ctx.database.session() as db:
-        body = jsonable_encoder(view(db, call.ctx))
-    return pick(body, {"notice": True, "server_allowed": True, "status": True, "status_reason": True, "status_at": True, "problem": True,
-                       "blockers": True, "last_tick_at": True, "eligible": True, "gates": [{"key": True, "label": True, "ok": True, "note": True}],
-                       "quote": {"freshness": True, "usable": True, "age_seconds": True, "spread": True},
-                       "account": {"initial_balance": True, "balance": True, "equity": True},
-                       "risk": {"positions": True, "max_positions": True, "open_risk": True, "day_loss": True, "day_limit": True,
-                                "day_remaining": True, "breaker_at": True},
-                       "today": True, "active": [POSITION], "recent": [POSITION],
-                       "results": [{"evidence": True, "reason": True, "n": True, "net": True, "commission": True}],
-                       "refusals_24h": True, "decisions": [{"at": True, "event": True, "code": True, "strategy": True, "side": True}],
-                       "experiment": {"id": True, "activated_at": True, "trading_days": True}, "protocol": {"key": True}})  # fmt: skip
-
-
 TRADE: Final = {"instrument": True, "side": True, "status": True, "opened_at": True, "closed_at": True, "close_reason": True, "profit": True,
                 "risk_money": True, "confidence": True}  # fmt: skip
 
@@ -211,6 +193,21 @@ def _market(call: Call, _: Any) -> Any:
             "note": "sessions and official releases only: no price and no forecast"}  # fmt: skip
 
 
+def _heavy(run: Callable[[Call, Any], Any]) -> Callable[[Call, Any], Any]:
+    """A read that costs the api seconds takes one of the display's heavy slots, beside the engines never more than those."""
+
+    def turn(call: Call, args: Any) -> Any:
+        from maq_api.research.ledger_cache import DisplayBusy, heavy_turn
+
+        try:
+            with heavy_turn():
+                return run(call, args)
+        except DisplayBusy:
+            raise ToolRefused("busy", "the platform is computing: try again in a minute") from None
+
+    return turn
+
+
 def _agents(call: Call, _: Any) -> Any:
     from maq_api.services import decision_stats
 
@@ -250,7 +247,10 @@ def _campaign(call: Call, args: CampaignArgs) -> Any:
         raise ToolRefused("busy", "the research record is being computed: try again in a minute") from None
     out = pick(body, {"key": True, "name": True, "mode": True, "status": True, "strategies": True, "limits": True,
                       "progress": {"planned": True, "by_state": True, "problems": True, "unavailable": True}, "verdicts": True,
-                      "outcome_view": True, "next_action": True})  # fmt: skip
+                      "outcome_view": True, "next_action": True, "recoverable": True, "recovered_by": True, "continued_by": True,
+                      "budget": {"max_ai_usd": True, "spent_usd": True, "unconfirmed_usd": True, "remaining_usd": True, "applicable": True},
+                      "generation_summary": True, "stop": {"reason": True, "detail": True}})  # fmt: skip
+    out["link"] = f"/research?campaign={args.campaign}"
     out["names"] = body.get("names")
     out["stages"] = {v: {name: {"status": stage.get("status"), "reasons": pick(stage.get("reasons"), True)}
                          for name, stage in (e.get("stages") or {}).items() if isinstance(stage, Mapping)}
@@ -259,12 +259,6 @@ def _campaign(call: Call, args: CampaignArgs) -> Any:
 
 
 # ------------------------------------------------------------------------------------------- research: development evidence only
-def _index(ctx: Any) -> dict[str, Any]:
-    from maq_api.routes.research import _ApiStore
-
-    return dict(_ApiStore(ctx.settings.research_store_dir).index())
-
-
 def _strategies(call: Call, _: Any) -> Any:
     with call.ctx.database.session() as db:
         rows = db.scalars(select(FactoryStrategyVersion).order_by(FactoryStrategyVersion.registered_at.desc()).limit(150))
@@ -300,7 +294,7 @@ def _datasets(call: Call, _: Any) -> Any:
     """Which datasets a new test uses, and what each can run. Names of periods stay out: the server chooses the data."""
     from maq_api.research import campaigns, resolution
 
-    index = _index(call.ctx)
+    index = drafting.index_of(call.ctx)
     defaults = campaigns.resolved_defaults(index)
     out = {}
     for stage, sha in (("development", defaults["development"]["dataset"]), ("robustness", defaults["robustness"]["dataset"])):
@@ -332,7 +326,7 @@ class NewDraft(BaseModel):
 
 
 def _new_draft(call: Call, args: NewDraft) -> Any:
-    from maq_api.factory import candidates
+    from maq_api.factory import mechanisms
     from maq_api.factory.spec import load
     from maq_api.research import campaigns
     from maq_api.security import audit
@@ -348,18 +342,20 @@ def _new_draft(call: Call, args: NewDraft) -> Any:
         except ValueError as error:
             raise ToolRefused("invalid_strategy", str(error)[:600]) from None
         body, sha = spec.model_dump(mode="json"), spec.version_id()
-        mine = candidates.mechanism_signature(body)
-        same = [r.id for r in db.scalars(select(FactoryStrategyVersion).where(
-            FactoryStrategyVersion.instrument == spec.instrument, FactoryStrategyVersion.timeframe == spec.timeframe))
-            if all(r.spec.get(k) == body.get(k) for k in ("indicators", "entries", "exits", "filters"))]  # fmt: skip
-        if same:
-            raise ToolRefused("same_rules", f"these rules are already registered as {same[0]}: a copy is not a new idea")
+        wrong = drafting.brief_problem(call.brief, body, args.template_version_id) if call.brief is not None else None
+        if wrong is not None:
+            raise ToolRefused(*wrong)
+        same = drafting.same_rules(db, spec)
+        if same is not None:
+            raise ToolRefused("same_rules", f"these rules are already registered as {same}: a copy is not a new idea")
         note = f"assistant {call.conversation_id or ''}".strip()
         audit.lock_chain(db)  # after the long read: two calls cannot both count the same drafts or take the same name
         call.still_wanted()
-        made = db.scalar(select(func.count()).select_from(StrategyDraft).where(StrategyDraft.note.startswith(note))) or 0
-        if made >= MAX_DRAFTS_PER_CHAT:
-            raise ToolRefused("draft_limit", f"at most {MAX_DRAFTS_PER_CHAT} drafts per chat: test or delete the earlier ones first")
+        if call.brief is not None and db.scalar(select(StrategyDraft.id).where(StrategyDraft.note == note).limit(1)) is not None:
+            raise ToolRefused("one_draft", "this session has stored its draft: check it and finish")
+        left = tasks.quotas(db, config.stored(db)[0])["drafts"]
+        if left["used"] >= left["limit"]:
+            raise ToolRefused("draft_quota", f"the limit of {left['limit']} drafts in 24 hours is reached")
         taken = db.scalar(select(FactoryStrategyVersion.id).where(FactoryStrategyVersion.strategy_id == spec.strategy_id).limit(1)) \
             or db.scalar(select(StrategyDraft.id).where(StrategyDraft.strategy_id == spec.strategy_id).limit(1))  # fmt: skip
         if taken is not None:
@@ -370,8 +366,8 @@ def _new_draft(call: Call, args: NewDraft) -> Any:
         db.flush()
         audit.append(db, action="assistant.draft_created", target_type=tasks.TARGET, target_id=row.id, actor=call.actor,
                      summary=f"strategy draft {spec.strategy_id} prepared by the assistant", details={"spec_sha256": sha})  # fmt: skip
-        return {"draft_id": row.id, "would_be_version_id": sha, "mechanism": mine.get("key"),
-                "next": "check_strategy_feasibility, then propose_strategy_registration"}  # fmt: skip
+        return {"draft_id": row.id, "would_be_version_id": sha, "mechanism": mechanisms.classify(body, mechanisms.LATEST)["key"],
+                "next": "check_strategy_feasibility"}  # fmt: skip
 
 
 def _draft(db: Session, draft_id: str) -> StrategyDraft:
@@ -386,7 +382,7 @@ def _feasibility(call: Call, args: DraftArgs) -> Any:
     from maq_api.factory.spec import load
     from maq_api.research import campaigns, resolution
 
-    index = _index(call.ctx)
+    index = drafting.index_of(call.ctx)
     with call.ctx.database.session() as db:
         spec = load(dict(_draft(db, args.draft_id).spec))
     defaults, stages = campaigns.resolved_defaults(index), {}
@@ -407,15 +403,6 @@ def _feasibility(call: Call, args: DraftArgs) -> Any:
             "note": "technical feasibility only, not a judgement of the idea"}  # fmt: skip
 
 
-def _propose_registration(call: Call, args: DraftArgs) -> Any:
-    with call.ctx.database.session() as db:
-        row = _draft(db, args.draft_id)
-        return tasks.prepare(db, call, "strategy_registration", f"Register {row.strategy_id} {row.version_label}",
-                             "Registers the draft as an immutable strategy version. It starts no test and no trading.",
-                             {"draft_id": row.id, "spec_sha256": row.spec_sha256, "note": row.spec.get("description"),
-                              "rules": {k: row.spec.get(k) for k in ("indicators", "entries", "exits")}})  # fmt: skip
-
-
 class BacktestArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=3, max_length=60)
@@ -424,45 +411,53 @@ class BacktestArgs(BaseModel):
 
 
 def _propose_backtest(call: Call, args: BacktestArgs) -> Any:
-    from maq_api.research import campaigns
     from maq_api.services import campaign_wizard
 
     versions = list(dict.fromkeys(args.version_ids))
-    index = _index(call.ctx)
-    defaults = campaigns.resolved_defaults(index)
-    if defaults["problems"]:
-        raise ToolRefused("inputs_missing", "a registered dataset or cost profile of a new test is missing on this server")
-    runs = len(versions) * int(defaults["limits"]["backtests_per_version"])
-    body = {"name": args.name, "mode": "existing", "strategies": versions, "roles": {v: {"kind": "independent_hypothesis"} for v in versions},
-            "generation": None, "development": defaults["development"], "robustness": defaults["robustness"],
-            "limits": {"max_generated": 0, "max_iterations": 0, "max_backtests": runs, "max_duration_hours": 72, "max_ai_usd": 0.0},
-            "exploratory_paper": {"auto_enroll": False, "max_strategies": 0}, "seed": 1, "note": args.reason,
-            "lifecycle": {"automatic": False}}  # fmt: skip
+    index, defaults = drafting.inputs(call.ctx)
+    body = drafting.test_body(args.name, versions, args.reason, defaults)
+    runs = body["limits"]["max_backtests"]
     with call.ctx.database.session() as db:
         try:
-            checked = campaign_wizard.validate(db, call.actor or "operator", body, suggest=False, index=index)
+            tasks.check_test_quota(db, config.stored(db)[0], len(versions))
+            drafting.accepted(campaign_wizard.validate(db, call.actor or "operator", body, suggest=False, index=index))
+        except tasks.TaskRefused as error:
+            raise ToolRefused(error.code, error.message) from None
         finally:
             db.rollback()
-    if checked["valid"] is not True:
-        problems = "; ".join(str(p.get("message")) for p in checked["problems"]) or "the research record is busy, try again"
-        raise ToolRefused("campaign_refused", problems[:600])
+    counted = drafting.trials(call, len(versions), runs)
     with call.ctx.database.session() as db:
-        rows = [db.get(FactoryStrategyVersion, v) for v in versions]
-        names = ", ".join(f"{r.strategy_id} {r.version_label}" for r in rows if r is not None)  # the server's names, not the model's
+        rows = [r for v in versions if (r := db.get(FactoryStrategyVersion, v)) is not None]
+        names = ", ".join(f"{r.strategy_id} {r.version_label}" for r in rows)  # the server's names, not the model's
+        card = {**(drafting.spec_card(rows[0].spec, None) if len(rows) == 1 else {}), "plan": drafting.plan(body, defaults), "trials": counted}
         return tasks.prepare(db, call, "backtest", f"Backtest: {names}",
-                             f"{runs} backtests of {names}. Each of the {len(versions)} version(s) is a counted trial. No AI cost.", body)  # fmt: skip
+                             f"{runs} backtests of {names}. Each of the {len(versions)} version(s) is a counted trial. No AI cost.",
+                             {**body, "card": card})  # fmt: skip
 
 
 # ----------------------------------------------------------------------------------------------- prepared for the operator only
-def _cancel_job(call: Call, args: CampaignArgs) -> Any:
+class ActionArgs(CampaignArgs):
+    action: Literal["pause", "resume", "cancel", "recovery"] = Field(
+        description="recovery = run again only what failed technically; cancel cannot be undone")  # fmt: skip
+
+
+def _campaign_action(call: Call, args: ActionArgs) -> Any:
     from maq_api.research import campaigns
 
+    words = {"pause": "Queued tests wait until it is resumed.", "resume": "Queued tests go on.",
+             "cancel": "Withdraws the queued tests. A cancelled campaign cannot be resumed.",
+             "recovery": "A linked campaign runs only the jobs again that failed technically. No AI cost."}  # fmt: skip
     with call.ctx.database.session() as db:
         _, content = campaigns.latest(db, args.campaign)
-        if content["status"] in campaigns.TERMINAL:
-            raise ToolRefused("not_running", f"the campaign is {content['status']}")
-        return tasks.prepare(db, call, "job_cancel", f"Cancel {args.campaign}", "Withdraws the queued tests of this campaign.",
-                             {"campaign": args.campaign})  # fmt: skip
+        if args.action == "recovery":
+            campaigns.recovery_body(db, args.campaign, drafting.index_of(call.ctx))  # refuses when nothing can be recovered
+        elif content["status"] not in campaigns.ACTIONS[args.action][0]:
+            raise ToolRefused("not_possible", f"{args.action} is not possible while the campaign is {content['status']}")
+        elif args.action == "resume" and tasks.may_spend(content):
+            raise ToolRefused("paid_campaign", "this campaign can use the paid API: the operator resumes it on its own page")
+        return tasks.prepare(db, call, "campaign_action", f"{args.action.capitalize()} {args.campaign}", words[args.action],
+                             {"campaign": args.campaign, "action": args.action,
+                              "card": {"action": {"campaign": args.campaign, "action": args.action, "name": content["name"]}}})  # fmt: skip
 
 
 def _paper_candidate(call: Call, args: StrategyArgs) -> Any:
@@ -486,46 +481,122 @@ class ChangeArgs(BaseModel):
     title: str = Field(min_length=5, max_length=120)
     page: Literal["/settings", "/trading/intraday", "/trading/scalping", "/research", "/strategies", "/health"]
     proposal: str = Field(min_length=20, max_length=2000, description="What to change, why, and how to check it")
+    recommendation_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$", description="The recommendation this comes from, if any")
 
 
 def _change(call: Call, args: ChangeArgs) -> Any:
     with call.ctx.database.session() as db:
+        drafting._origin(db, args.recommendation_id)
         return tasks.prepare(db, call, "configuration_change", args.title, "A proposal. Nothing changes until the operator does it on that page.",
-                             {"page": args.page, "proposal": args.proposal})  # fmt: skip
+                             {"page": args.page, "proposal": args.proposal, "recommendation_id": args.recommendation_id})  # fmt: skip
+
+
+class SearchArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str | None = Field(default=None, max_length=120, description="Words to look for, for example P6, opening range, order flow")
+    family: str | None = Field(default=None, max_length=40)
+    status: str | None = Field(default=None, max_length=20, description="GO, NO_GO, REJECTED, FAIL, INCONCLUSIVE, UNTESTED, NOT_MEASURED, ...")
+    timeframe: str | None = Field(default=None, max_length=4)
+
+
+class RecordArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(max_length=80)
+
+
+def _search(_: Call, args: SearchArgs) -> Any:
+    from maq_api.research import knowledge
+
+    try:
+        return knowledge.search(text=args.text, family=args.family, status=args.status, timeframe=args.timeframe, limit=30)
+    except (knowledge.KnowledgeError, ValueError) as error:
+        raise ToolRefused("invalid_search", str(error)[:300]) from None
+
+
+def _record(_: Call, args: RecordArgs) -> Any:
+    from maq_api.research import knowledge
+
+    try:
+        return knowledge.read(args.id)
+    except KeyError:
+        raise ToolRefused("unknown_record", "no study has this id: use search_studies") from None
+    except knowledge.KnowledgeError as error:
+        raise ToolRefused("studies_unreadable", str(error)[:200]) from None
 
 
 TOOLS: Final[tuple[Tool, ...]] = (
+    # the system
     Tool("get_system_status", "System status", "Health of the services, release, scheduler and safety locks.", _system),
+    Tool("get_diagnostics", "Diagnostics", "Errors by source and code, host checks, backup, database pool, both terminals, tick stream, scheduler.",
+         reads.diagnostics, args=reads.DiagnosticsArgs),
     Tool("get_scheduler_status", "Analysis schedule", "The schedule of the Intraday analysis and its last decision.", _scheduler),
-    Tool("get_intraday_status", "Intraday", "The latest Intraday analysis, how far it went and why it stopped.", _intraday),
-    Tool("get_scalping_status", "Scalping", "The Scalping PAPER engine: state, gates, results by evidence class and refused signals.", _scalping),
-    Tool("get_paper_trades", "Intraday PAPER trades", "Open and recent PAPER positions of Intraday with their results.", _paper),
-    Tool("get_signal_rejections", "Refused and held signals", "Why analyses of the last 7 days ended in HOLD or were refused.", _refusals),
-    Tool("get_risk_status", "Risk", "Limits, exposure, emergency stop and refusal reasons.", _risk),
-    Tool("get_market_context", "Market sessions and events", "Open sessions and official US releases. No prices.", _market),
-    Tool("get_agent_statistics", "AI agents", "How often each agent answered, held and failed. Never a hit rate.", _agents),
-    Tool("list_research_campaigns", "Research campaigns", "Campaigns with status and outcome.", _campaigns),
-    Tool("get_research_campaign", "One research campaign", "Progress, stage results and reasons of one campaign.", _campaign, args=CampaignArgs),
-    Tool("list_strategies", "Strategies", "Registered versions and drafts, without results.", _strategies, kinds=BOTH),
-    Tool("inspect_strategy", "Strategy rules", "The executable rules of one registered version.", _strategy, kinds=BOTH, args=StrategyArgs),
-    Tool("get_test_inputs", "Test inputs", "The registered datasets, costs and number of runs of a new test.", _datasets, kinds=BOTH),
-    Tool("get_learning_insights", "Lessons", "Development lessons and tested mechanisms for a version's instrument and timeframe.", _lessons,
-         kinds=BOTH, args=StrategyArgs),
+    Tool("get_pending_approvals", "Waiting for the operator", "Decisions of the platform that wait for the operator.", reads.pending_approvals),
+    # trading, PAPER only
+    Tool("get_intraday_status", "Intraday", "The latest Intraday analysis, how far it went and why it stopped.", _intraday, permission="trading"),
+    Tool("get_intraday_results", "Intraday results", "Every closed Intraday PAPER trade of a period: results, exits, costs, refusals.",
+         reads.intraday_results, permission="trading", args=reads.IntradayArgs),
+    Tool("get_paper_trades", "Intraday PAPER account", "Balance, risk, open and recent PAPER positions of Intraday.", _paper, permission="trading"),
+    Tool("get_signal_rejections", "Refused and held signals", "Why Intraday analyses of the last 7 days ended in HOLD or were refused.", _refusals,
+         permission="trading"),
+    Tool("get_scalping_status", "Scalping now", "The Scalping PAPER engine now: state, running protocol, gates, today by experiment.",
+         reads.scalping_status, permission="trading"),
+    Tool("get_scalping_period", "Scalping results", "EVERY closed Scalping position of one or more sessions: by protocol, evidence, strategy, side, exit; costs.",
+         reads.scalping_period, permission="trading", args=reads.PeriodArgs),
+    Tool("get_scalping_trades", "Scalping positions", "The single positions of a period, 50 a page.", reads.scalping_trades, permission="trading",
+         args=reads.TradesArgs),
+    Tool("get_scalping_signals", "Scalping signals", "Accepted and refused signals of a period by reason.", reads.scalping_signals, permission="trading",
+         args=reads.SignalsArgs),
+    Tool("get_scalping_protocols", "Scalping rules", "The recorded rules of protocols 1 to 6 and which one runs. No results.", reads.scalping_protocols,
+         permission="trading", args=reads.ProtocolArgs),
+    Tool("get_risk_status", "Risk", "Limits, exposure, emergency stop and refusal reasons.", _risk, permission="trading"),
+    Tool("get_market_context", "Market sessions and events", "Open sessions and official US releases. No prices.", _market, permission="trading"),
+    Tool("get_agent_statistics", "AI agents", "How often each agent answered, held and failed. Never a hit rate.", _heavy(_agents), permission="trading"),
+    Tool("get_fusion_diagnostics", "Fusion", "How the decisions were made: agreement, regime, holds, costs. No result per agent.",
+         reads.fusion_diagnostics, permission="trading", args=reads.FusionArgs),
+    Tool("get_session_review", "Evidence of a session", "One pack for the review of a finished session: Scalping, Intraday, Fusion, system, research.",
+         reads.session_review_pack, permission="trading", args=reads.ReviewArgs),
+    # the research record
+    Tool("search_studies", "Studies and decisions", "Every recorded study, decision and known defect: GO, NO-GO, rejected, inconclusive, untested.",
+         _search, permission="record", args=SearchArgs),
+    Tool("read_study", "One study", "One recorded study with sample, limits, what it does not say and its source.", _record, permission="record",
+         args=RecordArgs),
+    Tool("list_research_campaigns", "Research campaigns", "Campaigns with status and outcome.", _campaigns, permission="record"),
+    Tool("get_research_campaign", "One research campaign", "Progress, stage results, AI cost, why it stopped and what can follow.", _campaign,
+         permission="record", args=CampaignArgs),
+    Tool("list_strategies", "Strategies", "Registered versions and drafts, without results.", _strategies, permission="record", kinds=BOTH),
+    Tool("inspect_strategy", "Strategy rules", "The executable rules of one registered version.", _strategy, permission="record", kinds=BOTH,
+         args=StrategyArgs),
+    Tool("get_test_inputs", "Test inputs", "The registered datasets, costs and number of runs of a new test.", _datasets, permission="record", kinds=BOTH),
+    Tool("get_learning_insights", "Lessons", "Development lessons and tested mechanisms for a version's instrument and timeframe.", _heavy(_lessons),
+         permission="record", kinds=BOTH, args=StrategyArgs),
+    # recommendations: records, never a change
+    Tool("list_recommendations", "Earlier recommendations", "What was recommended before, what the operator decided and how it ended.", recommend.earlier,
+         permission="recommendations", args=recommend.ListArgs),
+    Tool("propose_recommendation", "Recommend an improvement", "Stores one improvement supported by evidence for the operator's decision.",
+         recommend.propose, level="operator", permission="recommendations", args=recommend.RecommendationArgs),
+    Tool("save_session_review", "Store a session review", "Stores the finished review: facts, hypotheses, defects, missing evidence, improvements.",
+         recommend.store_review, level="operator", permission="recommendations", args=recommend.ReviewArgs),
+    # research: a brief from the chat, a draft from its own session, one approval for the test
+    Tool("propose_research_brief", "Research brief", "Asks the operator for one new strategy draft, written by a separate session from these choices.",
+         drafting.propose_brief, level="research", permission="drafts", args=drafting.BriefArgs),
     Tool("create_strategy_draft", "Create a draft", "Stores a strategy draft: only indicators, entries and exits can be given.", _new_draft,
          level="research", permission="drafts", kinds=(RESEARCH,), args=NewDraft),
     Tool("check_strategy_feasibility", "Check a draft", "Can the registered data run this draft. Not a judgement of profit.", _feasibility,
-         level="research", permission="drafts", kinds=(RESEARCH,), args=DraftArgs),
-    Tool("propose_strategy_registration", "Propose a registration", "Asks the operator to register a draft.", _propose_registration,
-         level="research", permission="research", kinds=(RESEARCH,), args=DraftArgs),
+         level="research", permission="drafts", kinds=BOTH, args=DraftArgs),
+    Tool("propose_draft_test", "Register and test a draft", "Asks for one approval that registers a draft and runs its counted test.",
+         drafting.propose_test, level="research", permission="research", args=drafting.TestArgs),
     Tool("propose_backtest", "Propose a backtest", "Asks the operator to run a counted test of registered versions.", _propose_backtest,
-         level="research", permission="research", kinds=(RESEARCH,), args=BacktestArgs),
-    Tool("propose_job_cancel", "Propose to cancel a campaign", "Asks the operator to cancel a running campaign.", _cancel_job,
-         level="operator", permission="research", args=CampaignArgs),
+         level="research", permission="research", args=BacktestArgs),
+    Tool("propose_campaign_action", "Campaign action", "Asks the operator to pause, resume, cancel or technically recover a campaign.", _campaign_action,
+         level="operator", permission="research", args=ActionArgs),
     Tool("prepare_paper_candidate", "Prepare a PAPER candidate", "Prepares a version that passed the gates. The approval stays on its page.",
          _paper_candidate, level="operator", permission="paper", args=StrategyArgs),
     Tool("prepare_configuration_change", "Prepare a change", "Writes a proposal for the operator. It changes nothing.", _change,
-         level="operator", permission="drafts", args=ChangeArgs),
+         level="operator", permission="recommendations", args=ChangeArgs),
 )  # fmt: skip
+#: all a session that writes one draft can do
+BRIEF_TOOLS: Final = ("list_strategies", "inspect_strategy", "get_test_inputs", "get_learning_insights", "create_strategy_draft",
+                      "check_strategy_feasibility")  # fmt: skip
 BY_NAME: Final = {t.name: t for t in TOOLS}
 
 
@@ -533,8 +604,8 @@ def permitted(tool: Tool, settings: config.AssistantSettings) -> bool:
     return bool(getattr(settings.permissions, tool.permission) != config.OFF)
 
 
-def offered(kind: str, settings: config.AssistantSettings) -> list[Tool]:
-    return [t for t in TOOLS if kind in t.kinds and permitted(t, settings)]
+def offered(kind: str, settings: config.AssistantSettings, brief: bool = False) -> list[Tool]:
+    return [t for t in TOOLS if kind in t.kinds and permitted(t, settings) and (not brief or t.name in BRIEF_TOOLS)]
 
 
 def _texts(value: Any) -> Any:
@@ -567,7 +638,7 @@ def invoke(call: Call, name: str, arguments: Mapping[str, Any]) -> dict[str, Any
 def _invoke(call: Call, name: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
     """The permission is read now, from the stored settings: what a caller believes does not matter."""
     tool = BY_NAME.get(name)
-    if tool is None or call.kind not in tool.kinds:
+    if tool is None or call.kind not in tool.kinds or (call.brief is not None and name not in BRIEF_TOOLS):
         raise ToolRefused("unknown_tool", "this chat has no tool of that name")
     with call.ctx.database.session() as db:
         settings, _ = config.stored(db)
@@ -578,9 +649,8 @@ def _invoke(call: Call, name: str, arguments: Mapping[str, Any]) -> dict[str, An
     except ValidationError as error:
         first = error.errors()[0]
         raise ToolRefused("invalid_arguments", f"{'.'.join(str(x) for x in first['loc'])}: {first['msg']}") from None
-    try:
-        if call.kind == RESEARCH:  # what goes into research must be development knowledge too
-            firewall.check(args.model_dump(mode="json"), "generator")
+    try:  # what goes into research must be development knowledge too; no COMEX figure is stored in a record either
+        firewall.check(args.model_dump(mode="json"), "generator" if call.kind == RESEARCH else "assistant")
         data = jsonable_encoder(tool.run(call, args))
         if call.kind == GENERAL:
             data = _texts(data)
@@ -598,4 +668,5 @@ def _invoke(call: Call, name: str, arguments: Mapping[str, Any]) -> dict[str, An
         raise ToolRefused("tool_failed", f"the tool failed ({type(error).__name__})") from None
     if len(json.dumps(data, default=str).encode()) > MAX_ANSWER_BYTES:
         raise ToolRefused("answer_too_large", "the answer is too large: ask for one item")
+    call.used.add(name)
     return {"data": data}

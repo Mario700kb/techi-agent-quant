@@ -1,0 +1,3569 @@
+{
+ "format": "techi-knowledge-register/1",
+ "reviewed": "2026-12-28",
+ "records": [
+  {
+   "id": "scalping.p6-rules",
+   "title": "Scalping protocol 6: the rules",
+   "family": "scalping",
+   "class": "specification",
+   "status": "NOT_APPLICABLE",
+   "status_text": "The rules of PAPER protocol 6: M5 trend from EMA9 and EMA21, breakout and pullback only with the last 30 minutes on their side, and a check of the price at the signal and at the fill. Rules are no result.",
+   "date": "2026-12-24",
+   "version": "SQ-XAU-SCALP-PAPER-06, sha256 f5f5d38e",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "mechanism_terms": [
+    "breakout",
+    "pullback",
+    "mean_reversion",
+    "ema_cross",
+    "oscillator"
+   ],
+   "limits": [
+    "Commission and slippage of the PAPER account are assumptions, not broker evidence."
+   ],
+   "does_not_say": [
+    "Whether the rules have an advantage."
+   ],
+   "related": [
+    "scalping.p6-logic-test",
+    "scalping.p6-replay",
+    "scalping.p6-p01-breakout",
+    "scalping.p6-p02-pullback",
+    "scalping.p6-p03-reversion",
+    "scalping.p6-paper"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SCALPING_EXPERIMENTAL_PAPER.md",
+     "section": "Protocol 6 (operator decision 2026-12-24, OD-52)",
+     "quote": "Limits, sizing, stop and target distances, fills, exits, costs, live conditions and the terminal are those of protocol 5.",
+     "hash_of": "section",
+     "sha256": "7c77e95277452592a0ee39480ca5a84d3ed8ce7a19f625eab9fb9f7df8d50d5f"
+    }
+   ]
+  },
+  {
+   "id": "scalping.p6-logic-test",
+   "title": "Protocol 6 against protocol 5 on synthetic series",
+   "family": "scalping",
+   "class": "synthetic",
+   "status": "NOT_APPLICABLE",
+   "status_text": "A test of the logic on synthetic prices: protocol 6 follows a turn sooner and refuses entries whose reason is gone. It is never evidence of an edge.",
+   "date": "2026-12-24",
+   "sample": "96 synthetic series, no market data",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "mechanism_terms": [
+    "breakout",
+    "pullback",
+    "mean_reversion",
+    "ema_cross"
+   ],
+   "limits": [
+    "Protocol 6 gives more breakouts in a sideways market and no fewer inside a false move.",
+    "The entry check sees the first seconds only."
+   ],
+   "does_not_say": [
+    "Anything about real prices, costs or profit."
+   ],
+   "related": [
+    "scalping.p6-rules"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/DECISIONS.md",
+     "section": "OD-52 · [P1] Scalping PAPER: a quicker trend and a checked entry (2026-12-24)",
+     "quote": "This is logic on synthetic prices, never an edge; earlier diagnoses found a gross result near zero.",
+     "hash_of": "section",
+     "sha256": "1d468234d224bc0d0e30bfaee808b94ff02265691ebb20a6f7cffee725d3e9f6"
+    }
+   ]
+  },
+  {
+   "id": "scalping.p6-replay",
+   "title": "Protocol 6 with its stops and targets, replayed on history",
+   "family": "scalping",
+   "class": "historical_replay",
+   "status": "DIAGNOSIS",
+   "status_text": "A diagnosis without a verdict: about zero before costs in 2018-2019, below zero in 2020-2021, and clearly negative after costs in both. The second window ended early, on 2021-04-06, because the replay account was used up.",
+   "date": "2026-12-25",
+   "version": "plan 65ea8424",
+   "commit": "58392cc",
+   "period": "2018-01-02 to 2019-12-30 and 2020 to 2021-04-06 (HistData M1)",
+   "sample": "7777 and 10976 trades",
+   "figures": [
+    {
+     "name": "2018-2019, before costs",
+     "value": "-0.003",
+     "unit": "R"
+    },
+    {
+     "name": "2018-2019, net",
+     "value": "-0.378",
+     "unit": "R"
+    },
+    {
+     "name": "2020-2021, before costs",
+     "value": "-0.038",
+     "unit": "R"
+    },
+    {
+     "name": "2020-2021, net",
+     "value": "-0.351",
+     "unit": "R"
+    },
+    {
+     "name": "2018-2019, trades won",
+     "value": "26.7",
+     "unit": "%"
+    },
+    {
+     "name": "2020-2021, trades won",
+     "value": "29.3",
+     "unit": "%"
+    }
+   ],
+   "limits": [
+    "Right about the signals, approximate about single trades: M1 bars, not ticks.",
+    "Spreads are modelled and HistData is another source than the broker.",
+    "The replay is not repeated with another balance."
+   ],
+   "does_not_say": [
+    "It is no verdict on protocol 6: REJECTED belongs to its three entry conditions, measured on their own.",
+    "It is not the PAPER result and is never added to it."
+   ],
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "mechanism_terms": [
+    "breakout",
+    "pullback",
+    "mean_reversion",
+    "ema_cross"
+   ],
+   "related": [
+    "scalping.p6-p01-breakout",
+    "scalping.p6-p02-pullback",
+    "scalping.p6-p03-reversion",
+    "scalping.p6-paper"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": "6. Result of the single run (2026-12-25)",
+     "quote": "(a diagnosis in R of the planned loss, not part of the decision)",
+     "hash_of": "section",
+     "sha256": "01f684222f288c5fbd61554dceae25b7c16643608531b43c44c0911c7bfe5e74"
+    },
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": "6. Result of the single run (2026-12-25)",
+     "quote": "The second replay ended early, on 2021-04-06",
+     "hash_of": "section",
+     "sha256": "01f684222f288c5fbd61554dceae25b7c16643608531b43c44c0911c7bfe5e74"
+    }
+   ]
+  },
+  {
+   "id": "scalping.p6-p01-breakout",
+   "title": "P01: the breakout signals of protocol 6, without stop and target",
+   "family": "scalping",
+   "class": "mechanism_study",
+   "status": "REJECTED",
+   "status_text": "REJECTED: the breakout signals of protocol 6 were measured on their own over the next 5 and 15 minutes. No row pays its costs; in 2020-2021 the move is negative before costs too.",
+   "date": "2026-12-25",
+   "period": "2018-2019 and 2020-2021 (to 2021-12-01), HistData M1",
+   "sample": "38 units and 40 executions in the whole study",
+   "figures": [
+    {
+     "name": "2018-2019, 5 minutes, before costs",
+     "value": "-0.014",
+     "unit": "ATR"
+    },
+    {
+     "name": "2018-2019, 15 minutes, before costs",
+     "value": "-0.006",
+     "unit": "ATR"
+    },
+    {
+     "name": "2020-2021, 5 minutes, before costs",
+     "value": "-0.066",
+     "unit": "ATR"
+    },
+    {
+     "name": "2020-2021, 15 minutes, before costs",
+     "value": "-0.106",
+     "unit": "ATR"
+    },
+    {
+     "name": "2018-2019, 15 minutes, net",
+     "value": "-0.536",
+     "unit": "ATR"
+    },
+    {
+     "name": "2020-2021, 15 minutes, net",
+     "value": "-0.444",
+     "unit": "ATR"
+    }
+   ],
+   "limits": [
+    "Spreads are modelled, and the older years were much quieter, so costs weigh more there.",
+    "One run, used up: no second look with other numbers."
+   ],
+   "does_not_say": [
+    "The opposite side would not pay its costs either; turning the rule round is a new hypothesis.",
+    "It says nothing about ticks, about holding under 5 minutes or about PAPER fills."
+   ],
+   "mechanism_terms": [
+    "breakout"
+   ],
+   "related": [
+    "scalping.p6-replay",
+    "scalping.p6-rules"
+   ],
+   "version": "plan 65ea8424",
+   "commit": "58392cc",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": "6. Result of the single run (2026-12-25)",
+     "quote": "| P01_breakout | 5 |",
+     "hash_of": "section",
+     "sha256": "01f684222f288c5fbd61554dceae25b7c16643608531b43c44c0911c7bfe5e74"
+    },
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": null,
+     "quote": "All eight conditions are REJECTED",
+     "hash_of": "section",
+     "sha256": "d6135086662785b564c84a5e7c921644dc1d49ace7a9f12d93042909ff863f23"
+    }
+   ]
+  },
+  {
+   "id": "scalping.p6-p02-pullback",
+   "title": "P02: the pullback signals of protocol 6, without stop and target",
+   "family": "scalping",
+   "class": "mechanism_study",
+   "status": "REJECTED",
+   "status_text": "REJECTED: the pullback signals of protocol 6 were measured on their own over the next 5 and 15 minutes. The move is about zero before costs and no row pays its costs.",
+   "date": "2026-12-25",
+   "period": "2018-2019 and 2020-2021 (to 2021-12-01), HistData M1",
+   "sample": "38 units and 40 executions in the whole study",
+   "figures": [
+    {
+     "name": "2018-2019, 5 minutes, before costs",
+     "value": "+0.001",
+     "unit": "ATR"
+    },
+    {
+     "name": "2018-2019, 15 minutes, before costs",
+     "value": "+0.003",
+     "unit": "ATR"
+    },
+    {
+     "name": "2020-2021, 5 minutes, before costs",
+     "value": "-0.028",
+     "unit": "ATR"
+    },
+    {
+     "name": "2020-2021, 15 minutes, before costs",
+     "value": "-0.018",
+     "unit": "ATR"
+    },
+    {
+     "name": "2018-2019, 15 minutes, net",
+     "value": "-0.510",
+     "unit": "ATR"
+    },
+    {
+     "name": "2020-2021, 15 minutes, net",
+     "value": "-0.351",
+     "unit": "ATR"
+    }
+   ],
+   "limits": [
+    "Spreads are modelled, and the older years were much quieter, so costs weigh more there.",
+    "One run, used up: no second look with other numbers."
+   ],
+   "does_not_say": [
+    "It says nothing about ticks, about holding under 5 minutes or about PAPER fills."
+   ],
+   "mechanism_terms": [
+    "pullback"
+   ],
+   "related": [
+    "scalping.p6-replay",
+    "scalping.p6-rules"
+   ],
+   "version": "plan 65ea8424",
+   "commit": "58392cc",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": "6. Result of the single run (2026-12-25)",
+     "quote": "| P02_pullback | 5 |",
+     "hash_of": "section",
+     "sha256": "01f684222f288c5fbd61554dceae25b7c16643608531b43c44c0911c7bfe5e74"
+    },
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": null,
+     "quote": "All eight conditions are REJECTED",
+     "hash_of": "section",
+     "sha256": "d6135086662785b564c84a5e7c921644dc1d49ace7a9f12d93042909ff863f23"
+    }
+   ]
+  },
+  {
+   "id": "scalping.p6-p03-reversion",
+   "title": "P03: the reversion signals of protocol 6, without stop and target",
+   "family": "scalping",
+   "class": "mechanism_study",
+   "status": "REJECTED",
+   "status_text": "REJECTED: the reversion signals of protocol 6 were measured on their own over the next 5 and 15 minutes. It had the best move before costs, 14 % of its cost, and does not pass the correction for many tests.",
+   "date": "2026-12-25",
+   "period": "2018-2019 and 2020-2021 (to 2021-12-01), HistData M1",
+   "sample": "38 units and 40 executions in the whole study",
+   "figures": [
+    {
+     "name": "2018-2019, 5 minutes, before costs",
+     "value": "-0.002",
+     "unit": "ATR"
+    },
+    {
+     "name": "2018-2019, 15 minutes, before costs",
+     "value": "+0.047",
+     "unit": "ATR"
+    },
+    {
+     "name": "2020-2021, 5 minutes, before costs",
+     "value": "+0.040",
+     "unit": "ATR"
+    },
+    {
+     "name": "2020-2021, 15 minutes, before costs",
+     "value": "+0.047",
+     "unit": "ATR"
+    },
+    {
+     "name": "2018-2019, 15 minutes, net",
+     "value": "-0.499",
+     "unit": "ATR"
+    },
+    {
+     "name": "2020-2021, 15 minutes, net",
+     "value": "-0.300",
+     "unit": "ATR"
+    }
+   ],
+   "limits": [
+    "Spreads are modelled, and the older years were much quieter, so costs weigh more there.",
+    "One run, used up: no second look with other numbers."
+   ],
+   "does_not_say": [
+    "It says nothing about ticks, about holding under 5 minutes or about PAPER fills."
+   ],
+   "mechanism_terms": [
+    "mean_reversion",
+    "oscillator"
+   ],
+   "related": [
+    "scalping.p6-replay",
+    "scalping.p6-rules"
+   ],
+   "version": "plan 65ea8424",
+   "commit": "58392cc",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": "6. Result of the single run (2026-12-25)",
+     "quote": "| P03_reversion | 5 |",
+     "hash_of": "section",
+     "sha256": "01f684222f288c5fbd61554dceae25b7c16643608531b43c44c0911c7bfe5e74"
+    },
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": null,
+     "quote": "All eight conditions are REJECTED",
+     "hash_of": "section",
+     "sha256": "d6135086662785b564c84a5e7c921644dc1d49ace7a9f12d93042909ff863f23"
+    }
+   ]
+  },
+  {
+   "id": "scalping.p6-paper",
+   "title": "Protocol 6 on the PAPER account",
+   "family": "scalping",
+   "class": "paper_result",
+   "status": "MEASURING",
+   "status_text": "The forward result on the virtual account. This register holds no figure of it: read it live. It is a third kind of evidence, never added to the replay or to the three rejected entry conditions.",
+   "date": "2026-12-24",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "live_tool": "get_scalping_status",
+   "mechanism_terms": [
+    "breakout",
+    "pullback",
+    "mean_reversion"
+   ],
+   "limits": [
+    "Commission and slippage are assumptions, not broker evidence.",
+    "Reliable, inconclusive and administrative results are reported apart."
+   ],
+   "does_not_say": [
+    "Whether protocol 6 runs at this moment: only the live tool knows."
+   ],
+   "related": [
+    "scalping.p6-rules",
+    "scalping.p6-replay"
+   ],
+   "sources": [
+    {
+     "path": "docs/evidence/deploy/V03342_RC1_DEPLOYMENT.json",
+     "section": "post_checks",
+     "quote": "Scalping protocol 6 went on by itself",
+     "hash_of": "section",
+     "sha256": "f7b557a3d2bb6418eb20b7031d6054e2560e6ae1392cec27878120dad1cc1acb"
+    },
+    {
+     "path": "docs/phase-3/SCALPING_EXPERIMENTAL_PAPER.md",
+     "section": "What the results can show",
+     "quote": "The classes are reported apart and never dropped.",
+     "hash_of": "section",
+     "sha256": "c74f0e5d9f9b779614f444432902bb61ddc6897ecbe6073e1ae297dcc047f1f2"
+    }
+   ]
+  },
+  {
+   "id": "scalping.edge-s01-momentum",
+   "title": "S01: M5 momentum over three bars",
+   "family": "scalping",
+   "class": "mechanism_study",
+   "status": "REJECTED",
+   "status_text": "REJECTED: a move of more than 1.5 ATR in three bars does not go on far enough to pay its costs.",
+   "date": "2026-12-25",
+   "period": "2019-01-14 to 2020-12-01 and 2024-01-08 to 2025-09-25, broker M5",
+   "sample": "38 units and 40 executions in the whole study",
+   "figures": [
+    {
+     "name": "2019-2020, 5 minutes, before costs",
+     "value": "-0.038",
+     "unit": "ATR"
+    },
+    {
+     "name": "2019-2020, 15 minutes, before costs",
+     "value": "-0.046",
+     "unit": "ATR"
+    },
+    {
+     "name": "2024-2025, 5 minutes, before costs",
+     "value": "+0.007",
+     "unit": "ATR"
+    },
+    {
+     "name": "2024-2025, 15 minutes, before costs",
+     "value": "+0.031",
+     "unit": "ATR"
+    },
+    {
+     "name": "2019-2020, 15 minutes, net",
+     "value": "-0.591",
+     "unit": "ATR"
+    },
+    {
+     "name": "2024-2025, 15 minutes, net",
+     "value": "-0.248",
+     "unit": "ATR"
+    }
+   ],
+   "limits": [
+    "Spreads are modelled, and the older years were much quieter, so costs weigh more there.",
+    "One run, used up: no second look with other numbers."
+   ],
+   "does_not_say": [
+    "It says nothing about ticks, holding under 5 minutes or other markets."
+   ],
+   "mechanism_terms": [
+    "momentum"
+   ],
+   "related": [
+    "scalping.closed-candle-studies"
+   ],
+   "version": "plan 65ea8424",
+   "commit": "58392cc",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M5"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": "6. Result of the single run (2026-12-25)",
+     "quote": "| S01_momentum | 5 |",
+     "hash_of": "section",
+     "sha256": "01f684222f288c5fbd61554dceae25b7c16643608531b43c44c0911c7bfe5e74"
+    },
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": null,
+     "quote": "All eight conditions are REJECTED",
+     "hash_of": "section",
+     "sha256": "d6135086662785b564c84a5e7c921644dc1d49ace7a9f12d93042909ff863f23"
+    }
+   ]
+  },
+  {
+   "id": "scalping.edge-s02-failed-breakout",
+   "title": "S02: M5 failed breakout",
+   "family": "scalping",
+   "class": "mechanism_study",
+   "status": "REJECTED",
+   "status_text": "REJECTED: a close back inside the range after a false break moves a few hundredths of an ATR, far below its costs, and does not pass the correction.",
+   "date": "2026-12-25",
+   "period": "2019-01-14 to 2020-12-01 and 2024-01-08 to 2025-09-25, broker M5",
+   "sample": "38 units and 40 executions in the whole study",
+   "figures": [
+    {
+     "name": "2019-2020, 5 minutes, before costs",
+     "value": "+0.013",
+     "unit": "ATR"
+    },
+    {
+     "name": "2019-2020, 15 minutes, before costs",
+     "value": "+0.023",
+     "unit": "ATR"
+    },
+    {
+     "name": "2024-2025, 5 minutes, before costs",
+     "value": "-0.000",
+     "unit": "ATR"
+    },
+    {
+     "name": "2024-2025, 15 minutes, before costs",
+     "value": "+0.018",
+     "unit": "ATR"
+    },
+    {
+     "name": "2019-2020, 15 minutes, net",
+     "value": "-0.499",
+     "unit": "ATR"
+    },
+    {
+     "name": "2024-2025, 15 minutes, net",
+     "value": "-0.256",
+     "unit": "ATR"
+    }
+   ],
+   "limits": [
+    "Spreads are modelled, and the older years were much quieter, so costs weigh more there.",
+    "One run, used up: no second look with other numbers."
+   ],
+   "does_not_say": [
+    "It says nothing about ticks, holding under 5 minutes or other markets."
+   ],
+   "mechanism_terms": [
+    "failed_breakout"
+   ],
+   "related": [
+    "scalping.closed-candle-studies"
+   ],
+   "version": "plan 65ea8424",
+   "commit": "58392cc",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M5"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": "6. Result of the single run (2026-12-25)",
+     "quote": "| S02_failed_breakout | 5 |",
+     "hash_of": "section",
+     "sha256": "01f684222f288c5fbd61554dceae25b7c16643608531b43c44c0911c7bfe5e74"
+    },
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": null,
+     "quote": "All eight conditions are REJECTED",
+     "hash_of": "section",
+     "sha256": "d6135086662785b564c84a5e7c921644dc1d49ace7a9f12d93042909ff863f23"
+    }
+   ]
+  },
+  {
+   "id": "scalping.edge-s03-shock-reversion",
+   "title": "S03: M5 reversion after a shock bar",
+   "family": "scalping",
+   "class": "mechanism_study",
+   "status": "REJECTED",
+   "status_text": "REJECTED: trading against a bar of more than 2.5 ATR loses before costs in most rows and after costs in all.",
+   "date": "2026-12-25",
+   "period": "2019-01-14 to 2020-12-01 and 2024-01-08 to 2025-09-25, broker M5",
+   "sample": "38 units and 40 executions in the whole study",
+   "figures": [
+    {
+     "name": "2019-2020, 5 minutes, before costs",
+     "value": "+0.011",
+     "unit": "ATR"
+    },
+    {
+     "name": "2019-2020, 15 minutes, before costs",
+     "value": "-0.096",
+     "unit": "ATR"
+    },
+    {
+     "name": "2024-2025, 5 minutes, before costs",
+     "value": "-0.068",
+     "unit": "ATR"
+    },
+    {
+     "name": "2024-2025, 15 minutes, before costs",
+     "value": "-0.117",
+     "unit": "ATR"
+    },
+    {
+     "name": "2019-2020, 15 minutes, net",
+     "value": "-0.617",
+     "unit": "ATR"
+    },
+    {
+     "name": "2024-2025, 15 minutes, net",
+     "value": "-0.343",
+     "unit": "ATR"
+    }
+   ],
+   "limits": [
+    "Spreads are modelled, and the older years were much quieter, so costs weigh more there.",
+    "One run, used up: no second look with other numbers."
+   ],
+   "does_not_say": [
+    "It says nothing about ticks, holding under 5 minutes or other markets."
+   ],
+   "mechanism_terms": [
+    "mean_reversion",
+    "exhaustion",
+    "volatility_expansion"
+   ],
+   "related": [
+    "scalping.closed-candle-studies"
+   ],
+   "version": "plan 65ea8424",
+   "commit": "58392cc",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M5"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": "6. Result of the single run (2026-12-25)",
+     "quote": "| S03_shock_reversion | 5 |",
+     "hash_of": "section",
+     "sha256": "01f684222f288c5fbd61554dceae25b7c16643608531b43c44c0911c7bfe5e74"
+    },
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": null,
+     "quote": "All eight conditions are REJECTED",
+     "hash_of": "section",
+     "sha256": "d6135086662785b564c84a5e7c921644dc1d49ace7a9f12d93042909ff863f23"
+    }
+   ]
+  },
+  {
+   "id": "scalping.edge-s04-compression-breakout",
+   "title": "S04: M5 breakout after compression",
+   "family": "scalping",
+   "class": "mechanism_study",
+   "status": "REJECTED",
+   "status_text": "REJECTED: a break of 20 bars after low volatility is negative or about zero before costs and far below zero after them.",
+   "date": "2026-12-25",
+   "period": "2019-01-14 to 2020-12-01 and 2024-01-08 to 2025-09-25, broker M5",
+   "sample": "38 units and 40 executions in the whole study",
+   "figures": [
+    {
+     "name": "2019-2020, 5 minutes, before costs",
+     "value": "-0.049",
+     "unit": "ATR"
+    },
+    {
+     "name": "2019-2020, 15 minutes, before costs",
+     "value": "-0.153",
+     "unit": "ATR"
+    },
+    {
+     "name": "2024-2025, 5 minutes, before costs",
+     "value": "-0.016",
+     "unit": "ATR"
+    },
+    {
+     "name": "2024-2025, 15 minutes, before costs",
+     "value": "+0.006",
+     "unit": "ATR"
+    },
+    {
+     "name": "2019-2020, 15 minutes, net",
+     "value": "-0.838",
+     "unit": "ATR"
+    },
+    {
+     "name": "2024-2025, 15 minutes, net",
+     "value": "-0.339",
+     "unit": "ATR"
+    }
+   ],
+   "limits": [
+    "Spreads are modelled, and the older years were much quieter, so costs weigh more there.",
+    "One run, used up: no second look with other numbers."
+   ],
+   "does_not_say": [
+    "It says nothing about ticks, holding under 5 minutes or other markets."
+   ],
+   "mechanism_terms": [
+    "breakout",
+    "volatility_compression",
+    "volatility_expansion"
+   ],
+   "related": [
+    "scalping.closed-candle-studies"
+   ],
+   "version": "plan 65ea8424",
+   "commit": "58392cc",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M5"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": "6. Result of the single run (2026-12-25)",
+     "quote": "| S04_compression_breakout | 5 |",
+     "hash_of": "section",
+     "sha256": "01f684222f288c5fbd61554dceae25b7c16643608531b43c44c0911c7bfe5e74"
+    },
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": null,
+     "quote": "All eight conditions are REJECTED",
+     "hash_of": "section",
+     "sha256": "d6135086662785b564c84a5e7c921644dc1d49ace7a9f12d93042909ff863f23"
+    }
+   ]
+  },
+  {
+   "id": "scalping.edge-s05-regime-pullback",
+   "title": "S05: M5 pullback with the H1 trend",
+   "family": "scalping",
+   "class": "mechanism_study",
+   "status": "REJECTED",
+   "status_text": "REJECTED: crossing back over EMA20 in the direction of the H1 trend is about zero before costs and negative after them.",
+   "date": "2026-12-25",
+   "period": "2019-01-14 to 2020-12-01 and 2024-01-08 to 2025-09-25, broker M5",
+   "sample": "38 units and 40 executions in the whole study",
+   "figures": [
+    {
+     "name": "2019-2020, 5 minutes, before costs",
+     "value": "-0.031",
+     "unit": "ATR"
+    },
+    {
+     "name": "2019-2020, 15 minutes, before costs",
+     "value": "-0.020",
+     "unit": "ATR"
+    },
+    {
+     "name": "2024-2025, 5 minutes, before costs",
+     "value": "+0.005",
+     "unit": "ATR"
+    },
+    {
+     "name": "2024-2025, 15 minutes, before costs",
+     "value": "-0.015",
+     "unit": "ATR"
+    },
+    {
+     "name": "2019-2020, 15 minutes, net",
+     "value": "-0.554",
+     "unit": "ATR"
+    },
+    {
+     "name": "2024-2025, 15 minutes, net",
+     "value": "-0.291",
+     "unit": "ATR"
+    }
+   ],
+   "limits": [
+    "Spreads are modelled, and the older years were much quieter, so costs weigh more there.",
+    "One run, used up: no second look with other numbers."
+   ],
+   "does_not_say": [
+    "It says nothing about ticks, holding under 5 minutes or other markets."
+   ],
+   "mechanism_terms": [
+    "pullback",
+    "trend_following"
+   ],
+   "related": [
+    "scalping.closed-candle-studies"
+   ],
+   "version": "plan 65ea8424",
+   "commit": "58392cc",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M5"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": "6. Result of the single run (2026-12-25)",
+     "quote": "| S05_regime_pullback | 5 |",
+     "hash_of": "section",
+     "sha256": "01f684222f288c5fbd61554dceae25b7c16643608531b43c44c0911c7bfe5e74"
+    },
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": null,
+     "quote": "All eight conditions are REJECTED",
+     "hash_of": "section",
+     "sha256": "d6135086662785b564c84a5e7c921644dc1d49ace7a9f12d93042909ff863f23"
+    }
+   ]
+  },
+  {
+   "id": "scalping.edge-s06-control",
+   "title": "S06: EMA12 / EMA48 cross on M5, the negative control",
+   "family": "scalping",
+   "class": "negative_control",
+   "status": "REJECTED",
+   "status_text": "REJECTED, as a control should be. One of its rows passed the correction for many tests, which shows how large a chance result can be here; it is no lead.",
+   "date": "2026-12-25",
+   "period": "2019-01-14 to 2020-12-01 and 2024-01-08 to 2025-09-25, broker M5",
+   "sample": "38 units and 40 executions in the whole study",
+   "figures": [
+    {
+     "name": "2019-2020, 5 minutes, before costs",
+     "value": "-0.023",
+     "unit": "ATR"
+    },
+    {
+     "name": "2019-2020, 15 minutes, before costs",
+     "value": "-0.034",
+     "unit": "ATR"
+    },
+    {
+     "name": "2024-2025, 5 minutes, before costs",
+     "value": "+0.058",
+     "unit": "ATR"
+    },
+    {
+     "name": "2024-2025, 15 minutes, before costs",
+     "value": "+0.038",
+     "unit": "ATR"
+    },
+    {
+     "name": "2019-2020, 15 minutes, net",
+     "value": "-0.562",
+     "unit": "ATR"
+    },
+    {
+     "name": "2024-2025, 15 minutes, net",
+     "value": "-0.238",
+     "unit": "ATR"
+    }
+   ],
+   "limits": [
+    "Spreads are modelled, and the older years were much quieter, so costs weigh more there.",
+    "One run, used up: no second look with other numbers."
+   ],
+   "does_not_say": [
+    "Its positive row in 2024-2025 is not a finding: the rule was chosen because it should have no edge."
+   ],
+   "mechanism_terms": [
+    "ema_cross",
+    "trend_following"
+   ],
+   "related": [
+    "scalping.closed-candle-studies"
+   ],
+   "version": "plan 65ea8424",
+   "commit": "58392cc",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M5"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": "6. Result of the single run (2026-12-25)",
+     "quote": "The study is not void: S06 is REJECTED by the registered rule.",
+     "hash_of": "section",
+     "sha256": "01f684222f288c5fbd61554dceae25b7c16643608531b43c44c0911c7bfe5e74"
+    },
+    {
+     "path": "docs/phase-3/SF_SCALP_EDGE.md",
+     "section": "6. Result of the single run (2026-12-25)",
+     "quote": "values of this size are no evidence of an edge",
+     "hash_of": "section",
+     "sha256": "01f684222f288c5fbd61554dceae25b7c16643608531b43c44c0911c7bfe5e74"
+    }
+   ]
+  },
+  {
+   "id": "scalping.study-1221-baseline",
+   "title": "B0: the rules of protocols 1 to 4",
+   "family": "scalping",
+   "class": "registered_trial",
+   "status": "NO_GO",
+   "status_text": "The frozen rules of protocols 1 to 4, the baseline of the study: about zero before costs and clearly negative after them. Its report first showed a profit before costs; that formula was wrong.",
+   "date": "2026-12-21",
+   "sample": "3636 trades; 90 jobs in the whole study",
+   "figures": [
+    {
+     "name": "mean net",
+     "value": "-0.393",
+     "unit": "R"
+    },
+    {
+     "name": "before costs, corrected range",
+     "value": "-0.051 to +0.005",
+     "unit": "R"
+    },
+    {
+     "name": "combined stress, net",
+     "value": "-0.679",
+     "unit": "R"
+    },
+    {
+     "name": "trades won",
+     "value": "26.1",
+     "unit": "%"
+    }
+   ],
+   "limits": [
+    "The virtual account ran out, so most trades are from 2018 and 2019 is hardly tested.",
+    "Third-party M1 bars and modelled costs of 0.41 to 0.47 of the stop.",
+    "The robustness stage was not submitted."
+   ],
+   "does_not_say": [
+    "Nothing about protocol 6, whose signals differ.",
+    "Nothing about today's volatility: it rejects the rules under these costs in 2018-2019."
+   ],
+   "mechanism_terms": [
+    "breakout",
+    "pullback",
+    "mean_reversion",
+    "ema_cross"
+   ],
+   "related": [
+    "scalping.p6-replay"
+   ],
+   "version": "techi-scalp-study/1, experiment x-0031",
+   "period": "2018-2019, HistData M1",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/STRATEGY_RESEARCH_RESULTS_2026_12_21.md",
+     "section": null,
+     "quote": "So no variant shows an edge before costs.",
+     "hash_of": "section",
+     "sha256": "e67ebd513aa02f54a8cf62b746dd095de31aa164bde6d694903412771d5f5d2a"
+    }
+   ]
+  },
+  {
+   "id": "scalping.study-1221-s2-stop",
+   "title": "S2: stops by volatility (7 variants)",
+   "family": "scalping",
+   "class": "variant",
+   "status": "NO_GO",
+   "status_text": "NO-GO: seven stop distances, four from the ATR of M1 and three from the ATR of M5. All lose after costs and none has an edge before them.",
+   "date": "2026-12-21",
+   "sample": "3635 to 3807 trades a variant",
+   "figures": [
+    {
+     "name": "mean net, worst to best",
+     "value": "-0.396 to -0.379",
+     "unit": "R"
+    },
+    {
+     "name": "before costs, corrected, all seven",
+     "value": "-0.051 to +0.008",
+     "unit": "R"
+    }
+   ],
+   "limits": [
+    "The floor of five spreads decided most stops, so these variants are nearly one test.",
+    "The virtual account ran out, so most trades are from 2018 and 2019 is hardly tested.",
+    "Third-party M1 bars and modelled costs of 0.41 to 0.47 of the stop.",
+    "The robustness stage was not submitted."
+   ],
+   "does_not_say": [
+    "Nothing about today's volatility: it rejects the rules under these costs in 2018-2019."
+   ],
+   "mechanism_terms": [
+    "stop_distance"
+   ],
+   "related": [
+    "scalping.study-1221-baseline"
+   ],
+   "version": "techi-scalp-study/1, experiment x-0031",
+   "period": "2018-2019, HistData M1",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/STRATEGY_RESEARCH_RESULTS_2026_12_21.md",
+     "section": null,
+     "quote": "NO-GO for all 17 variants.",
+     "hash_of": "section",
+     "sha256": "e67ebd513aa02f54a8cf62b746dd095de31aa164bde6d694903412771d5f5d2a"
+    }
+   ]
+  },
+  {
+   "id": "scalping.study-1221-s3-structure-stop",
+   "title": "S3: stop behind the last swing",
+   "family": "scalping",
+   "class": "variant",
+   "status": "NO_GO",
+   "status_text": "NO-GO: a stop behind the last M1 swing still loses. The first report called it better than the baseline; the correction says that is not established.",
+   "date": "2026-12-21",
+   "sample": "4143 trades",
+   "figures": [
+    {
+     "name": "mean net",
+     "value": "-0.347",
+     "unit": "R"
+    },
+    {
+     "name": "before costs, corrected range",
+     "value": "-0.039 to +0.023",
+     "unit": "R"
+    },
+    {
+     "name": "combined stress, net",
+     "value": "-0.606",
+     "unit": "R"
+    }
+   ],
+   "limits": [
+    "The virtual account ran out, so most trades are from 2018 and 2019 is hardly tested.",
+    "Third-party M1 bars and modelled costs of 0.41 to 0.47 of the stop.",
+    "The robustness stage was not submitted."
+   ],
+   "does_not_say": [
+    "That a structure stop helps: the comparison covered different periods.",
+    "Nothing about today's volatility: it rejects the rules under these costs in 2018-2019."
+   ],
+   "mechanism_terms": [
+    "stop_distance"
+   ],
+   "related": [
+    "scalping.study-1221-baseline"
+   ],
+   "version": "techi-scalp-study/1, experiment x-0031",
+   "period": "2018-2019, HistData M1",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/STRATEGY_RESEARCH_RESULTS_2026_12_21.md",
+     "section": null,
+     "quote": "\"S3 is better than B0 after Holm\" is not established.",
+     "hash_of": "section",
+     "sha256": "e67ebd513aa02f54a8cf62b746dd095de31aa164bde6d694903412771d5f5d2a"
+    }
+   ]
+  },
+  {
+   "id": "scalping.study-1221-s4-breakout-filter",
+   "title": "S4: filter against false breakouts (2 variants)",
+   "family": "scalping",
+   "class": "variant",
+   "status": "NO_GO",
+   "status_text": "NO-GO: asking a close further beyond the level changes almost nothing.",
+   "date": "2026-12-21",
+   "sample": "3657 and 3654 trades",
+   "figures": [
+    {
+     "name": "mean net, both",
+     "value": "-0.395",
+     "unit": "R"
+    },
+    {
+     "name": "before costs, corrected, both",
+     "value": "-0.049 to +0.004",
+     "unit": "R"
+    }
+   ],
+   "limits": [
+    "The virtual account ran out, so most trades are from 2018 and 2019 is hardly tested.",
+    "Third-party M1 bars and modelled costs of 0.41 to 0.47 of the stop.",
+    "The robustness stage was not submitted."
+   ],
+   "does_not_say": [
+    "Nothing about today's volatility: it rejects the rules under these costs in 2018-2019."
+   ],
+   "mechanism_terms": [
+    "breakout"
+   ],
+   "related": [
+    "scalping.study-1221-baseline"
+   ],
+   "version": "techi-scalp-study/1, experiment x-0031",
+   "period": "2018-2019, HistData M1",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/STRATEGY_RESEARCH_RESULTS_2026_12_21.md",
+     "section": null,
+     "quote": "NO-GO for all 17 variants.",
+     "hash_of": "section",
+     "sha256": "e67ebd513aa02f54a8cf62b746dd095de31aa164bde6d694903412771d5f5d2a"
+    }
+   ]
+  },
+  {
+   "id": "scalping.study-1221-s5-retest",
+   "title": "S5: entry at the retest of the broken level (2 variants)",
+   "family": "scalping",
+   "class": "variant",
+   "status": "NO_GO",
+   "status_text": "NO-GO: waiting for a return to the broken level is worse than the baseline and negative before costs.",
+   "date": "2026-12-21",
+   "sample": "3419 and 3359 trades",
+   "figures": [
+    {
+     "name": "mean net, 3 bars",
+     "value": "-0.423",
+     "unit": "R"
+    },
+    {
+     "name": "mean net, 5 bars",
+     "value": "-0.431",
+     "unit": "R"
+    },
+    {
+     "name": "before costs, corrected, 3 bars",
+     "value": "-0.092 to -0.024",
+     "unit": "R"
+    },
+    {
+     "name": "before costs, corrected, 5 bars",
+     "value": "-0.105 to -0.033",
+     "unit": "R"
+    }
+   ],
+   "limits": [
+    "The virtual account ran out, so most trades are from 2018 and 2019 is hardly tested.",
+    "Third-party M1 bars and modelled costs of 0.41 to 0.47 of the stop.",
+    "The robustness stage was not submitted."
+   ],
+   "does_not_say": [
+    "Nothing about today's volatility: it rejects the rules under these costs in 2018-2019."
+   ],
+   "mechanism_terms": [
+    "breakout",
+    "retest",
+    "limit_entry"
+   ],
+   "related": [
+    "scalping.study-1221-baseline"
+   ],
+   "version": "techi-scalp-study/1, experiment x-0031",
+   "period": "2018-2019, HistData M1",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/STRATEGY_RESEARCH_RESULTS_2026_12_21.md",
+     "section": null,
+     "quote": "NO-GO for all 17 variants.",
+     "hash_of": "section",
+     "sha256": "e67ebd513aa02f54a8cf62b746dd095de31aa164bde6d694903412771d5f5d2a"
+    }
+   ]
+  },
+  {
+   "id": "scalping.study-1221-s6-limit-entry",
+   "title": "S6: limit entry inside the signal bar (2 variants)",
+   "family": "scalping",
+   "class": "variant",
+   "status": "NO_GO",
+   "status_text": "NO-GO: the worst of the study, clearly negative before costs too.",
+   "date": "2026-12-21",
+   "sample": "2501 and 2477 trades",
+   "figures": [
+    {
+     "name": "mean net, 30 % retracement",
+     "value": "-0.575",
+     "unit": "R"
+    },
+    {
+     "name": "mean net, 50 % retracement",
+     "value": "-0.584",
+     "unit": "R"
+    },
+    {
+     "name": "before costs, corrected, 30 %",
+     "value": "-0.319 to -0.176",
+     "unit": "R"
+    },
+    {
+     "name": "before costs, corrected, 50 %",
+     "value": "-0.325 to -0.184",
+     "unit": "R"
+    }
+   ],
+   "limits": [
+    "The virtual account ran out, so most trades are from 2018 and 2019 is hardly tested.",
+    "Third-party M1 bars and modelled costs of 0.41 to 0.47 of the stop.",
+    "The robustness stage was not submitted."
+   ],
+   "does_not_say": [
+    "Nothing about today's volatility: it rejects the rules under these costs in 2018-2019."
+   ],
+   "mechanism_terms": [
+    "pullback",
+    "limit_entry"
+   ],
+   "related": [
+    "scalping.study-1221-baseline"
+   ],
+   "version": "techi-scalp-study/1, experiment x-0031",
+   "period": "2018-2019, HistData M1",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/STRATEGY_RESEARCH_RESULTS_2026_12_21.md",
+     "section": null,
+     "quote": "NO-GO for all 17 variants.",
+     "hash_of": "section",
+     "sha256": "e67ebd513aa02f54a8cf62b746dd095de31aa164bde6d694903412771d5f5d2a"
+    }
+   ]
+  },
+  {
+   "id": "scalping.study-1221-s8-pullback-only",
+   "title": "S8: pullback signals only",
+   "family": "scalping",
+   "class": "variant",
+   "status": "NO_GO",
+   "status_text": "NO-GO: leaving out breakout and reversion changes almost nothing.",
+   "date": "2026-12-21",
+   "sample": "3709 trades",
+   "figures": [
+    {
+     "name": "mean net",
+     "value": "-0.391",
+     "unit": "R"
+    },
+    {
+     "name": "before costs, corrected range",
+     "value": "-0.041 to +0.010",
+     "unit": "R"
+    }
+   ],
+   "limits": [
+    "The virtual account ran out, so most trades are from 2018 and 2019 is hardly tested.",
+    "Third-party M1 bars and modelled costs of 0.41 to 0.47 of the stop.",
+    "The robustness stage was not submitted."
+   ],
+   "does_not_say": [
+    "Nothing about today's volatility: it rejects the rules under these costs in 2018-2019."
+   ],
+   "mechanism_terms": [
+    "pullback"
+   ],
+   "related": [
+    "scalping.study-1221-baseline"
+   ],
+   "version": "techi-scalp-study/1, experiment x-0031",
+   "period": "2018-2019, HistData M1",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/STRATEGY_RESEARCH_RESULTS_2026_12_21.md",
+     "section": null,
+     "quote": "NO-GO for all 17 variants.",
+     "hash_of": "section",
+     "sha256": "e67ebd513aa02f54a8cf62b746dd095de31aa164bde6d694903412771d5f5d2a"
+    }
+   ]
+  },
+  {
+   "id": "scalping.study-1221-s9-regime",
+   "title": "S9: only in a middle volatility regime (2 variants)",
+   "family": "scalping",
+   "class": "variant",
+   "status": "NO_GO",
+   "status_text": "NO-GO: a volatility band, with and without the H1 trend, still loses after costs and is about zero before them.",
+   "date": "2026-12-21",
+   "sample": "3918 and 2164 trades",
+   "figures": [
+    {
+     "name": "mean net, without H1 trend",
+     "value": "-0.364",
+     "unit": "R"
+    },
+    {
+     "name": "mean net, with H1 trend",
+     "value": "-0.363",
+     "unit": "R"
+    },
+    {
+     "name": "before costs, corrected, without",
+     "value": "-0.025 to +0.025",
+     "unit": "R"
+    },
+    {
+     "name": "before costs, corrected, with",
+     "value": "-0.023 to +0.023",
+     "unit": "R"
+    }
+   ],
+   "limits": [
+    "The virtual account ran out, so most trades are from 2018 and 2019 is hardly tested.",
+    "Third-party M1 bars and modelled costs of 0.41 to 0.47 of the stop.",
+    "The robustness stage was not submitted."
+   ],
+   "does_not_say": [
+    "Nothing about today's volatility: it rejects the rules under these costs in 2018-2019."
+   ],
+   "mechanism_terms": [
+    "volatility_level",
+    "trend_following"
+   ],
+   "related": [
+    "scalping.study-1221-baseline"
+   ],
+   "version": "techi-scalp-study/1, experiment x-0031",
+   "period": "2018-2019, HistData M1",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/STRATEGY_RESEARCH_RESULTS_2026_12_21.md",
+     "section": null,
+     "quote": "NO-GO for all 17 variants.",
+     "hash_of": "section",
+     "sha256": "e67ebd513aa02f54a8cf62b746dd095de31aa164bde6d694903412771d5f5d2a"
+    }
+   ]
+  },
+  {
+   "id": "scalping.s7-tick-entry",
+   "title": "S7: entry confirmed by ticks",
+   "family": "scalping",
+   "class": "untested_hypothesis",
+   "status": "UNTESTED",
+   "status_text": "Never tested: it needs historical ticks that may be used, and none exist here.",
+   "date": "2026-12-21",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1"
+   ],
+   "mechanism_terms": [
+    "order_flow"
+   ],
+   "limits": [
+    "No eligible tick data."
+   ],
+   "does_not_say": [
+    "It is not a failed idea: nothing was measured."
+   ],
+   "related": [
+    "scalping.study-1221-baseline"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/STRATEGY_RESEARCH_PLAN_2026_12_21.md",
+     "section": "4. Scalping research campaign (P5 candidates; research only)",
+     "quote": "**BLOCKED**: no eligible tick data",
+     "hash_of": "section",
+     "sha256": "d2f4ed3d2f9b20341e01579637457a24946ac26a66fe109c7d64925309e05343"
+    },
+    {
+     "path": "docs/phase-3/STRATEGY_RESEARCH_RESULTS_2026_12_21.md",
+     "section": "Is the study valid? What it can and cannot say",
+     "quote": "S7 needs ticks and stays blocked.",
+     "hash_of": "section",
+     "sha256": "80f97185f9f4d4c6cb098bbfc4e4f41017d9d2e69e61344b3ac2de2ad9d57dfe"
+    }
+   ]
+  },
+  {
+   "id": "scalping.earlier-protocols-paper",
+   "title": "Scalping protocols 1 to 5 on the PAPER account",
+   "family": "scalping",
+   "class": "paper_result",
+   "status": "NOT_APPLICABLE",
+   "status_text": "The earlier experiments of the PAPER account. Results stay per experiment and evidence class and are never added up; the figures come from the live tool.",
+   "date": "2026-12-23",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "live_tool": "get_scalping_status",
+   "mechanism_terms": [
+    "breakout",
+    "pullback",
+    "mean_reversion"
+   ],
+   "limits": [
+    "Protocol 5 depends on the values the operator chose."
+   ],
+   "does_not_say": [
+    "No protocol result is evidence for the next protocol."
+   ],
+   "related": [
+    "scalping.study-1221-baseline",
+    "scalping.p6-paper",
+    "scalping.own-risk-values"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SCALPING_EXPERIMENTAL_PAPER.md",
+     "section": "Protocol 2",
+     "quote": "results are reported per experiment and per evidence class, never added up.",
+     "hash_of": "section",
+     "sha256": "55994daedf60e046b71362d2fc7d6bf84741c5731e115f218e6a20a42c94612a"
+    }
+   ]
+  },
+  {
+   "id": "scalping.own-risk-values",
+   "title": "OD-49: the operator's own risk values in Scalping PAPER",
+   "family": "scalping",
+   "class": "decision",
+   "status": "NOT_APPLICABLE",
+   "status_text": "The operator sets risk, daily loss and holding time of the PAPER account himself (protocol 5). Such a result depends on the chosen values and is no evidence for them with real money.",
+   "date": "2026-12-23",
+   "instrument": "XAUUSD",
+   "limits": [
+    "The virtual account has no reset: a balance of zero or less halts the run for good."
+   ],
+   "related": [
+    "scalping.earlier-protocols-paper"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/DECISIONS.md",
+     "section": "OD-49 · [P1] Scalping PAPER: the operator's own risk values (2026-12-23)",
+     "quote": "It is never pooled with protocol 4 and is no evidence for such values with real money.",
+     "hash_of": "section",
+     "sha256": "d8a7120caf6569d168894ef9c2a0e74cc2fc0eb847f814da715e72db2d83b1a3"
+    }
+   ]
+  },
+  {
+   "id": "scalping.closed-candle-studies",
+   "title": "No further Scalping study on completed M1 and M5 candles",
+   "family": "scalping",
+   "class": "decision",
+   "status": "NO_GO",
+   "status_text": "Closed by decision: no new Scalping study on completed M1 and M5 candles and no protocol 7. All 32 rows with a real signal were excluded from break-even at the tested costs.",
+   "date": "2026-12-27",
+   "sample": "32 rows of the edge study",
+   "figures": [
+    {
+     "name": "share of the cost that is missing, about",
+     "value": "86",
+     "unit": "%"
+    },
+    {
+     "name": "right sides needed at 15 minutes in London and New York, about",
+     "value": "58",
+     "unit": "%"
+    }
+   ],
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "mechanism_terms": [
+    "breakout",
+    "pullback",
+    "mean_reversion",
+    "momentum",
+    "failed_breakout",
+    "volatility_compression",
+    "ema_cross"
+   ],
+   "limits": [
+    "Not measured: holding under 5 minutes, the Asian session and the evening, ticks and order book, and three groups in very volatile hours."
+   ],
+   "does_not_say": [
+    "It does not exclude what was not measured."
+   ],
+   "related": [
+    "scalping.p6-p01-breakout",
+    "scalping.p6-p02-pullback",
+    "scalping.p6-p03-reversion"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/DECISIONS.md",
+     "section": "OD-57 · [P2] Closing general development; edge discovery, cycle 1 (2026-12-27)",
+     "quote": "No new scalping study on completed M1 and M5 candles, no protocol 7.",
+     "hash_of": "section",
+     "sha256": "176145f0208a1c133a94b71ff00f7a76a7b0fb0b734c6b2b9369db59e4e4608d"
+    },
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": "Scalping: no further study on completed M1 and M5 candles",
+     "quote": "Not measured, so not excluded: holding under 5 minutes, the Asian session and the evening, ticks and order book",
+     "hash_of": "section",
+     "sha256": "fb05608d864edf562076443299d8e02323299d3dbeb742fa160526556424defa"
+    }
+   ]
+  },
+  {
+   "id": "intraday.usd-silver-b",
+   "title": "B: a gold move that dollar and silver do not explain",
+   "family": "intraday",
+   "class": "registered_trial",
+   "status": "NO_GO",
+   "status_text": "NO-GO: trading against an unconfirmed gold move lost before and after costs. The family is closed: no variant, no inversion, no new threshold.",
+   "date": "2026-12-23",
+   "sample": "224 trades",
+   "figures": [
+    {
+     "name": "mean net",
+     "value": "-0.142",
+     "unit": "R"
+    },
+    {
+     "name": "before costs",
+     "value": "-0.084",
+     "unit": "R"
+    },
+    {
+     "name": "net, doubled costs",
+     "value": "-0.191",
+     "unit": "R"
+    },
+    {
+     "name": "trades won",
+     "value": "38.4",
+     "unit": "%"
+    },
+    {
+     "name": "profit factor",
+     "value": "0.73",
+     "unit": "ratio"
+    }
+   ],
+   "mechanism_terms": [
+    "cross_market",
+    "mean_reversion"
+   ],
+   "limits": [
+    "2022-2023 was not read.",
+    "The spread of 2018-2021 is an assumption."
+   ],
+   "does_not_say": [
+    "The opposite direction would be a new hypothesis chosen after the result."
+   ],
+   "related": [
+    "intraday.usd-silver-a",
+    "intraday.usd-silver-c"
+   ],
+   "version": "techi-cross-asset-study/1, plan 9e7a242f",
+   "commit": "e51ea5a",
+   "period": "2018-2021 and 2024-2025",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "H1"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_USD_SILVER_HYPOTHESES.md",
+     "section": "Result of B (2026-12-23): NO-GO",
+     "quote": "Every pass rule failed, and the rule loses before costs as well.",
+     "hash_of": "section",
+     "sha256": "e62c6dca4c9ed8d58c76fc557c743e00f7eadf41ca8d8fcd40b37f4baef97766"
+    },
+    {
+     "path": "docs/phase-3/DECISIONS.md",
+     "section": "OD-50 · [P3] The dollar/silver intraday hypotheses are closed (2026-12-23)",
+     "quote": "a variant, an inversion or a new threshold of either rule.",
+     "hash_of": "section",
+     "sha256": "953f4a7ed2d0654dee89c7b04de9d3c5778b83ad90deff05ba73c9d6f76263de"
+    }
+   ]
+  },
+  {
+   "id": "intraday.usd-silver-a",
+   "title": "A: gold that has not yet followed the dollar",
+   "family": "intraday",
+   "class": "registered_trial",
+   "status": "NO_GO",
+   "status_text": "NO-GO: gold that had not followed a dollar move did not catch up. It lost before and after costs, and with it the operator closed the family.",
+   "date": "2026-12-23",
+   "sample": "211 trades",
+   "figures": [
+    {
+     "name": "mean net",
+     "value": "-0.160",
+     "unit": "R"
+    },
+    {
+     "name": "before costs",
+     "value": "-0.093",
+     "unit": "R"
+    },
+    {
+     "name": "net, doubled costs",
+     "value": "-0.207",
+     "unit": "R"
+    },
+    {
+     "name": "trades won",
+     "value": "33.2",
+     "unit": "%"
+    },
+    {
+     "name": "profit factor",
+     "value": "0.74",
+     "unit": "ratio"
+    }
+   ],
+   "mechanism_terms": [
+    "cross_market",
+    "momentum"
+   ],
+   "limits": [
+    "2022-2023 was not read.",
+    "The spread of 2018-2021 is an assumption."
+   ],
+   "does_not_say": [
+    "Its control did better, far from significant: that is not a finding."
+   ],
+   "related": [
+    "intraday.usd-silver-b",
+    "intraday.usd-silver-c"
+   ],
+   "version": "techi-cross-asset-study/1, plan 9e7a242f",
+   "commit": "e51ea5a",
+   "period": "2018-2021 and 2024-2025",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "H1"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_USD_SILVER_HYPOTHESES.md",
+     "section": "Result of A (2026-12-23): NO-GO",
+     "quote": "All five pass rules failed, and the rule loses before costs as well.",
+     "hash_of": "section",
+     "sha256": "981898b31be2da90cb6f0f6d843a6013ce33b7c361cc3f7a3f391c4a9ed640e6"
+    },
+    {
+     "path": "docs/phase-3/SF_USD_SILVER_HYPOTHESES.md",
+     "section": null,
+     "quote": "no variant of either rule is to be created.",
+     "hash_of": "section",
+     "sha256": "517f6456e94ac7ed3ed6ae2e01e7521e7fb66e86b774bcb1092fe89f88180a14"
+    }
+   ]
+  },
+  {
+   "id": "intraday.usd-silver-c",
+   "title": "C: the hour of dollar news",
+   "family": "intraday",
+   "class": "untested_hypothesis",
+   "status": "UNTESTED",
+   "status_text": "Never tested: the operator dropped the third hypothesis of the family before any run.",
+   "date": "2026-12-23",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "H1"
+   ],
+   "mechanism_terms": [
+    "news",
+    "cross_market",
+    "session_time"
+   ],
+   "does_not_say": [
+    "It is not a failed idea: nothing was measured."
+   ],
+   "related": [
+    "intraday.usd-silver-a",
+    "intraday.usd-silver-b"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_USD_SILVER_HYPOTHESES.md",
+     "section": null,
+     "quote": "A third hypothesis (C, dollar news hour) was dropped by the operator.",
+     "hash_of": "section",
+     "sha256": "517f6456e94ac7ed3ed6ae2e01e7521e7fb66e86b774bcb1092fe89f88180a14"
+    }
+   ]
+  },
+  {
+   "id": "intraday.exit-studies",
+   "title": "I1 and I2: target distance and exits by time",
+   "family": "intraday",
+   "class": "untested_hypothesis",
+   "status": "UNTESTED",
+   "status_text": "Planned on 2026-12-21 to ask how often the target is reached within the holding time and whether an exit by time is better. No result is recorded in the repository.",
+   "date": "2026-12-21",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M5"
+   ],
+   "mechanism_terms": [
+    "stop_distance"
+   ],
+   "limits": [
+    "The plan itself is marked as a draft that waits for approval."
+   ],
+   "does_not_say": [
+    "Nothing about the present targets or holding time."
+   ],
+   "related": [
+    "intraday.paper"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/STRATEGY_RESEARCH_PLAN_2026_12_21.md",
+     "section": "6. Acceptance criteria (frozen)",
+     "quote": "Intraday: a change proposal needs I1/I2 effects with the same acceptance rules on D data",
+     "hash_of": "section",
+     "sha256": "c3ea9d25791e410aad0d99a36ac035bbaa027161ffb8eaa90368f0b0aeea1a39"
+    },
+    {
+     "path": "docs/phase-3/STRATEGY_RESEARCH_PLAN_2026_12_21.md",
+     "section": "5. Intraday investigation (no change to the running strategy)",
+     "quote": "| I2 | Time-based exits |",
+     "hash_of": "section",
+     "sha256": "4333491a7763a5876829c08633480dbc9a7debf8cd2c1ff6311578ee3d2cbd34"
+    }
+   ]
+  },
+  {
+   "id": "intraday.paper",
+   "title": "Intraday PAPER: decisions of the five agents",
+   "family": "intraday",
+   "class": "paper_result",
+   "status": "MEASURING",
+   "status_text": "The forward result of the Intraday PAPER account. This register holds no figure of it: read it live. Runs with a changed request are measured apart and never pooled.",
+   "date": "2026-12-24",
+   "instrument": "XAUUSD",
+   "live_tool": "get_paper_trades",
+   "mechanism_terms": [
+    "agent_votes"
+   ],
+   "does_not_say": [
+    "Whether an agent knows the direction: that is the scorecard's question."
+   ],
+   "related": [
+    "fusion.shadow-experiments",
+    "decision-intelligence.scorecard"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/DECISIONS.md",
+     "section": "OD-51 · [P1] Intraday: usable NVIDIA answers, live entry rules in the prompt, a reserve plan (2026-12-23)",
+     "quote": "runs with the new request carry `request_epoch`; their experiment pairs are never pooled with earlier ones.",
+     "hash_of": "section",
+     "sha256": "789f5bb776f46a5af3f745e1e19d0b43103682b1c38bc0dfbb54391937563a86"
+    }
+   ]
+  },
+  {
+   "id": "fusion.shadow-experiments",
+   "title": "Shadow experiments beside Fusion (A0, ENTRY-01, EXIT-01 to EXIT-03, S0, S1)",
+   "family": "fusion",
+   "class": "prospective_measurement",
+   "status": "MEASURING",
+   "status_text": "Entries and exits compared in the shadow, without a change of any trade. Results in R stay hidden before 50 pairs. S1 cannot start: it has no source of plans.",
+   "date": "2026-12-23",
+   "instrument": "XAUUSD",
+   "mechanism_terms": [
+    "limit_entry",
+    "stop_distance"
+   ],
+   "limits": [
+    "A result is never printed before 50 pairs."
+   ],
+   "does_not_say": [
+    "How far each experiment is: this register does not know it."
+   ],
+   "related": [
+    "intraday.paper"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SCALPING_EXPERIMENTAL_PAPER.md",
+     "section": "Continuity of the earlier experiments",
+     "quote": "keep their protocols, hashes, gates and records.",
+     "hash_of": "section",
+     "sha256": "d536f802f7547fa6339ce70c33e79adad698b0dbf027dd04700e077e9a31c2cc"
+    },
+    {
+     "path": "CLAUDE.md",
+     "section": "AI Fusion 2",
+     "quote": "Results in R stay hidden before 50 pairs",
+     "hash_of": "paragraph",
+     "sha256": "a60463caf9c23ffbbfe5ab1c923e38c1110f475db2a5d2810d8fcecbb00f3f4a"
+    }
+   ]
+  },
+  {
+   "id": "fusion.a7-exp1",
+   "title": "A7 EXP1: role prompts against the live prompts",
+   "family": "fusion",
+   "class": "technical_test",
+   "status": "DIAGNOSIS",
+   "status_text": "An engineering diagnosis on 20 scenarios. Its own record says: directional, not statistically significant. It is neither a validation nor a basis for tuning.",
+   "date": "2026-11-30",
+   "period": "2025-01-02 to 2025-09-25, already seen data",
+   "sample": "20 scenarios",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M15"
+   ],
+   "mechanism_terms": [
+    "agent_votes"
+   ],
+   "limits": [
+    "Seen data of the factory span, never an independent validation.",
+    "An exploratory table without the risk veto was made after the results were seen."
+   ],
+   "does_not_say": [
+    "Which prompts or which fusion are better."
+   ],
+   "related": [
+    "fusion.a7-exp2-pilot1"
+   ],
+   "sources": [
+    {
+     "path": "docs/evidence/a7-exp1/results.json",
+     "section": "caveats",
+     "quote": "20 scenarios: directional, not statistically significant",
+     "hash_of": "section",
+     "sha256": "ff2f59eb941241656004838224fac0392e55db846cd82e442d231f50231e6542"
+    },
+    {
+     "path": "docs/evidence/a7-exp1/fusion_variants.json",
+     "section": "label",
+     "quote": "ENGINEERING DIAGNOSTIC: not validation, not tuning evidence",
+     "hash_of": "section",
+     "sha256": "3b9cd05487ede106501f03b4556c13f548782fa0d9af56aaf6c5a2f8542fd865"
+    }
+   ]
+  },
+  {
+   "id": "fusion.a7-exp2-pilot1",
+   "title": "A7 EXP2 and PILOT1: prompts, roles and an adaptive fusion",
+   "family": "fusion",
+   "class": "untested_hypothesis",
+   "status": "UNTESTED",
+   "status_text": "Written down but never run: both wait for the operator's approval of the data and of the paid calls.",
+   "date": "2026-11-30",
+   "instrument": "XAUUSD",
+   "mechanism_terms": [
+    "agent_votes"
+   ],
+   "does_not_say": [
+    "Nothing about an adaptive fusion: it was not measured."
+   ],
+   "related": [
+    "fusion.a7-exp1"
+   ],
+   "sources": [
+    {
+     "path": "docs/evidence/a7-exp2/preregistration.json",
+     "section": "status",
+     "quote": "PREREGISTERED, NOT EXECUTABLE: needs operator approval",
+     "hash_of": "section",
+     "sha256": "8ed1602c438976542eeea2febf6ff9f249ec227d1ad42f47d0c1de16873ad5f4"
+    },
+    {
+     "path": "docs/evidence/a7-pilot1/preregistration.json",
+     "section": "status",
+     "quote": "PREPARED, NOT EXECUTED: needs",
+     "hash_of": "section",
+     "sha256": "715bc330708531d183015b2a3f8a158c693b6970fec64b49318dfc920cc2b8e3"
+    }
+   ]
+  },
+  {
+   "id": "decision-intelligence.scorecard",
+   "title": "A7 decision scorecard: does an agent know the direction?",
+   "family": "decision_intelligence",
+   "class": "prospective_measurement",
+   "status": "MEASURING",
+   "status_text": "Measures forward since the session of 2026-12-27, every finished session once. Its figures are not given here and not in the chat: they are shown read-only on AI & Fusion, Controls.",
+   "date": "2026-12-27",
+   "version": "techi-decision-scorecard/5",
+   "instrument": "XAUUSD",
+   "mechanism_terms": [
+    "agent_votes"
+   ],
+   "limits": [
+    "No automatic change of a weight, the quorum, a prompt or a strategy may follow from it.",
+    "A period used for it no longer counts as untouched hold-out."
+   ],
+   "does_not_say": [
+    "No interim result may be read from this record."
+   ],
+   "related": [
+    "decision-intelligence.agents-by-function",
+    "intraday.paper"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/A7_DECISION_SCORECARD.md",
+     "section": null,
+     "quote": "It never ends and nothing waits for a date.",
+     "hash_of": "paragraph",
+     "sha256": "2770c29549cd3e5b3777db2f33d56f6d5bbeaf5f1acbc8284afab1f6184baea6"
+    },
+    {
+     "path": "docs/phase-3/DECISIONS.md",
+     "section": "OD-07 · [P0] Custody and budget of the hold-out",
+     "quote": "No advantage is claimed without enough samples and evidence.",
+     "hash_of": "paragraph",
+     "sha256": "968ef8ed8bff6ee5f7085057c19e63980fa69eca497a8610cd09cced9fba8a7b"
+    }
+   ]
+  },
+  {
+   "id": "decision-intelligence.agents-by-function",
+   "title": "Agents by function instead of five equal agents",
+   "family": "decision_intelligence",
+   "class": "synthetic",
+   "status": "NOT_APPLICABLE",
+   "status_text": "A simulation only: specialisation pays only when an agent reads its own part clearly better than it reads everything. That is not known for the real agents, so nothing changes.",
+   "date": "2026-12-26",
+   "mechanism_terms": [
+    "agent_votes"
+   ],
+   "limits": [
+    "An answer needs a paid shadow with its own approval."
+   ],
+   "does_not_say": [
+    "Nothing about who is right."
+   ],
+   "related": [
+    "decision-intelligence.scorecard"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/MARKET_AND_DECISION_INTELLIGENCE.md",
+     "section": "Agents by function",
+     "quote": "That is not known for the real agents, and a simulation cannot show it.",
+     "hash_of": "section",
+     "sha256": "a2206906f16a3b853fd8db2475877f5467d82a7c5d118c9dda2cb8fdea351aa2"
+    }
+   ]
+  },
+  {
+   "id": "comex.flow-conditions",
+   "title": "Order flow of gold futures as a signal",
+   "family": "comex",
+   "class": "mechanism_study",
+   "status": "NO_GO",
+   "status_text": "NO-GO for all flow conditions: not tradable at these costs. They are closed, without a variant and without an inverted signal.",
+   "date": "2026-12-27",
+   "timeframes": [
+    "M5",
+    "M15",
+    "H1"
+   ],
+   "mechanism_terms": [
+    "order_flow",
+    "exhaustion",
+    "momentum",
+    "mean_reversion",
+    "cross_market"
+   ],
+   "limits": [
+    "One exploratory run: a required check of the data had failed."
+   ],
+   "does_not_say": [
+    "Not that the flow holds no information.",
+    "Nothing about seconds, deeper levels of the book or other uses."
+   ],
+   "related": [
+    "comex.filter-scalping",
+    "comex.filter-intraday",
+    "comex.one-minute-study"
+   ],
+   "visibility": "status_only",
+   "instrument": "XAUUSD",
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_COMEX_EDGE.md",
+     "section": "Result: NO-GO (2026-12-27, one exploratory run)",
+     "quote": "the conditions are closed, with no variant and no inverted signal",
+     "hash_of": "section",
+     "sha256": "d8944b434f19cfbc9f79b36a5ccd8457e6abbb0934818fba88c83562b3f3d922"
+    }
+   ]
+  },
+  {
+   "id": "comex.filter-scalping",
+   "title": "Order flow as a filter of Scalping test signals",
+   "family": "comex",
+   "class": "mechanism_study",
+   "status": "NO_GO",
+   "status_text": "NO-GO: the flow did not pass as a filter of the fast test template.",
+   "date": "2026-12-27",
+   "timeframes": [
+    "M5"
+   ],
+   "mechanism_terms": [
+    "order_flow"
+   ],
+   "limits": [
+    "One exploratory run: a required check of the data had failed."
+   ],
+   "does_not_say": [
+    "Nothing about the signals of the running Scalping protocol."
+   ],
+   "related": [
+    "comex.flow-conditions"
+   ],
+   "visibility": "status_only",
+   "instrument": "XAUUSD",
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_COMEX_EDGE.md",
+     "section": "Result: NO-GO (2026-12-27, one exploratory run)",
+     "quote": "Filter of existing signals",
+     "hash_of": "section",
+     "sha256": "d8944b434f19cfbc9f79b36a5ccd8457e6abbb0934818fba88c83562b3f3d922"
+    }
+   ]
+  },
+  {
+   "id": "comex.filter-intraday",
+   "title": "Order flow as a filter of Intraday test signals",
+   "family": "comex",
+   "class": "mechanism_study",
+   "status": "INCONCLUSIVE",
+   "status_text": "Inconclusive: neither shown nor excluded. The tests stay open and are not repeated on the same data.",
+   "date": "2026-12-27",
+   "timeframes": [
+    "M15",
+    "H1"
+   ],
+   "mechanism_terms": [
+    "order_flow"
+   ],
+   "limits": [
+    "The flow changed too few signals to judge."
+   ],
+   "does_not_say": [
+    "It is not a NO-GO."
+   ],
+   "related": [
+    "comex.flow-conditions"
+   ],
+   "visibility": "status_only",
+   "instrument": "XAUUSD",
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_COMEX_EDGE.md",
+     "section": "Result: NO-GO (2026-12-27, one exploratory run)",
+     "quote": "INCONCLUSIVE, the flow changes too few of their signals to judge",
+     "hash_of": "section",
+     "sha256": "d8944b434f19cfbc9f79b36a5ccd8457e6abbb0934818fba88c83562b3f3d922"
+    },
+    {
+     "path": "docs/phase-3/SF_COMEX_EDGE.md",
+     "section": "Result: NO-GO (2026-12-27, one exploratory run)",
+     "quote": "The two open filter tests stay open and are not repeated on these data.",
+     "hash_of": "section",
+     "sha256": "d8944b434f19cfbc9f79b36a5ccd8457e6abbb0934818fba88c83562b3f3d922"
+    }
+   ]
+  },
+  {
+   "id": "comex.one-minute-study",
+   "title": "Order flow on one-minute bars",
+   "family": "comex",
+   "class": "untested_hypothesis",
+   "status": "UNTESTED",
+   "status_text": "Not run, and closed.",
+   "date": "2026-12-27",
+   "timeframes": [
+    "M1"
+   ],
+   "mechanism_terms": [
+    "order_flow"
+   ],
+   "limits": [
+    "The one-minute history of the broker is in quarantine."
+   ],
+   "does_not_say": [
+    "It is not a failed idea: nothing was measured."
+   ],
+   "related": [
+    "comex.flow-conditions",
+    "data.broker-one-minute-history"
+   ],
+   "visibility": "status_only",
+   "instrument": "XAUUSD",
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_COMEX_EDGE.md",
+     "section": "Result: NO-GO (2026-12-27, one exploratory run)",
+     "quote": "The one-minute study was not run and stays closed.",
+     "hash_of": "section",
+     "sha256": "d8944b434f19cfbc9f79b36a5ccd8457e6abbb0934818fba88c83562b3f3d922"
+    }
+   ]
+  },
+  {
+   "id": "comex.after-fusion",
+   "title": "Order flow as a last check of a trade",
+   "family": "comex",
+   "class": "untested_hypothesis",
+   "status": "NOT_MEASURED",
+   "status_text": "Written as code for synthetic data only. Whether it is useful has not been measured, and real data are refused.",
+   "date": "2026-12-26",
+   "mechanism_terms": [
+    "order_flow"
+   ],
+   "does_not_say": [
+    "Nothing about its value."
+   ],
+   "related": [
+    "comex.licence"
+   ],
+   "visibility": "status_only",
+   "instrument": "XAUUSD",
+   "sources": [
+    {
+     "path": "docs/phase-3/MARKET_AND_DECISION_INTELLIGENCE.md",
+     "section": "COMEX order flow",
+     "quote": "Whether it is useful has not been measured.",
+     "hash_of": "section",
+     "sha256": "6215003b0524e681224a250196cf6a01d9813f3900c25090da025124efe469ee"
+    }
+   ]
+  },
+  {
+   "id": "comex.licence",
+   "title": "What COMEX data may be used for",
+   "family": "comex",
+   "class": "decision",
+   "status": "NOT_APPLICABLE",
+   "status_text": "Open for local research with fixed rules. Closed for machine learning, for hosted models such as this chat, and for live use. Every purchase needs its own approval.",
+   "date": "2026-12-27",
+   "does_not_say": [
+    "This chat cannot give a figure of these studies."
+   ],
+   "related": [
+    "comex.flow-conditions"
+   ],
+   "visibility": "status_only",
+   "sources": [
+    {
+     "path": "docs/phase-3/MARKET_AND_DECISION_INTELLIGENCE.md",
+     "section": "COMEX order flow",
+     "quote": "for local research with fixed rules; closed for machine learning, hosted models and live use",
+     "hash_of": "section",
+     "sha256": "6215003b0524e681224a250196cf6a01d9813f3900c25090da025124efe469ee"
+    },
+    {
+     "path": "docs/phase-3/DECISIONS.md",
+     "section": "OD-53 · [P1] Market, COMEX and decision intelligence: development (2026-12-26)",
+     "quote": "another data purchase, COMEX data for AI or live use",
+     "hash_of": "section",
+     "sha256": "74afc0302a4c3243cec3329fff30686ae25ac367115d901915fa1a979a69993e"
+    }
+   ]
+  },
+  {
+   "id": "multi-asset.study-1-opening-range",
+   "title": "Multi-asset study 1: the range of the first hour",
+   "family": "multi_asset",
+   "class": "registered_trial",
+   "status": "NO_GO",
+   "status_text": "NO-GO on M15 and H1 and on each of six markets: leaving the first hour's range says a little more than chance and less than it costs. The rule is closed, no variant follows.",
+   "date": "2026-12-27",
+   "version": "techi-multi-asset-study/1, plan 444138f8",
+   "commit": "1b0825a",
+   "period": "M15 2024-01 to 2025-09-24; H1 2016 to 2021 and 2024-01 to 2025-09-24",
+   "sample": "2389 trades on M15, 7629 on H1; 12 units, 58 executions",
+   "figures": [
+    {
+     "name": "M15, net",
+     "value": "+0.013",
+     "unit": "R"
+    },
+    {
+     "name": "M15, net, doubled costs",
+     "value": "-0.022",
+     "unit": "R"
+    },
+    {
+     "name": "H1, net",
+     "value": "-0.017",
+     "unit": "R"
+    },
+    {
+     "name": "H1, net, doubled costs",
+     "value": "-0.057",
+     "unit": "R"
+    },
+    {
+     "name": "M15, profit factor",
+     "value": "1.04",
+     "unit": "ratio"
+    },
+    {
+     "name": "H1, profit factor",
+     "value": "0.94",
+     "unit": "ratio"
+    }
+   ],
+   "instrument": "XAUUSD, EURUSD, USDJPY, US500, DE40, XTIUSD",
+   "timeframes": [
+    "M15",
+    "H1"
+   ],
+   "mechanism_terms": [
+    "opening_range",
+    "breakout",
+    "session_time",
+    "momentum"
+   ],
+   "limits": [
+    "The spread is modelled for every year of the study.",
+    "M15 alone would not exclude a small edge.",
+    "2022 and 2023 were not read."
+   ],
+   "does_not_say": [
+    "The good result of DE40 on M15 is the best of twelve and not a finding."
+   ],
+   "related": [
+    "volatility.next-bar-size",
+    "edge-discovery.us-close-hedging"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_MULTI_ASSET_STUDY_1.md",
+     "section": "Result (2026-12-27)",
+     "quote": "NO-GO: `not_shown` together on M15 and on H1, and on each of the six markets.",
+     "hash_of": "section",
+     "sha256": "1de488c1ee6133d5dd7def8cd9f17e60a8b5afb238e23bebe0a7c4103cafe3f1"
+    }
+   ]
+  },
+  {
+   "id": "multi-asset.swap-nights",
+   "title": "The gold engine charged nine swap nights a week instead of seven",
+   "family": "multi_asset",
+   "class": "known_defect",
+   "status": "NOT_APPLICABLE",
+   "status_text": "Corrected with a new version of the cost model. 81 evidence records of 26 versions are touched; no sign changes, no gate was computed again and no record was changed.",
+   "date": "2026-12-27",
+   "version": "techi-swap-nights/2",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "H1"
+   ],
+   "mechanism_terms": [
+    "carry"
+   ],
+   "limits": [
+    "A new campaign on the old cost profile is refused."
+   ],
+   "does_not_say": [
+    "The rule was not checked against a real booking."
+   ],
+   "related": [
+    "multi-asset.study-1-opening-range"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_MULTI_ASSET.md",
+     "section": "The swap correction (OD-55)",
+     "quote": "9 nights a week instead of 7.",
+     "hash_of": "section",
+     "sha256": "0fe431a7bca04fa3b6ae6d63e1b02455bcfbf78daa7424efd01c69b0360c5912"
+    },
+    {
+     "path": "docs/phase-3/DECISIONS.md",
+     "section": "OD-55 · [P2] Multi-asset: history, swap nights, first study (2026-12-27)",
+     "quote": "keep every recorded result, name the ones it touches and repeat none",
+     "hash_of": "section",
+     "sha256": "c01b77fa9cb8940bcc69c7b42dd23911299c53ba4f378458b1629cb018649ed8"
+    }
+   ]
+  },
+  {
+   "id": "volatility.next-bar-size",
+   "title": "Can the size of the next bar be forecast better than by ATR14?",
+   "family": "volatility",
+   "class": "registered_trial",
+   "status": "NO_GO",
+   "status_text": "NO-GO by the first of three points: the forecast had to beat the best reference on gold and on four of five other markets, and did so on gold and three. ATR14 stays, no variant, no module.",
+   "date": "2026-12-27",
+   "version": "techi-volatility-check/1, plan 948acd91",
+   "commit": "47f7c53",
+   "period": "2016 to 2021 and 2024 to 2025-09-24; gold 2019-2020 and 2024 to 2025-09-24",
+   "sample": "7 units, 19 executions",
+   "figures": [
+    {
+     "name": "XAUUSD H1, error below the best reference, worst year",
+     "value": "8.5",
+     "unit": "%"
+    },
+    {
+     "name": "XAUUSD M15, the same",
+     "value": "14.2",
+     "unit": "%"
+    },
+    {
+     "name": "EURUSD H1, the same",
+     "value": "2.9",
+     "unit": "%"
+    },
+    {
+     "name": "XTIUSD H1, the same",
+     "value": "0.9",
+     "unit": "%"
+    }
+   ],
+   "instrument": "XAUUSD, EURUSD, USDJPY, US500, DE40, XTIUSD",
+   "timeframes": [
+    "M15",
+    "H1"
+   ],
+   "mechanism_terms": [
+    "volatility_level"
+   ],
+   "limits": [
+    "The spread was measured in June 2026 and is a model for every earlier year."
+   ],
+   "does_not_say": [
+    "It says how far a market moves, never where to.",
+    "Better than ATR14 everywhere is a description, not a GO."
+   ],
+   "related": [
+    "multi-asset.study-1-opening-range"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_VOLATILITY_CHECK.md",
+     "section": "Result (2026-12-27)",
+     "quote": "**NO-GO by point 1:**",
+     "hash_of": "section",
+     "sha256": "dd2bcbd141eba57ebc139a04560967d7faa992e05d5a72d9c76f571b9627f0e2"
+    },
+    {
+     "path": "docs/phase-3/SF_VOLATILITY_CHECK.md",
+     "section": null,
+     "quote": "Closed: ATR14 stays, no variant, no module.",
+     "hash_of": "section",
+     "sha256": "0082adefaa27c3f6e2c6a2daf16616ca6ebc1d6f9c68d9fd75248acc8d8dffb3"
+    }
+   ]
+  },
+  {
+   "id": "multi-asset.trend-h4-d1",
+   "title": "Trend following on H4 and D1",
+   "family": "multi_asset",
+   "class": "untested_hypothesis",
+   "status": "UNTESTED",
+   "status_text": "Parked, not tested: the usable history is far too short to see a normal effect, and no dated swap history exists. It is reopened only with longer history and dated financing.",
+   "date": "2026-12-27",
+   "instrument": "XAUUSD, EURUSD, USDJPY, US500, DE40, XTIUSD",
+   "timeframes": [
+    "H4",
+    "D1"
+   ],
+   "mechanism_terms": [
+    "trend_following",
+    "carry"
+   ],
+   "limits": [
+    "No dated history of swap rates."
+   ],
+   "does_not_say": [
+    "It is not a failed idea: nothing was measured."
+   ],
+   "related": [
+    "multi-asset.swap-nights"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/DECISIONS.md",
+     "section": "OD-56 · [P2] From general development to measuring value (2026-12-27)",
+     "quote": "It is reopened only with longer history and dated financing.",
+     "hash_of": "section",
+     "sha256": "b6f46290aeaf7857f93b89d241b263dcfd2546d9ce5e129b03873a46d9032697"
+    }
+   ]
+  },
+  {
+   "id": "edge-discovery.month-end-rebalancing",
+   "title": "Balanced funds return to their weights at the end of the month",
+   "family": "edge_discovery",
+   "class": "untested_hypothesis",
+   "status": "NOT_MEASURED",
+   "status_text": "Not measured: planned and reviewed, then not run, because a true effect would have been found too seldom. It comes back only with new information.",
+   "date": "2026-12-27",
+   "instrument": "US500, DE40",
+   "timeframes": [],
+   "mechanism_terms": [
+    "calendar",
+    "cross_market"
+   ],
+   "limits": [
+    "The chance to find a true effect was below the level set beforehand."
+   ],
+   "does_not_say": [
+    "It is not a NO-GO: no price was used for or against it."
+   ],
+   "related": [
+    "edge-discovery.cycle-1"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": "The month-end hypothesis: why it was refused",
+     "quote": "It is **not** a NO-GO: nothing was measured, the hypothesis is neither shown nor excluded.",
+     "hash_of": "section",
+     "sha256": "baea942a62ce6351682a4c3d70bfee0493e1387d3d072869288620b85ab5cddd"
+    },
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": null,
+     "quote": "All five are recorded as NOT MEASURED:",
+     "hash_of": "section",
+     "sha256": "38114d6fd66e880d58c000a51f9e974180e7475011876d9060b790f8782d49ac"
+    }
+   ]
+  },
+  {
+   "id": "edge-discovery.tokyo-fixing",
+   "title": "Importers buy dollars at the Tokyo fixing",
+   "family": "edge_discovery",
+   "class": "untested_hypothesis",
+   "status": "NOT_MEASURED",
+   "status_text": "Not measured: too little of the published effect would be left after cost.",
+   "date": "2026-12-27",
+   "instrument": "USDJPY",
+   "timeframes": [
+    "H1"
+   ],
+   "mechanism_terms": [
+    "calendar",
+    "session_time"
+   ],
+   "limits": [
+    "The published effect is smaller than what this history and these costs could show."
+   ],
+   "does_not_say": [
+    "It is not a NO-GO: no price was used for or against it."
+   ],
+   "related": [
+    "edge-discovery.cycle-1"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": "The threshold, set before the literature was read",
+     "quote": "Japanese importers buy dollars at the 09:55 Tokyo rate on days divisible by five",
+     "hash_of": "section",
+     "sha256": "946def4027eb3c50315bd63184c436716aabd8f63dd560efb3970e05b00b0b1c"
+    },
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": null,
+     "quote": "All five are recorded as NOT MEASURED:",
+     "hash_of": "section",
+     "sha256": "38114d6fd66e880d58c000a51f9e974180e7475011876d9060b790f8782d49ac"
+    }
+   ]
+  },
+  {
+   "id": "edge-discovery.pre-news-night",
+   "title": "Premium in the night before large US releases",
+   "family": "edge_discovery",
+   "class": "untested_hypothesis",
+   "status": "NOT_MEASURED",
+   "status_text": "Not measured: the published effect is below what is needed here, and none was measured after May 2018.",
+   "date": "2026-12-27",
+   "instrument": "US500",
+   "timeframes": [],
+   "mechanism_terms": [
+    "news",
+    "session_time"
+   ],
+   "limits": [
+    "The published effect is smaller than what this history and these costs could show."
+   ],
+   "does_not_say": [
+    "It is not a NO-GO: no price was used for or against it."
+   ],
+   "related": [
+    "edge-discovery.cycle-1"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": "The threshold, set before the literature was read",
+     "quote": "Premium in the night before payrolls, ISM and GDP",
+     "hash_of": "section",
+     "sha256": "946def4027eb3c50315bd63184c436716aabd8f63dd560efb3970e05b00b0b1c"
+    },
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": null,
+     "quote": "All five are recorded as NOT MEASURED:",
+     "hash_of": "section",
+     "sha256": "38114d6fd66e880d58c000a51f9e974180e7475011876d9060b790f8782d49ac"
+    }
+   ]
+  },
+  {
+   "id": "edge-discovery.us-close-hedging",
+   "title": "Hedging in the last half hour before the New York close",
+   "family": "edge_discovery",
+   "class": "untested_hypothesis",
+   "status": "NOT_MEASURED",
+   "status_text": "Not measured: the published effect is below what is needed here.",
+   "date": "2026-12-27",
+   "instrument": "US500",
+   "timeframes": [],
+   "mechanism_terms": [
+    "session_time",
+    "momentum"
+   ],
+   "limits": [
+    "The published effect is smaller than what this history and these costs could show."
+   ],
+   "does_not_say": [
+    "It is not a NO-GO: no price was used for or against it."
+   ],
+   "related": [
+    "edge-discovery.cycle-1"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": "The threshold, set before the literature was read",
+     "quote": "Hedging in the last half hour before the New York close",
+     "hash_of": "section",
+     "sha256": "946def4027eb3c50315bd63184c436716aabd8f63dd560efb3970e05b00b0b1c"
+    },
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": null,
+     "quote": "All five are recorded as NOT MEASURED:",
+     "hash_of": "section",
+     "sha256": "38114d6fd66e880d58c000a51f9e974180e7475011876d9060b790f8782d49ac"
+    }
+   ]
+  },
+  {
+   "id": "edge-discovery.london-fixing-hedges",
+   "title": "Currency hedges of funds before the month-end London fixing",
+   "family": "edge_discovery",
+   "class": "untested_hypothesis",
+   "status": "NOT_MEASURED",
+   "status_text": "Not measured: the published effect is below what is needed here.",
+   "date": "2026-12-27",
+   "instrument": "EURUSD, USDJPY",
+   "timeframes": [],
+   "mechanism_terms": [
+    "calendar",
+    "session_time",
+    "cross_market"
+   ],
+   "limits": [
+    "The published effect is smaller than what this history and these costs could show."
+   ],
+   "does_not_say": [
+    "It is not a NO-GO: no price was used for or against it."
+   ],
+   "related": [
+    "edge-discovery.cycle-1"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": "The threshold, set before the literature was read",
+     "quote": "Currency hedges of equity funds before the month-end London fixing",
+     "hash_of": "section",
+     "sha256": "946def4027eb3c50315bd63184c436716aabd8f63dd560efb3970e05b00b0b1c"
+    },
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": null,
+     "quote": "All five are recorded as NOT MEASURED:",
+     "hash_of": "section",
+     "sha256": "38114d6fd66e880d58c000a51f9e974180e7475011876d9060b790f8782d49ac"
+    }
+   ]
+  },
+  {
+   "id": "edge-discovery.cycle-1",
+   "title": "Edge discovery, cycle 1: no candidate",
+   "family": "edge_discovery",
+   "class": "decision",
+   "status": "NOT_APPLICABLE",
+   "status_text": "No candidate strategy and no hypothesis for a counted run. Five documented mechanisms were compared with our cost and history and refused before any measurement; no trial was used beyond the volatility check.",
+   "date": "2026-12-27",
+   "instrument": "XAUUSD, EURUSD, USDJPY, US500, DE40, XTIUSD",
+   "mechanism_terms": [
+    "calendar",
+    "news",
+    "session_time"
+   ],
+   "limits": [
+    "Dropped after reading, without a test: overnight drift, the drift before FOMC, daily currency fixings, reversal after the London fixing, oil inventories, gold auctions and Asian hours, Treasury auctions.",
+    "A candidate would need a true yearly Sharpe ratio of about 2 after costs to pass on this history."
+   ],
+   "does_not_say": [
+    "The five mechanisms did not fail."
+   ],
+   "related": [
+    "edge-discovery.month-end-rebalancing",
+    "edge-discovery.tokyo-fixing",
+    "edge-discovery.pre-news-night",
+    "edge-discovery.us-close-hedging",
+    "edge-discovery.london-fixing-hedges",
+    "volatility.next-bar-size"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": null,
+     "quote": "no candidate strategy, and no hypothesis is put forward for a counted run.",
+     "hash_of": "section",
+     "sha256": "38114d6fd66e880d58c000a51f9e974180e7475011876d9060b790f8782d49ac"
+    },
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": "The threshold, set before the literature was read",
+     "quote": "Read and dropped earlier: overnight drift",
+     "hash_of": "section",
+     "sha256": "946def4027eb3c50315bd63184c436716aabd8f63dd560efb3970e05b00b0b1c"
+    },
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": "What this history can still show",
+     "quote": "no further family is proposed on these files",
+     "hash_of": "section",
+     "sha256": "6e53d948a722f90b826f5e443a8f1a47635fb58ca1c88151634890aa5799bbdd"
+    }
+   ]
+  },
+  {
+   "id": "edge-discovery.defect-l1",
+   "title": "Defect L1: a rule that is an hour of the day can never pass",
+   "family": "edge_discovery",
+   "class": "known_defect",
+   "status": "NOT_APPLICABLE",
+   "status_text": "Open. The comparison with random doubles in `cross_market` keeps the same hour, so the doubles hold the effect too. It must be corrected before a study of such a rule.",
+   "date": "2026-12-27",
+   "limits": [
+    "Blocks a plan whose rule is an hour of the day."
+   ],
+   "does_not_say": [
+    "No recorded verdict changes because of it."
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": "Known defects of the judging code (LAB)",
+     "quote": "An effect that is the same hour of every day can never pass",
+     "hash_of": "section",
+     "sha256": "562fc1c40c8d3859215dc7513864bfa3801a6401b19c679f8228f727ed7bc760"
+    },
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": "Known defects of the judging code (LAB)",
+     "quote": "**No recorded verdict changes:**",
+     "hash_of": "section",
+     "sha256": "562fc1c40c8d3859215dc7513864bfa3801a6401b19c679f8228f727ed7bc760"
+    }
+   ]
+  },
+  {
+   "id": "edge-discovery.defects-l2-l4",
+   "title": "Defects L2, L3 and L4: the hour control of `factors`",
+   "family": "edge_discovery",
+   "class": "known_defect",
+   "status": "NOT_APPLICABLE",
+   "status_text": "Open. With frequent events, or on M15, the control of `factors` gives far too many false results. It must be corrected before the next study that needs it.",
+   "date": "2026-12-27",
+   "limits": [
+    "Blocks events on more than about 20 % of the days and M15 studies that start inside the hour."
+   ],
+   "does_not_say": [
+    "No recorded verdict changes because of it."
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": "Known defects of the judging code (LAB)",
+     "quote": "With an event on nearly every day the control is a few bars",
+     "hash_of": "section",
+     "sha256": "562fc1c40c8d3859215dc7513864bfa3801a6401b19c679f8228f727ed7bc760"
+    },
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": "Known defects of the judging code (LAB)",
+     "quote": "**No recorded verdict changes:**",
+     "hash_of": "section",
+     "sha256": "562fc1c40c8d3859215dc7513864bfa3801a6401b19c679f8228f727ed7bc760"
+    }
+   ]
+  },
+  {
+   "id": "edge-discovery.defects-l5-l6",
+   "title": "Defects L5 and L6: the count of started plans and the portfolio cap",
+   "family": "edge_discovery",
+   "class": "known_defect",
+   "status": "NOT_APPLICABLE",
+   "status_text": "Open. L5: a new multi-asset plan would count its own marks only. L6: after a booked loss the last permitted place is refused; it errs on the strict side and can wait.",
+   "date": "2026-12-27",
+   "limits": [
+    "L5 blocks the next multi-asset plan."
+   ],
+   "does_not_say": [
+    "No recorded verdict changes because of it."
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": "Known defects of the judging code (LAB)",
+     "quote": "Counts its own marks only: the volatility check's 7 units are missing",
+     "hash_of": "section",
+     "sha256": "562fc1c40c8d3859215dc7513864bfa3801a6401b19c679f8228f727ed7bc760"
+    },
+    {
+     "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
+     "section": "Known defects of the judging code (LAB)",
+     "quote": "**No recorded verdict changes:**",
+     "hash_of": "section",
+     "sha256": "562fc1c40c8d3859215dc7513864bfa3801a6401b19c679f8228f727ed7bc760"
+    }
+   ]
+  },
+  {
+   "id": "strategy-factory.first-270-runs",
+   "title": "The first 270 runs of the Strategy Factory",
+   "family": "strategy_factory",
+   "class": "registered_trial",
+   "status": "FAIL",
+   "status_text": "No run passed. The research result on that date: no component had shown an edge.",
+   "date": "2026-11-28",
+   "sample": "270 runs",
+   "instrument": "XAUUSD",
+   "limits": [
+    "A summary: the single strategies are in the Strategy Factory record."
+   ],
+   "does_not_say": [
+    "Which mechanisms were tested."
+   ],
+   "sources": [
+    {
+     "path": "docs/roadmap/README.md",
+     "section": "1. Baseline (2026-11-28)",
+     "quote": "Factory: 0 of 270 runs pass.",
+     "hash_of": "paragraph",
+     "sha256": "4e71e46eead6b6c003103ba646e8c9e6677f8f4ade80eafea06d5732f1287fd0"
+    }
+   ]
+  },
+  {
+   "id": "strategy-factory.b3-h1-session-momentum",
+   "title": "B3 H1: the London move goes on in New York",
+   "family": "strategy_factory",
+   "class": "registered_trial",
+   "status": "REJECTED",
+   "status_text": "REJECTED: both versions failed the development gates.",
+   "date": "2026-12-04",
+   "version": "B3 wave 1, H1, two versions",
+   "sample": "2 versions, each with base and stressed costs",
+   "timeframes": [
+    "M5"
+   ],
+   "mechanism_terms": [
+    "momentum",
+    "session_time"
+   ],
+   "limits": [
+    "Development data only; no validation look was used."
+   ],
+   "does_not_say": [
+    "Nothing about other markets or later years."
+   ],
+   "related": [],
+   "supersedes": [
+    "strategy-factory.b3-rc0002"
+   ],
+   "period": "2024-01 to 2025-09-25, broker M5",
+   "commit": "1a593ec",
+   "instrument": "XAUUSD",
+   "sources": [
+    {
+     "path": "docs/phase-3/b3/registration/B3_HYPOTHESIS_REGISTRATION.json",
+     "section": "registrations.0.body.title",
+     "quote": "London-to-New-York session momentum persists into the New York afternoon",
+     "hash_of": "section",
+     "sha256": "df7ea9c3eddfe13658c3fb188ccc3411d1c52cb9fab3407e7f5447af39d8f3c7"
+    },
+    {
+     "path": "docs/PROJECT_STATE.md",
+     "section": "A3 Integrated Research Engine (development, 2026-12-01)",
+     "quote": "all six B3 versions rejected",
+     "hash_of": "paragraph",
+     "sha256": "206878eae32dccd1e0260638951e20d72e2f61c61a451ee84f31faeef1396e9a"
+    }
+   ]
+  },
+  {
+   "id": "strategy-factory.b3-h3-structural-pullback",
+   "title": "B3 H3: pullback with a higher low in an H1 trend",
+   "family": "strategy_factory",
+   "class": "registered_trial",
+   "status": "REJECTED",
+   "status_text": "REJECTED: both versions failed the first three gates and were negative before costs.",
+   "date": "2026-12-04",
+   "version": "B3 wave 1, H3, two versions",
+   "sample": "2 versions, each with base and stressed costs",
+   "timeframes": [
+    "M5"
+   ],
+   "mechanism_terms": [
+    "pullback",
+    "trend_following"
+   ],
+   "limits": [
+    "Development data only; no validation look was used."
+   ],
+   "does_not_say": [
+    "Nothing about other markets or later years."
+   ],
+   "related": [
+    "scalping.edge-s05-regime-pullback"
+   ],
+   "supersedes": [
+    "strategy-factory.b3-rc0002"
+   ],
+   "period": "2024-01 to 2025-09-25, broker M5",
+   "commit": "1a593ec",
+   "instrument": "XAUUSD",
+   "sources": [
+    {
+     "path": "docs/phase-3/b3/registration/B3_HYPOTHESIS_REGISTRATION.json",
+     "section": "registrations.1.body.title",
+     "quote": "Structural pullbacks (real depth, higher low) in an H1-aligned trend resume the trend",
+     "hash_of": "section",
+     "sha256": "a1ec813f8a71403125990e96b3e0a6c0a6d6bb22b66fe49c139d0c3a03ab1c80"
+    },
+    {
+     "path": "docs/PROJECT_STATE.md",
+     "section": "A3 Integrated Research Engine (development, 2026-12-01)",
+     "quote": "all six B3 versions rejected",
+     "hash_of": "paragraph",
+     "sha256": "206878eae32dccd1e0260638951e20d72e2f61c61a451ee84f31faeef1396e9a"
+    },
+    {
+     "path": "docs/phase-3/B3_RC0002_ROOT_CAUSE.md",
+     "section": "4. Learning (production, read only)",
+     "quote": "negative before costs: costs cannot be the cause",
+     "hash_of": "section",
+     "sha256": "460abb34de2e46fceebc0fc6d79cb345ecb784d74d0a8013d7eda0ccd2046653"
+    }
+   ]
+  },
+  {
+   "id": "strategy-factory.b3-h5-compression-breakout",
+   "title": "B3 H5: breakout after low volatility on M15",
+   "family": "strategy_factory",
+   "class": "registered_trial",
+   "status": "REJECTED",
+   "status_text": "REJECTED: one version passed the first two gates at base costs but failed under stressed costs.",
+   "date": "2026-12-04",
+   "version": "B3 wave 1, H5, two versions",
+   "sample": "2 versions, each with base and stressed costs",
+   "timeframes": [
+    "M15"
+   ],
+   "mechanism_terms": [
+    "breakout",
+    "volatility_compression",
+    "volatility_expansion"
+   ],
+   "limits": [
+    "Development data only; no validation look was used."
+   ],
+   "does_not_say": [
+    "Nothing about other markets or later years."
+   ],
+   "related": [
+    "scalping.edge-s04-compression-breakout"
+   ],
+   "supersedes": [
+    "strategy-factory.b3-rc0002"
+   ],
+   "period": "2024-01 to 2025-09-25, broker M5",
+   "commit": "1a593ec",
+   "instrument": "XAUUSD",
+   "sources": [
+    {
+     "path": "docs/phase-3/b3/registration/B3_HYPOTHESIS_REGISTRATION.json",
+     "section": "registrations.2.body.title",
+     "quote": "After volatility compression, an M15 close beyond the 4-hour range starts an expansion that carries",
+     "hash_of": "section",
+     "sha256": "926c0492e0ef26866eaf4212633581294c2210decb6aba34a7a95fa92ed0f43c"
+    },
+    {
+     "path": "docs/PROJECT_STATE.md",
+     "section": "A3 Integrated Research Engine (development, 2026-12-01)",
+     "quote": "all six B3 versions rejected",
+     "hash_of": "paragraph",
+     "sha256": "206878eae32dccd1e0260638951e20d72e2f61c61a451ee84f31faeef1396e9a"
+    }
+   ]
+  },
+  {
+   "id": "strategy-factory.b3-rc0002",
+   "title": "Campaign rc-0002: technical failures read as a result",
+   "family": "strategy_factory",
+   "class": "invalid_experiment",
+   "status": "INVALID",
+   "status_text": "Its recorded answer NO_QUALIFIED_CANDIDATE could not be supported: 8 of 12 backtests failed for technical reasons. The recovery rc-0003 completed the evaluation on the same day.",
+   "date": "2026-12-04",
+   "sample": "12 backtests, 8 of them failed technically",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M5",
+    "M15"
+   ],
+   "limits": [
+    "The wrong timeframe of the bars, and holiday closures read as missing data."
+   ],
+   "does_not_say": [
+    "Nothing about the three hypotheses: rc-0003 judged them."
+   ],
+   "related": [
+    "strategy-factory.b3-h1-session-momentum",
+    "strategy-factory.b3-h3-structural-pullback",
+    "strategy-factory.b3-h5-compression-breakout"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/B3_RC0002_ROOT_CAUSE.md",
+     "section": "1. What happened",
+     "quote": "That is a financial conclusion that 8 failed runs cannot support.",
+     "hash_of": "section",
+     "sha256": "348d839fefd916995b5119653070b180d734cc52b5d9b0f5d445445f4e77b2fd"
+    }
+   ]
+  },
+  {
+   "id": "strategy-factory.m15-candidates",
+   "title": "Two M15 candidates: 0773f5bd and 989f6590",
+   "family": "strategy_factory",
+   "class": "registered_trial",
+   "status": "FAIL",
+   "status_text": "Both failed. 0773f5bd passed development and failed robustness on 2019-2020; 989f6590 failed development under the corrected method and failed robustness too.",
+   "date": "2026-12-21",
+   "period": "robustness 2019-01-13 to 2020-12-01",
+   "sample": "0773f5bd: 320 trades; 989f6590: 332 trades",
+   "figures": [
+    {
+     "name": "0773f5bd, robustness, profit factor",
+     "value": "0.94",
+     "unit": "ratio"
+    },
+    {
+     "name": "0773f5bd, robustness under stress, profit factor",
+     "value": "0.82",
+     "unit": "ratio"
+    }
+   ],
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M15"
+   ],
+   "limits": [
+    "Robustness on development data is not validation."
+   ],
+   "does_not_say": [
+    "The documents read here do not name the entry idea of the two versions."
+   ],
+   "sources": [
+    {
+     "path": "docs/PENDING.md",
+     "section": "WA-1. Aggregated bars: separate signal aggregation from execution-price evaluation (rc-0021 / rc-0023 / rc-0024)",
+     "quote": "0773f5bd is not robust on 2019–2020 and is not eligible for exploratory PAPER.",
+     "hash_of": "paragraph",
+     "sha256": "c8317ce1a541d25df1ac05953c0666d9d7ed578ae91edeedad2d9835dd4dfe9d"
+    },
+    {
+     "path": "docs/phase-3/STRATEGY_RESEARCH_RESULTS_2026_12_21.md",
+     "section": "989f6590 (M15), robustness with unchanged parameters",
+     "quote": "**Robustness failed.**",
+     "hash_of": "section",
+     "sha256": "5e89febff6e8978089f0edf7a5989d36a744c433b179a465207486e3b2d75e72"
+    }
+   ]
+  },
+  {
+   "id": "strategy-factory.rc0029",
+   "title": "Campaign rc-0029: H1 intraday, hybrid",
+   "family": "strategy_factory",
+   "class": "registered_trial",
+   "status": "REJECTED",
+   "status_text": "Complete, no qualified candidate: every version failed development. 14 of 20 were profitable but below the best random strategies. Accepted by the operator as a completed campaign.",
+   "date": "2026-12-08",
+   "sample": "20 versions, 40 of 40 jobs",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "H1"
+   ],
+   "limits": [
+    "Robustness was not reached."
+   ],
+   "does_not_say": [
+    "Which mechanisms were tested: see the campaign itself."
+   ],
+   "related": [
+    "strategy-factory.evolution-pilots"
+   ],
+   "sources": [
+    {
+     "path": "docs/PENDING.md",
+     "section": "WA-1. Aggregated bars: separate signal aggregation from execution-price evaluation (rc-0021 / rc-0023 / rc-0024)",
+     "quote": "every version failed development; 14 were profitable but below the random-benchmark p95 (G2)",
+     "hash_of": "paragraph",
+     "sha256": "c99e6f19f722f871dae5dcf1ab65c2056af81072d73616f1d0e7beb0e4d7360e"
+    }
+   ]
+  },
+  {
+   "id": "strategy-factory.evolution-pilots",
+   "title": "Evolution pilots rc-0039 (local) and rc-0040 (hybrid)",
+   "family": "strategy_factory",
+   "class": "registered_trial",
+   "status": "REJECTED",
+   "status_text": "Both complete without a qualified candidate: every formally tested version failed development, each at gate G2 at least.",
+   "date": "2026-12-12",
+   "period": "search 2024, selection 2025 to 2025-09-25",
+   "sample": "100 and 900 screened members; 1 and 7 versions tested formally",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "H1"
+   ],
+   "limits": [
+    "Already used development data.",
+    "One pilot cannot compare the hybrid with the local way of searching."
+   ],
+   "does_not_say": [
+    "Nothing about other seeds or timeframes."
+   ],
+   "related": [
+    "strategy-factory.rc0029"
+   ],
+   "sources": [
+    {
+     "path": "docs/evidence/deploy/V03150_RC1_DEPLOYMENT.json",
+     "section": "pilot.outcome",
+     "quote": "NO_QUALIFIED_CANDIDATE, evaluation complete, 0 technical failures",
+     "hash_of": "section",
+     "sha256": "228e0609730809e975864aeba7fc35931f4362a8ebe3ad001a6d5e93e4f709a8"
+    },
+    {
+     "path": "docs/evidence/deploy/V03151_RC1_DEPLOYMENT.json",
+     "section": "pilot.formal.result",
+     "quote": "NO_QUALIFIED_CANDIDATE, evaluation complete, 0 technical failures",
+     "hash_of": "section",
+     "sha256": "228e0609730809e975864aeba7fc35931f4362a8ebe3ad001a6d5e93e4f709a8"
+    }
+   ]
+  },
+  {
+   "id": "strategy-factory.fs1-factors",
+   "title": "FS-1: twelve simple conditions on H1",
+   "family": "strategy_factory",
+   "class": "mechanism_study",
+   "status": "NO_GO",
+   "status_text": "No discovery and no promising factor after the correction for all tests.",
+   "date": "2026-12-14",
+   "version": "fs-0001, protocol 9f02ae64",
+   "sample": "72 looks",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "H1"
+   ],
+   "mechanism_terms": [
+    "breakout",
+    "failed_breakout",
+    "opening_range",
+    "session_time",
+    "volatility_compression",
+    "mean_reversion",
+    "pullback",
+    "trend_following",
+    "exhaustion",
+    "momentum",
+    "ema_cross"
+   ],
+   "limits": [
+    "Its hour control has the known defects L2 to L4; they make a test too easy, so the answer stands."
+   ],
+   "does_not_say": [
+    "It measured conditions, not strategies with stops and targets."
+   ],
+   "related": [
+    "edge-discovery.defects-l2-l4"
+   ],
+   "sources": [
+    {
+     "path": "docs/evidence/deploy/V03200_RC1_DEPLOYMENT.json",
+     "section": "post_checks",
+     "quote": "0 BH discoveries, 0 promising factors",
+     "hash_of": "section",
+     "sha256": "45979753287e5b74ad7778d1b16bf6d7e3607ccc12f25c222e690946bb3fa408"
+    }
+   ]
+  },
+  {
+   "id": "strategy-factory.r013-ev",
+   "title": "R013-EV: a pair of stop orders before US releases",
+   "family": "strategy_factory",
+   "class": "registered_trial",
+   "status": "FAIL",
+   "status_text": "The one confirmatory look failed and used up the years 2010-2017. The result, its claim and every trial count stay as they are.",
+   "date": "2026-12-15",
+   "version": "techi-r013ev/1, claim g4c-0001",
+   "period": "2010-01-01 to 2017-12-01, HistData ticks",
+   "instrument": "XAUUSD",
+   "mechanism_terms": [
+    "news",
+    "breakout"
+   ],
+   "limits": [
+    "The documents name the verdict, not its figures."
+   ],
+   "does_not_say": [
+    "Nothing about other releases or an entry after the release."
+   ],
+   "related": [
+    "data.years-2010-2017"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/DECISIONS.md",
+     "section": "OD-DATA-4 · [P1] 2010-2017 becomes development data (2026-12-23)",
+     "quote": "the one confirmatory look of claim `g4c-0001` (R013-EV, 2026-12-15) failed and consumed E.",
+     "hash_of": "section",
+     "sha256": "b5e68fe6db73b0e03045a43d650ac006049d0716f5c74bfebbb4081e62d1a974"
+    },
+    {
+     "path": "docs/evidence/r013ev/R013_EV_CLAIM_BODY.json",
+     "section": "hypothesis",
+     "quote": "start a directional XAUUSD move that a pre-placed OCO stop pair captures",
+     "hash_of": "section",
+     "sha256": "b3fa7b1062f5f3045fe93898d5397c76afe35b41c866299d2b54beb2ce40d4cf"
+    }
+   ]
+  },
+  {
+   "id": "strategy-factory.w8-research-ea",
+   "title": "W8: strategies S01 and S02 of the research EA",
+   "family": "strategy_factory",
+   "class": "registered_trial",
+   "status": "FAIL",
+   "status_text": "Both failed and are not qualified. The technical acceptance passed.",
+   "date": "2026-11-28",
+   "period": "July 2026",
+   "figures": [
+    {
+     "name": "S01, mean",
+     "value": "-0.34",
+     "unit": "R"
+    },
+    {
+     "name": "S02, mean",
+     "value": "-0.10",
+     "unit": "R"
+    },
+    {
+     "name": "S01, profit factor",
+     "value": "0.44",
+     "unit": "ratio"
+    },
+    {
+     "name": "S02, profit factor",
+     "value": "0.81",
+     "unit": "ratio"
+    }
+   ],
+   "instrument": "XAUUSD",
+   "limits": [
+    "The data were accepted with conditions only."
+   ],
+   "does_not_say": [
+    "These S01 and S02 are not the conditions S01 and S02 of the Scalping edge study."
+   ],
+   "related": [
+    "strategy-factory.b3-h3-structural-pullback"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/DECISIONS.md",
+     "section": "Open W8 decisions (R6.3 research acceptance, 2026-11-28)",
+     "quote": "both NOT QUALIFIED; technical acceptance PASS; data CONDITIONAL.",
+     "hash_of": "section",
+     "sha256": "8af7efdb5ae03c518989fbe63a4995cd7ad6cec396d5f24d20312f8404a0796d"
+    }
+   ]
+  },
+  {
+   "id": "strategy-factory.generator-9",
+   "title": "Generator 9: checks before a paid campaign",
+   "family": "strategy_factory",
+   "class": "technical_test",
+   "status": "NOT_APPLICABLE",
+   "status_text": "A technical test on versions that were already recorded: fewer repeats, a check of feasibility before cost. It says nothing about the quality of new ideas.",
+   "date": "2026-12-25",
+   "version": "techi-generator/9",
+   "sample": "212 recorded versions",
+   "instrument": "XAUUSD",
+   "limits": [
+    "The figures come from the versions the checks were developed on."
+   ],
+   "related": [
+    "strategy-factory.rc0060"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_GENERATOR_9.md",
+     "section": "4. Measured, without a paid call",
+     "quote": "They say nothing about the quality of new ideas",
+     "hash_of": "section",
+     "sha256": "64f5b242332d4ff01bc5c6e795c69a524938ea9c4f1612429dd1cb8f596c4818"
+    }
+   ]
+  },
+  {
+   "id": "strategy-factory.rc0060",
+   "title": "Campaign rc-0060: refused by the provider",
+   "family": "strategy_factory",
+   "class": "invalid_experiment",
+   "status": "INCONCLUSIVE",
+   "status_text": "Ended without a result: the provider refused the request before the model ran. No version, no trial and no lesson came from it.",
+   "date": "2026-12-25",
+   "version": "techi-generator/9",
+   "instrument": "XAUUSD",
+   "limits": [
+    "The answer schema was too large for the provider; it was corrected afterwards."
+   ],
+   "does_not_say": [
+    "Nothing about generator 9 or its ideas."
+   ],
+   "related": [
+    "strategy-factory.generator-9"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_GENERATOR_9.md",
+     "section": "6. The answer schema and the provider's limit",
+     "quote": "It ended `INCONCLUSIVE` with a technical failure: no version, no trial, no lesson.",
+     "hash_of": "section",
+     "sha256": "d5484571a09eceab56b52eadc4a5bfe84d168197889b13eb585df19bb8ff5339"
+    }
+   ]
+  },
+  {
+   "id": "learning.development-lessons",
+   "title": "OD-44: what the improvement loop may learn from",
+   "family": "learning",
+   "class": "decision",
+   "status": "NOT_APPLICABLE",
+   "status_text": "Development lessons come from released development data, successful tests with at least 30 trades. They never claim validation, and gate verdicts, trial counts and validation data never reach a generator.",
+   "date": "2026-12-04",
+   "version": "techi-dev-lesson/1",
+   "live_tool": "get_learning_insights",
+   "limits": [
+    "Technical failures give no lesson."
+   ],
+   "does_not_say": [
+    "A lesson is an observation on development data, not proof."
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/DECISIONS.md",
+     "section": "OD-44 · [P1] Development learning eligibility (2026-12-04)",
+     "quote": "they never claim validation, qualification or promotion.",
+     "hash_of": "section",
+     "sha256": "3f97caaab07e259430d4ab5cfffaab81774e88b4a4d5f52591076501345d097a"
+    }
+   ]
+  },
+  {
+   "id": "platform.wine-strategy-tester",
+   "title": "IRE-6: the MT5 Strategy Tester under Wine",
+   "family": "platform",
+   "class": "technical_test",
+   "status": "FAIL",
+   "status_text": "FAIL: the tester cannot run the reference test under Wine. Native Windows stays the fallback for a native check.",
+   "date": "2026-12-01",
+   "sample": "1 run",
+   "limits": [
+    "One controlled run in a container without network."
+   ],
+   "does_not_say": [
+    "Nothing about any strategy."
+   ],
+   "sources": [
+    {
+     "path": "docs/evidence/ire6/IRE6_RESULT.json",
+     "section": "verdict",
+     "quote": "FAIL (recorded): the Wine Strategy Tester cannot run the reference test",
+     "hash_of": "section",
+     "sha256": "462444ce78420d90030306819611bb3285cbf0adca1a0c30bdf0bfb55715cfcf"
+    }
+   ]
+  },
+  {
+   "id": "data.years-2010-2017",
+   "title": "OD-DATA-4: 2010-2017 becomes development data",
+   "family": "data",
+   "class": "decision",
+   "status": "NOT_APPLICABLE",
+   "status_text": "Decided and prepared, not active. The years were used up by the one look of R013-EV and can never confirm anything again.",
+   "date": "2026-12-23",
+   "instrument": "XAUUSD",
+   "limits": [
+    "Active only after its own reviewed change and release."
+   ],
+   "does_not_say": [
+    "It allows no run by itself."
+   ],
+   "related": [
+    "strategy-factory.r013-ev"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/DECISIONS.md",
+     "section": "OD-DATA-4 · [P1] 2010-2017 becomes development data (2026-12-23)",
+     "quote": "The span can never confirm anything again; as development data it gives eight more years.",
+     "hash_of": "section",
+     "sha256": "b5e68fe6db73b0e03045a43d650ac006049d0716f5c74bfebbb4081e62d1a974"
+    }
+   ]
+  },
+  {
+   "id": "data.factory-out-of-sample",
+   "title": "OD-18: the factory's old out-of-sample window is burned",
+   "family": "data",
+   "class": "decision",
+   "status": "NOT_APPLICABLE",
+   "status_text": "The window from 2025-09-25 to 2026-08-10 was read by several campaigns. It counts as seen: it may refuse a strategy, never confirm one.",
+   "date": "2026-12-02",
+   "instrument": "XAUUSD",
+   "limits": [
+    "It was reused by four campaigns."
+   ],
+   "does_not_say": [
+    "Data from 2026-08-10 on stay protected."
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/DECISIONS.md",
+     "section": "OD-18 · [P1] Reclassify the factory OOS window 2025-09-25..2026-08-11 as seen confirmation data?",
+     "quote": "C = factory OOS 2025-09-25T09:45..2026-08-10 (burned, veto only)",
+     "hash_of": "section",
+     "sha256": "89c146af676b23f8f5822bfe6f428aa42a33959589a0ce0735d03a2246771be6"
+    }
+   ]
+  },
+  {
+   "id": "data.broker-one-minute-history",
+   "title": "The broker's one-minute history is in quarantine",
+   "family": "data",
+   "class": "decision",
+   "status": "NOT_APPLICABLE",
+   "status_text": "The one-minute history of the Scalping terminal may not be used for research until the operator releases it by a reviewed change.",
+   "date": "2026-12-27",
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1"
+   ],
+   "limits": [
+    "Studies on one-minute bars use another source, HistData."
+   ],
+   "does_not_say": [
+    "Nothing about its quality."
+   ],
+   "related": [
+    "comex.one-minute-study"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/DECISIONS.md",
+     "section": "OD-57 · [P2] Closing general development; edge discovery, cycle 1 (2026-12-27)",
+     "quote": "M1's release from quarantine",
+     "hash_of": "section",
+     "sha256": "176145f0208a1c133a94b71ff00f7a76a7b0fb0b734c6b2b9369db59e4e4608d"
+    }
+   ]
+  },
+  {
+   "id": "crypto.phase-1-trend-rules",
+   "title": "Crypto phase 1: twelve trend rules on daily bars",
+   "family": "crypto",
+   "class": "registered_trial",
+   "status": "MIXED",
+   "status_text": "Mixed, not a clean GO: smaller drawdowns than holding the coins, but no established advantage over simply holding less for BTC. ETH with the system's sizing passed all three points. Its hold-out is spent.",
+   "date": "2026-11-22",
+   "period": "2018-03-07 to 2026-11-21, hold-out from 2024-01-01",
+   "sample": "12 rules, 2 coins, 2 sizings",
+   "figures": [
+    {
+     "name": "BTC, risk sizing, median Sharpe, before and in the hold-out",
+     "value": "1.10 to 0.52",
+     "unit": "ratio"
+    },
+    {
+     "name": "ETH, risk sizing, median Sharpe, before and in the hold-out",
+     "value": "0.82 to 0.56",
+     "unit": "ratio"
+    }
+   ],
+   "instrument": "BTCUSDT, ETHUSDT",
+   "timeframes": [
+    "D1"
+   ],
+   "mechanism_terms": [
+    "trend_following",
+    "ema_cross",
+    "breakout",
+    "momentum"
+   ],
+   "limits": [
+    "About three crypto cycles on one exchange.",
+    "No parameter is tuned on these results."
+   ],
+   "does_not_say": [
+    "Nothing about gold or intraday trading."
+   ],
+   "related": [
+    "crypto.phase-2-paper"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/CRYPTO_PHASE_1_BACKTEST.md",
+     "section": "Decision against the declared rule",
+     "quote": "phase 1 is **mixed, not a clean GO**",
+     "hash_of": "section",
+     "sha256": "8d979d57ace5793764966d220678ef465a23b62ac94e790a62c51f6567793593"
+    }
+   ]
+  },
+  {
+   "id": "crypto.phase-2-paper",
+   "title": "Crypto phase 2: three PAPER ledgers",
+   "family": "crypto",
+   "class": "paper_result",
+   "status": "MEASURING",
+   "status_text": "Rule, rule with a veto of the agents, and the agents alone, on the same prices. They are compared only after at least three months; the register holds no figure and no tool of the chat reads them.",
+   "date": "2026-11-22",
+   "instrument": "BTCUSDT, ETHUSDT",
+   "timeframes": [
+    "D1"
+   ],
+   "mechanism_terms": [
+    "trend_following",
+    "agent_votes"
+   ],
+   "limits": [
+    "At least three months of PAPER."
+   ],
+   "does_not_say": [
+    "Whether the ledgers run at this moment."
+   ],
+   "related": [
+    "crypto.phase-1-trend-rules"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/CRYPTO_PHASE_2_PAPER.md",
+     "section": "Phase 2 go / no-go (from the plan)",
+     "quote": "The comparison of the three ledgers (rule vs veto vs AI-first) is read only after the period.",
+     "hash_of": "section",
+     "sha256": "eb66afe8ee72748aec331ef038ee502ef892ca3fccbf7ee64c842694741ea08d"
+    }
+   ]
+  }
+ ]
+}

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator, Callable
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
@@ -42,13 +43,17 @@ class SettingsBody(Reauth):
 
 
 class ChatBody(_Body):
-    kind: Literal["general", "research"] = "general"
+    kind: Literal["general"] = "general"  # a research session is started by a confirmed brief, never as a chat
     title: str | None = Field(default=None, max_length=120)
 
 
 class MessageBody(_Body):
     text: str = Field(min_length=1, max_length=service.MAX_MESSAGE)
     page: str | None = Field(default=None, max_length=120, pattern=r"^/[A-Za-z0-9/_\-]*$")
+    intent: Literal["session_review", "recommendations"] | None = None
+    session: date | None = None
+    about: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    focus: str | None = Field(default=None, pattern=tools.CAMPAIGN)
 
 
 class ApproveBody(Reauth):
@@ -58,6 +63,19 @@ class ApproveBody(Reauth):
     password: SecretStr = Field(min_length=1, max_length=256)
     code: str = Field(min_length=1, max_length=16)
     params_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class ConfirmBody(_Body):
+    params_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class WithdrawBody(_Body):
+    confirm: bool = False
+
+
+class OutcomeBody(_Body):
+    outcome: Literal["worked", "did_not_work", "undetermined", "not_tested"]
+    note: str | None = Field(default=None, max_length=600)
 
 
 class RejectBody(_Body):
@@ -110,7 +128,9 @@ def get_state(ctx: Ctx, db: Db, response: Response) -> dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
     settings, _ = config.stored(db)
     me, blocked = ctx.assistant, ctx.assistant.blocked_by(settings)
-    turn, (open_tasks, waiting) = me.active(), tasks.counts(db)
+    turn, writing, waiting = me.active(), me.background(), tasks.counts(db)
+    if writing is not None:
+        turn = None
     return {
         "schema": "techi-assistant-state/1", "available": ctx.settings.assistant, "enabled": settings.enabled, "ready": blocked is None,
         "blocked_by": blocked, "connection": me.connection_view(settings), "permissions": {**settings.permissions.model_dump(), "orders": "blocked"},
@@ -118,7 +138,10 @@ def get_state(ctx: Ctx, db: Db, response: Response) -> dict[str, Any]:
         "context_scope": settings.context_scope, "language": settings.language,
         "active_turn": None if turn is None else {"id": turn.id, "conversation_id": turn.conversation_id, "status": turn.status,
                                                   "started_at": turn.started_at},
-        "open_tasks": open_tasks, "waiting_approval": waiting,
+        "background": None if writing is None else {"task_id": writing.brief, "kind": tasks.BRIEF, "status": writing.status,
+                                                    "started_at": writing.started_at},
+        "open_tasks": waiting["open"], "waiting_approval": waiting["waiting"], "open_recommendations": waiting["recommendations"],
+        "quotas": tasks.quotas(db, settings), "profile": config.profile(settings.permissions),
     }  # fmt: skip
 
 
@@ -129,7 +152,8 @@ def _settings(ctx: Ctx, db: Session, request: Request) -> dict[str, Any]:
     chats = int(db.scalar(select(func.count()).select_from(AssistantConversation)) or 0)
     return {
         "schema": "techi-assistant-settings/1", "version": version, "settings": settings.model_dump(),
-        "options": {**config.options(), "model": me.models()},
+        "options": {**config.options(), "model": me.models()}, "profile": config.profile(settings.permissions),
+        "quotas": tasks.quotas(db, settings),
         "locked": {"api_fallback": "api_billing_not_released", "orders": "locked_in_code"}, "connection": view,
         "diagnostics": {"tools": len(tools.TOOLS), "last_test_at": view["last_test_at"], "paid_api_usage": "off", "session_storage": "server",
                         "conversations": chats, "checks": me.checks(settings)},
@@ -223,7 +247,8 @@ def delete_conversation(conversation_id: ID, ctx: Ctx, request: Request) -> JSON
 @router.post("/conversations/{conversation_id}/messages", dependencies=ON)
 def send_message(conversation_id: ID, body: MessageBody, ctx: Ctx, request: Request) -> JSONResponse:
     def work(db: Session) -> dict[str, Any]:
-        turn = ctx.assistant.send(db, _actor(request), conversation_id, body.text, body.page)
+        turn = ctx.assistant.send(db, _actor(request), conversation_id, body.text, body.page, body.intent,
+                                  body.session.isoformat() if body.session else None, body.about, body.focus)  # fmt: skip
         return {"turn_id": turn.id, "message_id": turn.message_id}
 
     return _work(ctx, work, 202)
@@ -264,8 +289,17 @@ def cancel_turn(turn_id: ID, ctx: Ctx) -> JSONResponse:
 
 # ------------------------------------------------------------------------------------------------------- tasks and approvals
 @router.get("/tasks", dependencies=ON)
-def list_tasks(db: Db) -> dict[str, Any]:
-    return {"tasks": tasks.listing(db)}
+def list_tasks(ctx: Ctx, db: Db, group: Literal["work", "recommendations"] = "work", before: datetime | None = None,
+               limit: Annotated[int, Query(ge=1, le=50)] = 50) -> dict[str, Any]:  # fmt: skip
+    return tasks.listing(db, ctx, group, before, limit)
+
+
+@router.get("/tasks/{task_id}", dependencies=ON)
+def get_task(task_id: ID, ctx: Ctx, db: Db) -> JSONResponse:
+    try:
+        return _ok(tasks.views(db, ctx, [tasks.get(db, task_id)])[0])
+    except tasks.TaskRefused as error:
+        return _no(error.status, error.code, error.message)
 
 
 @router.post("/tasks/{task_id}/approve", dependencies=ON)
@@ -273,14 +307,41 @@ def approve_task(task_id: ID, body: ApproveBody, ctx: Ctx, request: Request) -> 
     who = _reauthed(ctx, request, body)
     if isinstance(who, JSONResponse):
         return who
-    return _work(ctx, lambda db: tasks.approve(db, ctx, task_id, body.params_sha256, who))
+    answer = _work(ctx, lambda db: tasks.approve(db, ctx, task_id, body.params_sha256, who))
+    if answer.status_code >= 400:
+        with ctx.database.session() as db:
+            tasks.refused(db, task_id, who, str(json.loads(bytes(answer.body))["error"]))
+    return answer
+
+
+@router.post("/tasks/{task_id}/confirm", dependencies=ON)
+def confirm_task(task_id: ID, body: ConfirmBody, ctx: Ctx, request: Request) -> JSONResponse:
+    """No password: a brief lets a separate session write one draft, an accepted recommendation changes nothing."""
+    answer = _work(ctx, lambda db: tasks.confirm(db, ctx, task_id, body.params_sha256, _actor(request)))
+    ctx.assistant.wake()
+    return answer
 
 
 @router.post("/tasks/{task_id}/reject", dependencies=ON)
 def reject_task(task_id: ID, body: RejectBody, ctx: Ctx, request: Request) -> JSONResponse:
-    return _work(ctx, lambda db: tasks.reject(db, task_id, _actor(request), body.reason))
+    return _work(ctx, lambda db: tasks.reject(db, ctx, task_id, _actor(request), body.reason))
 
 
 @router.post("/tasks/{task_id}/withdraw", dependencies=ON)
-def cancel_task(task_id: ID, ctx: Ctx, request: Request) -> JSONResponse:
-    return _work(ctx, lambda db: tasks.cancel(db, task_id, _actor(request) or "operator"))
+def cancel_task(task_id: ID, ctx: Ctx, request: Request, body: WithdrawBody | None = None) -> JSONResponse:
+    confirmed = body is not None and body.confirm
+    answer = _work(ctx, lambda db: tasks.cancel(db, ctx, task_id, _actor(request) or "operator", confirmed))
+    writing = ctx.assistant.background()
+    if answer.status_code < 400 and writing is not None and writing.brief == task_id:
+        ctx.assistant.cancel(writing)
+    return answer
+
+
+@router.post("/tasks/{task_id}/archive", dependencies=ON)
+def archive_task(task_id: ID, ctx: Ctx, request: Request) -> JSONResponse:
+    return _work(ctx, lambda db: tasks.archive(db, ctx, task_id, _actor(request)))
+
+
+@router.post("/tasks/{task_id}/outcome", dependencies=ON)
+def record_outcome(task_id: ID, body: OutcomeBody, ctx: Ctx, request: Request) -> JSONResponse:
+    return _work(ctx, lambda db: tasks.record_outcome(db, ctx, task_id, _actor(request), body.outcome, body.note))

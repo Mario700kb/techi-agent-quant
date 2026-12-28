@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy.orm import Session
 
 from maq_api.assistant import connection
@@ -20,11 +20,24 @@ KEY: Final = "global"
 OFF, APPROVAL, ALLOWED, BLOCKED = "off", "approval", "allowed", "blocked"
 #: the choices per permission. "allowed" exists only where nothing is run or changed.
 CHOICES: Final[dict[str, tuple[str, ...]]] = {
-    "monitoring": (OFF, ALLOWED),
+    "system": (OFF, ALLOWED),
+    "trading": (OFF, ALLOWED),
+    "record": (OFF, ALLOWED),
     "drafts": (OFF, ALLOWED),
+    "recommendations": (OFF, ALLOWED),
     "research": (OFF, APPROVAL),
     "paper": (OFF, APPROVAL),
 }
+#: a profile only fills in these values; the server reads the values, never the name of a profile
+PROFILES: Final[dict[str, dict[str, str]]] = {
+    "observer": {"system": ALLOWED, "trading": ALLOWED, "record": ALLOWED, "drafts": OFF, "recommendations": ALLOWED,
+                 "research": OFF, "paper": OFF},
+    "research": {"system": ALLOWED, "trading": ALLOWED, "record": ALLOWED, "drafts": ALLOWED, "recommendations": ALLOWED,
+                 "research": APPROVAL, "paper": OFF},
+    "operator": {"system": ALLOWED, "trading": ALLOWED, "record": ALLOWED, "drafts": ALLOWED, "recommendations": ALLOWED,
+                 "research": APPROVAL, "paper": APPROVAL},
+}  # fmt: skip
+MAX_QUOTA: Final = 50  # the form's range; the budgets, the queue and the statistical rules hold whatever is chosen
 CONCURRENT_JOBS: Final = (1, 2)
 JOB_TIMEOUTS: Final = (None,)  # the sandbox limit of the research worker, as it is: a job has no second limit to offer
 RETENTION_DAYS: Final = (7, 30, 90, 365)
@@ -38,10 +51,25 @@ class _Model(BaseModel):
 
 
 class Permissions(_Model):
-    monitoring: Literal["off", "allowed"] = "allowed"
+    """``system`` and ``trading`` and ``record`` read (services; PAPER results; studies, strategies and lessons)."""
+
+    system: Literal["off", "allowed"] = "allowed"
+    trading: Literal["off", "allowed"] = "allowed"
+    record: Literal["off", "allowed"] = "allowed"
     drafts: Literal["off", "allowed"] = "allowed"
+    recommendations: Literal["off", "allowed"] = "allowed"
     research: Literal["off", "approval"] = "approval"
     paper: Literal["off", "approval"] = "approval"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_switch_before(cls, data: Any) -> Any:
+        """A document saved before the modules had one reading switch: what it closed stays closed."""
+        if not isinstance(data, dict) or "monitoring" not in data:
+            return data
+        reads = data["monitoring"]
+        return {"system": reads, "trading": reads, "record": reads, "recommendations": data.get("drafts", OFF),
+                **{k: v for k, v in data.items() if k != "monitoring"}}  # fmt: skip
 
 
 class AssistantSettings(_Model):
@@ -54,6 +82,9 @@ class AssistantSettings(_Model):
     api_fallback: bool = False
     permissions: Permissions = Permissions()
     max_concurrent_jobs: Literal[1, 2] = 1
+    #: chosen by the operator; counted from the record, so deleting a draft or a chat gives nothing back
+    drafts_per_day: int = Field(default=5, ge=0, le=MAX_QUOTA)
+    tests_per_week: int = Field(default=5, ge=0, le=MAX_QUOTA)
     job_timeout_minutes: None = None
     retention_days: Literal[7, 30, 90, 365] = 90
 
@@ -90,7 +121,15 @@ def stored(db: Session) -> tuple[AssistantSettings, int]:
     try:
         return AssistantSettings.model_validate(_validate(dict(content), db)), version
     except cv.VersionError:
-        return AssistantSettings(permissions=Permissions(monitoring="off", drafts="off", research="off", paper="off")), version
+        return AssistantSettings(permissions=closed()), version
+
+
+def closed() -> Permissions:
+    return Permissions(system="off", trading="off", record="off", drafts="off", recommendations="off", research="off", paper="off")
+
+
+def profile(permissions: Permissions) -> str:
+    return next((name for name, values in PROFILES.items() if values == permissions.model_dump()), "custom")
 
 
 def save(db: Session, actor: str, content: dict[str, Any], base_version: int) -> int:
@@ -106,5 +145,6 @@ def options() -> dict[str, Any]:
                                      **({} if connection.API_BILLING_RELEASED else {"anthropic_api": "api_billing_not_released"})},
         "model": [], "reasoning": list(REASONING), "language": list(LANGUAGES), "context_scope": list(CONTEXT_SCOPES),
         "permissions": {k: list(v) for k, v in CHOICES.items()}, "max_concurrent_jobs": list(CONCURRENT_JOBS),
-        "job_timeout_minutes": list(JOB_TIMEOUTS), "retention_days": list(RETENTION_DAYS),
+        "job_timeout_minutes": list(JOB_TIMEOUTS), "retention_days": list(RETENTION_DAYS), "profiles": PROFILES,
+        "drafts_per_day": {"min": 0, "max": MAX_QUOTA}, "tests_per_week": {"min": 0, "max": MAX_QUOTA},
     }  # fmt: skip

@@ -1,7 +1,7 @@
 # AI Control Center: audit and integration plan
 
-Operator directive of 2026-12-28 (AQ #39, AQ #38). It extends the installed assistant ([AI_ASSISTANT.md](AI_ASSISTANT.md)). Status: **plan and design wait for the
-operator's approval; nothing below is built.** Audit base: `ab979ba3`, five independent read-only audits, code read, no figure measured on the server.
+Operator directive of 2026-12-28 (AQ #39, AQ #38). It extends the installed assistant ([AI_ASSISTANT.md](AI_ASSISTANT.md)). Status: **development
+approved with conditions the same day ([OD-60](DECISIONS.md#od-60)); being built in `techi/development`, not installed.** Sections 1 and 2 describe the installed release. Audit base: `ab979ba3`, five independent read-only audits, code read, no figure measured on the server.
 
 ## 1. Result of the audit
 
@@ -75,7 +75,7 @@ Each step has focused tests; one independent review, full CI and Security run on
 
 ## 5. Knowledge register
 
-One reviewed file in the package. A record has: id, class, status, date, version, period, sample, limits, what it does not say, source with an exact quote, visibility.
+One reviewed file in the package (`research/knowledge_register.json`, read by `research/knowledge.py`): 74 records on 2026-12-28, none with the status GO. A record has: id, class, status, date, version, period, sample, limits, what it does not say, source with an exact quote, visibility.
 
 - Status is one closed value: GO, NO_GO, REJECTED, FAIL, INCONCLUSIVE, UNTESTED, NOT_MEASURED, INVALID, DIAGNOSIS, MEASURING, MIXED, NOT_APPLICABLE.
 - UNTESTED and NOT_MEASURED carry no figure. COMEX records carry the status only, without a digit.
@@ -92,10 +92,13 @@ up. REJECTED belongs to the three entry conditions P01 to P03, measured on their
 | System and diagnostics; trading analysis (PAPER); research record | allowed | allowed | allowed |
 | Strategy drafts | off | allowed | allowed |
 | Registration and tests | off | approval | approval |
-| PAPER candidates and change proposals | off | off | approval |
+| Recommendations and written change proposals (they change nothing) | allowed | allowed | allowed |
+| PAPER candidates | off | off | approval |
 | Orders, engines, risk, limits, permissions, shell, SQL, files, secrets | no tool exists | no tool exists | no tool exists |
 
-A profile only fills in these values. The server reads the permission at every call. New limits: 5 drafts a day and 5 counted tests a week, chosen by the operator in the settings.
+A profile only fills in these values. The server reads the permission at every call. New limits: 5 drafts a day and 5 counted tests a week
+to begin with, 0 to 50, changed by the operator in the settings with password and code. They count what was done, from the audit chain and the decided tests: deleting a draft or
+archiving a task gives nothing back. They never replace the counting of trials, a gate, a budget or the capacity check.
 
 ## 7. Defaults that hold unless the operator decides otherwise
 
@@ -105,6 +108,21 @@ A profile only fills in these values. The server reads the permission at every c
 - **Adaptive models and a challenger for Scalping** are not part of this package. Edge discovery cycle 1 found no candidate; a challenger needs one first.
 - **Code changes from the chat** stay written proposals.
 
-## 8. Design
+## 8. Recommendations
 
-Figma, V3.1 pages, frames "AI Control Center": QHD C1 to C5, FHD C2 and C5, mobile C1, C2, C4 and C5. Sample data. The earlier frames are unchanged.
+Operator addendum of 2026-12-28. A recommendation is a task of its own kind in the existing task table; there is no second task list, approval or learning module.
+
+- **Four categories:** system, trading analysis, strategy, research. Fields: title, priority, problem, evidence, sources, cause (confirmed or suspected), improvement, expected effect,
+  uncertainty, technical risk, effort, cost, test method, proposed action of the operator.
+- **Sources are checked by the server:** a tool must have answered in this chat; a study, campaign, version or task must exist. Without a source only "insufficient evidence" is
+  accepted, and then no confirmed cause and no high priority.
+- **No repetition:** the same recommendation is refused. An idea whose study was closed needs a stated structural difference.
+- **The operator decides:** accept, reject, archive, discuss in the chat, prepare research. Accepting starts nothing.
+- **Outcome:** worked, did not work, undetermined, not tested. A linked campaign without a candidate gives "did not work", a cancelled one "not tested", every other end "undetermined".
+  "Worked" is written only by the operator. `list_recommendations` returns the earlier ones with their outcomes, so that the next proposal builds on them; lessons of a test come
+  from Learning v2 as before.
+- **When:** in an answer or in the review of a session, both started by the operator. Nothing runs by itself. "No supported recommendation" is a complete answer.
+
+## 9. Design
+
+Figma, V3.1 pages, frames "AI Control Center": QHD C1 to C6, FHD C2, C5 and C6, mobile C1, C2, C4, C5 and C6. C6 is the recommendations section and the review of a session. Sample data. The earlier frames are unchanged.

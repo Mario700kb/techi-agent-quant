@@ -1,7 +1,8 @@
 # The global AI assistant
 
 Operator directive of 2026-12-28 ([OD-58](DECISIONS.md#od-58)); connection to Claude: [OD-59](DECISIONS.md#od-59). Status: installed on
-2026-12-28 with v03.40.0-rc1 ([record](../evidence/deploy/V03400_RC1_DEPLOYMENT.json)). Signed in by the operator the same day. Next: [AI_CONTROL_CENTER.md](AI_CONTROL_CENTER.md) (audit and plan, not built).
+2026-12-28 with v03.40.0-rc1 ([record](../evidence/deploy/V03400_RC1_DEPLOYMENT.json)). Signed in by the operator the same day. Next release: [AI_CONTROL_CENTER.md](AI_CONTROL_CENTER.md) ([OD-60](DECISIONS.md#od-60)),
+in development. **Sections 3 to 7 describe that release.** In the installed one the operator chooses between two kinds of chat and there are no recommendations and no quotas.
 
 ## 1. What it is
 
@@ -72,58 +73,71 @@ Claude account: an answer that would use them is stopped, but only after the pro
 Fable is not offered, because it can use credits without asking; the model is always
 named (Opus unless another is chosen), never left to the account. No other model or paid use ever follows a limit.
 
-## 3. Two kinds of chat
+## 3. One chat, and a separate session that writes rules
 
-The hold-out rule decides this, not taste.
+The hold-out rule decides this, not taste: whoever writes a strategy must not have seen a result of the protected period or a verdict.
 
-- **General:** reads the running engines, PAPER results, campaigns and verdicts. It can prepare a proposal, a cancellation or a PAPER candidate. It
-  cannot write anything into research.
-- **Research:** development evidence only. It can store a draft and propose a registration or a backtest. Its inputs and answers pass
-  `research.firewall` as generator-facing: no date outside development, no gate, verdict or DSR.
+- **The chat** reads the running engines, PAPER results, campaigns, verdicts and the knowledge register. It writes no rule.
+- **The research session** writes one draft. The chat proposes a brief of closed values (instrument, timeframe, style, mechanism); the operator confirms it; the server starts a new
+  session from those values only. It has development evidence and six tools, no title, text, history or id of the chat, and it is never stored or resumed. Its inputs and
+  answers pass `research.firewall` as generator-facing: no date outside development, no gate, verdict or DSR.
+- **The draft returns** as a card and a notice in the same chat. Afterwards the server compares it with every registered rule, every tested mechanism and the register.
 
-The kind is chosen at "New chat" and never changes. Every answer in both kinds passes the licence rule for COMEX data, and is an allow-list
-projection: no price level, login or address. A price inside a recorded text is replaced by `[price]`.
+Research chats of v03.40.0-rc1 can be read and no longer written to. Every answer passes the licence rule for COMEX data and is an allow-list projection: no price level, login or address. A price inside a
+recorded text is replaced by `[price]`. The operator's own message is checked before it is sent.
 
-The operator's own message is checked before it is sent: COMEX data are refused in both kinds, a date outside development in a research chat.
+What remains: the choice of the mechanism can be influenced by results seen before. The brief records that it came from an informed chat; every test is counted.
 
-## 4. Levels and permissions
+## 4. Permissions
 
-| Level | What | Setting |
-|---|---|---|
-| Read | status, results, rules, lessons | Monitoring: off / allowed |
-| Research | draft, feasibility | Drafts: off / allowed |
-| Research | registration, backtest, cancellation | off / approval required |
-| Operator | PAPER candidate: prepared only | off / approval required |
-| Forbidden | orders, engines, risk, limits, permissions, shell, SQL, files, installation | no tool exists; not a setting |
+| Module | Values |
+|---|---|
+| System and diagnostics; trading analysis (PAPER); research record | off / allowed |
+| Strategy drafts; recommendations and written change proposals | off / allowed |
+| Registration and tests; PAPER candidates | off / approval required |
+| Orders, engines, risk, limits, permissions, shell, SQL, files, installation | no tool exists; not a setting |
 
-The server reads the permission at every tool call and again at the approval. Values above these are refused by the validator of the document, so
-saving, applying and rolling back all obey it. A stored document that today's rules refuse switches every permission off. Closing a permission never
-needs a working connection.
+Three profiles (Observer, Research & Development, System Operator) only fill in these values. The server reads the permission at every tool call and again at the approval. A value above
+these is refused by the validator of the document, so saving, applying and rolling back all obey it. A stored document that today's rules refuse switches every permission off. A document of
+v03.40.0-rc1 keeps what it closed; after a rollback that release refuses the new document and every permission reads off
+until the operator saves again, and its task list cannot read the new task kinds: hide the assistant after a rollback ([runbook](../../deploy/runbooks/assistant-claude-code.md)).
 
-## 5. Approval
+## 5. Tasks and approval
 
-A sentence in a chat is never an approval. A task holds the exact parameters and their SHA-256. The operator approves in the Tasks panel with a new
-password and code (the five-minute window does not count). The server refuses another hash, an expired task (24 hours), a second decision, a
-switched-off permission and a second research job above the limit. The work then runs through `research.campaigns` or the strategy registry with all
-of their own checks; a refusal there rolls everything back and leaves the task open. Each step is an entry of the audit chain. The server writes a
-research task's title and summary from the registered names; what the assistant wrote is shown as its own text.
+A sentence in a chat is never an approval. A task holds the exact parameters and their SHA-256, bound to the release and the version of the settings.
 
-A backtest is a counted trial of an existing campaign: development and robustness inputs, costs, gates and N are those of every other campaign.
-The strategy may define indicators, entries and exits; risk, costs, execution, filters and conventions are copied from a registered template.
+| Kind | Decision |
+|---|---|
+| Research brief, recommendation | confirmed or rejected with one click: it starts at most the separate session |
+| Register and test, backtest, registration | password and code |
+| Pause, resume, cancel, recovery of a campaign without AI cost | password and code |
+| Proposal, PAPER candidate | never executed here; the approval stays on its own page |
 
-A PAPER candidate must have passed the gates. Its approval stays on the strategy's page (`factory/promotion.py`).
+The server refuses another hash, an expired task (24 hours), a second decision, another release or settings version, a changed draft, a switched-off permission, a full quota and a second
+research job above the limit. "Register and test" records the version, the hypothesis and the campaign in one transaction; the hypothesis stands before the first result. The work runs through
+`research.campaigns` and the registry with all of their own checks; a refusal there rolls everything back. Each step, a refusal included, is an entry of the audit chain.
+
+The states of a task (proposal, awaiting approval, approved, running, draft, completed, blocked, failed, cancelled, archived ...) and the outcome of a campaign are derived on read. A
+finished campaign without a candidate reads so, never as a success. A cancelled campaign cannot be resumed, so stopping one asks again.
+
+A test is a counted trial of an existing campaign: inputs, costs, gates and N are those of every other campaign. A resume of a campaign that can spend money is refused in the chat.
 
 ## 6. Limits
 
-One answer at a time; 300 seconds; 25 tool calls; 30 messages an hour; 8000 characters a message; 48 kB a tool answer; 5 drafts a chat; 20
-waiting tasks. When the subscription's limit is reached the answer ends as `limited`; no other model and no paid use follow. An answer runs in its
-own thread and holds no database connection while it waits. A stopped answer stores nothing more; the program is ended at once, and the next answer waits
-for that in its own thread. After a restart a running answer is marked as failed, never resumed.
+One answer or research session at a time; 300 seconds; 40 tool calls; 30 messages an hour; 8000 characters a message; 48 kB a tool answer; 20 waiting tasks; the two quotas of the settings.
+Heavy reads wait for the same two slots as the research pages. When the subscription's limit is reached the answer ends as `limited` and a waiting brief waits; no other model and no paid
+use follow. An answer runs in its own thread and holds no database connection while it waits. After a restart a running answer or session is marked as failed or interrupted, never repeated.
 
 Conversations are kept for the chosen time (7, 30, 90 or 365 days) and can be deleted; tasks and audit entries stay.
 
-## 7. Not built
+## 7. Review and recommendations
 
+The operator starts the review of a finished session. One tool collects the evidence without AI; the answer separates facts, hypotheses, defects and insufficient evidence and is stored as a
+task. Recommendations: [AI_CONTROL_CENTER.md](AI_CONTROL_CENTER.md), section 8.
+
+## 8. Not built
+
+- A scheduled review: its authorization by the provider's terms is not verified.
 - The tools for a Claude program on another computer (method "MCP client"): it needs a protected transport and its own decision.
-- Adaptive intelligence and the daily research review: they extend Learning v2 and need answers first.
+- Adaptive models and a challenger for Scalping: they need a validated candidate first.
 - Code changes from the chat: a proposal can be written down, nothing more.

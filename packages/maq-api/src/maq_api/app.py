@@ -177,6 +177,9 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/assistant/tasks/{{task_id}}/approve"),
         ("POST", f"{API_PREFIX}/assistant/tasks/{{task_id}}/reject"),
         ("POST", f"{API_PREFIX}/assistant/tasks/{{task_id}}/withdraw"),
+        ("POST", f"{API_PREFIX}/assistant/tasks/{{task_id}}/confirm"),
+        ("POST", f"{API_PREFIX}/assistant/tasks/{{task_id}}/archive"),
+        ("POST", f"{API_PREFIX}/assistant/tasks/{{task_id}}/outcome"),
         # crypto plan phase 0: stop / resume the crypto engine (stop: no reauth; resume: reauth)
         ("PUT", f"{API_PREFIX}/config/crypto-halt"),
         # OD-47: stop / resume Intraday PAPER only (stop: no reauth; resume: reauth); Scalping has its own stops

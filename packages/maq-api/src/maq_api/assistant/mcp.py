@@ -18,9 +18,9 @@ def _error(request_id: Any, code: int, message: str) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
 
 
-def definitions(kind: str, settings: config.AssistantSettings) -> list[dict[str, Any]]:
+def definitions(kind: str, settings: config.AssistantSettings, brief: bool = False) -> list[dict[str, Any]]:
     return [{"name": t.name, "title": t.title, "description": t.description, "inputSchema": t.args.model_json_schema(),
-             "annotations": {"readOnlyHint": t.level == "read", "destructiveHint": False}} for t in tools.offered(kind, settings)]  # fmt: skip
+             "annotations": {"readOnlyHint": t.level == "read", "destructiveHint": False}} for t in tools.offered(kind, settings, brief)]  # fmt: skip
 
 
 def handle(call: tools.Call, message: Any) -> dict[str, Any] | None:
@@ -40,7 +40,7 @@ def handle(call: tools.Call, message: Any) -> dict[str, Any] | None:
     elif method == "tools/list":
         with call.ctx.database.session() as db:
             settings, _ = config.stored(db)
-        result = {"tools": definitions(call.kind, settings)}
+        result = {"tools": definitions(call.kind, settings, call.brief is not None)}
     elif method == "tools/call":
         name, arguments = params.get("name"), params.get("arguments") or {}
         if not isinstance(name, str) or not isinstance(arguments, dict):

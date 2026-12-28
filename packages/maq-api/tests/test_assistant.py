@@ -240,7 +240,7 @@ def test_the_two_kinds_of_chat_are_separate(client: TestClient) -> None:
     research, general = _call(client, "research"), _call(client, "general")
     for name in ("get_scalping_status", "get_paper_trades", "list_research_campaigns", "get_agent_statistics", "prepare_paper_candidate"):
         assert _refused(research, name) == "unknown_tool"
-    for name in ("create_strategy_draft", "propose_backtest", "propose_strategy_registration"):
+    for name in ("create_strategy_draft", "check_everything"):  # the chat that saw results writes no rule
         assert _refused(general, name) == "unknown_tool"
 
 
@@ -398,10 +398,9 @@ def test_the_terminal_event_is_always_the_last_one(client: TestClient, connected
 
 def test_what_the_operator_writes_passes_the_data_rules(client: TestClient, connected: Callable[..., Fake]) -> None:
     fake = connected(_say("x"))
-    research, general = _chat(client, "research"), _chat(client)
+    general = _chat(client)
     assert _send(client, general, "gc_volume rose").json()["error"] == "licensed_data"
-    assert _send(client, research, "it lost on 2026-08-20").json()["error"] == "date_outside_development"
-    assert fake.requests == [] and client.get(f"{URL}/conversations/{research}").json()["messages"] == []
+    assert fake.requests == [] and client.get(f"{URL}/conversations/{general}").json()["messages"] == []
     _end(client, _send(client, general, "why did it lose on 2026-08-20?").json()["turn_id"])
 
 
@@ -409,7 +408,7 @@ def test_permissions_close_never_open(client: TestClient, connected: Callable[..
     connected(_say("x"))
     assert _save(client, model="model-a").status_code == 200
     _ctx(client).assistant._probe = None  # a restart: not tested yet
-    off = {"monitoring": "off", "drafts": "off", "research": "off", "paper": "off"}
+    off = config.closed().model_dump()
     assert _save(client, permissions=off).status_code == 200  # closing needs no connection
     monkeypatch.setattr(connection, "CONNECTION_RELEASED", False)  # a rollback: the stored document is no longer valid
     kept = client.get(f"{URL}/settings").json()["settings"]
@@ -483,11 +482,11 @@ def test_deletion_retention_and_restart(client: TestClient) -> None:
 
 
 # ---------------------------------------------------------------------------------------------------- tasks and approvals
-def _backtest_task(client: TestClient, lab: dict[str, Any]) -> dict[str, Any]:  # noqa: F811
+def _backtest_task(client: TestClient, lab: dict[str, Any], **change: Any) -> dict[str, Any]:  # noqa: F811
     """A prepared backtest of the synthetic laboratory (its inputs are not the production defaults)."""
     with _ctx(client).database.session() as db:
         call = tools.Call(_ctx(client), "research", "c", lab["actor"])
-        made = tasks.prepare(db, call, "backtest", "Backtest: synthetic", "s", _body(lab))
+        made = tasks.prepare(db, call, "backtest", "Backtest: synthetic", "s", {**_body(lab), **change})
     return next(t for t in client.get(f"{URL}/tasks").json()["tasks"] if t["id"] == made["task_id"])
 
 
@@ -506,10 +505,14 @@ def test_an_approved_backtest_runs_through_the_research_campaigns(client: TestCl
         assert campaigns.latest(db, key)[1]["status"] == "running"
         actions = list(db.scalars(select(ConfigAuditEvent.action).where(ConfigAuditEvent.target_id == task["id"])))
     assert actions == ["assistant.task_prepared", "assistant.task_approved"]
+    assert done.json()["progress"]["total"] > 0 and done.json()["link"] == f"/research?campaign={key}"
     assert _approve(client, task).json()["error"] == "task_not_open"
-    second = _backtest_task(client, lab)
+    with pytest.raises(tools.ToolRefused, match="already"):  # the same work twice
+        _backtest_task(client, lab)
+    second = _backtest_task(client, lab, seed=2)
     assert _approve(client, second).json()["error"] == "job_limit"  # one research job at a time
-    assert client.post(f"{URL}/tasks/{task['id']}/withdraw").json()["status"] == "cancelled"
+    assert client.post(f"{URL}/tasks/{task['id']}/withdraw").json()["error"] == "confirm_needed"  # it cannot be resumed
+    assert client.post(f"{URL}/tasks/{task['id']}/withdraw", json={"confirm": True}).json()["state"] == "cancelled"
     with _ctx(client).database.session() as db:
         assert campaigns.latest(db, key)[1]["status"] == "cancelled"
 
@@ -577,7 +580,7 @@ def test_the_server_names_the_strategies_of_a_backtest(client: TestClient, lab: 
     monkeypatch.setattr(campaigns, "resolved_defaults", lambda _: {"development": body["development"], "robustness": body["robustness"],
                                                                    "limits": {"backtests_per_version": 4}, "problems": []})  # fmt: skip
     monkeypatch.setattr(campaign_wizard, "validate", lambda *_, **__: {"valid": True, "problems": []})
-    tools.invoke(_call(client, "research"), "propose_backtest",
+    tools.invoke(_call(client), "propose_backtest",
                  {"name": "Something else entirely", "version_ids": lab["versions"], "reason": "It is worth one counted trial."})  # fmt: skip
     task = client.get(f"{URL}/tasks").json()["tasks"][0]
     with _ctx(client).database.session() as db:
@@ -590,7 +593,7 @@ def test_a_proposal_is_never_executed(client: TestClient) -> None:
     made = tools.invoke(_call(client, chat=None), "prepare_configuration_change",
                         {"title": "Lower the risk", "page": "/settings", "proposal": "Reduce it because of the last week."})  # fmt: skip
     task = client.get(f"{URL}/tasks").json()["tasks"][0]
-    assert task["id"] == made["data"]["task_id"] and task["executable"] is False and task["next_step"] == "/settings"
+    assert task["id"] == made["data"]["task_id"] and task["executable"] is False and task["link"] == "/settings"
     assert _approve(client, task).json()["error"] == "not_executable"
     assert _refused(_call(client, chat=None), "prepare_configuration_change", title="Lower the risk", page="/settings",
                     proposal="Reduce it because of the last week.") == "already_prepared"  # fmt: skip
@@ -622,9 +625,11 @@ def test_a_draft_copies_the_frozen_sections_and_is_registered_only_by_the_operat
     copy = {**idea, "strategy_id": "SF-XAU-M5-AI-002", "exits": template.spec["exits"]}
     assert _refused(call, "create_strategy_draft", **copy) == "same_rules"
     assert tools.invoke(call, "check_strategy_feasibility", {"draft_id": made["draft_id"]})["data"]["stages"]
-    tools.invoke(call, "propose_strategy_registration", {"draft_id": made["draft_id"]})
+    with call.ctx.database.session() as db:  # a waiting registration of the kind the installed release prepares
+        tasks.prepare(db, call, "strategy_registration", "Register it", "s", {"draft_id": made["draft_id"], "spec_sha256": draft.spec_sha256,
+                                                                              "card": {"rules": {"exits": draft.spec["exits"]}}})  # fmt: skip
     task = client.get(f"{URL}/tasks").json()["tasks"][0]
-    assert task["params"]["rules"]["exits"] == draft.spec["exits"]  # the operator sees what is registered
+    assert task["card"]["rules"]["exits"] == draft.spec["exits"]  # the operator sees what is registered
     with call.ctx.database.session() as db:
         assert db.scalar(select(func.count()).select_from(FactoryStrategyVersion)) == before
     done = _approve(client, task)

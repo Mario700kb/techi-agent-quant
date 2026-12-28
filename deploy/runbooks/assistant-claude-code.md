@@ -46,3 +46,13 @@ A new image is built from new reviewed sums, loaded, written into `assistant.env
 
 `docker compose -p techi-assistant --env-file /etc/techi/assistant.env -f <release folder>/compose.assistant.yaml down`. The api goes on; the chat says "not connected".
 To forget the sign-in as well: sign out first, then remove the volume `techi_assistant_claude`.
+
+## Rollback from the AI Control Center to v03.40.0-rc1
+
+No migration is involved, so nothing has to be downgraded. Two things the older release cannot read:
+
+- **Settings:** it refuses the newer settings document and reads every permission as off. The operator saves the settings again if the assistant is to be used.
+- **Tasks:** its task list fails on a task of a new kind (brief, recommendation, review, register and test, campaign action).
+
+Set `TECHI_ASSISTANT=0` with the rollback. The engines, the research pages and the stored tasks are not affected; a campaign that an approval started goes on and is
+managed on the research page.

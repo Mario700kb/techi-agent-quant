@@ -1,0 +1,645 @@
+"""AI Control Center end to end on synthetic data: one chat, a separate research session, one approval, recommendations, quotas.
+
+The provider client is a fake; the research engine, the campaigns, the registry and the approvals are the real ones."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select, update
+
+from maq_api.assistant import config, connection, drafting, service, tasks, tools
+from maq_api.db.models import (
+    AssistantConversation,
+    AssistantTask,
+    ConfigAuditEvent,
+    FactoryStrategyVersion,
+    StrategyDraft,
+)
+from maq_api.research import campaigns
+from maq_api.services import config_versions as cv
+from maq_api.services import research_hypotheses
+
+from .test_assistant import (  # noqa: F401
+    URL,
+    Fake,
+    _approve,
+    _backtest_task,
+    _call,
+    _chat,
+    _ctx,
+    _end,
+    _refused,
+    _save,
+    _say,
+    client,
+    connected,
+)
+from .test_crypto_phase0 import reauth
+from .test_research_campaigns import _body, _drive, lab  # noqa: F401
+
+CANARY = "CANARY-7f3a"
+BRIEF = {"timeframe": "M5", "style": "scalping", "mechanism": "pullback_touch"}
+IDEA = {
+    "strategy_id": "SF-XAU-M5-CC-001",
+    "hypothesis": "A shallow return to the average in a trend is bought by late orders; it is wrong when returns after costs stay below random entries.",
+    "indicators": {"ema21": {"kind": "ema", "period": 21, "source": "close"}, "atr2": {"kind": "atr", "period": 2, "source": "close"}},
+    "entries": [{"side": "buy", "all": [{"left": "low", "op": "le", "right": "ema21"}, {"left": "close", "op": "gt", "right": "ema21"}]}],
+    "exits": {"atr": "atr2", "stop_loss_atr": 1.0, "take_profit_atr": 1.0, "max_bars": 6, "trailing": "none"},
+}
+
+
+@pytest.fixture
+def ready(client: TestClient, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:  # noqa: F811
+    """The laboratory's synthetic datasets take the place of the registered defaults; its first version is the only template."""
+    body = _body(lab)
+    monkeypatch.setattr(campaigns, "resolved_defaults", lambda _: {
+        "development": body["development"], "robustness": body["robustness"], "limits": {"backtests_per_version": 4}, "problems": []})  # fmt: skip
+    monkeypatch.setattr(campaigns, "ai_templates", lambda _: [
+        {"template": lab["versions"][0], "strategy_id": "SF-T-A", "instrument": "XAUUSD", "timeframe": "M5"}])  # fmt: skip
+    known = {sha: {"source_kind": "thirdparty_ticks", "timeframe": "M5"} for sha in (lab["dev"], lab["rob"])}
+    monkeypatch.setattr(drafting, "index_of", lambda _: {**lab["store"].index(), "datasets": known})
+    return lab
+
+
+def _ask(request: connection.TurnRequest, name: str, **arguments: Any) -> dict[str, Any]:
+    answer = request.call_tool(name, arguments)
+    return dict(json.loads(answer["content"][0]["text"]))
+
+
+def _operator(client: TestClient, ready: dict[str, Any], chat: str | None = "c") -> tools.Call:  # noqa: F811
+    return tools.Call(_ctx(client), "general", chat, ready["actor"])
+
+
+def _writes(**change: Any) -> Callable[[connection.TurnRequest], Iterator[connection.RuntimeEvent]]:
+    """A client that talks in the chat and writes a draft in a research session."""
+
+    def script(request: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
+        if request.kind == "research":
+            template = request.text.split("from: ")[1].split(".")[0]
+            seen = [_ask(request, "inspect_strategy", version_id=template), _ask(request, "list_strategies"),
+                    _ask(request, "get_learning_insights", version_id=template), _ask(request, "get_test_inputs")]  # fmt: skip
+            script.seen = json.dumps(seen)  # type: ignore[attr-defined]
+            made = _ask(request, "create_strategy_draft", template_version_id=template, **{**IDEA, **change})
+            script.made = made  # type: ignore[attr-defined]
+            yield connection.RuntimeEvent("text", "It buys a shallow return in a trend.")
+        else:
+            yield connection.RuntimeEvent("session", "s-1")
+            yield connection.RuntimeEvent("text", "fine")
+
+    return script
+
+
+def _task(client: TestClient, task_id: str) -> dict[str, Any]:  # noqa: F811
+    return dict(client.get(f"{URL}/tasks/{task_id}").json())
+
+
+def _until(client: TestClient, task_id: str, *states: str) -> dict[str, Any]:  # noqa: F811
+    until = time.monotonic() + 15
+    while (task := _task(client, task_id))["state"] not in states or client.get(f"{URL}/state").json()["background"] is not None:
+        assert time.monotonic() < until, task
+        time.sleep(0.02)
+    return task
+
+
+def _confirm(client: TestClient, task: dict[str, Any], **change: Any) -> Any:  # noqa: F811
+    return client.post(f"{URL}/tasks/{task['id']}/confirm", json={"params_sha256": task["params_sha256"], **change})
+
+
+def _brief(client: TestClient, chat: str, **change: Any) -> dict[str, Any]:  # noqa: F811
+    made = tools.invoke(_call(client, chat=chat), "propose_research_brief", {**BRIEF, **change})["data"]
+    return _task(client, made["task_id"])
+
+
+# ------------------------------------------------------------------------------------------------------------ from idea to result
+def test_from_the_one_chat_to_a_tested_strategy_and_its_lesson(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any]) -> None:  # noqa: F811
+    fake = connected(_writes())
+    chat = _chat(client)
+    brief = _brief(client, chat)
+    assert brief["state"] == "proposal" and brief["actions"][0] == "confirm" and brief["card"]["brief"]["template"]["strategy_id"] == "SF-T-A"
+    assert client.post(f"{URL}/tasks/{brief['id']}/approve", json={"params_sha256": brief["params_sha256"], **reauth(client)}).status_code == 409
+    assert _confirm(client, brief).status_code == 200
+    brief = _until(client, brief["id"], "draft")
+    draft = brief["result"]["draft_id"]
+    assert brief["card"]["feasibility"]["possible"] is True and brief["card"]["diversity"]["records"]  # the studies of a pullback
+    notice = client.get(f"{URL}/conversations/{chat}").json()["messages"][-1]
+    assert notice["role"] == "notice" and draft in notice["text"]
+
+    _end(client, client.post(f"{URL}/conversations/{chat}/messages", json={"text": "test it"}).json()["turn_id"])
+    assert draft in fake.requests[-1].text and fake.requests[-1].kind == "general"  # the chat's own session learns of it
+
+    made = tools.invoke(_operator(client, ready, chat), "propose_draft_test",
+                        {"draft_id": draft, "reason": "A first counted test of a simple pullback idea."})["data"]  # fmt: skip
+    task = _task(client, made["task_id"])
+    card = task["card"]
+    assert task["state"] == "awaiting_approval" and card["plan"]["runs"] == 4 and card["plan"]["ai_usd"] == 0
+    assert card["trials"]["after"]["n_sel"] == card["trials"]["before"]["n_sel"] + 1 and card["risk"] and card["rules"]["exits"]["max_bars"] == 6
+    with _ctx(client).database.session() as db:
+        versions = db.scalar(select(func.count()).select_from(FactoryStrategyVersion))
+    assert versions == 2  # nothing is registered before the approval
+    done = _approve(client, task)
+    assert done.status_code == 200, done.text
+    assert done.json()["state"] == "running" and done.json()["result"]["hypothesis"] == "h-0001"
+    with _ctx(client).database.session() as db:
+        said = research_hypotheses.listing(db)[0]
+    assert said["content"]["status"] == "under_test" and said["content"]["applies_to"] == [done.json()["result"]["version_id"]]
+
+    _drive(client, ready, done.json()["result"]["campaign"])
+    ended = _task(client, task["id"])
+    assert ended["state"] == "completed" and ended["outcome"] in ("candidate_found", "no_candidate", "inconclusive")
+    assert ended["progress"] is None and _task(client, brief["id"])["state"] == "draft"
+    seen = tools.invoke(_call(client, chat=chat), "get_research_campaign", {"campaign": done.json()["result"]["campaign"]})["data"]
+    assert seen["status"] == "completed" and seen["budget"]["spent_usd"] == 0
+    assert client.get(f"{URL}/state").json()["quotas"]["tests"]["used"] == 1
+
+
+def _where(text: str, word: str) -> str:
+    at = text.find(word)
+    return f"{word}: ...{text[max(0, at - 90):at + 90]}..."
+
+
+def test_nothing_of_the_chat_reaches_the_research_session(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any]) -> None:  # noqa: F811
+    script = _writes()
+    fake = connected(script)
+    chat = client.post(f"{URL}/conversations", json={"kind": "general", "title": f"title {CANARY}"}).json()["id"]
+    _end(client, client.post(f"{URL}/conversations/{chat}/messages", json={"text": f"it lost on 2026-08-20, {CANARY}"}).json()["turn_id"])
+    advice = _advice(client, chat, title=f"Study the pullback {CANARY}", evidence=f"Lost 9 of 10 positions, {CANARY}")
+    brief = _brief(client, chat, recommendation_id=advice)
+    assert _confirm(client, brief).status_code == 200
+    _until(client, brief["id"], "draft")
+    request = next(r for r in fake.requests if r.kind == "research")
+    everything = json.dumps([request.text, request.instructions, request.history, request.page, request.tools]) + script.seen  # type: ignore[attr-defined]
+    for marker in (CANARY, chat, advice, brief["id"], "2026-08", "propose_recommendation", "Lost 9"):
+        assert everything.find(marker) < 0, _where(everything, marker)
+    assert request.resume is None and request.history == "" and request.page is None and request.conversation_id != chat
+    assert {t["name"] for t in request.tools} == set(tools.BRIEF_TOOLS)
+    for name in ("get_scalping_period", "propose_draft_test", "propose_backtest", "search_studies", "list_recommendations"):
+        assert request.call_tool(name, {})["isError"]
+    assert request.instructions.count("development evidence only") == 1
+    with _ctx(client).database.session() as db:  # and the session leaves no chat behind
+        assert db.scalar(select(func.count()).select_from(AssistantConversation)) == 1
+
+
+@pytest.mark.parametrize(("change", "code"), [
+    ({"entries": [{"side": "buy", "all": [{"left": "close", "op": "gt", "right": "open"}]}]}, "other_mechanism"),
+    ({"exits": {**IDEA["exits"], "max_bars": 200}}, "outside_style"),  # type: ignore[dict-item]
+])  # fmt: skip
+def test_the_draft_must_be_the_idea_of_the_brief(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any],  # noqa: F811
+                                                 change: dict[str, Any], code: str) -> None:  # fmt: skip
+    script = _writes(**change)
+    connected(script)
+    brief = _brief(client, _chat(client))
+    _confirm(client, brief)
+    ended = _until(client, brief["id"], "failed")
+    assert script.made["refused"] == code and ended["reason"] == "no_draft" and ended["result"]["explanation"]  # type: ignore[attr-defined]
+    assert client.get(f"{URL}/state").json()["quotas"]["drafts"]["used"] == 0
+
+
+def test_a_brief_takes_no_free_text(client: TestClient, ready: dict[str, Any]) -> None:  # noqa: F811
+    call = _call(client)
+    for wrong in ({"note": "buy at 4123"}, {"mechanism": "buy after a loss"}, {"style": "swing"}, {"timeframe": "M1"}, {"instrument": "EURUSD"}):
+        assert _refused(call, "propose_research_brief", **{**BRIEF, **wrong}) == "invalid_arguments"
+    assert _refused(call, "propose_research_brief", **{**BRIEF, "timeframe": "H1"}) == "style_timeframe"
+    assert _refused(call, "propose_research_brief", **{**BRIEF, "timeframe": "M15", "style": "intraday"}) == "no_template"
+
+
+def test_a_session_waits_for_the_answer_and_is_stopped_with_its_task(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any]) -> None:  # noqa: F811
+    hold, inside, write = threading.Event(), threading.Event(), threading.Event()
+
+    def script(request: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
+        if request.kind == "research":
+            inside.set()
+        (write if request.kind == "research" else hold).wait(10)
+        yield connection.RuntimeEvent("text", "x")
+
+    connected(script)
+    chat = _chat(client)
+    turn = client.post(f"{URL}/conversations/{chat}/messages", json={"text": "hello"}).json()["turn_id"]
+    brief = _brief(client, chat)
+    assert _confirm(client, brief).json()["state"] == "approved" and not inside.wait(0.2)
+    hold.set()
+    _end(client, turn)
+    assert inside.wait(10)
+    state = client.get(f"{URL}/state").json()
+    assert state["background"]["task_id"] == brief["id"] and state["active_turn"] is None
+    busy = client.post(f"{URL}/conversations/{chat}/messages", json={"text": "and now?"})
+    assert busy.json()["error"] == "turn_running"
+    assert client.post(f"{URL}/tasks/{brief['id']}/withdraw").json()["state"] == "cancelled"
+    assert client.get(f"{URL}/state").json()["background"] is None
+    write.set()
+    assert _task(client, brief["id"])["state"] == "cancelled"
+
+
+def test_a_restart_never_repeats_a_session_and_a_limit_only_pauses_it(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any]) -> None:  # noqa: F811
+    limit = [True]
+
+    def script(request: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
+        if limit[0]:
+            yield connection.RuntimeEvent("limit", resets_at=datetime.now(UTC) + timedelta(hours=1))
+            return
+        yield from _writes()(request)
+
+    fake = connected(script)
+    brief = _brief(client, _chat(client))
+    _confirm(client, brief)
+    paused = _until(client, brief["id"], "blocked")
+    assert paused["reason"] == "usage_limit" and len(fake.requests) == 1
+    limit[0], me = False, _ctx(client).assistant
+    me.write_next_draft()
+    assert len(fake.requests) == 1  # still limited: nothing is sent
+    me._limited_until = None
+    me.write_next_draft()
+    _until(client, brief["id"], "draft")
+
+    with _ctx(client).database.session() as db:
+        db.execute(update(AssistantTask).where(AssistantTask.id == brief["id"]).values(status="running", result=None))
+    me.recover()
+    assert (_task(client, brief["id"])["state"], _task(client, brief["id"])["reason"]) == ("failed", "interrupted")
+    assert len([r for r in fake.requests if r.kind == "research"]) == 2
+
+
+# -------------------------------------------------------------------------------------------------------------------- approvals
+def test_an_approval_belongs_to_one_release_and_one_version_of_the_settings(client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811
+    task = _backtest_task(client, lab)
+    assert _save(client, language="sq").status_code == 200
+    seen = _task(client, task["id"])
+    assert seen["state"] == "blocked" and seen["reason"] == "platform_changed" and "approve" not in seen["actions"]
+    assert _approve(client, task).json()["error"] == "platform_changed"
+    with _ctx(client).database.session() as db:
+        said = [r.summary for r in db.scalars(select(ConfigAuditEvent).where(ConfigAuditEvent.action == "assistant.approval_refused"))]
+        assert said == ["approval refused: platform_changed"] and campaigns.listing(db) == []
+
+
+def test_two_approvals_at_the_same_time_run_the_work_once(client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811
+    task, ctx, answers = _backtest_task(client, lab), _ctx(client), []
+
+    def decide() -> None:
+        try:
+            with ctx.database.session() as db:
+                answers.append(tasks.approve(db, ctx, task["id"], task["params_sha256"], lab["actor"])["state"])
+        except Exception as error:
+            answers.append(getattr(error, "code", type(error).__name__))
+
+    threads = [threading.Thread(target=decide) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert answers.count("running") == 1 and len(answers) == 4, answers
+    with ctx.database.session() as db:
+        assert len(campaigns.listing(db)) == 1
+
+
+def test_a_changed_draft_and_a_paid_campaign_are_refused(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any],  # noqa: F811
+                                                         monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    connected(_writes())
+    brief = _brief(client, _chat(client))
+    _confirm(client, brief)
+    draft = _until(client, brief["id"], "draft")["result"]["draft_id"]
+    call = _operator(client, ready)
+    made = tools.invoke(call, "propose_draft_test", {"draft_id": draft, "reason": "A first counted test of this idea."})["data"]
+    with _ctx(client).database.session() as db:
+        row = db.get(StrategyDraft, draft)
+        assert row is not None
+        row.spec_sha256 = "0" * 64
+    assert _approve(client, _task(client, made["task_id"])).json()["error"] == "draft_changed"
+    monkeypatch.setattr(tasks, "may_spend", lambda _: True)
+    key = _started(client, ready)
+    with _ctx(client).database.session() as db:
+        campaigns.act(db, ready["actor"], key, "pause")
+    assert _refused(call, "propose_campaign_action", campaign=key, action="resume") == "paid_campaign"
+
+
+def _started(client: TestClient, lab: dict[str, Any]) -> str:  # noqa: F811
+    with _ctx(client).database.session() as db:
+        key = str(campaigns.create(db, lab["actor"], _body(lab))["key"])
+        campaigns.act(db, lab["actor"], key, "start")
+    return key
+
+
+def test_a_paused_campaign_reads_paused_and_goes_on_after_an_approval(client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811
+    done = _approve(client, _backtest_task(client, lab)).json()
+    key, call = done["result"]["campaign"], _call(client)
+    for action, state in (("pause", "blocked"), ("resume", "running")):
+        made = tools.invoke(call, "propose_campaign_action", {"campaign": key, "action": action})["data"]
+        assert _approve(client, _task(client, made["task_id"])).status_code == 200
+        assert _task(client, done["id"])["state"] == state
+    assert _refused(call, "propose_campaign_action", campaign=key, action="resume") == "not_possible"
+    assert _refused(call, "propose_campaign_action", campaign=key, action="recovery") == "not_finished"
+
+
+# --------------------------------------------------------------------------------------------------------- quotas and permissions
+def test_the_operator_chooses_the_quotas_and_nothing_gives_them_back(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any]) -> None:  # noqa: F811
+    connected(_writes())
+    first = client.get(f"{URL}/settings").json()
+    assert (first["settings"]["drafts_per_day"], first["settings"]["tests_per_week"]) == (5, 5)
+    assert _save(client, drafts_per_day=1, tests_per_week=0).status_code == 200
+    assert _save(client, drafts_per_day=99).json()["error"] == "invalid_settings"
+    chat = _chat(client)
+    brief, second = _brief(client, chat), _brief(client, chat, mechanism="band_fade")
+    _confirm(client, brief)
+    draft = _until(client, brief["id"], "draft")["result"]["draft_id"]
+    with _ctx(client).database.session() as db:
+        db.delete(db.get(StrategyDraft, draft))
+    assert client.get(f"{URL}/state").json()["quotas"]["drafts"] == {"used": 1, "limit": 1, "window": "24h"}
+    assert _confirm(client, second).json()["error"] == "draft_quota"
+    assert _refused(_call(client), "propose_research_brief", **{**BRIEF, "mechanism": "failed_break"}) == "draft_quota"
+    with pytest.raises(tools.ToolRefused) as full:
+        tools.invoke(_call(client), "propose_backtest",
+                     {"name": "again", "version_ids": ready["versions"][:1], "reason": "Worth one more counted trial."})  # fmt: skip
+    assert full.value.code == "test_quota"
+    task = _backtest_task(client, ready)
+    assert _approve(client, task).json()["error"] == "test_quota"
+
+
+def test_settings_from_before_the_modules_keep_what_was_closed(client: TestClient) -> None:  # noqa: F811
+    old = {"monitoring": "allowed", "drafts": "off", "research": "approval", "paper": "off"}
+    assert _save(client, permissions=old).status_code == 200
+    now = client.get(f"{URL}/settings").json()
+    assert now["settings"]["permissions"] == {"system": "allowed", "trading": "allowed", "record": "allowed", "drafts": "off",
+                                              "recommendations": "off", "research": "approval", "paper": "off"}  # fmt: skip
+    assert now["profile"] == "custom"
+    for name, values in now["options"]["profiles"].items():
+        assert _save(client, permissions=values).json()["profile"] == name
+    with _ctx(client).database.session() as db:  # the stored document of the installed release
+        row = db.scalar(select(cv.ConfigVersion).where(cv.ConfigVersion.kind == config.KIND).order_by(cv.ConfigVersion.version).limit(1))
+        assert row is not None
+        config.AssistantSettings.model_validate({**row.content, "permissions": {**old, "monitoring": "off"}})
+
+
+def test_each_module_closes_only_its_own_tools(client: TestClient) -> None:  # noqa: F811
+    closed = {**config.PROFILES["operator"], "trading": "off"}
+    assert _save(client, permissions=closed).status_code == 200
+    call = _call(client)
+    for tool in tools.TOOLS:
+        if "general" in tool.kinds and tool.args is tools.NoArgs:
+            if tool.permission == "trading":
+                assert _refused(call, tool.name) == "permission_off"
+            else:
+                tools.invoke(call, tool.name, {})
+    observer = {t.name for t in tools.offered("general", config.AssistantSettings(permissions=config.Permissions(**config.PROFILES["observer"])))}  # type: ignore[arg-type]
+    assert not observer & {"propose_research_brief", "propose_draft_test", "propose_backtest", "propose_campaign_action", "prepare_paper_candidate"}
+
+
+# -------------------------------------------------------------------------------------------------------------- recommendations
+ADVICE: dict[str, Any] = {
+    "title": "Read the refusals of the tick stream", "category": "system", "priority": "medium",
+    "problem": "Refused signals are not followed after a reconnect.", "evidence": "One status read, no sample of its own.",
+    "sources": [{"kind": "tool", "ref": "get_system_status"}], "cause": {"text": "The counter restarts.", "certainty": "suspected"},
+    "improvement": "Keep the counter over a reconnect of the stream.", "expected_effect": "The reason of a quiet hour can be read.",
+    "uncertainty": "high", "technical_risk": "Low, one counter.", "effort": "small", "cost": "No AI cost.",
+    "test_method": "Reconnect in a test and compare the counters.", "operator_action": "Decide if it is worth a change.",
+}  # fmt: skip
+
+
+def _advice(client: TestClient, chat: str | None = "c", **change: Any) -> str:  # noqa: F811
+    call = _call(client, chat=chat)
+    tools.invoke(call, "get_system_status", {})
+    return str(tools.invoke(call, "propose_recommendation", {**ADVICE, **change})["data"]["task_id"])
+
+
+def test_a_recommendation_is_decided_and_followed_to_its_end(client: TestClient) -> None:  # noqa: F811
+    advice = _advice(client)
+    assert client.get(f"{URL}/tasks").json()["tasks"] == []
+    listed = client.get(f"{URL}/tasks", params={"group": "recommendations"}).json()["tasks"][0]
+    assert listed["id"] == advice and listed["state"] == "proposal" and listed["recommendation"]["sources"][0]["title"] == "System status"
+    state = client.get(f"{URL}/state").json()
+    assert (state["waiting_approval"], state["open_recommendations"]) == (0, 1)
+    assert client.post(f"{URL}/tasks/{advice}/outcome", json={"outcome": "worked"}).json()["error"] == "not_accepted"
+    assert _confirm(client, listed).json()["state"] == "accepted"
+    ended = client.post(f"{URL}/tasks/{advice}/outcome", json={"outcome": "did_not_work", "note": "The counter was not the cause."}).json()
+    assert ended["recommendation"]["result"]["source"] == "operator"
+    before = tools.invoke(_call(client), "list_recommendations", {})["data"]
+    assert before["outcomes"]["did_not_work"] == 1 and before["recommendations"][0]["outcome_note"] == "The counter was not the cause."
+    with pytest.raises(tools.ToolRefused, match="did_not_work"):  # the same advice again, slightly reworded
+        _advice(client, title="Read the refusals of the tick streams")
+    assert client.post(f"{URL}/tasks/{advice}/archive").json()["state"] == "archived"
+
+
+def test_a_recommendation_without_checked_evidence_is_refused(client: TestClient) -> None:  # noqa: F811
+    call = _call(client)
+    assert _refused(call, "propose_recommendation", **ADVICE) == "unknown_source"  # the tool never answered in this chat
+    tools.invoke(call, "get_system_status", {})
+    for sources in ([{"kind": "knowledge", "ref": "no-such-study"}], [{"kind": "campaign", "ref": "rc-9999"}], [{"kind": "task", "ref": "0" * 32}]):
+        assert _refused(call, "propose_recommendation", **{**ADVICE, "sources": sources}) == "unknown_source"
+    wrong = ({"sources": []}, {"uncertainty": "insufficient_evidence", "cause": {"text": "It is so.", "certainty": "confirmed"}},
+             {"category": "strategy"}, {"category": "trading", "priority": "high", "uncertainty": "insufficient_evidence"})  # fmt: skip
+    for change in wrong:
+        assert _refused(call, "propose_recommendation", **{**ADVICE, **change}) == "invalid_arguments"
+    assert _refused(call, "propose_recommendation", **{**ADVICE, "evidence": "gc_volume was high in the sample"}) == "licensed_data"
+    weak = tools.invoke(call, "propose_recommendation", {**ADVICE, "sources": [], "uncertainty": "insufficient_evidence"})["data"]
+    assert _task(client, weak["task_id"])["recommendation"]["uncertainty"] == "insufficient_evidence"
+
+
+def test_a_closed_idea_needs_a_difference(client: TestClient) -> None:  # noqa: F811
+    call = _call(client)
+    tools.invoke(call, "get_system_status", {})
+    idea = {**ADVICE, "title": "Try an opening range break again", "category": "strategy", "mechanism": "session_range_break", "timeframe": "M5"}
+    assert _refused(call, "propose_recommendation", **idea) == "tested_and_failed"
+    made = tools.invoke(call, "propose_recommendation", {**idea, "difference": "It trades the failure of the break and not the break, with another exit."})
+    closed = _task(client, made["data"]["task_id"])["recommendation"]["related_studies"]
+    assert any(r["status"] in ("NO_GO", "REJECTED", "FAIL") for r in closed)
+
+
+def test_a_test_ends_the_recommendation_it_came_from(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any]) -> None:  # noqa: F811
+    connected(_writes())
+    chat = _chat(client)
+    advice = _advice(client, chat)
+    brief = _brief(client, chat, recommendation_id=advice)
+    _confirm(client, brief)
+    draft = _until(client, brief["id"], "draft")["result"]["draft_id"]
+    made = tools.invoke(_operator(client, ready, chat), "propose_draft_test", {"draft_id": draft, "reason": "The test of the recommendation."})["data"]
+    done = _approve(client, _task(client, made["task_id"])).json()
+    assert done["related"]["recommendation_id"] == advice
+    assert _task(client, advice)["recommendation"]["result"] is None and _task(client, advice)["related"]["task_ids"] == [done["id"], brief["id"]]
+    _drive(client, ready, done["result"]["campaign"])
+    end, test = _task(client, advice)["recommendation"]["result"], _task(client, done["id"])["outcome"]
+    assert end["source"] == "campaign" and end["outcome"] == ("did_not_work" if test == "no_candidate" else "undetermined")
+
+
+def test_the_review_of_a_session_is_the_operators_click(client: TestClient, connected: Callable[..., Fake]) -> None:  # noqa: F811
+    review = {"session": "2026-12-24", "facts": [{"text": "No position was opened.", "source": "get_session_review"}], "hypotheses": [],
+              "defects": [], "insufficient": [{"text": "Results of the day", "n": 0}], "learned": [], "improvements": [],
+              "next_step": "Look again after a session with trades."}  # fmt: skip
+    said: list[Any] = []
+
+    def script(request: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
+        said.append(_ask(request, "save_session_review", **review))
+        said.append(_ask(request, "get_session_review"))
+        said.append(_ask(request, "save_session_review", **review))
+        yield connection.RuntimeEvent("text", "done")
+
+    fake = connected(script)
+    chat = _chat(client)
+    sent = client.post(f"{URL}/conversations/{chat}/messages", json={"text": "Review the day", "intent": "session_review", "session": "2026-12-24"})
+    _end(client, sent.json()["turn_id"])
+    assert said[0]["refused"] == "unknown_source" and "data" in said[1] and said[2]["data"]["stored"] is True, said
+    assert "get_session_review" in fake.requests[0].text and "2026-12-24" in fake.requests[0].text
+    messages = client.get(f"{URL}/conversations/{chat}").json()["messages"]
+    assert messages[0]["text"] == "Review the day" and messages[1]["refused"] == ["save_session_review"]
+    stored = client.get(f"{URL}/tasks", params={"group": "recommendations"}).json()["tasks"][0]
+    assert stored["kind"] == "session_review" and stored["state"] == "completed" and stored["review"]["next_step"] == review["next_step"]
+    assert client.get(f"{URL}/state").json()["open_tasks"] == 0
+
+
+def test_a_task_can_be_talked_about(client: TestClient, connected: Callable[..., Fake]) -> None:  # noqa: F811
+    fake = connected(_say("x"))
+    advice, chat = _advice(client), _chat(client)
+    body = {"text": "why?", "about": advice, "focus": "rc-0042"}
+    _end(client, client.post(f"{URL}/conversations/{chat}/messages", json=body).json()["turn_id"])
+    told = fake.requests[0].text
+    assert "Keep the counter over a reconnect" in told and "rc-0042" in told and told.endswith("why?")
+    assert client.post(f"{URL}/conversations/{chat}/messages", json={**body, "about": "0" * 32}).status_code == 404
+
+
+def test_older_tasks_can_be_read(client: TestClient) -> None:  # noqa: F811
+    for n in range(3):
+        tools.invoke(_call(client), "prepare_configuration_change",
+                     {"title": f"Change number {n}", "page": "/settings", "proposal": f"The proposal with the number {n}."})  # fmt: skip
+    first = client.get(f"{URL}/tasks", params={"limit": 2}).json()
+    rest = client.get(f"{URL}/tasks", params={"limit": 2, "before": first["tasks"][-1]["created_at"]}).json()
+    assert first["more"] is True and rest["more"] is False and [t["title"][-1] for t in (*first["tasks"], *rest["tasks"])] == ["2", "1", "0"]
+    assert service.TOOL_CALLS >= 25
+
+
+def test_the_review_keeps_the_research_record_closed_when_it_is(client: TestClient) -> None:  # noqa: F811
+    ask = {"session": "2026-12-24"}
+    assert "unavailable" not in tools.invoke(_call(client), "get_session_review", ask)["data"]["research"]
+    assert _save(client, permissions={**config.PROFILES["operator"], "record": "off"}).status_code == 200
+    seen = tools.invoke(_call(client), "get_session_review", ask)["data"]
+    assert seen["research"] == {"unavailable": "permission_off"} and {"part": "research", "code": "permission_off"} in seen["unavailable"]
+
+
+# ------------------------------------------------------------------------------------------------ findings of the independent review
+def test_an_earlier_research_chat_can_only_be_read(client: TestClient, connected: Callable[..., Fake]) -> None:  # noqa: F811
+    fake = connected(_say("x"))
+    assert client.post(f"{URL}/conversations", json={"kind": "research"}).status_code == 422
+    with _ctx(client).database.session() as db:
+        old = service.create(db, None, "research", "Old")["id"]
+    for body in ({"text": "write a draft"}, {"text": "write a draft", "about": _advice(client)}, {"text": "x", "intent": "session_review"}):
+        assert client.post(f"{URL}/conversations/{old}/messages", json=body).json()["error"] == "chat_closed"
+    assert fake.requests == [] and client.get(f"{URL}/conversations/{old}").json()["messages"] == []
+
+
+def test_a_brief_that_waited_too_long_holds_nothing(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any]) -> None:  # noqa: F811
+    def limited(_: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
+        yield connection.RuntimeEvent("limit", resets_at=datetime.now(UTC) + timedelta(hours=30))
+
+    connected(limited)
+    assert _save(client, drafts_per_day=1).status_code == 200
+    chat = _chat(client)
+    brief = _brief(client, chat)
+    _confirm(client, brief)
+    _until(client, brief["id"], "blocked")
+    assert _refused(_call(client), "propose_research_brief", **BRIEF) == "draft_quota"
+    with _ctx(client).database.session() as db:
+        db.execute(update(AssistantTask).where(AssistantTask.id == brief["id"]).values(expires_at=datetime.now(UTC) - timedelta(minutes=1)))
+    assert _task(client, brief["id"])["state"] == "expired"
+    assert _brief(client, chat)["state"] == "proposal"
+
+
+def test_one_draft_has_one_first_test(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any]) -> None:  # noqa: F811
+    connected(_writes())
+    brief = _brief(client, _chat(client))
+    _confirm(client, brief)
+    draft, call = _until(client, brief["id"], "draft")["result"]["draft_id"], _operator(client, ready)
+    made = tools.invoke(call, "propose_draft_test", {"draft_id": draft, "reason": "A first counted test of this idea."})["data"]
+    first = _task(client, made["task_id"])
+    assert _refused(call, "propose_draft_test", draft_id=draft, reason="The same test with another reason.") == "already_prepared"
+    with _ctx(client).database.session() as db:  # the same work that got past the preparation
+        row = db.get(AssistantTask, first["id"])
+        assert row is not None
+        again = tasks.add(db, call, row.kind, "Again", "s", {**row.params, "reason": "again"}, tasks.OPEN, row.expires_at).id
+    assert _approve(client, first).status_code == 200
+    _drive(client, ready, _task(client, first["id"])["result"]["campaign"])
+    assert _approve(client, _task(client, again)).json()["error"] == "already_registered"
+    with _ctx(client).database.session() as db:
+        assert len(research_hypotheses.listing(db)) == 1 and len(campaigns.listing(db)) == 1
+
+
+def test_a_later_cancelled_test_hides_no_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    ends = {"rc-0001": ("completed", campaigns.NO_CANDIDATE), "rc-0002": ("cancelled", None), "rc-0003": ("completed", "INCONCLUSIVE")}
+    monkeypatch.setattr(tasks, "_campaign", lambda _, key: ends[key])
+    rows = [AssistantTask(kind="register_and_test", params={}, result={"campaign": k}) for k in ("rc-0003", "rc-0002", "rc-0001")]
+    advice = AssistantTask(kind="recommendation", params={}, result=None)
+    assert [tasks._verdict(None, advice, r)["outcome"] for r in (rows, rows[:2], rows[1:2])] == ["did_not_work", "undetermined", "not_tested"]  # type: ignore[arg-type, index]
+
+
+def test_a_session_that_cannot_start_ends_and_blocks_nothing(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any],  # noqa: F811
+                                                             monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    connected(_say("still here"))
+
+    def broken(_: Any) -> str:
+        raise ValueError("a mechanism this release does not have")
+
+    monkeypatch.setattr(drafting, "session_text", broken)
+    chat = _chat(client)
+    brief = _brief(client, chat)
+    _confirm(client, brief)
+    assert _until(client, brief["id"], "failed")["reason"] == "runtime_failed"
+    assert client.post(f"{URL}/conversations/{chat}/messages", json={"text": "hello"}).status_code == 202
+
+
+@pytest.mark.parametrize("drafted", [False, True])
+def test_a_restart_of_the_api_is_not_the_operators_word(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any], drafted: bool) -> None:  # noqa: F811
+    inside, hold = threading.Event(), threading.Event()
+
+    def script(request: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
+        if drafted:
+            yield from _writes()(request)
+        inside.set()
+        hold.wait(10)
+        yield connection.RuntimeEvent("text", "late")
+
+    connected(script)
+    brief = _brief(client, _chat(client))
+    _confirm(client, brief)
+    assert inside.wait(10)
+    _ctx(client).assistant.stop()
+    hold.set()
+    seen = _task(client, brief["id"])
+    if drafted:
+        assert seen["state"] == "draft" and seen["result"]["draft_id"] and seen["card"]["diversity"]["level"] == "not_checked"
+    else:
+        assert (seen["state"], seen["reason"]) == ("failed", "interrupted")
+
+
+def test_a_draft_is_kept_when_the_register_cannot_be_read(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any],  # noqa: F811
+                                                          monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    from maq_api.research import knowledge
+
+    connected(_writes())
+    brief = _brief(client, _chat(client))
+
+    def broken(*_: Any, **__: Any) -> Any:
+        raise knowledge.KnowledgeError("broken")
+
+    monkeypatch.setattr(knowledge, "related_to", broken)
+    _confirm(client, brief)
+    seen = _until(client, brief["id"], "draft")
+    assert seen["result"]["draft_id"] and seen["card"]["diversity"]["level"] == "not_checked"
+
+
+def test_a_closed_idea_needs_a_difference_in_every_category(client: TestClient) -> None:  # noqa: F811
+    call = _call(client)
+    tools.invoke(call, "get_system_status", {})
+    idea = {**ADVICE, "title": "Study the opening range again", "category": "research", "mechanism": "session_range_break", "timeframe": "M5"}
+    assert _refused(call, "propose_recommendation", **idea) == "tested_and_failed"
+
+
+def test_events_of_a_closed_module_stay_out_of_the_review(client: TestClient) -> None:  # noqa: F811
+    assert _save(client, permissions={**config.PROFILES["operator"], "system": "off"}).status_code == 200
+    seen = tools.invoke(_call(client), "get_session_review", {"session": "2026-12-24"})["data"]
+    assert seen["system_events"] == {"unavailable": "permission_off"}
+
+
+@pytest.mark.parametrize("text", ["4123.5", "4,123.25", "4123.123456", "104123.50"])
+def test_a_price_in_a_text_is_replaced(text: str) -> None:
+    assert tools._texts({"m": f"the swing at {text} held"}) == {"m": "the swing at [price] held"}

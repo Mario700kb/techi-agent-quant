@@ -1245,9 +1245,9 @@ Doc: `docs/phase-3/SCALPING_EXPERIMENTAL_PAPER.md`; live ticks: `docs/architectu
   keep their behaviour and hash; `ScalpingConfig` is unchanged by it. The shadow (`scalping/shadow.py`) runs the same
   engine on its own SQLite file only, while no official version 4 runs; never pool its results.
 
-## Global AI assistant (OD-58, OD-59)
+## Global AI assistant (OD-58, OD-59, OD-60)
 
-Doc: `docs/phase-3/AI_ASSISTANT.md`.
+Docs: `docs/phase-3/AI_ASSISTANT.md`, `docs/phase-3/AI_CONTROL_CENTER.md`.
 - `maq_api.assistant` reads and prepares, never decides. `connection.CONNECTION_RELEASED` is `Final = True` for the operator's own subscription only (OD-59);
   `API_BILLING_RELEASED` stays False. Never add a fallback to paid use or another model, an API key, or a model that can use paid credits without asking (Fable).
 - Claude runs in its own container (`docker/assistant/runner.py`, `compose.assistant.yaml`): the unmodified official program without built-in tools. The api opens every
@@ -1255,9 +1255,13 @@ Doc: `docs/phase-3/AI_ASSISTANT.md`.
   A new program version is a new pair of reviewed sums plus a run of `tests/test_assistant_runner.py` and one real answer.
 - `tools.invoke` is the only entrance. A tool calls an existing service, returns an allow-list projection (`pick`) without price levels, and reads the permission from the stored
   settings at the call. Never add a tool for an order, an engine, a limit, a permission, a shell, SQL or a file.
-- A `general` chat may read PAPER results and writes nothing into research; a `research` chat passes `research.firewall` as generator-facing in both directions. Never give one tool to both
-  worlds when its answer holds a result, verdict or date.
-- An approval is a decision on an `assistant_tasks` row: fresh password + code, `params_sha256`, expiry, compare-and-set, audit. The work runs through `research.campaigns` / `factory.registry`.
+- The chat (`general`) has seen results, so it never writes a rule. A draft is written by a separate session (`drafting.session_text`): closed values only, never a text, title, id or result of the chat; it is
+  never stored or resumed and passes `research.firewall` in both directions. Never give one tool to both worlds when its answer holds a result, verdict or date. `test_ai_control_center.py` plants marker texts.
+- An approval is a decision on an `assistant_tasks` row: fresh password + code, `params_sha256` (bound to the release and the settings version), expiry, compare-and-set, audit. The work runs through
+  `research.campaigns` / `factory.registry`. Briefs and recommendations are confirmed without a code because they start no trial.
+- The quotas (`drafts_per_day`, `tests_per_week`) are the operator's settings, counted from the audit chain and the decided tasks. They never replace the counting of trials, a gate or a budget.
+- A recommendation or a review is a task kind, never a second list or a second learning module. Its sources are checked by the server; "worked" is written by the operator only.
+- `research/knowledge_register.json`: a record quotes its source; a changed source section fails `tests/test_knowledge_documents.py` until the record is reviewed. COMEX records carry a status, never a digit.
 - Dashboard: one "AI" button (`components/assistant/dock.tsx`), closed at every load, never opened by the page itself. The open drawer never covers a stop, a control banner or
   the page header (a phone excepted: there it is the whole window); a new stop or banner carries `data-keep="stop"`. The assistant's text is shown as text: no HTML, image or link.
 - `POST .../stop` and `.../withdraw`, never "cancel" in a path (`ORDERISH`). The assistant must never stop the api from starting.

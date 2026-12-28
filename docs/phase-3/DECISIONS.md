@@ -1166,6 +1166,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-52 | P1 | Scalping PAPER: a quicker trend and a checked entry (protocol 6) | OD-49, AQ #31 | **DECIDED 2026-12-24** (operator): PAPER only; it starts with the operator's activation; [details](#od-52) |
 | OD-58 | P1 | Global AI assistant: tools, approvals, settings; which provider route | D-33, 3.1B OD-1 | **PARTLY DECIDED 2026-12-28** (operator): development approved; the provider route is OD-59; installed the same day; **open:** the review of the Figma states; [details](#od-58) |
 | OD-59 | P1 | Claude for the assistant: the official program on the server with the operator's subscription | OD-58 | **DECIDED 2026-12-28** (operator): server-side Claude Code, no API key, no paid API use; installed the same day; **open:** the operator's sign-in; [details](#od-59) |
+| OD-60 | P1 | AI Control Center: the research cycle, knowledge, recommendations and quotas from the one chat | OD-58, OD-59 | **DECIDED 2026-12-28** (operator): development approved with conditions; the installation is approved separately; [details](#od-60) |
 | OD-57 | P2 | Closing general development; edge discovery, cycle 1 | OD-56, OD-07 (stays open) | **DECIDED 2026-12-27** (operator): one volatility run (**NO-GO**), research by mechanism first; no candidate; v03.38.0-rc2 installed, technical phase closed; [details](#od-57) |
 | OD-56 | P2 | From general development to measuring value: a probability in every AI answer, one volatility check, no new modules | OD-07 (stays open), OD-55 | **DECIDED 2026-12-27** (operator): developed in LAB; no installation and no historical run; [details](#od-56) |
 | OD-55 | P2 | Multi-asset: history export, 7 swap nights, first study written | OD-54 | **DECIDED 2026-12-27** (operator): export for internal research and the swap correction; the study was approved and run once the same day: **NO-GO**; [details](#od-55) |
@@ -1930,6 +1931,18 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Built:** [AI_ASSISTANT.md](AI_ASSISTANT.md).
 - **The provider route** was open here and is decided in [OD-59](#od-59).
 - **Installed on 2026-12-28** with [v03.40.0-rc1](../evidence/deploy/V03400_RC1_DEPLOYMENT.json). **Open:** the review of the Figma states.
+
+<a id="od-60"></a>
+### OD-60 · [P1] AI Control Center: development approved with conditions (2026-12-28)
+
+- **Operator decision (2026-12-28, written):** the five steps of [AI_CONTROL_CENTER.md](AI_CONTROL_CENTER.md) may be developed in `techi/development`. First the six defects; a stop must stay
+  reachable on every screen, not only after closing the drawer. The register holds the full authorized record, without protected or licensed material.
+- **Drafts:** written in a separate session that sees nothing of the chat; the check for diversity afterwards reads the whole record.
+- **Quotas:** 5 drafts a day and 5 tests a week to begin with, changed by the operator in the settings, never fixed in code. They never replace the counting of trials or a validation protocol.
+- **Paid campaigns** stay on the research page; the chat reads their state, cost and result. No unauthorized use of the subscription.
+- **Review of a session** only when the operator starts it. The nightly run stays out until its authorization is verified.
+- **Addendum (same day, written):** recommendations in four categories with checked evidence, a decision by the operator and a recorded outcome, in the existing tasks and Learning.
+- **Not approved by it:** an installation, new spending, a historical campaign, a change of risk, Fusion, OD-07 or a gate, a challenger without a validated candidate, P1-2, NAS.
 
 <a id="od-59"></a>
 ### OD-59 · [P1] Claude for the assistant: on the server, with the operator's subscription (2026-12-28)

@@ -297,6 +297,10 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("POST", f"{API}/assistant/tasks/{{task_id}}/approve"): _C,
     ("POST", f"{API}/assistant/tasks/{{task_id}}/reject"): _O,
     ("POST", f"{API}/assistant/tasks/{{task_id}}/withdraw"): _O,
+    ("GET", f"{API}/assistant/tasks/{{task_id}}"): _R,
+    ("POST", f"{API}/assistant/tasks/{{task_id}}/confirm"): _O,
+    ("POST", f"{API}/assistant/tasks/{{task_id}}/archive"): _O,
+    ("POST", f"{API}/assistant/tasks/{{task_id}}/outcome"): _O,
     # settings
     ("GET", f"{API}/settings"): _R,
     ("PUT", f"{API}/settings/preferences"): _C,
