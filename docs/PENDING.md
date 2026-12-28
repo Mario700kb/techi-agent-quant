@@ -19,6 +19,15 @@
 > **State 2026-12-19.** Production and releases: [PROJECT_STATE.md](PROJECT_STATE.md). Decisions and what is already implemented:
 > [DECISIONS.md, implementation state](phase-3/DECISIONS.md#state-20261219). Where an older section below differs, those win.
 
+## 00. Global AI assistant (OD-58, AQ #39; developed 2026-12-28, not installed)
+
+[AI_ASSISTANT.md](phase-3/AI_ASSISTANT.md). What waits:
+
+- **Operator: the provider route** (section 2 there). Until it is decided no message can be answered; tools, tasks, approvals and settings work.
+- **Operator: the installation** (API with migration 0028, dashboard, one Compose line, the deploy tool): [migration-0028.md](../deploy/runbooks/migration-0028.md).
+- **Then, in this order:** the client for the chosen route; the Strategy Factory cycle end to end from a chat; extensions of Learning v2 and the
+  daily research review. None of them starts by itself.
+
 ## 000. AI Scheduler: SCH-1, SCH-2, SCH-3 corrected (deployed 2026-12-24, v03.35.0-rc1)
 
 Found by the reviews of A04-01. None started a paid call or changed a trading rule. Corrected, with tests, and deployed
