@@ -23,10 +23,10 @@
 
 [AI_ASSISTANT.md](phase-3/AI_ASSISTANT.md). What waits:
 
-- **Operator: the sign-in** on the server with the own subscription (OD-59), and again before it ends (about monthly):
-  [assistant-claude-code.md](../deploy/runbooks/assistant-claude-code.md). Until then the chat gives no answer.
-- **Then, in this order:** the Strategy Factory cycle end to end from a chat; extensions of Learning v2 and the
-  daily research review. None of them starts by itself.
+- **Signed in** on 2026-12-28 with the operator's subscription; the first real answers used the platform's tools. The sign-in ends on 2027-01-25 and is
+  repeated by the operator: [assistant-claude-code.md](../deploy/runbooks/assistant-claude-code.md). Not confirmed yet: an answer with the operator's computer switched off.
+- **Operator: plan and design of the AI Control Center** ([AI_CONTROL_CENTER.md](phase-3/AI_CONTROL_CENTER.md)): audit matrix, six defects of the installed release, one chat with
+  an isolated research session, order of work. Nothing of it is built before the approval.
 
 ## 000. AI Scheduler: SCH-1, SCH-2, SCH-3 corrected (deployed 2026-12-24, v03.35.0-rc1)
 

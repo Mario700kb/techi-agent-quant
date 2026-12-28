@@ -1,7 +1,7 @@
 # The global AI assistant
 
 Operator directive of 2026-12-28 ([OD-58](DECISIONS.md#od-58)); connection to Claude: [OD-59](DECISIONS.md#od-59). Status: installed on
-2026-12-28 with v03.40.0-rc1 ([record](../evidence/deploy/V03400_RC1_DEPLOYMENT.json)). It answers only after the operator's own sign-in on the server.
+2026-12-28 with v03.40.0-rc1 ([record](../evidence/deploy/V03400_RC1_DEPLOYMENT.json)). Signed in by the operator the same day. Next: [AI_CONTROL_CENTER.md](AI_CONTROL_CENTER.md) (audit and plan, not built).
 
 ## 1. What it is
 

@@ -1,0 +1,110 @@
+# AI Control Center: audit and integration plan
+
+Operator directive of 2026-12-28 (AQ #39, AQ #38). It extends the installed assistant ([AI_ASSISTANT.md](AI_ASSISTANT.md)). Status: **plan and design wait for the
+operator's approval; nothing below is built.** Audit base: `ab979ba3`, five independent read-only audits, code read, no figure measured on the server.
+
+## 1. Result of the audit
+
+The engines and services exist. What is missing is access, one safe handover and a few task kinds. No second engine, registry, vector database or learning module is needed.
+
+| Function | Exists | Reachable by the AI today | Missing | Smallest change |
+|---|---|---|---|---|
+| Service health, release | `/health`, `/runtime` | `get_system_status` | component detail, start time | S |
+| Errors and events | table `system_events` | no | a read without raw messages | S |
+| Host checks, backup, database pool | routes exist | no | a read | S |
+| Both MT5 terminals, live ticks | `terminals.view`, `tick_feed.view` | no | state, delay, gaps; no login, server or price | S |
+| Scheduler | `routes/scheduler.py` | partly | quota, next start, block reason | S |
+| Scalping, last positions | `scalping/view.py` | `get_scalping_status` | experiment and protocol on every row; evidence classes apart | S |
+| Scalping, a whole session or period | no | no | one grouped read, then pages of trades and refusals | M |
+| Protocol comparison P1 to P6 | grouped by experiment | arrives without a label | the label; never one total | S |
+| Intraday results | `fusion2/overview.py` | computed, then dropped | expectancy, exits, costs | S |
+| AI diagnostics | `services/ai_diagnostics.py` | no | a read without results per agent; heavy | S to M |
+| OD-07 scorecard | `services/scorecard_view.py` | no | a written decision: shown on one page only today | closed |
+| Past studies and decisions | `docs/`, `LAB_LOOKS.jsonl` | no: not in the image | a reviewed register in the package | M |
+| P1 to P6 rules | `scalping/protocol.py` | only a protocol name | a read of the rules | S |
+| Strategy draft | `create_strategy_draft` | research chat only | handover from the one chat | M to L |
+| Same rules, tested mechanism, diversity | `rule_fingerprint`, `diversity_problems` | weaker check | the generator's own checks | S |
+| Signal count, cost against move | `factory/screening.py` | no | entry point for a draft, as a queued job | M |
+| Registration and test without AI cost | `registry`, `campaigns` | research chat only | from the one chat, one approval for both | M |
+| Progress and result | `campaigns.summary` | general chat only | budget, stop reason, link to the task | S |
+| Pause, resume, recovery, robustness | `campaigns` | cancel only | task kinds | M |
+| Lessons | computed from accepted evidence | `get_learning_insights` | current classifier; a heavy-read slot | S |
+| Hypothesis with a prediction | `services/research_hypotheses.py` | no | fields, a source value, recorded before evidence | M |
+| Approval engine | `assistant/tasks.py` | yes | release bound to the hash; full card | S |
+| Task states | five stored, one derived | shown as seven words | the ten states, derived on read | M |
+| Permission profiles, permissions by module | four switches | settings page | three presets, read access by module | M |
+| Champion and challenger, Scalping | shadow of protocol 4 only, silent while protocol 6 runs | no | a challenger beside a running protocol: work of its own | L |
+
+## 2. Defects found in the installed release
+
+1. **EA emergency stop covered.** `/control` does not mark its stop for the open drawer. Below 1720 px or in full screen it cannot be reached until the drawer is closed. It
+   concerns the EA's virtual portfolios. The stops of Intraday, Scalping and Risk are marked and tested.
+2. **Scalping figures without a label.** The tool drops the experiment of each result row, and its figure for today adds evidence classes together.
+3. **"Stop the task"** cancels a campaign with one click; a cancelled campaign cannot be resumed.
+4. **"Done"** is green for a campaign that found nothing, and a paused campaign reads "Running".
+5. **Approval cards** do not show the whole specification; a proposal's title is the assistant's wording without a mark.
+6. **Heavy reads** of the assistant run beside the engines without the heavy-read slots. A real effect was not observed or measured.
+
+The audit found no path from chat text to an execution.
+
+## 3. One chat without opening the hold-out
+
+Whoever writes a strategy must not have seen results of the protected period or a verdict. The global chat has seen both, so it never writes the rules.
+
+1. The chat proposes a **research brief**: instrument, timeframe, style and one mechanism from a closed list. No free text. The template follows a fixed rule that reads no result.
+2. The operator confirms the brief in the same chat.
+3. The server starts a **separate research session**: its own transcript, development evidence only, nothing of the chat, no resume.
+4. The draft comes back as a card. The chat may then prepare "register and test"; the operator approves with password and code.
+5. Progress, result and lesson return to the same chat. Nothing goes the other way.
+
+Proof: marker texts planted in the chat, its tool answers and its title must never appear in what the research session receives, also after a restart.
+
+**What remains:** the choice of a mechanism can still be influenced by results seen before. The brief records that it came from an informed chat. Every test is counted.
+
+## 4. Order of work
+
+| Step | Content | Result |
+|---|---|---|
+| 1 | The six defects of section 2; heavy-read slot, time limit and row limit for every tool | true figures, safe stops |
+| 2 | Knowledge register (about 45 records) with its test; Scalping by session and period; diagnostics; Intraday results; past rules | questions about any part are answered with sources |
+| 3 | Research brief, isolated session, full checks before a test, "register and test", progress in the chat, ten task states | the research cycle from one chat |
+| 4 | Settings: profiles, permissions by module, limits, action history | one place of control |
+| 5 | Review after a session: evidence collected without AI, the operator starts the reading; hypotheses recorded before their test | the loop from observation to lesson |
+
+Each step has focused tests; one independent review, full CI and Security run on the finished package. The installation needs its own approval.
+
+## 5. Knowledge register
+
+One reviewed file in the package. A record has: id, class, status, date, version, period, sample, limits, what it does not say, source with an exact quote, visibility.
+
+- Status is one closed value: GO, NO_GO, REJECTED, FAIL, INCONCLUSIVE, UNTESTED, NOT_MEASURED, INVALID, DIAGNOSIS, MEASURING, MIXED, NOT_APPLICABLE.
+- UNTESTED and NOT_MEASURED carry no figure. COMEX records carry the status only, without a digit.
+- A test compares every quote and every line of `LAB_LOOKS.jsonl` with the documents; a changed source needs a new review.
+- The global chat reads it; a research session never does.
+
+**Protocol 6, as it must be told:** the replay with stops and targets is a diagnosis without a verdict, and its second window ended on 2021-04-06 because the replay account was used
+up. REJECTED belongs to the three entry conditions P01 to P03, measured on their own. PAPER results are a third kind of evidence. The three are never added up.
+
+## 6. Permissions
+
+| Module | Observer | Research & Development | System Operator |
+|---|---|---|---|
+| System and diagnostics; trading analysis (PAPER); research record | allowed | allowed | allowed |
+| Strategy drafts | off | allowed | allowed |
+| Registration and tests | off | approval | approval |
+| PAPER candidates and change proposals | off | off | approval |
+| Orders, engines, risk, limits, permissions, shell, SQL, files, secrets | no tool exists | no tool exists | no tool exists |
+
+A profile only fills in these values. The server reads the permission at every call. New limits: 5 drafts a day and 5 counted tests a week, chosen by the operator in the settings.
+
+## 7. Defaults that hold unless the operator decides otherwise
+
+- **No paid API use from the chat.** AI campaigns of the Strategy Factory use the paid API account, not the Claude subscription. They stay on their own page.
+- **No scheduled AI run.** The provider's pages do not clearly say whether a nightly job on a personal subscription is allowed.
+- **OD-07 figures stay out of the chat.**
+- **Adaptive models and a challenger for Scalping** are not part of this package. Edge discovery cycle 1 found no candidate; a challenger needs one first.
+- **Code changes from the chat** stay written proposals.
+
+## 8. Design
+
+Figma, V3.1 pages, frames "AI Control Center": QHD C1 to C5, FHD C2 and C5, mobile C1, C2, C4 and C5. Sample data. The earlier frames are unchanged.
