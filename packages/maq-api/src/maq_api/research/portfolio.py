@@ -1,10 +1,13 @@
-"""Shared risk of trades on several instruments (LAB replay, ``techi-portfolio-replay/1``). The live risk limits, their
+"""Shared risk of trades on several instruments (LAB replay, ``techi-portfolio-replay/2``). The live risk limits, their
 settings and every engine are untouched: nothing live imports this module.
 
 Six instruments are not six independent bets: EURUSD long and USDJPY short are both a bet against the dollar, US500 and DE40
 fall together. A trade enters only when the open risk stays under a total cap, a cap per shared factor and a cap per group of
 instruments that moved together on EARLIER days. Trades are taken in time order with what was known then; a refused trade is
 counted with its reason, never dropped silently.
+
+A trade fills the caps with its share of the balance AT ITS ENTRY, so what other trades won or lost since neither closes a place nor
+opens one. /1 compared the money at risk with the caps of the current balance: after one booked loss the last permitted place was refused (L6).
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from typing import Any, Final
 
 from maq_api.research import instruments
 
-FORMAT: Final = "techi-portfolio-replay/1"
+FORMAT: Final = "techi-portfolio-replay/2"
 MIN_COMMON_DAYS: Final = 60
 CORRELATED: Final = 0.7
 Returns = Mapping[str, Mapping[date, float]]  # symbol -> server day -> daily return
@@ -88,26 +91,29 @@ def exposure(trade: Planned, risk: float) -> dict[str, float]:
     return {name: sign * way * risk for name, way in instruments.get(trade.instrument).factors}
 
 
-def _refusal(t: Planned, risk: float, held: Sequence[tuple[Planned, float]], balance: float, limits: Limits, returns: Returns) -> str | None:
-    if any(p.instrument == t.instrument and p.strategy_version == t.strategy_version for p, _ in held):
+def _refusal(t: Planned, held: Sequence[Planned], limits: Limits, returns: Returns) -> str | None:
+    """Every trade has the same share of the balance at its entry, ``limits.per_trade``; the caps are shares too."""
+    share = limits.per_trade
+    if any(p.instrument == t.instrument and p.strategy_version == t.strategy_version for p in held):
         return "already_open"
-    if sum(r for _, r in held) + risk > limits.total * balance + 1e-9:
+    if share * (len(held) + 1) > limits.total + 1e-12:
         return "total_risk"
     net: Counter[str] = Counter()
-    for p, r in [*held, (t, risk)]:
-        net.update(exposure(p, r))
-    if any(abs(net[f]) > limits.per_factor * balance + 1e-9 for f in exposure(t, risk)):
+    for p in [*held, t]:
+        net.update(exposure(p, share))
+    if any(abs(net[f]) > limits.per_factor + 1e-12 for f in exposure(t, share)):
         return "factor_risk"
     # gross on purpose: two correlated trades in opposite directions are not counted as a hedge
     day = t.entry.date()
-    if risk + sum(r for p, r in held if together(p.instrument, t.instrument, returns, day)) > limits.per_group * balance + 1e-9:
+    if share * (1 + sum(together(p.instrument, t.instrument, returns, day) for p in held)) > limits.per_group + 1e-12:
         return "group_risk"
     return None
 
 
 def replay(trades: Sequence[Planned], returns: Returns, *, balance: float = 10_000.0, limits: Limits | None = None) -> dict[str, Any]:
     """Risk per trade = a share of the balance BOOKED so far. Minimum lots are not checked here (the instrument's own replay
-    did); open losses are not marked, so the drawdown is of closed trades only and understates the real one."""
+    did); open losses are not marked, so the drawdown is of closed trades only and understates the real one. ``most_open_risk`` and
+    ``most_factor_risk`` are shares of the balance at that moment: after losses booked since the entries they can lie above the caps."""
     limits = limits or Limits()
     start, held, refused, taken = balance, [], Counter[str](), []  # type: ignore[var-annotated]
     peak, drawdown, most, by_factor = balance, 0.0, 0.0, Counter[str]()
@@ -126,7 +132,7 @@ def replay(trades: Sequence[Planned], returns: Returns, *, balance: float = 10_0
             refused["no_balance"] += 1
             continue
         risk = limits.per_trade * balance
-        reason = _refusal(t, risk, held, balance, limits, returns)
+        reason = _refusal(t, [p for p, _ in held], limits, returns)
         if reason is not None:
             refused[reason] += 1
             continue

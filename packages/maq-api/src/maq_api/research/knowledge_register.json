@@ -2797,14 +2797,14 @@
      "section": "Known defects of the judging code (LAB)",
      "quote": "An effect that is the same hour of every day can never pass",
      "hash_of": "section",
-     "sha256": "74fc8ec68310ad48c21ff6ddc191963a638e7816ed46b4f5c15252054066bf31"
+     "sha256": "85a47443868aa27ae90f139013d9b05cca18a1f5ce5e04942f0bdc1ba94caea0"
     },
     {
      "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
      "section": "Known defects of the judging code (LAB)",
      "quote": "**No recorded verdict changes:**",
      "hash_of": "section",
-     "sha256": "74fc8ec68310ad48c21ff6ddc191963a638e7816ed46b4f5c15252054066bf31"
+     "sha256": "85a47443868aa27ae90f139013d9b05cca18a1f5ce5e04942f0bdc1ba94caea0"
     }
    ]
   },
@@ -2828,14 +2828,14 @@
      "section": "Known defects of the judging code (LAB)",
      "quote": "With an event on nearly every day the control is a few bars",
      "hash_of": "section",
-     "sha256": "74fc8ec68310ad48c21ff6ddc191963a638e7816ed46b4f5c15252054066bf31"
+     "sha256": "85a47443868aa27ae90f139013d9b05cca18a1f5ce5e04942f0bdc1ba94caea0"
     },
     {
      "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
      "section": "Known defects of the judging code (LAB)",
      "quote": "**No recorded verdict changes:**",
      "hash_of": "section",
-     "sha256": "74fc8ec68310ad48c21ff6ddc191963a638e7816ed46b4f5c15252054066bf31"
+     "sha256": "85a47443868aa27ae90f139013d9b05cca18a1f5ce5e04942f0bdc1ba94caea0"
     }
    ]
   },
@@ -2845,10 +2845,10 @@
    "family": "edge_discovery",
    "class": "known_defect",
    "status": "NOT_APPLICABLE",
-   "status_text": "L5 was corrected on 2026-12-29: a new multi-asset plan now counts the trials of every LAB study since the starting total, 23 units on that day, not its own marks only. L6 is open: after a booked loss the last permitted place is refused; it errs on the strict side and can wait.",
+   "status_text": "Both corrected on 2026-12-29. L5: a new multi-asset plan counts the trials of every LAB study since the starting total, 23 units on that day, not its own marks only. L6: in the replay with shared risk a booked loss no longer closes the last permitted place.",
    "date": "2026-12-29",
    "limits": [
-    "L6 concerns the replay with shared risk only."
+    "After booked losses the open risk of the replay can lie a little above its cap; the report shows it."
    ],
    "does_not_say": [
     "No recorded verdict changes because of it."
@@ -2859,14 +2859,14 @@
      "section": "Known defects of the judging code (LAB)",
      "quote": "Counts its own marks only: the volatility check's 7 units are missing",
      "hash_of": "section",
-     "sha256": "74fc8ec68310ad48c21ff6ddc191963a638e7816ed46b4f5c15252054066bf31"
+     "sha256": "85a47443868aa27ae90f139013d9b05cca18a1f5ce5e04942f0bdc1ba94caea0"
     },
     {
      "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
      "section": "Known defects of the judging code (LAB)",
      "quote": "**No recorded verdict changes:**",
      "hash_of": "section",
-     "sha256": "74fc8ec68310ad48c21ff6ddc191963a638e7816ed46b4f5c15252054066bf31"
+     "sha256": "85a47443868aa27ae90f139013d9b05cca18a1f5ce5e04942f0bdc1ba94caea0"
     },
     {
      "path": "docs/phase-3/SF_RESEARCH_INTELLIGENCE_1.md",
@@ -2874,6 +2874,13 @@
      "quote": "**It only makes the test stricter.**",
      "hash_of": "section",
      "sha256": "a3e0808751574831bfcb6a735cc31c97e99550fd0a0a1b7e2cf7e0cc63385e7c"
+    },
+    {
+     "path": "docs/phase-3/SF_RESEARCH_INTELLIGENCE_1.md",
+     "section": "7. L6: the cap of the shared risk (2026-12-29)",
+     "quote": "who enters no longer depends on the results",
+     "hash_of": "section",
+     "sha256": "d9bbee88731344c744d3b10153d896a714d816e6a1b61b5eefe744aac6732812"
     }
    ]
   },

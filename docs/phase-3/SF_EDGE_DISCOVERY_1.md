@@ -62,7 +62,7 @@ The general finding of the cycle, more useful than any single idea:
 Found by the audit on synthetic worlds. The engine itself (entries, sides, costs, nights, gaps, clocks) passed 41 checks. **No recorded verdict changes:** the second to fourth make a test too easy, and every study that used
 them ended NO-GO; the first concerns a kind of rule that was never run.
 
-**L1 to L4 were corrected on 2026-12-29** and tested on synthetic worlds: [SF_RESEARCH_INTELLIGENCE_1.md](SF_RESEARCH_INTELLIGENCE_1.md), section 2. The table below says what the code did before. **L5 was corrected on 2026-12-29 as well:** same document, section 6. **L6 is open.**
+**L1 to L4 were corrected on 2026-12-29** and tested on synthetic worlds: [SF_RESEARCH_INTELLIGENCE_1.md](SF_RESEARCH_INTELLIGENCE_1.md), section 2. The table below says what the code did before. **L5 and L6 were corrected on 2026-12-29 as well:** same document, sections 6 and 7.
 
 **A defect must be corrected before the next experiment that uses the function.** Such a plan is not approved without it, with a test on synthetic worlds:
 
@@ -74,7 +74,7 @@ them ended NO-GO; the first concerns a kind of rule that was never run.
 | L4 | `factors.evaluate` | The control's own error is left out: 9 % false with events on 20 % of the days, 12 % on 50 % | the same as L2 |
 | L5 | `multi_asset.started` | Counts its own marks only: the volatility check's 7 units are missing | the next multi-asset plan; `LAB_LOOKS.jsonl` holds the right total |
 
-**Can wait:** L6, the `portfolio` cap: after a booked loss the last permitted place is refused. It concerns the shared-risk replay only and errs on the strict side.
+**Blocked nothing:** L6, the `portfolio` cap: after a booked loss the last permitted place was refused. It concerned the shared-risk replay only and erred on the strict side.
 
 The correction in advance was the operator's decision ([OD-62](DECISIONS.md#od-62)). No study was judged again with it.
 

@@ -877,6 +877,35 @@ def test_the_shared_risk_caps_and_every_refusal_is_counted() -> None:
     assert portfolio.replay([trade("US500"), trade("US500", hour=11)], RETURNS)["refused"] == {"already_open": 1}
 
 
+def test_a_booked_result_neither_closes_nor_opens_a_place() -> None:
+    """L6: the caps followed the balance and the open trades did not, so one booked loss closed the last permitted place."""
+    held = [trade("US500", version="a"), trade("US500", version="b"), trade("XTIUSD", version="a")]
+    fourth = trade("XTIUSD", hour=12, version="b")
+    for net_r in (-1.0, 0.0, 1.0, 200.0):  # EURUSD ends at 11:00 and gives its place back
+        ended = trade("EURUSD", hours=1, net_r=net_r)
+        out = portfolio.replay([*held, ended, fourth], RETURNS)
+        assert (out["taken"], out["refused"]) == (5, {}), net_r
+        # one more than the cap allows stays refused, however much was won before
+        assert portfolio.replay([*held, ended, fourth, trade("EURUSD", hour=13)], RETURNS)["refused"] == {"total_risk": 1}, net_r
+        # the same for the second place of a factor
+        two = [trade("US500", version="a"), ended, trade("US500", hour=12, version="b")]
+        assert portfolio.replay(two, RETURNS)["refused"] == {}
+        assert portfolio.replay([*two, trade("US500", hour=13, version="c")], RETURNS)["refused"] == {"factor_risk": 1}
+    after_loss = portfolio.replay([*held, trade("EURUSD", hours=1, net_r=-1.0), fourth], RETURNS)
+    assert after_loss["most_open_risk"] == pytest.approx((3 * 25 + 24.9375) / 9975, abs=1e-6) and after_loss["most_open_risk"] > 0.01  # said, not hidden
+
+
+def test_who_enters_never_depends_on_the_results() -> None:
+    rng = random.Random(7)
+    for _ in range(40):
+        plan = [(rng.choice(instruments.SYMBOLS), rng.choice(("buy", "sell")), rng.randrange(20), rng.randrange(1, 12), v) for v in "abcdefghijkl"]
+        seen = set()
+        for _ in range(4):
+            out = portfolio.replay([trade(s, side, h, n, rng.gauss(0, 2), v) for s, side, h, n, v in plan], RETURNS)
+            seen.add(json.dumps([out["taken"], out["refused"], out["per_instrument"]]))
+        assert len(seen) == 1
+
+
 def test_a_loss_is_booked_before_the_next_size() -> None:
     out = portfolio.replay([trade("US500", net_r=-1.0, hours=1), trade("US500", hour=12, net_r=-1.0)], RETURNS)
     assert out["net_share"] == pytest.approx(0.9975**2 - 1, abs=1e-6) and out["closed_drawdown"] == pytest.approx(1 - 0.9975**2, abs=1e-6)

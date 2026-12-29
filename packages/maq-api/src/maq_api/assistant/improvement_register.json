@@ -294,7 +294,7 @@
    ],
    "not_done": [
     "No study was run again and no earlier NO-GO was changed.",
-    "L6 stays open: it does not concern this judgement. L5 was corrected afterwards, on 2026-12-29."
+    "L5 and L6 do not concern this judgement; they were corrected afterwards, on 2026-12-29."
    ],
    "waits_for_operator": null,
    "commits": [

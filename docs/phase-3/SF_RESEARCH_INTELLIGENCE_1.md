@@ -11,7 +11,7 @@ The one experiment it proposed, T1, was approved on its own and run once on 2026
 | Do we have ticks that research may use? | **Yes, but not from our broker.** HistData bid and ask ticks of 2018 to 2021 are development data and already stored. Every broker tick we could reach is of 2026: burned or protected |
 | Should we start to collect ticks? | **Not now.** T1 ended as a NO-GO, so by its plan no collection is built |
 | Can S7 be tested in a valid way? | **Not as it was written.** It confirms the candle signals that are closed (OD-57), and its fills need broker ticks of a development period, which do not exist. The question underneath it was tested as T1: NO-GO, so S7 is closed |
-| Is the judging code right now? | **For L1 to L4, yes on synthetic worlds** (figures below). L5 is corrected too (section 6); L6 is open and errs on the strict side |
+| Is the judging code right now? | **For L1 to L4, yes on synthetic worlds** (figures below). L5 and L6 are corrected too (sections 6 and 7): none of the six recorded defects is open |
 | What does MFE/MAE tell us? | Whether losing trades were ever in profit, how far winners went against us, and what the costs took. It is a diagnosis: it finds no edge and may not choose a stop or a target on the same data |
 | Which experiment comes next? | **T1: does the order of the ticks inside a minute say more than the candle?** Run once on 2026-12-29: **NO-GO** ([result](#result-2026-12-29)). No next experiment is proposed on these ticks |
 
@@ -65,7 +65,7 @@ Limits written before the first run: at most 7.2 % false results at a nominal 5 
 * **Known limits.** Hours held for eight hours: the comparison with other hours alone still gives 7.7 % on one market; together with the second condition of a verdict 1.0 %. A side chosen anew on every day has no control and gets no answer.
   An event of every day in a market with a very strong steady trend (12 bp a day) and calm nights: 11.8 % false, 5.4 % at 4 bp a day. A rule that is an hour but misses 4 % of its entries is refused in 8 % of one-year worlds and in half of the
   four-month ones: check the count of compared trades before reading "not shown". A rule that trades at every hour while a price state lasts can be taken for an hour in a short sample (9.5 % at one year).
-* **No study was judged again** and no NO-GO changes. L5 (the count of started plans) was corrected afterwards (section 6); L6 errs on the strict side.
+* **No study was judged again** and no NO-GO changes. L5 (the count of started plans) and L6 (the cap of the shared risk) were corrected afterwards (sections 6 and 7).
 
 ## 3. MFE and MAE
 
@@ -187,6 +187,16 @@ A multi-asset plan is corrected for every unit tried before it: the more was tri
 * An independent review found two ways to break the first version (a running plan could lock itself out, an unfinished line could lower the count); both are corrected and tested.
 * **Limits:** all marks belong in one folder, a start in another folder without a line is not seen; a study writes all its lines at once; a plan is judged by the count of its start, so it is run right after it. The starting total holds the production ledger of 2026-12-25 (4 681 units). Later production trials are not in the programme's total; the correction does not use that total, only the 23.
 
+## 7. L6: the cap of the shared risk (2026-12-29)
+
+`portfolio.replay` asks how many trades on several markets may be open together: 0.25 % each, at most 1 % in total and 0.5 % per factor and per group. The caps followed the balance of the moment, the open trades kept the money of their
+entry. After one booked loss, three open trades and a fourth came to 1.002 %, and the last permitted place was refused.
+
+* **Now** a trade fills the caps with its share of the balance at its own entry. What other trades won or lost neither closes a place nor opens one; who enters no longer depends on the results, unless the balance is gone (tested on random sets of trades).
+* **The other side of it:** after booked losses the open risk, measured on the smaller balance, can lie a little above the cap: 1.002 % in the example, 1.02 % after ten losses in a row while three trades stay open. `most_open_risk` shows it.
+* **Known limit, older than this change:** with a factor cap below the group cap, a trade that offsets another one can end and leave the factor above its cap, unreported. The limits in use (both 0.5 %) do not allow it.
+* The replay is a LAB report (`techi-portfolio-replay/2`), no criterion of a verdict. Its figure in study 1 stays as recorded under `/1` and was not computed again. No live limit is read or changed.
+
 ## Not done, on purpose
 
-L6 stays open. No NO-GO was judged again. No new module, page or worker is proposed.
+No NO-GO was judged again. No new module, page or worker is proposed.
