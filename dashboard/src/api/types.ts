@@ -4122,6 +4122,8 @@ export interface AssistantCard {
   plan?: { runs?: number; trials?: number; scenarios?: string[]; cost_profile?: string; ai_usd?: number; max_duration_hours?: number };
   trials?: { before: AssistantTrials | null; after: AssistantTrials | null };
   diversity?: { level: "new" | "known_mechanism" | "tested_variant" | "not_checked"; same_mechanism?: number | null; records?: AssistantStudy[] };
+  /** OD-62: read before anything is written or tested; the first three are the server's, the last the model's */
+  evidence?: { standing: string; baseline: string; closed_family?: string; new_information?: string | null; reason?: string };
   feasibility?: { possible: boolean; stages?: Record<string, { can_run: boolean; reason: string | null }> };
   action?: { campaign: string; action: "pause" | "resume" | "cancel" | "recovery" };
   base?: { release: string | null; settings_version: number | null };

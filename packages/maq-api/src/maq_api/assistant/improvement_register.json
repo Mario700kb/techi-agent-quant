@@ -220,7 +220,7 @@
    "not_done": [
     "Quorum, models, weights and the rule of one call without a retry are unchanged."
    ],
-   "waits_for_operator": "Raise the monthly spending cap of Gemini at Google, or leave Gemini out.",
+   "waits_for_operator": null,
    "commits": [
     "3a930f85",
     "f20116f7"
@@ -236,6 +236,130 @@
     "baseline": "170 partial runs until 2026-12-29, none of them with a kind.",
     "needs": 100
    }
+  },
+  {
+   "recommendation_id": "7f53df33227c4ed8837330516ce2a2ca",
+   "issue": "AQ #38",
+   "reviewed": "2026-12-29",
+   "verdict": "partly_confirmed",
+   "findings": [
+    {
+     "claim": "No tool shows whether the ticks are kept or registered as a dataset.",
+     "verdict": "confirmed",
+     "found": "The platform keeps no broker tick, only counts per hour since 2026-12-20. Terminal 870 keeps its own files since April 2026: burned until 2026-08-09, protected after."
+    },
+    {
+     "claim": "S7 is untested because there are no ticks that may be used.",
+     "verdict": "partly_confirmed",
+     "found": "Right for the broker. HistData bid and ask ticks of 2018 to 2021 are development data and stored on the server since 2026-12-03. They are another feed: they say nothing about our cost or our fill."
+    },
+    {
+     "claim": "The broker's M1 history is in quarantine.",
+     "verdict": "confirmed",
+     "found": "615 940 bars, 2024-01-01 to 2025-09-25, development data. A bar gives four prices and not their order, so it does not replace ticks. It stays in quarantine."
+    }
+   ],
+   "changes": [],
+   "not_done": [
+    "No collection of ticks was started, nothing was exported. A collection needs a decision under OD-07."
+   ],
+   "waits_for_operator": "Decide on the experiment T1 (SF_RESEARCH_INTELLIGENCE_1.md). The collection of ticks is decided with its result.",
+   "commits": [],
+   "tests": [],
+   "release": null,
+   "measurement": null
+  },
+  {
+   "recommendation_id": "edd8bf82797e441daeb6c0a6ee247f6a",
+   "issue": "AQ #38",
+   "reviewed": "2026-12-29",
+   "verdict": "confirmed",
+   "findings": [
+    {
+     "claim": "L1: a rule that is an hour of the day can never pass.",
+     "verdict": "confirmed",
+     "found": "Its random doubles were taken at the same hour and held the effect. Such a rule is now compared with the other hours of the same weekday."
+    },
+    {
+     "claim": "L2 to L4: the control of the same hour gives too many false results.",
+     "verdict": "confirmed",
+     "found": "On synthetic worlds without an effect 13 to 96 % had a false one, by defect. Now it is 6 % or less, and 98 % or more of the true effects are found."
+    }
+   ],
+   "changes": [
+    "The control is the same hour and minute on days without the event, and its own error is part of every interval.",
+    "An event without a usable control is counted and never called an effect."
+   ],
+   "not_done": [
+    "No study was run again and no earlier NO-GO was changed.",
+    "L5 and L6 stay open: they do not concern this judgement."
+   ],
+   "waits_for_operator": null,
+   "commits": [],
+   "tests": [
+    "test_judging_code.py::test_nothing_is_found_where_nothing_is",
+    "test_judging_code.py::test_an_hour_is_compared_with_the_other_hours"
+   ],
+   "release": "v03.43.0-rc1",
+   "measurement": null
+  },
+  {
+   "recommendation_id": "a46a6adae7da47d5a76c8f7c891810d4",
+   "issue": "AQ #38",
+   "reviewed": "2026-12-29",
+   "verdict": "partly_confirmed",
+   "findings": [
+    {
+     "claim": "Strategies are generated before an edge is measured, and no rule makes the Factory look at the studies first.",
+     "verdict": "confirmed",
+     "found": "The card of a brief did not show them. They appeared only when the draft existed."
+    },
+    {
+     "claim": "The Factory should wait for the result of a study.",
+     "verdict": "not_confirmed",
+     "found": "The operator decided against a block (OD-62). An unknown idea passes; one tested before needs a written reason what is new."
+    }
+   ],
+   "changes": [
+    "Before a draft is written the card shows the studies, the baseline, that the work is exploratory, what is new and a closed family."
+   ],
+   "not_done": [
+    "The session that writes the rules still sees no result. OD-57 stays: a closed family needs its own decision."
+   ],
+   "waits_for_operator": null,
+   "commits": [],
+   "tests": [
+    "test_ai_control_center.py::test_an_idea_tested_before_needs_a_written_reason_and_no_idea_needs_a_positive_study"
+   ],
+   "release": "v03.43.0-rc1",
+   "measurement": null
+  },
+  {
+   "recommendation_id": "ebb9e8c0ee6442718ced39fce7628a85",
+   "issue": "AQ #38",
+   "reviewed": "2026-12-29",
+   "verdict": "confirmed",
+   "findings": [
+    {
+     "claim": "The engine does not record how far a trade went for and against us.",
+     "verdict": "confirmed",
+     "found": "Only the exit was recorded. A bar hides the order of its prices, so each figure is now a pair: what is certain and what is possible."
+    }
+   ],
+   "changes": [
+    "Every new backtest has MFE, MAE, their times, the holding time and the costs of each trade, as a diagnosis outside every gate."
+   ],
+   "not_done": [
+    "Stops, targets, entries and recorded results are unchanged. Earlier runs have no such figures and are not repeated."
+   ],
+   "waits_for_operator": null,
+   "commits": [],
+   "tests": [
+    "test_excursions.py::test_every_existing_strategy_gives_the_same_result_with_and_without_it",
+    "test_excursions.py::test_what_the_price_really_did_lies_inside_the_pair"
+   ],
+   "release": "v03.43.0-rc1",
+   "measurement": null
   }
  ]
 }

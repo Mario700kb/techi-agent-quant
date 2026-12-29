@@ -411,6 +411,7 @@ class BacktestArgs(BaseModel):
 
 
 def _propose_backtest(call: Call, args: BacktestArgs) -> Any:
+    from maq_api.factory import mechanisms
     from maq_api.services import campaign_wizard
 
     versions = list(dict.fromkeys(args.version_ids))
@@ -430,6 +431,10 @@ def _propose_backtest(call: Call, args: BacktestArgs) -> Any:
         rows = [r for v in versions if (r := db.get(FactoryStrategyVersion, v)) is not None]
         names = ", ".join(f"{r.strategy_id} {r.version_label}" for r in rows)  # the server's names, not the model's
         card = {**(drafting.spec_card(rows[0].spec, None) if len(rows) == 1 else {}), "plan": drafting.plan(body, defaults), "trials": counted}
+        first = [drafting.first_of(r.spec) for r in rows]  # OD-62: the closed family is named on every way to a counted test
+        card["evidence"] = {**next((x for x in first if "closed_family" in x), first[0]), "reason": args.reason}
+        ideas = sorted({c for r in rows for c in mechanisms.classify(r.spec, mechanisms.LATEST)["core"]})
+        card["diversity"] = drafting.studies(ideas, rows[0].instrument, rows[0].timeframe)
         return tasks.prepare(db, call, "backtest", f"Backtest: {names}",
                              f"{runs} backtests of {names}. Each of the {len(versions)} version(s) is a counted trial. No AI cost.",
                              {**body, "card": card})  # fmt: skip

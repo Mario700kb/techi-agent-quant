@@ -1414,7 +1414,7 @@
    "family": "scalping",
    "class": "untested_hypothesis",
    "status": "UNTESTED",
-   "status_text": "Never tested: it needs historical ticks that may be used, and none exist here.",
+   "status_text": "Never tested. It needs ticks of our broker from a development period, and none exist. Ticks of another feed (HistData, 2018 to 2021) are stored, but they cannot show our cost or our fill.",
    "date": "2026-12-21",
    "instrument": "XAUUSD",
    "timeframes": [
@@ -1424,7 +1424,8 @@
     "order_flow"
    ],
    "limits": [
-    "No eligible tick data."
+    "No eligible tick data of our broker.",
+    "It confirms candle signals that are closed by OD-57."
    ],
    "does_not_say": [
     "It is not a failed idea: nothing was measured."
@@ -2726,10 +2727,10 @@
    "family": "edge_discovery",
    "class": "known_defect",
    "status": "NOT_APPLICABLE",
-   "status_text": "Open. The comparison with random doubles in `cross_market` keeps the same hour, so the doubles hold the effect too. It must be corrected before a study of such a rule.",
-   "date": "2026-12-27",
+   "status_text": "Corrected on 2026-12-29. A rule that is an hour of the day is now compared with the other hours of the same weekday; before, its random doubles held the effect too.",
+   "date": "2026-12-29",
    "limits": [
-    "Blocks a plan whose rule is an hour of the day."
+    "The correction is proven on synthetic worlds only; no study was judged again."
    ],
    "does_not_say": [
     "No recorded verdict changes because of it."
@@ -2740,14 +2741,14 @@
      "section": "Known defects of the judging code (LAB)",
      "quote": "An effect that is the same hour of every day can never pass",
      "hash_of": "section",
-     "sha256": "562fc1c40c8d3859215dc7513864bfa3801a6401b19c679f8228f727ed7bc760"
+     "sha256": "8b11e19485a65921ff6874e99dc2ae1ce03a8bf838c6639de9ed28c0afc4314e"
     },
     {
      "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
      "section": "Known defects of the judging code (LAB)",
      "quote": "**No recorded verdict changes:**",
      "hash_of": "section",
-     "sha256": "562fc1c40c8d3859215dc7513864bfa3801a6401b19c679f8228f727ed7bc760"
+     "sha256": "8b11e19485a65921ff6874e99dc2ae1ce03a8bf838c6639de9ed28c0afc4314e"
     }
    ]
   },
@@ -2757,10 +2758,10 @@
    "family": "edge_discovery",
    "class": "known_defect",
    "status": "NOT_APPLICABLE",
-   "status_text": "Open. With frequent events, or on M15, the control of `factors` gives far too many false results. It must be corrected before the next study that needs it.",
-   "date": "2026-12-27",
+   "status_text": "Corrected on 2026-12-29. The control of `factors` is the same hour and minute on days without the event, and its own error counts; an event without a control gives no answer.",
+   "date": "2026-12-29",
    "limits": [
-    "Blocks events on more than about 20 % of the days and M15 studies that start inside the hour."
+    "The correction is proven on synthetic worlds only; no study was judged again."
    ],
    "does_not_say": [
     "No recorded verdict changes because of it."
@@ -2771,14 +2772,14 @@
      "section": "Known defects of the judging code (LAB)",
      "quote": "With an event on nearly every day the control is a few bars",
      "hash_of": "section",
-     "sha256": "562fc1c40c8d3859215dc7513864bfa3801a6401b19c679f8228f727ed7bc760"
+     "sha256": "8b11e19485a65921ff6874e99dc2ae1ce03a8bf838c6639de9ed28c0afc4314e"
     },
     {
      "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
      "section": "Known defects of the judging code (LAB)",
      "quote": "**No recorded verdict changes:**",
      "hash_of": "section",
-     "sha256": "562fc1c40c8d3859215dc7513864bfa3801a6401b19c679f8228f727ed7bc760"
+     "sha256": "8b11e19485a65921ff6874e99dc2ae1ce03a8bf838c6639de9ed28c0afc4314e"
     }
    ]
   },
@@ -2802,14 +2803,14 @@
      "section": "Known defects of the judging code (LAB)",
      "quote": "Counts its own marks only: the volatility check's 7 units are missing",
      "hash_of": "section",
-     "sha256": "562fc1c40c8d3859215dc7513864bfa3801a6401b19c679f8228f727ed7bc760"
+     "sha256": "8b11e19485a65921ff6874e99dc2ae1ce03a8bf838c6639de9ed28c0afc4314e"
     },
     {
      "path": "docs/phase-3/SF_EDGE_DISCOVERY_1.md",
      "section": "Known defects of the judging code (LAB)",
      "quote": "**No recorded verdict changes:**",
      "hash_of": "section",
-     "sha256": "562fc1c40c8d3859215dc7513864bfa3801a6401b19c679f8228f727ed7bc760"
+     "sha256": "8b11e19485a65921ff6874e99dc2ae1ce03a8bf838c6639de9ed28c0afc4314e"
     }
    ]
   },

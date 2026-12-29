@@ -1168,6 +1168,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-59 | P1 | Claude for the assistant: the official program on the server with the operator's subscription | OD-58 | **DECIDED 2026-12-28** (operator): server-side Claude Code, no API key, no paid API use; installed the same day; **open:** the operator's sign-in; [details](#od-59) |
 | OD-60 | P1 | AI Control Center: the research cycle, knowledge, recommendations and quotas from the one chat | OD-58, OD-59 | **DECIDED 2026-12-28** (operator): development approved with conditions; installed the same day (UTC) with v03.41.0-rc1 after the operator's separate approval; [details](#od-60) |
 | OD-61 | P1 | First improvement cycle: the five recommendations of the assistant, audited and followed to a measurement | OD-60, OD-02 | **DECIDED 2026-12-29** (operator): one package, no change of risk, strategies, P1-2, the protected period or OD-07; installed the same day with v03.42.0-rc1 after the operator's separate approval; [details](#od-61) |
+| OD-62 | P2 | Research intelligence, cycle 1: data inventory, L1 to L4, MFE/MAE, evidence first | OD-57 (stays), OD-07 (stays open) | **DECIDED 2026-12-29** (operator): developed in LAB; no historical run, collection, purchase or installation; [details](#od-62) |
 | OD-57 | P2 | Closing general development; edge discovery, cycle 1 | OD-56, OD-07 (stays open) | **DECIDED 2026-12-27** (operator): one volatility run (**NO-GO**), research by mechanism first; no candidate; v03.38.0-rc2 installed, technical phase closed; [details](#od-57) |
 | OD-56 | P2 | From general development to measuring value: a probability in every AI answer, one volatility check, no new modules | OD-07 (stays open), OD-55 | **DECIDED 2026-12-27** (operator): developed in LAB; no installation and no historical run; [details](#od-56) |
 | OD-55 | P2 | Multi-asset: history export, 7 swap nights, first study written | OD-54 | **DECIDED 2026-12-27** (operator): export for internal research and the swap correction; the study was approved and run once the same day: **NO-GO**; [details](#od-55) |
@@ -1934,6 +1935,18 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Built:** [AI_ASSISTANT.md](AI_ASSISTANT.md).
 - **The provider route** was open here and is decided in [OD-59](#od-59).
 - **Installed on 2026-12-28** with [v03.40.0-rc1](../evidence/deploy/V03400_RC1_DEPLOYMENT.json). **Open:** the review of the Figma states.
+
+<a id="od-62"></a>
+### OD-62 · [P2] Research intelligence, cycle 1 (2026-12-29)
+
+- **Operator decision (2026-12-29, written):** four recommendations of the assistant are checked and developed as one package: the inventory of ticks and M1, the correction of L1 to L4, MFE/MAE as a
+  diagnosis, and Edge Discovery before new strategies. The aim is a better capacity to research Scalping, not modules.
+- **Evidence first, without an absolute block.** Before a new strategy is written: the existing evidence, a check for repetition, a baseline fixed beforehand, what is new, exploratory work kept apart from independent
+  validation, and the full count of trials. Other hypotheses are allowed with a written reason and a recorded approval. An idea needs no positive study first.
+- **OD-57 stays.** A closed family is not reopened without its own decision. As built, the approval of a counted test (password and code) records it: the card names the closed family. The operator may ask for a separate step.
+- **Unchanged by it:** every earlier NO-GO, no study is repeated; the gates, risk, stops, targets, entries, recorded results, the running engines, Fusion, P1-2, OD-07; M1 stays in quarantine.
+- **Not approved by it:** collecting ticks, exporting history, buying data, a historical run, an installation.
+- **Result:** [SF_RESEARCH_INTELLIGENCE_1.md](SF_RESEARCH_INTELLIGENCE_1.md). **Open for the operator:** the installation, the experiment T1.
 
 <a id="od-61"></a>
 ### OD-61 · [P1] First improvement cycle from the platform's own recommendations (2026-12-29)

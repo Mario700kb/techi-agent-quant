@@ -10,7 +10,7 @@ Six answers are kept apart, because each asks for something else:
 * ``not_shown`` / ``insufficient``.
 
 "Shown" = enough trades and days, a positive result in every window without the market's own move, still positive net of
-every cost scenario, better than random trades of the same hours, and significant after Holm's correction over EVERY unit
+every cost scenario, better than random trades of the same hours (a rule that IS an hour: of the other hours, ``multi_asset.CLOCK_KINDS``), and significant after Holm's correction over EVERY unit
 of the plan and of every plan before it. Together (``together``) = the same, with a DAY as one draw whatever the number of markets that
 traded on it (markets that move together are not several proofs), above the average random double, and still positive without its best
 group of markets. The two questions share one error: each is corrected at ``ALPHA / 2``. A plan is judged whole: a missing or extra result refuses it, so nobody reads only the good half. All of it is
@@ -89,6 +89,10 @@ def study(plan: Mapping[str, Any], results: Sequence[Mapping[str, Any]], returns
         raise StudyIncomplete(f"{len(wanted - set(found))} planned runs missing, {len(set(found) - wanted)} not planned, or one twice")
     if not all(multi_asset.recorded(r, marks) for r in results):
         raise StudyIncomplete("a result is not the one its run recorded")
+    kinds = {m["id"]: m["kind"] for m in plan["mechanisms"]}
+    clock = {(u["instrument"], u["strategy_version"]) for u in plan["units"] if kinds[u["mechanism"]] in multi_asset.CLOCK_KINDS}
+    if any(((r["instrument"], r["strategy_version"]) in clock) != ("other times of day" in str(r["control"].get("method"))) for r in results):
+        raise StudyIncomplete("a rule that is an hour is compared with the other hours, and only such a rule")
 
     cells = []
     for u in plan["units"]:

@@ -271,7 +271,7 @@ def test_the_restore_proof_starts_the_platform_without_network_before_it_passes(
 
 def test_the_register_is_closed_and_names_real_tests() -> None:
     register = improvements.load()
-    assert len(register.records) >= 5 and {r.issue for r in register.records} == {"AQ #39"}
+    assert len(register.records) >= 5 and {r.issue for r in register.records} == {"AQ #38", "AQ #39"}
     for r in register.records:
         for name in r.tests:
             file, test = name.split("::")

@@ -236,7 +236,7 @@ def test_the_checks_measure_what_they_say() -> None:
             out.append(side * (move[i] - statistics.fmean(cell)))
         return out
 
-    hourly = edge(lambda i, j: True, True)
+    hourly = edge(lambda i, j: v.london[i].minute == v.london[j].minute, True)  # one time of day, not a whole hour (L3)
     by_month = edge(lambda i, j: (v.london[i].year, v.london[i].month) == (v.london[j].year, v.london[j].month), False)
     by_third = edge(lambda i, j: third(i) == third(j), False)
     assert len(mine) > 100 and row["direction"]["n"] == row["volatility"]["n"] == len(mine)

@@ -488,17 +488,15 @@ def measure(m: base.Market, late: base.Market, plan: Mapping[str, Any] = PLAN, a
             row = factors.evaluate(v, name, events, h, m.lo, m.hi, cost, plan["protocol"])
             shown = base.checks(m, v, name, events, h, cost)
             price = price_check(m, v, name, h, cost, plan)
-            mine = factors.outcomes(v, sorted(events), h, m.lo, m.hi, cost)
-            usual_move = factors.hour_means(v, h, m.lo, m.hi, {i for i, _ in events})
-            edge = [r["gross"] - r["side"] * usual_move.get(r["hour"], 0.0) for r in mine]
+            mine = factors.compare(v, factors.outcomes(v, sorted(events), h, m.lo, m.hi, cost), h, m.lo, m.hi, {i for i, _ in events}).rows
+            edge = [r["edge"] for r in mine]
             away = base._mean([e for r, e in zip(mine, edge, strict=True) if r["day"] not in near])
-            slower = factors.outcomes(w, late.events[name], h, late.lo, late.hi, cost)
-            hourly = factors.hour_means(w, h, late.lo, late.hi, {i for i, _ in late.events[name]})
-            then = base._mean([r["gross"] - r["side"] * hourly.get(r["hour"], 0.0) for r in slower])
-            on_time = base._above(then)
+            slower = factors.compare(w, factors.outcomes(w, late.events[name], h, late.lo, late.hi, cost), h, late.lo, late.hi, {i for i, _ in late.events[name]})
+            then = base._mean(slower.edges)
+            on_time = slower.enough and base._above(then)
             if name == "C08_gc_ahead":
-                late_edges = [r["gross"] - r["side"] * hourly.get(r["hour"], 0.0) for r in slower]
-                on_time = base._above(base.infer(slower, late_edges, plan["protocol"]["bootstrap"]["seed"] + 1000 * h + 8)["ci_low"])
+                seed = plan["protocol"]["bootstrap"]["seed"] + 1000 * h + 8
+                on_time = slower.enough and base._above(base.infer(slower.rows, slower.edges, seed, slower.control_error)["ci_low"])
             confirm = {**shown.pop("confirm"), "price": price["ok"], "late": on_time, "roll": base._above(away)}
             rows.append({**row, "minutes": minutes, **shown, "price": price, "late_edge": then, "edge_away_from_roll": away, "confirm": confirm,
                          "splits": splits(m, v, mine, edge, plan)})  # fmt: skip

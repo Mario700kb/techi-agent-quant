@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import itertools
 import json
+import math
 import random
 import statistics
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -33,6 +34,16 @@ MODULES: Final = ("market.py", "market_run.py")
 CONTROL_SEEDS: Final = 200
 CONTROL: Final = ("200 seeded sets of doubles: each trade's side, holding time, weekday and minute of entry on another day of the window, "
                   "its own costs, its stop in units of the market's range at that moment")  # fmt: skip
+#: for ``multi_asset.CLOCK_KINDS``. Each double pays the trade's own round trip measured on the middle: between hours with another spread a
+#: bid-to-bid move is no move
+OTHER_HOURS: Final = ("200 seeded sets of doubles: each trade's side, holding time and weekday at the other times of day that do not touch its own "
+                      "window, its own costs, its stop in units of the market's range at that moment")  # fmt: skip
+#: per trade, its own seeded draw of the possible starts: one draw for all trades would be one small sample, compared a thousand times
+MAX_DOUBLES: Final = 400
+#: a rule that is a time of day trades at nearly every one of them; one that leaves days out is an event and belongs to its own hour
+IS_AN_HOUR: Final = 0.9
+#: the clocks a rule can be written in (``candidates.TIME_CLOCKS``), beside the market's own
+RULE_CLOCKS: Final = ("UTC", "Europe/London", "America/New_York")
 COST_KEYS: Final = frozenset({"format", "instrument", "registry_sha256", "spread", "slippage", "commission", "scenarios", "financing"})
 SCENARIO_KEYS: Final = frozenset({"spread_multiplier", "slippage_multiplier", "commission_add"})
 #: results are in R: large enough that no stop is too wide for the smallest lot (10 000 skipped gold's wild days)
@@ -246,12 +257,29 @@ def ranges(bars: Sequence[engine.Bar], period: int = 14) -> list[float | None]:
     return out
 
 
-def doubles(rows: Sequence[Row], bars: Sequence[engine.Bar], start: int, m: market.Market, costs: engine.Costs
-            ) -> dict[int, tuple[list[float], float]]:  # fmt: skip
+def is_an_hour(entries: Sequence[int], bars: Sequence[engine.Bar], clocks: Sequence[Callable[[int], tuple[int, int]]]) -> bool:
+    """On one of the clocks nearly every trade falls on a weekday and time at which the rule trades nearly every week. A single late
+    entry changes nothing; a price that picks the day or the hour ends it."""
+    taken = set(entries)
+    for clock in clocks:
+        held: dict[tuple[int, int], list[bool]] = defaultdict(list)
+        for i in range(min(taken), max(taken) + 1):
+            held[clock(i)].append(i in taken)
+        kept = sum(sum(x) for x in held.values() if sum(x) >= IS_AN_HOUR * len(x))
+        if kept >= IS_AN_HOUR * len(taken):
+            return True
+    return False
+
+
+def doubles(rows: Sequence[Row], bars: Sequence[engine.Bar], start: int, m: market.Market, costs: engine.Costs,
+            other_hours: bool = False, error: dict[date, float] | None = None) -> dict[int, tuple[list[float], float]]:  # fmt: skip
     """``{index of a row: (the gross of every possible double in R, the trade's own costs in R)}``. Does the entry say more than its hour of the week? The double of a trade starts on another day at the same time of the market's clock and
     runs the same time over the same clock hours, so it has the same nights and no hole. It pays the trade's OWN costs, in the
     trade's own units, and its stop is as far away in units of the market's range at that moment: a strategy that trades on wild
-    days is compared with a double that is neither calmer nor cheaper. A trade without a double is left out on both sides."""
+    days is compared with a double that is neither calmer nor cheaper. A trade without a double is left out on both sides.
+    ``other_hours``: the question of a rule that is a time of day. Does its time say more than the others (``OTHER_HOURS``)? A rule
+    that is none (``is_an_hour``) gets no doubles, so nothing is shown. ``error`` is filled with what each day adds to the sum of the
+    leads through the doubles: long windows share their hours, and their mean is less sure than their number says."""
     atr = ranges(bars)
 
     # the market's own clock where it has one: Frankfurt and the server (which follows New York) change time on different days
@@ -266,40 +294,90 @@ def doubles(rows: Sequence[Row], bars: Sequence[engine.Bar], start: int, m: mark
     for i in range(max(start, 1), len(bars)):
         if atr[i - 1] is not None:
             slots[clock(i)].append(i)
+    pools: dict[tuple[tuple[int, int], int, timedelta], list[int]] = {}
+
+    def apart(when: tuple[int, int], hold: int, took: timedelta) -> list[int]:
+        """Starts on the same weekday whose window does not touch the trade's own time of day."""
+        if (when, hold, took) not in pools:
+            length, day = took / timedelta(minutes=1), 24 * 60
+            pools[when, hold, took] = [i for (weekday, minute), found in sorted(slots.items()) if weekday == when[0]
+                   and (minute - when[1]) % day >= length and (when[1] - minute) % day >= length
+                   for i in found if i + hold < len(bars) and bars[i + hold].time - bars[i].time == took]  # fmt: skip
+        far = pools[when, hold, took]
+        draw = random.Random(k)  # noqa: S311 - a seeded, reproducible draw, not a secret
+        return far if len(far) <= MAX_DOUBLES else draw.sample(far, MAX_DOUBLES)
+
+    def middle(i: int) -> float:
+        return bars[i].open + engine.fill_spread(bars, i, costs) / 2
+
     pairs: dict[int, tuple[list[float], float]] = {}
+    if other_hours and rows:
+        def on(name: str) -> Callable[[int], tuple[int, int]]:
+            z = ZoneInfo(name)
+            return lambda i: ((s := bars[i].time.astimezone(z)).weekday(), s.hour * 60 + s.minute)
+
+        if not is_an_hour([r.trade.entry_index for r in rows], bars, [clock, *map(on, RULE_CLOCKS)]):
+            return {}
     for k, r in enumerate(rows):
         t, hold = r.trade, max(1, (r.trade.exit_index or r.trade.entry_index) - r.trade.entry_index)
         now, own = t.entry_index, atr[t.entry_index - 1] if t.entry_index else None
         if own is None or now + hold >= len(bars):
             continue
         took = bars[now + hold].time - bars[now].time
-        pool = [i for i in slots[clock(now)] if i != now and i + hold < len(bars) and bars[i + hold].time - bars[i].time == took]
+        pool = apart(clock(now), hold, took) if other_hours else [
+            i for i in slots[clock(now)] if i != now and i + hold < len(bars) and bars[i + hold].time - bars[i].time == took]  # fmt: skip
         if not pool:
             continue
         sign = 1 if t.side == "buy" else -1
         unit = m.instrument.contract_size * t.volume * m.rate(bars[now].time)
         # a target is a limit: the trade paid no slippage there, so its double pays none either
-        paid = engine.fill_spread(bars, now if sign > 0 else now + hold, costs) + (1 if t.reason == "target" else 2) * costs.slippage
+        spread = engine.fill_spread(bars, now if sign > 0 else now + hold, costs)
+        price: Callable[[int], float] = lambda i: bars[i].open  # noqa: E731
+        if other_hours:
+            spread, price = (engine.fill_spread(bars, now, costs) + engine.fill_spread(bars, now + hold, costs)) / 2, middle
+        paid = spread + (1 if t.reason == "target" else 2) * costs.slippage
         cost = (paid * unit + costs.commission_per_lot * t.volume - t.swap) / r.risk
-        pairs[k] = ([sign * (bars[i + hold].open - bars[i].open) * own / (atr[i - 1] or own) * unit / r.risk for i in pool], cost)
+        gross = [sign * (price(i + hold) - price(i)) * own / (atr[i - 1] or own) * unit / r.risk for i in pool]
+        pairs[k] = (gross, cost)
+        if error is not None:
+            usual = statistics.fmean(gross)
+            for i, x in zip(pool, gross, strict=True):
+                day = tz.to_server(m.rule, bars[i].time).date()
+                error[day] = error.get(day, 0.0) - (x - usual) / len(gross)
     return pairs
 
 
 def control(rows: Sequence[Row], bars: Sequence[engine.Bar], start: int, m: market.Market, costs: engine.Costs, seeds: int | None = None,
-            made: Mapping[int, tuple[list[float], float]] | None = None) -> dict[str, Any]:  # fmt: skip
-    """The mean of the trades beside the means of seeded sets of doubles."""
-    pairs = doubles(rows, bars, start, m, costs) if made is None else made
+            made: Mapping[int, tuple[list[float], float]] | None = None, other_hours: bool = False,
+            error: Mapping[date, float] | None = None) -> dict[str, Any]:  # fmt: skip
+    """The mean of the trades beside the means of seeded sets of doubles. ``error`` belongs to ``made`` (``doubles``)."""
+    if made is None:
+        scatter: dict[date, float] = {}
+        made, error = doubles(rows, bars, start, m, costs, other_hours, scatter), scatter
+    pairs = made
+    method = OTHER_HOURS if other_hours else CONTROL
     used = [rows[k] for k in pairs]
     seeds = CONTROL_SEEDS if seeds is None else seeds
     if not used:
-        return {"method": CONTROL, "seeds": 0, "trades": 0, "median": None, "p": None}
+        return {"method": method, "seeds": 0, "trades": 0, "median": None, "p": None}
     means = []
     for seed in range(seeds):
         rng = random.Random(seed)  # noqa: S311 - a seeded, reproducible control, not a secret
         means.append(statistics.fmean(gross[rng.randrange(len(gross))] - cost for gross, cost in pairs.values()))
     mean = statistics.fmean(r.net_r for r in used)
-    return {"method": CONTROL, "seeds": seeds, "trades": len(used), "median": round(statistics.median(means), 6),
-            "p": round((1 + sum(1 for x in means if x >= mean)) / (1 + len(means)), 6)}  # fmt: skip
+    p = (1 + sum(1 for x in means if x >= mean)) / (1 + len(means))
+    if other_hours:  # the other hours may be calmer: their scatter is not that of the trades
+        lead = [rows[k].net_r - (statistics.fmean(gross) - cost) for k, (gross, cost) in pairs.items()]
+        ahead, by = statistics.fmean(lead), defaultdict(float, error or {})
+        days = {r.day for r in used}
+        for x, r in zip(lead, used, strict=True):
+            by[r.day] += x - ahead
+        sums = [by[d] for d in sorted(by)]
+        # a window over midnight ties a day to the next one: it may only widen the error
+        spread = math.fsum(x * x for x in sums) + 2 * max(0.0, math.fsum(a * b for a, b in itertools.pairwise(sums)))
+        se = math.sqrt(spread * len(days) / (len(days) - 1)) / len(lead) if len(days) > 1 else 0.0
+        p = max(p, 1 - statistics.NormalDist().cdf(ahead / se)) if se > 0 else 1.0
+    return {"method": method, "seeds": seeds, "trades": len(used), "median": round(statistics.median(means), 6), "p": round(p, 6)}
 
 
 def by_regime(rows: Sequence[Row], bars: Sequence[engine.Bar]) -> dict[str, Any]:
@@ -338,7 +416,8 @@ def run(strategy_raw: bytes, dataset_raw: bytes, costs_raw: bytes, *, plan: Mapp
     costs = load_costs(costs_raw, row)
     read = read_bars(dataset_raw, row.symbol)
     m = market.Market(row, rates_for(row, rate_files or {}, read), financing_of(costs))
-    body = simulate(strategy, read, m, engine_costs(costs, scenario, row, m), window, plan["days"])
+    kind = next(x["kind"] for x in plan["mechanisms"] if x["id"] == mechanism)
+    body = simulate(strategy, read, m, engine_costs(costs, scenario, row, m), window, plan["days"], other_hours=kind in multi_asset.CLOCK_KINDS)
     out = {"format": RESULT_FORMAT, "standing": "LAB: exploratory development data, never evidence of the factory, never a gate",
            "plan_sha256": sha, "mechanism": mechanism, "instrument": row.symbol, "timeframe": strategy.timeframe,
            "strategy_version": strategy.version_id(), "scenario": scenario, "window": [w.isoformat() for w in window],
@@ -370,8 +449,8 @@ def usable_days(bars: Sequence[engine.Bar], step: int, m: market.Market) -> tupl
     return set(present) - set(closed) - set(missing), left_out
 
 
-def simulate(strategy: StrategySpec, read: Read, m: market.Market, costs: engine.Costs, window: tuple[datetime, datetime], days_rule: str = "all"
-             ) -> dict[str, Any]:  # fmt: skip
+def simulate(strategy: StrategySpec, read: Read, m: market.Market, costs: engine.Costs, window: tuple[datetime, datetime], days_rule: str = "all",
+             other_hours: bool = False) -> dict[str, Any]:  # fmt: skip
     """The factory's engine on the instrument's bars inside ``window``; the bars before it only warm the indicators. A position held into a
     day that is left out rejects the run: the day rule is for strategies that end every day flat."""
     minutes = engine.bar_step_minutes(strategy)
@@ -392,8 +471,9 @@ def simulate(strategy: StrategySpec, read: Read, m: market.Market, costs: engine
         raise RunRefused("gap_open_position", str(error)) from error
     rows = rows_of(result, used, start, m, costs)
     days = [r.day for r in rows]
-    made_doubles = doubles(rows, used, start, m, costs)
-    # what a trade earned above the average double of its own hour, side and holding time
+    scatter: dict[date, float] = {}
+    made_doubles = doubles(rows, used, start, m, costs, other_hours, scatter)
+    # what a trade earned above the average double of its own hour (a rule that is an hour: of the other hours), side and holding time
     above = {k: rows[k].net_r - (statistics.fmean(gross) - cost) for k, (gross, cost) in made_doubles.items()}
     inside = {k: sum(window[0].date().isoformat() <= d < window[1].date().isoformat() for d in v) for k, v in left_out.items()}
     gaps = engine.unsupported_gaps(used, step, market=m)
@@ -405,7 +485,7 @@ def simulate(strategy: StrategySpec, read: Read, m: market.Market, costs: engine
         "skipped": result.skipped, "result_digest": result.digest(),
         "net_r": stat([r.net_r for r in rows], days), "without_market_r": stat([r.own_r for r in rows], days),
         "by_side": {s: stat([r.own_r for r in rows if r.trade.side == s], [r.day for r in rows if r.trade.side == s]) for s in ("buy", "sell")},
-        "by_regime": by_regime(rows, used), "control": control(rows, used, start, m, costs, made=made_doubles),
+        "by_regime": by_regime(rows, used), "control": control(rows, used, start, m, costs, made=made_doubles, other_hours=other_hours, error=scatter),
         "trade_list": [{"side": r.trade.side, "entry_time": r.trade.entry_time, "exit_time": r.trade.exit_time, "entry_price": r.trade.entry_price,
                         "exit_price": r.trade.exit_price, "volume": r.trade.volume, "reason": r.trade.reason, "net": round(r.trade.net, 2),
                         "net_r": round(r.net_r, 6), "own_r": round(r.own_r, 6), "above_random_r": None if k not in above else round(above[k], 6),

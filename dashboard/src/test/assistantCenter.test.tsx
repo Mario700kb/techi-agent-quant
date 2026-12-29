@@ -578,7 +578,9 @@ describe("Albanian", () => {
 
   it("reads the server's titles, summaries, notices and reasons in Albanian", async () => {
     const work = [{ ...TASKS[0]!, title: "Register and test SF-XAU-M5-BRK-001 0.1" }, { ...BRIEF, title: "Research brief: breakout_level XAUUSD M5 scalping", summary: "A separate session writes one draft from this brief. It registers nothing and tests nothing.",
-      card: { brief: { ...BRIEF.card!.brief, mechanism_means: "trade with a break of the N-bar high / low" } } },
+      card: { brief: { ...BRIEF.card!.brief, mechanism_means: "trade with a break of the N-bar high / low" }, evidence: { closed_family: "OD-57: no new scalping study on completed M1 and M5 candles without the operator's own decision",
+        baseline: "A profit after all costs (G1), and more than 95 % of 200 random strategies with the same number of trades, sides, holding times and costs (G2). Beating chance alone is no edge.",
+        standing: "Exploratory: development data that earlier studies have used. It can refuse an idea; only an independent period can confirm one.", new_information: "Measured in ATR" } }, ai_text: ["evidence.new_information"] },
       task({ id: "stop", kind: "campaign_action", title: "Cancel rc-0042", state: "awaiting_approval", actions: ["approve", "reject"], card: { action: { campaign: "rc-0042", action: "cancel" } } })];
     const review = { ...REVIEW, title: "Session review 2026-12-24" };
     serve({ ...assistantRoutes(READY_STATE), "assistant/tasks": { tasks: work, more: false }, "assistant/tasks:recommendations": { tasks: [review, RECOMMENDATION], more: false }, ...chatWith([
@@ -597,6 +599,7 @@ describe("Albanian", () => {
     const brief = within(chat).getByTestId("task-b1");
     expect(brief).toHaveTextContent("Përmbledhje për kërkim: breakout_level");
     expect(brief).toHaveTextContent("tregton në drejtim të thyerjes së majës");
+    expect(brief).toHaveTextContent(/Familje e mbyllur.*OD-57: asnjë studim i ri.*Çfarë ka të re.*Shkruar nga asistenti.*Measured in ATR.*Matet kundrejt.*Fitim pas të gjitha kostove.*Vlera e provës.*Eksploruese/);
     expect(within(chat).getByTestId("task-stop")).toHaveTextContent(/Ndal.*fushatën.*: rc-0042/);
     expect(await within(chat).findByTestId(`task-${review.id}`)).toHaveTextContent("Rishikimi i seancës 2026-12-24");
     expect(within(chat).getByTestId("task-r1")).toHaveTextContent(RECOMMENDATION.title); // the assistant's words

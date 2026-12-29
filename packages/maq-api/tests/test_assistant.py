@@ -588,6 +588,9 @@ def test_the_server_names_the_strategies_of_a_backtest(client: TestClient, lab: 
         names = [db.get(FactoryStrategyVersion, v).strategy_id for v in lab["versions"]]  # type: ignore[union-attr]
     assert all(n in task["title"] and n in task["summary"] for n in names)
     assert "Something else" not in task["title"] + task["summary"] and task["params"]["limits"]["max_ai_usd"] == 0.0
+    first = task["card"]["evidence"]  # the way around a brief names the closed family, the baseline and the studies too
+    assert first["closed_family"].startswith("OD-57") and "(G2)" in first["baseline"] and first["reason"] == "It is worth one counted trial."
+    assert task["card"]["diversity"]["level"] in ("known_mechanism", "new") and "evidence.reason" in task["ai_text"]
 
 
 def test_a_proposal_is_never_executed(client: TestClient) -> None:

@@ -254,8 +254,8 @@ def view(db: Session, row: AssistantTask, now_base: Mapping[str, Any] | None = N
 _STATE: Final = {DONE: "completed"}
 #: written by the model: the page marks these fields
 AI_TEXT: Final[dict[str, tuple[str, ...]]] = {
-    "register_and_test": ("hypothesis", "note"), "backtest": ("note",), "strategy_registration": ("hypothesis",),
-    "configuration_change": ("title", "proposal"), RECOMMENDATION: ("title", "text"), REVIEW: ("text",), BRIEF: ("hypothesis",),
+    "register_and_test": ("hypothesis", "note", "evidence.new_information", "evidence.reason"), "backtest": ("note", "evidence.reason"), "strategy_registration": ("hypothesis",),
+    "configuration_change": ("title", "proposal"), RECOMMENDATION: ("title", "text"), REVIEW: ("text",), BRIEF: ("hypothesis", "evidence.new_information"),
 }  # fmt: skip
 
 

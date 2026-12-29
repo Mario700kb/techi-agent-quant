@@ -133,12 +133,12 @@ def decay(m: base.Market) -> list[dict[str, Any]]:
         v = m.usable(minutes)
         moves = [abs(v.bars[i + 1 + minutes].open - v.bars[i + 1].open) / a for i in range(m.lo, m.hi - minutes - 1) if (a := v.atr[i])]
         for name, events in m.events.items():
-            hourly = factors.hour_means(v, minutes, m.lo, m.hi, {i for i, _ in events})
+            exclude = {i for i, _ in events}
             row: dict[str, Any] = {"factor": name, "minutes": minutes, "edge": {}}
             for late in (0, *PLAN["decay"]["delays_minutes"]):
                 moved = [(i + late, s) for i, s in events if i + late < len(v) and v.bars[i + late].time - v.bars[i].time == late * timedelta(minutes=1)]
                 found = factors.outcomes(v, moved, minutes, m.lo, m.hi, cost)
-                row["edge"][str(late)] = base._mean([r["gross"] - r["side"] * hourly.get(r["hour"], 0.0) for r in found])
+                row["edge"][str(late)] = base._mean(factors.compare(v, found, minutes, m.lo, m.hi, exclude).edges)
                 if not late:
                     row["n"], paid = len(found), base._mean([r["cost_base"] for r in found])
                     row["cost_share"] = round(paid / statistics.fmean(moves), 6) if paid is not None and any(moves) else None

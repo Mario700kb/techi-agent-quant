@@ -170,7 +170,7 @@ export function TaskCard({ task, desk, short = false }: { task: AssistantTask; d
         {task.summary && <p className="mt-1.5 whitespace-pre-wrap text-[13px] text-ink-2 [overflow-wrap:anywhere]">{written(task, "summary") ? <>{task.summary} <ByAi /></> : st(task.summary)}</p>}
         {reason && <p className="mt-1.5 text-[13px] text-amber-300">{reason}</p>}
         {task.progress && <Progress of={task.progress} />}
-        {short || !waits && task.state !== "draft" ? (task.card || Object.keys(task.params).length > 0) && <details className="mt-1 text-xs"><summary className="cursor-pointer py-1 text-ink-2 max-sm:py-3">{t("Details")}</summary><CardDetails task={task} /><Exactly task={task} open={!task.card} /></details>
+        {short || !waits && task.state !== "draft" ? (task.card || Object.keys(task.params).length > 0) && <details open={brief || undefined} className="mt-1 text-xs"><summary className="cursor-pointer py-1 text-ink-2 max-sm:py-3">{t("Details")}</summary><CardDetails task={task} /><Exactly task={task} open={!task.card} /></details>
           : <><CardDetails task={task} /><Exactly task={task} open={!task.card} /></>}
         {brief && (
           <div className="mt-2.5 rounded-lg bg-surface px-3 py-2 text-[13px] text-ink-2" data-testid="brief-what">

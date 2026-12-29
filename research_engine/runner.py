@@ -98,7 +98,7 @@ from maq_api.factory.spec import StrategySpec
 from maq_api.factory.spec import load as load_strategy
 from maq_api.research import instruments, jobs, resolution, spans
 from maq_api.research.acquisition import clock as acquisition_clock
-from research_engine import backtest, engine, holidays
+from research_engine import backtest, engine, excursions, holidays
 
 RESULT_FORMAT: Final = "techi-research-result/1"
 RESULT_FORMAT_V2: Final = "techi-research-result/2"
@@ -116,7 +116,7 @@ SESSION_BUCKETS: Final = (
 PURPOSES: Final = ("development", "validation")
 EXIT_REFUSED: Final = 3
 ENGINE_FILES: Final = ("engine.py", "backtest.py", "protocol.py", "runner.py", "holidays.py", "screening.py",
-                            "edge.py", "folds.py", "diagnostics.py", "factors.py")  # SF2: + screening; SF2.1: + edge; MI: + folds, diagnostics; AD-05: + factors
+                            "edge.py", "folds.py", "diagnostics.py", "factors.py", "excursions.py")  # SF2: + screening; SF2.1: + edge; MI: + folds, diagnostics; AD-05: + factors; AQ #38: + excursions
 #: WA-1 / A4-03 (AQ #29): the aggregation the runner derives M15 / H1 with is part of the engine identity (paths relative
 #: to the ``maq_api`` package; hashed after ``ENGINE_FILES`` under their package path)
 AGGREGATION_FILES: Final = ("factory/timeframes.py",)
@@ -940,6 +940,9 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
     # Market Intelligence P0: development folds and diagnostics (NON-GATING, never generator-facing)
     out["development_diagnostics"] = development_diagnostics(used, result, contract, strategy, start=start,
                                                              window=job.window, benchmark_nets=g2_nets)  # fmt: skip
+    # techi-dev-excursions/1 (NON-GATING): how far each trade went before it ended; read from the finished result only
+    moved = excursions.rows(result.trades, used, costs, contract, step, timedelta(minutes=source_minutes), closures)
+    out["excursion_list"], out["development_diagnostics"]["excursions"] = moved, excursions.summary(moved)
     out.update({
         "costs": v2.summary(),
         "dataset_provenance": {**p.source.provenance, "aggregation": aggregation},

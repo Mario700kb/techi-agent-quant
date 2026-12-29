@@ -25,7 +25,7 @@ protocol 6 changed, through the production functions: signals v2, `risk.plan_pro
 Measured on synthetic ticks against the real `TickEngine` (5 series of 150 minutes): 144 signals on ticks and 145 on bars; 63 and 64 trades, 48 of them the same
 minute, strategy and side; exits equal in 45 of 47 closed ones; bars 0.04 R more optimistic on average (median 0). When the price stands still for the first
 four seconds of a minute, 24 of 24 trades have the same entry, stop and target. So the replay is right about the signals and approximate about single trades.
-There are no eligible historical ticks (terminal 870 had none for 2018-2025; live ticks are in the protected period): the tick engine is compared on synthetic prices only.
+There are no eligible historical ticks of our broker (terminal 870 had none for 2018-2025; live ticks are in the protected period; the HistData ticks of 2018 to 2021 are another feed, see [SF_RESEARCH_INTELLIGENCE_1.md](SF_RESEARCH_INTELLIGENCE_1.md)): the tick engine is compared on synthetic prices only.
 
 ## 2. "+0.056 R" and "-0.051 to +0.005 R": the same trades, one wrong formula
 

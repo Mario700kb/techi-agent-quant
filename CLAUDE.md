@@ -682,6 +682,8 @@ Doc: `docs/phase-3/SF_MULTI_ASSET.md`, study 1: `docs/phase-3/SF_MULTI_ASSET_STU
   The exported history stays on the operator's computer (never Git, cloud or a hosted model); print counts and times, never prices.
 - `tools/research/volatility_check.py` (OD-56, `docs/phase-3/SF_VOLATILITY_CHECK.md`) runs once by its approved plan sha256, which binds the script and its readers. NO-GO closes it: no
   variant, no module.
+- `factors.compare` is the one control in time (hour AND minute, days without the event, its own error in every interval); `matched_means` may only take a result away. A rule that is an hour (`multi_asset.CLOCK_KINDS`) is
+  compared with the other hours, no other rule may be. A change of any of them must pass `test_judging_code.py` with `MAQ_JUDGE_WORLDS=400`; never lower its limits, never judge an old verdict again with it.
 - `portfolio.Limits` are LAB values: never read or change a live limit there. No live module imports these modules.
 
 ## Research jobs and engine (IRE)
@@ -693,6 +695,8 @@ Doc: `docs/phase-3/SF_MULTI_ASSET.md`, study 1: `docs/phase-3/SF_MULTI_ASSET_STU
   image): the runner enforces the boundary at job, dataset (whole dataset refused if any bar >= boundary), warm-up,
   execution and result. `maq_api.research.evidence` (`techi-research-evidence/1`): docker and native sources are never
   equivalent; validate before storing; never invent unsupported metrics (empty = not reported).
+- `research_engine/excursions.py` (MFE/MAE) reads the finished trades; the engine never imports it. Each figure is `[certain, possible]`: never show one number for a bar. Never copy it into a trade row's `mfe` / `mae` (lessons
+  and the generator read those), a gate or a lesson, and never choose a stop or target with it on the same data.
 - `maq_api.research.windows_package` (`techi-windows-test-package/1`): tester .ini/.set are GENERATED from the closed
   `PackageSpec` and re-derived by `check_package` (never accept a hand-edited one); no `[Common]`/login, local agents
   only, `ToDate <= 2026-08-08`. The PowerShell 5.1 collector stays ASCII, read-only, no network or process start
@@ -1259,6 +1263,8 @@ Docs: `docs/phase-3/AI_ASSISTANT.md`, `docs/phase-3/AI_CONTROL_CENTER.md`.
   settings at the call. Never add a tool for an order, an engine, a limit, a permission, a shell, SQL or a file.
 - The chat (`general`) has seen results, so it never writes a rule. A draft is written by a separate session (`drafting.session_text`): closed values only, never a text, title, id or result of the chat; it is
   never stored or resumed and passes `research.firewall` in both directions. Never give one tool to both worlds when its answer holds a result, verdict or date. `test_ai_control_center.py` plants marker texts.
+- Evidence first (OD-62): a brief shows the recorded studies, the baseline, the standing and a closed family (`drafting.CLOSED_FAMILIES`); an idea tested on this market needs `new_information`, which stays on the operator's card.
+  Never turn it into a block for ideas without a positive study.
 - An approval is a decision on an `assistant_tasks` row: fresh password + code, `params_sha256` (bound to the release and the settings version), expiry, compare-and-set, audit. The work runs through
   `research.campaigns` / `factory.registry`. Briefs and recommendations are confirmed without a code because they start no trial.
 - The quotas (`drafts_per_day`, `tests_per_week`) are the operator's settings, counted from the audit chain and the decided tasks. They never replace the counting of trials, a gate or a budget.

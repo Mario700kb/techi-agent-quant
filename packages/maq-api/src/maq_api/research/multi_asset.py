@@ -29,6 +29,8 @@ FORMAT: Final = "techi-multi-asset-plan/2"
 PRIOR_AS_OF: Final = "2026-12-27"
 PRIOR: Final[Mapping[str, int]] = {"units": 4787, "executions": 5777}
 KINDS: Final = ("session_momentum", "currency_hours", "trend", "pullback", "reversal", "breakout", "volatility", "carry")
+#: a mechanism that IS a time of day: the same time of other days holds its effect, so its doubles start at OTHER times (L1)
+CLOCK_KINDS: Final = frozenset({"currency_hours"})
 KEYS: Final = frozenset({"format", "name", "mechanisms", "units", "windows", "days", "scenarios", "regimes", "inputs", "criteria",
                          "registry_sha256", "span_register_sha256", "engine_sha256"})  # fmt: skip
 #: per instrument and window: the exact files of its runs. A cheaper cost file or another history is another plan

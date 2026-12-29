@@ -35,7 +35,7 @@ BATCH_FORMAT: Final = "techi-factor-batch/1"
 CATALOG: Final = "techi-fs1/1"
 #: the engine's catalog identity (``research_engine.factors.catalog_sha256()``; pinned by a test: a code change of the
 #: factor module is a new identity and needs a reviewed update here, never a silent one)
-CATALOG_SHA256: Final = "e7e29bd5eee143d34a89630993c74e0208b78f118c2a38d56a3639af4ae42338"
+CATALOG_SHA256: Final = "0f7efb81c868f27dd8bcaba15a5af2d5cda3cbab4f89e9ddbf50c636bc0f39e3"
 FACTORS: Final = ("F01_long_drift", "F02_london_orb_break", "F03_london_failed_break", "F04_prev_session_sweep",
                   "F05_asia_sweep", "F06_compression_breakout", "F07_shock_reversion", "F08_trend_pullback",
                   "F09_trend_exhaustion", "F10_london_to_ny", "F11_asia_position", "F12_trend_cross_control")  # fmt: skip
@@ -62,7 +62,8 @@ PROTOCOL: Final[dict[str, Any]] = {
     "folds": 4, "min_n_eff": 100, "bh_q": 0.10, "nominal_alpha": 0.05,
     "p_value": "max(day-block bootstrap p, day-cluster-robust normal p with the lag-1 inflation (1 + rho) / (1 - rho), "
                "rho >= 0); fewer than min_blocks blocks holding events: p = 1 (insufficient)",
-    "control": "same London hour, non-event bars, same side (time-matched; drift at that hour included)",
+    "control": "same London hour and minute, non-event bars of at least 30 days, same side, with the control's own error; "
+               "a one-sided event of every day at its time: the rest of the same day; neither: p = 1",
     "primary_endpoint": "mean edge_h > 0 (one-sided), day-block bootstrap",
     "promising_rule": "BH(q) discovery AND edge CI low > 0 AND net(combined_stress) mean > 0 AND >= 3/4 folds "
                       "positive AND n_eff >= min_n_eff, in BOTH D spans, for at least one horizon",

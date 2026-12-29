@@ -1,8 +1,11 @@
 """From an idea in the one chat to a tested strategy, without results of the protected period shaping the rules.
 
-The chat has seen results, so it never writes rules. It proposes a research BRIEF: four choices from closed lists, no free text. After the
-operator confirms, a separate session with development evidence only writes one draft. What the platform knows about that idea (the same
-rules, a tested mechanism, earlier studies) goes to the operator's card, never into the session. Registration and test are one approval.
+The chat has seen results, so it never writes rules. It proposes a research BRIEF: four choices from closed lists. After the operator
+confirms, a separate session with development evidence only writes one draft. What the platform knows about that idea (the same rules, a
+tested mechanism, earlier studies) goes to the operator's card, never into the session. Registration and test are one approval.
+
+Evidence first (OD-62): the studies of an idea are on the card BEFORE a session writes anything, and an idea that was tested on the same
+market needs a written reason what is new. That reason is for the operator only. No idea is blocked for want of a positive study.
 """
 
 from __future__ import annotations
@@ -41,8 +44,15 @@ Template version to copy the frozen sections from: {template}.
 Then say in at most five sentences what the draft does, why, and what would prove it wrong. If no honest draft is possible, store none and say why."""
 
 
+#: OD-62: what a draft of this tool is, and what it is measured against. Fixed before the draft exists; both are read from the platform's rules.
+STANDING: Final = "Exploratory: development data that earlier studies have used. It can refuse an idea; only an independent period can confirm one."
+BASELINE: Final = "A profit after all costs (G1), and more than 95 % of 200 random strategies with the same number of trades, sides, holding times and costs (G2). Beating chance alone is no edge."
+#: families an operator's decision closed. The card names it: the approval of the test (password and code) is the exception it asks for.
+CLOSED_FAMILIES: Final = {("scalping", "XAUUSD", "M5"): "OD-57: no new scalping study on completed M1 and M5 candles without the operator's own decision"}
+
+
 class BriefArgs(BaseModel):
-    """No free text: whatever the chat has seen, only these choices travel."""
+    """Only the four choices travel to the session, whatever the chat has seen; ``new_information`` stays on the operator's card."""
 
     model_config = ConfigDict(extra="forbid")
     instrument: Literal["XAUUSD"] = "XAUUSD"
@@ -50,6 +60,8 @@ class BriefArgs(BaseModel):
     style: Literal["scalping", "intraday"]
     mechanism: Mechanism = Field(description="The entry idea: " + "; ".join(f"{k} = {v}" for k, v in mechanisms.MEANING.items()))
     recommendation_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$", description="The recommendation this comes from, if any")
+    new_information: str | None = Field(default=None, min_length=20, max_length=500, description="What this adds to the studies already "
+                                        "recorded. Needed when the idea was tested on this market; read by the operator, never by the session")  # fmt: skip
 
 
 class TestArgs(BaseModel):
@@ -74,6 +86,31 @@ def template_for(db: Session, instrument: str, timeframe: str, style: str) -> di
     return next(iter(fits or ready), None)
 
 
+def studies(mechanism: list[str], instrument: str, timeframe: str) -> dict[str, Any]:
+    """The recorded studies of an idea, for a card that has no comparison with the registered versions."""
+    records = related(mechanism, instrument, timeframe)
+    known = any(r["tested"] and r["same_instrument"] is not False for r in records)
+    return {"level": "known_mechanism" if known else "new", "mechanism": ", ".join(mechanism), "same_mechanism": None, "records": records[:8]}
+
+
+def evidence_first(style: str | None, instrument: str, timeframe: str) -> dict[str, Any]:
+    """What the operator reads before anything is written or tested (OD-62). It blocks nothing."""
+    closed = CLOSED_FAMILIES.get((style or "", instrument, timeframe))
+    return {"standing": STANDING, "baseline": BASELINE, **({"closed_family": closed} if closed else {})}
+
+
+def _known(args: BriefArgs) -> dict[str, Any]:
+    """An idea tested on this market makes a written reason necessary; the reason is not judged here."""
+    from maq_api.assistant.tools import ToolRefused
+
+    known = studies([args.mechanism], args.instrument, args.timeframe)
+    if known["level"] == "known_mechanism" and args.new_information is None:
+        tested = [r["id"] for r in known["records"] if r["tested"] and r["same_instrument"] is not False]
+        raise ToolRefused("new_information_needed", f"tested before: {', '.join(tested[:5])}. Read them with search_studies, "
+                          "then say in new_information what this adds, or propose nothing")  # fmt: skip
+    return known
+
+
 def propose_brief(call: Call, args: BriefArgs) -> Any:
     from maq_api.assistant import config
     from maq_api.assistant.tools import ToolRefused
@@ -81,6 +118,7 @@ def propose_brief(call: Call, args: BriefArgs) -> Any:
 
     if styles.max_bars_range(args.style, args.timeframe) is None:
         raise ToolRefused("style_timeframe", f"the {args.style} style does not cover {args.timeframe}")
+    known, only_card = _known(args), {"recommendation_id", "new_information"}
     with call.ctx.database.session() as db:
         found = template_for(db, args.instrument, args.timeframe, args.style)
         if found is None:
@@ -92,9 +130,10 @@ def propose_brief(call: Call, args: BriefArgs) -> Any:
             raise ToolRefused(error.code, error.message) from None
         row = db.get(FactoryStrategyVersion, found["template"])
         assert row is not None
-        brief = {**args.model_dump(exclude={"recommendation_id"}), "template_version_id": row.id}
-        card = {"brief": {**args.model_dump(exclude={"recommendation_id"}), "mechanism_means": mechanisms.MEANING[args.mechanism],
-                          "template": {"strategy_id": row.strategy_id, "version": row.version_label}, "source": "informed_chat"}}  # fmt: skip
+        brief = {**args.model_dump(exclude=only_card), "template_version_id": row.id}
+        card = {"brief": {**args.model_dump(exclude=only_card), "mechanism_means": mechanisms.MEANING[args.mechanism],
+                          "template": {"strategy_id": row.strategy_id, "version": row.version_label}, "source": "informed_chat"},
+                "diversity": known, "evidence": {**evidence_first(args.style, args.instrument, args.timeframe), "new_information": args.new_information}}  # fmt: skip
         return tasks.prepare(db, call, tasks.BRIEF, f"Research brief: {args.mechanism} {args.instrument} {args.timeframe} {args.style}",
                              "A separate session writes one draft from this brief. It registers nothing and tests nothing.",
                              {**brief, "card": card, "recommendation_id": args.recommendation_id})  # fmt: skip
@@ -122,7 +161,7 @@ def session_text(brief: Mapping[str, Any]) -> str:
     args = BriefArgs(**{k: brief[k] for k in ("instrument", "timeframe", "style", "mechanism")})
     bars = styles.max_bars_range(args.style, args.timeframe)
     assert bars is not None
-    return SESSION_TEXT.format(**args.model_dump(exclude={"recommendation_id"}), low=bars[0], high=bars[1], means=mechanisms.MEANING[args.mechanism],
+    return SESSION_TEXT.format(**args.model_dump(exclude={"recommendation_id", "new_information"}), low=bars[0], high=bars[1], means=mechanisms.MEANING[args.mechanism],
                                template=brief["template_version_id"])  # fmt: skip
 
 
@@ -326,7 +365,7 @@ def propose_test(call: Call, args: TestArgs) -> Any:
         twin = same_rules(db, load(spec))
         if twin is not None:
             raise ToolRefused("same_rules", f"these rules are already registered as {twin}: a copy is not a new test")
-        origin = _brief_of(db, args.draft_id)
+        origin, new = _brief_of(db, args.draft_id)
         template = db.get(FactoryStrategyVersion, source) if source else None
         card = spec_card(spec, template)
     try:
@@ -351,8 +390,16 @@ def propose_test(call: Call, args: TestArgs) -> Any:
             db, call, "register_and_test", f"Register and test {name}",
             f"Registers {name} as an immutable version and runs {body['limits']['max_backtests']} backtests. One counted trial. No AI cost, no trading.",
             {**body, "draft_id": args.draft_id, "spec_sha256": sha, "hypothesis": hypothesis(spec), "recommendation_id": origin,
-             "card": {**card, "plan": plan(body, defaults), "trials": counted, "diversity": found,
+             "card": {**card, "plan": plan(body, defaults), "trials": counted, "diversity": found, "evidence": {**first_of(spec), "new_information": new, "reason": args.reason},
                       "feasibility": {"possible": True, "stages": possible["stages"]}}})  # fmt: skip
+
+
+def first_of(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """The same three lines for a draft, whoever wrote it: the style is read from its own time limit."""
+    from maq_api.research import styles
+
+    style = "scalping" if not styles.spec_problems("scalping", spec) else None
+    return evidence_first(style, str(spec.get("instrument")), str(spec.get("timeframe")))
 
 
 def hypothesis(spec: Mapping[str, Any]) -> dict[str, Any]:
@@ -364,11 +411,12 @@ def hypothesis(spec: Mapping[str, Any]) -> dict[str, Any]:
                              "entries with the same holding time."}  # fmt: skip
 
 
-def _brief_of(db: Session, draft_id: str) -> str | None:
+def _brief_of(db: Session, draft_id: str) -> tuple[str | None, str | None]:
+    """The recommendation a draft comes from, and what its brief said is new."""
     from maq_api.db.models import AssistantTask as T
 
     row = db.scalar(select(T).where(T.kind == tasks.BRIEF, T.result["draft_id"].as_string() == draft_id).limit(1))
-    return None if row is None else row.params.get("recommendation_id")
+    return (None, None) if row is None else (row.params.get("recommendation_id"), (row.params["card"].get("evidence") or {}).get("new_information"))
 
 
 def brief_result(ctx: Any, draft_id: str, explanation: str, compare: bool = True) -> dict[str, Any]:

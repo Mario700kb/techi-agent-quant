@@ -104,14 +104,14 @@ function Rules({ rules }: { rules: NonNullable<AssistantCard["rules"]> }) {
 const TEMPLATE = ["instrument", "timeframe", "mechanism", "template"];
 const pair = (x: { strategy_id?: string; version?: string } | undefined) => (x?.strategy_id ? `${x.strategy_id}${x.version ? ` v${x.version}` : ""}` : null);
 
-const PARTS = ["brief", "strategy", "rules", "risk", "plan", "trials", "diversity", "feasibility", "action", "base"];
+const PARTS = ["brief", "strategy", "rules", "risk", "plan", "trials", "diversity", "evidence", "feasibility", "action", "base"];
 /** Everything the operator decides on. */
 export function CardDetails({ task }: { task: AssistantTask }) {
   const t = useT();
   const st = useServerText();
   const { card } = task;
   if (!card) return null;
-  const { brief, strategy, rules, risk, plan, trials, diversity, feasibility, action, base } = card;
+  const { brief, strategy, rules, risk, plan, trials, diversity, evidence, feasibility, action, base } = card;
   const about = { ...brief, ...strategy };
   const count = (x: { n_raw: number; n_sel: number } | null | undefined) => (x ? `${x.n_sel} (N_sel) · ${x.n_raw} (N_raw)` : DASH);
   return (
@@ -139,6 +139,18 @@ export function CardDetails({ task }: { task: AssistantTask }) {
           {diversity.same_mechanism ? <p className="text-[13px] text-ink-2">{t("Versions with the same mechanism: {n}", { n: diversity.same_mechanism })}</p> : null}
           {(diversity.records?.length ?? 0) > 0 && <Studies studies={diversity.records!} />}
           <Others from={diversity} shown={["level", "mechanism", "same_mechanism", "records"]} />
+        </Part>
+      )}
+      {evidence && (
+        <Part title="Before anything is tested">
+          <dl className="text-[13px]">
+            {evidence.closed_family && <Row label={t("Closed family")}>{st(evidence.closed_family)}</Row>}
+            {evidence.new_information !== undefined && <Row label={<>{t("What is new")}{evidence.new_information && written(task, "new_information") && <ByAi className="block w-fit" />}</>}><span className="whitespace-pre-wrap">{evidence.new_information ?? DASH}</span></Row>}
+            {evidence.reason && <Row label={<>{t("Why this test")}{written(task, "evidence.reason") && <ByAi className="block w-fit" />}</>}><span className="whitespace-pre-wrap">{evidence.reason}</span></Row>}
+            <Row label={t("Measured against")}>{st(evidence.baseline)}</Row>
+            <Row label={t("Standing")}>{st(evidence.standing)}</Row>
+          </dl>
+          <Others from={evidence} shown={["standing", "baseline", "closed_family", "new_information", "reason"]} />
         </Part>
       )}
       {feasibility && (

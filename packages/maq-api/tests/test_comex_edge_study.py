@@ -543,6 +543,7 @@ def test_the_one_run_from_the_files_to_the_local_report(monkeypatch: pytest.Monk
             "failed_check": {**study.PLAN["data"]["failed_check"], "decision": "synthetic"}}
     monkeypatch.setitem(study.PLAN, "data", {**study.PLAN["data"], **data})
     monkeypatch.setitem(study.PLAN, "windows", {"2024": ["2024-02-12", "2024-03-10"], "2025": ["2024-03-10", "2024-04-20"]})
+    monkeypatch.setattr(factors, "MIN_CONTROL_DAYS", 10)  # the synthetic windows have a few weeks, the real ones a year
     monkeypatch.setattr(base, "MARKS", tmp_path / "marks")
     (tmp_path / "marks").mkdir()
     monkeypatch.setattr(study.filters, "__kwdefaults__", {**(study.filters.__kwdefaults__ or {}), "resamples": 20})

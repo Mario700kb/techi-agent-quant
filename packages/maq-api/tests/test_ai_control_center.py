@@ -46,7 +46,7 @@ from .test_crypto_phase0 import reauth
 from .test_research_campaigns import _body, _drive, lab  # noqa: F401
 
 CANARY = "CANARY-7f3a"
-BRIEF = {"timeframe": "M5", "style": "scalping", "mechanism": "pullback_touch"}
+BRIEF = {"timeframe": "M5", "style": "scalping", "mechanism": "pullback_touch", "new_information": f"The return is measured in ATR, {CANARY}"}
 IDEA = {
     "strategy_id": "SF-XAU-M5-CC-001",
     "hypothesis": "A shallow return to the average in a trend is bought by late orders; it is wrong when returns after costs stay below random entries.",
@@ -124,6 +124,9 @@ def test_from_the_one_chat_to_a_tested_strategy_and_its_lesson(client: TestClien
     chat = _chat(client)
     brief = _brief(client, chat)
     assert brief["state"] == "proposal" and brief["actions"][0] == "confirm" and brief["card"]["brief"]["template"]["strategy_id"] == "SF-T-A"
+    first = brief["card"]["evidence"]  # the operator reads the studies, the baseline and the closed family before anything is written
+    assert brief["card"]["diversity"]["records"] and "(G1)" in first["baseline"] and "(G2)" in first["baseline"] and first["standing"].startswith("Exploratory")
+    assert first["closed_family"].startswith("OD-57") and CANARY in first["new_information"] and "evidence.new_information" in brief["ai_text"]
     assert client.post(f"{URL}/tasks/{brief['id']}/approve", json={"params_sha256": brief["params_sha256"], **reauth(client)}).status_code == 409
     assert _confirm(client, brief).status_code == 200
     brief = _until(client, brief["id"], "draft")
@@ -139,6 +142,8 @@ def test_from_the_one_chat_to_a_tested_strategy_and_its_lesson(client: TestClien
                         {"draft_id": draft, "reason": "A first counted test of a simple pullback idea."})["data"]  # fmt: skip
     task = _task(client, made["task_id"])
     card = task["card"]
+    assert card["evidence"]["closed_family"].startswith("OD-57") and card["evidence"]["reason"] == "A first counted test of a simple pullback idea."
+    assert CANARY in card["evidence"]["new_information"]  # what the brief said is new
     assert task["state"] == "awaiting_approval" and card["plan"]["runs"] == 4 and card["plan"]["ai_usd"] == 0
     assert card["trials"]["after"]["n_sel"] == card["trials"]["before"]["n_sel"] + 1 and card["risk"] and card["rules"]["exits"]["max_bars"] == 6
     with _ctx(client).database.session() as db:
@@ -208,6 +213,19 @@ def test_a_brief_takes_no_free_text(client: TestClient, ready: dict[str, Any]) -
         assert _refused(call, "propose_research_brief", **{**BRIEF, **wrong}) == "invalid_arguments"
     assert _refused(call, "propose_research_brief", **{**BRIEF, "timeframe": "H1"}) == "style_timeframe"
     assert _refused(call, "propose_research_brief", **{**BRIEF, "timeframe": "M15", "style": "intraday"}) == "no_template"
+
+
+def test_an_idea_tested_before_needs_a_written_reason_and_no_idea_needs_a_positive_study(client: TestClient, ready: dict[str, Any],  # noqa: F811
+                                                                                         monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    call, plain = _call(client), {k: v for k, v in BRIEF.items() if k != "new_information"}
+    with pytest.raises(tools.ToolRefused, match=r"tested before: scalping\.") as refused:  # the studies are named
+        tools.invoke(call, "propose_research_brief", plain)
+    assert refused.value.code == "new_information_needed"
+    assert _refused(call, "propose_research_brief", **{**plain, "new_information": "better"}) == "invalid_arguments"
+    monkeypatch.setattr(drafting, "related", lambda *_: [])  # nothing is known about it: it passes without a study and without a reason
+    made = tools.invoke(call, "propose_research_brief", plain)["data"]
+    card = _task(client, made["task_id"])["card"]
+    assert card["diversity"]["level"] == "new" and card["evidence"]["new_information"] is None
 
 
 def test_a_session_waits_for_the_answer_and_is_stopped_with_its_task(client: TestClient, connected: Callable[..., Fake], ready: dict[str, Any]) -> None:  # noqa: F811

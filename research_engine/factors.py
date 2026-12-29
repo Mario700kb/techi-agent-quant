@@ -11,9 +11,10 @@ Outcome of an event at the close of H1 bar t with predicted side s (+1 / -1), ho
   gross_h = s x (open[t+1+h] - open[t+1]) / ATR14(t)                                 (bid prices, no cost)
   net_h   = gross_h - (spread at the paying fill + 2 x slippage + commission / value per price) / ATR14(t)
            (BUY pays the entry spread, SELL the exit spread; the job's base and combined_stress cost models)
-Time-matched control: c_h(t) = s x (mean over NON-event bars at the same London hour of (open[k+1+h] - open[k+1]) /
-ATR14(k)); edge_h = gross_h - c_h: the part of the move the hour of day (and the gold drift at that hour) does not
-explain. Primary endpoint: mean edge_h > 0 (one-sided), day-block bootstrap (20 sessions per block, 2,000 draws, seed
+Time-matched control (``compare``; corrected 2026-12-29, defects L2 to L4 of docs/phase-3/SF_EDGE_DISCOVERY_1.md):
+c_h(t) = s x (mean over NON-event bars at the same London hour AND minute of (open[k+1+h] - open[k+1]) / ATR14(k));
+edge_h = gross_h - c_h: the part of the move the time of day (and the gold drift at that time) does not explain. The
+control's own error is part of the interval and of both p-values, by day. Primary endpoint: mean edge_h > 0 (one-sided), day-block bootstrap (20 sessions per block, 2,000 draws, seed
 fixed by the protocol), centred percentile p-value; the study-wide Benjamini-Hochberg correction is applied by the
 API over every (factor, horizon, span) row (``classify``).
 """
@@ -49,7 +50,8 @@ PROTOCOL_DEFAULTS: Final[dict[str, Any]] = {
     "folds": 4, "min_n_eff": 100, "bh_q": 0.10, "nominal_alpha": 0.05,
     "p_value": "max(day-block bootstrap p, day-cluster-robust normal p with the lag-1 inflation (1 + rho) / (1 - rho), "
                "rho >= 0); fewer than min_blocks blocks holding events: p = 1 (insufficient)",
-    "control": "same London hour, non-event bars, same side (time-matched; drift at that hour included)",
+    "control": "same London hour and minute, non-event bars of at least 30 days, same side, with the control's own error; "
+               "a one-sided event of every day at its time: the rest of the same day; neither: p = 1",
     "primary_endpoint": "mean edge_h > 0 (one-sided), day-block bootstrap",
     "promising_rule": "BH(q) discovery AND edge CI low > 0 AND net(combined_stress) mean > 0 AND >= 3/4 folds "
                       "positive AND n_eff >= min_n_eff, in BOTH D spans, for at least one horizon",
@@ -369,34 +371,114 @@ def outcomes(v: View, events: Sequence[Event], h: int, lo: int, hi: int, cost: M
     return out
 
 
-def hour_means(v: View, h: int, lo: int, hi: int, exclude: set[int]) -> dict[int, float]:
-    """Mean forward move / ATR at each London hour over the non-event bars (the time-matched control)."""
-    acc: dict[int, list[float]] = defaultdict(list)
-    for i in range(lo, hi):
-        x = i + 1 + h
+#: fewer days without the event at its time of day are no control: their mean is a few bars (L2)
+MIN_CONTROL_DAYS: Final = 30
+#: a row answers only when at least this share of its events has a control (as ``cross_market`` asks of its doubles)
+MIN_CONTROLLED: Final = 0.8
+
+
+@dataclass(frozen=True)
+class Compared:
+    """The events that have a control (``rows``, each with ``edge`` and ``control``), and per session what the control's
+    own scatter adds to the SUM of the edges (it sums to zero: it moves no mean, only the error)."""
+
+    rows: list[dict[str, Any]]
+    control_error: dict[date, float]
+    basis: dict[str, int]  # events by control: clock, rest_of_day, none
+
+    @property
+    def enough(self) -> bool:
+        return sum(self.basis.values()) > 0 and len(self.rows) >= MIN_CONTROLLED * sum(self.basis.values())
+
+    @property
+    def edges(self) -> list[float]:
+        return [r["edge"] for r in self.rows]
+
+
+def compare(v: View, rows: Sequence[Mapping[str, Any]], h: int, lo: int, hi: int, exclude: set[int]) -> Compared:
+    """The time-matched control of ``outcomes`` rows. ``exclude``: every event bar.
+
+    One cell is one time of day, hour and minute (L3). A cell with too few days without the event has no such control
+    (L2). A one-sided event of EVERY day is a time of day and is compared with the rest of its own day. One missing day is
+    enough to end that: the price may have chosen the days, and then the hours before the event are no control, nor is it
+    the same question. Anything else has no control: it is counted, never compared with zero."""
+    exclude = exclude | {r["i"] for r in rows}  # a row is never its own control
+
+    def clock(i: int) -> tuple[int, int]:
+        return v.london[i].hour, v.london[i].minute
+
+    def move(i: int) -> float | None:
         a = v.atr[i]
-        if i in exclude or x >= hi or not a or a <= 0:
-            continue
-        acc[v.london[i].hour].append((v.bars[x].open - v.bars[i + 1].open) / a)
-    return {k: statistics.fmean(xs) for k, xs in acc.items() if xs}
+        return None if i + 1 + h >= hi or not a or a <= 0 else (v.bars[i + 1 + h].open - v.bars[i + 1].open) / a
+
+    wanted = {clock(r["i"]) for r in rows}
+    free: dict[tuple[int, int], list[tuple[date, float]]] = defaultdict(list)
+    held: dict[tuple[int, int], set[date]] = defaultdict(set)
+    sides: dict[tuple[int, int], set[int]] = defaultdict(set)
+    session: dict[date, list[int]] = defaultdict(list)
+    for r in rows:
+        held[clock(r["i"])].add(r["day"])
+        sides[clock(r["i"])].add(r["side"])
+    for i in range(lo, hi):
+        session[v.session[i]].append(i)
+        if i not in exclude and clock(i) in wanted and (x := move(i)) is not None:
+            free[clock(i)].append((v.session[i], x))
+    days = {c: len({d for d, _ in xs}) for c, xs in free.items()}
+    usual = {c: statistics.fmean(x for _, x in xs) for c, xs in free.items() if days[c] >= MIN_CONTROL_DAYS}
+    # days before the first event and after the last one are the warm-up and the end of the data, not a choice of the rule
+    every = {c for c in wanted if c not in usual and len(sides[c]) == 1 and len(held[c]) >= MIN_CONTROL_DAYS
+             and not any(min(held[c]) <= d <= max(held[c]) for d, _ in free.get(c, []))}  # fmt: skip
+
+    def rest(r: Mapping[str, Any]) -> float | None:
+        """The mean move of the same session's bars outside the event's window, over ``h`` bars. Each bar in units of the ATR
+        known BEFORE it, as the event's own move is: the ATR at the event holds the hours before it, and a fall would shrink itself."""
+        own = [k for k in session[r["day"]] if k + 1 < hi and v.session[k + 1] == r["day"] and not r["i"] + 1 <= k < r["i"] + 1 + h]
+        steps = [(v.bars[k + 1].open - v.bars[k].open) / a for k in own if k and (a := v.atr[k - 1])]
+        return h * statistics.fmean(steps) if len(steps) >= max(h, 4) else None
+
+    out: list[dict[str, Any]] = []
+    basis = {"clock": 0, "rest_of_day": 0, "none": 0}
+    used: dict[tuple[int, int], int] = defaultdict(int)
+    for r in rows:
+        c = clock(r["i"])
+        control = usual.get(c) if c in usual else rest(r) if c in every else None
+        kind = "none" if control is None else "clock" if c in usual else "rest_of_day"
+        basis[kind] += 1
+        if control is not None:
+            out.append({**r, "edge": r["gross"] - r["side"] * control, "control": kind})
+            used[c] += r["side"] if c in usual else 0
+    error: dict[date, float] = defaultdict(float)
+    for c, signed in used.items():  # edge sum = gross sum - sum over the cells of (signed events x the cell's mean)
+        if c in usual and signed:
+            for d, x in free[c]:
+                error[d] -= signed * (x - usual[c]) / len(free[c])
+    return Compared(out, dict(error), basis)
 
 
 def block_bootstrap(values: Sequence[float], days: Sequence[date], *, draws: int, block: int, seed: int,
-                    ci: float, min_blocks: int = 1) -> dict[str, float]:  # fmt: skip
+                    ci: float, min_blocks: int = 1, control_error: Mapping[date, float] | None = None
+                    ) -> dict[str, float]:  # fmt: skip
     """Day-block bootstrap of the mean: consecutive sessions in blocks of ``block``; blocks resampled with replacement.
-    p = one-sided centred percentile p-value for mean > 0."""
+    p = one-sided centred percentile p-value for mean > 0. ``control_error``: what a session adds to the sum through the
+    control (``Compared``); ``min_blocks`` counts sessions with an event only. The control's sessions stand between those
+    of the events and would thin out a dependence among them: the wider interval and the larger p of both views count."""
+    extra = control_error or {}
     if not values:
         return {"mean": math.nan, "ci_low": math.nan, "ci_high": math.nan, "p": 1.0}
-    order = sorted(set(days))
+    alone = block_bootstrap(values, days, draws=draws, block=block, seed=seed, ci=ci, min_blocks=min_blocks) if extra else None
+    order = sorted({*days, *extra})
     idx = {d: k // block for k, d in enumerate(order)}
     nb = max(idx.values()) + 1
-    if nb < min_blocks:  # too few independent blocks to estimate the sampling variance: never a discovery
+    holding = (len(set(days)) - 1) // block + 1  # ``block`` sessions WITH an event each: sessions of the control never count
+    if holding < min_blocks:  # too few independent blocks to estimate the sampling variance: never a discovery
         mean = sum(values) / len(values)
-        return {"mean": mean, "ci_low": math.nan, "ci_high": math.nan, "p": 1.0, "blocks": nb}
+        return {"mean": mean, "ci_low": math.nan, "ci_high": math.nan, "p": 1.0, "blocks": holding}
     sums, counts = [0.0] * nb, [0] * nb
     for x, d in zip(values, days, strict=True):
         sums[idx[d]] += x
         counts[idx[d]] += 1
+    for d, x in extra.items():
+        sums[idx[d]] += x
     mean = sum(values) / len(values)
     rng = random.Random(seed)  # noqa: S311 - a seeded, reproducible bootstrap, not a secret
     boots = []
@@ -412,13 +494,17 @@ def block_bootstrap(values: Sequence[float], days: Sequence[date], *, draws: int
     a = (1 - ci) / 2
     lo, hi = boots[int(a * (len(boots) - 1))], boots[int((1 - a) * (len(boots) - 1))]
     exceed = sum(1 for b in boots if b - mean >= mean)
-    return {"mean": mean, "ci_low": lo, "ci_high": hi, "p": (exceed + 1) / (len(boots) + 1), "blocks": nb}
+    p = (exceed + 1) / (len(boots) + 1)
+    if alone is not None:
+        lo, hi, p = min(lo, alone["ci_low"]), max(hi, alone["ci_high"]), max(p, alone["p"])
+    return {"mean": mean, "ci_low": lo, "ci_high": hi, "p": p, "blocks": holding}
 
 
-def cluster_p(values: Sequence[float], days: Sequence[date]) -> float:
+def cluster_p(values: Sequence[float], days: Sequence[date], control_error: Mapping[date, float] | None = None) -> float:
     """One-sided normal p for mean > 0 with a day-cluster-robust variance, inflated by the lag-1 autocorrelation of the
     day residual sums ((1 + rho) / (1 - rho), rho clamped to [0, 0.9]: never deflated). Conservative companion of the
-    bootstrap p."""
+    bootstrap p. ``control_error`` as in ``block_bootstrap``; the small-sample factor counts the days with events, and the
+    autocorrelation is the larger one of the days with events and of all days."""
     n = len(values)
     if n < 3:
         return 1.0
@@ -426,14 +512,20 @@ def cluster_p(values: Sequence[float], days: Sequence[date]) -> float:
     by: dict[date, float] = defaultdict(float)
     for x, d in zip(values, days, strict=True):
         by[d] += x - mean
-    sums = [by[d] for d in sorted(by)]
-    g = len(sums)
+    g = len(by)
     if g < 3:
         return 1.0
-    var = sum(x * x for x in sums) / (n * n) * g / (g - 1)
-    den = sum(x * x for x in sums)
-    rho = 0.0 if den == 0 else sum(sums[k] * sums[k - 1] for k in range(1, g)) / den
-    rho = max(0.0, min(0.9, rho))
+
+    def lag1() -> float:
+        sums = [by[d] for d in sorted(by)]
+        den = sum(x * x for x in sums)
+        return 0.0 if den == 0 else sum(sums[k] * sums[k - 1] for k in range(1, len(sums))) / den
+
+    rho = lag1()
+    for d, x in (control_error or {}).items():
+        by[d] += x
+    var = sum(x * x for x in by.values()) / (n * n) * g / (g - 1)
+    rho = max(0.0, min(0.9, max(rho, lag1())))
     var *= (1 + rho) / (1 - rho)
     if var <= 0:
         return 1.0 if mean <= 0 else 0.0
@@ -462,21 +554,22 @@ def _mean(xs: Sequence[float]) -> float | None:
 
 def evaluate(v: View, name: str, events: Sequence[Event], h: int, lo: int, hi: int, cost: Mapping[str, CostModel],
              protocol: Mapping[str, Any]) -> dict[str, Any]:  # fmt: skip
-    rows = outcomes(v, events, h, lo, hi, cost)
+    rows = every = outcomes(v, events, h, lo, hi, cost)  # ``every``: an event without a control still pays its costs
     bs = protocol["bootstrap"]
-    if name in NO_TIME_CONTROL:
+    found = None if name in NO_TIME_CONTROL else compare(v, rows, h, lo, hi, {i for i, _ in events})
+    if found is None:
         for r in rows:
             r["edge"] = r["gross"]
     else:
-        means = hour_means(v, h, lo, hi, {i for i, _ in events})
-        for r in rows:
-            r["edge"] = r["gross"] - r["side"] * means.get(r["hour"], 0.0)
+        rows = found.rows
+    error = None if found is None else found.control_error
     edges, days = [r["edge"] for r in rows], [r["day"] for r in rows]
     boot = block_bootstrap(edges, days, draws=bs["draws"], block=bs["block_sessions"],
                            seed=bs["seed"] + 1000 * h + int(name[1:3]), ci=bs["ci"],
-                           min_blocks=int(bs.get("min_blocks", 1)))  # fmt: skip
-    p_cluster = cluster_p(edges, days) if edges else 1.0
-    p_primary = max(boot["p"], p_cluster)
+                           min_blocks=int(bs.get("min_blocks", 1)), control_error=error)  # fmt: skip
+    p_cluster = cluster_p(edges, days, error) if edges else 1.0
+    # too many events without a control: the row says nothing, and never "no edge"
+    p_primary = max(boot["p"], p_cluster) if found is None or found.enough else 1.0
     ne = n_eff(edges, days)
     sd = statistics.stdev(edges) if len(edges) > 1 else math.nan
     folds = []
@@ -489,11 +582,12 @@ def evaluate(v: View, name: str, events: Sequence[Event], h: int, lo: int, hi: i
     pos_total = sum(x for x in ordered if x > 0)
     top = ordered[: max(1, len(ordered) // 20)]
     return {
-        "factor": name, "h": h, "n_events": len(rows), "n_days": ne["days"], "rho1": ne["rho1"],
-        "n_eff": round(ne["n_eff"], 1),
-        "gross": _mean([r["gross"] for r in rows]),
-        "net_base": _mean([r["net_base"] for r in rows]), "net_combined_stress": _mean([r["net_combined_stress"] for r in rows]),
-        "cost_base": _mean([r["cost_base"] for r in rows]), "cost_combined_stress": _mean([r["cost_combined_stress"] for r in rows]),
+        "factor": name, "h": h, "n_events": len(every), "n_days": ne["days"], "rho1": ne["rho1"],
+        "n_eff": round(ne["n_eff"], 1), "control": None if found is None else found.basis,
+        "controlled": found is None or found.enough,
+        "gross": _mean([r["gross"] for r in every]),
+        "net_base": _mean([r["net_base"] for r in every]), "net_combined_stress": _mean([r["net_combined_stress"] for r in every]),
+        "cost_base": _mean([r["cost_base"] for r in every]), "cost_combined_stress": _mean([r["cost_combined_stress"] for r in every]),
         "edge": None if math.isnan(boot["mean"]) else round(boot["mean"], 6),
         "edge_ci_low": None if math.isnan(boot["ci_low"]) else round(boot["ci_low"], 6),
         "edge_ci_high": None if math.isnan(boot["ci_high"]) else round(boot["ci_high"], 6),
@@ -501,10 +595,10 @@ def evaluate(v: View, name: str, events: Sequence[Event], h: int, lo: int, hi: i
         "blocks": boot.get("blocks", 0), "effect_size": None if not sd or math.isnan(sd) else round(boot["mean"] / sd, 6),
         "mde": None if not sd or math.isnan(sd) or ne["n_eff"] <= 0 else round(2.49 * sd / math.sqrt(ne["n_eff"]), 6),
         "folds": folds, "folds_positive": sum(1 for f in folds if f["edge"] is not None and f["edge"] > 0),
-        "long": {"n": sum(1 for r in rows if r["side"] > 0),
-                 "net_combined_stress": _mean([r["net_combined_stress"] for r in rows if r["side"] > 0])},
-        "short": {"n": sum(1 for r in rows if r["side"] < 0),
-                  "net_combined_stress": _mean([r["net_combined_stress"] for r in rows if r["side"] < 0])},
+        "long": {"n": sum(1 for r in every if r["side"] > 0),
+                 "net_combined_stress": _mean([r["net_combined_stress"] for r in every if r["side"] > 0])},
+        "short": {"n": sum(1 for r in every if r["side"] < 0),
+                  "net_combined_stress": _mean([r["net_combined_stress"] for r in every if r["side"] < 0])},
         "regime": {"high_vol": _mean([r["edge"] for r in rows if atr_med and r["atr"] > atr_med]),
                    "low_vol": _mean([r["edge"] for r in rows if atr_med and r["atr"] <= atr_med])},
         "sessions": {s: _mean([r["edge"] for r in rows if lo_h <= r["hour"] < hi_h])
@@ -555,7 +649,8 @@ def classify(spans: Mapping[str, Sequence[dict[str, Any]]], protocol: Mapping[st
     PROMISING_EXPLORATORY: some horizon passes (BH discovery, edge CI low > 0, net combined_stress > 0, >= 3/4 folds
       positive, n_eff >= min) in EVERY span;
     WEAK: not promising, but some row has edge > 0, nominal p < alpha and net combined_stress > 0;
-    INCONCLUSIVE: no such row and some row of the factor has n_eff < min (not enough data to reject);
+    INCONCLUSIVE: no such row and some row of the factor has n_eff < min, or too few events with a control (not enough
+      data to reject);
     REJECTED: otherwise (adequate data, no evidence). A span with a technical failure makes its rows missing:
     the factor can then be INCONCLUSIVE at best for that span."""
     flat = [(span, r) for span, rows in spans.items() for r in rows]
@@ -578,7 +673,7 @@ def classify(spans: Mapping[str, Sequence[dict[str, Any]]], protocol: Mapping[st
                         {s for s, r in mine if int(r["h"]) == h} == set(spans) for h in horizons)  # fmt: skip
         weak = any((r.get("edge") or 0) > 0 and float(r["p"]) < alpha and (r.get("net_combined_stress") or 0) > 0
                    for _, r in mine)  # fmt: skip
-        thin = any(r.get("n_eff", 0) < min_n for _, r in mine)
+        thin = any(r.get("n_eff", 0) < min_n or not r.get("controlled", True) for _, r in mine)
         cls = ("PROMISING_EXPLORATORY" if promising else "WEAK" if weak else "INCONCLUSIVE" if thin else "REJECTED")
         out[name] = {"class": cls, "rows": len(mine), "bh_discoveries": sum(1 for _, r in mine if r["bh_discovery"])}
     return {"rows_tested": len(flat), "bh_q": protocol["bh_q"], "factors": out,

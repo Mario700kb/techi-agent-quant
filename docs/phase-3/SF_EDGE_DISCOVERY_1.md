@@ -60,9 +60,11 @@ The general finding of the cycle, more useful than any single idea:
 ## Known defects of the judging code (LAB)
 
 Found by the audit on synthetic worlds. The engine itself (entries, sides, costs, nights, gaps, clocks) passed 41 checks. **No recorded verdict changes:** the second to fourth make a test too easy, and every study that used
-them ended NO-GO; the first concerns a kind of rule that was never run. They must be corrected before the function is used again.
+them ended NO-GO; the first concerns a kind of rule that was never run.
 
-**Must be corrected before the next experiment that uses the function.** Such a plan is not approved without it, with a test on synthetic worlds:
+**L1 to L4 were corrected on 2026-12-29** and tested on synthetic worlds: [SF_RESEARCH_INTELLIGENCE_1.md](SF_RESEARCH_INTELLIGENCE_1.md), section 2. The table below says what the code did before. **L5 and L6 are open.**
+
+**A defect must be corrected before the next experiment that uses the function.** Such a plan is not approved without it, with a test on synthetic worlds:
 
 | # | Where | What it does | Blocks |
 |---|---|---|---|
@@ -74,7 +76,7 @@ them ended NO-GO; the first concerns a kind of rule that was never run. They mus
 
 **Can wait:** L6, the `portfolio` cap: after a booked loss the last permitted place is refused. It concerns the shared-risk replay only and errs on the strict side.
 
-Nothing is corrected in advance: a correction belongs to the plan that needs it. A tested proposal for L1 is kept with the audit, outside Git.
+The correction in advance was the operator's decision ([OD-62](DECISIONS.md#od-62)). No study was judged again with it.
 
 Bars are bids. Where the spread changes over the day, bid to bid shows a move that never happened (EURUSD from 17:00 to 20:00 New York: 1.8 bp). A raw effect is measured on the middle.
 

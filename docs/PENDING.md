@@ -31,7 +31,9 @@
   The restore of one real set passed on 2026-12-29 ([record](evidence/deploy/RESTORE_PROOF_2026-12-29.json)). Open: the measurements since the installation; the operator records how each recommendation ended.
   Operator's choice: a faster disk for the database of the server; the pauses of Scalping go together with its slow writes.
 - **Gemini answers again** since 2026-12-28 23:00 UTC (hour): the operator raised its spending cap. `parallel_ai` is still off; the operator can switch it on again on the
-  Controls page. The improvement register of v03.42.0-rc1 still says that the cap waits for the operator: to be corrected with the next release.
+  Controls page. The improvement register of v03.42.0-rc1 still says that the cap waits for the operator: corrected in development, ships with the next release.
+- **Research intelligence, cycle 1** ([OD-62](phase-3/DECISIONS.md#od-62), AQ #38): four recommendations of the assistant, developed on 2026-12-29, not installed. Result and answers:
+  [SF_RESEARCH_INTELLIGENCE_1.md](phase-3/SF_RESEARCH_INTELLIGENCE_1.md). Waits for the operator: the installation and the plan of experiment T1. Defect L5 must be corrected before the next multi-asset plan.
 
 ## 000. AI Scheduler: SCH-1, SCH-2, SCH-3 corrected (deployed 2026-12-24, v03.35.0-rc1)
 

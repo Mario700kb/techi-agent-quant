@@ -52,7 +52,7 @@ PLAN: Final[dict[str, Any]] = {
     "horizons_minutes": [5, 15],
     "entry": "open of the next bar",
     "outcome": "signed move from that open to the open 5 / 15 minutes later, in ATR(14) of M5; no stop and no target",
-    "control": "non-event bars of the same London hour, same side (factors.hour_means)",
+    "control": "non-event bars of the same London hour and minute, same side, with their own error (factors.compare)",
     "hours_london": [7, 20],
     "parts": {
         "protocol_6": {
@@ -314,7 +314,7 @@ Key = Callable[[int], Hashable]
 
 
 def matched_means(v: View, h: int, lo: int, hi: int, exclude: set[int], key: Key) -> Callable[[int], float | None]:
-    """The control of an event in a smaller cell than ``factors.hour_means``: the mean of the cell's non-event bars of all OTHER
+    """The control of an event in a smaller cell than ``factors.compare``: the mean of the cell's non-event bars of all OTHER
     sessions. The event's own session is left out: the bars just before an event contain the move that made it."""
     total: dict[Hashable, list[float]] = defaultdict(lambda: [0.0, 0.0])
     own: dict[tuple[Hashable, Any], list[float]] = defaultdict(lambda: [0.0, 0.0])
@@ -333,14 +333,15 @@ def matched_means(v: View, h: int, lo: int, hi: int, exclude: set[int], key: Key
     return mean
 
 
-def infer(rows: Sequence[Mapping[str, Any]], values: Sequence[float], seed: int) -> dict[str, Any]:
+def infer(rows: Sequence[Mapping[str, Any]], values: Sequence[float], seed: int, control_error: Mapping[Any, float] | None = None) -> dict[str, Any]:
     """Mean, interval and the larger of the two session-clustered p-values: never one event = one observation."""
     if not values:
         return {"n": 0, "edge": None, "ci_low": None, "p": 1.0}
     b, days = PLAN["protocol"]["bootstrap"], [r["day"] for r in rows]
-    boot = factors.block_bootstrap(values, days, draws=b["draws"], block=b["block_sessions"], seed=seed, ci=b["ci"], min_blocks=b["min_blocks"])
+    boot = factors.block_bootstrap(values, days, draws=b["draws"], block=b["block_sessions"], seed=seed, ci=b["ci"], min_blocks=b["min_blocks"],
+                                   control_error=control_error)  # fmt: skip
     low = None if math.isnan(boot["ci_low"]) else round(boot["ci_low"], 6)
-    return {"n": len(values), "edge": round(boot["mean"], 6), "ci_low": low, "p": round(max(boot["p"], factors.cluster_p(values, days)), 6)}
+    return {"n": len(values), "edge": round(boot["mean"], 6), "ci_low": low, "p": round(max(boot["p"], factors.cluster_p(values, days, control_error)), 6)}
 
 
 def separate(rows: Sequence[Mapping[str, Any]], h: int) -> list[int]:
@@ -375,12 +376,13 @@ def checks(m: Market, v: View, name: str, events: Sequence[Event], h: int, cost:
         pairs = [(r, r["gross"] - r["side"] * c) for r in rows if (c := mean(r["i"])) is not None]
         return [r for r, _ in pairs], [e for _, e in pairs]
 
-    hourly = factors.hour_means(v, h, m.lo, m.hi, exclude)  # the registered control
-    edge = [r["gross"] - r["side"] * hourly.get(r["hour"], 0.0) for r in rows]
     in_month, by_month = against(month)
     in_third, by_third = against(third)
+    every, rows = rows, factors.compare(v, rows, h, m.lo, m.hi, exclude).rows  # the registered control; only the costs count every event
+    edge = [r["edge"] for r in rows]
     kept = separate(rows, h)
-    alone = infer([rows[k] for k in kept], [edge[k] for k in kept], seed)
+    apart = factors.compare(v, [rows[k] for k in kept], h, m.lo, m.hi, exclude)  # the control's error for these events alone
+    alone = infer(apart.rows, apart.edges, seed, apart.control_error)
     hours: dict[int, list[float]] = defaultdict(list)
     for r, e in zip(rows, edge, strict=True):
         hours[r["hour"]].append(e)
@@ -388,9 +390,9 @@ def checks(m: Market, v: View, name: str, events: Sequence[Event], h: int, cost:
     rest = [e for x, es in hours.items() if x != best for e in es]
     sides = {s: _mean([e for r, e in zip(in_month, by_month, strict=True) if r["side"] == sign]) for s, sign in (("buy", 1), ("sell", -1))}
     direction, volatility = infer(in_month, by_month, seed), infer(in_third, by_third, seed)
-    doubled, without_best = _mean([r["net_doubled"] for r in rows]), _mean(rest)
+    doubled, without_best = _mean([r["net_doubled"] for r in every]), _mean(rest)
     return {
-        "net_doubled": doubled, "cost_doubled": _mean([r["cost_doubled"] for r in rows]),
+        "net_doubled": doubled, "cost_doubled": _mean([r["cost_doubled"] for r in every]),
         "market_part": _mean([r["gross"] - e for r, e in zip(rows, edge, strict=True)]),  # gross = this + edge
         "direction": {**direction, **sides}, "volatility": volatility,
         "thirds": {str(q): _mean([e for r, e in zip(rows, edge, strict=True) if sum((m.ratio[r["i"]] or 0.0) >= c for c in cuts) == q])

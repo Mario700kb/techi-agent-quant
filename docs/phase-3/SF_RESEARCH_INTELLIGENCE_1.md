@@ -1,0 +1,121 @@
+# Research intelligence, cycle 1 (2026-12-29)
+
+One package for four recommendations of the assistant (`7f53df33`, `edd8bf82`, `ebb9e8c0`, `a46a6ada`), approved for development by the operator ([OD-62](DECISIONS.md#od-62)). LAB and development line only:
+no historical study was run, no price was read, no data was collected, exported or bought, nothing is installed. No earlier NO-GO changes.
+
+## The six answers
+
+| Question | Answer |
+|---|---|
+| Do we have ticks that research may use? | **Yes, but not from our broker.** HistData bid and ask ticks of 2018 to 2021 are development data and already stored. Every broker tick we could reach is of 2026: burned or protected |
+| Should we start to collect ticks? | **Not now.** Terminal 870 keeps its own history since April 2026, so waiting loses little. Decide it with the result of the experiment below and with OD-07 |
+| Can S7 be tested in a valid way? | **Not as it was written.** It confirms the candle signals that are closed (OD-57), and its fills need broker ticks of a development period, which do not exist. The question underneath it can be tested |
+| Is the judging code right now? | **For L1 to L4, yes on synthetic worlds** (figures below). L5 must be corrected before the next multi-asset plan; L6 errs on the strict side |
+| What does MFE/MAE tell us? | Whether losing trades were ever in profit, how far winners went against us, and what the costs took. It is a diagnosis: it finds no edge and may not choose a stop or a target on the same data |
+| Which experiment comes next? | **T1: does the order of the ticks inside a minute say more than the candle?** One run, 4 counted units, not approved yet |
+
+## 1. The data
+
+Read-only audit by file names, sizes and recorded counts; no tick and no bar was opened.
+
+| Source | Period | Bid/ask, time | Class | Usable for |
+|---|---|---|---|---|
+| Gateway and API memory | last 20 000 ticks | both, milliseconds | H | the live engine only; never stored |
+| `tick_hour` in the database | from 2026-12-20 | counts, spread and gaps per hour, no tick | H | quality of the stream |
+| Terminal 870, its own files | April 2026 on, about 570 MB | both, milliseconds | C until 2026-08-09, then H | nothing in development |
+| **HistData ticks** on the server | **2018 to 2021**, 48 months, about 1.0 GiB | both, milliseconds; one constant spread until November 2018 | **D** (reserved) | the order of prices; **never our cost or our fill** |
+| HistData ticks, 2022 and 2023 | 24 months | both | V, reserved | closed |
+| Broker M1 (870) | 2024-01-01 to 2025-09-25, 615 940 bars | bid bars and a minimum spread | D, quarantined | waits for the operator; stays in quarantine |
+
+* **M1 is not ticks.** A one-minute bar gives four prices and not their order. It cannot say whether a stop or a target came first, nor what a fill cost.
+* **Correction:** the plans of 2026-12-21 and 2026-12-25 say that no eligible ticks exist. That is right for the broker. The HistData ticks were stored on 2026-12-03 and only their M1 bars were ever used.
+* **The live stream of 870** (2026-12-21 to 2026-12-29): 0.4 to 0.6 million ticks a full day, alive 96.6 to 99.99 % of the time, no number missing inside a stream, one to six reported losses a day at reconnections.
+* **Replay:** `tick_replay.py` replays ordered ticks (synthetic acceptance only); a loader for the HistData files exists (`acquisition/ticks.py`), a job that joins the two does not.
+
+**Storage of a prospective collection** (calculation only: 600 000 ticks a trading day, 258 trading days a year; the second figure is twice the rate, for wilder months):
+
+| | 30 days | 90 days | 365 days |
+|---|---:|---:|---:|
+| Ticks | 13 M | 38 M | 155 M |
+| Raw, 28 bytes a tick | 0.3 / 0.7 GiB | 1.0 / 2.0 GiB | 4.0 / 8.1 GiB |
+| Compressed, about 12 bytes | 0.1 / 0.3 GiB | 0.4 / 0.9 GiB | 1.7 / 3.5 GiB |
+
+The server has 24 GB free, so space decides nothing. What decides is the class: every tick from now on is protected. A collection would have to be stored sealed and unread, and needs a written OD-07 decision
+and a new version of the span register. Until then the volume of terminal 870 must not be rebuilt without its tick files.
+
+## 2. The judging code
+
+L1 to L4 of [SF_EDGE_DISCOVERY_1.md](SF_EDGE_DISCOVERY_1.md) are corrected in `factors.compare`, `market_run.doubles` and their callers. Synthetic worlds only, 400 for each case, the truth known beforehand.
+Limits written before the first run: at most 7.2 % false results at a nominal 5 % (two standard errors above it), and at least 80 % of true effects found.
+
+| | What it does now | False results before | False results now | True effect found |
+|---|---|---:|---:|---:|
+| L1, a rule that is an hour | is compared with the other hours of its weekday, not with itself | could never pass | 1.8 to 4.5 % | 99.8 % |
+| L2, an event on many days | the control needs 30 days without the event; an event of every day is compared with the rest of its day | 45.3 % | 4.0 to 5.5 % | 100 % |
+| L3, M15 | the control is the same hour **and minute** | 96.3 % | 2.5 to 4.5 % | 100 % |
+| L4, the control's own error | is part of every interval and p-value, by day | up to 12.7 % | 4.8 to 6.0 % | 98.5 % |
+| Overlapping and following signals | a day is one draw | not measured | 3.2 and 4.8 % | |
+| Many looks at once | Benjamini-Hochberg over every row | not measured | 0 of 40 worlds | |
+
+* **No usable control means no answer** (p = 1, INCONCLUSIVE), never a comparison with zero. An event on 95 % of the days gets no answer; before, 39 % of such worlds had a false one.
+* **Costs count every event**, also one without a control.
+* **Two independent reviewers broke the first versions** with worlds of their own: a control bent by the price itself, costs that vanished, an hour not recognised on the London or UTC clock. Each case is corrected and is now a test
+  (`test_judging_code.py`). The second reviewer then found the corrected code sound, with the limits below.
+* **Known limits.** Hours held for eight hours: the comparison with other hours alone still gives 7.7 % on one market; together with the second condition of a verdict 1.0 %. A side chosen anew on every day has no control and gets no answer.
+  An event of every day in a market with a very strong steady trend (12 bp a day) and calm nights: 11.8 % false, 5.4 % at 4 bp a day. A rule that is an hour but misses 4 % of its entries is refused in 8 % of one-year worlds and in half of the
+  four-month ones: check the count of compared trades before reading "not shown". A rule that trades at every hour while a price state lasts can be taken for an hour in a short sample (9.5 % at one year).
+* **No study was judged again** and no NO-GO changes. L5 (the count of started plans) must be corrected before the next multi-asset plan; L6 errs on the strict side.
+
+## 3. MFE and MAE
+
+`research_engine/excursions.py` (`techi-dev-excursions/1`) reads the finished trades and the same bars. The engine does not know it: all 14 pinned strategies give the same document with and without it.
+
+* For every trade: the best and the worst move in R and in ATR14, the time to each, the holding time, spread, slippage, commission, swap, gross and net. Bid for a BUY, bid plus the modelled spread for a SELL.
+* **Each figure is a pair `[certain, possible]`**, because a bar hides the order of its prices. An exit inside a bar makes the second figure larger than the first; the times are intervals. Nothing is accurate to a tick. On synthetic
+  paths whose true order is known, the truth lay inside the pair in every trade checked (a second, independent check: 46 668 trades). Minutes missing from the data were not seen by anybody: such a trade carries `unseen_minutes`,
+  and its pair bounds only what the bars hold.
+* For ordered ticks `of_replay` gives one figure and milliseconds.
+* Where: `excursion_list` in the run's result and a summary in `development_diagnostics.excursions`. Not a gate, not a lesson, not visible to a generator. Runs recorded before have none and are not repeated.
+
+| It can say | It cannot say |
+|---|---|
+| Losers that first reached 1 R: the exit deserves a hypothesis | that another exit would have paid: this needs a new, counted test |
+| Losers that were never above the fill: the entry has no information | that the entry is good because the MFE is large: a random entry has a large MFE too |
+| Costs in R against the move that was on offer | the real cost of a fill: spreads in a backtest are modelled |
+
+## 4. Evidence first
+
+A rule of the process, not a block ([OD-62](DECISIONS.md#od-62)). Before a separate session writes a draft, the operator's card shows the recorded studies of the idea, the baseline fixed beforehand, that the
+work is exploratory, and the closed family if it belongs to one. An idea tested on this market needs a written reason what is new. An idea without a positive study passes. Every way to a counted test names the closed family, the baseline and the studies; the approval of such a test
+(password and code) is the operator's own decision and is recorded as such. The session itself still gets the four closed choices only, so no result shapes a rule. Trials are counted as before.
+
+## 5. The next experiment: T1
+
+**Question.** In the last 60 seconds before a decision the bid ticked up and down. Does that order predict the next 1 or 5 minutes by more than what the candle of the same minute already shows, and by more than our cost?
+
+| | |
+|---|---|
+| New information | the order of the prices inside the minute; no study here has used it. Holding under 5 minutes and ticks are named "not measured" by OD-57, so no closed family is reopened |
+| Data | HistData ticks, 2018-12 to 2019-12 and 2020-01 to 2021-11, two windows, never added up. No broker file, no 2022 or 2023, nothing after |
+| Event | share of up-ticks minus down-ticks in 60 s, in its highest or lowest tenth of the last 20 sessions; London and New York hours; entry one second later at the next tick; windows never touch |
+| Baseline, fixed now | minutes without an event, same London hour and minute, same third of the last minute's own move: the candle's part is taken out |
+| Cost | the recorded profile of our account (`cp-0004`): 0.47 USD at the overlap, about 2.6 to 3.7 bp at the prices of those years |
+| Units | 2 horizons x 2 windows = **4 counted units**, one run, both directions judged together |
+| GO | net of cost the lower 95 % bound is above zero in both windows for one horizon, after the correction for 4 units |
+| NO-GO | the upper 95 % bound of the move is below the cost in both windows for both horizons |
+| Otherwise | INCONCLUSIVE, no variant |
+
+**Power (calculation, no data read).** With gold's yearly volatility of 13 to 17 % and 1 500 to 3 000 separate events a window, the smallest effect found with 80 % is about 0.2 to 0.7 bp. The cost is 2.6 to 3.7 bp. An effect large
+enough to trade cannot be missed, so either answer is worth having. The number of events is counted before the plan is sealed, without reading a move.
+
+**What is expected:** a NO-GO is more likely than not. An effect must be several times larger than what the test can see before it pays. The value is the decision it settles:
+
+* **NO-GO:** S7 is closed, no tick collection is built, and Scalping has no unmeasured entry idea left on the prices we own.
+* **GO:** one written hypothesis, no strategy yet, and then a reason for a sealed collection of broker ticks, because another feed never proves our fill.
+
+**What it needs from the operator:** approval of this plan; then the script and its synthetic test are written, the plan gets its sha256, and the one run needs a second approval by that sha256. The 36 files (about 0.9 GiB) are copied
+once from the server to the operator's computer.
+
+## Not done, on purpose
+
+L5 and L6 stay open. No NO-GO was judged again. No new module, page or worker is proposed.
