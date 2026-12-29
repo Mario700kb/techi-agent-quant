@@ -37,7 +37,10 @@
     "Old decisions without a reason stay not recorded: nothing is guessed."
    ],
    "waits_for_operator": null,
-   "commits": [],
+   "commits": [
+    "3a930f85",
+    "f20116f7"
+   ],
    "tests": [
     "test_improvements.py::test_every_read_gives_the_same_reasons_for_the_same_decisions"
    ],
@@ -76,7 +79,9 @@
     "No scheduled restore and no copy outside the host: the operator decided against both."
    ],
    "waits_for_operator": null,
-   "commits": [],
+   "commits": [
+    "2b854a5d"
+   ],
    "tests": [
     "test_improvements.py::test_the_restore_proof_starts_the_platform_without_network_before_it_passes",
     "test_improvements.py::test_the_backup_part_names_the_restore_proof"
@@ -125,7 +130,10 @@
     "The disk belongs to the virtualisation host: a faster disk for the database is the operator's decision."
    ],
    "waits_for_operator": null,
-   "commits": [],
+   "commits": [
+    "3a930f85",
+    "f20116f7"
+   ],
    "tests": [
     "test_improvements.py::test_an_overload_names_its_limit_and_where_the_time_went",
     "test_improvements.py::test_an_unsettled_stream_names_its_cause"
@@ -168,7 +176,10 @@
     "Pairs of different requests are not added up, and the number of 50 pairs stays."
    ],
    "waits_for_operator": null,
-   "commits": [],
+   "commits": [
+    "3a930f85",
+    "f20116f7"
+   ],
    "tests": [
     "test_improvements.py::test_a_release_begins_no_new_count_and_a_changed_request_does"
    ],
@@ -210,7 +221,10 @@
     "Quorum, models, weights and the rule of one call without a retry are unchanged."
    ],
    "waits_for_operator": "Raise the monthly spending cap of Gemini at Google, or leave Gemini out.",
-   "commits": [],
+   "commits": [
+    "3a930f85",
+    "f20116f7"
+   ],
    "tests": [
     "test_improvements.py::test_every_recorded_provider_error_has_its_kind",
     "test_improvements.py::test_partial_runs_and_failed_calls_agree"
