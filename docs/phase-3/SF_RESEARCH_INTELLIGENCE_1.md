@@ -12,7 +12,7 @@ no historical study was run, no price was read, no data was collected, exported 
 | Can S7 be tested in a valid way? | **Not as it was written.** It confirms the candle signals that are closed (OD-57), and its fills need broker ticks of a development period, which do not exist. The question underneath it can be tested |
 | Is the judging code right now? | **For L1 to L4, yes on synthetic worlds** (figures below). L5 must be corrected before the next multi-asset plan; L6 errs on the strict side |
 | What does MFE/MAE tell us? | Whether losing trades were ever in profit, how far winners went against us, and what the costs took. It is a diagnosis: it finds no edge and may not choose a stop or a target on the same data |
-| Which experiment comes next? | **T1: does the order of the ticks inside a minute say more than the candle?** One run, 4 counted units, not approved yet |
+| Which experiment comes next? | **T1: does the order of the ticks inside a minute say more than the candle?** One run, 4 counted units; plan approved on 2026-12-29, the run is not |
 
 ## 1. The data
 
@@ -105,16 +105,51 @@ work is exploratory, and the closed family if it belongs to one. An idea tested 
 | NO-GO | the upper 95 % bound of the move is below the cost in both windows for both horizons |
 | Otherwise | INCONCLUSIVE, no variant |
 
-**Power (calculation, no data read).** With gold's yearly volatility of 13 to 17 % and 1 500 to 3 000 separate events a window, the smallest effect found with 80 % is about 0.2 to 0.7 bp. The cost is 2.6 to 3.7 bp. An effect large
-enough to trade cannot be missed, so either answer is worth having. The number of events is counted before the plan is sealed, without reading a move.
+**Power.** Written before the count, with 1 500 to 3 000 events a window: the smallest effect found with 80 % is about 0.2 to 0.7 bp. The count gave more events (below), so the test sees less than that. The cost is 2.6 to 3.7 bp. An effect large
+enough to trade cannot be missed, so either answer is worth having.
 
 **What is expected:** a NO-GO is more likely than not. An effect must be several times larger than what the test can see before it pays. The value is the decision it settles:
 
 * **NO-GO:** S7 is closed, no tick collection is built, and Scalping has no unmeasured entry idea left on the prices we own.
 * **GO:** one written hypothesis, no strategy yet, and then a reason for a sealed collection of broker ticks, because another feed never proves our fill.
 
-**What it needs from the operator:** approval of this plan; then the script and its synthetic test are written, the plan gets its sha256, and the one run needs a second approval by that sha256. The 36 files (about 0.9 GiB) are copied
-once from the server to the operator's computer.
+### The script (2026-12-29)
+
+The operator approved the plan on 2026-12-29. `tools/research/tick_order_study.py` holds it; the 36 files are copied and equal to their recorded sha256. **No move after a decision was computed.**
+
+Fixed while writing it, before any result. None of it makes a GO easier:
+
+| Point | Rule |
+|---|---|
+| Price of the outcome | the middle of bid and ask: a bid moves when only the spread changes |
+| Direction | continuation and reversal are judged as one two-sided unit; a NO-GO needs both below the cost |
+| The candle | three classes let a part of the candle's own effect through (measured on synthetic worlds). A GO also needs the edge against 100 classes of the last minute's move above the cost, a NO-GO needs it below |
+| Least activity | 10 changes of the bid in the minute; the next tick within 10 seconds |
+| Before the start | at least 1 000 events with a control in each unit, 80 % with a price and 80 % with a control; else nothing starts |
+
+**Synthetic test**, 100 worlds a case with the script's own verdict:
+
+| World | Verdict |
+|---|---|
+| Nothing; an effect of a quarter of the cost | NO-GO 100 of 100, each |
+| Only the hour of the day; a lasting trend | NO-GO 100 of 100, each |
+| Twice the cost, with the ticks and against them | GO 100 of 100, each |
+| Exactly the cost | INCONCLUSIVE 100 of 100 |
+| Only the candle, its effect above the cost | INCONCLUSIVE 100 of 100, no GO |
+
+An independent reviewer found no look-ahead and nothing that makes a GO too easy; what the review did find is corrected and tested. **Known limit:** when whole weeks lean to one side, the interval is too narrow (about 5 % instead of 0.6 % a side), at a size of 0.25 bp, far
+below the cost.
+
+**The plan is sealed:** [PLAN.json](../evidence/tick-order/PLAN.json), sha256 `fcd95177afd3cd46ba3f36557c3e8847f16b2fd19db4ee783e7f1666960e8afa`. It binds the rules, the code, the 36 files, the costs and these counts:
+
+| Window | Horizon | Events | With a price | With a control |
+|---|---|---|---|---|
+| 2018-12 to 2019-12 | 1 minute | 31 260 | 29 731 | 29 606 |
+| 2018-12 to 2019-12 | 5 minutes | 18 125 | 17 279 | 17 181 |
+| 2020-01 to 2021-11 | 1 minute | 58 544 | 58 254 | 58 254 |
+| 2020-01 to 2021-11 | 5 minutes | 33 717 | 33 562 | 33 562 |
+
+The run needs the operator's approval of exactly this sha256. It starts once; after a result there is no variant and no second run.
 
 ## Not done, on purpose
 

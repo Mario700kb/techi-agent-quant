@@ -1,0 +1,225 @@
+{
+ "after_go": "one written hypothesis, no strategy. Our own cost and fill stay unproven; a collection of broker ticks needs its own decision (OD-07)",
+ "after_no_go": "S7 is closed and no collection of ticks is built",
+ "approved_plan": "docs/phase-3/SF_RESEARCH_INTELLIGENCE_1.md, section 5 (operator, 2026-12-29)",
+ "checks": {
+  "candle": "the edge against minutes of other sessions in the same London hour and the same HUNDREDTH of the last minute's own move is above the cost too: a third is a wide class, and what is left of the candle in it is no order of ticks",
+  "meaning": "they can only take a GO away. A NO-GO needs the check 'candle' below the cost as well",
+  "raw": "the mean move after cost, without any control, is above zero too"
+ },
+ "code_sha256": "4b41f57357d76e81204b59d5bb1f664b6704ce2ec82c15ff0c4cb567707fa62c",
+ "control": "factors.compare, separately in each third of the last minute's own move (thirds of the last 20 sessions): the same London hour and minute on at least 30 days without an event, with its own error",
+ "cost": "cp-0004 of our account: session spread + 2 x slippage + commission",
+ "cost_usd_at_utc_hour": {
+  "01 00": 0.62,
+  "01 01": 0.62,
+  "01 02": 0.62,
+  "01 03": 0.62,
+  "01 04": 0.62,
+  "01 05": 0.62,
+  "01 06": 0.62,
+  "01 07": 0.62,
+  "01 08": 0.52,
+  "01 09": 0.49,
+  "01 10": 0.49,
+  "01 11": 0.49,
+  "01 12": 0.49,
+  "01 13": 0.47,
+  "01 14": 0.47,
+  "01 15": 0.47,
+  "01 16": 0.47,
+  "01 17": 0.52,
+  "01 18": 0.52,
+  "01 19": 0.52,
+  "01 20": 0.52,
+  "01 21": 0.52,
+  "01 22": 0.87,
+  "01 23": 0.87,
+  "06 00": 0.62,
+  "06 01": 0.62,
+  "06 02": 0.62,
+  "06 03": 0.62,
+  "06 04": 0.62,
+  "06 05": 0.62,
+  "06 06": 0.62,
+  "06 07": 0.52,
+  "06 08": 0.52,
+  "06 09": 0.49,
+  "06 10": 0.49,
+  "06 11": 0.49,
+  "06 12": 0.47,
+  "06 13": 0.47,
+  "06 14": 0.47,
+  "06 15": 0.47,
+  "06 16": 0.52,
+  "06 17": 0.52,
+  "06 18": 0.52,
+  "06 19": 0.52,
+  "06 20": 0.52,
+  "06 21": 0.87,
+  "06 22": 0.87,
+  "06 23": 0.87
+ },
+ "enough": {
+  "events_with_a_control": 1000,
+  "share_with_a_control": 0.8,
+  "share_with_a_price": 0.8,
+  "when": "asked before the start: a plan that cannot answer does not use the one run up"
+ },
+ "entry": {
+  "delay_seconds": 1,
+  "longest_wait_seconds": 10,
+  "price": "middle of bid and ask of the first tick at least one second after the minute"
+ },
+ "event": {
+  "apart": "an event starts only when the window of the last one has ended",
+  "balance": "(up-ticks - down-ticks) / (up-ticks + down-ticks) of the bid in the 60 seconds before; a tick that leaves the bid unchanged is neither",
+  "decision": "every whole minute; only ticks before it count",
+  "least_changes": 10,
+  "sessions": 20,
+  "side": "a high balance is a buy, a low one a sell (continuation); the reversal is judged on the same rows",
+  "threshold": "the highest and lowest tenth of the usable minutes of the last 20 sessions, today left out"
+ },
+ "events": {
+  "2018-2019": {
+   "1": {
+    "events": 31260,
+    "with_a_control": 29606,
+    "with_a_price": 29731
+   },
+   "5": {
+    "events": 18125,
+    "with_a_control": 17181,
+    "with_a_price": 17279
+   }
+  },
+  "2020-2021": {
+   "1": {
+    "events": 58544,
+    "with_a_control": 58254,
+    "with_a_price": 58254
+   },
+   "5": {
+    "events": 33717,
+    "with_a_control": 33562,
+    "with_a_price": 33562
+   }
+  }
+ },
+ "exit": "the same rule 1 or 5 minutes later",
+ "format": "techi-tick-order-study/1",
+ "horizons_minutes": [
+  1,
+  5
+ ],
+ "hours_london": [
+  7,
+  20
+ ],
+ "inference": {
+  "block_sessions": 5,
+  "ci": 0.9875,
+  "draws": 10000,
+  "each_side": 0.00625,
+  "family_alpha": 0.05,
+  "min_blocks": 20,
+  "p": "the larger of the session-block bootstrap and the session-clustered normal p (factors.block_bootstrap, factors.cluster_p)",
+  "seed": 20261229
+ },
+ "inputs": {
+  "2018-12": "fc0c3aba35a4e8f0653ffceb1ec011c8fd50869c227cc114cc8106930c398798",
+  "2019-01": "e0a9b6f19397ea6549a8abf2e6dc6ec58ec4992ce015c99a9036d224477e053f",
+  "2019-02": "cd74cafd9c3bdf27dbc73c87ddea45c84322f83d167415aca995973fcdab45fe",
+  "2019-03": "f580a2c4be8b4119f84d9df8ea75e6d37ca95f7ebc4eebc0944ddb3f14ff3b96",
+  "2019-04": "31775dec39360574b0be37a5d309a007ed6dc99f228aa90ef947d73ac5fc8d20",
+  "2019-05": "e7e0d31ba02fba8b4a91961fd05584cec959b7706d2d973dcfcb8fb125bb4e46",
+  "2019-06": "a87ea9fc33cc2f994fe83b76d67a6799a06f6e4d04d9b6ea2ed54926aaf95c70",
+  "2019-07": "720a5d31d1c2985f5d380f56846883aa12e6e0bfe817fe78a0233636727e5ef2",
+  "2019-08": "a8456d8415e735dfa528f3caf827c69519c53eeb93a160bceacb87d17958949c",
+  "2019-09": "4bdcd9cd0da2e704a1e71b90358702ce2e184781c4de7961a365e8f6a5b49f87",
+  "2019-10": "1588e01abde4b35c3b1691dc35b8519c549ded65ab5bc6b220dea0ff42dec4ea",
+  "2019-11": "8e45e89b3c944eed5378d89b685e166a47ab141ca566b4c71e7fc088ab1e1165",
+  "2019-12": "db59fd7fef832ef2c6b3e5331cdae6356c0fb340b331996017b0956de2ff6b0e",
+  "2020-01": "f7258ff0a054df803c12032850a54fefcff037afa8963f8aeb5b4f5b73038558",
+  "2020-02": "5f749853586ca650223bcf69b727ca310b3e6be2865489fe748e1ba98b75d976",
+  "2020-03": "0a5d0eff1d1f8483a5e5f06cb7b22e3c16d9d5d613be43bd1e129b5078ba7c8a",
+  "2020-04": "331bda57fa64e061d1f3311c734e3338023a168cffe30ded85bbf3f7ef87856e",
+  "2020-05": "6fcf97258410a2b79994b16b67dae666ddf143e10f279d0dd0ada3bbcead08d6",
+  "2020-06": "4b36682a06f5f31e6f555e4c4b8547634e1862db53d29fd5addfad00e3b2bac4",
+  "2020-07": "32ff0489bcd88bc9c82f693d21786a13da7b5b847da13bac605c32f9f79b34a2",
+  "2020-08": "bd77cbc2ef9e0499bdd0f4762f11128e49be0d0d4e7ca6969595ff35f76cd4cb",
+  "2020-09": "5eef1e087f308abb117e053656bbde11c57b73392e053d39bcc7805fb2f46142",
+  "2020-10": "e9aa3d2fb83c488ec868bcd3db9530323c30c294e609c3140a784f4e62b6852d",
+  "2020-11": "4b57f939f9e5bb136b79e5b74e4303f99dfff307e77a645bb1afefcc0de258ab",
+  "2020-12": "c0555c1600eacc1678e3022b927eeb8926c226e824ff52a26488c2abe089a397",
+  "2021-01": "ea25d295f267a7cd254b9340d85642461ec95a401fc5f348467dea92c45c7293",
+  "2021-02": "926d0428c166de1fec5fb5d1fbae5648315b6e08e8189127b55162c96f7271b4",
+  "2021-03": "4f41d9be74e8711b47650813082ffd1bcdd8691de3bd2e8aa9a0d878a58e916a",
+  "2021-04": "2a4534eeff6da912e4ece5dcfd048896a7acb127964b5fa969dd1c7bd6bb7044",
+  "2021-05": "b7b1d5ff0208d7ba1058a424a0e177d9f21ea5f289576d1799b9f4610c73d7bd",
+  "2021-06": "76d8783724128c85532486113dd9f80fc4a0f9850e30f6417c4566f339bb93a3",
+  "2021-07": "12a8af7b219236425c569ecafeea030bf0640a38cfb0d6297e598a0eb5ab4135",
+  "2021-08": "aaa2f0c9e965615476ca1051e0dba3c471c1f57ba60510859a22c9f7264656c9",
+  "2021-09": "051fe138f2541f6ead002dd2f8f10564c0e35211765e586a32f503e5f81ebb29",
+  "2021-10": "c0b23c2abfe3b4735c2102712fb9d9a9a5571cb1b9ffdac6057a6781a023485e",
+  "2021-11": "6a5ed42b422c82bd0199b54b3c766c40a6493305043440dd2354f858cdc8b0bf"
+ },
+ "never_read": "2022, 2023, anything later, any file of our broker",
+ "question": "does the balance of up-ticks and down-ticks of the last 60 seconds predict the next 1 or 5 minutes by more than the candle of the same minute shows, and by more than our cost",
+ "source": "HistData XAUUSD ticks (development span xauusd-histdata-d), another feed than our broker's",
+ "trials": {
+  "n_raw": 4,
+  "n_sel": 4
+ },
+ "unit": "basis points of the price at the decision; the middle, because a bid moves when only the spread changes",
+ "units": "2 horizons x 2 windows = 4 selection units; continuation and reversal together are one two-sided unit",
+ "verdict": {
+  "GO": "one horizon and one direction: the lower bound of edge minus cost is above zero in BOTH windows, and both checks hold in both",
+  "INCONCLUSIVE": "anything else, too few events or controls included; no variant and no second run",
+  "NO-GO": "in both windows and for both horizons the upper bound of edge minus cost is below zero, for continuation and for reversal, also against the candle"
+ },
+ "why": "orders that are split arrive one after another in one direction; the four prices of a candle do not show it",
+ "windows": {
+  "2018-2019": [
+   "2018-12",
+   "2019-01",
+   "2019-02",
+   "2019-03",
+   "2019-04",
+   "2019-05",
+   "2019-06",
+   "2019-07",
+   "2019-08",
+   "2019-09",
+   "2019-10",
+   "2019-11",
+   "2019-12"
+  ],
+  "2020-2021": [
+   "2020-01",
+   "2020-02",
+   "2020-03",
+   "2020-04",
+   "2020-05",
+   "2020-06",
+   "2020-07",
+   "2020-08",
+   "2020-09",
+   "2020-10",
+   "2020-11",
+   "2020-12",
+   "2021-01",
+   "2021-02",
+   "2021-03",
+   "2021-04",
+   "2021-05",
+   "2021-06",
+   "2021-07",
+   "2021-08",
+   "2021-09",
+   "2021-10",
+   "2021-11"
+  ]
+ },
+ "written": "2026-12-29"
+}
