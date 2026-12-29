@@ -264,7 +264,9 @@
     "No collection of ticks was started, nothing was exported. A collection needs a decision under OD-07."
    ],
    "waits_for_operator": "Decide on the experiment T1 (SF_RESEARCH_INTELLIGENCE_1.md). The collection of ticks is decided with its result.",
-   "commits": [],
+   "commits": [
+    "106c2bbb"
+   ],
    "tests": [],
    "release": null,
    "measurement": null
@@ -295,7 +297,9 @@
     "L5 and L6 stay open: they do not concern this judgement."
    ],
    "waits_for_operator": null,
-   "commits": [],
+   "commits": [
+    "106c2bbb"
+   ],
    "tests": [
     "test_judging_code.py::test_nothing_is_found_where_nothing_is",
     "test_judging_code.py::test_an_hour_is_compared_with_the_other_hours"
@@ -327,7 +331,9 @@
     "The session that writes the rules still sees no result. OD-57 stays: a closed family needs its own decision."
    ],
    "waits_for_operator": null,
-   "commits": [],
+   "commits": [
+    "106c2bbb"
+   ],
    "tests": [
     "test_ai_control_center.py::test_an_idea_tested_before_needs_a_written_reason_and_no_idea_needs_a_positive_study"
    ],
@@ -353,7 +359,9 @@
     "Stops, targets, entries and recorded results are unchanged. Earlier runs have no such figures and are not repeated."
    ],
    "waits_for_operator": null,
-   "commits": [],
+   "commits": [
+    "106c2bbb"
+   ],
    "tests": [
     "test_excursions.py::test_every_existing_strategy_gives_the_same_result_with_and_without_it",
     "test_excursions.py::test_what_the_price_really_did_lies_inside_the_pair"
