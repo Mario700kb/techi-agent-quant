@@ -1,6 +1,6 @@
 {
  "format": "techi-knowledge-register/1",
- "reviewed": "2026-12-28",
+ "reviewed": "2026-12-29",
  "records": [
   {
    "id": "scalping.p6-rules",
@@ -1409,13 +1409,61 @@
    ]
   },
   {
+   "id": "scalping.t1-tick-order",
+   "title": "T1: does the order of the ticks inside a minute say more than the candle?",
+   "family": "scalping",
+   "class": "registered_trial",
+   "status": "NO_GO",
+   "status_text": "NO-GO in all four units, for continuation and for reversal. The balance of up-ticks and down-ticks of the last 60 seconds says almost nothing about the next 1 or 5 minutes, far below the cost.",
+   "date": "2026-12-29",
+   "version": "techi-tick-order-study/1, plan fcd95177",
+   "commit": "18a1504e",
+   "period": "2018-12 to 2019-12 and 2020-01 to 2021-11, HistData ticks",
+   "sample": "4 units, 17 181 to 58 254 events with a control in each",
+   "figures": [
+    {
+     "name": "Largest edge against the control as a share of the cost (2020-2021, 5 minutes)",
+     "value": "3.0",
+     "unit": "%"
+    }
+   ],
+   "instrument": "XAUUSD",
+   "timeframes": [
+    "M1",
+    "M5"
+   ],
+   "mechanism_terms": [
+    "order_flow"
+   ],
+   "limits": [
+    "Ticks of another feed than our broker's.",
+    "London 07:00 to 20:00 only."
+   ],
+   "does_not_say": [
+    "Other uses of ticks, such as size, speed or the spread, were not measured.",
+    "S7 itself was never run on candle signals."
+   ],
+   "related": [
+    "scalping.s7-tick-entry"
+   ],
+   "sources": [
+    {
+     "path": "docs/phase-3/SF_RESEARCH_INTELLIGENCE_1.md",
+     "section": "Result (2026-12-29)",
+     "quote": "NO-GO in all 4 units.",
+     "hash_of": "section",
+     "sha256": "e522a84c9cc30b3617ebfd388d30464a67e69c32db7c403238a3a5edecaec57b"
+    }
+   ]
+  },
+  {
    "id": "scalping.s7-tick-entry",
    "title": "S7: entry confirmed by ticks",
    "family": "scalping",
    "class": "untested_hypothesis",
    "status": "UNTESTED",
-   "status_text": "Never tested. It needs ticks of our broker from a development period, and none exist. Ticks of another feed (HistData, 2018 to 2021) are stored, but they cannot show our cost or our fill.",
-   "date": "2026-12-21",
+   "status_text": "Closed on 2026-12-29 without a run of its own: T1 asked the question underneath it, whether the order of the ticks says more than the candle, and ended as a NO-GO. By the approved plan S7 ends with it and no ticks are collected.",
+   "date": "2026-12-29",
    "instrument": "XAUUSD",
    "timeframes": [
     "M1"
@@ -1428,9 +1476,10 @@
     "It confirms candle signals that are closed by OD-57."
    ],
    "does_not_say": [
-    "It is not a failed idea: nothing was measured."
+    "It was never run itself: the NO-GO is that of T1, on the ticks of another feed."
    ],
    "related": [
+    "scalping.t1-tick-order",
     "scalping.study-1221-baseline"
    ],
    "sources": [
@@ -1447,6 +1496,13 @@
      "quote": "S7 needs ticks and stays blocked.",
      "hash_of": "section",
      "sha256": "80f97185f9f4d4c6cb098bbfc4e4f41017d9d2e69e61344b3ac2de2ad9d57dfe"
+    },
+    {
+     "path": "docs/phase-3/SF_RESEARCH_INTELLIGENCE_1.md",
+     "section": "Result (2026-12-29)",
+     "quote": "S7 is closed, no collection of ticks is built, no variant.",
+     "hash_of": "section",
+     "sha256": "e522a84c9cc30b3617ebfd388d30464a67e69c32db7c403238a3a5edecaec57b"
     }
    ]
   },

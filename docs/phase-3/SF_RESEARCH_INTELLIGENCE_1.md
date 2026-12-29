@@ -2,17 +2,18 @@
 
 One package for four recommendations of the assistant (`7f53df33`, `edd8bf82`, `ebb9e8c0`, `a46a6ada`), approved for development by the operator ([OD-62](DECISIONS.md#od-62)). LAB and development line only:
 no historical study was run, no price was read, no data was collected, exported or bought, nothing is installed. No earlier NO-GO changes.
+The one experiment it proposed, T1, was approved on its own and run once on 2026-12-29 (section 5).
 
 ## The six answers
 
 | Question | Answer |
 |---|---|
 | Do we have ticks that research may use? | **Yes, but not from our broker.** HistData bid and ask ticks of 2018 to 2021 are development data and already stored. Every broker tick we could reach is of 2026: burned or protected |
-| Should we start to collect ticks? | **Not now.** Terminal 870 keeps its own history since April 2026, so waiting loses little. Decide it with the result of the experiment below and with OD-07 |
-| Can S7 be tested in a valid way? | **Not as it was written.** It confirms the candle signals that are closed (OD-57), and its fills need broker ticks of a development period, which do not exist. The question underneath it can be tested |
+| Should we start to collect ticks? | **Not now.** T1 ended as a NO-GO, so by its plan no collection is built |
+| Can S7 be tested in a valid way? | **Not as it was written.** It confirms the candle signals that are closed (OD-57), and its fills need broker ticks of a development period, which do not exist. The question underneath it was tested as T1: NO-GO, so S7 is closed |
 | Is the judging code right now? | **For L1 to L4, yes on synthetic worlds** (figures below). L5 must be corrected before the next multi-asset plan; L6 errs on the strict side |
 | What does MFE/MAE tell us? | Whether losing trades were ever in profit, how far winners went against us, and what the costs took. It is a diagnosis: it finds no edge and may not choose a stop or a target on the same data |
-| Which experiment comes next? | **T1: does the order of the ticks inside a minute say more than the candle?** One run, 4 counted units; plan approved on 2026-12-29, the run is not |
+| Which experiment comes next? | **T1: does the order of the ticks inside a minute say more than the candle?** Run once on 2026-12-29: **NO-GO** ([result](#result-2026-12-29)). No next experiment is proposed on these ticks |
 
 ## 1. The data
 
@@ -115,7 +116,7 @@ enough to trade cannot be missed, so either answer is worth having.
 
 ### The script (2026-12-29)
 
-The operator approved the plan on 2026-12-29. `tools/research/tick_order_study.py` holds it; the 36 files are copied and equal to their recorded sha256. **No move after a decision was computed.**
+The operator approved the plan on 2026-12-29. `tools/research/tick_order_study.py` holds it; the 36 files are copied and equal to their recorded sha256.
 
 Fixed while writing it, before any result. None of it makes a GO easier:
 
@@ -149,7 +150,24 @@ below the cost.
 | 2020-01 to 2021-11 | 1 minute | 58 544 | 58 254 | 58 254 |
 | 2020-01 to 2021-11 | 5 minutes | 33 717 | 33 562 | 33 562 |
 
-The run needs the operator's approval of exactly this sha256. It starts once; after a result there is no variant and no second run.
+The run needed the operator's approval of exactly this sha256. It starts once; after a result there is no variant and no second run.
+
+### Result (2026-12-29)
+
+**NO-GO in all 4 units.** The operator approved the sha256, the script ran once without a fault. The order of the ticks says almost nothing about the next 1 or 5 minutes: at most 0.085 bp, against a cost of 2.8 to 3.7 bp. The largest edge is 3.0 % of its cost.
+
+| Window | Horizon | Edge against the control | Cost | Best case after cost, continuation | Best case after cost, reversal |
+|---|---|---|---|---|---|
+| 2018-12 to 2019-12 | 1 minute | 0.020 bp | 3.7 bp | -3.55 bp | -3.59 bp |
+| 2018-12 to 2019-12 | 5 minutes | 0.021 bp | 3.6 bp | -3.51 bp | -3.54 bp |
+| 2020-01 to 2021-11 | 1 minute | -0.018 bp | 2.8 bp | -2.80 bp | -2.77 bp |
+| 2020-01 to 2021-11 | 5 minutes | 0.085 bp | 2.8 bp | -2.64 bp | -2.81 bp |
+
+"Best case" is the upper bound of the interval, corrected for 4 units. A positive edge is continuation. The finer check against the candle says the same in every unit.
+
+* **What follows, as fixed before:** S7 is closed, no collection of ticks is built, no variant. 4 units are added to the [record of LAB looks](../evidence/ledger/LAB_LOOKS.jsonl).
+* **What it does not say:** S7 itself was never run on candle signals. The ticks are another feed than our broker's. Other uses of ticks, such as size, speed or the spread, were not measured.
+* Files: [RESULT.json](../evidence/tick-order/RESULT.json), sha256 `30f202c3cf17466d82290a323ff303f471eb2c5404e3295d50023c261d7abc06`; averages and counts only, no tick and no price.
 
 ## Not done, on purpose
 

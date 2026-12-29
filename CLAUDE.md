@@ -682,8 +682,7 @@ Doc: `docs/phase-3/SF_MULTI_ASSET.md`, study 1: `docs/phase-3/SF_MULTI_ASSET_STU
   The exported history stays on the operator's computer (never Git, cloud or a hosted model); print counts and times, never prices.
 - `tools/research/volatility_check.py` (OD-56, `docs/phase-3/SF_VOLATILITY_CHECK.md`) runs once by its approved plan sha256, which binds the script and its readers. NO-GO closes it: no
   variant, no module.
-- `tools/research/tick_order_study.py` (T1, `docs/phase-3/SF_RESEARCH_INTELLIGENCE_1.md` section 5) runs once by its approved plan sha256. Until then nobody reads a move after a decision from the HistData ticks; `plan` counts events only.
-  Change nothing in it or in what it calls after the approval; no variant after a result.
+- `tools/research/tick_order_study.py` (T1, `docs/phase-3/SF_RESEARCH_INTELLIGENCE_1.md` section 5) ran once by its approved plan sha256: NO-GO. S7 is closed: no variant, no second run, no collection of ticks for it.
 - `factors.compare` is the one control in time (hour AND minute, days without the event, its own error in every interval); `matched_means` may only take a result away. A rule that is an hour (`multi_asset.CLOCK_KINDS`) is
   compared with the other hours, no other rule may be. A change of any of them must pass `test_judging_code.py` with `MAQ_JUDGE_WORLDS=400`; never lower its limits, never judge an old verdict again with it.
 - `portfolio.Limits` are LAB values: never read or change a live limit there. No live module imports these modules.

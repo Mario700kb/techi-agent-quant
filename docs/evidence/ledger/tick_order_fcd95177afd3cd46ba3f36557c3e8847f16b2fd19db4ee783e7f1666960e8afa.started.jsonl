@@ -1,0 +1,2 @@
+{"at": "2026-12-29T17:04:57+00:00", "event": "started", "plan_sha256": "fcd95177afd3cd46ba3f36557c3e8847f16b2fd19db4ee783e7f1666960e8afa"}
+{"at": "2026-12-29T17:05:09+00:00", "event": "finished", "result_sha256": "30f202c3cf17466d82290a323ff303f471eb2c5404e3295d50023c261d7abc06", "verdict": "NO-GO"}

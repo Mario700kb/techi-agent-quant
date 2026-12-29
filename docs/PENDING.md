@@ -30,7 +30,7 @@
 - **First improvement cycle** ([OD-61](phase-3/DECISIONS.md#od-61)): the five recommendations of the assistant are audited; installed on 2026-12-29 with v03.42.0-rc1 ([record](evidence/deploy/V03420_RC1_DEPLOYMENT.json)).
   The restore of one real set passed on 2026-12-29 ([record](evidence/deploy/RESTORE_PROOF_2026-12-29.json)). Open: the measurements since the installation; the operator records how each recommendation ended.
   Operator's choice: a faster disk for the database of the server; the pauses of Scalping go together with its slow writes.
-- **Experiment T1** (AQ #38, [plan](phase-3/SF_RESEARCH_INTELLIGENCE_1.md#5-the-next-experiment-t1)): plan approved on 2026-12-29, script tested on synthetic worlds, plan sealed. Not run: it waits for the operator's approval of the plan's sha256.
+- **Experiment T1** (AQ #38, [result](phase-3/SF_RESEARCH_INTELLIGENCE_1.md#result-2026-12-29)): run once on 2026-12-29 as approved, NO-GO in all 4 units. S7 is closed and no collection of ticks is built.
 - **Gemini answers again** since 2026-12-28 23:00 UTC (hour): the operator raised its spending cap. `parallel_ai` is still off; the operator can switch it on again on the
   Controls page. The improvement register of v03.42.0-rc1 still says that the cap waits for the operator: corrected in development, ships with the next release.
 - **Research intelligence, cycle 1** ([OD-62](phase-3/DECISIONS.md#od-62), AQ #38): four recommendations of the assistant, developed on 2026-12-29, not installed. Result and answers:

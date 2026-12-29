@@ -261,9 +261,9 @@
    ],
    "changes": [],
    "not_done": [
-    "No collection of ticks was started, nothing was exported. A collection needs a decision under OD-07."
+    "No collection of ticks was started, nothing was exported. The experiment T1 ran once on 2026-12-29 and ended as a NO-GO, so none is built and S7 is closed."
    ],
-   "waits_for_operator": "Decide on the experiment T1 (SF_RESEARCH_INTELLIGENCE_1.md). The collection of ticks is decided with its result.",
+   "waits_for_operator": null,
    "commits": [
     "106c2bbb"
    ],
