@@ -62,7 +62,7 @@ The general finding of the cycle, more useful than any single idea:
 Found by the audit on synthetic worlds. The engine itself (entries, sides, costs, nights, gaps, clocks) passed 41 checks. **No recorded verdict changes:** the second to fourth make a test too easy, and every study that used
 them ended NO-GO; the first concerns a kind of rule that was never run.
 
-**L1 to L4 were corrected on 2026-12-29** and tested on synthetic worlds: [SF_RESEARCH_INTELLIGENCE_1.md](SF_RESEARCH_INTELLIGENCE_1.md), section 2. The table below says what the code did before. **L5 and L6 are open.**
+**L1 to L4 were corrected on 2026-12-29** and tested on synthetic worlds: [SF_RESEARCH_INTELLIGENCE_1.md](SF_RESEARCH_INTELLIGENCE_1.md), section 2. The table below says what the code did before. **L5 was corrected on 2026-12-29 as well:** same document, section 6. **L6 is open.**
 
 **A defect must be corrected before the next experiment that uses the function.** Such a plan is not approved without it, with a test on synthetic worlds:
 

@@ -12,13 +12,23 @@ from typing import Any
 import pytest
 
 from maq_api.factory import timezone as tz
-from maq_api.research import instruments
+from maq_api.research import instruments, lab_looks, multi_asset
 from research_engine import engine, market_run
 from tools.research import volatility_check as vc
 
 RULE = instruments.TIMEZONE_RULE
 HOUR = timedelta(hours=1)
 FLAT = {"median": dict.fromkeys(range(24), 0.3), "wide": dict.fromkeys(range(24), 0.6)}
+
+
+@pytest.fixture(autouse=True)
+def record(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An empty record of LAB trials: a new line in the real one must not move a synthetic result."""
+    place = tmp_path_factory.mktemp("ledger")
+    (place / lab_looks.FILE).write_text("")
+    monkeypatch.setattr(multi_asset, "LEDGER", place)
 
 
 def bars(

@@ -11,7 +11,7 @@ The one experiment it proposed, T1, was approved on its own and run once on 2026
 | Do we have ticks that research may use? | **Yes, but not from our broker.** HistData bid and ask ticks of 2018 to 2021 are development data and already stored. Every broker tick we could reach is of 2026: burned or protected |
 | Should we start to collect ticks? | **Not now.** T1 ended as a NO-GO, so by its plan no collection is built |
 | Can S7 be tested in a valid way? | **Not as it was written.** It confirms the candle signals that are closed (OD-57), and its fills need broker ticks of a development period, which do not exist. The question underneath it was tested as T1: NO-GO, so S7 is closed |
-| Is the judging code right now? | **For L1 to L4, yes on synthetic worlds** (figures below). L5 must be corrected before the next multi-asset plan; L6 errs on the strict side |
+| Is the judging code right now? | **For L1 to L4, yes on synthetic worlds** (figures below). L5 is corrected too (section 6); L6 is open and errs on the strict side |
 | What does MFE/MAE tell us? | Whether losing trades were ever in profit, how far winners went against us, and what the costs took. It is a diagnosis: it finds no edge and may not choose a stop or a target on the same data |
 | Which experiment comes next? | **T1: does the order of the ticks inside a minute say more than the candle?** Run once on 2026-12-29: **NO-GO** ([result](#result-2026-12-29)). No next experiment is proposed on these ticks |
 
@@ -65,7 +65,7 @@ Limits written before the first run: at most 7.2 % false results at a nominal 5 
 * **Known limits.** Hours held for eight hours: the comparison with other hours alone still gives 7.7 % on one market; together with the second condition of a verdict 1.0 %. A side chosen anew on every day has no control and gets no answer.
   An event of every day in a market with a very strong steady trend (12 bp a day) and calm nights: 11.8 % false, 5.4 % at 4 bp a day. A rule that is an hour but misses 4 % of its entries is refused in 8 % of one-year worlds and in half of the
   four-month ones: check the count of compared trades before reading "not shown". A rule that trades at every hour while a price state lasts can be taken for an hour in a short sample (9.5 % at one year).
-* **No study was judged again** and no NO-GO changes. L5 (the count of started plans) must be corrected before the next multi-asset plan; L6 errs on the strict side.
+* **No study was judged again** and no NO-GO changes. L5 (the count of started plans) was corrected afterwards (section 6); L6 errs on the strict side.
 
 ## 3. MFE and MAE
 
@@ -169,6 +169,24 @@ The run needed the operator's approval of exactly this sha256. It starts once; a
 * **What it does not say:** S7 itself was never run on candle signals. The ticks are another feed than our broker's. Other uses of ticks, such as size, speed or the spread, were not measured.
 * Files: [RESULT.json](../evidence/tick-order/RESULT.json), sha256 `30f202c3cf17466d82290a323ff303f471eb2c5404e3295d50023c261d7abc06`; averages and counts only, no tick and no price.
 
+## 6. L5: the count of earlier trials (2026-12-29)
+
+A multi-asset plan is corrected for every unit tried before it: the more was tried, the stronger one result must be. `multi_asset.started` counted only the marks of multi-asset plans in one folder.
+
+| | Before | Now |
+|---|---|---|
+| Counted | marks of multi-asset plans | every line of [LAB_LOOKS.jsonl](../evidence/ledger/LAB_LOOKS.jsonl), whatever study made it, and a multi-asset mark whose line is not written yet; each plan once |
+| Earlier units for the next plan | 12 | **23** (multi-asset 1: 12, volatility: 7, T1: 4) |
+| Programme after study 1, the volatility check and T1 | 4 799 units, 5 835 executions | **4 810 units, 5 858 executions** |
+| A study that started and has no line | not noticed | the next plan is refused until its line is written |
+| The record is missing or unreadable | not noticed | the next plan is refused |
+| A line or another start appears while a plan runs | not considered | the plan keeps the count of its own start |
+
+* **It only makes the test stricter.** On synthetic results a lucky market (p = 0.003 alone) passed with an empty record and does not pass after 23 earlier units; a clear effect still passes.
+* **No verdict changes.** Study 1 was the first plan after the starting total, so its own count was right. No study was judged again.
+* An independent review found two ways to break the first version (a running plan could lock itself out, an unfinished line could lower the count); both are corrected and tested.
+* **Limits:** all marks belong in one folder, a start in another folder without a line is not seen; a study writes all its lines at once; a plan is judged by the count of its start, so it is run right after it. The starting total holds the production ledger of 2026-12-25 (4 681 units). Later production trials are not in the programme's total; the correction does not use that total, only the 23.
+
 ## Not done, on purpose
 
-L5 and L6 stay open. No NO-GO was judged again. No new module, page or worker is proposed.
+L6 stays open. No NO-GO was judged again. No new module, page or worker is proposed.

@@ -31,6 +31,7 @@ from maq_api.research import (
     firewall,
     instrument_spans,
     instruments,
+    lab_looks,
     multi_asset,
     portfolio,
     spans,
@@ -43,6 +44,16 @@ import history_export  # noqa: E402
 
 RULE = instruments.TIMEZONE_RULE
 OTHERS = tuple(s for s in instruments.SYMBOLS if s != instruments.GOLD)
+LEDGER = multi_asset.LEDGER  # the real one, before a test replaces it
+
+
+@pytest.fixture(autouse=True)
+def record(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An empty record of LAB trials: a new line in the real one must not move a synthetic result."""
+    place = tmp_path_factory.mktemp("ledger")
+    (place / lab_looks.FILE).write_text("")
+    monkeypatch.setattr(multi_asset, "LEDGER", place)
+    return place
 
 
 def utc(*a: int) -> datetime:
@@ -360,9 +371,10 @@ def a_plan(specs: list[StrategySpec], inputs: dict[str, Any] | None = None, **ch
     return {**body, **changes}
 
 
-def test_a_plan_counts_every_unit_and_the_total_only_grows() -> None:
+def test_a_plan_counts_every_unit_and_the_total_only_grows(tmp_path: Path) -> None:
     plan = a_plan([simple("EURUSD"), simple("DE40")])
-    assert multi_asset.validate(plan) == {"units": 2, "executions": 4, "earlier_multi_asset_units": 0, "programme_units": 4789, "programme_executions": 5781}
+    assert multi_asset.validate(plan) == {"units": 2, "executions": 4}  # without the marks no total is claimed
+    assert multi_asset.validate(plan, marks=tmp_path) == {"units": 2, "executions": 4, "earlier_units": 0, "programme_units": 4789, "programme_executions": 5781}
     for change, code in (({"windows": {"first": ["2023-01-02T00:00:00+00:00", "2023-02-01T00:00:00+00:00"]}}, "validation_span_refused"),
                          ({"windows": {"first": ["2026-08-01T00:00:00+00:00", "2026-08-12T00:00:00+00:00"]}}, "holdout_refused"),
                          ({"mechanisms": [{"id": "m1", "kind": "carry", "why": "a test"}]}, "carry_locked"),
@@ -391,7 +403,113 @@ def test_a_plan_starts_once_and_only_as_approved(tmp_path: Path) -> None:
     # the next plan counts on top of it
     other = a_plan([simple("DE40"), simple("US500")])
     counted = multi_asset.open_run(other, authorization=multi_asset.plan_sha256(other), marks=tmp_path, engine_sha256=sha)
-    assert (counted["earlier_multi_asset_units"], counted["programme_units"], counted["programme_executions"]) == (1, 4790, 5783)
+    assert (counted["earlier_units"], counted["programme_units"], counted["programme_executions"]) == (1, 4790, 5783)
+
+
+def look(plan_sha: str, units: int, runs: int, study: str = "techi-other-study/1", hypothesis: str = "whole_plan") -> str:
+    return json.dumps({"format": lab_looks.FORMAT, "at": "2026-12-28", "study": study, "plan_sha256": plan_sha, "commit": "abc", "hypothesis": hypothesis,
+                       "verdict": "NO-GO", "span": "development", "n_sel": units, "n_raw": runs, "in_production_ledger": False}) + "\n"  # fmt: skip
+
+
+def test_the_trials_of_every_other_study_count_for_the_next_plan(tmp_path: Path, record: Path) -> None:
+    """L5: only the marks of multi-asset plans were counted, so the units of the volatility check were missing."""
+    sha, book = market_run.engine_sha256(), record / lab_looks.FILE
+    first, plan = a_plan([simple("EURUSD")]), a_plan([simple("DE40"), simple("US500")])
+    multi_asset.open_run(first, authorization=multi_asset.plan_sha256(first), marks=tmp_path, engine_sha256=sha)
+
+    def counted() -> tuple[int, int, int]:
+        n = multi_asset.validate(plan, marks=tmp_path)
+        return n["earlier_units"], n["programme_units"], n["programme_executions"]
+
+    assert counted() == (1, 4790, 5783)
+    book.write_text(look("a" * 64, 7, 19))
+    assert counted() == (8, 4797, 5802)
+    book.write_text(book.read_text() + look(multi_asset.plan_sha256(first), 1, 2))  # its line is written later: still one plan
+    assert counted() == (8, 4797, 5802)
+    book.write_text(book.read_text() + look("b" * 64, 1, 3, hypothesis="A") + look("b" * 64, 2, 4, hypothesis="B"))  # two lines of one plan
+    assert counted() == (11, 4800, 5809)
+    book.write_text(book.read_text() + look(min(multi_asset.PRIOR_PLANS), 9, 9))  # inside PRIOR already
+    assert counted() == (11, 4800, 5809)
+    # the plan itself is no earlier plan, neither by its mark nor by its line
+    approved = multi_asset.plan_sha256(plan)
+    assert multi_asset.open_run(plan, authorization=approved, marks=tmp_path, engine_sha256=sha)["earlier_units"] == 11
+    book.write_text(book.read_text() + look(approved, 2, 4))
+    assert counted() == (11, 4800, 5809)
+
+
+def test_a_plan_does_not_start_beside_a_trial_nobody_counted(tmp_path: Path, record: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = a_plan([simple("EURUSD")])
+    approved = multi_asset.plan_sha256(plan)
+
+    def start() -> None:
+        multi_asset.open_run(plan, authorization=approved, marks=tmp_path, engine_sha256=market_run.engine_sha256())
+
+    for place, name in ((tmp_path, "volatility_check_{}.started.json"), (record, "tick_order_{}.started.jsonl"), (tmp_path, "comex_edge_{}.started")):
+        mark = place / name.format("a" * 64)
+        mark.touch()
+        (record / lab_looks.FILE).write_text("")
+        with pytest.raises(multi_asset.PlanRefused, match="uncounted_plan"):
+            start()
+        (record / lab_looks.FILE).write_text(look("a" * 64, 7, 19))
+        assert multi_asset.validate(plan, marks=tmp_path)["earlier_units"] == 7
+        mark.unlink()
+    (record / lab_looks.FILE).write_text("no line\n")
+    with pytest.raises(multi_asset.PlanRefused, match="no_record_of_trials"):
+        start()
+    monkeypatch.setattr(multi_asset, "LEDGER", tmp_path / "nowhere")
+    with pytest.raises(multi_asset.PlanRefused, match="no_record_of_trials"):
+        start()
+    assert not multi_asset.marked(approved, tmp_path)
+
+
+def test_a_started_plan_keeps_the_count_of_its_start(tmp_path: Path, record: Path) -> None:
+    """A study that begins, or a line written, while a plan runs must not lock the plan out of its own judgement."""
+    given = {"US500": (0.14, 0.14)}
+    plan = a_plan([simple("US500")])
+    sha, book = multi_asset.plan_sha256(plan), record / lab_looks.FILE
+    results = started(plan, given, tmp_path)
+    before = cross_market.study(plan, results, RETURNS, tmp_path)
+    (tmp_path / f"volatility_check_{'a' * 64}.started.json").touch()  # another study starts
+    assert cross_market.study(plan, results, RETURNS, tmp_path) == before and multi_asset.earlier_units(tmp_path, sha) == 0
+    book.write_text(look("a" * 64, 23, 81))  # and is recorded
+    assert cross_market.study(plan, results, RETURNS, tmp_path) == before and multi_asset.earlier_units(tmp_path, sha) == 0
+    assert multi_asset.validate(a_plan([simple("DE40")]), marks=tmp_path)["earlier_units"] == multi_asset.earlier_units(tmp_path) == 24
+
+
+def test_a_line_never_lowers_the_count_and_a_broken_mark_is_noticed(tmp_path: Path, record: Path) -> None:
+    three, plan = a_plan([simple("EURUSD"), simple("DE40"), simple("US500")]), a_plan([simple("XTIUSD")])
+    sha, book = multi_asset.plan_sha256(three), record / lab_looks.FILE
+    multi_asset.open_run(three, authorization=sha, marks=tmp_path, engine_sha256=market_run.engine_sha256())
+    for units in (0, 1, 3):  # an unfinished record of the same plan
+        book.write_text(look(sha, units, units))
+        assert multi_asset.validate(plan, marks=tmp_path)["earlier_units"] == 3
+    # a mark beside the record counts like one in the folder; a second copy counts once
+    mark = tmp_path / f"multi_asset_{sha}.started.json"
+    (record / mark.name).write_text(mark.read_text())
+    assert multi_asset.validate(plan, marks=tmp_path)["programme_executions"] == 5777 + 2 + 6
+    mark.unlink()
+    assert multi_asset.validate(plan, marks=tmp_path)["earlier_units"] == 3
+    with pytest.raises(multi_asset.PlanRefused, match="already_run"):  # another folder is no second start
+        multi_asset.open_run(three, authorization=sha, marks=tmp_path, engine_sha256=market_run.engine_sha256())
+    # a start that broke while its mark was written: unknown until a line names it
+    for text in ("", "[]", "{}", json.dumps({"plan_sha256": "c" * 64})):
+        (tmp_path / f"multi_asset_{'c' * 64}.started.json").write_text(text)
+        with pytest.raises(multi_asset.PlanRefused, match="uncounted_plan"):
+            multi_asset.validate(plan, marks=tmp_path)
+    book.write_text(look("c" * 64, 5, 10))
+    assert multi_asset.validate(plan, marks=tmp_path)["earlier_units"] == 8
+
+
+def test_the_real_record_holds_the_prior_and_every_study_after_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = lab_looks.read((LEDGER / lab_looks.FILE).read_text().splitlines())
+    prior = [r for r in rows if r["plan_sha256"] in multi_asset.PRIOR_PLANS]
+    assert {r["plan_sha256"] for r in prior} == multi_asset.PRIOR_PLANS
+    production = {"n_sel": 4681, "n_raw": 5581}  # the production ledger of 2026-12-25 (SF_COMEX_EDGE.md)
+    assert lab_looks.programme(production, prior)["programme"] == {"n_sel": multi_asset.PRIOR["units"], "n_raw": multi_asset.PRIOR["executions"]}
+    monkeypatch.setattr(multi_asset, "LEDGER", LEDGER)
+    found = {m["plan_sha256"][:8]: (m["trials"]["units"], m["trials"]["executions"]) for m in multi_asset.started(tmp_path)}
+    assert {k: found[k] for k in ("444138f8", "948acd91", "fcd95177")} == {"444138f8": (12, 58), "948acd91": (7, 19), "fcd95177": (4, 4)}
+    assert not {p[:8] for p in multi_asset.PRIOR_PLANS} & set(found) and multi_asset.uncounted(tmp_path) == []
 
 
 # ------------------------------------------------------------------------------------------------ a whole run on synthetic bars
@@ -704,7 +822,8 @@ def test_the_whole_study_runs_once_as_approved_on_synthetic_bars(tmp_path: Path,
 def test_the_plan_binds_every_module_that_can_move_a_result() -> None:
     """A module the run loads is in the engine's identity, in the study's, or named here with the reason it decides nothing."""
     idle = {"maq_api.factory.evidence", "maq_api.factory.reads", "maq_api.research.evidence", "maq_api.research.jobs", "maq_api.research.qualification",
-            "maq_api.research.resolution", "maq_api.research.scalp_study"}  # what the gold runner imports for its own jobs  # fmt: skip
+            "maq_api.research.resolution", "maq_api.research.scalp_study",  # what the gold runner imports for its own jobs
+            "maq_api.research.lab_looks"}  # reads the count of earlier units, and that number is written in the plan  # fmt: skip
     code = ("import sys; from research_engine import multi_asset_study as s; s.units(); "
             "print(*[k for k in sys.modules if k.startswith(('maq_api.factory.', 'maq_api.research.')) and k.count('.') == 2])")  # fmt: skip
     loaded = set(subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.split())
@@ -858,6 +977,14 @@ def test_a_chance_result_among_many_is_corrected_also_over_earlier_plans(tmp_pat
     more = a_plan([simple(s, max_bars=4) for s in OTHERS])
     started(more, dict.fromkeys(OTHERS, (0.0, -0.1)), tmp_path)
     assert answer({"US500": lucky}, marks=tmp_path)["class"] == "not_shown"
+
+
+def test_the_trials_of_another_study_make_the_same_luck_worth_less(record: Path) -> None:
+    lucky = {"US500": (0.14, 0.14)}
+    assert answer(lucky)["class"] == "works_in_one"
+    (record / lab_looks.FILE).write_text(look("a" * 64, 23, 81))
+    assert answer(lucky)["class"] == "not_shown"
+    assert answer({"US500": (0.3, 0.3)})["class"] == "works_in_one"  # a clear effect stays
 
 
 def test_the_lessons_hold_no_figure_and_reach_no_generator(tmp_path: Path) -> None:

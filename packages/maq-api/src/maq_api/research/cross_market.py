@@ -107,8 +107,8 @@ def study(plan: Mapping[str, Any], results: Sequence[Mapping[str, Any]], returns
             "above_random": all(_above_random(r) for r in base),
             "regimes": {k: pooled([r["by_regime"][k] for r in base if k in r["by_regime"]]) for k in plan["regimes"]},
         })  # fmt: skip
-    # a unit of an EARLIER plan was a chance to look good as well: splitting one study into small plans buys nothing
-    earlier = {f"earlier-{k}": 1.0 for k in range(counted["earlier_multi_asset_units"])}
+    # a unit of an EARLIER plan, of any LAB study, was a chance to look good as well: splitting one study into small plans buys nothing
+    earlier = {f"earlier-{k}": 1.0 for k in range(counted["earlier_units"])}
     own = holm({**{str(i): c["own"]["p"] for i, c in enumerate(cells)}, **earlier})
     net = holm({**{str(i): c["net"]["p"] for i, c in enumerate(cells)}, **earlier})
     # every state with enough trades is one more look, on every unit

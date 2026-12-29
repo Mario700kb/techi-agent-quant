@@ -1,8 +1,9 @@
 """The looks of LAB studies (``techi-lab-look/1``, ``docs/evidence/ledger/LAB_LOOKS.jsonl``): read, checked and added up.
 
 A study on the operator's computer is no row of the production database, so ``research.trial_ledger`` does not know it: the
-binding N_sel leaves it out. This module says by how much. It is read only, changes no count and no gate reads it; whether
-the looks bind is the operator's decision. ``uncounted`` names a plan that was started and has no line yet: a run that broke is
+binding N_sel leaves it out. This module says by how much. It is read only, changes no count and no gate of the factory reads it;
+whether the looks bind there is the operator's decision. The next multi-asset plan is corrected for them (``multi_asset.started``), so
+every line of a study is written right after its run. ``uncounted`` names a plan that was started and has no line yet: a run that broke is
 used up and counts too.
 
 A line of a COMEX study holds verdicts and counts only, never a figure of the data (the exchange's terms): the file is in Git.

@@ -676,7 +676,9 @@ Doc: `docs/phase-3/SF_MULTI_ASSET.md`, study 1: `docs/phase-3/SF_MULTI_ASSET_STU
 - `engine.run(market=None)` is gold, byte for byte: never add an instrument's rule to the engine, it belongs in `research_engine/market.py`. The gold runner and the campaigns
   refuse another symbol.
 - A real run goes only through `multi_asset.open_run` + `market_run.run`: approved plan sha256, one start, measured spread, checked sessions; a night without a dated financing row
-  stops it. Every unit adds to the programme's total. `CARRY_RELEASED`, `cross_market.GENERATOR_RELEASED` and `history_export.HISTORY_RELEASE` open only by the operator's decision.
+  stops it. Every unit adds to the programme's total.
+  Earlier trials come from `multi_asset.started` (every line of `LAB_LOOKS.jsonl` after `PRIOR_PLANS`, any study): write every line right after a run, an uncounted start refuses the next plan; never extend `PRIOR_PLANS`. A new study puts `multi_asset.earlier_units(marks, approved)` into its plan.
+  `CARRY_RELEASED`, `cross_market.GENERATOR_RELEASED` and `history_export.HISTORY_RELEASE` open only by the operator's decision.
 - A spread measured in 2026 is a model of every earlier year (`market_run.spread_basis`): never write it as measured there. The tick history of currencies and gold is the raw price.
 - `multi_asset_study.py` runs once by its approved plan sha256, which also binds the judging code (`study_sha256`): change nothing in it after the approval, and add no variant after a result.
   The exported history stays on the operator's computer (never Git, cloud or a hosted model); print counts and times, never prices.

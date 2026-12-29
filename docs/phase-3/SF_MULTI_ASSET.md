@@ -80,7 +80,7 @@ The broker's own minimum spread per bar was larger before 2022 on DE40 and US500
 
 ## What the next run needs
 
-A new mechanism, its own plan and its own approval. The marks of [study 1](SF_MULTI_ASSET_STUDY_1.md) stay: its 12 units count in every later correction.
+A new mechanism, its own plan and its own approval. The marks of [study 1](SF_MULTI_ASSET_STUDY_1.md) stay: its 12 units count in every later correction, and so do the units of every other LAB study since (23 on 2026-12-29). A study without its line in `LAB_LOOKS.jsonl` stops the next plan.
 
 ## Known limits
 

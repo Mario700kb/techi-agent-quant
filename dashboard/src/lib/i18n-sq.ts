@@ -7693,7 +7693,7 @@ export const SQ: Record<string, string> = {
   "The control is the same hour and minute on days without the event, and its own error is part of every interval.": "Krahasimi bëhet me të njëjtën orë dhe minutë në ditët pa ngjarjen, dhe gabimi i vetë krahasimit hyn në çdo interval.",
   "An event without a usable control is counted and never called an effect.": "Një ngjarje pa krahasim të përdorshëm numërohet dhe nuk quhet kurrë efekt.",
   "No study was run again and no earlier NO-GO was changed.": "Asnjë studim nuk u përsërit dhe asnjë NO-GO i mëparshëm nuk ndryshoi.",
-  "L5 and L6 stay open: they do not concern this judgement.": "L5 dhe L6 mbeten të hapura: nuk kanë të bëjnë me këtë gjykim.",
+  "L6 stays open: it does not concern this judgement. L5 was corrected afterwards, on 2026-12-29.": "L6 mbetet i hapur: nuk ka të bëjë me këtë gjykim. L5 u korrigjua më pas, më 2026-12-29.",
   "Strategies are generated before an edge is measured, and no rule makes the Factory look at the studies first.": "Strategjitë krijohen para se të matet një avantazh, dhe asnjë rregull nuk e detyron Factory të shohë më parë studimet.",
   "The card of a brief did not show them. They appeared only when the draft existed.": "Karta e një përshkrimi nuk i tregonte. Shfaqeshin vetëm kur drafti ekzistonte tashmë.",
   "The Factory should wait for the result of a study.": "Factory duhet të presë rezultatin e një studimi.",

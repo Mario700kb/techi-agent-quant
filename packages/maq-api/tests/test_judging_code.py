@@ -27,7 +27,7 @@ from maq_api.factory.spec import StrategySpec
 from maq_api.research import cross_market, multi_asset
 from research_engine import engine, factors, market, market_run, multi_asset_study
 
-from .test_multi_asset import RULE, SMALL, of, session_bars
+from .test_multi_asset import RULE, SMALL, of, record, session_bars  # noqa: F401  (record: every test has its own empty one)
 
 WORLDS = int(os.environ.get("MAQ_JUDGE_WORLDS", "60"))
 PROTOCOL = {**factors.PROTOCOL_DEFAULTS, "bootstrap": {**factors.PROTOCOL_DEFAULTS["bootstrap"], "draws": 200}}

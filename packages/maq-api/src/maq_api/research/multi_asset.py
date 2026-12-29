@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from maq_api.factory.spec import PRICE_FIELDS, Scaled, StrategySpec
-from maq_api.research import instrument_spans, instruments, spans
+from maq_api.research import instrument_spans, instruments, lab_looks, spans
 from maq_api.research.regimes import TREND_STATES
 
 #: /1 named one file per instrument; no /1 plan was ever started
@@ -28,6 +28,14 @@ FORMAT: Final = "techi-multi-asset-plan/2"
 #: the programme's trials before the first multi-asset plan (docs/phase-3/SF_COMEX_EDGE.md): only ever added to
 PRIOR_AS_OF: Final = "2026-12-27"
 PRIOR: Final[Mapping[str, int]] = {"units": 4787, "executions": 5777}
+#: the LAB plans whose units are inside ``PRIOR``; every other line of the record is an earlier trial of the next plan (L5)
+PRIOR_PLANS: Final = frozenset({
+    "9e7a242f36875e0c83eb3d4dec766f3605868187de4c08296f311af9cea4d870",
+    "65ea8424b93848bfa0f28391ddc86dbcf0270d7b21148460745bb77f6189111f",
+    "01874e2857aa0e2961a5e5c164ce0019c691ca459beba0f34e019b8548787030",
+})
+#: the one record of LAB trials (``lab_looks``), whatever study made them; without it no plan is counted and none starts
+LEDGER: Final = Path(__file__).resolve().parents[5] / "docs" / "evidence" / "ledger"
 KINDS: Final = ("session_momentum", "currency_hours", "trend", "pullback", "reversal", "breakout", "volatility", "carry")
 #: a mechanism that IS a time of day: the same time of other days holds its effect, so its doubles start at OTHER times (L1)
 CLOCK_KINDS: Final = frozenset({"currency_hours"})
@@ -61,7 +69,7 @@ def plan_sha256(plan: Mapping[str, Any]) -> str:
 
 
 def validate(plan: Mapping[str, Any], *, engine_sha256: str | None = None, marks: Path | None = None) -> dict[str, int]:
-    """Refuse an unfit plan; else the trials it costs and, with the marks of earlier plans, the programme's total after it."""
+    """Refuse an unfit plan; else the trials it costs and, with the folder of marks, the trials before it and the programme's total after it."""
     if set(plan) != KEYS or plan["format"] != FORMAT or not _NAME.match(str(plan["name"])):
         raise PlanRefused("invalid_plan", f"exactly {', '.join(sorted(KEYS))}")
     if plan["registry_sha256"] != instruments.REGISTRY_SHA256 or plan["span_register_sha256"] != instrument_spans.REGISTER_SHA256:
@@ -112,8 +120,15 @@ def validate(plan: Mapping[str, Any], *, engine_sha256: str | None = None, marks
     if not isinstance(plan["criteria"], Mapping) or not {"go", "no_go"} <= set(plan["criteria"]):
         raise PlanRefused("no_criteria", "GO and NO-GO are written before the run")
     units, runs = len(seen), sum(len(u["windows"]) for u in plan["units"]) * len(plan["scenarios"])
-    before = [m["trials"] for m in started(marks) if m["plan_sha256"] != plan_sha256(plan)] if marks is not None else []
-    return {"units": units, "executions": runs, "earlier_multi_asset_units": sum(m["units"] for m in before),
+    if marks is None:
+        return {"units": units, "executions": runs}
+    own = _marks(marks).get(plan_sha256(plan))
+    if own is not None and "earlier_units" in own["trials"]:  # started: the count of its start stands, whatever was tried since
+        return {k: int(own["trials"][k]) for k in ("units", "executions", "earlier_units", "programme_units", "programme_executions")}
+    if missing := uncounted(marks):
+        raise PlanRefused("uncounted_plan", f"started and without a line in {lab_looks.FILE}: {', '.join(missing)}")
+    before = [m["trials"] for m in started(marks) if m["plan_sha256"] != plan_sha256(plan)]
+    return {"units": units, "executions": runs, "earlier_units": sum(m["units"] for m in before),
             "programme_units": PRIOR["units"] + units + sum(m["units"] for m in before),
             "programme_executions": PRIOR["executions"] + runs + sum(m["executions"] for m in before)}  # fmt: skip
 
@@ -126,9 +141,55 @@ def _check_inputs(inputs: Any, pairs: set[tuple[str, str]]) -> None:
             raise PlanRefused("invalid_inputs", "dataset, costs and rates by sha256")
 
 
+def _record() -> list[dict[str, Any]]:
+    try:
+        return lab_looks.read((LEDGER / lab_looks.FILE).read_text(encoding="utf-8").splitlines())
+    except (OSError, ValueError) as error:
+        raise PlanRefused("no_record_of_trials", f"{lab_looks.FILE} cannot be read: {type(error).__name__}") from error
+
+
+def _marks(marks: Path) -> dict[str, dict[str, Any] | None]:
+    """The start marks of multi-asset plans by the plan's sha256; None: the start broke while its mark was written."""
+    out: dict[str, dict[str, Any] | None] = {}
+    for path in sorted(p for place in (marks, LEDGER) for p in place.glob("multi_asset_*.started.json")):
+        try:
+            mark = json.loads(path.read_text())
+            out[mark["plan_sha256"]] = {**mark, "trials": {k: int(v) for k, v in mark["trials"].items()}}
+        except (ValueError, TypeError, KeyError, AttributeError):
+            out.setdefault(path.name.removeprefix("multi_asset_").split(".")[0], None)
+    return out
+
+
 def started(marks: Path) -> list[dict[str, Any]]:
-    """Every multi-asset plan that was ever started: the one folder of marks is the count, so it is never emptied."""
-    return [json.loads(p.read_text()) for p in sorted(marks.glob("multi_asset_*.started.json"))]
+    """The trials of every plan started since ``PRIOR``, each plan once: those of the record, whatever study made them, and those a
+    multi-asset mark names; where both exist, the larger. Until L5 only the marks of this folder were counted."""
+    found: dict[str, dict[str, int]] = {}
+    for row in _record():
+        if row["plan_sha256"] not in PRIOR_PLANS:
+            mine = found.setdefault(row["plan_sha256"], {"units": 0, "executions": 0})
+            mine["units"] += row["n_sel"]
+            mine["executions"] += row["n_raw"]
+    for sha, mark in _marks(marks).items():
+        if mark is not None:
+            line = found.get(sha, {})
+            found[sha] = {k: max(line.get(k, 0), mark["trials"].get(k, 0)) for k in ("units", "executions")}
+    return [{"plan_sha256": sha, "trials": trials} for sha, trials in found.items()]
+
+
+def uncounted(marks: Path) -> list[str]:
+    """The starts whose trials nobody knows: a mark of another study, or a broken one, that no line records. The next plan waits for the line."""
+    others = {p.name: "" for place in (marks, LEDGER) for p in place.glob("*.started*") if not p.name.startswith("multi_asset_")}
+    broken = {f"multi_asset_{sha}.started.json": "" for sha, mark in _marks(marks).items() if mark is None}
+    return lab_looks.uncounted(_record(), others | broken)
+
+
+def earlier_units(marks: Path, approved: str = "") -> int:
+    """The units tried before a plan. A plan that was started keeps the number of its start, so that a line written meanwhile neither
+    changes its sha256 nor its judgement. A study puts this number into its plan."""
+    own = _marks(marks).get(approved)
+    if own is not None and "earlier_units" in own["trials"]:
+        return int(own["trials"]["earlier_units"])
+    return sum(int(m["trials"]["units"]) for m in started(marks) if m["plan_sha256"] != approved)
 
 
 def open_run(plan: Mapping[str, Any], *, authorization: str, marks: Path, engine_sha256: str) -> dict[str, int]:
@@ -137,6 +198,8 @@ def open_run(plan: Mapping[str, Any], *, authorization: str, marks: Path, engine
     sha = plan_sha256(plan)
     if authorization != sha:
         raise PlanRefused("not_authorized", "the operator approves one plan by its sha256")
+    if sha in _marks(marks):  # beside the record counts as well: another folder is no second start
+        raise PlanRefused("already_run", sha)
     try:
         with (marks / f"multi_asset_{sha}.started.json").open("x") as fh:
             json.dump({"plan": dict(plan), "plan_sha256": sha, "trials": counted}, fh, indent=1, sort_keys=True)

@@ -469,7 +469,7 @@
   "The control is the same hour and minute on days without the event, and its own error is part of every interval.",
   "An event without a usable control is counted and never called an effect.",
   "No study was run again and no earlier NO-GO was changed.",
-  "L5 and L6 stay open: they do not concern this judgement.",
+  "L6 stays open: it does not concern this judgement. L5 was corrected afterwards, on 2026-12-29.",
   "Strategies are generated before an edge is measured, and no rule makes the Factory look at the studies first.",
   "The card of a brief did not show them. They appeared only when the draft existed.",
   "The Factory should wait for the result of a study.",
