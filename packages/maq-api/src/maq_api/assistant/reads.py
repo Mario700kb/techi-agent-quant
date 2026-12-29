@@ -335,6 +335,8 @@ def scalping_trades(call: Call, args: TradesArgs) -> Any:
 
 # ---------------------------------------------------------------- 4. Scalping, signals
 def _signals(db: Session, period: Sequence[sp.Span], args: PeriodArgs) -> dict[str, Any]:
+    from maq_api.assistant import improvements
+
     known = sp.experiments(db)
     found, since = sp.decisions(db, period, known, version=args.protocol, strategy=args.strategy, side=args.side)
     sums: dict[tuple[str | None, bool], int] = {}
@@ -352,6 +354,9 @@ def _signals(db: Session, period: Sequence[sp.Span], args: PeriodArgs) -> dict[s
         "rows": [{"session": d.session.isoformat(), **sp.named(known, d.experiment_id), "strategy": d.strategy, "side": d.side,
                   "decision": "accepted" if d.accepted else "refused", "code": d.code, "n": d.n} for d in found],
         "complete": since is None,
+        **({} if args.protocol or args.strategy or args.side else {"technical_refusals": {
+            "of": "refused signals and released intents together, every protocol, strategy and side",
+            **improvements.technical_refusals(db, period[0].start, period[-1].end)}}),
         "note": "A decision is counted for the experiment active at its moment; a refusal has one code, the first that applied. not_filled: accepted "
                 "signals that never became a position. A refused signal has no result: nobody knows how it would have ended.",
     }  # fmt: skip
@@ -496,7 +501,9 @@ def _runs(db: Session, start: datetime, end: datetime) -> dict[str, Any]:
     stages: Counter[str] = Counter()
     holds: Counter[str] = Counter()
     refused: Counter[str] = Counter()
+    voters: Counter[int] = Counter()
     for row in rows:
+        voters[sum(int(n) for n in row.counts.values() if isinstance(n, int)) if isinstance(row.counts, Mapping) else 0] += 1
         paper = row.paper if isinstance(row.paper, Mapping) else {}
         if row.action is None:
             stages["no_decision"] += 1
@@ -510,12 +517,12 @@ def _runs(db: Session, start: datetime, end: datetime) -> dict[str, Any]:
             stages["opened"] += 1
         elif paper.get("opened") is False:
             stages["entry_refused"] += 1
-            refused[_code(paper.get("reason_code")) or paper_outcome.classify(str(paper.get("reason") or ""))[0] or "entry_refused"] += 1
+            refused[_code(paper_outcome.refusal_code(paper)) or "entry_refused"] += 1
         else:
             stages["not_recorded"] += 1
     return {"population": "real XAUUSD analyses started in the period", "runs": len(rows), "complete": len(rows) < MAX_ROWS,
             "by_status": _counted(Counter(str(x.status) for x in rows), "status"), "by_stage": _counted(stages, "stage"),
-            "holds": _counted(holds), "entry_refusals": _counted(refused)}  # fmt: skip
+            "holds": _counted(holds), "entry_refusals": _counted(refused), "by_valid_answers": _counted(voters, "valid_answers")}  # fmt: skip
 
 
 INTRADAY_NOTE: Final = ("Baseline PAPER ledger of the AI signals, monitoring only. A result belongs to the fused decision, never to one agent. The period may "
@@ -610,6 +617,17 @@ def _checks(ctx: Any, now: datetime) -> dict[str, Any]:
             "checks": [{"name": c.name, "state": c.status} for c in found.checks]}  # fmt: skip
 
 
+def _passes(ctx: Any) -> dict[str, Any]:
+    """How long the Scalping engine's passes take, and the latest ones that paused its entries."""
+    from maq_api.scalping import engine as e
+
+    spent = sorted(getattr(ctx.scalping, "durations", ()))
+    return {"last_passes": len(spent), "median_s": round(spent[len(spent) // 2], 3) if spent else None, "longest_s": round(spent[-1], 3) if spent else None,
+            "limits": {"pass_seconds": e.SLOW_TICK_SECONDS, "between_passes": e.LATE_TICK_SECONDS, "pause_seconds": e.OVERLOAD_PAUSE.total_seconds()},
+            "over_a_limit_since_start": list(getattr(ctx.scalping, "slow", ()))[-10:],
+            "note": "spans: judging and commit of the two steps. A long commit with little cpu_seconds waits for the disk."}  # fmt: skip
+
+
 def _backup(ctx: Any, now: datetime) -> dict[str, Any]:
     from maq_api.routes.backup_status import read_status
 
@@ -617,7 +635,15 @@ def _backup(ctx: Any, now: datetime) -> dict[str, Any]:
     done = found.backup.succeeded_at
     return {"state": found.backup.status, "reason": found.backup.reason, "integrity": found.backup.integrity, "encrypted": found.backup.encrypted,
             "succeeded_at": _iso(done), "age_hours": round((now - done).total_seconds() / 3600, 1) if done else None, "kept_sets": found.retained_sets,
-            "cleanup": found.cleanup.status, "next_at": _iso(found.next_at), "scope": "local copies only; a restore was not tested"}  # fmt: skip
+            "cleanup": found.cleanup.status, "next_at": _iso(found.next_at), "scope": f"local copies only; {_restored()}"}  # fmt: skip
+
+
+def _restored() -> str:
+    from maq_api.assistant import improvements
+
+    proof = improvements.load().restore_proof
+    return "a restore was not tested" if proof is None else (
+        f"the set {proof.set} was restored in isolation on {proof.verified_at}: {proof.tables} tables, schema {proof.revision}, audit chain verified")
 
 
 def _release(ctx: Any, now: datetime) -> dict[str, Any]:
@@ -626,12 +652,14 @@ def _release(ctx: Any, now: datetime) -> dict[str, Any]:
 
 
 def diagnostics(call: Call, args: DiagnosticsArgs) -> Any:
+    from maq_api.services import provider_failures
     from maq_api.views import components
 
     ctx, now = call.ctx, datetime.now(UTC)
     out: dict[str, Any] = {"as_of": now.isoformat(), "hours": args.hours}
     _part(out, "release", lambda: _release(ctx, now))
     _part(out, "tick_stream", lambda: _ticks(ctx, now))
+    _part(out, "scalping_passes", lambda: _passes(ctx))
     _part(out, "db_pool", lambda: _pool(ctx))
     _part(out, "server_checks", lambda: _checks(ctx, now))
     _part(out, "backup", lambda: _backup(ctx, now))
@@ -640,6 +668,7 @@ def diagnostics(call: Call, args: DiagnosticsArgs) -> Any:
                                           for c in components(ctx, db)], db)  # fmt: skip
         _part(out, "terminals", lambda: _terminals(db, ctx, now), db)
         _part(out, "scheduler", lambda: _scheduler(db, ctx, now), db)
+        _part(out, "provider_failures", lambda: provider_failures.summary(db, now - timedelta(hours=args.hours)), db)
         _part(out, "system_events", lambda: _events(db, now - timedelta(hours=args.hours), now + timedelta(minutes=1)), db)
     out["note"] = "A detail or message is left out when it could name a machine, an account or a price. unavailable: this part was not read, not that it is fine."
     if _size(out) > MAX_BYTES and isinstance(out["system_events"], dict):
@@ -674,7 +703,9 @@ def _experiments(db: Session, ctx: Any) -> list[dict[str, Any]]:
 
 
 def fusion_diagnostics(call: Call, args: FusionArgs) -> Any:
+    from maq_api.fusion2 import results
     from maq_api.services import ai_diagnostics as ai
+    from maq_api.services import provider_failures
 
     now = datetime.now(UTC)
     since = now - timedelta(days=args.days)
@@ -694,8 +725,11 @@ def fusion_diagnostics(call: Call, args: FusionArgs) -> Any:
             "costs": {k: v for k, v in spent.items() if k != "providers"},
         }  # fmt: skip
         _part(out, "experiments", lambda: _experiments(db, call.ctx), db)
+        _part(out, "experiments_under_the_present_request", lambda: results.current_request(db), db)
+        _part(out, "provider_failures", lambda: provider_failures.summary(db, since), db)
     out["note"] = ("PAPER, monitoring only, never evidence for a rule or a parameter. A result belongs to the fused decision; no figure here is a result, hit rate "
-                   "or win rate of one agent. Epochs are different configurations. Shadow experiments show no result below their number of pairs.")  # fmt: skip
+                   "or win rate of one agent. Epochs are different configurations and releases of the trades; the experiments do not follow them: their count begins again only with a "
+                   "changed request. entry_refusals: not_recorded means that the run stored no reason. Shadow experiments show no result below their number of pairs.")  # fmt: skip
     return fit(out, ("decision_epochs", "epochs", "agreement_of_pairs"))
 
 

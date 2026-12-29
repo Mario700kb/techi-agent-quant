@@ -447,7 +447,7 @@ class AppContext:
             self.recorder.record(
                 session, EventCategory.SYSTEM, Severity.INFO, "api_started",
                 f"maq-api {self.build.build} started (monitoring and analysis only, execution DISABLED)",
-                details={"database": self.database.backend, "commit": self.build.commit,
+                details={"database": self.database.backend, "commit": self.build.commit, "release": self.build.release,
                          "branch": self.build.branch, "interrupted_requests": interrupted,
                          "ai_costs_updated": costed, "ai_config_imported": imported},
             )  # fmt: skip

@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from datetime import date, datetime
 from typing import Any, Final
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import (
@@ -137,6 +137,33 @@ def entry_rules_pairs(db: Session, key: str, *, current: bool = False) -> frozen
     planned = select(AiTradePlan.id).join(AnalysisRun, AnalysisRun.id == AiTradePlan.run_id)
     return frozenset(db.scalars(trades.where(epoch, SignalPaperTrade.id.in_(ids)))) | frozenset(
         db.scalars(planned.where(epoch, AiTradePlan.experiment_key == key)))  # fmt: skip
+
+
+def current_request(db: Session) -> dict[str, Any]:
+    """How far the experiments are under the request in use now. Pairs of another request are never added to it. A release or a changed
+    configuration does not begin a new count; only a changed request does (``analysis.request_epoch``)."""
+    from maq_api.fusion2.shadow import PROTOCOLS
+
+    recorded, r = AnalysisRun.provenance["request_epoch"].as_string(), AnalysisRun
+    gold = (recorded.is_not(None), r.simulated.is_(False), r.instrument == "XAUUSD")
+    spans = [(str(e), a, b, int(n)) for e, a, b, n in db.execute(
+        select(recorded, func.min(r.started_at), func.max(r.started_at), func.count()).where(*gold).group_by(recorded))]  # fmt: skip
+    if not spans:
+        return {"request": None, "since": None, "runs": 0, "entries": 0, "days_with_runs": 0, "entries_per_day": None, "requests_so_far": 0, "experiments": []}
+    epoch, since, _, runs = max(spans, key=lambda s: s[2])
+    opened = list(db.scalars(select(SignalPaperTrade.opened_at).join(r, r.id == SignalPaperTrade.run_id).where(*gold, recorded == epoch)))
+    days = len({at.date() for at in db.scalars(select(r.started_at).where(*gold, recorded == epoch))})  # UTC, whatever the session's zone
+    started = []
+    for key in PROTOCOLS:
+        pairs, arms = entry_rules_pairs(db, key, current=True), list(PROTOCOLS[key]["arms"])
+        usable: int | None = None  # only an exit experiment compares closed pairs; the rule of ``exit_pairs``
+        if "A0" in arms and len(arms) > 1:
+            ended = _closed(db, key)
+            usable = sum("A0" in ended[p] and (ended[p]["A0"].details or {}).get("evaluable") is True and all(a in ended[p] for a in arms)
+                         for p in pairs & ended.keys())  # fmt: skip
+        started.append({"key": key, "pairs_started": len(pairs), "pairs_evaluable": usable, "pairs_needed": MIN_PAIRS})
+    return {"request": epoch, "since": since.isoformat(), "runs": runs, "entries": len(opened), "days_with_runs": days,
+            "entries_per_day": round(len(opened) / days, 2) if days else None, "requests_so_far": len(spans), "experiments": started}  # fmt: skip
 
 
 def _apart(differences: Sequence[tuple[datetime, float]], pairs: int) -> dict[str, Any] | None:

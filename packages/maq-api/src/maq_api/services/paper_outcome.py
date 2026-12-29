@@ -69,6 +69,20 @@ def classify(reason: str | None) -> tuple[str | None, dict[str, float]]:
     return None, {}
 
 
+def refusal_code(recorded: object) -> str:
+    """Why a decision to trade opened nothing, from what the analysis stored (``provenance.paper_trade``). The one rule of every
+    count: the recorded code, else the code of a text recorded before v03.24.1, else ``entry_refused``. ``not_recorded``: the run
+    stored nothing (before 2026-11-18 19:00 UTC); it is never derived from anything else."""
+    if not isinstance(recorded, Mapping) or recorded.get("opened") is not False:
+        return "not_recorded"
+    return str(recorded.get("reason_code") or classify(str(recorded.get("reason") or ""))[0] or "entry_refused")
+
+
+def why_not_opened(recorded: object, risk_outcome: str | None) -> str:
+    """One word for a decision to trade without a position: stopped by the risk layer before any entry, else ``refusal_code``."""
+    return refusal_code(recorded) if risk_outcome in (None, "approved") else "risk_rejected"
+
+
 def _trade_facts(trade: SignalPaperTrade) -> dict[str, float]:
     """Distances from the entry and the planned reward/risk, as the trade recorded them."""
     d = trade.details or {}
@@ -107,8 +121,7 @@ def outcome(signal: Signal, trade: SignalPaperTrade | None, request_state: str |
         return result(EXECUTED, "opened", ("passed",) * 4, trade_id=recorded.get("trade_id"))
     if recorded.get("opened") is False:
         reason = str(recorded.get("reason") or "") or None
-        derived, distances = classify(reason)
-        code = str(recorded.get("reason_code") or derived or "entry_refused")
+        code, distances = refusal_code(recorded), classify(reason)[1]
         facts = recorded.get("facts") if isinstance(recorded.get("facts"), dict) else distances
         if code == "position_already_open":  # every entry check passed; a second position is never opened
             return result(NOT_EXECUTED, code, ("passed", "passed", "passed", "stopped"), reason=reason)

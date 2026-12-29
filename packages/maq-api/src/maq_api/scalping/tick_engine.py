@@ -56,6 +56,8 @@ class TickEngine(Engine):
         self.clock: Callable[[], float] = time.monotonic  # never the wall clock: it may be set back
         self.passed_at: float | None = None
         self.troubled_at: float | None = None  # the last pass that saw a problem of the stream (version 4)
+        self.trouble: str | None = None  # ... and which one
+        self.unsettled: dict[str, Any] | None = None  # why the stream is not settled, as of the last pass that asked
         self._lock = threading.Lock()
 
     def next_protocol(self) -> str:
@@ -105,14 +107,22 @@ class TickEngine(Engine):
         if not self.v4:
             return []
         feed, limit = self.ctx.tick_feed, protocol.LIVE_V4
-        if feed is None or feed.problem() is not None:
-            self.troubled_at = self.clock()
-        settled = feed.settled_for() if feed is not None else None
-        if settled is not None and self.troubled_at is not None:
-            settled = min(settled, self.clock() - self.troubled_at)
+        problem = "no_feed" if feed is None else feed.problem()
+        if problem is not None:
+            self.troubled_at, self.trouble = self.clock(), problem
+        settled, cause = (feed.settled_for(), feed.unsettled_by) if feed is not None else (None, "no_feed")
+        if settled is not None and self.troubled_at is not None and self.clock() - self.troubled_at < settled:
+            settled, cause = self.clock() - self.troubled_at, f"source_problem: {self.trouble}"
+        self.unsettled = {"limit_seconds": limit["settled_s"], "seconds": None if settled is None else round(settled, 1), "cause": cause}
         recent = feed.count_since(now - timedelta(seconds=limit["tick_window_s"])) if feed is not None else 0
         return [("stream_unsettled", settled is None or settled < limit["settled_s"]),
                 ("ticks_too_sparse", recent < limit["ticks_in_window_min"])]  # fmt: skip
+
+    def why(self, blockers: list[str]) -> dict[str, Any]:
+        found = super().why(blockers)
+        if "stream_unsettled" in blockers and self.unsettled is not None:
+            found["stream_unsettled"] = dict(self.unsettled)
+        return found
 
     def records_blocked(self) -> bool:
         return self.v4

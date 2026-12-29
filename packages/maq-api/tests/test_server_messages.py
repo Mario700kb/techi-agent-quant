@@ -27,6 +27,8 @@ CODES_JSON = ROOT / "dashboard" / "src" / "api" / "serverMessages.json"
 KNOWN_JSON = ROOT / "dashboard" / "src" / "lib" / "serverTextKnown.json"
 #: where user-facing server text is written (API, safety rules, gateway)
 SOURCES = [*sorted((ROOT / "packages").glob("*/src")), ROOT / "services" / "mt5-gateway"]
+#: reviewed text shipped as data: shown with a recommendation
+REGISTER = ROOT / "packages/maq-api/src/maq_api/assistant/improvement_register.json"
 HOLE = "\x00"
 _FORMAT_FIELD = re.compile(r"\{[A-Za-z_][^{}]*\}|%(?:\.\d+)?[sdf]")
 
@@ -52,6 +54,13 @@ def _skeleton(node: ast.AST) -> str | None:
     return None
 
 
+def _register_texts(value: object) -> set[str]:
+    if isinstance(value, str):
+        return {value} if " " in value else set()
+    items = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+    return {text for item in items for text in _register_texts(item)}
+
+
 @cache
 def _corpus() -> tuple[str, ...]:
     out: set[str] = set()
@@ -63,6 +72,7 @@ def _corpus() -> tuple[str, ...]:
                 text = _skeleton(node)
                 if text and len(text) > 1:
                     out.add(text)
+    out |= _register_texts(json.loads(REGISTER.read_text(encoding="utf-8"))["records"])
     return tuple(sorted(out))
 
 

@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from maq_api.db.models import AgentOutput, AnalysisRun, FusionDecision, Signal
 from maq_api.scheduling.context import fusion_reason, reason_theme, risk_status
 from maq_api.scheduling.scanner import TIMEFRAME_MINUTES
+from maq_api.services.paper_outcome import why_not_opened
 
 MAX_DAYS = 30
 MAX_RUNS = 5000
@@ -111,8 +112,7 @@ def compute(db: Session, *, days: int = 7, now: datetime | None = None,
             risk[status] += 1
             if fusion.action in ("BUY", "SELL"):
                 trade = (run.provenance or {}).get("paper_trade") or {}
-                paper["opened" if trade.get("opened") else
-                      str(trade.get("reason_code") or trade.get("reason") or "not_recorded")[:80]] += 1  # fmt: skip
+                paper["opened" if trade.get("opened") else why_not_opened(trade, sig.risk_outcome if sig is not None else None)] += 1
         market = (run.provenance or {}).get("market_data") or {}
         last, taken = _parse(market.get("last_bar_time")), _parse(market.get("snapshot_taken_at"))
         step = TIMEFRAME_MINUTES.get(run.timeframe or "", 0)

@@ -1,0 +1,227 @@
+{
+ "format": "techi-improvement-register/1",
+ "restore_proof": {
+  "set": "20261229T061758Z",
+  "verified_at": "2026-12-29T11:06:40Z",
+  "tables": 78,
+  "revision": "0028_ai_assistant",
+  "seconds": 129.3
+ },
+ "records": [
+  {
+   "recommendation_id": "96c6097769434f2f882a258898302fad",
+   "issue": "AQ #39",
+   "reviewed": "2026-12-29",
+   "verdict": "partly_confirmed",
+   "findings": [
+    {
+     "claim": "Two reads give different reasons for the same 35 refused decisions.",
+     "verdict": "confirmed",
+     "found": "The decisions are the same. For 21 of them the reason was stored as text, before codes existed, and the Fusion read looked at the code only."
+    },
+    {
+     "claim": "Some refusals have no recorded reason.",
+     "verdict": "partly_confirmed",
+     "found": "5 decisions stored nothing, all of 2026-11-18. Every refusal since 2026-12-17 has its own code."
+    },
+    {
+     "claim": "Some exits have no evidence.",
+     "verdict": "partly_confirmed",
+     "found": "18 trades have none, the last one closed on 2026-11-20. All 53 trades closed since 2026-11-23 have it."
+    }
+   ],
+   "changes": [
+    "All reads take the reason of a refusal from one rule, and a test compares them on the same decisions."
+   ],
+   "not_done": [
+    "Old decisions without a reason stay not recorded: nothing is guessed."
+   ],
+   "waits_for_operator": null,
+   "commits": [],
+   "tests": [
+    "test_improvements.py::test_every_read_gives_the_same_reasons_for_the_same_decisions"
+   ],
+   "release": "v03.42.0-rc1",
+   "measurement": {
+    "key": "refusal_reasons",
+    "question": "Do new refusals and new exits all carry their reason and their evidence?",
+    "baseline": "26 of 35 refusals were shown as not recorded, 5 of them rightly (until 2026-12-28).",
+    "needs": 20
+   }
+  },
+  {
+   "recommendation_id": "77b7b1e069104dbb84e9738a8e3966ba",
+   "issue": "AQ #39",
+   "reviewed": "2026-12-29",
+   "verdict": "confirmed",
+   "findings": [
+    {
+     "claim": "A restore from the backups was never tested.",
+     "verdict": "confirmed",
+     "found": "Until 2026-12-29 only synthetic sets were restored. The real sets are encrypted, and only the operator holds the key that opens them."
+    },
+    {
+     "claim": "The backups are kept on one host only.",
+     "verdict": "confirmed",
+     "found": "This is the operator's decision of 2026-12-13."
+    }
+   ],
+   "changes": [
+    "On 2026-12-29 the operator restored one real set in isolation: 78 tables, audit chain intact, platform started, 129 seconds.",
+    "The restore proof also starts the platform on the restored copy, in a container without network.",
+    "Diagnostics show the date and the result of the last restore proof."
+   ],
+   "not_done": [
+    "Not proven: the key of the credential store and a full rebuild on another machine.",
+    "No scheduled restore and no copy outside the host: the operator decided against both."
+   ],
+   "waits_for_operator": null,
+   "commits": [],
+   "tests": [
+    "test_improvements.py::test_the_restore_proof_starts_the_platform_without_network_before_it_passes",
+    "test_improvements.py::test_the_backup_part_names_the_restore_proof"
+   ],
+   "release": "v03.42.0-rc1",
+   "measurement": null
+  },
+  {
+   "recommendation_id": "9e4e7e93f9ce4e938d9897e02dd7acfe",
+   "issue": "AQ #39",
+   "reviewed": "2026-12-29",
+   "verdict": "partly_confirmed",
+   "findings": [
+    {
+     "claim": "Signals are lost for technical reasons.",
+     "verdict": "confirmed",
+     "found": "58 refusals and released intents between 2026-12-20 and 2026-12-29 name overload or an unsettled stream."
+    },
+    {
+     "claim": "The analyses of Intraday could cause it.",
+     "verdict": "not_confirmed",
+     "found": "Only 3 or 4 of the 58 fall into the time of an analysis. The database pool never timed out and no tick was lost."
+    },
+    {
+     "claim": "The backups could cause it.",
+     "verdict": "partly_confirmed",
+     "found": "A few pauses fall into or just after a backup. Most of them do not."
+    },
+    {
+     "claim": "The cause is not known.",
+     "verdict": "partly_confirmed",
+     "found": "The pauses go together with slow writes of the server's virtual disk: about 14 ms with a pause, 7 ms without, and single writes above one second. This is a strong link, not yet a proof."
+    },
+    {
+     "claim": "An unsettled stream is a defect.",
+     "verdict": "not_confirmed",
+     "found": "It is the protection for 300 seconds after a restart, a new stream or a reconnection. It works as intended."
+    }
+   ],
+   "changes": [
+    "Every such refusal records its limit and by how much it was passed. After a slow pass it also says whether the time went into the database commit, into own work or into waiting.",
+    "The hourly record of the ticks holds the delay of the event loop."
+   ],
+   "not_done": [
+    "No safety limit was changed.",
+    "The disk belongs to the virtualisation host: a faster disk for the database is the operator's decision."
+   ],
+   "waits_for_operator": null,
+   "commits": [],
+   "tests": [
+    "test_improvements.py::test_an_overload_names_its_limit_and_where_the_time_went",
+    "test_improvements.py::test_an_unsettled_stream_names_its_cause"
+   ],
+   "release": "v03.42.0-rc1",
+   "measurement": {
+    "key": "scalping_limits",
+    "question": "Which limit stops the signals, and is the time spent waiting for the disk?",
+    "baseline": "23 of 141 signals of protocol 6 were refused for these two reasons (sessions 2026-12-24 to 2026-12-28), none with a named limit.",
+    "needs": 20
+   }
+  },
+  {
+   "recommendation_id": "e5d845bd0eeb41e1ae144e7caac55588",
+   "issue": "AQ #39",
+   "reviewed": "2026-12-29",
+   "verdict": "partly_confirmed",
+   "findings": [
+    {
+     "claim": "The experiments are far from 50 pairs.",
+     "verdict": "confirmed",
+     "found": "19 exit pairs were closed since 2026-12-16, over several requests."
+    },
+    {
+     "claim": "Every change opens a new epoch, 20 so far.",
+     "verdict": "not_confirmed",
+     "found": "The 20 epochs are releases and configurations of the trades. The experiments began a new count only four times, each time because the request to the agents had really changed."
+    },
+    {
+     "claim": "The changes come faster than the pairs.",
+     "verdict": "partly_confirmed",
+     "found": "The rate of entries is the limit: about 2.6 a trading day, so about four weeks for 50 pairs under one request."
+    }
+   ],
+   "changes": [
+    "The Fusion read shows the request in use, since when, its runs, entries and pairs, apart from the epochs of the trades."
+   ],
+   "not_done": [
+    "No frozen window: the operator decided on 2026-12-26 that development goes on.",
+    "Pairs of different requests are not added up, and the number of 50 pairs stays."
+   ],
+   "waits_for_operator": null,
+   "commits": [],
+   "tests": [
+    "test_improvements.py::test_a_release_begins_no_new_count_and_a_changed_request_does"
+   ],
+   "release": "v03.42.0-rc1",
+   "measurement": {
+    "key": "experiment_pairs",
+    "question": "How many pairs does the present request have?",
+    "baseline": "3 entries in 80 runs under the request in use since 2026-12-27.",
+    "needs": 50
+   }
+  },
+  {
+   "recommendation_id": "72c0d6b19608403eb4509b7c044f7e22",
+   "issue": "AQ #39",
+   "reviewed": "2026-12-29",
+   "verdict": "confirmed",
+   "findings": [
+    {
+     "claim": "About a quarter of the recent analyses are partial.",
+     "verdict": "confirmed",
+     "found": "74 partial and 115 complete in the week of 2026-12-21, 11 and 67 in the week of 2026-12-28 so far. Every partial run has a failed call."
+    },
+    {
+     "claim": "The kind of the error is not shown.",
+     "verdict": "confirmed",
+     "found": "The error was stored but never sorted into kinds."
+    },
+    {
+     "claim": "It is not known which provider causes it.",
+     "verdict": "confirmed",
+     "found": "NVIDIA failed 87 times, 51 of them for a missing field, which stopped on 2026-12-24. Gemini failed 36 times, 24 of them for used-up credit or the monthly spending cap. DeepSeek 28, GPT 25, Claude 10."
+    }
+   ],
+   "changes": [
+    "Diagnostics and the Fusion read show the failed calls by provider and kind, with the last time and whether the call was billed.",
+    "The Intraday read shows how many valid answers each decision had."
+   ],
+   "not_done": [
+    "Quorum, models, weights and the rule of one call without a retry are unchanged."
+   ],
+   "waits_for_operator": "Raise the monthly spending cap of Gemini at Google, or leave Gemini out.",
+   "commits": [],
+   "tests": [
+    "test_improvements.py::test_every_recorded_provider_error_has_its_kind",
+    "test_improvements.py::test_partial_runs_and_failed_calls_agree"
+   ],
+   "release": "v03.42.0-rc1",
+   "measurement": {
+    "key": "provider_failures",
+    "question": "How many analyses are partial, and through which kind of failure?",
+    "baseline": "170 partial runs until 2026-12-29, none of them with a kind.",
+    "needs": 100
+   }
+  }
+ ]
+}

@@ -280,11 +280,11 @@ def _move(db: Session, p: ScalpPosition, before: str, **values: Any) -> bool:
     return bool(done.rowcount == 1)  # type: ignore[attr-defined]
 
 
-def cancel(db: Session, p: ScalpPosition, reason: str, now: datetime) -> bool:
-    """Release the slot and the risk of an intent that never filled."""
+def cancel(db: Session, p: ScalpPosition, reason: str, now: datetime, facts: dict[str, Any] | None = None) -> bool:
+    """Release the slot and the risk of an intent that never filled. ``facts``: the measured limit behind a technical reason."""
     if not _move(db, p, "reserved", status="cancelled", closed_at=now, close_reason=reason):
         return False
-    event(db, now, "position", "cancelled", entity=p.id, code=reason)
+    event(db, now, "position", "cancelled", entity=p.id, code=reason, **({"details": facts} if facts else {}))
     return True
 
 

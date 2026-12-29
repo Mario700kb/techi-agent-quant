@@ -104,7 +104,7 @@ class Rig:
         self.found: list[Any] = []
         self.pass_seconds = 0.0  # how long a pass takes: never the real time, or a stalled test machine counts as an overload
         self._reads = 0
-        monkeypatch.setattr(engine_module, "time", SimpleNamespace(perf_counter=self._measured))
+        monkeypatch.setattr(engine_module, "time", SimpleNamespace(perf_counter=self._measured, thread_time=lambda: 0.0))
         monkeypatch.setattr(signals, "evaluate", lambda *_, **__: self.found)
 
     def _measured(self) -> float:

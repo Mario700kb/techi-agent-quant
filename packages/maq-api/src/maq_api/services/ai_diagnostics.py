@@ -32,7 +32,8 @@ from typing import Any
 from sqlalchemy import func, not_, select
 from sqlalchemy.orm import Session
 
-from maq_api.db.models import AgentOutput, AnalysisRun, FusionDecision, SignalPaperTrade
+from maq_api.db.models import AgentOutput, AnalysisRun, FusionDecision, Signal, SignalPaperTrade
+from maq_api.services import paper_outcome
 from maq_api.services.signal_paper import EXCLUDED_REASONS, MT5
 
 SCHEMA = "techi-ai-diagnostics/1"
@@ -424,8 +425,9 @@ def signal_frequency(session: Session, *, since: datetime | None = None,
     query = (
         select(AnalysisRun.id, FusionDecision.action, FusionDecision.regime_ok, FusionDecision.directional_score,
                FusionDecision.details, *_EPOCH,
-               AnalysisRun.provenance["paper_trade"]["reason_code"].as_string().label("refused"))
+               AnalysisRun.provenance["paper_trade"].label("paper"), Signal.risk_outcome)
         .join(AnalysisRun, AnalysisRun.id == FusionDecision.run_id)
+        .outerjoin(Signal, Signal.run_id == AnalysisRun.id)
         .where(AnalysisRun.simulated.is_(False))
     )
     if since is not None:
@@ -446,14 +448,14 @@ def signal_frequency(session: Session, *, since: datetime | None = None,
     for run in rows:
         action = run.action if run.action in ("BUY", "SELL") else "HOLD"
         fused[action] += 1
-        by_epoch[_epoch(*run[5:-1])][action] += 1
+        by_epoch[_epoch(*run[5:-2])][action] += 1
         if action == "HOLD":
             reasons[fused_hold_reason(run)] += 1
         else:
             directional += 1
             opened += int(run.id in traded)
             if run.id not in traded:
-                refused[run.refused or "not_recorded"] += 1
+                refused[paper_outcome.why_not_opened(run.paper, run.risk_outcome)] += 1
     total = sum(fused.values())
 
     def mix(counts: Counter[str]) -> dict[str, Any]:

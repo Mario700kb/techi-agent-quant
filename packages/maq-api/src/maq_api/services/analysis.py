@@ -1656,7 +1656,10 @@ class AnalysisService:
         if isinstance(result, str):
             code, facts = getattr(result, "code", None), getattr(result, "facts", None)
             tried = getattr(result, "plans_refused", None)
-            return {"opened": False, "reason": str(result), **({"reason_code": code} if code else {}),
+            from maq_api.services.paper_outcome import refusal_code
+
+            found = refusal_code({"opened": False, "reason": str(result), "reason_code": code})  # no refusal is stored without a code
+            return {"opened": False, "reason": str(result), "reason_code": found,
                     **({"plans_refused": tried} if tried else {}),
                     **({"facts": {k: round(float(v), 10) for k, v in facts.items()}} if facts else {})}  # fmt: skip
         used = (result.details or {}).get("plan_fallback")

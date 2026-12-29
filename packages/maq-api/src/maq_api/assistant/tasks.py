@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
@@ -31,6 +32,8 @@ from maq_api.db.models import (
 )
 from maq_api.security import audit
 from maq_api.services import config_versions as cv
+
+log = logging.getLogger(__name__)
 
 TARGET: Final = "assistant"
 OPEN, QUEUED, RUNNING, DONE, FAILED = "awaiting_approval", "approved", "running", "done", "failed"
@@ -214,7 +217,7 @@ def _progress(db: Session, key: str, total: int, paused: bool) -> dict[str, Any]
 
 
 def view(db: Session, row: AssistantTask, now_base: Mapping[str, Any] | None = None, linked: Mapping[str, list[AssistantTask]] | None = None,
-         ) -> dict[str, Any]:  # fmt: skip
+         *, measure: bool = False) -> dict[str, Any]:  # fmt: skip
     result, params, executable = row.result or {}, row.params, KINDS[row.kind][1]
     raw = status(db, row)
     state, outcome, reason, progress = _STATE.get(raw, raw), result.get("outcome"), result.get("reason"), None
@@ -243,6 +246,7 @@ def view(db: Session, row: AssistantTask, now_base: Mapping[str, Any] | None = N
             "result": row.result, "executable": executable, "link": _link(row), "ai_text": list(AI_TEXT.get(row.kind, ())),
             "card": {**(params.get("card") or {}), **(result.get("card") or {}), **({"base": params["base"]} if "base" in params else {})} or None,
             "recommendation": {**{k: v for k, v in params.items() if k != "title"}, "result": _verdict(db, row, others)} if note else None,
+            "examined": _examined(db, row, measure) if note else None,
             "review": params if row.kind == REVIEW else None,
             "related": {"recommendation_id": params.get("recommendation_id"), "task_ids": [t.id for t in others]}}  # fmt: skip
 
@@ -278,6 +282,18 @@ def _link(row: AssistantTask) -> str | None:
     return str(params["page"]) if row.kind == "configuration_change" else "/strategies" if result.get("draft_id") else None
 
 
+def _examined(db: Session, row: AssistantTask, measure: bool) -> dict[str, Any] | None:
+    """What was found and changed for it. A broken register hides this part only."""
+    from maq_api.assistant import improvements
+
+    try:
+        with db.begin_nested():  # a failed read must not end the caller's transaction
+            return improvements.view(db, row.id, measure=measure)
+    except Exception:
+        log.exception("assistant: the improvement record of %s cannot be read", row.id)
+        return None
+
+
 def _verdict(db: Session, row: AssistantTask, others: list[AssistantTask]) -> dict[str, Any] | None:
     """How a recommendation ended: what the operator recorded, else what its newest conclusive test showed. A development candidate is
     not a proof that the idea works; a cancelled, limited or technically failed test never hides one that ended."""
@@ -306,9 +322,9 @@ def _linked(db: Session, rows: list[AssistantTask]) -> dict[str, list[AssistantT
     return out
 
 
-def views(db: Session, ctx: Any, rows: list[AssistantTask]) -> list[dict[str, Any]]:
+def views(db: Session, ctx: Any, rows: list[AssistantTask], *, measure: bool = False) -> list[dict[str, Any]]:
     now_base, linked = base(db, ctx), _linked(db, rows)
-    return [view(db, r, now_base, linked) for r in rows]
+    return [view(db, r, now_base, linked, measure=measure) for r in rows]
 
 
 def listing(db: Session, ctx: Any, group: str = "work", before: datetime | None = None, limit: int = 50) -> dict[str, Any]:

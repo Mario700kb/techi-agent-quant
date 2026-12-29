@@ -63,6 +63,8 @@ class Engine:
         self.last_tick: datetime | None = None
         self.overload_until: datetime | None = None
         self.durations: deque[float] = deque(maxlen=300)
+        self.overload: dict[str, Any] | None = None  # which limit started the latest pause, and what the pass spent its time on
+        self.slow: deque[dict[str, Any]] = deque(maxlen=20)  # the latest ones, for the diagnostics
         self.last_quote: datetime | None = None  # the quote of the last stored pass
         self.reading: datetime | None = None  # ... and of the running one
         self.pending_halt: str | None = None  # a halt the database could not store yet
@@ -96,6 +98,10 @@ class Engine:
     def live_blockers(self, now: datetime) -> list[tuple[str, bool]]:
         """Conditions of the live source beyond the quote itself (version 4)."""
         return []
+
+    def why(self, blockers: list[str]) -> dict[str, Any]:
+        """The measured limit behind a technical refusal, for its record. Read by nothing that decides."""
+        return {"overload": dict(self.overload)} if "overload" in blockers and self.overload is not None else {}
 
     def records_blocked(self) -> bool:
         """Whether signals of a blocked minute are still evaluated and recorded as refused, with the reasons (version 4)."""
@@ -208,16 +214,27 @@ class Engine:
     # ------------------------------------------------------------ the pass
     def tick(self, now: datetime | None = None) -> bool:
         """Never raises. True when something changed."""
-        now, started = now or datetime.now(UTC), time.perf_counter()
-        if self.last_tick is not None and (now - self.last_tick).total_seconds() > LATE_TICK_SECONDS:
+        now, started, worked = now or datetime.now(UTC), time.perf_counter(), time.thread_time()
+        spans: dict[str, float] = {}
+        if self.last_tick is not None and (gap := (now - self.last_tick).total_seconds()) > LATE_TICK_SECONDS:
             self.overload_until = now + OVERLOAD_PAUSE
+            before = self.overload if self.overload and self.overload["at"] == self.last_tick.isoformat() and "spans" in self.overload else None
+            # the pass before was itself the reason: its parts stay in the record
+            self._overloaded(now, "between_passes", LATE_TICK_SECONDS, gap, **(
+                {"pass_seconds": before["seconds"], "cpu_seconds": before["cpu_seconds"], "spans": before["spans"]} if before else {}))  # fmt: skip
         self.last_tick = now
         changed, good = False, False
         for step in (self._protect, self._enter_step):
-            good = False
+            good, name, begun = False, "protect" if step == self._protect else "entries", time.perf_counter()
+            judged: float | None = None
             try:
-                with self.ctx.database.session() as db:
-                    moved, good = step(db, now)
+                try:
+                    with self.ctx.database.session() as db:
+                        moved, good = step(db, now)
+                        judged = time.perf_counter()
+                finally:  # a commit that took long and then failed is still a commit
+                    ended = time.perf_counter()
+                    spans |= {name: ended - begun} if judged is None else {name: judged - begun, f"{name}_commit": ended - judged}
                 changed |= moved
             except ledger.LedgerError as error:
                 self.log.error("scalping PAPER halted: %s", error)
@@ -242,7 +259,13 @@ class Engine:
         self.durations.append(spent)
         if spent > SLOW_TICK_SECONDS:
             self.overload_until = now + OVERLOAD_PAUSE
+            self._overloaded(now, "pass_seconds", SLOW_TICK_SECONDS, spent, cpu_seconds=round(time.thread_time() - worked, 3),
+                             spans={k: round(v, 3) for k, v in spans.items()})  # fmt: skip
         return changed
+
+    def _overloaded(self, now: datetime, limit: str, limit_seconds: float, seconds: float, **facts: Any) -> None:
+        self.overload = {"limit": limit, "limit_seconds": limit_seconds, "seconds": round(seconds, 3), "at": now.isoformat(), **facts}
+        self.slow.append(self.overload)
 
     def _stored(self) -> None:
         """The protection of this pass is committed."""
@@ -480,7 +503,7 @@ class Engine:
                     continue
                 reason = self._fill_problem(db, row, p, market, config, limits, now)
             if reason is not None:
-                changed |= ledger.cancel(db, p, reason, now)
+                changed |= ledger.cancel(db, p, reason, now, self.why([reason]))
             else:
                 changed |= ledger.fill(db, p, market, config, now, server=self.server())  # type: ignore[arg-type]
         return changed
@@ -537,7 +560,7 @@ class Engine:
         found = self._found(bars, market, value, config)
         conflict = len({c.side for c in found}) > 1
         for c in found:
-            code, facts = (blocked[0], {"blockers": blocked}) if blocked else ("conflicting_signals", {}) if conflict else self._enter(
+            code, facts = (blocked[0], {"blockers": blocked, **self.why(blocked)}) if blocked else ("conflicting_signals", {}) if conflict else self._enter(
                 db, row, c, market, config, limits, spec, value, now)  # fmt: skip
             ledger.event(db, now, "decision", "accepted" if code == "reserved" else "refused", entity=c.signal_id,
                          code=None if code == "reserved" else code,

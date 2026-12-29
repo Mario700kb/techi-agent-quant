@@ -297,7 +297,7 @@ def list_tasks(ctx: Ctx, db: Db, group: Literal["work", "recommendations"] = "wo
 @router.get("/tasks/{task_id}", dependencies=ON)
 def get_task(task_id: ID, ctx: Ctx, db: Db) -> JSONResponse:
     try:
-        return _ok(tasks.views(db, ctx, [tasks.get(db, task_id)])[0])
+        return _ok(tasks.views(db, ctx, [tasks.get(db, task_id)], measure=True)[0])
     except tasks.TaskRefused as error:
         return _no(error.status, error.code, error.message)
 

@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from maq_api.assistant import drafting, tasks
+from maq_api.assistant import drafting, reads, tasks
 from maq_api.db.models import AssistantMessage, AssistantTask, ConfigVersion, FactoryStrategyVersion
 
 if TYPE_CHECKING:
@@ -147,12 +147,18 @@ class ListArgs(_Args):
     state: Literal["open", "accepted", "ended", "all"] = "all"
 
 
+def _examined(found: dict[str, Any] | None) -> dict[str, Any] | None:
+    keys = ("stage", "verdict", "findings", "changes", "not_done", "waits_for_operator", "commits", "tests", "issue", "release", "installed_since",
+            "measurement", "measured")  # fmt: skip
+    return None if found is None else {k: found[k] for k in keys if found.get(k)}
+
+
 def earlier(call: Call, args: ListArgs) -> Any:
     """What was recommended before and how it ended: read before a new one is written."""
     with call.ctx.database.session() as db:
         rows = list(db.scalars(select(AssistantTask).where(AssistantTask.kind == tasks.RECOMMENDATION)
                                .order_by(AssistantTask.created_at.desc()).limit(80)))  # fmt: skip
-        views = tasks.views(db, call.ctx, rows)
+        views = tasks.views(db, call.ctx, rows, measure=True)
     out = []
     for v in views:
         said = v["recommendation"]
@@ -161,9 +167,11 @@ def earlier(call: Call, args: ListArgs) -> Any:
             out.append({"id": v["id"], "title": v["title"], "category": said["category"], "priority": said["priority"], "state": v["state"],
                         "mechanism": said.get("mechanism"), "created_at": v["created_at"], "outcome": (said["result"] or {}).get("outcome"),
                         "outcome_note": (said["result"] or {}).get("note"), "operator_reason": (v["result"] or {}).get("operator_reason"),
-                        "tasks": v["related"]["task_ids"]})  # fmt: skip
+                        "tasks": v["related"]["task_ids"], "examined": _examined(v["examined"])})  # fmt: skip
     ends = [r["outcome"] for r in out if r["outcome"]]
-    return {"recommendations": out, "outcomes": {o: ends.count(o) for o in tasks.OUTCOMES}}
+    return reads.fit({"recommendations": out, "outcomes": {o: ends.count(o) for o in tasks.OUTCOMES},
+            "note": "examined: what the audit found, what was changed and what was recorded since. Written code is no success, and measured only "
+                    "means that enough cases exist: outcome is what the operator recorded or a test showed."}, ("recommendations",))  # fmt: skip
 
 
 # ------------------------------------------------------------------------------------------------------- review of a session

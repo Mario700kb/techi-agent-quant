@@ -72,6 +72,7 @@ class TickFeed:
         self.reconnections: deque[float] = deque(maxlen=200)  # seconds without a connection, each
         self.losses: Counter[str] = Counter()
         self._unsettled: float | None = None  # when the latest new stream, loss or disconnection happened (monotonic)
+        self.unsettled_by: str | None = None  # ... and what it was, for the record of a refusal
         self.fresh = asyncio.Event()
         self.meter = TickMeter(self)
 
@@ -81,6 +82,12 @@ class TickFeed:
         if self._down_since is not None:
             self.reconnections.append(now - self._down_since)
             self.meter.reconnected(now - self._down_since)
+        if self.greeting is None:
+            self.unsettled_by = "first_connection"
+        elif hello.stream != self.greeting.stream:
+            self.unsettled_by = "new_stream"
+        else:
+            self.unsettled_by = f"reconnected: {self.reason or 'not named'}"
         self.greeting, self.connected, self.reason, self._heard, self._down_since = hello, True, None, now, None
         self._unsettled = now
         self.facts = {}  # a state is only known from this connection's own heartbeat
@@ -102,14 +109,14 @@ class TickFeed:
 
     def lost(self, reason: str) -> None:
         self.losses[reason] += 1
-        self._unsettled = self.monotonic()
+        self._unsettled, self.unsettled_by = self.monotonic(), f"lost: {reason}"
         self.meter.lost += 1
         log.warning("live ticks of %s: some are missing (%s)", self.terminal_id, reason)
 
     def disconnected(self, reason: str) -> None:
         if self.connected:
             self._down_since = self.monotonic()
-        self.connected, self.reason, self._unsettled = False, reason, self.monotonic()
+        self.connected, self.reason, self._unsettled, self.unsettled_by = False, reason, self.monotonic(), f"disconnected: {reason}"
         self.fresh.set()
 
     # ------------------------------------------------------------ readers
@@ -210,6 +217,7 @@ class TickMeter:
         self.age_ms: list[float] = []  # broker's time -> arrived here
         self.spreads: dict[str, list[float]] = defaultdict(list)
         self.outages: list[float] = []
+        self.loop_ms: list[float] = []  # how much later than asked the event loop came back, once a second
         self.interval: dict[str, Any] = {}
         self.read: dict[str, Any] = {}
         self.audit: Counter[str] = Counter()
@@ -255,7 +263,7 @@ class TickMeter:
                 "losses": self.lost, "reconnections": len(self.outages), "longest_outage_s": round(max(self.outages), 2) if self.outages else None,
                 "gateway_to_decision_ms": quantiles(self.decided_ms), "gateway_to_api_ms": quantiles(self.transport_ms),
                 "broker_to_api_ms": quantiles(self.age_ms), "collection_interval_ms": dict(self.interval), "terminal_read_ms": dict(self.read),
-                "audit": dict(self.audit), "spread_bps_by_session": {k: quantiles(v, 4) for k, v in sorted(self.spreads.items())}}  # fmt: skip
+                "event_loop_late_ms": quantiles(self.loop_ms), "audit": dict(self.audit), "spread_bps_by_session": {k: quantiles(v, 4) for k, v in sorted(self.spreads.items())}}  # fmt: skip
 
     def turn(self, now: datetime) -> tuple[datetime, dict[str, Any], set[tuple[str, str]]] | None:
         """The finished hour, once, when the hour has changed."""
@@ -301,7 +309,9 @@ async def measure(ctx: Any, feed: TickFeed) -> None:
             feed.meter.second(market_open(feed.instrument, now))
         except Exception:  # a lost second or hour is missing evidence, never a wrong one
             log.exception("live ticks of %s: this measurement was lost", feed.terminal_id)
+        asked = time.monotonic()
         await asyncio.sleep(1)
+        feed.meter.loop_ms.append(max(time.monotonic() - asked - 1, 0) * 1000)
 
 
 def market_open(instrument: str, now: datetime) -> bool:

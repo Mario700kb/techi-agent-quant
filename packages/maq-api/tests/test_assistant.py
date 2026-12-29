@@ -203,7 +203,8 @@ def test_a_price_inside_a_recorded_text_never_leaves(client: TestClient) -> None
     for tool in tools.TOOLS:
         if tool.args is tools.NoArgs and "general" in tool.kinds:
             assert "1234.5" not in json.dumps(tools.invoke(_call(client), tool.name, {}), default=str), tool.name
-    assert "the swing at [price]" in json.dumps(tools.invoke(_call(client), "get_signal_rejections", {}))
+    said = json.dumps(tools.invoke(_call(client), "get_signal_rejections", {}))
+    assert "entry_refused" in said and "the swing at" not in said  # an unknown text is a code here, never the text
     kept = {"at": "2026-12-28T12:00:57.123456+00:00", "v": 1234.5, "id": "3.41.0"}
     assert tools._texts(kept) == kept and tools._texts("at 4,123.45 or 4123.5") == "at [price] or [price]"
 
