@@ -1167,7 +1167,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-58 | P1 | Global AI assistant: tools, approvals, settings; which provider route | D-33, 3.1B OD-1 | **PARTLY DECIDED 2026-12-28** (operator): development approved; the provider route is OD-59; installed the same day; **open:** the review of the Figma states; [details](#od-58) |
 | OD-59 | P1 | Claude for the assistant: the official program on the server with the operator's subscription | OD-58 | **DECIDED 2026-12-28** (operator): server-side Claude Code, no API key, no paid API use; installed the same day; **open:** the operator's sign-in; [details](#od-59) |
 | OD-60 | P1 | AI Control Center: the research cycle, knowledge, recommendations and quotas from the one chat | OD-58, OD-59 | **DECIDED 2026-12-28** (operator): development approved with conditions; installed the same day (UTC) with v03.41.0-rc1 after the operator's separate approval; [details](#od-60) |
-| OD-61 | P1 | First improvement cycle: the five recommendations of the assistant, audited and followed to a measurement | OD-60, OD-02 | **DECIDED 2026-12-29** (operator): one package, no change of risk, strategies, P1-2, the protected period or OD-07; the installation is approved separately; [details](#od-61) |
+| OD-61 | P1 | First improvement cycle: the five recommendations of the assistant, audited and followed to a measurement | OD-60, OD-02 | **DECIDED 2026-12-29** (operator): one package, no change of risk, strategies, P1-2, the protected period or OD-07; installed the same day with v03.42.0-rc1 after the operator's separate approval; [details](#od-61) |
 | OD-57 | P2 | Closing general development; edge discovery, cycle 1 | OD-56, OD-07 (stays open) | **DECIDED 2026-12-27** (operator): one volatility run (**NO-GO**), research by mechanism first; no candidate; v03.38.0-rc2 installed, technical phase closed; [details](#od-57) |
 | OD-56 | P2 | From general development to measuring value: a probability in every AI answer, one volatility check, no new modules | OD-07 (stays open), OD-55 | **DECIDED 2026-12-27** (operator): developed in LAB; no installation and no historical run; [details](#od-56) |
 | OD-55 | P2 | Multi-asset: history export, 7 swap nights, first study written | OD-54 | **DECIDED 2026-12-27** (operator): export for internal research and the swap correction; the study was approved and run once the same day: **NO-GO**; [details](#od-55) |
@@ -1945,7 +1945,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   copy outside the host stays off.
 - **Unchanged by it:** risk, thresholds, quorum, models, weights, the active strategies, the experiments' protocols, P1-2, the protected period, OD-07.
 - **Result of the audit** ([AI_CONTROL_CENTER.md, section 10](AI_CONTROL_CENTER.md#10-from-a-recommendation-to-a-measured-result)): two recommendations confirmed, three confirmed in part.
-- **Not approved by it:** an installation.
+- **Not approved by it:** an installation. That came separately: **installed on 2026-12-29** with [v03.42.0-rc1](../evidence/deploy/V03420_RC1_DEPLOYMENT.json).
 
 <a id="od-60"></a>
 ### OD-60 · [P1] AI Control Center: development approved with conditions (2026-12-28)

@@ -21,7 +21,7 @@ the release lines in Git, the deployment reports and the operator session memory
 - **State and release status:** current state is in [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md); release gates are
   in [docs/RELEASE_STATUS.md](docs/RELEASE_STATUS.md).
 
-## v03.6.0-rc1 … v03.41.0-rc1 (2026-12-01 … 2026-12-28): one entry per deployment record
+## v03.6.0-rc1 … v03.42.0-rc1 (2026-12-01 … 2026-12-29): one entry per deployment record
 
 Generated on 2026-12-22 from [`docs/evidence/deploy/*_DEPLOYMENT.json`](docs/evidence/deploy/) and checked by hand on a
 sample; the record is the authority for every detail (images, backups, QA, observation, rollback). Newest first. The
@@ -41,6 +41,7 @@ current production state is the generated block in [docs/PROJECT_STATE.md](docs/
 
 | Release | Date (UTC) | Commit | Migration | Scope | Approval | Record |
 |---|---|---|---|---|---|---|
+| v03.42.0-rc1 | 2026-12-29 | `2e53f82` | none (0028) | First improvement cycle: the assistant's five recommendations audited and followed to a measurement; one rule for the reason of a refusal; Scalping pauses keep limit, value and cause; failed provider calls by kind; one real backup restored in isolation by the operator; API, dashboard `77fa9ed41485` | operator, 2026-12-29 | [V03420_RC1](docs/evidence/deploy/V03420_RC1_DEPLOYMENT.json) |
 | v03.41.0-rc1 | 2026-12-28 | `2329859` | none (0028) | AI Control Center: isolated drafts, one approval for register and test, progress and result in the same chat, whole periods instead of the last 30 positions, 74 recorded studies, recommendations with outcome, review of a session, quotas in the settings; the open drawer never covers a stop on a desktop or tablet; API, dashboard `66b429ce58e7` | operator, 2026-12-29 local time | [V03410_RC1](docs/evidence/deploy/V03410_RC1_DEPLOYMENT.json) |
 | v03.40.0-rc1 | 2026-12-28 | `54c1987` | 0028 | Global AI assistant: one AI button with a drawer on every page, Settings page, 22 typed tools, approvals with password and code; the official Claude Code in a container of its own with the operator's subscription, no paid API use; API, dashboard `3819c5abde8a`, new container | operator, 2026-12-28 | [V03400_RC1](docs/evidence/deploy/V03400_RC1_DEPLOYMENT.json) |
 | v03.39.0-rc1 | 2026-12-28 | `342a393` | none (0027) | AI & Fusion, Controls in six sections; progress and recorded results of the OD-07 scorecard shown read-only, written every hour by the host command; API and dashboard `e7ee46c19e7c` | operator, 2026-12-27 | [V03390_RC1](docs/evidence/deploy/V03390_RC1_DEPLOYMENT.json) |

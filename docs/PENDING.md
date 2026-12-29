@@ -27,8 +27,8 @@
   repeated by the operator: [assistant-claude-code.md](../deploy/runbooks/assistant-claude-code.md). Not confirmed yet: an answer with the operator's computer switched off.
 - **AI Control Center** ([AI_CONTROL_CENTER.md](phase-3/AI_CONTROL_CENTER.md), [OD-60](phase-3/DECISIONS.md#od-60)): installed on 2026-12-28 (UTC) with v03.41.0-rc1
   ([record](evidence/deploy/V03410_RC1_DEPLOYMENT.json)). Not confirmed yet: the new functions used by the operator with the real model.
-- **First improvement cycle** ([OD-61](phase-3/DECISIONS.md#od-61)): the five recommendations of the assistant are audited; the package waits for its release and the operator's approval.
-  The restore of one real set passed on 2026-12-29 ([record](evidence/deploy/RESTORE_PROOF_2026-12-29.json)). Open after the installation: the measurements.
+- **First improvement cycle** ([OD-61](phase-3/DECISIONS.md#od-61)): the five recommendations of the assistant are audited; installed on 2026-12-29 with v03.42.0-rc1 ([record](evidence/deploy/V03420_RC1_DEPLOYMENT.json)).
+  The restore of one real set passed on 2026-12-29 ([record](evidence/deploy/RESTORE_PROOF_2026-12-29.json)). Open: the measurements since the installation; the operator records how each recommendation ended.
   Operator's choice: a faster disk for the database of the server; the pauses of Scalping go together with its slow writes.
 - **Operator: the spending cap of the Gemini project.** Gemini answers HTTP 429 since 2026-12-28 20:05 UTC; the activation plan of AI Fusion 2 switched `parallel_ai` off
   by its own rule. After the cap is raised or renewed, the operator can switch it on again on the Controls page.

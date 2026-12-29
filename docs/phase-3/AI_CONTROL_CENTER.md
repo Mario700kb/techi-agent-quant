@@ -129,7 +129,7 @@ Figma, V3.1 pages, frames "AI Control Center": QHD C1 to C6, FHD C2, C5 and C6, 
 
 ## 10. From a recommendation to a measured result
 
-Operator directive of 2026-12-29 ([OD-61](DECISIONS.md#od-61)). `assistant/improvement_register.json` holds one reviewed record for each examined recommendation: the verdict on every
+Operator directive of 2026-12-29 ([OD-61](DECISIONS.md#od-61)); installed the same day with v03.42.0-rc1 ([record](../evidence/deploy/V03420_RC1_DEPLOYMENT.json)). `assistant/improvement_register.json` holds one reviewed record for each examined recommendation: the verdict on every
 claim, what was changed and what was not, issue, commits, tests, release and the question the measurement answers. It is a file of the code: a change is a reviewed commit, never an
 action of the assistant.
 

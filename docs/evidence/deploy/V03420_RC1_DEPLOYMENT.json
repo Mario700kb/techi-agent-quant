@@ -1,0 +1,38 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.42.0-rc1: first improvement cycle from the assistant's own recommendations (OD-61); nothing that trades changes",
+ "release_commit": "2e53f82f787c (API, dashboard); assistant container stays at 54c1987b09f5, research worker and engine at 1fb7916ca82a",
+ "commits": [
+  "3a930f85",
+  "f20116f7",
+  "2b854a5d",
+  "2e53f82f"
+ ],
+ "approval": "operator, 2026-12-29 (chat): \"po, miratoj instalimin e v03.42.0-rc1 (2e53f82f) në techi-bot\": one API restart, new dashboard",
+ "images": {
+  "api": "sha256:7c9359bdc2335117a00564f7d8381817ae703877e1f2c3e96e3deb82fd07f33b (commit 2e53f82f787c; grype 0 critical)",
+  "assistant": "sha256:7cedb687dee650e1ecdc39cc8802049802f2e4e741c1aba8be4ca27867369ac3 (unchanged)",
+  "research_worker": "sha256:da802348e6b34f964763285a77e8a38f6d442ebb33c3db5817d49cbbb9c025bb (unchanged)",
+  "research_engine": "sha256:0fa75b8537e4dbaf1699567ab8968f9ecdd7d96caf18611373d66232a3011d60 (unchanged)",
+  "others": "unchanged (mt5, mt5-ea, postgres, proxy)"
+ },
+ "previous_images": {
+  "api": "sha256:52dff6570972b71e1076f83d9bd5b2552eaba515a3613afc46db26423029e25e (v03.41.0-rc1)"
+ },
+ "dashboard": "release 77fa9ed41485 (previous 66b429ce58e7)",
+ "settings": "no host setting changed",
+ "qa": "Full CI (52508653552), Security (52508658013) and Fast (52508654526) success on 2e53f82f. One independent review: no critical or high finding, medium ones fixed. On the workstation two API tests failed for reasons of the workstation (a claude program on the PATH, the working directory) and passed under the right conditions and in CI. The packaged dashboard looked at in a browser with synthetic data. Update and way back rehearsed on a throw-away PostgreSQL 18.7. On the host: dry runs of installation and rollback, every installed Python file against its recorded sha256, the package proof",
+ "migration": "none (schema stays 0028_ai_assistant)",
+ "backups": [
+  "techi-backup-20261229T122225Z (verified by techi-deploy)"
+ ],
+ "deploy": "2026-12-29 UTC, gold market open, no position open, no analysis and no research running: 12:23:54Z api container recreated, once; 12:24:10Z dashboard switched",
+ "observation": "5 minutes (to 12:29:16Z): clean, 0 restarts, 0 error lines, recorded facts and open positions identical",
+ "post_checks": "only the api container changed; the Intraday terminal gives quotes; Scalping P6 recovered at 12:24:00Z and runs, no signal in the first 6 minutes; no Intraday analysis fell into them; locks True/False/False; the assistant's container answers with the operator's subscription; the five recommendations show their audit, stay proposals without a result, and their measurement counts from 12:24:00Z",
+ "rollback": "release-v034200/software.sh rollback (previous api image and dashboard 66b429ce58e7, no schema change)",
+ "open": [
+  "the measurements of the first improvement cycle; the operator records how each recommendation ended",
+  "the operator: spending cap of the Gemini project; then parallel_ai can be switched on again on the Controls page",
+  "the operator: a faster disk for the database of the server, to be decided with the new measurements"
+ ]
+}

@@ -13,16 +13,16 @@ Narrative below last edited 2026-12-04; the **current production state** is the 
 
 ### Current production state (generated)
 
-Generated from [`V03410_RC1_DEPLOYMENT.json`](evidence/deploy/V03410_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
+Generated from [`V03420_RC1_DEPLOYMENT.json`](evidence/deploy/V03420_RC1_DEPLOYMENT.json) by `tools/release/state_docs.py`. This is the single current-head statement: older narrative sections of this document are history. Regenerate with `python tools/release/state_docs.py --write`; `--check` fails when it is stale.
 
 | Item | State |
 |---|---|
-| Release | **v03.41.0-rc1: AI Control Center in the global assistant (OD-60); nothing that trades changes** |
-| Commits | `59e42f3f`; `906bd923`; `dc6eef2c`; `3acc47a0`; `2329859d` |
-| Image digests (short) | api `52dff657`, assistant `7cedb687`, research_engine `0fa75b85`, research_worker `da802348` |
+| Release | **v03.42.0-rc1: first improvement cycle from the assistant's own recommendations (OD-61); nothing that trades changes** |
+| Commits | `3a930f85`; `f20116f7`; `2b854a5d`; `2e53f82f` |
+| Image digests (short) | api `7c9359bd`, assistant `7cedb687`, research_engine `0fa75b85`, research_worker `da802348` |
 | Sandbox / engine identity | not recorded in this deployment record |
-| Backups | techi-backup-20261228T231058Z (verified by techi-deploy) |
-| Rollback target | previous release `v03.40.0-rc1`; procedure in the record |
+| Backups | techi-backup-20261229T122225Z (verified by techi-deploy) |
+| Rollback target | release-v034200/software.sh rollback (previous api image and dashboard 66b429ce58e7, no schema change) |
 | Execution locks | `True/False/False` (BROKER_WRITES_LOCKED / MANUAL_DEMO_WRITES_ENABLED / AUTO_DEMO_WRITES_ENABLED, as recorded) |
 
 <!-- state-docs:end -->
