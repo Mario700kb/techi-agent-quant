@@ -30,8 +30,8 @@
 - **First improvement cycle** ([OD-61](phase-3/DECISIONS.md#od-61)): the five recommendations of the assistant are audited; installed on 2026-12-29 with v03.42.0-rc1 ([record](evidence/deploy/V03420_RC1_DEPLOYMENT.json)).
   The restore of one real set passed on 2026-12-29 ([record](evidence/deploy/RESTORE_PROOF_2026-12-29.json)). Open: the measurements since the installation; the operator records how each recommendation ended.
   Operator's choice: a faster disk for the database of the server; the pauses of Scalping go together with its slow writes.
-- **Operator: the spending cap of the Gemini project.** Gemini answers HTTP 429 since 2026-12-28 20:05 UTC; the activation plan of AI Fusion 2 switched `parallel_ai` off
-  by its own rule. After the cap is raised or renewed, the operator can switch it on again on the Controls page.
+- **Gemini answers again** since 2026-12-28 23:00 UTC (hour): the operator raised its spending cap. `parallel_ai` is still off; the operator can switch it on again on the
+  Controls page. The improvement register of v03.42.0-rc1 still says that the cap waits for the operator: to be corrected with the next release.
 
 ## 000. AI Scheduler: SCH-1, SCH-2, SCH-3 corrected (deployed 2026-12-24, v03.35.0-rc1)
 
