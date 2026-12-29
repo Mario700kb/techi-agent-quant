@@ -1,7 +1,8 @@
 # Research intelligence, cycle 1 (2026-12-29)
 
 One package for four recommendations of the assistant (`7f53df33`, `edd8bf82`, `ebb9e8c0`, `a46a6ada`), approved for development by the operator ([OD-62](DECISIONS.md#od-62)). LAB and development line only:
-no historical study was run, no price was read, no data was collected, exported or bought, nothing is installed. No earlier NO-GO changes.
+no historical study was run, no price was read, no data was collected, exported or bought. No earlier NO-GO changes. The package was installed on 2026-12-29 (UTC) with
+v03.43.0-rc1 after a separate approval ([record](../evidence/deploy/V03430_RC1_DEPLOYMENT.json)).
 The one experiment it proposed, T1, was approved on its own and run once on 2026-12-29 (section 5).
 
 ## The six answers

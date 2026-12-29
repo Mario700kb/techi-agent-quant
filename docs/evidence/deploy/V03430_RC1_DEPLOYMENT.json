@@ -1,0 +1,41 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.43.0-rc1: research intelligence, cycle 1 (OD-62): MFE/MAE as a diagnosis, evidence before a new strategy, corrected judging code L1 to L6, result of T1; nothing that trades changes",
+ "release_commit": "fd139eb4c3bb (API, dashboard, research worker, research engine); assistant container stays at 54c1987b09f5",
+ "commits": [
+  "106c2bbb",
+  "b14cc20b",
+  "18a1504e",
+  "261983e0",
+  "aafa13b6",
+  "fd139eb4"
+ ],
+ "approval": "operator, 2026-12-30 local time (chat): \"po, miratoj instalimin e v03.43.0-rc1 (fd139eb4) në techi-bot\": one restart of the API and of the research worker, the new research engine, the new dashboard",
+ "images": {
+  "api": "sha256:5a6cdacde10e05d9f25a1a54a90a61e91c000cc18f8b1a81fd69437f9fa16679 (commit fd139eb4c3bb; grype 0 critical)",
+  "assistant": "sha256:7cedb687dee650e1ecdc39cc8802049802f2e4e741c1aba8be4ca27867369ac3 (unchanged)",
+  "research_worker": "sha256:81a83eee05968965c895cc27d0ef17c18883ad6938bebdb4ae2f778d5a9ded43 (commit fd139eb4c3bb; grype 0 critical)",
+  "research_engine": "sha256:b07c7250e16ef637bd7d9626730fbde4cfe7f43b0079e9e6f7781404b6867d31 (sandbox, commit fd139eb4c3bb; grype 0 critical)",
+  "others": "unchanged (mt5, mt5-ea, postgres, proxy)"
+ },
+ "previous_images": {
+  "api": "sha256:7c9359bdc2335117a00564f7d8381817ae703877e1f2c3e96e3deb82fd07f33b (v03.42.0-rc1)",
+  "research_worker": "sha256:da802348e6b34f964763285a77e8a38f6d442ebb33c3db5817d49cbbb9c025bb",
+  "research_engine": "sha256:0fa75b8537e4dbaf1699567ab8968f9ecdd7d96caf18611373d66232a3011d60"
+ },
+ "dashboard": "release f3c994f991c2 (previous 77fa9ed41485)",
+ "settings": "the two image lines of the research worker's env file and the image pin of the research launcher; no other host setting",
+ "qa": "Full CI (52630497508), Security (52630503234) and Fast (52630327379) success on fd139eb4. Each part had its independent review during development. Installed and new engine on 15 synthetic jobs (the 14 existing strategies and one third-party file with gaps): the same 1 038 trades and results, only the MFE/MAE diagnosis added. Update and way back of the API rehearsed on a throw-away PostgreSQL 18.7. On the host: dry runs of installation and rollback for both scripts, every installed Python file of the API against its recorded sha256, the package proofs. Not done: the way back of the worker and engine beyond its dry run; the new cards looked at in a browser",
+ "migration": "none (schema stays 0028_ai_assistant)",
+ "backups": [
+  "techi-backup-20261229T231027Z (verified by techi-deploy)"
+ ],
+ "deploy": "2026-12-29 UTC, gold market open, no position open, no analysis and no research running: 23:10:05Z research worker recreated, once, after one restart of the research launcher; 23:11:56Z api container recreated, once; 23:12:14Z dashboard switched",
+ "observation": "5 minutes (to 23:17:20Z): clean, 0 restarts, 0 error lines in the api and the worker, recorded facts and open positions identical",
+ "post_checks": "only the api and the research worker changed; the Intraday terminal gives quotes and one analysis completed after the restart; Scalping P6 recovered at 23:12:04Z and runs; locks True/False/False; learning policy unchanged; research idle, no campaign started; all nine audited recommendations are read, none marked as successful by the release",
+ "rollback": "release-v034300/software.sh rollback (previous api image and dashboard 77fa9ed41485), then worker_deploy.sh rollback (worker, engine and launcher); no schema change",
+ "open": [
+  "the first real MFE/MAE figures come with the next approved backtest; earlier runs are not repeated",
+  "the operator records how each recommendation ended"
+ ]
+}

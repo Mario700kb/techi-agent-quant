@@ -32,10 +32,9 @@
   Operator's choice: a faster disk for the database of the server; the pauses of Scalping go together with its slow writes.
 - **Experiment T1** (AQ #38, [result](phase-3/SF_RESEARCH_INTELLIGENCE_1.md#result-2026-12-29)): run once on 2026-12-29 as approved, NO-GO in all 4 units. S7 is closed and no collection of ticks is built.
 - **Gemini answers again** since 2026-12-28 23:00 UTC (hour): the operator raised its spending cap. `parallel_ai` is still off; the operator can switch it on again on the
-  Controls page. The improvement register of v03.42.0-rc1 still says that the cap waits for the operator: corrected in development, ships with the next release.
-- **Research intelligence, cycle 1** ([OD-62](phase-3/DECISIONS.md#od-62), AQ #38): four recommendations of the assistant, developed on 2026-12-29, not installed. Result and answers:
-  [SF_RESEARCH_INTELLIGENCE_1.md](phase-3/SF_RESEARCH_INTELLIGENCE_1.md). Prepared on 2026-12-29 as v03.43.0-rc1 (fd139eb4: API, dashboard, research worker, research engine); waits for the
-  operator's approval of the installation. Defects L5 (the count of earlier trials) and L6 (the cap of the shared risk) were corrected on 2026-12-29.
+  Controls page. The improvement register no longer waits for the cap since v03.43.0-rc1.
+- **Research intelligence, cycle 1** ([OD-62](phase-3/DECISIONS.md#od-62), AQ #38): four recommendations of the assistant, installed on 2026-12-29 (UTC) with v03.43.0-rc1 ([record](evidence/deploy/V03430_RC1_DEPLOYMENT.json)). Result and answers:
+  [SF_RESEARCH_INTELLIGENCE_1.md](phase-3/SF_RESEARCH_INTELLIGENCE_1.md). The first real MFE/MAE figures come with the next approved backtest. Defects L5 (the count of earlier trials) and L6 (the cap of the shared risk) were corrected on 2026-12-29.
 
 ## 000. AI Scheduler: SCH-1, SCH-2, SCH-3 corrected (deployed 2026-12-24, v03.35.0-rc1)
 
