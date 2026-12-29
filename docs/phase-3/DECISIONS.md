@@ -1167,6 +1167,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-58 | P1 | Global AI assistant: tools, approvals, settings; which provider route | D-33, 3.1B OD-1 | **PARTLY DECIDED 2026-12-28** (operator): development approved; the provider route is OD-59; installed the same day; **open:** the review of the Figma states; [details](#od-58) |
 | OD-59 | P1 | Claude for the assistant: the official program on the server with the operator's subscription | OD-58 | **DECIDED 2026-12-28** (operator): server-side Claude Code, no API key, no paid API use; installed the same day; **open:** the operator's sign-in; [details](#od-59) |
 | OD-60 | P1 | AI Control Center: the research cycle, knowledge, recommendations and quotas from the one chat | OD-58, OD-59 | **DECIDED 2026-12-28** (operator): development approved with conditions; installed the same day (UTC) with v03.41.0-rc1 after the operator's separate approval; [details](#od-60) |
+| OD-61 | P1 | First improvement cycle: the five recommendations of the assistant, audited and followed to a measurement | OD-60, OD-02 | **DECIDED 2026-12-29** (operator): one package, no change of risk, strategies, P1-2, the protected period or OD-07; the installation is approved separately; [details](#od-61) |
 | OD-57 | P2 | Closing general development; edge discovery, cycle 1 | OD-56, OD-07 (stays open) | **DECIDED 2026-12-27** (operator): one volatility run (**NO-GO**), research by mechanism first; no candidate; v03.38.0-rc2 installed, technical phase closed; [details](#od-57) |
 | OD-56 | P2 | From general development to measuring value: a probability in every AI answer, one volatility check, no new modules | OD-07 (stays open), OD-55 | **DECIDED 2026-12-27** (operator): developed in LAB; no installation and no historical run; [details](#od-56) |
 | OD-55 | P2 | Multi-asset: history export, 7 swap nights, first study written | OD-54 | **DECIDED 2026-12-27** (operator): export for internal research and the swap correction; the study was approved and run once the same day: **NO-GO**; [details](#od-55) |
@@ -1262,6 +1263,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
     (`restore`, `techi-restore-promote`, `restore_proof.sh`, their runbooks and tests). The safety checks of the
     promotion tool (P0-5) stay.
   - Agents do not ask for the age identity and do not propose the test again.
+- **Amended by the operator on 2026-12-29 ([OD-61](#od-61)):** a restore of one real set in an isolated environment is wanted again. The operator runs it with their own identity; agents
+  never read, copy or ask for it. The copy outside the host stays off. **Done the same day: PASS** ([record](../evidence/deploy/RESTORE_PROOF_2026-12-29.json)).
 
 <a id="od-03"></a>
 ### OD-03 · [P0] Host remote access on the production VM (M-04): remove the tool or keep it?
@@ -1931,6 +1934,18 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Built:** [AI_ASSISTANT.md](AI_ASSISTANT.md).
 - **The provider route** was open here and is decided in [OD-59](#od-59).
 - **Installed on 2026-12-28** with [v03.40.0-rc1](../evidence/deploy/V03400_RC1_DEPLOYMENT.json). **Open:** the review of the Figma states.
+
+<a id="od-61"></a>
+### OD-61 · [P1] First improvement cycle from the platform's own recommendations (2026-12-29)
+
+- **Operator decision (2026-12-29, written):** the five recommendations recorded by the assistant are checked against code and records, none is taken as right because the AI
+  wrote it. What is confirmed is corrected in one package with tests, an independent review, full CI and Security. Every recommendation is tied to its findings, change, commit,
+  tests, release and a measurement after the installation. It is never called successful because code was written.
+- **Restore test:** one real set may be restored in an isolated environment, never over production. This replaces the part of [OD-02](#od-02) of 2026-12-22 that ended the restore test. The
+  copy outside the host stays off.
+- **Unchanged by it:** risk, thresholds, quorum, models, weights, the active strategies, the experiments' protocols, P1-2, the protected period, OD-07.
+- **Result of the audit** ([AI_CONTROL_CENTER.md, section 10](AI_CONTROL_CENTER.md#10-from-a-recommendation-to-a-measured-result)): two recommendations confirmed, three confirmed in part.
+- **Not approved by it:** an installation.
 
 <a id="od-60"></a>
 ### OD-60 · [P1] AI Control Center: development approved with conditions (2026-12-28)

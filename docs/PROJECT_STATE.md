@@ -488,7 +488,7 @@ OD-32; detail in restricted `work/a0-full-system-audit/07_…` §6).
 - Fusion diversity is weak, and the risk kernel is not wired on the PAPER path (doc 11 §2).
 - The AI config registry has 3 gaps (doc 02 row AIR).
 - The lifecycle is deployed but has never been exercised.
-- Backups are not off-VM (the NAS copy is disabled by operator policy since 2026-12-13, OD-02) and have never been restore-tested (M-02, M-03).
+- Backups are not off-VM (the NAS copy is disabled by operator policy since 2026-12-13, OD-02) and one real set was restored in isolation on 2026-12-29, without the KEK (M-02, M-03, OD-61).
 - The scheduler state is hidden from the operator (M-21).
 - The dashboard stalls on a session row lock (M-25).
 

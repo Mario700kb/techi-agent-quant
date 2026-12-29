@@ -1128,7 +1128,7 @@ Doc: `docs/architecture/MULTI_TERMINAL_ATTRIBUTION.md`; ADR-0022, ADR-0023, OD-3
 - `signal_paper.sized_entry` is the one entry check and sizing rule (baseline and shadow); changing it changes the
   baseline. `services/paper_outcome.py` is the only source of "was this decision executed" (recorded evidence, else
   `UNKNOWN`); `risk_outcome` `approved` is a PRELIMINARY check, never shown as an entry. Every entry refusal carries a
-  code (`signal_paper.Refusal`).
+  code (`signal_paper.Refusal`), and every reader takes it from `paper_outcome.refusal_code`: never look at `reason_code` alone, never fill in an old one.
 - `paper_tick` only appends to a bounded in-memory queue; `shadow_tick` works in its own task. Never do shadow work
   inside the baseline poll or its session; never read shadow tables from risk, fusion, scheduler, diagnostics or
   learning code.
@@ -1194,6 +1194,7 @@ Doc: `docs/architecture/MULTI_TERMINAL_ATTRIBUTION.md`; ADR-0022, ADR-0023, OD-3
   remain (`analysis.scheduled_panel`); an account whose key cannot be opened becomes an `UnavailableAgent` (nothing
   sent, no fallback transport). Votes, weights, quorum, regime rule and budgets are unchanged; a run started by hand is
   refused.
+- `services/provider_failures.py` is the one place that sorts failed calls into kinds, from recorded calls of real runs; it never returns the provider's text and no quorum, model, weight or pause reads it.
 - The legacy "trading department" card is gone (`agents.listed`); its stored row stays.
 
 ## Scalping Experimental PAPER
@@ -1227,6 +1228,7 @@ Doc: `docs/phase-3/SCALPING_EXPERIMENTAL_PAPER.md`; live ticks: `docs/architectu
 - Fills stay conservative: gaps are measured between different quote times; after a gap above 10 s a stop or target
   nobody saw is never recorded (`gap_unresolved`); results held for less than 10 s are inconclusive. Never report
   evidence classes added together or as a performance claim: polled quotes are not ticks.
+- `why()` / `overload` / `unsettled` in the engines are records of what stopped an entry (limit, value, where the time went): never read them in a decision, and add no database access for them.
 - Live ticks: `maq_mt5_gateway.ticks` (collector, WebSocket `techi-ticks/1`, read token) -> `maq_brokers.tick_stream` ->
   `services.tick_feed` -> `scalping.tick_engine`. Off unless `MAQ_API_TICK_STREAM`; the tick protocol is offered only
   with `MAQ_API_SCALPING_TICK_PROTOCOL=1` and its own gates. Inside one stream the numbers have no hole; whatever cannot
@@ -1261,6 +1263,8 @@ Docs: `docs/phase-3/AI_ASSISTANT.md`, `docs/phase-3/AI_CONTROL_CENTER.md`.
   `research.campaigns` / `factory.registry`. Briefs and recommendations are confirmed without a code because they start no trial.
 - The quotas (`drafts_per_day`, `tests_per_week`) are the operator's settings, counted from the audit chain and the decided tasks. They never replace the counting of trials, a gate or a budget.
 - A recommendation or a review is a task kind, never a second list or a second learning module. Its sources are checked by the server; "worked" is written by the operator only.
+- `assistant/improvement_register.json` (OD-61): what the audit of a recommendation found and changed. Edited by a reviewed commit only, never by a tool; no stage says that it worked. A measurement is computed on read
+  (`improvements.view(measure=True)`, single entry only) and starts with the first run of its release.
 - `research/knowledge_register.json`: a record quotes its source; a changed source section fails `tests/test_knowledge_documents.py` until the record is reviewed. COMEX records carry a status, never a digit.
 - Dashboard: one "AI" button (`components/assistant/dock.tsx`), closed at every load, never opened by the page itself. The open drawer never covers a stop, a control banner or
   the page header (a phone excepted: there it is the whole window); a new stop or banner carries `data-keep="stop"`. The assistant's text is shown as text: no HTML, image or link.

@@ -316,8 +316,9 @@ set once (9 to 25 GB, NOT MEASURED over the network; the local equivalent takes 
 
 ## 4. Isolated off-VM restore drill
 
-> **Not required since 2026-12-22** (operator decision, OD-02) and never done with a real set. Sections 4, 4a and D1 stay
-> as the procedure for a real recovery. Agents do not propose the test and do not ask for the age identity.
+> **State 2026-12-29 (OD-61):** one real set was restored in an isolated container (section 4a): PASS. The scratch VM of this section and
+> drill D1 stay as the procedure for a real recovery; they are not required (OD-02). Agents never ask for the age identity: the operator
+> runs the step that needs it.
 
 Use a disposable scratch VM with egress disabled, a fresh Docker project and an empty
 database volume. Use a scratch environment file with the verified PostgreSQL and API
@@ -359,9 +360,10 @@ the operator records the result, dispose of the scratch VM and its plaintext.
 Proves that one real production set can be decrypted and restored, without a scratch VM and without touching production.
 **Needs the operator's written approval and the age identity**: the dump holds protected hold-out data.
 `tools/release/restore_proof.sh` keeps the plaintext and the database in the memory of one container without network,
-reads structure and counts only (tables, revision, number of audit events, audit chain), measures the time, and the
-container is discarded at the end. It has no swap, log or volume; the script checks that before it decrypts. Docker's
-VM needs about 6 GB of memory.
+reads structure and counts only (tables, revision, number of audit events, audit chain), starts the platform on the
+restored copy, measures the time, and the containers are discarded at the end. The database container has no swap, log or
+volume; the script checks that before it decrypts. The platform joins its closed network: no terminal, no provider, no
+credential. Docker's VM needs about 8 GB of memory.
 
 ```bash
 # copy ONE sealed set (manifest, anchor, *.age) to a private directory, then:
@@ -369,8 +371,12 @@ tools/release/restore_proof.sh --set <dir>/techi-backup-<stamp>.manifest.json --
 ```
 
 Expected: `"result": "PASS"`, the revision of the running release, and the same table count as production
-(`docs/PROJECT_STATE.md`). Store the printed JSON in `docs/evidence/deploy/`; it has no price and no credential.
-It does not prove the KEK or a full rebuild (drill D1). Rehearsed 2026-12-22 with a synthetic set: PASS, 75 tables. A real set: **NOT DONE, not required** (OD-02).
+(`docs/PROJECT_STATE.md`). Store the printed JSON in `docs/evidence/deploy/`; it has no price and no credential. Then enter its
+date, set and result in `restore_proof` of `packages/maq-api/src/maq_api/assistant/improvement_register.json`: Diagnostics show it.
+It does not prove the KEK or a full rebuild (drill D1): the state archive is decrypted and listed, not put to use. Rehearsed
+2026-12-29 with a synthetic set, platform started: PASS, 78 tables. A real set, the same day
+(`20261229T061758Z`, run by the operator with the production image): **PASS**, 78 tables, 1,603 audit events, 129 s
+([record](../../docs/evidence/deploy/RESTORE_PROOF_2026-12-29.json)).
 
 ### Drill D1 on a scratch VM with RTO measurement (P0-08; operator, after section 3a is live)
 

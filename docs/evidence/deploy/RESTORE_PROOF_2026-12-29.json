@@ -1,0 +1,40 @@
+{
+  "record": "RESTORE_PROOF_2026-12-29",
+  "decision": "OD-61, amends OD-02",
+  "what": "One real production backup set, made by the six-hour timer, restored in isolated containers on the operator's workstation. Production was not touched.",
+  "run_by": "operator, with their own identity (never read, copied or logged by an agent)",
+  "tool": "tools/release/restore_proof.sh",
+  "api_image": "techi-api:2329859d239f (the image in production)",
+  "proof": {
+    "result": "PASS",
+    "set": "20261229T061758Z",
+    "verified_at": "2026-12-29T11:06:40Z",
+    "tables": 78,
+    "revision": "0028_ai_assistant",
+    "schema_at_head_of_api_image": true,
+    "audit_events": 1603,
+    "audit_chain": "matches the anchor",
+    "platform_started": true,
+    "state_archive_members": 593,
+    "seconds": {
+      "decrypt": 23.9,
+      "restore": 81.2,
+      "platform_start": 10.3,
+      "total": 129.3
+    },
+    "containers": "database and platform: no network, no swap, no log, no volume (checked)",
+    "queries": "structure and counts only"
+  },
+  "compared_with_production": {
+    "tables": 78,
+    "revision": "0028_ai_assistant",
+    "equal": true,
+    "read": "read only, count of tables and revision"
+  },
+  "not_proven": [
+    "the KEK and the credential store",
+    "putting the state archive to use (decrypted, checked by SHA-256 and listed only)",
+    "a full rebuild on another machine (drill D1)",
+    "row counts of single tables"
+  ]
+}

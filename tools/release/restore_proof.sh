@@ -38,10 +38,11 @@ fail() {
   exit 1
 }
 discard() { # the container was started with --rm: stopping it discards the database and the dump
+  docker stop --time 2 "$name-api" >/dev/null 2>&1 || true # it was started here and holds no volume
   docker stop --time 2 "$name" >/dev/null 2>&1 || true
   local names
   for _ in 1 2 3 4 5; do
-    if names="$(docker ps -a --format '{{.Names}}')" && ! grep -qx "$name" <<<"$names"; then return 0; fi
+    if names="$(docker ps -a --format '{{.Names}}')" && ! grep -qxE "$name(-api)?" <<<"$names"; then return 0; fi
     sleep 1
   done
   echo "restore_proof: WARNING: container $name may still exist and hold plaintext" >&2
@@ -123,19 +124,37 @@ maq() {
 }
 maq audit verify-config --anchor "$(field anchor)" >&2 || fail "the audit chain does not match the anchor"
 maq ready --no-auth --require-postgres >&2 || fail "the restored database is not ready for this API image"
+# the platform starts on the restored copy: loopback inside the same isolated container, no terminal, no key, no provider
+t="$(now)"
+docker run -d --rm --pull never --name "$name-api" --log-driver none --memory 1500m --memory-swap 1500m --network "container:$name" --read-only \
+  --tmpfs /tmp --tmpfs /restore-state:mode=1777 --cap-drop ALL -e MAQ_STATE_DIR=/restore-state \
+  -e MAQ_API_DATABASE_URL=postgresql+psycopg://techi@127.0.0.1:5432/techi_restore "$api" serve --host 127.0.0.1 --port 8790 >/dev/null
+facts="$(docker inspect "$name-api" --format '{{.HostConfig.LogConfig.Type}} {{eq .HostConfig.Memory .HostConfig.MemorySwap}} {{.HostConfig.ReadonlyRootfs}} {{len .HostConfig.PortBindings}} {{range .Mounts}}{{.Type}}{{end}}')"
+[ "$facts" = "none true true 0 " ] || fail "the platform's container is not isolated as required ($facts)"
+live=0
+for _ in $(seq 90); do
+  if [ "$(docker exec "$name" wget -q -T 2 -O - http://127.0.0.1:8790/api/v1/livez 2>/dev/null)" = '{"status":"ok"}' ]; then
+    live=1
+    break
+  fi
+  sleep 1
+done
+[ "$live" = 1 ] || fail "the platform did not start on the restored database"
+start_s="$(since "$t")"
+echo "restore_proof: the platform started on the restored copy" >&2
 total_s="$(since "$start")"
 trap - EXIT
 discard || exit 1
 
-python3 - "$(field stamp)" "$tables" "$revision" "$events" "$members" "$decrypt_s" "$restore_s" "$total_s" <<'PY'
+python3 - "$(field stamp)" "$tables" "$revision" "$events" "$members" "$decrypt_s" "$restore_s" "$total_s" "$start_s" <<'PY'
 import datetime, json, sys
-stamp, tables, revision, events, members, decrypt, restore, total = sys.argv[1:]
+stamp, tables, revision, events, members, decrypt, restore, total, started = sys.argv[1:]
 print(json.dumps({
     "result": "PASS", "set": stamp,
     "verified_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "tables": int(tables), "revision": revision, "schema_at_head_of_api_image": True,
-    "audit_events": int(events), "audit_chain": "matches the anchor", "state_archive_members": int(members),
-    "seconds": {"decrypt": float(decrypt), "restore": float(restore), "total": float(total)},
-    "container": "no network, no swap, no log, no volume (checked)", "queries": "structure and counts only",
+    "audit_events": int(events), "audit_chain": "matches the anchor", "platform_started": True, "state_archive_members": int(members),
+    "seconds": {"decrypt": float(decrypt), "restore": float(restore), "platform_start": float(started), "total": float(total)},
+    "containers": "database and platform: no network, no swap, no log, no volume (checked)", "queries": "structure and counts only",
 }, indent=2))
 PY

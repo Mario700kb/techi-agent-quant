@@ -126,3 +126,26 @@ Operator addendum of 2026-12-28. A recommendation is a task of its own kind in t
 ## 9. Design
 
 Figma, V3.1 pages, frames "AI Control Center": QHD C1 to C6, FHD C2, C5 and C6, mobile C1, C2, C4, C5 and C6. C6 is the recommendations section and the review of a session. Sample data. The earlier frames are unchanged.
+
+## 10. From a recommendation to a measured result
+
+Operator directive of 2026-12-29 ([OD-61](DECISIONS.md#od-61)). `assistant/improvement_register.json` holds one reviewed record for each examined recommendation: the verdict on every
+claim, what was changed and what was not, issue, commits, tests, release and the question the measurement answers. It is a file of the code: a change is a reviewed commit, never an
+action of the assistant.
+
+- **Stages:** reviewed, waiting for the operator, implemented, measuring, measured. "Implemented" means the release runs. None of them means that it worked: that word stays with the operator.
+- **The measurement** is computed on read, from the first start of that release on: refusals with their reason, technical refusals by limit, pairs of the present request, partial analyses by
+  kind of failure. Below the stated number of cases it says so.
+- **The assistant reads it:** `list_recommendations` returns the record and the measurement of earlier recommendations, so that it can say which of its claims were wrong.
+
+Audit of the first five, 2026-12-29:
+
+| Recommendation | Verdict | What was found | What changed |
+|---|---|---|---|
+| Two reads give different reasons for 35 refused decisions | in part | same decisions; 21 had their reason as text, 5 of 2026-11-18 have none; every refusal since 2026-12-17 has a code | one rule for the reason (`paper_outcome.refusal_code`) |
+| Restore never tested | confirmed | only synthetic sets until then | the proof also starts the platform; one real set restored by the operator on 2026-12-29: PASS, 129 s |
+| Scalping signals lost for technical reasons | in part | 58 cases; hardly any during an analysis, no pool timeout, no lost tick; a strong link with slow writes of the server's virtual disk; an unsettled stream is a protection | every such refusal names its limit and where the time went |
+| Experiments far from 50 pairs | in part | four new counts, each after a real change of the request; about 2.6 entries a trading day are the limit | the present request is shown apart from the epochs |
+| A quarter of the analyses are partial | confirmed | 170, each with a failed call; NVIDIA 87, Gemini 36, DeepSeek 28, GPT 25, Claude 10 | failed calls by provider and kind |
+
+Nothing recorded was filled in afterwards. No limit, quorum, model or weight changed.
