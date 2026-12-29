@@ -6,7 +6,7 @@ import { ApiError } from "../api/client";
 import type { AssistantTask } from "../api/types";
 import { refusal, taskBadge } from "../components/assistant/text";
 import { SQ } from "../lib/i18n-sq";
-import { AT, assistantRoutes, BRIEF, CARD, CONVERSATION, NOTES, PROFILES, READY_STATE, RECOMMENDATION, REVIEW, SETTINGS, SHA, task, TASKS } from "./assistantData";
+import { AT, assistantRoutes, BRIEF, CARD, CONVERSATION, EXAMINED, NOTES, PROFILES, READY_STATE, RECOMMENDATION, REVIEW, SETTINGS, SHA, task, TASKS } from "./assistantData";
 import { button, of, open, openChat, panel, refused, section, serve, type Handler } from "./assistantServe";
 import { json, renderApp, scenarios } from "./render";
 
@@ -371,6 +371,26 @@ describe("AI Recommendations", () => {
     expect(within(detail).getByText("An expectation, not a proven result").closest("div")).toHaveTextContent(r.expected_effect);
     expect(detail).toHaveTextContent("Treat it as a question to examine, not as a finding.");
     expect(within(detail).getByText("Written by the assistant")).toBeInTheDocument();
+  });
+
+  it("shows what was found, changed and measured, and never calls written code a success", async () => {
+    const note = { ...RECOMMENDATION, examined: EXAMINED };
+    const measured = { cases: 3, enough: false, without_a_named_limit: 1, by_cause: [{ code: "overload", cause: "pass_seconds_commit", n: 2 }] };
+    const { p, calls } = await start([note], { "GET tasks/r1": () => json({ ...note, examined: { ...EXAMINED, measured } }) });
+    expect(calls.some((c) => c.url.includes("assistant/tasks/r1"))).toBe(false); // the counts are read for an open entry only
+    await userEvent.click(await p.findByTestId("note-r1"));
+    const box = await p.findByTestId("examined");
+    expect(await within(box).findByText("3 of 20 cases recorded, too few to conclude anything")).toBeInTheDocument();
+    for (const text of ["Partly right", "Being measured", "Exits are late.", "Not confirmed", "Every exit records its delay.", "No limit was changed.", "None was named.", "Overload: slow pass, writing to the database: 2",
+      "Without a named limit: 1", "v9.9.9", "abcdef12", "AQ #39", "Written code is no success. How it ended is recorded by you."]) expect(box).toHaveTextContent(text);
+    expect(box).not.toHaveTextContent("Worked");
+  });
+
+  it("says that the work waits for the operator, and that a release is not installed", async () => {
+    const { p } = await start([{ ...RECOMMENDATION, examined: { ...EXAMINED, stage: "implemented", installed_since: null, waits_for_operator: "Run it with your own key." } }]);
+    await userEvent.click(await p.findByTestId("note-r1"));
+    const box = await p.findByTestId("examined");
+    for (const text of ["Written, not installed", "Run it with your own key.", "not installed", "It begins when the release is installed."]) expect(box).toHaveTextContent(text);
   });
 
   it("filters by category, priority and state", async () => {

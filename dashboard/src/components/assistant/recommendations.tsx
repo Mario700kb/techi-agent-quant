@@ -8,6 +8,7 @@ import { useServerText } from "../../lib/serverText";
 import { Icon } from "../icons";
 import { Badge, Button, cx, EmptyState, ErrorState, Loading, Timestamp } from "../ui";
 import { ByAi, Row, Studies, useTitle } from "./card";
+import { Examined } from "./examined";
 import { Failed, TaskById, type Desk } from "./tasks";
 import { CATEGORY, CERTAINTY, EFFORT, OUTCOME, PRIORITY, SOURCE_KIND, taskBadge, UNCERTAINTY } from "./text";
 
@@ -145,6 +146,7 @@ function Detail({ task, r, desk, onSay, cannot, work }: { task: AssistantTask; r
         </section>
       )}
       {task.state === "accepted" && !r.result && <p className="text-ink-2">{t("Accepted. It is followed until there is a result.")}</p>}
+      <Examined task={task} />
       <dl>
         <Row label={t("Problem")}><Text>{r.problem}</Text></Row>
         <Row label={t("Evidence")}><Text>{r.evidence}</Text></Row>

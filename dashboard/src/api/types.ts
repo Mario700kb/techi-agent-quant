@@ -4105,6 +4105,8 @@ export interface AssistantTask {
   /** the fields the model wrote */
   ai_text: string[];
   card: AssistantCard | null; recommendation: AssistantRecommendation | null; review: AssistantReview | null;
+  /** what the audit found and what was changed; null: this recommendation was not examined */
+  examined?: AssistantExamined | null;
   related: { recommendation_id: string | null; task_ids: string[] };
 }
 export interface AssistantTaskPage { tasks: AssistantTask[]; more: boolean }
@@ -4135,6 +4137,17 @@ export interface AssistantRecommendation {
   uncertainty: "low" | "medium" | "high" | "insufficient_evidence"; technical_risk: string; effort: "small" | "medium" | "large"; cost: string; test_method: string; operator_action: string;
   mechanism: string | null; difference: string | null; related_studies: AssistantStudy[];
   result: { outcome: AssistantOutcome; source: "operator" | "campaign"; campaign: string | null; note: string | null; at: string | null } | null;
+}
+type AssistantVerdict = "confirmed" | "partly_confirmed" | "not_confirmed";
+export interface AssistantExamined {
+  recommendation_id: string; issue: string; reviewed: string; verdict: AssistantVerdict; findings: Array<{ claim: string; verdict: AssistantVerdict; found: string }>;
+  changes: string[]; not_done: string[]; waits_for_operator: string | null; commits: string[]; tests: string[]; release: string | null; installed_since: string | null;
+  measurement: { key: string; question: string; baseline: string; needs: number } | null;
+  /** only of a single entry, and only once its release runs */
+  measured?: { cases: number; enough: boolean; by_cause?: Array<{ code: string; cause: string; n: number }>; failures?: Array<{ agent: string; kind: string; n: number }>;
+    experiments?: Array<{ key: string; pairs_started: number; pairs_needed: number }>; [figure: string]: unknown };
+  /** never "worked": that is the operator's word (recommendation.result) */
+  stage: "reviewed" | "waiting_for_operator" | "implemented" | "measuring" | "measured";
 }
 export interface AssistantReview {
   session: string; facts: Array<{ text: string; source: string }>; hypotheses: Array<{ text: string; basis: string }>; defects: Array<{ text: string; source: string }>;

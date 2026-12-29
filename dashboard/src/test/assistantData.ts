@@ -1,7 +1,7 @@
 // Answers of the assistant's routes for the tests (the shapes of api/types.ts). Two servers: today's, whose connection is not released, and one
 // that can answer. The generated fixtures hold no assistant route.
 import type { ScalpingView } from "../api/scalping";
-import type { AssistantCard, AssistantConversation, AssistantQuotas, AssistantSettingsView, AssistantState, AssistantTask } from "../api/types";
+import type { AssistantCard, AssistantConversation, AssistantExamined, AssistantQuotas, AssistantSettingsView, AssistantState, AssistantTask } from "../api/types";
 
 export const SHA = "ab".repeat(32);
 export const AT = "2026-11-14T12:00:00Z";
@@ -80,6 +80,13 @@ export const RECOMMENDATION = task({
     related_studies: [{ id: "K-012", title: "Cost study", status: "DIAGNOSIS", date: "2026-12-01", tested: true, same_instrument: true, same_timeframe: null }], result: null,
   },
 });
+/** What the server says about an examined recommendation; ``measured`` only for a single entry. */
+export const EXAMINED: AssistantExamined = {
+  recommendation_id: "r1", issue: "AQ #39", reviewed: "2026-12-29", verdict: "partly_confirmed", stage: "measuring",
+  findings: [{ claim: "Exits are late.", verdict: "confirmed", found: "Twelve of forty were." }, { claim: "The disk is slow.", verdict: "not_confirmed", found: "It is not." }],
+  changes: ["Every exit records its delay."], not_done: ["No limit was changed."], waits_for_operator: null, commits: ["abcdef1234567890"], tests: ["test_improvements.py::test_x"],
+  release: "v9.9.9", installed_since: AT, measurement: { key: "scalping_limits", question: "Which limit stops it?", baseline: "None was named.", needs: 20 },
+};
 export const REVIEW = task({
   id: "v1", kind: "session_review", title: "Review of 2026-12-23", actions: ["archive"], ai_text: ["text"],
   review: {

@@ -1,6 +1,6 @@
 // The words of the AI Assistant for the codes the server sends. An unknown code is shown as the server wrote it.
 import { ApiError } from "../../api/client";
-import type { AssistantBlock, AssistantCard, AssistantConnection, AssistantKind, AssistantMessage, AssistantOutcome, AssistantProfile, AssistantRecommendation, AssistantTask, AssistantTaskKind, AssistantTaskOutcome, AssistantTaskState, AssistantTurnStatus } from "../../api/types";
+import type { AssistantBlock, AssistantCard, AssistantConnection, AssistantExamined, AssistantKind, AssistantMessage, AssistantOutcome, AssistantProfile, AssistantRecommendation, AssistantTask, AssistantTaskKind, AssistantTaskOutcome, AssistantTaskState, AssistantTurnStatus } from "../../api/types";
 import type { Vars } from "../../lib/i18n";
 import type { Tone } from "../../lib/status";
 
@@ -193,4 +193,23 @@ export const FIELD_NAME: Record<string, string> = {
   trailing_atr: "Trailing stop (ATR)", multiple: "Multiple", activation_atr: "Starts after (× ATR)", breakeven: "Stop to the entry price", trigger_atr: "After (× ATR)", offset_atr: "Distance (× ATR)",
   exit_when: "Exit when", session_exit: "Exit outside the session", rollover: "Daily break", rule: "Rule", before_break_minutes: "Minutes before the break", after_open_minutes: "Minutes after the opening",
   weekend_close_buffer_minutes: "Minutes before the weekend", spread_gate: "Spread limit", time_window: "Entry hours", daily_loss_basis: "The daily loss counts", on_daily_loss: "At the daily loss limit", same_variant: "Versions with the same variant",
+};
+
+/** What the audit said about a recommendation or about one of its claims. */
+export const VERDICT: Record<AssistantExamined["verdict"], { label: string; tone: Tone }> = {
+  confirmed: { label: "Confirmed@claim", tone: "ok" }, partly_confirmed: { label: "Partly right", tone: "warn" }, not_confirmed: { label: "Not confirmed@claim", tone: "neutral" },
+};
+/** How far the work is. None of these says that the advice was right. */
+export const EXAMINED_STAGE: Record<AssistantExamined["stage"], { label: string; tone: Tone }> = {
+  reviewed: { label: "Examined", tone: "neutral" }, waiting_for_operator: { label: "Waits for you", tone: "warn" }, implemented: { label: "Written, not installed", tone: "neutral" },
+  measuring: { label: "Being measured", tone: "info" }, measured: { label: "Measured, your decision", tone: "warn" },
+};
+/** What stopped a signal or a call, in plain words; a word that is not here is shown as the record writes it. */
+export const CAUSE: Record<string, string> = {
+  overload: "Overload", stream_unsettled: "Unsettled stream", pass_seconds_commit: "slow pass, writing to the database", pass_seconds_own_work: "slow pass, own work",
+  pass_seconds_waiting: "slow pass, waiting", between_passes: "long gap between passes", not_recorded: "Not recorded", first_connection: "first connection", new_stream: "new stream",
+  reconnected: "reconnected", lost: "ticks lost", disconnected: "disconnected", spending_cap: "monthly spending cap", no_credit: "credit used up", cut_off: "answer cut off",
+  no_content: "empty answer", declined: "declined by the provider", invalid_schema: "answer with a missing or wrong field", invalid_json: "unreadable answer", timeout: "timeout",
+  rate_limit: "rate limit", auth: "key refused", invalid_request: "request refused", not_found: "model not found", provider_unavailable: "provider unavailable", network: "network error",
+  other: "other error",
 };
