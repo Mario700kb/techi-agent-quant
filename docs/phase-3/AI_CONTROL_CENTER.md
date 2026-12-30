@@ -152,7 +152,7 @@ Nothing recorded was filled in afterwards. No limit, quorum, model or weight cha
 
 ## 11. The limit of tool calls
 
-OD-63, AQ #39, 2026-12-30. On the development line, not installed.
+OD-63, AQ #39, 2026-12-30. Release v03.44.0-rc1, not installed: the installation needs the operator's approval.
 
 **Found:** 40 calls for one answer, fixed in code. Two of the ten stored answers used all 40, and 35 calls of each were searches and single studies. The refusal reached the model as one word, was written nowhere, and also stopped
 `propose_recommendation`: neither answer stored one.
@@ -164,10 +164,13 @@ OD-63, AQ #39, 2026-12-30. On the development line, not installed.
 | Nothing is cut off in silence | `next_offset`, `not_read` and `unknown` name what is missing |
 | Kept calls | 6 of the 40 can only store recommendations and reviews (`service.STORES`). Reading never uses them up, a list of recommendations included |
 | The model knows | from ten calls on every answer says how many are left for reading; at zero it names the calls kept for storing |
-| Continuation | an answer that used its reading calls up, or its time, keeps the ids of the studies it read and did not read, and the first request. The chat offers "Continue the analysis"; only the operator starts it. The offer stays when a continuation fails, is stopped or the api restarts. What an answer read before it ran out of time is lost with its session and is listed as still to read |
+| Continuation | an answer that used its reading calls up, or its time, keeps the ids of the studies it read and did not read, and the first request. The chat offers "Continue the analysis"; only the operator starts it. The offer stays when a continuation fails, is stopped or the api restarts. What an answer read before it ran out of time is lost with its session and is listed as still to read. A continuation gets the task and the campaign the first message was about, and the ids of what this analysis already stored. A continuation that ends without reading every study that was left keeps naming them |
 | Settings | "Tool calls in one answer" (20 to 80) and "Calls kept for recommendations" (0 to 10) |
 
 **Unchanged:** five minutes an answer, 30 messages an hour, 48 000 bytes a tool answer, 40 calls of the separate session that writes drafts, permissions, quotas, the licence rule (a COMEX record still gives its status only) and what that separate session may see. There is no new tool and
 no second register. 80 is a ceiling in code.
 
-**After a way back to an older release:** a settings document saved with the two new fields is refused there, and the assistant then closes its permissions until the settings are saved again. Nothing opens.
+**After a way back to an older release** (v03.43.0-rc1 or earlier): at their usual values (40 and 6) the two new fields stay out of the saved document, and the older release reads it as before. With another value it refuses the whole
+document: the chat is off, every permission is closed, and model, language, quotas and the time chats are kept are the defaults (90 days) until the operator saves the settings there again, each permission included. Nothing opens. **Chats:** if a
+longer time was saved (365 days), that release deletes the chats older than 90 days when it starts. The assistant exists since 2026-12-28, so no chat can be that old before the end of March 2027. Tasks, recommendations and audit entries stay.
+Before a planned way back: set both limits to 40 and 6 and save.

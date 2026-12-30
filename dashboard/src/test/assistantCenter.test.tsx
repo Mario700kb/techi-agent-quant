@@ -242,6 +242,20 @@ describe("one chat", () => {
     await waitFor(() => expect(of(calls, "POST", "conversations/c1/messages").map((c) => c.body)).toEqual([{ text: "Continue the analysis.", intent: "continue", page: "/" }]));
   });
 
+  it("names the studies a finished continuation did not read, and blames no limit", async () => {
+    serve({ ...assistantRoutes(READY_STATE), ...chatWith([{ limit: { kind: "studies", calls: 1, read: ["a.one"], unread: ["a.two"] } }]) });
+    renderApp("/");
+    const p = await openChat();
+    expect(await p.findByText(/Studies not read: 1\./)).not.toHaveTextContent(/The answer (used|reached)/);
+    expect(p.getByRole("button", { name: "Continue the analysis" })).toBeEnabled();
+  });
+
+  it("says why a continuation is offered also when no study is left", async () => {
+    serve({ ...assistantRoutes(READY_STATE), ...chatWith([{ limit: { kind: "studies", calls: 1, read: ["a.one"], unread: [] } }]) });
+    renderApp("/");
+    expect(await (await openChat()).findByText(/This answer did not reach its end\./)).toBeInTheDocument();
+  });
+
   it("offers no continuation for an older answer or a finished one", async () => {
     serve({ ...assistantRoutes(READY_STATE), ...chatWith([{ limit: { kind: "time", calls: 12, read: [], unread: [] } }, { text: "All of it." , limit: null }]) });
     renderApp("/");

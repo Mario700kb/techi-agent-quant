@@ -375,7 +375,7 @@ function Conversation({ query, live, onRetry, tasks, desk, foot, onContinue }: {
       {live?.link === "retrying" && <p role="status" className="mt-2 text-xs text-amber-300">{t("The connection was interrupted. It is taken up again from the last received part…")}</p>}
       {live?.link === "lost" && <div className="mt-2"><Notice tone="warn" title="The answer could not be followed"><span className="flex flex-wrap items-center gap-3">{t("It may still be running on the server.")}<Button onClick={onRetry}><T>Reconnect</T></Button></span></Notice></div>}
       {short && (!live || end || live.status === "complete") && <div className="mt-3"><Notice tone="info" title="The analysis may not be finished">
-        <span className="flex flex-wrap items-center gap-3">{t(short.kind === "time" ? "The answer reached its time limit." : "The answer used its tool calls.")}{short.unread.length > 0 && ` ${t("Studies not read: {n}.", { n: short.unread.length })}`}
+        <span className="flex flex-wrap items-center gap-3">{short.kind !== "studies" ? t(short.kind === "time" ? "The answer reached its time limit." : "The answer used its tool calls.") : short.unread.length === 0 && t("This answer did not reach its end.")}{short.unread.length > 0 && ` ${t("Studies not read: {n}.", { n: short.unread.length })}`}
           <Button disabled={!onContinue} onClick={() => onContinue?.()}><T>Continue the analysis</T></Button></span></Notice></div>}
       {others.length > 0 && <div className="mt-3 space-y-2">{cards(others, "")}</div>}
       {foot && <div className="mt-4">{foot}</div>}

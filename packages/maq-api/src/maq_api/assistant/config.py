@@ -88,7 +88,7 @@ class AssistantSettings(_Model):
     #: chosen by the operator; counted from the record, so deleting a draft or a chat gives nothing back
     drafts_per_day: int = Field(default=5, ge=0, le=MAX_QUOTA)
     tests_per_week: int = Field(default=5, ge=0, le=MAX_QUOTA)
-    #: ``kept_calls`` of them can only store or list a recommendation or a review: reading never uses them up
+    #: ``kept_calls`` of them can only store a recommendation or a review: reading never uses them up
     calls_per_answer: int = Field(default=40, ge=CALLS[0], le=CALLS[1])
     kept_calls: int = Field(default=6, ge=KEPT_CALLS[0], le=KEPT_CALLS[1])
     job_timeout_minutes: None = None
@@ -111,7 +111,9 @@ def _validate(content: dict[str, Any], _: Session) -> dict[str, Any]:
     if parsed.enabled and not connection.CONNECTION_RELEASED:
         raise cv.VersionError(409, "connection_not_verified",
                               "the chat can be switched on only with a released and verified connection", "enabled")  # fmt: skip
-    return parsed.model_dump()
+    # a release before these two settings refuses the whole document for a field it does not know: at their defaults they stay out of it
+    usual = {k for k in ("calls_per_answer", "kept_calls") if getattr(parsed, k) == AssistantSettings.model_fields[k].default}
+    return parsed.model_dump(exclude=usual)
 
 
 cv.register(cv.KindSpec(KIND, mode="single", validate=_validate, label="AI Assistant"))

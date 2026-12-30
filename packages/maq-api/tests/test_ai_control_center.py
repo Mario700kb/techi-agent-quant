@@ -941,7 +941,8 @@ def test_a_restart_during_a_continuation_keeps_the_offer(client: TestClient, con
     _ctx(client).assistant.recover()
     message = client.get(f"{URL}/conversations/{chat}").json()["messages"][-1]
     assert message["status"] == "failed" and message["limit"]["unread"] == [ADVICE_STUDY]
-    assert _answers(client, chat, intent="continue")["limit"] is None
+    # it read nothing: the study is still named, and the offer says why
+    assert _answers(client, chat, intent="continue")["limit"] == {"kind": "studies", "calls": 0, "read": [], "unread": [ADVICE_STUDY]}
 
 
 def test_what_a_timed_out_answer_read_is_read_again(client: TestClient, connected: Callable[..., Fake], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
@@ -984,3 +985,239 @@ def test_the_setting_does_not_reach_the_session_that_writes_a_draft(client: Test
     got = [request.call_tool("get_test_inputs", {"n": n}) for n in range(service.BRIEF_CALLS + 1)]
     assert all(len(a["content"]) == 1 for a in got) and [json.loads(a["content"][0]["text"]).get("refused") == "tool_limit" for a in got].index(True) == 40
     assert "operator" not in got[-1]["content"][0]["text"]
+
+
+def _use_up(request: connection.TurnRequest, *studies: str) -> None:
+    """Every call for reading, then a refused question for ``studies``."""
+    for n in range(20):
+        _ask(request, "search_studies", text=f"word{n}")
+    for study in studies:
+        _ask(request, "read_study", id=study)
+
+
+def test_a_study_stays_named_until_it_is_read(client: TestClient, connected: Callable[..., Fake]) -> None:  # noqa: F811
+    ids = [r.id for r in knowledge.load()][:2]
+
+    def script(request: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
+        if len(fake.requests) == 1:
+            _use_up(request, *ids)
+        elif len(fake.requests) == 2:
+            _ask(request, "read_study", id=ids[0])
+        elif len(fake.requests) == 3:
+            _ask(request, "read_study", id=ids[1])
+        yield connection.RuntimeEvent("text", "x")
+
+    fake = connected(script)
+    _limits(client, calls_per_answer=20, kept_calls=0)
+    chat = _chat(client)
+    assert _answers(client, chat, text="a")["limit"]["unread"] == ids
+    assert _answers(client, chat, intent="continue")["limit"] == {"kind": "studies", "calls": 1, "read": [ids[0]], "unread": [ids[1]]}
+    assert _answers(client, chat, intent="continue")["limit"] is None
+
+
+def test_only_the_last_answer_can_go_on(client: TestClient, connected: Callable[..., Fake]) -> None:  # noqa: F811
+    def script(request: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
+        if len(fake.requests) == 1:
+            _use_up(request)
+        yield connection.RuntimeEvent("text", "x")
+
+    fake = connected(script)
+    _limits(client, calls_per_answer=20, kept_calls=0)
+    chat = _chat(client)
+    assert _answers(client, chat, text="a")["limit"] and _answers(client, chat, text="b")["limit"] is None
+    assert client.post(f"{URL}/conversations/{chat}/messages", json={"text": "c", "intent": "continue"}).status_code == 409
+
+
+def test_a_continuation_knows_its_task_its_page_and_what_was_stored(client: TestClient, connected: Callable[..., Fake]) -> None:  # noqa: F811
+    advice = _advice(client, title="Marker of the task the operator speaks about")
+    review = {"session": "2026-12-22", "facts": [], "hypotheses": [], "defects": [], "insufficient": [], "learned": [], "improvements": []}
+
+    def script(request: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
+        if len(fake.requests) < 3:
+            _use_up(request, ADVICE_STUDY)
+        if len(fake.requests) == 1:
+            stored.append(_ask(request, "save_session_review", **review)["data"]["task_id"])
+        yield connection.RuntimeEvent("text", "x")
+
+    stored: list[str] = []
+    fake = connected(script)
+    _limits(client, calls_per_answer=20, kept_calls=2)
+    chat = _chat(client)
+    older = _advice(client, chat=chat, title="Stored before this analysis began", problem="Another problem.", improvement="Write the reason of every closed day into the log.")
+    _answers(client, chat, text="Is this right?", about=advice, focus="rc-0042")
+    for n in (1, 2):  # however often it is taken up again
+        _answers(client, chat, intent="continue")
+        told = fake.requests[n].text
+        assert "Marker of the task the operator speaks about" in told and "rc-0042" in told
+        assert f"never store it again: session_review {stored[0]}." in told and older not in told
+    assert "never store it again" not in fake.requests[0].text
+
+
+def test_a_running_continuation_holds_the_offer_in_its_row(client: TestClient, connected: Callable[..., Fake]) -> None:  # noqa: F811
+    rows: list[Any] = []
+
+    def script(request: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
+        if len(fake.requests) == 1:
+            _use_up(request, ADVICE_STUDY)
+        else:
+            with _ctx(client).database.session() as db:
+                rows.append(db.scalar(select(AssistantMessage.details).where(AssistantMessage.status == "streaming")))
+        yield connection.RuntimeEvent("text", "x")
+
+    fake = connected(script)
+    _limits(client, calls_per_answer=20, kept_calls=0)
+    chat = _chat(client)
+    _answers(client, chat, text="a")
+    _answers(client, chat, intent="continue")
+    assert rows[0]["limit"]["unread"] == [ADVICE_STUDY]
+
+
+def test_storing_first_takes_nothing_from_reading_and_a_list_is_reading(client: TestClient, connected: Callable[..., Fake]) -> None:  # noqa: F811
+    said: list[Any] = []
+
+    def script(request: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
+        for _ in range(6):
+            _ask(request, "propose_recommendation")  # not valid: only the counting is looked at
+        said.extend("data" in _ask(request, "search_studies", text=f"word{n}") for n in range(30))
+        yield connection.RuntimeEvent("text", "x")
+
+    def lists(request: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
+        for n in range(14):
+            _ask(request, "search_studies", text=f"word{n}")
+        said.append(_ask(request, "list_recommendations").get("refused"))  # six kept calls are left, and none of them is for a list
+        yield connection.RuntimeEvent("text", "x")
+
+    connected(script)
+    _limits(client, calls_per_answer=20, kept_calls=6)
+    _answers(client, _chat(client), text="a")
+    assert said == [True] * 14 + [False] * 16
+    said.clear()
+    connected(lists)
+    _answers(client, _chat(client), text="a")
+    assert said == ["tool_limit"]
+
+
+def test_a_stopped_answer_calls_nothing_any_more(client: TestClient, connected: Callable[..., Fake]) -> None:  # noqa: F811
+    said: list[Any] = []
+
+    def script(request: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
+        running.set()
+        request.cancelled.wait(10)
+        said.append(_ask(request, "search_studies", text="late").get("refused"))
+        yield connection.RuntimeEvent("text", "x")
+
+    running = threading.Event()
+    connected(script)
+    turn = client.post(f"{URL}/conversations/{_chat(client)}/messages", json={"text": "a"}).json()["turn_id"]
+    assert running.wait(10)
+    client.post(f"{URL}/turns/{turn}/stop", json={})
+    _end(client, turn)
+    until = time.monotonic() + 5
+    while not said and time.monotonic() < until:
+        time.sleep(0.01)
+    assert said == ["cancelled"]
+
+
+def test_what_did_not_fit_into_an_answer_is_named_in_the_offer(client: TestClient, connected: Callable[..., Fake], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    ids = [r.id for r in knowledge.load()][:6]
+    missing: list[Any] = []
+
+    def script(request: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
+        for n in range(19):
+            _ask(request, "search_studies", text=f"word{n}")
+        missing.extend(_ask(request, "read_study", ids=ids)["data"]["not_read"])
+        yield connection.RuntimeEvent("session", "s1")
+        yield connection.RuntimeEvent("text", "x")
+
+    monkeypatch.setattr(knowledge, "MAX_BYTES", 6000)
+    connected(script)
+    _limits(client, calls_per_answer=20, kept_calls=0)
+    limit = _answers(client, _chat(client), text="a")["limit"]
+    assert missing and limit["unread"] == missing and limit["read"] == [i for i in ids if i not in missing]
+
+
+def test_a_draft_session_has_only_its_own_tools(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    call = tools.Call(_ctx(client), tools.RESEARCH, None, None, None, {"instrument": "XAUUSD"})
+    for name in {t.name for t in tools.TOOLS} - set(tools.BRIEF_TOOLS):
+        assert _refused(call, name) == "unknown_tool", name
+    assert "data" in tools.invoke(call, "list_strategies", {})
+    monkeypatch.setattr(tools, "BRIEF_TOOLS", ())  # its own list decides, not only the kind of the tool
+    assert _refused(call, "list_strategies") == "unknown_tool"
+
+
+def test_settings_at_their_usual_limits_can_be_read_by_an_older_release(client: TestClient) -> None:  # noqa: F811
+    def document() -> dict[str, Any]:
+        with _ctx(client).database.session() as db:
+            return dict(cv.active_content(db, config.KIND, config.KEY) or {})
+
+    _limits(client, language="sq")
+    assert not {"calls_per_answer", "kept_calls"} & set(document())
+    _limits(client, calls_per_answer=60)
+    assert document()["calls_per_answer"] == 60 and "kept_calls" not in document()
+    now = client.get(f"{URL}/settings").json()["settings"]
+    assert (now["calls_per_answer"], now["kept_calls"]) == (60, 6)
+
+
+def test_a_study_read_by_the_continuation_is_not_left_when_its_calls_end(client: TestClient, connected: Callable[..., Fake]) -> None:  # noqa: F811
+    def script(request: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
+        yield connection.RuntimeEvent("session", "s1")
+        if len(fake.requests) == 1:
+            _use_up(request, ADVICE_STUDY)
+        else:
+            _ask(request, "read_study", id=ADVICE_STUDY)
+            _use_up(request)
+        yield connection.RuntimeEvent("text", "x")
+
+    fake = connected(script)
+    _limits(client, calls_per_answer=20, kept_calls=0)
+    chat = _chat(client)
+    _answers(client, chat, text="a")
+    limit = _answers(client, chat, intent="continue")["limit"]
+    assert (limit["kind"], limit["read"], limit["unread"]) == ("calls", [ADVICE_STUDY], [])
+
+
+def test_a_study_read_earlier_is_not_left_when_it_did_not_fit_again(client: TestClient, connected: Callable[..., Fake], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    first, second = [r.id for r in knowledge.load()][:2]
+    left: list[Any] = []
+
+    def script(request: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
+        yield connection.RuntimeEvent("session", "s1")
+        if len(fake.requests) == 1:
+            _ask(request, "read_study", id=first)
+            _use_up(request, second)
+        else:
+            monkeypatch.setattr(knowledge, "MAX_BYTES", 1)  # room for one study
+            left.extend(_ask(request, "read_study", ids=[second, first])["data"]["not_read"])
+        yield connection.RuntimeEvent("text", "x")
+
+    fake = connected(script)
+    _limits(client, calls_per_answer=20, kept_calls=0)
+    chat = _chat(client)
+    assert _answers(client, chat, text="a")["limit"]["unread"] == [second]
+    assert _answers(client, chat, intent="continue")["limit"] is None and left == [first]
+
+
+def test_a_study_that_left_the_register_does_not_keep_the_offer(client: TestClient, connected: Callable[..., Fake], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    def script(request: connection.TurnRequest) -> Iterator[connection.RuntimeEvent]:
+        if len(fake.requests) == 1:
+            _use_up(request, ADVICE_STUDY)
+        yield connection.RuntimeEvent("text", "x")
+
+    fake = connected(script)
+    _limits(client, calls_per_answer=20, kept_calls=0)
+    chat = _chat(client)
+    assert _answers(client, chat, text="a")["limit"]["unread"] == [ADVICE_STUDY]
+    rest = tuple(r for r in knowledge.load() if r.id != ADVICE_STUDY)
+    monkeypatch.setattr(knowledge, "load", lambda: rest)
+    assert _answers(client, chat, intent="continue")["limit"] is None
+    assert ADVICE_STUDY not in fake.requests[1].text
+
+
+def test_a_long_list_of_studies_is_read_to_its_end(client: TestClient) -> None:  # noqa: F811
+    call, found, at = _call(client), [], 0
+    while at is not None:
+        data = tools.invoke(call, "search_studies", {"offset": at})["data"]
+        found += [r["id"] for r in data["rows"]]
+        assert data["next_offset"] is None or data["next_offset"] > at
+        at = data["next_offset"]
+    assert len(found) > 30 and sorted(found) == sorted(r.id for r in knowledge.load())

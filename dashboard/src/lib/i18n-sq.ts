@@ -7340,6 +7340,7 @@ export const SQ: Record<string, string> = {
   "A whole number from {min} to {max}. An answer still ends after five minutes.": "Numër i plotë nga {min} deri në {max}. Përgjigjja mbaron gjithsesi pas pesë minutash.",
   "A whole number from {min} to {max}. Reading never uses these calls up.": "Numër i plotë nga {min} deri në {max}. Leximi nuk i përdor kurrë këto thirrje.",
   "The analysis may not be finished": "Analiza mund të mos ketë përfunduar",
+  "This answer did not reach its end.": "Kjo përgjigje nuk arriti deri në fund.",
   "The answer reached its time limit.": "Përgjigjja arriti kufirin e kohës.",
   "The answer used its tool calls.": "Përgjigjja i përdori thirrjet e mjeteve.",
   "Studies not read: {n}.": "Studime të palexuara: {n}.",

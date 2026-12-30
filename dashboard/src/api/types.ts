@@ -4053,7 +4053,7 @@ export interface AssistantSettings {
   enabled: boolean; connection_method: string; model: string | null; reasoning: string; language: string; context_scope: string; api_fallback: boolean;
   permissions: Record<string, string>; max_concurrent_jobs: number; job_timeout_minutes: number | null; retention_days: number;
   drafts_per_day: number; tests_per_week: number;
-  /** tool calls of one answer; ``kept_calls`` of them only store or list a recommendation or a review */
+  /** tool calls of one answer; ``kept_calls`` of them only store a recommendation or a review */
   calls_per_answer: number; kept_calls: number;
 }
 export interface AssistantCheck { name: string; ok: boolean; code: string }
@@ -4083,7 +4083,7 @@ export interface AssistantMessage {
   /** tools the server refused (absent: an answer stored before they were kept) */
   refused?: string[];
   /** a limit cut this answer short: the next message can go on from there */
-  limit?: { kind: "calls" | "time"; calls: number; read: string[]; unread: string[] } | null;
+  limit?: { kind: "calls" | "time" | "studies"; calls: number; read: string[]; unread: string[] } | null;
 }
 export type AssistantConversationDetail = Omit<AssistantConversation, "messages"> & { messages: AssistantMessage[] };
 export type AssistantIntent = "session_review" | "recommendations" | "continue";

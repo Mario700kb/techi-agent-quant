@@ -120,7 +120,8 @@ class Turn:
     used_up: bool = False  # no call for reading is left
     read: list[str] = field(default_factory=list)  # studies this answer read in full
     unread: list[str] = field(default_factory=list)  # studies asked for after the limit
-    #: what the analysis is about: ``asked`` (seq of the operator's message), ``intent``, ``session``; and, in a continuation, the ``limit`` it goes on from
+    #: what the analysis is about: ``asked`` (seq of the operator's message), ``intent``, ``session``, ``about`` (a task), ``focus``; and, in a
+    #: continuation, the ``limit`` it goes on from
     began: dict[str, Any] = field(default_factory=dict)
     before: dict[str, Any] | None = None
     draft: str | None = None
@@ -271,16 +272,17 @@ class Assistant:
         now = datetime.now(UTC)
         if self._sent_last_hour(db, now) >= TURNS_PER_HOUR:
             raise Refused(429, "rate_limited", f"at most {TURNS_PER_HOUR} messages an hour")
-        task = None if about is None else tasks.views(db, self.ctx, [tasks.get(db, about)])[0]
         turn = Turn(new_id(), chat.id, new_id(), actor, now)
         self._take(turn)
         try:
             seq = int(db.scalar(select(func.max(AssistantMessage.seq)).where(AssistantMessage.conversation_id == chat.id)) or 0)
-            db.add(AssistantMessage(conversation_id=chat.id, seq=seq + 1, role="operator", text=text, status="complete", turn_id=turn.id))
-            turn.began = {"asked": seq + 1, "intent": intent, "session": str(session) if session else None}
+            turn.began = {"asked": seq + 1, "intent": intent, "session": str(session) if session else None, "about": about, "focus": focus}
             if intent == "continue":
                 turn.before = _unfinished(db, chat.id, seq)
-                turn.began, turn.unread = {k: turn.before[k] for k in turn.began}, list(turn.before["unread"])
+                turn.began, turn.unread = {k: turn.before.get(k) for k in turn.began}, list(turn.before["unread"])
+                about, focus = turn.began["about"], turn.began["focus"]  # the chat clears both once a message is sent
+            task = None if about is None else tasks.views(db, self.ctx, [tasks.get(db, about)])[0]
+            db.add(AssistantMessage(conversation_id=chat.id, seq=seq + 1, role="operator", text=text, status="complete", turn_id=turn.id))
             db.add(AssistantMessage(id=turn.message_id, conversation_id=chat.id, seq=seq + 2, role="assistant", text="", status="streaming",
                                     turn_id=turn.id, details={"limit": turn.before} if turn.before else None))  # fmt: skip
             chat.updated_at = datetime.now(UTC)
@@ -440,6 +442,7 @@ class Assistant:
                 turn.emit("task", task_id=task)
             if name == "read_study" and not answer["isError"]:
                 turn.read += [i for i in _read_ids(answer) if i not in turn.read]
+                turn.unread += [i for i in _left_out(answer) if i not in turn.unread]
             n = max(0, left("read_study"))
             turn.used_up = turn.used_up or n == 0
             if brief is None and n <= TELL_CALLS_LEFT:
@@ -569,19 +572,27 @@ class Assistant:
             threading.Thread(target=self.watch, name="assistant-watch", daemon=True).start()
 
 
+def _registered() -> set[str] | None:
+    try:
+        return {r.id for r in knowledge.load()}
+    except knowledge.KnowledgeError:
+        return None
+
+
 def _ids(arguments: dict[str, Any]) -> list[str]:
     """The studies a refused call asked for: only ids of the register, never a text of the client."""
-    asked = arguments.get("ids") or [arguments.get("id")]
-    try:
-        known = {r.id for r in knowledge.load()}
-    except knowledge.KnowledgeError:
-        return []
+    asked, known = arguments.get("ids") or [arguments.get("id")], _registered() or set()
     return [i for i in dict.fromkeys(x for x in asked if isinstance(x, str)) if i in known] if isinstance(asked, list) else []
 
 
 def _read_ids(answer: dict[str, Any]) -> list[str]:
     data = json.loads(answer["content"][0]["text"])["data"]
     return [str(r["id"]) for r in data.get("records", [data])]
+
+
+def _left_out(answer: dict[str, Any]) -> list[str]:
+    """Asked for, but there was no room for them in the answer."""
+    return [str(i) for i in json.loads(answer["content"][0]["text"])["data"].get("not_read", [])]
 
 
 def _kept(left: Callable[[str], int]) -> str:
@@ -591,11 +602,17 @@ def _kept(left: Callable[[str], int]) -> str:
 
 def _stopped(turn: Turn, status: str, session: str | None) -> dict[str, Any]:
     """Kept with an answer that a limit cut short, so that the next message can go on from there; a continuation that did not end keeps the
-    offer it came from. What an answer read is lost with the client's session: such a study is to be read again."""
-    failed = turn.before is not None and status != "complete"
-    if not turn.used_up and status != "timeout" and not failed:
-        return {}
+    offer it came from, and so does one that ended without reading every study that was left (``studies``). What an answer read is lost with the
+    client's session: such a study is to be read again."""
     earlier = turn.before or {"read": [], "kind": "calls"}
+    if not turn.used_up and status == "complete":
+        missing = [i for i in turn.unread if i not in (*earlier["read"], *turn.read)] if turn.before else []
+        if not missing:
+            return {}
+        read = list(dict.fromkeys([*earlier["read"], *turn.read]))
+        return {"limit": {**turn.began, "kind": "studies", "calls": turn.calls, "read": read, "unread": missing}}
+    if not turn.used_up and status != "timeout" and turn.before is None:
+        return {}
     read = list(dict.fromkeys([*earlier["read"], *(turn.read if session else [])]))
     unread = list(dict.fromkeys([*turn.unread, *([] if session else turn.read)]))
     kind = "time" if status == "timeout" else "calls" if turn.used_up else earlier["kind"]
@@ -603,22 +620,29 @@ def _stopped(turn: Turn, status: str, session: str | None) -> dict[str, Any]:
 
 
 def _unfinished(db: Session, conversation_id: str, seq: int) -> dict[str, Any]:
-    """The limit the last answer was cut short by."""
+    """The limit the last answer was cut short by. A study that left the register since then can never be read: it is not asked for again."""
     m = AssistantMessage
     row = db.scalar(select(m).where(m.conversation_id == conversation_id, m.role == "assistant", m.seq <= seq).order_by(m.seq.desc()).limit(1))
     limit = (row.details or {}).get("limit") if row is not None else None
     if not limit:
         raise Refused(409, "nothing_to_continue", "the last answer was not cut short by a limit")
-    return dict(limit)
+    known = _registered()
+    return {**limit, "unread": [i for i in limit["unread"] if known is None or i in known]}
 
 
 def _rest(db: Session, conversation_id: str, limit: dict[str, Any]) -> str:
     """The first request again, in the operator's and the server's own words, and ids of studies: no text of the client."""
     m = AssistantMessage
     asked = db.scalar(select(m.text).where(m.conversation_id == conversation_id, m.role == "operator", m.seq == limit["asked"]))
+    t = AssistantTask
+    since = select(m.at).where(m.conversation_id == conversation_id, m.seq == limit["asked"]).scalar_subquery()
+    stored = db.execute(select(t.kind, t.id).where(t.conversation_id == conversation_id, t.kind.in_((tasks.RECOMMENDATION, tasks.REVIEW)),
+                                                   t.created_at >= since).order_by(t.created_at)).all()  # fmt: skip
+    done = ", ".join(f"{kind} {id_}" for kind, id_ in stored)
     work = INTENTS[limit["intent"]].format(session=f" ({limit['session']})" if limit["session"] else " (the latest one)") if limit["intent"] else None
     return "\n".join(filter(None, (
         f"Studies read in full so far: {', '.join(limit['read']) or 'none'}.", f"Still to read: {', '.join(limit['unread']) or 'none recorded'}.",
+        f"Already stored by this analysis, never store it again: {done}." if done else None,
         f"The working instruction of the analysis: {work}" if work else None, f"The operator's question was: {asked}" if asked else None)))  # fmt: skip
 
 
