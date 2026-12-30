@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -58,7 +59,9 @@ class TestConnectedDemo:
         account = broker["account"]
         assert account["kind"] == "demo" and account["origin"] == "demo"
         assert account["balance"] == 10_000.0
-        assert account["login_masked"] == "*001" and "5001" not in str(broker)
+        assert account["login_masked"] == "*001"
+        # the whole number: the microseconds of a time may hold the same digits (…09.950010Z)
+        assert re.search(r"(?<![\d.])5001(?!\d)", str(broker)) is None
 
     def test_fresh_quotes(self, connected: tuple[TestClient, SimulatedTerminal]) -> None:
         client, _ = connected
