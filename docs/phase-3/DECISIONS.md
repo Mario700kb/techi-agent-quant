@@ -1169,6 +1169,8 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-60 | P1 | AI Control Center: the research cycle, knowledge, recommendations and quotas from the one chat | OD-58, OD-59 | **DECIDED 2026-12-28** (operator): development approved with conditions; installed the same day (UTC) with v03.41.0-rc1 after the operator's separate approval; [details](#od-60) |
 | OD-61 | P1 | First improvement cycle: the five recommendations of the assistant, audited and followed to a measurement | OD-60, OD-02 | **DECIDED 2026-12-29** (operator): one package, no change of risk, strategies, P1-2, the protected period or OD-07; installed the same day with v03.42.0-rc1 after the operator's separate approval; [details](#od-61) |
 | OD-62 | P2 | Research intelligence, cycle 1: data inventory, L1 to L4, MFE/MAE, evidence first | OD-57 (stays), OD-07 (stays open) | **DECIDED 2026-12-29** (operator): developed in LAB; no historical run, collection or purchase; installed the same day (UTC) with v03.43.0-rc1 after the operator's separate approval; [details](#od-62) |
+| OD-63 | P2 | Research access of the assistant (grouped reading, limit of tool calls) and a map of economic feasibility | OD-57 (stays), OD-07 (stays open) | **DECIDED 2026-12-30** (operator): part A installed the same day with v03.44.0-rc1; the map ran once as approved, a diagnosis; [details](#od-63) |
+| OD-64 | P2 | Intelligent Edge Discovery, cycle 2: ProScalping and Smart Intraday as two directions, edge before strategy | OD-07, OD-44, OD-57, OD-63 (all stay) | **DECIDED 2026-12-30** (operator): development without single technical approvals; the run of T2 and the installation need their own; [details](#od-64) |
 | OD-57 | P2 | Closing general development; edge discovery, cycle 1 | OD-56, OD-07 (stays open) | **DECIDED 2026-12-27** (operator): one volatility run (**NO-GO**), research by mechanism first; no candidate; v03.38.0-rc2 installed, technical phase closed; [details](#od-57) |
 | OD-56 | P2 | From general development to measuring value: a probability in every AI answer, one volatility check, no new modules | OD-07 (stays open), OD-55 | **DECIDED 2026-12-27** (operator): developed in LAB; no installation and no historical run; [details](#od-56) |
 | OD-55 | P2 | Multi-asset: history export, 7 swap nights, first study written | OD-54 | **DECIDED 2026-12-27** (operator): export for internal research and the swap correction; the study was approved and run once the same day: **NO-GO**; [details](#od-55) |
@@ -1935,6 +1937,17 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Built:** [AI_ASSISTANT.md](AI_ASSISTANT.md).
 - **The provider route** was open here and is decided in [OD-59](#od-59).
 - **Installed on 2026-12-28** with [v03.40.0-rc1](../evidence/deploy/V03400_RC1_DEPLOYMENT.json). **Open:** the review of the Figma states.
+
+<a id="od-64"></a>
+### OD-64 · [P2] Intelligent Edge Discovery, cycle 2 (2026-12-30)
+
+- **Operator decision (2026-12-30, written directive):** one development programme with two separate directions, ProScalping and Smart Intraday; edge first, then a strategy; success is measured by new information, an advantage against a baseline
+  and a net expectancy, not by modules. Technical steps go on without single approvals. International market intelligence is part of it, not a second programme.
+- **Needs its own decision:** a purchase, a licence, the quarantine, protected periods, a run that an earlier decision ties to an approval, a change of risk or of a running rule, an installation, DEMO or REAL.
+- **Unchanged by it:** OD-07, OD-44, OD-57, OD-63, the hold-outs, the count of trials, protocol 6, Fusion, two terminals. A closed family is not reopened by it. R013-EV is not repeated.
+- **Champion and challenger:** rules only, no code, while there is no candidate ([section 7](SF_EDGE_DISCOVERY_2.md#7-champion-and-challenger)).
+- **Not approved by it:** the run of T2 (approval by sha256) and the installation of the package.
+- **Result so far:** [SF_EDGE_DISCOVERY_2.md](SF_EDGE_DISCOVERY_2.md): no qualified candidate.
 
 <a id="od-63"></a>
 ### OD-63 · [P2] Research access of the assistant and a map of economic feasibility (2026-12-30)

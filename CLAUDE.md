@@ -685,6 +685,7 @@ Doc: `docs/phase-3/SF_MULTI_ASSET.md`, study 1: `docs/phase-3/SF_MULTI_ASSET_STU
 - `tools/research/volatility_check.py` (OD-56, `docs/phase-3/SF_VOLATILITY_CHECK.md`) runs once by its approved plan sha256, which binds the script and its readers. NO-GO closes it: no
   variant, no module.
 - `tools/research/tick_order_study.py` (T1, `docs/phase-3/SF_RESEARCH_INTELLIGENCE_1.md` section 5) ran once by its approved plan sha256: NO-GO. S7 is closed: no variant, no second run, no collection of ticks for it.
+- `tools/research/burst_study.py` (T2, OD-64, `docs/phase-3/SF_EDGE_DISCOVERY_2.md` section 5) runs once, by its approved plan sha256, which binds the script, T1 and their readers: change none of them while the plan waits.
 - `tools/research/feasibility_map.py` (OD-63, `docs/phase-3/SF_FEASIBILITY_MAP.md`) describes cost against movement; it ran once by its approved plan sha256 (DIAGNOSIS) and is closed: no second run or cut. Never add a mean move with its sign, a direction or a rule to it, and never
   read a large move as an advantage.
 - `factors.compare` is the one control in time (hour AND minute, days without the event, its own error in every interval); `matched_means` may only take a result away. A rule that is an hour (`multi_asset.CLOCK_KINDS`) is
@@ -738,6 +739,7 @@ Doc: `docs/phase-3/A5_RESEARCH_LEARNING_ENGINE.md`.
   missing data are `unavailable`, never estimated; lessons are observations; Tier-G needs D + eligible + reproduced.
 - `research.agents`: `PAID_RESEARCH_AGENTS_RELEASED: Final = False` (never flip without approval); estimates only;
   answers must cite payload paths; post-mortem outputs quarantined. Tests use fakes; `/research/agents/run` is 403.
+- A hypothesis may be written before a strategy exists (`applies_to` empty while `proposed`); its `study` (criteria, budget of trials, stop rule) is fixed with the first version.
 - Hypotheses (`services.research_hypotheses`) and the dossier (`GET /research/strategies/{version}`) never promote:
   promotion stays with `factory/promotion`.
 
@@ -1268,8 +1270,10 @@ Docs: `docs/phase-3/AI_ASSISTANT.md`, `docs/phase-3/AI_CONTROL_CENTER.md`.
   settings at the call. Never add a tool for an order, an engine, a limit, a permission, a shell, SQL or a file.
 - The chat (`general`) has seen results, so it never writes a rule. A draft is written by a separate session (`drafting.session_text`): closed values only, never a text, title, id or result of the chat; it is
   never stored or resumed and passes `research.firewall` in both directions. Never give one tool to both worlds when its answer holds a result, verdict or date. `test_ai_control_center.py` plants marker texts.
-- Evidence first (OD-62): a brief shows the recorded studies, the baseline, the standing and a closed family (`drafting.CLOSED_FAMILIES`); an idea tested on this market needs `new_information`, which stays on the operator's card.
+- Evidence first (OD-62): a brief shows the recorded studies, the baseline, the standing and a closed family (`knowledge.CLOSED`, the one list); an idea tested on this market needs `new_information`, which stays on the operator's card.
   Never turn it into a block for ideas without a positive study.
+- What the platform knows about an idea (OD-64) informs and never blocks: `knowledge.closed_for`, `Record.reason_class`, `feasibility.held_for` and the wizard's `knowledge.*` warnings. Never give one of
+  them to a generator or a draft session (a verdict is not development evidence), never use one as a gate, and never change a recorded status with a reason. A new entry of `CLOSED` needs its decision and its records.
 - An approval is a decision on an `assistant_tasks` row: fresh password + code, `params_sha256` (bound to the release and the settings version), expiry, compare-and-set, audit. The work runs through
   `research.campaigns` / `factory.registry`. Briefs and recommendations are confirmed without a code because they start no trial.
 - Tool calls of one answer (OD-63): `calls_per_answer` and `kept_calls` are settings inside the range in `config.CALLS` / `KEPT_CALLS`; kept calls are for `service.STORES` only. A refusal is recorded (`limit` of the message) and

@@ -174,3 +174,33 @@ no second register. 80 is a ceiling in code.
 document: the chat is off, every permission is closed, and model, language, quotas and the time chats are kept are the defaults (90 days) until the operator saves the settings there again, each permission included. Nothing opens. **Chats:** if a
 longer time was saved (365 days), that release deletes the chats older than 90 days when it starts. The assistant exists since 2026-12-28, so no chat can be that old before the end of March 2027. Tasks, recommendations and audit entries stay.
 Before a planned way back: set both limits to 40 and 6 and save.
+
+## 12. Check with the real Claude (v03.44.0)
+
+The operator does this in the dashboard, in one new chat, with the subscription that is signed in. It starts no trial, no paid API call and no change of a strategy. Synthetic tests cover the same functions; this shows that the real model uses them.
+
+| Step | Do | Right when |
+|---|---|---|
+| 1. Limit | Settings, AI Assistant: "Tool calls in one answer" 20, "Calls kept for recommendations" 6; save | The page shows 20 and 6 |
+| 2. Grouped reading | Ask: "Compare every recorded study about Scalping: verdict, sample and main limit. Then store a recommendation if the evidence supports one." | The list of tools shows a search with summaries or one reading of several studies, not one call for each study |
+| 3. End of the reading calls | Same answer | If the reading calls run out, the answer says so and names what it did not read. A recommendation, if the evidence supports one, is stored all the same |
+| 4. Continuation | If the button "Continue the analysis" appears, press it | The next answer goes on with the studies not read and does not start again |
+| 5. Way back | Set 40 and 6 again; save | The page shows 40 and 6 |
+
+"No improvement is supported by the evidence" is a good answer in step 3. If the button does not appear in step 4, the answer needed fewer calls than the limit: repeat step 2 with "read each study in full". **State:** open, waits for the operator.
+
+## 13. What is known about an idea
+
+OD-64, AQ #39, 2026-12-30. Developed, not installed.
+
+| Question in the chat | Tool | What it gives |
+|---|---|---|
+| What would this idea have to earn? | `check_idea_economics` | Cost against the usual move for a holding time and session, the share of trades that must be right, the years of history needed, closed families and studies of the idea. Recorded figures of the [feasibility map](SF_FEASIBILITY_MAP.md) and arithmetic |
+| Where does this strategy stand? Is it ready for PAPER? | `get_strategy_status` | Its steps from the campaign to PAPER and DEMO, what blocks it, who acts next |
+| Why does Scalping lose? | `get_scalping_period` | As before, and `entry_fills`: how many PAPER entries used a quote from before the decision (the broker's clock against the server's, so never exact), and what the price moved between signal and fill |
+| Which mechanisms were refused, and why? | `search_studies` | Each verdict now has its reason: no advantage shown before costs, not enough after costs, overfitting, no power, blocked, not measured, void |
+
+The instructions of the chat ask it to say which of these a sentence is: a recorded fact, a tested result, a hypothesis, a suggestion, something unknown, or a decision of the operator. The two new tools belong to the chat only. A session that writes a draft never sees
+them, because a verdict is no development evidence.
+
+**After a way back to v03.44.0 or earlier:** a hypothesis that was written with a `study` or without a strategy version is still shown there, but its status cannot be changed until this release is back. Nothing is lost.
