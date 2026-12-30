@@ -187,7 +187,7 @@ The operator does this in the dashboard, in one new chat, with the subscription 
 | 4. Continuation | If the button "Continue the analysis" appears, press it | The next answer goes on with the studies not read and does not start again |
 | 5. Way back | Set 40 and 6 again; save | The page shows 40 and 6 |
 
-"No improvement is supported by the evidence" is a good answer in step 3. If the button does not appear in step 4, the answer needed fewer calls than the limit: repeat step 2 with "read each study in full". **State:** open, waits for the operator.
+"No improvement is supported by the evidence" is a good answer in step 3. If the button does not appear in step 4, the answer needed fewer calls than the limit: repeat step 2 with "read each study in full". **State:** partly seen. On 2026-12-30 at 11:51 UTC, nine minutes after the installation, the real Claude answered a question with six calls: two searches of the studies, no reading study by study, no limit reached (read from the recorded tool names and counts, not from the text). Steps 1, 3, 4 and 5 are open and wait for the operator: they need the signed-in dashboard.
 
 ## 13. What is known about an idea
 

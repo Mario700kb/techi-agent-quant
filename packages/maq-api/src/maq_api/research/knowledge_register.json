@@ -43,7 +43,7 @@
      "section": "Protocol 6 (operator decision 2026-12-24, OD-52)",
      "quote": "Limits, sizing, stop and target distances, fills, exits, costs, live conditions and the terminal are those of protocol 5.",
      "hash_of": "section",
-     "sha256": "7c77e95277452592a0ee39480ca5a84d3ed8ce7a19f625eab9fb9f7df8d50d5f"
+     "sha256": "e03a9744830d022ec338d9dc0b9ee2458bcce3831bd649199f5c61cc40dbb69f"
     }
    ]
   },
@@ -3796,7 +3796,7 @@
      "section": "3. Economic surprise after US releases",
      "quote": "Not worth a trial on the history we have. This is not a NO-GO: nothing was measured and no price was read.",
      "hash_of": "section",
-     "sha256": "2ffd589270bd02f7471a44694e47097d4efdbb05e06c5cbf4e5514a80e7fa311"
+     "sha256": "90938e09d0611497c3ad7c027e3a883e1de9b213175fc3fd063b3ec2606b9834"
     }
    ]
   },
@@ -3840,12 +3840,22 @@
    "id": "scalping.t2-tick-burst",
    "title": "T2: what follows a burst of ticks inside 15 seconds?",
    "family": "scalping",
-   "class": "untested_hypothesis",
-   "status": "UNTESTED",
-   "status_text": "The plan is written, reviewed and sealed. The one run on history needs the operator's approval by its sha256.",
-   "reason_class": "not_measured",
+   "class": "registered_trial",
+   "status": "NO_GO",
+   "status_text": "NO-GO in all four units, for continuation and for reversal. After a burst the price moves two to three times as far as usual, but in no direction that the burst tells.",
+   "reason_class": "no_edge_before_costs",
    "date": "2026-12-30",
-   "version": "techi-burst-study/1",
+   "version": "techi-burst-study/1, plan 3750796a",
+   "commit": "b24b2e5d",
+   "period": "2018-12 to 2019-12 and 2020-01 to 2021-11, HistData ticks",
+   "sample": "4 units, 1 947 to 5 358 events with a control in each",
+   "figures": [
+    {
+     "name": "Largest edge against the control as a share of the cost (2018-2019, 5 minutes)",
+     "value": "13",
+     "unit": "%"
+    }
+   ],
    "instrument": "XAUUSD",
    "timeframes": [
     "M1",
@@ -3861,7 +3871,8 @@
     "London 07:00 to 20:00 only."
    ],
    "does_not_say": [
-    "Nothing was measured yet."
+    "Other events, another holding time and the quotes of our own broker were not measured.",
+    "The first second after the decision was not measured."
    ],
    "related": [
     "scalping.t1-tick-order",
@@ -3870,10 +3881,10 @@
    "sources": [
     {
      "path": "docs/phase-3/SF_EDGE_DISCOVERY_2.md",
-     "section": "5. ProScalping: what can still be asked",
-     "quote": "The run needs the operator's approval of the exact plan sha256.",
+     "section": "Result of T2 (2026-12-30)",
+     "quote": "NO-GO in all 4 units, for continuation and for reversal.",
      "hash_of": "section",
-     "sha256": "8fdcfaad63936e610731a423945afdefdfd18e9ca1e82d5b1a6565a38a633fa9"
+     "sha256": "95c48a1b665e6078767ae80345d9414bdd2fc43c42067cd9debd911fe935f776"
     }
    ]
   }

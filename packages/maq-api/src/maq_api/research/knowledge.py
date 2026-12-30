@@ -461,6 +461,8 @@ CLOSED: Final[tuple[ClosedFamily, ...]] = (
                  timeframes=("M1", "M5"), style="scalping", lab_units=38),
     ClosedFamily("tick-order", "The order of the ticks as an entry (T1, S7)", "OD-62: T1 ended as a NO-GO; no variant, no second run, no collection of ticks",
                  "nothing on these ticks", ("scalping.t1-tick-order", "scalping.s7-tick-entry"), lab_units=4),
+    ClosedFamily("tick-burst", "A burst of ticks inside 15 seconds as an entry (T2)", "OD-64: T2 ended as a NO-GO; no variant, no second run, no ProScalping engine",
+                 "new information that is neither the size, the speed nor the number of ticks", ("scalping.t2-tick-burst",), lab_units=4),
     ClosedFamily("dollar-silver", "Gold against dollar and silver inside the day", "OD-50: no variant, no inversion, no new threshold", "nothing on these rules",
                  ("intraday.usd-silver-a", "intraday.usd-silver-b"), timeframes=("H1",), terms=("cross_market",), lab_units=2),
     ClosedFamily("opening-range", "The break of the first hour of the home session", "OD-55: closed for the six markets on M15 and H1, no variant", "nothing on this history",

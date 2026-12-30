@@ -664,7 +664,7 @@ Doc: `docs/phase-3/MARKET_AND_DECISION_INTELLIGENCE.md`; scorecard: `docs/phase-
   `intelligence/flow_filter.py` (LAB, imported by nothing) judges one decided trade: keep / veto / no_opinion; it needs `automated_trading`, closed; usefulness not measured.
 - `research_engine/comex_edge_study.py` / `comex_m1_study.py` (`docs/phase-3/SF_COMEX_EDGE.md`): each plan runs once, by its approved sha256; a changed plan is a
   new plan, and none is changed after a result. The broker's M1 history stays closed until the operator releases it (`PLAN["data"]["release"]`).
-- `research_engine/event_replay.py` is the LAB replay for two markets (arrival times, displayed size, stale quotes). It prints nothing; a run on real
+- `research_engine/event_replay.py` is the LAB replay for two markets (arrival times, displayed size, stale quotes). A run by quotes says whose they are; those of a third party need our own spread model. It prints nothing; a run on real
   data is a counted trial and needs approval; `reliable` and `inconclusive` are never added up.
 - `intelligence/specialists.py` is a LAB comparison; it is imported by no live module.
 
@@ -685,7 +685,7 @@ Doc: `docs/phase-3/SF_MULTI_ASSET.md`, study 1: `docs/phase-3/SF_MULTI_ASSET_STU
 - `tools/research/volatility_check.py` (OD-56, `docs/phase-3/SF_VOLATILITY_CHECK.md`) runs once by its approved plan sha256, which binds the script and its readers. NO-GO closes it: no
   variant, no module.
 - `tools/research/tick_order_study.py` (T1, `docs/phase-3/SF_RESEARCH_INTELLIGENCE_1.md` section 5) ran once by its approved plan sha256: NO-GO. S7 is closed: no variant, no second run, no collection of ticks for it.
-- `tools/research/burst_study.py` (T2, OD-64, `docs/phase-3/SF_EDGE_DISCOVERY_2.md` section 5) runs once, by its approved plan sha256, which binds the script, T1 and their readers: change none of them while the plan waits.
+- `tools/research/burst_study.py` (T2, OD-64, `docs/phase-3/SF_EDGE_DISCOVERY_2.md` section 5) ran once by its approved plan sha256: NO-GO. Closed: no variant, no second run, no ProScalping engine.
 - `tools/research/feasibility_map.py` (OD-63, `docs/phase-3/SF_FEASIBILITY_MAP.md`) describes cost against movement; it ran once by its approved plan sha256 (DIAGNOSIS) and is closed: no second run or cut. Never add a mean move with its sign, a direction or a rule to it, and never
   read a large move as an advantage.
 - `factors.compare` is the one control in time (hour AND minute, days without the event, its own error in every interval); `matched_means` may only take a result away. A rule that is an hour (`multi_asset.CLOCK_KINDS`) is
@@ -1249,10 +1249,12 @@ Doc: `docs/phase-3/SCALPING_EXPERIMENTAL_PAPER.md`; live ticks: `docs/architectu
 - Every ledger write of a tick goes through `ledger.observe_ticks`; `TickEngine.place` moves only when every position
   took the batch. A late tick or one behind a hole never wins and never opens. Never fall back to a polled quote or
   another terminal. `Engine` stays the engine of protocols 1 and 2: keep them byte-identical.
-- Protocol 6 (OD-52) is the one offered: protocol 5 with `SIGNALS_V2` (`signals.evaluate(v2=True)`: M5 EMA9/21, the 30-minute
+- Protocol 7 (OD-65) is the one offered: protocol 6, but only a tick made and arrived at least `protocol.ORDER_SECONDS` after the stored decision fills an entry (`AFTER_ORDER`,
+  `TickEngine._reached`; `reserved_at` is the START of the pass: never measure from it). Protocols 1 to 6 keep their fill, also at a quote from before the decision: never correct it there.
+- Protocol 6 (OD-52): protocol 5 with `SIGNALS_V2` (`signals.evaluate(v2=True)`: M5 EMA9/21, the 30-minute
   context, a true touch) and `risk.plan_problem` asked for the signal and again at the fill (`CHECKED_ENTRY`, `TickEngine.v6`).
-  Protocol 5 is protocol 4 with the operator's own limits. A running protocol 3, 4 or 5 goes on to its end with its own rules and is not
-  activated again. `SESSIONED` = 4 to 6; never compare with one version's sha alone.
+  Protocol 5 is protocol 4 with the operator's own limits. A running protocol 3 to 6 goes on to its end with its own rules and is not
+  activated again. `SESSIONED` = 4 to 7; never compare with one version's sha alone.
 - Protocol 4 (offered instead of version 3 under `MAQ_API_SCALPING_TICK_PROTOCOL=1`): the broker's session in New York
   time (`scalping/schedule.py`), live conditions (`protocol.LIVE_V4`), every blocked signal recorded, the loss budget
   per session (ScalpDay key `S`+date, `ledger.ensure_day(since=)` carries the session's booked losses). Protocols 1-3

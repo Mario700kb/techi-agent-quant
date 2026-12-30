@@ -34,7 +34,7 @@ def test_every_ended_family_names_records_a_decision_and_its_units() -> None:
 
 def test_the_units_of_a_family_are_those_of_the_ledger() -> None:
     lines = [json.loads(x) for x in (ROOT / "docs/evidence/ledger/LAB_LOOKS.jsonl").read_text().splitlines() if x.strip()]
-    of = {"closed-candle-scalping": "techi-scalp-edge-study/1", "tick-order": "techi-tick-order-study/1", "dollar-silver": "techi-cross-asset-study/1",
+    of = {"closed-candle-scalping": "techi-scalp-edge-study/1", "tick-order": "techi-tick-order-study/1", "tick-burst": "techi-burst-study/1", "dollar-silver": "techi-cross-asset-study/1",
           "opening-range": "techi-multi-asset-study/1", "volatility-forecast": "techi-volatility-check/1"}  # fmt: skip
     assert {f.key for f in knowledge.CLOSED if f.lab_units is not None} == set(of)
     for family in knowledge.CLOSED:
@@ -102,7 +102,7 @@ def test_what_is_not_known_is_said_and_never_read_as_no() -> None:
     assert _near("XAUUSD", None, "scalping", [])["closed-candle-scalping"] == ("the chart: M1, M5",)
     assert "closed-candle-scalping" not in _near("XAUUSD", None, "intraday", None)
     assert _near("XAUUSD", "M5", "intraday", []) == {} and _near("BTCUSDT", None, None, None) == {}
-    assert {f.key for f in knowledge.without_a_chart("XAUUSD")} == {"tick-order", "volatility-forecast", "comex-flow"}
+    assert {f.key for f in knowledge.without_a_chart("XAUUSD")} == {"tick-order", "tick-burst", "volatility-forecast", "comex-flow"}
 
 
 def test_the_card_names_a_family_and_what_is_only_near() -> None:

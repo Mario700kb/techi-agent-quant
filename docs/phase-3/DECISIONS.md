@@ -1170,7 +1170,8 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-61 | P1 | First improvement cycle: the five recommendations of the assistant, audited and followed to a measurement | OD-60, OD-02 | **DECIDED 2026-12-29** (operator): one package, no change of risk, strategies, P1-2, the protected period or OD-07; installed the same day with v03.42.0-rc1 after the operator's separate approval; [details](#od-61) |
 | OD-62 | P2 | Research intelligence, cycle 1: data inventory, L1 to L4, MFE/MAE, evidence first | OD-57 (stays), OD-07 (stays open) | **DECIDED 2026-12-29** (operator): developed in LAB; no historical run, collection or purchase; installed the same day (UTC) with v03.43.0-rc1 after the operator's separate approval; [details](#od-62) |
 | OD-63 | P2 | Research access of the assistant (grouped reading, limit of tool calls) and a map of economic feasibility | OD-57 (stays), OD-07 (stays open) | **DECIDED 2026-12-30** (operator): part A installed the same day with v03.44.0-rc1; the map ran once as approved, a diagnosis; [details](#od-63) |
-| OD-64 | P2 | Intelligent Edge Discovery, cycle 2: ProScalping and Smart Intraday as two directions, edge before strategy | OD-07, OD-44, OD-57, OD-63 (all stay) | **DECIDED 2026-12-30** (operator): development without single technical approvals; the run of T2 and the installation need their own; [details](#od-64) |
+| OD-65 | P1 | Scalping PAPER: no entry at a price from before the decision (protocol 7), and three corrections of the data chain | OD-52, OD-64 | **DECIDED 2026-12-30** (operator: correct them before the final release); protocol 7 starts only with the operator's activation; [details](#od-65) |
+| OD-64 | P2 | Intelligent Edge Discovery, cycle 2: ProScalping and Smart Intraday as two directions, edge before strategy | OD-07, OD-44, OD-57, OD-63 (all stay) | **DECIDED 2026-12-30** (operator): development without single technical approvals; T2 was approved on its own and ran once: **NO-GO**; the installation needs its own approval; [details](#od-64) |
 | OD-57 | P2 | Closing general development; edge discovery, cycle 1 | OD-56, OD-07 (stays open) | **DECIDED 2026-12-27** (operator): one volatility run (**NO-GO**), research by mechanism first; no candidate; v03.38.0-rc2 installed, technical phase closed; [details](#od-57) |
 | OD-56 | P2 | From general development to measuring value: a probability in every AI answer, one volatility check, no new modules | OD-07 (stays open), OD-55 | **DECIDED 2026-12-27** (operator): developed in LAB; no installation and no historical run; [details](#od-56) |
 | OD-55 | P2 | Multi-asset: history export, 7 swap nights, first study written | OD-54 | **DECIDED 2026-12-27** (operator): export for internal research and the swap correction; the study was approved and run once the same day: **NO-GO**; [details](#od-55) |
@@ -1938,6 +1939,22 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **The provider route** was open here and is decided in [OD-59](#od-59).
 - **Installed on 2026-12-28** with [v03.40.0-rc1](../evidence/deploy/V03400_RC1_DEPLOYMENT.json). **Open:** the review of the Figma states.
 
+<a id="od-65"></a>
+### OD-65 · [P1] Scalping PAPER: no entry at a price from before the decision, and three corrections of the data chain (2026-12-30)
+
+- **Operator decision (2026-12-30, written):** audit and correct, before the final release, the PAPER entry with a quote from before the decision, ticks with a time in the future, the event replay and the gateway; say whether they touch protocol 6 or recorded results; no old
+  study is repeated.
+- **The entry, protocol 7** (`SQ-XAU-SCALP-PAPER-07`, sha256 `d645bca1888badd9c47d098e46016d564f51efe442f621e9991ff697fbfe3871`): protocol 6 with one difference. A tick fills an entry only when it was made, by the broker's clock, and arrived here at least 0.25 s after the decision was stored. The moment is the end of the pass that reserved the entry: the recorded
+  reservation time is its start, and a slow pass decides up to 1.5 s later. An earlier tick never fills; without a later one the intent expires. A broker clock that runs up to 2 s ahead can still hide a slow delivery. The 0.25 s are the assumption of the recorded Raw cost profile, not a measurement.
+- **Does it touch protocol 6? Yes.** Counted in production on 2026-12-30, times only: 59 of its 199 entries (30 %) used a quote from before the decision, 151 (76 %) one from before 0.25 s after it. Protocol 4: 17 of 87, protocol 5: 5 of 21, protocol 1 (polled quotes): 4 of 27. These counts are measured from the start of the pass, so the true shares are at least this high. Such
+  an entry is a little too good, so the recorded results are if anything too favourable. They stay as recorded, are not computed again and are never pooled with protocol 7.
+- **Ticks from the future:** they are counted in every hour, such an hour is not good, and an activation is refused. None of the 243 recorded hours is concerned. An open position can still be closed, because the price itself is current.
+- **Event replay** (`techi-event-replay/2`): quotes of another feed are priced with our own spread and labelled modelled; a broken quote stays no price. No study used this replay on real data: no result is concerned.
+- **Gateway:** after a rewritten history, ticks of one millisecond keep the terminal's order. It concerned only the first moment of a new stream, in which nothing opens and an open position is already inconclusive. The correction needs a new gateway image, whose installation restarts both
+  terminals: a release of its own.
+- **Unchanged:** protocols 1 to 6 (text, sha256, behaviour), a running protocol 6, its configuration, limits, sizing, signals, exits, costs, sessions; every lock; Intraday and Fusion.
+- **Rollback:** an earlier release does not know protocol 7: it stops the experiment and protects open positions to their exit. Protocol 6 can then be activated again.
+
 <a id="od-64"></a>
 ### OD-64 · [P2] Intelligent Edge Discovery, cycle 2 (2026-12-30)
 
@@ -1946,8 +1963,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Needs its own decision:** a purchase, a licence, the quarantine, protected periods, a run that an earlier decision ties to an approval, a change of risk or of a running rule, an installation, DEMO or REAL.
 - **Unchanged by it:** OD-07, OD-44, OD-57, OD-63, the hold-outs, the count of trials, protocol 6, Fusion, two terminals. A closed family is not reopened by it. R013-EV is not repeated.
 - **Champion and challenger:** rules only, no code, while there is no candidate ([section 7](SF_EDGE_DISCOVERY_2.md#7-champion-and-challenger)).
-- **Not approved by it:** the run of T2 (approval by sha256) and the installation of the package.
-- **Result so far:** [SF_EDGE_DISCOVERY_2.md](SF_EDGE_DISCOVERY_2.md): no qualified candidate.
+- **Not approved by it:** the installation of the package. The run of T2 was approved on its own on 2026-12-30 by the plan's sha256 `3750796a…24a2`.
+- **Result:** [SF_EDGE_DISCOVERY_2.md](SF_EDGE_DISCOVERY_2.md): T2 ran once, NO-GO in all 4 units; closed without a variant. No qualified candidate.
 
 <a id="od-63"></a>
 ### OD-63 · [P2] Research access of the assistant and a map of economic feasibility (2026-12-30)
