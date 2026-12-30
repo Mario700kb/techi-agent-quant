@@ -99,9 +99,9 @@ def compose_files() -> list[Path]:
 
 
 def image_files() -> list[Path]:
-    """Dockerfiles and every helper file copied into an image from ``docker/``."""
-    return sorted({*_walk("Dockerfile*"), *(p for p in (ROOT / "docker").rglob("*") if p.is_file()
-                                              and p.suffix not in {".asc", ".txt"})})  # fmt: skip
+    """Dockerfiles and every helper file copied into an image from ``docker/``; not what Python compiled there while another test ran."""
+    return sorted({*_walk("Dockerfile*"), *(p for p in (ROOT / "docker").rglob("*") if p.is_file() and p.suffix not in {".asc", ".txt"}
+                                              and "__pycache__" not in p.parts)})  # fmt: skip
 
 
 # ---------------------------------------------------------------------------- 1. no DEMO authorization path
