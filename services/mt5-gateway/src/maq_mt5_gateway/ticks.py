@@ -211,7 +211,7 @@ class TickCollector:
             if times != sorted(times):
                 raise HistoryRevised
         except HistoryRevised:
-            fresh = sorted(t for t in read if t[0] > self._newest)
+            fresh = sorted((t for t in read if t[0] > self._newest), key=lambda t: t[0])  # by time only: inside one millisecond the terminal's order stands
             await self._reset("history_revised", forget=False)
             self._remember([t for t in read if t[0] <= self._newest])  # the later ones are offered again until they are served
         if not fresh:

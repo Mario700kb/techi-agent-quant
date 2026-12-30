@@ -175,6 +175,18 @@ async def test_a_rewritten_history_is_never_numbered_on() -> None:
     assert [at for _, at, _ in rig.served()] == [600, 700]
 
 
+async def test_after_a_rewritten_history_one_millisecond_keeps_the_order_of_the_terminal() -> None:
+    """Two ticks of one millisecond, 1005 and then 1001: the last price is 1001's, not that of the larger number."""
+    rig = Rig()
+    await rig.collector.read()
+    rig.terminal.kept.insert(0, (BASE * 1000, 999.0, 999.1))  # the terminal fills in something from before
+    for bid in (1005.0, 1001.0, 1003.0):
+        rig.terminal.kept.append((BASE * 1000 + 600, bid, bid + 0.1))
+    await rig.collector.read()
+    assert rig.collector.resets["history_revised"] == 1
+    assert rig.served() == [(1, 600, 1005.0), (2, 600, 1001.0), (3, 600, 1003.0)]
+
+
 async def test_ticks_of_an_unconfirmed_account_are_never_served() -> None:
     rig = Rig()
     await rig.collector.read()
