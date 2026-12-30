@@ -149,3 +149,25 @@ Audit of the first five, 2026-12-29:
 | A quarter of the analyses are partial | confirmed | 170, each with a failed call; NVIDIA 87, Gemini 36, DeepSeek 28, GPT 25, Claude 10 | failed calls by provider and kind |
 
 Nothing recorded was filled in afterwards. No limit, quorum, model or weight changed.
+
+## 11. The limit of tool calls
+
+OD-63, AQ #39, 2026-12-30. On the development line, not installed.
+
+**Found:** 40 calls for one answer, fixed in code. Two of the ten stored answers used all 40, and 35 calls of each were searches and single studies. The refusal reached the model as one word, was written nowhere, and also stopped
+`propose_recommendation`: neither answer stored one.
+
+| Part | Now |
+|---|---|
+| Reading in groups | `read_study` takes up to 12 ids. `search_studies` with `detail: "summary"` gives verdict, sample, figures and limits of many studies in one answer; the whole register fits into about three |
+| Filters | family, class, verdict, timeframe and instrument, one value or several |
+| Nothing is cut off in silence | `next_offset`, `not_read` and `unknown` name what is missing |
+| Kept calls | 6 of the 40 can only store recommendations and reviews (`service.STORES`). Reading never uses them up, a list of recommendations included |
+| The model knows | from ten calls on every answer says how many are left for reading; at zero it names the calls kept for storing |
+| Continuation | an answer that used its reading calls up, or its time, keeps the ids of the studies it read and did not read, and the first request. The chat offers "Continue the analysis"; only the operator starts it. The offer stays when a continuation fails, is stopped or the api restarts. What an answer read before it ran out of time is lost with its session and is listed as still to read |
+| Settings | "Tool calls in one answer" (20 to 80) and "Calls kept for recommendations" (0 to 10) |
+
+**Unchanged:** five minutes an answer, 30 messages an hour, 48 000 bytes a tool answer, 40 calls of the separate session that writes drafts, permissions, quotas, the licence rule (a COMEX record still gives its status only) and what that separate session may see. There is no new tool and
+no second register. 80 is a ceiling in code.
+
+**After a way back to an older release:** a settings document saved with the two new fields is refused there, and the assistant then closes its permissions until the settings are saved again. Nothing opens.

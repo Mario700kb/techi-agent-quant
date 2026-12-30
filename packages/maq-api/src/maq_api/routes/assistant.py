@@ -50,7 +50,7 @@ class ChatBody(_Body):
 class MessageBody(_Body):
     text: str = Field(min_length=1, max_length=service.MAX_MESSAGE)
     page: str | None = Field(default=None, max_length=120, pattern=r"^/[A-Za-z0-9/_\-]*$")
-    intent: Literal["session_review", "recommendations"] | None = None
+    intent: Literal["session_review", "recommendations", "continue"] | None = None
     session: date | None = None
     about: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     focus: str | None = Field(default=None, pattern=tools.CAMPAIGN)

@@ -38,6 +38,9 @@ PROFILES: Final[dict[str, dict[str, str]]] = {
                  "research": APPROVAL, "paper": APPROVAL},
 }  # fmt: skip
 MAX_QUOTA: Final = 50  # the form's range; the budgets, the queue and the statistical rules hold whatever is chosen
+#: tool calls of one answer. The operator chooses inside this range; the time limit, the messages an hour and every rule of a tool stay
+CALLS: Final = (20, 80)
+KEPT_CALLS: Final = (0, 10)
 CONCURRENT_JOBS: Final = (1, 2)
 JOB_TIMEOUTS: Final = (None,)  # the sandbox limit of the research worker, as it is: a job has no second limit to offer
 RETENTION_DAYS: Final = (7, 30, 90, 365)
@@ -85,6 +88,9 @@ class AssistantSettings(_Model):
     #: chosen by the operator; counted from the record, so deleting a draft or a chat gives nothing back
     drafts_per_day: int = Field(default=5, ge=0, le=MAX_QUOTA)
     tests_per_week: int = Field(default=5, ge=0, le=MAX_QUOTA)
+    #: ``kept_calls`` of them can only store or list a recommendation or a review: reading never uses them up
+    calls_per_answer: int = Field(default=40, ge=CALLS[0], le=CALLS[1])
+    kept_calls: int = Field(default=6, ge=KEPT_CALLS[0], le=KEPT_CALLS[1])
     job_timeout_minutes: None = None
     retention_days: Literal[7, 30, 90, 365] = 90
 
@@ -147,4 +153,5 @@ def options() -> dict[str, Any]:
         "permissions": {k: list(v) for k, v in CHOICES.items()}, "max_concurrent_jobs": list(CONCURRENT_JOBS),
         "job_timeout_minutes": list(JOB_TIMEOUTS), "retention_days": list(RETENTION_DAYS), "profiles": PROFILES,
         "drafts_per_day": {"min": 0, "max": MAX_QUOTA}, "tests_per_week": {"min": 0, "max": MAX_QUOTA},
+        "calls_per_answer": {"min": CALLS[0], "max": CALLS[1]}, "kept_calls": {"min": KEPT_CALLS[0], "max": KEPT_CALLS[1]},
     }  # fmt: skip

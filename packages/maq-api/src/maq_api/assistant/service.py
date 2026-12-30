@@ -10,7 +10,7 @@ import json
 import logging
 import threading
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
@@ -28,7 +28,7 @@ from maq_api.db.models import (
     StrategyDraft,
     new_id,
 )
-from maq_api.research import firewall
+from maq_api.research import firewall, knowledge
 from maq_api.security import audit
 
 log = logging.getLogger(__name__)
@@ -37,7 +37,11 @@ MAX_MESSAGE: Final = 8000
 MAX_ANSWER: Final = 60_000
 TURNS_PER_HOUR: Final = 30
 TURN_SECONDS: Final = 300
-TOOL_CALLS: Final = 40
+#: what the kept calls of an answer are for (``AssistantSettings.kept_calls``)
+STORES: Final = ("propose_recommendation", "save_session_review")
+BRIEF_CALLS: Final = 40  # of the separate session that writes a draft: no setting changes it
+TELL_CALLS_LEFT: Final = 10  # from here on an answer of a tool says how many calls are left
+MAX_REFUSED: Final = 20  # refusals of one answer that are shown: a client that goes on asking fills nothing
 KEPT_TURNS: Final = 20
 MAX_EVENTS: Final = 5000
 LIMIT_UNKNOWN: Final = timedelta(hours=1)  # a limit without a reset time is asked again after this
@@ -64,6 +68,9 @@ KIND_RULE: Final = {
     tools.GENERAL: """This is the operator's one chat for the whole platform: analysis, research and follow-up happen here, never send the operator to a new chat.
 - For a session or a period use the period tools: they count every position, the status tools show only what is recent. Never add up protocols,
   experiments, evidence classes or the two ledgers.
+- Read in groups: search_studies with detail "summary" gives verdict, sample, figures and limits of many studies at once, read_study takes up to 12 ids.
+  An answer has a limited number of tool calls and five minutes. When a tool answers tool_limit, stop reading: store what the evidence already supports,
+  then say plainly what you did not read. The operator can let you go on in the next message.
 - Before you speak about an idea, a protocol or a past test, use search_studies and read_study, and name the study. Keep apart: a tested strategy, a
   tested mechanism, a variant, an untested idea, an invalid or synthetic test, a historical replay and a PAPER result.
 - You never write the rules of a strategy yourself, because you see results. For a new one use propose_research_brief: the operator confirms it, a
@@ -84,6 +91,9 @@ then store the review once with save_session_review.""",
 the period results and refusals of Scalping and Intraday, get_fusion_diagnostics, campaigns, lessons and search_studies. Cover system, trading analysis,
 strategy ideas and research method only where you find evidence. Store each supported improvement with propose_recommendation, most important first, at most
 five. If nothing is supported by evidence, say exactly that and store nothing.""",
+    "continue": """Go on with the analysis your last answer could not finish. First read what is still missing, in groups, then finish the analysis and store
+what the evidence supports. A study is read in full only when its text is still in this conversation: if it is not, read it again.
+{unfinished}""",
 }  # fmt: skip
 
 
@@ -106,6 +116,13 @@ class Turn:
     refused: list[str] = field(default_factory=list)
     tasks: list[str] = field(default_factory=list)
     calls: int = 0
+    stored: int = 0  # of them, those of ``STORES``
+    used_up: bool = False  # no call for reading is left
+    read: list[str] = field(default_factory=list)  # studies this answer read in full
+    unread: list[str] = field(default_factory=list)  # studies asked for after the limit
+    #: what the analysis is about: ``asked`` (seq of the operator's message), ``intent``, ``session``; and, in a continuation, the ``limit`` it goes on from
+    began: dict[str, Any] = field(default_factory=dict)
+    before: dict[str, Any] | None = None
     draft: str | None = None
     brief: str | None = None  # the task whose separate session this is: no chat of the operator holds it
     events: list[dict[str, Any]] = field(default_factory=list)
@@ -260,15 +277,20 @@ class Assistant:
         try:
             seq = int(db.scalar(select(func.max(AssistantMessage.seq)).where(AssistantMessage.conversation_id == chat.id)) or 0)
             db.add(AssistantMessage(conversation_id=chat.id, seq=seq + 1, role="operator", text=text, status="complete", turn_id=turn.id))
+            turn.began = {"asked": seq + 1, "intent": intent, "session": str(session) if session else None}
+            if intent == "continue":
+                turn.before = _unfinished(db, chat.id, seq)
+                turn.began, turn.unread = {k: turn.before[k] for k in turn.began}, list(turn.before["unread"])
             db.add(AssistantMessage(id=turn.message_id, conversation_id=chat.id, seq=seq + 2, role="assistant", text="", status="streaming",
-                                    turn_id=turn.id))  # fmt: skip
+                                    turn_id=turn.id, details={"limit": turn.before} if turn.before else None))  # fmt: skip
             chat.updated_at = datetime.now(UTC)
             if seq == 0 and chat.title == NEW_TITLE:
                 chat.title = " ".join(text.split())[:80] or NEW_TITLE
+            rest = _rest(db, chat.id, turn.before) if turn.before else ""
             told = "\n\n".join(filter(None, (
                 _news(db, chat.id, seq), _about(task) if task is not None else None,
                 f"The open research campaign on the page: {focus}" if focus and settings.context_scope != "none" else None,
-                INTENTS[intent].format(session=f" ({session})" if session else " (the latest one)") if intent else None, text)))  # fmt: skip
+                INTENTS[intent].format(session=f" ({session})" if session else " (the latest one)", unfinished=rest) if intent else None, text)))  # fmt: skip
             request = self._request(settings, chat, turn, told, page, earlier(db, chat.id, seq))
             db.commit()  # the thread writes the answer into these rows
         except BaseException:
@@ -380,14 +402,29 @@ class Assistant:
     def _request(self, settings: config.AssistantSettings, chat: AssistantConversation, turn: Turn, text: str,
                  page: str | None, history: str = "", brief: dict[str, Any] | None = None) -> connection.TurnRequest:  # fmt: skip
         call = tools.Call(self.ctx, chat.kind, chat.id, turn.actor, turn.cancelled, brief)
+        stores = brief is None and settings.permissions.recommendations != config.OFF
+        limit, kept = settings.calls_per_answer if brief is None else BRIEF_CALLS, settings.kept_calls if stores else 0
+
+        def left(name: str) -> int:
+            """Calls left for this tool. Those kept for storing are not there for reading."""
+            return limit - turn.calls - (0 if name in STORES else max(0, kept - turn.stored))
 
         def call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             if turn.cancelled.is_set() or turn.status in TERMINAL:  # a stopped answer prepares nothing any more
                 return {"content": [{"type": "text", "text": '{"refused":"cancelled"}'}], "isError": True}
-            if turn.calls >= TOOL_CALLS:
-                return {"content": [{"type": "text", "text": '{"refused":"tool_limit"}'}], "isError": True}
             shown = name if name in tools.BY_NAME else "unknown"
+            if left(name) <= 0:
+                turn.used_up = True
+                if name == "read_study":
+                    turn.unread += [i for i in _ids(arguments) if i not in turn.unread]
+                if len(turn.refused) < MAX_REFUSED:
+                    turn.refused.append(shown)
+                    turn.emit("tool", name=shown, state="refused")
+                then = "" if brief is not None else f"{_kept(left)} Say what was not read; the operator can let you go on."
+                message = f"this answer may use {limit} tool calls and none is left for this one.{then}"
+                return {"content": [{"type": "text", "text": json.dumps({"refused": "tool_limit", "message": message})}], "isError": True}
             turn.calls += 1
+            turn.stored += name in STORES
             turn.emit("tool", name=shown, state="started")
             asked = json.dumps([name, arguments], sort_keys=True, default=str)
             answer = turn.known.get(asked) or mcp.answer(call, name, arguments)
@@ -401,6 +438,13 @@ class Assistant:
             if task is not None:
                 turn.tasks.append(task)
                 turn.emit("task", task_id=task)
+            if name == "read_study" and not answer["isError"]:
+                turn.read += [i for i in _read_ids(answer) if i not in turn.read]
+            n = max(0, left("read_study"))
+            turn.used_up = turn.used_up or n == 0
+            if brief is None and n <= TELL_CALLS_LEFT:
+                told = {"calls_left_for_reading": n, "note": (_kept(left) if n == 0 else "").strip() or None}
+                return {**answer, "content": [*answer["content"], {"type": "text", "text": json.dumps(told)}]}
             return answer
 
         language = {"en": "Answer in English.", "sq": "Answer in Albanian."}.get(settings.language, "Answer in the language of the question.")
@@ -474,7 +518,7 @@ class Assistant:
                 with self.ctx.database.session() as db:
                     db.execute(update(AssistantMessage).where(AssistantMessage.id == turn.message_id).values(
                         text=text, status="failed" if status == "timeout" else status,
-                        details={"tools": turn.tools, "refused": turn.refused, "tasks": turn.tasks}))  # fmt: skip
+                        details={"tools": turn.tools, "refused": turn.refused, "tasks": turn.tasks, **_stopped(turn, status, session)}))  # fmt: skip
                     if session:
                         db.execute(update(AssistantConversation).where(AssistantConversation.id == turn.conversation_id).values(runtime_session=session))
         except Exception:
@@ -523,6 +567,59 @@ class Assistant:
             log.exception("assistant start-up clean-up failed")
         if connection.CONNECTION_RELEASED and self.runtime is not None:
             threading.Thread(target=self.watch, name="assistant-watch", daemon=True).start()
+
+
+def _ids(arguments: dict[str, Any]) -> list[str]:
+    """The studies a refused call asked for: only ids of the register, never a text of the client."""
+    asked = arguments.get("ids") or [arguments.get("id")]
+    try:
+        known = {r.id for r in knowledge.load()}
+    except knowledge.KnowledgeError:
+        return []
+    return [i for i in dict.fromkeys(x for x in asked if isinstance(x, str)) if i in known] if isinstance(asked, list) else []
+
+
+def _read_ids(answer: dict[str, Any]) -> list[str]:
+    data = json.loads(answer["content"][0]["text"])["data"]
+    return [str(r["id"]) for r in data.get("records", [data])]
+
+
+def _kept(left: Callable[[str], int]) -> str:
+    n = max(0, left(STORES[0]))
+    return f" {n} calls are left for {' and '.join(STORES)} only: store what the evidence supports now." if n else ""
+
+
+def _stopped(turn: Turn, status: str, session: str | None) -> dict[str, Any]:
+    """Kept with an answer that a limit cut short, so that the next message can go on from there; a continuation that did not end keeps the
+    offer it came from. What an answer read is lost with the client's session: such a study is to be read again."""
+    failed = turn.before is not None and status != "complete"
+    if not turn.used_up and status != "timeout" and not failed:
+        return {}
+    earlier = turn.before or {"read": [], "kind": "calls"}
+    read = list(dict.fromkeys([*earlier["read"], *(turn.read if session else [])]))
+    unread = list(dict.fromkeys([*turn.unread, *([] if session else turn.read)]))
+    kind = "time" if status == "timeout" else "calls" if turn.used_up else earlier["kind"]
+    return {"limit": {**turn.began, "kind": kind, "calls": turn.calls, "read": read, "unread": [i for i in unread if i not in read]}}
+
+
+def _unfinished(db: Session, conversation_id: str, seq: int) -> dict[str, Any]:
+    """The limit the last answer was cut short by."""
+    m = AssistantMessage
+    row = db.scalar(select(m).where(m.conversation_id == conversation_id, m.role == "assistant", m.seq <= seq).order_by(m.seq.desc()).limit(1))
+    limit = (row.details or {}).get("limit") if row is not None else None
+    if not limit:
+        raise Refused(409, "nothing_to_continue", "the last answer was not cut short by a limit")
+    return dict(limit)
+
+
+def _rest(db: Session, conversation_id: str, limit: dict[str, Any]) -> str:
+    """The first request again, in the operator's and the server's own words, and ids of studies: no text of the client."""
+    m = AssistantMessage
+    asked = db.scalar(select(m.text).where(m.conversation_id == conversation_id, m.role == "operator", m.seq == limit["asked"]))
+    work = INTENTS[limit["intent"]].format(session=f" ({limit['session']})" if limit["session"] else " (the latest one)") if limit["intent"] else None
+    return "\n".join(filter(None, (
+        f"Studies read in full so far: {', '.join(limit['read']) or 'none'}.", f"Still to read: {', '.join(limit['unread']) or 'none recorded'}.",
+        f"The working instruction of the analysis: {work}" if work else None, f"The operator's question was: {asked}" if asked else None)))  # fmt: skip
 
 
 def _task_of(answer: dict[str, Any]) -> str | None:
@@ -646,4 +743,5 @@ def _messages(rows: list[AssistantMessage]) -> Iterator[dict[str, Any]]:
     for m in rows:
         details = m.details or {}
         yield {"id": m.id, "seq": m.seq, "role": m.role, "text": m.text, "at": m.at, "status": m.status,
-               "tools": details.get("tools") or [], "refused": details.get("refused") or [], "tasks": details.get("tasks") or []}  # fmt: skip
+               "tools": details.get("tools") or [], "refused": details.get("refused") or [], "tasks": details.get("tasks") or [],
+               "limit": {k: details["limit"][k] for k in ("kind", "calls", "read", "unread")} if details.get("limit") else None}  # fmt: skip

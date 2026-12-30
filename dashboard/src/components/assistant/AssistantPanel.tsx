@@ -156,7 +156,8 @@ export function AssistantPanel({ state, failed, onRetry, page, phone, columns, f
             : at === "tasks" ? <div className="min-h-0 relative flex-1 overflow-y-auto p-4">{taskList}</div>
               : at === "recommendations" ? <Recommendations desk={desk} note={note} onNote={(id) => onMemory({ note: id })} onSay={say} cannot={cannot} wide={columns} work={work} />
                 : selected === null ? <div className="min-h-0 relative flex-1 overflow-y-auto p-4">{why || <NewChat cannot={cannot !== null} onSay={say} onExample={(text) => { onMemory({ draft: text }); field.current?.focus(); }} />}</div>
-                  : <Conversation key={selected} query={conversation} live={turn.live?.conversation === selected ? turn.live : null} onRetry={turn.retry} tasks={work} desk={desk} foot={why} />}
+                  : <Conversation key={selected} query={conversation} live={turn.live?.conversation === selected ? turn.live : null} onRetry={turn.retry} tasks={work} desk={desk} foot={why}
+                      onContinue={cannot !== null || send.isPending ? null : () => say({ text: t("Continue the analysis."), intent: "continue" })} />}
 
           {writing && (
             <p role="status" data-testid="assistant-background" className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-2 text-xs text-ink-2"><StatusDot tone="info" />{t(writing.status === "queued" ? "A research session waits to start; it will write one draft." : "A separate research session is writing one draft.")}{writing.started_at && <Timestamp iso={writing.started_at} />}
@@ -307,7 +308,9 @@ function ToolLines({ tools, names }: { tools: LiveTurn["tools"]; names: Assistan
   );
 }
 
-function Conversation({ query, live, onRetry, tasks, desk, foot }: {
+function Conversation({ query, live, onRetry, tasks, desk, foot, onContinue }: {
+  /** null: nothing can be sent now */
+  onContinue: (() => void) | null;
   foot: ReactNode; query: ReturnType<typeof useAssistantConversation>; live: LiveTurn | null; onRetry: () => void; tasks: AssistantTask[] | undefined; desk: Desk;
 }) {
   const t = useT();
@@ -347,6 +350,8 @@ function Conversation({ query, live, onRetry, tasks, desk, foot }: {
     );
   };
   const end = live ? TURN_END[live.status] : undefined;
+  // the last answer, when a limit cut it short: what the server recorded, never read out of the text
+  const short = messages.filter((m) => m.role !== "notice").at(-1)?.limit;
   return (
     // ``relative`` on every scroller here: a visually hidden line is placed absolutely, and without it such a line makes the whole document longer
     <div ref={box} className="min-h-0 relative flex-1 overflow-y-auto p-4" tabIndex={0} role="log" aria-label={t("Conversation")} aria-live="off"
@@ -369,6 +374,9 @@ function Conversation({ query, live, onRetry, tasks, desk, foot }: {
       {live && (end || live.error) && <p className="mt-2 text-xs text-amber-300">{end ? t(end) : t("This answer failed.")}{live.error && ` ${REASON[live.error] ? t(REASON[live.error]!) : `(${live.error})`}`}</p>}
       {live?.link === "retrying" && <p role="status" className="mt-2 text-xs text-amber-300">{t("The connection was interrupted. It is taken up again from the last received part…")}</p>}
       {live?.link === "lost" && <div className="mt-2"><Notice tone="warn" title="The answer could not be followed"><span className="flex flex-wrap items-center gap-3">{t("It may still be running on the server.")}<Button onClick={onRetry}><T>Reconnect</T></Button></span></Notice></div>}
+      {short && (!live || end || live.status === "complete") && <div className="mt-3"><Notice tone="info" title="The analysis may not be finished">
+        <span className="flex flex-wrap items-center gap-3">{t(short.kind === "time" ? "The answer reached its time limit." : "The answer used its tool calls.")}{short.unread.length > 0 && ` ${t("Studies not read: {n}.", { n: short.unread.length })}`}
+          <Button disabled={!onContinue} onClick={() => onContinue?.()}><T>Continue the analysis</T></Button></span></Notice></div>}
       {others.length > 0 && <div className="mt-3 space-y-2">{cards(others, "")}</div>}
       {foot && <div className="mt-4">{foot}</div>}
       <span role="status" className="sr-only">{live && !end && live.status !== "complete" ? t("The assistant is answering") : ""}</span>

@@ -310,7 +310,7 @@
   {
    "recommendation_id": "a46a6adae7da47d5a76c8f7c891810d4",
    "issue": "AQ #38",
-   "reviewed": "2026-12-29",
+   "reviewed": "2026-12-30",
    "verdict": "partly_confirmed",
    "findings": [
     {
@@ -328,9 +328,10 @@
     "Before a draft is written the card shows the studies, the baseline, that the work is exploratory, what is new and a closed family."
    ],
    "not_done": [
-    "The session that writes the rules still sees no result. OD-57 stays: a closed family needs its own decision."
+    "The session that writes the rules still sees no result. OD-57 stays: a closed family needs its own decision.",
+    "A measured baseline of cost against movement is written as a protocol (SF_FEASIBILITY_MAP.md). It has not run and shows no advantage."
    ],
-   "waits_for_operator": null,
+   "waits_for_operator": "Approve or refuse the one run of the feasibility map by the sha256 of its plan.",
    "commits": [
     "106c2bbb"
    ],

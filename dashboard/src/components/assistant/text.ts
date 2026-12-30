@@ -69,6 +69,7 @@ export const REASON: Record<string, string> = {
   not_accepted: "Only an accepted recommendation has an outcome.",
   already_registered: "These rules are registered already. Ask for a backtest of the registered version instead.",
   paid_campaign: "This campaign can use the paid API. Resume it on its own page.",
+  nothing_to_continue: "The last answer was not cut short by a limit.",
   chat_closed: "An earlier research chat can only be read. Start a new chat.",
 };
 /** Why a task failed or waits (``reason``). */

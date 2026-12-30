@@ -12,10 +12,11 @@ The file is read at the first call, never at import: a broken register raises ``
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
@@ -26,6 +27,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 FORMAT: Final = "techi-knowledge-register/1"
 FILE: Final = Path(__file__).with_name("knowledge_register.json")
 MAX_LIMIT: Final = 100
+MAX_BYTES: Final = 40_000  # of several records in one answer; the rest is named, never cut off in silence
+MAX_READ: Final = 12
 
 Family = Literal["scalping", "intraday", "fusion", "strategy_factory", "learning", "comex", "multi_asset", "volatility",
                  "edge_discovery", "decision_intelligence", "crypto", "data", "platform"]  # fmt: skip
@@ -40,7 +43,8 @@ Term = Literal["agent_votes", "breakout", "calendar", "candle", "carry", "cross_
                "session_time", "stop_distance", "trend_following", "volatility_compression", "volatility_expansion",
                "volatility_level"]  # fmt: skip
 Timeframe = Literal["M1", "M5", "M15", "H1", "H4", "D1"]
-_SYMBOL: Final = "XAUUSD|EURUSD|USDJPY|US500|DE40|XTIUSD|BTCUSDT|ETHUSDT"
+SYMBOLS: Final = ("XAUUSD", "EURUSD", "USDJPY", "US500", "DE40", "XTIUSD", "BTCUSDT", "ETHUSDT")
+_SYMBOL: Final = "|".join(SYMBOLS)
 
 FAMILIES: Final[tuple[str, ...]] = get_args(Family)
 CLASSES: Final[tuple[str, ...]] = get_args(Class)
@@ -262,9 +266,38 @@ def _one_of(
     return found
 
 
+Asked = str | Sequence[str] | None
+
+
+def _some_of(name: str, values: Asked, allowed: tuple[str, ...], change: Callable[[str], str]) -> frozenset[str]:
+    """One value or several of a filter; empty = the filter is not used."""
+    asked = (values,) if values is None or isinstance(values, str) else values
+    return frozenset(v for v in (_one_of(name, one, allowed, change) for one in asked) if v is not None)
+
+
 def _row(record: Record) -> dict[str, Any]:
     return {"id": record.id, "title": record.title, "class": record.cls, "status": record.status, "date": record.date,
             "family": record.family}  # fmt: skip
+
+
+def summary(record: Record) -> dict[str, Any]:
+    """What a comparison of studies needs, from the record itself; a record that gives its status only stays that way."""
+    if record.visibility == "status_only":
+        return read(record.id)
+    have = record.model_dump(mode="json", by_alias=True, include={"status_text", "instrument", "timeframes", "mechanism_terms", "period", "sample",
+                                                                 "limits", "does_not_say", "live_tool"})  # fmt: skip
+    figures = [f"{f.name}: {f.value} {f.unit}" for f in record.figures]
+    return {**_row(record), **{k: v for k, v in have.items() if v}, **({"figures": figures} if figures else {})}
+
+
+def _fitting(rows: Sequence[dict[str, Any]]) -> int:
+    """How many of ``rows`` one answer can hold: at least one."""
+    size = 0
+    for n, row in enumerate(rows):
+        size += len(json.dumps(row).encode()) + 2
+        if size > MAX_BYTES and n:
+            return n
+    return len(rows)
 
 
 def _newest(records: Iterable[Record]) -> list[Record]:
@@ -272,19 +305,24 @@ def _newest(records: Iterable[Record]) -> list[Record]:
 
 
 def search(
-    text: str | None = None, family: str | None = None, cls: str | None = None, status: str | None = None,
-    timeframe: str | None = None, limit: int = 20,
+    text: str | None = None, family: Asked = None, cls: Asked = None, status: Asked = None,
+    timeframe: Asked = None, limit: int = 20, instrument: Asked = None, offset: int = 0, summaries: bool = False,
 ) -> dict[str, Any]:  # fmt: skip
-    """The records that fit, newest first: ``{"total", "rows", "partial"}``.
+    """The records that fit, newest first: ``{"total", "rows", "partial", "next_offset"}``.
+
+    A filter takes one value or several (any of them). ``summaries``: every row with its verdict, sample, figures and limits.
+    ``next_offset`` is where the next part starts, None at the end.
 
     Every word of ``text`` must be there. When no record has them all, the records with the most of them come back and
     ``partial`` is true. An unknown filter value is a ``ValueError``, never an empty answer."""
-    family = _one_of("family", family, FAMILIES, str.lower)
-    cls = _one_of("class", cls, CLASSES, str.lower)
-    status = _one_of("status", status, STATUSES, lambda s: re.sub(r"[\s-]+", "_", s.upper()))
-    timeframe = _one_of("timeframe", timeframe, TIMEFRAMES, str.upper)
-    found = [r for r in load() if (family is None or r.family == family) and (cls is None or r.cls == cls)
-             and (status is None or r.status == status) and (timeframe is None or timeframe in r.timeframes)]  # fmt: skip
+    families = _some_of("family", family, FAMILIES, str.lower)
+    classes = _some_of("class", cls, CLASSES, str.lower)
+    verdicts = _some_of("status", status, STATUSES, lambda s: re.sub(r"[\s-]+", "_", s.upper()))
+    frames = _some_of("timeframe", timeframe, TIMEFRAMES, str.upper)
+    symbols = _some_of("instrument", instrument, SYMBOLS, str.upper)
+    found = [r for r in load() if (not families or r.family in families) and (not classes or r.cls in classes)
+             and (not verdicts or r.status in verdicts) and (not frames or not frames.isdisjoint(r.timeframes))
+             and (not symbols or not symbols.isdisjoint((r.instrument or "").split(", ")))]  # fmt: skip
     asked = f" {_fold(text or '')} "
     wanted: set[str] = set()
     for phrase, statuses in _STATUS_PHRASES:
@@ -302,11 +340,16 @@ def search(
         best = max(scores.values(), default=0)
         partial = 0 < best < len(tokens)
         found = [r for r in found if best and scores[r.id] == best]
-    rows = _newest(found)
+    start = max(0, int(offset))
+    part = _newest(found)[start : start + max(1, min(int(limit), MAX_LIMIT))]
+    rows = [summary(r) if summaries else _row(r) for r in part]
+    rows = rows[: _fitting(rows)]
+    end = start + len(rows)
     return {
-        "total": len(rows),
-        "rows": [_row(r) for r in rows[: max(1, min(int(limit), MAX_LIMIT))]],
+        "total": len(found),
+        "rows": rows,
         "partial": partial,
+        "next_offset": end if rows and end < len(found) else None,
     }
 
 
@@ -320,6 +363,16 @@ def read(record_id: str) -> dict[str, Any]:
                 "sources": sorted({s.path for s in record.sources}), "related": list(record.related),
                 "visibility": record.visibility}  # fmt: skip
     return record.model_dump(mode="json", by_alias=True)
+
+
+def read_many(record_ids: Sequence[str]) -> dict[str, Any]:
+    """Several records as ``read`` gives each: ``{"records", "unknown", "not_read"}``. What did not fit is named in ``not_read``."""
+    wanted = list(dict.fromkeys(record_ids))
+    known = {r.id for r in load()}
+    ids = [i for i in wanted if i in known]
+    found = [read(i) for i in ids[:MAX_READ]]
+    n = _fitting(found)
+    return {"records": found[:n], "unknown": [i for i in wanted if i not in known], "not_read": ids[n:]}
 
 
 def related_to(

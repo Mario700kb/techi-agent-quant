@@ -230,6 +230,26 @@ describe("the approval card", () => {
 });
 
 describe("one chat", () => {
+  it("goes on with an analysis that a limit cut short, only when the operator asks", async () => {
+    const limit = { kind: "calls", calls: 40, read: ["a.one"], unread: ["a.two", "a.three"] };
+    const calls = serve({ ...assistantRoutes(READY_STATE), ...chatWith([{ limit }, { role: "notice", text: "A notice of the server." }]) }, { "POST conversations/c1/messages": () => json({ turn_id: "t9" }) });
+    renderApp("/");
+    const p = await openChat();
+    expect(await p.findByText("The analysis may not be finished")).toBeInTheDocument();
+    expect(p.getByText(/The answer used its tool calls\./)).toHaveTextContent("Studies not read: 2.");
+    expect(of(calls, "POST", "conversations/c1/messages")).toEqual([]); // never by itself
+    await userEvent.click(p.getByRole("button", { name: "Continue the analysis" }));
+    await waitFor(() => expect(of(calls, "POST", "conversations/c1/messages").map((c) => c.body)).toEqual([{ text: "Continue the analysis.", intent: "continue", page: "/" }]));
+  });
+
+  it("offers no continuation for an older answer or a finished one", async () => {
+    serve({ ...assistantRoutes(READY_STATE), ...chatWith([{ limit: { kind: "time", calls: 12, read: [], unread: [] } }, { text: "All of it." , limit: null }]) });
+    renderApp("/");
+    const p = await openChat();
+    expect(await p.findByText("All of it.")).toBeInTheDocument();
+    expect(p.queryByText("The analysis may not be finished")).not.toBeInTheDocument();
+  });
+
   it("shows refused tools as refused also after a reload", async () => {
     serve({ ...assistantRoutes(READY_STATE), ...chatWith([{ tools: ["get_scalping_status"], refused: ["get_terminals"] }]) });
     renderApp("/");
@@ -528,13 +548,18 @@ describe("settings", () => {
     fireEvent.change(drafts, { target: { value: "99" } });
     expect(form.getByRole("button", { name: "Save settings" })).toBeDisabled();
     fireEvent.change(drafts, { target: { value: "3" } });
+    const calls1 = form.getByLabelText("Tool calls in one answer"), kept = form.getByLabelText("Calls kept for recommendations");
+    expect([calls1, kept].map((x) => (x as HTMLInputElement).value)).toEqual(["40", "6"]);
+    fireEvent.change(calls1, { target: { value: "81" } });
+    expect(form.getByRole("button", { name: "Save settings" })).toBeDisabled();
+    fireEvent.change(calls1, { target: { value: "60" } });
     await userEvent.click(form.getByRole("radio", { name: /^Research & Development/ }));
     await userEvent.click(form.getByRole("button", { name: "Save settings" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Save the AI Assistant settings?" }));
     await userEvent.type(dialog.getByLabelText("Password"), "secret");
     await userEvent.type(dialog.getByLabelText("Authenticator code"), "123456");
     await userEvent.click(dialog.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(of(calls, "PUT", "settings").map((c) => c.body)).toEqual([{ settings: { ...SETTINGS.settings, drafts_per_day: 3, permissions: PROFILES.research }, base_version: 3, password: "secret", code: "123456" }]));
+    await waitFor(() => expect(of(calls, "PUT", "settings").map((c) => c.body)).toEqual([{ settings: { ...SETTINGS.settings, drafts_per_day: 3, calls_per_answer: 60, permissions: PROFILES.research }, base_version: 3, password: "secret", code: "123456" }]));
   });
 });
 

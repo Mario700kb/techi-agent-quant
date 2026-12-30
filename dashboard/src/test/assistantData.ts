@@ -28,11 +28,11 @@ export const READY_STATE: AssistantState = {
 export const SETTINGS: AssistantSettingsView = {
   schema: "techi-assistant-settings/1", version: 3, profile: "operator", quotas: QUOTAS,
   settings: { enabled: false, connection_method: "claude_code_subscription", model: null, reasoning: "high", language: "dashboard", context_scope: "page_and_modules", api_fallback: false,
-    permissions: PROFILES.operator, max_concurrent_jobs: 1, job_timeout_minutes: null, retention_days: 90, drafts_per_day: 5, tests_per_week: 5 },
+    permissions: PROFILES.operator, max_concurrent_jobs: 1, job_timeout_minutes: null, retention_days: 90, drafts_per_day: 5, tests_per_week: 5, calls_per_answer: 40, kept_calls: 6 },
   options: { connection_method: ["claude_code_subscription", "mcp_client", "anthropic_api"], connection_method_locked: { anthropic_api: "api_billing_not_released" }, model: [], reasoning: ["low", "medium", "high", "xhigh"],
     language: ["dashboard", "en", "sq"], context_scope: ["page_and_modules", "none"], profiles: PROFILES,
     permissions: { system: ["off", "allowed"], trading: ["off", "allowed"], record: ["off", "allowed"], drafts: ["off", "allowed"], recommendations: ["off", "allowed"], research: ["off", "approval"], paper: ["off", "approval"] },
-    max_concurrent_jobs: [1, 2], job_timeout_minutes: [null], retention_days: [7, 30, 90, 365], drafts_per_day: { min: 0, max: 50 }, tests_per_week: { min: 0, max: 50 } },
+    max_concurrent_jobs: [1, 2], job_timeout_minutes: [null], retention_days: [7, 30, 90, 365], calls_per_answer: { min: 20, max: 80 }, kept_calls: { min: 0, max: 10 }, drafts_per_day: { min: 0, max: 50 }, tests_per_week: { min: 0, max: 50 } },
   locked: { api_fallback: "api_billing_not_released", orders: "locked_in_code" }, connection: CLOSED_STATE.connection,
   diagnostics: { tools: 22, last_test_at: null, paid_api_usage: "off", session_storage: "server", conversations: 0, checks: [{ name: "server_switch", ok: true, code: "on" }, { name: "connection", ok: false, code: "provider_terms_open" }] },
   reauth_expires_at: null, reauth_window_seconds: 300,

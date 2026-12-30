@@ -21,7 +21,7 @@ const equal = (a: Record<string, string>, b: Record<string, string>) => Object.k
 /** The names of the settings, for the list of what is not saved yet. */
 export const SETTING: Record<keyof AssistantSettings, string> = {
   enabled: "Global chat", connection_method: "Connection method", model: "Model", reasoning: "Reasoning", language: "Conversation language", context_scope: "Context scope", api_fallback: "API fallback",
-  permissions: "Permissions", max_concurrent_jobs: "Concurrent research jobs", job_timeout_minutes: "Job timeout", retention_days: "Conversation retention", drafts_per_day: "Drafts in 24 hours", tests_per_week: "Counted tests in 7 days",
+  permissions: "Permissions", max_concurrent_jobs: "Concurrent research jobs", job_timeout_minutes: "Job timeout", retention_days: "Conversation retention", drafts_per_day: "Drafts in 24 hours", tests_per_week: "Counted tests in 7 days", calls_per_answer: "Tool calls in one answer", kept_calls: "Calls kept for recommendations",
 };
 
 export function AssistantSettingsPage() {
@@ -72,6 +72,18 @@ function SelectField({ label, value, choices, onChange, hint, row = false }: { l
 /** One limit: what is used now, and the value that will hold after saving. */
 function QuotaField({ label, quota, value, range, onChange }: { label: string; quota: AssistantQuota; value: number; range: { min: number; max: number }; onChange: (value: number) => void }) {
   const t = useT();
+  return (
+    <div className="space-y-2">
+      {quota.limit > 0 ? <Meter label={label} used={quota.used} limit={quota.limit} format={String} note="used" />
+        : <p className="flex justify-between gap-3 text-[13px] text-ink-3"><span>{t(label)}</span><span className="num">{t("{n} used, none allowed", { n: quota.used })}</span></p>}
+      <NumberField name="Limit" label={`${t(label)}: ${t("Limit")}`} value={value} range={range} hint="A whole number from {min} to {max}. 0 allows none." onChange={onChange} />
+    </div>
+  );
+}
+
+/** A whole number inside the range of the server. */
+function NumberField({ name, label, value, range, hint, onChange }: { name: string; label: string; value: number; range: { min: number; max: number }; hint: string; onChange: (value: number) => void }) {
+  const t = useT();
   const id = useId();
   const [text, setText] = useState(String(value));
   useEffect(() => { if (!Number.isNaN(value)) setText((now) => (Number(now) === value ? now : String(value))); }, [value]); // discarded or loaded again
@@ -79,12 +91,10 @@ function QuotaField({ label, quota, value, range, onChange }: { label: string; q
   const bad = text.trim() === "" || !Number.isInteger(n) || n < range.min || n > range.max;
   return (
     <div className="space-y-2">
-      {quota.limit > 0 ? <Meter label={label} used={quota.used} limit={quota.limit} format={String} note="used" />
-        : <p className="flex justify-between gap-3 text-[13px] text-ink-3"><span>{t(label)}</span><span className="num">{t("{n} used, none allowed", { n: quota.used })}</span></p>}
-      <label htmlFor={id} className="flex items-center justify-between gap-3 text-[13px] text-ink">{t("Limit")}
-        <input id={id} type="number" inputMode="numeric" min={range.min} max={range.max} step={1} value={text} aria-label={`${t(label)}: ${t("Limit")}`} aria-invalid={bad || undefined} aria-describedby={`${id}-range`}
+      <label htmlFor={id} className="flex items-center justify-between gap-3 text-[13px] text-ink">{t(name)}
+        <input id={id} type="number" inputMode="numeric" min={range.min} max={range.max} step={1} value={text} aria-label={label} aria-invalid={bad || undefined} aria-describedby={`${id}-range`}
           onChange={(e) => { setText(e.target.value); onChange(e.target.value.trim() === "" ? Number.NaN : Number(e.target.value)); }} className={cx(BOX, "max-w-24 border-field bg-surface-2 text-right focus:border-action focus:outline-none", bad && "border-rose-500")} /></label>
-      <p id={`${id}-range`} className={cx("text-xs", bad ? "text-rose-500" : "text-ink-3")}>{t("A whole number from {min} to {max}. 0 allows none.", range)}</p>
+      <p id={`${id}-range`} className={cx("text-xs", bad ? "text-rose-500" : "text-ink-3")}>{t(hint, range)}</p>
     </div>
   );
 }
@@ -131,7 +141,7 @@ function Settings({ view, checked, reading, onRead }: { view: AssistantSettingsV
   const named = (values: string[], words: Record<string, string>): Choice[] => values.map((v) => ({ value: v, label: t(words[v] ?? v) }));
   const timeout = (n: number | null) => (n === null ? t("Existing research limits") : t("{n} min", { n }));
   const profile = (Object.entries(options.profiles).find(([, values]) => equal(values, draft.permissions))?.[0] ?? "custom") as AssistantProfile;
-  const valid = (["drafts_per_day", "tests_per_week"] as const).every((k) => Number.isInteger(draft[k]) && draft[k] >= options[k].min && draft[k] <= options[k].max);
+  const valid = (["drafts_per_day", "tests_per_week", "calls_per_answer", "kept_calls"] as const).every((k) => Number.isInteger(draft[k]) && draft[k] >= options[k].min && draft[k] <= options[k].max);
   const changed = (Object.keys(draft) as Array<keyof AssistantSettings>).filter((k) => !same(draft[k], base.settings[k]));
   const save = () => reauth.ask({
     title: "Save the AI Assistant settings?", confirmLabel: "Save",
@@ -239,6 +249,12 @@ function Settings({ view, checked, reading, onRead }: { view: AssistantSettingsV
           <div className="grid gap-6 sm:grid-cols-2">
             <QuotaField label="Drafts in 24 hours" quota={view.quotas.drafts} value={draft.drafts_per_day} range={options.drafts_per_day} onChange={(n) => set({ drafts_per_day: n })} />
             <QuotaField label="Counted tests in 7 days" quota={view.quotas.tests} value={draft.tests_per_week} range={options.tests_per_week} onChange={(n) => set({ tests_per_week: n })} />
+          </div>
+          <div className="grid gap-6 border-t border-line pt-3 sm:grid-cols-2">
+            <NumberField name="Tool calls in one answer" label={t("Tool calls in one answer")} value={draft.calls_per_answer} range={options.calls_per_answer} onChange={(n) => set({ calls_per_answer: n })}
+              hint="A whole number from {min} to {max}. An answer still ends after five minutes." />
+            <NumberField name="Calls kept for recommendations" label={t("Calls kept for recommendations")} value={draft.kept_calls} range={options.kept_calls} onChange={(n) => set({ kept_calls: n })}
+              hint="A whole number from {min} to {max}. Reading never uses these calls up." />
           </div>
           <div className="grid gap-4 border-t border-line pt-3 sm:grid-cols-2">
               <SelectField label={t("Concurrent research jobs")} value={String(draft.max_concurrent_jobs)} onChange={(v) => set({ max_concurrent_jobs: Number(v) })}

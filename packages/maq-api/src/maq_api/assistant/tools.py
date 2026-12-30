@@ -20,11 +20,18 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from threading import Event
-from typing import Any, Final, Literal
+from typing import Annotated, Any, Final, Literal
 
 from fastapi import HTTPException, Response
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -496,24 +503,40 @@ def _change(call: Call, args: ChangeArgs) -> Any:
                              {"page": args.page, "proposal": args.proposal, "recommendation_id": args.recommendation_id})  # fmt: skip
 
 
+Word = Annotated[str, StringConstraints(min_length=1, max_length=80)]
+Filter = Word | Annotated[list[Word], Field(max_length=12)] | None
+
+
 class SearchArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str | None = Field(default=None, max_length=120, description="Words to look for, for example P6, opening range, order flow")
-    family: str | None = Field(default=None, max_length=40)
-    status: str | None = Field(default=None, max_length=20, description="GO, NO_GO, REJECTED, FAIL, INCONCLUSIVE, UNTESTED, NOT_MEASURED, ...")
-    timeframe: str | None = Field(default=None, max_length=4)
+    family: Filter = Field(default=None, description="One or several: scalping, intraday, fusion, strategy_factory, multi_asset, edge_discovery, ...")
+    kind: Filter = Field(default=None, description="The class of the record: mechanism_study, variant, registered_trial, known_defect, decision, ...")
+    status: Filter = Field(default=None, description="One or several: GO, NO_GO, REJECTED, FAIL, INCONCLUSIVE, UNTESTED, NOT_MEASURED, ...")
+    timeframe: Filter = Field(default=None, description="One or several of M1, M5, M15, H1, H4, D1")
+    instrument: Filter = Field(default=None, description="One or several, for example XAUUSD")
+    detail: Literal["list", "summary"] = Field(default="list", description="summary: verdict, sample, figures and limits of every study in one answer")
+    offset: int = Field(default=0, ge=0, le=1000, description="next_offset of the answer before")
 
 
 class RecordArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    id: str = Field(max_length=80)
+    id: str | None = Field(default=None, max_length=80)
+    ids: list[Word] | None = Field(default=None, min_length=1, max_length=12, description="Up to 12 studies in one call")
+
+    @model_validator(mode="after")
+    def _one_way(self) -> RecordArgs:
+        if (self.id is None) == (self.ids is None):
+            raise ValueError("give id or ids")
+        return self
 
 
 def _search(_: Call, args: SearchArgs) -> Any:
     from maq_api.research import knowledge
 
     try:
-        return knowledge.search(text=args.text, family=args.family, status=args.status, timeframe=args.timeframe, limit=30)
+        return knowledge.search(text=args.text, family=args.family, cls=args.kind, status=args.status, timeframe=args.timeframe,
+                                instrument=args.instrument, offset=args.offset, summaries=args.detail == "summary", limit=30)
     except (knowledge.KnowledgeError, ValueError) as error:
         raise ToolRefused("invalid_search", str(error)[:300]) from None
 
@@ -522,7 +545,12 @@ def _record(_: Call, args: RecordArgs) -> Any:
     from maq_api.research import knowledge
 
     try:
-        return knowledge.read(args.id)
+        if args.ids is None:
+            return knowledge.read(str(args.id))
+        found = knowledge.read_many(args.ids)
+        if not found["records"]:
+            raise KeyError(args.ids[0])
+        return found
     except KeyError:
         raise ToolRefused("unknown_record", "no study has this id: use search_studies") from None
     except knowledge.KnowledgeError as error:
@@ -561,9 +589,9 @@ TOOLS: Final[tuple[Tool, ...]] = (
     Tool("get_session_review", "Evidence of a session", "One pack for the review of a finished session: Scalping, Intraday, Fusion, system, research.",
          reads.session_review_pack, permission="trading", args=reads.ReviewArgs),
     # the research record
-    Tool("search_studies", "Studies and decisions", "Every recorded study, decision and known defect: GO, NO-GO, rejected, inconclusive, untested.",
+    Tool("search_studies", "Studies and decisions", "Every recorded study, decision and known defect, by family, instrument, timeframe and verdict; with detail=summary in one answer.",
          _search, permission="record", args=SearchArgs),
-    Tool("read_study", "One study", "One recorded study with sample, limits, what it does not say and its source.", _record, permission="record",
+    Tool("read_study", "Studies in full", "One recorded study, or up to 12 with ids, with sample, limits, what it does not say and its source.", _record, permission="record",
          args=RecordArgs),
     Tool("list_research_campaigns", "Research campaigns", "Campaigns with status and outcome.", _campaigns, permission="record"),
     Tool("get_research_campaign", "One research campaign", "Progress, stage results, AI cost, why it stopped and what can follow.", _campaign,

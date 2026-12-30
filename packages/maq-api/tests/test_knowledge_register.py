@@ -223,7 +223,7 @@ def test_words_find_their_records(text: str, found: str) -> None:
 def test_a_text_without_a_full_match_says_so() -> None:
     result = knowledge.search("breakout xyzzy")
     assert result["partial"] and result["rows"]
-    assert knowledge.search("xyzzy") == {"total": 0, "rows": [], "partial": False}
+    assert knowledge.search("xyzzy") == {"total": 0, "rows": [], "partial": False, "next_offset": None}
 
 
 def test_a_figure_is_not_a_word_of_a_status_only_record() -> None:
@@ -275,3 +275,39 @@ def test_every_trigger_of_the_classifier_has_its_words() -> None:
 def test_counts_name_every_status() -> None:
     counted = knowledge.counts()
     assert list(counted) == list(knowledge.STATUSES) and sum(counted.values()) == len(RECORDS)
+
+
+def test_the_whole_register_can_be_read_as_summaries_in_parts() -> None:
+    seen: list[str] = []
+    offset: int | None = 0
+    parts = 0
+    while offset is not None:
+        got = knowledge.search(limit=30, offset=offset, summaries=True)
+        assert len(json.dumps(got).encode()) < 48_000 and got["rows"]
+        seen += [r["id"] for r in got["rows"]]
+        offset, parts = got["next_offset"], parts + 1
+    assert sorted(seen) == sorted(r.id for r in knowledge.load()) and parts <= 4
+    assert knowledge.search(offset=1000)["rows"] == [] and knowledge.search(offset=1000)["next_offset"] is None
+
+
+def test_what_does_not_fit_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    ids = [r.id for r in knowledge.load()][:5]
+    monkeypatch.setattr(knowledge, "MAX_BYTES", 2500)
+    got = knowledge.read_many([*ids, ids[0]])
+    assert got["records"] and got["not_read"] and [r["id"] for r in got["records"]] + got["not_read"] == ids
+    assert knowledge.search(summaries=True)["next_offset"] == len(knowledge.search(summaries=True)["rows"])
+
+
+def test_a_summary_opens_nothing_that_is_closed() -> None:
+    rows = knowledge.search(family="comex", summaries=True, limit=100)["rows"]
+    assert rows and all(row == knowledge.read(row["id"]) and row["visibility"] == "status_only" and "figures" not in row for row in rows)
+
+
+def test_several_values_of_a_filter_mean_any_of_them() -> None:
+    both = {r["id"] for r in knowledge.search(status=["NO_GO", "GO"], limit=100)["rows"]}
+    each = [{r["id"] for r in knowledge.search(status=s, limit=100)["rows"]} for s in ("NO_GO", "GO")]
+    assert both == each[0] | each[1] and each[0] and knowledge.search(status=[], limit=100)["total"] == len(knowledge.load())
+    gold = knowledge.search(instrument="XAUUSD", limit=100)["total"]
+    assert 0 < gold < len(knowledge.load())
+    with pytest.raises(ValueError, match="instrument"):
+        knowledge.search(instrument=["XAUUSD", "GBPUSD"])
